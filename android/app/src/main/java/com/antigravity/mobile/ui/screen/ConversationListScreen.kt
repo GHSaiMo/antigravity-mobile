@@ -2520,6 +2520,9 @@ private fun ConversationListContent(
                                 L10n.AppLang.EN -> if (hiddenPendingApprovalCount == 1) "1 approval waiting in other workspaces" else "$hiddenPendingApprovalCount approvals waiting in other workspaces"
                                 L10n.AppLang.JA -> "他ワークスペースに承認待ち ${hiddenPendingApprovalCount} 件"
                                 L10n.AppLang.TR -> "Diğer çalışma alanlarında $hiddenPendingApprovalCount onay bekliyor"
+                                L10n.AppLang.VI -> "$hiddenPendingApprovalCount phê duyệt đang chờ ở không gian làm việc khác"
+                                L10n.AppLang.KO -> "다른 워크스페이스에 승인 대기 ${hiddenPendingApprovalCount}건"
+                                L10n.AppLang.PT_BR -> if (hiddenPendingApprovalCount == 1) "1 aprovação pendente em outros workspaces" else "$hiddenPendingApprovalCount aprovações pendentes em outros workspaces"
                                 L10n.AppLang.ZH_HANT -> "其他工作區有 $hiddenPendingApprovalCount 個待審核"
                                 L10n.AppLang.ZH -> "其他工作区有 $hiddenPendingApprovalCount 个待审批"
                             },
@@ -2535,6 +2538,9 @@ private fun ConversationListContent(
                                 L10n.AppLang.EN -> "Show ›"
                                 L10n.AppLang.JA -> "表示 ›"
                                 L10n.AppLang.TR -> "Göster ›"
+                                L10n.AppLang.VI -> "Xem ›"
+                                L10n.AppLang.KO -> "보기 ›"
+                                L10n.AppLang.PT_BR -> "Ver ›"
                                 L10n.AppLang.ZH_HANT -> "檢視 ›"
                                 L10n.AppLang.ZH -> "查看 ›"
                             },

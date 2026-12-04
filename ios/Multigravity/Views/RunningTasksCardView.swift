@@ -813,6 +813,30 @@ public struct ChatActivityFloatingHubView: View {
                 return "Görev \(taskCount)"
             }
             return "Alt Ajan \(activeSubCount)"
+        case .vi:
+            if taskCount > 0 && activeSubCount > 0 {
+                return "Tác vụ \(taskCount) · Agent \(activeSubCount)"
+            }
+            if taskCount > 0 {
+                return "Tác vụ \(taskCount)"
+            }
+            return "Agent con \(activeSubCount)"
+        case .ko:
+            if taskCount > 0 && activeSubCount > 0 {
+                return "작업 \(taskCount) · 에이전트 \(activeSubCount)"
+            }
+            if taskCount > 0 {
+                return "작업 \(taskCount)"
+            }
+            return "서브에이전트 \(activeSubCount)"
+        case .ptBR:
+            if taskCount > 0 && activeSubCount > 0 {
+                return "Tarefas \(taskCount) · Agentes \(activeSubCount)"
+            }
+            if taskCount > 0 {
+                return "Tarefas \(taskCount)"
+            }
+            return "Subagentes \(activeSubCount)"
         case .en:
             if taskCount > 0 && activeSubCount > 0 {
                 return "Tasks \(taskCount) · Agents \(activeSubCount)"
@@ -1855,31 +1879,47 @@ public enum SubagentTypeLocalizer {
         switch raw.lowercased() {
         case "browser":
             switch AppUILanguage.current {
+            case .zhHans: return "浏览器"
             case .zhHant: return "瀏覽器"
             case .ja: return "ブラウザ"
             case .tr: return "Tarayıcı"
-            default: return "浏览器"
+            case .vi: return "Trình duyệt"
+            case .ko: return "브라우저"
+            case .ptBR: return "Navegador"
+            case .en: return raw
             }
         case "research":
             switch AppUILanguage.current {
+            case .zhHans: return "调研"
             case .zhHant: return "調研"
             case .ja: return "調査"
             case .tr: return "Araştırma"
-            default: return "调研"
+            case .vi: return "Nghiên cứu"
+            case .ko: return "리서치"
+            case .ptBR: return "Pesquisa"
+            case .en: return raw
             }
         case "self":
             switch AppUILanguage.current {
+            case .zhHans: return "通用"
             case .zhHant: return "通用"
             case .ja: return "汎用"
             case .tr: return "Genel"
-            default: return "通用"
+            case .vi: return "Chung"
+            case .ko: return "일반"
+            case .ptBR: return "Geral"
+            case .en: return raw
             }
         case "image-generator", "image_generator":
             switch AppUILanguage.current {
+            case .zhHans: return "图像"
             case .zhHant: return "圖像"
             case .ja: return "画像生成"
             case .tr: return "Görsel"
-            default: return "图像"
+            case .vi: return "Hình ảnh"
+            case .ko: return "이미지"
+            case .ptBR: return "Imagem"
+            case .en: return raw
             }
         default:
             return raw

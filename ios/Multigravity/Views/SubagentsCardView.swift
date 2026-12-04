@@ -164,31 +164,47 @@ public struct SubagentsCardView: View {
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "browser":
             switch AppUILanguage.current {
+            case .zhHans: return "浏览器"
             case .zhHant: return "瀏覽器"
             case .ja: return "ブラウザ"
             case .tr: return "Tarayıcı"
-            default: return "浏览器"
+            case .vi: return "Trình duyệt"
+            case .ko: return "브라우저"
+            case .ptBR: return "Navegador"
+            case .en: return raw
             }
         case "research":
             switch AppUILanguage.current {
+            case .zhHans: return "调研"
             case .zhHant: return "調研"
             case .ja: return "調査"
             case .tr: return "Araştırma"
-            default: return "调研"
+            case .vi: return "Nghiên cứu"
+            case .ko: return "리서치"
+            case .ptBR: return "Pesquisa"
+            case .en: return raw
             }
         case "self":
             switch AppUILanguage.current {
+            case .zhHans: return "通用"
             case .zhHant: return "通用"
             case .ja: return "汎用"
             case .tr: return "Genel"
-            default: return "通用"
+            case .vi: return "Chung"
+            case .ko: return "일반"
+            case .ptBR: return "Geral"
+            case .en: return raw
             }
         case "image-generator", "image_generator":
             switch AppUILanguage.current {
+            case .zhHans: return "图像"
             case .zhHant: return "圖像"
             case .ja: return "画像生成"
             case .tr: return "Görsel"
-            default: return "图像"
+            case .vi: return "Hình ảnh"
+            case .ko: return "이미지"
+            case .ptBR: return "Imagem"
+            case .en: return raw
             }
         default: return raw
         }

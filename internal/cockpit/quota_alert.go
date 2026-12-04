@@ -186,7 +186,7 @@ var monitoredBuckets = []bucketSpec{
 		rapidDropMin: rapidDropMinWeekly,
 		get:          func(a *AccountQuota) *QuotaMetric { return a.GeminiWeekly },
 		label: func(lang string) string {
-			return i18n.T5For(lang, "Gemini 周额度", "Gemini 週額度", "Gemini Weekly", "Gemini 週間", "Gemini Haftalık")
+			return i18n.T8For(lang, "Gemini 周额度", "Gemini 週額度", "Gemini Weekly", "Gemini 週間", "Gemini Haftalık", "Gemini hàng tuần", "Gemini 주간", "Gemini Semanal")
 		},
 	},
 	{
@@ -210,7 +210,7 @@ var monitoredBuckets = []bucketSpec{
 		rapidDropMin: rapidDropMinWeekly,
 		get:          func(a *AccountQuota) *QuotaMetric { return a.ClaudeWeekly },
 		label: func(lang string) string {
-			return i18n.T5For(lang, "Claude 周额度", "Claude 週額度", "Claude Weekly", "Claude 週間", "Claude Haftalık")
+			return i18n.T8For(lang, "Claude 周额度", "Claude 週額度", "Claude Weekly", "Claude 週間", "Claude Haftalık", "Claude hàng tuần", "Claude 주간", "Claude Semanal")
 		},
 	},
 	{
@@ -1060,6 +1060,12 @@ func quotaSubject(lang string, spec bucketSpec) string {
 		return name + " クォータ"
 	case i18n.LangTr:
 		return name + " kotası"
+	case i18n.LangVi:
+		return "Hạn mức " + name
+	case i18n.LangKo:
+		return name + " 할당량"
+	case i18n.LangPtBR:
+		return "Cota " + name
 	default:
 		return name + " quota"
 	}
@@ -1071,17 +1077,17 @@ func lowQuotaSingleTitle(lang string, spec bucketSpec, level string, fraction fl
 	switch {
 	case fraction <= 0:
 		return fmt.Sprintf(
-			i18n.T5For(lang, "🚨 %s已用完", "🚨 %s已用完", "🚨 %s exhausted", "🚨 %sを使い切りました", "🚨 %s tükendi"),
+			i18n.T8For(lang, "🚨 %s已用完", "🚨 %s已用完", "🚨 %s exhausted", "🚨 %sを使い切りました", "🚨 %s tükendi", "🚨 %s đã cạn", "🚨 %s 소진됨", "🚨 %s esgotada"),
 			subj,
 		)
 	case level == "critical":
 		return fmt.Sprintf(
-			i18n.T5For(lang, "🚨 %s仅剩 %d%%", "🚨 %s僅剩 %d%%", "🚨 %s down to %d%%", "🚨 %s残り %d%%", "🚨 %s: %%%d kaldı"),
+			i18n.T8For(lang, "🚨 %s仅剩 %d%%", "🚨 %s僅剩 %d%%", "🚨 %s down to %d%%", "🚨 %s残り %d%%", "🚨 %s: %%%d kaldı", "🚨 %s chỉ còn %d%%", "🚨 %s %d%% 남음", "🚨 %s em %d%%"),
 			subj, pct,
 		)
 	default:
 		return fmt.Sprintf(
-			i18n.T5For(lang, "⚠️ %s仅剩 %d%%", "⚠️ %s僅剩 %d%%", "⚠️ %s down to %d%%", "⚠️ %s残り %d%%", "⚠️ %s: %%%d kaldı"),
+			i18n.T8For(lang, "⚠️ %s仅剩 %d%%", "⚠️ %s僅剩 %d%%", "⚠️ %s down to %d%%", "⚠️ %s残り %d%%", "⚠️ %s: %%%d kaldı", "⚠️ %s còn %d%%", "⚠️ %s %d%% 남음", "⚠️ %s em %d%%"),
 			subj, pct,
 		)
 	}
@@ -1108,23 +1114,23 @@ func buildLowQuotaAlert(lang string, acc *AccountQuota, hits []lowQuotaHit, now 
 		keys = append(keys, h.cycleKey)
 		pct := pctInt(effectiveQuotaFraction(h.metric))
 		items = append(items, fmt.Sprintf(
-			i18n.T5For(lang, "%s %d%%", "%s %d%%", "%s %d%%", "%s 残り%d%%", "%s %%%d"),
+			i18n.T8For(lang, "%s %d%%", "%s %d%%", "%s %d%%", "%s 残り%d%%", "%s %%%d", "%s %d%%", "%s %d%%", "%s %d%%"),
 			h.spec.label(lang), pct,
 		))
 	}
 	var title string
 	if level == "critical" {
 		title = fmt.Sprintf(
-			i18n.T5For(lang, "🚨 多项额度告急（%d 项）", "🚨 多項額度告急（%d 項）", "🚨 Multiple quotas critical (%d)", "🚨 複数のクォータが逼迫（%d件）", "🚨 Birden fazla kota kritik (%d)"),
+			i18n.T8For(lang, "🚨 多项额度告急（%d 项）", "🚨 多項額度告急（%d 項）", "🚨 Multiple quotas critical (%d)", "🚨 複数のクォータが逼迫（%d件）", "🚨 Birden fazla kota kritik (%d)", "🚨 Nhiều hạn mức ở mức khẩn cấp (%d)", "🚨 여러 할당량 긴급 부족 (%d건)", "🚨 Múltiplas cotas críticas (%d)"),
 			len(hits),
 		)
 	} else {
 		title = fmt.Sprintf(
-			i18n.T5For(lang, "⚠️ 多项额度偏低（%d 项）", "⚠️ 多項額度偏低（%d 項）", "⚠️ Multiple quotas running low (%d)", "⚠️ 複数のクォータが低下（%d件）", "⚠️ Birden fazla kota düşük (%d)"),
+			i18n.T8For(lang, "⚠️ 多项额度偏低（%d 项）", "⚠️ 多項額度偏低（%d 項）", "⚠️ Multiple quotas running low (%d)", "⚠️ 複数のクォータが低下（%d件）", "⚠️ Birden fazla kota düşük (%d)", "⚠️ Nhiều hạn mức đang thấp (%d)", "⚠️ 여러 할당량 부족 (%d건)", "⚠️ Múltiplas cotas baixas (%d)"),
 			len(hits),
 		)
 	}
-	sep := i18n.T5For(lang, "、", "、", ", ", "・", ", ")
+	sep := i18n.T8For(lang, "、", "、", ", ", "・", ", ", ", ", ", ", ", ")
 	parts := accountPrefixParts(lang, acc)
 	parts = append(parts, strings.Join(items, sep))
 	return QuotaAlert{
@@ -1149,6 +1155,12 @@ func bonusResetSingleTitle(lang string, spec bucketSpec) string {
 		return fmt.Sprintf("🎁 %s 枠が早期回復", name)
 	case i18n.LangTr:
 		return fmt.Sprintf("🎁 %s erken yenilendi", quotaSubject(lang, spec))
+	case i18n.LangVi:
+		return fmt.Sprintf("🎁 %s đã đầy sớm", quotaSubject(lang, spec))
+	case i18n.LangKo:
+		return fmt.Sprintf("🎁 %s 조기 충전 완료", quotaSubject(lang, spec))
+	case i18n.LangPtBR:
+		return fmt.Sprintf("🎁 %s renovada antes do prazo", quotaSubject(lang, spec))
 	default:
 		return fmt.Sprintf("🎁 %s refilled early", spec.label(lang))
 	}
@@ -1163,7 +1175,7 @@ func buildBonusResetAlert(lang string, acc *AccountQuota, hits []bonusResetHit, 
 		if !h.prevReset.IsZero() {
 			resetStr := formatResetClock(h.prevReset, now)
 			detail += fmt.Sprintf(
-				i18n.T5For(lang, "（原定 %s 重置）", "（原定 %s 重設）", " (was due %s)", "（本来のリセット %s）", " (planlanan: %s)"),
+				i18n.T8For(lang, "（原定 %s 重置）", "（原定 %s 重設）", " (was due %s)", "（本来のリセット %s）", " (planlanan: %s)", " (dự kiến %s)", " (예정 %s)", " (previsto para %s)"),
 				resetStr,
 			)
 		}
@@ -1182,15 +1194,15 @@ func buildBonusResetAlert(lang string, acc *AccountQuota, hits []bonusResetHit, 
 		keys = append(keys, h.bonusKey)
 		items = append(items, fmt.Sprintf("%s (%d%%→%d%%)", h.spec.label(lang), pctInt(h.prevFrac), pctInt(h.curFrac)))
 	}
-	sep := i18n.T5For(lang, "、", "、", ", ", "・", ", ")
+	sep := i18n.T8For(lang, "、", "、", ", ", "・", ", ", ", ", ", ", ", ")
 	summary := fmt.Sprintf(
-		i18n.T5For(lang, "%s 已早于原定时间重置", "%s 已早於原定時間重設", "%s reset ahead of schedule", "%s が予定より早くリセットされました", "%s planlanandan önce yenilendi"),
+		i18n.T8For(lang, "%s 已早于原定时间重置", "%s 已早於原定時間重設", "%s reset ahead of schedule", "%s が予定より早くリセットされました", "%s planlanandan önce yenilendi", "%s đã được đặt lại sớm hơn dự kiến", "%s 예정보다 일찍 초기화됨", "%s renovada antes do previsto"),
 		strings.Join(items, sep),
 	)
 	parts = append(parts, summary)
 	return QuotaAlert{
 		Level:    "bonus_reset",
-		Title:    i18n.T5For(lang, "🎁 Antigravity 额度已提前回满", "🎁 Antigravity 額度已提前回滿", "🎁 Antigravity refilled early", "🎁 Antigravity 枠が早期回復", "🎁 Antigravity kotası erken yenilendi"),
+		Title:    i18n.T8For(lang, "🎁 Antigravity 额度已提前回满", "🎁 Antigravity 額度已提前回滿", "🎁 Antigravity refilled early", "🎁 Antigravity 枠が早期回復", "🎁 Antigravity kotası erken yenilendi", "🎁 Hạn mức Antigravity đã đầy sớm", "🎁 Antigravity 할당량 조기 충전", "🎁 Cota do Antigravity renovada antes do prazo"),
 		Body:     strings.Join(parts, " · "),
 		StateKey: strings.Join(keys, "+"),
 	}
@@ -1214,17 +1226,20 @@ func buildAnomalyAlert(lang string, acc *AccountQuota, hits []anomalyHit, now ti
 			spanStr = "1m"
 		}
 		title := fmt.Sprintf(
-			i18n.T5For(lang, "⚡ %s短时骤降 %d%%", "⚡ %s短時驟降 %d%%", "⚡ %s dropped %d%% rapidly", "⚡ %sが短時間で %d%% 急減", "⚡ %s hızla %%%d düştü"),
+			i18n.T8For(lang, "⚡ %s短时骤降 %d%%", "⚡ %s短時驟降 %d%%", "⚡ %s dropped %d%% rapidly", "⚡ %sが短時間で %d%% 急減", "⚡ %s hızla %%%d düştü", "⚡ %s giảm nhanh %d%%", "⚡ %s 단시간에 %d%% 급감", "⚡ %s caiu %d%% rapidamente"),
 			subj, dropPct,
 		)
 		detail := fmt.Sprintf(
-			i18n.T5For(
+			i18n.T8For(
 				lang,
 				"%d%% → %d%%（约 %s 内），请留意当前模型档位或缓存命中",
 				"%d%% → %d%%（約 %s 內），請留意目前模型檔位或快取命中",
 				"%d%% → %d%% (~%s); check active model tier or prompt cache",
 				"%d%% → %d%%（約 %s）・モデル設定やキャッシュを確認してください",
 				"%d%% → %d%% (~%s); aktif model katmanını veya prompt cache durumunu kontrol edin",
+				"%d%% → %d%% (~%s); hãy kiểm tra bậc mô hình hoặc trạng thái prompt cache",
+				"%d%% → %d%%(약 %s); 활성 모델 등급이나 프롬프트 캐시를 확인하세요",
+				"%d%% → %d%% (~%s); verifique o nível do modelo ativo ou o prompt cache",
 			),
 			pctInt(h.fromFrac), pctInt(h.toFrac), spanStr,
 		)
@@ -1241,21 +1256,24 @@ func buildAnomalyAlert(lang string, acc *AccountQuota, hits []anomalyHit, now ti
 	for _, h := range hits {
 		items = append(items, fmt.Sprintf("%s (%d%%→%d%%)", h.spec.label(lang), pctInt(h.fromFrac), pctInt(h.toFrac)))
 	}
-	sep := i18n.T5For(lang, "、", "、", ", ", "・", ", ")
+	sep := i18n.T8For(lang, "、", "、", ", ", "・", ", ", ", ", ", ", ", ")
 	parts = append(parts, fmt.Sprintf(
-		i18n.T5For(
+		i18n.T8For(
 			lang,
 			"%s，请留意当前模型档位或缓存命中",
 			"%s，請留意目前模型檔位或快取命中",
 			"%s; check active model tier or prompt cache",
 			"%s・モデル設定やキャッシュを確認してください",
 			"%s; aktif model katmanını veya prompt cache durumunu kontrol edin",
+			"%s; hãy kiểm tra bậc mô hình hoặc trạng thái prompt cache",
+			"%s; 활성 모델 등급이나 프롬프트 캐시를 확인하세요",
+			"%s; verifique o nível do modelo ativo ou o prompt cache",
 		),
 		strings.Join(items, sep),
 	))
 	return QuotaAlert{
 		Level:    "anomaly",
-		Title:    i18n.T5For(lang, "⚡ 多项额度短时骤降", "⚡ 多項額度短時驟降", "⚡ Multiple quotas dropped rapidly", "⚡ 複数のクォータが短時間で急減", "⚡ Birden fazla kota hızla düştü"),
+		Title:    i18n.T8For(lang, "⚡ 多项额度短时骤降", "⚡ 多項額度短時驟降", "⚡ Multiple quotas dropped rapidly", "⚡ 複数のクォータが短時間で急減", "⚡ Birden fazla kota hızla düştü", "⚡ Nhiều hạn mức giảm đột ngột", "⚡ 여러 할당량 급감", "⚡ Múltiplas cotas caíram rapidamente"),
 		Body:     strings.Join(parts, " · "),
 		StateKey: strings.Join(keys, "+"),
 	}
@@ -1266,7 +1284,7 @@ func accountPrefixParts(lang string, acc *AccountQuota) []string {
 		return nil
 	}
 	masked := maskEmailForAlert(acc.Email)
-	return []string{fmt.Sprintf(i18n.T5For(lang, "账号 %s", "帳號 %s", "Account %s", "アカウント %s", "Hesap %s"), masked)}
+	return []string{fmt.Sprintf(i18n.T8For(lang, "账号 %s", "帳號 %s", "Account %s", "アカウント %s", "Hesap %s", "Tài khoản %s", "계정 %s", "Conta %s"), masked)}
 }
 
 func formatResetClock(reset, now time.Time) string {
@@ -1300,12 +1318,12 @@ func lowQuotaSingleBody(lang string, acc *AccountQuota, reset time.Time, eta tim
 		if d := reset.Sub(now); d > time.Minute {
 			dur := friendlyDuration(d)
 			parts = append(parts, fmt.Sprintf(
-				i18n.T5For(lang, "%s后重置（%s）", "%s後重設（%s）", "resets in %s (%s)", "%s後にリセット（%s）", "%s içinde yenilenir (%s)"),
+				i18n.T8For(lang, "%s后重置（%s）", "%s後重設（%s）", "resets in %s (%s)", "%s後にリセット（%s）", "%s içinde yenilenir (%s)", "đặt lại sau %s (%s)", "%s 후 초기화 (%s)", "renova em %s (%s)"),
 				dur, clock,
 			))
 		} else {
 			parts = append(parts, fmt.Sprintf(
-				i18n.T5For(lang, "即将重置（%s）", "即將重設（%s）", "resets soon (%s)", "まもなくリセット（%s）", "yakında yenilenir (%s)"),
+				i18n.T8For(lang, "即将重置（%s）", "即將重設（%s）", "resets soon (%s)", "まもなくリセット（%s）", "yakında yenilenir (%s)", "sắp đặt lại (%s)", "곧 초기화 (%s)", "renova em breve (%s)"),
 				clock,
 			))
 		}
@@ -1314,13 +1332,16 @@ func lowQuotaSingleBody(lang string, acc *AccountQuota, reset time.Time, eta tim
 	if hasEta {
 		etaClock := eta.In(now.Location()).Format("15:04")
 		line := fmt.Sprintf(
-			i18n.T5For(
+			i18n.T8For(
 				lang,
 				"按最近 60 分钟的速度，预计 %s 用完（早于重置）",
 				"按最近 60 分鐘的速度，預計 %s 用完（早於重設）",
 				"At the last 60m pace, runs out around %s (before reset)",
 				"直近60分のペースでは %s 頃に枯渇見込み（リセット前）",
 				"Son 60 dk hızıyla tahmini %s civarında tükenir (yenilenmeden önce)",
+				"Theo tốc độ 60 phút gần đây, dự kiến cạn khoảng %s (trước khi đặt lại)",
+				"최근 60분 속도 기준 약 %s경 소진 예상 (초기화 전)",
+				"No ritmo dos últimos 60 min, deve acabar por volta das %s (antes da renovação)",
 			),
 			etaClock,
 		)

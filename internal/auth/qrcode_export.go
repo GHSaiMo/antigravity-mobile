@@ -183,6 +183,60 @@ func pairingCardCopyFor(lang string) pairingCardCopy {
 			expiredHint:   "Yeni bir QR kod oluşturmak için mgy pair -open komutunu tekrar çalıştırın",
 			footer:        "Yerel mgy CLI tarafından çevrimdışı oluşturuldu. Tek kullanımlık eşleştirme kodu 5 dakika geçerlidir.",
 		}
+	case i18n.LangVi:
+		return pairingCardCopy{
+			htmlLang:      "vi",
+			pageTitle:     "Multigravity · Ghép nối di động",
+			badge:         "100% Cục bộ · Tạo ngoại tuyến",
+			heading:       "Quét để ghép nối Multigravity",
+			subtitle:      "Quét mã QR sắc nét bên dưới bằng ứng dụng Multigravity hoặc sao chép liên kết ghép nối rồi nhấn \"Dán liên kết ghép nối\" trong ứng dụng.",
+			codeLabel:     "Mã ghép nối",
+			copyBtn:       "Sao chép liên kết ghép nối",
+			copiedBtn:     "Đã sao chép liên kết",
+			copyFail:      "Sao chép thất bại — vui lòng sao chép URI bên dưới thủ công",
+			portalLabel:   "URL Web riêng (Trình duyệt PC / Di động)",
+			expiresPrefix: "Hết hạn sau ",
+			expiredBadge:  "Đã hết hạn",
+			expiredTitle:  "Mã QR ghép nối đã hết hạn",
+			expiredHint:   "Chạy lại mgy pair -open để tạo mã QR mới",
+			footer:        "Được tạo ngoại tuyến bởi mgy CLI cục bộ. Mã ghép nối dùng một lần có hiệu lực trong 5 phút.",
+		}
+	case i18n.LangKo:
+		return pairingCardCopy{
+			htmlLang:      "ko",
+			pageTitle:     "Multigravity · 모바일 페어링",
+			badge:         "100% 로컬 · 오프라인 생성",
+			heading:       "스캔하여 Multigravity 페어링",
+			subtitle:      "Multigravity 모바일 앱으로 아래 고해상도 QR 코드를 스캔하거나 페어링 링크를 복사해 앱에서 \"페어링 링크 붙여넣기\"를 누르세요.",
+			codeLabel:     "페어링 코드",
+			copyBtn:       "페어링 링크 복사",
+			copiedBtn:     "페어링 링크가 복사되었습니다",
+			copyFail:      "복사 실패 — 아래 URI를 직접 복사해 주세요",
+			portalLabel:   "전용 웹 URL (PC / 모바일 브라우저)",
+			expiresPrefix: "만료까지 ",
+			expiredBadge:  "만료됨",
+			expiredTitle:  "페어링 QR 코드가 만료되었습니다",
+			expiredHint:   "새 QR 코드를 생성하려면 mgy pair -open을 다시 실행하세요",
+			footer:        "로컬 mgy CLI에서 오프라인으로 생성되었습니다. 일회용 페어링 코드는 5분간 유효합니다.",
+		}
+	case i18n.LangPtBR:
+		return pairingCardCopy{
+			htmlLang:      "pt-BR",
+			pageTitle:     "Multigravity · Pareamento Móvel",
+			badge:         "100% Local · Gerado Offline",
+			heading:       "Escaneie para parear o Multigravity",
+			subtitle:      "Escaneie o QR code abaixo com o app Multigravity ou copie o link de pareamento e toque em \"Colar link de pareamento\" no app.",
+			codeLabel:     "Código de pareamento",
+			copyBtn:       "Copiar link de pareamento",
+			copiedBtn:     "Link de pareamento copiado",
+			copyFail:      "Falha ao copiar — copie o URI abaixo manualmente",
+			portalLabel:   "URL Web dedicada (Navegador PC / Celular)",
+			expiresPrefix: "Expira em ",
+			expiredBadge:  "Expirado",
+			expiredTitle:  "QR Code de pareamento expirado",
+			expiredHint:   "Execute mgy pair -open novamente para gerar um novo QR code",
+			footer:        "Gerado offline pelo mgy CLI local. Código de uso único válido por 5 minutos.",
+		}
 	default:
 		return pairingCardCopy{
 			htmlLang:      "en",

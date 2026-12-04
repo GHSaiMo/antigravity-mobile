@@ -506,8 +506,8 @@ func (s *nodePushRelaySender) Send(ctx context.Context, payload notifier.PushPay
 		Action:    payload.Action,
 	}
 	if payload.Localize != nil {
-		ev.Localized = make(map[string][2]string, 5)
-		for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr} {
+		ev.Localized = make(map[string][2]string, 8)
+		for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR} {
 			t, b := payload.Localize(lang)
 			ev.Localized[lang] = [2]string{t, b}
 		}

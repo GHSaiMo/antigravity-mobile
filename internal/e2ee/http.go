@@ -347,12 +347,12 @@ func isRelayStaticWebPath(method, path string) bool {
 	if method == http.MethodGet || method == http.MethodHead {
 		switch path {
 		case "/", "/index.html", "/desktop", "/pwa", "/style.css", "/sw.js", "/favicon.ico",
-			"/manifest.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-zh-hant.json", "/manifest-tr.json", "/mermaid.min.js",
+			"/manifest.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-zh-hant.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/mermaid.min.js",
 			"/main.js", "/jetbox.css", "/compiled_tailwind.css", "/prism_bundle.js",
 			"/diff_worker.js", "/audio_processor.js", "/icon.png":
 			return true
 		}
-		if strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/icons/") || strings.HasPrefix(path, "/symbols-icons/") {
+		if strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/i18n/") || strings.HasPrefix(path, "/icons/") || strings.HasPrefix(path, "/symbols-icons/") {
 			return true
 		}
 	}

@@ -86,12 +86,65 @@ enum LaunchpadCatalog {
         let titleEn: String
         let titleJa: String
         let titleTr: String
+        let titleVi: String
+        let titleKo: String
+        let titlePtBR: String
         let subZh: String
         let subZhHant: String
         let subEn: String
         let subJa: String
         let subTr: String
+        let subVi: String
+        let subKo: String
+        let subPtBR: String
         let fallbackIcon: String
+
+        var localizedTitle: String {
+            switch AppUILanguage.current {
+            case .zhHans: return titleZh
+            case .zhHant: return titleZhHant
+            case .ja: return titleJa
+            case .tr: return titleTr
+            case .vi: return titleVi
+            case .ko: return titleKo
+            case .ptBR: return titlePtBR
+            case .en: return titleEn
+            }
+        }
+
+        var localizedSubtitle: String {
+            switch AppUILanguage.current {
+            case .zhHans: return subZh
+            case .zhHant: return subZhHant
+            case .ja: return subJa
+            case .tr: return subTr
+            case .vi: return subVi
+            case .ko: return subKo
+            case .ptBR: return subPtBR
+            case .en: return subEn
+            }
+        }
+
+        func matchesSearch(_ q: String) -> Bool {
+            q.isEmpty
+                || name.contains(q)
+                || titleZh.lowercased().contains(q)
+                || titleZhHant.lowercased().contains(q)
+                || titleEn.lowercased().contains(q)
+                || titleJa.lowercased().contains(q)
+                || titleTr.lowercased().contains(q)
+                || titleVi.lowercased().contains(q)
+                || titleKo.lowercased().contains(q)
+                || titlePtBR.lowercased().contains(q)
+                || subZh.lowercased().contains(q)
+                || subZhHant.lowercased().contains(q)
+                || subEn.lowercased().contains(q)
+                || subJa.lowercased().contains(q)
+                || subTr.lowercased().contains(q)
+                || subVi.lowercased().contains(q)
+                || subKo.lowercased().contains(q)
+                || subPtBR.lowercased().contains(q)
+        }
     }
 
     struct PromptSpec {
@@ -104,72 +157,158 @@ enum LaunchpadCatalog {
         let titleEn: String
         let titleJa: String
         let titleTr: String
+        let titleVi: String
+        let titleKo: String
+        let titlePtBR: String
         let subZh: String
         let subZhHant: String
         let subEn: String
         let subJa: String
         let subTr: String
+        let subVi: String
+        let subKo: String
+        let subPtBR: String
         let promptZh: String
         let promptZhHant: String
         let promptEn: String
         let promptJa: String
         let promptTr: String
+        let promptVi: String
+        let promptKo: String
+        let promptPtBR: String
         let requiresDirtyFiles: Bool
+
+        var localizedTitle: String {
+            switch AppUILanguage.current {
+            case .zhHans: return titleZh
+            case .zhHant: return titleZhHant
+            case .ja: return titleJa
+            case .tr: return titleTr
+            case .vi: return titleVi
+            case .ko: return titleKo
+            case .ptBR: return titlePtBR
+            case .en: return titleEn
+            }
+        }
+
+        var localizedSubtitle: String {
+            switch AppUILanguage.current {
+            case .zhHans: return subZh
+            case .zhHant: return subZhHant
+            case .ja: return subJa
+            case .tr: return subTr
+            case .vi: return subVi
+            case .ko: return subKo
+            case .ptBR: return subPtBR
+            case .en: return subEn
+            }
+        }
+
+        var localizedPrompt: String {
+            switch AppUILanguage.current {
+            case .zhHans: return promptZh
+            case .zhHant: return promptZhHant
+            case .ja: return promptJa
+            case .tr: return promptTr
+            case .vi: return promptVi
+            case .ko: return promptKo
+            case .ptBR: return promptPtBR
+            case .en: return promptEn
+            }
+        }
+
+        func matchesSearch(_ q: String) -> Bool {
+            q.isEmpty
+                || titleZh.lowercased().contains(q)
+                || titleZhHant.lowercased().contains(q)
+                || titleEn.lowercased().contains(q)
+                || titleJa.lowercased().contains(q)
+                || titleTr.lowercased().contains(q)
+                || titleVi.lowercased().contains(q)
+                || titleKo.lowercased().contains(q)
+                || titlePtBR.lowercased().contains(q)
+                || subZh.lowercased().contains(q)
+                || subZhHant.lowercased().contains(q)
+                || subEn.lowercased().contains(q)
+                || subJa.lowercased().contains(q)
+                || subTr.lowercased().contains(q)
+                || subVi.lowercased().contains(q)
+                || subKo.lowercased().contains(q)
+                || subPtBR.lowercased().contains(q)
+        }
     }
 
     static let coreSlashPool: [CoreSlashSpec] = [
         CoreSlashSpec(
             name: "plan", svgKey: "slash_plan", tintName: "blue", tint: tintBlue,
             titleZh: "/plan 方案规划", titleZhHant: "/plan 方案規劃", titleEn: "/plan Architect", titleJa: "/plan 実装計画", titleTr: "/plan Planla",
+            titleVi: "/plan Lập kế hoạch", titleKo: "/plan 구현 계획", titlePtBR: "/plan Planejar",
             subZh: "先出步骤与风险，确认再动手", subZhHant: "先列步驟與風險，確認再動手", subEn: "Align steps & risks before editing", subJa: "手順とリスクを固めてから着手", subTr: "Kodlamadan önce adım ve riskleri netleştir",
+            subVi: "Thống nhất bước và rủi ro trước khi sửa", subKo: "수정 전 단계와 리스크를 먼저 정리", subPtBR: "Alinhe etapas e riscos antes de editar",
             fallbackIcon: "ballot"
         ),
         CoreSlashSpec(
             name: "grill-me", svgKey: "slash_grill", tintName: "indigo", tint: tintIndigo,
             titleZh: "/grill-me 追问对齐", titleZhHant: "/grill-me 追問對齊", titleEn: "/grill-me Clarify", titleJa: "/grill-me 深掘り", titleTr: "/grill-me Netleştir",
+            titleVi: "/grill-me Hỏi làm rõ", titleKo: "/grill-me 심층 질문", titlePtBR: "/grill-me Aprofundar",
             subZh: "逐轮反向提问，拆清模糊想法", subZhHant: "逐輪反向提問，釐清模糊想法", subEn: "Interactive Q&A to sharpen ideas", subJa: "逆質問で曖昧な要件を明確化", subTr: "Etkileşimli soru-cevapla fikirleri netleştir",
+            subVi: "Hỏi đáp nhiều vòng để làm rõ ý tưởng", subKo: "질의응답으로 모호한 아이디어를 구체화", subPtBR: "Perguntas interativas para refinar ideias",
             fallbackIcon: "forum"
         ),
         CoreSlashSpec(
             name: "boost", svgKey: "slash_boost", tintName: "amber", tint: tintAmber,
             titleZh: "/boost 深度攻坚", titleZhHant: "/boost 深度攻堅", titleEn: "/boost Deep", titleJa: "/boost 徹底推論", titleTr: "/boost Derin",
+            titleVi: "/boost Chuyên sâu", titleKo: "/boost 심층 추론", titlePtBR: "/boost Profundo",
             subZh: "多视角深度推理与严格验证", subZhHant: "多視角深度推理與嚴格驗證", subEn: "Deep multi-angle reasoning & checks", subJa: "多角的な深い推論と厳格検証", subTr: "Çok açılı derin akıl yürütme ve doğrulama",
+            subVi: "Suy luận đa góc nhìn và kiểm chứng kỹ", subKo: "다각도 심층 추론과 엄격한 검증", subPtBR: "Raciocínio profundo e verificação rigorosa",
             fallbackIcon: "bolt"
         ),
         CoreSlashSpec(
             name: "goal", svgKey: "slash_goal", tintName: "emerald", tint: tintEmerald,
             titleZh: "/goal 自律闭环", titleZhHant: "/goal 自律閉環", titleEn: "/goal Auto", titleJa: "/goal 自律達成", titleTr: "/goal Otonom",
+            titleVi: "/goal Tự chủ", titleKo: "/goal 자율 달성", titlePtBR: "/goal Autônomo",
             subZh: "持续迭代自检，达标才收工", subZhHant: "持續迭代自檢，達標才收工", subEn: "Iterate & self-verify until done", subJa: "目標達成まで自律検証を継続", subTr: "Hedefe ulaşana dek yinele ve kendi doğrula",
+            subVi: "Lặp lại và tự kiểm tra đến khi đạt mục tiêu", subKo: "목표 달성까지 반복하고 스스로 검증", subPtBR: "Itere e valide até atingir o objetivo",
             fallbackIcon: "timer"
         ),
         CoreSlashSpec(
             name: "teamwork", svgKey: "slash_teamwork", tintName: "cyan", tint: tintCyan,
             titleZh: "/teamwork 团队协作", titleZhHant: "/teamwork 團隊協作", titleEn: "/teamwork Team", titleJa: "/teamwork 連携", titleTr: "/teamwork Ekip",
+            titleVi: "/teamwork Phối hợp", titleKo: "/teamwork 팀 협업", titlePtBR: "/teamwork Equipe",
             subZh: "多角色子 Agent 分工推进大任务", subZhHant: "多角色子 Agent 分工推進大任務", subEn: "Coordinate specialist subagents", subJa: "複数エージェントで分担推進", subTr: "Uzman Subagent'ları koordine et",
+            subVi: "Phối hợp nhiều Agent con chuyên trách", subKo: "전문화된 서브에이전트로 분업 추진", subPtBR: "Coordene subagentes especialistas",
             fallbackIcon: "graph_2"
         ),
         CoreSlashSpec(
             name: "swarm", svgKey: "slash_swarm", tintName: "amber", tint: tintAmber,
             titleZh: "/swarm 蜂群并发", titleZhHant: "/swarm 蜂群並行", titleEn: "/swarm Multi", titleJa: "/swarm 並列群", titleTr: "/swarm Çoklu",
+            titleVi: "/swarm Song song", titleKo: "/swarm 병렬 협업", titlePtBR: "/swarm Enxame",
             subZh: "共享消息板多 Agent 协同攻坚", subZhHant: "共享訊息板多 Agent 協同攻堅", subEn: "Shared board for parallel workers", subJa: "共有ボードで並列エージェント実行", subTr: "Ortak panoda paralel Agent iş birliği",
+            subVi: "Bảng chung cho nhiều Agent làm song song", subKo: "공유 보드에서 병렬 에이전트 협업", subPtBR: "Painel compartilhado com agentes paralelos",
             fallbackIcon: "swarm_bee"
         ),
         CoreSlashSpec(
             name: "workflow", svgKey: "slash_workflow", tintName: "teal", tint: tintTeal,
             titleZh: "/workflow 编排流程", titleZhHant: "/workflow 編排流程", titleEn: "/workflow Flow", titleJa: "/workflow 編成", titleTr: "/workflow Akış",
+            titleVi: "/workflow Quy trình", titleKo: "/workflow 워크플로우", titlePtBR: "/workflow Fluxo",
             subZh: "并行或流水线批量执行多阶段任务", subZhHant: "並行或管線批次執行多階段任務", subEn: "Orchestrate staged agent pipelines", subJa: "多段階ワークフローを一括編成", subTr: "Aşamalı Agent akışlarını orkestre et",
+            subVi: "Điều phối luồng nhiều giai đoạn song song", subKo: "다단계 에이전트 파이프라인 일괄 조율", subPtBR: "Orquestre pipelines de agentes em etapas",
             fallbackIcon: "graph_2"
         ),
         CoreSlashSpec(
             name: "learn", svgKey: "slash_learn", tintName: "amber", tint: tintAmber,
             titleZh: "/learn 沉淀经验", titleZhHant: "/learn 沉澱經驗", titleEn: "/learn Learn", titleJa: "/learn 知見定着", titleTr: "/learn Öğren",
+            titleVi: "/learn Lưu kinh nghiệm", titleKo: "/learn 경험 저장", titlePtBR: "/learn Aprender",
             subZh: "将踩坑与规范固化，后续自动生效", subZhHant: "將踩坑與規範固化，後續自動生效", subEn: "Save lessons & rules for future chats", subJa: "学びやルールを今後の会話に定着", subTr: "Kural ve dersleri sonraki sohbetlere kaydet",
+            subVi: "Lưu quy tắc và bài học cho các phiên sau", subKo: "교훈과 규칙을 저장해 다음 대화에 반영", subPtBR: "Salve lições e regras para futuras conversas",
             fallbackIcon: "lightbulb_2"
         ),
         CoreSlashSpec(
             name: "automation", svgKey: "slash_automation", tintName: "blue", tint: tintBlue,
             titleZh: "/automation 定时任务", titleZhHant: "/automation 排程任務", titleEn: "/automation", titleJa: "/automation 定期", titleTr: "/automation Otomasyon",
+            titleVi: "/automation Tự động", titleKo: "/automation 자동화", titlePtBR: "/automation Automação",
             subZh: "创建周期巡检或定时提醒任务", subZhHant: "建立週期巡檢或定時提醒任務", subEn: "Create recurring background schedules", subJa: "定期巡回やリマインドを自動化", subTr: "Yinelenen arka plan görevleri planla",
+            subVi: "Tạo tác vụ định kỳ hoặc lời nhắc tự động", subKo: "주기적 점검 및 예약 백그라운드 작업 생성", subPtBR: "Crie agendamentos recorrentes em segundo plano",
             fallbackIcon: "schedule"
         )
     ]
@@ -178,89 +317,129 @@ enum LaunchpadCatalog {
         PromptSpec(
             id: "pure_fact_check", svgKey: "prompt_fact_check", tintName: "blue", tint: tintBlue,
             titleZh: "联网核查资讯", titleZhHant: "聯網查核資訊", titleEn: "Web Fact-Check", titleJa: "最新情報を検証", titleTr: "Bilgi Doğrulama",
+            titleVi: "Kiểm chứng tin", titleKo: "최신 정보 검증", titlePtBR: "Checar Fatos",
             subZh: "交叉验证最新进展与来源", subZhHant: "交叉驗證最新進展與來源", subEn: "Verify latest updates & sources", subJa: "信頼できる情報源で事実確認", subTr: "Güncel gelişmeleri kaynaklarla doğrula",
+            subVi: "Đối chiếu diễn biến mới và nguồn uy tín", subKo: "신뢰할 수 있는 출처로 최신 사실 확인", subPtBR: "Verifique novidades e fontes confiáveis",
             promptZh: "请帮我联网核查以下消息的最新进展，并附上权威来源交叉印证：",
             promptZhHant: "請幫我聯網查核以下消息的最新進展，並附上權威來源交叉印證：",
             promptEn: "Please verify the latest updates and cross-check reliable sources for: ",
             promptJa: "以下の件の最新状況と信頼できる情報源を突き合わせて確認してください：",
             promptTr: "Lütfen şu konuyla ilgili en güncel gelişmeleri web'den doğrula ve güvenilir kaynaklarla karşılaştır: ",
+            promptVi: "Hãy giúp tôi tra cứu diễn biến mới nhất và đối chiếu với các nguồn đáng tin cậy về: ",
+            promptKo: "다음 내용의 최신 동향을 검색하고 신뢰할 수 있는 출처로 교차 검증해 주세요: ",
+            promptPtBR: "Por favor, verifique as últimas atualizações e cruze fontes confiáveis sobre: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "pure_draft", svgKey: "prompt_draft", tintName: "teal", tint: tintTeal,
             titleZh: "起草与润色", titleZhHant: "起草與潤飾", titleEn: "Draft & Polish", titleJa: "下書き・推敲", titleTr: "Taslak ve Düzenle",
+            titleVi: "Soạn & trau chuốt", titleKo: "초안 작성·다듬기", titlePtBR: "Redigir e Polir",
             subZh: "文章 / 公告 / 邮件 / 提纲", subZhHant: "文章 / 公告 / 郵件 / 大綱", subEn: "Articles, notes, emails & outlines", subJa: "記事・お知らせ・メール・構成案", subTr: "Yazı, duyuru, e-posta ve taslaklar",
+            subVi: "Bài viết, thông báo, email & dàn ý", subKo: "글, 공지, 이메일 및 개요 작성", subPtBR: "Artigos, notas, e-mails e tópicos",
             promptZh: "帮我起草并润色一段清晰自然的内容，主题是：",
             promptZhHant: "幫我起草並潤飾一段清晰自然的內容，主題是：",
             promptEn: "Help me draft and polish a clear, natural piece about: ",
             promptJa: "次のテーマについて自然で分かりやすい文章を作成・推敲してください：",
             promptTr: "Şu konuda akıcı, net ve doğal bir metin taslağı oluşturup düzenlememe yardım et: ",
+            promptVi: "Hãy giúp tôi soạn và trau chuốt một nội dung rõ ràng, tự nhiên về chủ đề: ",
+            promptKo: "다음 주제로 자연스럽고 명확한 글을 초안 작성하고 다듬어 주세요: ",
+            promptPtBR: "Ajude-me a redigir e polir um texto claro e natural sobre: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "pure_compare", svgKey: "prompt_compare", tintName: "amber", tint: tintAmber,
             titleZh: "多维方案对比", titleZhHant: "多維方案對比", titleEn: "Compare Options", titleJa: "多角的に比較", titleTr: "Seçenek Karşılaştır",
+            titleVi: "So sánh phương án", titleKo: "대안 다각도 비교", titlePtBR: "Comparar Opções",
             subZh: "权衡利弊、成本与风险", subZhHant: "權衡利弊、成本與風險", subEn: "Weigh pros, cons, cost & risk", subJa: "利点・コスト・リスクを比較整理", subTr: "Artı, eksi, maliyet ve riskleri tart",
+            subVi: "Cân nhắc ưu nhược điểm, chi phí và rủi ro", subKo: "장단점, 비용 및 리스크 비교 정리", subPtBR: "Avalie prós, contras, custos e riscos",
             promptZh: "请从利弊、成本与风险角度对比以下方案，并给出建议：",
             promptZhHant: "請從利弊、成本與風險角度對比以下方案，並給出建議：",
             promptEn: "Please compare these options across pros, cons, cost, and risk, then recommend one: ",
             promptJa: "以下の案をメリット・コスト・リスクの観点で比較し、推奨案を示してください：",
             promptTr: "Lütfen şu seçenekleri artı, eksi, maliyet ve risk açısından karşılaştırıp bir öneride bulun: ",
+            promptVi: "Hãy so sánh các phương án sau theo ưu nhược điểm, chi phí và rủi ro rồi đề xuất lựa chọn tốt nhất: ",
+            promptKo: "다음 대안들을 장단점, 비용, 리스크 관점에서 비교하고 추천안을 제시해 주세요: ",
+            promptPtBR: "Compare estas opções considerando prós, contras, custo e risco, e recomende a melhor: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "pure_digest", svgKey: "prompt_digest", tintName: "indigo", tint: tintIndigo,
             titleZh: "长文精读提炼", titleZhHant: "長文精讀提煉", titleEn: "Distill Text", titleJa: "長文の要点抽出", titleTr: "Metin Özeti",
+            titleVi: "Tóm tắt chuyên sâu", titleKo: "긴 글 핵심 요약", titlePtBR: "Resumir Texto",
             subZh: "抓核心结论与关键数据", subZhHant: "抓核心結論與關鍵數據", subEn: "Extract key takeaways & figures", subJa: "核心結論と重要データを整理", subTr: "Ana sonuçları ve verileri çıkar",
+            subVi: "Rút ra kết luận chính và số liệu quan trọng", subKo: "핵심 결론과 주요 데이터 추출", subPtBR: "Extraia conclusões e dados principais",
             promptZh: "请帮我精读下面内容，提炼核心结论、关键数据与潜在漏洞：",
             promptZhHant: "請幫我精讀下面內容，提煉核心結論、關鍵數據與潛在漏洞：",
             promptEn: "Please read the following closely and extract key conclusions, data, and blind spots: ",
             promptJa: "以下の内容を精読し、核心結論・主要データ・見落としを抽出してください：",
             promptTr: "Lütfen şu metni dikkatlice inceleyip ana sonuçları, kritik verileri ve olası eksikleri çıkar: ",
+            promptVi: "Hãy đọc kỹ nội dung sau và rút ra kết luận chính, số liệu quan trọng cùng những điểm còn thiếu sót: ",
+            promptKo: "아래 내용을 정독하고 핵심 결론, 주요 수치, 놓치기 쉬운 맹점을 정리해 주세요: ",
+            promptPtBR: "Leia atentamente o texto abaixo e extraia as principais conclusões, dados e pontos cegos: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "pure_research", svgKey: "prompt_research", tintName: "cyan", tint: tintCyan,
             titleZh: "深度专题调研", titleZhHant: "深度專題調研", titleEn: "Topic Deep Dive", titleJa: "テーマ徹底調査", titleTr: "Derin Araştırma",
+            titleVi: "Nghiên cứu sâu", titleKo: "주제 심층 리서치", titlePtBR: "Pesquisa Profunda",
             subZh: "梳理来龙去脉与现状趋势", subZhHant: "梳理來龍去脈與現況趨勢", subEn: "Map background, status & trends", subJa: "背景・現状・今後の動向を整理", subTr: "Arka plan, mevcut durum ve trendler",
+            subVi: "Hệ thống bối cảnh, hiện trạng và xu hướng", subKo: "배경, 현황 및 핵심 트렌드 정리", subPtBR: "Mapeie contexto, cenário atual e tendências",
             promptZh: "请帮我做一次系统的专题调研，梳理背景、现状与关键趋势：",
             promptZhHant: "請幫我做一次系統化的專題調研，梳理背景、現況與關鍵趨勢：",
             promptEn: "Please run a structured deep dive covering background, current state, and key trends on: ",
             promptJa: "次のテーマについて背景・現状・主要トレンドを体系的に調査してください：",
             promptTr: "Lütfen şu konuda arka plan, güncel durum ve temel trendleri kapsayan kapsamlı bir araştırma yap: ",
+            promptVi: "Hãy thực hiện một nghiên cứu chuyên sâu có hệ thống về bối cảnh, hiện trạng và xu hướng chính của: ",
+            promptKo: "다음 주제에 대해 배경, 현황, 핵심 트렌드를 체계적으로 심층 조사해 주세요: ",
+            promptPtBR: "Faça uma pesquisa estruturada cobrindo contexto, estado atual e tendências principais sobre: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "pure_brainstorm", svgKey: "prompt_brainstorm", tintName: "emerald", tint: tintEmerald,
             titleZh: "拆解模糊想法", titleZhHant: "拆解模糊想法", titleEn: "Shape Ideas", titleJa: "アイデア具体化", titleTr: "Fikri Şekillendir",
+            titleVi: "Cụ thể hóa ý tưởng", titleKo: "아이디어 구체화", titlePtBR: "Estruturar Ideias",
             subZh: "把灵感变成可执行清单", subZhHant: "把靈感變成可執行清單", subEn: "Turn sparks into action checklists", subJa: "着想を実行可能な手順へ分解", subTr: "Fikirleri uygulanabilir adımlara böl",
+            subVi: "Biến ý tưởng thành danh sách việc cần làm", subKo: "아이디어를 실행 가능한 체크리스트로", subPtBR: "Transforme ideias em checklists práticas",
             promptZh: "我有一个初步想法，请帮我拆解关键问题并整理成行动清单：",
             promptZhHant: "我有一個初步想法，請幫我拆解關鍵問題並整理成行動清單：",
             promptEn: "I have a rough idea—help me break down the key questions into an actionable checklist: ",
             promptJa: "まだ曖昧なアイデアがあります。論点を分解し実行リストに整理してください：",
             promptTr: "Ham bir fikrim var; temel soruları ayrıştırıp uygulanabilir bir kontrol listesine dönüştürmeme yardım et: ",
+            promptVi: "Tôi có một ý tưởng sơ bộ — hãy giúp tôi phân tích các câu hỏi chính và lập danh sách hành động cụ thể: ",
+            promptKo: "초기 아이디어가 있습니다. 핵심 쟁점을 분해하고 실행 가능한 체크리스트로 정리해 주세요: ",
+            promptPtBR: "Tenho uma ideia inicial — ajude-me a destrinchar os pontos-chave em uma lista prática de ações: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "pure_translate", svgKey: "prompt_translate", tintName: "blue", tint: tintBlue,
             titleZh: "地道翻译润色", titleZhHant: "道地翻譯潤飾", titleEn: "Translate Text", titleJa: "自然な翻訳推敲", titleTr: "Doğal Çeviri",
+            titleVi: "Dịch tự nhiên", titleKo: "자연스러운 번역", titlePtBR: "Traduzir Texto",
             subZh: "保留原意与语境的自然表达", subZhHant: "保留原意與語境的自然表達", subEn: "Idiomatic phrasing with exact nuance", subJa: "ニュアンスを保った自然な表現", subTr: "Anlam ve üslubu koruyan akıcı çeviri",
+            subVi: "Diễn đạt tự nhiên, giữ đúng sắc thái", subKo: "뉘앙스와 어조를 살린 자연스러운 번역", subPtBR: "Tradução idiomática preservando nuances",
             promptZh: "请将下面内容地道地翻译并润色，保持自然专业语气：",
             promptZhHant: "請將下面內容道地翻譯並潤飾，保持自然專業語氣：",
             promptEn: "Please translate and polish the following naturally while preserving nuance and tone: ",
             promptJa: "以下の内容を元の意図と専門的なトーンを保って自然に翻訳・推敲してください：",
             promptTr: "Lütfen şu metni anlam inceliklerini ve profesyonel üslubu koruyarak doğal bir şekilde çevirip düzenle: ",
+            promptVi: "Hãy dịch tự nhiên và trau chuốt nội dung dưới đây, giữ nguyên sắc thái và văn phong chuyên nghiệp: ",
+            promptKo: "아래 내용을 원래 의도와 전문적인 어조를 유지하면서 자연스럽게 번역하고 다듬어 주세요: ",
+            promptPtBR: "Traduza e refine o texto abaixo de forma natural, preservando as nuances e o tom profissional: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "pure_notes", svgKey: "prompt_notes", tintName: "teal", tint: tintTeal,
             titleZh: "零散记录整理", titleZhHant: "零散筆記整理", titleEn: "Organize Notes", titleJa: "メモを構造化", titleTr: "Notları Düzenle",
+            titleVi: "Sắp xếp ghi chú", titleKo: "메모 구조화", titlePtBR: "Organizar Notas",
             subZh: "转成结构化纪要与待办", subZhHant: "轉成結構化紀要與待辦", subEn: "Structure minutes, decisions & TODOs", subJa: "議事録・決定事項・TODO化", subTr: "Kararlar ve yapılacaklar listesine çevir",
+            subVi: "Chuyển thành biên bản, quyết định & TODO", subKo: "회의록, 결정 사항 및 할 일 목록으로 정리", subPtBR: "Transforme em ata, decisões e tarefas",
             promptZh: "请把以下零散记录整理成结构化纪要，列出结论与下一步待办：",
             promptZhHant: "請把以下零散筆記整理成結構化紀要，列出結論與下一步待辦：",
             promptEn: "Please turn these rough notes into structured minutes with decisions and next actions: ",
             promptJa: "以下の断片メモを構造化し、結論と次のアクション一覧にまとめてください：",
             promptTr: "Lütfen şu dağınık notları kararlar ve sonraki adımlarla birlikte düzenli bir özete dönüştür: ",
+            promptVi: "Hãy sắp xếp các ghi chú rời rạc sau thành biên bản có cấu trúc kèm kết luận và việc cần làm tiếp theo: ",
+            promptKo: "아래 흩어진 메모를 결론과 다음 할 일이 정리된 구조화된 회의록으로 만들어 주세요: ",
+            promptPtBR: "Transforme estas anotações soltas em uma ata estruturada com decisões e próximos passos: ",
             requiresDirtyFiles: false
         )
     ]
@@ -269,89 +448,129 @@ enum LaunchpadCatalog {
         PromptSpec(
             id: "ws_git_diff", svgKey: "prompt_git_diff", tintName: "amber", tint: tintAmber,
             titleZh: "审查未提交改动", titleZhHant: "審查未提交變更", titleEn: "Review Diff", titleJa: "未コミット変更確認", titleTr: "Diff İncele",
+            titleVi: "Xem lại Diff", titleKo: "미커밋 변경 검토", titlePtBR: "Revisar Diff",
             subZh: "检查 git diff 风险与优化", subZhHant: "檢查 git diff 風險與最佳化", subEn: "Inspect git diff risks & fixes", subJa: "git diff のリスクと改善確認", subTr: "git diff risklerini ve iyileştirmeleri incele",
+            subVi: "Kiểm tra rủi ro và tối ưu trong git diff", subKo: "git diff 리스크 및 개선점 점검", subPtBR: "Verifique riscos e melhorias no git diff",
             promptZh: "请先检查当前未提交的改动，指出潜在风险并给出优化建议",
             promptZhHant: "請先檢查目前未提交的變更，指出潛在風險並給出最佳化建議",
             promptEn: "Please review the current uncommitted changes, highlight potential risks, and suggest improvements",
             promptJa: "現在の未コミット変更を確認し、潜在リスクと改善案を教えてください",
             promptTr: "Lütfen commit edilmemiş mevcut değişiklikleri incele, olası riskleri belirt ve iyileştirme önerileri sun",
+            promptVi: "Hãy xem xét các thay đổi chưa commit hiện tại, chỉ ra rủi ro tiềm ẩn và đề xuất cải thiện",
+            promptKo: "현재 커밋되지 않은 변경 사항을 검토하고 잠재적 리스크와 개선 방안을 알려주세요",
+            promptPtBR: "Revise as alterações não commitadas atuais, aponte riscos potenciais e sugira melhorias",
             requiresDirtyFiles: true
         ),
         PromptSpec(
             id: "ws_arch", svgKey: "prompt_arch", tintName: "indigo", tint: tintIndigo,
             titleZh: "梳理项目架构", titleZhHant: "梳理專案架構", titleEn: "Map Architecture", titleJa: "構成を把握", titleTr: "Mimariyi Çıkar",
+            titleVi: "Phân tích kiến trúc", titleKo: "프로젝트 구조 파악", titlePtBR: "Mapear Arquitetura",
             subZh: "快速定位核心模块与入口", subZhHant: "快速定位核心模組與入口", subEn: "Find core modules & entry points", subJa: "主要モジュールと入口を整理", subTr: "Temel modülleri ve giriş noktalarını bul",
+            subVi: "Xác định nhanh mô-đun lõi và điểm vào", subKo: "핵심 모듈과 진입점 빠르게 파악", subPtBR: "Identifique módulos centrais e entradas",
             promptZh: "请先梳理这个工作区的整体架构、核心模块分工与关键入口文件",
             promptZhHant: "請先梳理這個工作區的整體架構、核心模組分工與關鍵入口檔案",
             promptEn: "Please map out the overall architecture, core modules, and key entry points of this workspace",
             promptJa: "このワークスペースの全体構造、主要モジュール、エントリポイントを整理してください",
             promptTr: "Lütfen bu çalışma alanının genel mimarisini, temel modüllerini ve ana giriş dosyalarını özetle",
+            promptVi: "Hãy tóm tắt kiến trúc tổng thể, các mô-đun cốt lõi và tệp điểm vào chính của không gian làm việc này",
+            promptKo: "이 워크스페이스의 전체 아키텍처, 핵심 모듈 역할 및 주요 진입점 파일을 정리해 주세요",
+            promptPtBR: "Mapeie a arquitetura geral, os módulos centrais e os principais pontos de entrada deste workspace",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "ws_bug", svgKey: "prompt_bug", tintName: "coral", tint: tintCoral,
             titleZh: "定位排查 Bug", titleZhHant: "定位排查 Bug", titleEn: "Debug Root Cause", titleJa: "バグ原因調査", titleTr: "Hata Ayıkla",
+            titleVi: "Tìm nguyên nhân Bug", titleKo: "버그 원인 추적", titlePtBR: "Depurar Causa Raiz",
             subZh: "结合代码与日志追查根因", subZhHant: "結合程式碼與日誌追查根因", subEn: "Trace root cause from code & logs", subJa: "コードとログから根本原因特定", subTr: "Kod ve günlüklerden kök nedeni bul",
+            subVi: "Truy tìm nguyên nhân gốc từ mã và nhật ký", subKo: "코드와 로그로 근본 원인 추적", subPtBR: "Rastreie a causa raiz em código e logs",
             promptZh: "请帮我排查并定位以下问题的根因，先分析再给修复方案：",
             promptZhHant: "請幫我排查並定位以下問題的根因，先分析再給修復方案：",
             promptEn: "Please investigate and find the root cause of this issue before proposing a fix: ",
             promptJa: "以下の問題の根本原因を分析し、修正案を提示してください：",
             promptTr: "Lütfen çözüm önermeden önce şu sorunun kök nedenini araştırıp analiz et: ",
+            promptVi: "Hãy điều tra và tìm nguyên nhân gốc của sự cố sau trước khi đề xuất bản sửa lỗi: ",
+            promptKo: "수정안을 제안하기 전에 다음 문제의 근본 원인을 먼저 조사하고 분석해 주세요: ",
+            promptPtBR: "Investigue e encontre a causa raiz deste problema antes de propor uma correção: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "ws_refactor", svgKey: "prompt_refactor", tintName: "teal", tint: tintTeal,
             titleZh: "代码优化重构", titleZhHant: "程式碼最佳化重構", titleEn: "Refactor & Polish", titleJa: "最適化・改善", titleTr: "Kodu İyileştir",
+            titleVi: "Tái cấu trúc mã", titleKo: "코드 리팩터링", titlePtBR: "Refatorar Código",
             subZh: "提升可读性、性能与稳定性", subZhHant: "提升可讀性、效能與穩定性", subEn: "Improve clarity, speed & stability", subJa: "可読性・性能・安定性を改善", subTr: "Okunabilirlik, hız ve kararlılığı artır",
+            subVi: "Cải thiện độ rõ ràng, hiệu năng và ổn định", subKo: "가독성, 성능 및 안정성 개선", subPtBR: "Melhore clareza, velocidade e estabilidade",
             promptZh: "请分析当前模块可优化的设计点，给出轻量低侵入的重构方案：",
             promptZhHant: "請分析目前模組可最佳化的設計點，給出輕量低侵入的重構方案：",
             promptEn: "Please identify improvements in the current module and propose a low-impact refactor: ",
             promptJa: "現在のモジュールの改善点を分析し、低侵襲なリファクタ案を提案してください：",
             promptTr: "Lütfen mevcut modüldeki iyileştirme noktalarını belirle ve düşük riskli bir refactor planı öner: ",
+            promptVi: "Hãy phân tích các điểm có thể tối ưu trong mô-đun hiện tại và đề xuất phương án tái cấu trúc ít xâm lấn: ",
+            promptKo: "현재 모듈에서 개선할 설계 포인트를 분석하고 영향이 적은 리팩터링 방안을 제안해 주세요: ",
+            promptPtBR: "Identifique pontos de melhoria no módulo atual e proponha uma refatoração de baixo impacto: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "ws_tests", svgKey: "prompt_tests", tintName: "emerald", tint: tintEmerald,
             titleZh: "补全单元测试", titleZhHant: "補齊單元測試", titleEn: "Add Unit Tests", titleJa: "単体テスト追加", titleTr: "Birim Testi Ekle",
+            titleVi: "Thêm Unit Test", titleKo: "단위 테스트 추가", titlePtBR: "Adicionar Testes",
             subZh: "覆盖核心路径与边界条件", subZhHant: "覆蓋核心路徑與邊界條件", subEn: "Cover core flows & edge cases", subJa: "主要経路と境界ケースを網羅", subTr: "Ana akışları ve uç durumları kapsa",
+            subVi: "Bao phủ luồng chính và trường hợp biên", subKo: "핵심 경로와 경계 조건 커버", subPtBR: "Cubra fluxos principais e casos de borda",
             promptZh: "请为以下模块补充单元测试，重点覆盖异常分支与边界情况：",
             promptZhHant: "請為以下模組補充單元測試，重點覆蓋異常分支與邊界情況：",
             promptEn: "Please add high-value unit tests focusing on edge cases and error paths for: ",
             promptJa: "以下のモジュールに異常系・境界条件を重視した単体テストを追加してください：",
             promptTr: "Lütfen şu modül için özellikle hata yolları ve uç durumları kapsayan birim testleri ekle: ",
+            promptVi: "Hãy bổ sung các bài kiểm thử đơn vị tập trung vào nhánh lỗi và trường hợp biên cho: ",
+            promptKo: "다음 모듈에 예외 분기와 경계 조건을 중심으로 한 단위 테스트를 추가해 주세요: ",
+            promptPtBR: "Adicione testes unitários focando em caminhos de erro e casos de borda para: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "ws_git_log", svgKey: "prompt_git_log", tintName: "cyan", tint: tintCyan,
             titleZh: "速览近期提交", titleZhHant: "速覽近期提交", titleEn: "Recent Commits", titleJa: "直近コミット要約", titleTr: "Son Commit'ler",
+            titleVi: "Commit gần đây", titleKo: "최근 커밋 요약", titlePtBR: "Commits Recentes",
             subZh: "总结最近变更与影响范围", subZhHant: "總結最近變更與影響範圍", subEn: "Recap recent git log & blast radius", subJa: "最近の変更点と影響範囲を把握", subTr: "Son git log ve etki alanını özetle",
+            subVi: "Tóm tắt git log gần đây và phạm vi ảnh hưởng", subKo: "최근 git log와 영향 범위 요약", subPtBR: "Resuma o git log recente e seu impacto",
             promptZh: "请结合最近的 git log 梳理近期核心改动，并评估影响范围：",
             promptZhHant: "請結合最近的 git log 梳理近期核心變更，並評估影響範圍：",
             promptEn: "Please summarize recent key commits from git log and assess their impact area: ",
             promptJa: "最近の git log から主な変更点を要約し、影響範囲を評価してください：",
             promptTr: "Lütfen son git log kayıtlarındaki önemli commit'leri özetle ve etki alanlarını değerlendir: ",
+            promptVi: "Hãy tóm tắt các commit quan trọng gần đây từ git log và đánh giá phạm vi ảnh hưởng: ",
+            promptKo: "최근 git log를 바탕으로 주요 변경 사항을 요약하고 영향 범위를 평가해 주세요: ",
+            promptPtBR: "Resuma os commits mais relevantes do git log recente e avalie a área de impacto: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "ws_security", svgKey: "prompt_security", tintName: "amber", tint: tintAmber,
             titleZh: "安全隐患体检", titleZhHant: "安全隱患體檢", titleEn: "Security Audit", titleJa: "セキュリティ点検", titleTr: "Güvenlik Denetimi",
+            titleVi: "Kiểm tra bảo mật", titleKo: "보안 취약점 점검", titlePtBR: "Auditoria de Segurança",
             subZh: "排查权限、输入与异常兜底", subZhHant: "排查權限、輸入與異常兜底", subEn: "Audit auth, inputs & error handling", subJa: "権限・入力検証・例外処理を確認", subTr: "Yetki, girdi ve hata yönetimini denetle",
+            subVi: "Rà soát quyền, đầu vào và xử lý ngoại lệ", subKo: "권한, 입력 검증 및 예외 처리 점검", subPtBR: "Verifique permissões, entradas e erros",
             promptZh: "请对当前工作区关键链路做一次轻量安全与健壮性检查：",
             promptZhHant: "請對目前工作區關鍵鏈路做一次輕量安全與強健性檢查：",
             promptEn: "Please perform a lightweight security and resilience audit on the critical paths here: ",
             promptJa: "このワークスペースの重要経路について軽量なセキュリティ・堅牢性チェックを行ってください：",
             promptTr: "Lütfen bu çalışma alanındaki kritik akışlar üzerinde hafif bir güvenlik ve dayanıklılık denetimi yap: ",
+            promptVi: "Hãy thực hiện kiểm tra nhanh về bảo mật và độ ổn định trên các luồng quan trọng tại đây: ",
+            promptKo: "이 워크스페이스의 핵심 경로에 대해 가벼운 보안 및 안정성 점검을 수행해 주세요: ",
+            promptPtBR: "Faça uma auditoria leve de segurança e resiliência nos fluxos críticos deste workspace: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
             id: "ws_changelog", svgKey: "prompt_changelog", tintName: "blue", tint: tintBlue,
             titleZh: "生成变更说明", titleZhHant: "產生變更說明", titleEn: "Draft Changelog", titleJa: "変更履歴を作成", titleTr: "Değişiklik Notu",
+            titleVi: "Tạo Changelog", titleKo: "변경 내역 작성", titlePtBR: "Gerar Changelog",
             subZh: "整理发版日志或 PR 描述", subZhHant: "整理發版日誌或 PR 描述", subEn: "Write release notes or PR summary", subJa: "リリースノートや PR 概要を整形", subTr: "Sürüm notu veya PR özeti hazırla",
+            subVi: "Viết ghi chú phát hành hoặc tóm tắt PR", subKo: "릴리스 노트 또는 PR 요약 작성", subPtBR: "Escreva notas de versão ou resumo de PR",
             promptZh: "请基于当前分支近期改动，整理一份简洁清晰的变更说明：",
             promptZhHant: "請基於目前分支近期變更，整理一份簡潔清晰的變更說明：",
             promptEn: "Please draft clear, concise release notes or a PR summary from recent branch changes: ",
             promptJa: "現在のブランチの直近変更から簡潔な変更履歴・PR説明を作成してください：",
             promptTr: "Lütfen mevcut branch'teki son değişikliklere dayanarak net ve özlü bir sürüm notu veya PR özeti hazırla: ",
+            promptVi: "Hãy soạn ghi chú phát hành hoặc tóm tắt PR ngắn gọn, rõ ràng từ các thay đổi gần đây trên nhánh hiện tại: ",
+            promptKo: "현재 브랜치의 최근 변경 사항을 바탕으로 간결한 릴리스 노트 또는 PR 요약을 작성해 주세요: ",
+            promptPtBR: "Redija notas de versão ou um resumo de PR claro e conciso a partir das alterações recentes desta branch: ",
             requiresDirtyFiles: false
         )
     ]
@@ -565,12 +784,24 @@ public struct NewChatLaunchpadView: View {
         self.onOpenWorkflowTemplates = onOpenWorkflowTemplates
     }
 
-    private func t5(_ zh: String, _ zhHant: String, _ en: String, _ ja: String, _ tr: String) -> String {
+    private func t8(
+        _ zh: String,
+        _ zhHant: String,
+        _ en: String,
+        _ ja: String,
+        _ tr: String,
+        _ vi: String,
+        _ ko: String,
+        _ ptBR: String
+    ) -> String {
         switch AppUILanguage.current {
         case .zhHans: return zh
         case .zhHant: return zhHant
         case .ja: return ja
         case .tr: return tr
+        case .vi: return vi
+        case .ko: return ko
+        case .ptBR: return ptBR
         case .en: return en
         }
     }
@@ -617,8 +848,8 @@ public struct NewChatLaunchpadView: View {
     ) -> LaunchCard {
         let option = gatewayByName[spec.name] ?? SlashCommandOption(
             name: spec.name,
-            title: t5(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr),
-            description: t5(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr),
+            title: spec.localizedTitle,
+            description: spec.localizedSubtitle,
             icon: spec.fallbackIcon,
             kind: "system"
         )
@@ -626,14 +857,14 @@ public struct NewChatLaunchpadView: View {
             id: "\(idPrefix)_\(spec.name)",
             svgKey: spec.svgKey,
             tint: spec.tint,
-            title: t5(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr),
-            subtitle: t5(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr),
+            title: spec.localizedTitle,
+            subtitle: spec.localizedSubtitle,
             action: .selectSlash(option),
             shortcutItem: LaunchpadShortcutItem(
                 kind: "slash",
                 ref: spec.name,
-                title: t5(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr),
-                subtitle: t5(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr),
+                title: spec.localizedTitle,
+                subtitle: spec.localizedSubtitle,
                 svgKey: spec.svgKey,
                 tint: spec.tintName
             )
@@ -651,14 +882,14 @@ public struct NewChatLaunchpadView: View {
                 id: "\(idPrefix)_\(opt.name)",
                 svgKey: spec.svgKey,
                 tint: spec.tint,
-                title: t5(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr),
-                subtitle: t5(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr),
+                title: spec.localizedTitle,
+                subtitle: spec.localizedSubtitle,
                 action: .selectSlash(opt),
                 shortcutItem: LaunchpadShortcutItem(
                     kind: "slash",
                     ref: spec.name,
-                    title: t5(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr),
-                    subtitle: t5(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr),
+                    title: spec.localizedTitle,
+                    subtitle: spec.localizedSubtitle,
                     svgKey: spec.svgKey,
                     tint: spec.tintName
                 )
@@ -671,7 +902,7 @@ public struct NewChatLaunchpadView: View {
             svgKey: "slash_skill",
             tint: LaunchpadCatalog.tintTeal,
             title: "/\(opt.name)",
-            subtitle: sub.isEmpty ? t5("高频常用技能指令", "高頻常用技能指令", "Frequently used skill", "よく使うスキルコマンド", "Sık kullanılan Skill") : sub,
+            subtitle: sub.isEmpty ? t8("高频常用技能指令", "高頻常用技能指令", "Frequently used skill", "よく使うスキルコマンド", "Sık kullanılan Skill", "Kỹ năng thường dùng", "자주 쓰는 스킬 명령", "Skill usada com frequência") : sub,
             action: .selectSlash(opt),
             shortcutItem: LaunchpadShortcutItem(
                 kind: kind,
@@ -691,22 +922,22 @@ public struct NewChatLaunchpadView: View {
     ) -> LaunchCard {
         let title: String
         if spec.id == "ws_git_diff" && dirtyCount > 0 {
-            title = t5("审查 \(dirtyCount) 个改动", "審查 \(dirtyCount) 個變更", "Review \(dirtyCount) changes", "変更 \(dirtyCount) 件を確認", "\(dirtyCount) değişikliği incele")
+            title = t8("审查 \(dirtyCount) 个改动", "審查 \(dirtyCount) 個變更", "Review \(dirtyCount) changes", "変更 \(dirtyCount) 件を確認", "\(dirtyCount) değişikliği incele", "Xem \(dirtyCount) thay đổi", "변경 \(dirtyCount)건 검토", "Revisar \(dirtyCount) alterações")
         } else {
-            title = t5(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr)
+            title = spec.localizedTitle
         }
         return LaunchCard(
             id: "\(idPrefix)_\(spec.id)",
             svgKey: spec.svgKey,
             tint: spec.tint,
             title: title,
-            subtitle: t5(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr),
-            action: .fillPrompt(t5(spec.promptZh, spec.promptZhHant, spec.promptEn, spec.promptJa, spec.promptTr)),
+            subtitle: spec.localizedSubtitle,
+            action: .fillPrompt(spec.localizedPrompt),
             shortcutItem: LaunchpadShortcutItem(
                 kind: "prompt",
                 ref: spec.id,
-                title: t5(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr),
-                subtitle: t5(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr),
+                title: spec.localizedTitle,
+                subtitle: spec.localizedSubtitle,
                 svgKey: spec.svgKey,
                 tint: spec.tintName
             )
@@ -729,7 +960,7 @@ public struct NewChatLaunchpadView: View {
                 svgKey: "wf:\(WorkflowTemplateStyle.normalizedIconKey(tpl.icon))",
                 tint: LaunchpadCatalog.workflowTint(tpl.color),
                 title: tpl.title,
-                subtitle: tpl.subtitle.isEmpty ? t5("自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット", "Özel hızlı şablon") : tpl.subtitle,
+                subtitle: tpl.subtitle.isEmpty ? t8("自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット", "Özel hızlı şablon", "Mẫu nhanh tùy chỉnh", "사용자 지정 빠른 템플릿", "Modelo rápido personalizado") : tpl.subtitle,
                 action: .applyWorkflow(tpl.templatePrompt),
                 shortcutItem: item
             )
@@ -753,7 +984,7 @@ public struct NewChatLaunchpadView: View {
                 svgKey: item.svgKey ?? "slash_skill",
                 tint: LaunchpadCatalog.tintColor(item.tint ?? "teal"),
                 title: item.title ?? "/\(lower)",
-                subtitle: (item.subtitle ?? "").isEmpty ? t5("自定义斜杠指令", "自訂斜線指令", "Custom slash command", "カスタムコマンド", "Özel eğik çizgi komutu") : (item.subtitle ?? ""),
+                subtitle: (item.subtitle ?? "").isEmpty ? t8("自定义斜杠指令", "自訂斜線指令", "Custom slash command", "カスタムコマンド", "Özel eğik çizgi komutu", "Lệnh gạch chéo tùy chỉnh", "사용자 지정 슬래시 명령", "Comando slash personalizado") : (item.subtitle ?? ""),
                 action: .selectSlash(fallbackOpt),
                 shortcutItem: item
             )
@@ -962,13 +1193,13 @@ public struct NewChatLaunchpadView: View {
         if shortcutStore.isPinned(kind: item.kind, ref: item.ref) {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             shortcutStore.unpin(kind: item.kind, ref: item.ref)
-            showToast(t5("已从 2×2 移除", "已從 2×2 移除", "Removed from 2×2", "2×2 から削除しました", "2×2'den kaldırıldı"))
+            showToast(t8("已从 2×2 移除", "已從 2×2 移除", "Removed from 2×2", "2×2 から削除しました", "2×2'den kaldırıldı", "Đã xóa khỏi 2×2", "2×2에서 제거됨", "Removido de 2×2"))
             return
         }
         switch shortcutStore.pin(item) {
         case .added(let count):
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            showToast(t5("已固定到新建页 2×2 (\(count)/4)", "已釘選至新增頁 2×2 (\(count)/4)", "Pinned to 2×2 (\(count)/4)", "2×2 に固定しました (\(count)/4)", "2×2'ye sabitlendi (\(count)/4)"))
+            showToast(t8("已固定到新建页 2×2 (\(count)/4)", "已釘選至新增頁 2×2 (\(count)/4)", "Pinned to 2×2 (\(count)/4)", "2×2 に固定しました (\(count)/4)", "2×2'ye sabitlendi (\(count)/4)", "Đã ghim vào 2×2 (\(count)/4)", "2×2에 고정됨 (\(count)/4)", "Fixado em 2×2 (\(count)/4)"))
         case .alreadyPinned:
             break
         case .full:
@@ -994,7 +1225,7 @@ public struct NewChatLaunchpadView: View {
     private var focusQuickLaunchSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center) {
-                Text(t5("快捷起手", "快捷起手", "Quick Start", "クイック起動", "Hızlı Başlat"))
+                Text(t8("快捷起手", "快捷起手", "Quick Start", "クイック起動", "Hızlı Başlat", "Bắt đầu nhanh", "빠른 시작", "Início Rápido"))
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundColor(.secondary)
                     .padding(.leading, 2)
@@ -1007,7 +1238,7 @@ public struct NewChatLaunchpadView: View {
                         onDismissKeyboard()
                     } label: {
                         HStack(spacing: 4) {
-                            Text(t5("探索与配置", "探索與設定", "Explore & Edit", "探索と設定", "Keşfet ve Düzenle"))
+                            Text(t8("探索与配置", "探索與設定", "Explore & Edit", "探索と設定", "Keşfet ve Düzenle", "Khám phá & Sửa", "탐색 및 설정", "Explorar e Editar"))
                                 .font(.system(size: 12.5, weight: .medium))
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 10, weight: .semibold))
@@ -1057,12 +1288,12 @@ public struct NewChatLaunchpadView: View {
                                 .foregroundColor(.indigo)
                         }
                         VStack(alignment: .leading, spacing: 1.5) {
-                            Text(t5("自定义 2×2 快捷指令", "自訂 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定", "2×2 Kısayolları Özelleştir"))
+                            Text(t8("自定义 2×2 快捷指令", "自訂 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定", "2×2 Kısayolları Özelleştir", "Tùy chỉnh lối tắt 2×2", "2×2 단축키 설정", "Personalizar Atalhos 2×2"))
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(.primary)
                             Text(shortcutStore.customized
-                                 ? t5("已固定 \(shortcutStore.items.count)/4 项 · 长按下方卡片亦可一键添加", "已釘選 \(shortcutStore.items.count)/4 項 · 長按下方卡片亦可一鍵加入", "\(shortcutStore.items.count)/4 pinned · Long-press cards below to pin", "\(shortcutStore.items.count)/4 固定済み · 下のカードを長押しで追加", "\(shortcutStore.items.count)/4 sabitli · Kartlara basılı tutup sabitleyin")
-                                 : t5("当前为随机推荐 · 长按下方卡片可一键固定", "目前為隨機推薦 · 長按下方卡片可一鍵釘選", "Random discovery · Long-press any card below to pin", "ランダム表示中 · カード長押しで固定可能", "Rastgele öneri · Sabitlemek için karta basılı tutun"))
+                                 ? t8("已固定 \(shortcutStore.items.count)/4 项 · 长按下方卡片亦可一键添加", "已釘選 \(shortcutStore.items.count)/4 項 · 長按下方卡片亦可一鍵加入", "\(shortcutStore.items.count)/4 pinned · Long-press cards below to pin", "\(shortcutStore.items.count)/4 固定済み · 下のカードを長押しで追加", "\(shortcutStore.items.count)/4 sabitli · Kartlara basılı tutup sabitleyin", "Đã ghim \(shortcutStore.items.count)/4 · Nhấn giữ thẻ bên dưới để ghim", "\(shortcutStore.items.count)/4 고정됨 · 아래 카드를 길게 눌러 고정", "\(shortcutStore.items.count)/4 fixados · Segure os cartões abaixo para fixar")
+                                 : t8("当前为随机推荐 · 长按下方卡片可一键固定", "目前為隨機推薦 · 長按下方卡片可一鍵釘選", "Random discovery · Long-press any card below to pin", "ランダム表示中 · カード長押しで固定可能", "Rastgele öneri · Sabitlemek için karta basılı tutun", "Gợi ý ngẫu nhiên · Nhấn giữ thẻ bên dưới để ghim", "랜덤 추천 중 · 카드를 길게 눌러 고정", "Sugestão aleatória · Segure um cartão abaixo para fixar"))
                                 .font(.system(size: 11))
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
@@ -1093,7 +1324,7 @@ public struct NewChatLaunchpadView: View {
             // 2. 上半 2×2（4 张）：斜杠指令用法探索 + 换一批
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center) {
-                    Text(t5("探索斜杠指令", "探索斜線指令", "Discover Slash Commands", "スラッシュコマンド探索", "Slash Komutlarını Keşfet"))
+                    Text(t8("探索斜杠指令", "探索斜線指令", "Discover Slash Commands", "スラッシュコマンド探索", "Slash Komutlarını Keşfet", "Khám phá lệnh gạch chéo", "슬래시 명령 탐색", "Explorar Comandos Slash"))
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(.secondary)
                         .padding(.leading, 2)
@@ -1106,7 +1337,7 @@ public struct NewChatLaunchpadView: View {
                     } label: {
                         HStack(spacing: 4) {
                             LaunchpadSVGIconView(iconKey: "shuffle_refresh", tint: .secondary, size: 12.5)
-                            Text(t5("换一批", "換一批", "Shuffle", "入れ替え", "Karıştır"))
+                            Text(t8("换一批", "換一批", "Shuffle", "入れ替え", "Karıştır", "Đổi mới", "새로 섞기", "Misturar"))
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundColor(.secondary)
                         }
@@ -1133,8 +1364,8 @@ public struct NewChatLaunchpadView: View {
             // 3. 下半 2×2（4 张）：任务表达提示词池（纯对话 vs 代码工作区自动切换）
             VStack(alignment: .leading, spacing: 10) {
                 Text(viewModel.isPureChat
-                     ? t5("纯对话任务表达", "純對話任務表達", "Chat Prompt Ideas", "チャット向けプロンプト例", "Sohbet Prompt Fikirleri")
-                     : t5("代码工作区任务表达", "程式碼工作區任務表達", "Workspace Prompt Ideas", "開発ワークスペース向け例", "Çalışma Alanı Prompt Fikirleri"))
+                     ? t8("纯对话任务表达", "純對話任務表達", "Chat Prompt Ideas", "チャット向けプロンプト例", "Sohbet Prompt Fikirleri", "Gợi ý Prompt trò chuyện", "채팅 프롬프트 예시", "Ideias de Prompt para Chat")
+                     : t8("代码工作区任务表达", "程式碼工作區任務表達", "Workspace Prompt Ideas", "開発ワークスペース向け例", "Çalışma Alanı Prompt Fikirleri", "Gợi ý Prompt không gian mã", "워크스페이스 프롬프트 예시", "Ideias de Prompt para Workspace"))
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundColor(.secondary)
                     .padding(.leading, 2)
@@ -1164,7 +1395,7 @@ public struct NewChatLaunchpadView: View {
             HStack(spacing: 4) {
                 Image(systemName: wideScreenExploreMode ? "bolt.fill" : "safari")
                     .font(.system(size: 11, weight: .semibold))
-                Text(wideScreenExploreMode ? t5("快捷 2×2", "快捷 2×2", "Quick 2×2", "2×2", "Hızlı 2×2") : t5("探索与配置", "探索與設定", "Explore", "探索", "Keşfet"))
+                Text(wideScreenExploreMode ? t8("快捷 2×2", "快捷 2×2", "Quick 2×2", "2×2", "Hızlı 2×2", "Nhanh 2×2", "빠른 2×2", "Rápido 2×2") : t8("探索与配置", "探索與設定", "Explore", "探索", "Keşfet", "Khám phá", "탐색", "Explorar"))
                     .font(.system(size: 12, weight: .semibold))
             }
             .foregroundColor(.indigo)
@@ -1182,7 +1413,7 @@ public struct NewChatLaunchpadView: View {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
                     .font(.system(size: 13))
                     .foregroundColor(.indigo)
-                Text(t5("纯对话模式 · 不关联代码工作区", "純對話模式 · 不關聯程式碼工作區", "Pure chat · No workspace linked", "チャット専用 · ワークスペース未連携", "Serbest sohbet · Çalışma alanı bağlı değil"))
+                Text(t8("纯对话模式 · 不关联代码工作区", "純對話模式 · 不關聯程式碼工作區", "Pure chat · No workspace linked", "チャット専用 · ワークスペース未連携", "Serbest sohbet · Çalışma alanı bağlı değil", "Trò chuyện thuần · Không gắn dự án", "일반 채팅 · 워크스페이스 미연결", "Chat livre · Sem workspace vinculado"))
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
@@ -1193,7 +1424,7 @@ public struct NewChatLaunchpadView: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         onSwitchWorkspace()
                     } label: {
-                        Text(t5("选工作区", "選工作區", "Workspace", "選択", "Alan Seç"))
+                        Text(t8("选工作区", "選工作區", "Workspace", "選択", "Alan Seç", "Chọn dự án", "워크스페이스", "Workspace"))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.indigo)
                             .padding(.horizontal, 6)
@@ -1229,7 +1460,7 @@ public struct NewChatLaunchpadView: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         onTapDirtyFiles()
                     } label: {
-                        Text(t5("\(viewModel.uncommittedFileCount) 改动", "\(viewModel.uncommittedFileCount) 變更", "\(viewModel.uncommittedFileCount) dirty", "\(viewModel.uncommittedFileCount) 変更", "\(viewModel.uncommittedFileCount) değişiklik"))
+                        Text(t8("\(viewModel.uncommittedFileCount) 改动", "\(viewModel.uncommittedFileCount) 變更", "\(viewModel.uncommittedFileCount) dirty", "\(viewModel.uncommittedFileCount) 変更", "\(viewModel.uncommittedFileCount) değişiklik", "\(viewModel.uncommittedFileCount) thay đổi", "\(viewModel.uncommittedFileCount) 변경", "\(viewModel.uncommittedFileCount) alter."))
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(LaunchpadCatalog.tintAmber)
                             .padding(.horizontal, 6)
@@ -1240,7 +1471,7 @@ public struct NewChatLaunchpadView: View {
                     }
                     .buttonStyle(.plain)
                 } else if viewModel.gitBranch != nil {
-                    Text(t5("干净", "乾淨", "Clean", "クリーン", "Temiz"))
+                    Text(t8("干净", "乾淨", "Clean", "クリーン", "Temiz", "Sạch", "깨끗함", "Limpo"))
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: true, vertical: false)
@@ -1253,7 +1484,7 @@ public struct NewChatLaunchpadView: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         onSwitchWorkspace()
                     } label: {
-                        Text(t5("切换", "切換", "Switch", "切替", "Değiştir"))
+                        Text(t8("切换", "切換", "Switch", "切替", "Değiştir", "Đổi", "전환", "Trocar"))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.indigo)
                             .padding(.horizontal, 6)
@@ -1328,15 +1559,15 @@ public struct NewChatLaunchpadView: View {
                 } label: {
                     Label(
                         isPinnedInCustom
-                            ? t5("从 2×2 快捷指令移除", "從 2×2 快捷指令移除", "Remove from 2×2 Shortcuts", "2×2 から削除", "2×2 Kısayollarından Kaldır")
-                            : t5("固定到新建页 2×2 快捷指令", "釘選至新增頁 2×2 快捷指令", "Pin to 2×2 Quick Launch", "2×2 ショートカットに固定", "2×2 Hızlı Başlat'a Sabitle"),
+                            ? t8("从 2×2 快捷指令移除", "從 2×2 快捷指令移除", "Remove from 2×2 Shortcuts", "2×2 から削除", "2×2 Kısayollarından Kaldır", "Xóa khỏi lối tắt 2×2", "2×2 단축키에서 제거", "Remover dos Atalhos 2×2")
+                            : t8("固定到新建页 2×2 快捷指令", "釘選至新增頁 2×2 快捷指令", "Pin to 2×2 Quick Launch", "2×2 ショートカットに固定", "2×2 Hızlı Başlat'a Sabitle", "Ghim vào Khởi chạy nhanh 2×2", "2×2 빠른 실행에 고정", "Fixar no Início Rápido 2×2"),
                         systemImage: isPinnedInCustom ? "pin.slash" : "pin"
                     )
                 }
                 Button {
                     triggerCard(card)
                 } label: {
-                    Label(t5("立即试用", "立即試用", "Try Now", "今すぐ試す", "Şimdi Dene"), systemImage: "arrow.up.right.circle")
+                    Label(t8("立即试用", "立即試用", "Try Now", "今すぐ試す", "Şimdi Dene", "Thử ngay", "지금 사용해 보기", "Testar Agora"), systemImage: "arrow.up.right.circle")
                 }
             }
         } else {

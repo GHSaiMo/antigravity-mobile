@@ -166,9 +166,9 @@ func estimateSingleStepContribution(stepIdx int, s TrajectoryStep, lang string) 
 		tok := estimateTextTokens(text)
 		mediaTok := int64(len(s.UserInput.Images)+len(s.UserInput.Media)) * 1024
 		if mediaTok > tok {
-			return "system_attachments", "attachment", summarizeConsumerLabel(i18n.T5For(lang, "附件输入", "附件輸入", "Attachment", "添付ファイル", "Ek"), text), tok + mediaTok
+			return "system_attachments", "attachment", summarizeConsumerLabel(i18n.T8For(lang, "附件输入", "附件輸入", "Attachment", "添付ファイル", "Ek", "Tệp đính kèm", "첨부 파일", "Anexo"), text), tok + mediaTok
 		}
-		return "conversation", "user", summarizeConsumerLabel(i18n.T5For(lang, "用户消息", "使用者訊息", "User Message", "ユーザーメッセージ", "Kullanıcı Mesajı"), text), tok + mediaTok
+		return "conversation", "user", summarizeConsumerLabel(i18n.T8For(lang, "用户消息", "使用者訊息", "User Message", "ユーザーメッセージ", "Kullanıcı Mesajı", "Tin nhắn người dùng", "사용자 메시지", "Mensagem do usuário"), text), tok + mediaTok
 	}
 
 	if s.PlannerResponse != nil {
@@ -179,9 +179,9 @@ func estimateSingleStepContribution(stepIdx int, s TrajectoryStep, lang string) 
 		thinkTok := estimateTextTokens(thinkText)
 		respTok := estimateTextTokens(s.PlannerResponse.Response)
 		if thinkTok > respTok {
-			return "thinking", "thinking", summarizeConsumerLabel(i18n.T5For(lang, "深度思考", "深度思考", "Thinking", "思考プロセス", "Düşünme"), thinkText), thinkTok
+			return "thinking", "thinking", summarizeConsumerLabel(i18n.T8For(lang, "深度思考", "深度思考", "Thinking", "思考プロセス", "Düşünme", "Suy luận", "사고 과정", "Raciocínio"), thinkText), thinkTok
 		}
-		return "conversation", "agent", summarizeConsumerLabel(i18n.T5For(lang, "助手回复", "助手回覆", "Assistant Reply", "アシスタント応答", "Asistan Yanıtı"), s.PlannerResponse.Response), respTok
+		return "conversation", "agent", summarizeConsumerLabel(i18n.T8For(lang, "助手回复", "助手回覆", "Assistant Reply", "アシスタント応答", "Asistan Yanıtı", "Phản hồi trợ lý", "어시스턴트 응답", "Resposta do assistente"), s.PlannerResponse.Response), respTok
 	}
 
 	if s.RunCommand != nil {
@@ -213,16 +213,16 @@ func estimateSingleStepContribution(stepIdx int, s TrajectoryStep, lang string) 
 		if cmd == "" {
 			cmd = strings.TrimSpace(s.Metadata.ToolSummary)
 		}
-		return "tools", "tool", summarizeConsumerLabel(i18n.T5For(lang, "终端命令", "終端機指令", "Terminal", "ターミナル", "Terminal"), cmd), tok
+		return "tools", "tool", summarizeConsumerLabel(i18n.T8For(lang, "终端命令", "終端機指令", "Terminal", "ターミナル", "Terminal", "Terminal", "터미널", "Terminal"), cmd), tok
 	}
 
 	if s.CaptureBrowserScreenshot != nil {
-		return "system_attachments", "attachment", summarizeConsumerLabel(i18n.T5For(lang, "网页截图", "網頁截圖", "Web Screenshot", "スクリーンショット", "Web Ekran Görüntüsü"), s.CaptureBrowserScreenshot.PageTitle), 1200
+		return "system_attachments", "attachment", summarizeConsumerLabel(i18n.T8For(lang, "网页截图", "網頁截圖", "Web Screenshot", "スクリーンショット", "Web Ekran Görüntüsü", "Ảnh chụp web", "웹 스크린샷", "Captura da web"), s.CaptureBrowserScreenshot.PageTitle), 1200
 	}
 
 	if s.SystemMessage != nil || s.Checkpoint != nil || s.Type == "CORTEX_STEP_TYPE_CHECKPOINT" {
 		tok := estimateCheckpointSummaryTokens(s)
-		return "system_attachments", "attachment", summarizeConsumerLabel(i18n.T5For(lang, "系统上下文", "系統上下文", "System Context", "システムコンテキスト", "Sistem Bağlamı"), s.Content), tok
+		return "system_attachments", "attachment", summarizeConsumerLabel(i18n.T8For(lang, "系统上下文", "系統上下文", "System Context", "システムコンテキスト", "Sistem Bağlamı", "Ngữ cảnh hệ thống", "시스템 컨텍스트", "Contexto do sistema"), s.Content), tok
 	}
 
 	// Generic tool calls (view_file, grep_search, code_action, mcp, etc.)
@@ -414,7 +414,7 @@ func applyTrajectoryContextEnrichmentForLang(base *ContextMeterItem, steps []Tra
 						StepIndex: i,
 						MessageID: resolveStepMessageID(i, messages),
 						Kind:      "thinking",
-						Label:     summarizeConsumerLabel(i18n.T5For(resolvedLang, "深度思考", "深度思考", "Thinking", "思考プロセス", "Düşünme"), thinkText),
+						Label:     summarizeConsumerLabel(i18n.T8For(resolvedLang, "深度思考", "深度思考", "Thinking", "思考プロセス", "Düşünme", "Suy luận", "사고 과정", "Raciocínio"), thinkText),
 						Tokens:    thinkTok,
 					})
 				}
@@ -427,7 +427,7 @@ func applyTrajectoryContextEnrichmentForLang(base *ContextMeterItem, steps []Tra
 						StepIndex: i,
 						MessageID: resolveStepMessageID(i, messages),
 						Kind:      "agent",
-						Label:     summarizeConsumerLabel(i18n.T5For(resolvedLang, "助手回复", "助手回覆", "Assistant Reply", "アシスタント応答", "Asistan Yanıtı"), s.PlannerResponse.Response),
+						Label:     summarizeConsumerLabel(i18n.T8For(resolvedLang, "助手回复", "助手回覆", "Assistant Reply", "アシスタント応答", "Asistan Yanıtı", "Phản hồi trợ lý", "어시스턴트 응답", "Resposta do assistente"), s.PlannerResponse.Response),
 						Tokens:    respTok,
 					})
 				}

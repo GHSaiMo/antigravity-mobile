@@ -491,7 +491,7 @@ public enum ElapsedTimerFormatter {
             if h > 0 { return "\(h)時間\(m)分\(s)秒" }
             if m > 0 { return "\(m)分\(s)秒" }
             return "\(s)秒"
-        case .en:
+        case .en, .ptBR:
             if h > 0 { return "\(h)h \(m)m \(s)s" }
             if m > 0 { return "\(m)m \(s)s" }
             return "\(s)s"
@@ -499,6 +499,14 @@ public enum ElapsedTimerFormatter {
             if h > 0 { return "\(h)sa \(m)dk \(s)sn" }
             if m > 0 { return "\(m)dk \(s)sn" }
             return "\(s)sn"
+        case .vi:
+            if h > 0 { return "\(h)g \(m)p \(s)s" }
+            if m > 0 { return "\(m)p \(s)s" }
+            return "\(s)s"
+        case .ko:
+            if h > 0 { return "\(h)시간 \(m)분 \(s)초" }
+            if m > 0 { return "\(m)분 \(s)초" }
+            return "\(s)초"
         }
     }
 }

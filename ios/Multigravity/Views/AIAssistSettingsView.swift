@@ -18,6 +18,12 @@ struct AIAssistSettingsView: View {
             return "スマート翻訳"
         case .turkish:
             return "Akıllı Çeviri"
+        case .vietnamese:
+            return "Dịch thông minh"
+        case .korean:
+            return "스마트 번역"
+        case .brazilianPortuguese:
+            return "Tradução Inteligente"
         default:
             return "Smart Translation"
         }
@@ -33,6 +39,12 @@ struct AIAssistSettingsView: View {
             return "会話タイトルの翻訳"
         case .turkish:
             return "Sohbet Başlığı Çevirisi"
+        case .vietnamese:
+            return "Dịch tiêu đề hội thoại"
+        case .korean:
+            return "대화 제목 번역"
+        case .brazilianPortuguese:
+            return "Tradução de Títulos"
         default:
             return "Conversation Title Translation"
         }
@@ -48,6 +60,12 @@ struct AIAssistSettingsView: View {
             return "新しい会話の英語タイトルを日本語に自動翻訳して上書き"
         case .turkish:
             return "Yeni sohbetlerin İngilizce başlıklarını otomatik olarak Türkçeye çevirip günceller"
+        case .vietnamese:
+            return "Tự động dịch tiêu đề tiếng Anh của hội thoại mới sang tiếng Việt và cập nhật"
+        case .korean:
+            return "새 대화의 영어 제목을 한국어로 자동 번역하여 덮어씁니다"
+        case .brazilianPortuguese:
+            return "Traduz automaticamente títulos em inglês de novas conversas para português do Brasil"
         default:
             return "Auto-translate new English titles into \(devLang.englishDisplayName)"
         }
@@ -63,6 +81,12 @@ struct AIAssistSettingsView: View {
             return "アウトライン見出しの翻訳"
         case .turkish:
             return "Anahat Başlık Çevirisi"
+        case .vietnamese:
+            return "Dịch mục lục chương"
+        case .korean:
+            return "목차 제목 번역"
+        case .brazilianPortuguese:
+            return "Tradução do Sumário"
         default:
             return "Outline Chapter Translation"
         }
@@ -78,6 +102,12 @@ struct AIAssistSettingsView: View {
             return "会話アウトラインを開いた時に英語の見出しを日本語に翻訳"
         case .turkish:
             return "Sohbet anahattı açıldığında İngilizce bölüm başlıklarını Türkçeye çevirir"
+        case .vietnamese:
+            return "Dịch tiêu đề chương tiếng Anh sang tiếng Việt khi mở mục lục hội thoại"
+        case .korean:
+            return "대화 목차를 열 때 영어 섹션 제목을 한국어로 번역합니다"
+        case .brazilianPortuguese:
+            return "Traduz os títulos dos capítulos em inglês para português ao abrir o sumário"
         default:
             return "Translate English chapter titles into \(devLang.englishDisplayName) when opening the outline"
         }
@@ -93,6 +123,12 @@ struct AIAssistSettingsView: View {
             return "リアルタイム状況の翻訳"
         case .turkish:
             return "Canlı Durum Çevirisi"
+        case .vietnamese:
+            return "Dịch trạng thái trực tiếp"
+        case .korean:
+            return "실시간 상태 번역"
+        case .brazilianPortuguese:
+            return "Tradução de Status ao Vivo"
         default:
             return "Live Status Translation"
         }
@@ -108,6 +144,12 @@ struct AIAssistSettingsView: View {
             return "実行中の英語ステータスとステップ一覧を日本語に翻訳（Dynamic Island 含む）"
         case .turkish:
             return "Çalışan durum özetini ve adım listesini Türkçeye çevirir (Dynamic Island dahil)"
+        case .vietnamese:
+            return "Dịch tóm tắt trạng thái và danh sách bước đang chạy sang tiếng Việt (gồm Dynamic Island)"
+        case .korean:
+            return "실행 중인 상태 요약과 단계 목록을 한국어로 번역합니다 (Dynamic Island 포함)"
+        case .brazilianPortuguese:
+            return "Traduz o status ao vivo e a lista de etapas para português (incl. Dynamic Island)"
         default:
             return "Translate live working status and step checklists into \(devLang.englishDisplayName) (incl. Live Activity)"
         }
@@ -123,6 +165,12 @@ struct AIAssistSettingsView: View {
             return "実行ステップの翻訳"
         case .turkish:
             return "Çalışma Adımı Çevirisi"
+        case .vietnamese:
+            return "Dịch chi tiết bước thực thi"
+        case .korean:
+            return "실행 단계 번역"
+        case .brazilianPortuguese:
+            return "Tradução das Etapas"
         default:
             return "Execution Step Translation"
         }
@@ -138,6 +186,12 @@ struct AIAssistSettingsView: View {
             return "実行ステップや思考プロセスを展開した時に英語内容を日本語に翻訳"
         case .turkish:
             return "Adımları ve düşünme sürecini genişletirken İngilizce detayları Türkçeye çevirir"
+        case .vietnamese:
+            return "Dịch chi tiết tiếng Anh sang tiếng Việt khi mở rộng các bước và quá trình suy luận"
+        case .korean:
+            return "실행 단계와 사고 과정을 펼칠 때 영어 세부 내용을 한국어로 번역합니다"
+        case .brazilianPortuguese:
+            return "Traduz os detalhes em inglês para português ao expandir etapas e pensamentos"
         default:
             return "Translate English details into \(devLang.englishDisplayName) when expanding steps and thoughts"
         }
@@ -153,6 +207,12 @@ struct AIAssistSettingsView: View {
             return "スウォーム画面の翻訳"
         case .turkish:
             return "Swarm Arayüzü Çevirisi"
+        case .vietnamese:
+            return "Dịch bảng Swarm"
+        case .korean:
+            return "Swarm 보드 번역"
+        case .brazilianPortuguese:
+            return "Tradução do Painel Swarm"
         default:
             return "Swarm Board Translation"
         }
@@ -168,6 +228,12 @@ struct AIAssistSettingsView: View {
             return "スウォームボードの英語タイトル・目標・スレッド・状況・ボード投稿を日本語に翻訳"
         case .turkish:
             return "Swarm panosundaki İngilizce başlıkları, hedefleri, akışları, durumları ve pano mesajlarını Türkçeye çevirir"
+        case .vietnamese:
+            return "Dịch tiêu đề, mục tiêu, luồng công việc, trạng thái và tin nhắn bảng Swarm sang tiếng Việt"
+        case .korean:
+            return "Swarm 보드의 영어 제목, 목표, 스레드, 상태 및 보드 메시지를 한국어로 번역합니다"
+        case .brazilianPortuguese:
+            return "Traduz títulos, metas, fluxos, status e mensagens do painel Swarm para português"
         default:
             return "Translate English swarm titles, goals, threads, statuses, and board posts into \(devLang.englishDisplayName)"
         }
@@ -183,6 +249,12 @@ struct AIAssistSettingsView: View {
             return "会話タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。その他の翻訳は表示のみで、元の記録は保持されます。"
         case .turkish:
             return "Başlık çevirisi yalnızca açıldıktan sonraki yeni sohbetleri günceller, mevcut sohbetlere dokunmaz. Diğer çeviriler yalnızca bu cihazda ve Dynamic Island'da gösterilir, masaüstü kayıtlarını değiştirmez."
+        case .vietnamese:
+            return "Dịch tiêu đề chỉ cập nhật các hội thoại mới sau khi bật và không sửa hội thoại cũ. Các bản dịch khác chỉ hiển thị trên thiết bị này và Dynamic Island, không thay đổi dữ liệu gốc trên máy tính."
+        case .korean:
+            return "제목 번역은 활성화 이후 새로 생성되는 대화에만 적용되며 기존 대화는 변경하지 않습니다. 나머지 번역은 이 기기와 Dynamic Island 표시용이며 데스크톱 원본 기록을 수정하지 않습니다."
+        case .brazilianPortuguese:
+            return "A tradução de títulos atualiza apenas novas conversas sem alterar as existentes. As demais traduções são apenas para exibição neste dispositivo e na Dynamic Island, preservando os registros do desktop."
         default:
             return "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only."
         }

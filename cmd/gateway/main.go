@@ -328,12 +328,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		"アクティブな Antigravity セッション実行中のみホストのスリープを防止（既定: true、MGY_PREVENT_SLEEP=0 で無効化）",
 		"Yalnızca aktif Antigravity oturumları çalışırken bilgisayarın uyku moduna geçmesini engelle (varsayılan: true, kapatmak için MGY_PREVENT_SLEEP=0)",
 	))
-	langFlag := fs.String("lang", "", i18n.T5(
-		"界面与终端语言 (zh/zh-Hant/en/ja/tr，默认自适应系统)",
-		"介面與終端機語言 (zh/zh-Hant/en/ja/tr，預設自動偵測系統)",
-		"Interface and terminal language (zh/zh-Hant/en/ja/tr, defaults to system locale)",
-		"表示およびターミナル言語 (zh/zh-Hant/en/ja/tr、既定はシステムロケール自動検出)",
-		"Arayüz ve terminal dili (zh/zh-Hant/en/ja/tr, varsayılan olarak sistem dilini kullanır)",
+	langFlag := fs.String("lang", "", i18n.T8(
+		"界面与终端语言 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR，默认自适应系统)",
+		"介面與終端機語言 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR，預設自動偵測系統)",
+		"Interface and terminal language (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR, defaults to system locale)",
+		"表示およびターミナル言語 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR、既定はシステムロケール自動検出)",
+		"Arayüz ve terminal dili (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR, varsayılan olarak sistem dilini kullanır)",
+		"Ngôn ngữ giao diện và terminal (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR, mặc định theo hệ thống)",
+		"인터페이스 및 터미널 언어 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR, 기본값: 시스템 로케일)",
+		"Idioma da interface e do terminal (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR, padrão: idioma do sistema)",
 	))
 	logFileFlag := fs.String("log-file", firstNonEmptyEnv("MULTIGRAVITY_LOG_FILE", "MGY_LOG_FILE"), i18n.T5(
 		"将运行日志追加写入指定文件（自动按 10MB 轮转，适合后台服务模式）",
@@ -2392,7 +2395,7 @@ func runHelpCmd() {
   -ddns <域名/IP>         公网 DDNS 域名或固定 IP 地址
   -trust-lan=<true|false> 是否信任局域网免配对访问 (默认: false, 环境变量: MULTIGRAVITY_TRUST_LAN)
   -prevent-sleep=<bool>   仅在活跃任务期阻止宿主机空闲休眠 (默认: true, 环境变量: MGY_PREVENT_SLEEP)
-  -lang <zh|zh-Hant|en|ja|tr> 界面与终端语言 (默认: 自适应系统语言, 环境变量: MGY_LANG)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR> 界面与终端语言 (默认: 自适应系统语言, 环境变量: MGY_LANG)
   -log-file <文件路径>    追加写入运行日志并自动按 10MB 轮转 (环境变量: MULTIGRAVITY_LOG_FILE)
   -cli                    自动托管启动 Antigravity CLI (agy --csrf_token=<随机UUID> remote-control serve, 环境变量: MGY_AUTO_START_CLI=1)
 `, Version)
@@ -2429,7 +2432,7 @@ func runHelpCmd() {
   -ddns <網域/IP>             公網 DDNS 網域或固定 IP 位址
   -trust-lan=<true|false>     是否信任區域網路免配對存取 (預設: false, 環境變數: MULTIGRAVITY_TRUST_LAN)
   -prevent-sleep=<bool>       僅在活躍任務期間防止主機閒置休眠 (預設: true, 環境變數: MGY_PREVENT_SLEEP)
-  -lang <zh|zh-Hant|en|ja|tr> 介面與終端機語言 (預設: 自動偵測系統語言, 環境變數: MGY_LANG)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR> 介面與終端機語言 (預設: 自動偵測系統語言, 環境變數: MGY_LANG)
   -log-file <檔案路徑>        附加寫入執行日誌並自動按 10MB 輪替 (環境變數: MULTIGRAVITY_LOG_FILE)
   -cli                        自動託管啟動 Antigravity CLI (agy --csrf_token=<隨機UUID> remote-control serve, 環境變數: MGY_AUTO_START_CLI=1)
 `, Version)
@@ -2466,7 +2469,7 @@ func runHelpCmd() {
   -ddns <ドメイン/IP>         公開 DDNS ドメインまたは固定 IP
   -trust-lan=<true|false>     LAN アクセスをペアリング不要で信頼 (既定: false, 環境変数: MULTIGRAVITY_TRUST_LAN)
   -prevent-sleep=<bool>       タスク実行中のみホストのスリープを防止 (既定: true, 環境変数: MGY_PREVENT_SLEEP)
-  -lang <zh|zh-Hant|en|ja|tr> 表示およびターミナル言語 (既定: システムロケール自動検出, 環境変数: MGY_LANG)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR> 表示およびターミナル言語 (既定: システムロケール自動検出, 環境変数: MGY_LANG)
   -log-file <ファイルパス>    実行ログを追記出力し 10MB ごとに自動ローテーション (環境変数: MULTIGRAVITY_LOG_FILE)
   -cli                        Antigravity CLI (agy --csrf_token=<ランダムUUID> remote-control serve) を自動起動・管理 (環境変数: MGY_AUTO_START_CLI=1)
 `, Version)
@@ -2503,7 +2506,7 @@ Gateway Başlatma Bayrakları (mgy veya mgy run için):
   -ddns <alan-adı/IP>         Genel DDNS alan adı veya sabit IP adresi
   -trust-lan=<true|false>     Eşleştirme kodu olmadan yerel ağ erişimine güven (varsayılan: false, ortam: MULTIGRAVITY_TRUST_LAN)
   -prevent-sleep=<bool>       Yalnızca görevler çalışırken bilgisayarın uyku moduna geçmesini engelle (varsayılan: true, ortam: MGY_PREVENT_SLEEP)
-  -lang <zh|zh-Hant|en|ja|tr> Arayüz ve terminal dili (varsayılan: sistem dilini otomatik algıla, ortam: MGY_LANG)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR> Arayüz ve terminal dili (varsayılan: sistem dilini otomatik algıla, ortam: MGY_LANG)
   -log-file <dosya-yolu>      Çalışma günlüklerini otomatik 10MB döndürme ile dosyaya ekle (ortam: MULTIGRAVITY_LOG_FILE)
   -cli                        Antigravity CLI'yi otomatik başlat ve yönet (agy --csrf_token=<rastgele-uuid> remote-control serve, ortam: MGY_AUTO_START_CLI=1)
 `, Version)
@@ -2540,7 +2543,7 @@ Gateway Startup Flags (for mgy or mgy run):
   -ddns <domain/IP>           Public DDNS domain or fixed IP address
   -trust-lan=<true|false>     Trust LAN access without pairing code (default: false, env: MULTIGRAVITY_TRUST_LAN)
   -prevent-sleep=<bool>       Prevent host idle sleep only while tasks run (default: true, env: MGY_PREVENT_SLEEP)
-  -lang <zh|zh-Hant|en|ja|tr> Interface and terminal language (default: auto-detect system locale, env: MGY_LANG)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR> Interface and terminal language (default: auto-detect system locale, env: MGY_LANG)
   -log-file <file-path>       Append runtime logs with automatic 10MB rotation (env: MULTIGRAVITY_LOG_FILE)
   -cli                        Auto-launch & supervise Antigravity CLI (agy --csrf_token=<random-uuid> remote-control serve, env: MGY_AUTO_START_CLI=1)
 `, Version)
@@ -3770,7 +3773,7 @@ func buildRouterWithOptions(
 
 		// Embedded web files for mobile PWA
 		if path == "/style.css" || strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/i18n/") || path == "/mermaid.min.js" ||
-			path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/manifest-zh-hant.json" || path == "/manifest-tr.json" || path == "/sw.js" || path == "/favicon.ico" || strings.HasPrefix(path, "/icons/") {
+			path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/manifest-zh-hant.json" || path == "/manifest-tr.json" || path == "/manifest-vi.json" || path == "/manifest-ko.json" || path == "/manifest-pt-br.json" || path == "/sw.js" || path == "/favicon.ico" || strings.HasPrefix(path, "/icons/") {
 			webHandler.ServeHTTP(w, r)
 			return
 		}

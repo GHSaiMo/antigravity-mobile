@@ -174,7 +174,7 @@ func (p *Proxy) HandleMuteCascade(w http.ResponseWriter, r *http.Request) {
 		Muted     *bool  `json:"muted"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "잘못된 요청 본문입니다", "Corpo da solicitação inválido"))
 		return
 	}
 	cid := strings.TrimSpace(req.CascadeID)

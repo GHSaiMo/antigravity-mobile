@@ -365,6 +365,12 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
             return "ja-JP"
         case .tr:
             return "tr-TR"
+        case .vi:
+            return "vi-VN"
+        case .ko:
+            return "ko-KR"
+        case .ptBR:
+            return "pt-BR"
         case .en:
             return "en-US"
         }

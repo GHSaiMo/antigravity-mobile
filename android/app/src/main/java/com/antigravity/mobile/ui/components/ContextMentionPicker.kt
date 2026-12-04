@@ -375,6 +375,9 @@ private fun mentionVisualStyle(type: String): MentionVisualStyle {
                 L10n.AppLang.ZH_HANT -> "檔案"
                 L10n.AppLang.JA -> "ファイル"
                 L10n.AppLang.TR -> "Dosya"
+                L10n.AppLang.VI -> "Tệp"
+                L10n.AppLang.KO -> "파일"
+                L10n.AppLang.PT_BR -> "Arquivo"
                 L10n.AppLang.EN -> "File"
             }
         )

@@ -14,6 +14,9 @@
     root.isZhHant = root.I18n.isZhHant;
     root.isJa = root.I18n.isJa;
     root.isTr = root.I18n.isTr;
+    root.isVi = root.I18n.isVi;
+    root.isKo = root.I18n.isKo;
+    root.isPtBR = root.I18n.isPtBR;
     root.isChinese = root.I18n.isZh;
   }
 })(typeof window !== "undefined" ? window : this, function () {
@@ -25,21 +28,30 @@
     "zh-Hant": { manifest: "/manifest-zh-hant.json", cookie: "zh-Hant", hasPack: true },
     en: { manifest: "/manifest-en.json", cookie: "en", hasPack: true },
     ja: { manifest: "/manifest-ja.json", cookie: "ja", hasPack: true },
-    tr: { manifest: "/manifest-tr.json", cookie: "tr", hasPack: true }
+    tr: { manifest: "/manifest-tr.json", cookie: "tr", hasPack: true },
+    vi: { manifest: "/manifest-vi.json", cookie: "vi", hasPack: true },
+    ko: { manifest: "/manifest-ko.json", cookie: "ko", hasPack: true },
+    "pt-BR": { manifest: "/manifest-pt-br.json", cookie: "pt-BR", hasPack: true }
   };
 
   const DICTS = {
     en: Object.create(null),
     ja: Object.create(null),
     "zh-Hant": Object.create(null),
-    tr: Object.create(null)
+    tr: Object.create(null),
+    vi: Object.create(null),
+    ko: Object.create(null),
+    "pt-BR": Object.create(null)
   };
 
   const DYNAMIC_RULES_BY_LANG = {
     en: [],
     ja: [],
     "zh-Hant": [],
-    tr: []
+    tr: [],
+    vi: [],
+    ko: [],
+    "pt-BR": []
   };
 
   const loadedPacks = new Set(["zh-CN"]);
@@ -171,6 +183,15 @@
     if (lower === "tr" || lower.startsWith("tr-")) {
       return "tr";
     }
+    if (lower === "vi" || lower.startsWith("vi-") || lower === "vn") {
+      return "vi";
+    }
+    if (lower === "ko" || lower.startsWith("ko-") || lower === "kr") {
+      return "ko";
+    }
+    if (lower === "pt" || lower.startsWith("pt-")) {
+      return "pt-BR";
+    }
     if (lower === "en" || lower.startsWith("en-")) {
       return "en";
     }
@@ -206,6 +227,9 @@
       if (activeLang === "zh-Hant") return "剛剛";
       if (activeLang === "ja") return "たった今";
       if (activeLang === "tr") return "Az önce";
+      if (activeLang === "vi") return "Vừa xong";
+      if (activeLang === "ko") return "방금";
+      if (activeLang === "pt-BR") return "Agora";
       return "Just now";
     }
     if (diff < 3600) {
@@ -214,6 +238,9 @@
       if (activeLang === "zh-Hant") return `${m}分鐘前`;
       if (activeLang === "ja") return `${m}分前`;
       if (activeLang === "tr") return `${m} dk önce`;
+      if (activeLang === "vi") return `${m} phút trước`;
+      if (activeLang === "ko") return `${m}분 전`;
+      if (activeLang === "pt-BR") return `há ${m} min`;
       return `${m}m ago`;
     }
     if (diff < 86400) {
@@ -222,6 +249,9 @@
       if (activeLang === "zh-Hant") return `${h}小時前`;
       if (activeLang === "ja") return `${h}時間前`;
       if (activeLang === "tr") return `${h} sa önce`;
+      if (activeLang === "vi") return `${h} giờ trước`;
+      if (activeLang === "ko") return `${h}시간 전`;
+      if (activeLang === "pt-BR") return `há ${h}h`;
       return `${h}h ago`;
     }
     if (diff < 604800) {
@@ -229,11 +259,24 @@
       if (activeLang === "zh-CN" || activeLang === "zh-Hant") return `${d}天前`;
       if (activeLang === "ja") return `${d}日前`;
       if (activeLang === "tr") return `${d} gün önce`;
+      if (activeLang === "vi") return `${d} ngày trước`;
+      if (activeLang === "ko") return `${d}일 전`;
+      if (activeLang === "pt-BR") return `há ${d}d`;
       return `${d}d ago`;
     }
     const dt = new Date(dateStr);
     if (activeLang === "zh-CN" || activeLang === "zh-Hant" || activeLang === "ja") {
       return `${dt.getMonth() + 1}月${dt.getDate()}日`;
+    }
+    if (activeLang === "ko") {
+      return `${dt.getMonth() + 1}월 ${dt.getDate()}일`;
+    }
+    if (activeLang === "vi") {
+      return `${dt.getDate()} thg ${dt.getMonth() + 1}`;
+    }
+    if (activeLang === "pt-BR") {
+      const monthsPt = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+      return `${dt.getDate()} de ${monthsPt[dt.getMonth()]}`;
     }
     if (activeLang === "tr") {
       const monthsTr = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
@@ -267,11 +310,26 @@
     return activeLang === "tr";
   }
 
-  function pick(zhHans, zhHant, en, ja, tr) {
+  function isVi() {
+    return activeLang === "vi";
+  }
+
+  function isKo() {
+    return activeLang === "ko";
+  }
+
+  function isPtBR() {
+    return activeLang === "pt-BR";
+  }
+
+  function pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR) {
     if (activeLang === "zh-Hant") return zhHant;
     if (activeLang === "zh-CN") return zhHans;
     if (activeLang === "ja") return ja;
     if (activeLang === "tr") return tr !== undefined ? tr : en;
+    if (activeLang === "vi") return vi !== undefined ? vi : en;
+    if (activeLang === "ko") return ko !== undefined ? ko : en;
+    if (activeLang === "pt-BR") return ptBR !== undefined ? ptBR : en;
     return en;
   }
 
@@ -747,10 +805,16 @@
     get dictJa() { return DICTS.ja; },
     get dictZhHant() { return DICTS["zh-Hant"]; },
     get dictTr() { return DICTS.tr; },
+    get dictVi() { return DICTS.vi; },
+    get dictKo() { return DICTS.ko; },
+    get dictPtBR() { return DICTS["pt-BR"]; },
     get dynamicRulesEn() { return DYNAMIC_RULES_BY_LANG.en; },
     get dynamicRulesJa() { return DYNAMIC_RULES_BY_LANG.ja; },
     get dynamicRulesZhHant() { return DYNAMIC_RULES_BY_LANG["zh-Hant"]; },
     get dynamicRulesTr() { return DYNAMIC_RULES_BY_LANG.tr; },
+    get dynamicRulesVi() { return DYNAMIC_RULES_BY_LANG.vi; },
+    get dynamicRulesKo() { return DYNAMIC_RULES_BY_LANG.ko; },
+    get dynamicRulesPtBR() { return DYNAMIC_RULES_BY_LANG["pt-BR"]; },
     init,
     ready,
     loadLanguage: ensureLocaleLoaded,
@@ -769,6 +833,9 @@
     isZhHant,
     isJa,
     isTr,
+    isVi,
+    isKo,
+    isPtBR,
     translateDOM,
     formatRelativeTime,
   };

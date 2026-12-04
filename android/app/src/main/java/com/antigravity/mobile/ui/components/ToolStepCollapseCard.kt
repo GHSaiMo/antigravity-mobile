@@ -121,6 +121,9 @@ internal object DesktopToolFormatter {
                 L10n.AppLang.ZH_HANT -> "思考中..."
                 L10n.AppLang.JA -> "思考中..."
                 L10n.AppLang.TR -> "Düşünüyor..."
+                L10n.AppLang.VI -> "Đang suy nghĩ..."
+                L10n.AppLang.KO -> "생각 중..."
+                L10n.AppLang.PT_BR -> "Pensando..."
                 L10n.AppLang.EN -> "Thinking..."
             }
         }
@@ -131,6 +134,9 @@ internal object DesktopToolFormatter {
                 L10n.AppLang.ZH_HANT -> "已思考 $dur"
                 L10n.AppLang.JA -> "$dur 思考"
                 L10n.AppLang.TR -> "$dur düşündü"
+                L10n.AppLang.VI -> "Đã suy nghĩ $dur"
+                L10n.AppLang.KO -> "$dur 동안 생각함"
+                L10n.AppLang.PT_BR -> "Pensou por $dur"
                 L10n.AppLang.EN -> "Thought for $dur"
             }
         }
@@ -139,6 +145,9 @@ internal object DesktopToolFormatter {
             L10n.AppLang.ZH_HANT -> "思考過程"
             L10n.AppLang.JA -> "思考プロセス"
             L10n.AppLang.TR -> "Düşünce Süreci"
+            L10n.AppLang.VI -> "Quá trình suy luận"
+            L10n.AppLang.KO -> "사고 과정"
+            L10n.AppLang.PT_BR -> "Processo de Pensamento"
             L10n.AppLang.EN -> "Thought Process"
         }
     }
@@ -146,38 +155,41 @@ internal object DesktopToolFormatter {
     fun localizedPrefix(raw: String?, lang: L10n.AppLang = L10n.currentLang): String {
         val p = raw?.trim().orEmpty()
         if (p.isEmpty() || lang == L10n.AppLang.EN) return p
-        fun pick(zh: String, zhHant: String, ja: String, tr: String): String = when (lang) {
+        fun pick(zh: String, zhHant: String, ja: String, tr: String, vi: String, ko: String, ptBR: String): String = when (lang) {
             L10n.AppLang.ZH -> zh
             L10n.AppLang.ZH_HANT -> zhHant
             L10n.AppLang.JA -> ja
             L10n.AppLang.TR -> tr
+            L10n.AppLang.VI -> vi
+            L10n.AppLang.KO -> ko
+            L10n.AppLang.PT_BR -> ptBR
             L10n.AppLang.EN -> p
         }
         return when (p.lowercase()) {
-            "analyzed" -> pick("已分析", "已分析", "分析済み", "Analiz edildi")
-            "analyzing" -> pick("正在分析", "正在分析", "分析中", "Analiz ediliyor")
-            "read" -> pick("已读取", "已讀取", "読み取り済み", "Okundu")
-            "reading" -> pick("正在读取", "正在讀取", "読み取り中", "Okunuyor")
-            "edited" -> pick("已编辑", "已編輯", "編集済み", "Düzenlendi")
-            "editing" -> pick("正在编辑", "正在編輯", "編集中", "Düzenleniyor")
-            "created" -> pick("已创建", "已建立", "作成済み", "Oluşturuldu")
-            "creating" -> pick("正在创建", "正在建立", "作成中", "Oluşturuluyor")
-            "deleted" -> pick("已删除", "已刪除", "削除済み", "Silindi")
-            "deleting" -> pick("正在删除", "正在刪除", "削除中", "Siliniyor")
-            "ran" -> pick("已运行", "已執行", "実行済み", "Çalıştırıldı")
-            "running" -> pick("正在运行", "正在執行", "実行中", "Çalıştırılıyor")
-            "run" -> pick("运行", "執行", "実行", "Çalıştır")
-            "searched" -> pick("已搜索", "已搜尋", "検索済み", "Arandı")
-            "searching" -> pick("正在搜索", "正在搜尋", "検索中", "Aranıyor")
-            "listed" -> pick("已浏览", "已瀏覽", "一覧取得済み", "Listelendi")
-            "listing" -> pick("正在浏览", "正在瀏覽", "一覧取得中", "Listeleniyor")
-            "rejected" -> pick("已拒绝", "已拒絕", "拒否済み", "Reddedildi")
-            "canceled" -> pick("已取消", "已取消", "キャンセル済み", "İptal edildi")
-            "interrupted" -> pick("已中断", "已中斷", "中断", "Kesildi")
-            "errored" -> pick("执行出错", "執行錯誤", "エラー", "Hata oluştu")
-            "canceled edit to" -> pick("已取消编辑", "已取消編輯", "編集キャンセル", "Düzenleme iptal:")
-            "canceled creation of" -> pick("已取消创建", "已取消建立", "作成キャンセル", "Oluşturma iptal:")
-            "canceled deletion of" -> pick("已取消删除", "已取消刪除", "削除キャンセル", "Silme iptal:")
+            "analyzed" -> pick("已分析", "已分析", "分析済み", "Analiz edildi", "Đã phân tích", "분석 완료", "Analisado")
+            "analyzing" -> pick("正在分析", "正在分析", "分析中", "Analiz ediliyor", "Đang phân tích", "분석 중", "Analisando")
+            "read" -> pick("已读取", "已讀取", "読み取り済み", "Okundu", "Đã đọc", "읽음", "Lido")
+            "reading" -> pick("正在读取", "正在讀取", "読み取り中", "Okunuyor", "Đang đọc", "읽는 중", "Lendo")
+            "edited" -> pick("已编辑", "已編輯", "編集済み", "Düzenlendi", "Đã sửa", "편집됨", "Editado")
+            "editing" -> pick("正在编辑", "正在編輯", "編集中", "Düzenleniyor", "Đang sửa", "편집 중", "Editando")
+            "created" -> pick("已创建", "已建立", "作成済み", "Oluşturuldu", "Đã tạo", "생성됨", "Criado")
+            "creating" -> pick("正在创建", "正在建立", "作成中", "Oluşturuluyor", "Đang tạo", "생성 중", "Criando")
+            "deleted" -> pick("已删除", "已刪除", "削除済み", "Silindi", "Đã xóa", "삭제됨", "Excluído")
+            "deleting" -> pick("正在删除", "正在刪除", "削除中", "Siliniyor", "Đang xóa", "삭제 중", "Excluindo")
+            "ran" -> pick("已运行", "已執行", "実行済み", "Çalıştırıldı", "Đã chạy", "실행됨", "Executado")
+            "running" -> pick("正在运行", "正在執行", "実行中", "Çalıştırılıyor", "Đang chạy", "실행 중", "Executando")
+            "run" -> pick("运行", "執行", "実行", "Çalıştır", "Chạy", "실행", "Executar")
+            "searched" -> pick("已搜索", "已搜尋", "検索済み", "Arandı", "Đã tìm", "검색됨", "Pesquisado")
+            "searching" -> pick("正在搜索", "正在搜尋", "検索中", "Aranıyor", "Đang tìm", "검색 중", "Pesquisando")
+            "listed" -> pick("已浏览", "已瀏覽", "一覧取得済み", "Listelendi", "Đã liệt kê", "조회됨", "Listado")
+            "listing" -> pick("正在浏览", "正在瀏覽", "一覧取得中", "Listeleniyor", "Đang liệt kê", "조회 중", "Listando")
+            "rejected" -> pick("已拒绝", "已拒絕", "拒否済み", "Reddedildi", "Đã từ chối", "거부됨", "Recusado")
+            "canceled" -> pick("已取消", "已取消", "キャンセル済み", "İptal edildi", "Đã hủy", "취소됨", "Cancelado")
+            "interrupted" -> pick("已中断", "已中斷", "中断", "Kesildi", "Đã gián đoạn", "중단됨", "Interrompido")
+            "errored" -> pick("执行出错", "執行錯誤", "エラー", "Hata oluştu", "Lỗi thực thi", "오류 발생", "Erro")
+            "canceled edit to" -> pick("已取消编辑", "已取消編輯", "編集キャンセル", "Düzenleme iptal:", "Đã hủy sửa", "편집 취소", "Edição cancelada:")
+            "canceled creation of" -> pick("已取消创建", "已取消建立", "作成キャンセル", "Oluşturma iptal:", "Đã hủy tạo", "생성 취소", "Criação cancelada:")
+            "canceled deletion of" -> pick("已取消删除", "已取消刪除", "削除キャンセル", "Silme iptal:", "Đã hủy xóa", "삭제 취소", "Exclusão cancelada:")
             else -> p
         }
     }
@@ -187,6 +199,9 @@ internal object DesktopToolFormatter {
         L10n.AppLang.ZH_HANT -> "$count 筆結果"
         L10n.AppLang.JA -> "$count 件"
         L10n.AppLang.TR -> "$count sonuç"
+        L10n.AppLang.VI -> "$count kết quả"
+        L10n.AppLang.KO -> "${count}건"
+        L10n.AppLang.PT_BR -> if (count == 1) "1 resultado" else "$count resultados"
         L10n.AppLang.EN -> if (count == 1) "1 result" else "$count results"
     }
 
@@ -195,6 +210,9 @@ internal object DesktopToolFormatter {
         L10n.AppLang.ZH_HANT -> "…（上方已省略 $count 行）"
         L10n.AppLang.JA -> "…（上部の $count 行を省略）"
         L10n.AppLang.TR -> "… (yukarıdaki $count satır gizlendi)"
+        L10n.AppLang.VI -> "… (đã ẩn $count dòng phía trên)"
+        L10n.AppLang.KO -> "… (위 ${count}줄 생략됨)"
+        L10n.AppLang.PT_BR -> "… ($count ${if (count == 1) "linha oculta" else "linhas ocultas"} acima)"
         L10n.AppLang.EN -> "… ($count ${if (count == 1) "line" else "lines"} above hidden)"
     }
 
@@ -312,6 +330,9 @@ internal object DesktopToolFormatter {
                 L10n.AppLang.ZH_HANT -> "已完成"
                 L10n.AppLang.JA -> "完了"
                 L10n.AppLang.TR -> "Tamamlandı"
+                L10n.AppLang.VI -> "Hoàn tất"
+                L10n.AppLang.KO -> "완료"
+                L10n.AppLang.PT_BR -> "Concluído"
                 L10n.AppLang.EN -> "Done"
             }
         }
@@ -397,6 +418,21 @@ internal object DesktopToolFormatter {
                 artifacts > 0 -> if (artifacts == 1) "çıktı" else "çıktılar"
                 else -> ""
             }
+            L10n.AppLang.VI -> when {
+                files > 0 -> "tệp"
+                artifacts > 0 -> "kết quả"
+                else -> ""
+            }
+            L10n.AppLang.KO -> when {
+                files > 0 -> "파일"
+                artifacts > 0 -> "문서"
+                else -> ""
+            }
+            L10n.AppLang.PT_BR -> when {
+                files > 0 -> if (files + artifacts == 1) "arquivo" else "arquivos"
+                artifacts > 0 -> if (artifacts == 1) "artefato" else "artefatos"
+                else -> ""
+            }
             L10n.AppLang.EN -> when {
                 files > 0 -> if (files + artifacts == 1) "file" else "files"
                 artifacts > 0 -> if (artifacts == 1) "artifact" else "artifacts"
@@ -413,6 +449,9 @@ internal object DesktopToolFormatter {
                     L10n.AppLang.ZH_HANT -> if (noun.isEmpty()) "已探索" else "已瀏覽$noun"
                     L10n.AppLang.JA -> if (noun.isEmpty()) "調査済み" else "${noun}を調査"
                     L10n.AppLang.TR -> if (noun.isEmpty()) "İncelendi" else "$noun incelendi"
+                    L10n.AppLang.VI -> if (noun.isEmpty()) "Đã khám phá" else "Đã xem $noun"
+                    L10n.AppLang.KO -> if (noun.isEmpty()) "탐색함" else "$noun 탐색"
+                    L10n.AppLang.PT_BR -> if (noun.isEmpty()) "Explorou" else "Explorou $noun"
                     L10n.AppLang.EN -> if (noun.isEmpty()) "Explored" else "Explored $noun"
                 }
             )
@@ -424,6 +463,9 @@ internal object DesktopToolFormatter {
                     L10n.AppLang.ZH_HANT -> if (parts.isEmpty()) "已執行指令" else "執行指令"
                     L10n.AppLang.JA -> "コマンドを実行"
                     L10n.AppLang.TR -> if (terminalCount == 1) "komut çalıştırıldı" else "komutlar çalıştırıldı"
+                    L10n.AppLang.VI -> if (parts.isEmpty()) "Đã chạy lệnh" else "chạy lệnh"
+                    L10n.AppLang.KO -> "명령 실행"
+                    L10n.AppLang.PT_BR -> "${if (parts.isEmpty()) "Executou" else "executou"} ${if (terminalCount == 1) "comando" else "comandos"}"
                     L10n.AppLang.EN -> "${if (parts.isEmpty()) "Ran" else "ran"} ${if (terminalCount == 1) "command" else "commands"}"
                 }
             )
@@ -442,6 +484,15 @@ internal object DesktopToolFormatter {
                     }
                     L10n.AppLang.JA -> if (noun.isEmpty()) "ファイルを編集" else "${noun}を編集"
                     L10n.AppLang.TR -> if (noun.isEmpty()) "dosyalar düzenlendi" else "$noun düzenlendi"
+                    L10n.AppLang.VI -> {
+                        val verb = if (parts.isEmpty()) "Đã sửa" else "sửa"
+                        if (noun.isEmpty()) "$verb tệp" else "$verb $noun"
+                    }
+                    L10n.AppLang.KO -> if (noun.isEmpty()) "파일 편집" else "$noun 편집"
+                    L10n.AppLang.PT_BR -> {
+                        val verb = if (parts.isEmpty()) "Editou" else "editou"
+                        if (noun.isEmpty()) "$verb arquivos" else "$verb $noun"
+                    }
                     L10n.AppLang.EN -> {
                         val verb = if (parts.isEmpty()) "Edited" else "edited"
                         if (noun.isEmpty()) "$verb files" else "$verb $noun"
@@ -455,8 +506,7 @@ internal object DesktopToolFormatter {
                 L10n.AppLang.ZH -> "、"
                 L10n.AppLang.ZH_HANT -> "、"
                 L10n.AppLang.JA -> "・"
-                L10n.AppLang.TR -> ", "
-                L10n.AppLang.EN -> ", "
+                L10n.AppLang.TR, L10n.AppLang.VI, L10n.AppLang.KO, L10n.AppLang.PT_BR, L10n.AppLang.EN -> ", "
             }
             val joined = parts.joinToString(sep)
             return if (lang == L10n.AppLang.TR) {
@@ -471,6 +521,9 @@ internal object DesktopToolFormatter {
             L10n.AppLang.ZH_HANT -> "已完成 $effectiveCount 項操作"
             L10n.AppLang.JA -> "$effectiveCount 件の操作を完了"
             L10n.AppLang.TR -> "$effectiveCount işlem tamamlandı"
+            L10n.AppLang.VI -> "Đã hoàn thành $effectiveCount thao tác"
+            L10n.AppLang.KO -> "${effectiveCount}개 작업 완료"
+            L10n.AppLang.PT_BR -> if (effectiveCount == 1) "1 ação concluída" else "$effectiveCount ações concluídas"
             L10n.AppLang.EN -> if (effectiveCount == 1) "Completed 1 action" else "Completed $effectiveCount actions"
         }
     }
@@ -662,10 +715,22 @@ fun DesktopToolTimelineList(
     }
 }
 
-private fun stepDetailT5(zh: String, zhHant: String, en: String, ja: String, tr: String): String = when (L10n.currentLang) {
+private fun stepDetailT8(
+    zh: String,
+    zhHant: String,
+    en: String,
+    ja: String,
+    tr: String,
+    vi: String,
+    ko: String,
+    ptBR: String
+): String = when (L10n.currentLang) {
     L10n.AppLang.EN -> en
     L10n.AppLang.JA -> ja
     L10n.AppLang.TR -> tr
+    L10n.AppLang.VI -> vi
+    L10n.AppLang.KO -> ko
+    L10n.AppLang.PT_BR -> ptBR
     L10n.AppLang.ZH_HANT -> zhHant
     L10n.AppLang.ZH -> zh
 }
@@ -698,7 +763,7 @@ private fun StepDetailTranslatePill(
                 color = tint
             )
             Text(
-                text = stepDetailT5("翻译中", "翻譯中", "Translating", "翻訳中", "Çevriliyor"),
+                text = stepDetailT8("翻译中", "翻譯中", "Translating", "翻訳中", "Çevriliyor", "Đang dịch", "번역 중", "Traduzindo"),
                 color = tint,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Medium
@@ -712,9 +777,9 @@ private fun StepDetailTranslatePill(
             )
             Text(
                 text = when {
-                    hasTranslation && showOriginal -> stepDetailT5("看译文", "看譯文", "Translated", "翻訳を見る", "Çeviri")
-                    hasTranslation -> stepDetailT5("原文", "原文", "Original", "原文", "Orijinal")
-                    else -> stepDetailT5("翻译", "翻譯", "Translate", "翻訳", "Çevir")
+                    hasTranslation && showOriginal -> stepDetailT8("看译文", "看譯文", "Translated", "翻訳を見る", "Çeviri", "Bản dịch", "번역 보기", "Traduzido")
+                    hasTranslation -> stepDetailT8("原文", "原文", "Original", "原文", "Orijinal", "Bản gốc", "원문", "Original")
+                    else -> stepDetailT8("翻译", "翻譯", "Translate", "翻訳", "Çevir", "Dịch", "번역", "Traduzir")
                 },
                 color = tint,
                 fontSize = 10.5.sp,

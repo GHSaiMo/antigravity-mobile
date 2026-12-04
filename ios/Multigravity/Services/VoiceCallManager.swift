@@ -8,7 +8,7 @@ import UIKit
 public final class VoiceCallManager: ObservableObject {
     public static let shared = VoiceCallManager()
 
-    /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja / tr，三端保持一致）。
+    /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja / tr / vi / ko / pt-BR，三端保持一致）。
     public static var troubleshootPrompt: String {
         troubleshootPrompt(forLanguage: AppUILanguage.current.rawValue)
     }
@@ -118,6 +118,84 @@ public final class VoiceCallManager: ObservableObject {
             - Önce somut kanıtlarla (günlük veya komut çıktısı) kök nedeni belirt, ardından çözüm adımlarını paylaş.
             - Güvenle otomatik düzeltilebilecek sorunları doğrudan çöz; yapılandırma değişikliği, servis yeniden başlatma veya yeniden giriş gerekiyorsa önce açıkla.
             - Düzeltmeden sonra ses bağlantısının çalıştığını doğrula.
+            """
+        case .vi:
+            return """
+            [Nhiệm vụ] Chẩn đoán nguyên nhân tính năng thoại thời gian thực (Gemini Live) trên máy tính này không thể kết nối hoặc bị ngắt đột ngột.
+
+            [Hiện tượng]
+            - Cuộc gọi thoại không thể kết nối hoặc bị ngắt giữa chừng (ví dụ: "Couldn't connect / Try again").
+
+            [Các bước kiểm tra theo thứ tự]
+            1. Đăng nhập và quyền OAuth:
+               - Kiểm tra token OAuth hiện tại có đủ phạm vi (scope) cho tính năng thoại không; phiên đăng nhập cũ có thể thiếu quyền thoại.
+               - Nếu cần cấp quyền lại, hãy thoát hoàn toàn Antigravity, đổi tên hoặc di chuyển tệp `jetski-standalone-oauth-token`, rồi mở lại và đăng nhập để làm mới đầy đủ quyền.
+            2. Mạng, tường lửa, VPN và luồng gRPC:
+               - Thoại thời gian thực yêu cầu kết nối HTTP/2 / gRPC hai chiều liên tục tới `*.googleapis.com`.
+               - Kiểm tra xem mạng, VPN, tường lửa doanh nghiệp hay proxy có đang chặn hoặc ngắt kết nối HTTP/2 / gRPC hay không.
+               - Kiểm tra nhật ký xem có lỗi hết thời gian hoặc gián đoạn luồng như `context canceled while waiting for connections` không.
+            3. Micro hệ thống:
+               - Xác nhận ứng dụng máy tính đã được cấp quyền micro và thiết bị đầu vào mặc định đang hoạt động bình thường, không bị ứng dụng khác chiếm độc quyền.
+            4. Kết nối Gateway cục bộ:
+               - Kiểm tra chuyển tiếp WebSocket `/voice/ws` của gateway cục bộ và nhật ký `mgy` để tìm lỗi phía thượng nguồn.
+               - Nếu `/voice/ws` phía thượng nguồn trả về HTTP 404, backend hiện tại chưa bật chuyển tiếp thoại thời gian thực (ví dụ chế độ `agy remote-control serve`).
+
+            [Yêu cầu đầu ra]
+            - Nêu nguyên nhân gốc kèm bằng chứng cụ thể (nhật ký hoặc đầu ra lệnh) trước, sau đó mới đưa các bước khắc phục.
+            - Tự động áp dụng các bản sửa an toàn; giải thích trước khi sửa cấu hình, khởi động lại dịch vụ hoặc yêu cầu đăng nhập lại.
+            - Xác minh kết nối thoại đã khôi phục sau khi sửa.
+            """
+        case .ko:
+            return """
+            [작업] 이 컴퓨터에서 실시간 음성(Gemini Live) 연결이 되지 않거나 예기치 않게 끊기는 원인을 진단하세요.
+
+            [증상]
+            - 음성 통화 연결에 실패하거나 중간에 끊깁니다(예: "Couldn't connect / Try again").
+
+            [순서별 점검 항목]
+            1. 로그인 및 OAuth 권한:
+               - 현재 OAuth 토큰에 음성 기능에 필요한 권한 범위(scope)가 포함되어 있는지 확인하세요. 이전 세션에는 음성 권한이 빠져 있을 수 있습니다.
+               - 재인증이 필요하면 Antigravity를 완전히 종료하고 `jetski-standalone-oauth-token` 파일의 이름을 바꾸거나 이동한 뒤, 다시 실행해 로그인하여 권한을 갱신하세요.
+            2. 네트워크, 방화벽, VPN 및 gRPC 스트리밍:
+               - 실시간 음성은 `*.googleapis.com`으로의 지속적인 양방향 HTTP/2 / gRPC 스트리밍이 필요합니다.
+               - 네트워크, VPN, 사내 방화벽 또는 프록시가 HTTP/2 / gRPC 연결을 차단하거나 끊고 있는지 확인하세요.
+               - 로그에서 `context canceled while waiting for connections` 같은 타임아웃이나 스트림 오류를 확인하세요.
+            3. 시스템 마이크:
+               - 데스크톱 앱에 마이크 권한이 허용되어 있는지, 기본 입력 장치가 정상 작동 중이며 다른 앱이 독점하고 있지 않은지 확인하세요.
+            4. 로컬 게이트웨이 연결:
+               - 로컬 게이트웨이의 `/voice/ws` WebSocket 릴레이와 `mgy` 로그에서 업스트림 오류를 확인하세요.
+               - 업스트림 `/voice/ws`가 HTTP 404를 반환하면 현재 백엔드에서 실시간 음성 릴레이가 비활성화되어 있습니다(예: `agy remote-control serve` 모드).
+
+            [출력 요구 사항]
+            - 먼저 구체적인 근거(로그 또는 명령 출력)와 함께 근본 원인을 보고하고, 이어서 해결 단계를 제시하세요.
+            - 안전하게 자동 수정할 수 있는 항목은 바로 적용하되, 설정 변경·서비스 재시작·재로그인이 필요하면 먼저 설명한 뒤 진행하세요.
+            - 조치 후 음성 연결이 정상 복구되었는지 확인하세요.
+            """
+        case .ptBR:
+            return """
+            [Tarefa] Diagnosticar por que a voz em tempo real (Gemini Live) não consegue conectar ou é interrompida inesperadamente neste computador.
+
+            [Sintomas]
+            - As chamadas de voz falham ao conectar ou caem de repente (ex.: "Couldn't connect / Try again").
+
+            [Etapas de verificação (em ordem)]
+            1. Login e escopos OAuth:
+               - Verifique se o token OAuth atual inclui todos os escopos necessários para voz; sessões antigas podem não ter permissões de voz.
+               - Se for preciso reautorizar, feche completamente o Antigravity, renomeie ou mova o arquivo `jetski-standalone-oauth-token`, depois reabra e faça login novamente para atualizar os escopos.
+            2. Rede, firewall, VPN e streaming gRPC:
+               - A voz em tempo real exige streaming bidirecional persistente via HTTP/2 / gRPC para `*.googleapis.com`.
+               - Verifique se a rede, VPN, firewall corporativo ou proxy está bloqueando ou derrubando conexões HTTP/2 / gRPC.
+               - Procure nos logs erros de tempo limite ou interrupção de stream como `context canceled while waiting for connections`.
+            3. Microfone do sistema:
+               - Confirme que a permissão de microfone foi concedida ao aplicativo desktop e que o dispositivo de entrada padrão está ativo e não bloqueado por outro app.
+            4. Link do Gateway local:
+               - Verifique o relay WebSocket `/voice/ws` do gateway local e os logs do `mgy` em busca de erros de upstream.
+               - Se o `/voice/ws` upstream retornar HTTP 404, o relay de voz em tempo real está desativado neste backend (ex.: modo `agy remote-control serve`).
+
+            [Requisitos de saída]
+            - Informe primeiro a causa raiz com evidências concretas (logs ou saída de comandos) e depois os passos de correção.
+            - Aplique correções seguras automaticamente; explique antes de alterar configurações, reiniciar serviços ou exigir novo login.
+            - Verifique se a conectividade de voz foi restaurada após a correção.
             """
         case .en:
             return """

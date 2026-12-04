@@ -33,6 +33,24 @@
             "state": "translated",
             "value": "Multigravity"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
         }
       }
     },
@@ -64,6 +82,24 @@
           }
         },
         "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity"
@@ -103,6 +139,24 @@
             "state": "translated",
             "value": "Multigravity 需要使用相機掃描配對 QR Code 以及拍照傳送圖片"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity sử dụng camera để quét mã QR ghép nối và chụp ảnh gửi cho Agent của bạn."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity가 페어링 QR 코드를 스캔하고 에이전트에 보낼 사진을 촬영하기 위해 카메라를 사용해요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Multigravity usa a câmera para escanear códigos QR de pareamento e tirar fotos para enviar ao seu agente."
+          }
         }
       }
     },
@@ -137,6 +191,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity 需要存取區域網路以直連電腦閘道並同步對話"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity sử dụng mạng cục bộ để kết nối trực tiếp tới Gateway trên máy tính của bạn và đồng bộ các cuộc trò chuyện."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity가 컴퓨터의 로컬 게이트웨이에 직접 연결하고 대화를 동기화하기 위해 로컬 네트워크를 사용해요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Multigravity usa a rede local para se conectar diretamente ao gateway local do seu computador e sincronizar conversas."
           }
         }
       }
@@ -173,6 +245,24 @@
             "state": "translated",
             "value": "Multigravity 需要存取麥克風以錄製語音指令並傳送給 Agent"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity sử dụng micrô cho tin nhắn thoại và trò chuyện bằng giọng nói theo thời gian thực với Agent của bạn."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity가 음성 메시지 및 에이전트와의 실시간 음성 대화를 위해 마이크를 사용해요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Multigravity usa o microfone para mensagens de voz e conversas de voz em tempo real com o seu agente."
+          }
         }
       }
     },
@@ -207,6 +297,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity 需要將長截圖與圖表儲存至系統相簿，以便傳送與收藏"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity lưu ảnh cuộc trò chuyện và biểu đồ đã xuất vào Thư viện ảnh của bạn."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity가 내보낸 대화 이미지와 차트를 사진 보관함에 저장해요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Multigravity salva imagens e gráficos exportados das conversas na sua Fototeca."
           }
         }
       }
@@ -243,6 +351,24 @@
             "state": "translated",
             "value": "Multigravity 需要存取您的相簿以選取並傳送圖片"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity truy cập Thư viện ảnh của bạn để bạn có thể đính kèm và gửi ảnh trong các cuộc trò chuyện."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity가 대화에서 이미지를 첨부하고 보낼 수 있도록 사진 보관함에 접근해요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Multigravity acessa sua Fototeca para que você possa anexar e enviar imagens nas conversas."
+          }
         }
       }
     },
@@ -277,6 +403,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "新增對話"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trò chuyện mới"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 대화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova conversa"
           }
         }
       }
@@ -313,6 +457,24 @@
             "state": "translated",
             "value": "新增工作區對話"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trò chuyện Workspace mới"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 워크스페이스 대화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova conversa no Workspace"
+          }
         }
       }
     },
@@ -348,6 +510,24 @@
             "state": "translated",
             "value": "掃描文件"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quét tài liệu"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "문서 스캔"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escanear documento"
+          }
         }
       }
     },
@@ -382,6 +562,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "拍照提問"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chụp ảnh"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진 찍기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirar foto"
           }
         }
       }

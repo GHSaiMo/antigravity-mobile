@@ -179,11 +179,17 @@ internal data class LaunchpadCoreSlashSpec(
     val titleEn: String,
     val titleJa: String,
     val titleTr: String,
+    val titleVi: String,
+    val titleKo: String,
+    val titlePtBR: String,
     val subZh: String,
     val subZhHant: String,
     val subEn: String,
     val subJa: String,
     val subTr: String,
+    val subVi: String,
+    val subKo: String,
+    val subPtBR: String,
     val fallbackIcon: String
 )
 
@@ -197,16 +203,25 @@ internal data class LaunchpadPromptSpec(
     val titleEn: String,
     val titleJa: String,
     val titleTr: String,
+    val titleVi: String,
+    val titleKo: String,
+    val titlePtBR: String,
     val subZh: String,
     val subZhHant: String,
     val subEn: String,
     val subJa: String,
     val subTr: String,
+    val subVi: String,
+    val subKo: String,
+    val subPtBR: String,
     val promptZh: String,
     val promptZhHant: String,
     val promptEn: String,
     val promptJa: String,
     val promptTr: String,
+    val promptVi: String,
+    val promptKo: String,
+    val promptPtBR: String,
     val requiresDirtyFiles: Boolean = false
 )
 
@@ -222,37 +237,37 @@ internal val LP_CORAL = Color(0xFFEF4444)
 internal val LAUNCHPAD_MID_CHAT_EXCLUDED = setOf("compact", "btw", "schedule", "browser")
 
 internal val LAUNCHPAD_CORE_SLASH_POOL = listOf(
-    LaunchpadCoreSlashSpec("plan", "slash_plan", "blue", LP_BLUE, "/plan 方案规划", "/plan 方案規劃", "/plan Architect", "/plan 実装計画", "/plan Mimari Plan", "先出步骤与风险，确认再动手", "先出步驟與風險，確認再動手", "Align steps & risks before editing", "手順とリスクを固めてから着手", "Önce adımları ve riskleri netleştir", "ballot"),
-    LaunchpadCoreSlashSpec("grill-me", "slash_grill", "indigo", LP_INDIGO, "/grill-me 追问对齐", "/grill-me 追問對齊", "/grill-me Clarify", "/grill-me 深掘り", "/grill-me Netleştir", "逐轮反向提问，拆清模糊想法", "逐輪反向提問，拆清模糊想法", "Interactive Q&A to sharpen ideas", "逆質問で曖昧な要件を明確化", "Etkileşimli sorularla fikri keskinleştir", "forum"),
-    LaunchpadCoreSlashSpec("boost", "slash_boost", "amber", LP_AMBER, "/boost 深度攻坚", "/boost 深度攻堅", "/boost Deep Think", "/boost 徹底推論", "/boost Derin Analiz", "多视角深度推理与严格验证", "多視角深度推理與嚴格驗證", "Deep multi-angle reasoning & checks", "多角的な深い推論と厳格検証", "Çok açılı derin muhakeme ve kontrol", "bolt"),
-    LaunchpadCoreSlashSpec("goal", "slash_goal", "emerald", LP_EMERALD, "/goal 自律闭环", "/goal 自律閉環", "/goal Autonomous", "/goal 自律達成", "/goal Otonom", "持续迭代自检，达标才收工", "持續迭代自檢，達標才收工", "Iterate & self-verify until done", "目標達成まで自律検証を継続", "Bitene kadar yinele ve kendi doğrula", "timer"),
-    LaunchpadCoreSlashSpec("teamwork", "slash_teamwork", "cyan", LP_CYAN, "/teamwork 团队协作", "/teamwork 團隊協作", "/teamwork Agents", "/teamwork 連携", "/teamwork Ekip", "多角色子 Agent 分工推进大任务", "多角色子 Agent 分工推進大任務", "Coordinate specialist subagents", "複数エージェントで分担推進", "Uzman subagent'larla görev bölüşümü", "graph_2"),
-    LaunchpadCoreSlashSpec("swarm", "slash_swarm", "amber", LP_AMBER, "/swarm 蜂群并发", "/swarm 蜂群並行", "/swarm Parallel", "/swarm 並列群", "/swarm Paralel", "共享消息板多 Agent 协同攻坚", "共享訊息板多 Agent 協同攻堅", "Shared board for parallel workers", "共有ボードで並列エージェント実行", "Ortak panoda paralel Swarm çalışması", "swarm_bee"),
-    LaunchpadCoreSlashSpec("workflow", "slash_workflow", "teal", LP_TEAL, "/workflow 编排流程", "/workflow 編排流程", "/workflow Pipeline", "/workflow 編成", "/workflow Akış", "并行或流水线批量执行多阶段任务", "並行或流水線批次執行多階段任務", "Orchestrate staged agent pipelines", "多段階ワークフローを一括編成", "Aşamalı agent iş akışlarını orkestre et", "graph_2"),
-    LaunchpadCoreSlashSpec("learn", "slash_learn", "amber", LP_AMBER, "/learn 沉淀经验", "/learn 沉澱經驗", "/learn Persist", "/learn 知見定着", "/learn Kalıcı Bilgi", "将踩坑与规范固化，后续自动生效", "將踩坑與規範固化，後續自動生效", "Save lessons & rules for future chats", "学びやルールを今後の会話に定着", "Kuralları sonraki sohbetlere kaydet", "lightbulb_2"),
-    LaunchpadCoreSlashSpec("automation", "slash_automation", "blue", LP_BLUE, "/automation 定时任务", "/automation 定時任務", "/automation Cron", "/automation 定期", "/automation Cron", "创建周期巡检或定时提醒任务", "建立週期巡檢或定時提醒任務", "Create recurring background schedules", "定期巡回やリマインドを自動化", "Yinelenen arka plan görevleri oluştur", "schedule")
+    LaunchpadCoreSlashSpec("plan", "slash_plan", "blue", LP_BLUE, "/plan 方案规划", "/plan 方案規劃", "/plan Architect", "/plan 実装計画", "/plan Mimari Plan", "/plan Lập kế hoạch", "/plan 설계 계획", "/plan Planejar", "先出步骤与风险，确认再动手", "先出步驟與風險，確認再動手", "Align steps & risks before editing", "手順とリスクを固めてから着手", "Önce adımları ve riskleri netleştir", "Chốt các bước & rủi ro trước khi sửa", "수정 전 단계와 리스크를 먼저 합의", "Alinhe etapas e riscos antes de editar", "ballot"),
+    LaunchpadCoreSlashSpec("grill-me", "slash_grill", "indigo", LP_INDIGO, "/grill-me 追问对齐", "/grill-me 追問對齊", "/grill-me Clarify", "/grill-me 深掘り", "/grill-me Netleştir", "/grill-me Hỏi ngược", "/grill-me 요구사항 정리", "/grill-me Esclarecer", "逐轮反向提问，拆清模糊想法", "逐輪反向提問，拆清模糊想法", "Interactive Q&A to sharpen ideas", "逆質問で曖昧な要件を明確化", "Etkileşimli sorularla fikri keskinleştir", "Hỏi đáp từng bước để làm rõ ý tưởng", "역질문으로 모호한 아이디어를 명확히", "Perguntas interativas para refinar ideias", "forum"),
+    LaunchpadCoreSlashSpec("boost", "slash_boost", "amber", LP_AMBER, "/boost 深度攻坚", "/boost 深度攻堅", "/boost Deep Think", "/boost 徹底推論", "/boost Derin Analiz", "/boost Suy luận sâu", "/boost 심층 추론", "/boost Pensamento Profundo", "多视角深度推理与严格验证", "多視角深度推理與嚴格驗證", "Deep multi-angle reasoning & checks", "多角的な深い推論と厳格検証", "Çok açılı derin muhakeme ve kontrol", "Phân tích đa chiều & kiểm chứng chặt", "다각도 심층 추론과 엄격한 검증", "Raciocínio profundo e verificação rigorosa", "bolt"),
+    LaunchpadCoreSlashSpec("goal", "slash_goal", "emerald", LP_EMERALD, "/goal 自律闭环", "/goal 自律閉環", "/goal Autonomous", "/goal 自律達成", "/goal Otonom", "/goal Tự chủ", "/goal 자율 완결", "/goal Autônomo", "持续迭代自检，达标才收工", "持續迭代自檢，達標才收工", "Iterate & self-verify until done", "目標達成まで自律検証を継続", "Bitene kadar yinele ve kendi doğrula", "Lặp lại & tự kiểm tra cho đến khi đạt", "목표 달성까지 반복·자가 검증", "Itere e verifique até concluir", "timer"),
+    LaunchpadCoreSlashSpec("teamwork", "slash_teamwork", "cyan", LP_CYAN, "/teamwork 团队协作", "/teamwork 團隊協作", "/teamwork Agents", "/teamwork 連携", "/teamwork Ekip", "/teamwork Phối hợp", "/teamwork 팀 협업", "/teamwork Equipe", "多角色子 Agent 分工推进大任务", "多角色子 Agent 分工推進大任務", "Coordinate specialist subagents", "複数エージェントで分担推進", "Uzman subagent'larla görev bölüşümü", "Điều phối nhiều tác nhân phụ chuyên biệt", "전문 서브에이전트 협업 분담", "Coordene subagentes especialistas", "graph_2"),
+    LaunchpadCoreSlashSpec("swarm", "slash_swarm", "amber", LP_AMBER, "/swarm 蜂群并发", "/swarm 蜂群並行", "/swarm Parallel", "/swarm 並列群", "/swarm Paralel", "/swarm Song song", "/swarm 병렬 스웜", "/swarm Paralelo", "共享消息板多 Agent 协同攻坚", "共享訊息板多 Agent 協同攻堅", "Shared board for parallel workers", "共有ボードで並列エージェント実行", "Ortak panoda paralel Swarm çalışması", "Bảng chung cho nhiều tác nhân chạy song song", "공유 보드 기반 다중 에이전트 병렬 작업", "Quadro compartilhado para agentes paralelos", "swarm_bee"),
+    LaunchpadCoreSlashSpec("workflow", "slash_workflow", "teal", LP_TEAL, "/workflow 编排流程", "/workflow 編排流程", "/workflow Pipeline", "/workflow 編成", "/workflow Akış", "/workflow Quy trình", "/workflow 파이프라인", "/workflow Pipeline", "并行或流水线批量执行多阶段任务", "並行或流水線批次執行多階段任務", "Orchestrate staged agent pipelines", "多段階ワークフローを一括編成", "Aşamalı agent iş akışlarını orkestre et", "Điều phối chuỗi tác vụ nhiều giai đoạn", "다단계 에이전트 파이프라인 일괄 실행", "Orquestre pipelines de agentes por etapas", "graph_2"),
+    LaunchpadCoreSlashSpec("learn", "slash_learn", "amber", LP_AMBER, "/learn 沉淀经验", "/learn 沉澱經驗", "/learn Persist", "/learn 知見定着", "/learn Kalıcı Bilgi", "/learn Lưu kinh nghiệm", "/learn 규칙 저장", "/learn Persistir", "将踩坑与规范固化，后续自动生效", "將踩坑與規範固化，後續自動生效", "Save lessons & rules for future chats", "学びやルールを今後の会話に定着", "Kuralları sonraki sohbetlere kaydet", "Lưu bài học & quy tắc cho phiên sau", "교훈과 규칙을 향후 대화에 자동 반영", "Salve lições e regras para futuras conversas", "lightbulb_2"),
+    LaunchpadCoreSlashSpec("automation", "slash_automation", "blue", LP_BLUE, "/automation 定时任务", "/automation 定時任務", "/automation Cron", "/automation 定期", "/automation Cron", "/automation Lịch định kỳ", "/automation 정기 작업", "/automation Cron", "创建周期巡检或定时提醒任务", "建立週期巡檢或定時提醒任務", "Create recurring background schedules", "定期巡回やリマインドを自動化", "Yinelenen arka plan görevleri oluştur", "Tạo tác vụ nền định kỳ hoặc nhắc lịch", "반복 백그라운드 점검·알림 예약", "Crie agendamentos recorrentes em segundo plano", "schedule")
 )
 
 internal val LAUNCHPAD_PURE_CHAT_PROMPT_POOL = listOf(
-    LaunchpadPromptSpec("pure_fact_check", "prompt_fact_check", "blue", LP_BLUE, "联网核查资讯", "聯網核查資訊", "Web Fact-Check", "最新情報を検証", "Doğrulama & Kaynak", "交叉验证最新进展与来源", "交叉驗證最新進展與來源", "Verify latest updates & sources", "信頼できる情報源で事実確認", "Son gelişmeleri kaynaklarla doğrula", "请帮我联网核查以下消息的最新进展，并附上权威来源交叉印证：", "請幫我聯網核查以下訊息的最新進展，並附上權威來源交叉印證：", "Please verify the latest updates and cross-check reliable sources for: ", "以下の件の最新状況と信頼できる情報源を突き合わせて確認してください：", "Lütfen şu konuyla ilgili son gelişmeleri güvenilir kaynaklarla çapraz doğrulayarak kontrol et: "),
-    LaunchpadPromptSpec("pure_draft", "prompt_draft", "teal", LP_TEAL, "起草与润色", "起草與潤飾", "Draft & Polish", "下書き・推敲", "Taslak & Düzenle", "文章 / 公告 / 邮件 / 提纲", "文章 / 公告 / 郵件 / 大綱", "Articles, notes, emails & outlines", "記事・お知らせ・メール・構成案", "Yazı, duyuru, e-posta ve taslaklar", "帮我起草并润色一段清晰自然的内容，主题是：", "幫我起草並潤飾一段清晰自然的內容，主題是：", "Help me draft and polish a clear, natural piece about: ", "次のテーマについて自然で分かりやすい文章を作成・推敲してください：", "Şu konuda akıcı ve doğal bir metin taslağı oluşturup düzenlememe yardım et: "),
-    LaunchpadPromptSpec("pure_compare", "prompt_compare", "amber", LP_AMBER, "多维方案对比", "多維方案比較", "Compare Options", "多角的に比較", "Seçenekleri Karşılaştır", "权衡利弊、成本与风险", "權衡利弊、成本與風險", "Weigh pros, cons, cost & risk", "利点・コスト・リスクを比較整理", "Artı, eksi, maliyet ve risk analizi", "请从利弊、成本与风险角度对比以下方案，并给出建议：", "請從利弊、成本與風險角度比較以下方案，並給出建議：", "Please compare these options across pros, cons, cost, and risk, then recommend one: ", "以下の案をメリット・コスト・リスクの観点で比較し、推奨案を示してください：", "Lütfen şu seçenekleri artı, eksi, maliyet ve risk açısından karşılaştırıp önerini paylaş: "),
-    LaunchpadPromptSpec("pure_digest", "prompt_digest", "indigo", LP_INDIGO, "长文精读提炼", "長文精讀提煉", "Distill Long Text", "長文の要点抽出", "Uzun Metin Özeti", "抓核心结论与关键数据", "抓核心結論與關鍵資料", "Extract key takeaways & figures", "核心結論と重要データを整理", "Temel çıkarımlar ve kritik veriler", "请帮我精读下面内容，提炼核心结论、关键数据与潜在漏洞：", "請幫我精讀下面內容，提煉核心結論、關鍵資料與潛在漏洞：", "Please read the following closely and extract key conclusions, data, and blind spots: ", "以下の内容を精読し、核心結論・主要データ・見落としを抽出してください：", "Lütfen aşağıdaki metni dikkatlice inceleyip ana sonuçları, önemli verileri ve kör noktaları çıkar: "),
-    LaunchpadPromptSpec("pure_research", "prompt_research", "cyan", LP_CYAN, "深度专题调研", "深度專題調研", "Topic Deep Dive", "テーマ徹底調査", "Derin Araştırma", "梳理来龙去脉与现状趋势", "梳理來龍去脈與現況趨勢", "Map background, status & trends", "背景・現状・今後の動向を整理", "Arka plan, mevcut durum ve trendler", "请帮我做一次系统的专题调研，梳理背景、现状与关键趋势：", "請幫我做一次系統的專題調研，梳理背景、現況與關鍵趨勢：", "Please run a structured deep dive covering background, current state, and key trends on: ", "次のテーマについて背景・現状・主要トレンドを体系的に調査してください：", "Lütfen şu konuda arka planı, güncel durumu ve temel trendleri kapsayan yapılandırılmış bir araştırma yap: "),
-    LaunchpadPromptSpec("pure_brainstorm", "prompt_brainstorm", "emerald", LP_EMERALD, "拆解模糊想法", "拆解模糊想法", "Shape Rough Ideas", "アイデア具体化", "Fikri Şekillendir", "把灵感变成可执行清单", "把靈感變成可執行清單", "Turn sparks into action checklists", "着想を実行可能な手順へ分解", "Ham fikirleri aksiyon listesine çevir", "我有一个初步想法，请帮我拆解关键问题并整理成行动清单：", "我有一個初步想法，請幫我拆解關鍵問題並整理成行動清單：", "I have a rough idea—help me break down the key questions into an actionable checklist: ", "まだ曖昧なアイデアがあります。論点を分解し実行リストに整理してください：", "Aklımda taslak bir fikir var; kritik soruları ayrıştırıp uygulanabilir bir kontrol listesine dönüştürmeme yardım et: "),
-    LaunchpadPromptSpec("pure_translate", "prompt_translate", "blue", LP_BLUE, "地道翻译润色", "道地翻譯潤飾", "Natural Translation", "自然な翻訳推敲", "Doğal Çeviri", "保留原意与语境的自然表达", "保留原意與語境的自然表達", "Idiomatic phrasing with exact nuance", "ニュアンスを保った自然な表現", "Anlam ve tonu koruyan akıcı çeviri", "请将下面内容地道地翻译并润色，保持自然专业语气：", "請將下面內容道地地翻譯並潤飾，保持自然專業語氣：", "Please translate and polish the following naturally while preserving nuance and tone: ", "以下の内容を元の意図と専門的なトーンを保って自然に翻訳・推敲してください：", "Lütfen aşağıdaki metni anlam inceliğini ve profesyonel tonunu koruyarak doğal bir dille çevir ve düzenle: "),
-    LaunchpadPromptSpec("pure_notes", "prompt_notes", "teal", LP_TEAL, "零散记录整理", "零散記錄整理", "Organize Notes", "メモを構造化", "Notları Düzenle", "转成结构化纪要与待办", "轉成結構化紀要與待辦", "Structure minutes, decisions & TODOs", "議事録・決定事項・TODO化", "Kararlar ve yapılacaklar listesi çıkar", "请把以下零散记录整理成结构化纪要，列出结论与下一步待办：", "請把以下零散記錄整理成結構化紀要，列出結論與下一步待辦：", "Please turn these rough notes into structured minutes with decisions and next actions: ", "以下の断片メモを構造化し、結論と次のアクション一覧にまとめてください：", "Lütfen bu dağınık notları kararları ve sonraki adımları içeren düzenli bir özet haline getir: ")
+    LaunchpadPromptSpec("pure_fact_check", "prompt_fact_check", "blue", LP_BLUE, "联网核查资讯", "聯網核查資訊", "Web Fact-Check", "最新情報を検証", "Doğrulama & Kaynak", "Kiểm chứng tin tức", "웹 팩트체크", "Checagem na Web", "交叉验证最新进展与来源", "交叉驗證最新進展與來源", "Verify latest updates & sources", "信頼できる情報源で事実確認", "Son gelişmeleri kaynaklarla doğrula", "Đối chiếu cập nhật mới nhất & nguồn tin", "최신 소식과 신뢰 출처 교차 검증", "Verifique fontes e novidades recentes", "请帮我联网核查以下消息的最新进展，并附上权威来源交叉印证：", "請幫我聯網核查以下訊息的最新進展，並附上權威來源交叉印證：", "Please verify the latest updates and cross-check reliable sources for: ", "以下の件の最新状況と信頼できる情報源を突き合わせて確認してください：", "Lütfen şu konuyla ilgili son gelişmeleri güvenilir kaynaklarla çapraz doğrulayarak kontrol et: ", "Hãy tìm kiếm trực tuyến để xác minh diễn biến mới nhất và đối chiếu các nguồn đáng tin cậy về: ", "다음 내용의 최신 동향을 웹에서 확인하고 신뢰할 수 있는 출처로 교차 검증해 주세요: ", "Por favor, verifique as atualizações mais recentes e cruze fontes confiáveis sobre: "),
+    LaunchpadPromptSpec("pure_draft", "prompt_draft", "teal", LP_TEAL, "起草与润色", "起草與潤飾", "Draft & Polish", "下書き・推敲", "Taslak & Düzenle", "Soạn & trau chuốt", "초안 작성·다듬기", "Redigir e Revisar", "文章 / 公告 / 邮件 / 提纲", "文章 / 公告 / 郵件 / 大綱", "Articles, notes, emails & outlines", "記事・お知らせ・メール・構成案", "Yazı, duyuru, e-posta ve taslaklar", "Bài viết, thông báo, email & dàn ý", "글·공지·이메일·개요 작성", "Artigos, avisos, e-mails e tópicos", "帮我起草并润色一段清晰自然的内容，主题是：", "幫我起草並潤飾一段清晰自然的內容，主題是：", "Help me draft and polish a clear, natural piece about: ", "次のテーマについて自然で分かりやすい文章を作成・推敲してください：", "Şu konuda akıcı ve doğal bir metin taslağı oluşturup düzenlememe yardım et: ", "Hãy giúp tôi soạn thảo và trau chuốt một nội dung rõ ràng, tự nhiên về chủ đề: ", "다음 주제로 명확하고 자연스러운 글을 초안 작성하고 다듬어 주세요: ", "Ajude-me a redigir e aprimorar um texto claro e natural sobre: "),
+    LaunchpadPromptSpec("pure_compare", "prompt_compare", "amber", LP_AMBER, "多维方案对比", "多維方案比較", "Compare Options", "多角的に比較", "Seçenekleri Karşılaştır", "So sánh phương án", "옵션 다각도 비교", "Comparar Opções", "权衡利弊、成本与风险", "權衡利弊、成本與風險", "Weigh pros, cons, cost & risk", "利点・コスト・リスクを比較整理", "Artı, eksi, maliyet ve risk analizi", "Cân nhắc ưu nhược, chi phí & rủi ro", "장단점·비용·리스크 비교 정리", "Avalie prós, contras, custo e risco", "请从利弊、成本与风险角度对比以下方案，并给出建议：", "請從利弊、成本與風險角度比較以下方案，並給出建議：", "Please compare these options across pros, cons, cost, and risk, then recommend one: ", "以下の案をメリット・コスト・リスクの観点で比較し、推奨案を示してください：", "Lütfen şu seçenekleri artı, eksi, maliyet ve risk açısından karşılaştırıp önerini paylaş: ", "Hãy so sánh các phương án sau theo ưu/nhược điểm, chi phí và rủi ro, sau đó đề xuất lựa chọn tốt nhất: ", "다음 선택지들을 장단점, 비용, 리스크 관점에서 비교하고 추천안을 제시해 주세요: ", "Compare estas opções em prós, contras, custo e risco, e recomende a melhor: "),
+    LaunchpadPromptSpec("pure_digest", "prompt_digest", "indigo", LP_INDIGO, "长文精读提炼", "長文精讀提煉", "Distill Long Text", "長文の要点抽出", "Uzun Metin Özeti", "Tóm lược bài dài", "긴 글 핵심 요약", "Resumir Texto Longo", "抓核心结论与关键数据", "抓核心結論與關鍵資料", "Extract key takeaways & figures", "核心結論と重要データを整理", "Temel çıkarımlar ve kritik veriler", "Rút ra kết luận chính & số liệu quan trọng", "핵심 결론과 주요 수치 추출", "Extraia conclusões e dados-chave", "请帮我精读下面内容，提炼核心结论、关键数据与潜在漏洞：", "請幫我精讀下面內容，提煉核心結論、關鍵資料與潛在漏洞：", "Please read the following closely and extract key conclusions, data, and blind spots: ", "以下の内容を精読し、核心結論・主要データ・見落としを抽出してください：", "Lütfen aşağıdaki metni dikkatlice inceleyip ana sonuçları, önemli verileri ve kör noktaları çıkar: ", "Hãy đọc kỹ nội dung sau và rút ra kết luận chính, số liệu quan trọng cùng những điểm còn thiếu sót: ", "아래 내용을 정독하고 핵심 결론, 주요 데이터, 놓치기 쉬운 맹점을 정리해 주세요: ", "Leia o conteúdo abaixo com atenção e extraia as conclusões principais, dados e pontos cegos: "),
+    LaunchpadPromptSpec("pure_research", "prompt_research", "cyan", LP_CYAN, "深度专题调研", "深度專題調研", "Topic Deep Dive", "テーマ徹底調査", "Derin Araştırma", "Nghiên cứu chuyên sâu", "주제 심층 조사", "Pesquisa Profunda", "梳理来龙去脉与现状趋势", "梳理來龍去脈與現況趨勢", "Map background, status & trends", "背景・現状・今後の動向を整理", "Arka plan, mevcut durum ve trendler", "Hệ thống bối cảnh, hiện trạng & xu hướng", "배경·현황·핵심 트렌드 체계 정리", "Mapeie contexto, cenário e tendências", "请帮我做一次系统的专题调研，梳理背景、现状与关键趋势：", "請幫我做一次系統的專題調研，梳理背景、現況與關鍵趨勢：", "Please run a structured deep dive covering background, current state, and key trends on: ", "次のテーマについて背景・現状・主要トレンドを体系的に調査してください：", "Lütfen şu konuda arka planı, güncel durumu ve temel trendleri kapsayan yapılandırılmış bir araştırma yap: ", "Hãy thực hiện nghiên cứu có hệ thống về bối cảnh, hiện trạng và xu hướng chính của chủ đề: ", "다음 주제에 대해 배경, 현황, 핵심 트렌드를 체계적으로 심층 조사해 주세요: ", "Faça uma análise estruturada cobrindo contexto, estado atual e tendências sobre: "),
+    LaunchpadPromptSpec("pure_brainstorm", "prompt_brainstorm", "emerald", LP_EMERALD, "拆解模糊想法", "拆解模糊想法", "Shape Rough Ideas", "アイデア具体化", "Fikri Şekillendir", "Cụ thể hóa ý tưởng", "아이디어 구체화", "Estruturar Ideias", "把灵感变成可执行清单", "把靈感變成可執行清單", "Turn sparks into action checklists", "着想を実行可能な手順へ分解", "Ham fikirleri aksiyon listesine çevir", "Biến ý tưởng sơ khởi thành danh sách hành động", "막연한 착상을 실행 체크리스트로", "Transforme rascunhos em planos de ação", "我有一个初步想法，请帮我拆解关键问题并整理成行动清单：", "我有一個初步想法，請幫我拆解關鍵問題並整理成行動清單：", "I have a rough idea—help me break down the key questions into an actionable checklist: ", "まだ曖昧なアイデアがあります。論点を分解し実行リストに整理してください：", "Aklımda taslak bir fikir var; kritik soruları ayrıştırıp uygulanabilir bir kontrol listesine dönüştürmeme yardım et: ", "Tôi có một ý tưởng sơ khởi—hãy giúp tôi tách các câu hỏi then chốt thành danh sách hành động cụ thể: ", "초기 아이디어가 있습니다. 핵심 쟁점을 분해해 실행 가능한 체크리스트로 정리해 주세요: ", "Tenho uma ideia inicial — ajude-me a quebrar as questões-chave em uma lista prática de ações: "),
+    LaunchpadPromptSpec("pure_translate", "prompt_translate", "blue", LP_BLUE, "地道翻译润色", "道地翻譯潤飾", "Natural Translation", "自然な翻訳推敲", "Doğal Çeviri", "Dịch tự nhiên", "자연스러운 번역", "Tradução Natural", "保留原意与语境的自然表达", "保留原意與語境的自然表達", "Idiomatic phrasing with exact nuance", "ニュアンスを保った自然な表現", "Anlam ve tonu koruyan akıcı çeviri", "Diễn đạt tự nhiên, giữ đúng sắc thái", "원래 뉘앙스와 어조를 살린 번역", "Fluência idiomática mantendo o tom", "请将下面内容地道地翻译并润色，保持自然专业语气：", "請將下面內容道地地翻譯並潤飾，保持自然專業語氣：", "Please translate and polish the following naturally while preserving nuance and tone: ", "以下の内容を元の意図と専門的なトーンを保って自然に翻訳・推敲してください：", "Lütfen aşağıdaki metni anlam inceliğini ve profesyonel tonunu koruyarak doğal bir dille çevir ve düzenle: ", "Hãy dịch tự nhiên và trau chuốt nội dung sau, giữ nguyên sắc thái và văn phong chuyên nghiệp: ", "아래 내용을 원래 뉘앙스와 전문적인 어조를 유지하면서 자연스럽게 번역하고 다듬어 주세요: ", "Traduza e refine o texto abaixo de forma natural, preservando nuances e o tom profissional: "),
+    LaunchpadPromptSpec("pure_notes", "prompt_notes", "teal", LP_TEAL, "零散记录整理", "零散記錄整理", "Organize Notes", "メモを構造化", "Notları Düzenle", "Sắp xếp ghi chú", "메모 구조화", "Organizar Notas", "转成结构化纪要与待办", "轉成結構化紀要與待辦", "Structure minutes, decisions & TODOs", "議事録・決定事項・TODO化", "Kararlar ve yapılacaklar listesi çıkar", "Chuyển thành biên bản, quyết định & việc cần làm", "결정 사항과 할 일 목록으로 정리", "Estruture atas, decisões e tarefas", "请把以下零散记录整理成结构化纪要，列出结论与下一步待办：", "請把以下零散記錄整理成結構化紀要，列出結論與下一步待辦：", "Please turn these rough notes into structured minutes with decisions and next actions: ", "以下の断片メモを構造化し、結論と次のアクション一覧にまとめてください：", "Lütfen bu dağınık notları kararları ve sonraki adımları içeren düzenli bir özet haline getir: ", "Hãy sắp xếp các ghi chú rời rạc sau thành biên bản có cấu trúc kèm kết luận và việc cần làm tiếp theo: ", "아래 단편 메모들을 결정 사항과 다음 할 일이 담긴 구조화된 회의록으로 정리해 주세요: ", "Organize estas anotações soltas em uma ata estruturada com decisões e próximos passos: ")
 )
 
 internal val LAUNCHPAD_WORKSPACE_PROMPT_POOL = listOf(
-    LaunchpadPromptSpec("ws_git_diff", "prompt_git_diff", "amber", LP_AMBER, "审查未提交改动", "審查未提交變更", "Review Dirty Diff", "未コミット変更確認", "Diff İncele", "检查 git diff 风险与优化", "檢查 git diff 風險與最佳化", "Inspect git diff risks & fixes", "git diff のリスクと改善確認", "git diff riskleri ve iyileştirmeler", "请先检查当前未提交的改动，指出潜在风险并给出优化建议", "請先檢查目前未提交的變更，指出潛在風險並給出最佳化建議", "Please review the current uncommitted changes, highlight potential risks, and suggest improvements", "現在の未コミット変更を確認し、潜在リスクと改善案を教えてください", "Lütfen mevcut commit edilmemiş değişiklikleri incele, olası riskleri belirt ve iyileştirme önerileri sun", requiresDirtyFiles = true),
-    LaunchpadPromptSpec("ws_arch", "prompt_arch", "indigo", LP_INDIGO, "梳理项目架构", "梳理專案架構", "Map Architecture", "構成を把握", "Mimariyi Çıkar", "快速定位核心模块与入口", "快速定位核心模組與入口", "Find core modules & entry points", "主要モジュールと入口を整理", "Ana modüller ve giriş noktaları", "请先梳理这个工作区的整体架构、核心模块分工与关键入口文件", "請先梳理這個工作區的整體架構、核心模組分工與關鍵入口檔案", "Please map out the overall architecture, core modules, and key entry points of this workspace", "このワークスペースの全体構造、主要モジュール、エントリポイントを整理してください", "Lütfen bu çalışma alanının genel mimarisini, temel modüllerini ve ana giriş dosyalarını çıkar"),
-    LaunchpadPromptSpec("ws_bug", "prompt_bug", "coral", LP_CORAL, "定位排查 Bug", "定位排查 Bug", "Debug Root Cause", "バグ原因調査", "Bug Kök Neden", "结合代码与日志追查根因", "結合程式碼與日誌追查根因", "Trace root cause from code & logs", "コードとログから根本原因特定", "Kod ve günlüklerden kök neden bul", "请帮我排查并定位以下问题的根因，先分析再给修复方案：", "請幫我排查並定位以下問題的根因，先分析再給修復方案：", "Please investigate and find the root cause of this issue before proposing a fix: ", "以下の問題の根本原因を分析し、修正案を提示してください：", "Lütfen şu sorunun kök nedenini kod ve günlükler üzerinden incele, çözüm önermeden önce analizini paylaş: "),
-    LaunchpadPromptSpec("ws_refactor", "prompt_refactor", "teal", LP_TEAL, "代码优化重构", "程式碼最佳化重構", "Refactor & Polish", "最適化・改善", "Refaktör & İyileştir", "提升可读性、性能与稳定性", "提升可讀性、效能與穩定性", "Improve clarity, speed & stability", "可読性・性能・安定性を改善", "Okunabilirlik, hız ve kararlılık", "请分析当前模块可优化的设计点，给出轻量低侵入的重构方案：", "請分析目前模組可最佳化的設計點，給出輕量低侵入的重構方案：", "Please identify improvements in the current module and propose a low-impact refactor: ", "現在のモジュールの改善点を分析し、低侵襲なリファクタ案を提案してください：", "Lütfen mevcut modüldeki iyileştirme noktalarını analiz et ve düşük etkili bir refaktör planı öner: "),
-    LaunchpadPromptSpec("ws_tests", "prompt_tests", "emerald", LP_EMERALD, "补全单元测试", "補全單元測試", "Add Unit Tests", "単体テスト追加", "Birim Testi Ekle", "覆盖核心路径与边界条件", "涵蓋核心路徑與邊界條件", "Cover core flows & edge cases", "主要経路と境界ケースを網羅", "Ana akışlar ve uç durum kapsamı", "请为以下模块补充单元测试，重点覆盖异常分支与边界情况：", "請為以下模組補充單元測試，重點涵蓋異常分支與邊界情況：", "Please add high-value unit tests focusing on edge cases and error paths for: ", "以下のモジュールに異常系・境界条件を重視した単体テストを追加してください：", "Lütfen şu modül için özellikle hata yollarını ve sınır durumlarını kapsayan birim testleri ekle: "),
-    LaunchpadPromptSpec("ws_git_log", "prompt_git_log", "cyan", LP_CYAN, "速览近期提交", "速覽近期提交", "Summarize Commits", "直近コミット要約", "Commit Özeti", "总结最近变更与影响范围", "總結最近變更與影響範圍", "Recap recent git log & blast radius", "最近の変更点と影響範囲を把握", "Son git log ve etki alanı özeti", "请结合最近的 git log 梳理近期核心改动，并评估影响范围：", "請結合最近的 git log 梳理近期核心變更，並評估影響範圍：", "Please summarize recent key commits from git log and assess their impact area: ", "最近の git log から主な変更点を要約し、影響範囲を評価してください：", "Lütfen son git log kayıtlarından temel değişiklikleri özetle ve etki alanını değerlendir: "),
-    LaunchpadPromptSpec("ws_security", "prompt_security", "amber", LP_AMBER, "安全隐患体检", "安全隱患健檢", "Security Checkup", "セキュリティ点検", "Güvenlik Kontrolü", "排查权限、输入与异常兜底", "排查權限、輸入與異常兜底", "Audit auth, inputs & error handling", "権限・入力検証・例外処理を確認", "Yetki, girdi ve hata yönetimi denetimi", "请对当前工作区关键链路做一次轻量安全与健壮性检查：", "請對目前工作區關鍵鏈路做一次輕量安全性與穩健性檢查：", "Please perform a lightweight security and resilience audit on the critical paths here: ", "このワークスペースの重要経路について軽量なセキュリティ・堅牢性チェックを行ってください：", "Lütfen bu çalışma alanındaki kritik yollar için hızlı bir güvenlik ve dayanıklılık denetimi yap: "),
-    LaunchpadPromptSpec("ws_changelog", "prompt_changelog", "blue", LP_BLUE, "生成变更说明", "產生變更說明", "Draft Changelog", "変更履歴を作成", "Değişiklik Notu", "整理发版日志或 PR 描述", "整理發版日誌或 PR 描述", "Write release notes or PR summary", "リリースノートや PR 概要を整形", "Sürüm notları veya PR özeti yaz", "请基于当前分支近期改动，整理一份简洁清晰的变更说明：", "請基於目前分支近期變更，整理一份簡潔清晰的變更說明：", "Please draft clear, concise release notes or a PR summary from recent branch changes: ", "現在のブランチの直近変更から簡潔な変更履歴・PR説明を作成してください：", "Lütfen mevcut branch'teki son değişikliklerden net ve özlü sürüm notları veya PR özeti hazırla: ")
+    LaunchpadPromptSpec("ws_git_diff", "prompt_git_diff", "amber", LP_AMBER, "审查未提交改动", "審查未提交變更", "Review Dirty Diff", "未コミット変更確認", "Diff İncele", "Xem thay đổi chưa commit", "미커밋 변경 검토", "Revisar Diff Local", "检查 git diff 风险与优化", "檢查 git diff 風險與最佳化", "Inspect git diff risks & fixes", "git diff のリスクと改善確認", "git diff riskleri ve iyileştirmeler", "Kiểm tra rủi ro & tối ưu git diff", "git diff 리스크 및 개선점 점검", "Verifique riscos e melhorias no git diff", "请先检查当前未提交的改动，指出潜在风险并给出优化建议", "請先檢查目前未提交的變更，指出潛在風險並給出最佳化建議", "Please review the current uncommitted changes, highlight potential risks, and suggest improvements", "現在の未コミット変更を確認し、潜在リスクと改善案を教えてください", "Lütfen mevcut commit edilmemiş değişiklikleri incele, olası riskleri belirt ve iyileştirme önerileri sun", "Hãy kiểm tra các thay đổi chưa commit hiện tại, chỉ ra rủi ro tiềm ẩn và đề xuất cải thiện", "현재 커밋되지 않은 변경 사항을 검토하고 잠재적 리스크와 개선 방안을 알려 주세요", "Revise as alterações locais não commitadas, destaque possíveis riscos e sugira melhorias", requiresDirtyFiles = true),
+    LaunchpadPromptSpec("ws_arch", "prompt_arch", "indigo", LP_INDIGO, "梳理项目架构", "梳理專案架構", "Map Architecture", "構成を把握", "Mimariyi Çıkar", "Phác họa kiến trúc", "아키텍처 파악", "Mapear Arquitetura", "快速定位核心模块与入口", "快速定位核心模組與入口", "Find core modules & entry points", "主要モジュールと入口を整理", "Ana modüller ve giriş noktaları", "Xác định mô-đun lõi & điểm vào chính", "핵심 모듈과 진입점 빠르게 파악", "Encontre módulos centrais e entradas", "请先梳理这个工作区的整体架构、核心模块分工与关键入口文件", "請先梳理這個工作區的整體架構、核心模組分工與關鍵入口檔案", "Please map out the overall architecture, core modules, and key entry points of this workspace", "このワークスペースの全体構造、主要モジュール、エントリポイントを整理してください", "Lütfen bu çalışma alanının genel mimarisini, temel modüllerini ve ana giriş dosyalarını çıkar", "Hãy phân tích kiến trúc tổng thể, các mô-đun cốt lõi và tệp điểm vào chính của không gian làm việc này", "이 워크스페이스의 전체 아키텍처, 핵심 모듈 구조, 주요 진입점 파일을 정리해 주세요", "Mapeie a arquitetura geral, os módulos centrais e os principais pontos de entrada deste workspace"),
+    LaunchpadPromptSpec("ws_bug", "prompt_bug", "coral", LP_CORAL, "定位排查 Bug", "定位排查 Bug", "Debug Root Cause", "バグ原因調査", "Bug Kök Neden", "Tìm nguyên nhân lỗi", "버그 원인 추적", "Depurar Causa Raiz", "结合代码与日志追查根因", "結合程式碼與日誌追查根因", "Trace root cause from code & logs", "コードとログから根本原因特定", "Kod ve günlüklerden kök neden bul", "Truy tìm gốc rễ từ mã nguồn & nhật ký", "코드와 로그로 근본 원인 추적", "Investigue a causa raiz no código e logs", "请帮我排查并定位以下问题的根因，先分析再给修复方案：", "請幫我排查並定位以下問題的根因，先分析再給修復方案：", "Please investigate and find the root cause of this issue before proposing a fix: ", "以下の問題の根本原因を分析し、修正案を提示してください：", "Lütfen şu sorunun kök nedenini kod ve günlükler üzerinden incele, çözüm önermeden önce analizini paylaş: ", "Hãy điều tra và tìm nguyên nhân gốc rễ của sự cố sau trước khi đề xuất bản sửa: ", "다음 문제의 근본 원인을 코드와 로그로 먼저 분석한 뒤 수정 방안을 제시해 주세요: ", "Investigue e encontre a causa raiz deste problema antes de propor uma correção: "),
+    LaunchpadPromptSpec("ws_refactor", "prompt_refactor", "teal", LP_TEAL, "代码优化重构", "程式碼最佳化重構", "Refactor & Polish", "最適化・改善", "Refaktör & İyileştir", "Tái cấu trúc mã", "코드 리팩터링", "Refatorar Código", "提升可读性、性能与稳定性", "提升可讀性、效能與穩定性", "Improve clarity, speed & stability", "可読性・性能・安定性を改善", "Okunabilirlik, hız ve kararlılık", "Tăng độ rõ ràng, hiệu năng & ổn định", "가독성·성능·안정성 개선", "Melhore clareza, velocidade e estabilidade", "请分析当前模块可优化的设计点，给出轻量低侵入的重构方案：", "請分析目前模組可最佳化的設計點，給出輕量低侵入的重構方案：", "Please identify improvements in the current module and propose a low-impact refactor: ", "現在のモジュールの改善点を分析し、低侵襲なリファクタ案を提案してください：", "Lütfen mevcut modüldeki iyileştirme noktalarını analiz et ve düşük etkili bir refaktör planı öner: ", "Hãy phân tích điểm có thể cải thiện trong mô-đun hiện tại và đề xuất phương án tái cấu trúc nhẹ nhàng: ", "현재 모듈에서 개선할 설계 지점을 분석하고 영향이 적은 리팩터링 방안을 제안해 주세요: ", "Identifique pontos de melhoria no módulo atual e proponha uma refatoração de baixo impacto: "),
+    LaunchpadPromptSpec("ws_tests", "prompt_tests", "emerald", LP_EMERALD, "补全单元测试", "補全單元測試", "Add Unit Tests", "単体テスト追加", "Birim Testi Ekle", "Bổ sung Unit Test", "단위 테스트 추가", "Criar Testes Unitários", "覆盖核心路径与边界条件", "涵蓋核心路徑與邊界條件", "Cover core flows & edge cases", "主要経路と境界ケースを網羅", "Ana akışlar ve uç durum kapsamı", "Bao phủ luồng chính & trường hợp biên", "핵심 경로와 경계 조건 검증", "Cubra fluxos centrais e casos extremos", "请为以下模块补充单元测试，重点覆盖异常分支与边界情况：", "請為以下模組補充單元測試，重點涵蓋異常分支與邊界情況：", "Please add high-value unit tests focusing on edge cases and error paths for: ", "以下のモジュールに異常系・境界条件を重視した単体テストを追加してください：", "Lütfen şu modül için özellikle hata yollarını ve sınır durumlarını kapsayan birim testleri ekle: ", "Hãy bổ sung unit test chất lượng cao tập trung vào trường hợp biên và luồng lỗi cho: ", "다음 모듈에 예외 분기와 경계 조건을 중점적으로 다루는 단위 테스트를 추가해 주세요: ", "Adicione testes unitários focados em casos extremos e caminhos de erro para: "),
+    LaunchpadPromptSpec("ws_git_log", "prompt_git_log", "cyan", LP_CYAN, "速览近期提交", "速覽近期提交", "Summarize Commits", "直近コミット要約", "Commit Özeti", "Tóm tắt commit gần đây", "최근 커밋 요약", "Resumir Commits", "总结最近变更与影响范围", "總結最近變更與影響範圍", "Recap recent git log & blast radius", "最近の変更点と影響範囲を把握", "Son git log ve etki alanı özeti", "Tổng hợp git log gần đây & phạm vi ảnh hưởng", "최근 git log 및 영향 범위 요약", "Resuma o git log recente e seu impacto", "请结合最近的 git log 梳理近期核心改动，并评估影响范围：", "請結合最近的 git log 梳理近期核心變更，並評估影響範圍：", "Please summarize recent key commits from git log and assess their impact area: ", "最近の git log から主な変更点を要約し、影響範囲を評価してください：", "Lütfen son git log kayıtlarından temel değişiklikleri özetle ve etki alanını değerlendir: ", "Hãy tóm tắt các commit quan trọng gần đây từ git log và đánh giá phạm vi ảnh hưởng: ", "최근 git log를 바탕으로 주요 변경 사항을 요약하고 영향 범위를 평가해 주세요: ", "Resuma os principais commits recentes do git log e avalie sua área de impacto: "),
+    LaunchpadPromptSpec("ws_security", "prompt_security", "amber", LP_AMBER, "安全隐患体检", "安全隱患健檢", "Security Checkup", "セキュリティ点検", "Güvenlik Kontrolü", "Kiểm tra bảo mật", "보안 점검", "Auditoria de Segurança", "排查权限、输入与异常兜底", "排查權限、輸入與異常兜底", "Audit auth, inputs & error handling", "権限・入力検証・例外処理を確認", "Yetki, girdi ve hata yönetimi denetimi", "Rà soát phân quyền, đầu vào & xử lý lỗi", "권한·입력 검증·예외 처리 점검", "Revise permissões, entradas e exceções", "请对当前工作区关键链路做一次轻量安全与健壮性检查：", "請對目前工作區關鍵鏈路做一次輕量安全性與穩健性檢查：", "Please perform a lightweight security and resilience audit on the critical paths here: ", "このワークスペースの重要経路について軽量なセキュリティ・堅牢性チェックを行ってください：", "Lütfen bu çalışma alanındaki kritik yollar için hızlı bir güvenlik ve dayanıklılık denetimi yap: ", "Hãy thực hiện rà soát nhanh về bảo mật và độ ổn định trên các luồng trọng yếu tại đây: ", "이 워크스페이스의 핵심 경로에 대해 가벼운 보안 및 안정성 점검을 수행해 주세요: ", "Faça uma auditoria leve de segurança e resiliência nos fluxos críticos deste workspace: "),
+    LaunchpadPromptSpec("ws_changelog", "prompt_changelog", "blue", LP_BLUE, "生成变更说明", "產生變更說明", "Draft Changelog", "変更履歴を作成", "Değişiklik Notu", "Soạn ghi chú phát hành", "변경 이력 작성", "Gerar Changelog", "整理发版日志或 PR 描述", "整理發版日誌或 PR 描述", "Write release notes or PR summary", "リリースノートや PR 概要を整形", "Sürüm notları veya PR özeti yaz", "Soạn ghi chú phát hành hoặc tóm tắt PR", "릴리스 노트 또는 PR 요약 작성", "Escreva notas de versão ou resumo de PR", "请基于当前分支近期改动，整理一份简洁清晰的变更说明：", "請基於目前分支近期變更，整理一份簡潔清晰的變更說明：", "Please draft clear, concise release notes or a PR summary from recent branch changes: ", "現在のブランチの直近変更から簡潔な変更履歴・PR説明を作成してください：", "Lütfen mevcut branch'teki son değişikliklerden net ve özlü sürüm notları veya PR özeti hazırla: ", "Hãy soạn ghi chú phát hành hoặc tóm tắt PR ngắn gọn, rõ ràng từ các thay đổi gần đây trên nhánh này: ", "현재 브랜치의 최근 변경 사항을 바탕으로 간결하고 명확한 릴리스 노트 또는 PR 요약을 작성해 주세요: ", "Redija notas de versão ou um resumo de PR claro e conciso a partir das alterações recentes desta branch: ")
 )
 
 internal val LAUNCHPAD_ALL_PROMPT_POOL: List<LaunchpadPromptSpec> =
@@ -291,10 +306,23 @@ internal fun launchpadSafeTintName(colorKey: String): String = when (colorKey.lo
     else -> "indigo"
 }
 
-private fun t5(lang: L10n.AppLang, zh: String, zhHant: String, en: String, ja: String, tr: String): String = when (lang) {
+private fun t8(
+    lang: L10n.AppLang,
+    zh: String,
+    zhHant: String,
+    en: String,
+    ja: String,
+    tr: String,
+    vi: String,
+    ko: String,
+    ptBR: String
+): String = when (lang) {
     L10n.AppLang.EN -> en
     L10n.AppLang.JA -> ja
     L10n.AppLang.TR -> tr
+    L10n.AppLang.VI -> vi
+    L10n.AppLang.KO -> ko
+    L10n.AppLang.PT_BR -> ptBR
     L10n.AppLang.ZH_HANT -> zhHant
     L10n.AppLang.ZH -> zh
 }
@@ -380,8 +408,8 @@ fun NewChatLaunchpadView(
     val coreByName = remember { LAUNCHPAD_CORE_SLASH_POOL.associateBy { it.name } }
 
     fun makeCoreCard(spec: LaunchpadCoreSlashSpec, prefix: String): LaunchCardItem {
-        val localizedTitle = t5(currentLang, spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr)
-        val localizedSub = t5(currentLang, spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr)
+        val localizedTitle = t8(currentLang, spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr, spec.titleVi, spec.titleKo, spec.titlePtBR)
+        val localizedSub = t8(currentLang, spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr, spec.subVi, spec.subKo, spec.subPtBR)
         val opt = gatewayByName[spec.name] ?: SlashCommandOption(
             name = spec.name,
             title = localizedTitle,
@@ -403,8 +431,8 @@ fun NewChatLaunchpadView(
     fun makeDynamicSlashCard(opt: SlashCommandOption, prefix: String): LaunchCardItem {
         val lower = opt.name.lowercase()
         coreByName[lower]?.let { spec ->
-            val localizedTitle = t5(currentLang, spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr)
-            val localizedSub = t5(currentLang, spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr)
+            val localizedTitle = t8(currentLang, spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr, spec.titleVi, spec.titleKo, spec.titlePtBR)
+            val localizedSub = t8(currentLang, spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr, spec.subVi, spec.subKo, spec.subPtBR)
             return LaunchCardItem(
                 id = "${prefix}_${opt.name}",
                 svgKey = spec.svgKey,
@@ -422,7 +450,7 @@ fun NewChatLaunchpadView(
             svgKey = "slash_skill",
             tint = LP_TEAL,
             title = "/${opt.name}",
-            subtitle = sub.ifEmpty { t5(currentLang, "高频常用技能指令", "高頻常用技能指令", "Frequently used skill", "よく使うスキルコマンド", "Sık kullanılan Skill komutu") },
+            subtitle = sub.ifEmpty { t8(currentLang, "高频常用技能指令", "高頻常用技能指令", "Frequently used skill", "よく使うスキルコマンド", "Sık kullanılan Skill komutu", "Kỹ năng thường dùng", "자주 사용하는 스킬", "Skill frequente") },
             action = LaunchCardAction.SelectSlash(opt),
             shortcutItem = LaunchpadShortcutItem(kind, opt.name, "/${opt.name}", sub, "slash_skill", "teal")
         )
@@ -430,21 +458,21 @@ fun NewChatLaunchpadView(
 
     fun makePromptCard(spec: LaunchpadPromptSpec, prefix: String): LaunchCardItem {
         val localizedTitle = if (spec.id == "ws_git_diff" && uncommittedFileCount > 0) {
-            t5(currentLang, "审查 $uncommittedFileCount 个改动", "審查 $uncommittedFileCount 個變更", "Review $uncommittedFileCount changes", "変更 $uncommittedFileCount 件を確認", "$uncommittedFileCount değişikliği incele")
+            t8(currentLang, "审查 $uncommittedFileCount 个改动", "審查 $uncommittedFileCount 個變更", "Review $uncommittedFileCount changes", "変更 $uncommittedFileCount 件を確認", "$uncommittedFileCount değişikliği incele", "Xem $uncommittedFileCount thay đổi", "변경 ${uncommittedFileCount}건 검토", "Revisar $uncommittedFileCount alterações")
         } else {
-            t5(currentLang, spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr)
+            t8(currentLang, spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr, spec.titleVi, spec.titleKo, spec.titlePtBR)
         }
-        val localizedSub = t5(currentLang, spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr)
+        val localizedSub = t8(currentLang, spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr, spec.subVi, spec.subKo, spec.subPtBR)
         return LaunchCardItem(
             id = "${prefix}_${spec.id}",
             svgKey = spec.svgKey,
             tint = spec.tint,
             title = localizedTitle,
             subtitle = localizedSub,
-            action = LaunchCardAction.FillPrompt(t5(currentLang, spec.promptZh, spec.promptZhHant, spec.promptEn, spec.promptJa, spec.promptTr)),
+            action = LaunchCardAction.FillPrompt(t8(currentLang, spec.promptZh, spec.promptZhHant, spec.promptEn, spec.promptJa, spec.promptTr, spec.promptVi, spec.promptKo, spec.promptPtBR)),
             shortcutItem = LaunchpadShortcutItem(
                 "prompt", spec.id,
-                t5(currentLang, spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr),
+                t8(currentLang, spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr, spec.titleVi, spec.titleKo, spec.titlePtBR),
                 localizedSub, spec.svgKey, spec.tintName
             )
         )
@@ -484,7 +512,7 @@ fun NewChatLaunchpadView(
                                 svgKey = wfIconKey,
                                 tint = launchpadSafeTemplateTint(tpl.color),
                                 title = tpl.title,
-                                subtitle = tpl.subtitle.ifBlank { t5(currentLang, "自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット", "Özel hızlı şablon") },
+                                subtitle = tpl.subtitle.ifBlank { t8(currentLang, "自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット", "Özel hızlı şablon", "Mẫu nhanh tùy chỉnh", "사용자 지정 빠른 템플릿", "Modelo rápido personalizado") },
                                 action = LaunchCardAction.ApplyWorkflow(tpl.templatePrompt),
                                 shortcutItem = item
                             )
@@ -512,7 +540,7 @@ fun NewChatLaunchpadView(
                                         svgKey = item.svgKey ?: "slash_skill",
                                         tint = launchpadTintByName(item.tint ?: "teal"),
                                         title = item.title ?: "/$lower",
-                                        subtitle = item.subtitle.orEmpty().ifBlank { t5(currentLang, "自定义斜杠指令", "自訂斜線指令", "Custom slash", "カスタムコマンド", "Özel slash komutu") },
+                                        subtitle = item.subtitle.orEmpty().ifBlank { t8(currentLang, "自定义斜杠指令", "自訂斜線指令", "Custom slash", "カスタムコマンド", "Özel slash komutu", "Lệnh gạch chéo tùy chỉnh", "사용자 지정 슬래시 명령", "Comando slash personalizado") },
                                         action = LaunchCardAction.SelectSlash(fallbackOpt),
                                         shortcutItem = item
                                     )
@@ -601,14 +629,14 @@ fun NewChatLaunchpadView(
             if (LaunchpadShortcutsStore.isPinned(item.kind, item.ref)) {
                 haptic.light()
                 LaunchpadShortcutsStore.unpin(context, item.kind, item.ref)
-                Toast.makeText(context, t5(currentLang, "已从 2×2 移除", "已從 2×2 移除", "Removed from 2×2", "2×2 から削除しました", "2×2'den kaldırıldı"), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, t8(currentLang, "已从 2×2 移除", "已從 2×2 移除", "Removed from 2×2", "2×2 から削除しました", "2×2'den kaldırıldı", "Đã gỡ khỏi 2×2", "2×2에서 제거됨", "Removido do 2×2"), Toast.LENGTH_SHORT).show()
                 return@launch
             }
             when (LaunchpadShortcutsStore.pin(context, item)) {
                 LaunchpadPinResult.ADDED -> {
                     haptic.medium()
                     val count = LaunchpadShortcutsStore.state.value.items.size
-                    Toast.makeText(context, t5(currentLang, "已固定到新建页 2×2 ($count/4)", "已釘選至新增頁 2×2 ($count/4)", "Pinned to 2×2 ($count/4)", "2×2 に固定しました ($count/4)", "2×2'ye sabitlendi ($count/4)"), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, t8(currentLang, "已固定到新建页 2×2 ($count/4)", "已釘選至新增頁 2×2 ($count/4)", "Pinned to 2×2 ($count/4)", "2×2 に固定しました ($count/4)", "2×2'ye sabitlendi ($count/4)", "Đã ghim vào 2×2 ($count/4)", "2×2에 고정됨 ($count/4)", "Fixado no 2×2 ($count/4)"), Toast.LENGTH_SHORT).show()
                 }
                 LaunchpadPinResult.ALREADY_PINNED -> Unit
                 LaunchpadPinResult.FULL -> {
@@ -667,7 +695,7 @@ fun NewChatLaunchpadView(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = t5(currentLang, "快捷起手", "快捷起手", "Quick Start", "クイック起動", "Hızlı Başlat"),
+                                text = t8(currentLang, "快捷起手", "快捷起手", "Quick Start", "クイック起動", "Hızlı Başlat", "Bắt đầu nhanh", "빠른 시작", "Início Rápido"),
                                 color = colors.textSecondary,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Medium,
@@ -694,7 +722,7 @@ fun NewChatLaunchpadView(
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Text(
-                                        text = t5(currentLang, "探索与配置", "探索與設定", "Explore & Edit", "探索と設定", "Keşfet ve Düzenle"),
+                                        text = t8(currentLang, "探索与配置", "探索與設定", "Explore & Edit", "探索と設定", "Keşfet ve Düzenle", "Khám phá & Sửa", "탐색 및 설정", "Explorar e Editar"),
                                         color = colors.textSecondary,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Medium
@@ -760,7 +788,7 @@ fun NewChatLaunchpadView(
                                 }
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
                                     Text(
-                                        text = t5(currentLang, "自定义 2×2 快捷指令", "自訂 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定", "2×2 Kısayolları Özelleştir"),
+                                        text = t8(currentLang, "自定义 2×2 快捷指令", "自訂 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定", "2×2 Kısayolları Özelleştir", "Tùy chỉnh lối tắt 2×2", "2×2 단축키 설정", "Personalizar Atalhos 2×2"),
                                         color = colors.textPrimary,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -768,22 +796,28 @@ fun NewChatLaunchpadView(
                                     )
                                     Text(
                                         text = if (shortcutState.customized) {
-                                            t5(
+                                            t8(
                                                 currentLang,
                                                 "已固定 ${shortcutState.items.size}/4 项 · 长按下方卡片亦可一键添加",
                                                 "已釘選 ${shortcutState.items.size}/4 項 · 長按下方卡片亦可一鍵新增",
                                                 "${shortcutState.items.size}/4 pinned · Long-press cards below to pin",
                                                 "${shortcutState.items.size}/4 固定済み · カード長押しで追加",
-                                                "${shortcutState.items.size}/4 sabitlendi · Sabitlemek için karta uzun basın"
+                                                "${shortcutState.items.size}/4 sabitlendi · Sabitlemek için karta uzun basın",
+                                                "Đã ghim ${shortcutState.items.size}/4 · Nhấn giữ thẻ bên dưới để ghim",
+                                                "${shortcutState.items.size}/4 고정됨 · 아래 카드를 길게 눌러 추가",
+                                                "${shortcutState.items.size}/4 fixados · Segure um cartão abaixo para fixar"
                                             )
                                         } else {
-                                            t5(
+                                            t8(
                                                 currentLang,
                                                 "当前为随机推荐 · 长按下方卡片可一键固定",
                                                 "目前為隨機推薦 · 長按下方卡片可一鍵釘選",
                                                 "Random discovery · Long-press any card below to pin",
                                                 "ランダム表示中 · カード長押しで固定可能",
-                                                "Rastgele keşif · Sabitlemek için karta uzun basın"
+                                                "Rastgele keşif · Sabitlemek için karta uzun basın",
+                                                "Gợi ý ngẫu nhiên · Nhấn giữ thẻ bất kỳ để ghim",
+                                                "랜덤 추천 중 · 아래 카드를 길게 눌러 고정",
+                                                "Sugestões aleatórias · Segure qualquer cartão para fixar"
                                             )
                                         },
                                         color = colors.textSecondary,
@@ -815,7 +849,7 @@ fun NewChatLaunchpadView(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = t5(currentLang, "探索斜杠指令", "探索斜線指令", "Discover Slash Commands", "スラッシュコマンド探索", "Slash Komutlarını Keşfet"),
+                                    text = t8(currentLang, "探索斜杠指令", "探索斜線指令", "Discover Slash Commands", "スラッシュコマンド探索", "Slash Komutlarını Keşfet", "Khám phá lệnh gạch chéo", "슬래시 명령 탐색", "Explorar Comandos Slash"),
                                     color = colors.textSecondary,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
@@ -835,7 +869,7 @@ fun NewChatLaunchpadView(
                                 ) {
                                     LaunchpadSvgIcon(svgKey = "shuffle_refresh", tint = colors.textSecondary, size = 12.5.dp)
                                     Text(
-                                        text = t5(currentLang, "换一批", "換一批", "Shuffle", "入れ替え", "Karıştır"),
+                                        text = t8(currentLang, "换一批", "換一批", "Shuffle", "入れ替え", "Karıştır", "Đổi gợi ý", "새로 고침", "Misturar"),
                                         color = colors.textSecondary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium
@@ -855,9 +889,9 @@ fun NewChatLaunchpadView(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = if (isPureChat) {
-                                    t5(currentLang, "纯对话任务表达", "純對話任務表達", "Chat Prompt Ideas", "チャット向けプロンプト例", "Sohbet İstem Önerileri")
+                                    t8(currentLang, "纯对话任务表达", "純對話任務表達", "Chat Prompt Ideas", "チャット向けプロンプト例", "Sohbet İstem Önerileri", "Gợi ý lệnh trò chuyện", "채팅 프롬프트 추천", "Ideias de Prompt para Chat")
                                 } else {
-                                    t5(currentLang, "代码工作区任务表达", "程式碼工作區任務表達", "Workspace Prompt Ideas", "開発ワークスペース向け例", "Çalışma Alanı İstem Önerileri")
+                                    t8(currentLang, "代码工作区任务表达", "程式碼工作區任務表達", "Workspace Prompt Ideas", "開発ワークスペース向け例", "Çalışma Alanı İstem Önerileri", "Gợi ý lệnh không gian mã", "워크스페이스 프롬프트 추천", "Ideias de Prompt para Workspace")
                                 },
                                 color = colors.textSecondary,
                                 fontSize = 12.5.sp,
@@ -915,7 +949,7 @@ private fun WideModeTogglePill(
             modifier = Modifier.size(13.dp)
         )
         Text(
-            text = if (isExplore) t5(currentLang, "快捷 2×2", "快捷 2×2", "Quick 2×2", "2×2", "Hızlı 2×2") else t5(currentLang, "探索与配置", "探索與設定", "Explore", "探索", "Keşfet"),
+            text = if (isExplore) t8(currentLang, "快捷 2×2", "快捷 2×2", "Quick 2×2", "2×2", "Hızlı 2×2", "Nhanh 2×2", "빠른 2×2", "Rápido 2×2") else t8(currentLang, "探索与配置", "探索與設定", "Explore", "探索", "Keşfet", "Khám phá", "탐색", "Explorar"),
             color = colors.accentIndigo,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold
@@ -955,7 +989,7 @@ private fun LaunchpadWorkspacePulseBar(
                 modifier = Modifier.size(15.dp)
             )
             Text(
-                text = t5(currentLang, "纯对话模式 · 不关联代码工作区", "純對話模式 · 不關聯程式碼工作區", "Pure chat · No workspace linked", "チャット専用 · ワークスペース未連携", "Yalnızca sohbet · Çalışma alanı bağlı değil"),
+                text = t8(currentLang, "纯对话模式 · 不关联代码工作区", "純對話模式 · 不關聯程式碼工作區", "Pure chat · No workspace linked", "チャット専用 · ワークスペース未連携", "Yalnızca sohbet · Çalışma alanı bağlı değil", "Chỉ trò chuyện · Không gắn workspace", "일반 채팅 · 워크스페이스 미연결", "Chat puro · Sem workspace vinculado"),
                 color = colors.textSecondary,
                 fontSize = 13.sp,
                 maxLines = 1,
@@ -964,7 +998,7 @@ private fun LaunchpadWorkspacePulseBar(
             )
             if (isDraftConversation) {
                 Text(
-                    text = t5(currentLang, "选工作区", "選工作區", "Workspace", "選択", "Alan Seç"),
+                    text = t8(currentLang, "选工作区", "選工作區", "Workspace", "選択", "Alan Seç", "Chọn vùng", "워크스페이스", "Workspace"),
                     color = colors.accentIndigo,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -1004,7 +1038,7 @@ private fun LaunchpadWorkspacePulseBar(
             }
             if (uncommittedFileCount > 0) {
                 Text(
-                    text = t5(currentLang, "$uncommittedFileCount 改动", "$uncommittedFileCount 變更", "$uncommittedFileCount dirty", "$uncommittedFileCount 変更", "$uncommittedFileCount değiş."),
+                    text = t8(currentLang, "$uncommittedFileCount 改动", "$uncommittedFileCount 變更", "$uncommittedFileCount dirty", "$uncommittedFileCount 変更", "$uncommittedFileCount değiş.", "$uncommittedFileCount thay đổi", "변경 ${uncommittedFileCount}건", "$uncommittedFileCount alt."),
                     color = LP_AMBER,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -1016,7 +1050,7 @@ private fun LaunchpadWorkspacePulseBar(
                 )
             } else if (!gitBranch.isNullOrBlank()) {
                 Text(
-                    text = t5(currentLang, "干净", "乾淨", "Clean", "クリーン", "Temiz"),
+                    text = t8(currentLang, "干净", "乾淨", "Clean", "クリーン", "Temiz", "Sạch", "깨끗함", "Limpo"),
                     color = colors.textSecondary,
                     fontSize = 11.sp
                 )
@@ -1024,7 +1058,7 @@ private fun LaunchpadWorkspacePulseBar(
             Spacer(modifier = Modifier.weight(1f))
             if (isDraftConversation) {
                 Text(
-                    text = t5(currentLang, "切换", "切換", "Switch", "切替", "Değiştir"),
+                    text = t8(currentLang, "切换", "切換", "Switch", "切替", "Değiştir", "Đổi", "전환", "Trocar"),
                     color = colors.accentIndigo,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,

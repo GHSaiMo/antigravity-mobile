@@ -191,8 +191,8 @@ data class AIAssistTranslateResponse(
 /**
  * Resolves the user's true device/app language for adaptive Smart Translation UI:
  * - English (`en*`): Smart Translation module is hidden.
- * - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), & Turkish (`tr`): native localized menu.
- * - Other non-English languages (`pt-BR`, `ko`, `es`, `fr`, ...): English UI dynamically naming the language.
+ * - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), Turkish (`tr`), Vietnamese (`vi`), Korean (`ko`), & Brazilian Portuguese (`pt-BR`): native localized menu.
+ * - Other non-English languages (`es`, `fr`, `de`, ...): English UI dynamically naming the language.
  */
 data class DeviceTitleTargetLanguage(
     val kind: Kind,
@@ -205,6 +205,9 @@ data class DeviceTitleTargetLanguage(
         TRADITIONAL_CHINESE,
         JAPANESE,
         TURKISH,
+        VIETNAMESE,
+        KOREAN,
+        PORTUGUESE_BR,
         OTHER_NON_ENGLISH
     }
 
@@ -222,6 +225,9 @@ data class DeviceTitleTargetLanguage(
                     return DeviceTitleTargetLanguage(Kind.SIMPLIFIED_CHINESE, "zh-Hans", "Simplified Chinese")
                 "ja", "ja-jp" -> return DeviceTitleTargetLanguage(Kind.JAPANESE, "ja", "Japanese")
                 "tr", "tr-tr", "tr-cy" -> return DeviceTitleTargetLanguage(Kind.TURKISH, "tr", "Turkish")
+                "vi", "vi-vn", "vn" -> return DeviceTitleTargetLanguage(Kind.VIETNAMESE, "vi", "Vietnamese")
+                "ko", "ko-kr", "kr" -> return DeviceTitleTargetLanguage(Kind.KOREAN, "ko", "Korean")
+                "pt", "pt-br", "pt-pt" -> return DeviceTitleTargetLanguage(Kind.PORTUGUESE_BR, "pt-BR", "Portuguese (Brazil)")
             }
 
             val locale = Locale.getDefault()
@@ -251,6 +257,15 @@ data class DeviceTitleTargetLanguage(
             }
             if (lang == "tr" || lower == "tr" || lower.startsWith("tr-")) {
                 return DeviceTitleTargetLanguage(Kind.TURKISH, "tr", "Turkish")
+            }
+            if (lang == "vi" || lower == "vi" || lower.startsWith("vi-")) {
+                return DeviceTitleTargetLanguage(Kind.VIETNAMESE, "vi", "Vietnamese")
+            }
+            if (lang == "ko" || lower == "ko" || lower.startsWith("ko-")) {
+                return DeviceTitleTargetLanguage(Kind.KOREAN, "ko", "Korean")
+            }
+            if (lang == "pt" || lower == "pt" || lower.startsWith("pt-")) {
+                return DeviceTitleTargetLanguage(Kind.PORTUGUESE_BR, "pt-BR", "Portuguese (Brazil)")
             }
 
             val display = locale.getDisplayLanguage(Locale.ENGLISH).trim().ifEmpty { rawTag }
@@ -680,17 +695,23 @@ object AIAssistCache {
                 L10n.AppLang.EN -> "Antigravity Built-in"
                 L10n.AppLang.JA -> "Antigravity 内蔵"
                 L10n.AppLang.TR -> "Antigravity Yerleşik"
+                L10n.AppLang.VI -> "Tích hợp Antigravity"
+                L10n.AppLang.KO -> "Antigravity 내장"
+                L10n.AppLang.PT_BR -> "Integrado Antigravity"
                 L10n.AppLang.ZH_HANT -> "Antigravity 內建"
                 L10n.AppLang.ZH -> "Antigravity 内置"
             }
             "gemini" -> when (L10n.currentLang) {
-                L10n.AppLang.EN, L10n.AppLang.JA, L10n.AppLang.TR -> "Google Gemini API"
+                L10n.AppLang.EN, L10n.AppLang.JA, L10n.AppLang.TR, L10n.AppLang.VI, L10n.AppLang.KO, L10n.AppLang.PT_BR -> "Google Gemini API"
                 L10n.AppLang.ZH_HANT, L10n.AppLang.ZH -> "Gemini 官方 API"
             }
             "openai" -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "OpenAI-Compatible API"
                 L10n.AppLang.JA -> "OpenAI 互換 API"
                 L10n.AppLang.TR -> "OpenAI Uyumlu API"
+                L10n.AppLang.VI -> "API tương thích OpenAI"
+                L10n.AppLang.KO -> "OpenAI 호환 API"
+                L10n.AppLang.PT_BR -> "API compatível com OpenAI"
                 L10n.AppLang.ZH_HANT -> "OpenAI 相容 API"
                 L10n.AppLang.ZH -> "OpenAI 兼容接口"
             }
@@ -843,6 +864,9 @@ object AIAssistCache {
                     L10n.AppLang.EN -> "Custom API"
                     L10n.AppLang.JA -> "カスタム API"
                     L10n.AppLang.TR -> "Özel API"
+                    L10n.AppLang.VI -> "API tùy chỉnh"
+                    L10n.AppLang.KO -> "사용자 지정 API"
+                    L10n.AppLang.PT_BR -> "API personalizada"
                     L10n.AppLang.ZH_HANT -> "自訂 API"
                     L10n.AppLang.ZH -> "自有 API"
                 }
@@ -854,6 +878,9 @@ object AIAssistCache {
                 L10n.AppLang.EN -> "Antigravity Built-in"
                 L10n.AppLang.JA -> "Antigravity 内蔵"
                 L10n.AppLang.TR -> "Antigravity Yerleşik"
+                L10n.AppLang.VI -> "Tích hợp Antigravity"
+                L10n.AppLang.KO -> "Antigravity 내장"
+                L10n.AppLang.PT_BR -> "Integrado Antigravity"
                 L10n.AppLang.ZH_HANT -> "Antigravity 內建"
                 L10n.AppLang.ZH -> "Antigravity 内置"
             }
@@ -862,6 +889,9 @@ object AIAssistCache {
             L10n.AppLang.EN -> "API Not Configured"
             L10n.AppLang.JA -> "API 未設定"
             L10n.AppLang.TR -> "API Yapılandırılmadı"
+            L10n.AppLang.VI -> "Chưa cấu hình API"
+            L10n.AppLang.KO -> "API 미설정"
+            L10n.AppLang.PT_BR -> "API não configurada"
             L10n.AppLang.ZH_HANT -> "未設定 API"
             L10n.AppLang.ZH -> "未配置 API"
         }
@@ -874,6 +904,9 @@ object AIAssistCache {
                 L10n.AppLang.EN -> "Follow Translation"
                 L10n.AppLang.JA -> "翻訳エンジンに追従"
                 L10n.AppLang.TR -> "Çeviri Kanalını İzle"
+                L10n.AppLang.VI -> "Theo kênh dịch"
+                L10n.AppLang.KO -> "번역 엔진 따르기"
+                L10n.AppLang.PT_BR -> "Seguir Tradução"
                 L10n.AppLang.ZH_HANT -> "跟隨翻譯通道"
                 L10n.AppLang.ZH -> "跟随翻译通道"
             }
@@ -883,6 +916,9 @@ object AIAssistCache {
                 L10n.AppLang.EN -> "Antigravity Built-in"
                 L10n.AppLang.JA -> "Antigravity 内蔵"
                 L10n.AppLang.TR -> "Antigravity Yerleşik"
+                L10n.AppLang.VI -> "Tích hợp Antigravity"
+                L10n.AppLang.KO -> "Antigravity 내장"
+                L10n.AppLang.PT_BR -> "Integrado Antigravity"
                 L10n.AppLang.ZH_HANT -> "Antigravity 內建"
                 L10n.AppLang.ZH -> "Antigravity 内置"
             }
@@ -895,6 +931,9 @@ object AIAssistCache {
                 L10n.AppLang.EN -> "Custom API"
                 L10n.AppLang.JA -> "カスタム API"
                 L10n.AppLang.TR -> "Özel API"
+                L10n.AppLang.VI -> "API tùy chỉnh"
+                L10n.AppLang.KO -> "사용자 지정 API"
+                L10n.AppLang.PT_BR -> "API personalizada"
                 L10n.AppLang.ZH_HANT -> "自訂 API"
                 L10n.AppLang.ZH -> "自有 API"
             }
@@ -903,6 +942,9 @@ object AIAssistCache {
             L10n.AppLang.EN -> "API Not Configured"
             L10n.AppLang.JA -> "API 未設定"
             L10n.AppLang.TR -> "API Yapılandırılmadı"
+            L10n.AppLang.VI -> "Chưa cấu hình API"
+            L10n.AppLang.KO -> "API 미설정"
+            L10n.AppLang.PT_BR -> "API não configurada"
             L10n.AppLang.ZH_HANT -> "未設定 API"
             L10n.AppLang.ZH -> "未配置 API"
         }
@@ -1009,7 +1051,14 @@ object AIAssistCache {
                 if (kanaCount >= 2 && (kanaCount + hanCount) * 3 >= (kanaCount + hanCount + latinCount)) return false
                 latinCount >= 4 || hanCount >= 2
             }
+            DeviceTitleTargetLanguage.Kind.KOREAN -> {
+                if (hanCount >= 2 || kanaCount >= 2 || otherForeignCount >= 3) return true
+                if (hangulCount > 0 && hangulCount * 3 >= (hangulCount + latinCount)) return false
+                latinCount >= 4
+            }
             DeviceTitleTargetLanguage.Kind.TURKISH,
+            DeviceTitleTargetLanguage.Kind.VIETNAMESE,
+            DeviceTitleTargetLanguage.Kind.PORTUGUESE_BR,
             DeviceTitleTargetLanguage.Kind.OTHER_NON_ENGLISH ->
                 latinCount >= 4 || hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || otherForeignCount >= 3
         }

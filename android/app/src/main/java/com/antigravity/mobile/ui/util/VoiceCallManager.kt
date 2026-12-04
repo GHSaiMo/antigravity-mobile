@@ -175,6 +175,84 @@ class VoiceCallManager(private val context: Context) {
                 |- Düzeltme sonrasında ses bağlantısının düzeldiğini doğrula.
             """.trimMargin()
 
+            L10n.AppLang.VI -> """
+                |[Nhiệm vụ] Chẩn đoán lý do tính năng thoại thời gian thực (Gemini Live) không thể kết nối hoặc bị ngắt đột ngột trên máy tính này.
+                |
+                |[Hiện tượng]
+                |- Cuộc gọi thoại không thể kết nối hoặc bị ngắt bất ngờ (ví dụ: "Couldn't connect / Try again").
+                |
+                |[Các bước kiểm tra theo thứ tự]
+                |1. Đăng nhập & Quyền OAuth (Scope):
+                |   - Kiểm tra xem OAuth token hiện tại có đầy đủ các scope cần thiết cho thoại hay không; phiên đăng nhập cũ có thể thiếu quyền thoại.
+                |   - Nếu cần cấp quyền lại, hãy thoát hoàn toàn Antigravity, đổi tên hoặc di chuyển tệp `jetski-standalone-oauth-token`, rồi mở lại và đăng nhập để làm mới scope.
+                |2. Mạng, Tường lửa, VPN & Luồng gRPC:
+                |   - Thoại thời gian thực yêu cầu kết nối luồng hai chiều bền vững HTTP/2 / gRPC tới `*.googleapis.com`.
+                |   - Kiểm tra xem mạng hiện tại, VPN, tường lửa doanh nghiệp hoặc proxy có chặn hoặc làm gián đoạn kết nối HTTP/2 / gRPC hay không.
+                |   - Kiểm tra nhật ký xem có lỗi quá thời gian chờ hoặc ngắt luồng như `context canceled while waiting for connections` không.
+                |3. Micro hệ thống:
+                |   - Xác nhận quyền truy cập micro đã được cấp cho ứng dụng máy tính và thiết bị thu âm mặc định đang hoạt động, không bị ứng dụng khác chiếm độc quyền.
+                |4. Liên kết cổng cục bộ:
+                |   - Kiểm tra đường truyền WebSocket `/voice/ws` của cổng cục bộ và nhật ký `mgy` xem có lỗi từ thượng nguồn không.
+                |   - Nếu `/voice/ws` thượng nguồn trả về HTTP 404, tính năng chuyển tiếp thoại thời gian thực đang tắt ở backend này (ví dụ: `agy remote-control serve`).
+                |
+                |[Yêu cầu đầu ra]
+                |- Báo cáo nguyên nhân gốc rễ kèm bằng chứng cụ thể (nhật ký hoặc kết quả lệnh) trước, sau đó nêu các bước khắc phục.
+                |- Tự động áp dụng các bản sửa an toàn; giải thích trước khi sửa cấu hình, khởi động lại dịch vụ hoặc yêu cầu đăng nhập lại.
+                |- Xác minh kết nối thoại đã khôi phục sau khi sửa.
+            """.trimMargin()
+
+            L10n.AppLang.KO -> """
+                |[작업] 이 컴퓨터에서 실시간 음성(Gemini Live)이 연결되지 않거나 예기치 않게 끊기는 원인을 진단하세요.
+                |
+                |[증상]
+                |- 음성 통화가 연결되지 않거나 예기치 않게 끊김(예: "Couldn't connect / Try again").
+                |
+                |[순서대로 점검할 항목]
+                |1. 로그인 및 OAuth 권한(Scope):
+                |   - 현재 OAuth 토큰에 음성 기능에 필요한 모든 스코프가 포함되어 있는지 확인하세요. 이전 로그인 세션에는 음성 권한이 누락되어 있을 수 있습니다.
+                |   - 재인증이 필요하면 Antigravity를 완전히 종료하고 `jetski-standalone-oauth-token` 파일의 이름을 바꾸거나 이동한 뒤 다시 실행하고 로그인하여 스코프를 갱신하세요.
+                |2. 네트워크, 방화벽, VPN 및 gRPC 스트리밍:
+                |   - 실시간 음성은 `*.googleapis.com`으로의 지속적인 양방향 HTTP/2 / gRPC 스트리밍 연결이 필요합니다.
+                |   - 네트워크, VPN, 사내 방화벽 또는 프록시가 HTTP/2 / gRPC 연결을 차단하거나 끊고 있는지 확인하세요.
+                |   - 로그에 `context canceled while waiting for connections` 같은 시간 초과나 스트림 오류가 있는지 확인하세요.
+                |3. 시스템 마이크:
+                |   - 데스크톱 클라이언트에 마이크 접근 권한이 허용되어 있는지, 기본 입력 장치가 정상 작동하며 다른 앱이 독점하고 있지 않은지 확인하세요.
+                |4. 로컬 게이트웨이 연결:
+                |   - 로컬 게이트웨이 `/voice/ws` WebSocket 릴레이와 `mgy` 로그에서 업스트림 오류를 확인하세요.
+                |   - 업스트림 `/voice/ws`가 HTTP 404를 반환하면 현재 백엔드(예: `agy remote-control serve`)에서 실시간 음성 릴레이가 비활성화된 상태입니다.
+                |
+                |[출력 요구사항]
+                |- 먼저 구체적인 근거(로그 또는 명령 출력)와 함께 근본 원인을 보고하고, 이어서 해결 단계를 제시하세요.
+                |- 안전한 수정은 자동으로 적용하되, 설정 변경·서비스 재시작·재로그인이 필요한 경우 먼저 설명한 뒤 진행하세요.
+                |- 수정 후 음성 연결이 복구되었는지 확인하세요.
+            """.trimMargin()
+
+            L10n.AppLang.PT_BR -> """
+                |[Tarefa] Diagnosticar por que a voz em tempo real (Gemini Live) não consegue conectar ou foi interrompida inesperadamente neste computador.
+                |
+                |[Sintomas]
+                |- Chamadas de voz falham ao conectar ou caem inesperadamente (ex.: "Couldn't connect / Try again").
+                |
+                |[Etapas de diagnóstico (em ordem)]
+                |1. Login e Escopos OAuth:
+                |   - Verifique se o token OAuth atual inclui todos os escopos necessários para voz; sessões antigas podem não ter permissões de voz.
+                |   - Se precisar reautorizar, feche o Antigravity completamente, renomeie ou mova o arquivo `jetski-standalone-oauth-token`, depois abra e faça login novamente para atualizar os escopos.
+                |2. Rede, Firewall, VPN e Streaming gRPC:
+                |   - A voz em tempo real requer streaming bidirecional persistente HTTP/2 / gRPC para `*.googleapis.com`.
+                |   - Verifique se a rede, VPN, firewall corporativo ou proxy está bloqueando ou derrubando conexões HTTP/2 / gRPC.
+                |   - Inspecione os logs em busca de timeouts ou erros de stream como `context canceled while waiting for connections`.
+                |3. Microfone do Sistema:
+                |   - Confirme que o acesso ao microfone foi concedido ao cliente desktop e que o dispositivo de entrada padrão está ativo e não bloqueado exclusivamente por outro aplicativo.
+                |4. Link do Gateway Local:
+                |   - Verifique o relay WebSocket `/voice/ws` do gateway local e os logs do `mgy` quanto a erros de upstream.
+                |   - Se o `/voice/ws` upstream retornar HTTP 404, o relay de voz em tempo real está desativado neste backend (ex.: `agy remote-control serve`).
+                |
+                |[Requisitos de saída]
+                |- Relate primeiro a causa raiz com evidências concretas (logs ou saída de comandos), seguido pelas etapas de correção.
+                |- Aplique correções seguras automaticamente; explique antes de alterar configurações, reiniciar serviços ou exigir novo login.
+                |- Verifique se a conectividade de voz foi restaurada após a correção.
+            """.trimMargin()
+
             L10n.AppLang.EN -> """
                 |[Task] Diagnose why real-time voice (Gemini Live) cannot connect or was unexpectedly interrupted on this computer.
                 |

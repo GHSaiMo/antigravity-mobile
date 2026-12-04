@@ -488,7 +488,11 @@ function renderPacedMetricBox(title, titleClass, bucket, tier, options = {}) {
               ? (pace.windowLabel === "5小时" ? "5時間" : "7日間")
               : (window.I18n?.isTr?.()
                   ? (pace.windowLabel === "5小时" ? "5 sa" : "7 gün")
-                  : (pace.windowLabel === "5小时" ? "5h" : "7d"))));
+                  : (window.I18n?.isVi?.()
+                      ? (pace.windowLabel === "5小时" ? "5 giờ" : "7 ngày")
+                      : (window.I18n?.isKo?.()
+                          ? (pace.windowLabel === "5小时" ? "5시간" : "7일")
+                          : (pace.windowLabel === "5小时" ? "5h" : "7d"))))));
     if (window.I18n?.isZhHant?.()) {
       paceTooltip = `\n• 消耗節奏：${statusLoc}\n• 已使用：${pace.used.toFixed(1)}% (${winLoc}均速應耗 ${pace.expectedUsed.toFixed(1)}%)\n• 理論應剩：${pace.expectedRemaining.toFixed(1)}% (白色游標位置)`;
       cursorHtml = `<div class="weekly-pace-cursor ${pace.isOver ? "over-pacing" : ""}" style="left: ${pace.expectedRemaining.toFixed(1)}%;" title="${winLoc}均速基準線: ${pace.expectedRemaining.toFixed(1)}%"></div>`;
@@ -501,6 +505,15 @@ function renderPacedMetricBox(title, titleClass, bucket, tier, options = {}) {
     } else if (window.I18n?.isTr?.()) {
       paceTooltip = `\n• Tüketim hızı: ${statusLoc}\n• Kullanılan: %${pace.used.toFixed(1)} (${winLoc} dengeli hedef: %${pace.expectedUsed.toFixed(1)})\n• Beklenen kalan: %${pace.expectedRemaining.toFixed(1)} (beyaz işaret)`;
       cursorHtml = `<div class="weekly-pace-cursor ${pace.isOver ? "over-pacing" : ""}" style="left: ${pace.expectedRemaining.toFixed(1)}%;" title="${winLoc} dengeli hız çizgisi: %${pace.expectedRemaining.toFixed(1)}"></div>`;
+    } else if (window.I18n?.isVi?.()) {
+      paceTooltip = `\n• Nhịp tiêu thụ: ${statusLoc}\n• Đã dùng: ${pace.used.toFixed(1)}% (mục tiêu đều ${winLoc}: ${pace.expectedUsed.toFixed(1)}%)\n• Dự kiến còn lại: ${pace.expectedRemaining.toFixed(1)}% (vạch trắng)`;
+      cursorHtml = `<div class="weekly-pace-cursor ${pace.isOver ? "over-pacing" : ""}" style="left: ${pace.expectedRemaining.toFixed(1)}%;" title="Mốc nhịp đều ${winLoc}: ${pace.expectedRemaining.toFixed(1)}%"></div>`;
+    } else if (window.I18n?.isKo?.()) {
+      paceTooltip = `\n• 소비 페이스: ${statusLoc}\n• 사용량: ${pace.used.toFixed(1)}% (${winLoc} 균등 기준 ${pace.expectedUsed.toFixed(1)}%)\n• 예상 잔여: ${pace.expectedRemaining.toFixed(1)}% (흰색 표시)`;
+      cursorHtml = `<div class="weekly-pace-cursor ${pace.isOver ? "over-pacing" : ""}" style="left: ${pace.expectedRemaining.toFixed(1)}%;" title="${winLoc} 균등 페이스 기준선: ${pace.expectedRemaining.toFixed(1)}%"></div>`;
+    } else if (window.I18n?.isPtBR?.()) {
+      paceTooltip = `\n• Ritmo de uso: ${statusLoc}\n• Usado: ${pace.used.toFixed(1)}% (meta uniforme de ${winLoc}: ${pace.expectedUsed.toFixed(1)}%)\n• Restante esperado: ${pace.expectedRemaining.toFixed(1)}% (marcador branco)`;
+      cursorHtml = `<div class="weekly-pace-cursor ${pace.isOver ? "over-pacing" : ""}" style="left: ${pace.expectedRemaining.toFixed(1)}%;" title="Linha de ritmo uniforme (${winLoc}): ${pace.expectedRemaining.toFixed(1)}%"></div>`;
     } else {
       paceTooltip = `\n• Pace: ${statusLoc}\n• Used: ${pace.used.toFixed(1)}% (${winLoc} even-pace target ${pace.expectedUsed.toFixed(1)}%)\n• Expected remaining: ${pace.expectedRemaining.toFixed(1)}% (white marker)`;
       cursorHtml = `<div class="weekly-pace-cursor ${pace.isOver ? "over-pacing" : ""}" style="left: ${pace.expectedRemaining.toFixed(1)}%;" title="${winLoc} even-pace baseline: ${pace.expectedRemaining.toFixed(1)}%"></div>`;
@@ -521,6 +534,12 @@ function renderPacedMetricBox(title, titleClass, bucket, tier, options = {}) {
       estTooltip = `\n• 今周期の観測消費量：~${usedStr}` + (remStr ? `\n• 残り推定トークン：~${remStr}` : "");
     } else if (window.I18n?.isTr?.()) {
       estTooltip = `\n• Bu döngüde gözlenen kullanım: ~${usedStr}` + (remStr ? `\n• Tahmini kalan: ~${remStr}` : "");
+    } else if (window.I18n?.isVi?.()) {
+      estTooltip = `\n• Đã dùng quan sát trong chu kỳ: ~${usedStr}` + (remStr ? `\n• Ước tính còn lại: ~${remStr}` : "");
+    } else if (window.I18n?.isKo?.()) {
+      estTooltip = `\n• 현재 주기 관측 사용량: ~${usedStr}` + (remStr ? `\n• 예상 잔여량: ~${remStr}` : "");
+    } else if (window.I18n?.isPtBR?.()) {
+      estTooltip = `\n• Uso observado no ciclo: ~${usedStr}` + (remStr ? `\n• Restante estimado: ~${remStr}` : "");
     } else {
       estTooltip = `\n• Observed cycle used: ~${usedStr}` + (remStr ? `\n• Estimated remaining: ~${remStr}` : "");
     }
@@ -865,8 +884,8 @@ function renderQuotaSheet(data) {
     const isAuto = selectedQuotaBucket === "auto";
     autoBtn.classList.toggle("active", isAuto);
     autoBtn.textContent = window.I18n?.pick
-      ? window.I18n.pick("自动最紧", "自動最緊", "Auto Tightest", "自動最小", "Oto En Dar")
-      : (window.I18n?.isZhHant?.() ? "自動最緊" : (window.I18n?.isZhHans?.() ? "自动最紧" : (window.I18n?.isJa?.() ? "自動最小" : (window.I18n?.isTr?.() ? "Oto En Dar" : "Auto Tightest"))));
+      ? window.I18n.pick("自动最紧", "自動最緊", "Auto Tightest", "自動最小", "Oto En Dar", "Tự động chặt nhất", "자동 최소", "Auto mais restrito")
+      : (window.I18n?.isZhHant?.() ? "自動最緊" : (window.I18n?.isZhHans?.() ? "自动最紧" : (window.I18n?.isJa?.() ? "自動最小" : (window.I18n?.isTr?.() ? "Oto En Dar" : (window.I18n?.isVi?.() ? "Tự động chặt nhất" : (window.I18n?.isKo?.() ? "자동 최소" : (window.I18n?.isPtBR?.() ? "Auto mais restrito" : "Auto Tightest")))))));
   }
 
   const currentContainer = document.getElementById("quota-current-card");
@@ -996,20 +1015,20 @@ function renderAutoSwitchCard(container, state) {
   if (!container) return;
   const cfg = state?.config || { enabled: false, target_bucket: "gemini_5h", threshold_percent: 10, wait_until_idle: true };
   const st = state?.status || { state: "disabled", reason: "" };
-  const p4 = (zhHans, zhHant, en, ja, tr) => window.I18n?.pick
-    ? window.I18n.pick(zhHans, zhHant, en, ja, tr)
-    : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : en))));
+  const p4 = (zhHans, zhHant, en, ja, tr, vi, ko, ptBR) => window.I18n?.pick
+    ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR)
+    : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : en)))))));
   const wasOpen = Boolean(container.querySelector("details")?.open);
-  const titleText = p4("阈值自动切号", "門檻自動切換帳號", "Threshold Auto-Switch", "しきい値自動切替", "Eşik Oto-Geçiş");
+  const titleText = p4("阈值自动切号", "門檻自動切換帳號", "Threshold Auto-Switch", "しきい値自動切替", "Eşik Oto-Geçiş", "Tự động chuyển theo ngưỡng", "임계값 자동 전환", "Troca automática por limite");
   const statusMap = {
-    watching: p4("监控中", "監控中", "Watching", "監視中", "İzleniyor"),
-    pending_debounce: p4("防抖确认", "防抖確認", "Pending", "確認中", "Beklemede"),
-    cooldown: p4("冷却中", "冷卻中", "Cooldown", "クールダウン", "Bekleme"),
-    waiting_idle: p4("等待空闲", "等待閒置", "Waiting Idle", "待機中", "Boşta Bekliyor"),
-    no_candidates: p4("无可用备号", "無可用備用帳號", "No Backup", "候補なし", "Yedek Yok"),
-    switched: p4("已切换", "已切換", "Switched", "切替済", "Değiştirildi"),
-    error: p4("切换异常", "切換異常", "Error", "エラー", "Hata"),
-    disabled: p4("已关闭", "已關閉", "Off", "オフ", "Kapalı"),
+    watching: p4("监控中", "監控中", "Watching", "監視中", "İzleniyor", "Đang theo dõi", "모니터링 중", "Monitorando"),
+    pending_debounce: p4("防抖确认", "防抖確認", "Pending", "確認中", "Beklemede", "Chờ xác nhận", "확인 대기", "Pendente"),
+    cooldown: p4("冷却中", "冷卻中", "Cooldown", "クールダウン", "Bekleme", "Đang chờ hồi", "쿨다운", "Espera"),
+    waiting_idle: p4("等待空闲", "等待閒置", "Waiting Idle", "待機中", "Boşta Bekliyor", "Chờ nhàn rỗi", "유휴 대기", "Aguardando ociosidade"),
+    no_candidates: p4("无可用备号", "無可用備用帳號", "No Backup", "候補なし", "Yedek Yok", "Không có dự phòng", "백업 없음", "Sem backup"),
+    switched: p4("已切换", "已切換", "Switched", "切替済", "Değiştirildi", "Đã chuyển", "전환됨", "Trocado"),
+    error: p4("切换异常", "切換異常", "Error", "エラー", "Hata", "Lỗi", "오류", "Erro"),
+    disabled: p4("已关闭", "已關閉", "Off", "オフ", "Kapalı", "Tắt", "꺼짐", "Desligado"),
   };
   const statusLabel = statusMap[st.state] || statusMap.disabled;
   const buckets = [
@@ -1028,19 +1047,19 @@ function renderAutoSwitchCard(container, state) {
       </summary>
       <div class="quota-autoswitch-body">
         <label class="quota-autoswitch-row">
-          <span>${p4("启用阈值自动切换", "啟用門檻自動切換", "Enable Auto-Switch", "自動切替を有効にする", "Eşik oto-geçişini etkinleştir")}</span>
+          <span>${p4("启用阈值自动切换", "啟用門檻自動切換", "Enable Auto-Switch", "自動切替を有効にする", "Eşik oto-geçişini etkinleştir", "Bật tự động chuyển theo ngưỡng", "임계값 자동 전환 활성화", "Ativar troca automática")}</span>
           <input type="checkbox" class="ios-switch-input" data-as-field="enabled"${cfg.enabled ? " checked" : ""} />
         </label>
-        <div class="quota-autoswitch-sublabel">${p4("监控额度维度", "監控額度維度", "Monitored Bucket", "監視バケット", "İzlenen Kota Kovası")}</div>
+        <div class="quota-autoswitch-sublabel">${p4("监控额度维度", "監控額度維度", "Monitored Bucket", "監視バケット", "İzlenen Kota Kovası", "Nhóm hạn mức theo dõi", "모니터링 할당량 버킷", "Bloco de cota monitorado")}</div>
         <div class="quota-autoswitch-chips">
           ${buckets.map(([k, lbl]) => `<button type="button" class="quota-as-chip ${cfg.target_bucket === k ? "active" : ""}" data-as-bucket="${k}">${escapeHtml(lbl)}</button>`).join("")}
         </div>
-        <div class="quota-autoswitch-sublabel">${p4("剩余低于阈值时切换", "剩餘低於門檻時切換", "Switch Below Remaining (%)", "残量しきい値 (%)", "Kalan eşik altına düşünce geç (%)")}</div>
+        <div class="quota-autoswitch-sublabel">${p4("剩余低于阈值时切换", "剩餘低於門檻時切換", "Switch Below Remaining (%)", "残量しきい値 (%)", "Kalan eşik altına düşünce geç (%)", "Chuyển khi còn dưới (%)", "잔여량 임계값 미만 시 전환 (%)", "Trocar abaixo de restante (%)")}</div>
         <div class="quota-autoswitch-chips">
           ${thresholds.map((p) => `<button type="button" class="quota-as-chip ${Math.round(cfg.threshold_percent || 10) === p ? "active-warn" : ""}" data-as-thresh="${p}">≤${p}%</button>`).join("")}
         </div>
         <label class="quota-autoswitch-row">
-          <span>${p4("仅在空闲时切换", "僅在閒置時切換", "Wait Until Idle", "実行完了まで待機", "Boşta olana kadar bekle")}</span>
+          <span>${p4("仅在空闲时切换", "僅在閒置時切換", "Wait Until Idle", "実行完了まで待機", "Boşta olana kadar bekle", "Chờ đến khi nhàn rỗi", "유휴 상태까지 대기", "Aguardar ficar ocioso")}</span>
           <input type="checkbox" class="ios-switch-input" data-as-field="wait_until_idle"${cfg.wait_until_idle !== false ? " checked" : ""} />
         </label>
         ${st.reason ? `<div class="quota-autoswitch-reason">${escapeHtml(st.reason)}</div>` : ""}
@@ -1370,80 +1389,80 @@ const GLOBAL_BOOK_TIERS = [
   {
     maxTokens: 200000,
     books: [
-      { tokens: 25000, zh: "《小王子》", zhHant: "《小王子》", en: "The Little Prince", ja: "『星の王子さま』", tr: "Küçük Prens", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", oZh: "法国 · 圣埃克苏佩里", oZhHant: "法國 · 聖修伯里", oEn: "France · Antoine de Saint-Exupéry", oJa: "フランス · サン＝テグジュペリ", oTr: "Fransa · Antoine de Saint-Exupéry" },
-      { tokens: 30000, zh: "《变形记》", zhHant: "《變形記》", en: "The Metamorphosis", ja: "『変身』", tr: "Dönüşüm", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", oZh: "捷克/奥地利 · 卡夫卡", oZhHant: "捷克/奧地利 · 卡夫卡", oEn: "Bohemia · Franz Kafka", oJa: "チェコ · フランツ・カフカ", oTr: "Bohemya · Franz Kafka" },
-      { tokens: 35000, zh: "《老人与海》", zhHant: "《老人與海》", en: "The Old Man and the Sea", ja: "『老人と海』", tr: "Yaşlı Adam ve Deniz", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", oZh: "美国 · 海明威", oZhHant: "美國 · 海明威", oEn: "USA · Ernest Hemingway", oJa: "アメリカ · ヘミングウェイ", oTr: "ABD · Ernest Hemingway" }
+      { tokens: 25000, zh: "《小王子》", zhHant: "《小王子》", en: "The Little Prince", ja: "『星の王子さま』", tr: "Küçük Prens", vi: "Hoàng Tử Bé", ko: "『어린 왕자』", ptBR: "O Pequeno Príncipe", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", uVi: "cuốn", uKo: "권", uPt1: "exemplar de", uPtN: "exemplares de", oZh: "法国 · 圣埃克苏佩里", oZhHant: "法國 · 聖修伯里", oEn: "France · Antoine de Saint-Exupéry", oJa: "フランス · サン＝テグジュペリ", oTr: "Fransa · Antoine de Saint-Exupéry", oVi: "Pháp · Antoine de Saint-Exupéry", oKo: "프랑스 · 앙투안 드 생텍쥐페리", oPtBR: "França · Antoine de Saint-Exupéry" },
+      { tokens: 30000, zh: "《变形记》", zhHant: "《變形記》", en: "The Metamorphosis", ja: "『変身』", tr: "Dönüşüm", vi: "Hóa Thân", ko: "『변신』", ptBR: "A Metamorfose", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", uVi: "cuốn", uKo: "권", uPt1: "exemplar de", uPtN: "exemplares de", oZh: "捷克/奥地利 · 卡夫卡", oZhHant: "捷克/奧地利 · 卡夫卡", oEn: "Bohemia · Franz Kafka", oJa: "チェコ · フランツ・カフカ", oTr: "Bohemya · Franz Kafka", oVi: "Bohemia · Franz Kafka", oKo: "보헤미아 · 프란츠 카프카", oPtBR: "Boêmia · Franz Kafka" },
+      { tokens: 35000, zh: "《老人与海》", zhHant: "《老人與海》", en: "The Old Man and the Sea", ja: "『老人と海』", tr: "Yaşlı Adam ve Deniz", vi: "Ông Già và Biển Cả", ko: "『노인과 바다』", ptBR: "O Velho e o Mar", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", uVi: "cuốn", uKo: "권", uPt1: "exemplar de", uPtN: "exemplares de", oZh: "美国 · 海明威", oZhHant: "美國 · 海明威", oEn: "USA · Ernest Hemingway", oJa: "アメリカ · ヘミングウェイ", oTr: "ABD · Ernest Hemingway", oVi: "Mỹ · Ernest Hemingway", oKo: "미국 · 어니스트 헤밍웨이", oPtBR: "EUA · Ernest Hemingway" }
     ]
   },
   {
     maxTokens: 1000000,
     books: [
-      { tokens: 40000, zh: "《动物农场》", zhHant: "《動物農莊》", en: "Animal Farm", ja: "『動物農場』", tr: "Hayvan Çiftliği", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", oZh: "英国 · 乔治·奥威尔", oZhHant: "英國 · 喬治·歐威爾", oEn: "UK · George Orwell", oJa: "イギリス · ジョージ・オーウェル", oTr: "Birleşik Krallık · George Orwell" },
-      { tokens: 55000, zh: "《牧羊少年奇幻之旅》", zhHant: "《牧羊少年奇幻之旅》", en: "The Alchemist", ja: "『アルケミスト』", tr: "Simyacı", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", oZh: "巴西 · 保罗·柯艾略", oZhHant: "巴西 · 保羅·科爾賀", oEn: "Brazil · Paulo Coelho", oJa: "ブラジル · パウロ・コエーリョ", oTr: "Brezilya · Paulo Coelho" },
-      { tokens: 65000, zh: "《了不起的盖茨比》", zhHant: "《大亨小傳》", en: "The Great Gatsby", ja: "『グレート・ギャツビー』", tr: "Muhteşem Gatsby", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", oZh: "美国 · 菲茨杰拉德", oZhHant: "美國 · 費茲傑羅", oEn: "USA · F. Scott Fitzgerald", oJa: "アメリカ · フィッツジェラルド", oTr: "ABD · F. Scott Fitzgerald" }
+      { tokens: 40000, zh: "《动物农场》", zhHant: "《動物農莊》", en: "Animal Farm", ja: "『動物農場』", tr: "Hayvan Çiftliği", vi: "Trại Súc Vật", ko: "『동물농장』", ptBR: "A Revolução dos Bichos", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", uVi: "cuốn", uKo: "권", uPt1: "exemplar de", uPtN: "exemplares de", oZh: "英国 · 乔治·奥威尔", oZhHant: "英國 · 喬治·歐威爾", oEn: "UK · George Orwell", oJa: "イギリス · ジョージ・オーウェル", oTr: "Birleşik Krallık · George Orwell", oVi: "Anh · George Orwell", oKo: "영국 · 조지 오웰", oPtBR: "Reino Unido · George Orwell" },
+      { tokens: 55000, zh: "《牧羊少年奇幻之旅》", zhHant: "《牧羊少年奇幻之旅》", en: "The Alchemist", ja: "『アルケミスト』", tr: "Simyacı", vi: "Nhà Giả Kim", ko: "『연금술사』", ptBR: "O Alquimista", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", uVi: "cuốn", uKo: "권", uPt1: "exemplar de", uPtN: "exemplares de", oZh: "巴西 · 保罗·柯艾略", oZhHant: "巴西 · 保羅·科爾賀", oEn: "Brazil · Paulo Coelho", oJa: "ブラジル · パウロ・コエーリョ", oTr: "Brezilya · Paulo Coelho", oVi: "Brazil · Paulo Coelho", oKo: "브라질 · 파울로 코엘료", oPtBR: "Brasil · Paulo Coelho" },
+      { tokens: 65000, zh: "《了不起的盖茨比》", zhHant: "《大亨小傳》", en: "The Great Gatsby", ja: "『グレート・ギャツビー』", tr: "Muhteşem Gatsby", vi: "Đại Gia Gatsby", ko: "『위대한 개츠비』", ptBR: "O Grande Gatsby", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", uVi: "cuốn", uKo: "권", uPt1: "exemplar de", uPtN: "exemplares de", oZh: "美国 · 菲茨杰拉德", oZhHant: "美國 · 費茲傑羅", oEn: "USA · F. Scott Fitzgerald", oJa: "アメリカ · フィッツジェラルド", oTr: "ABD · F. Scott Fitzgerald", oVi: "Mỹ · F. Scott Fitzgerald", oKo: "미국 · F. 스콧 피츠제럴드", oPtBR: "EUA · F. Scott Fitzgerald" }
     ]
   },
   {
     maxTokens: 4000000,
     books: [
-      { tokens: 130000, zh: "《一九八四》", zhHant: "《一九八四》", en: "1984", ja: "『1984年』", tr: "1984", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", oZh: "英国 · 乔治·奥威尔", oZhHant: "英國 · 喬治·歐威爾", oEn: "UK · George Orwell", oJa: "イギリス · ジョージ・オーウェル", oTr: "Birleşik Krallık · George Orwell" },
-      { tokens: 190000, zh: "《百年孤独》", zhHant: "《百年孤寂》", en: "One Hundred Years of Solitude", ja: "『百年の孤独』", tr: "Yüzyıllık Yalnızlık", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", oZh: "哥伦比亚 · 加西亚·马尔克斯", oZhHant: "哥倫比亞 · 加西亞·馬奎斯", oEn: "Colombia · Gabriel García Márquez", oJa: "コロンビア · ガルシア＝マルケス", oTr: "Kolombiya · Gabriel García Márquez" },
-      { tokens: 250000, zh: "《沙丘》", zhHant: "《沙丘》", en: "Dune", ja: "『デューン』", tr: "Dune", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", oZh: "美国 · 弗兰克·赫伯特", oZhHant: "美國 · 法蘭克·赫伯特", oEn: "USA · Frank Herbert", oJa: "アメリカ · フランク・ハーバート", oTr: "ABD · Frank Herbert" }
+      { tokens: 130000, zh: "《一九八四》", zhHant: "《一九八四》", en: "1984", ja: "『1984年』", tr: "1984", vi: "1984", ko: "『1984』", ptBR: "1984", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", uVi: "cuốn", uKo: "권", uPt1: "exemplar de", uPtN: "exemplares de", oZh: "英国 · 乔治·奥威尔", oZhHant: "英國 · 喬治·歐威爾", oEn: "UK · George Orwell", oJa: "イギリス · ジョージ・オーウェル", oTr: "Birleşik Krallık · George Orwell", oVi: "Anh · George Orwell", oKo: "영국 · 조지 오웰", oPtBR: "Reino Unido · George Orwell" },
+      { tokens: 190000, zh: "《百年孤独》", zhHant: "《百年孤寂》", en: "One Hundred Years of Solitude", ja: "『百年の孤独』", tr: "Yüzyıllık Yalnızlık", vi: "Trăm Năm Cô Đơn", ko: "『백 년의 고독』", ptBR: "Cem Anos de Solidão", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", uVi: "cuốn", uKo: "권", uPt1: "exemplar de", uPtN: "exemplares de", oZh: "哥伦比亚 · 加西亚·马尔克斯", oZhHant: "哥倫比亞 · 加西亞·馬奎斯", oEn: "Colombia · Gabriel García Márquez", oJa: "コロンビア · ガルシア＝マルケス", oTr: "Kolombiya · Gabriel García Márquez", oVi: "Colombia · Gabriel García Márquez", oKo: "콜롬비아 · 가브리엘 가르시아 마르케스", oPtBR: "Colômbia · Gabriel García Márquez" },
+      { tokens: 250000, zh: "《沙丘》", zhHant: "《沙丘》", en: "Dune", ja: "『デューン』", tr: "Dune", vi: "Xứ Cát", ko: "『듄』", ptBR: "Duna", uZh: "本", uEn1: "copy of", uEnN: "copies of", uJa: "冊", uTr: "adet", uVi: "cuốn", uKo: "권", uPt1: "exemplar de", uPtN: "exemplares de", oZh: "美国 · 弗兰克·赫伯特", oZhHant: "美國 · 法蘭克·赫伯特", oEn: "USA · Frank Herbert", oJa: "アメリカ · フランク・ハーバート", oTr: "ABD · Frank Herbert", oVi: "Mỹ · Frank Herbert", oKo: "미국 · 프랭크 허버트", oPtBR: "EUA · Frank Herbert" }
     ]
   },
   {
     maxTokens: 15000000,
     books: [
-      { tokens: 520000, zh: "《堂吉诃德》", zhHant: "《唐吉訶德》", en: "Don Quixote", ja: "『ドン・キホーテ』", tr: "Don Kişot", uZh: "部", uEn1: "copy of", uEnN: "copies of", uJa: "部", uTr: "adet", oZh: "西班牙 · 塞万提斯", oZhHant: "西班牙 · 塞萬提斯", oEn: "Spain · Miguel de Cervantes", oJa: "スペイン · セルバンテス", oTr: "İspanya · Miguel de Cervantes" },
-      { tokens: 620000, zh: "《指环王》全套", zhHant: "《魔戒》全套", en: "The Lord of the Rings", ja: "『指輪物語』全巻", tr: "Yüzüklerin Efendisi", uZh: "套", uEn1: "set of", uEnN: "sets of", uJa: "セット", uTr: "set", oZh: "英国 · 托尔金", oZhHant: "英國 · 托爾金", oEn: "UK · J.R.R. Tolkien", oJa: "イギリス · トールキン", oTr: "Birleşik Krallık · J.R.R. Tolkien" },
-      { tokens: 730000, zh: "《悲惨世界》", zhHant: "《悲慘世界》", en: "Les Misérables", ja: "『レ・ミゼラブル』", tr: "Sefiller", uZh: "部", uEn1: "copy of", uEnN: "copies of", uJa: "部", uTr: "adet", oZh: "法国 · 维克多·雨果", oZhHant: "法國 · 維克多·雨果", oEn: "France · Victor Hugo", oJa: "フランス · ヴィクトル・ユーゴー", oTr: "Fransa · Victor Hugo" },
-      { tokens: 780000, zh: "《战争与和平》", zhHant: "《戰爭與和平》", en: "War and Peace", ja: "『戦争と平和』", tr: "Savaş ve Barış", uZh: "部", uEn1: "copy of", uEnN: "copies of", uJa: "部", uTr: "adet", oZh: "俄国 · 列夫·托尔斯泰", oZhHant: "俄國 · 列夫·托爾斯泰", oEn: "Russia · Leo Tolstoy", oJa: "ロシア · レフ・トルストイ", oTr: "Rusya · Lev Tolstoy" },
-      { tokens: 850000, zh: "《三体》全套", zhHant: "《三體》全套", en: "The Three-Body Trilogy", ja: "『三体』三部作", tr: "Üç Cisim Problemi Üçlemesi", uZh: "套", uEn1: "set of", uEnN: "sets of", uJa: "セット", uTr: "set", oZh: "中国 · 刘慈欣", oZhHant: "中國 · 劉慈欣", oEn: "China · Liu Cixin", oJa: "中国 · 劉慈欣", oTr: "Çin · Liu Cixin" }
+      { tokens: 520000, zh: "《堂吉诃德》", zhHant: "《唐吉訶德》", en: "Don Quixote", ja: "『ドン・キホーテ』", tr: "Don Kişot", vi: "Đôn Ki-hô-tê", ko: "『돈키호테』", ptBR: "Dom Quixote", uZh: "部", uEn1: "copy of", uEnN: "copies of", uJa: "部", uTr: "adet", uVi: "bộ", uKo: "부", uPt1: "exemplar de", uPtN: "exemplares de", oZh: "西班牙 · 塞万提斯", oZhHant: "西班牙 · 塞萬提斯", oEn: "Spain · Miguel de Cervantes", oJa: "スペイン · セルバンテス", oTr: "İspanya · Miguel de Cervantes", oVi: "Tây Ban Nha · Miguel de Cervantes", oKo: "스페인 · 미겔 데 세르반테스", oPtBR: "Espanha · Miguel de Cervantes" },
+      { tokens: 620000, zh: "《指环王》全套", zhHant: "《魔戒》全套", en: "The Lord of the Rings", ja: "『指輪物語』全巻", tr: "Yüzüklerin Efendisi", vi: "Chúa Tể Những Chiếc Nhẫn", ko: "『반지의 제왕』 전집", ptBR: "O Senhor dos Anéis", uZh: "套", uEn1: "set of", uEnN: "sets of", uJa: "セット", uTr: "set", uVi: "bộ", uKo: "세트", uPt1: "coleção de", uPtN: "coleções de", oZh: "英国 · 托尔金", oZhHant: "英國 · 托爾金", oEn: "UK · J.R.R. Tolkien", oJa: "イギリス · トールキン", oTr: "Birleşik Krallık · J.R.R. Tolkien", oVi: "Anh · J.R.R. Tolkien", oKo: "영국 · J.R.R. 톨킨", oPtBR: "Reino Unido · J.R.R. Tolkien" },
+      { tokens: 730000, zh: "《悲惨世界》", zhHant: "《悲慘世界》", en: "Les Misérables", ja: "『レ・ミゼラブル』", tr: "Sefiller", vi: "Những Người Khốn Khổ", ko: "『레 미제라블』", ptBR: "Os Miseráveis", uZh: "部", uEn1: "copy of", uEnN: "copies of", uJa: "部", uTr: "adet", uVi: "bộ", uKo: "부", uPt1: "exemplar de", uPtN: "exemplares de", oZh: "法国 · 维克多·雨果", oZhHant: "法國 · 維克多·雨果", oEn: "France · Victor Hugo", oJa: "フランス · ヴィクトル・ユーゴー", oTr: "Fransa · Victor Hugo", oVi: "Pháp · Victor Hugo", oKo: "프랑스 · 빅토르 위고", oPtBR: "França · Victor Hugo" },
+      { tokens: 780000, zh: "《战争与和平》", zhHant: "《戰爭與和平》", en: "War and Peace", ja: "『戦争と平和』", tr: "Savaş ve Barış", vi: "Chiến Tranh và Hòa Bình", ko: "『전쟁과 평화』", ptBR: "Guerra e Paz", uZh: "部", uEn1: "copy of", uEnN: "copies of", uJa: "部", uTr: "adet", uVi: "bộ", uKo: "부", uPt1: "exemplar de", uPtN: "exemplares de", oZh: "俄国 · 列夫·托尔斯泰", oZhHant: "俄國 · 列夫·托爾斯泰", oEn: "Russia · Leo Tolstoy", oJa: "ロシア · レフ・トルストイ", oTr: "Rusya · Lev Tolstoy", oVi: "Nga · Lev Tolstoy", oKo: "러시아 · 레프 톨스토이", oPtBR: "Rússia · Liev Tolstói" },
+      { tokens: 850000, zh: "《三体》全套", zhHant: "《三體》全套", en: "The Three-Body Trilogy", ja: "『三体』三部作", tr: "Üç Cisim Problemi Üçlemesi", vi: "Tam Thể (Trọn bộ)", ko: "『삼체』 3부작", ptBR: "Trilogia O Problema dos Três Corpos", uZh: "套", uEn1: "set of", uEnN: "sets of", uJa: "セット", uTr: "set", uVi: "bộ", uKo: "세트", uPt1: "coleção de", uPtN: "coleções de", oZh: "中国 · 刘慈欣", oZhHant: "中國 · 劉慈欣", oEn: "China · Liu Cixin", oJa: "中国 · 劉慈欣", oTr: "Çin · Liu Cixin", oVi: "Trung Quốc · Lưu Từ Hân", oKo: "중국 · 류츠신", oPtBR: "China · Liu Cixin" }
     ]
   },
   {
     maxTokens: 45000000,
     books: [
-      { tokens: 1700000, zh: "《追忆似水年华》全套", zhHant: "《追憶似水年華》全套", en: "In Search of Lost Time", ja: "『失われた時を求めて』全巻", tr: "Kayıp Zamanın İzinde", uZh: "套", uEn1: "set of", uEnN: "sets of", uJa: "セット", uTr: "set", oZh: "法国 · 马塞尔·普鲁斯特", oZhHant: "法國 · 馬塞爾·普魯斯特", oEn: "France · Marcel Proust", oJa: "フランス · マルセル・プルースト", oTr: "Fransa · Marcel Proust" },
-      { tokens: 2300000, zh: "《冰与火之歌》全套", zhHant: "《冰與火之歌》全套", en: "A Song of Ice and Fire", ja: "『氷と炎の歌』全巻", tr: "Buz ve Ateşin Şarkısı", uZh: "套", uEn1: "set of", uEnN: "sets of", uJa: "セット", uTr: "set", oZh: "美国 · 乔治·R·R·马丁", oZhHant: "美國 · 喬治·R·R·馬丁", oEn: "USA · George R.R. Martin", oJa: "アメリカ · ジョージ・R・R・マーティン", oTr: "ABD · George R.R. Martin" }
+      { tokens: 1700000, zh: "《追忆似水年华》全套", zhHant: "《追憶似水年華》全套", en: "In Search of Lost Time", ja: "『失われた時を求めて』全巻", tr: "Kayıp Zamanın İzinde", vi: "Đi Tìm Thời Gian Đã Mất", ko: "『잃어버린 시간을 찾아서』 전집", ptBR: "Em Busca do Tempo Perdido", uZh: "套", uEn1: "set of", uEnN: "sets of", uJa: "セット", uTr: "set", uVi: "bộ", uKo: "세트", uPt1: "coleção de", uPtN: "coleções de", oZh: "法国 · 马塞尔·普鲁斯特", oZhHant: "法國 · 馬塞爾·普魯斯特", oEn: "France · Marcel Proust", oJa: "フランス · マルセル・プルースト", oTr: "Fransa · Marcel Proust", oVi: "Pháp · Marcel Proust", oKo: "프랑스 · 마르셀 프루스트", oPtBR: "França · Marcel Proust" },
+      { tokens: 2300000, zh: "《冰与火之歌》全套", zhHant: "《冰與火之歌》全套", en: "A Song of Ice and Fire", ja: "『氷と炎の歌』全巻", tr: "Buz ve Ateşin Şarkısı", vi: "Trò Chơi Vương Quyền (Trọn bộ)", ko: "『얼음과 불의 노래』 전집", ptBR: "As Crônicas de Gelo e Fogo", uZh: "套", uEn1: "set of", uEnN: "sets of", uJa: "セット", uTr: "set", uVi: "bộ", uKo: "세트", uPt1: "coleção de", uPtN: "coleções de", oZh: "美国 · 乔治·R·R·马丁", oZhHant: "美國 · 喬治·R·R·馬丁", oEn: "USA · George R.R. Martin", oJa: "アメリカ · ジョージ・R・R・マーティン", oTr: "ABD · George R.R. Martin", oVi: "Mỹ · George R.R. Martin", oKo: "미국 · 조지 R.R. 마틴", oPtBR: "EUA · George R.R. Martin" }
     ]
   },
   {
     maxTokens: 350000000,
     books: [
-      { tokens: 55000000, zh: "《大英百科全书》", zhHant: "《大英百科全書》", en: "Encyclopædia Britannica", ja: "『ブリタニカ百科事典』", tr: "Encyclopædia Britannica", uZh: "套", uEn1: "set of", uEnN: "sets of", uJa: "セット", uTr: "set", oZh: "全球经典参考全书 · 32 卷", oZhHant: "全球經典參考全書 · 32 卷", oEn: "Global Reference Classic · 32 Vols", oJa: "世界定番の百科事典 · 全32巻", oTr: "Küresel Başvuru Klasiği · 32 Cilt" }
+      { tokens: 55000000, zh: "《大英百科全书》", zhHant: "《大英百科全書》", en: "Encyclopædia Britannica", ja: "『ブリタニカ百科事典』", tr: "Encyclopædia Britannica", vi: "Bách khoa toàn thư Britannica", ko: "『브리태니커 백과사전』", ptBR: "Encyclopædia Britannica", uZh: "套", uEn1: "set of", uEnN: "sets of", uJa: "セット", uTr: "set", uVi: "bộ", uKo: "세트", uPt1: "coleção da", uPtN: "coleções da", oZh: "全球经典参考全书 · 32 卷", oZhHant: "全球經典參考全書 · 32 卷", oEn: "Global Reference Classic · 32 Vols", oJa: "世界定番の百科事典 · 全32巻", oTr: "Küresel Başvuru Klasiği · 32 Cilt", oVi: "Bách khoa toàn thư kinh điển · 32 tập", oKo: "세계 대표 백과사전 · 전 32권", oPtBR: "Clássico de referência global · 32 vols." }
     ]
   },
   {
     maxTokens: 1200000000,
     books: [
-      { tokens: 400000000, zh: "《永乐大典》", zhHant: "《永樂大典》", en: "Yongle Encyclopedia", ja: "『永楽大典』", tr: "Yongle Ansiklopedisi", uZh: "部", uEn1: "edition of", uEnN: "editions of", uJa: "部", uTr: "baskı", oZh: "中国明代 · 22,877 卷巨型类书", oZhHant: "中國明代 · 22,877 卷巨型類書", oEn: "Ming Dynasty · 22,877-Volume Encyclopedia", oJa: "明代中国 · 全22,877巻の類書", oTr: "Ming Hanedanı · 22.877 Ciltlik Ansiklopedi" }
+      { tokens: 400000000, zh: "《永乐大典》", zhHant: "《永樂大典》", en: "Yongle Encyclopedia", ja: "『永楽大典』", tr: "Yongle Ansiklopedisi", vi: "Vĩnh Lạc Đại Điển", ko: "『영락대전』", ptBR: "Enciclopédia Yongle", uZh: "部", uEn1: "edition of", uEnN: "editions of", uJa: "部", uTr: "baskı", uVi: "bộ", uKo: "부", uPt1: "edição da", uPtN: "edições da", oZh: "中国明代 · 22,877 卷巨型类书", oZhHant: "中國明代 · 22,877 卷巨型類書", oEn: "Ming Dynasty · 22,877-Volume Encyclopedia", oJa: "明代中国 · 全22,877巻の類書", oTr: "Ming Hanedanı · 22.877 Ciltlik Ansiklopedi", oVi: "Nhà Minh · Bộ bách khoa 22.877 quyển", oKo: "중국 명나라 · 22,877권 대백과사전", oPtBR: "Dinastia Ming · Enciclopédia de 22.877 volumes" }
     ]
   },
   {
     maxTokens: 4000000000,
     books: [
-      { tokens: 1000000000, zh: "《四库全书》", zhHant: "《四庫全書》", en: "Siku Quanshu", ja: "『四庫全書』", tr: "Siku Quanshu", uZh: "套", uEn1: "set of", uEnN: "sets of", uJa: "セット", uTr: "set", oZh: "中国清代 · 79,338 卷官修丛书", oZhHant: "中國清代 · 79,338 卷官修叢書", oEn: "Qing Dynasty · 79,338-Volume Imperial Library", oJa: "清代中国 · 全79,338巻の叢書", oTr: "Qing Hanedanı · 79.338 Ciltlik İmparatorluk Külliyatı" }
+      { tokens: 1000000000, zh: "《四库全书》", zhHant: "《四庫全書》", en: "Siku Quanshu", ja: "『四庫全書』", tr: "Siku Quanshu", vi: "Tứ Khố Toàn Thư", ko: "『사고전서』", ptBR: "Siku Quanshu", uZh: "套", uEn1: "set of", uEnN: "sets of", uJa: "セット", uTr: "set", uVi: "bộ", uKo: "세트", uPt1: "coleção de", uPtN: "coleções de", oZh: "中国清代 · 79,338 卷官修丛书", oZhHant: "中國清代 · 79,338 卷官修叢書", oEn: "Qing Dynasty · 79,338-Volume Imperial Library", oJa: "清代中国 · 全79,338巻の叢書", oTr: "Qing Hanedanı · 79.338 Ciltlik İmparatorluk Külliyatı", oVi: "Nhà Thanh · Bộ tùng thư 79.338 quyển", oKo: "중국 청나라 · 79,338권 황실 총서", oPtBR: "Dinastia Qing · Biblioteca Imperial de 79.338 volumes" }
     ]
   },
   {
     maxTokens: 20000000000,
     books: [
-      { tokens: 4500000000, zh: "《古登堡计划》全库", zhHant: "《古騰堡計畫》全庫", en: "Project Gutenberg Archive", ja: "『プロジェクト・グーテンベルク』全書庫", tr: "Project Gutenberg Arşivi", uZh: "座", uEn1: "archive of", uEnN: "archives of", uJa: "個", uTr: "arşiv", oZh: "7 万+部人类公版名著全集", oZhHant: "7 萬+部人類公版名著全集", oEn: "70,000+ Public-Domain Classics", oJa: "7万冊超のパブリックドメイン書庫", oTr: "70.000+ Kamu Malı Klasik Eser" },
-      { tokens: 7000000000, zh: "《英文维基百科》全站", zhHant: "《英文維基百科》全站", en: "English Wikipedia", ja: "英語版ウィキペディア", tr: "İngilizce Vikipedi", uZh: "部", uEn1: "edition of", uEnN: "editions of", uJa: "版", uTr: "baskı", oZh: "全球开源百科 · 720 万+条目", oZhHant: "全球開源百科 · 720 萬+條目", oEn: "Global Open Encyclopedia · 7.2M+ Articles", oJa: "世界最大の百科事典 · 720万記事超", oTr: "Küresel Açık Ansiklopedi · 7,2M+ Madde" }
+      { tokens: 4500000000, zh: "《古登堡计划》全库", zhHant: "《古騰堡計畫》全庫", en: "Project Gutenberg Archive", ja: "『プロジェクト・グーテンベルク』全書庫", tr: "Project Gutenberg Arşivi", vi: "Project Gutenberg", ko: "프로젝트 구텐베르크 전체 아카이브", ptBR: "Projeto Gutenberg", uZh: "座", uEn1: "archive of", uEnN: "archives of", uJa: "個", uTr: "arşiv", uVi: "kho lưu trữ", uKo: "개", uPt1: "acervo do", uPtN: "acervos do", oZh: "7 万+部人类公版名著全集", oZhHant: "7 萬+部人類公版名著全集", oEn: "70,000+ Public-Domain Classics", oJa: "7万冊超のパブリックドメイン書庫", oTr: "70.000+ Kamu Malı Klasik Eser", oVi: "70.000+ tác phẩm kinh điển phạm vi công cộng", oKo: "7만 권 이상의 퍼블릭 도메인 고전", oPtBR: "70.000+ clássicos em domínio público" },
+      { tokens: 7000000000, zh: "《英文维基百科》全站", zhHant: "《英文維基百科》全站", en: "English Wikipedia", ja: "英語版ウィキペディア", tr: "İngilizce Vikipedi", vi: "Wikipedia tiếng Anh", ko: "영어 위키백과 전체", ptBR: "Wikipédia em inglês", uZh: "部", uEn1: "edition of", uEnN: "editions of", uJa: "版", uTr: "baskı", uVi: "bản", uKo: "판", uPt1: "edição da", uPtN: "edições da", oZh: "全球开源百科 · 720 万+条目", oZhHant: "全球開源百科 · 720 萬+條目", oEn: "Global Open Encyclopedia · 7.2M+ Articles", oJa: "世界最大の百科事典 · 720万記事超", oTr: "Küresel Açık Ansiklopedi · 7,2M+ Madde", oVi: "Bách khoa toàn thư mở toàn cầu · 7,2 triệu+ bài", oKo: "글로벌 오픈 백과사전 · 720만+ 문서", oPtBR: "Enciclopédia aberta global · 7,2M+ artigos" }
     ]
   },
   {
     maxTokens: 120000000000,
     books: [
-      { tokens: 24000000000, zh: "《全语种维基百科》", zhHant: "《全語種維基百科》", en: "All-Language Wikipedia", ja: "全言語版ウィキペディア", tr: "Tüm Dillerde Vikipedi", uZh: "部", uEn1: "edition of", uEnN: "editions of", uJa: "版", uTr: "baskı", oZh: "300+ 语言 · 6,600 万+条目知识库", oZhHant: "300+ 語言 · 6,600 萬+條目知識庫", oEn: "300+ Languages · 66M+ Articles", oJa: "300言語超 · 6,600万記事超の知識庫", oTr: "300+ Dil · 66M+ Madde" },
-      { tokens: 28000000000, zh: "《arXiv 学术论文全库》", zhHant: "《arXiv 學術論文全庫》", en: "arXiv Scientific Archive", ja: "arXiv 学術論文全アーカイブ", tr: "arXiv Bilimsel Arşivi", uZh: "座", uEn1: "archive of", uEnN: "archives of", uJa: "基", uTr: "arşiv", oZh: "全球前沿科研预印本全库", oZhHant: "全球前沿科研預印本全庫", oEn: "Global Open Scientific Preprint Archive", oJa: "世界の最先端科学論文アーカイブ", oTr: "Küresel Açık Bilimsel Ön Baskı Arşivi" }
+      { tokens: 24000000000, zh: "《全语种维基百科》", zhHant: "《全語種維基百科》", en: "All-Language Wikipedia", ja: "全言語版ウィキペディア", tr: "Tüm Dillerde Vikipedi", vi: "Wikipedia mọi ngôn ngữ", ko: "전 언어 위키백과", ptBR: "Wikipédia em todos os idiomas", uZh: "部", uEn1: "edition of", uEnN: "editions of", uJa: "版", uTr: "baskı", uVi: "bản", uKo: "판", uPt1: "edição da", uPtN: "edições da", oZh: "300+ 语言 · 6,600 万+条目知识库", oZhHant: "300+ 語言 · 6,600 萬+條目知識庫", oEn: "300+ Languages · 66M+ Articles", oJa: "300言語超 · 6,600万記事超の知識庫", oTr: "300+ Dil · 66M+ Madde", oVi: "300+ ngôn ngữ · 66 triệu+ bài viết", oKo: "300+ 언어 · 6,600만+ 문서 지식 베이스", oPtBR: "300+ idiomas · 66M+ artigos" },
+      { tokens: 28000000000, zh: "《arXiv 学术论文全库》", zhHant: "《arXiv 學術論文全庫》", en: "arXiv Scientific Archive", ja: "arXiv 学術論文全アーカイブ", tr: "arXiv Bilimsel Arşivi", vi: "arXiv", ko: "arXiv 학술 논문 전체 아카이브", ptBR: "arXiv", uZh: "座", uEn1: "archive of", uEnN: "archives of", uJa: "基", uTr: "arşiv", uVi: "kho bài báo khoa học", uKo: "개", uPt1: "acervo científico do", uPtN: "acervos científicos do", oZh: "全球前沿科研预印本全库", oZhHant: "全球前沿科研預印本全庫", oEn: "Global Open Scientific Preprint Archive", oJa: "世界の最先端科学論文アーカイブ", oTr: "Küresel Açık Bilimsel Ön Baskı Arşivi", oVi: "Kho tiền ấn phẩm khoa học mở toàn cầu", oKo: "글로벌 오픈 과학 프리프린트 아카이브", oPtBR: "Arquivo aberto global de preprints científicos" }
     ]
   },
   {
     maxTokens: Infinity,
     books: [
-      { tokens: 70000000000, zh: "《Semantic Scholar 论文库》", zhHant: "《Semantic Scholar 論文庫》", en: "Semantic Scholar Corpus", ja: "Semantic Scholar 論文コーパス", tr: "Semantic Scholar Külliyatı", uZh: "座", uEn1: "archive of", uEnN: "archives of", uJa: "基", uTr: "arşiv", oZh: "3,880 万篇全球科研文献全集", oZhHant: "3,880 萬篇全球科研文獻全集", oEn: "38.8M Global Research Papers", oJa: "世界3,880万報の研究論文コーパス", oTr: "38,8M Küresel Araştırma Makalesi" }
+      { tokens: 70000000000, zh: "《Semantic Scholar 论文库》", zhHant: "《Semantic Scholar 論文庫》", en: "Semantic Scholar Corpus", ja: "Semantic Scholar 論文コーパス", tr: "Semantic Scholar Külliyatı", vi: "Semantic Scholar", ko: "Semantic Scholar 논문 코퍼스", ptBR: "Semantic Scholar", uZh: "座", uEn1: "archive of", uEnN: "archives of", uJa: "基", uTr: "arşiv", uVi: "kho tài liệu", uKo: "개", uPt1: "acervo do", uPtN: "acervos do", oZh: "3,880 万篇全球科研文献全集", oZhHant: "3,880 萬篇全球科研文獻全集", oEn: "38.8M Global Research Papers", oJa: "世界3,880万報の研究論文コーパス", oTr: "38,8M Küresel Araştırma Makalesi", oVi: "38,8 triệu bài báo nghiên cứu toàn cầu", oKo: "3,880만 편의 글로벌 연구 논문", oPtBR: "38,8M de artigos científicos globais" }
     ]
   }
 ];
@@ -1492,6 +1511,28 @@ function resolveTokenBookEquivalent(history) {
     return {
       sentence: `${period} token ≈ ${formattedCount} ${book.uTr} ${book.tr}`,
       authorOrigin: book.oTr
+    };
+  }
+  if (window.I18n?.isVi?.()) {
+    const period = useLast7d ? "7 ngày qua" : "Tổng cộng";
+    return {
+      sentence: `Token ${period} ≈ ${formattedCount} ${book.uVi} ${book.vi}`,
+      authorOrigin: book.oVi
+    };
+  }
+  if (window.I18n?.isKo?.()) {
+    const period = useLast7d ? "최근 7일" : "누적";
+    return {
+      sentence: `${period} 토큰 사용량은 ${book.ko} ${formattedCount}${book.uKo} 분량`,
+      authorOrigin: book.oKo
+    };
+  }
+  if (window.I18n?.isPtBR?.()) {
+    const period = useLast7d ? "Últimos 7d" : "Total";
+    const unit = isSingle ? book.uPt1 : book.uPtN;
+    return {
+      sentence: `Tokens (${period}) ≈ ${formattedCount} ${unit} ${book.ptBR}`,
+      authorOrigin: book.oPtBR
     };
   }
   if (window.I18n?.isZhHant?.()) {

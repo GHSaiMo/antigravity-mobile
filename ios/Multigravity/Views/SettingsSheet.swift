@@ -905,7 +905,7 @@ public struct SettingsSheet: View {
             return URL(string: "https://multigravity.app/zh-hant.html")
         case .ja:
             return URL(string: "https://multigravity.app/ja.html")
-        case .en, .tr:
+        case .en, .tr, .vi, .ko, .ptBR:
             return URL(string: "https://multigravity.app/")
         }
     }

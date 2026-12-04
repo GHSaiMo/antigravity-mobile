@@ -305,7 +305,7 @@ object AppUpdateParser {
         )
     }
 
-    private enum class NoteLang { ZH, ZH_HANT, EN, JA, TR }
+    private enum class NoteLang { ZH, ZH_HANT, EN, JA, TR, VI, KO, PT_BR }
 
     private fun detectSectionHeadingLang(
         trimmedLine: String,
@@ -325,6 +325,18 @@ object AppUpdateParser {
                 title.contains("Yenilikler") ||
                 lower.contains("turkish") ||
                 lower.contains("türkçe") -> NoteLang.TR
+            title.contains("🇻🇳") ||
+                lower.contains("tiếng việt") ||
+                lower.contains("ghi chú phát hành") ||
+                lower.contains("vietnamese") -> NoteLang.VI
+            title.contains("🇰🇷") ||
+                title.contains("한국어") ||
+                title.contains("릴리스 노트") ||
+                lower.contains("korean") -> NoteLang.KO
+            title.contains("🇧🇷") ||
+                lower.contains("português") ||
+                lower.contains("notas da versão") ||
+                lower.contains("portuguese") -> NoteLang.PT_BR
             title.contains("🇹🇼") ||
                 title.contains("🇭🇰") ||
                 title.contains("繁體中文") ||
@@ -418,7 +430,10 @@ object AppUpdateParser {
         maxLines: Int = 60,
         preferJapanese: Boolean = false,
         preferTraditionalChinese: Boolean = false,
-        preferTurkish: Boolean = false
+        preferTurkish: Boolean = false,
+        preferVietnamese: Boolean = false,
+        preferKorean: Boolean = false,
+        preferPortugueseBR: Boolean = false
     ): String {
         val normalized = raw.replace("\r\n", "\n").replace('\r', '\n').trim()
         if (normalized.isBlank()) return ""
@@ -437,12 +452,18 @@ object AppUpdateParser {
             lines.any { cleanNoteLine(it).isNotBlank() }
         }
         val hasUsablePreamble = preamble.any { cleanNoteLine(it).isNotBlank() }
+        val hasOtherForeignSection = NoteLang.EN in nonEmptySections ||
+            NoteLang.JA in nonEmptySections ||
+            NoteLang.TR in nonEmptySections ||
+            NoteLang.VI in nonEmptySections ||
+            NoteLang.KO in nonEmptySections ||
+            NoteLang.PT_BR in nonEmptySections
 
         val targetLines: List<String> = when {
             preferTraditionalChinese -> {
                 nonEmptySections[NoteLang.ZH_HANT]
                     ?: nonEmptySections[NoteLang.ZH]
-                    ?: if (hasUsablePreamble && (NoteLang.EN in nonEmptySections || NoteLang.JA in nonEmptySections || NoteLang.TR in nonEmptySections)) {
+                    ?: if (hasUsablePreamble && hasOtherForeignSection) {
                         preamble
                     } else {
                         nonEmptySections[NoteLang.EN]
@@ -453,7 +474,7 @@ object AppUpdateParser {
             preferChinese -> {
                 nonEmptySections[NoteLang.ZH]
                     ?: nonEmptySections[NoteLang.ZH_HANT]
-                    ?: if (hasUsablePreamble && (NoteLang.EN in nonEmptySections || NoteLang.JA in nonEmptySections || NoteLang.TR in nonEmptySections)) {
+                    ?: if (hasUsablePreamble && hasOtherForeignSection) {
                         preamble
                     } else {
                         nonEmptySections[NoteLang.EN]
@@ -469,6 +490,24 @@ object AppUpdateParser {
             }
             preferTurkish -> {
                 nonEmptySections[NoteLang.TR]
+                    ?: nonEmptySections[NoteLang.EN]
+                    ?: nonEmptySections.values.firstOrNull()
+                    ?: allLines
+            }
+            preferVietnamese -> {
+                nonEmptySections[NoteLang.VI]
+                    ?: nonEmptySections[NoteLang.EN]
+                    ?: nonEmptySections.values.firstOrNull()
+                    ?: allLines
+            }
+            preferKorean -> {
+                nonEmptySections[NoteLang.KO]
+                    ?: nonEmptySections[NoteLang.EN]
+                    ?: nonEmptySections.values.firstOrNull()
+                    ?: allLines
+            }
+            preferPortugueseBR -> {
+                nonEmptySections[NoteLang.PT_BR]
                     ?: nonEmptySections[NoteLang.EN]
                     ?: nonEmptySections.values.firstOrNull()
                     ?: allLines

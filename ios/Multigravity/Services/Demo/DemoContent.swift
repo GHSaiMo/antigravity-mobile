@@ -20,7 +20,7 @@ extension DemoGateway {
                 name: "Chat",
                 alias: nil,
                 workspaceUri: "",
-                path: Self.t("新对话 · 不关联任何工作区", "新對話 · 未關聯任何工作區", "New Chat · No Workspace Attached", "新規チャット · ワークスペース未指定", "Yeni Sohbet · Çalışma Alanı Bağlı Değil"),
+                path: Self.t("新对话 · 不关联任何工作区", "新對話 · 未關聯任何工作區", "New Chat · No Workspace Attached", "新規チャット · ワークスペース未指定", "Yeni Sohbet · Çalışma Alanı Bağlı Değil", vi: "Trò chuyện mới · Không gắn dự án", ko: "새 채팅 · 워크스페이스 미연결", ptBR: "Novo Chat · Sem Workspace"),
                 isWorkspace: false
             ),
             Project(
@@ -34,7 +34,7 @@ extension DemoGateway {
             Project(
                 id: "proj-risk",
                 name: "risk-engine",
-                alias: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru"),
+                alias: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco"),
                 workspaceUri: "file:///Users/demo/Projects/risk-engine",
                 path: "/Users/demo/Projects/risk-engine",
                 isWorkspace: true
@@ -42,7 +42,7 @@ extension DemoGateway {
             Project(
                 id: "proj-analytics",
                 name: "data-analytics",
-                alias: Self.t("数据分析台", "資料分析中心", "Analytics Hub", "データ分析ハブ", "Veri Analiz Merkezi"),
+                alias: Self.t("数据分析台", "資料分析中心", "Analytics Hub", "データ分析ハブ", "Veri Analiz Merkezi", vi: "Trung tâm Phân tích", ko: "데이터 분석 허브", ptBR: "Central de Análise"),
                 workspaceUri: "file:///Users/demo/Projects/data-analytics",
                 path: "/Users/demo/Projects/data-analytics",
                 isWorkspace: true
@@ -50,7 +50,7 @@ extension DemoGateway {
             Project(
                 id: "proj-deploy",
                 name: "deploy-scripts",
-                alias: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理", "Dağıtım Betikleri"),
+                alias: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理", "Dağıtım Betikleri", vi: "Kịch bản Triển khai", ko: "배포 스크립트", ptBR: "Scripts de Deploy"),
                 workspaceUri: "file:///Users/demo/Projects/deploy-scripts",
                 path: "/Users/demo/Projects/deploy-scripts",
                 isWorkspace: true
@@ -76,7 +76,7 @@ extension DemoGateway {
                 bankedResets: [
                     DemoBankedReset(
                         resetId: "demo-reset-ultra-all",
-                        displayLabel: Self.t("额度重置卡", "額度重設卡", "Quota Reset", "クォータリセット", "Kota Sıfırlama"),
+                        displayLabel: Self.t("额度重置卡", "額度重設卡", "Quota Reset", "クォータリセット", "Kota Sıfırlama", vi: "Đặt lại hạn mức", ko: "할당량 초기화", ptBR: "Redefinir Cota"),
                         expireOffsetDays: 14.0,
                         claimable: true,
                         ineligibleReason: nil,
@@ -102,7 +102,7 @@ extension DemoGateway {
                 bankedResets: [
                     DemoBankedReset(
                         resetId: "demo-reset-pro-all",
-                        displayLabel: Self.t("额度重置卡", "額度重設卡", "Quota Reset", "クォータリセット", "Kota Sıfırlama"),
+                        displayLabel: Self.t("额度重置卡", "額度重設卡", "Quota Reset", "クォータリセット", "Kota Sıfırlama", vi: "Đặt lại hạn mức", ko: "할당량 초기화", ptBR: "Redefinir Cota"),
                         expireOffsetDays: 9.0,
                         claimable: false,
                         ineligibleReason: "USAGE_BELOW_THRESHOLD",

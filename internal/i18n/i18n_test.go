@@ -122,15 +122,15 @@ func TestEnglishFirstFallbackPolicy(t *testing.T) {
 		t.Fatalf("expected en for Init(fr-FR), got %s", GetLang())
 	}
 
-	t.Setenv("MGY_LANG", "ko-KR")
+	t.Setenv("MGY_LANG", "de-DE")
 	Init("")
 	if !IsEn() {
-		t.Fatalf("expected en for MGY_LANG=ko-KR, got %s", GetLang())
+		t.Fatalf("expected en for MGY_LANG=de-DE, got %s", GetLang())
 	}
 
 	// 2. ResolveLang maps any explicit unsupported locale to en even when gateway activeLang is zh.
 	SetLang(LangZh)
-	for _, raw := range []string{"fr-FR", "ko-KR", "de", "es-ES", "en-GB"} {
+	for _, raw := range []string{"fr-FR", "de", "es-ES", "en-GB"} {
 		if got := ResolveLang(raw); got != LangEn {
 			t.Fatalf("ResolveLang(%q) under zh host = %q, want en", raw, got)
 		}
@@ -169,10 +169,10 @@ func TestGetNativeLocale_PreservesNonZhJaEnWhileUIFallsBackToEn(t *testing.T) {
 		t.Fatalf("Init(fr-FR): ui=%q native=%q, want en / fr-FR", gotUI, gotNative)
 	}
 
-	t.Setenv("MGY_LANG", "ko_KR.UTF-8")
+	t.Setenv("MGY_LANG", "es_MX.UTF-8")
 	Init("")
-	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangEn || gotNative != "ko-KR" {
-		t.Fatalf("MGY_LANG=ko_KR.UTF-8: ui=%q native=%q, want en / ko-KR", gotUI, gotNative)
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangEn || gotNative != "es-MX" {
+		t.Fatalf("MGY_LANG=es_MX.UTF-8: ui=%q native=%q, want en / es-MX", gotUI, gotNative)
 	}
 
 	t.Setenv("MGY_LANG", "")
@@ -282,8 +282,12 @@ func TestTraditionalChineseWireContract(t *testing.T) {
 		{0x1004, LangZh},     // zh-SG
 		{0x0004, LangZh},     // zh-Hans neutral
 		{0x0411, LangJa},     // ja-JP
+		{0x0412, LangKo},     // ko-KR
+		{0x0416, LangPtBR},   // pt-BR
+		{0x0816, LangPtBR},   // pt-PT -> pt-BR
 		{0x041F, LangTr},     // tr-TR
 		{0x001F, LangTr},     // tr neutral
+		{0x042A, LangVi},     // vi-VN
 		{0x0409, LangEn},     // en-US
 		{0x040C, LangEn},     // fr-FR
 	}
@@ -404,5 +408,68 @@ func TestTurkishWireContract(t *testing.T) {
 	Init("")
 	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangTr || gotNative != "tr-TR" {
 		t.Fatalf("LANG=tr_TR.UTF-8: ui=%q native=%q, want tr / tr-TR", gotUI, gotNative)
+	}
+}
+
+func TestViKoPtBRWireContract(t *testing.T) {
+	t.Cleanup(func() { SetLang(LangEn) })
+
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{"vi", LangVi},
+		{"vi-VN", LangVi},
+		{"vi_VN.UTF-8", LangVi},
+		{"vn", LangVi},
+		{"vietnamese", LangVi},
+		{"Tiếng Việt", LangVi},
+		{"ko", LangKo},
+		{"ko-KR", LangKo},
+		{"ko_KR.UTF-8", LangKo},
+		{"kr", LangKo},
+		{"korean", LangKo},
+		{"한국어", LangKo},
+		{"pt", LangPtBR},
+		{"pt-BR", LangPtBR},
+		{"pt_BR.UTF-8", LangPtBR},
+		{"pt-PT", LangPtBR},
+		{"portuguese", LangPtBR},
+		{"Português", LangPtBR},
+	} {
+		if got := NormalizeLang(tc.raw); got != tc.want {
+			t.Errorf("NormalizeLang(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+		if got := ResolveLang(tc.raw); got != tc.want {
+			t.Errorf("ResolveLang(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+
+	SetLang(LangVi)
+	if !IsVi() || IsKo() || IsPtBR() || IsEn() {
+		t.Fatalf("expected IsVi only, got %q", GetLang())
+	}
+	if got := T8("设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações"); got != "Cài đặt" {
+		t.Fatalf("T8(vi) = %q", got)
+	}
+	SetLang(LangKo)
+	if !IsKo() || IsVi() || IsPtBR() {
+		t.Fatalf("expected IsKo only, got %q", GetLang())
+	}
+	if got := T8("设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações"); got != "설정" {
+		t.Fatalf("T8(ko) = %q", got)
+	}
+	SetLang(LangPtBR)
+	if !IsPtBR() || IsVi() || IsKo() {
+		t.Fatalf("expected IsPtBR only, got %q", GetLang())
+	}
+	if got := T8("设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações"); got != "Configurações" {
+		t.Fatalf("T8(pt-BR) = %q", got)
+	}
+	if got := Sprintf8For("pt-BR", "%d 步", "%d 步", "%d steps", "%d ステップ", "%d adım", "%d bước", "%d단계", "%d passos", 5); got != "5 passos" {
+		t.Fatalf("Sprintf8For(pt-BR) = %q", got)
+	}
+	if got := T8For("vi", "设置", "設定", "Settings", "設定", "Ayarlar", "", "설정", "Configurações"); got != "Settings" {
+		t.Fatalf("T8For missing vi should fallback to en, got %q", got)
 	}
 }

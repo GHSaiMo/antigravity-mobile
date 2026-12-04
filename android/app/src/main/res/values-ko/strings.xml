@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Multigravity</string>
+    <string name="pair_title">기기 페어링</string>
+    <string name="conversations_title">대화 목록</string>
+    <string name="chat_placeholder">Multigravity에 지시 보내기...</string>
+    <string name="send">보내기</string>
+    <string name="stop">중지</string>
+    <string name="proceed">계속</string>
+    <string name="approve">승인</string>
+    <string name="reject">거부</string>
+    <string name="channel_task_status">Antigravity 작업 알림</string>
+    <string name="channel_task_status_desc">에이전트 작업의 실시간 상태 업데이트, 도구 호출 및 완료 알림</string>
+    <string name="channel_live_activity">실시간 활동 알림</string>
+    <string name="channel_live_activity_desc">잠금 화면 및 상태 표시줄의 동적 진행률 카드</string>
+    <string name="channel_approval">승인 및 수동 확인</string>
+    <string name="channel_approval_desc">사용자 권한 또는 확인이 필요한 높은 우선순위 알림</string>
+</resources>

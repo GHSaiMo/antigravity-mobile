@@ -5979,6 +5979,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHant: return "待確認"
         case .ja: return "確認待ち"
         case .tr: return "Onay gerekli"
+        case .vi: return "Cần xác nhận"
+        case .ko: return "확인 필요"
+        case .ptBR: return "Ação necessária"
         case .en: return "Action required"
         }
     }
@@ -5989,6 +5992,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHant: return "待確認"
         case .ja: return "確認待ち"
         case .tr: return "İşlem"
+        case .vi: return "Duyệt"
+        case .ko: return "확인"
+        case .ptBR: return "Ação"
         case .en: return "Action"
         }
     }
@@ -5999,6 +6005,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHant: return "異常"
         case .ja: return "エラー"
         case .tr: return "Hata"
+        case .vi: return "Lỗi"
+        case .ko: return "오류"
+        case .ptBR: return "Erro"
         case .en: return "Error"
         }
     }
@@ -6009,6 +6018,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHant: return "執行中"
         case .ja: return "実行中"
         case .tr: return "Çalışıyor"
+        case .vi: return "Đang chạy"
+        case .ko: return "실행 중"
+        case .ptBR: return "Em execução"
         case .en: return "Working"
         }
     }
@@ -6019,6 +6031,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHant: return "執行命令"
         case .ja: return "コマンド実行中"
         case .tr: return "Komut çalışıyor"
+        case .vi: return "Đang chạy lệnh"
+        case .ko: return "명령 실행 중"
+        case .ptBR: return "Executando comando"
         case .en: return "Running command"
         }
     }
@@ -6028,6 +6043,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans, .zhHant: return "草稿"
         case .ja: return "下書き"
         case .tr: return "TASLAK"
+        case .vi: return "NHÁP"
+        case .ko: return "초안"
+        case .ptBR: return "RASCUNHO"
         case .en: return "DRAFT"
         }
     }
