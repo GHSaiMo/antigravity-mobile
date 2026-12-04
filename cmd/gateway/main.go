@@ -3769,7 +3769,7 @@ func buildRouterWithOptions(
 		}
 
 		// Embedded web files for mobile PWA
-		if path == "/style.css" || strings.HasPrefix(path, "/js/") || path == "/mermaid.min.js" ||
+		if path == "/style.css" || strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/i18n/") || path == "/mermaid.min.js" ||
 			path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/manifest-zh-hant.json" || path == "/manifest-tr.json" || path == "/sw.js" || path == "/favicon.ico" || strings.HasPrefix(path, "/icons/") {
 			webHandler.ServeHTTP(w, r)
 			return

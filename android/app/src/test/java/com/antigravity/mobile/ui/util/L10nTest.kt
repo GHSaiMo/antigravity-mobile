@@ -772,4 +772,27 @@ class L10nTest {
             L10n.setLanguagePreference("system")
         }
     }
+
+    @Test
+    fun testAssetBackedDictionariesLoadLazilyPerActiveLanguage() {
+        val prevLocale = Locale.getDefault()
+        try {
+            L10n.clearPackCache()
+            L10n.setLanguagePreference("zh")
+            assertEquals("设置", "设置".loc)
+            assertEquals(emptySet<L10n.AppLang>(), L10n.loadedLangsForTest())
+
+            L10n.setLanguagePreference("tr")
+            assertEquals("Ayarlar", "设置".loc)
+            assertEquals(setOf(L10n.AppLang.TR), L10n.loadedLangsForTest())
+
+            L10n.setLanguagePreference("en")
+            assertEquals("Settings", "设置".loc)
+            assertEquals(setOf(L10n.AppLang.TR, L10n.AppLang.EN), L10n.loadedLangsForTest())
+        } finally {
+            L10n.clearPackCache()
+            Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference("system")
+        }
+    }
 }

@@ -3043,8 +3043,16 @@ function initApp() {
   }
 }
 
+function bootApp() {
+  if (window.I18n && typeof window.I18n.ready === "function") {
+    window.I18n.ready().then(initApp, initApp);
+  } else {
+    initApp();
+  }
+}
+
 if (document.readyState === "loading") {
-  window.addEventListener("DOMContentLoaded", initApp);
+  window.addEventListener("DOMContentLoaded", bootApp);
 } else {
-  initApp();
+  bootApp();
 }
