@@ -2243,11 +2243,25 @@ class ApiClient(
             "获取模型列表失败".loc
         ).mapCatching { json.decodeFromString<ModelsResponse>(it) }
 
-    /** 本会话累计改动（正向 diff）。fromStepIndex 非空时只取该步骤起的改动。 */
-    suspend fun getCascadeChanges(cascadeId: String, fromStepIndex: Int? = null): Result<CascadeChangesResponse> =
+    /** 本会话累计改动（正向 diff）。fromStepIndex 非空时只取该步骤起的改动；支持 summaryOnly 与分页参数。 */
+    suspend fun getCascadeChanges(
+        cascadeId: String,
+        fromStepIndex: Int? = null,
+        summaryOnly: Boolean? = null,
+        offset: Int? = null,
+        limit: Int? = null
+    ): Result<CascadeChangesResponse> =
         postGatewayJson(
             "/gateway/cascade/changes",
-            json.encodeToString(CascadeChangesRequest(cascadeId = cascadeId, fromStepIndex = fromStepIndex)),
+            json.encodeToString(
+                CascadeChangesRequest(
+                    cascadeId = cascadeId,
+                    fromStepIndex = fromStepIndex,
+                    summaryOnly = summaryOnly,
+                    offset = offset,
+                    limit = limit
+                )
+            ),
             "获取本会话改动失败".loc
         ).mapCatching { json.decodeFromString<CascadeChangesResponse>(it) }
 

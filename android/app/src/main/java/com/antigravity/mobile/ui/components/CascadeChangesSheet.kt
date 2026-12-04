@@ -35,6 +35,7 @@ import com.antigravity.mobile.ui.viewmodel.ChangesSheetState
 fun CascadeChangesSheet(
     state: ChangesSheetState,
     cascadeId: String = "",
+    onLoadMore: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -161,7 +162,7 @@ fun CascadeChangesSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("${data.files.size} 个文件".loc, fontSize = 13.sp, color = colors.textSecondary)
+                                Text("${data.effectiveTotalFileCount} 个文件".loc, fontSize = 13.sp, color = colors.textSecondary)
                                 Text("+${data.additions}", fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = Color(0xFF4CAF50))
                                 Text("-${data.deletions}", fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = Color(0xFFF44336))
                             }
@@ -171,6 +172,32 @@ fun CascadeChangesSheet(
                             ) {
                                 items(data.files, key = { it.fileUri.ifBlank { it.fileName } }) { file ->
                                     FileChangeItem(file = file, onViewDiff = { viewingDiffFile = file })
+                                }
+                                if (data.effectiveHasMore && onLoadMore != null) {
+                                    item(key = "__changes_load_more__") {
+                                        OutlinedButton(
+                                            onClick = onLoadMore,
+                                            enabled = !state.isLoadingMore,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 4.dp)
+                                        ) {
+                                            if (state.isLoadingMore) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(14.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = colors.accentIndigo
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("加载中…".loc, fontSize = 13.sp)
+                                            } else {
+                                                Text(
+                                                    "${"加载更多".loc} (${data.files.size}/${data.effectiveTotalFileCount})",
+                                                    fontSize = 13.sp
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

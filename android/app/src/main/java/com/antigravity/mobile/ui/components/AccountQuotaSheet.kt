@@ -1128,6 +1128,7 @@ private fun BankedResetsReadOnlySection(
                 card.isExpired -> "已过期".loc
                 isReady -> "可核销".loc
                 card.isUsageBelowThreshold -> "未达阈值".loc
+                card.isPlanManagerOnly -> "仅方案管理员".loc
                 else -> "暂不可用".loc
             }
 

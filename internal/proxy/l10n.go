@@ -24,6 +24,7 @@ import (
 // escapes (\n, \", …) must be written with the same escapes.
 
 var reDisposeGC = regexp.MustCompile(`(this\._disposeEntry\([a-zA-Z0-9_$]+\)\s*\}\s*,\s*)(?:3E4|30000)(\s*\))`)
+var reDisposeGCV2 = regexp.MustCompile(`(\b[a-zA-Z0-9_$]+\.gcTimer=setTimeout\(\(\)=>\{[a-zA-Z0-9_$]+\.[a-zA-Z0-9_$]+\.get\([a-zA-Z0-9_$]+\)===[a-zA-Z0-9_$]+&&[a-zA-Z0-9_$]+\.holds<=0&&[a-zA-Z0-9_$]+\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\)\},)(?:3E4|30000)(\))`)
 var reOnboardingFeature = regexp.MustCompile(`onboarding:\{feature:\{enabled:!0,screens:\[[^\]]*\]\}`)
 var reOnboardingNeedCheck = regexp.MustCompile(`\b([a-zA-Z0-9_$]+)=![a-zA-Z0-9_$]+\?\.length\|\|[a-zA-Z0-9_$]+\.includes\(2\)`)
 var reHasOnboardingScreens = regexp.MustCompile(`hasOnboardingScreens:[a-zA-Z0-9_$]+`)
@@ -323,6 +324,11 @@ func PatchMainJS(data []byte) []byte {
 		data = bytes.ReplaceAll(data, []byte("this._disposeEntry(a)},3E4)"), []byte("this._disposeEntry(a)},0)"))
 	} else if reDisposeGC.Match(data) {
 		data = reDisposeGC.ReplaceAll(data, []byte("${1}0${2}"))
+	}
+	// Antigravity 2.38.0+: devirtualized TrajectoriesContextProvider _scheduleGc helper
+	// (`c.gcTimer=setTimeout(()=>{a.JSC$...__states.get(b)===c&&c.holds<=0&&cub(a,b)},3E4)`).
+	if bytes.Contains(data, []byte(".gcTimer=setTimeout(")) && reDisposeGCV2.Match(data) {
+		data = reDisposeGCV2.ReplaceAll(data, []byte("${1}0${2}"))
 	}
 
 	// Completely disable web onboarding / login redirect trap in main.js.

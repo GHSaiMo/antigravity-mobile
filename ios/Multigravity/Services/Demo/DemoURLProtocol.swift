@@ -278,7 +278,8 @@ private enum DemoRouter {
             let prompt = (obj["prompt"] as? String) ?? ""
             let model = obj["model"] as? String
             let projectId = obj["projectId"] as? String
-            return json(gw.createAutomation(name: name, cron: cron, prompt: prompt, model: model, projectId: projectId))
+            let reuseConversation = obj["reuseConversation"] as? Bool
+            return json(gw.createAutomation(name: name, cron: cron, prompt: prompt, model: model, projectId: projectId, reuseConversation: reuseConversation))
 
         case ("POST", "/gateway/automations/update"):
             let obj = bodyJSON(body)
@@ -290,7 +291,8 @@ private enum DemoRouter {
                 cron: obj["cron"] as? String,
                 model: obj["model"] as? String,
                 prompt: obj["prompt"] as? String,
-                projectId: obj["projectId"] as? String
+                projectId: obj["projectId"] as? String,
+                reuseConversation: obj["reuseConversation"] as? Bool
             ))
 
         case ("POST", "/gateway/automations/delete"):

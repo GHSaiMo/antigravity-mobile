@@ -279,6 +279,10 @@ data class BankedQuotaReset(
         get() = !effectiveClaimable && !isExpired &&
             (ineligibleReason?.uppercase(Locale.US)?.contains("USAGE_BELOW_THRESHOLD") == true)
 
+    val isPlanManagerOnly: Boolean
+        get() = !effectiveClaimable && !isExpired &&
+            (ineligibleReason?.uppercase(Locale.US)?.contains("PLAN_MANAGER_ONLY") == true)
+
     companion object {
         private val EXPIRE_MM_DD_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("MM/dd", Locale.US)
@@ -310,6 +314,8 @@ data class CockpitAccountQuota(
     val email: String = "",
     val name: String = "",
     @SerialName("subscription_tier") val subscriptionTier: String? = null,
+    @SerialName("organization_name") val organizationName: String? = null,
+    @SerialName("license_type") val licenseType: String? = null,
     @SerialName("is_current") val isCurrent: Boolean = false,
     @SerialName("claude_5h") val claude5h: CockpitQuotaBucket? = null,
     @SerialName("claude_weekly") val claudeWeekly: CockpitQuotaBucket? = null,

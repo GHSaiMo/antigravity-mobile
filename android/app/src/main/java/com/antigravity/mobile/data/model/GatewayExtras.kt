@@ -7,7 +7,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class CascadeChangesRequest(
     val cascadeId: String = "",
-    val fromStepIndex: Int? = null
+    val fromStepIndex: Int? = null,
+    val summaryOnly: Boolean? = null,
+    val offset: Int? = null,
+    val limit: Int? = null
 )
 
 @Serializable
@@ -16,8 +19,14 @@ data class CascadeChangesResponse(
     val files: List<RevertPreviewFile> = emptyList(),
     val additions: Int = 0,
     val deletions: Int = 0,
-    val hasChanges: Boolean = false
-)
+    val hasChanges: Boolean = false,
+    val totalFileCount: Int? = null,
+    val offset: Int? = null,
+    val hasMore: Boolean? = null
+) {
+    val effectiveTotalFileCount: Int get() = totalFileCount ?: files.size
+    val effectiveHasMore: Boolean get() = hasMore == true
+}
 
 /** Git 工作区状态与提交。 */
 @Serializable
@@ -1713,6 +1722,7 @@ data class AutomationSidecarItem(
     val lastError: String? = null,
     val startTimeMs: String? = null,
     val enabled: Boolean = false,
+    val reuseConversation: Boolean = false,
     val workspaceUri: String? = null,
     val workspaceUris: List<String> = emptyList(),
     val projectId: String? = null,

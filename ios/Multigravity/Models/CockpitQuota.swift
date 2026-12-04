@@ -244,6 +244,9 @@ public struct BankedQuotaReset: Codable, Identifiable, Sendable, Equatable {
         if reason.contains("USAGE_BELOW_THRESHOLD") {
             return String(localized: "未达阈值")
         }
+        if reason.contains("PLAN_MANAGER_ONLY") {
+            return String(localized: "仅方案管理员")
+        }
         return String(localized: "暂不可用")
     }
 
@@ -275,6 +278,8 @@ public struct CockpitAccountQuota: Codable, Identifiable, Sendable {
     public let email: String
     public let name: String
     public let subscriptionTier: String?
+    public let organizationName: String?
+    public let licenseType: String?
     public let isCurrent: Bool
     public let claude5h: CockpitQuotaBucket?
     public let claudeWeekly: CockpitQuotaBucket?
@@ -287,6 +292,8 @@ public struct CockpitAccountQuota: Codable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, email, name
         case subscriptionTier = "subscription_tier"
+        case organizationName = "organization_name"
+        case licenseType = "license_type"
         case isCurrent = "is_current"
         case claude5h = "claude_5h"
         case claudeWeekly = "claude_weekly"

@@ -511,7 +511,8 @@ suspend fun ApiClient.createAutomation(
     prompt: String,
     model: String = "",
     projectId: String = "",
-    workspace: String = ""
+    workspace: String = "",
+    reuseConversation: Boolean? = null
 ): Result<Unit> {
     val payload = buildJsonObject {
         put("name", name)
@@ -521,6 +522,7 @@ suspend fun ApiClient.createAutomation(
         if (model.isNotBlank()) put("model", model)
         if (projectId.isNotBlank()) put("projectId", projectId)
         if (workspace.isNotBlank()) put("workspace", workspace)
+        if (reuseConversation != null) put("reuseConversation", reuseConversation)
     }
     return p3PostJson("/gateway/automations/create", payload).map { }
 }
@@ -532,7 +534,8 @@ suspend fun ApiClient.updateAutomation(
     cron: String? = null,
     model: String? = null,
     prompt: String? = null,
-    projectId: String? = null
+    projectId: String? = null,
+    reuseConversation: Boolean? = null
 ): Result<Unit> {
     val payload = buildJsonObject {
         put("sidecarId", sidecarId)
@@ -542,6 +545,7 @@ suspend fun ApiClient.updateAutomation(
         if (model != null) put("model", model)
         if (prompt != null) put("prompt", prompt)
         if (projectId != null) put("projectId", projectId)
+        if (reuseConversation != null) put("reuseConversation", reuseConversation)
     }
     return p3PostJson("/gateway/automations/update", payload).map { }
 }

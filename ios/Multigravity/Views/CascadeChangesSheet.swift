@@ -72,7 +72,7 @@ public struct CascadeChangesSheet: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
-                        Text("\(data.files.count) 个文件")
+                        Text("\(data.effectiveTotalFileCount) 个文件")
                             .font(.system(size: 13))
                             .foregroundColor(.secondary)
                         Text("+\(data.additions)")
@@ -84,6 +84,29 @@ public struct CascadeChangesSheet: View {
                     }
                     ForEach(data.files) { file in
                         fileCard(file)
+                    }
+                    if data.effectiveHasMore {
+                        Button {
+                            viewModel.loadMoreCascadeChanges()
+                        } label: {
+                            HStack(spacing: 6) {
+                                if state.isLoadingMore {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                }
+                                Text(state.isLoadingMore
+                                    ? String(localized: "加载中...")
+                                    : "\(String(localized: "加载更多")) (\(data.files.count)/\(data.effectiveTotalFileCount))")
+                                    .font(.system(size: 13, weight: .medium))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color(uiColor: .secondarySystemBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(state.isLoadingMore)
+                        .padding(.top, 2)
                     }
                 }
                 .padding(16)

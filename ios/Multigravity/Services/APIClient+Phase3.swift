@@ -495,6 +495,7 @@ extension APIClient {
         model: String = "",
         projectId: String = "",
         workspace: String = "",
+        reuseConversation: Bool? = nil,
         baseURL: URL
     ) async throws {
         var payload: [String: JSONValue] = [
@@ -506,6 +507,7 @@ extension APIClient {
         if !model.isEmpty { payload["model"] = .string(model) }
         if !projectId.isEmpty { payload["projectId"] = .string(projectId) }
         if !workspace.isEmpty { payload["workspace"] = .string(workspace) }
+        if let reuseConversation { payload["reuseConversation"] = .bool(reuseConversation) }
         let _: P3OkResponse = try await p3PostJSON(path: "gateway/automations/create", payload: payload, baseURL: baseURL)
     }
 
@@ -517,6 +519,7 @@ extension APIClient {
         model: String? = nil,
         prompt: String? = nil,
         projectId: String? = nil,
+        reuseConversation: Bool? = nil,
         baseURL: URL
     ) async throws {
         var payload: [String: JSONValue] = [
@@ -528,6 +531,7 @@ extension APIClient {
         if let model { payload["model"] = .string(model) }
         if let prompt { payload["prompt"] = .string(prompt) }
         if let projectId { payload["projectId"] = .string(projectId) }
+        if let reuseConversation { payload["reuseConversation"] = .bool(reuseConversation) }
         let _: P3OkResponse = try await p3PostJSON(path: "gateway/automations/update", payload: payload, baseURL: baseURL)
     }
 

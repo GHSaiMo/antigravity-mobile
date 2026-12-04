@@ -136,6 +136,7 @@ import com.antigravity.mobile.ui.viewmodel.commitGit
 import com.antigravity.mobile.ui.viewmodel.delegateCommitToAgent
 import com.antigravity.mobile.ui.viewmodel.exportMarkdown
 import com.antigravity.mobile.ui.viewmodel.openChangesSheet
+import com.antigravity.mobile.ui.viewmodel.loadMoreCascadeChanges
 import com.antigravity.mobile.ui.viewmodel.openGitSheet
 import com.antigravity.mobile.ui.viewmodel.refreshActionAvailability
 import com.antigravity.mobile.ui.viewmodel.refreshChapterTitles
@@ -4425,6 +4426,7 @@ fun ChatScreen(
         CascadeChangesSheet(
             state = sheet,
             cascadeId = uiState.cascadeId.ifBlank { cascadeId },
+            onLoadMore = { viewModel.loadMoreCascadeChanges() },
             onDismiss = { viewModel.closeChangesSheet() }
         )
     }

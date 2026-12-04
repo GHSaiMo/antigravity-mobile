@@ -1,8 +1,9 @@
 // 「本会话改动」：Agent 在当前会话里累计改动了哪些文件，点开可看正向 diff。
 // 数据来自网关 POST /gateway/cascade/changes（基于 GetRevertPreview 反转得到）。
 
-const changesState = { data: null, viewing: null, loading: false, error: "", tab: "diff" };
+const changesState = { data: null, viewing: null, loading: false, loadingMore: false, error: "", tab: "diff" };
 const DIFF_MAX_LINES = 4000;
+const CHANGES_PAGE_LIMIT = 30;
 
 function changesActionBadge(action) {
   const a = String(action || "").toUpperCase();
@@ -185,8 +186,17 @@ function renderChangesSheet() {
     body.innerHTML = '<div class="sheet-state ok"><p>本会话没有产生文件改动</p></div>';
     return;
   }
+  const totalCount = Number(data.totalFileCount || data.files.length);
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  const loadMoreHtml = data.hasMore
+    ? `<div style="padding:10px 0 6px;text-align:center;">
+        <button type="button" class="p3-mini-btn" id="btn-changes-load-more" ${changesState.loadingMore ? "disabled" : ""}>
+          ${changesState.loadingMore ? escapeHtml(tr("加载中…")) : `${escapeHtml(tr("加载更多"))} (${data.files.length}/${totalCount})`}
+        </button>
+      </div>`
+    : "";
   body.innerHTML =
-    `<div class="changes-summary"><span>${data.files.length} 个文件</span><span class="diff-count add">+${data.additions || 0}</span><span class="diff-count del">−${data.deletions || 0}</span></div>` +
+    `<div class="changes-summary"><span>${totalCount} 个文件</span><span class="diff-count add">+${data.additions || 0}</span><span class="diff-count del">−${data.deletions || 0}</span></div>` +
     data.files
       .map(
         (f, i) => `<button type="button" class="changes-file" data-index="${i}">
@@ -198,20 +208,25 @@ function renderChangesSheet() {
           <svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 1 7 7 1 13"></polyline></svg>
         </button>`,
       )
-      .join("");
+      .join("") +
+    loadMoreHtml;
 }
 
 const changesFullCache = new Map();
 const MAX_CHANGES_FULL_CACHE = 16;
 
-async function fetchCascadeChangesFull(id) {
-  const cached = changesFullCache.get(id);
+async function fetchCascadeChangesFull(id, offset = 0, limit = CHANGES_PAGE_LIMIT) {
+  const cacheKey = `${id}:${offset}:${limit}`;
+  const cached = changesFullCache.get(cacheKey);
   const headers = { "Content-Type": "application/json" };
   if (cached && cached.etag) headers["If-None-Match"] = cached.etag;
+  const payload = { cascadeId: id };
+  if (offset > 0) payload.offset = offset;
+  if (limit > 0) payload.limit = limit;
   const resp = await fetch("/gateway/cascade/changes", {
     method: "POST",
     headers,
-    body: JSON.stringify({ cascadeId: id }),
+    body: JSON.stringify(payload),
   });
   if (resp.status === 304 && cached && cached.data) {
     return cached.data;
@@ -227,14 +242,44 @@ async function fetchCascadeChangesFull(id) {
   const result = data || {};
   const etag = resp.headers.get("ETag") || "";
   if (etag) {
-    if (changesFullCache.has(id)) changesFullCache.delete(id);
-    changesFullCache.set(id, { etag, data: result });
+    if (changesFullCache.has(cacheKey)) changesFullCache.delete(cacheKey);
+    changesFullCache.set(cacheKey, { etag, data: result });
     if (changesFullCache.size > MAX_CHANGES_FULL_CACHE) {
       const oldest = changesFullCache.keys().next().value;
       if (oldest) changesFullCache.delete(oldest);
     }
   }
   return result;
+}
+
+async function loadMoreCascadeChanges() {
+  const data = changesState.data;
+  const id = activeCascadeId;
+  if (!id || !data || !data.hasMore || changesState.loadingMore) return;
+  changesState.loadingMore = true;
+  renderChangesSheet();
+  try {
+    const nextOffset = Array.isArray(data.files) ? data.files.length : 0;
+    const page = await fetchCascadeChangesFull(id, nextOffset, CHANGES_PAGE_LIMIT);
+    if (id !== activeCascadeId || changesState.data !== data) return;
+    const existing = Array.isArray(data.files) ? data.files : [];
+    const seen = new Set(existing.map((f) => f && f.fileUri).filter(Boolean));
+    const added = (Array.isArray(page.files) ? page.files : []).filter((f) => !f || !f.fileUri || !seen.has(f.fileUri));
+    changesState.data = {
+      ...data,
+      files: existing.concat(added),
+      fileCount: existing.length + added.length,
+      totalFileCount: Number(page.totalFileCount || data.totalFileCount || (existing.length + added.length)),
+      hasMore: Boolean(page.hasMore),
+      additions: Number.isFinite(page.additions) ? page.additions : data.additions,
+      deletions: Number.isFinite(page.deletions) ? page.deletions : data.deletions,
+      hasChanges: typeof page.hasChanges === "boolean" ? page.hasChanges : data.hasChanges,
+    };
+  } catch (err) {
+    if (typeof showToast === "function") showToast(err.message || "读取改动失败");
+  }
+  changesState.loadingMore = false;
+  renderChangesSheet();
 }
 
 async function openChangesSheet() {
@@ -249,13 +294,17 @@ async function openChangesSheet() {
   changesState.data = null;
   changesState.tab = "diff";
   changesState.loading = true;
+  changesState.loadingMore = false;
   renderChangesSheet();
   sheet.classList.remove("hidden");
   const id = activeCascadeId;
   try {
-    const data = await fetchCascadeChangesFull(id);
+    const data = await fetchCascadeChangesFull(id, 0, CHANGES_PAGE_LIMIT);
     if (id !== activeCascadeId) return;
-    changesState.data = data;
+    changesState.data = {
+      ...data,
+      files: Array.isArray(data.files) ? data.files.slice() : [],
+    };
   } catch (err) {
     changesState.error = err.message || "读取改动失败";
   }
@@ -287,6 +336,10 @@ function initChangesSheet() {
     if (e.target === sheet) closeChangesSheet();
   });
   document.getElementById("changes-body")?.addEventListener("click", (e) => {
+    if (e.target.closest("#btn-changes-load-more")) {
+      loadMoreCascadeChanges();
+      return;
+    }
     const card = e.target.closest(".changes-file");
     if (!card || !changesState.data) return;
     const f = (changesState.data.files || [])[Number(card.getAttribute("data-index"))];

@@ -35,6 +35,7 @@ struct AutomationDetailView: View {
     @State private var scheduleDraft = AutomationScheduleDraft()
     @State private var draftModel = ""
     @State private var draftProjectId = ""
+    @State private var draftReuseConversation = false
     @State private var availableProjects: [ProjectItem] = []
 
     // Prompt viewing & full-screen editor sheet
@@ -678,6 +679,23 @@ struct AutomationDetailView: View {
                             .lineLimit(1)
                     }
                 }
+
+                if sidecar.reuseConversation {
+                    Divider()
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .foregroundColor(.indigo)
+                            .frame(width: 20)
+                        Text("会话模式")
+                            .font(.system(size: 13.5))
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Text("复用同一会话")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                    }
+                }
             }
             .padding(.vertical, 2)
         }
@@ -752,6 +770,9 @@ struct AutomationDetailView: View {
                     }
                 }
             }
+
+            Toggle("每次运行复用同一会话", isOn: $draftReuseConversation)
+                .font(.system(size: 14))
 
             HStack(spacing: 12) {
                 Button {
@@ -904,6 +925,7 @@ struct AutomationDetailView: View {
         )
         draftModel = sidecar.model ?? ""
         draftProjectId = sidecar.projectId ?? ""
+        draftReuseConversation = sidecar.reuseConversation
         isEditingSchedule = true
     }
 
@@ -1009,6 +1031,7 @@ struct AutomationDetailView: View {
                     cron: cronStr,
                     model: draftModel,
                     projectId: changedProject,
+                    reuseConversation: draftReuseConversation,
                     baseURL: url
                 )
                 await onRefresh()
@@ -1198,6 +1221,7 @@ struct CreateAutomationSheet: View {
     }()
     @State private var selectedModel: String = ""
     @State private var selectedProjectId: String = ""
+    @State private var reuseConversation: Bool = false
     @State private var prompt: String = ""
     @State private var availableProjects: [ProjectItem] = []
     @State private var isCreating: Bool = false
@@ -1283,6 +1307,7 @@ struct CreateAutomationSheet: View {
                             }
                         }
                     }
+                    Toggle("每次运行复用同一会话", isOn: $reuseConversation)
                 } header: {
                     Text("运行环境")
                 }
@@ -1356,6 +1381,7 @@ struct CreateAutomationSheet: View {
                     prompt: trimmedPrompt,
                     model: selectedModel,
                     projectId: selectedProjectId,
+                    reuseConversation: reuseConversation,
                     baseURL: url
                 )
                 await onCreated()

@@ -5,6 +5,7 @@ import UIKit
 /// 「本会话改动」浮窗状态。
 public struct ChangesSheetState: Sendable {
     public var isLoading: Bool = true
+    public var isLoadingMore: Bool = false
     public var data: CascadeChangesResponse? = nil
     public var error: String? = nil
     public var initialTab: CascadeChangesSheet.SheetTab = .changes
@@ -75,7 +76,7 @@ extension ChatViewModel {
         let id = cascadeId
         async let git = try? apiClient.fetchGitStatus(cascadeId: id, baseURL: url)
         async let changes: CascadeChangesResponse? = GatewayCompatStore.shared.isAvailable(GatewayFeature.changes)
-            ? (try? apiClient.fetchCascadeChanges(cascadeId: id, baseURL: url))
+            ? (try? apiClient.fetchCascadeChanges(cascadeId: id, summaryOnly: true, baseURL: url))
             : nil
         let (g, c, tasks) = await (git, changes, bgTasks)
         guard id == cascadeId else { return }
@@ -186,6 +187,8 @@ extension ChatViewModel {
 
     // MARK: - 本会话改动
 
+    private static let changesPageLimit = 30
+
     public func openChangesSheet(initialTab: CascadeChangesSheet.SheetTab = .changes) {
         guard let url = settings.serverURL else { return }
         guard !isLocalDraftSession else {
@@ -199,10 +202,64 @@ extension ChatViewModel {
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let res = try await apiClient.fetchCascadeChanges(cascadeId: id, baseURL: url)
+                let res = try await apiClient.fetchCascadeChanges(
+                    cascadeId: id,
+                    offset: 0,
+                    limit: Self.changesPageLimit,
+                    baseURL: url
+                )
+                guard id == self.cascadeId else { return }
                 self.changesSheet = ChangesSheetState(isLoading: false, data: res, initialTab: initialTab)
             } catch {
+                guard id == self.cascadeId else { return }
                 self.changesSheet = ChangesSheetState(isLoading: false, error: error.localizedDescription, initialTab: initialTab)
+            }
+        }
+    }
+
+    public func loadMoreCascadeChanges() {
+        guard let url = settings.serverURL,
+              var state = changesSheet,
+              let cur = state.data,
+              cur.effectiveHasMore,
+              !state.isLoadingMore else { return }
+        state.isLoadingMore = true
+        changesSheet = state
+        let id = cascadeId
+        let nextOffset = cur.files.count
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let page = try await apiClient.fetchCascadeChanges(
+                    cascadeId: id,
+                    offset: nextOffset,
+                    limit: Self.changesPageLimit,
+                    baseURL: url
+                )
+                guard id == self.cascadeId, var latest = self.changesSheet, let prev = latest.data else { return }
+                var seen = Set(prev.files.map(\.fileUri))
+                var mergedFiles = prev.files
+                for f in page.files where seen.insert(f.fileUri).inserted {
+                    mergedFiles.append(f)
+                }
+                let merged = CascadeChangesResponse(
+                    cascadeId: prev.cascadeId.isEmpty ? page.cascadeId : prev.cascadeId,
+                    files: mergedFiles,
+                    additions: page.additions,
+                    deletions: page.deletions,
+                    hasChanges: page.hasChanges || !mergedFiles.isEmpty,
+                    totalFileCount: page.totalFileCount ?? prev.totalFileCount ?? mergedFiles.count,
+                    offset: page.offset,
+                    hasMore: page.hasMore
+                )
+                latest.data = merged
+                latest.isLoadingMore = false
+                self.changesSheet = latest
+            } catch {
+                guard id == self.cascadeId, var latest = self.changesSheet else { return }
+                latest.isLoadingMore = false
+                self.changesSheet = latest
+                self.errorMessage = error.localizedDescription
             }
         }
     }

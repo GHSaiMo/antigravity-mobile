@@ -671,3 +671,18 @@ func TestV238_DesktopL10nNew238StringsAllFourLanguages(t *testing.T) {
 		}
 	}
 }
+
+func TestV238_PatchMainJSDevirtualizedDisposeGC(t *testing.T) {
+	in238 := []byte(`function dub(a,b,c){c.gcTimer!==void 0&&clearTimeout(c.gcTimer);c.gcTimer=setTimeout(()=>{a.JSC$10072__states.get(b)===c&&c.holds<=0&&cub(a,b)},3E4)}`)
+	out238 := string(PatchMainJS(in238))
+	want238 := `c.gcTimer=setTimeout(()=>{a.JSC$10072__states.get(b)===c&&c.holds<=0&&cub(a,b)},0)`
+	if !strings.Contains(out238, want238) {
+		t.Fatalf("expected 2.38.0 gcTimer 3E4 to be patched to 0, got: %s", out238)
+	}
+
+	inLegacy := []byte(`this._scheduleGc=a=>{this._gc=setTimeout(()=>{this._disposeEntry(a)},3E4)}`)
+	outLegacy := string(PatchMainJS(inLegacy))
+	if !strings.Contains(outLegacy, `this._disposeEntry(a)},0)`) {
+		t.Fatalf("expected legacy _disposeEntry 3E4 to still be patched to 0, got: %s", outLegacy)
+	}
+}

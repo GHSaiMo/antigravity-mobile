@@ -777,6 +777,7 @@ fun CreateAutomationDialog(
     }
     var selectedModel by remember { mutableStateOf("") }
     var selectedProjectId by remember { mutableStateOf("") }
+    var reuseConversation by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var isCreating by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -843,7 +844,8 @@ fun CreateAutomationDialog(
                                     schedule = cronPreview,
                                     prompt = prompt.trim(),
                                     model = selectedModel,
-                                    projectId = selectedProjectId
+                                    projectId = selectedProjectId,
+                                    reuseConversation = reuseConversation
                                 ).onSuccess {
                                     onCreated()
                                     onDismiss()
@@ -1003,6 +1005,18 @@ fun CreateAutomationDialog(
                                 }
                             }
                         }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("每次运行复用同一会话".loc, color = colors.textPrimary, fontSize = 13.5.sp)
+                            Switch(
+                                checked = reuseConversation,
+                                onCheckedChange = { reuseConversation = it }
+                            )
+                        }
                     }
 
                     // Prompt card
@@ -1087,6 +1101,7 @@ fun AutomationDetailDialog(
     var scheduleDraft by remember { mutableStateOf(AndroidScheduleDraft()) }
     var draftModel by remember { mutableStateOf(sidecar.model ?: "") }
     var draftProjectId by remember { mutableStateOf(sidecar.projectId ?: "") }
+    var draftReuseConversation by remember { mutableStateOf(sidecar.reuseConversation) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
     var projectMenuExpanded by remember { mutableStateOf(false) }
 
@@ -1110,6 +1125,7 @@ fun AutomationDetailDialog(
         )
         draftModel = sidecar.model ?: ""
         draftProjectId = sidecar.projectId ?: ""
+        draftReuseConversation = sidecar.reuseConversation
         isEditingSchedule = true
     }
 
@@ -1522,6 +1538,18 @@ fun AutomationDetailDialog(
                                 }
                             }
 
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("每次运行复用同一会话".loc, color = colors.textPrimary, fontSize = 13.5.sp)
+                                Switch(
+                                    checked = draftReuseConversation,
+                                    onCheckedChange = { draftReuseConversation = it }
+                                )
+                            }
+
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     enabled = !isBusy && scheduleDraft.resolvedCron().isNotEmpty(),
@@ -1534,7 +1562,8 @@ fun AutomationDetailDialog(
                                                 sidecarId = sid,
                                                 cron = scheduleDraft.resolvedCron(),
                                                 model = draftModel,
-                                                projectId = changedProject
+                                                projectId = changedProject,
+                                                reuseConversation = draftReuseConversation
                                             ).onSuccess {
                                                 onRefresh()
                                                 isEditingSchedule = false
@@ -1554,6 +1583,9 @@ fun AutomationDetailDialog(
                             DetailInfoRow("执行模型".loc, currentModelDisplay)
                             if (boundProjectDisplay != null) {
                                 DetailInfoRow("绑定工作区".loc, boundProjectDisplay)
+                            }
+                            if (sidecar.reuseConversation) {
+                                DetailInfoRow("会话模式".loc, "复用同一会话".loc)
                             }
                             DetailInfoRow(
                                 "下次运行".loc,

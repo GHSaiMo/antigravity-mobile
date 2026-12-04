@@ -130,10 +130,23 @@ extension APIClient {
         return resp.commands
     }
 
-    public func fetchCascadeChanges(cascadeId: String, fromStepIndex: Int? = nil, baseURL: URL) async throws -> CascadeChangesResponse {
+    public func fetchCascadeChanges(
+        cascadeId: String,
+        fromStepIndex: Int? = nil,
+        summaryOnly: Bool? = nil,
+        offset: Int? = nil,
+        limit: Int? = nil,
+        baseURL: URL
+    ) async throws -> CascadeChangesResponse {
         try await gatewayPost(
             path: "gateway/cascade/changes",
-            body: CascadeChangesRequest(cascadeId: cascadeId, fromStepIndex: fromStepIndex),
+            body: CascadeChangesRequest(
+                cascadeId: cascadeId,
+                fromStepIndex: fromStepIndex,
+                summaryOnly: summaryOnly,
+                offset: offset,
+                limit: limit
+            ),
             baseURL: baseURL,
             timeout: 30,
             failurePrefix: String(localized: "获取本会话改动失败")

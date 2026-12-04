@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 /** 「本会话改动」浮窗状态。 */
 data class ChangesSheetState(
     val isLoading: Boolean = true,
+    val isLoadingMore: Boolean = false,
     val data: CascadeChangesResponse? = null,
     val error: String? = null
 )
@@ -53,7 +54,7 @@ suspend fun ChatViewModel.refreshActionAvailability(changesSupported: Boolean) {
         return
     }
     val git = apiClient.getGitStatus(cascadeId).getOrNull()
-    val changes = if (changesSupported) apiClient.getCascadeChanges(cascadeId).getOrNull() else null
+    val changes = if (changesSupported) apiClient.getCascadeChanges(cascadeId, summaryOnly = true).getOrNull() else null
     if (_uiState.value.cascadeId != cascadeId) return
     val dirtyCount = git?.files?.size ?: 0
     val hasFiles = dirtyCount > 0
@@ -160,6 +161,8 @@ fun ChatViewModel.refreshChapterTitles(chapters: List<ConversationChapter>) {
 
 // region 本会话改动
 
+private const val CHANGES_PAGE_LIMIT = 30
+
 fun ChatViewModel.openChangesSheet() {
     val cascadeId = _uiState.value.cascadeId
     if (cascadeId.isLocalDraft()) {
@@ -168,13 +171,54 @@ fun ChatViewModel.openChangesSheet() {
     }
     _uiState.value = _uiState.value.copy(changesSheet = ChangesSheetState())
     viewModelScope.launch {
-        apiClient.getCascadeChanges(cascadeId)
+        apiClient.getCascadeChanges(cascadeId, offset = 0, limit = CHANGES_PAGE_LIMIT)
             .onSuccess { res ->
+                if (_uiState.value.cascadeId != cascadeId) return@onSuccess
                 _uiState.value = _uiState.value.copy(changesSheet = ChangesSheetState(isLoading = false, data = res))
             }
             .onFailure { err ->
+                if (_uiState.value.cascadeId != cascadeId) return@onFailure
                 _uiState.value = _uiState.value.copy(
                     changesSheet = ChangesSheetState(isLoading = false, error = err.message ?: "加载失败".loc)
+                )
+            }
+    }
+}
+
+fun ChatViewModel.loadMoreCascadeChanges() {
+    val cascadeId = _uiState.value.cascadeId
+    val curSheet = _uiState.value.changesSheet ?: return
+    val curData = curSheet.data ?: return
+    if (!curData.effectiveHasMore || curSheet.isLoadingMore) return
+    _uiState.value = _uiState.value.copy(changesSheet = curSheet.copy(isLoadingMore = true))
+    val nextOffset = curData.files.size
+    viewModelScope.launch {
+        apiClient.getCascadeChanges(cascadeId, offset = nextOffset, limit = CHANGES_PAGE_LIMIT)
+            .onSuccess { page ->
+                if (_uiState.value.cascadeId != cascadeId) return@onSuccess
+                val latestSheet = _uiState.value.changesSheet ?: return@onSuccess
+                val prevData = latestSheet.data ?: return@onSuccess
+                val seen = prevData.files.map { it.fileUri }.toHashSet()
+                val mergedFiles = prevData.files + page.files.filter { it.fileUri.isBlank() || seen.add(it.fileUri) }
+                val merged = prevData.copy(
+                    files = mergedFiles,
+                    additions = page.additions,
+                    deletions = page.deletions,
+                    hasChanges = page.hasChanges || mergedFiles.isNotEmpty(),
+                    totalFileCount = page.totalFileCount ?: prevData.totalFileCount ?: mergedFiles.size,
+                    offset = page.offset,
+                    hasMore = page.hasMore
+                )
+                _uiState.value = _uiState.value.copy(
+                    changesSheet = latestSheet.copy(isLoadingMore = false, data = merged)
+                )
+            }
+            .onFailure { err ->
+                if (_uiState.value.cascadeId != cascadeId) return@onFailure
+                val latestSheet = _uiState.value.changesSheet ?: return@onFailure
+                _uiState.value = _uiState.value.copy(
+                    changesSheet = latestSheet.copy(isLoadingMore = false),
+                    errorMessage = err.message ?: "加载失败".loc
                 )
             }
     }

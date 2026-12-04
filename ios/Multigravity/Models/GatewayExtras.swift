@@ -11,11 +11,57 @@ public struct CascadeChangesResponse: Codable, Sendable {
     public let additions: Int
     public let deletions: Int
     public let hasChanges: Bool
+    public let totalFileCount: Int?
+    public let offset: Int?
+    public let hasMore: Bool?
+
+    public var effectiveTotalFileCount: Int {
+        totalFileCount ?? files.count
+    }
+
+    public var effectiveHasMore: Bool {
+        hasMore ?? false
+    }
+
+    public init(
+        cascadeId: String,
+        files: [RevertPreviewFile],
+        additions: Int,
+        deletions: Int,
+        hasChanges: Bool,
+        totalFileCount: Int? = nil,
+        offset: Int? = nil,
+        hasMore: Bool? = nil
+    ) {
+        self.cascadeId = cascadeId
+        self.files = files
+        self.additions = additions
+        self.deletions = deletions
+        self.hasChanges = hasChanges
+        self.totalFileCount = totalFileCount
+        self.offset = offset
+        self.hasMore = hasMore
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.cascadeId = try c.decodeIfPresent(String.self, forKey: .cascadeId) ?? ""
+        self.files = try c.decodeIfPresent([RevertPreviewFile].self, forKey: .files) ?? []
+        self.additions = try c.decodeIfPresent(Int.self, forKey: .additions) ?? 0
+        self.deletions = try c.decodeIfPresent(Int.self, forKey: .deletions) ?? 0
+        self.hasChanges = try c.decodeIfPresent(Bool.self, forKey: .hasChanges) ?? false
+        self.totalFileCount = try c.decodeIfPresent(Int.self, forKey: .totalFileCount)
+        self.offset = try c.decodeIfPresent(Int.self, forKey: .offset)
+        self.hasMore = try c.decodeIfPresent(Bool.self, forKey: .hasMore)
+    }
 }
 
 struct CascadeChangesRequest: Encodable {
     let cascadeId: String
     var fromStepIndex: Int? = nil
+    var summaryOnly: Bool? = nil
+    var offset: Int? = nil
+    var limit: Int? = nil
 }
 
 // MARK: - Git

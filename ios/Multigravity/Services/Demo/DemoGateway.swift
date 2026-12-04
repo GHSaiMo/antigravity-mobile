@@ -2303,7 +2303,8 @@ final class DemoGateway: @unchecked Sendable {
         cron: String?,
         model: String?,
         prompt: String?,
-        projectId: String?
+        projectId: String?,
+        reuseConversation: Bool? = nil
     ) -> [String: Any] {
         lock.lock()
         defer { lock.unlock() }
@@ -2326,11 +2327,14 @@ final class DemoGateway: @unchecked Sendable {
             if let projectId {
                 automations[i]["projectId"] = projectId
             }
+            if let reuseConversation {
+                automations[i]["reuseConversation"] = reuseConversation
+            }
         }
         return ["ok": true, "sidecarId": sidecarId]
     }
 
-    func createAutomation(name: String, cron: String, prompt: String, model: String?, projectId: String?) -> [String: Any] {
+    func createAutomation(name: String, cron: String, prompt: String, model: String?, projectId: String?, reuseConversation: Bool? = nil) -> [String: Any] {
         lock.lock()
         defer { lock.unlock() }
         let sid = "schedule-\(UUID().uuidString.prefix(6).lowercased())"
@@ -2345,6 +2349,7 @@ final class DemoGateway: @unchecked Sendable {
         ]
         if let model, !model.isEmpty { entry["model"] = model }
         if let projectId, !projectId.isEmpty { entry["projectId"] = projectId }
+        if let reuseConversation, reuseConversation { entry["reuseConversation"] = true }
         automations.insert(entry, at: 0)
         return ["ok": true, "sidecarId": sid]
     }

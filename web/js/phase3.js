@@ -3864,6 +3864,11 @@
           <textarea id="p3-create-auto-prompt" class="p3-textarea" rows="6" placeholder="描述任务触发时 Agent 需要完成的具体工作与输出格式…"></textarea>
 
           <div class="p3-row" style="margin-top:10px;">
+            <span style="font-size:12.5px;opacity:.85;">每次运行复用同一会话</span>
+            <label class="wf-switch"><input type="checkbox" id="p3-create-auto-reuse"><span class="wf-switch-slider"></span></label>
+          </div>
+
+          <div class="p3-row" style="margin-top:8px;">
             <span style="font-size:12.5px;opacity:.85;">创建后立即启用</span>
             <label class="wf-switch"><input type="checkbox" id="p3-create-auto-enabled" checked><span class="wf-switch-slider"></span></label>
           </div>
@@ -3907,6 +3912,7 @@
         const projectId = document.getElementById("p3-create-auto-project")?.value || "";
         const prompt = document.getElementById("p3-create-auto-prompt")?.value.trim() || "";
         const enabled = !!document.getElementById("p3-create-auto-enabled")?.checked;
+        const reuseConversation = !!document.getElementById("p3-create-auto-reuse")?.checked;
         if (!name || !cron || !prompt) {
           showToast?.("请填写任务名称、触发计划和执行指令");
           return;
@@ -3920,7 +3926,7 @@
         const r = await fetch("/gateway/automations/create", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, cron, model, projectId, prompt, enabled }),
+          body: JSON.stringify({ name, cron, model, projectId, prompt, enabled, reuseConversation }),
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.ok === false) {
@@ -4017,6 +4023,7 @@
                 <span class="p3-auto-chip">⏱ ${escapeHtml(scheduleLabel)}</span>
                 <span class="p3-auto-chip">🤖 ${escapeHtml(modelLabel)}</span>
                 <span class="p3-auto-chip">📁 ${escapeHtml(wsName)}</span>
+                ${sc.reuseConversation ? `<span class="p3-auto-chip">🔁 ${escapeHtml(typeof t === "function" ? t("复用同一会话") : "复用同一会话")}</span>` : ""}
               </div>
             </div>
             <span id="p3-auto-config-chevron" style="opacity:.55;font-size:13px;">✎</span>
@@ -4033,6 +4040,10 @@
                 <label class="p3-auto-field-label">所属项目</label>
                 <select id="p3-edit-auto-project" class="p3-input">${projectOptionsHtml}</select>
               </div>
+            </div>
+            <div class="p3-row" style="margin-top:10px;">
+              <span style="font-size:12.5px;opacity:.85;">每次运行复用同一会话</span>
+              <label class="wf-switch"><input type="checkbox" id="p3-edit-auto-reuse" ${sc.reuseConversation ? "checked" : ""}><span class="wf-switch-slider"></span></label>
             </div>
             <div class="p3-form-actions" style="margin-top:10px;">
               <button type="button" class="p3-mini-btn" id="btn-auto-config-cancel">取消</button>
@@ -4180,6 +4191,7 @@
         const cron = this._buildAutoCron(schedDraft).trim();
         const model = document.getElementById("p3-edit-auto-model")?.value || "";
         const projectId = document.getElementById("p3-edit-auto-project")?.value || "";
+        const reuseConversation = !!document.getElementById("p3-edit-auto-reuse")?.checked;
         if (!cron) {
           showToast?.("请填写有效的 Cron 表达式");
           return;
@@ -4187,7 +4199,7 @@
         const r = await fetch("/gateway/automations/update", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sidecarId: sc.id, cron, model, projectId }),
+          body: JSON.stringify({ sidecarId: sc.id, cron, model, projectId, reuseConversation }),
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.ok === false) {
