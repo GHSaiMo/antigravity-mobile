@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -382,5 +383,62 @@ func TestEnrichSubagents_PopulatesRuntimeModelAndWorkflowCards(t *testing.T) {
 	sig := p.subagentLiveSignature(raw)
 	if !strings.Contains(sig, "Gemini 4 Hydrogen (Orchestrator)") {
 		t.Fatalf("subagentLiveSignature missing runtimeModel: %q", sig)
+	}
+}
+
+func TestSubagentNestedGrandchildRunningPropagation(t *testing.T) {
+	ClearSubagentTokenCaches()
+	defer ClearSubagentTokenCaches()
+
+	grandchildStatus := "CASCADE_RUN_STATUS_RUNNING"
+	grandchildSteps := 5
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories") {
+			fmt.Fprintf(w, `{"trajectorySummaries":{
+				"parent-1":{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":10,"summary":"Parent"},
+				"child-1":{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":20,"summary":"DeepCoder","trajectoryMetadata":{"parentConversationId":"parent-1"}},
+				"grand-1":{"status":%q,"stepCount":%d,"summary":"Worker","trajectoryMetadata":{"parentConversationId":"child-1"}}
+			}}`, grandchildStatus, grandchildSteps)
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	// 1. Even though child-1 is IDLE, its own child grand-1 is RUNNING -> child-1 must report "running"
+	enriched := p.enrichSubagents([]SubagentItem{{ConversationID: "child-1", Role: "DeepCoder"}})
+	if len(enriched) != 1 || enriched[0].Status != subagentStatusRunning {
+		t.Fatalf("expected child-1 to be promoted to running while grand-1 runs, got: %+v", enriched)
+	}
+	if !p.hasRunningSubagentDescendant("parent-1") {
+		t.Fatal("expected hasRunningSubagentDescendant(parent-1) = true while grand-1 is running")
+	}
+
+	raw := &upstreamTrajectoryResp{}
+	raw.Trajectory.Steps = []TrajectoryStep{parseStep(t, `{"type":"CORTEX_STEP_TYPE_INVOKE_SUBAGENT","invokeSubagent":{"results":[{"conversationId":"child-1"}]}}`)}
+	sig1 := p.subagentLiveSignature(raw)
+
+	// 2. When grand-1 makes progress, subagentLiveSignature changes so parent stream pushes updates
+	grandchildSteps = 12
+	p.allTrajectories.mu.Lock()
+	p.allTrajectories.fetchedAt = time.Time{}
+	p.allTrajectories.mu.Unlock()
+	sig2 := p.subagentLiveSignature(raw)
+	if sig1 == sig2 {
+		t.Fatalf("expected subagentLiveSignature to change when grandchild steps advance (%q vs %q)", sig1, sig2)
+	}
+
+	// 3. When grand-1 finishes, child-1 returns to done and parent no longer has running descendants
+	grandchildStatus = "CASCADE_RUN_STATUS_IDLE"
+	p.allTrajectories.mu.Lock()
+	p.allTrajectories.fetchedAt = time.Time{}
+	p.allTrajectories.mu.Unlock()
+	enrichedDone := p.enrichSubagents([]SubagentItem{{ConversationID: "child-1", Role: "DeepCoder"}})
+	if len(enrichedDone) != 1 || enrichedDone[0].Status != subagentStatusDone {
+		t.Fatalf("expected child-1 to settle to done once grand-1 finishes, got: %+v", enrichedDone)
+	}
+	if p.hasRunningSubagentDescendant("parent-1") {
+		t.Fatal("expected hasRunningSubagentDescendant(parent-1) = false once grand-1 is idle")
 	}
 }

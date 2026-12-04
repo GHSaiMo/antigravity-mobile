@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// 垂直纵向双钮跳跃导航条 (Prompt Jump Stepper)
-/// 44×44pt 毛玻璃质感双圆钮堆叠，专用于在长篇会话中快速切轮跳转与直达最新。
+/// 垂直纵向快速定位导航条 (Prompt Jump Stepper)
+/// - 浏览长会话时：提供「上一轮」「下一轮（非末轮时）」与独立「快速到底部」圆钮；
+/// - 键盘输入态且未在底部时：自动收拢为单枚轻量「快速到底部」圆钮，悬浮于输入框右上方且点击不收起键盘。
 public struct PromptJumpStepperView: View {
     public let currentTurn: Int
     public let totalTurns: Int
     public let isAtTop: Bool
     public let isAtLastTurn: Bool
+    public let compactBottomOnly: Bool
     
     public let onJumpPrevious: () -> Void
     public let onJumpNextOrBottom: () -> Void
@@ -17,6 +19,7 @@ public struct PromptJumpStepperView: View {
         totalTurns: Int,
         isAtTop: Bool,
         isAtLastTurn: Bool,
+        compactBottomOnly: Bool = false,
         onJumpPrevious: @escaping () -> Void,
         onJumpNextOrBottom: @escaping () -> Void,
         onForceJumpBottom: @escaping () -> Void
@@ -25,66 +28,83 @@ public struct PromptJumpStepperView: View {
         self.totalTurns = totalTurns
         self.isAtTop = isAtTop
         self.isAtLastTurn = isAtLastTurn
+        self.compactBottomOnly = compactBottomOnly
         self.onJumpPrevious = onJumpPrevious
         self.onJumpNextOrBottom = onJumpNextOrBottom
         self.onForceJumpBottom = onForceJumpBottom
     }
     
     public var body: some View {
-        VStack(spacing: 8) {
-            // 上方圆钮：上一轮提问（仅在多轮对话中显示；单轮长回复仅露出下方单枚回底圆钮，零视觉冗余）
-            if totalTurns >= 2 {
+        let buttonSize: CGFloat = compactBottomOnly ? 38 : 40
+        VStack(spacing: 7) {
+            if !compactBottomOnly && totalTurns >= 2 {
+                // 上一轮提问
                 Button(action: {
                     guard !isAtTop else { return }
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     onJumpPrevious()
                 }) {
                     Image(systemName: "chevron.up")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(isAtTop ? Color.secondary.opacity(0.35) : Color.primary)
-                        .frame(width: 44, height: 44)
-                        .background(.ultraThinMaterial)
+                        .font(.system(size: 14.5, weight: .bold))
+                        .foregroundColor(isAtTop ? Color.secondary.opacity(0.45) : Color.primary.opacity(0.92))
+                        .frame(width: buttonSize, height: buttonSize)
+                        .background(.regularMaterial)
                         .clipShape(Circle())
                         .overlay(
                             Circle()
-                                .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
+                                .stroke(Color.primary.opacity(0.16), lineWidth: 0.7)
                         )
-                        .shadow(color: Color.black.opacity(0.14), radius: 5, x: 0, y: 2.5)
+                        .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2.5)
                 }
                 .buttonStyle(.plain)
                 .disabled(isAtTop)
+                .accessibilityIdentifier("mgy.stepperUpButton")
+                .accessibilityLabel(String(localized: "上一轮提问"))
+
+                // 下一轮提问（仅在非最后一轮时展示，避免与下方独立「快速到底部」重复）
+                if !isAtLastTurn {
+                    Button(action: {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        onJumpNextOrBottom()
+                    }) {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundColor(Color.primary.opacity(0.92))
+                            .frame(width: buttonSize, height: buttonSize)
+                            .background(.regularMaterial)
+                            .clipShape(Circle())
+                            .overlay(
+                                Circle()
+                                    .stroke(Color.primary.opacity(0.16), lineWidth: 0.7)
+                            )
+                            .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2.5)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("mgy.stepperDownButton")
+                    .accessibilityLabel(String(localized: "下一轮提问"))
+                }
             }
-            
-            // 下方圆钮：自适应 下一轮提问 / ⏬ 直达最新
-            let showBottomIcon = totalTurns < 2 || isAtLastTurn
+
+            // 独立「快速到底部」圆钮：双下箭头，任意轮次与输入态均可一键直达最新
             Button(action: {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                if totalTurns < 2 {
-                    onForceJumpBottom()
-                } else {
-                    onJumpNextOrBottom()
-                }
+                onForceJumpBottom()
             }) {
-                Image(systemName: showBottomIcon ? "chevron.down.2" : "chevron.down")
-                    .font(.system(size: showBottomIcon ? 15 : 16, weight: .bold))
-                    .foregroundColor(Color.primary)
-                    .frame(width: 44, height: 44)
-                    .background(.ultraThinMaterial)
+                Image(systemName: "chevron.down.2")
+                    .font(.system(size: compactBottomOnly ? 13.5 : 14, weight: .bold))
+                    .foregroundColor(Color.accentColor)
+                    .frame(width: buttonSize, height: buttonSize)
+                    .background(.regularMaterial)
                     .clipShape(Circle())
                     .overlay(
                         Circle()
-                            .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
+                            .stroke(Color.accentColor.opacity(0.36), lineWidth: 0.85)
                     )
-                    .shadow(color: Color.black.opacity(0.14), radius: 5, x: 0, y: 2.5)
+                    .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2.5)
             }
             .buttonStyle(.plain)
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.45)
-                    .onEnded { _ in
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        onForceJumpBottom()
-                    }
-            )
+            .accessibilityIdentifier("mgy.quickJumpBottomButton")
+            .accessibilityLabel(String(localized: "直达最新消息"))
         }
         .accessibilityElement(children: .contain)
     }

@@ -496,6 +496,14 @@
       "android": "supported",
       "note": "Desktop Web exposes per-session permissions natively."
     },
+    "/gateway/cascade/attention/dismiss": {
+      "category": "conversation",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Dismisses or restores error, waiting/asking interaction, and plan-proceed attention reminders across all clients with step-watermarked auto-revival."
+    },
     "/gateway/cascade/proceed/dismiss": {
       "category": "conversation",
       "desktop_web": "native_upstream",
@@ -583,6 +591,14 @@
       "ios": "supported",
       "android": "supported"
     },
+    "/gateway/conversations/archived": {
+      "category": "conversation",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "On-demand paginated archived conversations endpoint paired with X-Exclude-Archived: 1 so large archive histories do not bloat active conversation list payloads."
+    },
     "/gateway/desktop": {
       "category": "host_update",
       "desktop_web": "exempt",
@@ -613,6 +629,14 @@
       "web_pwa": "supported",
       "ios": "supported",
       "android": "supported"
+    },
+    "/gateway/queue-mode": {
+      "category": "composer",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Roaming per-conversation queue dispatch mode (merge default vs sequential) synchronized across Web PWA, iOS, and Android."
     },
     "/gateway/environments": {
       "category": "workspace",

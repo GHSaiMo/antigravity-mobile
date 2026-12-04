@@ -239,6 +239,7 @@ public struct PaginatedMessagesResponse: Codable, Sendable {
     public let proceedArtifactUri: String?
     public let pendingInteraction: PendingInteraction?
     public let queuedMessages: [QueuedMessageItem]?
+    public let queueMode: String?
     public let runningTasks: [RunningTaskItem]?
     public let activeModel: String?
     public let activeModelName: String?
@@ -290,6 +291,8 @@ public struct PaginatedMessagesResponse: Codable, Sendable {
         public let workflow: WorkflowItem?
         /// type == "step_plan" 时的实时步骤清单卡片数据 (update_steps)。
         public let stepPlan: StepPlanItem?
+        /// type == "ask_question" 时的已完成问答卡片数据。
+        public let answeredQuestion: AnsweredQuestionItem?
         /// type == "user" 时引用的斜杠命令 / 技能列表。
         public let slashCommands: [SlashCommandMention]?
         /// 客户端发送时生成的幂等标识（Antigravity 2.30+）。
@@ -316,6 +319,7 @@ public struct FetchMessagesResult: Sendable {
     public let proceedArtifactUri: String?
     public let pendingInteraction: PendingInteraction?
     public let queuedMessages: [QueuedMessageItem]
+    public let queueMode: String?
     public let runningTasks: [RunningTaskItem]
     public let activeModel: String?
     public let activeModelName: String?

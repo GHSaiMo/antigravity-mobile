@@ -479,10 +479,11 @@ public struct SendUserCascadeMessageRequest: Codable, Sendable {
     public let artifactComments: [ArtifactCommentPayload]?
     public let deliveryStrategy: Int?
     public let attachments: [AttachmentRef]?
+    public let mediaAttachmentIds: [String]?
     public let contextItems: [ContextMentionItem]?
     public let draftScopeKey: String?
     
-    public init(cascadeId: String, text: String, model: String? = nil, images: [ImageDataPayload]? = nil, media: [MediaDataPayload]? = nil, deliveryStrategy: Int? = nil, cascadeConfigRaw: String? = nil, attachments: [AttachmentRef]? = nil, slashCommands: [String]? = nil, contextItems: [ContextMentionItem]? = nil, draftScopeKey: String? = nil) {
+    public init(cascadeId: String, text: String, model: String? = nil, images: [ImageDataPayload]? = nil, media: [MediaDataPayload]? = nil, deliveryStrategy: Int? = nil, cascadeConfigRaw: String? = nil, attachments: [AttachmentRef]? = nil, mediaAttachmentIds: [String]? = nil, slashCommands: [String]? = nil, contextItems: [ContextMentionItem]? = nil, draftScopeKey: String? = nil) {
         self.cascadeId = cascadeId
         self.model = model
         let cleanSlashes = (slashCommands ?? [])
@@ -511,6 +512,7 @@ public struct SendUserCascadeMessageRequest: Codable, Sendable {
         self.artifactComments = nil
         self.deliveryStrategy = deliveryStrategy
         self.attachments = attachments
+        self.mediaAttachmentIds = (mediaAttachmentIds?.isEmpty == false) ? mediaAttachmentIds : nil
         self.contextItems = (contextItems?.isEmpty == false) ? contextItems : nil
         let trimmedScope = draftScopeKey?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.draftScopeKey = (trimmedScope?.isEmpty == false) ? trimmedScope : nil
@@ -526,6 +528,7 @@ public struct SendUserCascadeMessageRequest: Codable, Sendable {
         self.artifactComments = artifactComments
         self.deliveryStrategy = deliveryStrategy
         self.attachments = nil
+        self.mediaAttachmentIds = nil
         self.contextItems = (contextItems?.isEmpty == false) ? contextItems : nil
         let trimmedScope = draftScopeKey?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.draftScopeKey = (trimmedScope?.isEmpty == false) ? trimmedScope : nil
@@ -723,6 +726,50 @@ public struct StepPlanItem: Codable, Sendable, Hashable {
     }
 }
 
+public struct AnsweredQuestionEntry: Codable, Sendable, Hashable, Identifiable {
+    public var id: String { "\(question)|\(answers.joined(separator: "|"))|\(writeIn)" }
+    public let question: String
+    public let answers: [String]
+    public let writeIn: String
+
+    public init(question: String, answers: [String] = [], writeIn: String = "") {
+        self.question = question
+        self.answers = answers
+        self.writeIn = writeIn
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case question, answers, writeIn
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.question = try c.decodeIfPresent(String.self, forKey: .question) ?? ""
+        self.answers = try c.decodeIfPresent([String].self, forKey: .answers) ?? []
+        self.writeIn = try c.decodeIfPresent(String.self, forKey: .writeIn) ?? ""
+    }
+}
+
+public struct AnsweredQuestionItem: Codable, Sendable, Hashable {
+    public let stepIndex: Int
+    public let items: [AnsweredQuestionEntry]
+
+    public init(stepIndex: Int = 0, items: [AnsweredQuestionEntry] = []) {
+        self.stepIndex = stepIndex
+        self.items = items
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case stepIndex, items
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.stepIndex = try c.decodeIfPresent(Int.self, forKey: .stepIndex) ?? 0
+        self.items = try c.decodeIfPresent([AnsweredQuestionEntry].self, forKey: .items) ?? []
+    }
+}
+
 // Clean model for SwiftUI chat view
 public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
     public let id: String
@@ -746,6 +793,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
     public let workflow: WorkflowItem?
     /// sender == .stepPlan 时的实时步骤清单卡片 (update_steps)。
     public let stepPlan: StepPlanItem?
+    /// sender == .answeredQuestion 时的已完成问答记录卡片 (ask_question)。
+    public let answeredQuestion: AnsweredQuestionItem?
     /// 工具组实时焦点摘要 (update_focus)。
     public let focusText: String?
     /// 工具组起始时间 (RFC3339，用于驱动实时计时器)。
@@ -772,6 +821,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         case subagent
         case workflow
         case stepPlan
+        case answeredQuestion
 
         /// Single source of truth for resolving gateway message types across REST and stream payloads.
         public static func resolve(
@@ -798,6 +848,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
                 return .workflow
             case "step_plan", "stepplan":
                 return .stepPlan
+            case "ask_question", "answered_question", "answeredquestion":
+                return .answeredQuestion
             default:
                 // Antigravity 2.37.0 parity: never swallow unknown/MCP App items that carry visible content or artifacts into a collapsed tool batch.
                 if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(artifacts ?? []).isEmpty {
@@ -830,6 +882,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
                 try container.encode("workflow", forKey: .type)
             case .stepPlan:
                 try container.encode("stepPlan", forKey: .type)
+            case .answeredQuestion:
+                try container.encode("answeredQuestion", forKey: .type)
             }
         }
         
@@ -847,6 +901,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
                 self = .workflow
             case "stepPlan", "step_plan":
                 self = .stepPlan
+            case "answeredQuestion", "ask_question", "answered_question":
+                self = .answeredQuestion
             case "toolBatch":
                 let count = try container.decodeIfPresent(Int.self, forKey: .count) ?? 1
                 let tools = try container.decodeIfPresent([String].self, forKey: .tools) ?? []
@@ -875,6 +931,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         subagent: SubagentItem? = nil,
         workflow: WorkflowItem? = nil,
         stepPlan: StepPlanItem? = nil,
+        answeredQuestion: AnsweredQuestionItem? = nil,
         focusText: String? = nil,
         startedAt: String? = nil,
         timestamp: String? = nil,
@@ -892,6 +949,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         self.subagent = subagent
         self.workflow = workflow
         self.stepPlan = stepPlan
+        self.answeredQuestion = answeredQuestion
         self.focusText = focusText
         self.startedAt = startedAt
         self.timestamp = timestamp
@@ -972,6 +1030,11 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         return stepPlan != nil
     }
 
+    public var isAnsweredQuestion: Bool {
+        if case .answeredQuestion = sender { return true }
+        return answeredQuestion != nil
+    }
+
     public var isScheduledTaskPrompt: Bool {
         isScheduledTask == true
     }
@@ -1008,6 +1071,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
             subagent: subagent,
             workflow: workflow,
             stepPlan: stepPlan,
+            answeredQuestion: answeredQuestion,
             focusText: focusText,
             startedAt: startedAt,
             timestamp: timestamp,

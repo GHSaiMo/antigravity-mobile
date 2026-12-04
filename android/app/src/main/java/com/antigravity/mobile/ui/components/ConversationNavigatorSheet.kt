@@ -60,20 +60,18 @@ fun ConversationNavigatorSheet(
     val allCollapsed = chapters.isNotEmpty() && chapters.all { it.id in collapsedChapterIds }
     var selectedChapterId by remember {
         mutableStateOf(
-            chapters.firstOrNull { ch -> ch.turns.any { it.turnIndex == currentTurnIndex } }?.id
-                ?: chapters.firstOrNull()?.id
+            chapters.lastOrNull()?.id
+                ?: chapters.firstOrNull { ch -> ch.turns.any { it.turnIndex == currentTurnIndex } }?.id
         )
     }
-    LaunchedEffect(chapters, currentTurnIndex) {
+    LaunchedEffect(chapters) {
         if (selectedChapterId == null || chapters.none { it.id == selectedChapterId }) {
-            selectedChapterId = chapters.firstOrNull { ch -> ch.turns.any { it.turnIndex == currentTurnIndex } }?.id
-                ?: chapters.firstOrNull()?.id
+            selectedChapterId = chapters.lastOrNull()?.id
         }
     }
     val activeChapterId = selectedChapterId
         ?.takeIf { id -> chapters.any { it.id == id } }
-        ?: chapters.firstOrNull { ch -> ch.turns.any { it.turnIndex == currentTurnIndex } }?.id
-        ?: chapters.firstOrNull()?.id
+        ?: chapters.lastOrNull()?.id
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -252,17 +250,18 @@ fun ConversationNavigatorSheet(
                     }
                 }
             }
-            var hasAutoScrolledToCurrent by remember { mutableStateOf(false) }
+            var hasUserManuallyScrolled by remember { mutableStateOf(false) }
 
-            LaunchedEffect(navItems, currentTurnIndex) {
-                if (!hasAutoScrolledToCurrent && currentTurnIndex != null) {
-                    val targetIdx = navItems.indexOfFirst {
-                        it is NavigatorRowItem.TurnEntry && it.turn.turnIndex == currentTurnIndex
-                    }
-                    if (targetIdx >= 0) {
-                        hasAutoScrolledToCurrent = true
-                        listState.scrollToItem((targetIdx - 1).coerceAtLeast(0))
-                    }
+            LaunchedEffect(listState.isScrollInProgress) {
+                if (listState.isScrollInProgress) {
+                    hasUserManuallyScrolled = true
+                }
+            }
+
+            // Default opened at bottom (latest turns) and keep anchored at bottom across async chapter loading
+            LaunchedEffect(navItems.size, chapters.size) {
+                if (!hasUserManuallyScrolled && navItems.isNotEmpty()) {
+                    listState.scrollToItem(navItems.lastIndex)
                 }
             }
 

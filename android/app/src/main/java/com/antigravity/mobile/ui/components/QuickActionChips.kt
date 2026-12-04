@@ -115,8 +115,10 @@ fun QuickActionChips(
     onOpenWorkflowSetup: () -> Unit = {},
     showContinue: Boolean,
     onContinue: () -> Unit,
+    onDismissContinue: (() -> Unit)? = null,
     showProceed: Boolean,
     onProceed: () -> Unit,
+    onDismissProceed: (() -> Unit)? = null,
     allowModelLongPressTip: Boolean = true,
     onLongPressTipShown: () -> Unit = {},
     showPermissionChip: Boolean = false,
@@ -258,6 +260,28 @@ fun QuickActionChips(
                     fontWeight = FontWeight.SemiBold
                 )
             }
+            if (onDismissContinue != null) {
+                Box(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                        .clickable {
+                            haptic.light()
+                            onDismissContinue()
+                        }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "忽略".loc,
+                        color = colors.textSecondary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
         }
 
         if (showProceed) {
@@ -286,6 +310,28 @@ fun QuickActionChips(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+            if (onDismissProceed != null) {
+                Box(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                        .clickable {
+                            haptic.light()
+                            onDismissProceed()
+                        }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "忽略".loc,
+                        color = colors.textSecondary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
 

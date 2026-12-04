@@ -752,6 +752,15 @@ function syncCurrentComposerToDraft(scopeKey, { immediate = false, keepalive = f
 }
 window.syncCurrentComposerToDraft = syncCurrentComposerToDraft;
 
+function isVideoAttachmentItem(att) {
+  if (!att) return false;
+  if (String(att.kind || "").toLowerCase() === "video") return true;
+  if (String(att.mimeType || att.mime || "").toLowerCase().startsWith("video/")) return true;
+  const name = String(att.name || att.filename || "").toLowerCase();
+  return /\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/.test(name);
+}
+window.isVideoAttachmentItem = isVideoAttachmentItem;
+
 function renderImagePreviews() {
   const bar = document.getElementById("image-previews-bar");
   if (!bar) return;
@@ -778,8 +787,28 @@ function renderImagePreviews() {
       </div>
     `;
   }).join("");
-  const filesHtml = pendingAttachments.map(att => {
-    const icon = att.kind === "audio" ? "🎵" : att.kind === "video" ? "🎬" : "📎";
+  const videoAtts = pendingAttachments.filter(isVideoAttachmentItem);
+  const docAtts = pendingAttachments.filter(att => !isVideoAttachmentItem(att));
+  const videosHtml = videoAtts.map(att => {
+    const vidSrc = att.previewUrl || (att.attachmentId ? `/api/v1/attachments/${encodeURIComponent(att.attachmentId)}` : "");
+    const ext = (String(att.name || "").split(".").pop() || "VIDEO").toUpperCase().slice(0, 4);
+    const uploadingOverlay = att.uploading
+      ? `<div class="image-preview-uploading" aria-label="上传中"><span class="ios-spinner-xs"></span></div>`
+      : `<div class="video-thumb-play" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg></div>`;
+    const mediaEl = vidSrc
+      ? `<video class="video-thumb-media" src="${escapeHtml(vidSrc)}#t=0.1" muted playsinline preload="metadata"></video>`
+      : `<div class="video-thumb-placeholder"></div>`;
+    return `
+      <div class="image-preview-item is-video${att.uploading ? " is-uploading" : ""}" data-id="${escapeHtml(att.id)}" data-action="preview-video" data-url="${escapeHtml(vidSrc)}" data-name="${escapeHtml(att.name || '视频')}">
+        ${mediaEl}
+        ${uploadingOverlay}
+        <div class="video-thumb-badge"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg><span>${escapeHtml(ext)}</span></div>
+        <button class="image-preview-remove" type="button" aria-label="移除视频" data-action="remove-pending-attachment" data-id="${escapeHtml(att.id)}">✕</button>
+      </div>
+    `;
+  }).join("");
+  const filesHtml = docAtts.map(att => {
+    const icon = att.kind === "audio" ? "🎵" : "📎";
     const estTok = Number(att.estimatedTokens) || 0;
     const tokSuffix = (!att.uploading && estTok >= 10000)
       ? ` · ~${typeof formatTokensCompact === "function" ? formatTokensCompact(estTok) : Math.round(estTok / 1000) + "k"} tok`
@@ -794,9 +823,21 @@ function renderImagePreviews() {
       </div>
     `;
   }).join("");
-  bar.innerHTML = imagesHtml + filesHtml;
+  bar.innerHTML = imagesHtml + videosHtml + filesHtml;
   updateChatControls(isCascadeRunning(activeCascadeId));
   window.Phase3?.renderSuggestedResponses?.();
+  // Sync --bottom-stack-h immediately and preserve bottom viewport alignment when images expand the composer
+  requestAnimationFrame(() => {
+    const stack = document.getElementById("chat-bottom-stack");
+    const stream = document.getElementById("messages-stream");
+    if (stack) {
+      const h = Math.ceil(stack.getBoundingClientRect().height);
+      if (h > 0) document.documentElement.style.setProperty("--bottom-stack-h", `${h}px`);
+    }
+    if (stream && typeof userIsNearBottom !== "undefined" && userIsNearBottom) {
+      stream.scrollTop = stream.scrollHeight;
+    }
+  });
 }
 
 function removePendingImage(id) {
@@ -1018,14 +1059,20 @@ function handleFilesSelected(files) {
     }
 
     const tempId = `att-up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const fallbackKind = isAV ? (String(file.type || "").startsWith("video/") ? "video" : "audio") : "file";
+    const isVid = String(file.type || "").startsWith("video/") || /\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(file.name || "");
+    const fallbackKind = isVid ? "video" : (isAV ? "audio" : "file");
+    const localPreviewUrl = isVid && typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+      ? URL.createObjectURL(file)
+      : "";
     pendingAttachments.push({
       id: tempId,
       attachmentId: "",
       name: file.name,
       size: file.size,
       sizeBytes: file.size,
+      mimeType: file.type || "",
       kind: fallbackKind,
+      previewUrl: localPreviewUrl,
       uploading: true
     });
     renderImagePreviews();
@@ -1071,6 +1118,7 @@ function handleFilesSelected(files) {
               sha256: descriptor.sha256,
               gatewayPath: descriptor.gatewayPath,
               kind: descriptor.kind,
+              previewUrl: pendingAttachments[idx]?.previewUrl || localPreviewUrl || "",
               estimatedTokens: descriptor.estimatedTokens,
               uploading: false
             };
@@ -1214,7 +1262,9 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
   const resp = await fetch(`/api/exa.language_server_pb.LanguageServerService/${method}`, fetchOpts);
 
   if (resp.status === 304 && options && options.allowNotModified) {
-    return { _notModified: true, _etag: resp.headers.get("ETag") || "" };
+    const archHeader = resp.headers.get("X-Archived-Count");
+    const parsedArch = archHeader !== null && archHeader !== "" && !Number.isNaN(Number(archHeader)) ? Number(archHeader) : null;
+    return { _notModified: true, _etag: resp.headers.get("ETag") || "", _archivedCount: parsedArch };
   }
 
   if (!resp.ok) {
@@ -1244,6 +1294,10 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
   const parsed = await resp.json();
   if (options && options.captureETag && parsed && typeof parsed === "object") {
     const etag = resp.headers.get("ETag") || "";
+    const archHeader = resp.headers.get("X-Archived-Count");
+    if (archHeader !== null && archHeader !== "" && !Number.isNaN(Number(archHeader))) {
+      parsed._archivedCount = Number(archHeader);
+    }
     if (etag) {
       Object.defineProperty(parsed, "_etag", { value: etag, enumerable: false, configurable: true });
     }

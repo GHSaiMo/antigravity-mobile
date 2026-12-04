@@ -109,6 +109,8 @@ class DraftSyncManager(
     private val removedAttachmentIds = HashMap<String, MutableList<String>>()
     private val knownActiveServerScopes = HashSet<String>()
     private val richTextByScope = HashMap<String, RoamingDraftRichText>()
+    private val undoRestoreGraceUntilByScope = ConcurrentHashMap<String, Long>()
+    private val postSendGuardUntilByScope = ConcurrentHashMap<String, Long>()
 
     @Volatile private var activeLocalId: String? = null
     @Volatile private var activeScopeKey: String? = null
@@ -522,6 +524,44 @@ class DraftSyncManager(
         }
     }
 
+    private fun isInUndoRestoreGrace(scopeKey: String): Boolean {
+        val until = undoRestoreGraceUntilByScope[scopeKey] ?: return false
+        if (System.currentTimeMillis() < until) return true
+        undoRestoreGraceUntilByScope.remove(scopeKey, until)
+        return false
+    }
+
+    private fun hasNewLocalEditsSinceSend(scopeKey: String, localId: String): Boolean {
+        val until = postSendGuardUntilByScope[scopeKey] ?: return false
+        if (System.currentTimeMillis() >= until) {
+            postSendGuardUntilByScope.remove(scopeKey, until)
+            return false
+        }
+        val localText = prefs.getDraftText(localId)
+        val hasContent = localText.isNotBlank() ||
+            prefs.loadDraftFiles(localId).isNotEmpty() ||
+            prefs.loadDraftImageMetas(localId).isNotEmpty() ||
+            prefs.hasDraftImages(localId)
+        return hasContent && (dirtyScopes.contains(scopeKey) || (activeScopeKey == scopeKey && isComposerFocused))
+    }
+
+    /** Marks a scope as freshly restored by Undo so stale `"sent"` tombstones cannot wipe the restored prompt. */
+    fun markRestoredFromUndo(localId: String) {
+        val scopeKey = scopeKeyFor(localId) ?: return
+        undoRestoreGraceUntilByScope[scopeKey] = System.currentTimeMillis() + 6_000L
+        debounceJobs.remove(scopeKey)?.cancel()
+        dirtyScopes.add(scopeKey)
+        dismissConflict(scopeKey)
+    }
+
+    /** Immediately force-pushes a prompt restored by Undo so the gateway clears any prior `"sent"` tombstone. */
+    fun forcePushRestoredDraft(localId: String) {
+        val scopeKey = scopeKeyFor(localId) ?: return
+        undoRestoreGraceUntilByScope[scopeKey] = System.currentTimeMillis() + 6_000L
+        dirtyScopes.add(scopeKey)
+        flushScopeNow(localId, force = true)
+    }
+
     fun flushScopeNow(localId: String, force: Boolean = false) {
         val scopeKey = scopeKeyFor(localId) ?: return
         debounceJobs.remove(scopeKey)?.cancel()
@@ -561,6 +601,12 @@ class DraftSyncManager(
             }
         }
         keys.forEach { sk ->
+            undoRestoreGraceUntilByScope.remove(sk)
+            postSendGuardUntilByScope[sk] = System.currentTimeMillis() + 30_000L
+            val lid = resolveOrBindLocalId(sk)
+            if (lid != null && hasNewLocalEditsSinceSend(sk, lid)) {
+                return@forEach
+            }
             debounceJobs.remove(sk)?.cancel()
             clearLocalDirtyTracking(sk)
             unmarkScopeKnownActive(sk)
@@ -1068,6 +1114,16 @@ class DraftSyncManager(
         result.onSuccess { resp ->
             when {
                 resp.isSupersededBySent -> {
+                    if (isInUndoRestoreGrace(scopeKey) || hasNewLocalEditsSinceSend(scopeKey, localId)) {
+                        val tombRev = resp.draft?.rev ?: (baseRev + 1)
+                        setScopeRev(scopeKey, maxOf(getScopeRev(scopeKey), tombRev))
+                        if (!force) {
+                            scope.launch {
+                                pushScopeInternal(localId, scopeKey, force = true)
+                            }
+                        }
+                        return@onSuccess
+                    }
                     val tomb = resp.draft ?: RoamingDraft(
                         scopeKey = scopeKey,
                         rev = baseRev + 1,
@@ -1196,6 +1252,14 @@ class DraftSyncManager(
             if (remote.rev > 0L && remote.rev <= knownRev) {
                 return
             }
+            if (isInUndoRestoreGrace(sk) || hasNewLocalEditsSinceSend(sk, localId)) {
+                setScopeRev(sk, maxOf(getScopeRev(sk), remote.rev))
+                if (hasNewLocalEditsSinceSend(sk, localId)) {
+                    dirtyScopes.add(sk)
+                    flushScopeNow(localId, force = true)
+                }
+                return
+            }
             // Ignore own-device non-sent deleted echoes (e.g. a local clear PUT whose WS frame or pull races HTTP response).
             val isOwnEcho = remote.updatedByDeviceId.isNotBlank() && remote.updatedByDeviceId == deviceId
             if (isOwnEcho && remote.deletedReason != "sent") {
@@ -1215,7 +1279,6 @@ class DraftSyncManager(
                 }
                 return
             }
-
             val isSent = remote.deletedReason == "sent"
             val isOpenAndFocused = (activeScopeKey == sk) && isComposerFocused
             val hasUnresolvedConflict = _conflicts.value.containsKey(sk)

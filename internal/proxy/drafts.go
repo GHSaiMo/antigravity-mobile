@@ -621,6 +621,44 @@ func ActiveDraftAttachmentIDs() map[string]struct{} {
 	return activeDraftAttachmentIDsLocked()
 }
 
+// ClearSentDraftTombstoneForCascade unlocks a "sent" tombstone right after cascade revert/undo
+// succeeds so a restored prompt pushed into the composer is never rejected with "superseded_by_sent".
+func (p *Proxy) ClearSentDraftTombstoneForCascade(cascadeID string) {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return
+	}
+	scopeKey := "conv:" + cid
+	nowMs := time.Now().UnixMilli()
+
+	draftsMu.Lock()
+	ensureDraftsLoadedLocked()
+	existing := draftsStore[scopeKey]
+	if existing == nil || !existing.Deleted || existing.DeletedReason != "sent" {
+		draftsMu.Unlock()
+		return
+	}
+	draftsGlobalRev++
+	updated := &RoamingDraft{
+		ScopeKey:             scopeKey,
+		Rev:                  existing.Rev + 1,
+		GlobalRev:            draftsGlobalRev,
+		Text:                 "",
+		TextHash:             hashDraftText(""),
+		UpdatedAtMs:          nowMs,
+		UpdatedByDeviceID:    "gateway",
+		UpdatedByDeviceLabel: "Gateway",
+		Deleted:              true,
+		DeletedReason:        "reverted",
+	}
+	draftsStore[scopeKey] = updated
+	if err := persistDraftsLocked(); err != nil {
+		slog.Warn("[Drafts] failed to persist reverted tombstone unlock", "err", err)
+	}
+	draftsMu.Unlock()
+	slog.Info("[Drafts] unlocked sent tombstone after revert", "scope", scopeKey, "rev", updated.Rev)
+}
+
 // MarkDraftSent authoritatively marks a conversation (and optional source session draft) as sent,
 // creating a high-revision tombstone so offline devices cannot resurrect pre-send drafts.
 func (p *Proxy) MarkDraftSent(cascadeID string, extraScopeKeys ...string) {
@@ -649,23 +687,107 @@ func utf8Prefix(s string, maxBytes int) string {
 	return s[:cut]
 }
 
+func extractTextAndIDsFromJSONPayload(payload []byte) (string, bool) {
+	trimmed := bytes.TrimSpace(payload)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return "", false
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(trimmed, &m); err != nil {
+		return "", false
+	}
+	// Support both direct ConnectRPC JSON body and Desktop /connect-websocket JSON envelope {"payload": {...}}.
+	target := m
+	if nested, ok := m["payload"].(map[string]interface{}); ok {
+		target = nested
+	}
+	hasStructured := false
+	for _, k := range []string{"text", "items", "attachments", "mediaAttachmentIds", "media"} {
+		if _, exists := target[k]; exists {
+			hasStructured = true
+			break
+		}
+	}
+	if !hasStructured {
+		return "", false
+	}
+	var b strings.Builder
+	if t, ok := target["text"].(string); ok && t != "" {
+		b.WriteString(t)
+		b.WriteByte('\n')
+	}
+	if items, ok := target["items"].([]interface{}); ok {
+		for _, it := range items {
+			if im, ok := it.(map[string]interface{}); ok {
+				if t, ok := im["text"].(string); ok && t != "" {
+					b.WriteString(t)
+					b.WriteByte('\n')
+				}
+			}
+		}
+	}
+	if atts, ok := target["attachments"].([]interface{}); ok {
+		for _, it := range atts {
+			switch v := it.(type) {
+			case string:
+				b.WriteString(v)
+				b.WriteByte('\n')
+			case map[string]interface{}:
+				if id, ok := v["id"].(string); ok {
+					b.WriteString(id)
+					b.WriteByte('\n')
+				}
+			}
+		}
+	}
+	if mids, ok := target["mediaAttachmentIds"].([]interface{}); ok {
+		for _, it := range mids {
+			if id, ok := it.(string); ok {
+				b.WriteString(id)
+				b.WriteByte('\n')
+			}
+		}
+	}
+	if media, ok := target["media"].([]interface{}); ok {
+		for _, it := range media {
+			if mm, ok := it.(map[string]interface{}); ok {
+				if id, ok := mm["attachmentId"].(string); ok && id != "" {
+					b.WriteString(id)
+					b.WriteByte('\n')
+				}
+			}
+		}
+	}
+	return b.String(), true
+}
+
 func draftMatchesBinaryPayload(d *RoamingDraft, payload []byte) bool {
 	if d == nil || d.Deleted || len(payload) == 0 {
 		return false
 	}
+	jsonText, isJSON := extractTextAndIDsFromJSONPayload(payload)
 	trimmed := strings.TrimSpace(d.Text)
 	if trimmed != "" {
 		needle := utf8Prefix(trimmed, 128)
-		if len(needle) > 0 && bytes.Contains(payload, []byte(needle)) {
-			return true
+		if len(needle) > 0 {
+			if bytes.Contains(payload, []byte(needle)) {
+				return true
+			}
+			if isJSON && strings.Contains(jsonText, needle) {
+				return true
+			}
 		}
 	}
 	for _, a := range d.Attachments {
-		if id := strings.TrimSpace(a.AttachmentID); id != "" && bytes.Contains(payload, []byte(id)) {
-			return true
+		if id := strings.TrimSpace(a.AttachmentID); id != "" {
+			if bytes.Contains(payload, []byte(id)) || (isJSON && strings.Contains(jsonText, id)) {
+				return true
+			}
 		}
-		if fn := strings.TrimSpace(a.Filename); len(fn) >= 4 && bytes.Contains(payload, []byte(fn)) {
-			return true
+		if fn := strings.TrimSpace(a.Filename); len(fn) >= 4 {
+			if bytes.Contains(payload, []byte(fn)) || (isJSON && strings.Contains(jsonText, fn)) {
+				return true
+			}
 		}
 	}
 	return false
@@ -762,6 +884,18 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, extraScop
 		existing := draftsStore[key]
 		if existing != nil && existing.Deleted && existing.DeletedReason == "sent" {
 			continue
+		}
+		// Protect a brand-new composer draft that the user started typing while a prior slow send
+		// was still in flight: when the sent payload is structured JSON and the stored conv:<cid>
+		// draft has diverged non-empty content that does not match the just-sent payload, keep the
+		// user's new draft intact instead of wiping it.
+		if _, hasStructured := extractTextAndIDsFromJSONPayload(payload); hasStructured &&
+			strings.HasPrefix(key, "conv:") && existing != nil && !existing.Deleted {
+			hasExistingContent := strings.TrimSpace(existing.Text) != "" || len(existing.Attachments) > 0
+			if hasExistingContent && !draftMatchesBinaryPayload(existing, payload) {
+				slog.Info("[Drafts] preserving newer diverged draft on slow send completion", "scope", key, "rev", existing.Rev)
+				continue
+			}
 		}
 		if existing != nil && !existing.Deleted {
 			sentAttachmentIDs = append(sentAttachmentIDs, attachmentIDsFromDraft(existing)...)

@@ -11,7 +11,8 @@ extension MessageBubbleView {
         let isVoiceMessage = VoiceTranscriptCleaner.isVoiceMessage(body: parsed.body, files: parsed.files)
         let isScheduledTaskMessage = !isVoiceMessage && (isScheduledTaskPrompt || message.isScheduledTask == true) && !parsed.body.isEmpty
 
-        return VStack(alignment: .trailing, spacing: 6) {
+        return VStack(alignment: .trailing, spacing: 4) {
+            VStack(alignment: .trailing, spacing: 6) {
             if !isVoiceMessage {
                 if userAttachmentItems.count == 1, let singleItem = userAttachmentItems.first {
                     if let url = singleItem.url {
@@ -23,10 +24,27 @@ extension MessageBubbleView {
                     userMultiImageRow
                 }
                 
-                // Files the user attached: the gateway appends an attachment block to the message text.
-                if !parsed.files.isEmpty {
+                // Files the user attached: partition video attachments into unified media cards (tap to preview)
+                let userVideoFiles = parsed.files.filter { AttachmentRules.isVideoName($0.name) }
+                let userDocFiles = parsed.files.filter { !AttachmentRules.isVideoName($0.name) }
+
+                if !userVideoFiles.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(userVideoFiles) { videoFile in
+                            MessageVideoThumbnailCard(
+                                file: videoFile,
+                                size: userVideoFiles.count == 1 ? 136 : 96,
+                                onPreview: { item in
+                                    previewVideoItem = item
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if !userDocFiles.isEmpty {
                     VStack(alignment: .trailing, spacing: 6) {
-                        ForEach(parsed.files) { file in
+                        ForEach(userDocFiles) { file in
                             MessageFileCardView(file: file) {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 openURL(URL(fileURLWithPath: file.path))
@@ -105,16 +123,50 @@ extension MessageBubbleView {
                 }
             }
             // 当前 Antigravity 不支持撤回接口时，调用方传 nil，菜单里就不显示这一项
-            if let onUndo {
-                Section {
-                    Button(role: .destructive) {
-                        onUndo(message)
-                    } label: {
-                        Label("撤回", systemImage: "arrow.uturn.backward")
+                if let onUndo {
+                    Section {
+                        Button(role: .destructive) {
+                            onUndo(message)
+                        } label: {
+                            Label("撤回", systemImage: "arrow.uturn.backward")
+                        }
                     }
                 }
             }
+            if let status = deliveryStatus, !isShareExport {
+                userDeliveryStatusBadge(status)
+                    .padding(.trailing, 4)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: deliveryStatus)
+    }
+
+    @ViewBuilder
+    private func userDeliveryStatusBadge(_ status: MessageDeliveryStatus) -> some View {
+        Group {
+            switch status {
+            case .sending:
+                ProgressView()
+                    .scaleEffect(0.56)
+                    .tint(.secondary)
+                    .frame(width: 13, height: 13)
+                    .accessibilityLabel(String(localized: "发送中"))
+            case .delivered:
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.secondary)
+                    .frame(width: 13, height: 13)
+                    .accessibilityLabel(String(localized: "已送达"))
+            case .confirming:
+                Image(systemName: "clock")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color.secondary.opacity(0.68))
+                    .frame(width: 13, height: 13)
+                    .accessibilityLabel(String(localized: "等待服务端确认"))
+            }
+        }
+        .accessibilityIdentifier("mgy.userDeliveryStatus")
     }
     
     var userMultiImageRow: some View {

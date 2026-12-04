@@ -77,9 +77,24 @@ data class StepPlanItem(
 
 @androidx.compose.runtime.Immutable
 @Serializable
+data class AnsweredQuestionEntry(
+    val question: String = "",
+    val answers: List<String> = emptyList(),
+    val writeIn: String = ""
+)
+
+@androidx.compose.runtime.Immutable
+@Serializable
+data class AnsweredQuestionItem(
+    val stepIndex: Int = 0,
+    val items: List<AnsweredQuestionEntry> = emptyList()
+)
+
+@androidx.compose.runtime.Immutable
+@Serializable
 data class GatewayMessageItem(
     val id: String = "",
-    val type: String = "user", // "user", "agent", "tools", "error", "subagent", "workflow", "step_plan"
+    val type: String = "user", // "user", "agent", "tools", "error", "subagent", "workflow", "step_plan", "ask_question"
     val role: String = "", // "user", "assistant", "system"
     val text: String = "",
     val content: String = "",
@@ -104,6 +119,8 @@ data class GatewayMessageItem(
     val workflow: WorkflowItem? = null,
     /** type == "step_plan" 时的实时步骤清单卡片数据 (update_steps)。 */
     val stepPlan: StepPlanItem? = null,
+    /** type == "ask_question" 时的已完成问答卡片数据。 */
+    val answeredQuestion: AnsweredQuestionItem? = null,
     /** 工具组实时焦点摘要 (update_focus)。 */
     val focusText: String? = null,
     /** 工具组起始时间戳 (RFC3339，用于实时计时器)。 */
@@ -158,13 +175,17 @@ data class GatewayMessageItem(
     val isStepPlan: Boolean
         get() = type.equals("step_plan", ignoreCase = true) && stepPlan != null
 
+    val isAnsweredQuestion: Boolean
+        get() = (type.equals("ask_question", ignoreCase = true) || type.equals("answered_question", ignoreCase = true)) && answeredQuestion != null
+
     val isAgent: Boolean
-        get() = !isUser && !isTools && !isError && !isSubagent && !isWorkflow && !isStepPlan
+        get() = !isUser && !isTools && !isError && !isSubagent && !isWorkflow && !isStepPlan && !isAnsweredQuestion
 
     val effectiveStepIndex: Int?
         get() = stepIndex
             ?: id.takeIf { it.startsWith("step-") }?.removePrefix("step-")?.toIntOrNull()
             ?: stepPlan?.anchorStepIndex
+            ?: answeredQuestion?.stepIndex
             ?: toolDetails?.mapNotNull { it.stepIndex }?.maxOrNull()
             ?: thinkingBlocks?.maxOfOrNull { it.stepIndex }
 
@@ -334,6 +355,7 @@ data class StreamUpdatePayload(
     val messages: List<GatewayMessageItem>? = null,
     val turnOutline: List<TurnOutlineItem>? = null,
     val queuedMessages: List<QueuedMessageItem>? = null,
+    val queueMode: String? = null,
     val runningTasks: List<RunningTaskItem>? = null,
     val subagents: List<SubagentItem>? = null,
     /** 非空说明该会话本身是子代理。 */
@@ -365,7 +387,16 @@ data class StreamUpdatePayload(
     val activePlan: StepPlanItem? = null,
     val branchOrigin: SideQuestionOrigin? = null,
     val sideQuestions: List<SideQuestionCardItem>? = null,
-    val isScheduledTask: Boolean = false
+    val isScheduledTask: Boolean = false,
+    val progressStage: String? = null,
+    val progressPercent: Int? = null,
+    val loadedSteps: Int? = null,
+    val expectedSteps: Int? = null,
+    val bytesLoaded: Long? = null,
+    val attentionDismissed: Boolean = false,
+    val errorDismissed: Boolean = false,
+    val interactionDismissed: Boolean = false,
+    val proceedDismissed: Boolean = false
 )
 
 @Serializable

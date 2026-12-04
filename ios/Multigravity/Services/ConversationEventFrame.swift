@@ -4,6 +4,7 @@ public struct SummariesDeltaEvent: Equatable, Sendable {
     public let baseRev: Int64
     public let upsertedRaw: [String: Data]
     public let removed: [String]
+    public let archivedCount: Int?
 }
 
 public struct AccountSwitchEvent: Equatable, Sendable {
@@ -65,7 +66,8 @@ struct ConversationEventFrame: Equatable {
                     }
                 }
             }
-            deltaEvent = SummariesDeltaEvent(baseRev: baseRev, upsertedRaw: upsertedRaw, removed: removed)
+            let archivedCount = (deltaDict["archivedCount"] as? NSNumber)?.intValue
+            deltaEvent = SummariesDeltaEvent(baseRev: baseRev, upsertedRaw: upsertedRaw, removed: removed, archivedCount: archivedCount)
         }
         var accountEvent: AccountSwitchEvent? = nil
         if let accDict = obj["account"] as? [String: Any] {

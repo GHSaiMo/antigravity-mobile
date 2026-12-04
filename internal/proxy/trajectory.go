@@ -190,6 +190,10 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	if !details.HasRunningSubagents && p.hasRunningSubagentDescendant(cascadeID) {
+		details.Status = "CASCADE_RUN_STATUS_RUNNING"
+		details.HasRunningSubagents = true
+	}
 	if !isMetaOnly {
 		details.AllMessages = p.enrichSubagentMessages(details.AllMessages)
 		registerTrajectorySubagentLinks(cascadeID, details.ParentConversation, details.Subagents, details.AllMessages)
@@ -217,6 +221,8 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 			details.QueuedMessages = []QueuedMessageItem{}
 		}
 		details.QueuedMessages = p.FilterQueuedMessagesAgainstTrajectory(cascadeID, details.QueuedMessages, rawResp.Trajectory.Steps, details.AllMessages)
+		details.QueuedMessages = p.MergeWithManagedQueuedMessages(cascadeID, details.QueuedMessages)
+		p.TryDispatchManagedQueueAsync(cascadeID, &details)
 	}
 	details.ContextMeter = applyTrajectoryContextEnrichmentForLang(
 		withLastActivityAt(
@@ -317,7 +323,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sugResponses, sugSource := p.ResolveOrScheduleNextPrompt(cascadeID, &details, rawResp, false)
-	desktopModel, desktopModelName := readDesktopSelectedModel()
+	desktopModel, desktopModelName := readDesktopSelectedModelCached(time.Second)
 	respBytes, err := json.Marshal(CascadeMessagesResponse{
 		CascadeID:               cascadeID,
 		Title:                   details.Title,
@@ -333,6 +339,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		Messages:                sliced,
 		TurnOutline:             details.TurnOutline,
 		QueuedMessages:          details.QueuedMessages,
+		QueueMode:               p.GetQueueMode(cascadeID),
 		RunningTasks:            details.RunningTasks,
 		Subagents:               details.Subagents,
 		ParentConversation:      details.ParentConversation,
@@ -349,6 +356,9 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		CascadeConfigRaw:        details.CascadeConfigRaw,
 		CanProceed:              details.CanProceed,
 		ProceedDismissed:        details.ProceedDismissed,
+		ErrorDismissed:          details.ErrorDismissed,
+		InteractionDismissed:    details.InteractionDismissed,
+		AttentionDismissed:      details.AttentionDismissed,
 		ProceedArtifactURI:      details.ProceedArtifactURI,
 		PendingInteraction:      details.PendingInteraction,
 		Swarm:                   p.ApplySwarmBriefTranslation(cascadeID, GetSwarmBrief(cascadeID), extractRequestLangHint(r), true),

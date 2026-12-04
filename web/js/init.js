@@ -40,12 +40,20 @@ function initApp() {
       if (origUrl) {
         ImageViewerManager.open(origUrl, title, thumbUrl, fallbackUrl);
       }
+    } else if (action === "preview-video") {
+      const vidUrl = btn.dataset.url;
+      const vidName = btn.dataset.name || "视频";
+      if (vidUrl && typeof window.openVideoPreviewModal === "function") {
+        window.openVideoPreviewModal(vidUrl, vidName);
+      }
     } else if (action === "open-attachment-file") {
       const uri = btn.dataset.uri;
       const name = btn.dataset.name || "";
       if (uri) {
         if (typeof isWeChatChatArchiveName === "function" && isWeChatChatArchiveName(name) && typeof WeChatArchiveModal !== "undefined") {
           WeChatArchiveModal.open(uri, name);
+        } else if (/\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(name) && typeof resolveMediaRawUrl === "function" && typeof window.openVideoPreviewModal === "function") {
+          window.openVideoPreviewModal(resolveMediaRawUrl(uri), name);
         } else if (typeof resolveMediaRawUrl === "function") {
           window.open(resolveMediaRawUrl(uri), "_blank", "noopener");
         }
@@ -72,8 +80,50 @@ function initApp() {
       LocalQueueManager.edit(btn.dataset.id);
     } else if (action === "queue-remove") {
       LocalQueueManager.remove(btn.dataset.id);
+    } else if (action === "queue-preview") {
+      LocalQueueManager.openPreview(btn.dataset.id);
+    } else if (action === "queue-toggle-mode") {
+      LocalQueueManager.toggleQueueMode();
     }
   });
+
+  window.openVideoPreviewModal = function openVideoPreviewModal(url, title = "视频") {
+    if (!url) return;
+    let overlay = document.getElementById("mgy-video-preview-modal");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = "mgy-video-preview-modal";
+      overlay.className = "mgy-video-preview-modal";
+      overlay.innerHTML = `
+        <div class="mgy-video-preview-header">
+          <span class="mgy-video-preview-title"></span>
+          <button type="button" class="mgy-video-preview-close" aria-label="关闭">✕</button>
+        </div>
+        <video class="mgy-video-preview-player" controls autoplay playsinline></video>
+      `;
+      document.body.appendChild(overlay);
+      const closeModal = () => {
+        const v = overlay.querySelector("video");
+        if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+        overlay.classList.add("hidden");
+      };
+      overlay.querySelector(".mgy-video-preview-close")?.addEventListener("click", closeModal);
+      overlay.addEventListener("click", (ev) => {
+        if (ev.target === overlay) closeModal();
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && !overlay.classList.contains("hidden")) closeModal();
+      });
+    }
+    const titleEl = overlay.querySelector(".mgy-video-preview-title");
+    const vidEl = overlay.querySelector("video");
+    if (titleEl) titleEl.textContent = title || "视频";
+    if (vidEl) {
+      vidEl.src = url;
+      vidEl.play?.().catch?.(() => {});
+    }
+    overlay.classList.remove("hidden");
+  };
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").then((reg) => {
@@ -594,19 +644,65 @@ function initApp() {
     });
   }
 
-  // File Preview & Streaming Download Size Limits (read-only silent sync from Desktop/gateway /gateway/file-limits)
+  // File Preview & Streaming Download Size Limits (synced with /gateway/file-limits, 64MB relay cap enforced server-side)
+  const maxPreviewSelect = document.getElementById("settings-max-preview-mb");
+  const maxDownloadSelect = document.getElementById("settings-max-download-mb");
+  const syncFileLimitsSelects = (prevMB, dlMB) => {
+    if (typeof prevMB === "number" && prevMB >= 5) {
+      try { localStorage.setItem("mgy_max_preview_mb", String(prevMB)); } catch (_) {}
+      if (maxPreviewSelect && Array.from(maxPreviewSelect.options).some((o) => Number(o.value) === prevMB)) {
+        maxPreviewSelect.value = String(prevMB);
+      }
+    }
+    if (typeof dlMB === "number" && dlMB >= 0) {
+      try { localStorage.setItem("mgy_max_download_mb", String(dlMB)); } catch (_) {}
+      if (maxDownloadSelect && Array.from(maxDownloadSelect.options).some((o) => Number(o.value) === dlMB)) {
+        maxDownloadSelect.value = String(dlMB);
+      }
+    }
+  };
+  try {
+    const savedPrev = Number(localStorage.getItem("mgy_max_preview_mb") || "20");
+    const savedDlRaw = localStorage.getItem("mgy_max_download_mb");
+    const savedDl = savedDlRaw === null ? 0 : Number(savedDlRaw);
+    syncFileLimitsSelects(savedPrev, savedDl);
+  } catch (_) {}
   fetch("/gateway/file-limits", { credentials: "same-origin" })
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => {
-      if (!d || typeof d !== "object") return;
-      if (typeof d.maxPreviewMB === "number" && d.maxPreviewMB >= 5) {
-        try { localStorage.setItem("mgy_max_preview_mb", String(d.maxPreviewMB)); } catch (_) {}
-      }
-      if (typeof d.maxDownloadMB === "number" && d.maxDownloadMB >= 0) {
-        try { localStorage.setItem("mgy_max_download_mb", String(d.maxDownloadMB)); } catch (_) {}
-      }
+      if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB);
     })
     .catch(() => {});
+  if (maxPreviewSelect) {
+    maxPreviewSelect.addEventListener("change", (e) => {
+      const v = Number(e.target.value) || 20;
+      syncFileLimitsSelects(v, undefined);
+      fetch("/gateway/file-limits", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ maxPreviewMB: v }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB); })
+        .catch(() => {});
+    });
+  }
+  if (maxDownloadSelect) {
+    maxDownloadSelect.addEventListener("change", (e) => {
+      const v = Number(e.target.value) || 0;
+      syncFileLimitsSelects(undefined, v);
+      fetch("/gateway/file-limits", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ maxDownloadMB: v }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB); })
+        .catch(() => {});
+    });
+  }
   // Interface Display Preferences (independent positive toggles + one-time migration from legacy compact mode)
   try {
     if (localStorage.getItem("mgy_display_options_migrated_v1") !== "1") {
@@ -2771,8 +2867,9 @@ function initApp() {
     RunningTasksManager.toggleExpand();
   });
 
-  // Expand / Collapse Queued Messages Card
-  document.getElementById("btn-queued-expand")?.addEventListener("click", () => {
+  // Expand / Collapse Queued Messages Card — entire header row clickable (except mode toggle button)
+  document.getElementById("queued-header-bar")?.addEventListener("click", (e) => {
+    if (e.target.closest("#btn-queued-mode")) return;
     LocalQueueManager.toggleExpand();
   });
 
@@ -2868,6 +2965,9 @@ function initApp() {
       convSearchDebounceTimer = setTimeout(() => {
         renderConversationList(currentTrajectories);
       }, 120);
+      if (typeof window.scheduleArchivedSearchReload === "function") {
+        window.scheduleArchivedSearchReload();
+      }
       scheduleContentSearch();
     });
   }
@@ -2880,6 +2980,9 @@ function initApp() {
       }
       searchClearBtn.classList.add("hidden");
       renderConversationList(currentTrajectories);
+      if (typeof window.scheduleArchivedSearchReload === "function") {
+        window.scheduleArchivedSearchReload();
+      }
       scheduleContentSearch();
     });
   }

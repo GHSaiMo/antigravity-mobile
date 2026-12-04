@@ -30905,6 +30905,62 @@
         }
       }
     },
+    "加载更多已归档会话 (%lld/%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load more archived chats (%lld/%lld)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アーカイブ済み会話をさらに読み込む (%lld/%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加载更多已归档会话 (%lld/%lld)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "載入更多已封存對話 (%lld/%lld)"
+          }
+        }
+      }
+    },
+    "正在加载归档会话…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading archived chats…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アーカイブ済み会話を読み込み中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载归档会话…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在載入封存對話…"
+          }
+        }
+      }
+    },
     "已思考并执行 %lld 项操作": {
       "localizations": {
         "en": {
@@ -91681,6 +91737,1006 @@
           "stringUnit": {
             "state": "translated",
             "value": "暫時無法完成付款，請稍後再試"
+          }
+        }
+      }
+    },
+    "同步中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同期中"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步中"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步中"
+          }
+        }
+      }
+    },
+    "忽略": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignore"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無視"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略"
+          }
+        }
+      }
+    },
+    "恢复提醒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore alert"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知を復元"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复提醒"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢復提醒"
+          }
+        }
+      }
+    },
+    "已忽略": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignored"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無視済み"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已忽略"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已忽略"
+          }
+        }
+      }
+    },
+    "收起 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を折りたたむ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起 %@"
+          }
+        }
+      }
+    },
+    "正在连接网关…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting to gateway…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲートウェイに接続中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接网关…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在連接閘道…"
+          }
+        }
+      }
+    },
+    "正在读取会话历史…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading conversation history…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話履歴を読み込み中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取会话历史…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在讀取會話歷史…"
+          }
+        }
+      }
+    },
+    "正在加载会话步骤…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading conversation steps…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話ステップを読み込み中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载会话步骤…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在載入會話步驟…"
+          }
+        }
+      }
+    },
+    "正在解析对话内容…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parsing messages…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージを解析中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在解析对话内容…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在解析對話內容…"
+          }
+        }
+      }
+    },
+    "正在同步上下文信息…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing context metadata…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンテキスト情報を同期中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在同步上下文信息…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在同步上下文資訊…"
+          }
+        }
+      }
+    },
+    "正在加载更早的消息…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading earlier messages…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "過去のメッセージを読み込み中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载更早的消息…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在載入較早的訊息…"
+          }
+        }
+      }
+    },
+    "离线缓存 · 同步失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cached · Sync failed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャッシュ表示 · 同期失敗"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线缓存 · 同步失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "離線快取 · 同步失敗"
+          }
+        }
+      }
+    },
+    "已显示缓存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing cached"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャッシュ表示中"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已显示缓存"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已顯示快取"
+          }
+        }
+      }
+    },
+    "更新中…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updating…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新中…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新中…"
+          }
+        }
+      }
+    },
+    "已同步": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同期済み"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同步"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同步"
+          }
+        }
+      }
+    },
+    "发送中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信中"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送中"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傳送中"
+          }
+        }
+      }
+    },
+    "已送达": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delivered"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信済み"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已送达"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已送達"
+          }
+        }
+      }
+    },
+    "主对话 · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Main · %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メイン · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主对话 · %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主對話 · %@"
+          }
+        }
+      }
+    },
+    "预览视频 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview video %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "動画をプレビュー %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览视频 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預覽影片 %@"
+          }
+        }
+      }
+    },
+    "移除视频": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove video"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "動画を削除"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除视频"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除影片"
+          }
+        }
+      }
+    },
+    "无法加载视频预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to load video preview"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "動画プレビューを読み込めません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载视频预览"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法載入影片預覽"
+          }
+        }
+      }
+    },
+    "合并": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Merge" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "統合" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "合并" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "合併" } }
+      }
+    },
+    "逐个": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "One by one" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "個別" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "逐个" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "逐則" } }
+      }
+    },
+    "合并发送": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Merge & send" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "まとめて送信" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "合并发送" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "合併傳送" } }
+      }
+    },
+    "逐个发送": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Send one by one" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "順番に送信" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "逐个发送" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "逐則傳送" } }
+      }
+    },
+    "当前合并发送，点按切换为逐个发送": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Merging queued messages; tap to send one by one" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "まとめて送信中（タップで順番に送信へ切替）" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "当前合并发送，点按切换为逐个发送" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前為合併傳送，點按切換為逐則傳送" } }
+      }
+    },
+    "当前逐个发送，点按切换为合并发送": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Sending one by one; tap to merge queued messages" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "順番に送信中（タップでまとめて送信へ切替）" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "当前逐个发送，点按切换为合并发送" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前為逐則傳送，點按切換為合併傳送" } }
+      }
+    },
+    "队列消息预览": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Queued Message" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "キューメッセージのプレビュー" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "队列消息预览" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "佇列訊息預覽" } }
+      }
+    },
+    "轻点预览队列消息全文与附件": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Tap to preview full queued message and attachments" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "タップしてキューメッセージ全文と添付を表示" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "轻点预览队列消息全文与附件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "輕點預覽佇列訊息全文與附件" } }
+      }
+    },
+    "原本地文件已失效，请移除后重新选择": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Local file is no longer available; remove and select it again" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ローカルファイルが見つかりません。削除して再選択してください" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "原本地文件已失效，请移除后重新选择" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "原本機檔案已失效，請移除後重新選擇" } }
+      }
+    },
+    "未连接到网关，请检查连接后重试": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Not connected to gateway; check connection and retry" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ゲートウェイ未接続です。接続を確認して再試行してください" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "未连接到网关，请检查连接后重试" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "未連線至閘道，請檢查連線後重試" } }
+      }
+    },
+    "浏览器任务": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Browser task" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブラウザタスク" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "浏览器任务" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "瀏覽器任務" } }
+      }
+    },
+    "代码检索": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Code search" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コード検索" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "代码检索" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "程式碼檢索" } }
+      }
+    },
+    "网页搜索": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Web search" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Web 検索" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "网页搜索" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "網頁搜尋" } }
+      }
+    },
+    "等待服务端确认": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirming…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバー確認中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待服务端确认"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待伺服器確認"
+          }
+        }
+      }
+    },
+    "1 个问题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 question"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 件の質問"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 个问题"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 個問題"
+          }
+        }
+      }
+    },
+    "%lld 个问题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld questions"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件の質問"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个问题"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個問題"
+          }
+        }
+      }
+    },
+    "部分节点响应较慢（%@），列表可能不完整": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some nodes responded slowly (%@); list may be incomplete"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部のノードの応答が遅いため（%@）、一覧が不完全な場合があります"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分节点响应较慢（%@），列表可能不完整"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分節點回應較慢（%@），列表可能不完整"
+          }
+        }
+      }
+    },
+    "上一轮提问": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous turn"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前のターン"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一轮提问"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一輪提問"
+          }
+        }
+      }
+    },
+    "下一轮提问": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next turn"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次のターン"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一轮提问"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一輪提問"
+          }
+        }
+      }
+    },
+    "直达最新消息": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jump to latest"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最新メッセージへ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直达最新消息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直達最新訊息"
+          }
+        }
+      }
+    },
+    "重试中…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retrying…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再試行中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试中…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重試中…"
+          }
+        }
+      }
+    },
+    "清除状态筛选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear status filter"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステータスフィルターを解除"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除状态筛选"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除狀態篩選"
+          }
+        }
+      }
+    },
+    "暂无「%@」状态的会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No \"%@\" conversations"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」状態の会話はありません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无「%@」状态的会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫無「%@」狀態的會話"
+          }
+        }
+      }
+    },
+    "「%1$@」暂无%2$@会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No %2$@ conversations in \"%1$@\""
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」に%2$@の会話はありません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」暂无%2$@会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」暫無%2$@會話"
           }
         }
       }

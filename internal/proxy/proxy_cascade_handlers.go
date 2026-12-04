@@ -409,6 +409,10 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 
 	var rawMap map[string]interface{}
 	cascadeID := ""
+	queueAware := strings.TrimSpace(r.Header.Get("X-Mgy-Queue-Aware")) == "1"
+	if queueAware {
+		r.Header.Del("X-Mgy-Queue-Aware")
+	}
 	draftScopeKey := strings.TrimSpace(r.Header.Get("X-Mgy-Draft-Scope"))
 	if draftScopeKey != "" {
 		r.Header.Del("X-Mgy-Draft-Scope")
@@ -712,6 +716,21 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 				ClearPendingMessagesCache(cascadeID)
 			}
 		}
+
+		// Gateway Managed Queue (default "merge" mode, or preserving FIFO order when managed items exist):
+		// hold WHEN_IDLE messages in disk-backed managed queue so they can be merged (or sent sequentially)
+		// when the agent goes idle, and ACK immediately without blocking the client on slow upstream waits.
+		if shouldHoldInManagedQueue(p, cascadeID, rawMap, queueAware) {
+			p.EnqueueManagedQueueItem(cascadeID, clientMsgID, targetModel, rawMap)
+			p.MarkDraftSentFromPayload(cascadeID, bodyBytes, draftScopeKey)
+			upstreamSucceeded = true
+			p.TryDispatchManagedQueueAsync(cascadeID, nil)
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Length", "2")
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte("{}"))
+			return
+		}
 	}
 
 	if cascadeID == "" && len(bodyBytes) > 0 {
@@ -750,14 +769,15 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		// The pre-send invalidation above can race with a stream poll that reads the old state while
 		// upstream is still processing the send; drop that again, keep a short fast-poll window, and
 		// wake the stream so the user message and run start show up immediately instead of on an idle tick.
-		ClearProceedDismissed(cascadeID)
+		ClearAttentionDismissed(cascadeID, "all")
 		ClearTrajectoryCache(cascadeID)
 		MarkCascadeMutated(cascadeID, 4*time.Second)
 		ClearPendingMessagesCache(cascadeID)
 		if supersedesMsgID != "" || supersedesClientID != "" {
+			p.RemoveManagedQueueItem(cascadeID, supersedesMsgID, supersedesClientID)
 			p.cleanupSupersededQueuedMessage(cascadeID, supersedesMsgID, supersedesClientID, port, token)
 		}
-		p.MarkDraftSent(cascadeID, draftScopeKey)
+		p.MarkDraftSentFromPayload(cascadeID, bodyBytes, draftScopeKey)
 		p.notifyStreamTouch(cascadeID)
 	}
 	if rw.statusCode >= 200 && rw.statusCode < 300 {
@@ -1076,6 +1096,16 @@ func (p *Proxy) handleDeleteAgentMessage(w http.ResponseWriter, r *http.Request,
 
 	cascadeID := strings.TrimSpace(reqData.Recipient)
 	messageID := strings.TrimSpace(reqData.MessageID)
+
+	// Intercept deletions targeting Gateway Managed Queue entries ("mgyq-..." or matching clientMessageId).
+	if cascadeID != "" && p.RemoveManagedQueueItem(cascadeID, messageID, supersedesClientID) {
+		ClearPendingMessagesCache(cascadeID)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", "2")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("{}"))
+		return
+	}
 
 	// When a client cancels/edits an optimistic queued item ("queue-...") before the server ID is
 	// known, resolve and delete it directly via its clientMessageId without sending a bogus id upstream.
@@ -1584,6 +1614,7 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Invalidate cache immediately so next poll and stream capture the new active state
+	ClearAttentionDismissed(req.CascadeID, "interaction")
 	ClearTrajectoryCache(req.CascadeID)
 	MarkCascadeMutated(req.CascadeID, 4*time.Second)
 	p.notifyStreamTouch(req.CascadeID)
@@ -1759,6 +1790,7 @@ func (p *Proxy) HandleCascadeRevertExecute(w http.ResponseWriter, r *http.Reques
 	}
 
 	ClearTrajectoryCache(req.CascadeID)
+	p.ClearSentDraftTombstoneForCascade(req.CascadeID)
 
 	data, err := json.Marshal(map[string]interface{}{
 		"status":          "ok",

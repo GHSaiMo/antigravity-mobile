@@ -34,7 +34,7 @@ public struct ConversationNavigatorSheet: View {
            let matched = chapters.first(where: { ch in ch.turns.contains(where: { $0.turnIndex == cur }) }) {
             return matched.id
         }
-        return chapters.first?.id
+        return chapters.last?.id
     }
     
     public init(
@@ -83,6 +83,9 @@ public struct ConversationNavigatorSheet: View {
                                 // 单章节平铺呈现
                                 turnsTimelineList(turns: turns)
                             }
+                            Color.clear
+                                .frame(height: 1)
+                                .id("nav-bottom-sentinel")
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 4)
@@ -100,21 +103,22 @@ public struct ConversationNavigatorSheet: View {
                         }
                         .onAppear {
                             if selectedChapterId == nil {
-                                selectedChapterId = activeChapterId
+                                selectedChapterId = chapters.last?.id
                             }
-                            if let cur = currentTurnIndex, let target = turns.first(where: { $0.turnIndex == cur }) {
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                                    verticalScrollProxy.scrollTo(target.id, anchor: .center)
-                                }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
-                                    withAnimation(.easeOut(duration: 0.2)) {
-                                        verticalScrollProxy.scrollTo(target.id, anchor: .center)
-                                    }
-                                }
+                            verticalScrollProxy.scrollTo("nav-bottom-sentinel", anchor: .bottom)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                                verticalScrollProxy.scrollTo("nav-bottom-sentinel", anchor: .bottom)
+                            }
+                        }
+                        .onChange(of: chapters.count) { _, _ in
+                            if selectedChapterId == nil {
+                                selectedChapterId = chapters.last?.id
+                                verticalScrollProxy.scrollTo("nav-bottom-sentinel", anchor: .bottom)
                             }
                         }
                     }
                 }
+                .defaultScrollAnchor(.bottom)
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("对话大纲与步骤导轨")

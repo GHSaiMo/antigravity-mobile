@@ -56,6 +56,7 @@ extension APIClient {
                 subagent: item.subagent,
                 workflow: item.workflow,
                 stepPlan: item.stepPlan,
+                answeredQuestion: item.answeredQuestion,
                 focusText: item.focusText,
                 startedAt: item.startedAt,
                 timestamp: item.timestamp,
@@ -92,6 +93,7 @@ extension APIClient {
             proceedArtifactUri: decoded.proceedArtifactUri,
             pendingInteraction: decoded.pendingInteraction,
             queuedMessages: decoded.queuedMessages ?? [],
+            queueMode: decoded.queueMode,
             runningTasks: decoded.runningTasks ?? [],
             activeModel: decoded.activeModel,
             activeModelName: decoded.activeModelName,
@@ -167,21 +169,24 @@ extension APIClient {
                     }
                     return result
                 }
-                if let upstreamErr = APIError.upstreamUnavailableIfMatched(
-                    statusCode: httpResp.statusCode,
-                    headers: httpResp.allHeaderFields,
-                    data: data
-                ) {
-                    throw upstreamErr
+                if httpResp.statusCode == 404 || httpResp.statusCode == 501 {
+                    // Truly legacy gateway without /gateway/cascade/messages: allow fallback below
+                } else {
+                    if let upstreamErr = APIError.upstreamUnavailableIfMatched(
+                        statusCode: httpResp.statusCode,
+                        headers: httpResp.allHeaderFields,
+                        data: data
+                    ) {
+                        throw upstreamErr
+                    }
+                    throw APIError.serverError(statusCode: httpResp.statusCode, message: "HTTP \(httpResp.statusCode)")
                 }
             }
         } catch let apiErr as APIError {
-            if case .upstreamNotConnected = apiErr {
-                throw apiErr
-            }
-            // Fallback to full trajectory fetch if gateway custom endpoint fails
+            throw apiErr
         } catch {
-            // Fallback to full trajectory fetch if gateway custom endpoint fails
+            // Do NOT silently fall back to heavy full-history GetCascadeTrajectory RPC on timeouts/network drops.
+            throw error
         }
         
         let (status, msgs, steps, tools, dur, title, hasErr, errMsg) = try await fetchTrajectory(cascadeId: cascadeId, baseURL: baseURL)
@@ -201,6 +206,7 @@ extension APIClient {
             proceedArtifactUri: nil,
             pendingInteraction: nil,
             queuedMessages: [],
+            queueMode: nil,
             runningTasks: [],
             activeModel: nil,
             activeModelName: nil,

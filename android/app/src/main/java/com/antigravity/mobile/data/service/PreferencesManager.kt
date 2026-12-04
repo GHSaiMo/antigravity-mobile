@@ -440,11 +440,11 @@ class PreferencesManager(context: Context) {
     private val _groupByWorkspaceFlow = MutableStateFlow(groupByWorkspace)
     val groupByWorkspaceFlow: StateFlow<Boolean> = _groupByWorkspaceFlow.asStateFlow()
 
-    // MARK: - Workbench Mode (工作台模式，严格仅作用于当前设备，默认全部关闭，不受远端 ui-prefs 覆盖)
+    // MARK: - Workbench Mode (工作台模式，设备本地独立可控，默认全部开启)
 
-    /** 首页：工作区折叠分组与抽屉（设备本地，默认关闭） */
+    /** 首页：工作区折叠分组与抽屉（设备本地，默认开启） */
     var groupConversationsByWorkspace: Boolean
-        get() = prefs.getBoolean(KEY_GROUP_CONVERSATIONS_BY_WORKSPACE, false)
+        get() = prefs.getBoolean(KEY_GROUP_CONVERSATIONS_BY_WORKSPACE, true)
         set(value) {
             prefs.edit().putBoolean(KEY_GROUP_CONVERSATIONS_BY_WORKSPACE, value).apply()
             _groupConversationsByWorkspaceFlow.value = value
@@ -453,9 +453,9 @@ class PreferencesManager(context: Context) {
     private val _groupConversationsByWorkspaceFlow = MutableStateFlow(groupConversationsByWorkspace)
     val groupConversationsByWorkspaceFlow: StateFlow<Boolean> = _groupConversationsByWorkspaceFlow.asStateFlow()
 
-    /** 首页：状态快捷筛选条（设备本地，默认关闭） */
+    /** 首页：状态快捷筛选条（设备本地，默认开启） */
     var showHomeStatusFilterBar: Boolean
-        get() = prefs.getBoolean(KEY_SHOW_HOME_STATUS_FILTER_BAR, false)
+        get() = prefs.getBoolean(KEY_SHOW_HOME_STATUS_FILTER_BAR, true)
         set(value) {
             prefs.edit().putBoolean(KEY_SHOW_HOME_STATUS_FILTER_BAR, value).apply()
             _showHomeStatusFilterBarFlow.value = value
@@ -464,9 +464,9 @@ class PreferencesManager(context: Context) {
     private val _showHomeStatusFilterBarFlow = MutableStateFlow(showHomeStatusFilterBar)
     val showHomeStatusFilterBarFlow: StateFlow<Boolean> = _showHomeStatusFilterBarFlow.asStateFlow()
 
-    /** 首页：会话卡片 Git 分支标签（设备本地，默认关闭） */
+    /** 首页：会话卡片 Git 分支标签（设备本地，默认开启） */
     var showConversationBranchBadge: Boolean
-        get() = prefs.getBoolean(KEY_SHOW_CONVERSATION_BRANCH_BADGE, false)
+        get() = prefs.getBoolean(KEY_SHOW_CONVERSATION_BRANCH_BADGE, true)
         set(value) {
             prefs.edit().putBoolean(KEY_SHOW_CONVERSATION_BRANCH_BADGE, value).apply()
             _showConversationBranchBadgeFlow.value = value
@@ -475,9 +475,9 @@ class PreferencesManager(context: Context) {
     private val _showConversationBranchBadgeFlow = MutableStateFlow(showConversationBranchBadge)
     val showConversationBranchBadgeFlow: StateFlow<Boolean> = _showConversationBranchBadgeFlow.asStateFlow()
 
-    /** 对话界面：右上角「概览」浮层（设备本地，默认关闭） */
+    /** 对话界面：右上角「概览」浮层（设备本地，默认开启） */
     var useFloatingOverviewHub: Boolean
-        get() = prefs.getBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, false)
+        get() = prefs.getBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, true)
         set(value) {
             prefs.edit().putBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, value).apply()
             _useFloatingOverviewHubFlow.value = value
@@ -486,9 +486,9 @@ class PreferencesManager(context: Context) {
     private val _useFloatingOverviewHubFlow = MutableStateFlow(useFloatingOverviewHub)
     val useFloatingOverviewHubFlow: StateFlow<Boolean> = _useFloatingOverviewHubFlow.asStateFlow()
 
-    /** 对话界面：轻量气泡附件菜单（设备本地，默认关闭） */
+    /** 对话界面：轻量气泡附件菜单（设备本地，默认开启） */
     var useGlassAttachmentPopover: Boolean
-        get() = prefs.getBoolean(KEY_USE_GLASS_ATTACHMENT_POPOVER, false)
+        get() = prefs.getBoolean(KEY_USE_GLASS_ATTACHMENT_POPOVER, true)
         set(value) {
             prefs.edit().putBoolean(KEY_USE_GLASS_ATTACHMENT_POPOVER, value).apply()
             _useGlassAttachmentPopoverFlow.value = value
@@ -1896,11 +1896,11 @@ class PreferencesManager(context: Context) {
         _showInputBarPermissionChipFlow.value = false
         _confirmBeforeStopFlow.value = false
         _groupByWorkspaceFlow.value = true
-        _groupConversationsByWorkspaceFlow.value = false
-        _showHomeStatusFilterBarFlow.value = false
-        _showConversationBranchBadgeFlow.value = false
-        _useFloatingOverviewHubFlow.value = false
-        _useGlassAttachmentPopoverFlow.value = false
+        _groupConversationsByWorkspaceFlow.value = true
+        _showHomeStatusFilterBarFlow.value = true
+        _showConversationBranchBadgeFlow.value = true
+        _useFloatingOverviewHubFlow.value = true
+        _useGlassAttachmentPopoverFlow.value = true
         _notificationCompleteSoundFlow.value = DEFAULT_COMPLETE_SOUND
         _notificationActionSoundFlow.value = DEFAULT_ACTION_SOUND
         _notificationErrorSoundFlow.value = DEFAULT_ERROR_SOUND

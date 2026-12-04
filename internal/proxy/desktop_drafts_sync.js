@@ -3752,7 +3752,7 @@
 
     let bar = document.getElementById("mgy-draft-attachments-bar");
     const wsSendPending = (pendingWsSendByScope.get(activeScope) || 0) > Date.now();
-    if (wsSendPending || (roamingAtts.length === 0 && !resumedScope && uploadingCount === 0)) {
+    if (wsSendPending || (roamingAtts.length === 0 && !resumedScope)) {
       if (bar) {
         bar.style.display = "none";
         bar.dataset.renderSig = "";
@@ -3765,6 +3765,9 @@
       bar.id = "mgy-draft-attachments-bar";
       bar.setAttribute("data-mgy-ai-ui", "1");
       bar.setAttribute("data-mgy-drafts-ui", "1");
+      bar.style.flexShrink = "0";
+      bar.style.position = "relative";
+      bar.style.zIndex = "2";
     }
     const nextPromptBar = document.getElementById("mgy-next-prompt-bar");
     const attInsertBefore = (nextPromptBar && nextPromptBar.parentElement === anchor.mountParent) ? nextPromptBar : anchor.cardOuter;

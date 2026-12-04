@@ -109,6 +109,7 @@ extension ChatViewModel {
                 self.restoreUndoneDraft(from: message)
                 self.messages.removeAll { $0.id == message.id || $0.id.hasPrefix("optimistic-") }
                 self.pendingOptimisticMessageId = nil
+                PendingOptimisticSendStore.shared.clear(cascadeId: self.cascadeId)
                 self.isRunning = false
                 self.isAwaitingResponse = false
                 self.awaitingResponseSince = nil
@@ -151,9 +152,13 @@ extension ChatViewModel {
 
                 self.lastLocalSendAt = .distantPast
                 self.preSendMaxStepIndex = -1
+                self.revertedStepFloor = stepIndex
+                self.revertedStepFloorUntil = Date().addingTimeInterval(4.0)
                 self.apiClient.invalidateMessagesETagCache(for: activeCid)
+                RoamingDraftSyncManager.shared.markRestoredFromUndo(localKey: activeCid)
                 self.restoreUndoneDraft(from: message)
                 self.pendingOptimisticMessageId = nil
+                PendingOptimisticSendStore.shared.clear(cascadeId: activeCid)
                 self.isRunning = false
                 self.isAwaitingResponse = false
                 self.awaitingResponseSince = nil
@@ -164,6 +169,7 @@ extension ChatViewModel {
                 self.cacheManager.recordConversationTouch(cascadeId: activeCid)
                 self.cacheManager.recordDraftDate(key: activeCid)
                 self.saveCurrentDraft()
+                RoamingDraftSyncManager.shared.forcePushRestoredDraft(localKey: activeCid)
 
                 if isFirstUserMessage {
                     withAnimation(.easeInOut(duration: 0.25)) {

@@ -132,6 +132,9 @@ internal fun ChatViewModel.syncQueuedMessages(
             userMessages = userMessages
         )
         val isTombstoned = tombstoneIds.contains(opt.id) || (normOpt.isNotEmpty() && tombstoneTexts.contains(normOpt))
+        if (inServer && !opt.clientMessageId.isNullOrEmpty() && _uiState.value.confirmingQueueClientIds.contains(opt.clientMessageId)) {
+            markQueueItemDelivered(opt.clientMessageId)
+        }
         if (inChat) {
             deletedQueueTombstones.add(QueuedMessageTombstone(id = opt.id, text = trimmed, deletedAt = now))
         }

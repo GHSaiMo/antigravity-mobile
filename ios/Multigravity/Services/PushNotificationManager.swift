@@ -436,6 +436,13 @@ public final class PushNotificationManager: NSObject {
             player.prepareToPlay()
             player.play()
             self.previewPlayer = player
+            let releaseDelayNs = UInt64(max(0.5, player.duration + 0.35) * 1_000_000_000)
+            Task { @MainActor [weak self, weak player] in
+                try? await Task.sleep(nanoseconds: releaseDelayNs)
+                guard let self, let player, self.previewPlayer === player else { return }
+                self.previewPlayer = nil
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
         } catch {
             print("[APNs] Failed to preview sound \(clean): \(error.localizedDescription)")
         }

@@ -2048,4 +2048,142 @@ func TestBuildTrajectoryMessages_FilterInternalSystemMessage(t *testing.T) {
 	}
 }
 
+func TestBuildTrajectoryMessages_AnsweredAskQuestionParity(t *testing.T) {
+	rawJSON := `{
+		"status": "CASCADE_RUN_STATUS_RUNNING",
+		"trajectory": {
+			"trajectoryId": "traj-qa-1",
+			"cascadeId": "cascade-qa-1",
+			"steps": [
+				{
+					"type": "CORTEX_STEP_TYPE_USER_INPUT",
+					"status": "CORTEX_STEP_STATUS_DONE",
+					"userInput": {"items": [{"text": "开始方案设计"}]}
+				},
+				{
+					"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+					"status": "CORTEX_STEP_STATUS_DONE",
+					"plannerResponse": {"response": "确认一下 A2 你选哪种，我们就直接开干！"}
+				},
+				{
+					"type": "CORTEX_STEP_TYPE_ASK_QUESTION",
+					"status": "CORTEX_STEP_STATUS_DONE",
+					"metadata": {"createdAt": "2026-12-04T09:42:00Z"},
+					"askQuestion": {
+						"questions": [
+							{
+								"question": "外网纯 IPv4 走 FRP 通道时，手机 App 选择哪种进门方式？",
+								"options": [
+									{"id": "1", "text": "(Recommended) 方案 1：专属加密门禁卡"},
+									{"id": "2", "text": "方案 2：每次手输密码"}
+								],
+								"selectedOptionIds": ["1"]
+							}
+						]
+					}
+				},
+				{
+					"type": "CORTEX_STEP_TYPE_GENERIC",
+					"status": "CORTEX_STEP_STATUS_DONE",
+					"metadata": {
+						"toolCall": {
+							"name": "update_steps",
+							"argumentsJson": "{\"steps\":[{\"title\":\"升级 MJJOS FRP 动态 Top-K 优选引擎并上线验收\",\"status\":\"in_progress\"}]}"
+						}
+					}
+				},
+				{
+					"type": "CORTEX_STEP_TYPE_VIEW_FILE",
+					"status": "CORTEX_STEP_STATUS_DONE",
+					"viewFile": {"absolutePathUri": "file:///tmp/frp_manager.py", "startLine": 1, "endLine": 85}
+				},
+				{
+					"type": "CORTEX_STEP_TYPE_ASK_QUESTION",
+					"status": "CORTEX_STEP_STATUS_DONE",
+					"completedInteractions": [
+						{
+							"request": {
+								"askQuestion": {
+									"questions": [
+										{
+											"question": "补充说明？",
+											"options": [{"id": "1", "text": "按默认"}]
+										}
+									]
+								}
+							},
+							"response": {
+								"askQuestion": {
+									"responses": [
+										{
+											"selectedOptionIds": ["1"],
+											"writeInResponse": "请优先保证手机秒连"
+										}
+									]
+								}
+							}
+						}
+					]
+				},
+				{
+					"type": "CORTEX_STEP_TYPE_ASK_QUESTION",
+					"status": "CORTEX_STEP_STATUS_WAITING",
+					"requestedInteraction": {
+						"askQuestion": {
+							"questions": [
+								{
+									"question": "等待回答的问题？",
+									"options": [{"id": "1", "text": "A"}]
+								}
+							]
+						}
+					}
+				}
+			]
+		}
+	}`
+
+	var rawResp upstreamTrajectoryResp
+	if err := json.Unmarshal([]byte(rawJSON), &rawResp); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	p := &Proxy{}
+	details := p.ParseTrajectoryDetails(&rawResp)
+
+	if details.PendingInteraction == nil || details.PendingInteraction.Type != "ask_question" {
+		t.Fatalf("expected waiting ask_question to remain PendingInteraction, got %+v", details.PendingInteraction)
+	}
+
+	var types []string
+	var qaMsgs []CascadeMessageItem
+	for _, m := range details.AllMessages {
+		types = append(types, m.Type)
+		if m.Type == "ask_question" {
+			qaMsgs = append(qaMsgs, m)
+		}
+	}
+	if len(qaMsgs) != 2 {
+		t.Fatalf("expected 2 answered ask_question messages (waiting one excluded), got %d (types=%v)", len(qaMsgs), types)
+	}
+	if qaMsgs[0].AnsweredQuestion == nil || len(qaMsgs[0].AnsweredQuestion.Items) != 1 {
+		t.Fatalf("unexpected first answeredQuestion: %+v", qaMsgs[0].AnsweredQuestion)
+	}
+	q0 := qaMsgs[0].AnsweredQuestion.Items[0]
+	if q0.Question != "外网纯 IPv4 走 FRP 通道时，手机 App 选择哪种进门方式？" {
+		t.Errorf("unexpected question text: %q", q0.Question)
+	}
+	if len(q0.Answers) != 1 || q0.Answers[0] != "(Recommended) 方案 1：专属加密门禁卡" {
+		t.Errorf("unexpected resolved answer: %+v", q0.Answers)
+	}
+	q1 := qaMsgs[1].AnsweredQuestion.Items[0]
+	if len(q1.Answers) != 1 || q1.Answers[0] != "按默认" || q1.WriteIn != "请优先保证手机秒连" {
+		t.Errorf("unexpected completedInteractions fallback answer: %+v", q1)
+	}
+	// Verify ordering: user -> agent -> first ask_question -> tools -> second ask_question -> step_plan
+	if len(types) < 3 || types[0] != "user" || types[1] != "agent" || types[2] != "ask_question" {
+		t.Errorf("expected user -> agent -> ask_question order, got %v", types)
+	}
+}
+
+
 

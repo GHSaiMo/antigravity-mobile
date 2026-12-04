@@ -42,6 +42,9 @@ class StreamWebSocketClient(
     private val _streamUpdates = MutableStateFlow<StreamUpdatePayload?>(null)
     val streamUpdates: StateFlow<StreamUpdatePayload?> = _streamUpdates.asStateFlow()
 
+    private val _progressUpdates = MutableStateFlow<StreamUpdatePayload?>(null)
+    val progressUpdates: StateFlow<StreamUpdatePayload?> = _progressUpdates.asStateFlow()
+
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var reconnectJob: Job? = null
     private var connectWatchdogJob: Job? = null
@@ -131,6 +134,7 @@ class StreamWebSocketClient(
             revCascadeId = cascadeId
             deltaReassembler.reset()
         }
+        _progressUpdates.value = null
 
         disconnect(intentional = false)
         reconnectAttempt = 0
@@ -154,6 +158,7 @@ class StreamWebSocketClient(
         webSocket = null
         if (intentional) {
             _connectionStatus.value = ConnectionStatus.DISCONNECTED
+            _progressUpdates.value = null
         }
     }
 
@@ -218,6 +223,11 @@ class StreamWebSocketClient(
                 try {
                     val raw = json.decodeFromString<StreamUpdatePayload>(text)
                     lastFrameAtMs = System.currentTimeMillis()
+                    if (raw.type == "progress") {
+                        reconnectAttempt = 0
+                        _progressUpdates.value = raw
+                        return
+                    }
                     if (raw.type == "noop") {
                         reconnectAttempt = 0
                         if (raw.rev > 0L) {
@@ -330,7 +340,7 @@ class StreamWebSocketClient(
         val encodedCid = URLEncoder.encode(cascadeId, "UTF-8")
 
         val langParam = URLEncoder.encode(DeviceTitleTargetLanguage.current().bcp47Tag, "UTF-8")
-        var url = "$wsScheme://$hostAndPort/gateway/cascade/stream?cascadeId=$encodedCid&client=android&format=messages&delta=1&lang=$langParam"
+        var url = "$wsScheme://$hostAndPort/gateway/cascade/stream?cascadeId=$encodedCid&client=android&format=messages&delta=1&progress=1&lang=$langParam"
         if (lastStreamRev > 0L && revCascadeId == cascadeId) {
             url += "&sinceRev=$lastStreamRev"
         }

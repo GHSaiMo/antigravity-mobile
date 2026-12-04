@@ -77,6 +77,7 @@ fun InteractionCard(
     interaction: PendingInteraction,
     onSubmit: (optionId: String, writeInText: String?, questionResponses: List<QuestionResponse>?) -> Unit,
     onSkip: (questionResponses: List<QuestionResponse>?) -> Unit,
+    onIgnore: (() -> Unit)? = null,
     onToggleExpand: ((Boolean) -> Unit)? = null,
     maxAvailableHeight: Dp? = null,
     modifier: Modifier = Modifier
@@ -911,11 +912,28 @@ fun InteractionCard(
                 )
             }
 
-            // Bottom Action Bar: Skip & Submit (Always pinned at the bottom)
+            // Bottom Action Bar: Ignore (optional), Skip & Submit (Always pinned at the bottom)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (onIgnore != null) {
+                    OutlinedButton(
+                        onClick = {
+                            dismissCardKeyboard()
+                            haptic.light()
+                            onIgnore()
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = colors.textSecondary
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("忽略".loc, fontSize = 13.sp, maxLines = 1)
+                    }
+                }
+
                 OutlinedButton(
                     onClick = {
                         dismissCardKeyboard()

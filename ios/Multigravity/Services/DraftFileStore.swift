@@ -127,7 +127,12 @@ public final class DraftFileStore: @unchecked Sendable {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("meta.json")),
               let files = try? JSONDecoder().decode([DraftFile].self, from: data) else { return [] }
         return files.filter {
-            $0.isUploaded || FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.fileName).path)
+            $0.isUploaded
+                || (!$0.fileName.isEmpty && FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.fileName).path))
+                || $0.state == .pending
+                || $0.state == .compressing
+                || $0.state == .uploading
+                || $0.state == .failed
         }
     }
     
@@ -151,6 +156,21 @@ public final class DraftFileStore: @unchecked Sendable {
         lock.unlock()
         return present
     }
+
+    /// Returns the set of draft keys that currently have attached files, in O(|draftDirs|).
+    public func activeDraftKeys() -> Set<String> {
+        lock.lock()
+        let dirs = ensureExistingDirsLoadedLocked()
+        lock.unlock()
+        guard !dirs.isEmpty else { return [] }
+        var result = Set<String>()
+        for dirName in dirs {
+            if hasFiles(for: dirName) {
+                result.insert(dirName)
+            }
+        }
+        return result
+    }
     
     /// Removes the metadata and local copies of a draft's files.
     public func clear(key: String) {
@@ -159,5 +179,88 @@ public final class DraftFileStore: @unchecked Sendable {
         hasFilesCache[key] = false
         existingDraftDirs?.remove(safeKey(key))
         try? FileManager.default.removeItem(at: directory(for: key))
+    }
+}
+
+public extension Notification.Name {
+    static let draftFileUploadDidUpdate = Notification.Name("multigravity.draftFileUploadDidUpdate")
+}
+
+/// App-lifetime background coordinator for draft file/video exports, compressions, and gateway uploads.
+/// Owning tasks here (instead of on transient `ChatViewModel` instances) guarantees that navigating back
+/// to the conversation list or switching conversations NEVER interrupts an in-flight photo/video upload.
+@MainActor
+public final class DraftFileUploadManager {
+    public static let shared = DraftFileUploadManager()
+
+    private struct Key: Hashable {
+        let draftKey: String
+        let fileId: String
+    }
+
+    private var activeTasks: [Key: Task<Void, Never>] = [:]
+    private var liveProgress: [Key: Double] = [:]
+    private var liveStates: [Key: UploadState] = [:]
+
+    private init() {}
+
+    public func isActive(draftKey: String, fileId: String) -> Bool {
+        activeTasks[Key(draftKey: draftKey, fileId: fileId)] != nil
+    }
+
+    public func liveOverlay(draftKey: String, file: DraftFile) -> DraftFile {
+        let k = Key(draftKey: draftKey, fileId: file.id)
+        guard activeTasks[k] != nil else { return file }
+        var copy = file
+        if let st = liveStates[k] { copy.state = st }
+        if let p = liveProgress[k] { copy.progress = max(copy.progress, p) }
+        return copy
+    }
+
+    public func registerTask(draftKey: String, fileId: String, initialState: UploadState, task: Task<Void, Never>) {
+        let k = Key(draftKey: draftKey, fileId: fileId)
+        activeTasks[k]?.cancel()
+        activeTasks[k] = task
+        liveStates[k] = initialState
+        liveProgress[k] = 0
+    }
+
+    public func updateLiveProgress(draftKey: String, fileId: String, state: UploadState, progress: Double) {
+        let k = Key(draftKey: draftKey, fileId: fileId)
+        liveStates[k] = state
+        liveProgress[k] = max(liveProgress[k] ?? 0, progress)
+        postUpdate(draftKey: draftKey, fileId: fileId, state: state, progress: liveProgress[k] ?? progress)
+    }
+
+    public func finishTask(draftKey: String, fileId: String) {
+        let k = Key(draftKey: draftKey, fileId: fileId)
+        activeTasks[k] = nil
+        liveStates[k] = nil
+        liveProgress[k] = nil
+    }
+
+    public func cancel(draftKey: String, fileId: String) {
+        let k = Key(draftKey: draftKey, fileId: fileId)
+        activeTasks[k]?.cancel()
+        activeTasks[k] = nil
+        liveStates[k] = nil
+        liveProgress[k] = nil
+    }
+
+    public func cancelAll(draftKey: String) {
+        let matching = activeTasks.keys.filter { $0.draftKey == draftKey }
+        for k in matching {
+            activeTasks[k]?.cancel()
+            activeTasks[k] = nil
+            liveStates[k] = nil
+            liveProgress[k] = nil
+        }
+    }
+
+    public func postUpdate(draftKey: String, fileId: String, state: UploadState? = nil, progress: Double? = nil) {
+        var info: [String: Any] = ["draftKey": draftKey, "fileId": fileId]
+        if let state { info["state"] = state.rawValue }
+        if let progress { info["progress"] = progress }
+        NotificationCenter.default.post(name: .draftFileUploadDidUpdate, object: draftKey, userInfo: info)
     }
 }

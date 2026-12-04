@@ -7,7 +7,8 @@ public struct SubagentsCardView: View {
     public let onStop: @MainActor @Sendable (SubagentItem) -> Void
     public let onToggleExpand: (@MainActor @Sendable (Bool) -> Void)?
 
-    @State private var isExpanded: Bool = true
+    @State private var isExpanded: Bool
+    @State private var userToggledExpand: Bool = false
     @State private var pendingStop: SubagentItem? = nil
     @State private var translatedTexts: [String: String] = [:]
 
@@ -21,6 +22,7 @@ public struct SubagentsCardView: View {
         self.canStop = canStop
         self.onStop = onStop
         self.onToggleExpand = onToggleExpand
+        self._isExpanded = State(initialValue: items.contains(where: \.isRunning))
     }
 
     private var runningCount: Int { items.filter(\.isRunning).count }
@@ -75,6 +77,7 @@ public struct SubagentsCardView: View {
                     Spacer()
                 }
                 Button(action: {
+                    userToggledExpand = true
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { isExpanded.toggle() }
                     onToggleExpand?(isExpanded)
                 }) {
@@ -109,6 +112,11 @@ public struct SubagentsCardView: View {
         .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
+        .onChange(of: runningCount > 0) { _, hasRunning in
+            if !userToggledExpand {
+                isExpanded = hasRunning
+            }
+        }
         .confirmationDialog(
             "关停子代理？",
             isPresented: Binding(get: { pendingStop != nil }, set: { if !$0 { pendingStop = nil } }),

@@ -2134,6 +2134,7 @@ private enum class BranchAggregateStatus {
     ACTION, ERROR, WORKING, DRAFT, UNREAD, NONE
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationListContent(
     conversations: List<ConversationItem>,
@@ -2525,13 +2526,14 @@ private fun ConversationListContent(
             }
         }
 
-        // G2 & G3: Workbench toolbar + Status quick filter bar, or classic Global Background Tasks capsule
+        // G2 & G3: Sticky Workbench toolbar + Status quick filter bar (Quota bar above scrolls away cleanly!)
         if (showWorkbenchHeaderBlock) {
-            item(key = "header_workbench_bar") {
+            stickyHeader(key = "header_workbench_bar") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
+                        .background(colors.background)
+                        .padding(top = 6.dp, bottom = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (showWorkbenchToolbar) {
@@ -4096,6 +4098,9 @@ fun ConversationCard(
                         )
                     }
                     if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError) {
+                        if (hasDraft || conversation.isDraft) {
+                            DraftBadge()
+                        }
                         StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks)
                     } else if (hasDraft || conversation.isDraft) {
                         DraftBadge()
@@ -4161,7 +4166,15 @@ fun ConversationCard(
                         )
                     }
                     if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError) {
-                        StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (hasDraft || conversation.isDraft) {
+                                DraftBadge()
+                            }
+                            StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks)
+                        }
                     } else if (hasDraft || conversation.isDraft) {
                         DraftBadge()
                     } else if (conversation.isUnread) {
@@ -4289,11 +4302,31 @@ fun ConversationCard(
                 }
 
                 if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError) {
-                    StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (hasDraft || conversation.isDraft) {
+                            DraftBadge()
+                        }
+                        StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks)
+                    }
                 } else if (hasDraft || conversation.isDraft) {
                     DraftBadge()
                 } else if (conversation.isUnread) {
                     UnreadDot()
+                } else if (conversation.attentionDismissed) {
+                    Text(
+                        text = "已忽略".loc,
+                        color = colors.textSecondary,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.border.copy(alpha = 0.45f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
                 }
             }
 

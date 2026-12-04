@@ -32,7 +32,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Extension
@@ -67,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.antigravity.mobile.data.model.AnsweredQuestionItem
 import com.antigravity.mobile.data.model.StepPlanItem
 import com.antigravity.mobile.data.model.StepPlanItemEntry
 import com.antigravity.mobile.data.model.ThinkingBlockItem
@@ -173,6 +176,101 @@ fun StepPlanProgressRing(
                 useCenter = false,
                 style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
             )
+        }
+    }
+}
+
+/**
+ * Answered ask_question summary card (Desktop Antigravity parity).
+ */
+@Composable
+fun AnsweredQuestionCard(
+    card: AnsweredQuestionItem,
+    modifier: Modifier = Modifier
+) {
+    if (card.items.isEmpty()) return
+    val colors = AntigravityTheme.colors
+    val headerLabel = if (card.items.size == 1) {
+        "1 个问题".loc
+    } else {
+        "%d 个问题".loc(card.items.size)
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surface.copy(alpha = if (colors.isDark) 0.85f else 0.92f))
+            .border(0.9.dp, colors.border, RoundedCornerShape(12.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                contentDescription = null,
+                tint = colors.textSecondary,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = headerLabel,
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        HorizontalDivider(thickness = 0.6.dp, color = colors.border.copy(alpha = 0.7f))
+
+        SelectionContainer {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                card.items.forEachIndexed { idx, entry ->
+                    if (idx > 0) {
+                        HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.5f))
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (entry.question.isNotBlank()) {
+                            Text(
+                                text = entry.question,
+                                color = colors.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 19.sp
+                            )
+                        }
+                        entry.answers.forEach { ans ->
+                            if (ans.isNotBlank()) {
+                                Text(
+                                    text = ans,
+                                    color = colors.textSecondary,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.5.sp
+                                )
+                            }
+                        }
+                        if (entry.writeIn.isNotBlank()) {
+                            Text(
+                                text = entry.writeIn,
+                                color = colors.textSecondary,
+                                fontSize = 13.sp,
+                                lineHeight = 18.5.sp
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

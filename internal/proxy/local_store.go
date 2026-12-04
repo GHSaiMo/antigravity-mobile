@@ -734,11 +734,19 @@ func EnrichSummariesHierarchy(ctx context.Context, summaries map[string]map[stri
 		if h, ok := hierarchyCache[id]; ok {
 			if h.parentID != "" {
 				s["parentConversationId"] = h.parentID
+				if h.depth > 0 {
+					s["nestingDepth"] = h.depth
+				}
+				continue
 			}
-			if h.depth > 0 {
-				s["nestingDepth"] = h.depth
+			// Never permanently pin a negative lookup for a RUNNING conversation whose SQLite
+			// parentConversationId row may not have flushed yet when first observed.
+			if st, _ := s["status"].(string); st != "CASCADE_RUN_STATUS_RUNNING" {
+				if h.depth > 0 {
+					s["nestingDepth"] = h.depth
+				}
+				continue
 			}
-			continue
 		}
 		unknownIDs = append(unknownIDs, id)
 	}

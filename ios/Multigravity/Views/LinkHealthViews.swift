@@ -20,20 +20,19 @@ extension LinkHealthState {
     }
 }
 
-/// Small heartbeat dot for the right edge of the home quota bar. Pulses on every gateway heartbeat.
+/// Small heartbeat dot for the right edge of the home quota bar.
+/// Uses a low-frequency 10s staleness check and static halo when connected so the idle home screen
+/// never wakes ProMotion at 1Hz/60Hz.
 struct LinkHealthDot: View {
     let monitor: ConversationEventsClient
-    @State private var pulse = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(.periodic(from: .now, by: 10)) { context in
             let state = monitor.linkState(at: context.date)
             ZStack {
                 Circle()
-                    .fill(state.dotColor.opacity(0.28))
-                    .frame(width: 14, height: 14)
-                    .scaleEffect(pulse && state == .connected ? 1.0 : 0.55)
-                    .opacity(pulse && state == .connected ? 0.0 : 1.0)
+                    .fill(state.dotColor.opacity(state == .connected ? 0.22 : 0.28))
+                    .frame(width: 13, height: 13)
                 Circle()
                     .fill(state.dotColor)
                     .frame(width: 7, height: 7)
@@ -41,10 +40,6 @@ struct LinkHealthDot: View {
             .frame(width: 14, height: 14)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(state.accessibilityText)
-        }
-        .onChange(of: monitor.beatCount) { _, _ in
-            pulse = false
-            withAnimation(.easeOut(duration: 0.8)) { pulse = true }
         }
     }
 }
@@ -68,7 +63,7 @@ struct LinkHealthDetailCard: View {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(.periodic(from: .now, by: 2)) { context in
             let state = monitor.linkState(at: context.date)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {

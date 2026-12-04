@@ -2,13 +2,16 @@ import Foundation
 
 public struct GetAllCascadeTrajectoriesResponse: Codable, Sendable {
     public let trajectorySummaries: [String: TrajectorySummary]?
+    public let archivedCount: Int?
 
-    public init(trajectorySummaries: [String: TrajectorySummary]?) {
+    public init(trajectorySummaries: [String: TrajectorySummary]?, archivedCount: Int? = nil) {
         self.trajectorySummaries = trajectorySummaries
+        self.archivedCount = archivedCount
     }
 
     private enum CodingKeys: String, CodingKey {
         case trajectorySummaries
+        case archivedCount
     }
 
     private struct DynamicCodingKey: CodingKey {
@@ -22,6 +25,7 @@ public struct GetAllCascadeTrajectoriesResponse: Codable, Sendable {
     /// is skipped and logged rather than failing the entire conversation list decode.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.archivedCount = try? container.decodeIfPresent(Int.self, forKey: .archivedCount)
         guard container.contains(.trajectorySummaries) else {
             self.trajectorySummaries = nil
             return
@@ -52,6 +56,59 @@ public struct GetAllCascadeTrajectoriesResponse: Codable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(trajectorySummaries, forKey: .trajectorySummaries)
+        try container.encodeIfPresent(archivedCount, forKey: .archivedCount)
+    }
+}
+
+public struct ArchivedConversationsPageResponse: Codable, Sendable {
+    public let trajectorySummaries: [String: TrajectorySummary]?
+    public let orderedIds: [String]?
+    public let total: Int
+    public let offset: Int
+    public let limit: Int
+    public let hasMore: Bool
+    public let nextOffset: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case trajectorySummaries
+        case orderedIds
+        case total
+        case offset
+        case limit
+        case hasMore
+        case nextOffset
+    }
+
+    private struct DynamicCodingKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.orderedIds = try? container.decodeIfPresent([String].self, forKey: .orderedIds)
+        self.total = (try? container.decodeIfPresent(Int.self, forKey: .total)) ?? 0
+        self.offset = (try? container.decodeIfPresent(Int.self, forKey: .offset)) ?? 0
+        self.limit = (try? container.decodeIfPresent(Int.self, forKey: .limit)) ?? 50
+        self.hasMore = (try? container.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? false
+        self.nextOffset = (try? container.decodeIfPresent(Int.self, forKey: .nextOffset)) ?? (self.offset + (self.orderedIds?.count ?? 0))
+
+        guard container.contains(.trajectorySummaries),
+              (try? container.decodeNil(forKey: .trajectorySummaries)) != true else {
+            self.trajectorySummaries = nil
+            return
+        }
+        let nested = try container.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: .trajectorySummaries)
+        var parsed: [String: TrajectorySummary] = [:]
+        parsed.reserveCapacity(nested.allKeys.count)
+        for key in nested.allKeys {
+            if let item = try? nested.decode(TrajectorySummary.self, forKey: key) {
+                parsed[key.stringValue] = item
+            }
+        }
+        self.trajectorySummaries = parsed
     }
 }
 
@@ -68,6 +125,10 @@ public struct TrajectorySummary: Codable, Sendable {
     public let needsInput: Bool?
     public let hasError: Bool?
     public let errorMessage: String?
+    public let attentionDismissed: Bool?
+    public let errorDismissed: Bool?
+    public let interactionDismissed: Bool?
+    public let proceedDismissed: Bool?
     public let latestExecutorTerminationReason: String?
     public let parentConversationId: String?
     public let nestingDepth: Int?
@@ -228,6 +289,10 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     public let branchParentId: String?
     public let branchParentTitle: String?
     public let forkStepIndex: Int?
+    public let attentionDismissed: Bool
+    public let errorDismissed: Bool
+    public let interactionDismissed: Bool
+    public let proceedDismissed: Bool
     
     public var isDraft: Bool {
         id.hasPrefix("local_draft_") || id.hasPrefix("draft_") || draftProject != nil
@@ -285,6 +350,10 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         case branchParentId
         case branchParentTitle
         case forkStepIndex
+        case attentionDismissed
+        case errorDismissed
+        case interactionDismissed
+        case proceedDismissed
     }
     
     public init(from decoder: Decoder) throws {
@@ -319,6 +388,10 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.branchParentId = try container.decodeIfPresent(String.self, forKey: .branchParentId)
         self.branchParentTitle = try container.decodeIfPresent(String.self, forKey: .branchParentTitle)
         self.forkStepIndex = try container.decodeIfPresent(Int.self, forKey: .forkStepIndex)
+        self.attentionDismissed = try container.decodeIfPresent(Bool.self, forKey: .attentionDismissed) ?? false
+        self.errorDismissed = try container.decodeIfPresent(Bool.self, forKey: .errorDismissed) ?? false
+        self.interactionDismissed = try container.decodeIfPresent(Bool.self, forKey: .interactionDismissed) ?? false
+        self.proceedDismissed = try container.decodeIfPresent(Bool.self, forKey: .proceedDismissed) ?? false
     }
     
     public func encode(to encoder: Encoder) throws {
@@ -352,6 +425,10 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         try container.encodeIfPresent(branchParentId, forKey: .branchParentId)
         try container.encodeIfPresent(branchParentTitle, forKey: .branchParentTitle)
         try container.encodeIfPresent(forkStepIndex, forKey: .forkStepIndex)
+        if attentionDismissed { try container.encode(attentionDismissed, forKey: .attentionDismissed) }
+        if errorDismissed { try container.encode(errorDismissed, forKey: .errorDismissed) }
+        if interactionDismissed { try container.encode(interactionDismissed, forKey: .interactionDismissed) }
+        if proceedDismissed { try container.encode(proceedDismissed, forKey: .proceedDismissed) }
     }
     
     public enum ConversationStatus: String, Sendable, Codable {
@@ -404,7 +481,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isSideQuestion: self.isSideQuestion,
             branchParentId: self.branchParentId,
             branchParentTitle: self.branchParentTitle,
-            forkStepIndex: self.forkStepIndex
+            forkStepIndex: self.forkStepIndex,
+            attentionDismissed: self.attentionDismissed,
+            errorDismissed: self.errorDismissed,
+            interactionDismissed: self.interactionDismissed,
+            proceedDismissed: self.proceedDismissed
         )
     }
 
@@ -438,7 +519,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isSideQuestion: self.isSideQuestion,
             branchParentId: self.branchParentId,
             branchParentTitle: self.branchParentTitle,
-            forkStepIndex: self.forkStepIndex
+            forkStepIndex: self.forkStepIndex,
+            attentionDismissed: self.attentionDismissed,
+            errorDismissed: self.errorDismissed,
+            interactionDismissed: self.interactionDismissed,
+            proceedDismissed: self.proceedDismissed
         )
     }
 
@@ -473,7 +558,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isSideQuestion: self.isSideQuestion,
             branchParentId: self.branchParentId,
             branchParentTitle: self.branchParentTitle,
-            forkStepIndex: self.forkStepIndex
+            forkStepIndex: self.forkStepIndex,
+            attentionDismissed: self.attentionDismissed,
+            errorDismissed: self.errorDismissed,
+            interactionDismissed: self.interactionDismissed,
+            proceedDismissed: self.proceedDismissed
         )
     }
 
@@ -507,7 +596,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isSideQuestion: self.isSideQuestion,
             branchParentId: self.branchParentId,
             branchParentTitle: self.branchParentTitle,
-            forkStepIndex: self.forkStepIndex
+            forkStepIndex: self.forkStepIndex,
+            attentionDismissed: self.attentionDismissed,
+            errorDismissed: self.errorDismissed,
+            interactionDismissed: self.interactionDismissed,
+            proceedDismissed: self.proceedDismissed
         )
     }
     
@@ -651,15 +744,24 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.swarmWorkingCount = max(0, summary.swarmWorkingCount ?? 0)
         self.swarmTotalMembers = max(0, summary.swarmTotalMembers ?? 0)
         
+        let errDismissed = summary.errorDismissed == true
+        let interDismissed = summary.interactionDismissed == true
+        let procDismissed = summary.proceedDismissed == true
+        let anyDismissed = summary.attentionDismissed == true || errDismissed || interDismissed || procDismissed
+        self.errorDismissed = errDismissed
+        self.interactionDismissed = interDismissed
+        self.proceedDismissed = procDismissed
+        self.attentionDismissed = anyDismissed
+
         if summary.needsInput == true {
             self.status = .action
         } else if summary.status == "CASCADE_RUN_STATUS_RUNNING" || self.hasRunningSubagents || self.swarmWorkingCount > 0 {
             self.status = .running
-        } else if summary.hasError == true
+        } else if !errDismissed && (summary.hasError == true
             || summary.status == "CASCADE_RUN_STATUS_ERROR"
-            || summary.latestExecutorTerminationReason == "EXECUTOR_TERMINATION_REASON_ERROR" {
+            || summary.latestExecutorTerminationReason == "EXECUTOR_TERMINATION_REASON_ERROR") {
             self.status = .error
-        } else if summary.status == "CASCADE_RUN_STATUS_IDLE" {
+        } else if summary.status == "CASCADE_RUN_STATUS_IDLE" || errDismissed {
             self.status = .idle
         } else {
             self.status = .unknown
@@ -723,11 +825,9 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         if isSideQ {
             self.isPinned = false
         } else {
-            // Proto3 JSON omits default false booleans; treat server annotations.pinned == true as authoritative
-            // so unpinning a conversation on Desktop Web / PWA / Android immediately unpins on iOS too.
-            let serverPinned = summary.annotations?.pinned == true
-            self.isPinned = serverPinned
-            CacheManager.shared.setPinned(cascadeId: id, pinned: serverPinned)
+            // Proto3 JSON omits default false booleans; treat server annotations.pinned == true as authoritative.
+            // Batch reconciliation into CacheManager happens once per list fetch rather than per-item lock.
+            self.isPinned = summary.annotations?.pinned == true
         }
         self.isArchived = effectiveArchived
         self.isStarred = summary.annotations?.starred == true
@@ -768,7 +868,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         isSideQuestion: Bool = false,
         branchParentId: String? = nil,
         branchParentTitle: String? = nil,
-        forkStepIndex: Int? = nil
+        forkStepIndex: Int? = nil,
+        attentionDismissed: Bool = false,
+        errorDismissed: Bool = false,
+        interactionDismissed: Bool = false,
+        proceedDismissed: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -799,6 +903,10 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.branchParentId = branchParentId
         self.branchParentTitle = branchParentTitle
         self.forkStepIndex = forkStepIndex
+        self.attentionDismissed = attentionDismissed
+        self.errorDismissed = errorDismissed
+        self.interactionDismissed = interactionDismissed
+        self.proceedDismissed = proceedDismissed
     }
     
     public var effectiveCreatedAt: Date {

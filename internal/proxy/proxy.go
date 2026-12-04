@@ -1194,8 +1194,16 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.HandleArchiveCascade(w, r)
 		return
 	}
+	if r.URL.Path == "/gateway/conversations/archived" {
+		p.HandleGetArchivedConversations(w, r)
+		return
+	}
 	if r.URL.Path == "/gateway/cascade/proceed/dismiss" {
 		p.HandleDismissProceed(w, r)
+		return
+	}
+	if r.URL.Path == "/gateway/cascade/attention/dismiss" {
+		p.HandleDismissAttention(w, r)
 		return
 	}
 
@@ -1344,6 +1352,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case r.URL.Path == "/gateway/drafts":
 		p.HandleDrafts(w, r)
+		return
+	case r.URL.Path == "/gateway/queue-mode":
+		p.HandleQueueMode(w, r)
 		return
 	case strings.HasPrefix(r.URL.Path, "/api/v1/attachments/"):
 		p.HandleAttachmentRead(w, r)

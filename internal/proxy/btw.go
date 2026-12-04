@@ -1312,16 +1312,43 @@ func (p *Proxy) buildSideQuestionCards(ctx context.Context, parentID string, all
 }
 
 func (p *Proxy) buildSideQuestionCardsForLang(ctx context.Context, parentID string, allMessages []CascadeMessageItem, port int, token string, lang string) []SideQuestionCardItem {
+	return p.buildSideQuestionCardsForLangWithHydrate(ctx, parentID, allMessages, port, token, lang, true)
+}
+
+func (p *Proxy) buildSideQuestionCardsForLangFast(parentID string, allMessages []CascadeMessageItem, lang string) ([]SideQuestionCardItem, bool) {
+	if parentID == "" {
+		return nil, false
+	}
+	tracked := defaultBtwTracker.listForParent(parentID)
+	if len(tracked) == 0 {
+		return nil, true
+	}
+	return formatSideQuestionCards(parentID, tracked, allMessages, lang), true
+}
+
+func (p *Proxy) buildSideQuestionCardsForLangWithHydrate(ctx context.Context, parentID string, allMessages []CascadeMessageItem, port int, token string, lang string, hydrate bool) []SideQuestionCardItem {
 	if parentID == "" {
 		return nil
 	}
-	entries := p.collectSideQuestionEntries(ctx, parentID, port, token)
+	var entries []BtwSideQuestionEntry
+	if hydrate {
+		entries = p.collectSideQuestionEntries(ctx, parentID, port, token)
+	} else {
+		entries = defaultBtwTracker.listForParent(parentID)
+	}
+	return formatSideQuestionCards(parentID, entries, allMessages, lang)
+}
+
+func formatSideQuestionCards(parentID string, entries []BtwSideQuestionEntry, allMessages []CascadeMessageItem, lang string) []SideQuestionCardItem {
 	if len(entries) == 0 {
 		return nil
 	}
 	defaultTitle := defaultSideQuestionTitleForLang(lang)
 	out := make([]SideQuestionCardItem, 0, len(entries))
 	for _, e := range entries {
+		if IsDeletedCascade(e.CascadeID) {
+			continue
+		}
 		forkIdx := -1
 		if e.ForkStepIndex != nil {
 			forkIdx = *e.ForkStepIndex

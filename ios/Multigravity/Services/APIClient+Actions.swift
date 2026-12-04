@@ -13,14 +13,16 @@ extension APIClient {
         supersedesClientMessageId: String? = nil,
         supersedesMessageId: String? = nil,
         attachmentIds: [String]? = nil,
+        mediaAttachmentIds: [String]? = nil,
         slashCommands: [String]? = nil,
         contextItems: [ContextMentionItem]? = nil,
         draftScopeKey: String? = nil,
         baseURL: URL
     ) async throws {
         // Only media[] is stored by language_server (and read by the model); sending the legacy
-        // images[] copy as well would double the upload.
-        let mediaPayloads = images?.map { MediaDataPayload(inlineData: $0.base64EncodedString(), mimeType: "image/jpeg") }
+        // images[] copy as well would double the upload. Already-uploaded draft photos travel as
+        // lightweight mediaAttachmentIds[] and are hydrated on the gateway host from Inbox SSD.
+        let mediaPayloads = images?.isEmpty == false ? images?.map { MediaDataPayload(inlineData: $0.base64EncodedString(), mimeType: "image/jpeg") } : nil
         let req = SendUserCascadeMessageRequest(
             cascadeId: cascadeId,
             text: text,
@@ -30,6 +32,7 @@ extension APIClient {
             deliveryStrategy: deliveryStrategy,
             cascadeConfigRaw: cascadeConfigRaw,
             attachments: attachmentIds?.isEmpty == false ? attachmentIds?.map { AttachmentRef(id: $0) } : nil,
+            mediaAttachmentIds: mediaAttachmentIds?.isEmpty == false ? mediaAttachmentIds : nil,
             slashCommands: slashCommands,
             contextItems: contextItems,
             draftScopeKey: draftScopeKey
@@ -47,12 +50,39 @@ extension APIClient {
         if let m = model, !m.isEmpty {
             headers["X-Antigravity-Model"] = m
         }
+        if deliveryStrategy == 2 {
+            headers["X-Mgy-Queue-Aware"] = "1"
+        }
         let _: EmptyResponse = try await rpc(
             method: "SendUserCascadeMessage",
             body: req,
             baseURL: baseURL,
             additionalHeaders: headers.isEmpty ? nil : headers
         )
+    }
+
+    public func setQueueMode(cascadeId: String, mode: String, baseURL: URL) async throws -> String {
+        struct QueueModeRequest: Encodable {
+            let cascadeId: String
+            let mode: String
+        }
+        struct QueueModeResponse: Decodable {
+            let mode: String?
+        }
+        let endpoint = baseURL.appendingPathComponent("gateway/queue-mode")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "PUT"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try Self.sharedEncoder.encode(QueueModeRequest(cascadeId: cascadeId, mode: mode))
+        request.timeoutInterval = 12.0
+        let (data, response) = try await transport.send(request: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw APIError.serverError(statusCode: (response as? HTTPURLResponse)?.statusCode ?? 500, message: "Failed to update queue mode")
+        }
+        if let decoded = try? JSONDecoder().decode(QueueModeResponse.self, from: data), let m = decoded.mode, !m.isEmpty {
+            return m
+        }
+        return mode
     }
     
     // Switch active model in upstream Language Server via JetboxWriteState
@@ -111,6 +141,36 @@ extension APIClient {
         }
         request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
         _ = try? await transport.send(request: request)
+    }
+
+    // Dismiss (ignore) or restore error, waiting/asking interaction, or plan-proceed attention reminders across devices
+    public func dismissAttention(
+        cascadeId: String,
+        kind: String = "all",
+        totalSteps: Int? = nil,
+        restore: Bool = false,
+        baseURL: URL
+    ) async -> Bool {
+        let endpoint = baseURL.appendingPathComponent("gateway/cascade/attention/dismiss")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 8
+        var payload: [String: Any] = [
+            "cascadeId": cascadeId,
+            "kind": kind,
+            "restore": restore
+        ]
+        if let steps = totalSteps, steps > 0 {
+            payload["totalSteps"] = steps
+        }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        guard let (_, resp) = try? await transport.send(request: request),
+              let http = resp as? HTTPURLResponse,
+              (200...299).contains(http.statusCode) else {
+            return false
+        }
+        return true
     }
     
     // Submit user decision on a pending interaction

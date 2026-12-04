@@ -82,7 +82,7 @@ public final class APIClient: Sendable {
             }
         }
         request.httpBody = try Self.sharedEncoder.encode(body)
-        request.timeoutInterval = 15.0
+        request.timeoutInterval = (method == "SendUserCascadeMessage") ? 45.0 : 15.0
         
         let reqEpoch = GatewayRuntimeState.shared.epoch
         let data: Data

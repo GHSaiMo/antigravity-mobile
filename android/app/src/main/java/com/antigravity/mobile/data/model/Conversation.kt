@@ -66,6 +66,10 @@ data class TrajectorySummary(
     val hasError: Boolean? = null,
     val errorMessage: String? = null,
     val latestExecutorTerminationReason: String? = null,
+    val attentionDismissed: Boolean? = null,
+    val errorDismissed: Boolean? = null,
+    val interactionDismissed: Boolean? = null,
+    val proceedDismissed: Boolean? = null,
     val parentConversationId: String? = null,
     val nestingDepth: Int? = null,
     val hasRunningTasks: Boolean? = null,
@@ -169,7 +173,19 @@ object GetAllCascadeTrajectoriesResponseSerializer : KSerializer<GetAllCascadeTr
 
 @Serializable(with = GetAllCascadeTrajectoriesResponseSerializer::class)
 data class GetAllCascadeTrajectoriesResponse(
-    val trajectorySummaries: Map<String, TrajectorySummary>? = null
+    val trajectorySummaries: Map<String, TrajectorySummary>? = null,
+    val archivedCount: Int? = null
+)
+
+@Serializable
+data class ArchivedConversationsPageResponse(
+    val trajectorySummaries: Map<String, TrajectorySummary>? = null,
+    val orderedIds: List<String>? = null,
+    val total: Int = 0,
+    val offset: Int = 0,
+    val limit: Int = 50,
+    val hasMore: Boolean = false,
+    val nextOffset: Int = 0
 )
 
 enum class ConversationStatus(val raw: String) {
@@ -214,7 +230,11 @@ data class ConversationItem(
     val branchParentTitle: String? = null,
     val forkStepIndex: Int? = null,
     val projectId: String? = null,
-    val workspaceUri: String? = null
+    val workspaceUri: String? = null,
+    val attentionDismissed: Boolean = false,
+    val errorDismissed: Boolean = false,
+    val interactionDismissed: Boolean = false,
+    val proceedDismissed: Boolean = false
 ) {
     val displayTitle: String
         get() = title.ifBlank { "未命名会话".loc }
@@ -284,6 +304,9 @@ data class ConversationItem(
 
     val isPureChat: Boolean
         get() = workspaceName == "Chat" || workspaceName.isEmpty() || draftProject?.isPureChat == true
+
+    val workspaceFolderId: String
+        get() = if (isPureChat) "__chat__" else "ws:${workspaceName.trim()}"
 
     val isWorking: Boolean
         get() = status.isRunning || hasRunningTasks
@@ -356,12 +379,16 @@ data class ConversationItem(
             val terminationIsError = summary.latestExecutorTerminationReason
                 ?.trim()
                 ?.equals(EXECUTOR_TERMINATION_REASON_ERROR, ignoreCase = true) == true
+            val errDismissed = summary.errorDismissed == true
+            val interDismissed = summary.interactionDismissed == true
+            val procDismissed = summary.proceedDismissed == true
+            val anyDismissed = summary.attentionDismissed == true || errDismissed || interDismissed || procDismissed
 
             val status = when {
                 summary.needsInput == true || summary.status?.contains("WAITING", ignoreCase = true) == true -> ConversationStatus.ACTION
                 summary.status.equals("CASCADE_RUN_STATUS_RUNNING", ignoreCase = true) || summary.status.equals("RUNNING", ignoreCase = true) || hasRunningSubagents || swarmWorkingCount > 0 -> ConversationStatus.RUNNING
-                summary.hasError == true || summary.status.equals("CASCADE_RUN_STATUS_ERROR", ignoreCase = true) || summary.status.equals("ERROR", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_FAILED", ignoreCase = true) || terminationIsError -> ConversationStatus.ERROR
-                summary.status.equals("CASCADE_RUN_STATUS_IDLE", ignoreCase = true) || summary.status.equals("IDLE", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_DONE", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_COMPLETED", ignoreCase = true) -> ConversationStatus.IDLE
+                !errDismissed && (summary.hasError == true || summary.status.equals("CASCADE_RUN_STATUS_ERROR", ignoreCase = true) || summary.status.equals("ERROR", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_FAILED", ignoreCase = true) || terminationIsError) -> ConversationStatus.ERROR
+                summary.status.equals("CASCADE_RUN_STATUS_IDLE", ignoreCase = true) || summary.status.equals("IDLE", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_DONE", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_COMPLETED", ignoreCase = true) || errDismissed -> ConversationStatus.IDLE
                 else -> ConversationStatus.UNKNOWN
             }
 
@@ -436,7 +463,11 @@ data class ConversationItem(
                 branchParentTitle = summary.branchParentTitle,
                 forkStepIndex = summary.forkStepIndex,
                 projectId = projectId,
-                workspaceUri = normalizedWsUri
+                workspaceUri = normalizedWsUri,
+                attentionDismissed = anyDismissed,
+                errorDismissed = errDismissed,
+                interactionDismissed = interDismissed,
+                proceedDismissed = procDismissed
             )
         }
 

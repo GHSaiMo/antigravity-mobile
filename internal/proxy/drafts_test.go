@@ -621,3 +621,42 @@ func TestRoamingDrafts_SameDeviceStaleClearRejectedAndHistoryPreserved(t *testin
 		t.Fatalf("expected drafts_history.jsonl to contain cleared text & attachment, got: %s", string(histRaw))
 	}
 }
+
+func TestClearSentDraftTombstoneForCascadeAfterRevert(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+	cid := "cid-revert-tombstone-test"
+	scope := "conv:" + cid
+
+	// 1. Save an initial draft and then mark it as sent (creating the "sent" tombstone).
+	r1 := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope, "baseRev": 0, "deviceId": "ios-1", "deviceLabel": "iPhone",
+		"text": "hello world",
+	})
+	if r1.Code != http.StatusOK {
+		t.Fatalf("r1 status=%d body=%s", r1.Code, r1.Body.String())
+	}
+	p.MarkDraftSent(cid, "")
+
+	// 2. Simulate cascade revert/undo clearing the "sent" tombstone.
+	p.ClearSentDraftTombstoneForCascade(cid)
+
+	// 3. Restored prompt pushed with stale baseRev=1 must succeed (not superseded_by_sent!).
+	rRestore := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope, "baseRev": 1, "deviceId": "ios-1", "deviceLabel": "iPhone",
+		"text": "hello world",
+	})
+	if rRestore.Code != http.StatusOK {
+		t.Fatalf("expected 200 after ClearSentDraftTombstoneForCascade, got %d: %s", rRestore.Code, rRestore.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rRestore.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp["status"] == "superseded_by_sent" {
+		t.Fatalf("expected restored prompt to be saved, got superseded_by_sent: %s", rRestore.Body.String())
+	}
+	draftMap, _ := resp["draft"].(map[string]any)
+	if draftMap == nil || draftMap["text"] != "hello world" || draftMap["deleted"] == true {
+		t.Fatalf("expected non-deleted restored draft text, got: %s", rRestore.Body.String())
+	}
+}

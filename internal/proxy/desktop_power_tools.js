@@ -131,16 +131,24 @@
     sbFilterAll: "All",
     sbFilterRunning: "Running",
     sbFilterWaiting: "Action",
-    sbFilterDrafts: "Drafts",
+    sbFilterDrafts: "Other",
     sbFilterDone: "Done",
     sbBadgeRunning: "Running",
     sbBadgeWaiting: "Action",
+    sbBadgeUnread: "Unread",
     sbBadgeDraft: "Draft",
     sbBadgeError: "Error",
+    sbBadgeIgnored: "Ignored",
+    sbIgnoreBtn: "Ignore",
+    sbRestoreBtn: "Restore",
+    sbSecErrors: "Errors",
+    sbSecDrafts: "Drafts",
+    sbSecIgnored: "Ignored",
+    sbCollapseFolder: (name) => `Collapse ${name}`,
     sbBackAll: "All",
     sbEmptyRunning: "No running conversations right now.",
-    sbEmptyWaiting: "No conversations waiting for approval or input.",
-    sbEmptyDrafts: "No unsent drafts across devices.",
+    sbEmptyWaiting: "No pending or unread conversations.",
+    sbEmptyDrafts: "No errors, drafts, or ignored conversations.",
     sbEmptyDone: "No completed conversations found.",
     sbStandaloneWs: "Standalone",
     sbUntitled: "Untitled Conversation",
@@ -359,16 +367,24 @@
     sbFilterAll: "すべて",
     sbFilterRunning: "実行中",
     sbFilterWaiting: "要対応",
-    sbFilterDrafts: "下書き",
+    sbFilterDrafts: "その他",
     sbFilterDone: "完了",
     sbBadgeRunning: "実行中",
     sbBadgeWaiting: "要対応",
+    sbBadgeUnread: "未読",
     sbBadgeDraft: "下書き",
     sbBadgeError: "エラー",
+    sbBadgeIgnored: "無視済み",
+    sbIgnoreBtn: "無視",
+    sbRestoreBtn: "復元",
+    sbSecErrors: "エラー",
+    sbSecDrafts: "下書き",
+    sbSecIgnored: "無視済み",
+    sbCollapseFolder: (name) => `${name} を折りたたむ`,
     sbBackAll: "すべて表示",
     sbEmptyRunning: "実行中の会話はありません",
-    sbEmptyWaiting: "承認・入力待ちの会話はありません",
-    sbEmptyDrafts: "未送信の下書きはありません",
+    sbEmptyWaiting: "要対応・未読の会話はありません",
+    sbEmptyDrafts: "エラー・下書き・無視済みの会話はありません",
     sbEmptyDone: "完了済みの会話はありません",
     sbStandaloneWs: "独立した会話",
     sbUntitled: "無題の会話",
@@ -473,16 +489,24 @@
     sbFilterAll: "全部",
     sbFilterRunning: "執行中",
     sbFilterWaiting: "待處理",
-    sbFilterDrafts: "草稿",
-    sbFilterDone: "已完成",
+    sbFilterDrafts: "其他",
+    sbFilterDone: "完成",
     sbBadgeRunning: "執行中",
     sbBadgeWaiting: "待處理",
+    sbBadgeUnread: "未讀",
     sbBadgeDraft: "草稿",
     sbBadgeError: "異常",
+    sbBadgeIgnored: "已忽略",
+    sbIgnoreBtn: "忽略",
+    sbRestoreBtn: "恢復",
+    sbSecErrors: "異常",
+    sbSecDrafts: "草稿",
+    sbSecIgnored: "已忽略",
+    sbCollapseFolder: (name) => `收起 ${name}`,
     sbBackAll: "返回全部",
     sbEmptyRunning: "目前沒有執行中的對話",
-    sbEmptyWaiting: "目前沒有等待確認或輸入的對話",
-    sbEmptyDrafts: "暫無未傳送的草稿（跨端自動同步）",
+    sbEmptyWaiting: "目前沒有待處理或未讀的對話",
+    sbEmptyDrafts: "暫無異常、草稿或已忽略的對話",
     sbEmptyDone: "暫無已完成的對話",
     sbStandaloneWs: "獨立對話",
     sbUntitled: "未命名對話",
@@ -587,16 +611,24 @@
     sbFilterAll: "全部",
     sbFilterRunning: "运行中",
     sbFilterWaiting: "待处理",
-    sbFilterDrafts: "草稿",
-    sbFilterDone: "已完成",
+    sbFilterDrafts: "其他",
+    sbFilterDone: "完成",
     sbBadgeRunning: "运行中",
     sbBadgeWaiting: "待处理",
+    sbBadgeUnread: "未读",
     sbBadgeDraft: "草稿",
     sbBadgeError: "异常",
+    sbBadgeIgnored: "已忽略",
+    sbIgnoreBtn: "忽略",
+    sbRestoreBtn: "恢复",
+    sbSecErrors: "异常",
+    sbSecDrafts: "草稿",
+    sbSecIgnored: "已忽略",
+    sbCollapseFolder: (name) => `收起 ${name}`,
     sbBackAll: "返回全部",
     sbEmptyRunning: "当前没有运行中的会话",
-    sbEmptyWaiting: "当前没有等待确认或输入的会话",
-    sbEmptyDrafts: "暂无未发送的草稿（跨端自动同步）",
+    sbEmptyWaiting: "当前没有待处理或未读的会话",
+    sbEmptyDrafts: "暂无异常、草稿或已忽略的会话",
     sbEmptyDone: "暂无已完成的会话",
     sbStandaloneWs: "独立会话",
     sbUntitled: "未命名会话",
@@ -3214,6 +3246,7 @@
         ev.stopPropagation();
         sessionState.outlineOpen = !sessionState.outlineOpen;
         if (sessionState.outlineOpen) {
+          sessionState.outlineSnapBottom = true;
           sessionState.ctxPopoverOpen = false;
           fetchActiveSessionMeta(true);
           maybeFetchChapters();
@@ -3354,8 +3387,14 @@
       filterInp.value = sessionState.outlineFilter || "";
       filterInp.addEventListener("input", () => {
         sessionState.outlineFilter = filterInp.value;
+        sessionState.outlineSnapBottom = false;
         renderOutlinePopover();
       });
+      const initListEl = pop.querySelector("[data-ol-list]");
+      if (initListEl) {
+        initListEl.addEventListener("wheel", () => { sessionState.outlineSnapBottom = false; }, { passive: true });
+        initListEl.addEventListener("pointerdown", () => { sessionState.outlineSnapBottom = false; }, { passive: true });
+      }
       filterInp.addEventListener("keydown", (ev) => {
         if (ev.key === "Escape") {
           sessionState.outlineOpen = false;
@@ -3414,7 +3453,16 @@
     const prevScroll = listEl ? listEl.scrollTop : 0;
     if (listEl) {
       listEl.innerHTML = listHtml;
-      listEl.scrollTop = prevScroll;
+      if (sessionState.outlineSnapBottom && !q) {
+        listEl.scrollTop = listEl.scrollHeight;
+        requestAnimationFrame(() => {
+          if (sessionState.outlineOpen && sessionState.outlineSnapBottom && !sessionState.outlineFilter) {
+            listEl.scrollTop = listEl.scrollHeight;
+          }
+        });
+      } else {
+        listEl.scrollTop = prevScroll;
+      }
       listEl.querySelectorAll("[data-ch-toggle]").forEach((b) => {
         b.addEventListener("click", () => {
           const k = b.getAttribute("data-ch-toggle");
@@ -6126,6 +6174,11 @@
     const title = String(ann.title || item.summary || "").trim() || T.sbUntitled;
     const statusKind = classifyTrajectoryStatus(item);
     const updatedAtMs = parseIsoOrProtoMs(item.lastModifiedTime) || parseIsoOrProtoMs(item.createdTime);
+    const lastViewMs = parseIsoOrProtoMs(ann.lastUserViewTime);
+    const attentionDismissed = Boolean(item.attentionDismissed || item.errorDismissed || item.interactionDismissed || item.proceedDismissed);
+    const isUnread = statusKind !== "running" && statusKind !== "waiting" && (
+      Boolean(ann.markedAsUnread) || (updatedAtMs > 0 && lastViewMs > 0 && updatedAtMs > lastViewMs)
+    );
     return {
       cascadeId: cid,
       title,
@@ -6135,7 +6188,35 @@
       stepCount: Number(item.stepCount || 0) || 0,
       updatedAtMs,
       pinned: Boolean(ann.pinned),
+      isUnread,
+      attentionDismissed,
+      errorDismissed: Boolean(item.errorDismissed),
+      interactionDismissed: Boolean(item.interactionDismissed),
+      proceedDismissed: Boolean(item.proceedDismissed),
     };
+  }
+
+  async function toggleAttentionDismiss(cascadeId, kind, stepCount, restore) {
+    if (!cascadeId) return;
+    try {
+      const res = await fetch("/gateway/cascade/attention/dismiss", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cascadeId,
+          kind: kind || "all",
+          totalSteps: Number(stepCount || 0) || 0,
+          restore: Boolean(restore),
+        }),
+      });
+      if (res.ok) {
+        sidebarStatusState.lastEtag = "";
+        sidebarStatusState.lastBarSig = "";
+        sidebarStatusState.lastViewSig = "";
+        await fetchSidebarTrajectories(true);
+      }
+    } catch (_) {}
   }
 
   function applySidebarTrajectoriesDelta(delta) {
@@ -6225,25 +6306,45 @@
   function computeSidebarStatusCounts() {
     let running = 0;
     let waiting = 0;
+    let otherErrors = 0;
+    let otherIgnored = 0;
     let done = 0;
-    for (const item of sidebarStatusState.trajectories.values()) {
-      if (item.statusKind === "running") running++;
-      else if (item.statusKind === "waiting") waiting++;
-      else done++;
+    const { list: draftsList, byCascade: draftsByCid } = getDraftsByCascadeMap();
+    const otherCascadeSet = new Set();
+    for (const d of draftsList) {
+      otherCascadeSet.add(d.cascadeId || ("scope:" + d.scopeKey));
     }
-    const { list: draftsList } = getDraftsByCascadeMap();
+    for (const item of sidebarStatusState.trajectories.values()) {
+      const hasDraft = draftsByCid.has(item.cascadeId);
+      if (item.statusKind === "running") {
+        running++;
+      } else if (item.statusKind === "waiting" || item.isUnread) {
+        waiting++;
+      } else if (item.statusKind === "error") {
+        otherErrors++;
+        otherCascadeSet.add(item.cascadeId);
+      } else if (item.attentionDismissed) {
+        otherIgnored++;
+        otherCascadeSet.add(item.cascadeId);
+      } else if (!hasDraft) {
+        done++;
+      }
+    }
     return {
       all: sidebarStatusState.trajectories.size,
       running,
       waiting,
-      drafts: draftsList.length,
+      drafts: otherCascadeSet.size,
+      otherErrors,
+      otherIgnored,
       done,
     };
   }
 
   function setSidebarFilter(nextFilter) {
-    const valid = nextFilter === "running" || nextFilter === "waiting" || nextFilter === "drafts" || nextFilter === "done"
-      ? nextFilter
+    const normalized = nextFilter === "other" ? "drafts" : nextFilter;
+    const valid = normalized === "running" || normalized === "waiting" || normalized === "drafts" || normalized === "done"
+      ? normalized
       : "all";
     sidebarStatusState.filter = sidebarStatusState.filter === valid && valid !== "all" ? "all" : valid;
     sidebarStatusState.lastBarSig = "";
@@ -6338,36 +6439,91 @@
     const { list: draftsList, byCascade: draftsByCid } = getDraftsByCascadeMap();
 
     if (filter === "drafts") {
-      const sig = "drafts|" + activeCid + "|" + draftsList.map((d) => `${d.scopeKey}:${d.updatedAtMs}:${(d.text || "").length}:${d.attachmentCount}`).join(",");
+      const errorItems = [];
+      const ignoredItems = [];
+      for (const item of sidebarStatusState.trajectories.values()) {
+        if (item.statusKind === "error") errorItems.push(item);
+        else if (item.attentionDismissed) ignoredItems.push(item);
+      }
+      errorItems.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+      ignoredItems.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+      const totalOther = new Set([
+        ...errorItems.map((x) => x.cascadeId),
+        ...ignoredItems.map((x) => x.cascadeId),
+        ...draftsList.map((d) => d.cascadeId || ("scope:" + d.scopeKey)),
+      ]).size;
+      const sig = "other|" + activeCid + "|" +
+        errorItems.map((e) => `${e.cascadeId}:${e.stepCount}`).join(",") + "|" +
+        ignoredItems.map((e) => `${e.cascadeId}:${e.stepCount}`).join(",") + "|" +
+        draftsList.map((d) => `${d.scopeKey}:${d.updatedAtMs}:${(d.text || "").length}:${d.attachmentCount}`).join(",");
       if (sig === sidebarStatusState.lastViewSig) return;
       sidebarStatusState.lastViewSig = sig;
 
-      let html = `<div class="mgy-sf-subheader"><span>${esc(T.sbFilterDrafts)} · ${draftsList.length}</span><button type="button" class="mgy-sf-clear-btn" data-mgy-sf-clear="1">${esc(T.sbBackAll)}</button></div>`;
-      if (draftsList.length === 0) {
+      let html = `<div class="mgy-sf-subheader"><span>${esc(T.sbFilterDrafts)} · ${totalOther}</span><button type="button" class="mgy-sf-clear-btn" data-mgy-sf-clear="1">${esc(T.sbBackAll)}</button></div>`;
+      if (errorItems.length === 0 && draftsList.length === 0 && ignoredItems.length === 0) {
         html += `<div class="mgy-sf-empty">${esc(T.sbEmptyDrafts)}</div>`;
       } else {
-        for (const d of draftsList) {
-          const info = d.cascadeId ? sidebarStatusState.trajectories.get(d.cascadeId) : null;
-          const title = (info && info.title) || d.title || (d.cascadeId ? T.sbUntitled : T.sbNewDraftTag);
-          const ws = (info && info.workspace) || d.workspaceName || (d.cascadeId ? "" : T.sbNewDraftTag);
-          const isActive = Boolean(d.cascadeId && d.cascadeId === activeCid);
-          const metaParts = [];
-          if (ws) metaParts.push(ws);
-          if (d.attachmentCount > 0) metaParts.push(T.sbAttCount(d.attachmentCount));
-          if (d.deviceLabel) metaParts.push(d.deviceLabel);
-          if (d.updatedAtMs) metaParts.push(fmtRelShort(d.updatedAtMs));
-          const preview = String(d.text || "").trim();
-          html += `
-            <div class="mgy-sf-item${isActive ? " is-active" : ""}" data-mgy-sf-scope="${esc(d.scopeKey)}" data-mgy-sf-cid="${esc(d.cascadeId || "")}">
-              <div class="mgy-sf-item-top">
-                <span class="mgy-sf-item-title">${esc(title)}</span>
-                <span class="mgy-ri mgy-ri-draft" title="${esc(d.cascadeId ? T.sbBadgeDraft : T.sbNewDraftTag)}">${ICONS.sfDraft}</span>
-                <button type="button" class="mgy-sf-del-btn" data-mgy-sf-del="${esc(d.scopeKey)}" title="${esc(T.sbDeleteDraftTip)}">${ICONS.closeSm}</button>
+        if (errorItems.length > 0) {
+          html += `<div class="mgy-sf-group-hdr"><span>${esc(T.sbSecErrors)}</span><span class="mgy-sf-group-cnt">${errorItems.length}</span></div>`;
+          for (const item of errorItems) {
+            const isActive = item.cascadeId === activeCid;
+            const metaParts = [item.workspace];
+            if (item.stepCount > 0) metaParts.push(T.sbStepsUnit(item.stepCount));
+            if (item.updatedAtMs) metaParts.push(fmtRelShort(item.updatedAtMs));
+            html += `
+              <div class="mgy-sf-item${isActive ? " is-active" : ""}" data-mgy-sf-cid="${esc(item.cascadeId)}">
+                <div class="mgy-sf-item-top">
+                  <span class="mgy-sf-item-title">${esc(item.title)}</span>
+                  <span class="mgy-ri mgy-ri-error" title="${esc(T.sbBadgeError)}">${ICONS.sfError}</span>
+                  <button type="button" class="mgy-sf-clear-btn" data-mgy-sf-ignore="${esc(item.cascadeId)}" data-mgy-sf-kind="error" data-mgy-sf-steps="${item.stepCount || 0}" style="font-size:10.5px;padding:1px 6px;">${esc(T.sbIgnoreBtn)}</button>
+                </div>
+                <div class="mgy-sf-item-meta">${esc(metaParts.filter(Boolean).join(" · "))}</div>
               </div>
-              ${preview ? `<div class="mgy-sf-draft-preview">${esc(preview.slice(0, 180))}</div>` : ""}
-              <div class="mgy-sf-item-meta">${esc(metaParts.join(" · "))}</div>
-            </div>
-          `;
+            `;
+          }
+        }
+        if (draftsList.length > 0) {
+          html += `<div class="mgy-sf-group-hdr"><span>${esc(T.sbSecDrafts)}</span><span class="mgy-sf-group-cnt">${draftsList.length}</span></div>`;
+          for (const d of draftsList) {
+            const info = d.cascadeId ? sidebarStatusState.trajectories.get(d.cascadeId) : null;
+            const title = (info && info.title) || d.title || (d.cascadeId ? T.sbUntitled : T.sbNewDraftTag);
+            const ws = (info && info.workspace) || d.workspaceName || (d.cascadeId ? "" : T.sbNewDraftTag);
+            const isActive = Boolean(d.cascadeId && d.cascadeId === activeCid);
+            const metaParts = [];
+            if (ws) metaParts.push(ws);
+            if (d.attachmentCount > 0) metaParts.push(T.sbAttCount(d.attachmentCount));
+            if (d.deviceLabel) metaParts.push(d.deviceLabel);
+            if (d.updatedAtMs) metaParts.push(fmtRelShort(d.updatedAtMs));
+            const preview = String(d.text || "").trim();
+            html += `
+              <div class="mgy-sf-item${isActive ? " is-active" : ""}" data-mgy-sf-scope="${esc(d.scopeKey)}" data-mgy-sf-cid="${esc(d.cascadeId || "")}">
+                <div class="mgy-sf-item-top">
+                  <span class="mgy-sf-item-title">${esc(title)}</span>
+                  <span class="mgy-ri mgy-ri-draft" title="${esc(d.cascadeId ? T.sbBadgeDraft : T.sbNewDraftTag)}">${ICONS.sfDraft}</span>
+                  <button type="button" class="mgy-sf-del-btn" data-mgy-sf-del="${esc(d.scopeKey)}" title="${esc(T.sbDeleteDraftTip)}">${ICONS.closeSm}</button>
+                </div>
+                ${preview ? `<div class="mgy-sf-draft-preview">${esc(preview.slice(0, 180))}</div>` : ""}
+                <div class="mgy-sf-item-meta">${esc(metaParts.join(" · "))}</div>
+              </div>
+            `;
+          }
+        }
+        if (ignoredItems.length > 0) {
+          html += `<div class="mgy-sf-group-hdr"><span>${esc(T.sbSecIgnored)}</span><span class="mgy-sf-group-cnt">${ignoredItems.length}</span></div>`;
+          for (const item of ignoredItems) {
+            const isActive = item.cascadeId === activeCid;
+            const metaParts = [item.workspace, T.sbBadgeIgnored];
+            if (item.updatedAtMs) metaParts.push(fmtRelShort(item.updatedAtMs));
+            html += `
+              <div class="mgy-sf-item${isActive ? " is-active" : ""}" data-mgy-sf-cid="${esc(item.cascadeId)}">
+                <div class="mgy-sf-item-top">
+                  <span class="mgy-sf-item-title">${esc(item.title)}</span>
+                  <button type="button" class="mgy-sf-clear-btn" data-mgy-sf-restore="${esc(item.cascadeId)}" style="font-size:10.5px;padding:1px 6px;">${esc(T.sbRestoreBtn)}</button>
+                </div>
+                <div class="mgy-sf-item-meta">${esc(metaParts.filter(Boolean).join(" · "))}</div>
+              </div>
+            `;
+          }
         }
       }
       panelEl.innerHTML = html;
@@ -6376,9 +6532,10 @@
 
     const matched = [];
     for (const item of sidebarStatusState.trajectories.values()) {
+      const hasDraft = draftsByCid.has(item.cascadeId);
       if (filter === "running" && item.statusKind === "running") matched.push(item);
-      else if (filter === "waiting" && item.statusKind === "waiting") matched.push(item);
-      else if (filter === "done" && (item.statusKind === "done" || item.statusKind === "error")) matched.push(item);
+      else if (filter === "waiting" && (item.statusKind === "waiting" || item.isUnread)) matched.push(item);
+      else if (filter === "done" && item.statusKind === "done" && !item.isUnread && !item.attentionDismissed && !hasDraft) matched.push(item);
     }
     matched.sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
@@ -6412,7 +6569,12 @@
               ? `<span class="mgy-ri mgy-ri-waiting is-live" title="${esc(T.sbBadgeWaiting)}">${ICONS.sfWaiting}</span>`
               : item.statusKind === "error"
                 ? `<span class="mgy-ri mgy-ri-error" title="${esc(T.sbBadgeError)}">${ICONS.sfError}</span>`
-                : "";
+                : item.isUnread
+                  ? `<span style="width:7px;height:7px;border-radius:50%;background:var(--mgy-accent,#3b82f6);flex-shrink:0;" title="${esc(T.sbBadgeUnread)}"></span>`
+                  : "";
+          const ignoreBtnHtml = (item.statusKind === "waiting" || item.statusKind === "error")
+            ? `<button type="button" class="mgy-sf-clear-btn" data-mgy-sf-ignore="${esc(item.cascadeId)}" data-mgy-sf-kind="${item.statusKind === "error" ? "error" : "all"}" data-mgy-sf-steps="${item.stepCount || 0}" style="font-size:10.5px;padding:1px 6px;">${esc(T.sbIgnoreBtn)}</button>`
+            : "";
           const draftGlyph = draft ? `<span class="mgy-ri mgy-ri-draft" title="${esc(T.sbBadgeDraft)}">${ICONS.sfDraft}</span>` : "";
           const metaParts = [];
           if (item.stepCount > 0) metaParts.push(T.sbStepsUnit(item.stepCount));
@@ -6422,7 +6584,7 @@
             <div class="mgy-sf-item${isActive ? " is-active" : ""}" data-mgy-sf-cid="${esc(item.cascadeId)}">
               <div class="mgy-sf-item-top">
                 <span class="mgy-sf-item-title">${esc(item.title)}</span>
-                ${draftGlyph}${statusGlyph}
+                ${draftGlyph}${statusGlyph}${ignoreBtnHtml}
               </div>
               ${draftPrev ? `<div class="mgy-sf-draft-preview">${esc(draftPrev)}</div>` : ""}
               <div class="mgy-sf-item-meta">${esc(metaParts.join(" · "))}</div>
@@ -6546,6 +6708,24 @@
           }
           return;
         }
+        const ignBtn = ev.target && ev.target.closest ? ev.target.closest("[data-mgy-sf-ignore]") : null;
+        if (ignBtn) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const cid = ignBtn.getAttribute("data-mgy-sf-ignore");
+          const kind = ignBtn.getAttribute("data-mgy-sf-kind") || "all";
+          const steps = Number(ignBtn.getAttribute("data-mgy-sf-steps") || 0) || 0;
+          toggleAttentionDismiss(cid, kind, steps, false);
+          return;
+        }
+        const resBtn = ev.target && ev.target.closest ? ev.target.closest("[data-mgy-sf-restore]") : null;
+        if (resBtn) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const cid = resBtn.getAttribute("data-mgy-sf-restore");
+          toggleAttentionDismiss(cid, "all", 0, true);
+          return;
+        }
         const item = ev.target && ev.target.closest ? ev.target.closest(".mgy-sf-item") : null;
         if (!item) return;
         ev.preventDefault();
@@ -6605,10 +6785,20 @@
       sidebarList.style.display = "";
       panel.classList.remove("is-visible");
       decorateNativeSidebarRows();
+      updateSidebarStickyFolderCollapse(sidebarList, parent);
     } else {
       sidebarList.style.display = "none";
       renderSidebarFilteredPanel(panel);
+      const stickyBar = document.getElementById("mgy-sidebar-sticky-collapse");
+      if (stickyBar) stickyBar.style.display = "none";
     }
+  }
+
+  function updateSidebarStickyFolderCollapse(sidebarList, parent) {
+    // Bottom sticky collapse bar is reserved exclusively for overflow-expanded earlier conversations;
+    // regular folder expansion must not show a floating collapse button.
+    const stickyBar = document.getElementById("mgy-sidebar-sticky-collapse");
+    if (stickyBar) stickyBar.style.display = "none";
   }
 
   // ---- Mount Clean Monochrome Sidebar Quota Action ----

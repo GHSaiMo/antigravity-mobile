@@ -668,7 +668,8 @@ public struct ChatActivityFloatingHubView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var showTerminalPanel: Bool = false
-    @State private var isSubagentsCollapsed: Bool = false
+    @State private var isSubagentsCollapsed: Bool = true
+    @State private var userToggledSubagents: Bool = false
     @State private var isSideQuestionsCollapsed: Bool = false
     @State private var isTasksCollapsed: Bool = false
     @State private var isDeliverablesCollapsed: Bool = false
@@ -746,6 +747,7 @@ public struct ChatActivityFloatingHubView: View {
         self.onStopTask = onStopTask
         self.onSendTaskToBackground = onSendTaskToBackground
         self.onStopSubagent = onStopSubagent
+        self._isSubagentsCollapsed = State(initialValue: !subagents.contains(where: \.isRunning))
     }
 
     private var runningSubagents: [SubagentItem] {
@@ -871,9 +873,21 @@ public struct ChatActivityFloatingHubView: View {
             .onChange(of: cascadeId) { _, _ in
                 isExpanded = false
                 showTerminalPanel = false
+                userToggledSubagents = false
+                isSubagentsCollapsed = runningSubagents.isEmpty
                 expandedCommandIds.removeAll()
                 liveDiffStats = nil
                 lastDiffFetchedForKey = ""
+            }
+            .onChange(of: runningSubagents.isEmpty) { _, isEmpty in
+                if !userToggledSubagents {
+                    isSubagentsCollapsed = isEmpty
+                }
+            }
+            .onChange(of: isExpanded) { _, expanded in
+                if expanded && !userToggledSubagents {
+                    isSubagentsCollapsed = runningSubagents.isEmpty
+                }
             }
             .task(id: labelTranslationSignature) {
                 await translateLabelsIfNeeded()
@@ -1060,7 +1074,8 @@ public struct ChatActivityFloatingHubView: View {
                             collapsibleSectionHeader(
                                 title: String(localized: "子智能体"),
                                 count: orderedSubagents.count,
-                                isCollapsed: $isSubagentsCollapsed
+                                isCollapsed: $isSubagentsCollapsed,
+                                onToggle: { userToggledSubagents = true }
                             )
                             if !isSubagentsCollapsed {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -1465,8 +1480,9 @@ public struct ChatActivityFloatingHubView: View {
             .clipShape(Capsule())
     }
 
-    private func collapsibleSectionHeader(title: String, count: Int, isCollapsed: Binding<Bool>) -> some View {
+    private func collapsibleSectionHeader(title: String, count: Int, isCollapsed: Binding<Bool>, onToggle: (() -> Void)? = nil) -> some View {
         Button {
+            onToggle?()
             withAnimation(.easeInOut(duration: 0.18)) {
                 isCollapsed.wrappedValue.toggle()
             }

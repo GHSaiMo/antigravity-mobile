@@ -19,9 +19,9 @@ data class LinkSnapshot(
 )
 
 object LinkHealth {
-    /** Heartbeats arrive every 5s: 2 missed beats = unstable, 6 missed = disconnected. */
-    const val ATTENTION_AFTER_MS = 12_000L
-    const val DISCONNECTED_AFTER_MS = 30_000L
+    /** Heartbeats arrive every 15s (or 5s on older gateways): ~2 missed 15s beats = unstable, ~4 missed = disconnected. */
+    const val ATTENTION_AFTER_MS = 34_000L
+    const val DISCONNECTED_AFTER_MS = 65_000L
     /** How long a fresh (re)connect attempt shows as "reconnecting" before turning red. */
     const val CONNECTING_GRACE_MS = 10_000L
 

@@ -341,6 +341,7 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
     }
 
     public func stop() {
+        let wasActive = isPlaying || audioPlayer != nil || synthesizer != nil
         playTask?.cancel()
         playTask = nil
         audioPlayer?.stop()
@@ -349,6 +350,9 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
         synthesizer = nil
         isPlaying = false
         statusLabel = ""
+        if wasActive {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     private static func preferredTTSLanguageCode() -> String {

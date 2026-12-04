@@ -162,9 +162,18 @@ extension ChatView {
                 }
                 for task in effectiveTasks {
                     let sanitizedCmd = RunningTaskCommandSanitizer.extractDisplayCommand(task.commandLine)
+                    let localizedToolFallback: String? = {
+                        switch task.toolName?.lowercased() {
+                        case "run_command": return String(localized: "运行命令")
+                        case "browser": return String(localized: "浏览器任务")
+                        case "research": return String(localized: "代码检索")
+                        case "search_web": return String(localized: "网页搜索")
+                        default: return task.toolName
+                        }
+                    }()
                     let raw = (task.toolSummary?.isEmpty == false ? task.toolSummary : nil)
                         ?? sanitizedCmd
-                        ?? task.toolName
+                        ?? localizedToolFallback
                         ?? ""
                     let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !clean.isEmpty {
@@ -178,6 +187,13 @@ extension ChatView {
                 items: viewModel.queuedMessages,
                 hasActiveBackgroundWork: hasActiveBgWork,
                 blockingWorkNames: blockingNames,
+                inFlightClientIds: viewModel.inFlightQueueClientIds,
+                deliveredClientIds: viewModel.recentlyDeliveredQueueClientIds,
+                confirmingClientIds: viewModel.confirmingQueueClientIds,
+                queueMode: viewModel.queueDeliveryMode,
+                onToggleQueueMode: {
+                    viewModel.toggleQueueDeliveryMode()
+                },
                 onSendNow: { item in
                     if hasActiveBgWork {
                         queuedItemToSendNow = item
@@ -281,6 +297,11 @@ extension ChatView {
                 onSkip: { questionResponses in
                     Task {
                         await viewModel.skipInteraction(questionResponses: questionResponses)
+                    }
+                },
+                onIgnore: {
+                    Task {
+                        await viewModel.dismissCurrentAttention(kind: "interaction")
                     }
                 },
                 onToggleExpand: { isExpanded in

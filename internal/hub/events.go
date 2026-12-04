@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -219,7 +220,19 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	beatTick := time.NewTicker(hubEventsBeatInterval)
+	beatInterval := hubEventsBeatInterval
+	if rawBeat := strings.TrimSpace(r.URL.Query().Get("beatSec")); rawBeat != "" {
+		if sec, err := strconv.Atoi(rawBeat); err == nil {
+			if sec < 5 {
+				sec = 5
+			} else if sec > 30 {
+				sec = 30
+			}
+			beatInterval = time.Duration(sec) * time.Second
+		}
+	}
+
+	beatTick := time.NewTicker(beatInterval)
 	defer beatTick.Stop()
 	stateTick := time.NewTicker(hubEventsStateInterval)
 	defer stateTick.Stop()

@@ -80,7 +80,7 @@ public final class ConversationEventsClient {
     }
 
     /// Foreground check: reconnect right away when the heartbeat has gone stale instead of trusting an old green dot.
-    public func reconnectIfStale(maxAge: TimeInterval = 12) {
+    public func reconnectIfStale(maxAge: TimeInterval = 34) {
         guard isStarted else { return }
         if !isConnected {
             print("[EventsWS] Reconnecting because link is currently disconnected")
@@ -209,6 +209,8 @@ public final class ConversationEventsClient {
         var queryItems = [
             URLQueryItem(name: "lang", value: deviceLang),
             URLQueryItem(name: "delta", value: "1"),
+            URLQueryItem(name: "excludeArchived", value: "1"),
+            URLQueryItem(name: "beatSec", value: "15"),
         ]
         if lastRev > 0 {
             queryItems.append(URLQueryItem(name: "sinceRev", value: "\(lastRev)"))
@@ -326,7 +328,7 @@ public final class ConversationEventsClient {
         onChange?()
 
         while !Task.isCancelled, self.generation == gen, DemoGateway.isEnabled {
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
             guard !Task.isCancelled, self.generation == gen, DemoGateway.isEnabled else { break }
             lastBeatAt = Date()
             lastServerTS = Int64(Date().timeIntervalSince1970 * 1000)
@@ -396,7 +398,7 @@ public final class ConversationEventsClient {
         pingTimeoutTask = nil
         pingTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 20_000_000_000) // 20s
+                try? await Task.sleep(nanoseconds: 30_000_000_000) // 30s
                 guard let self, !Task.isCancelled, self.generation == gen, let task = self.currentTask else { break }
                 self.activePingSeq &+= 1
                 let pingSeq = self.activePingSeq

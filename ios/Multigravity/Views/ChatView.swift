@@ -14,6 +14,7 @@ public struct ChatView: View {
     /// 进入子代理等子页面再返回时，保持原滚动位置，不重新对齐到底部。
     @State var preserveScrollOnReturn = false
     @State var scrollHUD: ChatScrollHUDState
+    @State var stickyCollapseTracker = ChatStickyCollapseTracker()
     @State var currentViewportHeight: CGFloat = 0
     /// 锁定当前会话列表容器类型（VStack vs LazyVStack），避免流式跨过阈值瞬间整棵子树与 WKWebView 被销毁重建。
     @State var useLazyMessagesStack = false
@@ -33,6 +34,8 @@ public struct ChatView: View {
     @State var narrationPlayer = NarrationAudioPlayer()
     @State var showVoiceTroubleshootBubble = false
     @State var previewDraftGallery: ImageGalleryData? = nil
+    @State var previewVideoItem: DraftVideoPreviewItem? = nil
+    @State var settledMessageIds: Set<String>? = nil
     @State var showAttachmentSheet = false
     @State var showNavigatorSheet = false
     @State var isOverviewHubExpanded = false
@@ -347,6 +350,7 @@ public struct ChatView: View {
                     )
                 } else {
                     inputBar
+                        .layoutPriority(1)
                         .zIndex(20)
                 }
             }
@@ -735,6 +739,9 @@ public struct ChatView: View {
         guard !hasMountedScrollSession else { return }
         hasMountedScrollSession = true
         scrollHUD.prepareForFreshVisit(bookmark: entryBookmark, preferUnreadReplyStart: entryIsUnread)
+        if entryBookmark == nil && !entryIsUnread && !viewModel.messages.isEmpty {
+            scrollHUD.beginBottomEntrySettle(maxDuration: 0.45)
+        }
     }
 
     private func runInitialChatTask() async {
@@ -777,6 +784,11 @@ public struct ChatView: View {
         Task {
             await viewModel.refreshPermissionSettings()
             await viewModel.refreshProjectTrust()
+        }
+        // Connect WS stream BEFORE/IN PARALLEL with HTTP loadMessages so real-time `progress`
+        // frames drive the entry progress bar immediately and WS `init` paints as soon as ready.
+        if !viewModel.isDraftConversation {
+            viewModel.connectStream()
         }
         await viewModel.loadMessages()
         if !viewModel.isDraftConversation && !viewModel.messages.isEmpty {
@@ -897,6 +909,9 @@ public struct ChatView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .audioRecordingDidFinishFromLiveActivity)) { notif in
                 handleLiveActivityRecordingFinished(notif)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .draftFileUploadDidUpdate)) { notif in
+                viewModel.handleBackgroundUploadUpdate(notification: notif)
             }
             .onDisappear {
                 handleViewDisappear()
@@ -1301,6 +1316,8 @@ public struct ChatView: View {
         selectedSubagentDetail = nil
         selectedGitHubPRItem = nil
         previewDraftGallery = nil
+        previewVideoItem = nil
+        settledMessageIds = nil
         showCameraUnavailableAlert = false
         showCameraPermissionAlert = false
         showMicrophonePermissionAlert = false
@@ -1712,7 +1729,8 @@ public struct ChatView: View {
         let activeVM = viewModel
         let activeHUD = scrollHUD
         let voice = voiceCall
-        sessionStore.markUnmounted(sessionKey: sessionKey, viewModel: activeVM) {
+        let graceNs: UInt64 = activeVM.hasPendingOrInFlightSend ? 4_000_000_000 : 250_000_000
+        sessionStore.markUnmounted(sessionKey: sessionKey, viewModel: activeVM, graceNanoseconds: graceNs) {
             if !keepScrollOnSubpage {
                 activeHUD.resetForUnmount()
             }
@@ -2513,13 +2531,20 @@ private struct ChatToolbarPrincipalView: View {
                             NotificationCenter.default.post(name: .openConversationById, object: origin.parentCascadeId)
                         }
                     } label: {
+                        let parentLabel: String = {
+                            if let pTitle = origin.parentTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !pTitle.isEmpty {
+                                return String(localized: "主对话 · \(pTitle)")
+                            }
+                            return String(localized: "旁路快问 · 回主会话")
+                        }()
                         HStack(spacing: 3) {
-                            Image(systemName: "questionmark.bubble")
-                                .font(.system(size: 9.5, weight: .semibold))
-                            Text("旁路快问 · 回主会话")
+                            Image(systemName: "arrow.uturn.backward")
+                                .font(.system(size: 9, weight: .semibold))
+                            Text(parentLabel)
                                 .font(.system(size: 10, weight: .semibold))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.82)
+                                .truncationMode(.tail)
+                                .minimumScaleFactor(0.85)
                         }
                         .foregroundColor(.indigo)
                         .padding(.horizontal, 7)

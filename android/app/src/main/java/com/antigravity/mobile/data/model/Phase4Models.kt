@@ -408,6 +408,8 @@ data class ConversationOrderPrefs(
     val customFolderOrder: List<String> = emptyList(),
     val customConversationOrder: Map<String, List<String>> = emptyMap(),
     val pinnedConversationOrder: List<String> = emptyList(),
+    val expandedFolderIds: List<String> = emptyList(),
+    val collapsedFolderIds: List<String> = emptyList(),
     val updatedAtMs: Long = 0L
 )
 

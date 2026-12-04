@@ -57,12 +57,14 @@ struct AccordionRevealContainer<Content: View>: View {
 
     @State private var isMounted: Bool
     @State private var revealProgress: CGFloat
+    @State private var transitionGen: Int = 0
+    @State private var pendingRevealWork: DispatchWorkItem? = nil
     @State private var unmountTask: Task<Void, Never>? = nil
 
     init(
         isExpanded: Bool,
         topSpacing: CGFloat = 0,
-        animation: Animation = .spring(response: 0.28, dampingFraction: 1.0),
+        animation: Animation = .spring(response: 0.26, dampingFraction: 1.0),
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.isExpanded = isExpanded
@@ -81,12 +83,13 @@ struct AccordionRevealContainer<Content: View>: View {
                         .padding(.top, topSpacing)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .opacity(Double(min(max(revealProgress, 0), 1)))
+                .opacity(Double(min(max(revealProgress * 1.35, 0), 1)))
                 .clipped()
                 .allowsHitTesting(isExpanded)
             }
         }
         .onAppear {
+            guard transitionGen == 0 else { return }
             var tx = Transaction()
             tx.disablesAnimations = true
             withTransaction(tx) {
@@ -100,8 +103,13 @@ struct AccordionRevealContainer<Content: View>: View {
             }
         }
         .onChange(of: isExpanded) { _, expanded in
+            transitionGen &+= 1
+            let gen = transitionGen
+            pendingRevealWork?.cancel()
+            pendingRevealWork = nil
             unmountTask?.cancel()
             unmountTask = nil
+
             if expanded {
                 if !isMounted {
                     var tx = Transaction()
@@ -110,12 +118,14 @@ struct AccordionRevealContainer<Content: View>: View {
                         isMounted = true
                         revealProgress = 0
                     }
-                    DispatchQueue.main.async {
-                        guard isExpanded else { return }
+                    let work = DispatchWorkItem {
+                        guard gen == transitionGen else { return }
                         withAnimation(animation) {
                             revealProgress = 1
                         }
                     }
+                    pendingRevealWork = work
+                    DispatchQueue.main.async(execute: work)
                 } else {
                     withAnimation(animation) {
                         revealProgress = 1
@@ -126,8 +136,8 @@ struct AccordionRevealContainer<Content: View>: View {
                     revealProgress = 0
                 }
                 unmountTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 420_000_000)
-                    guard !Task.isCancelled, !isExpanded else { return }
+                    try? await Task.sleep(nanoseconds: 340_000_000)
+                    guard !Task.isCancelled, gen == transitionGen else { return }
                     var tx = Transaction()
                     tx.disablesAnimations = true
                     withTransaction(tx) {
@@ -137,6 +147,8 @@ struct AccordionRevealContainer<Content: View>: View {
             }
         }
         .onDisappear {
+            pendingRevealWork?.cancel()
+            pendingRevealWork = nil
             unmountTask?.cancel()
             unmountTask = nil
         }
@@ -157,7 +169,7 @@ public struct StepPlanDotSpinner: View {
     public var body: some View {
         let dotSize = max(3.0, (size / 4.0).rounded())
         let gap = max(2.0, (size / 7.5).rounded())
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             VStack(spacing: gap) {
                 HStack(spacing: gap) {
@@ -216,6 +228,84 @@ public struct StepPlanProgressRing: View {
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: size, height: size)
+    }
+}
+
+// MARK: - Answered Ask-Question Card (Desktop Antigravity Parity)
+
+public struct AnsweredQuestionCardView: View {
+    public let card: AnsweredQuestionItem
+
+    public init(card: AnsweredQuestionItem) {
+        self.card = card
+    }
+
+    private var headerTitle: String {
+        if card.items.count == 1 {
+            return String(localized: "1 个问题")
+        }
+        return String(localized: "\(card.items.count) 个问题")
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "questionmark.square")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text(headerTitle)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+
+            Divider()
+                .overlay(Color.primary.opacity(0.08))
+
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(card.items.enumerated()), id: \.offset) { idx, entry in
+                    if idx > 0 {
+                        Divider()
+                            .overlay(Color.primary.opacity(0.06))
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        if !entry.question.isEmpty {
+                            Text(entry.question)
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                        ForEach(Array(entry.answers.enumerated()), id: \.offset) { _, ans in
+                            Text(ans)
+                                .font(.system(size: 13, weight: .regular))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                        if !entry.writeIn.isEmpty {
+                            Text(entry.writeIn)
+                                .font(.system(size: 13, weight: .regular))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+        }
+        .background(Color(uiColor: .secondarySystemBackground).opacity(0.75))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.9)
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -516,7 +606,7 @@ struct PulsingOpacityModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         if isActive && !reduceMotion {
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 12.0)) { context in
                 let t = context.date.timeIntervalSinceReferenceDate
                 let phase = (t.truncatingRemainder(dividingBy: period) + period)
                     .truncatingRemainder(dividingBy: period) / period
@@ -545,6 +635,7 @@ public struct ActiveFocusToolRowView: View {
     public let toolDetails: [ToolDetailItem]?
     public let fallbackTools: [String]
     public let isExpandable: Bool
+    public let scrollAnchorID: String?
 
     @State private var isExpanded: Bool = false
 
@@ -556,7 +647,8 @@ public struct ActiveFocusToolRowView: View {
         thinkingBlocks: [ThinkingBlockItem]? = nil,
         toolDetails: [ToolDetailItem]? = nil,
         fallbackTools: [String] = [],
-        isExpandable: Bool = true
+        isExpandable: Bool = true,
+        scrollAnchorID: String? = nil
     ) {
         self.focusText = focusText
         self.startedAt = startedAt
@@ -566,6 +658,7 @@ public struct ActiveFocusToolRowView: View {
         self.toolDetails = toolDetails
         self.fallbackTools = fallbackTools
         self.isExpandable = isExpandable
+        self.scrollAnchorID = scrollAnchorID
     }
 
     private var hasTools: Bool {
@@ -588,9 +681,7 @@ public struct ActiveFocusToolRowView: View {
                 if hasDetails {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.spring(response: 0.28, dampingFraction: 1.0)) {
-                            isExpanded.toggle()
-                        }
+                        isExpanded.toggle()
                     } label: {
                         rowContent
                     }
@@ -608,12 +699,23 @@ public struct ActiveFocusToolRowView: View {
                     thinkingBlocks: thinkingBlocks,
                     toolDetails: toolDetails,
                     fallbackTools: fallbackTools,
-                    isParentExpanded: isExpanded && hasDetails
+                    isParentExpanded: isExpanded && hasDetails,
+                    scrollAnchorID: scrollAnchorID
                 )
             }
             .zIndex(1)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .chatStickyCollapsible(
+            id: "active-batch-\(scrollAnchorID ?? focusText)",
+            title: focusText,
+            scrollAnchorID: scrollAnchorID,
+            depth: 0,
+            isExpanded: isExpanded && hasDetails,
+            onCollapse: {
+                isExpanded = false
+            }
+        )
     }
 
     private var rowContent: some View {
@@ -639,6 +741,7 @@ public struct ActiveFocusToolRowView: View {
                     .font(.system(size: 10, weight: .medium))
                     .foregroundColor(.secondary.opacity(0.65))
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .animation(.snappy(duration: 0.22, extraBounce: 0), value: isExpanded)
             }
 
             Spacer(minLength: 0)

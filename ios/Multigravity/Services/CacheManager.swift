@@ -153,6 +153,7 @@ public final class CacheManager: @unchecked Sendable {
         pendingSessionWrites.removeAll()
         memLastViewDates.removeAll()
         memDrafts.removeAll()
+        knownNonEmptyDraftKeys = nil
         memDraftImages.removeAll()
         draftImagesExistingDirs = nil
         memLocalDraftSessions = nil
@@ -331,8 +332,10 @@ public final class CacheManager: @unchecked Sendable {
 
     private var memLastViewDates: [String: CachedDateEntry] = [:]
     private var memDrafts: [String: String] = [:]
+    private var knownNonEmptyDraftKeys: Set<String>? = nil
     private var memDraftImages: [String: [Data]] = [:]
     private var draftImagesExistingDirs: Set<String>? = nil
+    private var pendingSaveConversationsWorkItem: DispatchWorkItem? = nil
     private var memLocalDraftSessions: [String: LocalDraftSession]?
     private var memTouchDates: [String: CachedDateEntry] = [:]
     private var memDraftDates: [String: CachedDateEntry] = [:]
@@ -373,6 +376,25 @@ public final class CacheManager: @unchecked Sendable {
         }
         memPinnedConversations = set
         UserDefaults.standard.set(Array(set), forKey: defaultsKey("ag_pinned_conversations"))
+        lock.unlock()
+    }
+
+    /// Reconciles local pinned ID cache in a single lock/write per conversation list fetch.
+    public func reconcilePinnedConversations(from items: [ConversationItem]) {
+        lock.lock()
+        var set = getPinnedConversationIDs()
+        let original = set
+        for item in items where !item.isSideQuestion && !item.isDraft {
+            if item.isPinned {
+                set.insert(item.id)
+            } else {
+                set.remove(item.id)
+            }
+        }
+        if set != original {
+            memPinnedConversations = set
+            UserDefaults.standard.set(Array(set), forKey: defaultsKey("ag_pinned_conversations"))
+        }
         lock.unlock()
     }
 
@@ -786,27 +808,44 @@ public final class CacheManager: @unchecked Sendable {
     }
     
     public func saveConversations(_ items: [ConversationItem]) {
-        let clean = items.filter { !$0.isSubagent && !$0.isDraft && !isDeletedConversation(cascadeId: $0.id) }
+        // Persist active non-archived conversations only so large 2,000+ archives never bloat disk writes.
+        let snapshot = items.filter { !$0.isSubagent && !$0.isDraft && !$0.isArchived && !isDeletedConversation(cascadeId: $0.id) }
         lock.lock()
         let existingMap = Dictionary((memConversations ?? []).map { ($0.id, $0.title) }, uniquingKeysWith: { _, new in new })
-        let protected = clean.map { item -> ConversationItem in
+        let protected = snapshot.map { item -> ConversationItem in
             let t = item.title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
             if t.isEmpty || t == "未命名会话" {
                 if let existingT = existingMap[item.id], !existingT.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty && existingT != "未命名会话" {
                     return item.withTitle(existingT)
                 }
-                return healConversationTitleIfNeeded(item)
             }
             return item
         }
         memConversations = protected
-        lock.unlock()
-        
         let fileURL = cacheDir.appendingPathComponent("conversations.json")
-        ioQueue.async {
-            guard let data = try? Self.encoder.encode(protected) else { return }
+        pendingSaveConversationsWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let healed = protected.map { item -> ConversationItem in
+                let t = item.title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+                if t.isEmpty || t == "未命名会话" {
+                    return self.healConversationTitleIfNeeded(item)
+                }
+                return item
+            }
+            self.lock.lock()
+            if self.memConversations?.count == healed.count {
+                self.memConversations = healed
+            }
+            self.lock.unlock()
+            guard let data = try? Self.encoder.encode(healed) else { return }
             try? data.write(to: fileURL, options: .atomic)
         }
+        pendingSaveConversationsWorkItem = workItem
+        lock.unlock()
+
+        // Coalesce bursty delta/poll updates into a single background disk write (1.5s trailing edge).
+        ioQueue.asyncAfter(deadline: .now() + 1.5, execute: workItem)
     }
     
     public func loadConversations() -> [ConversationItem] {
@@ -1253,6 +1292,48 @@ public final class CacheManager: @unchecked Sendable {
         let isRecording = AudioRecorderManager.shared.isRecording && AudioRecorderManager.shared.currentCascadeId == key
         return hasText || hasImgs || hasFiles || isRecording
     }
+
+    /// O(|activeDrafts|) lookup of all conversation/draft keys that currently hold text, images, files,
+    /// or an active voice recording — avoids O(N) mutex scans across large conversation lists on Main Thread.
+    public func activeDraftKeys() -> Set<String> {
+        lock.lock()
+        if knownNonEmptyDraftKeys == nil {
+            let prefix = defaultsKey("ag_draft_")
+            let datePrefix = defaultsKey("ag_draft_date_")
+            var discovered = Set<String>()
+            for (k, v) in UserDefaults.standard.dictionaryRepresentation() {
+                guard k.hasPrefix(prefix), !k.hasPrefix(datePrefix) else { continue }
+                if let str = v as? String, !str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let rawKey = String(k.dropFirst(prefix.count))
+                    if !rawKey.isEmpty {
+                        discovered.insert(rawKey)
+                        memDrafts[rawKey] = str
+                    }
+                }
+            }
+            knownNonEmptyDraftKeys = discovered
+        }
+        var result = knownNonEmptyDraftKeys ?? []
+        for (k, imgs) in memDraftImages where !imgs.isEmpty {
+            result.insert(k)
+        }
+        let imgDirs = ensureDraftImagesDirIndexLoadedLocked()
+        for dirName in imgDirs {
+            result.insert(dirName)
+        }
+        lock.unlock()
+
+        for fileKey in DraftFileStore.shared.activeDraftKeys() {
+            result.insert(fileKey)
+        }
+        if AudioRecorderManager.shared.isRecording {
+            let recId = AudioRecorderManager.shared.currentCascadeId
+            if !recId.isEmpty {
+                result.insert(recId)
+            }
+        }
+        return result
+    }
     
     public func saveDraft(key: String, text: String) {
         guard !key.isEmpty else { return }
@@ -1265,6 +1346,7 @@ public final class CacheManager: @unchecked Sendable {
         lock.lock()
         let old = memDrafts[key]
         memDrafts[key] = text
+        knownNonEmptyDraftKeys?.insert(key)
         UserDefaults.standard.set(text, forKey: defaultsKey("ag_draft_\(key)"))
         let now = Date()
         memDraftDates[key] = .present(now)
@@ -1296,6 +1378,7 @@ public final class CacheManager: @unchecked Sendable {
         let dateK = defaultsKey("ag_draft_date_\(key)")
         let hadValue = (memDrafts[key] != nil) || (UserDefaults.standard.object(forKey: draftK) != nil)
         memDrafts.removeValue(forKey: key)
+        knownNonEmptyDraftKeys?.remove(key)
         UserDefaults.standard.removeObject(forKey: draftK)
         memDraftDates[key] = .missing
         UserDefaults.standard.removeObject(forKey: dateK)
@@ -1332,6 +1415,7 @@ public final class CacheManager: @unchecked Sendable {
             || hasDraftImages(for: key)
             || hadFiles
         memDrafts.removeValue(forKey: key)
+        knownNonEmptyDraftKeys?.remove(key)
         UserDefaults.standard.removeObject(forKey: draftK)
         memDraftDates[key] = .missing
         UserDefaults.standard.removeObject(forKey: dateK)

@@ -62,7 +62,8 @@ data class ConditionalConversationsResult(
     val etag: String? = null,
     val partialNodes: List<String> = emptyList(),
     val items: List<ConversationItem> = emptyList(),
-    val response: GetAllCascadeTrajectoriesResponse? = null
+    val response: GetAllCascadeTrajectoriesResponse? = null,
+    val archivedCount: Int? = null
 )
 
 class ApiClient(
@@ -533,12 +534,31 @@ class ApiClient(
         Result.failure(lastException ?: RuntimeException("所有候选地址配对均超时或失败".loc))
     }
 
+    sealed class ConversationsFetchResult {
+        data class NotModified(val etag: String?, val archivedCount: Int?) : ConversationsFetchResult()
+        data class Loaded(
+            val items: List<ConversationItem>,
+            val etag: String?,
+            val archivedCount: Int?
+        ) : ConversationsFetchResult()
+    }
+
+    data class ArchivedConversationsPage(
+        val items: List<ConversationItem>,
+        val total: Int,
+        val offset: Int,
+        val limit: Int,
+        val hasMore: Boolean,
+        val nextOffset: Int
+    )
+
     /**
-     * Conditional conversation-list fetch supporting ETag / 304 Not Modified and
-     * partial-node warnings (`X-Hub-Partial-Nodes` / `X-MGY-Partial-Nodes`).
+     * Conditional conversation-list fetch supporting ETag / 304 Not Modified,
+     * X-Exclude-Archived, and partial-node warnings (`X-Hub-Partial-Nodes` / `X-MGY-Partial-Nodes`).
      */
     suspend fun fetchConversationsConditional(
-        ifNoneMatch: String? = null
+        ifNoneMatch: String? = null,
+        excludeArchived: Boolean = true
     ): Result<ConditionalConversationsResult> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories"
@@ -546,6 +566,9 @@ class ApiClient(
         try {
             val reqBuilder = buildAuthorizedRequest(url)
                 .post("{}".toRequestBody(jsonMediaType))
+            if (excludeArchived) {
+                reqBuilder.header("X-Exclude-Archived", "1")
+            }
             val cleanIfNoneMatch = ifNoneMatch?.trim()?.takeIf { it.isNotEmpty() }
             if (cleanIfNoneMatch != null) {
                 reqBuilder.header("If-None-Match", cleanIfNoneMatch)
@@ -554,11 +577,13 @@ class ApiClient(
 
             client.newCall(req).await().use { response ->
                 val responseEtag = response.header("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+                val headerArchivedCount = response.header("X-Archived-Count")?.trim()?.toIntOrNull()
                 if (response.code == 304) {
                     return@withContext Result.success(
                         ConditionalConversationsResult(
                             notModified = true,
-                            etag = responseEtag ?: cleanIfNoneMatch
+                            etag = responseEtag ?: cleanIfNoneMatch,
+                            archivedCount = headerArchivedCount
                         )
                     )
                 }
@@ -605,13 +630,80 @@ class ApiClient(
                         .thenByDescending { it.id }
                 )
 
+                val resolvedArchivedCount = resp.archivedCount ?: headerArchivedCount
                 Result.success(
                     ConditionalConversationsResult(
                         notModified = false,
                         etag = responseEtag,
                         partialNodes = partialNodes,
                         items = list,
-                        response = resp
+                        response = resp,
+                        archivedCount = resolvedArchivedCount
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Fetch paginated archived conversations on demand via GET /gateway/conversations/archived.
+     */
+    suspend fun fetchArchivedConversations(
+        limit: Int = 50,
+        offset: Int = 0,
+        query: String = "",
+        sort: String = "activity"
+    ): Result<ArchivedConversationsPage> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        val clampedLimit = limit.coerceIn(1, 200)
+        val clampedOffset = offset.coerceAtLeast(0)
+        val qEncoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+        val sortParam = if (sort == "created") "created" else "activity"
+        val url = buildString {
+            append(baseUrl)
+            append("/gateway/conversations/archived?limit=")
+            append(clampedLimit)
+            append("&offset=")
+            append(clampedOffset)
+            append("&sort=")
+            append(sortParam)
+            if (qEncoded.isNotEmpty()) {
+                append("&q=")
+                append(qEncoded)
+            }
+        }
+        try {
+            val req = buildAuthorizedRequest(url).get().build()
+            client.newCall(req).await().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(RuntimeException(formatHttpError(response, "获取归档会话失败".loc)))
+                }
+                val bodyStr = response.body?.string() ?: "{}"
+                val pageResp = json.decodeFromString<ArchivedConversationsPageResponse>(bodyStr)
+                val summaries = pageResp.trajectorySummaries ?: emptyMap()
+                val ordered = pageResp.orderedIds ?: summaries.keys.toList()
+                val items = ordered.mapNotNull { id ->
+                    val summary = summaries[id] ?: return@mapNotNull null
+                    if (summary.isSubagent) return@mapNotNull null
+                    val item = ConversationItem.fromSummary(
+                        id = id,
+                        summary = summary,
+                        localViewTime = prefs.getLastViewTime(id),
+                        isPinned = summary.annotations?.pinned == true
+                    )
+                    if (item.isSubagent) return@mapNotNull null
+                    if (!item.isArchived) item.copy(isArchived = true) else item
+                }
+                Result.success(
+                    ArchivedConversationsPage(
+                        items = items,
+                        total = pageResp.total,
+                        offset = pageResp.offset,
+                        limit = pageResp.limit,
+                        hasMore = pageResp.hasMore,
+                        nextOffset = pageResp.nextOffset
                     )
                 )
             }
@@ -624,7 +716,7 @@ class ApiClient(
      * Fetch all conversations via ConnectRPC GetAllCascadeTrajectories
      */
     suspend fun fetchConversations(): Result<List<ConversationItem>> =
-        fetchConversationsConditional(ifNoneMatch = null).map { it.items }
+        fetchConversationsConditional(ifNoneMatch = null, excludeArchived = true).map { it.items }
 
     /**
      * Fetch Cockpit Quota status
@@ -1422,6 +1514,7 @@ class ApiClient(
         supersedesClientMessageId: String? = null,
         supersedesMessageId: String? = null,
         attachmentIds: List<String> = emptyList(),
+        mediaAttachmentIds: List<String> = emptyList(),
         /** 有序斜杠命令名列表（如 ["teamwork", "goal"]）。网关会补全权威定义；命令条目按序排在文本条目之前。 */
         slashCommands: List<String> = emptyList(),
         contextItems: List<ContextMentionItem> = emptyList(),
@@ -1474,6 +1567,11 @@ class ApiClient(
                     attachmentIds.forEach { id -> addJsonObject { put("id", id) } }
                 }
             }
+            if (mediaAttachmentIds.isNotEmpty()) {
+                putJsonArray("mediaAttachmentIds") {
+                    mediaAttachmentIds.forEach { id -> add(JsonPrimitive(id)) }
+                }
+            }
             if (contextItems.isNotEmpty()) {
                 put("contextItems", json.encodeToJsonElement(contextItems))
             }
@@ -1499,6 +1597,9 @@ class ApiClient(
             if (!model.isNullOrBlank()) {
                 reqBuilder.header("X-Antigravity-Model", model)
             }
+            if (deliveryStrategy == 2) {
+                reqBuilder.header("X-Mgy-Queue-Aware", "1")
+            }
 
             val req = reqBuilder.build()
 
@@ -1507,6 +1608,33 @@ class ApiClient(
                     Result.success(Unit)
                 } else {
                     Result.failure(RuntimeException(formatHttpError(response, "发送失败".loc)))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setQueueMode(cascadeId: String, mode: String): Result<String> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        val url = "$baseUrl/gateway/queue-mode"
+        val payload = buildJsonObject {
+            put("cascadeId", cascadeId)
+            put("mode", mode)
+        }
+        try {
+            val req = buildAuthorizedRequest(url)
+                .put(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).await().use { response ->
+                if (response.isSuccessful) {
+                    val bodyStr = response.body?.string().orEmpty()
+                    val parsedMode = runCatching {
+                        json.parseToJsonElement(bodyStr).jsonObject["mode"]?.jsonPrimitive?.contentOrNull
+                    }.getOrNull()
+                    Result.success(parsedMode?.takeIf { it.isNotBlank() } ?: mode)
+                } else {
+                    Result.failure(RuntimeException("HTTP ${response.code}"))
                 }
             }
         } catch (e: Exception) {

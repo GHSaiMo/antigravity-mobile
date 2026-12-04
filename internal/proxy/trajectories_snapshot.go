@@ -39,21 +39,33 @@ func parseSingleSummaryEntry(entry json.RawMessage) (uint64, subagentLive, bool)
 	sig := h.Sum64()
 
 	var s struct {
-		Status             string            `json:"status"`
-		StepCount          int               `json:"stepCount"`
-		WaitingSteps       []json.RawMessage `json:"waitingSteps"`
-		Summary            string            `json:"summary"`
-		TrajectoryMetadata struct {
+		Status               string            `json:"status"`
+		StepCount            int               `json:"stepCount"`
+		WaitingSteps         []json.RawMessage `json:"waitingSteps"`
+		Summary              string            `json:"summary"`
+		ParentConversationID string            `json:"parentConversationId"`
+		RootConversationID   string            `json:"rootConversationId"`
+		TrajectoryMetadata   struct {
 			ParentConversationID string `json:"parentConversationId"`
+			RootConversationID   string `json:"rootConversationId"`
 		} `json:"trajectoryMetadata"`
 	}
 	if json.Unmarshal(entry, &s) == nil {
+		parent := strings.TrimSpace(s.TrajectoryMetadata.ParentConversationID)
+		if parent == "" {
+			parent = strings.TrimSpace(s.ParentConversationID)
+		}
+		root := strings.TrimSpace(s.TrajectoryMetadata.RootConversationID)
+		if root == "" {
+			root = strings.TrimSpace(s.RootConversationID)
+		}
 		return sig, subagentLive{
 			Status:       s.Status,
 			StepCount:    s.StepCount,
 			WaitingSteps: len(s.WaitingSteps),
 			Title:        s.Summary,
-			Parent:       strings.TrimSpace(s.TrajectoryMetadata.ParentConversationID),
+			Parent:       parent,
+			Root:         root,
 		}, true
 	}
 	return sig, subagentLive{}, false
@@ -211,10 +223,11 @@ func (idx *allTrajectoriesParsed) computeListSignature() (uint64, bool) {
 }
 
 type allTrajectoriesFlight struct {
-	done   chan struct{}
-	body   []byte
-	parsed *allTrajectoriesParsed
-	err    error
+	done    chan struct{}
+	entries map[string]json.RawMessage
+	body    []byte
+	parsed  *allTrajectoriesParsed
+	err     error
 }
 
 // allTrajectoriesSnapshot caches the raw (already gunzipped) GetAllCascadeTrajectories
@@ -253,6 +266,41 @@ func (p *Proxy) fetchAllTrajectoriesRawMaxAge(ctx context.Context, port int, tok
 
 func (p *Proxy) fetchAllTrajectoriesMaxAge(ctx context.Context, port int, token string, maxAge time.Duration) ([]byte, *allTrajectoriesParsed, error) {
 	return p.fetchAllTrajectoriesMaxAgeOpts(ctx, port, token, maxAge, true)
+}
+
+// fetchAllTrajectoriesEntriesMaxAge returns a shallow copy of the raw per-cascade JSON map
+// without marshaling a multi-MB combined envelope, ideal for fast archived pagination/filtering.
+func (p *Proxy) fetchAllTrajectoriesEntriesMaxAge(ctx context.Context, port int, token string, maxAge time.Duration) (map[string]json.RawMessage, *allTrajectoriesParsed, error) {
+	if port == 0 {
+		return nil, nil, fmt.Errorf("antigravity upstream not connected")
+	}
+	s := &p.allTrajectories
+	s.mu.Lock()
+	if s.entries != nil && s.port == port && s.token == token && time.Since(s.fetchedAt) < maxAge {
+		cp := make(map[string]json.RawMessage, len(s.entries))
+		for k, v := range s.entries {
+			cp[k] = v
+		}
+		idx := s.parsed
+		s.mu.Unlock()
+		return cp, idx, nil
+	}
+	s.mu.Unlock()
+
+	_, idx, err := p.fetchAllTrajectoriesMaxAgeOpts(ctx, port, token, maxAge, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.entries != nil {
+		cp := make(map[string]json.RawMessage, len(s.entries))
+		for k, v := range s.entries {
+			cp[k] = v
+		}
+		return cp, s.parsed, nil
+	}
+	return nil, idx, nil
 }
 
 func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, token string, maxAge time.Duration, needBody bool) ([]byte, *allTrajectoriesParsed, error) {
@@ -302,9 +350,7 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 			if err == nil {
 				if entries != nil {
 					parsed = buildTrajectoriesIndexFromMap(entries)
-					if body == nil {
-						body = marshalTrajectorySummariesMap(entries, parsed.sortedIDs)
-					}
+					// Leave body nil when entries are available; callers passing needBody=true lazily marshal outside s.mu.
 				} else {
 					entries, parsed = parseAllTrajectoriesWithEntries(body)
 				}
@@ -314,30 +360,12 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 				if s.gen == gen {
 					s.port, s.token, s.entries, s.body, s.parsed, s.fetchedAt = port, token, entries, body, parsed, time.Now()
 				} else if (s.body != nil || s.entries != nil) && s.port == port && s.token == token {
-					if s.body == nil && s.entries != nil {
-						entriesCopy := make(map[string]json.RawMessage, len(s.entries))
-						for k, v := range s.entries {
-							entriesCopy[k] = v
-						}
-						var sorted []string
-						if s.parsed != nil {
-							sorted = s.parsed.sortedIDs
-						}
-						curGen := s.gen
-						parsed = s.parsed
-						s.mu.Unlock()
-						marshaled := marshalTrajectorySummariesMap(entriesCopy, sorted)
-						s.mu.Lock()
-						if s.gen == curGen && s.body == nil && s.entries != nil {
-							s.body = marshaled
-						}
-						body = marshaled
-					} else {
-						body, parsed = s.body, s.parsed
-					}
+					entries = s.entries
+					body = s.body
+					parsed = s.parsed
 				}
 			}
-			f.body, f.parsed, f.err = body, parsed, err
+			f.entries, f.body, f.parsed, f.err = entries, body, parsed, err
 			s.flight = nil
 			s.mu.Unlock()
 			close(f.done)
@@ -347,7 +375,35 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 
 	select {
 	case <-f.done:
-		return f.body, f.parsed, f.err
+		if f.err != nil {
+			return nil, nil, f.err
+		}
+		if needBody && f.body == nil && f.entries != nil {
+			s.mu.Lock()
+			if s.body != nil && s.port == port && s.token == token {
+				b, idx := s.body, s.parsed
+				s.mu.Unlock()
+				return b, idx, nil
+			}
+			entriesCopy := make(map[string]json.RawMessage, len(f.entries))
+			for k, v := range f.entries {
+				entriesCopy[k] = v
+			}
+			var sorted []string
+			if f.parsed != nil {
+				sorted = f.parsed.sortedIDs
+			}
+			genAtRead := s.gen
+			s.mu.Unlock()
+			marshaled := marshalTrajectorySummariesMap(entriesCopy, sorted)
+			s.mu.Lock()
+			if s.gen == genAtRead && s.body == nil && s.entries != nil {
+				s.body = marshaled
+			}
+			s.mu.Unlock()
+			return marshaled, f.parsed, nil
+		}
+		return f.body, f.parsed, nil
 	case <-ctx.Done():
 		return nil, nil, ctx.Err()
 	}
@@ -515,18 +571,34 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		raw = b
 	} else {
 		s := &p.allTrajectories
+		var entriesCopy map[string]json.RawMessage
+		var sorted []string
+		var genAtRead uint64
 		s.mu.Lock()
 		if (s.body != nil || s.entries != nil) && s.port == port && s.token == token && time.Since(s.fetchedAt) < 10*time.Second {
-			if s.body == nil && s.entries != nil {
-				var sorted []string
+			if s.body != nil {
+				raw = s.body
+			} else if s.entries != nil {
+				entriesCopy = make(map[string]json.RawMessage, len(s.entries))
+				for k, v := range s.entries {
+					entriesCopy[k] = v
+				}
 				if s.parsed != nil {
 					sorted = s.parsed.sortedIDs
 				}
-				s.body = marshalTrajectorySummariesMap(s.entries, sorted)
+				genAtRead = s.gen
 			}
-			raw = s.body
 		}
 		s.mu.Unlock()
+		if len(raw) == 0 && entriesCopy != nil {
+			marshaled := marshalTrajectorySummariesMap(entriesCopy, sorted)
+			s.mu.Lock()
+			if s.gen == genAtRead && s.body == nil && s.entries != nil {
+				s.body = marshaled
+			}
+			s.mu.Unlock()
+			raw = marshaled
+		}
 		if len(raw) == 0 {
 			return nil
 		}
@@ -539,8 +611,9 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		return nil
 	}
 
-	// Build parent map for running subagent propagation.
+	// Build parent map for running subagent propagation (including in-memory subagent links).
 	parentMap := make(map[string]string, len(env.TrajectorySummaries))
+	rootMap := make(map[string]string, len(env.TrajectorySummaries))
 	rawStatuses := make(map[string]string, len(env.TrajectorySummaries))
 	for id, s := range env.TrajectorySummaries {
 		if s == nil {
@@ -549,27 +622,42 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		if st, ok := s["status"].(string); ok {
 			rawStatuses[id] = st
 		}
-		if meta, ok := s["trajectoryMetadata"].(map[string]interface{}); ok && meta != nil {
-			if pid, ok := meta["parentConversationId"].(string); ok && strings.TrimSpace(pid) != "" {
-				parentMap[id] = strings.TrimSpace(pid)
+		if pid := extractSummaryParentID(s); pid != "" {
+			parentMap[id] = pid
+		}
+		if rid := extractSummaryRootID(s); rid != "" {
+			rootMap[id] = rid
+		}
+	}
+	for pid, children := range snapshotSubagentLinks() {
+		for _, cid := range children {
+			if parentMap[cid] == "" {
+				parentMap[cid] = pid
 			}
 		}
 	}
 	resolveAncestor := func(id string) string {
 		cur := id
-		for depth := 0; depth < 8; depth++ {
+		visited := map[string]bool{id: true}
+		for depth := 0; depth < 16; depth++ {
 			pid := parentMap[cur]
-			if pid == "" {
-				return ""
+			if pid == "" || visited[pid] {
+				break
 			}
+			visited[pid] = true
 			ps := env.TrajectorySummaries[pid]
 			if ps == nil {
-				return ""
+				break
 			}
 			if !isSubagentTrajectoryMap(ps, pid) {
 				return pid
 			}
 			cur = pid
+		}
+		if rid := rootMap[id]; rid != "" && rid != id {
+			if ps := env.TrajectorySummaries[rid]; ps != nil && !isSubagentTrajectoryMap(ps, rid) {
+				return rid
+			}
 		}
 		return ""
 	}
@@ -579,7 +667,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		if s == nil || IsDeletedCascade(id) {
 			continue
 		}
-		if isSubagentTrajectoryMap(s, id) {
+		if isSubagentTrajectoryMap(s, id) || parentMap[id] != "" {
 			if rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" {
 				if anc := resolveAncestor(id); anc != "" {
 					runningSubagentParents[anc] = true
@@ -664,7 +752,8 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		modStr, _ := s["lastModifiedTime"].(string)
 		if entry, ok := defaultSummaryEnrichment.GetFresh(id, stepCount, modStr, status); ok {
 			proceedDismissed := entry.CanProceed && IsProceedDismissed(entry.CascadeID, entry.StepCount)
-			if entry.HasPendingInteract || (entry.CanProceed && !proceedDismissed) {
+			interactionDismissed := entry.HasPendingInteract && IsInteractionDismissed(entry.CascadeID, entry.StepCount)
+			if (entry.HasPendingInteract && !interactionDismissed) || (entry.CanProceed && !proceedDismissed) {
 				needsInput = true
 			}
 			if entry.HasRunningTasks || entry.HasRunningSubagents {
@@ -672,7 +761,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			}
 		} else if sn, ok := cachedByID[id]; ok && isTrajectorySnapshotFreshForSummary(s, status, sn.fetchedAt, sn.data) {
 			details := p.ParseTrajectoryDetailsCached(sn.data)
-			if details.PendingInteraction != nil || details.CanProceed {
+			if (details.PendingInteraction != nil && !details.InteractionDismissed) || (details.CanProceed && !details.ProceedDismissed) {
 				needsInput = true
 			}
 			if HasActiveNonDaemonTasks(details.RunningTasks) || details.HasRunningSubagents {

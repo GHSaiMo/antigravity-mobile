@@ -97,9 +97,9 @@ public final class ConversationListViewModel {
             case .needsAction:
                 return String(localized: "待处理")
             case .completed:
-                return String(localized: "已完成")
+                return String(localized: "完成")
             case .draft:
-                return String(localized: "草稿")
+                return String(localized: "其他")
             }
         }
 
@@ -110,11 +110,11 @@ public final class ConversationListViewModel {
             case .running:
                 return item.isWorking
             case .needsAction:
-                return item.status.needsAction || item.status.isError
+                return !item.isWorking && !item.status.isError && (item.status.needsAction || item.isUnread)
             case .draft:
-                return item.isDraft || hasLocalDraft
+                return item.status.isError || item.isDraft || hasLocalDraft || item.attentionDismissed
             case .completed:
-                return !item.isDraft && !hasLocalDraft && !item.isWorking && !item.status.needsAction && !item.status.isError
+                return !item.isDraft && !hasLocalDraft && !item.isWorking && !item.status.needsAction && !item.isUnread && !item.status.isError && !item.attentionDismissed
             }
         }
     }
@@ -127,6 +127,9 @@ public final class ConversationListViewModel {
             if searchQuery != oldValue {
                 searchCollapsedBranchParentIDs.removeAll()
                 searchCollapsedFolderIDs.removeAll()
+                if selectedWorkspaceFilter == .archived && serverArchivedCount != nil {
+                    scheduleArchivedSearchReload()
+                }
             }
         }
     }
@@ -136,10 +139,14 @@ public final class ConversationListViewModel {
     public var searchCollapsedBranchParentIDs: Set<String> = []
     /// 子旁路存在待审批（Action）自动展开后，用户显式手动折叠的父会话 ID 集合。
     public var manuallyCollapsedActionBranchParentIDs: Set<String> = []
-    /// 已手动折叠的工作区文件夹 ID 集合（按网关隔离持久化）。
+    /// 已手动展开的工作区文件夹 ID 集合（与网关漫游同步；默认非置顶文件夹收起）。
+    public var expandedFolderIDs: Set<String> = []
+    /// 已手动折叠的工作区文件夹 ID 集合（含显式折叠的置顶文件夹，与网关漫游同步）。
     public var collapsedFolderIDs: Set<String> = []
     /// 搜索状态下用户临时手动折叠的工作区文件夹 ID 集合（搜索词变化时自动清空）。
     public var searchCollapsedFolderIDs: Set<String> = []
+    /// 文件夹拖拽排序期间的纯本地临时全折叠态（绝不写入持久化或网关漫游状态，拖拽结束/取消后立即还原）。
+    public var isFolderReorderCollapseActive: Bool = false
     /// 已置顶在首页顶部的工作区文件夹 ID 集合（按网关隔离持久化）。
     public var pinnedFolderIDs: Set<String> = []
     /// 用户自定义调整过的工作区文件夹顺序（按网关隔离持久化）。
@@ -154,17 +161,54 @@ public final class ConversationListViewModel {
         didSet {
             if selectedWorkspaceFilter != .archived {
                 cancelArchiveAutoExit()
+            } else if oldValue != .archived && serverArchivedCount != nil {
+                Task { @MainActor [weak self] in
+                    await self?.loadArchivedConversationsPage(reset: true)
+                }
             }
         }
     }
+    /// Server-reported archived conversation count when the gateway honors `X-Exclude-Archived: 1`.
+    public var serverArchivedCount: Int? = nil
+    /// On-demand paginated archived conversations loaded from `GET /gateway/conversations/archived`.
+    public var archivedPageItems: [ConversationItem] = []
+    public var archivedTotalCount: Int = 0
+    public var archivedHasMore: Bool = false
+    public var isLoadingArchivedPage: Bool = false
+    public var archivedErrorMessage: String? = nil
+    @ObservationIgnored private var archivedNextOffset: Int = 0
+    @ObservationIgnored private var archivedLoadedQuery: String = ""
+    @ObservationIgnored private var archivedLoadedSort: AppSettings.ConversationListOrder = .recentActivity
+    @ObservationIgnored private var archivedFetchTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var archivedSearchDebounceTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var lastAuxPrefsSyncAt: Date = .distantPast
+    private static let backgroundAuxSyncMinInterval: TimeInterval = 300.0
     /// True during the brief window after unarchiving the last archived item while its row
     /// finishes sliding out before exiting the `.archived` filter, preventing the empty-state flash.
     public var isAutoExitingArchive: Bool = false
     public var isLoading: Bool = false
+    /// True while fetching live list updates on top of already-rendered cached conversations.
+    public var isSyncingLive: Bool = false
+    /// True after user tapped Refresh on a cached/warning state until request finishes.
+    public var isRetryingSync: Bool = false
+    /// Briefly true (~1.1s) after a visible syncing/cached indicator completes cleanly (green "已同步" pill).
+    public var showJustSyncedPill: Bool = false
+    @ObservationIgnored private var justSyncedDismissTask: Task<Void, Never>? = nil
     public var errorMessage: String? = nil
-    /// Non-blocking warning shown when a refresh fails or Hub reports partial node timeouts
+    /// Non-blocking calm notice shown when a refresh could not complete or Hub reports slow nodes
     /// while cached conversations are already on screen.
     public var syncWarningMessage: String? = nil
+
+    private func triggerJustSyncedPillIfNeeded(wasVisible: Bool) {
+        guard wasVisible, !conversations.isEmpty else { return }
+        justSyncedDismissTask?.cancel()
+        showJustSyncedPill = true
+        justSyncedDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 550_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.showJustSyncedPill = false
+        }
+    }
     @ObservationIgnored private var conversationsListETag: String? = nil
     
     public var quotaResponse: CockpitQuotaResponse? = nil
@@ -341,7 +385,7 @@ public final class ConversationListViewModel {
     }
     
     /// 列表里实际可见的活跃会话（不含子代理、已归档与已删除/删除中的），不受搜索框与项目筛选影响。
-    private var visibleConversations: [ConversationItem] {
+    public var visibleConversations: [ConversationItem] {
         conversations.filter { item in
             !item.isSubagent &&
             !item.isArchived &&
@@ -351,9 +395,15 @@ public final class ConversationListViewModel {
         }
     }
 
-    /// 已归档的会话列表（独立收纳，避免无限历史模式下淹没主列表）。
+    /// 已归档的会话列表（当网关支持分页归档时按需分页加载；旧版网关或 Demo 模式兼容回落本地过滤）。
     public var archivedConversations: [ConversationItem] {
-        conversations.filter { item in
+        let source: [ConversationItem]
+        if serverArchivedCount != nil {
+            source = archivedPageItems
+        } else {
+            source = conversations.filter { $0.isArchived }
+        }
+        return source.filter { item in
             !item.isSubagent &&
             item.isArchived &&
             !pendingDeleteCascadeIDs.contains(item.id) &&
@@ -363,7 +413,101 @@ public final class ConversationListViewModel {
     }
 
     public var archivedCount: Int {
-        archivedConversations.count
+        if let serverCount = serverArchivedCount {
+            return max(0, serverCount)
+        }
+        return archivedConversations.count
+    }
+
+    @MainActor
+    private func scheduleArchivedSearchReload() {
+        archivedSearchDebounceTask?.cancel()
+        archivedSearchDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard let self, !Task.isCancelled else { return }
+            guard self.selectedWorkspaceFilter == .archived, self.serverArchivedCount != nil else { return }
+            await self.loadArchivedConversationsPage(reset: true)
+        }
+    }
+
+    @MainActor
+    public func loadArchivedConversationsPage(reset: Bool = false) async {
+        guard settings.isPaired, !settings.isDemoMode, let url = settings.serverURL else { return }
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sortOrder = settings.conversationListOrder
+        let shouldReset = reset || query != archivedLoadedQuery || sortOrder != archivedLoadedSort
+        if !shouldReset {
+            guard !isLoadingArchivedPage, archivedHasMore else { return }
+        }
+        archivedFetchTask?.cancel()
+        let startEpoch = GatewayRuntimeState.shared.epoch
+        let offset = shouldReset ? 0 : archivedNextOffset
+        isLoadingArchivedPage = true
+        archivedErrorMessage = nil
+        if shouldReset {
+            archivedLoadedQuery = query
+            archivedLoadedSort = sortOrder
+            archivedNextOffset = 0
+        }
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let page = try await self.apiClient.fetchArchivedConversations(
+                    limit: 50,
+                    offset: offset,
+                    query: query,
+                    sortOrder: sortOrder,
+                    baseURL: url
+                )
+                guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                let filteredNew = self.applyArchiveOverrides(page.items, fetchedAt: Date()).filter { item in
+                    !item.isSubagent &&
+                    item.isArchived &&
+                    !self.pendingDeleteCascadeIDs.contains(item.id) &&
+                    self.recentlyDeletedIDs[item.id] == nil &&
+                    !self.cacheManager.isDeletedConversation(cascadeId: item.id)
+                }
+                if shouldReset {
+                    self.archivedPageItems = filteredNew
+                } else {
+                    var seen = Set(self.archivedPageItems.map(\.id))
+                    var merged = self.archivedPageItems
+                    for item in filteredNew where seen.insert(item.id).inserted {
+                        merged.append(item)
+                    }
+                    self.archivedPageItems = merged
+                }
+                self.archivedTotalCount = page.total
+                self.archivedHasMore = page.hasMore
+                self.archivedNextOffset = page.nextOffset
+                if query.isEmpty {
+                    self.serverArchivedCount = page.total
+                }
+                self.isLoadingArchivedPage = false
+            } catch {
+                guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                self.archivedErrorMessage = error.localizedDescription
+                self.isLoadingArchivedPage = false
+            }
+        }
+        archivedFetchTask = task
+        await task.value
+    }
+
+    @MainActor
+    public func loadMoreArchivedIfNeeded(currentItemID: String) {
+        guard selectedWorkspaceFilter == .archived,
+              serverArchivedCount != nil,
+              archivedHasMore,
+              !isLoadingArchivedPage else { return }
+        let items = archivedConversations
+        guard let idx = items.firstIndex(where: { $0.id == currentItemID }) else { return }
+        if idx >= max(0, items.count - 8) {
+            Task { @MainActor [weak self] in
+                await self?.loadArchivedConversationsPage(reset: false)
+            }
+        }
     }
 
     public var totalVisibleCount: Int {
@@ -436,10 +580,10 @@ public final class ConversationListViewModel {
                 return a.filter.displayName.localizedCaseInsensitiveCompare(b.filter.displayName) == .orderedAscending
             }
         result.append(contentsOf: sortedProjects)
-        let archived = archivedConversations
-        if !archived.isEmpty {
-            let latestArchived = archived.map(orderingDate).max() ?? .distantPast
-            result.append(WorkspaceFilterOption(filter: .archived, count: archived.count, latestModified: latestArchived))
+        let archCount = archivedCount
+        if archCount > 0 {
+            let latestArchived = archivedConversations.map(orderingDate).max() ?? .distantPast
+            result.append(WorkspaceFilterOption(filter: .archived, count: archCount, latestModified: latestArchived))
         }
         return result
     }
@@ -598,6 +742,10 @@ public final class ConversationListViewModel {
         "antigravity.collapsed_workspace_folders." + profileStorageSuffix
     }
 
+    private var expandedFoldersStorageKey: String {
+        "antigravity.expanded_workspace_folders." + profileStorageSuffix
+    }
+
     private var pinnedFoldersStorageKey: String {
         "antigravity.pinned_workspace_folders." + profileStorageSuffix
     }
@@ -644,6 +792,7 @@ public final class ConversationListViewModel {
         let orderKey = manualOrderStorageKey
         cachedManualOrder = defaults.dictionary(forKey: orderKey) as? [String: [String]] ?? [:]
         cachedManualOrderKey = orderKey
+        expandedFolderIDs = Set(defaults.stringArray(forKey: expandedFoldersStorageKey) ?? [])
         collapsedFolderIDs = Set(defaults.stringArray(forKey: collapsedFoldersStorageKey) ?? [])
         pinnedFolderIDs = Set(defaults.stringArray(forKey: pinnedFoldersStorageKey) ?? [])
         customFolderOrder = defaults.stringArray(forKey: customFolderOrderStorageKey) ?? []
@@ -658,8 +807,12 @@ public final class ConversationListViewModel {
         UserDefaults.standard.set(Array(expandedOverflowFolderIDs).sorted(), forKey: expandedOverflowFoldersStorageKey)
     }
 
-    private func saveCollapsedFolders() {
+    private func saveCollapsedFolders(syncRemote: Bool = true) {
+        UserDefaults.standard.set(Array(expandedFolderIDs).sorted(), forKey: expandedFoldersStorageKey)
         UserDefaults.standard.set(Array(collapsedFolderIDs).sorted(), forKey: collapsedFoldersStorageKey)
+        if syncRemote {
+            schedulePushConversationOrderPrefsToGateway()
+        }
     }
 
     private func orderedPinnedFolderIDs() -> [String] {
@@ -709,6 +862,8 @@ public final class ConversationListViewModel {
         pendingOrderSyncTask?.cancel()
         let modeStr = settings.conversationListOrder == .creationTime ? "creation" : "activity"
         let pinned = orderedPinnedFolderIDs()
+        let expanded = Array(expandedFolderIDs).sorted()
+        let collapsed = Array(collapsedFolderIDs).sorted()
         let folders = customFolderOrder
         let pinnedConvos = pinnedConversationOrder
         let anchored = folderOrderAnchored
@@ -722,6 +877,8 @@ public final class ConversationListViewModel {
                 orderMode: modeStr,
                 folderOrderAnchored: anchored,
                 pinnedFolderIds: pinned,
+                expandedFolderIds: expanded,
+                collapsedFolderIds: collapsed,
                 customFolderOrder: folders,
                 customConversationOrder: convoRanks,
                 pinnedConversationOrder: pinnedConvos,
@@ -780,6 +937,16 @@ public final class ConversationListViewModel {
             pinnedFolderIDs = remotePinned
             savePinnedFolders(syncRemote: false)
             anyChanged = true
+        }
+        if remote.expandedFolderIds != nil || remote.collapsedFolderIds != nil {
+            let remoteExpanded = Set(remote.expandedFolderIds ?? [])
+            let remoteCollapsed = Set(remote.collapsedFolderIds ?? [])
+            if expandedFolderIDs != remoteExpanded || collapsedFolderIDs != remoteCollapsed {
+                expandedFolderIDs = remoteExpanded
+                collapsedFolderIDs = remoteCollapsed
+                saveCollapsedFolders(syncRemote: false)
+                anyChanged = true
+            }
         }
         let remoteFolders = remote.customFolderOrder ?? []
         let remoteAnchored = remote.folderOrderAnchored ?? false
@@ -852,7 +1019,7 @@ public final class ConversationListViewModel {
     }
 
     @discardableResult
-    func moveConversation(_ sourceID: String, relativeTo target: ConversationItem, after: Bool, gatewayEpoch: UInt64) -> Bool {
+    func moveConversation(_ sourceID: String, relativeTo target: ConversationItem, after: Bool, gatewayEpoch: UInt64, animated: Bool = true) -> Bool {
         guard canDragReorderConversations, GatewayRuntimeState.shared.epoch == gatewayEpoch, sourceID != target.id else { return false }
         let original = reorderablePeers(of: target).map(\.id)
         guard let from = original.firstIndex(of: sourceID), let anchor = original.firstIndex(of: target.id) else { return false }
@@ -872,8 +1039,10 @@ public final class ConversationListViewModel {
         }
         if settings.conversationListOrder != .creationTime {
             settings.conversationListOrder = .creationTime
-        } else {
+        } else if animated {
             withAnimation(.snappy) { refreshConversationOrder() }
+        } else {
+            refreshConversationOrder()
         }
         schedulePushConversationOrderPrefsToGateway()
         return true
@@ -1025,8 +1194,8 @@ public final class ConversationListViewModel {
     }
 
     public func isBranchGroupExpanded(parentId: String, hasAction: Bool) -> Bool {
-        let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if isSearching {
+        let isSearchingOrFiltered = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedStatusFilter != .all
+        if isSearchingOrFiltered {
             return !searchCollapsedBranchParentIDs.contains(parentId)
         }
         if hasAction {
@@ -1036,7 +1205,7 @@ public final class ConversationListViewModel {
     }
 
     public func toggleBranchGroup(parentId: String, hasAction: Bool) {
-        let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedStatusFilter != .all
         if isSearching {
             if searchCollapsedBranchParentIDs.contains(parentId) {
                 searchCollapsedBranchParentIDs.remove(parentId)
@@ -1096,23 +1265,40 @@ public final class ConversationListViewModel {
     }
 
     public func isFolderCollapsed(_ folderID: String) -> Bool {
+        if isFolderReorderCollapseActive {
+            return true
+        }
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if isSearching {
             return searchCollapsedFolderIDs.contains(folderID)
         }
-        return collapsedFolderIDs.contains(folderID)
+        if collapsedFolderIDs.contains(folderID) {
+            return true
+        }
+        if expandedFolderIDs.contains(folderID) {
+            return false
+        }
+        if pinnedFolderIDs.contains(folderID) {
+            return false
+        }
+        // Default all non-pinned folders collapsed until explicitly expanded (roamed across devices).
+        return true
     }
 
     public func expandFolderIfCollapsed(_ folderID: String) {
+        guard !isFolderReorderCollapseActive else { return }
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if isSearching {
             searchCollapsedFolderIDs.remove(folderID)
-        } else if collapsedFolderIDs.remove(folderID) != nil {
+        } else if isFolderCollapsed(folderID) {
+            collapsedFolderIDs.remove(folderID)
+            expandedFolderIDs.insert(folderID)
             saveCollapsedFolders()
         }
     }
 
     public func toggleFolderCollapse(_ folderID: String) {
+        guard !isFolderReorderCollapseActive else { return }
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if isSearching {
             if searchCollapsedFolderIDs.contains(folderID) {
@@ -1122,10 +1308,14 @@ public final class ConversationListViewModel {
             }
             return
         }
-        if collapsedFolderIDs.contains(folderID) {
+        if isFolderCollapsed(folderID) {
             collapsedFolderIDs.remove(folderID)
+            expandedFolderIDs.insert(folderID)
         } else {
+            expandedFolderIDs.remove(folderID)
             collapsedFolderIDs.insert(folderID)
+            expandedOverflowFolderIDs.remove(overflowFolderKey(folderID))
+            saveExpandedOverflowFolders()
         }
         saveCollapsedFolders()
     }
@@ -1136,6 +1326,7 @@ public final class ConversationListViewModel {
     }
 
     public func toggleAllFoldersCollapse(in sections: [WorkspaceSection]) {
+        guard !isFolderReorderCollapseActive else { return }
         guard !sections.isEmpty else { return }
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let allCollapsed = areAllFoldersCollapsed(in: sections)
@@ -1150,8 +1341,14 @@ public final class ConversationListViewModel {
         }
         if allCollapsed {
             collapsedFolderIDs.subtract(ids)
+            expandedFolderIDs.formUnion(ids)
         } else {
-            collapsedFolderIDs.formUnion(ids)
+            expandedFolderIDs.subtract(ids)
+            collapsedFolderIDs.formUnion(ids.union(pinnedFolderIDs))
+            for id in ids {
+                expandedOverflowFolderIDs.remove(overflowFolderKey(id))
+            }
+            saveExpandedOverflowFolders()
         }
         saveCollapsedFolders()
     }
@@ -1510,14 +1707,13 @@ public final class ConversationListViewModel {
             }
             if item.isWorking {
                 counts.running += 1
-            }
-            if item.status.needsAction || item.status.isError {
+            } else if !item.status.isError && (item.status.needsAction || item.isUnread) {
                 counts.needsAction += 1
             }
-            if hasLocalDraft {
+            if item.status.isError || hasLocalDraft || item.attentionDismissed {
                 counts.draft += 1
             }
-            if !hasLocalDraft && !item.isWorking && !item.status.needsAction && !item.status.isError {
+            if !hasLocalDraft && !item.isWorking && !item.status.needsAction && !item.isUnread && !item.status.isError && !item.attentionDismissed {
                 counts.completed += 1
             }
         }
@@ -1527,24 +1723,59 @@ public final class ConversationListViewModel {
     public var filteredConversations: [ConversationItem] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let baseScoped = workspaceFilteredConversations
+        let baseById = Dictionary(baseScoped.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let allById = Dictionary(conversations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+
+        func includeParentAncestors(for matched: [ConversationItem], pool: [ConversationItem], poolById: [String: ConversationItem]) -> [ConversationItem] {
+            var includedIds = Set(matched.map(\.id))
+            var extraAncestors: [ConversationItem] = []
+            for item in matched where item.isSideQuestion {
+                var parentId = item.branchParentId?.trimmingCharacters(in: .whitespacesAndNewlines)
+                var visited: Set<String> = [item.id]
+                while let pid = parentId, !pid.isEmpty, visited.insert(pid).inserted {
+                    if let parent = poolById[pid] {
+                        includedIds.insert(parent.id)
+                        parentId = parent.isSideQuestion ? parent.branchParentId?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+                    } else if let globalParent = allById[pid], !globalParent.isArchived {
+                        if includedIds.insert(globalParent.id).inserted {
+                            extraAncestors.append(globalParent)
+                        }
+                        parentId = globalParent.isSideQuestion ? globalParent.branchParentId?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+                    } else {
+                        break
+                    }
+                }
+            }
+            let ordered = pool.filter { includedIds.contains($0.id) }
+            return extraAncestors.isEmpty ? ordered : (ordered + extraAncestors)
+        }
+
         let statusScoped: [ConversationItem]
         if selectedStatusFilter == .all {
             statusScoped = baseScoped
         } else {
             let filter = selectedStatusFilter
-            statusScoped = baseScoped.filter { item in
-                let hasLocalDraft = item.isDraft || cacheManager.hasDraft(for: item.id)
+            let draftKeys = cacheManager.activeDraftKeys()
+            let directMatched = baseScoped.filter { item in
+                let hasLocalDraft = item.isDraft || draftKeys.contains(item.id)
                 return filter.matches(item, hasLocalDraft: hasLocalDraft)
             }
+            statusScoped = includeParentAncestors(for: directMatched, pool: baseScoped, poolById: baseById)
         }
         if q.isEmpty { return Self.arrangeBranchTree(statusScoped) }
+        // Server-side paginated archive search already matched title/summary/workspace/id on the gateway.
+        if selectedWorkspaceFilter == .archived && serverArchivedCount != nil && archivedLoadedQuery.lowercased() == q {
+            return Self.arrangeBranchTree(statusScoped)
+        }
+        let statusById = Dictionary(statusScoped.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let matched = statusScoped.filter {
             $0.title.lowercased().contains(q) ||
             $0.workspaceName.lowercased().contains(q) ||
             ($0.branchParentTitle?.lowercased().contains(q) ?? false) ||
             $0.id.lowercased().contains(q)
         }
-        return Self.arrangeBranchTree(matched)
+        let withParents = includeParentAncestors(for: matched, pool: statusScoped, poolById: statusById)
+        return Self.arrangeBranchTree(withParents)
     }
     
     public func reloadFromCache() {
@@ -1725,6 +1956,9 @@ public final class ConversationListViewModel {
 
     @MainActor
     private func applySummariesDelta(_ delta: SummariesDeltaEvent) {
+        if let archivedCount = delta.archivedCount {
+            self.serverArchivedCount = archivedCount
+        }
         guard !conversations.isEmpty else {
             Task { await fetchConversations(isBackgroundPoll: true) }
             return
@@ -1771,6 +2005,10 @@ public final class ConversationListViewModel {
         }
         guard mutated else { return }
         conversationsListETag = nil
+        syncWarningMessage = nil
+        errorMessage = nil
+        isSyncingLive = false
+        isRetryingSync = false
         let drafts = cacheManager.loadLocalDraftConversations()
         let draftIDs = Set(drafts.map(\.id))
         let nonDraft = applyPinOverrides(
@@ -1797,6 +2035,19 @@ public final class ConversationListViewModel {
 
         conversations = []
         conversationsListETag = nil
+        serverArchivedCount = nil
+        archivedPageItems = []
+        archivedTotalCount = 0
+        archivedHasMore = false
+        archivedNextOffset = 0
+        archivedLoadedQuery = ""
+        isLoadingArchivedPage = false
+        archivedErrorMessage = nil
+        archivedFetchTask?.cancel()
+        archivedFetchTask = nil
+        archivedSearchDebounceTask?.cancel()
+        archivedSearchDebounceTask = nil
+        lastAuxPrefsSyncAt = .distantPast
         syncWarningMessage = nil
         searchQuery = ""
         contentHits = []
@@ -1844,6 +2095,34 @@ public final class ConversationListViewModel {
     }
     
     @MainActor
+    public func dismissAttention(for item: ConversationItem, kind: String? = nil, restore: Bool = false) async {
+        guard settings.isPaired, let url = settings.serverURL else { return }
+        let resolvedKind = kind ?? (item.status.isError ? "error" : "all")
+        let ok = await apiClient.dismissAttention(
+            cascadeId: item.id,
+            kind: resolvedKind,
+            totalSteps: item.stepCount,
+            restore: restore,
+            baseURL: url
+        )
+        if ok {
+            conversationsListETag = nil
+            await fetchConversations(isBackgroundPoll: true)
+        }
+    }
+
+    @MainActor
+    public func retrySync() async {
+        guard !isRetryingSync else { return }
+        isRetryingSync = true
+        isSyncingLive = true
+        defer { isRetryingSync = false }
+        _ = await ConnectionManager.shared.probeEndpoints()
+        conversationsListETag = nil
+        await fetchConversations(isBackgroundPoll: false)
+    }
+
+    @MainActor
     public func fetchConversations(isBackgroundPoll: Bool = false) async {
         if conversations.isEmpty {
             let drafts = cacheManager.loadLocalDraftConversations()
@@ -1869,6 +2148,8 @@ public final class ConversationListViewModel {
         
         if !isBackgroundPoll && conversations.isEmpty {
             self.isLoading = true
+        } else if !conversations.isEmpty {
+            self.isSyncingLive = true
         }
         if !isBackgroundPoll {
             self.errorMessage = nil
@@ -1882,30 +2163,51 @@ public final class ConversationListViewModel {
         
         let startEpoch = GatewayRuntimeState.shared.epoch
         let fetchStartedAt = Date()
+        let shouldSyncAuxPrefs = !isBackgroundPoll
+            || Date().timeIntervalSince(lastAuxPrefsSyncAt) >= Self.backgroundAuxSyncMinInterval
         do {
-            async let orderSync: Void = syncConversationOrderPrefsFromGateway(baseURL: url)
+            // Sync order prefs only on foreground/explicit refresh or every 5 min during silent background polls.
+            if shouldSyncAuxPrefs {
+                lastAuxPrefsSyncAt = fetchStartedAt
+                Task { @MainActor [weak self] in
+                    await self?.syncConversationOrderPrefsFromGateway(baseURL: url)
+                }
+            }
             let fetchResult = try await apiClient.fetchConversationsConditional(
                 baseURL: url,
-                ifNoneMatch: conversations.isEmpty ? nil : conversationsListETag
+                ifNoneMatch: conversations.isEmpty ? nil : conversationsListETag,
+                excludeArchived: !settings.isDemoMode
             )
-            _ = await orderSync
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
+            let wasSyncVisible = self.isSyncingLive || self.isRetryingSync || self.syncWarningMessage != nil
+            self.isSyncingLive = false
+            self.isRetryingSync = false
             let items: [ConversationItem]
             switch fetchResult {
-            case .notModified(let etag):
+            case .notModified(let etag, let archivedCount):
                 if let etag { conversationsListETag = etag }
+                if let archivedCount { self.serverArchivedCount = archivedCount }
                 self.syncWarningMessage = nil
                 self.errorMessage = nil
                 self.isLoading = false
-                refreshAuxiliaryHomeData(baseURL: settings.serverURL ?? url)
+                self.triggerJustSyncedPillIfNeeded(wasVisible: wasSyncVisible)
+                if shouldSyncAuxPrefs {
+                    refreshAuxiliaryHomeData(baseURL: settings.serverURL ?? url)
+                }
                 return
-            case .loaded(let loadedItems, let etag, let partialNodes):
+            case .loaded(let loadedItems, let etag, let partialNodes, let archivedCount):
                 conversationsListETag = etag
+                if let archivedCount {
+                    self.serverArchivedCount = archivedCount
+                } else if settings.isDemoMode {
+                    self.serverArchivedCount = nil
+                }
                 items = loadedItems
                 if !partialNodes.isEmpty {
-                    self.syncWarningMessage = String(localized: "部分节点响应超时（\(partialNodes.joined(separator: ", "))），列表可能不完整")
+                    self.syncWarningMessage = String(localized: "部分节点响应较慢（\(partialNodes.joined(separator: ", "))），列表可能不完整")
                 } else {
                     self.syncWarningMessage = nil
+                    self.triggerJustSyncedPillIfNeeded(wasVisible: wasSyncVisible)
                 }
             }
             purgeExpiredTombstones()
@@ -1940,6 +2242,7 @@ public final class ConversationListViewModel {
                 )
             )
             anchorAndRegisterVisibleFolders(from: nonDraftEnriched)
+            cacheManager.reconcilePinnedConversations(from: nonDraftEnriched)
             let sorted = sortItems(drafts + nonDraftEnriched)
             let all = applyReorderBuffer(sorted: sorted, forceReorder: !isBackgroundPoll)
             updateConversationsWithAnimation(all)
@@ -1949,6 +2252,11 @@ public final class ConversationListViewModel {
             ActivityManager.shared.syncWithConversations(nonDraftEnriched)
             QuotaWidgetStore.shared.publishConversationsFromApp(items: nonDraftEnriched, isDemo: settings.isDemoMode)
             self.isLoading = false
+            if self.selectedWorkspaceFilter == .archived && self.serverArchivedCount != nil && !isBackgroundPoll {
+                Task { @MainActor [weak self] in
+                    await self?.loadArchivedConversationsPage(reset: true)
+                }
+            }
         } catch {
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
             // Auto-failover: if current endpoint failed, probe candidate endpoints and retry once with alternative
@@ -2000,8 +2308,12 @@ public final class ConversationListViewModel {
                     ActivityManager.shared.syncWithConversations(nonDraftEnriched)
                     QuotaWidgetStore.shared.publishConversationsFromApp(items: nonDraftEnriched, isDemo: settings.isDemoMode)
                     self.isLoading = false
+                    let wasRetryVisible = self.isSyncingLive || self.isRetryingSync || self.syncWarningMessage != nil
+                    self.isSyncingLive = false
+                    self.isRetryingSync = false
                     self.errorMessage = nil
                     self.syncWarningMessage = nil
+                    self.triggerJustSyncedPillIfNeeded(wasVisible: wasRetryVisible)
                     self.conversationsListETag = nil
                     self.lastNotifiedRouteURL = self.normalizedCurrentRouteURL()
                     self.eventsClient.reconnect(onlyIfStarted: true)
@@ -2012,12 +2324,20 @@ public final class ConversationListViewModel {
                 }
             }
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
+            if ChatViewModel.isCancellationError(error) {
+                self.isLoading = false
+                self.isSyncingLive = false
+                self.isRetryingSync = false
+                return
+            }
             if conversations.isEmpty {
                 self.errorMessage = error.localizedDescription
             } else {
-                self.syncWarningMessage = String(localized: "列表同步失败，当前显示本地缓存：\(error.localizedDescription)")
+                self.syncWarningMessage = String(localized: "已显示缓存")
             }
             self.isLoading = false
+            self.isSyncingLive = false
+            self.isRetryingSync = false
             return
         }
         
@@ -2385,26 +2705,42 @@ public final class ConversationListViewModel {
         pendingArchiveStates[item.id] = (archived: willArchive, token: token)
         recentlyArchivedStates.removeValue(forKey: item.id)
 
+        // Update paginated archived store + server count optimistically when active/archive separation is enabled.
+        if let currentServerCount = serverArchivedCount {
+            serverArchivedCount = max(0, currentServerCount + (willArchive ? 1 : -1))
+        }
+        if willArchive {
+            archivedPageItems.removeAll(where: { $0.id == item.id })
+            if serverArchivedCount != nil {
+                archivedPageItems.insert(item.withArchived(true), at: 0)
+            }
+        } else {
+            archivedPageItems.removeAll(where: { $0.id == item.id })
+        }
+
         if let idx = conversations.firstIndex(where: { $0.id == item.id }) {
             var updated = conversations
-            updated[idx] = updated[idx].withArchived(willArchive)
+            if serverArchivedCount != nil && willArchive {
+                updated.remove(at: idx)
+            } else {
+                updated[idx] = updated[idx].withArchived(willArchive)
+            }
             let sorted = sortItems(updated)
             markReorderedNow()
 
-            // When unarchiving the last item in `.archived`, remove the swiped row cleanly first
-            // before exiting the filter. Switching `selectedWorkspaceFilter = nil` in the same
-            // transaction keeps the swiped cell alive in `ForEach` and forces UICollectionView to
-            // move it across newly inserted rows while UISwipeActionController is still dismissing,
-            // causing the cell to pause/overlap near the top of the list.
-            let shouldAutoExitArchive = !willArchive
-                && self.selectedWorkspaceFilter == .archived
-                && !sorted.contains(where: {
+            let remainingArchived = (serverArchivedCount != nil)
+                ? !archivedPageItems.isEmpty
+                : sorted.contains(where: {
                     !$0.isSubagent &&
                     $0.isArchived &&
                     !self.pendingDeleteCascadeIDs.contains($0.id) &&
                     self.recentlyDeletedIDs[$0.id] == nil &&
                     !self.cacheManager.isDeletedConversation(cascadeId: $0.id)
                 })
+            let shouldAutoExitArchive = !willArchive
+                && self.selectedWorkspaceFilter == .archived
+                && !remainingArchived
+                && (serverArchivedCount ?? 0) == 0
 
             cancelArchiveAutoExit()
             if shouldAutoExitArchive {
@@ -2430,6 +2766,37 @@ public final class ConversationListViewModel {
                 }
             }
 
+            cacheManager.saveConversations(sorted.filter { !$0.isDraft && !$0.isSubagent })
+        } else if !willArchive {
+            // Unarchived from paginated archive view (not yet present in active `conversations`).
+            var updated = conversations
+            updated.append(item.withArchived(false))
+            let sorted = sortItems(updated)
+            markReorderedNow()
+            let shouldAutoExitArchive = self.selectedWorkspaceFilter == .archived
+                && self.archivedConversations.isEmpty
+                && (serverArchivedCount ?? 0) == 0
+            cancelArchiveAutoExit()
+            if shouldAutoExitArchive {
+                self.isAutoExitingArchive = true
+            }
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                self.conversations = sorted
+            }
+            if shouldAutoExitArchive {
+                archiveAutoExitTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(320))
+                    guard let self, !Task.isCancelled else { return }
+                    guard self.selectedWorkspaceFilter == .archived && self.archivedConversations.isEmpty else {
+                        self.cancelArchiveAutoExit()
+                        return
+                    }
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                        self.isAutoExitingArchive = false
+                        self.selectedWorkspaceFilter = nil
+                    }
+                }
+            }
             cacheManager.saveConversations(sorted.filter { !$0.isDraft && !$0.isSubagent })
         }
 
@@ -2486,8 +2853,16 @@ public final class ConversationListViewModel {
         recentlyDeletedIDs[item.id] = Date()
         
         let originalConversations = self.conversations
+        let originalArchivedPageItems = self.archivedPageItems
+        let originalServerArchivedCount = self.serverArchivedCount
         // Optimistic UI removal
         self.conversations.removeAll(where: { $0.id == item.id })
+        if item.isArchived {
+            self.archivedPageItems.removeAll(where: { $0.id == item.id })
+            if let cnt = self.serverArchivedCount {
+                self.serverArchivedCount = max(0, cnt - 1)
+            }
+        }
         self.cacheManager.deleteConversation(cascadeId: item.id)
         if ActivityManager.shared.hasActiveActivity(for: item.id) {
             ActivityManager.shared.endActivity(for: item.id, finalStatus: "CANCELLED")
@@ -2506,6 +2881,8 @@ public final class ConversationListViewModel {
             self.recentlyDeletedIDs.removeValue(forKey: item.id)
             let restored = sortItems(originalConversations)
             self.conversations = restored
+            self.archivedPageItems = originalArchivedPageItems
+            self.serverArchivedCount = originalServerArchivedCount
             self.cacheManager.saveConversations(restored)
             self.errorMessage = String(localized: "删除会话失败: \(error.localizedDescription)")
         }

@@ -42,15 +42,20 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +67,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +84,7 @@ import com.antigravity.mobile.data.service.AIAssistCache
 import com.antigravity.mobile.data.service.AIAssistTranslateItem
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.L10n
+import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.ToolLocalization
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.delay
@@ -849,8 +858,35 @@ private fun DesktopThinkingStepRow(
     val title = remember(duration, isRunning, currentLang) {
         DesktopToolFormatter.thinkingTitle(duration, isRunning, currentLang)
     }
+    val stickyTracker = LocalChatStickyCollapseTracker.current
+    val stickyKey = remember { "think_${java.util.UUID.randomUUID()}" }
+    val density = LocalDensity.current
+    DisposableEffect(stickyTracker, stickyKey, isExpanded) {
+        if (!isExpanded) stickyTracker?.remove(stickyKey)
+        onDispose { stickyTracker?.remove(stickyKey) }
+    }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isExpanded && stickyTracker != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        val minY = coords.positionInWindow().y - stickyTracker.viewportTopY
+                        val height = coords.size.height.toFloat()
+                        stickyTracker.update(
+                            id = stickyKey,
+                            title = title,
+                            depth = 1,
+                            minY = minY,
+                            height = height,
+                            densityPx = density.density,
+                            onCollapse = { isExpanded = false }
+                        )
+                    }
+                } else Modifier
+            )
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1037,8 +1073,44 @@ private fun DesktopToolStepRow(
     }
 
     val canOpenFile = !isExpandable && !norm.fileUri.isNullOrBlank() && onFileClick != null
+    val stickyTracker = LocalChatStickyCollapseTracker.current
+    val stickyKey = remember(detail.stepIndex, detail.name) { "tool_${detail.stepIndex ?: 0}_${detail.name}_${System.identityHashCode(detail)}" }
+    val stickyTitle = remember(prefixLabel, norm, translatedHeaderTitle, detail.name) {
+        val main = when {
+            !norm.fileName.isNullOrBlank() -> norm.fileName + DesktopToolFormatter.lineRangeSuffix(norm.startLine, norm.endLine)
+            norm.title.isNotBlank() -> translatedHeaderTitle ?: norm.title
+            !norm.command.isNullOrBlank() -> norm.command
+            else -> detail.name
+        }
+        if (prefixLabel.isNotEmpty()) "$prefixLabel $main" else main
+    }
+    val density = LocalDensity.current
+    DisposableEffect(stickyTracker, stickyKey, isExpanded, isExpandable) {
+        if (!isExpanded || !isExpandable) stickyTracker?.remove(stickyKey)
+        onDispose { stickyTracker?.remove(stickyKey) }
+    }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isExpanded && isExpandable && stickyTracker != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        val minY = coords.positionInWindow().y - stickyTracker.viewportTopY
+                        val height = coords.size.height.toFloat()
+                        stickyTracker.update(
+                            id = stickyKey,
+                            title = stickyTitle,
+                            depth = 1,
+                            minY = minY,
+                            height = height,
+                            densityPx = density.density,
+                            onCollapse = { isExpanded = false }
+                        )
+                    }
+                } else Modifier
+            )
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1475,8 +1547,34 @@ fun ToolStepCollapseCard(
         label = "completedToolChevron"
     )
 
+    val stickyTracker = LocalChatStickyCollapseTracker.current
+    val stickyKey = remember { "batch_${java.util.UUID.randomUUID()}" }
+    val density = LocalDensity.current
+    DisposableEffect(stickyTracker, stickyKey, isExpanded) {
+        if (!isExpanded) stickyTracker?.remove(stickyKey)
+        onDispose { stickyTracker?.remove(stickyKey) }
+    }
+
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (isExpanded && stickyTracker != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        val minY = coords.positionInWindow().y - stickyTracker.viewportTopY
+                        val height = coords.size.height.toFloat()
+                        stickyTracker.update(
+                            id = stickyKey,
+                            title = summaryText,
+                            depth = 0,
+                            minY = minY,
+                            height = height,
+                            densityPx = density.density,
+                            onCollapse = { isExpanded = false }
+                        )
+                    }
+                } else Modifier
+            ),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
@@ -1527,6 +1625,125 @@ fun ToolStepCollapseCard(
                 toolNames = toolNames,
                 onFileClick = onFileClick
             )
+        }
+    }
+}
+
+data class ChatStickyCollapseEntry(
+    val id: String,
+    val title: String,
+    val depth: Int,
+    val minY: Float,
+    val onCollapse: () -> Unit
+)
+
+class ChatStickyCollapseState {
+    var viewportTopY: Float by mutableFloatStateOf(0f)
+    private val entries = LinkedHashMap<String, ChatStickyCollapseEntry>()
+    var activeEntry: ChatStickyCollapseEntry? by mutableStateOf(null)
+        private set
+
+    fun update(
+        id: String,
+        title: String,
+        depth: Int,
+        minY: Float,
+        height: Float,
+        densityPx: Float,
+        onCollapse: () -> Unit
+    ) {
+        val minHeightPx = 72f * densityPx
+        val topThresholdPx = -8f * densityPx
+        val bottomKeepPx = 56f * densityPx
+        val shouldPin = height > minHeightPx && minY < topThresholdPx && (minY + height) > bottomKeepPx
+        if (shouldPin) {
+            entries[id] = ChatStickyCollapseEntry(id, title, depth, minY, onCollapse)
+        } else if (entries.remove(id) == null) {
+            return
+        }
+        recompute()
+    }
+
+    fun remove(id: String) {
+        if (entries.remove(id) != null) {
+            recompute()
+        }
+    }
+
+    fun clear() {
+        entries.clear()
+        activeEntry = null
+    }
+
+    private fun recompute() {
+        val next = entries.values.maxWithOrNull(compareBy<ChatStickyCollapseEntry> { it.depth }.thenBy { it.minY })
+        if (activeEntry?.id != next?.id || activeEntry?.title != next?.title) {
+            activeEntry = next
+        }
+    }
+}
+
+val LocalChatStickyCollapseTracker = compositionLocalOf<ChatStickyCollapseState?> { null }
+
+@Composable
+fun ChatStickyCollapseBar(
+    state: ChatStickyCollapseState,
+    modifier: Modifier = Modifier
+) {
+    val entry = state.activeEntry
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    AnimatedVisibility(
+        visible = entry != null,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier
+    ) {
+        if (entry != null) {
+            Surface(
+                onClick = {
+                    haptic.light()
+                    state.remove(entry.id)
+                    entry.onCollapse()
+                },
+                shape = CircleShape,
+                color = colors.surface.copy(alpha = 0.95f),
+                shadowElevation = 5.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .border(0.8.dp, colors.border.copy(alpha = 0.85f), CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowUp,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = entry.title,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Text(
+                        text = "收起".loc,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accentIndigo,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.accentIndigo.copy(alpha = 0.12f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
         }
     }
 }

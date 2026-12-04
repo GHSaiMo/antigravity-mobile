@@ -121,6 +121,20 @@ extension MessageBubbleView {
                     .zIndex(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
+                .chatStickyCollapsible(
+                    id: "inline-think-\(message.id)",
+                    title: DesktopToolSummaryFormatter.shortThinkingDuration(message.thinkingDuration)
+                        .map { String(localized: "已深度思考 · \($0)") }
+                        ?? String(localized: "已深度思考"),
+                    scrollAnchorID: message.id,
+                    depth: 0,
+                    isExpanded: isThinkingExpanded,
+                    onCollapse: {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
+                            isThinkingExpanded = false
+                        }
+                    }
+                )
                 .task(id: "\(message.id)|think|\(isThinkingExpanded)|\(think.count)") {
                     guard isThinkingExpanded,
                           AIAssistManager.shared.isAnyContentTranslateActive,

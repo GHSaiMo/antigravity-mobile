@@ -94,8 +94,10 @@ import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.clearAIAssistLogs
 import com.antigravity.mobile.data.service.fetchAIAssistLogs
 import com.antigravity.mobile.data.service.fetchDesktopUpdateStatus
+import com.antigravity.mobile.data.service.fetchFileTransferLimits
 import com.antigravity.mobile.data.service.fetchGatewaySelfUpdateStatus
 import com.antigravity.mobile.data.service.fetchPermissionSettings
+import com.antigravity.mobile.data.service.updateFileTransferLimits
 import com.antigravity.mobile.data.service.updatePermissionPreset
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.theme.modelProviderAccent
@@ -2142,9 +2144,108 @@ private fun MainSettingsContent(
             }
         }
 
+        // MARK: - 6.5 文件传输限额（跨端同步 /gateway/file-limits，中继单文件硬上限 64MB）
         if (isPaired && !isDemoMode) {
+            var maxPreviewMB by remember { mutableIntStateOf(20) }
+            var maxDownloadMB by remember { mutableIntStateOf(0) }
+            var showPreviewMenu by remember { mutableStateOf(false) }
+            var showDownloadMenu by remember { mutableStateOf(false) }
+            val limitsScope = rememberCoroutineScope()
+            val previewOptions = remember { listOf(20, 50, 100, 200, 500) }
+            val downloadOptions = remember { listOf(64, 200, 500, 1024, 2048, 0) }
+            fun formatLimitMB(mb: Int, isDownload: Boolean): String = when {
+                mb <= 0 -> "不限制".loc + if (isDownload) " (LAN)" else ""
+                mb == 64 && isDownload -> "64 MB (Relay)"
+                mb >= 1024 && mb % 1024 == 0 -> "${mb / 1024} GB (LAN)"
+                mb > 64 -> "$mb MB (LAN)"
+                else -> "$mb MB"
+            }
             LaunchedEffect(isPaired, isDemoMode) {
                 prefs.syncUIPreferencesFromGateway()
+                ApiClient.defaultInstance?.fetchFileTransferLimits()?.onSuccess { lim ->
+                    maxPreviewMB = if (lim.maxPreviewMB in previewOptions) lim.maxPreviewMB else 20
+                    maxDownloadMB = if (lim.maxDownloadMB in downloadOptions) lim.maxDownloadMB else 0
+                }
+            }
+            SettingsSection(
+                title = "文件传输限额".loc,
+                footer = "与桌面端和网页端共享同一套限额。E2EE 中继链路单文件硬上限 64 MB，局域网直连可按需放宽。".loc
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showPreviewMenu = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(text = "在线预览上限".loc, color = colors.textPrimary, fontSize = 15.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(text = formatLimitMB(maxPreviewMB, false), color = colors.textSecondary, fontSize = 14.sp)
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        DropdownMenu(expanded = showPreviewMenu, onDismissRequest = { showPreviewMenu = false }) {
+                            previewOptions.forEach { mb ->
+                                DropdownMenuItem(
+                                    text = { Text(formatLimitMB(mb, false), color = if (mb == maxPreviewMB) colors.accentBlue else colors.textPrimary) },
+                                    onClick = {
+                                        showPreviewMenu = false
+                                        maxPreviewMB = mb
+                                        limitsScope.launch {
+                                            ApiClient.defaultInstance?.updateFileTransferLimits(maxPreviewMB = mb)?.onSuccess { lim ->
+                                                maxPreviewMB = lim.maxPreviewMB
+                                                maxDownloadMB = lim.maxDownloadMB
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showDownloadMenu = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(text = "单文件下载上限".loc, color = colors.textPrimary, fontSize = 15.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(text = formatLimitMB(maxDownloadMB, true), color = colors.textSecondary, fontSize = 14.sp)
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        DropdownMenu(expanded = showDownloadMenu, onDismissRequest = { showDownloadMenu = false }) {
+                            downloadOptions.forEach { mb ->
+                                DropdownMenuItem(
+                                    text = { Text(formatLimitMB(mb, true), color = if (mb == maxDownloadMB) colors.accentBlue else colors.textPrimary) },
+                                    onClick = {
+                                        showDownloadMenu = false
+                                        maxDownloadMB = mb
+                                        limitsScope.launch {
+                                            ApiClient.defaultInstance?.updateFileTransferLimits(maxDownloadMB = mb)?.onSuccess { lim ->
+                                                maxPreviewMB = lim.maxPreviewMB
+                                                maxDownloadMB = lim.maxDownloadMB
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 

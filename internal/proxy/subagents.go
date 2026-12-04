@@ -163,14 +163,126 @@ func subagentIdentity(raw *upstreamTrajectoryResp) (parentID, role string) {
 
 // subagentLive is the slice of a list-snapshot entry we need.
 type subagentLive struct {
-	Status       string
-	StepCount    int
-	WaitingSteps int
-	Title        string
-	Parent       string
+	Status             string
+	StepCount          int
+	WaitingSteps       int
+	Title              string
+	Parent             string
+	Root               string
+	RunningDescendants int
+	DescendantSteps    int
 }
 
-// liveSummaries looks the given conversations up in the shared list snapshot.
+func buildSubagentChildrenAdjacency(idx *allTrajectoriesParsed) map[string][]string {
+	adj := make(map[string][]string)
+	seen := make(map[string]map[string]struct{})
+	addEdge := func(parentID, childID string) {
+		parentID = strings.TrimSpace(parentID)
+		childID = strings.TrimSpace(childID)
+		if parentID == "" || childID == "" || parentID == childID || IsDeletedCascade(childID) {
+			return
+		}
+		if _, ok := seen[parentID]; !ok {
+			seen[parentID] = make(map[string]struct{})
+		}
+		if _, dup := seen[parentID][childID]; dup {
+			return
+		}
+		seen[parentID][childID] = struct{}{}
+		adj[parentID] = append(adj[parentID], childID)
+	}
+	if idx != nil {
+		for cid, l := range idx.liveByID {
+			if l.Parent != "" {
+				addEdge(l.Parent, cid)
+			}
+			// If direct parent is unknown/missing from snapshot, still connect to root so multi-hop
+			// descendants propagate running state up to the root conversation.
+			if l.Root != "" && l.Parent == "" {
+				addEdge(l.Root, cid)
+			}
+		}
+	}
+	for pid, children := range snapshotSubagentLinks() {
+		for _, cid := range children {
+			addEdge(pid, cid)
+		}
+	}
+	return adj
+}
+
+// inspectSubagentDescendants walks the descendant tree of rootID (across snapshot Parent/Root edges,
+// in-memory registered links, SQLite summary DB children, and swarm members) and reports how many
+// descendant subagents are actively running (or waiting) and their aggregate step count.
+func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed, adj map[string][]string) (runningCount int, totalSteps int) {
+	if rootID == "" || idx == nil {
+		return 0, 0
+	}
+	type node struct {
+		id    string
+		depth int
+	}
+	visited := map[string]bool{rootID: true}
+	queue := []node{{id: rootID, depth: 0}}
+	inspected := 0
+	for len(queue) > 0 && inspected < 128 {
+		cur := queue[0]
+		queue = queue[1:]
+		if cur.depth >= 16 {
+			continue
+		}
+		// Collect children from prebuilt adjacency + cached SQLite lookup + swarm members
+		var children []string
+		children = append(children, adj[cur.id]...)
+		if dbChildren := lookupDirectSubagentChildren(cur.id); len(dbChildren) > 0 {
+			for _, dc := range dbChildren {
+				registerSubagentLink(cur.id, dc)
+				children = append(children, dc)
+			}
+		}
+		if swMembers := directSwarmMemberConversationIDs(cur.id); len(swMembers) > 0 {
+			children = append(children, swMembers...)
+		}
+		for _, cid := range children {
+			cid = strings.TrimSpace(cid)
+			if cid == "" || visited[cid] || IsDeletedCascade(cid) {
+				continue
+			}
+			visited[cid] = true
+			inspected++
+			if l, ok := idx.liveByID[cid]; ok {
+				if l.Status == "CASCADE_RUN_STATUS_RUNNING" || l.WaitingSteps > 0 {
+					runningCount++
+					totalSteps += l.StepCount
+				}
+			}
+			queue = append(queue, node{id: cid, depth: cur.depth + 1})
+		}
+	}
+	return runningCount, totalSteps
+}
+
+// hasRunningSubagentDescendant reports whether any nested subagent (at arbitrary depth) under
+// cascadeID is currently running or waiting.
+func (p *Proxy) hasRunningSubagentDescendant(cascadeID string) bool {
+	if strings.TrimSpace(cascadeID) == "" {
+		return false
+	}
+	port, token := p.ActiveUpstream()
+	if port == 0 {
+		return false
+	}
+	idx, err := p.fetchAllTrajectoriesIndex(context.Background(), port, token)
+	if err != nil || idx == nil {
+		return false
+	}
+	adj := buildSubagentChildrenAdjacency(idx)
+	running, _ := inspectSubagentDescendants(cascadeID, idx, adj)
+	return running > 0
+}
+
+// liveSummaries looks the given conversations up in the shared list snapshot and recursively
+// promotes any IDLE subagent whose own descendants (subagent-of-subagent) are still running.
 // Missing ids are absent from the result.
 func (p *Proxy) liveSummaries(ids []string) map[string]subagentLive {
 	out := map[string]subagentLive{}
@@ -185,8 +297,17 @@ func (p *Proxy) liveSummaries(ids []string) map[string]subagentLive {
 	if err != nil || idx == nil {
 		return out
 	}
+	adj := buildSubagentChildrenAdjacency(idx)
 	for _, id := range ids {
 		if l, ok := idx.liveByID[id]; ok {
+			descRunning, descSteps := inspectSubagentDescendants(id, idx, adj)
+			if descRunning > 0 {
+				l.RunningDescendants = descRunning
+				l.DescendantSteps = descSteps
+				if l.Status != "CASCADE_RUN_STATUS_RUNNING" {
+					l.Status = "CASCADE_RUN_STATUS_RUNNING"
+				}
+			}
 			out[id] = l
 		}
 	}
@@ -254,7 +375,7 @@ func (p *Proxy) subagentLiveSignature(raw *upstreamTrajectoryResp) string {
 	for _, id := range ids {
 		l, ok := live[id]
 		rtModel := strings.TrimSpace(resolveSubagentRuntimeModel(id))
-		fmt.Fprintf(&b, "%s:%t:%s:%d:%s;", id, ok, l.Status, l.StepCount, rtModel)
+		fmt.Fprintf(&b, "%s:%t:%s:%d:%d:%d:%s;", id, ok, l.Status, l.StepCount, l.RunningDescendants, l.DescendantSteps, rtModel)
 	}
 	return b.String()
 }

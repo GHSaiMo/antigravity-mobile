@@ -13,6 +13,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -41,8 +43,10 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloseFullscreen
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.GraphicEq
@@ -81,6 +85,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -146,13 +151,16 @@ import com.antigravity.mobile.ui.viewmodel.confirmUndo
 import com.antigravity.mobile.ui.viewmodel.deleteQueuedMessage
 import com.antigravity.mobile.ui.viewmodel.downloadAndPreviewDocument
 import com.antigravity.mobile.ui.viewmodel.editQueuedMessage
+import com.antigravity.mobile.ui.viewmodel.toggleQueueDeliveryMode
 import com.antigravity.mobile.ui.viewmodel.initSession
+import com.antigravity.mobile.ui.viewmodel.dismissCurrentAttention
 import com.antigravity.mobile.ui.viewmodel.loadMessagesThrough
 import com.antigravity.mobile.ui.viewmodel.loadOlderMessages
 import com.antigravity.mobile.ui.viewmodel.openAttachmentImageViewer
 import com.antigravity.mobile.ui.viewmodel.openMarkdownViewer
 import com.antigravity.mobile.ui.viewmodel.proceedArtifact
 import com.antigravity.mobile.ui.viewmodel.refresh
+import com.antigravity.mobile.ui.viewmodel.retryLiveSync
 import com.antigravity.mobile.ui.viewmodel.removeImage
 import com.antigravity.mobile.ui.viewmodel.removeFile
 import com.antigravity.mobile.ui.viewmodel.retryFileUpload
@@ -409,11 +417,21 @@ fun ChatScreen(
     var jumpTransitionDimmed by remember { mutableStateOf(false) }
     var highlightedTurnMessageId by remember { mutableStateOf<String?>(null) }
     var activeTurnJumpJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val isSyncingCachedChat = uiState.messages.isNotEmpty() &&
+        uiState.isShowingCachedMessages &&
+        uiState.isSyncingLive &&
+        uiState.syncFailureWhileCached == null &&
+        !uiState.hasActiveSendDelivery
     val listJumpAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (jumpTransitionDimmed) 0.35f else 1.0f,
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 200),
+        targetValue = when {
+            jumpTransitionDimmed -> 0.35f
+            isSyncingCachedChat -> 0.62f
+            else -> 1.0f
+        },
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
         label = "listJumpAlpha"
     )
+    val chatStickyCollapseState = remember(cascadeId) { com.antigravity.mobile.ui.components.ChatStickyCollapseState() }
     LaunchedEffect(highlightedTurnMessageId) {
         val currentId = highlightedTurnMessageId ?: return@LaunchedEffect
         delay(1800L)
@@ -421,6 +439,15 @@ fun ChatScreen(
             highlightedTurnMessageId = null
         }
     }
+    var activeVideoPreview by remember { mutableStateOf<Pair<String, String>?>(null) }
+    activeVideoPreview?.let { (src, title) ->
+        com.antigravity.mobile.ui.components.VideoPreviewDialog(
+            source = src,
+            title = title,
+            onDismiss = { activeVideoPreview = null }
+        )
+    }
+
     var isSlashPickerDismissed by remember { mutableStateOf(false) }
     var previousSlashStartForReset by remember { mutableStateOf<Int?>(null) }
     var previousInputLenForSlash by remember { mutableIntStateOf(inputText.length) }
@@ -584,8 +611,8 @@ fun ChatScreen(
                         hasUserInteracted = true
                         wasUserScrollingDown = false
                         adaptiveScrollJob?.cancel()
-                        if (!latestInputFocused && !latestMessagesEmpty) {
-                            stepperAlphaTarget = 1.0f
+                        if (!latestMessagesEmpty) {
+                            stepperAlphaTarget = if (latestInputFocused) 0.92f else 1.0f
                         }
                     } else if (available.y < -4f) {
                         wasUserScrollingDown = true
@@ -603,8 +630,15 @@ fun ChatScreen(
         isInputFocused,
         uiState.messages.isEmpty()
     ) {
-        if (isNearBottom || isInputFocused || uiState.messages.isEmpty()) {
+        if (isNearBottom || uiState.messages.isEmpty()) {
             stepperAlphaTarget = 0f
+            return@LaunchedEffect
+        }
+
+        if (isInputFocused) {
+            stepperAlphaTarget = 0.92f
+            kotlinx.coroutines.delay(3000L)
+            stepperAlphaTarget = 0.58f
             return@LaunchedEffect
         }
 
@@ -1748,6 +1782,27 @@ fun ChatScreen(
         }
     }
 
+    // Phase 2b: 后台同步完成（缓存 -> 实时）后自动平滑置底（仅在用户未手动滚动且无书签时）
+    var wasSyncingLive by remember(cascadeId) { mutableStateOf(false) }
+    LaunchedEffect(uiState.isSyncingLive, uiState.syncFailureWhileCached, uiState.messages.size) {
+        val nowSyncing = uiState.isSyncingLive
+        if (wasSyncingLive && !nowSyncing && uiState.syncFailureWhileCached == null && uiState.messages.isNotEmpty()) {
+            if (!hasUserManuallyScrolledThisVisit && entryBookmark == null && !preserveScrollOnReturn) {
+                val total = listState.layoutInfo.totalItemsCount
+                if (total > 0) {
+                    isProgrammaticScrolling = true
+                    try {
+                        listState.animateScrollToItem(total - 1)
+                    } finally {
+                        delay(60)
+                        isProgrammaticScrolling = false
+                    }
+                }
+            }
+        }
+        wasSyncingLive = nowSyncing
+    }
+
     // Phase 3: In-session incremental scrolling (sending new message, thinking bubble, or explicit triggers)
     LaunchedEffect(uiState.messages.size, shouldShowThinkingBubble, scrollToBottomTrigger) {
         val isExplicitTrigger = scrollToBottomTrigger != lastTrigger
@@ -1795,6 +1850,25 @@ fun ChatScreen(
     LaunchedEffect(uiState.runningTasks.size, uiState.queuedMessages.size) {
         if (hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted) {
             performAdaptiveCardScroll(resetUserInteraction = false)
+        }
+    }
+
+    // Phase 5: 键盘逐帧上推时实时锁定贴底，消除“键盘先盖住消息再慢一拍补滚”的割裂感
+    val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
+    var lastImeBottomPx by remember(cascadeId) { mutableIntStateOf(0) }
+    LaunchedEffect(imeBottomPx) {
+        val delta = imeBottomPx - lastImeBottomPx
+        lastImeBottomPx = imeBottomPx
+        if (delta > 0 && hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress) {
+            val total = listState.layoutInfo.totalItemsCount
+            if (total > 0) {
+                isProgrammaticScrolling = true
+                try {
+                    listState.scrollToItem(total - 1, Int.MAX_VALUE)
+                } finally {
+                    isProgrammaticScrolling = false
+                }
+            }
         }
     }
 
@@ -2006,8 +2080,13 @@ fun ChatScreen(
                                         tint = colors.accentIndigo,
                                         modifier = Modifier.size(11.dp)
                                     )
+                                    val parentTitleText = branchOrigin.parentTitle?.trim().orEmpty()
                                     Text(
-                                        text = "旁路快问 · 回主会话".loc,
+                                        text = if (parentTitleText.isNotEmpty()) {
+                                            "主对话 · %s".loc(parentTitleText)
+                                        } else {
+                                            "旁路快问 · 回主会话".loc
+                                        },
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.accentIndigo,
@@ -2468,7 +2547,11 @@ fun ChatScreen(
                 val floatingPopupMaxHeight = (maxHeight - 12.dp).coerceIn(240.dp, 500.dp)
                 when {
                     uiState.isLoading && uiState.messages.isEmpty() && !uiState.isNewConversation -> {
-                        ChatLoadingStateView()
+                        ChatLoadingStateView(
+                            progressPercent = uiState.loadingProgressPercent,
+                            stageLabel = uiState.loadingStageLabel,
+                            stepDetail = uiState.loadingStepDetail
+                        )
                     }
                     uiState.errorMessage != null && uiState.messages.isEmpty() && !uiState.isNewConversation -> {
                         ChatErrorStateView(
@@ -2569,6 +2652,9 @@ fun ChatScreen(
                         }
                     }
                     else -> {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            com.antigravity.mobile.ui.components.LocalChatStickyCollapseTracker provides chatStickyCollapseState
+                        ) {
                         PullToRefreshBox(
                             isRefreshing = isRefreshing,
                             onRefresh = {
@@ -2577,7 +2663,10 @@ fun ChatScreen(
                             },
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clipToBounds(),
+                                .clipToBounds()
+                                .onGloballyPositioned { coords ->
+                                    chatStickyCollapseState.viewportTopY = coords.positionInWindow().y
+                                },
                             state = pullRefreshState,
                             indicator = {
                                 MgyPullToRefreshIndicator(
@@ -2761,6 +2850,51 @@ fun ChatScreen(
                                 }
                             }
 
+                            // Reverse infinite scroll: automatically load older messages near top while strictly preserving scroll anchor (zero jump!)
+                            var pendingPrependAnchorKey by remember(cascadeId) { mutableStateOf<String?>(null) }
+                            var pendingPrependAnchorOffset by remember(cascadeId) { mutableIntStateOf(0) }
+                            val triggerLoadOlderAnchored: () -> Unit = {
+                                if (!uiState.isLoadingOlder && uiState.hasMore) {
+                                    val firstMsgItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                                        val k = info.key as? String
+                                        k != null && k != "load_older_messages" && k != "branch_origin_banner" && k != "branch_fork_divider"
+                                    }
+                                    pendingPrependAnchorKey = firstMsgItem?.key as? String ?: uiState.messages.firstOrNull()?.id
+                                    pendingPrependAnchorOffset = firstMsgItem?.offset?.let { -it } ?: listState.firstVisibleItemScrollOffset
+                                    hasUserInteracted = true
+                                    hasUserManuallyScrolledThisVisit = true
+                                    viewModel.loadOlderMessages()
+                                }
+                            }
+                            LaunchedEffect(cascadeId, uiState.hasMore, uiState.isLoadingOlder, hasInitiallyAligned, branchOrigin, showSharedBranchContext) {
+                                if (!hasInitiallyAligned || !uiState.hasMore || uiState.isLoadingOlder) return@LaunchedEffect
+                                if (branchOrigin != null && !showSharedBranchContext) return@LaunchedEffect
+                                snapshotFlow {
+                                    listState.firstVisibleItemIndex to listState.canScrollBackward
+                                }.collect { (firstIdx, canBack) ->
+                                    if (hasUserInteracted && firstIdx <= 2 && canBack && !latestUiState.isLoadingOlder && latestUiState.hasMore) {
+                                        triggerLoadOlderAnchored()
+                                    }
+                                }
+                            }
+                            LaunchedEffect(uiState.messages.firstOrNull()?.id, uiState.isLoadingOlder) {
+                                val anchorKey = pendingPrependAnchorKey
+                                if (anchorKey != null && !uiState.isLoadingOlder) {
+                                    // Locate anchor message in the updated LazyColumn items
+                                    val prefixCount = (if (branchOrigin != null) 1 else 0) +
+                                        (if (uiState.hasMore && (branchOrigin == null || showSharedBranchContext)) 1 else 0) +
+                                        (if (branchOrigin != null && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) sharedPrefixMessages.size + 1 else 0)
+                                    val msgIdx = branchOnlyMessages.indexOfFirst {
+                                        val k = if (it.id.isNotBlank()) it.id else "${it.timestamp}_${it.role}_${it.stepIndex ?: 0}"
+                                        k == anchorKey
+                                    }
+                                    if (msgIdx >= 0) {
+                                        listState.scrollToItem(prefixCount + msgIdx, pendingPrependAnchorOffset.coerceAtLeast(0))
+                                    }
+                                    pendingPrependAnchorKey = null
+                                }
+                            }
+
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier
@@ -2795,17 +2929,25 @@ fun ChatScreen(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             if (uiState.isLoadingOlder) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(20.dp),
-                                                    strokeWidth = 2.dp,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                    Text(
+                                                        text = "正在加载更早的消息…".loc,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
                                             } else {
                                                 Surface(
                                                     onClick = {
-                                                        hasUserInteracted = true
-                                                        hasUserManuallyScrolledThisVisit = true
-                                                        viewModel.loadOlderMessages()
+                                                        triggerLoadOlderAnchored()
                                                     },
                                                     shape = RoundedCornerShape(16.dp),
                                                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
@@ -2954,6 +3096,10 @@ fun ChatScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .animateItem(
+                                                fadeInSpec = androidx.compose.animation.core.tween(durationMillis = 220),
+                                                fadeOutSpec = androidx.compose.animation.core.tween(durationMillis = 160)
+                                            )
                                             .then(
                                                 if (highlightBorderColor.alpha > 0.01f) {
                                                     Modifier.border(
@@ -2972,6 +3118,7 @@ fun ChatScreen(
                                             isActivePlan = rawMsg.id == activePlanId,
                                             isStreaming = isLastAgentStreaming,
                                             isScheduledTaskPrompt = uiState.isScheduledTaskPromptMessage(rawMsg),
+                                            deliveryStatus = uiState.deliveryStatusFor(rawMsg),
                                             onPlanClick = stableOnPlanClick,
                                             urlResolver = stableUrlResolver,
                                             onImageClick = stableOnImageClick,
@@ -3022,6 +3169,101 @@ fun ChatScreen(
                                 }
                             }
 
+                        }
+                        }
+                    }
+                }
+
+                // Floating sticky top collapse pill when scrolled down inside an expanded tool batch / output
+                com.antigravity.mobile.ui.components.ChatStickyCollapseBar(
+                    state = chatStickyCollapseState,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 8.dp, start = 14.dp, end = 14.dp)
+                )
+
+                // Subtle dynamic live-sync / cached / green synced status pill directly above input bar
+                val hideGenericSyncForSend = uiState.hasActiveSendDelivery && uiState.syncFailureWhileCached == null
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = uiState.messages.isNotEmpty() && !hideGenericSyncForSend && (uiState.isSyncingLive || uiState.syncFailureWhileCached != null || uiState.showJustSyncedPill),
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 10.dp)
+                ) {
+                    val hasCachedNotice = uiState.syncFailureWhileCached != null
+                    val isJustSynced = !uiState.isSyncingLive && !hasCachedNotice && uiState.showJustSyncedPill
+                    if (hasCachedNotice) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.surface.copy(alpha = 0.94f),
+                            shadowElevation = 4.dp
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .border(0.8.dp, colors.border.copy(alpha = 0.85f), CircleShape)
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CloudDownload,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "已显示缓存".loc,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = if (uiState.isRetryingSync) "更新中…".loc else "刷新".loc,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.accentIndigo,
+                                    modifier = Modifier
+                                        .clickable(enabled = !uiState.isRetryingSync) {
+                                            haptic.light()
+                                            viewModel.retryLiveSync()
+                                        }
+                                        .padding(horizontal = 3.dp)
+                                )
+                            }
+                        }
+                    } else if (uiState.isSyncingLive || isJustSynced) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.surface.copy(alpha = 0.92f),
+                            shadowElevation = 3.dp
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .border(
+                                        0.7.dp,
+                                        colors.border.copy(alpha = 0.5f),
+                                        CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (uiState.isSyncingLive) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(12.dp),
+                                        strokeWidth = 1.6.dp,
+                                        color = colors.textSecondary
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "已同步".loc,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -3087,13 +3329,19 @@ fun ChatScreen(
                     }
                 }
 
-                // 浮动跳跃双钮导航条 (Prompt Jump Stepper)
-                if (animatedStepperAlpha > 0.01f) {
+                // 浮动快速定位导航条 (Prompt Jump Stepper)
+                val effectiveStepperAlpha = if (isInputFocused && !isNearBottom && uiState.messages.isNotEmpty()) {
+                    maxOf(animatedStepperAlpha, 0.58f)
+                } else {
+                    animatedStepperAlpha
+                }
+                if (effectiveStepperAlpha > 0.01f && !isNearBottom) {
                     com.antigravity.mobile.ui.components.PromptJumpStepper(
                         currentTurn = currentTurnIndex,
                         totalTurns = turns.size,
                         isAtTop = currentTurnIndex <= 1,
                         isAtLastTurn = currentTurnIndex >= turns.size,
+                        compactBottomOnly = isInputFocused,
                         onJumpPrevious = {
                             stepperAlphaTarget = 1.0f
                             val targetTurn = (currentTurnIndex - 1).coerceAtLeast(1)
@@ -3153,7 +3401,7 @@ fun ChatScreen(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(end = 14.dp, bottom = 12.dp)
-                            .alpha(animatedStepperAlpha)
+                            .alpha(effectiveStepperAlpha)
                     )
                 }
 
@@ -3402,9 +3650,16 @@ fun ChatScreen(
                                     if (label.isNotEmpty()) add(label)
                                 }
                                 effectiveTasks.forEach { task ->
+                                    val localizedTool = when (task.toolName?.lowercase()) {
+                                        "run_command" -> "运行命令".loc
+                                        "browser" -> "浏览器任务".loc
+                                        "research" -> "代码检索".loc
+                                        "search_web" -> "网页搜索".loc
+                                        else -> task.toolName.orEmpty()
+                                    }
                                     val raw = task.toolSummary?.takeIf { it.isNotBlank() }
                                         ?: task.commandLine.takeIf { it.isNotBlank() }
-                                        ?: task.toolName.orEmpty()
+                                        ?: localizedTool
                                     val clean = raw.trim()
                                     if (clean.isNotEmpty()) {
                                         add(if (clean.length > 18) clean.take(18) + "…" else clean)
@@ -3416,6 +3671,11 @@ fun ChatScreen(
                             items = uiState.queuedMessages,
                             hasActiveBackgroundWork = hasActiveBackgroundWork,
                             blockingWorkNames = blockingWorkNames,
+                            inFlightClientIds = uiState.inFlightQueueClientIds,
+                            deliveredClientIds = uiState.recentlyDeliveredQueueClientIds,
+                            confirmingClientIds = uiState.confirmingQueueClientIds,
+                            queueMode = uiState.queueDeliveryMode,
+                            onToggleQueueMode = { viewModel.toggleQueueDeliveryMode() },
                             cascadeId = uiState.cascadeId.ifBlank { cascadeId },
                             onSendNow = { item ->
                                 if (hasActiveBackgroundWork) {
@@ -3453,6 +3713,10 @@ fun ChatScreen(
                             onSkip = { qResponses ->
                                 dismissKeyboard()
                                 viewModel.skipInteraction(questionResponses = qResponses)
+                            },
+                            onIgnore = {
+                                dismissKeyboard()
+                                viewModel.dismissCurrentAttention("interaction")
                             },
                             onToggleExpand = { isExpanded ->
                                 handleFloatingCardToggle(isExpanded)
@@ -3599,10 +3863,16 @@ fun ChatScreen(
                                 dismissKeyboard()
                                 viewModel.handleContinue()
                             },
+                            onDismissContinue = {
+                                viewModel.dismissCurrentAttention("error")
+                            },
                             showProceed = uiState.canProceed,
                             onProceed = {
                                 dismissKeyboard()
                                 viewModel.proceedArtifact()
+                            },
+                            onDismissProceed = {
+                                viewModel.dismissCurrentAttention("proceed")
                             },
                             showPermissionChip = showInputBarPermissionChip,
                             effectivePermissionMode = uiState.effectiveConversationPermissionMode,
@@ -3740,8 +4010,10 @@ fun ChatScreen(
                             )
                         }
 
-                        // Attached Image Previews Strip (displayed directly above the input box)
-                        if (uiState.selectedImages.isNotEmpty()) {
+                        // Unified Media Previews Strip (images + videos share the same thumbnail component)
+                        val draftVideoFiles = remember(uiState.selectedFiles) { uiState.selectedFiles.filter { it.isVideo } }
+                        val draftDocFiles = remember(uiState.selectedFiles) { uiState.selectedFiles.filter { !it.isVideo } }
+                        if (uiState.selectedImages.isNotEmpty() || draftVideoFiles.isNotEmpty()) {
                             LazyRow(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -3751,7 +4023,7 @@ fun ChatScreen(
                             ) {
                                 itemsIndexed(uiState.selectedImages, key = { _, img -> img.id }) { index, img ->
                                     Box(
-                                        modifier = Modifier.padding(top = 4.dp, end = 6.dp)
+                                        modifier = Modifier.padding(top = 8.dp, end = 8.dp)
                                     ) {
                                         if (img.bitmap != null) {
                                             Image(
@@ -3804,11 +4076,23 @@ fun ChatScreen(
                                         }
                                     }
                                 }
+                                items(draftVideoFiles, key = { "vid_${it.id}" }) { vid ->
+                                    com.antigravity.mobile.ui.components.DraftVideoThumbnailTile(
+                                        file = vid,
+                                        remotePreviewUrl = vid.attachmentId?.let { viewModel.attachmentPreviewUrl(it, previewThumb = false) },
+                                        onPreview = { src, title ->
+                                            dismissKeyboard()
+                                            activeVideoPreview = src to title
+                                        },
+                                        onRemove = { viewModel.removeFile(vid.id) },
+                                        onRetry = { viewModel.retryFileUpload(vid.id) }
+                                    )
+                                }
                             }
                         }
 
-                        // Attached file chips (documents / archives / source files)
-                        if (uiState.selectedFiles.isNotEmpty()) {
+                        // Attached non-video file chips (documents / archives / source files)
+                        if (draftDocFiles.isNotEmpty()) {
                             LazyRow(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -3816,7 +4100,7 @@ fun ChatScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                items(uiState.selectedFiles, key = { it.id }) { file ->
+                                items(draftDocFiles, key = { it.id }) { file ->
                                     AttachmentFileChip(
                                         file = file,
                                         onRemove = { viewModel.removeFile(file.id) },
@@ -4903,14 +5187,90 @@ fun ChatScreen(
 
                     HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
 
-                    // 紧凑附件汇总条（仅在已有附件/上下文引用时显示）
-                    if (uiState.selectedContextItems.isNotEmpty() || uiState.selectedFiles.isNotEmpty()) {
+                    // 紧凑附件汇总条（含图片缩略图、附件与上下文引用）
+                    if (uiState.selectedImages.isNotEmpty() || uiState.selectedContextItems.isNotEmpty() || uiState.selectedFiles.isNotEmpty()) {
+                        val expVideoFiles = remember(uiState.selectedFiles) { uiState.selectedFiles.filter { it.isVideo } }
+                        val expDocFiles = remember(uiState.selectedFiles) { uiState.selectedFiles.filter { !it.isVideo } }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            if (uiState.selectedImages.isNotEmpty() || expVideoFiles.isNotEmpty()) {
+                                LazyRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    itemsIndexed(uiState.selectedImages, key = { _, img -> "exp_${img.id}" }) { index, img ->
+                                        Box(modifier = Modifier.padding(top = 8.dp, end = 8.dp)) {
+                                            if (img.bitmap != null) {
+                                                Image(
+                                                    bitmap = img.bitmap.asImageBitmap(),
+                                                    contentDescription = "Attachment preview",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(52.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                                                        .clickable { viewModel.openAttachmentImageViewer(img) }
+                                                )
+                                            } else {
+                                                val previewData: Any? = if (img.byteArray.isNotEmpty()) {
+                                                    img.byteArray
+                                                } else {
+                                                    img.attachmentId?.let { viewModel.attachmentPreviewUrl(it, previewThumb = true) }
+                                                }
+                                                SubcomposeAsyncImage(
+                                                    model = ImageRequest.Builder(context)
+                                                        .data(previewData)
+                                                        .crossfade(true)
+                                                        .build(),
+                                                    contentDescription = "Attachment preview",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(52.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                                                        .clickable { viewModel.openAttachmentImageViewer(img) }
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(20.dp)
+                                                    .align(Alignment.TopEnd)
+                                                    .offset(x = 6.dp, y = (-6).dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Black.copy(alpha = 0.65f))
+                                                    .clickable { viewModel.removeImage(index) },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Remove image",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    items(expVideoFiles, key = { "exp_vid_${it.id}" }) { vid ->
+                                        com.antigravity.mobile.ui.components.DraftVideoThumbnailTile(
+                                            file = vid,
+                                            remotePreviewUrl = vid.attachmentId?.let { viewModel.attachmentPreviewUrl(it, previewThumb = false) },
+                                            onPreview = { src, title ->
+                                                dismissKeyboard()
+                                                activeVideoPreview = src to title
+                                            },
+                                            onRemove = { viewModel.removeFile(vid.id) },
+                                            onRetry = { viewModel.retryFileUpload(vid.id) }
+                                        )
+                                    }
+                                }
+                            }
                             if (uiState.selectedContextItems.isNotEmpty()) {
                                 LazyRow(
                                     modifier = Modifier
@@ -4946,14 +5306,14 @@ fun ChatScreen(
                                     }
                                 }
                             }
-                            if (uiState.selectedFiles.isNotEmpty()) {
+                            if (expDocFiles.isNotEmpty()) {
                                 LazyRow(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    items(uiState.selectedFiles, key = { it.id }) { file ->
+                                    items(expDocFiles, key = { it.id }) { file ->
                                         AttachmentFileChip(
                                             file = file,
                                             onRemove = { viewModel.removeFile(file.id) },
@@ -5287,30 +5647,77 @@ fun ChatScreen(
 }
 
 @Composable
-private fun ChatLoadingStateView() {
+private fun ChatLoadingStateView(
+    progressPercent: Int = 0,
+    stageLabel: String = "",
+    stepDetail: String = ""
+) {
     val colors = AntigravityTheme.colors
+    val animatedProgress by animateFloatAsState(
+        targetValue = (progressPercent.coerceIn(0, 100) / 100f),
+        animationSpec = tween(durationMillis = 220),
+        label = "chatLoadingProgress"
+    )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp),
+            .padding(horizontal = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        CircularProgressIndicator(
-            color = colors.accentIndigo,
-            strokeWidth = 3.dp,
-            modifier = Modifier.size(34.dp)
-        )
+        if (progressPercent > 0) {
+            LinearProgressIndicator(
+                progress = { animatedProgress },
+                modifier = Modifier
+                    .width(200.dp)
+                    .height(5.dp)
+                    .clip(CircleShape),
+                color = colors.accentIndigo,
+                trackColor = colors.border.copy(alpha = 0.55f)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = stageLabel.ifBlank { "正在同步会话历史与步骤...".loc },
+                    color = colors.textSecondary,
+                    fontSize = 13.5.sp,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "$progressPercent%",
+                    color = colors.accentIndigo,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            if (stepDetail.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stepDetail,
+                    color = colors.textMuted,
+                    fontSize = 11.5.sp
+                )
+            }
+        } else {
+            CircularProgressIndicator(
+                color = colors.accentIndigo,
+                strokeWidth = 3.dp,
+                modifier = Modifier.size(34.dp)
+            )
 
-        Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-        Text(
-            text = "正在同步会话历史与步骤...".loc,
-            color = colors.textSecondary,
-            fontSize = 13.5.sp,
-            textAlign = TextAlign.Center
-        )
+            Text(
+                text = stageLabel.ifBlank { "正在同步会话历史与步骤...".loc },
+                color = colors.textSecondary,
+                fontSize = 13.5.sp,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 

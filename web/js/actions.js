@@ -37,8 +37,10 @@ const MAX_ATTACHMENTS_PER_MESSAGE = 24;
 
 function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList) {
   const mediaPayload = [];
+  const mediaAttachmentIds = [];
   const attachmentRefs = [];
   const seenIds = new Set();
+  const seenMediaIds = new Set();
   const pushRef = (id) => {
     const clean = String(id || "").trim();
     if (!clean || seenIds.has(clean) || attachmentRefs.length >= MAX_ATTACHMENTS_PER_MESSAGE) return;
@@ -48,7 +50,11 @@ function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList) {
   for (const img of (imagesList || [])) {
     if (!img || img.uploading) continue;
     if (img.attachmentId) {
-      pushRef(img.attachmentId);
+      const clean = String(img.attachmentId).trim().toLowerCase();
+      if (clean && !seenMediaIds.has(clean) && mediaAttachmentIds.length < MAX_ATTACHMENTS_PER_MESSAGE) {
+        seenMediaIds.add(clean);
+        mediaAttachmentIds.push(clean);
+      }
     } else if (img.base64Data) {
       mediaPayload.push({
         inlineData: img.base64Data,
@@ -60,7 +66,7 @@ function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList) {
     if (!att || att.uploading) continue;
     pushRef(att.attachmentId || att.id);
   }
-  return { mediaPayload, attachmentRefs };
+  return { mediaPayload, mediaAttachmentIds, attachmentRefs };
 }
 
 function collectDescriptorsFromMediaLists(imagesList, attachmentsList) {
@@ -246,7 +252,7 @@ async function sendMessage(options = null) {
         window.Phase3.localDraftPermissionMode = null;
       }
       if (needsSeparateMessage) {
-        const { mediaPayload, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
+        const { mediaPayload, mediaAttachmentIds, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
         const sendPayload = {
           cascadeId: newCascadeId,
           model: activeModel || undefined,
@@ -260,6 +266,9 @@ async function sendMessage(options = null) {
         }
         if (mediaPayload.length > 0) {
           sendPayload.media = mediaPayload;
+        }
+        if (mediaAttachmentIds.length > 0) {
+          sendPayload.mediaAttachmentIds = mediaAttachmentIds;
         }
         if (attachmentRefs.length > 0) {
           sendPayload.attachments = attachmentRefs;
@@ -395,7 +404,7 @@ async function sendMessage(options = null) {
   const ctxItems = preserveDraft ? [] : (window.Phase3?.consumeContextItems?.() || []);
   const displayText = slashDisplayText(text, sentSlashes);
   if (!preserveDraft) clearSelectedSlash();
-  const { mediaPayload, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
+  const { mediaPayload, mediaAttachmentIds, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
 
   if (isRunning) {
     // Enqueue message while agent is running
@@ -420,6 +429,9 @@ async function sendMessage(options = null) {
       if (mediaPayload.length > 0) {
         payload.media = mediaPayload;
       }
+      if (mediaAttachmentIds.length > 0) {
+        payload.mediaAttachmentIds = mediaAttachmentIds;
+      }
       if (attachmentRefs.length > 0) {
         payload.attachments = attachmentRefs;
       }
@@ -427,7 +439,7 @@ async function sendMessage(options = null) {
         const m = String(e?.message || e || "").toLowerCase();
         return m.includes("超时") || m.includes("timeout") || m.includes("timed out") || m.includes("送达服务器");
       };
-      const sendHeaders = { "X-Client-Message-Id": queueClientMsgId };
+      const sendHeaders = { "X-Client-Message-Id": queueClientMsgId, "X-Mgy-Queue-Aware": "1" };
       const rpcOpts = abortCtrl ? { signal: abortCtrl.signal } : {};
       if (LocalQueueManager.isCancelled(queueClientMsgId)) {
         return;
@@ -445,6 +457,9 @@ async function sendMessage(options = null) {
         }
         await rpc("SendUserCascadeMessage", payload, sendHeaders, rpcOpts);
       }
+      if (!LocalQueueManager.isCancelled(queueClientMsgId)) {
+        LocalQueueManager.markDelivered(queueClientMsgId);
+      }
     } catch (err) {
       clearPostSendStopGuard();
       if (LocalQueueManager.isCancelled(queueClientMsgId) || err?.name === "AbortError") {
@@ -453,7 +468,9 @@ async function sendMessage(options = null) {
       console.warn("[Queue] SendUserCascadeMessage with WHEN_IDLE failed:", err);
       const msg = String(err?.message || err || "").toLowerCase();
       const timedOut = msg.includes("超时") || msg.includes("timeout") || msg.includes("timed out") || msg.includes("送达服务器");
-      if (!timedOut) {
+      if (timedOut) {
+        LocalQueueManager.markConfirming(queueClientMsgId);
+      } else {
         LocalQueueManager.discardOptimistic(queuedLocalId, targetCascadeId);
         if (!preserveDraft && (text?.trim() || imagesToSend.length > 0 || attachmentsToSend.length > 0)) {
           if (activeCascadeId === targetCascadeId) {
@@ -513,7 +530,29 @@ async function sendMessage(options = null) {
   }
 
   const streamEl = document.getElementById("messages-stream");
+  if (inputEl && typeof inputEl.blur === "function") {
+    inputEl.blur();
+  }
   const tempId = `temp-user-${Date.now()}`;
+  const clientMsgId = `web-msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const targetCascadeForOptimistic = activeCascadeId;
+  if (targetCascadeForOptimistic && typeof window.recordPendingOptimisticSend === "function") {
+    const cachedSteps = sessionStepsCache?.[targetCascadeForOptimistic]?.steps || [];
+    const preSendUserCount = Array.isArray(cachedSteps)
+      ? cachedSteps.filter((st) => st && st.type === "CORTEX_STEP_TYPE_USER_INPUT").length
+      : 0;
+    window.recordPendingOptimisticSend(targetCascadeForOptimistic, {
+      id: tempId,
+      clientMessageId: clientMsgId,
+      text: displayText || "",
+      images: imagesToSend.slice(),
+      attachments: attachmentsToSend.slice(),
+      slashes: sentSlashes.slice(),
+      preSendUserCount,
+      deliveryStatus: "sending",
+      sentAt: Date.now(),
+    });
+  }
   let imgHtml = "";
   if (imagesToSend.length > 0) {
     imgHtml = `<div class="user-message-images">` +
@@ -535,9 +574,15 @@ async function sendMessage(options = null) {
         : escapeHtml(displayText))
     : "";
   const textHtml = renderedDisplay ? `<div>${renderedDisplay}</div>` : "";
+  const sendingStatusHtml = typeof window.buildUserDeliveryStatusHtml === "function"
+    ? window.buildUserDeliveryStatusHtml("sending")
+    : "";
   streamEl.insertAdjacentHTML("beforeend", `
     <div id="${tempId}" class="message-row user">
-      <div class="bubble">${imgHtml}${attPreviewHtml}${textHtml}</div>
+      <div class="bubble-col">
+        <div class="bubble">${imgHtml}${attPreviewHtml}${textHtml}</div>
+        ${sendingStatusHtml}
+      </div>
     </div>
   `);
   autoFollowStream = true;
@@ -565,11 +610,17 @@ async function sendMessage(options = null) {
     if (mediaPayload.length > 0) {
       payload.media = mediaPayload;
     }
+    if (mediaAttachmentIds.length > 0) {
+      payload.mediaAttachmentIds = mediaAttachmentIds;
+    }
     if (attachmentRefs.length > 0) {
       payload.attachments = attachmentRefs;
     }
 
-    await rpc("SendUserCascadeMessage", payload);
+    await rpc("SendUserCascadeMessage", payload, { "X-Client-Message-Id": clientMsgId });
+    if (targetCascadeForOptimistic && typeof window.updatePendingOptimisticDeliveryStatus === "function") {
+      window.updatePendingOptimisticDeliveryStatus(targetCascadeForOptimistic, tempId, "delivered");
+    }
 
     // Ensure WebSocket stream is actively connected
     if (!activeWs || activeWs.readyState !== WebSocket.OPEN) {
@@ -577,6 +628,20 @@ async function sendMessage(options = null) {
     }
   } catch (err) {
     clearPostSendStopGuard();
+    const errMsg = String(err?.message || err || "").toLowerCase();
+    const isTimeoutOrDispatched = errMsg.includes("超时") || errMsg.includes("逾時") || errMsg.includes("timeout") || errMsg.includes("timed out") || errMsg.includes("送达服务器") || errMsg.includes("送達伺服器") || errMsg.includes("タイムアウト");
+    if (isTimeoutOrDispatched) {
+      if (targetCascadeForOptimistic && typeof window.updatePendingOptimisticDeliveryStatus === "function") {
+        window.updatePendingOptimisticDeliveryStatus(targetCascadeForOptimistic, tempId, "confirming");
+      }
+      updateChatControls(false, null, false);
+      setTimeout(() => {
+        if (activeCascadeId === targetCascadeForOptimistic && typeof loadChat === "function") {
+          loadChat(targetCascadeForOptimistic, true);
+        }
+      }, 2000);
+      return;
+    }
     if (window.ErrorDiagnostics?.showChatErrorBanner) {
       window.ErrorDiagnostics.showChatErrorBanner(err, { action: "sendMessage" });
     } else if (window.MgyDialog?.alert) {
@@ -586,6 +651,9 @@ async function sendMessage(options = null) {
     }
     const tempEl = document.getElementById(tempId);
     if (tempEl) tempEl.remove();
+    if (targetCascadeForOptimistic && typeof window.clearPendingOptimisticSend === "function") {
+      window.clearPendingOptimisticSend(targetCascadeForOptimistic, tempId);
+    }
     if (!preserveDraft) {
       if (sentSlashes.length > 0) {
         slashState.selected = [...sentSlashes];

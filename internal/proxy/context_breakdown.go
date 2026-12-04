@@ -303,49 +303,73 @@ func summarizeConsumerLabel(prefix, detail string) string {
 	return prefix + " · " + d
 }
 
+type stepMsgAnchor struct {
+	stepIdx int
+	msgID   string
+}
+
+type stepMessageIndex struct {
+	exact   map[int]string
+	anchors []stepMsgAnchor
+}
+
+func buildStepMessageIndex(messages []CascadeMessageItem) *stepMessageIndex {
+	idx := &stepMessageIndex{
+		exact:   make(map[int]string, len(messages)*2),
+		anchors: make([]stepMsgAnchor, 0, len(messages)),
+	}
+	for _, m := range messages {
+		if m.StepIndex != nil {
+			si := *m.StepIndex
+			if _, exists := idx.exact[si]; !exists {
+				idx.exact[si] = m.ID
+			}
+			idx.anchors = append(idx.anchors, stepMsgAnchor{stepIdx: si, msgID: m.ID})
+		}
+		for _, td := range m.ToolDetails {
+			if _, exists := idx.exact[td.StepIndex]; !exists {
+				idx.exact[td.StepIndex] = m.ID
+			}
+		}
+		for _, tb := range m.ThinkingBlocks {
+			if _, exists := idx.exact[tb.StepIndex]; !exists {
+				idx.exact[tb.StepIndex] = m.ID
+			}
+		}
+	}
+	sort.SliceStable(idx.anchors, func(i, j int) bool {
+		return idx.anchors[i].stepIdx < idx.anchors[j].stepIdx
+	})
+	return idx
+}
+
+func (idx *stepMessageIndex) lookup(stepIdx int) string {
+	if idx == nil {
+		return ""
+	}
+	if id, ok := idx.exact[stepIdx]; ok {
+		return id
+	}
+	n := len(idx.anchors)
+	if n == 0 {
+		return ""
+	}
+	// First anchor with anchor.stepIdx > stepIdx
+	pos := sort.Search(n, func(i int) bool {
+		return idx.anchors[i].stepIdx > stepIdx
+	})
+	if pos > 0 {
+		return idx.anchors[pos-1].msgID
+	}
+	return idx.anchors[0].msgID
+}
+
 // resolveStepMessageID finds the CascadeMessageItem.ID that contains or immediately follows stepIndex.
 func resolveStepMessageID(stepIdx int, messages []CascadeMessageItem) string {
 	if len(messages) == 0 {
 		return ""
 	}
-	for _, m := range messages {
-		if m.StepIndex != nil && *m.StepIndex == stepIdx {
-			return m.ID
-		}
-		for _, td := range m.ToolDetails {
-			if td.StepIndex == stepIdx {
-				return m.ID
-			}
-		}
-		for _, tb := range m.ThinkingBlocks {
-			if tb.StepIndex == stepIdx {
-				return m.ID
-			}
-		}
-	}
-	// Nearest message at or after stepIdx, otherwise last message before it.
-	bestAfterID := ""
-	bestAfterStep := int(^uint(0) >> 1)
-	bestBeforeID := ""
-	bestBeforeStep := -1
-	for _, m := range messages {
-		if m.StepIndex == nil {
-			continue
-		}
-		si := *m.StepIndex
-		if si >= stepIdx && si < bestAfterStep {
-			bestAfterStep = si
-			bestAfterID = m.ID
-		}
-		if si <= stepIdx && si > bestBeforeStep {
-			bestBeforeStep = si
-			bestBeforeID = m.ID
-		}
-	}
-	if bestBeforeID != "" {
-		return bestBeforeID
-	}
-	return bestAfterID
+	return buildStepMessageIndex(messages).lookup(stepIdx)
 }
 
 // applyTrajectoryContextEnrichment performs two mobile-focused enhancements on ContextMeterItem
@@ -395,6 +419,13 @@ func applyTrajectoryContextEnrichmentForLang(base *ContextMeterItem, steps []Tra
 	}
 	var consumers []ContextTopConsumer
 	var estimatedActiveTotal int64
+	var msgIdx *stepMessageIndex
+	resolveMsgID := func(stepIdx int) string {
+		if msgIdx == nil {
+			msgIdx = buildStepMessageIndex(messages)
+		}
+		return msgIdx.lookup(stepIdx)
+	}
 
 	for i := startIdx; i < len(steps); i++ {
 		s := steps[i]
@@ -412,7 +443,7 @@ func applyTrajectoryContextEnrichmentForLang(base *ContextMeterItem, steps []Tra
 				if thinkTok >= topConsumerMinTokens {
 					consumers = append(consumers, ContextTopConsumer{
 						StepIndex: i,
-						MessageID: resolveStepMessageID(i, messages),
+						MessageID: resolveMsgID(i),
 						Kind:      "thinking",
 						Label:     summarizeConsumerLabel(i18n.T5For(resolvedLang, "深度思考", "深度思考", "Thinking", "思考プロセス", "Düşünme"), thinkText),
 						Tokens:    thinkTok,
@@ -425,7 +456,7 @@ func applyTrajectoryContextEnrichmentForLang(base *ContextMeterItem, steps []Tra
 				if respTok >= topConsumerMinTokens {
 					consumers = append(consumers, ContextTopConsumer{
 						StepIndex: i,
-						MessageID: resolveStepMessageID(i, messages),
+						MessageID: resolveMsgID(i),
 						Kind:      "agent",
 						Label:     summarizeConsumerLabel(i18n.T5For(resolvedLang, "助手回复", "助手回覆", "Assistant Reply", "アシスタント応答", "Asistan Yanıtı"), s.PlannerResponse.Response),
 						Tokens:    respTok,
@@ -445,7 +476,7 @@ func applyTrajectoryContextEnrichmentForLang(base *ContextMeterItem, steps []Tra
 		if i != lastCPIdx && tok >= topConsumerMinTokens {
 			consumers = append(consumers, ContextTopConsumer{
 				StepIndex: i,
-				MessageID: resolveStepMessageID(i, messages),
+				MessageID: resolveMsgID(i),
 				Kind:      kind,
 				Label:     label,
 				Tokens:    tok,

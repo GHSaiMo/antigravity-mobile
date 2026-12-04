@@ -550,6 +550,30 @@ enum DesktopTimelineEntry: Identifiable {
 
 // MARK: - Shared Desktop-Parity Expanded Timeline List
 
+/// Subtle fade + 6pt upward glide applied strictly once when a live row arrives during an active session.
+/// Historical rows present on mount or prepended older rows pass `animate = false` so they never flash or replay.
+struct LiveRowEntranceModifier: ViewModifier {
+    let animate: Bool
+    @State private var appeared: Bool
+
+    init(animate: Bool) {
+        self.animate = animate
+        self._appeared = State(initialValue: !animate)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(appeared ? 1 : 0)
+            .offset(y: appeared ? 0 : 6)
+            .onAppear {
+                guard animate, !appeared else { return }
+                withAnimation(.easeOut(duration: 0.24)) {
+                    appeared = true
+                }
+            }
+    }
+}
+
 public struct DesktopToolTimelineListView: View {
     public let thinking: String?
     public let thinkingDuration: String?
@@ -557,7 +581,9 @@ public struct DesktopToolTimelineListView: View {
     public let toolDetails: [ToolDetailItem]?
     public let fallbackTools: [String]
     public let isParentExpanded: Bool
+    public let scrollAnchorID: String?
 
+    @State private var initialEntryIds: Set<String>? = nil
     @State private var translatedToolTitles: [String: String] = [:]
     @State private var inFlightToolTitles: Set<String> = []
     @State private var toolTranslateTask: Task<Void, Never>? = nil
@@ -568,7 +594,8 @@ public struct DesktopToolTimelineListView: View {
         thinkingBlocks: [ThinkingBlockItem]? = nil,
         toolDetails: [ToolDetailItem]? = nil,
         fallbackTools: [String] = [],
-        isParentExpanded: Bool = true
+        isParentExpanded: Bool = true,
+        scrollAnchorID: String? = nil
     ) {
         self.thinking = thinking
         self.thinkingDuration = thinkingDuration
@@ -576,6 +603,7 @@ public struct DesktopToolTimelineListView: View {
         self.toolDetails = toolDetails
         self.fallbackTools = fallbackTools
         self.isParentExpanded = isParentExpanded
+        self.scrollAnchorID = scrollAnchorID
     }
 
     private var entries: [DesktopTimelineEntry] {
@@ -605,37 +633,48 @@ public struct DesktopToolTimelineListView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(entries) { entry in
-                switch entry {
-                case .thinking(_, _, let text, let duration, let isRunning):
-                    DesktopThinkingStepRowView(
-                        text: text,
-                        duration: duration,
-                        isRunning: isRunning,
-                        initiallyExpanded: isThinkingOnly,
-                        isParentExpanded: isParentExpanded
-                    )
-                case .tool(_, _, let detail):
-                    DesktopToolStepRowView(
-                        detail: detail,
-                        isParentExpanded: isParentExpanded,
-                        translatedHeaderTitle: translatedTitle(for: detail)
-                    )
-                case .fallbackTool(_, let name):
-                    HStack(spacing: 6) {
-                        Text(ToolLocalization.localizedName(for: name))
-                            .font(.system(size: 12.5))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
+                let isLiveNewEntry = (initialEntryIds != nil) && !(initialEntryIds?.contains(entry.id) ?? true)
+                Group {
+                    switch entry {
+                    case .thinking(let entryID, _, let text, let duration, let isRunning):
+                        DesktopThinkingStepRowView(
+                            text: text,
+                            duration: duration,
+                            isRunning: isRunning,
+                            initiallyExpanded: isThinkingOnly,
+                            isParentExpanded: isParentExpanded,
+                            stickyID: "\(scrollAnchorID ?? "timeline")::\(entryID)",
+                            scrollAnchorID: scrollAnchorID
+                        )
+                    case .tool(let entryID, _, let detail):
+                        DesktopToolStepRowView(
+                            detail: detail,
+                            isParentExpanded: isParentExpanded,
+                            translatedHeaderTitle: translatedTitle(for: detail),
+                            stickyID: "\(scrollAnchorID ?? "timeline")::\(entryID)",
+                            scrollAnchorID: scrollAnchorID
+                        )
+                    case .fallbackTool(_, let name):
+                        HStack(spacing: 6) {
+                            Text(ToolLocalization.localizedName(for: name))
+                                .font(.system(size: 12.5))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 4)
                     }
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 4)
                 }
+                .modifier(LiveRowEntranceModifier(animate: isLiveNewEntry))
             }
         }
         .padding(.leading, 12)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .onAppear {
+            if initialEntryIds == nil {
+                initialEntryIds = Set(entries.map(\.id))
+            }
             triggerToolTitlesTranslationIfNeeded()
         }
         .onDisappear {
@@ -741,6 +780,8 @@ private struct DesktopThinkingStepRowView: View {
     let duration: String?
     let isRunning: Bool
     let isParentExpanded: Bool
+    let stickyID: String
+    let scrollAnchorID: String?
     @State private var isExpanded: Bool
     @State private var translatedByParagraph: [String: String] = [:]
     @State private var activeTranslateOps: Int = 0
@@ -754,12 +795,16 @@ private struct DesktopThinkingStepRowView: View {
         duration: String?,
         isRunning: Bool,
         initiallyExpanded: Bool = false,
-        isParentExpanded: Bool = true
+        isParentExpanded: Bool = true,
+        stickyID: String = UUID().uuidString,
+        scrollAnchorID: String? = nil
     ) {
         self.text = text
         self.duration = duration
         self.isRunning = isRunning
         self.isParentExpanded = isParentExpanded
+        self.stickyID = stickyID
+        self.scrollAnchorID = scrollAnchorID
         self._isExpanded = State(initialValue: initiallyExpanded)
     }
 
@@ -813,9 +858,7 @@ private struct DesktopThinkingStepRowView: View {
             HStack(spacing: 6) {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
-                        isExpanded.toggle()
-                    }
+                    isExpanded.toggle()
                 } label: {
                     HStack(spacing: 5) {
                         Text(titleText)
@@ -828,6 +871,7 @@ private struct DesktopThinkingStepRowView: View {
                             .font(.system(size: 9.5, weight: .medium))
                             .foregroundColor(.secondary.opacity(0.65))
                             .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                            .animation(.snappy(duration: 0.22, extraBounce: 0), value: isExpanded)
 
                         Spacer(minLength: 0)
                     }
@@ -914,6 +958,16 @@ private struct DesktopThinkingStepRowView: View {
                 .padding(.bottom, 6)
             }
         }
+        .chatStickyCollapsible(
+            id: stickyID,
+            title: titleText,
+            scrollAnchorID: scrollAnchorID,
+            depth: 1,
+            isExpanded: isParentExpanded && isExpanded,
+            onCollapse: {
+                isExpanded = false
+            }
+        )
         .onAppear {
             if isParentExpanded && isExpanded {
                 scheduleTranslation(forceManual: false, immediate: !isRunning)
@@ -1101,6 +1155,8 @@ private struct DesktopToolStepRowView: View {
     let detail: ToolDetailItem
     var isParentExpanded: Bool = true
     var translatedHeaderTitle: String? = nil
+    var stickyID: String = ""
+    var scrollAnchorID: String? = nil
     @State private var isExpanded: Bool = false
     @State private var translatedBodyByParagraph: [String: String] = [:]
     @State private var isTranslatingBody: Bool = false
@@ -1149,6 +1205,22 @@ private struct DesktopToolStepRowView: View {
         hasTerminalCard || hasMarkdownBody || hasErrorBody
     }
 
+    private var stickyTitleText: String {
+        let n = norm
+        let prefixLabel = DesktopToolSummaryFormatter.localizedPrefix(n.prefix)
+        let main: String
+        if let fileName = n.fileName, !fileName.isEmpty {
+            main = fileName + DesktopToolSummaryFormatter.lineRangeSuffix(start: n.startLine, end: n.endLine)
+        } else if !n.title.isEmpty {
+            main = translatedHeaderTitle ?? n.title
+        } else if let cmd = n.command, !cmd.isEmpty {
+            main = cmd
+        } else {
+            main = ToolLocalization.localizedName(for: detail.name)
+        }
+        return prefixLabel.isEmpty ? main : "\(prefixLabel) \(main)"
+    }
+
     private var openableFileURL: URL? {
         guard !isExpandable, let raw = norm.fileUri?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
@@ -1167,9 +1239,7 @@ private struct DesktopToolStepRowView: View {
             if isExpandable {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
-                        isExpanded.toggle()
-                    }
+                    isExpanded.toggle()
                 } label: {
                     headerLine
                 }
@@ -1259,6 +1329,16 @@ private struct DesktopToolStepRowView: View {
                 headerLine
             }
         }
+        .chatStickyCollapsible(
+            id: stickyID.isEmpty ? "tool-\(detail.stepIndex ?? 0)-\(detail.name)" : stickyID,
+            title: stickyTitleText,
+            scrollAnchorID: scrollAnchorID,
+            depth: 1,
+            isExpanded: isParentExpanded && isExpandable && isExpanded,
+            onCollapse: {
+                isExpanded = false
+            }
+        )
         .onAppear {
             if isExpanded, isParentExpanded, AIAssistManager.shared.isStepDetailTranslateActive,
                let md = detail.markdown?.trimmingCharacters(in: .whitespacesAndNewlines), !md.isEmpty {
@@ -1422,6 +1502,7 @@ private struct DesktopToolStepRowView: View {
                     .font(.system(size: 9.5, weight: .medium))
                     .foregroundColor(.secondary.opacity(0.65))
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .animation(.snappy(duration: 0.22, extraBounce: 0), value: isExpanded)
             }
 
             Spacer(minLength: 0)
@@ -1554,6 +1635,7 @@ extension MessageBubbleView {
         public let thinkingDuration: String?
         public let thinkingBlocks: [ThinkingBlockItem]?
         public let toolDetails: [ToolDetailItem]?
+        public let scrollAnchorID: String?
         @State private var isExpanded: Bool = false
 
         public init(
@@ -1562,7 +1644,8 @@ extension MessageBubbleView {
             thinking: String? = nil,
             thinkingDuration: String? = nil,
             thinkingBlocks: [ThinkingBlockItem]? = nil,
-            toolDetails: [ToolDetailItem]? = nil
+            toolDetails: [ToolDetailItem]? = nil,
+            scrollAnchorID: String? = nil
         ) {
             self.count = count
             self.tools = tools
@@ -1570,6 +1653,7 @@ extension MessageBubbleView {
             self.thinkingDuration = thinkingDuration
             self.thinkingBlocks = thinkingBlocks
             self.toolDetails = toolDetails
+            self.scrollAnchorID = scrollAnchorID
         }
 
         private var resolvedTools: [String] {
@@ -1595,9 +1679,7 @@ extension MessageBubbleView {
             VStack(alignment: .leading, spacing: 0) {
                 Button(action: {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 1.0)) {
-                        isExpanded.toggle()
-                    }
+                    isExpanded.toggle()
                 }) {
                     HStack(spacing: 6) {
                         Text(summaryText)
@@ -1610,6 +1692,7 @@ extension MessageBubbleView {
                             .font(.system(size: 10, weight: .medium))
                             .foregroundColor(.secondary.opacity(0.65))
                             .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                            .animation(.snappy(duration: 0.22, extraBounce: 0), value: isExpanded)
 
                         Spacer(minLength: 0)
                     }
@@ -1627,12 +1710,23 @@ extension MessageBubbleView {
                         thinkingBlocks: thinkingBlocks,
                         toolDetails: toolDetails,
                         fallbackTools: resolvedTools,
-                        isParentExpanded: isExpanded
+                        isParentExpanded: isExpanded,
+                        scrollAnchorID: scrollAnchorID
                     )
                 }
                 .zIndex(1)
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
+            .chatStickyCollapsible(
+                id: "tool-batch-\(scrollAnchorID ?? summaryText)",
+                title: summaryText,
+                scrollAnchorID: scrollAnchorID,
+                depth: 0,
+                isExpanded: isExpanded,
+                onCollapse: {
+                    isExpanded = false
+                }
+            )
         }
     }
 }

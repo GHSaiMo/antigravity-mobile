@@ -127,6 +127,22 @@ func hashMessageItem(m *CascadeMessageItem) uint64 {
 	h.str(m.FocusText)
 	h.str(m.StartedAt)
 	hashStepPlanItem(&h, m.StepPlan)
+	if m.AnsweredQuestion != nil {
+		h.u8(1)
+		h.num(m.AnsweredQuestion.StepIndex)
+		h.num(len(m.AnsweredQuestion.Items))
+		for i := range m.AnsweredQuestion.Items {
+			aq := &m.AnsweredQuestion.Items[i]
+			h.str(aq.Question)
+			h.num(len(aq.Answers))
+			for _, a := range aq.Answers {
+				h.str(a)
+			}
+			h.str(aq.WriteIn)
+		}
+	} else {
+		h.u8(0)
+	}
 	h.num(len(m.Media))
 	for _, md := range m.Media {
 		h.str(md)
@@ -401,6 +417,22 @@ func hashStep(s *TrajectoryStep) uint64 {
 			h.str(ri.FilePermission.AbsolutePathURI)
 		} else {
 			h.u8(0)
+		}
+	} else {
+		h.u8(0)
+	}
+	if s.AskQuestion != nil {
+		h.u8(1)
+		h.num(len(s.AskQuestion.Questions))
+		for i := range s.AskQuestion.Questions {
+			q := &s.AskQuestion.Questions[i]
+			h.str(q.Question)
+			h.flag(q.IsMultiSelect)
+			h.num(len(q.SelectedOptionIDs))
+			for _, id := range q.SelectedOptionIDs {
+				h.str(id)
+			}
+			h.str(q.WriteInResponse)
 		}
 	} else {
 		h.u8(0)

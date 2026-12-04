@@ -229,19 +229,25 @@ function renderRoute() {
       const cached = sessionStepsCache[activeCascadeId];
       if (cached && cached.steps && cached.steps.length > 0) {
         renderMessages(cached.steps, cached.isRunning, { isFromCache: true });
+        if (typeof setChatSyncPillState === "function") setChatSyncPillState("syncing");
       } else {
         // P1 / B-3: Query IndexedDB persistent cache first to eliminate loading spinner on cold visits
         PersistentStepsCache.get(activeCascadeId).then(persisted => {
           if (persisted && persisted.steps && persisted.steps.length > 0 && activeCascadeId === newCascadeId) {
             setSessionStepsCache(newCascadeId, persisted);
             renderMessages(persisted.steps, persisted.isRunning, { isFromCache: true });
+            if (typeof setChatSyncPillState === "function") setChatSyncPillState("syncing");
           } else if (streamEl && activeCascadeId === newCascadeId && (!streamEl.children.length || streamEl.querySelector(".loading-state"))) {
-            streamEl.innerHTML = `
-              <div class="loading-state">
-                <div class="ios-spinner"></div>
-                <p>正在同步会话历史与步骤...</p>
-              </div>
-            `;
+            if (typeof renderChatLoadingProgress === "function") {
+              renderChatLoadingProgress(streamEl, { stage: "connecting", percent: 10 });
+            } else {
+              streamEl.innerHTML = `
+                <div class="loading-state">
+                  <div class="ios-spinner"></div>
+                  <p>正在同步会话历史与步骤...</p>
+                </div>
+              `;
+            }
           }
         });
       }
@@ -475,8 +481,8 @@ let listEventsSeq = 0;
 
 // ---- Connection heartbeat (gateway "beat" frames every 5s) -> dot in the home quota bar ----
 // 2 missed beats = attention, 6 missed = disconnected; old gateways never send "beat" -> plain connected.
-const LINK_ATTENTION_MS = 12000;
-const LINK_DISCONNECTED_MS = 30000;
+const LINK_ATTENTION_MS = 34000;
+const LINK_DISCONNECTED_MS = 65000;
 const LINK_CONNECTING_GRACE_MS = 10000;
 const linkHealth = {
   started: false, connected: false, hadConnection: false, supportsBeat: false,
@@ -806,7 +812,7 @@ async function openLeaderListEventsSocket() {
   const mySeq = listEventsSeq;
 
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  let wsUrl = `${proto}//${location.host}/gateway/events?delta=1`;
+  let wsUrl = `${proto}//${location.host}/gateway/events?delta=1&excludeArchived=1&beatSec=15`;
   if (listEventsLastRev !== null) {
     wsUrl += `&sinceRev=${encodeURIComponent(String(listEventsLastRev))}`;
   }
@@ -938,11 +944,16 @@ const CONV_COLLAPSED_FOLDERS_KEY = "mgy_collapsed_ws_folders";
 const gatewayOrderState = {
   folderOrderAnchored: false,
   pinnedFolderIds: [],
+  expandedFolderIds: [],
+  collapsedFolderIds: [],
   customFolderOrder: [],
   customConversationOrder: {},
   pinnedConversationOrder: [],
 };
 window.gatewayOrderState = gatewayOrderState;
+const expandedOverflowWsFolders = new Set();
+const WS_FOLDER_OVERFLOW_THRESHOLD = 6;
+const WS_FOLDER_PREVIEW_LIMIT = 5;
 
 function getCanonicalFolderKey(item) {
   const pid = String(item?.trajectoryMetadata?.projectId || item?.projectId || "").trim();
@@ -1021,9 +1032,61 @@ function setGroupByWorkspace(enabled, opts = {}) {
 window.getGroupByWorkspace = getGroupByWorkspace;
 window.setGroupByWorkspace = setGroupByWorkspace;
 
+function isWsFolderCollapsed(folderKey) {
+  if (!folderKey) return true;
+  if (showArchivedOnly || activeStatusFilter !== "all") return false;
+  const colSet = new Set(gatewayOrderState.collapsedFolderIds || []);
+  const expSet = new Set(gatewayOrderState.expandedFolderIds || []);
+  const pinSet = new Set(gatewayOrderState.pinnedFolderIds || []);
+  if (colSet.has(folderKey)) return true;
+  if (expSet.has(folderKey)) return false;
+  if (pinSet.has(folderKey)) return false;
+  // Default all non-pinned folders collapsed until explicitly expanded.
+  return true;
+}
+
+function setWsFolderCollapsed(folderKey, collapsed) {
+  if (!folderKey) return;
+  const expSet = new Set(gatewayOrderState.expandedFolderIds || []);
+  const colSet = new Set(gatewayOrderState.collapsedFolderIds || []);
+  if (collapsed) {
+    expSet.delete(folderKey);
+    colSet.add(folderKey);
+    expandedOverflowWsFolders.delete(folderKey);
+  } else {
+    colSet.delete(folderKey);
+    expSet.add(folderKey);
+  }
+  gatewayOrderState.expandedFolderIds = Array.from(expSet);
+  gatewayOrderState.collapsedFolderIds = Array.from(colSet);
+  pushGatewayOrderPatch({
+    expandedFolderIds: gatewayOrderState.expandedFolderIds,
+    collapsedFolderIds: gatewayOrderState.collapsedFolderIds,
+  });
+}
+
+function setAllWsFoldersCollapsed(allFolderKeys, collapsed) {
+  const keys = Array.from(new Set((allFolderKeys || []).filter(Boolean)));
+  if (collapsed) {
+    gatewayOrderState.expandedFolderIds = [];
+    gatewayOrderState.collapsedFolderIds = Array.from(new Set([
+      ...(gatewayOrderState.pinnedFolderIds || []),
+      ...keys,
+    ]));
+    expandedOverflowWsFolders.clear();
+  } else {
+    gatewayOrderState.expandedFolderIds = keys;
+    gatewayOrderState.collapsedFolderIds = [];
+  }
+  pushGatewayOrderPatch({
+    expandedFolderIds: gatewayOrderState.expandedFolderIds,
+    collapsedFolderIds: gatewayOrderState.collapsedFolderIds,
+  });
+}
+
 function persistCollapsedWsFolders() {
   try {
-    localStorage.setItem(CONV_COLLAPSED_FOLDERS_KEY, JSON.stringify(Array.from(collapsedWsFolders)));
+    localStorage.setItem(CONV_COLLAPSED_FOLDERS_KEY, JSON.stringify(gatewayOrderState.collapsedFolderIds || []));
   } catch (_) {}
 }
 
@@ -1089,6 +1152,14 @@ function syncMobileWebOrderModeFromGateway() {
       }
       if (Array.isArray(d.pinnedFolderIds) && !arrEq(gatewayOrderState.pinnedFolderIds, d.pinnedFolderIds)) {
         gatewayOrderState.pinnedFolderIds = d.pinnedFolderIds;
+        changed = true;
+      }
+      if (Array.isArray(d.expandedFolderIds) && !arrEq(gatewayOrderState.expandedFolderIds, d.expandedFolderIds)) {
+        gatewayOrderState.expandedFolderIds = d.expandedFolderIds;
+        changed = true;
+      }
+      if (Array.isArray(d.collapsedFolderIds) && !arrEq(gatewayOrderState.collapsedFolderIds, d.collapsedFolderIds)) {
+        gatewayOrderState.collapsedFolderIds = d.collapsedFolderIds;
         changed = true;
       }
       if (Array.isArray(d.customFolderOrder) && !arrEq(gatewayOrderState.customFolderOrder, d.customFolderOrder)) {
@@ -1335,12 +1406,96 @@ function applyConversationReorderBuffer(sortedItems, forceReorder = false) {
 }
 
 let conversationsListEtag = "";
+let serverArchivedCount = null;
+const archivedPageState = {
+  items: [],
+  total: 0,
+  hasMore: false,
+  nextOffset: 0,
+  loading: false,
+  query: "",
+  timer: null,
+};
+
+async function loadArchivedConversationsPage(reset = false) {
+  const searchInput = document.getElementById("conv-search");
+  const query = (searchInput?.value || "").trim();
+  const shouldReset = reset || query !== archivedPageState.query;
+  if (!shouldReset && (archivedPageState.loading || !archivedPageState.hasMore)) return;
+
+  archivedPageState.loading = true;
+  if (shouldReset) {
+    archivedPageState.query = query;
+    archivedPageState.nextOffset = 0;
+  }
+  const offset = shouldReset ? 0 : archivedPageState.nextOffset;
+  if (showArchivedOnly) {
+    renderConversationList(currentTrajectories || {}, { forceReorder: true });
+  }
+  try {
+    const sortParam = getConversationSortOrder() === "created" ? "created" : "activity";
+    const params = new URLSearchParams({
+      limit: "50",
+      offset: String(offset),
+      sort: sortParam,
+    });
+    if (query) params.set("q", query);
+    const resp = await fetch(`/gateway/conversations/archived?${params.toString()}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const page = await resp.json();
+    const summaries = page.trajectorySummaries || {};
+    const ordered = Array.isArray(page.orderedIds) ? page.orderedIds : Object.keys(summaries);
+    const pageList = ordered
+      .filter((id) => summaries[id] && !isSubagentSummary(summaries[id]))
+      .map((id) => ({ id, ...summaries[id] }));
+
+    if (shouldReset) {
+      archivedPageState.items = pageList;
+    } else {
+      const seen = new Set(archivedPageState.items.map((x) => x.id));
+      for (const item of pageList) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          archivedPageState.items.push(item);
+        }
+      }
+    }
+    archivedPageState.total = Number(page.total || archivedPageState.items.length);
+    archivedPageState.hasMore = Boolean(page.hasMore);
+    archivedPageState.nextOffset = Number(page.nextOffset ?? (offset + pageList.length));
+    if (!query) {
+      serverArchivedCount = archivedPageState.total;
+    }
+  } catch (err) {
+    console.warn("[Archived] Failed to load archived page:", err);
+  } finally {
+    archivedPageState.loading = false;
+    if (showArchivedOnly) {
+      renderConversationList(currentTrajectories || {}, { forceReorder: true });
+    }
+  }
+}
+
+function scheduleArchivedSearchReload() {
+  if (!showArchivedOnly || serverArchivedCount === null) return;
+  clearTimeout(archivedPageState.timer);
+  archivedPageState.timer = setTimeout(() => {
+    loadArchivedConversationsPage(true);
+  }, 240);
+}
+window.scheduleArchivedSearchReload = scheduleArchivedSearchReload;
 
 function applyConversationSummariesDelta(delta) {
   if (!delta || typeof delta !== "object" || !currentTrajectories || typeof currentTrajectories !== "object") {
     return false;
   }
   let mutated = false;
+  if (typeof delta.archivedCount === "number" && Number.isFinite(delta.archivedCount)) {
+    if (serverArchivedCount !== delta.archivedCount) {
+      serverArchivedCount = delta.archivedCount;
+      mutated = true;
+    }
+  }
   if (Array.isArray(delta.removed)) {
     for (const cid of delta.removed) {
       if (Object.prototype.hasOwnProperty.call(currentTrajectories, cid)) {
@@ -1359,6 +1514,7 @@ function applyConversationSummariesDelta(delta) {
   }
   if (mutated) {
     conversationsListEtag = "";
+    setListSyncPillState("live");
     if (document.visibilityState !== "visible") {
       pendingRefreshWhenVisible = true;
     } else if (isConversationListActive()) {
@@ -1368,11 +1524,100 @@ function applyConversationSummariesDelta(delta) {
   return true;
 }
 
+let listSyncState = "live"; // "live" | "syncing" | "error" | "retrying"
+let listJustSyncedTimer = null;
+function setListSyncPillState(state, errMsg = "") {
+  const prevState = listSyncState;
+  listSyncState = state;
+  const pill = document.getElementById("list-sync-pill");
+  if (!pill) return;
+  if (listJustSyncedTimer) {
+    clearTimeout(listJustSyncedTimer);
+    listJustSyncedTimer = null;
+  }
+  const _t = (s) => (typeof t === "function" ? t(s) : s);
+  if (state === "live") {
+    const hadVisiblePill = (prevState === "syncing" || prevState === "retrying" || prevState === "error");
+    const hasRows = Boolean(currentTrajectories && Object.keys(currentTrajectories).length > 0);
+    if (hadVisiblePill && hasRows) {
+      pill.classList.remove("hidden", "is-error", "is-exiting");
+      pill.classList.add("is-synced", "is-icon-only");
+      pill.setAttribute("aria-label", _t("已同步"));
+      pill.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1.2 14.4L6.8 12.4l1.41-1.41 2.59 2.58 5.79-5.79L18 9.2l-7.2 7.2z"/></svg>`;
+      listJustSyncedTimer = setTimeout(() => {
+        if (listSyncState === "live") {
+          pill.classList.add("is-exiting");
+          listJustSyncedTimer = setTimeout(() => {
+            if (listSyncState === "live") {
+              pill.classList.add("hidden");
+              pill.classList.remove("is-synced", "is-icon-only", "is-exiting");
+              pill.innerHTML = "";
+            }
+            listJustSyncedTimer = null;
+          }, 230);
+          return;
+        }
+        listJustSyncedTimer = null;
+      }, 520);
+      return;
+    }
+    pill.classList.add("hidden");
+    pill.classList.remove("is-error", "is-synced", "is-icon-only", "is-exiting");
+    pill.innerHTML = "";
+    return;
+  }
+  pill.classList.remove("hidden", "is-synced", "is-exiting");
+  if (state === "syncing" || state === "retrying") {
+    pill.classList.remove("is-error");
+    pill.classList.add("is-icon-only");
+    pill.setAttribute("aria-label", _t(state === "retrying" ? "更新中…" : "同步中"));
+    pill.innerHTML = `<span class="msg-delivery-spinner mgy-sync-spinner" aria-hidden="true"></span>`;
+  } else if (state === "error") {
+    pill.classList.remove("is-icon-only");
+    pill.classList.add("is-error");
+    pill.innerHTML = `<span>${escapeHtml(_t("已显示缓存"))}</span><button type="button" class="mgy-sync-retry-btn" data-list-sync-retry="1">${escapeHtml(_t("刷新"))}</button>`;
+    pill.querySelector("[data-list-sync-retry]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setListSyncPillState("retrying");
+      loadConversations(false);
+    });
+  }
+}
+
+async function dismissConversationAttention(cascadeId, kind, stepCount, restore = false) {
+  if (!cascadeId) return;
+  try {
+    const resp = await fetch("/gateway/cascade/attention/dismiss", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        cascadeId,
+        kind: kind || "all",
+        totalSteps: Number(stepCount || 0) || 0,
+        restore: Boolean(restore),
+      }),
+    });
+    if (resp.ok) {
+      conversationsListEtag = "";
+      await loadConversations(true);
+    }
+  } catch (_) {}
+}
+window.dismissConversationAttention = dismissConversationAttention;
+
 async function loadConversations(quiet = false) {
   const listEl = document.getElementById("conversations-list");
+  const hasExistingList = Boolean(currentTrajectories && Object.keys(currentTrajectories).length > 0);
+  if (hasExistingList) {
+    setListSyncPillState(listSyncState === "retrying" ? "retrying" : "syncing");
+  } else if (!quiet && listEl && listEl.querySelector(".err-diag-state, .loading-state")) {
+    const _t = (s) => (typeof t === "function" ? t(s) : s);
+    listEl.innerHTML = `<div class="loading-state"><div class="ios-spinner"></div><p>${escapeHtml(_t("重试中…"))}</p></div>`;
+  }
   refreshGatewayCompat();
   try {
-    const extraHeaders = {};
+    const extraHeaders = { "X-Exclude-Archived": "1" };
     if (conversationsListEtag && currentTrajectories) {
       extraHeaders["If-None-Match"] = conversationsListEtag;
     }
@@ -1380,32 +1625,51 @@ async function loadConversations(quiet = false) {
       allowNotModified: Boolean(conversationsListEtag && currentTrajectories),
       captureETag: true,
     });
+    setListSyncPillState("live");
     if (data && data._notModified) {
+      if (typeof data._archivedCount === "number") {
+        serverArchivedCount = data._archivedCount;
+      }
       return;
     }
     if (data && data._etag) {
       conversationsListEtag = data._etag;
     }
+    if (typeof data?.archivedCount === "number") {
+      serverArchivedCount = data.archivedCount;
+    } else if (typeof data?._archivedCount === "number") {
+      serverArchivedCount = data._archivedCount;
+    }
     const summaries = data.trajectorySummaries || {};
     currentTrajectories = summaries;
 
     renderConversationList(summaries, { forceReorder: !quiet });
+    if (showArchivedOnly && serverArchivedCount !== null && !quiet) {
+      loadArchivedConversationsPage(true);
+    }
   } catch (err) {
+    if (err?.name === "AbortError") {
+      return;
+    }
+    if (hasExistingList) {
+      setListSyncPillState("error", err?.message || "");
+      return;
+    }
+    setListSyncPillState("live");
     if (quiet) {
-      // Background refresh: keep showing the last good list instead of replacing it with an error.
       console.warn("[ListEvents] refresh failed:", err);
       return;
     }
     if (window.ErrorDiagnostics?.renderErrorStateHtml) {
       listEl.innerHTML = window.ErrorDiagnostics.renderErrorStateHtml(err, {
         action: "fetchConversations",
-        retryFn: "loadConversations()"
+        retryFn: "loadConversations(false)"
       });
     } else {
       listEl.innerHTML = `
         <div class="loading-state">
           <p style="color: var(--ios-red);">加载失败: ${escapeHtml(err.message)}</p>
-          <button class="btn-ios-secondary" onclick="loadConversations()" style="margin-top:10px;">点击重试</button>
+          <button class="btn-ios-secondary" onclick="loadConversations(false)" style="margin-top:10px;">点击重试</button>
         </div>
       `;
     }
@@ -1449,6 +1713,32 @@ function isSubagentSummary(info) {
   if (meta.agentScript) return true;
   if (typeof meta.nestingDepth === "number" && meta.nestingDepth > 0) return true;
   return false;
+}
+
+function includeConversationBranchAncestors(matched, pool) {
+  if (!Array.isArray(matched) || matched.length === 0 || !Array.isArray(pool) || pool.length === 0) {
+    return matched || [];
+  }
+  const byId = new Map();
+  for (const it of pool) byId.set(it.id, it);
+  const included = new Set();
+  for (const it of matched) {
+    included.add(it.id);
+    if (!it.isSideQuestion) continue;
+    let cursor = typeof it.branchParentId === "string" ? it.branchParentId.trim() : "";
+    let depth = 0;
+    while (cursor && depth < 6) {
+      depth += 1;
+      if (included.has(cursor)) break;
+      const parent = byId.get(cursor);
+      if (!parent) break;
+      included.add(cursor);
+      if (!parent.isSideQuestion) break;
+      cursor = typeof parent.branchParentId === "string" ? parent.branchParentId.trim() : "";
+    }
+  }
+  if (included.size === matched.length) return matched;
+  return pool.filter((it) => included.has(it.id));
 }
 
 function arrangeConversationBranchTree(items) {
@@ -1573,6 +1863,8 @@ async function markConversationAsRead(cascadeId) {
 let showArchivedOnly = false;
 let showStarredOnly = false;
 let showDraftsOnly = false;
+let activeStatusFilter = "all"; // "all" | "running" | "pending" | "completed" | "other" | "starred"
+let currentVisibleFolderKeys = [];
 const expandedBranchParentIds = new Set();
 const searchCollapsedBranchParentIds = new Set();
 const manuallyCollapsedActionBranchParentIds = new Set();
@@ -1684,8 +1976,12 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
   const unreadDotHtml = isUnread
     ? `<div class="status-unread-dot" title="${escapeHtml(typeof t === "function" ? t("未读新消息") : "未读新消息")}" data-testid="status-unread-dot"><div class="dot-halo"></div><div class="dot-core"></div></div>`
     : "";
-  const extraDraftPill = showDraftsOnly && hasDraftAnywhere && !hasDraft
+  const isIgnored = Boolean(item.attentionDismissed || item.errorDismissed || item.interactionDismissed || item.proceedDismissed);
+  const extraDraftPill = hasDraftAnywhere && !hasDraft
     ? `<span class="badge badge-draft">DRAFT</span>`
+    : "";
+  const ignoredPill = isIgnored && !hasError && !hasAction
+    ? `<span class="badge" style="background:rgba(148,163,184,0.18);color:var(--ios-secondary-label);font-size:10px;">${escapeHtml(typeof t === "function" ? t("已忽略") : "已忽略")}</span>`
     : "";
   const primaryBadgeHtml = hasError
     ? `<span class="badge badge-error">error</span>`
@@ -1695,9 +1991,14 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
         ? `<span class="badge badge-running">${escapeHtml(typeof t === "function" ? t("运行中") : "运行中")}</span>`
         : (hasDraft
           ? `<span class="badge badge-draft">DRAFT</span>`
-          : unreadDotHtml)));
-  const badgeHtml = extraDraftPill
-    ? `<span class="conv-badge-group">${primaryBadgeHtml}${extraDraftPill}</span>`
+          : (ignoredPill || unreadDotHtml))));
+  const ignoreActionBtn = (hasError || hasAction)
+    ? `<button type="button" class="conv-card-ignore-btn" data-conv-ignore="${escapeHtml(item.id || "")}" data-conv-ignore-kind="${hasError ? "error" : "all"}" data-conv-ignore-steps="${item.stepCount || 0}">${escapeHtml(typeof t === "function" ? t("忽略") : "忽略")}</button>`
+    : (isIgnored
+      ? `<button type="button" class="conv-card-ignore-btn" data-conv-restore="${escapeHtml(item.id || "")}">${escapeHtml(typeof t === "function" ? t("恢复") : "恢复")}</button>`
+      : "");
+  const badgeHtml = (extraDraftPill || ignoreActionBtn)
+    ? `<span class="conv-badge-group">${primaryBadgeHtml}${extraDraftPill}${ignoreActionBtn}</span>`
     : primaryBadgeHtml;
   const convDraftObj = hasDraftAnywhere && DraftManager.getDraft ? DraftManager.getDraft(item.id) : null;
   const convDraftAttCount = Array.isArray(convDraftObj?.attachments) ? convDraftObj.attachments.length : 0;
@@ -2030,6 +2331,11 @@ function buildConversationListSignature({
       it.annotations?.pinned ? "1" : "0",
       it.annotations?.starred ? "1" : "0",
       it.annotations?.archived ? "1" : "0",
+      it.attentionDismissed ? "1" : "0",
+      activeStatusFilter,
+      (gatewayOrderState.expandedFolderIds || []).join(","),
+      (gatewayOrderState.collapsedFolderIds || []).join(","),
+      Array.from(expandedOverflowWsFolders).join(","),
       it.isScheduledTask ? "1" : "0",
       it.hasRunningSubagents ? "1" : "0",
       it.swarmWorkingCount || 0,
@@ -2062,31 +2368,54 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
     .filter(([, info]) => !isSubagentSummary(info))
     .map(([id, info]) => ({ id, ...info }));
 
-  const archivedCount = allNonSubagents.filter((it) => !it.isSideQuestion && Boolean(it.annotations?.archived)).length;
-  const starredCount = allNonSubagents.filter((it) => !it.isSideQuestion && !it.annotations?.archived && Boolean(it.annotations?.starred)).length;
+  const activeItems = allNonSubagents.filter((it) => !it.isSideQuestion && !it.annotations?.archived);
+  const localArchivedItems = allNonSubagents.filter((it) => !it.isSideQuestion && Boolean(it.annotations?.archived));
+  const archivedCount = serverArchivedCount !== null ? Math.max(0, serverArchivedCount) : localArchivedItems.length;
+  const starredCount = activeItems.filter((it) => Boolean(it.annotations?.starred)).length;
   const allRoamingSessionDrafts = window.MgyDraftsSync ? window.MgyDraftsSync.listSessionDrafts() : [];
-  const existingConvDraftCount = allNonSubagents.filter((it) => !it.annotations?.archived && DraftManager.has(it.id)).length;
-  const totalDraftCount = existingConvDraftCount + allRoamingSessionDrafts.length;
+  const isItemError = (it) => Boolean(it.hasError || it.status === "CASCADE_RUN_STATUS_ERROR");
+  const isItemIgnored = (it) => Boolean(it.attentionDismissed || it.errorDismissed || it.interactionDismissed || it.proceedDismissed);
+  const isItemPending = (it) => !isItemError(it) && !isConversationRunning(it) && (isConversationNeedsAction(it) || isConversationUnread(it));
+  const isItemOther = (it) => isItemError(it) || DraftManager.has(it.id) || isItemIgnored(it);
+  const runningCount = activeItems.filter((it) => isConversationRunning(it)).length;
+  const pendingCount = activeItems.filter(isItemPending).length;
+  const otherConvCount = activeItems.filter(isItemOther).length;
+  const totalDraftCount = otherConvCount + allRoamingSessionDrafts.length;
+  const completedCount = activeItems.filter((it) => !isConversationRunning(it) && !isItemPending(it) && !isItemOther(it)).length;
 
   if (showArchivedOnly && archivedCount === 0) {
     showArchivedOnly = false;
   }
-  if (showStarredOnly && starredCount === 0) {
+  if (activeStatusFilter === "starred" && starredCount === 0) {
+    activeStatusFilter = "all";
     showStarredOnly = false;
   }
-  if (showDraftsOnly && totalDraftCount === 0) {
-    showDraftsOnly = false;
-  }
+  showStarredOnly = activeStatusFilter === "starred";
+  showDraftsOnly = activeStatusFilter === "other";
 
   const sortOrder = getConversationSortOrder();
   const pinnedConvRank = new Map((gatewayOrderState.pinnedConversationOrder || []).map((id, idx) => [id, idx]));
-  const sortedAll = allNonSubagents
-    .filter((it) => {
-      if (showArchivedOnly) return !it.isSideQuestion && Boolean(it.annotations?.archived);
-      if (showStarredOnly) return !it.isSideQuestion && !it.annotations?.archived && Boolean(it.annotations?.starred);
-      if (showDraftsOnly) return !it.annotations?.archived && DraftManager.has(it.id);
-      return Boolean(it.isSideQuestion) || !it.annotations?.archived;
-    })
+  const usingServerArchivedPages = showArchivedOnly && serverArchivedCount !== null;
+  const activePool = usingServerArchivedPages
+    ? archivedPageState.items.slice()
+    : allNonSubagents.filter((it) =>
+        showArchivedOnly ? (!it.isSideQuestion && Boolean(it.annotations?.archived)) : !it.annotations?.archived
+      );
+  const statusMatched = usingServerArchivedPages
+    ? activePool
+    : activePool.filter((it) => {
+        if (activeStatusFilter === "starred") return !it.isSideQuestion && Boolean(it.annotations?.starred);
+        if (activeStatusFilter === "running") return isConversationRunning(it);
+        if (activeStatusFilter === "pending") return isItemPending(it);
+        if (activeStatusFilter === "completed") return !isConversationRunning(it) && !isItemPending(it) && !isItemOther(it);
+        if (activeStatusFilter === "other") return isItemOther(it);
+        return true;
+      });
+  const sortedAll = (usingServerArchivedPages || activeStatusFilter === "all"
+    ? statusMatched
+    : includeConversationBranchAncestors(statusMatched, activePool)
+  )
+    .slice()
     .sort((a, b) => {
       const aPinned = !a.isSideQuestion && Boolean(a.annotations?.pinned);
       const bPinned = !b.isSideQuestion && Boolean(b.annotations?.pinned);
@@ -2112,18 +2441,21 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
       return String(a.id).localeCompare(String(b.id));
     });
 
-  const items = arrangeConversationBranchTree(
-    applyConversationReorderBuffer(sortedAll, forceReorder)
-      .filter((item) => {
-        if (!query) return true;
-        const title = formatConversationTitle(item.annotations, item.summary, "").toLowerCase();
-        const ws = (item.workspaceUris?.[0] || item.workspaceName || "").toLowerCase();
-        const parentTitle = (item.branchParentTitle || "").toLowerCase();
-        return title.includes(query) || ws.includes(query) || parentTitle.includes(query) || item.id.includes(query);
-      })
-  );
+  const orderedAll = applyConversationReorderBuffer(sortedAll, forceReorder);
+  const queryFiltered = !query || (usingServerArchivedPages && archivedPageState.query.toLowerCase() === query)
+    ? orderedAll
+    : includeConversationBranchAncestors(
+        orderedAll.filter((item) => {
+          const title = formatConversationTitle(item.annotations, item.summary, "").toLowerCase();
+          const ws = (item.workspaceUris?.[0] || item.workspaceName || "").toLowerCase();
+          const parentTitle = (item.branchParentTitle || "").toLowerCase();
+          return title.includes(query) || ws.includes(query) || parentTitle.includes(query) || item.id.includes(query);
+        }),
+        orderedAll
+      );
+  const items = arrangeConversationBranchTree(queryFiltered);
 
-  const visibleRoamingDrafts = (!showArchivedOnly && !showStarredOnly)
+  const visibleRoamingDrafts = (!showArchivedOnly && (activeStatusFilter === "all" || activeStatusFilter === "other"))
     ? allRoamingSessionDrafts.filter((d) => {
         if (!query) return true;
         const hay = [
@@ -2137,20 +2469,43 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
       })
     : [];
 
-  const quickFilterBarHtml = !showArchivedOnly && !query && (starredCount > 0 || totalDraftCount > 0)
-    ? `<div class="conv-quick-filter-bar" style="display:flex;align-items:center;gap:6px;margin:0 0 8px;flex-wrap:wrap;">
-        <button type="button" class="conv-filter-pill${!showStarredOnly && !showDraftsOnly ? " active" : ""}" data-conv-filter="all">${escapeHtml(typeof t === "function" ? t("全部") : "全部")}</button>
-        ${starredCount > 0 ? `<button type="button" class="conv-filter-pill${showStarredOnly ? " active" : ""}" data-conv-filter="starred">★ ${escapeHtml(typeof t === "function" ? t("已星标") : "已星标")} (${starredCount})</button>` : ""}
-        ${totalDraftCount > 0 ? `<button type="button" class="conv-filter-pill conv-filter-pill-drafts${showDraftsOnly ? " active" : ""}" data-conv-filter="drafts"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg> ${escapeHtml(typeof t === "function" ? t("草稿") : "草稿")} (${totalDraftCount})</button>` : ""}
-      </div>`
+  const _tr = (s) => (typeof t === "function" ? t(s) : s);
+  const stickyHeaderEl = document.getElementById("conversations-sticky-header");
+  const useWorkspaceGrouping = !showArchivedOnly && !query && activeStatusFilter === "all" && getGroupByWorkspace();
+  const folderKeySet = new Set(activeItems.map((it) => getCanonicalFolderKey(it)));
+  currentVisibleFolderKeys = Array.from(folderKeySet);
+  const anyFolderExpanded = currentVisibleFolderKeys.some((k) => !isWsFolderCollapsed(k));
+  const quickFilterBarHtml = !showArchivedOnly && !query
+    ? `<div class="conv-ws-toolbar-row">
+         <span class="conv-ws-toolbar-label">${useWorkspaceGrouping ? `${currentVisibleFolderKeys.length} ${escapeHtml(_tr("工作区"))}` : `${activeItems.length} ${escapeHtml(_tr("会话"))}`}</span>
+         ${useWorkspaceGrouping && currentVisibleFolderKeys.length > 0 ? `<button type="button" class="conv-ws-fold-btn" data-ws-fold-all="${anyFolderExpanded ? "collapse" : "expand"}">${escapeHtml(_tr(anyFolderExpanded ? "收起全部" : "展开全部"))}</button>` : ""}
+       </div>
+       <div class="conv-quick-filter-bar">
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "all" ? " active" : ""}" data-conv-filter="all">${escapeHtml(_tr("全部"))}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "running" ? " active" : ""}" data-conv-filter="running">${escapeHtml(_tr("运行中"))}${runningCount > 0 ? ` (${runningCount})` : ""}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "pending" ? " active" : ""}" data-conv-filter="pending">${escapeHtml(_tr("待处理"))}${pendingCount > 0 ? ` (${pendingCount})` : ""}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "completed" ? " active" : ""}" data-conv-filter="completed">${escapeHtml(_tr("完成"))}${completedCount > 0 ? ` (${completedCount})` : ""}</button>
+         <button type="button" class="conv-filter-pill conv-filter-pill-drafts${activeStatusFilter === "other" ? " active" : ""}" data-conv-filter="other">${escapeHtml(_tr("其他"))}${totalDraftCount > 0 ? ` (${totalDraftCount})` : ""}</button>
+         ${starredCount > 0 ? `<button type="button" class="conv-filter-pill${activeStatusFilter === "starred" ? " active" : ""}" data-conv-filter="starred">★ (${starredCount})</button>` : ""}
+       </div>`
     : "";
+
+  if (stickyHeaderEl) {
+    if (quickFilterBarHtml) {
+      stickyHeaderEl.innerHTML = quickFilterBarHtml;
+      stickyHeaderEl.classList.remove("hidden");
+    } else {
+      stickyHeaderEl.innerHTML = "";
+      stickyHeaderEl.classList.add("hidden");
+    }
+  }
 
   const archivedBannerHtml = (showArchivedOnly
     ? `<div class="conv-archived-banner" style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;margin:0 0 8px;border-radius:12px;background:var(--surface-secondary,rgba(128,128,128,0.12));font-size:12.5px;">
         <span style="font-weight:600;">已归档会话 (${archivedCount})</span>
         <button type="button" class="conv-exit-archived-btn" style="border:none;background:none;color:var(--accent,#6366f1);font-weight:600;cursor:pointer;font-size:12.5px;">返回全部</button>
       </div>`
-    : "") + quickFilterBarHtml;
+    : "") + (stickyHeaderEl ? "" : quickFilterBarHtml);
 
   const roamingDraftsHtml = visibleRoamingDrafts.length > 0
     ? `<div class="roaming-drafts-section${showDraftsOnly ? " is-drafts-filter" : ""}">
@@ -2159,13 +2514,23 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
       </div>`
     : "";
 
-  const archivedFooterHtml = !showArchivedOnly && !showDraftsOnly && !query && archivedCount > 0
-    ? `<button type="button" class="conv-open-archived-btn" style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:10px 12px;margin-top:2px;border:none;background:transparent;color:var(--text-secondary,#8e8e93);font-size:12.5px;font-weight:500;cursor:pointer;">
-        已归档会话 (${archivedCount}) ›
-      </button>`
-    : "";
+  const archivedFooterHtml = showArchivedOnly && serverArchivedCount !== null && (archivedPageState.loading || archivedPageState.hasMore)
+    ? (archivedPageState.loading
+      ? `<div class="loading-state" style="padding:14px 12px;"><div class="ios-spinner"></div><p>${escapeHtml(_tr("正在加载归档会话…"))}</p></div>`
+      : `<button type="button" class="conv-load-more-archived-btn" style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:12px;margin-top:4px;border:none;background:transparent;color:var(--text-secondary,#8e8e93);font-size:12.5px;font-weight:500;cursor:pointer;">${escapeHtml(_tr(`加载更多已归档会话 (${archivedPageState.items.length}/${archivedPageState.total})`))}</button>`)
+    : (!showArchivedOnly && !showDraftsOnly && !query && archivedCount > 0
+      ? `<button type="button" class="conv-open-archived-btn" style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:10px 12px;margin-top:2px;border:none;background:transparent;color:var(--text-secondary,#8e8e93);font-size:12.5px;font-weight:500;cursor:pointer;">
+          已归档会话 (${archivedCount}) ›
+        </button>`
+      : "");
 
   if (items.length === 0 && visibleRoamingDrafts.length === 0) {
+    if (showArchivedOnly && archivedPageState.loading) {
+      lastListRenderSig = `arch-loading|${query}`;
+      listEl.innerHTML = archivedBannerHtml + `<div class="loading-state"><div class="ios-spinner"></div><p>${escapeHtml(_tr("正在加载归档会话…"))}</p></div>`;
+      attachConversationCardInteractions();
+      return;
+    }
     // 有内容命中（或正在搜索）时不显示「暂无匹配」，由下面的内容命中区承接
     const contentBusy = !!query && contentSearch.query === (searchInput?.value || "").trim() && (contentSearch.loading || contentSearch.results.length > 0);
     const emptySig = buildConversationListSignature({
@@ -2227,8 +2592,9 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
       isLastBranchChild: false,
       hasAttachedBranches: hasBranches,
     });
+    const autoExpandBranch = isSearching || activeStatusFilter !== "all";
     const inner = hasBranches
-      ? `<div class="conv-branch-group">${rootHtml}${renderBranchDrawerHtml(group.root.id, group.branches, isBranchGroupExpanded(group.root.id, getBranchAggregateStatus(group.branches) === "action", isSearching), getBranchAggregateStatus(group.branches))}</div>`
+      ? `<div class="conv-branch-group">${rootHtml}${renderBranchDrawerHtml(group.root.id, group.branches, isBranchGroupExpanded(group.root.id, getBranchAggregateStatus(group.branches) === "action", autoExpandBranch), getBranchAggregateStatus(group.branches))}</div>`
       : rootHtml;
     return `<div class="conv-draggable-slot"${dragAttr} data-drag-conv-id="${escapeHtml(group.root.id)}" data-drag-folder-key="${escapeHtml(folderKey || "__flat__")}">${inner}</div>`;
   };
@@ -2324,15 +2690,22 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
     const folders = [...pinnedFolders, ...applySavedFolderOrder(unpinnedRegular), ...chatBottom];
 
     bodyHtml = folders.map((f) => {
-      const collapsed = collapsedWsFolders.has(f.key);
+      const collapsed = isWsFolderCollapsed(f.key);
       const isPinned = pinnedSet.has(f.key);
       const orderedGroups = applyManualGroupOrder(f.groups, f.key);
+      const hasOverflow = orderedGroups.length >= WS_FOLDER_OVERFLOW_THRESHOLD;
+      const isOverflowExpanded = hasOverflow && expandedOverflowWsFolders.has(f.key);
+      const visibleGroups = (hasOverflow && !isOverflowExpanded) ? orderedGroups.slice(0, WS_FOLDER_PREVIEW_LIMIT) : orderedGroups;
+      const hiddenCount = orderedGroups.length - visibleGroups.length;
       const keyEsc = escapeHtml(f.key);
       const iconSvg = f.isChat
         ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>`
         : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`;
+      const overflowRowHtml = (!collapsed && hiddenCount > 0)
+        ? `<button type="button" class="conv-ws-overflow-btn" data-ws-overflow-toggle="${keyEsc}" style="width:100%;padding:8px 12px;border:none;background:transparent;color:var(--accent,#3b82f6);font-size:12.5px;font-weight:600;cursor:pointer;text-align:center;">▾ ${escapeHtml(_tr("展开全部"))} (+${hiddenCount})</button>`
+        : "";
       return `
-        <section class="conv-ws-folder${collapsed ? " is-collapsed" : ""}" data-ws-folder-key="${keyEsc}">
+        <section class="conv-ws-folder${collapsed ? " is-collapsed" : ""}" data-ws-folder-key="${keyEsc}" data-ws-folder-name="${escapeHtml(f.name)}" data-ws-overflow-expanded="${isOverflowExpanded ? "1" : "0"}">
           <div class="conv-ws-folder-head"${dragAttr} data-ws-folder-toggle="${keyEsc}" data-ws-folder-name="${escapeHtml(f.name)}">
             <span class="conv-ws-folder-chevron" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -2346,7 +2719,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
               <svg width="12" height="12" viewBox="0 0 24 24" fill="${isPinned ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>
             </button>
           </div>
-          ${collapsed ? "" : `<div class="conv-ws-folder-body" data-ws-folder-body="${keyEsc}">${orderedGroups.map((g) => renderGroupItemHtml(g, f.key)).join("")}</div>`}
+          ${collapsed ? "" : `<div class="conv-ws-folder-body" data-ws-folder-body="${keyEsc}">${visibleGroups.map((g) => renderGroupItemHtml(g, f.key)).join("")}${overflowRowHtml}</div>`}
         </section>`;
     }).join("");
   } else {
@@ -2356,10 +2729,80 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
 
   listEl.innerHTML = archivedBannerHtml + roamingDraftsHtml + bodyHtml + archivedFooterHtml;
   bindConversationDragAndFolderControls(listEl);
+  updateWsStickyCollapseBar();
 
   attachConversationCardInteractions();
   syncSplitSelectedCard(activeCascadeId, !activeCascadeId && activeDraftSession?.draftScopeKey ? activeDraftSession.draftScopeKey : "");
   updateAppBadgeFromList(items);
+}
+
+let wsStickyCollapseBound = false;
+function updateWsStickyCollapseBar() {
+  const bar = document.getElementById("ws-sticky-collapse-bar");
+  const scrollWrap = document.getElementById("conversations-scroll-wrap");
+  if (!bar || !scrollWrap) return;
+  if (!wsStickyCollapseBound) {
+    wsStickyCollapseBound = true;
+    scrollWrap.addEventListener("scroll", () => updateWsStickyCollapseBar(), { passive: true });
+    document.getElementById("conversations-sticky-header")?.addEventListener("click", (e) => {
+      const foldBtn = e.target.closest("[data-ws-fold-all]");
+      if (foldBtn) {
+        e.stopPropagation();
+        const collapse = foldBtn.getAttribute("data-ws-fold-all") === "collapse";
+        setAllWsFoldersCollapsed(currentVisibleFolderKeys, collapse);
+        renderConversationList(currentTrajectories || {}, { forceReorder: true });
+        return;
+      }
+      const pillBtn = e.target.closest(".conv-filter-pill");
+      if (pillBtn) {
+        e.stopPropagation();
+        const mode = pillBtn.getAttribute("data-conv-filter") || "all";
+        activeStatusFilter = mode === "drafts" ? "other" : mode;
+        showStarredOnly = activeStatusFilter === "starred";
+        showDraftsOnly = activeStatusFilter === "other";
+        showArchivedOnly = false;
+        renderConversationList(currentTrajectories || {}, { forceReorder: true });
+      }
+    });
+  }
+  const expandedSections = Array.from(document.querySelectorAll('#conversations-list .conv-ws-folder:not(.is-collapsed)[data-ws-overflow-expanded="1"]'));
+  if (!expandedSections.length || activeStatusFilter !== "all" || showArchivedOnly) {
+    bar.classList.add("hidden");
+    bar.innerHTML = "";
+    bar.dataset.stickySig = "";
+    return;
+  }
+  const wrapRect = scrollWrap.getBoundingClientRect();
+  let activeSec = null;
+  for (const sec of expandedSections) {
+    const r = sec.getBoundingClientRect();
+    if (r.top < wrapRect.bottom - 20 && r.bottom > wrapRect.top + 60) {
+      activeSec = sec;
+      break;
+    }
+  }
+  if (!activeSec) {
+    bar.classList.add("hidden");
+    bar.innerHTML = "";
+    bar.dataset.stickySig = "";
+    return;
+  }
+  const key = activeSec.getAttribute("data-ws-folder-key") || "";
+  const _tr = (s) => (typeof t === "function" ? t(s) : s);
+  const sig = `overflow|${key}`;
+  if (bar.dataset.stickySig !== sig) {
+    bar.dataset.stickySig = sig;
+    bar.innerHTML = `
+      <button type="button" class="ws-sticky-collapse-btn primary" data-sticky-collapse-overflow="${escapeHtml(key)}">▴ ${escapeHtml(_tr("收起较早会话"))}</button>
+    `;
+    bar.querySelector("[data-sticky-collapse-overflow]")?.addEventListener("click", () => {
+      expandedOverflowWsFolders.delete(key);
+      renderConversationList(currentTrajectories || {}, { forceReorder: false });
+      const hdr = document.querySelector(`.conv-ws-folder[data-ws-folder-key="${CSS.escape(key)}"]`);
+      hdr?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  }
+  bar.classList.remove("hidden");
 }
 
 // --- iOS Conversation List Card Interactions (Swipe-to-Delete & Long-Press Rename via Event Delegation) ---
@@ -2564,7 +3007,7 @@ function initConversationCardDelegation() {
       const parentId = branchToggleBtn.getAttribute("data-branch-parent");
       const hasAction = branchToggleBtn.getAttribute("data-has-action") === "1";
       const q = (document.getElementById("conv-search")?.value || "").toLowerCase().trim();
-      const isSearching = Boolean(q);
+      const isSearching = Boolean(q) || activeStatusFilter !== "all";
       if (parentId) {
         toggleBranchGroup(parentId, hasAction, isSearching);
         const drawer = branchToggleBtn.closest(".conv-branch-drawer");
@@ -2582,12 +3025,42 @@ function initConversationCardDelegation() {
       }
       return;
     }
+    const ignoreBtn = e.target.closest("[data-conv-ignore]");
+    if (ignoreBtn) {
+      e.stopPropagation();
+      triggerHaptic("light");
+      const cid = ignoreBtn.getAttribute("data-conv-ignore");
+      const kind = ignoreBtn.getAttribute("data-conv-ignore-kind") || "all";
+      const steps = Number(ignoreBtn.getAttribute("data-conv-ignore-steps") || 0) || 0;
+      dismissConversationAttention(cid, kind, steps, false);
+      return;
+    }
+    const restoreBtn = e.target.closest("[data-conv-restore]");
+    if (restoreBtn) {
+      e.stopPropagation();
+      triggerHaptic("light");
+      const cid = restoreBtn.getAttribute("data-conv-restore");
+      dismissConversationAttention(cid, "all", 0, true);
+      return;
+    }
+    const overflowBtn = e.target.closest("[data-ws-overflow-toggle]");
+    if (overflowBtn) {
+      e.stopPropagation();
+      const fk = overflowBtn.getAttribute("data-ws-overflow-toggle");
+      if (fk) {
+        if (expandedOverflowWsFolders.has(fk)) expandedOverflowWsFolders.delete(fk);
+        else expandedOverflowWsFolders.add(fk);
+        renderConversationList(currentTrajectories || {}, { forceReorder: false });
+      }
+      return;
+    }
     const filterPillBtn = e.target.closest(".conv-filter-pill");
     if (filterPillBtn) {
       e.stopPropagation();
-      const mode = filterPillBtn.getAttribute("data-conv-filter");
-      showStarredOnly = mode === "starred";
-      showDraftsOnly = mode === "drafts";
+      const mode = filterPillBtn.getAttribute("data-conv-filter") || "all";
+      activeStatusFilter = mode === "drafts" ? "other" : mode;
+      showStarredOnly = activeStatusFilter === "starred";
+      showDraftsOnly = activeStatusFilter === "other";
       showArchivedOnly = false;
       renderConversationList(currentTrajectories || {}, { forceReorder: true });
       return;
@@ -2598,7 +3071,17 @@ function initConversationCardDelegation() {
       showArchivedOnly = true;
       showStarredOnly = false;
       showDraftsOnly = false;
-      renderConversationList(currentTrajectories || {}, { forceReorder: true });
+      if (serverArchivedCount !== null) {
+        loadArchivedConversationsPage(true);
+      } else {
+        renderConversationList(currentTrajectories || {}, { forceReorder: true });
+      }
+      return;
+    }
+    const loadMoreArchBtn = e.target.closest(".conv-load-more-archived-btn");
+    if (loadMoreArchBtn) {
+      e.stopPropagation();
+      loadArchivedConversationsPage(false);
       return;
     }
     const exitArchBtn = e.target.closest(".conv-exit-archived-btn");
@@ -2689,8 +3172,25 @@ function initConversationCardDelegation() {
   });
 }
 
+function scrollAndHighlightMovedFolder(listEl, folderKey) {
+  if (!listEl || !folderKey) return;
+  const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+    ? CSS.escape(folderKey)
+    : folderKey.replace(/"/g, '\\"');
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const target = listEl.querySelector(`.conv-ws-folder[data-ws-folder-key="${escaped}"]`);
+      if (!target) return;
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.classList.add("is-reorder-highlight");
+      setTimeout(() => target.classList.remove("is-reorder-highlight"), 1150);
+    });
+  });
+}
+
 function reorderWorkspaceFolderKeys(listEl, fromKey, toKeyOrDelta) {
   if (!listEl || !fromKey) return false;
+  listEl.classList.remove("is-folder-drag-collapsing");
   const pinnedSet = new Set(gatewayOrderState.pinnedFolderIds || []);
   const isPinned = pinnedSet.has(fromKey);
   const peerKeys = Array.from(listEl.querySelectorAll(".conv-ws-folder[data-ws-folder-key]"))
@@ -2715,6 +3215,7 @@ function reorderWorkspaceFolderKeys(listEl, fromKey, toKeyOrDelta) {
   dragPayload = null;
   pendingListRenderAfterDrag = null;
   renderConversationList(currentTrajectories || {}, { forceReorder: true });
+  scrollAndHighlightMovedFolder(listEl, fromKey);
   return true;
 }
 
@@ -2814,8 +3315,8 @@ function bindConversationDragAndFolderControls(listEl) {
       if (e.target.closest("[data-ws-folder-pin]")) return;
       const key = head.getAttribute("data-ws-folder-toggle");
       if (!key) return;
-      if (collapsedWsFolders.has(key)) collapsedWsFolders.delete(key);
-      else collapsedWsFolders.add(key);
+      const currentlyCollapsed = isWsFolderCollapsed(key);
+      setWsFolderCollapsed(key, !currentlyCollapsed);
       persistCollapsedWsFolders();
       renderConversationList(currentTrajectories || {}, { forceReorder: false });
     });
@@ -2837,11 +3338,22 @@ function bindConversationDragAndFolderControls(listEl) {
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/plain", folderKey || "");
         }
+        // Visually collapse all folder bodies on next frame (after browser snapshots drag ghost) without mutating roaming state
+        requestAnimationFrame(() => {
+          if (dragPayload && dragPayload.type === "folder") {
+            listEl.classList.add("is-folder-drag-collapsing");
+          }
+        });
       });
       head.addEventListener("dragend", () => {
+        const hadDragCollapse = listEl.classList.contains("is-folder-drag-collapsing");
+        listEl.classList.remove("is-folder-drag-collapsing");
         sec.classList.remove("is-dragging");
         listEl.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
         flushPendingListRenderAfterDrag();
+        if (hadDragCollapse && folderKey) {
+          scrollAndHighlightMovedFolder(listEl, folderKey);
+        }
       });
     }
     sec.addEventListener("dragover", (e) => {
@@ -3037,11 +3549,29 @@ async function toggleArchiveConversation(id, archived) {
   if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
   closeOtherCards();
   const prev = currentTrajectories?.[id]?.annotations?.archived;
-  if (currentTrajectories && currentTrajectories[id]) {
-    if (!currentTrajectories[id].annotations) currentTrajectories[id].annotations = {};
-    currentTrajectories[id].annotations.archived = archived;
-    renderConversationList(currentTrajectories, { forceReorder: true });
+  if (serverArchivedCount !== null) {
+    serverArchivedCount = Math.max(0, serverArchivedCount + (archived ? 1 : -1));
   }
+  if (archived) {
+    const existing = currentTrajectories?.[id];
+    if (existing) {
+      if (!existing.annotations) existing.annotations = {};
+      existing.annotations.archived = true;
+      if (serverArchivedCount !== null) {
+        archivedPageState.items = [{ id, ...existing }, ...archivedPageState.items.filter((x) => x.id !== id)];
+        delete currentTrajectories[id];
+      }
+    }
+  } else {
+    const restored = archivedPageState.items.find((x) => x.id === id) || currentTrajectories?.[id];
+    archivedPageState.items = archivedPageState.items.filter((x) => x.id !== id);
+    if (restored && currentTrajectories) {
+      const copy = { ...restored, annotations: { ...(restored.annotations || {}), archived: false } };
+      delete copy.id;
+      currentTrajectories[id] = copy;
+    }
+  }
+  renderConversationList(currentTrajectories || {}, { forceReorder: true });
   try {
     await rpc("UpdateConversationAnnotations", {
       cascadeIds: [id],
@@ -3153,7 +3683,7 @@ async function submitRenameConversation() {
 // --- iOS Pull-to-Refresh Gesture ---
 
 function initPullToRefresh() {
-  const listEl = document.getElementById("conversations-list");
+  const listEl = document.getElementById("conversations-scroll-wrap") || document.getElementById("conversations-list");
   const refreshBar = document.getElementById("pull-refresh-bar");
   if (!listEl || !refreshBar) return;
 
@@ -3230,15 +3760,27 @@ function initEdgeSwipeBack() {
   let isSwiping = false;
   let isHorizontal = null;
   let startTime = 0;
+  let rafId = 0;
+  let pendingDx = 0;
+
+  const applyFrame = () => {
+    rafId = 0;
+    const clampedX = Math.max(0, pendingDx);
+    chatView.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+    const progress = Math.min(1, clampedX / Math.max(1, window.innerWidth));
+    const convOffset = -28 + progress * 28;
+    convView.style.transform = `translate3d(${convOffset}%, 0, 0)`;
+  };
 
   window.addEventListener("touchstart", (e) => {
+    if (window.innerWidth >= 900) return;
     if ((!activeCascadeId && !activeDraftSession) || e.touches.length > 1) return;
     if (e.target && typeof e.target.closest === "function" && e.target.closest("textarea, input, select, [contenteditable], .textfield-wrapper, .quick-actions-chips")) {
       return;
     }
     const touchX = e.touches[0].clientX;
-    // Edge trigger zone: within left 32px of the screen
-    if (touchX <= 32) {
+    // Widen edge trigger zone slightly (44px) for effortless thumb reach
+    if (touchX <= 44) {
       startX = touchX;
       startY = e.touches[0].clientY;
       currentX = startX;
@@ -3255,11 +3797,13 @@ function initEdgeSwipeBack() {
     const dx = currentX - startX;
     const dy = currentY - startY;
 
-    if (isHorizontal === null && (Math.abs(dx) > 5 || Math.abs(dy) > 5)) {
+    if (isHorizontal === null && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
       isHorizontal = Math.abs(dx) > Math.abs(dy) && dx > 0;
       if (isHorizontal) {
         chatView.classList.add("is-swiping");
         convView.classList.add("is-swiping");
+        chatView.style.willChange = "transform";
+        convView.style.willChange = "transform";
       } else {
         isSwiping = false;
         return;
@@ -3267,18 +3811,18 @@ function initEdgeSwipeBack() {
     }
 
     if (isHorizontal) {
-      const clampedX = Math.max(0, dx);
-      chatView.style.transform = `translateX(${clampedX}px)`;
-
-      const progress = Math.min(1, clampedX / window.innerWidth);
-      const convOffset = -28 + progress * 28;
-
-      convView.style.transform = `translateX(${convOffset}%)`;
+      if (e.cancelable) e.preventDefault();
+      pendingDx = dx;
+      if (!rafId) rafId = requestAnimationFrame(applyFrame);
     }
-  }, { passive: true });
+  }, { passive: false });
 
   const finishEdgeSwipe = () => {
     if (!isSwiping) return;
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
     const didSwipeHorizontally = isHorizontal === true;
     isSwiping = false;
     isHorizontal = null;
@@ -3288,36 +3832,43 @@ function initEdgeSwipeBack() {
     convView.classList.remove("is-swiping");
 
     const dx = currentX - startX;
-    const elapsed = Date.now() - startTime;
-    const velocity = dx / (elapsed || 1);
+    const elapsed = Math.max(16, Date.now() - startTime);
+    const velocity = dx / elapsed;
 
-    if (dx > window.innerWidth * 0.33 || (velocity > 0.38 && dx > 40)) {
-      chatView.style.transition = "transform 0.25s cubic-bezier(0.32, 0.72, 0, 1)";
-      convView.style.transition = "transform 0.25s cubic-bezier(0.32, 0.72, 0, 1)";
-      chatView.style.transform = "translateX(100%)";
-      convView.style.transform = "translateX(0)";
+    if (dx > window.innerWidth * 0.3 || (velocity > 0.32 && dx > 34)) {
+      chatView.style.transition = "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)";
+      convView.style.transition = "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)";
+      chatView.style.transform = "translate3d(100%, 0, 0)";
+      convView.style.transform = "translate3d(0, 0, 0)";
 
       triggerHaptic("light");
 
       setTimeout(() => {
-        chatView.style.transition = "";
-        convView.style.transition = "";
-        chatView.style.transform = "";
-        convView.style.transform = "";
+        // Navigate FIRST before clearing inline transform to eliminate 1-frame snap-back flash
         navigateTo(SubagentManager.backHash());
-      }, 250);
+        requestAnimationFrame(() => {
+          chatView.style.transition = "";
+          convView.style.transition = "";
+          chatView.style.transform = "";
+          convView.style.transform = "";
+          chatView.style.willChange = "";
+          convView.style.willChange = "";
+        });
+      }, 220);
     } else {
-      chatView.style.transition = "transform 0.22s cubic-bezier(0.32, 0.72, 0, 1)";
-      convView.style.transition = "transform 0.22s cubic-bezier(0.32, 0.72, 0, 1)";
-      chatView.style.transform = "translateX(0)";
-      convView.style.transform = "translateX(-28%)";
+      chatView.style.transition = "transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)";
+      convView.style.transition = "transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)";
+      chatView.style.transform = "translate3d(0, 0, 0)";
+      convView.style.transform = "translate3d(-28%, 0, 0)";
 
       setTimeout(() => {
         chatView.style.transition = "";
         convView.style.transition = "";
         chatView.style.transform = "";
         convView.style.transform = "";
-      }, 220);
+        chatView.style.willChange = "";
+        convView.style.willChange = "";
+      }, 200);
     }
   };
 

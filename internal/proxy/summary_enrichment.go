@@ -448,14 +448,34 @@ func ApplySummaryEnrichmentToMap(s map[string]interface{}, entry SummaryEnrichme
 		delete(untitledIDs, entry.CascadeID)
 	}
 	proceedDismissed := entry.CanProceed && IsProceedDismissed(entry.CascadeID, entry.StepCount)
-	effectiveNeedsInput := entry.HasPendingInteract || (entry.CanProceed && !proceedDismissed)
+	interactionDismissed := entry.HasPendingInteract && IsInteractionDismissed(entry.CascadeID, entry.StepCount)
+	errorDismissed := entry.HasError && IsErrorDismissed(entry.CascadeID, entry.StepCount)
+	effectiveNeedsInput := (entry.HasPendingInteract && !interactionDismissed) || (entry.CanProceed && !proceedDismissed)
 	if !isSummaryArchived(s) && effectiveNeedsInput {
 		s["needsInput"] = true
+	} else if interactionDismissed || proceedDismissed {
+		s["needsInput"] = false
+	}
+	if proceedDismissed {
+		s["proceedDismissed"] = true
+		s["attentionDismissed"] = true
+	}
+	if interactionDismissed {
+		s["interactionDismissed"] = true
+		s["attentionDismissed"] = true
 	}
 	if entry.HasError {
-		s["hasError"] = true
-		s["status"] = "CASCADE_RUN_STATUS_ERROR"
-		s["errorMessage"] = entry.ErrorMessage
+		if errorDismissed {
+			s["hasError"] = false
+			s["errorDismissed"] = true
+			s["attentionDismissed"] = true
+			s["status"] = "CASCADE_RUN_STATUS_IDLE"
+			s["errorMessage"] = entry.ErrorMessage
+		} else {
+			s["hasError"] = true
+			s["status"] = "CASCADE_RUN_STATUS_ERROR"
+			s["errorMessage"] = entry.ErrorMessage
+		}
 	} else if s["status"] == "CASCADE_RUN_STATUS_ERROR" && !isSummaryExecutorError(s) {
 		s["hasError"] = false
 		if entry.DerivedStatus != "" {

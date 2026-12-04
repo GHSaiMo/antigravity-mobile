@@ -595,6 +595,18 @@ class ConversationListViewModel(
     private val _archivedCount = MutableStateFlow(0)
     val archivedCount: StateFlow<Int> = _archivedCount.asStateFlow()
 
+    private val _archivedHasMore = MutableStateFlow(false)
+    val archivedHasMore: StateFlow<Boolean> = _archivedHasMore.asStateFlow()
+
+    private val _isLoadingArchivedPage = MutableStateFlow(false)
+    val isLoadingArchivedPage: StateFlow<Boolean> = _isLoadingArchivedPage.asStateFlow()
+
+    private var serverArchivedCount: Int? = null
+    private var archivedPageItems: List<ConversationItem> = emptyList()
+    private var archivedNextOffset: Int = 0
+    private var archivedLoadedQuery: String = ""
+    private var archivedFetchJob: kotlinx.coroutines.Job? = null
+
     private val _workspaceTotalCount = MutableStateFlow(0)
     val workspaceTotalCount: StateFlow<Int> = _workspaceTotalCount.asStateFlow()
 
@@ -1501,10 +1513,18 @@ class ConversationListViewModel(
     ) {
         if (res.notModified) {
             if (res.etag != null) conversationsListETag = res.etag
+            res.archivedCount?.let {
+                serverArchivedCount = it
+                _archivedCount.value = it
+            }
             _syncWarningMessage.value = null
             return
         }
         conversationsListETag = res.etag
+        res.archivedCount?.let {
+            serverArchivedCount = it
+            _archivedCount.value = it
+        }
         _syncWarningMessage.value = if (res.partialNodes.isNotEmpty()) {
             "部分节点响应超时（%s），列表可能不完整".loc(res.partialNodes.joinToString(", "))
         } else {
@@ -1516,9 +1536,16 @@ class ConversationListViewModel(
         com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()?.updateActiveSummary(rawConversations)
         cacheManager?.prewarmSessions(rawConversations.take(15).map { it.id })
         liveActivityManager?.syncWithConversations(rawConversations)
+        if (_selectedWorkspaceFilter.value == WorkspaceFilter.Archived && serverArchivedCount != null) {
+            loadArchivedConversationsPage(reset = true)
+        }
     }
 
     private fun applySummariesDelta(delta: SummariesDeltaEvent) {
+        delta.archivedCount?.let {
+            serverArchivedCount = it
+            _archivedCount.value = it
+        }
         if (rawConversations.isEmpty()) {
             viewModelScope.launch { refreshConversationsFromServer() }
             return
@@ -2636,9 +2663,48 @@ class ConversationListViewModel(
         }
     }
 
+    fun loadArchivedConversationsPage(reset: Boolean = false) {
+        if (!prefs.isPaired()) return
+        val query = _searchQuery.value.trim()
+        val sortParam = if (prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED) "created" else "activity"
+        val shouldReset = reset || query != archivedLoadedQuery
+        if (!shouldReset && (_isLoadingArchivedPage.value || !_archivedHasMore.value)) return
+        archivedFetchJob?.cancel()
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        val offset = if (shouldReset) 0 else archivedNextOffset
+        _isLoadingArchivedPage.value = true
+        if (shouldReset) {
+            archivedLoadedQuery = query
+            archivedNextOffset = 0
+        }
+        archivedFetchJob = viewModelScope.launch {
+            try {
+                apiClient.fetchArchivedConversations(limit = 50, offset = offset, query = query, sort = sortParam)
+                    .onSuccess { page ->
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                        archivedPageItems = if (shouldReset) page.items else (archivedPageItems + page.items).distinctBy { it.id }
+                        archivedNextOffset = page.nextOffset
+                        _archivedHasMore.value = page.hasMore
+                        if (query.isEmpty()) {
+                            serverArchivedCount = page.total
+                            _archivedCount.value = page.total
+                        }
+                        applyFilter()
+                    }
+            } finally {
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                    _isLoadingArchivedPage.value = false
+                }
+            }
+        }
+    }
+
     fun selectWorkspaceFilter(filter: WorkspaceFilter) {
         if (_selectedWorkspaceFilter.value == filter) return
         _selectedWorkspaceFilter.value = filter
+        if (filter == WorkspaceFilter.Archived && serverArchivedCount != null) {
+            loadArchivedConversationsPage(reset = true)
+        }
         applyFilter()
         if (_searchQuery.value.isNotBlank()) {
             searchContent(_searchQuery.value.trim())
@@ -2674,7 +2740,7 @@ class ConversationListViewModel(
         val visible = source.filter { !it.isSubagent && !it.isArchived }
         val archived = source.filter { !it.isSubagent && it.isArchived }
         _totalVisibleCount.value = visible.size
-        _archivedCount.value = archived.size
+        _archivedCount.value = serverArchivedCount ?: archived.size
 
         var chatCount = 0
         var chatLatest = 0L
@@ -2849,6 +2915,8 @@ class ConversationListViewModel(
         val activeFilter = _selectedWorkspaceFilter.value
         val scoped = if (activeFilter == null) {
             rawConversations.filter { !it.isArchived }
+        } else if (activeFilter == WorkspaceFilter.Archived && serverArchivedCount != null) {
+            archivedPageItems
         } else {
             rawConversations.filter { activeFilter.matches(it) }
         }
@@ -2882,6 +2950,7 @@ class ConversationListViewModel(
 
     fun getConversation(cascadeId: String): ConversationItem? {
         return rawConversations.find { it.id == cascadeId }
+            ?: archivedPageItems.find { it.id == cascadeId }
     }
 
     fun getWorkspaceName(cascadeId: String): String? {

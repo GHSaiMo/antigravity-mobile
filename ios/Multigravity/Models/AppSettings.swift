@@ -1612,11 +1612,21 @@ public final class AppSettings {
         self.cachedPermissionPreset = UserDefaults.standard.string(forKey: cachedPermissionPresetKey) ?? "strict"
         self.showInputBarPermissionChip = UserDefaults.standard.bool(forKey: showInputBarPermissionChipKey)
         self.confirmBeforeStop = UserDefaults.standard.bool(forKey: confirmBeforeStopKey)
-        self.groupConversationsByWorkspace = UserDefaults.standard.bool(forKey: groupConversationsByWorkspaceKey)
-        self.showHomeStatusFilterBar = UserDefaults.standard.bool(forKey: showHomeStatusFilterBarKey)
-        self.showConversationBranchBadge = UserDefaults.standard.bool(forKey: showConversationBranchBadgeKey)
-        self.useFloatingOverviewHub = UserDefaults.standard.bool(forKey: useFloatingOverviewHubKey)
-        self.useGlassAttachmentPopover = UserDefaults.standard.bool(forKey: useGlassAttachmentPopoverKey)
+        self.groupConversationsByWorkspace = defaults.object(forKey: groupConversationsByWorkspaceKey) == nil
+            ? true
+            : defaults.bool(forKey: groupConversationsByWorkspaceKey)
+        self.showHomeStatusFilterBar = defaults.object(forKey: showHomeStatusFilterBarKey) == nil
+            ? true
+            : defaults.bool(forKey: showHomeStatusFilterBarKey)
+        self.showConversationBranchBadge = defaults.object(forKey: showConversationBranchBadgeKey) == nil
+            ? true
+            : defaults.bool(forKey: showConversationBranchBadgeKey)
+        self.useFloatingOverviewHub = defaults.object(forKey: useFloatingOverviewHubKey) == nil
+            ? true
+            : defaults.bool(forKey: useFloatingOverviewHubKey)
+        self.useGlassAttachmentPopover = defaults.object(forKey: useGlassAttachmentPopoverKey) == nil
+            ? true
+            : defaults.bool(forKey: useGlassAttachmentPopoverKey)
         syncWidgetConfiguration(reloadWidget: false)
     }
 }

@@ -156,6 +156,9 @@ extension ChatViewModel {
                 userMessages: userMessages
             )
             let isTombstoned = tombstoneIds.contains(opt.id) || (!normOpt.isEmpty && tombstoneTexts.contains(normOpt))
+            if inServer, let cid = opt.clientMessageId, !cid.isEmpty, self.confirmingQueueClientIds.contains(cid) {
+                self.markQueueItemDelivered(clientMessageId: cid)
+            }
             if inChat {
                 self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: opt.id, text: trimmed, deletedAt: Date()))
             }
@@ -354,6 +357,7 @@ extension ChatViewModel {
         fileUploadTasks.removeAll()
         let key = draftKey
         if !key.isEmpty {
+            DraftFileUploadManager.shared.cancelAll(draftKey: key)
             RoamingDraftSyncManager.shared.noteDraftSubmitting(localKey: key)
         }
         isApplyingRemoteOrRestoringDraft = true
@@ -515,6 +519,8 @@ extension ChatViewModel {
         )
         let rpcImages = resolvedSend.inlineImages
         let hasRPCImages = !rpcImages.isEmpty
+        let mediaAttachmentIds = resolvedSend.mediaAttachmentIds
+        let hasRPCMediaAttachments = !mediaAttachmentIds.isEmpty
         let attachmentIds = resolvedSend.attachmentIds
         let hasRPCAttachments = !attachmentIds.isEmpty
         
@@ -608,10 +614,12 @@ extension ChatViewModel {
             // Dispatch to server with deliveryStrategy = 2 (WHEN_IDLE).
             // Track by queueClientMsgId so Send Now / Edit / Delete can cancel slow in-flight image uploads
             // (and retries) before they race past promotion and create a duplicate queued copy upstream.
+            self.inFlightQueueClientIds.insert(queueClientMsgId)
             let uploadTask = Task { @MainActor [weak self] in
                 guard let self else { return }
                 defer {
                     self.inFlightQueueUploadTasks.removeValue(forKey: queueClientMsgId)
+                    self.inFlightQueueClientIds.remove(queueClientMsgId)
                 }
                 let isSupersededOrCancelled: () -> Bool = { [weak self] in
                     guard let self else { return true }
@@ -642,6 +650,7 @@ extension ChatViewModel {
                         cascadeConfigRaw: capturedConfigRaw,
                         clientMessageId: queueClientMsgId,
                         attachmentIds: hasRPCAttachments ? attachmentIds : nil,
+                        mediaAttachmentIds: hasRPCMediaAttachments ? mediaAttachmentIds : nil,
                         slashCommands: hasSlash ? cleanSlashes : nil,
                         contextItems: hasContextItems ? currentContextItems : nil,
                         draftScopeKey: isDraftSend ? originScopeKey : nil,
@@ -672,12 +681,14 @@ extension ChatViewModel {
                     if isDraftSend {
                         RoamingDraftSyncManager.shared.markDraftSent(scopeKey: originScopeKey, sendDeleteRequest: false)
                     }
+                    self.markQueueItemDelivered(clientMessageId: queueClientMsgId)
                     syncUpstreamModelSelection()
                     return
                 }
 
                 print("⚠️ Failed to deliver queued message upstream: \(err)")
                 if isTimeoutError(err) {
+                    self.confirmingQueueClientIds.insert(queueClientMsgId)
                     // Server may have received the queued message; refresh after a short pause without duplicating input.
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     if isSupersededOrCancelled() { return }
@@ -725,6 +736,8 @@ extension ChatViewModel {
         self.knownServerMessageIds = Set(confirmedMessages.map(\.id))
         self.preSendMaxStepIndex = confirmedMessages.compactMap { self.extractStepIndex(from: $0) }.max() ?? -1
         self.lastLocalSendAt = Date()
+        self.revertedStepFloor = nil
+        self.revertedStepFloorUntil = .distantPast
         if !cascadeId.isEmpty {
             apiClient.invalidateMessagesETagCache(for: cascadeId)
             cacheManager.markConversationAsRead(cascadeId: cascadeId)
@@ -749,9 +762,22 @@ extension ChatViewModel {
                 return SlashCommandMention(name: slash, icon: icon, kind: kind, definitionPath: matched?.definitionPath)
             }
         }()
-        messages.append(ChatMessage(id: optId, sender: .user, content: displayText, imageDataList: sendImages, slashCommands: optSlashMentions, clientMessageId: clientMessageId))
+        let optimisticMsg = ChatMessage(id: optId, sender: .user, content: displayText, imageDataList: sendImages, slashCommands: optSlashMentions, clientMessageId: clientMessageId)
+        messages.append(optimisticMsg)
+        self.setMessageDeliveryStatus(.sending, forKeys: deliveryKeys(for: optimisticMsg))
+        self.isShowingCachedMessages = false
+        self.isSyncingLive = false
+        self.showJustSyncedPill = false
         triggerScrollToBottom()
         self.pendingOptimisticMessageId = optId
+        if !cascadeId.isEmpty {
+            PendingOptimisticSendStore.shared.record(
+                cascadeId: cascadeId,
+                message: optimisticMsg,
+                preSendMaxStepIndex: preSendMaxStepIndex,
+                knownServerMessageIds: knownServerMessageIds
+            )
+        }
         self.isAwaitingResponse = true
         self.awaitingResponseSince = Date()
         self.isRunning = true
@@ -826,6 +852,12 @@ extension ChatViewModel {
                 DraftFileStore.shared.clear(key: newCascadeId)
                 self.originDraftId = nil
                 self.cascadeId = newCascadeId
+                PendingOptimisticSendStore.shared.record(
+                    cascadeId: newCascadeId,
+                    message: optimisticMsg,
+                    preSendMaxStepIndex: preSendMaxStepIndex,
+                    knownServerMessageIds: knownServerMessageIds
+                )
                 self.draftSession = nil
                 self.draftProject = nil
                 self.isNewConversation = false
@@ -861,8 +893,9 @@ extension ChatViewModel {
                         model: activeModel,
                         images: hasRPCImages ? rpcImages : nil,
                         cascadeConfigRaw: cascadeConfigRaw,
-                        clientMessageId: UUID().uuidString,
+                        clientMessageId: clientMessageId,
                         attachmentIds: hasRPCAttachments ? attachmentIds : nil,
+                        mediaAttachmentIds: hasRPCMediaAttachments ? mediaAttachmentIds : nil,
                         slashCommands: hasSlash ? cleanSlashes : nil,
                         contextItems: hasContextItems ? currentContextItems : nil,
                         draftScopeKey: originScopeKey,
@@ -870,6 +903,10 @@ extension ChatViewModel {
                     )
                 }
                 RoamingDraftSyncManager.shared.markDraftSent(scopeKey: originScopeKey, sendDeleteRequest: true)
+                PendingOptimisticSendStore.shared.markDispatched(cascadeId: newCascadeId, messageId: optId)
+                if self.pendingOptimisticMessageId == optId {
+                    self.setMessageDeliveryStatus(.delivered, forKeys: deliveryKeys(for: optimisticMsg))
+                }
                 
                 // Allow upstream 250ms to register task and update state before first eager sync
                 try? await Task.sleep(nanoseconds: 250_000_000)
@@ -884,6 +921,7 @@ extension ChatViewModel {
                     cascadeConfigRaw: cascadeConfigRaw,
                     clientMessageId: clientMessageId,
                     attachmentIds: hasRPCAttachments ? attachmentIds : nil,
+                    mediaAttachmentIds: hasRPCMediaAttachments ? mediaAttachmentIds : nil,
                     slashCommands: hasSlash ? cleanSlashes : nil,
                     contextItems: hasContextItems ? currentContextItems : nil,
                     draftScopeKey: isDraftSend ? originScopeKey : nil,
@@ -891,6 +929,10 @@ extension ChatViewModel {
                 )
                 if isDraftSend {
                     RoamingDraftSyncManager.shared.markDraftSent(scopeKey: originScopeKey, sendDeleteRequest: false)
+                }
+                PendingOptimisticSendStore.shared.markDispatched(cascadeId: cascadeId, messageId: optId)
+                if self.pendingOptimisticMessageId == optId {
+                    self.setMessageDeliveryStatus(.delivered, forKeys: deliveryKeys(for: optimisticMsg))
                 }
                 // Allow upstream 250ms to register task and update state before first eager sync
                 try? await Task.sleep(nanoseconds: 250_000_000)
@@ -901,7 +943,6 @@ extension ChatViewModel {
             print("❌ sendMessage error: \(error)")
             clearPostSendStopGuard()
             let errorDesc = error.localizedDescription
-            errorMessage = errorDesc
             
             let errorLower = errorDesc.lowercased()
             let isTimeoutOrDispatched = errorDesc.contains("超时") ||
@@ -915,6 +956,9 @@ extension ChatViewModel {
                                        errorLower.contains("sunucuya ulaşmış olabilir")
             
             if isTimeoutOrDispatched {
+                PendingOptimisticSendStore.shared.markConfirming(cascadeId: cascadeId, messageId: optId)
+                self.setMessageDeliveryStatus(.confirming, forKeys: deliveryKeys(for: optimisticMsg))
+                self.errorMessage = nil
                 // Keep the optimistic message in the chat list, but stop active loading spinners so user can see it
                 self.isAwaitingResponse = false
                 self.awaitingResponseSince = nil
@@ -927,13 +971,16 @@ extension ChatViewModel {
                     await self.loadMessages(isBackgroundPoll: true)
                 }
             } else {
+                errorMessage = errorDesc
                 isRunning = false
                 isAwaitingResponse = false
                 awaitingResponseSince = nil
                 lastLocalSendAt = .distantPast
+                self.setMessageDeliveryStatus(nil, forKeys: deliveryKeys(for: optimisticMsg))
                 if let optId = pendingOptimisticMessageId {
                     messages.removeAll(where: { $0.id == optId })
                     self.pendingOptimisticMessageId = nil
+                    PendingOptimisticSendStore.shared.clear(cascadeId: cascadeId, messageId: optId)
                 }
                 // If session was not yet created, preserve isNewConversation so the user stays in draft mode
                 if cascadeId.isEmpty && (draftProject != nil || draftSession != nil) {

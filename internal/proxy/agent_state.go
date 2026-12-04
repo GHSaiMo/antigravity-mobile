@@ -873,6 +873,22 @@ func (p *Proxy) fetchUpstreamPendingMessages(cascadeID string, port int, token s
 	return items, nil
 }
 
+// PeekCachedPendingMessages returns cached queued messages immediately without blocking on upstream RPC.
+func (p *Proxy) PeekCachedPendingMessages(cascadeID string) ([]QueuedMessageItem, bool) {
+	if cascadeID == "" {
+		return nil, false
+	}
+	pendingCacheMu.RLock()
+	entry, ok := pendingCache[cascadeID]
+	if ok && entry != nil {
+		cached := filterTombstonedMessages(cascadeID, entry.messages)
+		pendingCacheMu.RUnlock()
+		return cached, true
+	}
+	pendingCacheMu.RUnlock()
+	return nil, false
+}
+
 // GetCachedOrFetchPendingMessages returns cached queued messages if fresh, or queries upstream language_server.
 func (p *Proxy) GetCachedOrFetchPendingMessages(cascadeID string, port int, token string) []QueuedMessageItem {
 	if cascadeID == "" || port <= 0 {
