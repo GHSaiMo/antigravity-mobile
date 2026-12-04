@@ -761,6 +761,10 @@ public struct ConversationListView: View {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     viewModel.togglePin(item: item)
                 },
+                onToggleMute: (item.isDraft || item.isSideQuestion) ? nil : {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    viewModel.toggleMute(item: item)
+                },
                 onMoveToTop: (canManualMove && peerIndex > 0) ? { viewModel.moveConversationToTop(item) } : nil,
                 onMoveUp: (canManualMove && peerIndex > 0) ? { viewModel.moveConversation(item, down: false) } : nil,
                 onMoveDown: (canManualMove && (peerIndex + 1) < peerCount) ? { viewModel.moveConversation(item, down: true) } : nil,
@@ -4095,33 +4099,42 @@ public struct ConversationListView: View {
                 
                 Spacer(minLength: 6)
                 
-                if item.isDraft || (item.stepCount == 0 && hasDraft) {
-                    if !item.relativeTimeString.isEmpty {
-                        Text("草稿 • \(item.relativeTimeString)")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    } else {
-                        Text("草稿")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                HStack(spacing: 4) {
+                    if item.isMuted {
+                        Image(systemName: "bell.slash.fill")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.secondary.opacity(0.75))
+                            .fixedSize()
+                            .accessibilityLabel(String(localized: "已静音"))
                     }
-                } else {
-                    if !item.relativeTimeString.isEmpty {
-                        Text("\(item.stepCount) 步骤 • \(item.relativeTimeString)")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                    if item.isDraft || (item.stepCount == 0 && hasDraft) {
+                        if !item.relativeTimeString.isEmpty {
+                            Text("草稿 • \(item.relativeTimeString)")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        } else {
+                            Text("草稿")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     } else {
-                        Text("\(item.stepCount) 步骤")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                        if !item.relativeTimeString.isEmpty {
+                            Text("\(item.stepCount) 步骤 • \(item.relativeTimeString)")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        } else {
+                            Text("\(item.stepCount) 步骤")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
                 }
             }
@@ -5333,11 +5346,12 @@ private struct SharePendingDeliveryPillV27: View {
 }
 #endif
 
-/// Row interactions: long-press native context menu with Pin, Rename, Archive, Copy Session ID, and Delete.
+/// Row interactions: long-press native context menu with Pin, Mute, Rename, Archive, Copy Session ID, and Delete.
 private struct RowActions: ViewModifier {
     let isSplit: Bool
     let item: ConversationItem
     var onTogglePin: (() -> Void)? = nil
+    var onToggleMute: (() -> Void)? = nil
     var onMoveToTop: (() -> Void)? = nil
     var onMoveUp: (() -> Void)? = nil
     var onMoveDown: (() -> Void)? = nil
@@ -5355,6 +5369,16 @@ private struct RowActions: ViewModifier {
                     Label(
                         item.isPinned ? String(localized: "取消置顶") : String(localized: "置顶"),
                         systemImage: item.isPinned ? "pin.slash" : "pin"
+                    )
+                }
+            }
+            if !item.isDraft && !item.isSideQuestion, let onToggleMute {
+                Button {
+                    onToggleMute()
+                } label: {
+                    Label(
+                        item.isMuted ? String(localized: "取消静音") : String(localized: "静音通知"),
+                        systemImage: item.isMuted ? "bell" : "bell.slash"
                     )
                 }
             }

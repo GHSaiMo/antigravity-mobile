@@ -2770,5 +2770,8 @@
   "蜂群协作": "Swarm",
   "译文": "Translated",
   "调研": "Research",
-  "通用": "General"
+  "通用": "General",
+  "静音通知": "Mute Notifications",
+  "取消静音": "Unmute",
+  "已静音": "Muted"
 }

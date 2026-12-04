@@ -355,3 +355,10 @@ public struct StarCascadeResponse: Codable, Sendable {
     public let starred: Bool?
     public let error: String?
 }
+
+public struct MuteCascadeResponse: Codable, Sendable {
+    public let ok: Bool?
+    public let cascadeId: String?
+    public let muted: Bool?
+    public let error: String?
+}

@@ -929,6 +929,16 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 			}
 		}
 
+		// Overlay gateway-persisted per-session push mute state.
+		if IsCascadeMuted(id) {
+			ann, _ := s["annotations"].(map[string]interface{})
+			if ann == nil {
+				ann = make(map[string]interface{})
+			}
+			ann["muted"] = true
+			s["annotations"] = ann
+		}
+
 		// Capture raw upstream title fields before SanitizeTitle truncates them to 36 runes for mobile UI,
 		// so auto-translation sees the full untruncated title and does not mistake truncation for manual renaming.
 		var rawTitle rawSummaryTitles
@@ -1804,8 +1814,8 @@ func compactSummariesForWidget(summaries map[string]map[string]interface{}) map[
 			}
 		}
 		if ann, ok := s["annotations"].(map[string]interface{}); ok {
-			liteAnn := make(map[string]interface{}, 3)
-			for _, ak := range [...]string{"title", "markedAsUnread", "pinned"} {
+			liteAnn := make(map[string]interface{}, 4)
+			for _, ak := range [...]string{"title", "markedAsUnread", "pinned", "muted"} {
 				if av, exists := ann[ak]; exists {
 					liteAnn[ak] = av
 				}

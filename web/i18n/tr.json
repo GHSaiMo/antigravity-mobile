@@ -2819,7 +2819,13 @@
     "已置顶工作区": "Sabitlenen Çalışma Alanı",
     "工作区排序与管理": "Çalışma Alanı Sırası ve Yönetimi",
     "工作区": "Çalışma Alanı",
-    "上传中": "Yükleniyor"
+    "上传中": "Yükleniyor",
+    "静音通知": "Bildirimleri Sessize Al",
+    "取消静音": "Sesi Aç",
+    "已静音": "Sessize Alındı",
+    "已静音通知": "Bildirimler sessize alındı",
+    "已取消静音": "Bildirimlerin sesi açıldı",
+    "静音操作失败": "Sessize alma durumu güncellenemedi"
   },
   "rules": [
     [

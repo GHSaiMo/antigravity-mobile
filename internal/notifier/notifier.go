@@ -696,7 +696,7 @@ func (n *Notifier) Dedup() *DedupCache {
 
 // NotifyAction sends a high-priority alert when the agent requires user permission or answers.
 func (n *Notifier) NotifyAction(cascadeID, title string, pi *proxy.PendingInteraction) error {
-	if !n.IsEnabled() || pi == nil {
+	if !n.IsEnabled() || pi == nil || proxy.IsCascadeMuted(cascadeID) {
 		return nil
 	}
 
@@ -815,7 +815,7 @@ func (n *Notifier) NotifyAction(cascadeID, title string, pi *proxy.PendingIntera
 
 // NotifyProceed sends an alert when an implementation plan has completed and waits for Proceed.
 func (n *Notifier) NotifyProceed(cascadeID, title string, totalSteps int) error {
-	if !n.IsEnabled() {
+	if !n.IsEnabled() || proxy.IsCascadeMuted(cascadeID) {
 		return nil
 	}
 
@@ -891,7 +891,7 @@ func (n *Notifier) NotifyDismissApproval(cascadeID, dismissKey string) error {
 
 // NotifyCompleted sends a notification when a cascade completes all steps successfully.
 func (n *Notifier) NotifyCompleted(cascadeID, title string, totalSteps int) error {
-	if !n.IsEnabled() || !n.AlertPreferences().TaskCompletion {
+	if !n.IsEnabled() || !n.AlertPreferences().TaskCompletion || proxy.IsCascadeMuted(cascadeID) {
 		return nil
 	}
 
@@ -935,7 +935,7 @@ func (n *Notifier) NotifyCompleted(cascadeID, title string, totalSteps int) erro
 
 // NotifyFailed sends a notification when a cascade fails or terminates abnormally.
 func (n *Notifier) NotifyFailed(cascadeID, title string, totalSteps int) error {
-	if !n.IsEnabled() || !n.AlertPreferences().TaskCompletion {
+	if !n.IsEnabled() || !n.AlertPreferences().TaskCompletion || proxy.IsCascadeMuted(cascadeID) {
 		return nil
 	}
 
@@ -1259,7 +1259,7 @@ func (n *Notifier) NotifyCacheMissAlert(cascadeID, title string, streak int, mis
 }
 
 func (n *Notifier) sendCacheMissPush(cascadeID, title string, streak int, missTokens int64) error {
-	if !n.IsEnabled() {
+	if !n.IsEnabled() || proxy.IsCascadeMuted(cascadeID) {
 		return nil
 	}
 
@@ -1304,7 +1304,7 @@ func (n *Notifier) sendCacheMissPush(cascadeID, title string, streak int, missTo
 // text, thinking, or plan progress for an extended period.
 func (n *Notifier) NotifyStallAlert(cascadeID, title string, stalledMinutes, totalSteps int) error {
 	cascadeID = strings.TrimSpace(cascadeID)
-	if !n.IsEnabled() || !n.AlertPreferences().TaskStall || cascadeID == "" || stalledMinutes <= 0 {
+	if !n.IsEnabled() || !n.AlertPreferences().TaskStall || cascadeID == "" || stalledMinutes <= 0 || proxy.IsCascadeMuted(cascadeID) {
 		return nil
 	}
 

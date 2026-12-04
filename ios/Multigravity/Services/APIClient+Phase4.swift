@@ -419,4 +419,16 @@ extension APIClient {
             timeout: 10
         )
     }
+
+    public func setConversationMuted(cascadeId: String, muted: Bool, baseURL: URL) async throws {
+        let _: MuteCascadeResponse = try await p4PostJSON(
+            path: "gateway/cascade/mute",
+            payload: [
+                "cascadeId": .string(cascadeId),
+                "muted": .bool(muted)
+            ],
+            baseURL: baseURL,
+            timeout: 10
+        )
+    }
 }

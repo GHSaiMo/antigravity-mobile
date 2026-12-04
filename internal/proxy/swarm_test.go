@@ -591,3 +591,105 @@ func TestGetAllCascadeTrajectoriesPropagatesSwarmAndSubagentActivity(t *testing.
 		t.Errorf("expected plain conversation to not set hasSwarm, got %v", plain["hasSwarm"])
 	}
 }
+
+func TestInspectSwarmActivityForWatcher(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	now := time.Date(2026, 12, 4, 23, 0, 0, 0, time.UTC)
+	brainBase := filepath.Join(home, ".gemini", "antigravity", "brain")
+
+	coordID := "coord-watcher-swarm-1"
+	workerID := "worker-e2e-1"
+	narratorID := "narrator-1"
+	killedID := "worker-killed-1"
+	swarmDir := filepath.Join(brainBase, coordID, ".system_generated", "swarm")
+	if err := os.MkdirAll(swarmDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	writeMembers := func(lastRead int, workerKilled bool) {
+		killedStr := "false"
+		if workerKilled {
+			killedStr = "true"
+		}
+		payload := fmt.Sprintf(`{
+			"title": "Watcher Swarm Test",
+			"members": {
+				"coordinator": {"conversation_id": %q, "role": "coordinator", "wake_mode": "mentions", "last_read_seq": 5, "killed": false},
+				"worker-e2e": {"conversation_id": %q, "role": "worker", "wake_mode": "mentions", "last_read_seq": %d, "killed": %s},
+				"narrator": {"conversation_id": %q, "role": "narrator", "wake_mode": "any", "last_read_seq": 1, "killed": false},
+				"old-worker": {"conversation_id": %q, "role": "worker", "wake_mode": "mentions", "last_read_seq": 1, "killed": true}
+			}
+		}`, coordID, workerID, lastRead, killedStr, narratorID, killedID)
+		if err := os.WriteFile(filepath.Join(swarmDir, "members.json"), []byte(payload), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Worker IDLE in upstream but holding background work (rawMemberBusy=true) -> BusyWorkerCount=1, IsActivelyWorking=true.
+	writeMembers(2, false)
+	st := InspectSwarmActivityForWatcher(
+		coordID,
+		map[string]string{
+			coordID:    "CASCADE_RUN_STATUS_IDLE",
+			workerID:   "CASCADE_RUN_STATUS_IDLE",
+			narratorID: "CASCADE_RUN_STATUS_RUNNING", // narrator alone must NOT count as live/working worker
+			killedID:   "CASCADE_RUN_STATUS_RUNNING", // killed member must be ignored
+		},
+		map[string]bool{workerID: true},
+		map[string]time.Time{coordID: now, workerID: now},
+		now,
+	)
+	if st == nil || !st.HasSwarm || st.LiveWorkerCount != 1 || st.BusyWorkerCount != 1 || !st.IsActivelyWorking() {
+		t.Fatalf("expected LiveWorkerCount=1 BusyWorkerCount=1 IsActivelyWorking=true, got %+v", st)
+	}
+	if !st.KilledWorkerIDs[killedID] {
+		t.Fatalf("expected KilledWorkerIDs to include %s, got %+v", killedID, st.KilledWorkerIDs)
+	}
+
+	// 2. Worker IDLE and not busy, but recent board post mentions @worker-e2e (seq 3 > last_read_seq 2) -> HasPendingBoardWake=true.
+	recentBoard := fmt.Sprintf(`{"seq":3,"agent":"coordinator","text":"@worker-e2e please run e2e","time":%q}`+"\n", now.Add(-15*time.Second).Format(time.RFC3339))
+	if err := os.WriteFile(filepath.Join(swarmDir, "board.jsonl"), []byte(recentBoard), 0644); err != nil {
+		t.Fatal(err)
+	}
+	st = InspectSwarmActivityForWatcher(
+		coordID,
+		map[string]string{coordID: "CASCADE_RUN_STATUS_IDLE", workerID: "CASCADE_RUN_STATUS_IDLE"},
+		map[string]bool{},
+		map[string]time.Time{coordID: now, workerID: now},
+		now,
+	)
+	if st == nil || !st.HasPendingBoardWake || !st.IsActivelyWorking() {
+		t.Fatalf("expected HasPendingBoardWake=true for recent unread @worker-e2e mention, got %+v", st)
+	}
+
+	// 3. Same board post, but timestamp is 2 hours old -> must NOT falsely trigger HasPendingBoardWake.
+	staleBoard := fmt.Sprintf(`{"seq":3,"agent":"coordinator","text":"@worker-e2e old task","time":%q}`+"\n", now.Add(-2*time.Hour).Format(time.RFC3339))
+	if err := os.WriteFile(filepath.Join(swarmDir, "board.jsonl"), []byte(staleBoard), 0644); err != nil {
+		t.Fatal(err)
+	}
+	st = InspectSwarmActivityForWatcher(
+		coordID,
+		map[string]string{coordID: "CASCADE_RUN_STATUS_IDLE", workerID: "CASCADE_RUN_STATUS_IDLE"},
+		map[string]bool{},
+		map[string]time.Time{coordID: now.Add(-2 * time.Hour), workerID: now.Add(-2 * time.Hour)},
+		now,
+	)
+	if st == nil || st.IsActivelyWorking() {
+		t.Fatalf("expected stale board mention to NOT mark Swarm active, got %+v", st)
+	}
+
+	// 4. All real workers killed -> LiveWorkerCount=0 and IsActivelyWorking=false.
+	writeMembers(3, true)
+	st = InspectSwarmActivityForWatcher(
+		coordID,
+		map[string]string{coordID: "CASCADE_RUN_STATUS_IDLE", workerID: "CASCADE_RUN_STATUS_IDLE"},
+		map[string]bool{},
+		map[string]time.Time{coordID: now, workerID: now},
+		now,
+	)
+	if st == nil || st.LiveWorkerCount != 0 || st.IsActivelyWorking() || !st.KilledWorkerIDs[workerID] {
+		t.Fatalf("expected LiveWorkerCount=0 and workerID in KilledWorkerIDs after killing workers, got %+v", st)
+	}
+}

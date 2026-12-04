@@ -2819,7 +2819,13 @@
     "已置顶工作区": "Pinned Workspace",
     "工作区排序与管理": "Workspace Order & Management",
     "工作区": "Workspace",
-    "上传中": "Uploading"
+    "上传中": "Uploading",
+    "静音通知": "Mute Notifications",
+    "取消静音": "Unmute",
+    "已静音": "Muted",
+    "已静音通知": "Notifications muted",
+    "已取消静音": "Notifications unmuted",
+    "静音操作失败": "Failed to update mute status"
   },
   "rules": [
     [

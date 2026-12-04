@@ -118,15 +118,26 @@ type upstreamListBackgroundTasksResp struct {
 
 // fetchGlobalBackgroundTasksCached returns background tasks using a 2-second per-proxy snapshot cache.
 func (p *Proxy) fetchGlobalBackgroundTasksCached(ctx context.Context, port int, token string) ([]GlobalBackgroundTaskItem, string, error) {
+	return p.fetchGlobalBackgroundTasksMaxAge(ctx, port, token, bgTasksCacheTTL)
+}
+
+// fetchGlobalBackgroundTasksMaxAge returns background tasks, reusing cached snapshots up to maxAge.
+// Passing maxAge <= 0 always queries upstream fresh.
+func (p *Proxy) fetchGlobalBackgroundTasksMaxAge(ctx context.Context, port int, token string, maxAge time.Duration) ([]GlobalBackgroundTaskItem, string, error) {
 	now := time.Now()
-	bgTasksCacheMu.Lock()
-	if entry := bgTasksCache[p]; entry != nil && entry.port == port && entry.token == token && now.Sub(entry.fetchedAt) < bgTasksCacheTTL {
-		tasksCopy := cloneBackgroundTasks(entry.tasks, false)
-		sig := entry.sig
+	if maxAge > 0 {
+		if maxAge > bgTasksCacheTTL {
+			maxAge = bgTasksCacheTTL
+		}
+		bgTasksCacheMu.Lock()
+		if entry := bgTasksCache[p]; entry != nil && entry.port == port && entry.token == token && now.Sub(entry.fetchedAt) < maxAge {
+			tasksCopy := cloneBackgroundTasks(entry.tasks, false)
+			sig := entry.sig
+			bgTasksCacheMu.Unlock()
+			return tasksCopy, sig, nil
+		}
 		bgTasksCacheMu.Unlock()
-		return tasksCopy, sig, nil
 	}
-	bgTasksCacheMu.Unlock()
 
 	tasks, err := p.FetchGlobalBackgroundTasks(ctx, port, token)
 	if err != nil {

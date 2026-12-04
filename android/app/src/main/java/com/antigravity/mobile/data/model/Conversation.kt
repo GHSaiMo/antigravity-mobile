@@ -37,7 +37,8 @@ data class Annotations(
     val markedAsUnread: Boolean? = null,
     val archived: Boolean? = null,
     val pinned: Boolean? = null,
-    val starred: Boolean? = null
+    val starred: Boolean? = null,
+    val muted: Boolean? = null
 )
 
 @Serializable
@@ -202,6 +203,7 @@ data class ConversationItem(
     val isPinned: Boolean = false,
     val isArchived: Boolean = false,
     val isStarred: Boolean = false,
+    val isMuted: Boolean = false,
     val hasRunningTasks: Boolean = false,
     val hasRunningSubagents: Boolean = false,
     val hasSwarm: Boolean = false,
@@ -424,6 +426,7 @@ data class ConversationItem(
                 isPinned = effectivePinned,
                 isArchived = effectiveArchived,
                 isStarred = summary.annotations?.starred == true,
+                isMuted = !isSideQ && summary.annotations?.muted == true,
                 hasRunningTasks = hasRunningTasks,
                 hasRunningSubagents = hasRunningSubagents,
                 hasSwarm = hasSwarm,

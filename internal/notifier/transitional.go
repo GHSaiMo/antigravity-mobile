@@ -1,6 +1,7 @@
 package notifier
 
 import (
+	"encoding/json"
 	"regexp"
 	"strings"
 
@@ -35,6 +36,16 @@ var transitionalPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)proceeding to .* while .* finishes`),
 }
 
+func looksLikeFinalDeliverable(t string) bool {
+	return strings.Contains(t, "```") || strings.Contains(t, "| ---") ||
+		strings.Contains(t, "执行完毕") || strings.Contains(t, "執行完畢") ||
+		strings.Contains(t, "更新完毕") || strings.Contains(t, "更新完畢") ||
+		strings.Contains(t, "执行完成") || strings.Contains(t, "執行完成") ||
+		strings.Contains(t, "已完成") || strings.Contains(t, "处理完毕") || strings.Contains(t, "處理完畢") ||
+		strings.Contains(t, "全部成功") || strings.Contains(t, "顺利完成") || strings.Contains(t, "順利完成") ||
+		strings.Contains(t, "已顺利执行完毕") || strings.Contains(t, "已順利執行完畢") || strings.Contains(t, "已成功")
+}
+
 // IsTransitionalProgressMessage determines if an agent's response is an intermediate
 // transitional statement (过程句) indicating that work is ongoing in the background.
 func IsTransitionalProgressMessage(text string) bool {
@@ -45,13 +56,7 @@ func IsTransitionalProgressMessage(text string) bool {
 
 	// Final reports with code fences, markdown tables, or explicit completion statements
 	// are deliverables, not intermediate transitional sentences
-	if strings.Contains(t, "```") || strings.Contains(t, "| ---") ||
-		strings.Contains(t, "执行完毕") || strings.Contains(t, "執行完畢") ||
-		strings.Contains(t, "更新完毕") || strings.Contains(t, "更新完畢") ||
-		strings.Contains(t, "执行完成") || strings.Contains(t, "執行完成") ||
-		strings.Contains(t, "已完成") || strings.Contains(t, "处理完毕") || strings.Contains(t, "處理完畢") ||
-		strings.Contains(t, "全部成功") || strings.Contains(t, "顺利完成") || strings.Contains(t, "順利完成") ||
-		strings.Contains(t, "已顺利执行完毕") || strings.Contains(t, "已順利執行完畢") || strings.Contains(t, "已成功") {
+	if looksLikeFinalDeliverable(t) {
 		return false
 	}
 
@@ -78,12 +83,81 @@ func ExtractLatestAgentResponse(steps []proxy.TrajectoryStep) (string, int) {
 	return "", -1
 }
 
+// CascadeProgressSignals carries summary-level and Swarm-level liveness signals
+// alongside TrajectoryDetails when evaluating whether a cascade is truly finished.
+type CascadeProgressSignals struct {
+	HasRunningSubagents bool
+	SummaryNotFullyIdle bool
+	SummaryBgTaskCount  int
+	SwarmState          *proxy.SwarmActivityState
+}
+
+func countKnownDaemonTasks(details *proxy.TrajectoryDetails) int {
+	if details == nil {
+		return 0
+	}
+	daemonTasks := 0
+	for _, t := range details.RunningTasks {
+		if t.IsDaemon {
+			daemonTasks++
+		}
+	}
+	daemonSteps := 0
+	for _, s := range details.Steps {
+		if s.Status == "CORTEX_STEP_STATUS_RUNNING" && proxy.IsDaemonStep(s) {
+			daemonSteps++
+		}
+	}
+	if daemonSteps > daemonTasks {
+		return daemonSteps
+	}
+	return daemonTasks
+}
+
+func stepToolNameAndArgs(s proxy.TrajectoryStep) (string, string) {
+	if s.Metadata.ToolCall != nil && s.Metadata.ToolCall.Name != "" {
+		return strings.ToLower(strings.TrimSpace(s.Metadata.ToolCall.Name)), s.Metadata.ToolCall.ArgumentsJson
+	}
+	if s.ToolCall != nil && s.ToolCall.Name != "" {
+		return strings.ToLower(strings.TrimSpace(s.ToolCall.Name)), s.ToolCall.ArgumentsJson
+	}
+	return "", ""
+}
+
+func swarmToolAction(s proxy.TrajectoryStep, argsJSON string) string {
+	if argsJSON != "" {
+		var parsed struct {
+			Action string `json:"action"`
+		}
+		if json.Unmarshal([]byte(argsJSON), &parsed) == nil && parsed.Action != "" {
+			return strings.ToLower(strings.TrimSpace(parsed.Action))
+		}
+	}
+	if s.Generic != nil && len(s.Generic.Args) > 0 {
+		if raw, ok := s.Generic.Args["action"]; ok {
+			var act string
+			if json.Unmarshal(raw, &act) == nil && act != "" {
+				return strings.ToLower(strings.TrimSpace(act))
+			}
+		}
+	}
+	return ""
+}
+
 // IsCascadeInProgress evaluates whether a cascade is genuinely ongoing, based on:
 // 1. Active running tasks (details.RunningTasks)
 // 2. Trajectory steps still in RUNNING / PENDING / WAITING / GENERATING state
 // 3. Actively running subagents belonging to this cascade
 // 4. Latest agent message being a transitional statement (过程句) following an async dispatch
 func IsCascadeInProgress(details *proxy.TrajectoryDetails, hasRunningSubagents bool) (bool, string) {
+	return IsCascadeInProgressWithSignals(details, CascadeProgressSignals{
+		HasRunningSubagents: hasRunningSubagents,
+	})
+}
+
+// IsCascadeInProgressWithSignals extends IsCascadeInProgress with upstream summary
+// notFullyIdle/backgroundTaskCount and live Swarm coordination state.
+func IsCascadeInProgressWithSignals(details *proxy.TrajectoryDetails, sig CascadeProgressSignals) (bool, string) {
 	if details == nil {
 		return false, ""
 	}
@@ -105,12 +179,71 @@ func IsCascadeInProgress(details *proxy.TrajectoryDetails, hasRunningSubagents b
 		}
 	}
 
-	// 3. Check for active subagents
-	if hasRunningSubagents {
+	// 3. Check for active subagents (running OR waiting with background work)
+	if sig.HasRunningSubagents {
 		return true, "subagent is actively running"
 	}
 
-	// 4. Check whether latest agent message is a transitional statement ("过程句")
+	// 4. Check for active Swarm workers, waiting workers with background tasks/timers,
+	// or recent unread board handoff mentions.
+	if sig.SwarmState != nil && sig.SwarmState.IsActivelyWorking() {
+		return true, "swarm workers or board handoff are active"
+	}
+
+	// 5. Check upstream summary notFullyIdle / backgroundTaskCount while exempting standing daemons
+	knownDaemons := countKnownDaemonTasks(details)
+	if sig.SummaryBgTaskCount > knownDaemons {
+		return true, "upstream summary reports active non-daemon background tasks"
+	}
+	if sig.SummaryBgTaskCount == 0 && sig.SummaryNotFullyIdle && knownDaemons == 0 {
+		return true, "upstream summary reports session is not fully idle"
+	}
+
+	// 6. Check latest turn for Swarm wait / board dispatch without a final user-facing conclusion.
+	turnStart := 0
+	for i := len(details.Steps) - 1; i >= 0; i-- {
+		if details.Steps[i].Type == "CORTEX_STEP_TYPE_USER_INPUT" {
+			turnStart = i + 1
+			break
+		}
+	}
+	latestTurnRespText := ""
+	latestTurnRespIdx := -1
+	lastSwarmWaitIdx := -1
+	lastSwarmDispatchIdx := -1
+	for i := turnStart; i < len(details.Steps); i++ {
+		step := details.Steps[i]
+		if step.Type == "CORTEX_STEP_TYPE_PLANNER_RESPONSE" && step.PlannerResponse != nil {
+			if resp := proxy.CleanInternalSystemMessage(step.PlannerResponse.Response); resp != "" {
+				latestTurnRespText = resp
+				latestTurnRespIdx = i
+			}
+		}
+		tcName, tcArgs := stepToolNameAndArgs(step)
+		if tcName == "swarm_wait" || strings.Contains(step.Content, "Waiting for a message") {
+			lastSwarmWaitIdx = i
+		} else if tcName == "post_message" {
+			lastSwarmDispatchIdx = i
+		} else if tcName == "swarm" {
+			switch swarmToolAction(step, tcArgs) {
+			case "add", "model", "title":
+				lastSwarmDispatchIdx = i
+			}
+		}
+	}
+	if lastSwarmWaitIdx >= 0 && lastSwarmWaitIdx >= latestTurnRespIdx {
+		return true, "coordinator is parked in swarm_wait"
+	}
+	if lastSwarmDispatchIdx >= 0 && sig.SwarmState != nil && sig.SwarmState.LiveWorkerCount > 0 {
+		if latestTurnRespIdx < lastSwarmDispatchIdx {
+			return true, "coordinator dispatched swarm update without final user reply"
+		}
+		if len(latestTurnRespText) < 300 && !strings.Contains(latestTurnRespText, "\n\n") && !looksLikeFinalDeliverable(latestTurnRespText) {
+			return true, "coordinator dispatched swarm update with brief progress note"
+		}
+	}
+
+	// 7. Check whether latest agent message is a transitional statement ("过程句")
 	latestText, latestIdx := ExtractLatestAgentResponse(details.Steps)
 	if latestText != "" {
 		if IsTransitionalProgressMessage(latestText) {

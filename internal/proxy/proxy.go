@@ -1384,6 +1384,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/gateway/cascade/star":
 		p.HandleStarCascade(w, r)
 		return
+	case r.URL.Path == "/gateway/cascade/mute":
+		p.HandleMuteCascade(w, r)
+		return
 	}
 
 	// WebSocket upgrade routes

@@ -1746,7 +1746,7 @@ fun ConversationListScreen(
         )
     }
 
-    // Unified Long-Press Conversation Context Dialog (Rename / Pin / Reorder / Archive / Delete)
+    // Unified Long-Press Conversation Context Dialog (Rename / Pin / Mute / Reorder / Archive / Delete)
     longPressedItem?.let { item ->
         AlertDialog(
             onDismissRequest = { longPressedItem = null },
@@ -1802,6 +1802,30 @@ fun ConversationListScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(if (item.isPinned) "取消置顶".loc else "置顶会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
+                        if (!item.isDraft) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val target = item
+                                        longPressedItem = null
+                                        haptic.light()
+                                        viewModel.toggleMuteConversation(target.id)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (item.isMuted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(if (item.isMuted) "取消静音".loc else "静音通知".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                            }
                         }
                         if (groupConversationsByWorkspace || selectedWorkspaceFilter != null) {
                             if (viewModel.canMoveConversationInFolder(item, down = false)) {
@@ -4457,15 +4481,28 @@ fun ConversationCard(
                     if (timeStr.isNotBlank()) "${conversation.stepCount} 步骤 · $timeStr".loc else "${conversation.stepCount} 步骤".loc
                 }
 
-                Text(
-                    text = metaText,
-                    color = colors.textSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    style = ConversationCardCompactTextStyle,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (conversation.isMuted) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsOff,
+                            contentDescription = "已静音".loc,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                    Text(
+                        text = metaText,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        style = ConversationCardCompactTextStyle,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }

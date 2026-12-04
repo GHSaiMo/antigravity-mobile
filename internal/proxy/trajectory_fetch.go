@@ -1264,29 +1264,109 @@ func (p *Proxy) FetchTrajectoryDetails(cascadeID string, maxAge time.Duration) (
 	return &details, nil
 }
 
+// WatcherCascadeSnapshot holds root cascade summaries together with active subagent
+// and live Swarm activity state used by the background Watcher.
+type WatcherCascadeSnapshot struct {
+	Summaries        map[string]map[string]interface{}
+	RunningSubagents map[string]bool
+	SwarmStates      map[string]*SwarmActivityState
+}
+
+func summaryFieldBool(s map[string]interface{}, key string) bool {
+	if s == nil {
+		return false
+	}
+	v, ok := s[key]
+	if !ok || v == nil {
+		return false
+	}
+	if b, ok := v.(bool); ok {
+		return b
+	}
+	return false
+}
+
+func summaryFieldInt(s map[string]interface{}, key string) int {
+	if s == nil {
+		return 0
+	}
+	switch n := s[key].(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	default:
+		return 0
+	}
+}
+
+func summaryHasPendingAsyncWork(s map[string]interface{}) bool {
+	if s == nil {
+		return false
+	}
+	return summaryFieldBool(s, "notFullyIdle") ||
+		summaryFieldInt(s, "backgroundTaskCount") > 0 ||
+		summaryFieldBool(s, "hasRunningTasks") ||
+		summaryFieldInt(s, "runningTaskCount") > 0 ||
+		summaryFieldBool(s, "hasRunningSubagents")
+}
+
+func parseSummaryModTime(s map[string]interface{}) time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	raw, _ := s["lastModifiedTime"].(string)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}
+	}
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t
+	}
+	return time.Time{}
+}
+
 // FetchRawCascadeSummaries queries upstream GetAllCascadeTrajectories and returns non-subagent summaries
-// along with a map of parent conversation IDs that currently have active running subagents.
+// along with a map of parent conversation IDs that currently have active running/busy subagents or Swarm workers.
 func (p *Proxy) FetchRawCascadeSummaries() (map[string]map[string]interface{}, map[string]bool, error) {
 	return p.FetchRawCascadeSummariesWithMaxAge(0)
 }
 
 // FetchRawCascadeSummariesWithMaxAge queries GetAllCascadeTrajectories allowing reuse of recent list snapshots.
 func (p *Proxy) FetchRawCascadeSummariesWithMaxAge(maxAge time.Duration) (map[string]map[string]interface{}, map[string]bool, error) {
+	snap, err := p.FetchWatcherCascadeSnapshot(maxAge, time.Now())
+	if err != nil {
+		return nil, nil, err
+	}
+	return snap.Summaries, snap.RunningSubagents, nil
+}
+
+// FetchWatcherCascadeSnapshot queries GetAllCascadeTrajectories (reusing recent snapshots up to maxAge),
+// filters internal subagent/side-question entries, and computes active subagent and Swarm states for Watcher.
+func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time) (*WatcherCascadeSnapshot, error) {
 	port, token := p.ActiveUpstream()
 	if port == 0 {
-		return nil, nil, fmt.Errorf("antigravity upstream not connected")
+		return nil, fmt.Errorf("antigravity upstream not connected")
+	}
+	if now.IsZero() {
+		now = time.Now()
 	}
 
 	raw, err := p.fetchAllTrajectoriesRawMaxAge(context.Background(), port, token, maxAge)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	var envelope struct {
 		TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	summaries := envelope.TrajectorySummaries
@@ -1296,6 +1376,9 @@ func (p *Proxy) FetchRawCascadeSummariesWithMaxAge(maxAge time.Duration) (map[st
 
 	filterDeletedZombieSummaries(summaries)
 
+	rawStatuses := make(map[string]string, len(summaries))
+	rawBusy := make(map[string]bool, len(summaries))
+	rawModTimes := make(map[string]time.Time, len(summaries))
 	subagentIDs := make(map[string]bool)
 	subagentParents := make(map[string]string)
 	subagentRoots := make(map[string]string)
@@ -1303,13 +1386,22 @@ func (p *Proxy) FetchRawCascadeSummariesWithMaxAge(maxAge time.Duration) (map[st
 		if s == nil || IsDeletedCascade(id) {
 			continue
 		}
+		if st, _ := s["status"].(string); st != "" {
+			rawStatuses[id] = st
+		}
+		if summaryHasPendingAsyncWork(s) {
+			rawBusy[id] = true
+		}
+		if mt := parseSummaryModTime(s); !mt.IsZero() {
+			rawModTimes[id] = mt
+		}
 		if isSubagentTrajectoryMap(s, id) {
 			subagentIDs[id] = true
 			if pid := extractSummaryParentID(s); pid != "" {
 				subagentParents[id] = pid
 				registerSubagentLink(pid, id)
 			}
-			if st, _ := s["status"].(string); st != "" {
+			if st := rawStatuses[id]; st != "" {
 				noteSubagentRunStatus(id, st)
 			}
 			if rid := extractSummaryRootID(s); rid != "" {
@@ -1341,17 +1433,24 @@ func (p *Proxy) FetchRawCascadeSummariesWithMaxAge(maxAge time.Duration) (map[st
 	}
 
 	runningSubagents := make(map[string]bool)
-	// Filter out internal subagent sessions while tracking parents of actively running subagents
+	subagentAncestors := make(map[string]string, len(subagentIDs))
+	activeSubagentsByAncestor := make(map[string][]string)
+	idleSubagentsByAncestor := make(map[string][]string)
+	// Filter out internal subagent sessions while tracking parents of actively running
+	// OR waiting-with-background-work subagents (e.g. Swarm workers holding E2E/build commands or timers).
 	for id, s := range summaries {
 		if IsDeletedCascade(id) {
 			delete(summaries, id)
 			continue
 		}
 		if isSubagentTrajectoryMap(s, id) {
-			status, _ := s["status"].(string)
-			if status == "CASCADE_RUN_STATUS_RUNNING" {
-				if ancestor := resolveVisibleAncestor(id); ancestor != "" {
-					runningSubagents[ancestor] = true
+			ancestor := resolveVisibleAncestor(id)
+			if ancestor != "" {
+				subagentAncestors[id] = ancestor
+				if rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || rawBusy[id] {
+					activeSubagentsByAncestor[ancestor] = append(activeSubagentsByAncestor[ancestor], id)
+				} else {
+					idleSubagentsByAncestor[ancestor] = append(idleSubagentsByAncestor[ancestor], id)
 				}
 			}
 			delete(summaries, id)
@@ -1360,7 +1459,96 @@ func (p *Proxy) FetchRawCascadeSummariesWithMaxAge(maxAge time.Duration) (map[st
 		}
 	}
 
-	return summaries, runningSubagents, nil
+	swarmStates := make(map[string]*SwarmActivityState)
+	hasIdleLiveSwarm := false
+	for id, s := range summaries {
+		if s == nil || IsCascadeArchived(id, s) {
+			continue
+		}
+		if sw := InspectSwarmActivityForWatcher(id, rawStatuses, rawBusy, rawModTimes, now); sw != nil && sw.HasSwarm {
+			swarmStates[id] = sw
+			if sw.IsActivelyWorking() {
+				runningSubagents[id] = true
+			} else if sw.LiveWorkerCount > 0 {
+				hasIdleLiveSwarm = true
+			}
+		}
+	}
+
+	// Propagate active subagents to their root ancestor, ignoring Swarm workers explicitly marked killed.
+	for ancestor, sids := range activeSubagentsByAncestor {
+		sw := swarmStates[ancestor]
+		for _, sid := range sids {
+			if sw != nil && sw.KilledWorkerIDs[sid] {
+				continue
+			}
+			runningSubagents[ancestor] = true
+			break
+		}
+	}
+
+	hasIdleNonKilledSubagent := false
+	for ancestor, sids := range idleSubagentsByAncestor {
+		sw := swarmStates[ancestor]
+		for _, sid := range sids {
+			if sw != nil && sw.KilledWorkerIDs[sid] {
+				continue
+			}
+			hasIdleNonKilledSubagent = true
+			break
+		}
+		if hasIdleNonKilledSubagent {
+			break
+		}
+	}
+
+	// Best-effort ListBackgroundTasks backfill for Swarm workers or idle non-killed subagents:
+	// catches workers waiting on long-running commands/timers even when upstream summaries
+	// omit notFullyIdle/backgroundTaskCount (while honoring IsDaemon=true exemptions).
+	if (hasIdleLiveSwarm || hasIdleNonKilledSubagent) && p.shortClient != nil {
+		bgCtx, bgCancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		bgTasks, _, bgErr := p.fetchGlobalBackgroundTasksMaxAge(bgCtx, port, token, maxAge)
+		bgCancel()
+		if bgErr == nil && len(bgTasks) > 0 {
+			bgBusyByConv := make(map[string]bool)
+			for _, task := range bgTasks {
+				if task.IsDaemon || strings.TrimSpace(task.ConversationID) == "" {
+					continue
+				}
+				cid := strings.TrimSpace(task.ConversationID)
+				bgBusyByConv[cid] = true
+				if ancestor := subagentAncestors[cid]; ancestor != "" {
+					if sw := swarmStates[ancestor]; sw != nil && sw.KilledWorkerIDs[cid] {
+						continue
+					}
+					runningSubagents[ancestor] = true
+				}
+			}
+			if len(bgBusyByConv) > 0 {
+				for id, sw := range swarmStates {
+					if sw == nil || sw.LiveWorkerCount == 0 {
+						continue
+					}
+					addedBusy := 0
+					for _, wid := range sw.LiveWorkerIDs {
+						if bgBusyByConv[wid] && !rawBusy[wid] && rawStatuses[wid] != "CASCADE_RUN_STATUS_RUNNING" {
+							addedBusy++
+						}
+					}
+					if addedBusy > 0 {
+						sw.BusyWorkerCount += addedBusy
+						runningSubagents[id] = true
+					}
+				}
+			}
+		}
+	}
+
+	return &WatcherCascadeSnapshot{
+		Summaries:        summaries,
+		RunningSubagents: runningSubagents,
+		SwarmStates:      swarmStates,
+	}, nil
 }
 
 type sessionStepUsage struct {

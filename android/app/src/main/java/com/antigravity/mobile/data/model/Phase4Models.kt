@@ -394,6 +394,14 @@ data class StarCascadeResponse(
 )
 
 @Serializable
+data class MuteCascadeResponse(
+    val ok: Boolean = false,
+    val cascadeId: String? = null,
+    val muted: Boolean = false,
+    val error: String? = null
+)
+
+@Serializable
 data class FileTransferLimits(
     val maxPreviewMB: Int = 50,
     val maxDownloadMB: Int = 0,

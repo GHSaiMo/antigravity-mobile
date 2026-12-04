@@ -835,10 +835,21 @@ html, body {
 }
 
 .conv-steps-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   white-space: nowrap;
   flex-shrink: 0;
   color: var(--ios-secondary-label);
   font-size: 12px;
+}
+
+.conv-mute-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--ios-secondary-label);
+  pointer-events: none;
 }
 
 /* View 2: iOS Messages Container */

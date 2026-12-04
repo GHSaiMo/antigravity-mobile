@@ -277,3 +277,37 @@ func TestWatcherStallDetectionProgressResetAndExemptions(t *testing.T) {
 		t.Fatalf("expected exactly 1 stall alert after 8m silent stall, got %d (all=%+v, state=%+v, now=%v)", stallCount, sender.sent, st, curTime)
 	}
 }
+
+func TestNotifierSuppressesAllPushesForMutedCascade(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	n, sender := newQuotaTestNotifier()
+
+	mutedID := "cas-muted-all-1"
+	normalID := "cas-normal-all-2"
+	proxy.SetCascadeMuted(mutedID, true)
+	t.Cleanup(func() { proxy.ClearCascadeMuted(mutedID) })
+
+	// All remote alert categories for mutedID must be suppressed (Scope A).
+	_ = n.NotifyAction(mutedID, "Muted Task", &proxy.PendingInteraction{Type: "run_command", StepIndex: 3, Target: "go test"})
+	_ = n.NotifyProceed(mutedID, "Muted Task", 5)
+	_ = n.NotifyCompleted(mutedID, "Muted Task", 10)
+	_ = n.NotifyFailed(mutedID, "Muted Task", 11)
+	_ = n.NotifyStallAlert(mutedID, "Muted Task", 12, 11)
+	if len(sender.sent) != 0 {
+		t.Fatalf("expected 0 remote pushes for muted cascade, got %d (%+v)", len(sender.sent), sender.sent)
+	}
+
+	// Unmuted cascade still delivers normally.
+	_ = n.NotifyCompleted(normalID, "Normal Task", 10)
+	if len(sender.sent) != 1 || sender.sent[0].CascadeID != normalID {
+		t.Fatalf("expected 1 push for unmuted cascade, got %+v", sender.sent)
+	}
+
+	// Unmuting restores delivery.
+	proxy.SetCascadeMuted(mutedID, false)
+	_ = n.NotifyCompleted(mutedID, "Muted Task", 12)
+	if len(sender.sent) != 2 || sender.sent[1].CascadeID != mutedID {
+		t.Fatalf("expected delivery to resume after unmute, got %+v", sender.sent)
+	}
+}

@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -721,5 +723,385 @@ func TestWatcherSuppressesCanceledRunAndChildSubagentCompletion(t *testing.T) {
 			t.Fatalf("expected 0 top-level completion pushes for child subagent, got %d", sender.count.Load())
 		}
 	})
+}
+
+func TestWatcherSwarmCollaborationSuppressesIntermediateCompletion(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	coordID := "cas-swarm-coord-59"
+	workerID := "cas-swarm-worker-59"
+	monitorID := "cas-swarm-monitor-59"
+	swarmDir := filepath.Join(home, ".gemini", "antigravity", "brain", coordID, ".system_generated", "swarm")
+	if err := os.MkdirAll(swarmDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	writeMembers := func(killed bool) {
+		k := "false"
+		if killed {
+			k = "true"
+		}
+		data := `{
+			"title": "Issue 59 Swarm",
+			"members": {
+				"coordinator": {"conversation_id": "` + coordID + `", "role": "coordinator", "wake_mode": "mentions", "last_read_seq": 2, "killed": false},
+				"worker-e2e": {"conversation_id": "` + workerID + `", "role": "worker", "wake_mode": "mentions", "last_read_seq": 2, "killed": ` + k + `},
+				"monitor": {"conversation_id": "` + monitorID + `", "role": "monitor", "wake_mode": "mentions", "last_read_seq": 2, "killed": ` + k + `}
+			}
+		}`
+		if err := os.WriteFile(filepath.Join(swarmDir, "members.json"), []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeMembers(false)
+
+	var mu sync.Mutex
+	curNow := time.Date(2026, 12, 4, 23, 30, 0, 0, time.UTC)
+	coordStatus := "CASCADE_RUN_STATUS_RUNNING"
+	coordSteps := 10
+	workerStatus := "CASCADE_RUN_STATUS_IDLE"
+	workerNotFullyIdle := true
+	workerBgCount := 1
+	monitorStatus := "CASCADE_RUN_STATUS_IDLE"
+	monitorNotFullyIdle := true
+	listBgTaskActive := false
+
+	mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
+		cSt := coordStatus
+		cSteps := coordSteps
+		wSt := workerStatus
+		wNFI := workerNotFullyIdle
+		wBg := workerBgCount
+		mSt := monitorStatus
+		mNFI := monitorNotFullyIdle
+		bgActive := listBgTaskActive
+		ts := curNow.Format(time.RFC3339)
+		mu.Unlock()
+
+		if strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories") {
+			resp := map[string]interface{}{
+				"trajectorySummaries": map[string]interface{}{
+					coordID: map[string]interface{}{
+						"summary":          "Swarm coordinator session",
+						"status":           cSt,
+						"stepCount":        cSteps,
+						"lastModifiedTime": ts,
+					},
+					workerID: map[string]interface{}{
+						"summary":             "E2E worker",
+						"status":              wSt,
+						"stepCount":           25,
+						"notFullyIdle":        wNFI,
+						"backgroundTaskCount": wBg,
+						"lastModifiedTime":    ts,
+						"trajectoryMetadata": map[string]interface{}{
+							"parentConversationId": coordID,
+							"nestingDepth":         1,
+						},
+					},
+					monitorID: map[string]interface{}{
+						"summary":          "Swarm monitor",
+						"status":           mSt,
+						"stepCount":        8,
+						"notFullyIdle":     mNFI,
+						"lastModifiedTime": ts,
+						"trajectoryMetadata": map[string]interface{}{
+							"parentConversationId": coordID,
+							"nestingDepth":         1,
+						},
+					},
+				},
+			}
+			_ = json.NewEncoder(w).Encode(resp)
+			return
+		}
+
+		if strings.HasSuffix(r.URL.Path, "/ListBackgroundTasks") {
+			tasks := []map[string]interface{}{}
+			if bgActive {
+				tasks = append(tasks, map[string]interface{}{
+					"conversationId": workerID,
+					"task": map[string]interface{}{
+						"taskId":      "task-e2e-1",
+						"toolName":    "run_command",
+						"toolSummary": "Running E2E tests",
+						"isDaemon":    false,
+					},
+				})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"tasks": tasks})
+			return
+		}
+
+		if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"status": cSt,
+				"trajectory": map[string]interface{}{
+					"trajectoryId": coordID,
+					"cascadeId":    coordID,
+					"steps": []map[string]interface{}{
+						{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE"},
+						{
+							"type":            "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+							"status":          "CORTEX_STEP_STATUS_DONE",
+							"plannerResponse": map[string]interface{}{"response": "已同步当前进度给各 worker。"},
+						},
+					},
+				},
+			})
+			return
+		}
+
+		http.NotFound(w, r)
+	}))
+	defer mockUpstream.Close()
+
+	port := mockUpstream.Listener.Addr().(*net.TCPAddr).Port
+	sender := &mockSender{}
+	p := proxy.NewProxy(inspector.NewInspector(10 * time.Second))
+	p.SetTestUpstream(port, "test-token")
+
+	notif := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
+	watcher := NewWatcher(p, notif)
+	watcher.swarmIdleGrace = 8 * time.Second
+	watcher.nowFunc = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return curNow
+	}
+
+	// 1. Baseline sync with coordinator RUNNING
+	watcher.scanOnce()
+
+	// 2. Coordinator replies to monitor nudge and returns to IDLE while worker-e2e is IDLE (waiting) with notFullyIdle=true.
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	coordStatus = "CASCADE_RUN_STATUS_IDLE"
+	coordSteps = 14
+	curNow = curNow.Add(2 * time.Second)
+	mu.Unlock()
+
+	if running := watcher.scanOnce(); running == 0 {
+		t.Fatalf("expected runningCount > 0 while waiting worker holds notFullyIdle=true")
+	}
+	if sender.count.Load() != 0 {
+		t.Fatalf("expected 0 false completion pushes while Swarm worker is waiting on background work, got %d", sender.count.Load())
+	}
+
+	// 3. Coordinator wakes up again, then returns to IDLE; upstream omits notFullyIdle/backgroundTaskCount on worker,
+	// but ListBackgroundTasks reports worker's non-daemon E2E command.
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	coordStatus = "CASCADE_RUN_STATUS_RUNNING"
+	coordSteps = 18
+	workerNotFullyIdle = false
+	workerBgCount = 0
+	monitorNotFullyIdle = false
+	listBgTaskActive = true
+	curNow = curNow.Add(5 * time.Second)
+	mu.Unlock()
+	watcher.scanOnce()
+
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	coordStatus = "CASCADE_RUN_STATUS_IDLE"
+	coordSteps = 20
+	curNow = curNow.Add(2 * time.Second)
+	mu.Unlock()
+	if running := watcher.scanOnce(); running == 0 {
+		t.Fatalf("expected runningCount > 0 when ListBackgroundTasks reports active non-daemon worker task")
+	}
+	if sender.count.Load() != 0 {
+		t.Fatalf("expected 0 false completion pushes when ListBackgroundTasks reports active worker task, got %d", sender.count.Load())
+	}
+
+	// 4. Worker's background command finishes and briefly enters a 3-second handoff gap before worker wakes up.
+	// Swarm quiescence grace window (8s) must hold NotifyCompleted.
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	listBgTaskActive = false
+	curNow = curNow.Add(3 * time.Second)
+	mu.Unlock()
+	if running := watcher.scanOnce(); running == 0 {
+		t.Fatalf("expected runningCount > 0 during Swarm quiescence handoff grace window")
+	}
+	if sender.count.Load() != 0 {
+		t.Fatalf("expected 0 false completion pushes during 3s handoff gap, got %d", sender.count.Load())
+	}
+
+	// 5. Worker wakes up, finishes, coordinator kills workers and delivers final response -> immediate completion push!
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	workerStatus = "CASCADE_RUN_STATUS_RUNNING"
+	curNow = curNow.Add(2 * time.Second)
+	mu.Unlock()
+	watcher.scanOnce()
+
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	workerStatus = "CASCADE_RUN_STATUS_IDLE"
+	coordStatus = "CASCADE_RUN_STATUS_RUNNING"
+	coordSteps = 26
+	curNow = curNow.Add(3 * time.Second)
+	mu.Unlock()
+	watcher.scanOnce()
+
+	writeMembers(true)
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	coordStatus = "CASCADE_RUN_STATUS_IDLE"
+	coordSteps = 30
+	curNow = curNow.Add(2 * time.Second)
+	mu.Unlock()
+	if running := watcher.scanOnce(); running != 0 {
+		t.Fatalf("expected runningCount == 0 once all Swarm workers are killed and coordinator finishes, got %d", running)
+	}
+	if sender.count.Load() != 1 {
+		t.Fatalf("expected exactly 1 completion push when Swarm genuinely completes, got %d", sender.count.Load())
+	}
+
+	// 6. Subsequent idle scan must not duplicate.
+	watcher.scanOnce()
+	if sender.count.Load() != 1 {
+		t.Fatalf("expected still 1 completion push on subsequent idle scan, got %d", sender.count.Load())
+	}
+}
+
+func TestWatcherSwarmUnkilledWorkersNotifyAfterQuiescenceGrace(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	coordID := "cas-swarm-grace-59"
+	workerID := "cas-swarm-grace-worker-59"
+	swarmDir := filepath.Join(home, ".gemini", "antigravity", "brain", coordID, ".system_generated", "swarm")
+	if err := os.MkdirAll(swarmDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	membersJSON := `{
+		"title": "Unkilled Swarm",
+		"members": {
+			"coordinator": {"conversation_id": "` + coordID + `", "role": "coordinator", "wake_mode": "mentions", "last_read_seq": 1, "killed": false},
+			"worker-1": {"conversation_id": "` + workerID + `", "role": "worker", "wake_mode": "mentions", "last_read_seq": 1, "killed": false}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(swarmDir, "members.json"), []byte(membersJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	curNow := time.Date(2026, 12, 4, 23, 40, 0, 0, time.UTC)
+	workerMod := curNow
+	coordStatus := "CASCADE_RUN_STATUS_RUNNING"
+	coordSteps := 10
+
+	mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
+		cSt := coordStatus
+		cSteps := coordSteps
+		cTs := curNow.Format(time.RFC3339)
+		wTs := workerMod.Format(time.RFC3339)
+		mu.Unlock()
+
+		if strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories") {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"trajectorySummaries": map[string]interface{}{
+					coordID: map[string]interface{}{
+						"summary":          "Swarm grace test",
+						"status":           cSt,
+						"stepCount":        cSteps,
+						"lastModifiedTime": cTs,
+					},
+					workerID: map[string]interface{}{
+						"summary":          "Idle worker",
+						"status":           "CASCADE_RUN_STATUS_IDLE",
+						"stepCount":        12,
+						"lastModifiedTime": wTs,
+						"trajectoryMetadata": map[string]interface{}{
+							"parentConversationId": coordID,
+							"nestingDepth":         1,
+						},
+					},
+				},
+			})
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"status": cSt,
+				"trajectory": map[string]interface{}{
+					"trajectoryId": coordID,
+					"cascadeId":    coordID,
+					"steps": []map[string]interface{}{
+						{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE"},
+						{
+							"type":            "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+							"status":          "CORTEX_STEP_STATUS_DONE",
+							"plannerResponse": map[string]interface{}{"response": "任务已完成，结果已汇总。"},
+						},
+					},
+				},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mockUpstream.Close()
+
+	port := mockUpstream.Listener.Addr().(*net.TCPAddr).Port
+	sender := &mockSender{}
+	p := proxy.NewProxy(inspector.NewInspector(10 * time.Second))
+	p.SetTestUpstream(port, "test-token")
+
+	notif := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
+	watcher := NewWatcher(p, notif)
+	watcher.swarmIdleGrace = 8 * time.Second
+	watcher.nowFunc = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return curNow
+	}
+
+	// Baseline sync (RUNNING)
+	watcher.scanOnce()
+
+	// Coordinator drops to IDLE while unkilled worker was active just now -> enters 8s quiescence grace.
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	coordStatus = "CASCADE_RUN_STATUS_IDLE"
+	coordSteps = 12
+	curNow = curNow.Add(1 * time.Second)
+	mu.Unlock()
+	if running := watcher.scanOnce(); running == 0 {
+		t.Fatalf("expected runningCount > 0 at start of Swarm quiescence grace")
+	}
+	if sender.count.Load() != 0 {
+		t.Fatalf("expected 0 pushes at start of Swarm quiescence grace, got %d", sender.count.Load())
+	}
+
+	// 4 seconds later: still within 8s grace -> still 0 pushes.
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	curNow = curNow.Add(4 * time.Second)
+	mu.Unlock()
+	watcher.scanOnce()
+	if sender.count.Load() != 0 {
+		t.Fatalf("expected 0 pushes at 4s inside 8s grace, got %d", sender.count.Load())
+	}
+
+	// 5 more seconds later (total 9s >= 8s grace) with no worker activity -> exactly 1 push!
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	curNow = curNow.Add(5 * time.Second)
+	mu.Unlock()
+	if running := watcher.scanOnce(); running != 0 {
+		t.Fatalf("expected runningCount == 0 after Swarm quiescence grace elapsed, got %d", running)
+	}
+	if sender.count.Load() != 1 {
+		t.Fatalf("expected 1 push after Swarm quiescence grace elapsed, got %d", sender.count.Load())
+	}
 }
 
