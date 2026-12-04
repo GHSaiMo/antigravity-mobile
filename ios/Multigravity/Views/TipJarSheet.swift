@@ -3,7 +3,6 @@ import StoreKit
 
 /// 极简低侵入的原生 StoreKit 2 咖啡打赏页（纯自愿、无功能付费墙）。
 struct TipJarSheet: View {
-    @Environment(\.dismiss) private var dismiss
     private var tipJar = TipJarManager.shared
 
     var body: some View {
@@ -35,15 +34,8 @@ struct TipJarSheet: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("支持 Multigravity")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") {
-                        dismiss()
-                    }
-                }
-            }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(0.72), .large])
         .presentationDragIndicator(.visible)
         .task {
             tipJar.clearTransientFeedback()

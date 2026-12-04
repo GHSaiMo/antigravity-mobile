@@ -534,21 +534,21 @@ public struct SettingsSheet: View {
                                     .foregroundColor(.secondary)
                             }
                         }
-                        if tipJar.hasAvailableProducts {
-                            Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                showTipJarSheet = true
-                            } label: {
-                                HStack {
-                                    Text("支持 Multigravity")
-                                        .foregroundColor(.primary)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.85)
-                                    Spacer(minLength: 8)
-                                    Image(systemName: "cup.and.saucer")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
+                    }
+                    if tipJar.hasAvailableProducts {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            showTipJarSheet = true
+                        } label: {
+                            HStack {
+                                Text("支持 Multigravity")
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                                Spacer(minLength: 8)
+                                Image(systemName: "cup.and.saucer")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
                             }
                         }
                     }
@@ -680,8 +680,9 @@ public struct SettingsSheet: View {
             async let authRefresh: Void = pushManager.refreshAuthorizationStatus()
             async let aiAssistRefresh: Void = aiAssist.fetchStatus()
             async let alertPrefsRefresh: Void = pushManager.fetchAlertPreferences()
+            async let tipJarRefresh: Void = tipJar.loadProductsIfNeeded()
             _ = await connectionManager.probeEndpoints()
-            _ = await (authRefresh, aiAssistRefresh, alertPrefsRefresh)
+            _ = await (authRefresh, aiAssistRefresh, alertPrefsRefresh, tipJarRefresh)
 
             guard !Task.isCancelled else { return }
             if let url = settings.serverURL {

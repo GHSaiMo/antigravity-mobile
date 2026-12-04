@@ -7,7 +7,7 @@ import UIKit
 ///
 /// 设计原则：
 /// 1. 仅含纯自愿消耗型打赏，不锁定任何产品功能，不自动续费。
-/// 2. Demo Mode 或 App Store Connect 尚未配置上架商品时自动静默隐藏，不产生报错噪音。
+/// 2. App Store Connect 尚未配置上架商品时自动静默隐藏，不产生报错噪音；同时在 Demo Mode 下保持可访问，确保 App Store 审核员可按 Guideline 2.1(b) 实测内购。
 /// 3. 应用启动时即挂载 `Transaction.updates` 监听，确保异常中断或 Ask to Buy 交易完整 `finish()`。
 @MainActor
 @Observable
@@ -133,9 +133,8 @@ public final class TipJarManager {
         }
     }
 
-    /// 从 App Store 拉取已上架的打赏商品；若尚未配置或处于 Demo 模式则静默保持空列表。
+    /// 从 App Store 拉取已上架的打赏商品；若尚未配置或无可用商品则静默保持空列表。
     public func loadProductsIfNeeded(force: Bool = false) async {
-        guard !AppSettings.shared.isDemoMode else { return }
         if isLoading { return }
         if hasLoadedOnce && !force && !products.isEmpty { return }
 
