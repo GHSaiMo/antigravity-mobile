@@ -39,7 +39,7 @@
 > 🎉 **Multigravity（反重力智慧代理行動伴侶）iOS 版現已正式上架 Apple App Store！**  
 > 無須本機編譯或自簽，直接前往 **[App Store 下載 Multigravity](https://apps.apple.com/app/id6835508934)**（涵蓋台灣、香港、美國等 174 個國家／地區，完整支援台港道地**繁體中文**與零設定**離線展示模式**）；也可加入 **[TestFlight 公開測試](https://testflight.apple.com/join/YM7f4aSK)** 搶先體驗最新建置。
 
-https://github.com/user-attachments/assets/37360cde-3875-45bf-947e-7774e800094c
+https://github.com/user-attachments/assets/28d40f3f-ed4f-49f7-80eb-8a9ae94bee9a
 
 ---
 
