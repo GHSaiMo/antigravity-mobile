@@ -1793,13 +1793,16 @@ func writeRelayResponseTooLarge(w http.ResponseWriter, r *http.Request, fileSize
 		"error":      "relay_response_too_large",
 		"sizeBytes":  fileSize,
 		"relayMaxMB": int(e2ee.MaxRelayResponseBytes / (1024 * 1024)),
-		"message": i18n.T5For(
+		"message": i18n.T8For(
 			uiLang,
 			"文件超过中继 64MB 传输上限，请切换局域网直连后预览或下载。",
 			"檔案超過中繼 64MB 傳輸上限，請切換區域網路直連後預覽或下載。",
 			"File exceeds the 64MB relay transfer limit. Please switch to a direct LAN connection to preview or download.",
 			"ファイルがリレー転送上限（64MB）を超えています。LAN 直接接続に切り替えてプレビューまたはダウンロードしてください。",
 			"Dosya 64 MB aktarım sınırını aşıyor. Önizlemek veya indirmek için lütfen doğrudan LAN bağlantısına geçin.",
+			"Tệp vượt giới hạn truyền tải 64MB của relay. Vui lòng chuyển sang kết nối LAN trực tiếp để xem trước hoặc tải xuống.",
+			"파일이 릴레이 64MB 전송 한도를 초과합니다. 직접 LAN 연결로 전환하여 미리보기하거나 다운로드하세요.",
+			"O arquivo excede o limite de 64 MB do relay. Mude para uma conexão LAN direta para visualizar ou baixar.",
 		),
 	})
 }
@@ -1828,14 +1831,18 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 					"error":        "preview_limit_exceeded",
 					"sizeBytes":    fileSize,
 					"maxPreviewMB": limits.MaxPreviewMB,
-					"message": i18n.Sprintf5For(
+					"message": i18n.Sprintf8For(
 						uiLang,
 						"文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。",
 						"檔案大小 (%d MB) 超過目前線上預覽上限 (%d MB)，已禁止預覽，請直接下載查看。",
 						"File size (%d MB) exceeds the current inline preview limit (%d MB). Inline preview is disabled; please download to view.",
 						"ファイルサイズ (%d MB) が現在のオンラインプレビュー上限 (%d MB) を超えているためプレビューできません。ダウンロードしてご確認ください。",
 						"Dosya boyutu (%d MB) mevcut çevrimiçi önizleme sınırını (%d MB) aşıyor. Önizleme devre dışı bırakıldı; görüntülemek için lütfen indirin.",
-						sizeMB, limits.MaxPreviewMB,
+						"Kích thước tệp (%d MB) vượt giới hạn xem trước trực tuyến (%d MB). Vui lòng tải xuống để xem.",
+						"파일 크기(%d MB)가 현재 인라인 미리보기 한도(%d MB)를 초과합니다. 다운로드하여 확인해 주세요.",
+						"O tamanho do arquivo (%d MB) excede o limite de pré-visualização inline (%d MB). Baixe o arquivo para visualizar.",
+						sizeMB,
+						limits.MaxPreviewMB,
 					),
 				})
 				return true
@@ -1853,14 +1860,18 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 				"error":        "preview_limit_exceeded",
 				"sizeBytes":    fileSize,
 				"maxPreviewMB": limits.MaxPreviewMB,
-				"message": i18n.Sprintf5For(
+				"message": i18n.Sprintf8For(
 					uiLang,
 					"文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。",
 					"檔案大小 (%d MB) 超過目前線上預覽上限 (%d MB)，已禁止預覽，請直接下載查看。",
 					"File size (%d MB) exceeds the current inline preview limit (%d MB). Inline preview is disabled; please download to view.",
 					"ファイルサイズ (%d MB) が現在のオンラインプレビュー上限 (%d MB) を超えているためプレビューできません。ダウンロードしてご確認ください。",
 					"Dosya boyutu (%d MB) mevcut çevrimiçi önizleme sınırını (%d MB) aşıyor. Önizleme devre dışı bırakıldı; görüntülemek için lütfen indirin.",
-					sizeMB, limits.MaxPreviewMB,
+					"Kích thước tệp (%d MB) vượt giới hạn xem trước trực tuyến (%d MB). Vui lòng tải xuống để xem.",
+					"파일 크기(%d MB)가 현재 인라인 미리보기 한도(%d MB)를 초과합니다. 다운로드하여 확인해 주세요.",
+					"O tamanho do arquivo (%d MB) excede o limite de pré-visualização inline (%d MB). Baixe o arquivo para visualizar.",
+					sizeMB,
+					limits.MaxPreviewMB,
 				),
 			})
 			return true
@@ -1879,14 +1890,18 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 					"error":         "download_limit_exceeded",
 					"sizeBytes":     fileSize,
 					"maxDownloadMB": limits.MaxDownloadMB,
-					"message": i18n.Sprintf5For(
+					"message": i18n.Sprintf8For(
 						uiLang,
 						"文件大小 (%d MB) 超过当前设置的单文件下载上限 (%d MB)，可在桌面端设置中心调高或设为不限制。",
 						"檔案大小 (%d MB) 超過目前設定的單檔下載上限 (%d MB)，可在桌面端設定中心調高或設為不限制。",
 						"File size (%d MB) exceeds the configured single-file download limit (%d MB). You can raise it or set it to unlimited in Desktop Settings Center.",
 						"ファイルサイズ (%d MB) が設定された単一ファイルダウンロード上限 (%d MB) を超えています。デスクトップ設定センターで上限を引き上げるか無制限に変更できます。",
 						"Dosya boyutu (%d MB) yapılandırılan tek dosya indirme sınırını (%d MB) aşıyor. Masaüstü Ayar Merkezi'nden sınırı yükseltebilir veya sınırsız yapabilirsiniz.",
-						sizeMB, limits.MaxDownloadMB,
+						"Kích thước tệp (%d MB) vượt giới hạn tải mỗi tệp (%d MB). Bạn có thể tăng lên hoặc chọn không giới hạn trong Trung tâm Cài đặt Desktop.",
+						"파일 크기(%d MB)가 설정된 단일 파일 다운로드 한도(%d MB)를 초과합니다. 데스크톱 제어 센터에서 상향하거나 무제한으로 설정할 수 있습니다.",
+						"O tamanho do arquivo (%d MB) excede o limite de download configurado (%d MB). Você pode aumentá-lo ou definir como ilimitado na Central de Controle do Desktop.",
+						sizeMB,
+						limits.MaxDownloadMB,
 					),
 				})
 				return true
@@ -1901,14 +1916,18 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 					"error":         "download_limit_exceeded",
 					"sizeBytes":     fileSize,
 					"maxDownloadMB": limits.MaxDownloadMB,
-					"message": i18n.Sprintf5For(
+					"message": i18n.Sprintf8For(
 						uiLang,
 						"文件大小 (%d MB) 超过当前设置的单文件下载上限 (%d MB)，可在桌面端设置中心调高（中继最高 64 MB）。",
 						"檔案大小 (%d MB) 超過目前設定的單檔下載上限 (%d MB)，可在桌面端設定中心調高（中繼最高 64 MB）。",
 						"File size (%d MB) exceeds the configured single-file download limit (%d MB). You can raise it in Desktop Settings Center (up to 64 MB over relay).",
 						"ファイルサイズ (%d MB) が設定された単一ファイルダウンロード上限 (%d MB) を超えています。デスクトップ設定センターで引き上げられます（リレー時は最大 64 MB）。",
 						"Dosya boyutu (%d MB) yapılandırılan tek dosya indirme sınırını (%d MB) aşıyor. Masaüstü Ayar Merkezi'nden yükseltebilirsiniz (Relay üzerinden en fazla 64 MB).",
-						sizeMB, limits.MaxDownloadMB,
+						"Kích thước tệp (%d MB) vượt giới hạn tải mỗi tệp (%d MB). Bạn có thể tăng lên trong Trung tâm Cài đặt Desktop (tối đa 64 MB qua relay).",
+						"파일 크기(%d MB)가 설정된 단일 파일 다운로드 한도(%d MB)를 초과합니다. 데스크톱 제어 센터에서 상향할 수 있습니다(릴레이 최대 64 MB).",
+						"O tamanho do arquivo (%d MB) excede o limite de download configurado (%d MB). Você pode aumentá-lo na Central de Controle do Desktop (até 64 MB via relay).",
+						sizeMB,
+						limits.MaxDownloadMB,
 					),
 				})
 				return true
@@ -1930,6 +1949,7 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 func exceedsRelayRawDownloadLimit(fileSize int64, _ string, limit int64) bool {
 	return limit > 0 && fileSize > limit
 }
+
 // buildFileRawETag derives a strong ETag from the canonical resolved path, modification time,
 // file size, and optional preview tier so in-place overwrites and symlink/directory retargets
 // always invalidate stale client caches.

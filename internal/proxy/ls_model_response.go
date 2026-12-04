@@ -102,32 +102,32 @@ func (p *Proxy) validateAIAssistBaseURL(rawURL, reqHost string, lang string) err
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
-		return fmt.Errorf("%s", i18n.T5For(lang, "Base URL 格式无效", "Base URL 格式無效", "Invalid Base URL format", "Base URL の形式が無効です", "Geçersiz Base URL biçimi"))
+		return fmt.Errorf("%s", i18n.T8For(lang, "Base URL 格式无效", "Base URL 格式無效", "Invalid Base URL format", "Base URL の形式が無効です", "Geçersiz Base URL biçimi", "Định dạng Base URL không hợp lệ", "유효하지 않은 Base URL 형식입니다", "Formato de Base URL inválido"))
 	}
 	scheme := strings.ToLower(u.Scheme)
 	if scheme != "http" && scheme != "https" {
-		return fmt.Errorf("%s", i18n.T5For(lang, "Base URL 仅支持 http 或 https 协议", "Base URL 僅支援 http 或 https 協定", "Base URL must use http or https", "Base URL は http または https のみ対応しています", "Base URL yalnızca http veya https kullanmalıdır"))
+		return fmt.Errorf("%s", i18n.T8For(lang, "Base URL 仅支持 http 或 https 协议", "Base URL 僅支援 http 或 https 協定", "Base URL must use http or https", "Base URL は http または https のみ対応しています", "Base URL yalnızca http veya https kullanmalıdır", "Base URL chỉ hỗ trợ giao thức http hoặc https", "Base URL은 http 또는 https 프로토콜만 지원합니다", "A Base URL deve usar o protocolo http ou https"))
 	}
 	if u.User != nil {
-		return fmt.Errorf("%s", i18n.T5For(lang, "Base URL 不允许内嵌用户名或密码", "Base URL 不允許內嵌使用者名稱或密碼", "Credentials must not be embedded in Base URL", "Base URL に認証情報を埋め込むことはできません", "Base URL içine kimlik bilgisi gömülemez"))
+		return fmt.Errorf("%s", i18n.T8For(lang, "Base URL 不允许内嵌用户名或密码", "Base URL 不允許內嵌使用者名稱或密碼", "Credentials must not be embedded in Base URL", "Base URL に認証情報を埋め込むことはできません", "Base URL içine kimlik bilgisi gömülemez", "Base URL không được chứa thông tin đăng nhập", "Base URL에는 사용자 이름이나 비밀번호를 포함할 수 없습니다", "Credenciais não podem ser incorporadas na Base URL"))
 	}
 	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
 	if host == "" {
-		return fmt.Errorf("%s", i18n.T5For(lang, "Base URL 缺少主机名", "Base URL 缺少主機名稱", "Base URL is missing a host", "Base URL にホスト名がありません", "Base URL ana bilgisayar adı içermiyor"))
+		return fmt.Errorf("%s", i18n.T8For(lang, "Base URL 缺少主机名", "Base URL 缺少主機名稱", "Base URL is missing a host", "Base URL にホスト名がありません", "Base URL ana bilgisayar adı içermiyor", "Base URL thiếu tên máy chủ", "Base URL에 호스트 이름이 없습니다", "A Base URL não contém um nome de host"))
 	}
 	if strings.Contains(u.Path, "..") || strings.Contains(trimmed, ":generateContent") {
-		return fmt.Errorf("%s", i18n.T5For(lang, "Base URL 包含不受支持的路径片段", "Base URL 包含不受支援的路徑片段", "Base URL contains an unsupported path segment", "Base URL に無効なパスが含まれています", "Base URL desteklenmeyen bir yol parçası içeriyor"))
+		return fmt.Errorf("%s", i18n.T8For(lang, "Base URL 包含不受支持的路径片段", "Base URL 包含不受支援的路徑片段", "Base URL contains an unsupported path segment", "Base URL に無効なパスが含まれています", "Base URL desteklenmeyen bir yol parçası içeriyor", "Base URL chứa phân đoạn đường dẫn không được hỗ trợ", "Base URL에 지원되지 않는 경로 세그먼트가 포함되어 있습니다", "A Base URL contém um segmento de caminho não suportado"))
 	}
 	switch host {
 	case "metadata.google.internal", "metadata.goog", "metadata", "instance-data":
-		return fmt.Errorf("%s", i18n.T5For(lang, "出于安全限制，禁止访问云元数据地址", "出於安全限制，禁止存取雲端中繼資料位址", "Access to cloud metadata hosts is forbidden", "セキュリティ上の理由によりメタデータアドレスへのアクセスは禁止されています", "Bulut meta veri adreslerine erişim yasaktır"))
+		return fmt.Errorf("%s", i18n.T8For(lang, "出于安全限制，禁止访问云元数据地址", "出於安全限制，禁止存取雲端中繼資料位址", "Access to cloud metadata hosts is forbidden", "セキュリティ上の理由によりメタデータアドレスへのアクセスは禁止されています", "Bulut meta veri adreslerine erişim yasaktır", "Cấm truy cập máy chủ siêu dữ liệu đám mây", "보안상 클라우드 메타데이터 호스트 접근이 금지되어 있습니다", "O acesso a hosts de metadados de nuvem é proibido"))
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
-			return fmt.Errorf("%s", i18n.T5For(lang, "出于安全限制，禁止访问链路本地或保留 IP 地址", "出於安全限制，禁止存取連結本地或保留 IP 位址", "Access to link-local or reserved IP addresses is forbidden", "リンクローカルまたは予約済み IP へのアクセスは禁止されています", "Bağlantı yerel veya ayrılmış IP adreslerine erişim yasaktır"))
+			return fmt.Errorf("%s", i18n.T8For(lang, "出于安全限制，禁止访问链路本地或保留 IP 地址", "出於安全限制，禁止存取連結本地或保留 IP 位址", "Access to link-local or reserved IP addresses is forbidden", "リンクローカルまたは予約済み IP へのアクセスは禁止されています", "Bağlantı yerel veya ayrılmış IP adreslerine erişim yasaktır", "Cấm truy cập địa chỉ IP link-local hoặc địa chỉ dành riêng", "보안상 링크-로컬 또는 예약된 IP 주소 접근이 금지되어 있습니다", "O acesso a endereços IP link-local ou reservados é proibido"))
 		}
 		if ip4 := ip.To4(); ip4 != nil && ip4[0] == 169 && ip4[1] == 254 {
-			return fmt.Errorf("%s", i18n.T5For(lang, "出于安全限制，禁止访问云元数据地址 (169.254.x.x)", "出於安全限制，禁止存取雲端中繼資料位址 (169.254.x.x)", "Access to cloud metadata range (169.254.x.x) is forbidden", "クラウドメタデータ範囲 (169.254.x.x) へのアクセスは禁止されています", "Bulut meta veri aralığına (169.254.x.x) erişim yasaktır"))
+			return fmt.Errorf("%s", i18n.T8For(lang, "出于安全限制，禁止访问云元数据地址 (169.254.x.x)", "出於安全限制，禁止存取雲端中繼資料位址 (169.254.x.x)", "Access to cloud metadata range (169.254.x.x) is forbidden", "クラウドメタデータ範囲 (169.254.x.x) へのアクセスは禁止されています", "Bulut meta veri aralığına (169.254.x.x) erişim yasaktır", "Cấm truy cập dải địa chỉ siêu dữ liệu đám mây (169.254.x.x)", "보안상 클라우드 메타데이터 대역(169.254.x.x) 접근이 금지되어 있습니다", "O acesso à faixa de metadados de nuvem (169.254.x.x) é proibido"))
 		}
 	}
 
@@ -140,20 +140,20 @@ func (p *Proxy) validateAIAssistBaseURL(rawURL, reqHost string, lang string) err
 		if portStr := u.Port(); portStr != "" {
 			pn, perr := strconv.Atoi(portStr)
 			if perr != nil || pn <= 0 || pn > 65535 {
-				return fmt.Errorf("%s", i18n.T5For(lang, "Base URL 端口号无效", "Base URL 連接埠號無效", "Invalid port in Base URL", "Base URL のポート番号が無効です", "Base URL içinde geçersiz port"))
+				return fmt.Errorf("%s", i18n.T8For(lang, "Base URL 端口号无效", "Base URL 連接埠號無效", "Invalid port in Base URL", "Base URL のポート番号が無効です", "Base URL içinde geçersiz port", "Số cổng trong Base URL không hợp lệ", "Base URL의 포트 번호가 올바르지 않습니다", "Porta inválida na Base URL"))
 			}
 			portNum = pn
 		}
 		// Block Multigravity gateway's own listening port (prevents loopback admin-local SSRF bypass).
 		if _, reqPortStr, splitErr := net.SplitHostPort(reqHost); splitErr == nil {
 			if gwPort, perr := strconv.Atoi(reqPortStr); perr == nil && gwPort > 0 && portNum == gwPort {
-				return fmt.Errorf("%s", i18n.T5For(lang, "出于安全限制，禁止指向网关自身端口", "出於安全限制，禁止指向閘道自身連接埠", "Pointing Base URL to the gateway's own port is forbidden", "ゲートウェイ自身のポートを Base URL に指定することはできません", "Base URL'nin ağ geçidinin kendi portuna yönlendirilmesi yasaktır"))
+				return fmt.Errorf("%s", i18n.T8For(lang, "出于安全限制，禁止指向网关自身端口", "出於安全限制，禁止指向閘道自身連接埠", "Pointing Base URL to the gateway's own port is forbidden", "ゲートウェイ自身のポートを Base URL に指定することはできません", "Base URL'nin ağ geçidinin kendi portuna yönlendirilmesi yasaktır", "Cấm trỏ Base URL tới chính cổng của gateway", "보안상 게이트웨이 자체 포트로 Base URL을 지정할 수 없습니다", "Não é permitido apontar a Base URL para a própria porta do gateway"))
 			}
 		}
 		// Block Antigravity language_server port(s).
 		if p != nil {
 			if lsPort, _ := p.ActiveUpstream(); lsPort > 0 && portNum == lsPort {
-				return fmt.Errorf("%s", i18n.T5For(lang, "出于安全限制，禁止指向受保护的内部服务端口", "出於安全限制，禁止指向受保護的內部服務連接埠", "Pointing Base URL to a protected internal service port is forbidden", "保護された内部サービスポートを Base URL に指定することはできません", "Base URL'nin korunan bir dahili hizmet portuna yönlendirilmesi yasaktır"))
+				return fmt.Errorf("%s", i18n.T8For(lang, "出于安全限制，禁止指向受保护的内部服务端口", "出於安全限制，禁止指向受保護的內部服務連接埠", "Pointing Base URL to a protected internal service port is forbidden", "保護された内部サービスポートを Base URL に指定することはできません", "Base URL'nin korunan bir dahili hizmet portuna yönlendirilmesi yasaktır", "Cấm trỏ Base URL tới cổng dịch vụ nội bộ được bảo vệ", "보안상 보호된 내부 서비스 포트로 Base URL을 지정할 수 없습니다", "Não é permitido apontar a Base URL para uma porta de serviço interno protegida"))
 			}
 		}
 	}
@@ -434,7 +434,7 @@ func (p *Proxy) TestAIAssistConnectionForLang(ctx context.Context, reqHost strin
 			return "", AIAssistModelInfo{Name: displayName}, err
 		}
 		if !active {
-			return "", AIAssistModelInfo{Name: displayName}, fmt.Errorf("%s", i18n.T5For(lang, "该域名尚未保存 API Key，请先填写有效的 API Key", "此網域尚未儲存 API Key，請先填寫有效的 API Key", "No saved API key for this host. Please enter a valid API key", "このホストの API Key が未保存です。有効な API Key を入力してください", "Bu ana bilgisayar için kayıtlı API Key yok. Lütfen geçerli bir API Key girin"))
+			return "", AIAssistModelInfo{Name: displayName}, fmt.Errorf("%s", i18n.T8For(lang, "该域名尚未保存 API Key，请先填写有效的 API Key", "此網域尚未儲存 API Key，請先填寫有效的 API Key", "No saved API key for this host. Please enter a valid API key", "このホストの API Key が未保存です。有効な API Key を入力してください", "Bu ana bilgisayar için kayıtlı API Key yok. Lütfen geçerli bir API Key girin", "Chưa lưu API Key cho máy chủ này. Vui lòng nhập API Key hợp lệ", "이 호스트에 저장된 API 키가 없습니다. 유효한 API 키를 입력하세요", "Nenhuma chave de API salva para este host. Informe uma chave de API válida"))
 		}
 	}
 	return p.CallLSModelResponse(ctx, "Reply with the single word OK.", nil)
@@ -456,7 +456,7 @@ func (p *Proxy) TestNextPromptConnectionForLang(ctx context.Context, reqHost str
 			return "", AIAssistModelInfo{Name: displayName}, err
 		}
 		if !active {
-			return "", AIAssistModelInfo{Name: displayName}, fmt.Errorf("%s", i18n.T5For(lang, "该域名尚未保存 API Key，请先填写有效的 API Key", "此網域尚未儲存 API Key，請先填寫有效的 API Key", "No saved API key for this host. Please enter a valid API key", "このホストの API Key が未保存です。有効な API Key を入力してください", "Bu alan adı için kayıtlı API anahtarı yok. Lütfen geçerli bir API anahtarı girin"))
+			return "", AIAssistModelInfo{Name: displayName}, fmt.Errorf("%s", i18n.T8For(lang, "该域名尚未保存 API Key，请先填写有效的 API Key", "此網域尚未儲存 API Key，請先填寫有效的 API Key", "No saved API key for this host. Please enter a valid API key", "このホストの API Key が未保存です。有効な API Key を入力してください", "Bu alan adı için kayıtlı API anahtarı yok. Lütfen geçerli bir API anahtarı girin", "Chưa lưu API Key cho máy chủ này. Vui lòng nhập API Key hợp lệ", "이 호스트에 저장된 API 키가 없습니다. 유효한 API 키를 입력하세요", "Nenhuma chave de API salva para este host. Informe uma chave de API válida"))
 		}
 	}
 	return p.CallNextPromptModelResponse(ctx, "Reply with the single word OK.")

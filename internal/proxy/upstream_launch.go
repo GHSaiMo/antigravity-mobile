@@ -383,92 +383,136 @@ func classifyDesktopLaunchErrCode(err error) (int, string) {
 func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 	switch code {
 	case "pairing_required":
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"远程启动电脑端 Antigravity 需要先完成设备配对授权",
 			"遠端啟動電腦端 Antigravity 需要先完成裝置配對授權",
 			"Device pairing is required before remotely launching Antigravity on your computer.",
 			"PC 側の Antigravity をリモート起動するには、先に端末のペアリング認証が必要です。",
 			"Bilgisayarınızda Antigravity'yi uzaktan başlatmadan önce cihaz eşleştirmesi gereklidir.",
+			"Cần ghép nối thiết bị trước khi khởi chạy Antigravity từ xa trên máy tính.",
+			"컴퓨터에서 Antigravity를 원격 실행하려면 먼저 기기 페어링이 필요합니다.",
+			"É necessário parear o dispositivo antes de iniciar o Antigravity remotamente no computador.",
 		)
 	case "remote_launch_disabled":
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"电脑端网关已禁用远程启动 Antigravity（MGY_ALLOW_REMOTE_LAUNCH=0）",
 			"電腦端閘道已停用遠端啟動 Antigravity（MGY_ALLOW_REMOTE_LAUNCH=0）",
 			"Remote launching of Antigravity is disabled on this gateway (MGY_ALLOW_REMOTE_LAUNCH=0).",
 			"このゲートウェイでは Antigravity のリモート起動が無効化されています（MGY_ALLOW_REMOTE_LAUNCH=0）。",
 			"Bu ağ geçidinde Antigravity'yi uzaktan başlatma devre dışı (MGY_ALLOW_REMOTE_LAUNCH=0).",
+			"Cổng máy tính đã tắt khởi chạy Antigravity từ xa (MGY_ALLOW_REMOTE_LAUNCH=0).",
+			"이 게이트웨이에서는 Antigravity 원격 실행이 비활성화되어 있습니다(MGY_ALLOW_REMOTE_LAUNCH=0).",
+			"A inicialização remota do Antigravity está desativada neste gateway (MGY_ALLOW_REMOTE_LAUNCH=0).",
 		)
 	case "headless_hub":
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"当前连接的是无头 Hub 节点，本机不包含可启动的桌面端 Antigravity",
 			"目前連線的是無頭 Hub 節點，本機不包含可啟動的桌面端 Antigravity",
 			"This gateway is running in headless Hub mode with no local Antigravity instance to launch.",
 			"現在接続中のゲートウェイはヘッドレス Hub モードのため、ローカルに起動可能な Antigravity がありません。",
 			"Bu ağ geçidi başsız Hub modunda çalışıyor; yerel olarak başlatılacak bir Antigravity örneği yok.",
+			"Gateway này đang chạy ở chế độ Hub không giao diện, không có ứng dụng Antigravity cục bộ để khởi chạy.",
+			"이 게이트웨이는 헤드리스 Hub 모드로 실행 중이어서 실행할 로컬 Antigravity가 없습니다.",
+			"Este gateway está em modo Hub headless, sem instância local do Antigravity para iniciar.",
 		)
 	case inspector.LaunchReasonNonInteractiveSession:
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"Windows 后台服务当前处于非交互会话（Session 0），无法拉起桌面窗口；请改用 `mgy service install -logon-only` 或启用 `mgy -cli`",
 			"Windows 背景服務目前處於非互動工作階段（Session 0），無法啟動桌面視窗；請改用 `mgy service install -logon-only` 或啟用 `mgy -cli`",
 			"The Windows background service is running in a non-interactive session (Session 0) and cannot launch desktop windows. Reinstall with `mgy service install -logon-only` or use `mgy -cli`.",
 			"Windows バックグラウンドサービスが非対話セッション（Session 0）で動作しているためデスクトップを起動できません。`mgy service install -logon-only` または `mgy -cli` をご利用ください。",
 			"Windows arka plan hizmeti etkileşimsiz oturumda (Session 0) çalıştığından masaüstü penceresi başlatılamıyor. `mgy service install -logon-only` ile yeniden kurun veya `mgy -cli` kullanın.",
+			"Dịch vụ nền Windows đang chạy ở phiên không tương tác (Session 0) nên không thể mở cửa sổ desktop. Hãy cài lại bằng `mgy service install -logon-only` hoặc dùng `mgy -cli`.",
+			"Windows 백그라운드 서비스가 비대화형 세션(Session 0)에서 실행 중이어서 데스크톱 창을 열 수 없습니다. `mgy service install -logon-only`로 재설치하거나 `mgy -cli`를 사용하세요.",
+			"O serviço em segundo plano do Windows está em uma sessão não interativa (Session 0) e não pode abrir janelas. Reinstale com `mgy service install -logon-only` ou use `mgy -cli`.",
 		)
 	case inspector.LaunchReasonGUISessionUnavailable:
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"电脑当前缺少可用的图形桌面会话，无法拉起 Antigravity 窗口；请先登录电脑桌面或改用 `mgy -cli` 无头模式",
 			"電腦目前缺少可用的圖形桌面工作階段，無法啟動 Antigravity 視窗；請先登入電腦桌面或改用 `mgy -cli` 無頭模式",
 			"No active graphical desktop session is available on the computer to open Antigravity. Sign in on the desktop or use headless `mgy -cli`.",
 			"PC 側で利用可能なグラフィカルデスクトップセッションが見つからないため起動できません。デスクトップにログインするか、ヘッドレスの `mgy -cli` をご利用ください。",
 			"Bilgisayarda Antigravity'yi açmak için etkin bir grafik masaüstü oturumu yok. Masaüstüne giriş yapın veya başsız `mgy -cli` kullanın.",
+			"Máy tính hiện không có phiên đồ họa hoạt động để mở cửa sổ Antigravity. Hãy đăng nhập màn hình desktop hoặc dùng chế độ không giao diện `mgy -cli`.",
+			"컴퓨터에 활성 그래픽 데스크톱 세션이 없어 Antigravity 창을 열 수 없습니다. 데스크톱에 로그인하거나 헤드리스 `mgy -cli`를 사용하세요.",
+			"Não há sessão gráfica ativa no computador para abrir o Antigravity. Faça login na área de trabalho ou use o modo headless `mgy -cli`.",
 		)
 	case inspector.LaunchReasonAppNotFound:
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"未在电脑标准安装目录找到 Antigravity 桌面客户端（可在 .env 中配置 MGY_DESKTOP_APP_PATH 指定路径）",
 			"未在電腦標準安裝目錄找到 Antigravity 桌面用戶端（可在 .env 中設定 MGY_DESKTOP_APP_PATH 指定路徑）",
 			"Antigravity desktop app was not found in standard install paths (you can set MGY_DESKTOP_APP_PATH in .env).",
 			"標準のインストール先で Antigravity デスクトップアプリが見つかりませんでした（.env の MGY_DESKTOP_APP_PATH でパス指定できます）。",
 			"Antigravity masaüstü uygulaması standart kurulum yollarında bulunamadı (.env içinde MGY_DESKTOP_APP_PATH ayarlayabilirsiniz).",
+			"Không tìm thấy ứng dụng Antigravity desktop ở thư mục chuẩn (có thể đặt MGY_DESKTOP_APP_PATH trong .env).",
+			"표준 설치 경로에서 Antigravity 데스크톱 앱을 찾지 못했습니다(.env에서 MGY_DESKTOP_APP_PATH 설정 가능).",
+			"Aplicativo desktop Antigravity não encontrado nos caminhos padrão (você pode definir MGY_DESKTOP_APP_PATH no .env).",
 		)
 	case "cli_binary_missing":
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"未找到 Antigravity CLI（agy），请先安装 agy 或在 .env 中设置 MGY_CLI_BINARY",
 			"未找到 Antigravity CLI（agy），請先安裝 agy 或在 .env 中設定 MGY_CLI_BINARY",
 			"Antigravity CLI (agy) binary was not found. Install agy or configure MGY_CLI_BINARY in .env.",
 			"Antigravity CLI（agy）が見つかりません。agy をインストールするか .env で MGY_CLI_BINARY を設定してください。",
 			"Antigravity CLI (agy) ikili dosyası bulunamadı. agy'yi kurun veya .env içinde MGY_CLI_BINARY değerini yapılandırın.",
+			"Không tìm thấy Antigravity CLI (agy). Hãy cài agy hoặc cấu hình MGY_CLI_BINARY trong .env.",
+			"Antigravity CLI(agy)를 찾지 못했습니다. agy를 설치하거나 .env에 MGY_CLI_BINARY를 설정하세요.",
+			"Binário do Antigravity CLI (agy) não encontrado. Instale o agy ou configure MGY_CLI_BINARY no .env.",
 		)
 	case inspector.ReasonLSAccessDenied:
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"检测到 Antigravity 与 mgy 运行权限不一致（如管理员权限隔离），无法通过远程拉起恢复，请统一使用普通权限重启",
 			"偵測到 Antigravity 與 mgy 執行權限不一致（如管理員權限隔離），無法透過遠端啟動恢復，請統一使用一般權限重新啟動",
 			"Antigravity and mgy are running at different elevation levels (UAC isolation). Restart both with standard user privileges.",
 			"Antigravity と mgy の実行権限が一致していません（管理者権限の分離）。両方とも通常権限で再起動してください。",
 			"Antigravity ve mgy farklı yetki düzeylerinde çalışıyor (UAC yalıtımı). İkisini de standart kullanıcı ayrıcalıklarıyla yeniden başlatın.",
+			"Antigravity và mgy đang chạy ở mức quyền khác nhau (cách ly UAC). Hãy khởi động lại cả hai bằng quyền người dùng thường.",
+			"Antigravity와 mgy가 서로 다른 권한 수준(UAC 격리)으로 실행 중입니다. 둘 다 일반 사용자 권한으로 다시 시작하세요.",
+			"Antigravity e mgy estão rodando em níveis de privilégio diferentes (isolamento UAC). Reinicie ambos com privilégios normais.",
 		)
 	case inspector.ReasonCLIMissingCSRF:
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"检测到外部 agy 缺少 --csrf_token：请二选一避免双进程分脑——先停掉旧 agy 再改用 `mgy -cli` / MGY_AUTO_START_CLI=1，或由外部带随机 --csrf_token 启动 agy 并配置 MGY_AUTO_START_CLI=0",
 			"偵測到外部 agy 缺少 --csrf_token：請二選一避免雙行程分腦——先停掉舊 agy 再改用 `mgy -cli` / MGY_AUTO_START_CLI=1，或由外部帶隨機 --csrf_token 啟動 agy 並設定 MGY_AUTO_START_CLI=0",
 			"An external agy process is missing --csrf_token. To avoid split-brain dual processes, either stop the old agy before using `mgy -cli` / MGY_AUTO_START_CLI=1, or start external agy with a random --csrf_token and set MGY_AUTO_START_CLI=0.",
 			"外部の agy プロセスに --csrf_token がありません。二重起動の競合を防ぐため、旧 agy を停止してから `mgy -cli` / MGY_AUTO_START_CLI=1 を使うか、外部 agy をランダムな --csrf_token 付きで起動し MGY_AUTO_START_CLI=0 に設定してください。",
 			"Harici bir agy işleminde --csrf_token eksik. Çift süreç ayrışmasını önlemek için eski agy'yi durdurup `mgy -cli` / MGY_AUTO_START_CLI=1 kullanın veya harici agy'yi rastgele --csrf_token ile başlatıp MGY_AUTO_START_CLI=0 ayarlayın.",
+			"Phát hiện tiến trình agy bên ngoài thiếu --csrf_token. Để tránh xung đột 2 tiến trình, hãy dừng agy cũ trước khi dùng `mgy -cli` / MGY_AUTO_START_CLI=1, hoặc chạy agy ngoài kèm --csrf_token ngẫu nhiên và đặt MGY_AUTO_START_CLI=0.",
+			"외부 agy 프로세스에 --csrf_token이 없습니다. 이중 프로세스 충돌을 피하려면 기존 agy를 중지한 뒤 `mgy -cli` / MGY_AUTO_START_CLI=1을 사용하거나, 외부 agy를 무작위 --csrf_token과 함께 실행하고 MGY_AUTO_START_CLI=0으로 설정하세요.",
+			"Foi detectado um processo agy externo sem --csrf_token. Para evitar conflito de processos, encerre o agy antigo antes de usar `mgy -cli` / MGY_AUTO_START_CLI=1, ou inicie o agy externo com um --csrf_token aleatório e defina MGY_AUTO_START_CLI=0.",
 		)
 	case inspector.LaunchReasonUnsupportedOS:
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"当前宿主机操作系统暂不支持远程启动桌面端 Antigravity",
 			"目前主機作業系統暫不支援遠端啟動桌面端 Antigravity",
 			"Remote desktop launching is not supported on this host operating system.",
 			"このホスト OS ではデスクトップ版 Antigravity のリモート起動に対応していません。",
 			"Bu ana bilgisayar işletim sisteminde uzaktan masaüstü başlatma desteklenmiyor.",
+			"Hệ điều hành máy chủ hiện tại chưa hỗ trợ khởi chạy Antigravity từ xa.",
+			"현재 호스트 운영 체제에서는 데스크톱 Antigravity 원격 실행을 지원하지 않습니다.",
+			"A inicialização remota do desktop não é suportada neste sistema operacional.",
 		)
 	default:
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"尝试启动电脑端 Antigravity 失败，请确认电脑已解锁并在本地查看运行状态",
 			"嘗試啟動電腦端 Antigravity 失敗，請確認電腦已解鎖並在本地檢視執行狀態",
 			"Failed to launch Antigravity on your computer. Check that your computer is unlocked and inspect the gateway logs.",
 			"PC 側の Antigravity 起動に失敗しました。PC のロック解除とゲートウェイログをご確認ください。",
 			"Bilgisayarınızda Antigravity başlatılamadı. Bilgisayarın kilidinin açık olduğunu kontrol edin ve ağ geçidi günlüklerini inceleyin.",
+			"Không thể khởi chạy Antigravity trên máy tính. Hãy kiểm tra máy đã mở khóa và xem nhật ký gateway.",
+			"컴퓨터에서 Antigravity를 실행하지 못했습니다. 잠금이 해제되어 있는지 확인하고 게이트웨이 로그를 점검하세요.",
+			"Falha ao iniciar o Antigravity no computador. Verifique se ele está desbloqueado e consulte os logs do gateway.",
 		)
 	}
 }
@@ -477,45 +521,65 @@ func formatUpstreamLaunchStatusMessage(uiLang, status, target string) string {
 	isCLI := target == "cli"
 	switch status {
 	case "already_running":
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"电脑端 Antigravity 已运行并连接就绪",
 			"電腦端 Antigravity 已執行並連線就緒",
 			"Antigravity is already running and connected.",
 			"PC 側の Antigravity はすでに起動して接続済みです。",
 			"Antigravity zaten çalışıyor ve bağlı.",
+			"Antigravity đã chạy và kết nối sẵn sàng.",
+			"Antigravity가 이미 실행 중이며 연결되었습니다.",
+			"O Antigravity já está em execução e conectado.",
 		)
 	case "already_starting":
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"电脑端 Antigravity 正在启动中，正在等待服务就绪...",
 			"電腦端 Antigravity 正在啟動中，正在等待服務就緒...",
 			"Antigravity is already starting; waiting for the local service to become ready...",
 			"PC 側の Antigravity は起動中です。サービスの準備完了を待っています...",
 			"Antigravity zaten başlatılıyor; yerel hizmetin hazır olması bekleniyor...",
+			"Antigravity đang khởi động, chờ dịch vụ cục bộ sẵn sàng...",
+			"Antigravity가 시작 중입니다. 로컬 서비스 준비를 기다리는 중...",
+			"O Antigravity já está iniciando; aguardando o serviço local ficar pronto...",
 		)
 	case "cooldown":
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"刚刚已触发过启动请求，请稍等片刻后重试连接",
 			"剛剛已觸發過啟動請求，請稍等片刻後重試連線",
 			"A launch was triggered moments ago; please wait briefly and retry.",
 			"直前に起動リクエストを実行済みです。少し待ってから再試行してください。",
 			"Az önce bir başlatma isteği tetiklendi; lütfen kısa süre bekleyip tekrar deneyin.",
+			"Yêu cầu khởi động vừa được gửi, vui lòng đợi một lát rồi kết nối lại.",
+			"방금 실행 요청을 보냈습니다. 잠시 후 다시 연결해 주세요.",
+			"Uma inicialização acabou de ser solicitada; aguarde um momento e tente novamente.",
 		)
 	default:
 		if isCLI {
-			return i18n.T5For(uiLang,
+			return i18n.T8For(
+				uiLang,
 				"已唤醒电脑端 Antigravity CLI 服务，正在等待就绪...",
 				"已喚醒電腦端 Antigravity CLI 服務，正在等待就緒...",
 				"Waking Antigravity CLI on your computer; waiting for service readiness...",
 				"PC 側の Antigravity CLI サービスを起動しています。準備完了を待っています...",
 				"Bilgisayarınızda Antigravity CLI uyandırılıyor; hizmetin hazır olması bekleniyor...",
+				"Đang đánh thức dịch vụ Antigravity CLI trên máy tính, chờ sẵn sàng...",
+				"컴퓨터의 Antigravity CLI 서비스를 깨우는 중입니다. 준비될 때까지 기다리는 중...",
+				"Ativando o serviço Antigravity CLI no computador; aguardando ficar pronto...",
 			)
 		}
-		return i18n.T5For(uiLang,
+		return i18n.T8For(
+			uiLang,
 			"已触发启动电脑端 Antigravity，正在等待服务就绪...",
 			"已觸發啟動電腦端 Antigravity，正在等待服務就緒...",
 			"Launching Antigravity on your computer; waiting for service readiness...",
 			"PC 側の Antigravity を起動しています。サービスの準備完了を待っています...",
 			"Bilgisayarınızda Antigravity başlatılıyor; hizmetin hazır olması bekleniyor...",
+			"Đang khởi chạy Antigravity trên máy tính, chờ dịch vụ sẵn sàng...",
+			"컴퓨터에서 Antigravity를 실행 중입니다. 서비스가 준비될 때까지 기다리는 중...",
+			"Iniciando o Antigravity no computador; aguardando o serviço ficar pronto...",
 		)
 	}
 }

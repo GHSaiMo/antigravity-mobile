@@ -766,6 +766,18 @@ const mgyDesktopConversationOrder = ((language) => {
       title: "Sohbet Sıralaması", activity: "Son Etkinlik", creation: "Oluşturulma Zamanı",
       description: "Web ve mobil arasında otomatik eşitlenir. Mevcut klasör sırası korunur; yeni klasörler elle taşınmadıkça en üste eklenir.",
     },
+    vi: {
+      title: "Thứ tự danh sách hội thoại", activity: "Hoạt động gần đây", creation: "Thời gian tạo",
+      description: "Tự động đồng bộ giữa Web và di động. Thứ tự thư mục hiện có được giữ nguyên; thư mục mới xuất hiện ở trên cùng trừ khi được di chuyển thủ công.",
+    },
+    ko: {
+      title: "대화 목록 정렬", activity: "최근 활동", creation: "생성 시간",
+      description: "웹과 모바일 간에 자동 동기화됩니다. 기존 폴더 순서는 유지되며, 새 폴더는 직접 이동하지 않는 한 맨 위에 표시됩니다.",
+    },
+    "pt-BR": {
+      title: "Ordem da lista de conversas", activity: "Atividade recente", creation: "Data de criação",
+      description: "Sincronizado entre Web e celular. A ordem das pastas existentes é preservada; novas pastas aparecem no topo, salvo se movidas manualmente.",
+    },
   };
   const labels = translations[language] ?? translations.en;
 

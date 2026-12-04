@@ -412,7 +412,7 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 
 	_, infoByName, _, syntheticNames, err := p.slashCommandsSnapshotAll(ctx, false)
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", i18n.T5("斜杠命令列表不可用", "斜線指令清單不可用", "slash commands unavailable", "スラッシュコマンド一覧を利用できません", "eğik çizgi komutları kullanılamıyor"), err)
+		return false, fmt.Errorf("%s: %w", i18n.T8("斜杠命令列表不可用", "斜線指令清單不可用", "slash commands unavailable", "スラッシュコマンド一覧を利用できません", "eğik çizgi komutları kullanılamıyor", "Danh sách lệnh gạch chéo không khả dụng", "슬래시 명령 목록을 사용할 수 없습니다", "Lista de comandos de barra indisponível"), err)
 	}
 	refreshed := false
 	for idx, it := range items {
@@ -434,12 +434,15 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 		if syntheticNames[name] || syntheticNames[lowerName] {
 			switch lowerName {
 			case "btw":
-				return false, fmt.Errorf("invalid_argument: %s", i18n.T5(
+				return false, fmt.Errorf("invalid_argument: %s", i18n.T8(
 					"/btw 为旁路快问命令，不能通过主对话发送，请单独使用旁路快问",
 					"/btw 為旁路快問指令，無法透過主對話傳送，請單獨使用旁路快問",
 					"/btw is a side-question command and must be sent via /gateway/btw/start instead of the main chat",
 					"/btw はサイド質問コマンドのためメイン会話からは送信できません",
 					"/btw bir yan soru komutudur ve ana sohbet yerine /gateway/btw/start üzerinden gönderilmelidir",
+					"/btw là lệnh hỏi nhanh bên lề, hãy gửi qua /gateway/btw/start thay vì khung chat chính",
+					"/btw는 사이드 질문 명령이므로 메인 대화 대신 /gateway/btw/start로 보내세요",
+					"/btw é um comando de pergunta paralela e deve ser enviado via /gateway/btw/start em vez do chat principal",
 				))
 			case "workflow":
 				items[idx] = map[string]interface{}{"text": "/workflow"}
@@ -456,12 +459,15 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 				syntheticNames = freshSyn
 				if syntheticNames[name] || syntheticNames[lowerName] {
 					if lowerName == "btw" {
-						return false, fmt.Errorf("invalid_argument: %s", i18n.T5(
+						return false, fmt.Errorf("invalid_argument: %s", i18n.T8(
 							"/btw 为旁路快问命令，不能通过主对话发送，请单独使用旁路快问",
 							"/btw 為旁路快問指令，無法透過主對話傳送，請單獨使用旁路快問",
 							"/btw is a side-question command and must be sent via /gateway/btw/start instead of the main chat",
 							"/btw はサイド質問コマンドのためメイン会話からは送信できません",
 							"/btw bir yan soru komutudur ve ana sohbet yerine /gateway/btw/start üzerinden gönderilmelidir",
+							"/btw là lệnh hỏi nhanh bên lề, hãy gửi qua /gateway/btw/start thay vì khung chat chính",
+							"/btw는 사이드 질문 명령이므로 메인 대화 대신 /gateway/btw/start로 보내세요",
+							"/btw é um comando de pergunta paralela e deve ser enviado via /gateway/btw/start em vez do chat principal",
 						))
 					}
 					if lowerName == "workflow" {

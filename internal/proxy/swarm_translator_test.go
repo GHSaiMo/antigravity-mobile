@@ -33,7 +33,13 @@ func TestSwarmToolActivityFastTranslation(t *testing.T) {
 		{"Waiting for posts", "zh-Hans", true, "等待新消息", true},
 		{"Waiting for posts", "ja", true, "Waiting for posts", true},
 		{"Waiting for posts", "ja", false, "投稿を待機中", true},
-		{"Read fcm.go", "pt-BR", true, "", false},
+		{"Read fcm.go", "vi", true, "Đọc fcm.go", true},
+		{"Edit fcm.go", "ko", true, "편집 중: fcm.go", true},
+		{"Read fcm.go", "pt-BR", true, "Lendo fcm.go", true},
+		{"Posting to the board", "vi", true, "Đang đăng lên bảng cộng tác", true},
+		{"Reading the board", "ko", true, "협업 보드 읽는 중", true},
+		{"Replying…", "pt-BR", true, "Respondendo…", true},
+		{"Read fcm.go", "fr-FR", true, "", false},
 		{"Running unit tests", "zh-Hans", true, "", false},
 	}
 	for _, tc := range cases {

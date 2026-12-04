@@ -341,6 +341,18 @@ func isLiveActivityUntitledTitle(title string) bool {
 		t == "Adsız Sohbet" ||
 		t == "Mevcut Oturum" ||
 		t == "Yeni Sohbet" ||
+		t == "Phiên chưa đặt tên" ||
+		t == "Cuộc trò chuyện chưa đặt tên" ||
+		t == "Phiên hiện tại" ||
+		t == "Hội thoại mới" ||
+		t == "제목 없는 세션" ||
+		t == "제목 없는 대화" ||
+		t == "현재 세션" ||
+		t == "새 대화" ||
+		strings.EqualFold(t, "Sessão sem título") ||
+		strings.EqualFold(t, "Conversa sem título") ||
+		strings.EqualFold(t, "Sessão atual") ||
+		strings.EqualFold(t, "Nova conversa") ||
 		strings.EqualFold(t, "Untitled") ||
 		strings.EqualFold(t, "Untitled Session") ||
 		strings.EqualFold(t, "Current Session") ||

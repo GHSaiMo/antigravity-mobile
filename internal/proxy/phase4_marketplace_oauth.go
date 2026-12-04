@@ -308,12 +308,17 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 			"ok":                  false,
 			"code":                "MARKETPLACE_DISABLED_BY_ADMIN",
 			"marketplaceDisabled": true,
-			"error": i18n.T5For(uiLang,
+			"error": i18n.T8For(
+				uiLang,
 				"当前组织管理员已禁用插件市场",
 				"目前組織管理員已停用外掛市集",
 				"Marketplace is disabled by your organization administrator",
 				"マーケットプレイスは組織の管理者によって無効化されています",
-				"Marketplace kuruluş yöneticiniz tarafından devre dışı bırakıldı"),
+				"Marketplace kuruluş yöneticiniz tarafından devre dışı bırakıldı",
+				"Quản trị viên tổ chức của bạn đã tắt chợ plugin",
+				"조직 관리자가 마켓플레이스를 비활성화했습니다",
+				"O marketplace foi desativado pelo administrador da sua organização",
+			),
 		})
 		return
 	}
@@ -383,7 +388,7 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T5For(uiLang, "查询插件市场失败", "搜尋外掛市集失敗", "Failed to search marketplace", "マーケットプレイスの検索に失敗しました", "Marketplace araması başarısız")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "查询插件市场失败", "搜尋外掛市集失敗", "Failed to search marketplace", "マーケットプレイスの検索に失敗しました", "Marketplace araması başarısız", "Tìm kiếm chợ plugin thất bại", "마켓플레이스 검색에 실패했습니다", "Falha ao pesquisar no marketplace")))
 			return
 		}
 		items, nextToken := parseMarketplaceCustomizations(body, installed)
@@ -411,7 +416,7 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T5For(uiLang, "获取插件合集失败", "取得外掛組合失敗", "Failed to load plugin bundles", "プラグインバンドルの取得に失敗しました", "Eklenti paketleri yüklenemedi")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "获取插件合集失败", "取得外掛組合失敗", "Failed to load plugin bundles", "プラグインバンドルの取得に失敗しました", "Eklenti paketleri yüklenemedi", "Tải gói plugin thất bại", "플러그인 번들을 불러오지 못했습니다", "Falha ao carregar pacotes de plugins")))
 			return
 		}
 		var up map[string]interface{}
@@ -443,12 +448,12 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			ID       string `json:"id"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
 			return
 		}
 		pid := firstNonEmpty(strings.TrimSpace(req.PluginID), strings.TrimSpace(req.ID))
 		if pid == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "缺少 pluginId", "缺少 pluginId", "Missing pluginId", "pluginId が指定されていません", "pluginId eksik"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少 pluginId", "缺少 pluginId", "Missing pluginId", "pluginId が指定されていません", "pluginId eksik", "Thiếu pluginId", "pluginId가 누락되었습니다", "pluginId ausente"))
 			return
 		}
 		body, status, err := p.callUpstreamRPC(ctx, "DeletePlugin", map[string]interface{}{
@@ -459,7 +464,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T5For(uiLang, "卸载插件失败", "解除安裝外掛失敗", "Failed to uninstall plugin", "プラグインのアンインストールに失敗しました", "Eklenti kaldırılamadı")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "卸载插件失败", "解除安裝外掛失敗", "Failed to uninstall plugin", "プラグインのアンインストールに失敗しました", "Eklenti kaldırılamadı", "Gỡ cài đặt plugin thất bại", "플러그인 제거에 실패했습니다", "Falha ao desinstalar plugin")))
 			return
 		}
 		var up struct {
@@ -470,7 +475,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":       true,
 			"pluginId": pid,
-			"message":  firstNonEmpty(up.Message, i18n.T5For(uiLang, "插件已卸载", "外掛已解除安裝", "Plugin uninstalled", "プラグインをアンインストールしました", "Eklenti kaldırıldı")),
+			"message":  firstNonEmpty(up.Message, i18n.T8For(uiLang, "插件已卸载", "外掛已解除安裝", "Plugin uninstalled", "プラグインをアンインストールしました", "Eklenti kaldırıldı", "Đã gỡ cài đặt plugin", "플러그인이 제거되었습니다", "Plugin desinstalado")),
 		})
 
 	case "/gateway/plugins/auth/start":
@@ -482,11 +487,11 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			Mode       string `json:"mode"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
 			return
 		}
 		if strings.TrimSpace(req.Plugin) == "" && strings.TrimSpace(req.Provider) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "缺少 plugin 或 provider", "缺少 plugin 或 provider", "Missing plugin or provider", "plugin または provider が指定されていません", "plugin veya provider eksik"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少 plugin 或 provider", "缺少 plugin 或 provider", "Missing plugin or provider", "plugin または provider が指定されていません", "plugin veya provider eksik", "Thiếu plugin hoặc provider", "plugin 또는 provider가 누락되었습니다", "plugin ou provider ausente"))
 			return
 		}
 		payload := map[string]interface{}{
@@ -508,7 +513,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T5For(uiLang, "启动插件登录失败", "啟動外掛登入失敗", "Failed to start plugin sign-in", "プラグインのサインイン開始に失敗しました", "Eklenti oturumu başlatılamadı")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "启动插件登录失败", "啟動外掛登入失敗", "Failed to start plugin sign-in", "プラグインのサインイン開始に失敗しました", "Eklenti oturumu başlatılamadı", "Khởi chạy đăng nhập plugin thất bại", "플러그인 로그인 시작에 실패했습니다", "Falha ao iniciar o login do plugin")))
 			return
 		}
 		var up struct {
@@ -526,12 +531,17 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 				"ok":        false,
 				"code":      "MISSING_AUTH_URL",
 				"retryable": true,
-				"error": i18n.T5For(uiLang,
+				"error": i18n.T8For(
+					uiLang,
 					"未获取到插件授权链接，请点击重试",
 					"未取得外掛授權連結，請點擊重試",
 					"Authorization link is unavailable. Please try again.",
 					"プラグインの認証リンクを取得できませんでした。再試行してください。",
-					"Yetkilendirme bağlantısı kullanılamıyor. Lütfen tekrar deneyin."),
+					"Yetkilendirme bağlantısı kullanılamıyor. Lütfen tekrar deneyin.",
+					"Liên kết ủy quyền không khả dụng. Vui lòng thử lại.",
+					"인증 링크를 가져올 수 없습니다. 다시 시도해 주세요.",
+					"Link de autorização indisponível. Tente novamente.",
+				),
 			})
 			return
 		}
@@ -550,7 +560,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			AccountID string `json:"accountId"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
 			return
 		}
 		payload := map[string]interface{}{
@@ -566,7 +576,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T5For(uiLang, "退出插件账号失败", "登出外掛帳號失敗", "Failed to sign out plugin account", "プラグインアカウントのサインアウトに失敗しました", "Eklenti hesabından çıkış yapılamadı")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "退出插件账号失败", "登出外掛帳號失敗", "Failed to sign out plugin account", "プラグインアカウントのサインアウトに失敗しました", "Eklenti hesabından çıkış yapılamadı", "Đăng xuất tài khoản plugin thất bại", "플러그인 계정 로그아웃에 실패했습니다", "Falha ao sair da conta do plugin")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -578,11 +588,11 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			AccountID string `json:"accountId"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
 			return
 		}
 		if strings.TrimSpace(req.AccountID) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "缺少 accountId", "缺少 accountId", "Missing accountId", "accountId が指定されていません", "accountId eksik"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少 accountId", "缺少 accountId", "Missing accountId", "accountId が指定されていません", "accountId eksik", "Thiếu accountId", "accountId가 누락되었습니다", "accountId ausente"))
 			return
 		}
 		body, status, err := p.callUpstreamRPC(ctx, "SetDefaultPluginAuthAccount", map[string]interface{}{
@@ -595,7 +605,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T5For(uiLang, "切换默认账号失败", "切換預設帳號失敗", "Failed to set default account", "デフォルトアカウントの設定に失敗しました", "Varsayılan hesap ayarlanamadı")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "切换默认账号失败", "切換預設帳號失敗", "Failed to set default account", "デフォルトアカウントの設定に失敗しました", "Varsayılan hesap ayarlanamadı", "Đặt tài khoản mặc định thất bại", "기본 계정 전환에 실패했습니다", "Falha ao definir a conta padrão")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -608,7 +618,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			Label     string `json:"label"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
 			return
 		}
 		body, status, err := p.callUpstreamRPC(ctx, "SetPluginAuthAccountLabel", map[string]interface{}{
@@ -622,7 +632,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T5For(uiLang, "修改账号备注失败", "更新帳號標籤失敗", "Failed to update account label", "アカウントラベルの更新に失敗しました", "Hesap etiketi güncellenemedi")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "修改账号备注失败", "更新帳號標籤失敗", "Failed to update account label", "アカウントラベルの更新に失敗しました", "Hesap etiketi güncellenemedi", "Cập nhật nhãn tài khoản thất bại", "계정 별칭 수정에 실패했습니다", "Falha ao atualizar o rótulo da conta")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -649,12 +659,12 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			Mode       string `json:"mode"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
 			return
 		}
 		srv := strings.TrimSpace(req.ServerName)
 		if srv == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "缺少 serverName", "缺少 serverName", "Missing serverName", "serverName が指定されていません", "serverName eksik"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少 serverName", "缺少 serverName", "Missing serverName", "serverName が指定されていません", "serverName eksik", "Thiếu serverName", "serverName이 누락되었습니다", "serverName ausente"))
 			return
 		}
 		payload := map[string]interface{}{"serverName": srv}
@@ -667,7 +677,7 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T5For(uiLang, "启动 MCP OAuth 授权失败", "啟動 MCP OAuth 授權失敗", "Failed to start MCP OAuth sign-in", "MCP OAuth 認証の開始に失敗しました", "MCP OAuth oturumu başlatılamadı")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "启动 MCP OAuth 授权失败", "啟動 MCP OAuth 授權失敗", "Failed to start MCP OAuth sign-in", "MCP OAuth 認証の開始に失敗しました", "MCP OAuth oturumu başlatılamadı", "Khởi chạy đăng nhập MCP OAuth thất bại", "MCP OAuth 로그인 시작에 실패했습니다", "Falha ao iniciar o login MCP OAuth")))
 			return
 		}
 		var up struct {
@@ -684,12 +694,17 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 				"ok":        false,
 				"code":      "MISSING_AUTH_URL",
 				"retryable": true,
-				"error": i18n.T5For(uiLang,
+				"error": i18n.T8For(
+					uiLang,
 					"未获取到 MCP 授权链接，请点击重试",
 					"未取得 MCP 授權連結，請點擊重試",
 					"Authorization link is unavailable. Please try again.",
 					"MCP の認証リンクを取得できませんでした。再試行してください。",
-					"Yetkilendirme bağlantısı kullanılamıyor. Lütfen tekrar deneyin."),
+					"Yetkilendirme bağlantısı kullanılamıyor. Lütfen tekrar deneyin.",
+					"Liên kết ủy quyền không khả dụng. Vui lòng thử lại.",
+					"인증 링크를 가져올 수 없습니다. 다시 시도해 주세요.",
+					"Link de autorização indisponível. Tente novamente.",
+				),
 			})
 			return
 		}
@@ -707,12 +722,12 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			Code              string `json:"code"` // legacy fallback for older mobile builds
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
 			return
 		}
 		authCode := firstNonEmpty(strings.TrimSpace(req.AuthorizationCode), strings.TrimSpace(req.Code))
 		if strings.TrimSpace(req.ServerName) == "" || authCode == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "缺少 serverName 或 authorizationCode", "缺少 serverName 或 authorizationCode", "Missing serverName or authorizationCode", "serverName または authorizationCode が不足しています", "serverName veya authorizationCode eksik"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少 serverName 或 authorizationCode", "缺少 serverName 或 authorizationCode", "Missing serverName or authorizationCode", "serverName または authorizationCode が不足しています", "serverName veya authorizationCode eksik", "Thiếu serverName hoặc authorizationCode", "serverName 또는 authorizationCode가 누락되었습니다", "serverName ou authorizationCode ausente"))
 			return
 		}
 		body, status, err := p.callUpstreamRPC(ctx, "CompleteMcpOAuth", map[string]interface{}{
@@ -724,7 +739,7 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T5For(uiLang, "提交 MCP OAuth 授权码失败", "送出 MCP OAuth 授權碼失敗", "Failed to submit MCP OAuth code", "MCP OAuth 認証コードの送信に失敗しました", "MCP OAuth yetkilendirme kodu gönderilemedi")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "提交 MCP OAuth 授权码失败", "送出 MCP OAuth 授權碼失敗", "Failed to submit MCP OAuth code", "MCP OAuth 認証コードの送信に失敗しました", "MCP OAuth yetkilendirme kodu gönderilemedi", "Gửi mã ủy quyền MCP OAuth thất bại", "MCP OAuth 인증 코드 제출에 실패했습니다", "Falha ao enviar o código MCP OAuth")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -735,11 +750,11 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			Account    string `json:"account"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
 			return
 		}
 		if strings.TrimSpace(req.ServerName) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "缺少 serverName", "缺少 serverName", "Missing serverName", "serverName が指定されていません", "serverName eksik"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少 serverName", "缺少 serverName", "Missing serverName", "serverName が指定されていません", "serverName eksik", "Thiếu serverName", "serverName이 누락되었습니다", "serverName ausente"))
 			return
 		}
 		payload := map[string]interface{}{"serverName": strings.TrimSpace(req.ServerName)}
@@ -752,7 +767,7 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T5For(uiLang, "断开 MCP OAuth 失败", "中斷 MCP OAuth 連線失敗", "Failed to disconnect MCP OAuth", "MCP OAuth の切断に失敗しました", "MCP OAuth bağlantısı kesilemedi")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "断开 MCP OAuth 失败", "中斷 MCP OAuth 連線失敗", "Failed to disconnect MCP OAuth", "MCP OAuth の切断に失敗しました", "MCP OAuth bağlantısı kesilemedi", "Ngắt kết nối MCP OAuth thất bại", "MCP OAuth 연결 해제에 실패했습니다", "Falha ao desconectar MCP OAuth")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -775,41 +790,41 @@ func (p *Proxy) validateLoopbackCallbackURLForLang(rawURL string, reqHost string
 	l := i18n.ResolveLang(lang)
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" || len(trimmed) > 8192 {
-		return nil, fmt.Errorf("%s", i18n.T5For(l, "回调链接为空或过长", "回呼連結為空或過長", "Callback URL is empty or too long", "コールバック URL が空か長すぎます", "Geri çağırım URL'si boş veya çok uzun"))
+		return nil, fmt.Errorf("%s", i18n.T8For(l, "回调链接为空或过长", "回呼連結為空或過長", "Callback URL is empty or too long", "コールバック URL が空か長すぎます", "Geri çağırım URL'si boş veya çok uzun", "URL callback trống hoặc quá dài", "콜백 URL이 비어 있거나 너무 깁니다", "A URL de callback está vazia ou longa demais"))
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
-		return nil, fmt.Errorf(i18n.T5For(l, "无法解析回调链接: %v", "無法解析回呼連結: %v", "Failed to parse callback URL: %v", "コールバック URL を解析できません: %v", "Geri çağırım URL'si ayrıştırılamadı: %v"), err)
+		return nil, fmt.Errorf(i18n.T8For(l, "无法解析回调链接: %v", "無法解析回呼連結: %v", "Failed to parse callback URL: %v", "コールバック URL を解析できません: %v", "Geri çağırım URL'si ayrıştırılamadı: %v", "Không thể phân tích URL callback: %v", "콜백 URL을 파싱할 수 없습니다: %v", "Falha ao analisar a URL de callback: %v"), err)
 	}
 	if u.Scheme != "http" {
-		return nil, fmt.Errorf("%s", i18n.T5For(l, "仅允许转发 http://127.0.0.1 或 http://localhost 本机回调链接", "僅允許轉發 http://127.0.0.1 或 http://localhost 本機回呼連結", "Only http://127.0.0.1 or http://localhost loopback callbacks are allowed", "http://127.0.0.1 または http://localhost のローカルコールバックのみ許可されています", "Yalnızca http://127.0.0.1 veya http://localhost yerel geri çağırımlarına izin verilir"))
+		return nil, fmt.Errorf("%s", i18n.T8For(l, "仅允许转发 http://127.0.0.1 或 http://localhost 本机回调链接", "僅允許轉發 http://127.0.0.1 或 http://localhost 本機回呼連結", "Only http://127.0.0.1 or http://localhost loopback callbacks are allowed", "http://127.0.0.1 または http://localhost のローカルコールバックのみ許可されています", "Yalnızca http://127.0.0.1 veya http://localhost yerel geri çağırımlarına izin verilir", "Chỉ cho phép chuyển tiếp URL callback nội bộ http://127.0.0.1 hoặc http://localhost", "http://127.0.0.1 또는 http://localhost 로컬 콜백 URL만 전달할 수 있습니다", "Apenas callbacks locais http://127.0.0.1 ou http://localhost são permitidos"))
 	}
 	if u.User != nil {
-		return nil, fmt.Errorf("%s", i18n.T5For(l, "不允许包含凭据信息", "不允許包含憑證資訊", "Credentials are not allowed in callback URL", "コールバック URL に認証情報を含めることはできません", "Geri çağırım URL'sinde kimlik bilgilerine izin verilmez"))
+		return nil, fmt.Errorf("%s", i18n.T8For(l, "不允许包含凭据信息", "不允許包含憑證資訊", "Credentials are not allowed in callback URL", "コールバック URL に認証情報を含めることはできません", "Geri çağırım URL'sinde kimlik bilgilerine izin verilmez", "Không được phép chứa thông tin xác thực trong URL callback", "콜백 URL에 인증 정보를 포함할 수 없습니다", "Credenciais não são permitidas na URL de callback"))
 	}
 	host := strings.ToLower(u.Hostname())
 	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
-		return nil, fmt.Errorf("%s", i18n.T5For(l, "出于安全限制，仅允许转发指向本机回环地址 (127.0.0.1 / localhost) 的 OAuth 回调", "出於安全限制，僅允許轉發指向本機迴環位址 (127.0.0.1 / localhost) 的 OAuth 回呼", "For security, only OAuth callbacks to loopback addresses (127.0.0.1 / localhost) may be forwarded", "セキュリティ上の制限により、ループバックアドレス (127.0.0.1 / localhost) 宛の OAuth コールバックのみ転送できます", "Güvenlik nedeniyle yalnızca yerel geri döngü adreslerine (127.0.0.1 / localhost) yönlenen OAuth geri çağırımları iletilebilir"))
+		return nil, fmt.Errorf("%s", i18n.T8For(l, "出于安全限制，仅允许转发指向本机回环地址 (127.0.0.1 / localhost) 的 OAuth 回调", "出於安全限制，僅允許轉發指向本機迴環位址 (127.0.0.1 / localhost) 的 OAuth 回呼", "For security, only OAuth callbacks to loopback addresses (127.0.0.1 / localhost) may be forwarded", "セキュリティ上の制限により、ループバックアドレス (127.0.0.1 / localhost) 宛の OAuth コールバックのみ転送できます", "Güvenlik nedeniyle yalnızca yerel geri döngü adreslerine (127.0.0.1 / localhost) yönlenen OAuth geri çağırımları iletilebilir", "Vì lý do bảo mật, chỉ cho phép chuyển tiếp OAuth callback tới địa chỉ loopback cục bộ (127.0.0.1 / localhost)", "보안상 로컬 루프백 주소(127.0.0.1 / localhost)로 향하는 OAuth 콜백만 전달할 수 있습니다", "Por segurança, apenas callbacks OAuth para endereços locais (127.0.0.1 / localhost) podem ser encaminhados"))
 	}
 	portStr := u.Port()
 	if portStr == "" {
-		return nil, fmt.Errorf("%s", i18n.T5For(l, "回调链接必须包含明确端口", "回呼連結必須包含明確連接埠", "Callback URL must specify an explicit port", "コールバック URL にはポート番号が必要です", "Geri çağırım URL'si açık bir port belirtmelidir"))
+		return nil, fmt.Errorf("%s", i18n.T8For(l, "回调链接必须包含明确端口", "回呼連結必須包含明確連接埠", "Callback URL must specify an explicit port", "コールバック URL にはポート番号が必要です", "Geri çağırım URL'si açık bir port belirtmelidir", "URL callback phải chỉ định rõ số cổng", "콜백 URL에 포트 번호를 명시해야 합니다", "A URL de callback deve especificar uma porta explícita"))
 	}
 	portNum, err := strconv.Atoi(portStr)
 	if err != nil || portNum < 1024 || portNum > 65535 {
-		return nil, fmt.Errorf("%s", i18n.T5For(l, "回调端口超出允许范围 (1024-65535)", "回呼連接埠超出允許範圍 (1024-65535)", "Callback port out of allowed range (1024-65535)", "コールバックポートが許可範囲外です (1024-65535)", "Geri çağırım portu izin verilen aralığın dışında (1024-65535)"))
+		return nil, fmt.Errorf("%s", i18n.T8For(l, "回调端口超出允许范围 (1024-65535)", "回呼連接埠超出允許範圍 (1024-65535)", "Callback port out of allowed range (1024-65535)", "コールバックポートが許可範囲外です (1024-65535)", "Geri çağırım portu izin verilen aralığın dışında (1024-65535)", "Cổng callback nằm ngoài phạm vi cho phép (1024-65535)", "콜백 포트가 허용 범위(1024-65535)를 벗어났습니다", "Porta de callback fora do intervalo permitido (1024-65535)"))
 	}
 	// Block forwarding to Antigravity language_server port or the gateway's own listening port.
 	if lsPort, _ := p.ActiveUpstream(); lsPort > 0 && portNum == lsPort {
-		return nil, fmt.Errorf("%s", i18n.T5For(l, "禁止向受保护内部服务端口转发", "禁止向受保護的內部服務連接埠轉發", "Forwarding to protected internal service port is forbidden", "保護された内部サービスポートへの転送は禁止されています", "Korunan dahili hizmet portuna yönlendirme yasaktır"))
+		return nil, fmt.Errorf("%s", i18n.T8For(l, "禁止向受保护内部服务端口转发", "禁止向受保護的內部服務連接埠轉發", "Forwarding to protected internal service port is forbidden", "保護された内部サービスポートへの転送は禁止されています", "Korunan dahili hizmet portuna yönlendirme yasaktır", "Cấm chuyển tiếp tới cổng dịch vụ nội bộ được bảo vệ", "보호된 내부 서비스 포트로의 전달이 금지되어 있습니다", "Encaminhamento para porta de serviço interno protegida é proibido"))
 	}
 	if _, reqPortStr, splitErr := net.SplitHostPort(reqHost); splitErr == nil {
 		if gwPort, perr := strconv.Atoi(reqPortStr); perr == nil && gwPort > 0 && portNum == gwPort {
-			return nil, fmt.Errorf("%s", i18n.T5For(l, "禁止向网关自身端口转发", "禁止向閘道自身連接埠轉發", "Forwarding to the gateway's own port is forbidden", "ゲートウェイ自身のポートへの転送は禁止されています", "Ağ geçidinin kendi portuna yönlendirme yasaktır"))
+			return nil, fmt.Errorf("%s", i18n.T8For(l, "禁止向网关自身端口转发", "禁止向閘道自身連接埠轉發", "Forwarding to the gateway's own port is forbidden", "ゲートウェイ自身のポートへの転送は禁止されています", "Ağ geçidinin kendi portuna yönlendirme yasaktır", "Cấm chuyển tiếp tới chính cổng của gateway", "게이트웨이 자체 포트로의 전달이 금지되어 있습니다", "Encaminhamento para a própria porta do gateway é proibido"))
 		}
 	}
 	if strings.Contains(u.Path, "..") {
-		return nil, fmt.Errorf("%s", i18n.T5For(l, "无效的回调路径", "無效的回呼路徑", "Invalid callback path", "無効なコールバックパスです", "Geçersiz geri çağırım yolu"))
+		return nil, fmt.Errorf("%s", i18n.T8For(l, "无效的回调路径", "無效的回呼路徑", "Invalid callback path", "無効なコールバックパスです", "Geçersiz geri çağırım yolu", "Đường dẫn callback không hợp lệ", "유효하지 않은 콜백 경로입니다", "Caminho de callback inválido"))
 	}
 	// Normalize host to 127.0.0.1 so DNS cannot be abused.
 	if host == "localhost" {
@@ -824,7 +839,7 @@ func (p *Proxy) handleLoopbackOAuthCallbackForward(w http.ResponseWriter, r *htt
 		CallbackURL string `json:"callbackUrl"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
 		return
 	}
 	target, err := p.validateLoopbackCallbackURLForLang(req.CallbackURL, r.Host, uiLang)
@@ -847,7 +862,7 @@ func (p *Proxy) handleLoopbackOAuthCallbackForward(w http.ResponseWriter, r *htt
 	}
 	resp, err := client.Do(fwdReq)
 	if err != nil {
-		writeRPCError(w, http.StatusBadGateway, fmt.Sprintf(i18n.T5For(uiLang, "转发至本机 OAuth 监听端口失败: %v", "轉發至本機 OAuth 監聽連接埠失敗: %v", "Failed to forward to local OAuth listener: %v", "ローカル OAuth リスナーへの転送に失敗しました: %v", "Yerel OAuth dinleyicisine iletilemedi: %v"), err))
+		writeRPCError(w, http.StatusBadGateway, fmt.Sprintf(i18n.T8For(uiLang, "转发至本机 OAuth 监听端口失败: %v", "轉發至本機 OAuth 監聽連接埠失敗: %v", "Failed to forward to local OAuth listener: %v", "ローカル OAuth リスナーへの転送に失敗しました: %v", "Yerel OAuth dinleyicisine iletilemedi: %v", "Chuyển tiếp tới cổng lắng nghe OAuth cục bộ thất bại: %v", "로컬 OAuth 리스너로 전달하지 못했습니다: %v", "Falha ao encaminhar para o ouvinte OAuth local: %v"), err))
 		return
 	}
 	defer resp.Body.Close()
@@ -855,12 +870,16 @@ func (p *Proxy) handleLoopbackOAuthCallbackForward(w http.ResponseWriter, r *htt
 	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 		"ok":         resp.StatusCode >= 200 && resp.StatusCode < 400,
 		"statusCode": resp.StatusCode,
-		"message": i18n.T5For(uiLang,
+		"message": i18n.T8For(
+			uiLang,
 			"已将 OAuth 回调转发至电脑端监听端口，请刷新插件/MCP 登录状态",
 			"已將 OAuth 回呼轉發至電腦端監聽連接埠，請重新整理外掛/MCP 登入狀態",
 			"Forwarded OAuth callback to local listener; please refresh plugin/MCP sign-in status",
 			"OAuth コールバックをPCのリスナーへ転送しました。プラグイン/MCP のログイン状態を更新してください",
 			"OAuth geri çağırımı yerel dinleyiciye iletildi; lütfen eklenti/MCP oturum durumunu yenileyin",
+			"Đã chuyển tiếp OAuth callback tới cổng cục bộ; vui lòng làm mới trạng thái đăng nhập plugin/MCP",
+			"OAuth 콜백을 로컬 리스너로 전달했습니다. 플러그인/MCP 로그인 상태를 새로고침하세요",
+			"Callback OAuth encaminhado ao ouvinte local; atualize o status de login do plugin/MCP",
 		),
 	})
 }

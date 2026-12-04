@@ -63,16 +63,28 @@ func TestHandleUIPreferences_PartialPatchAndPersistence(t *testing.T) {
 		t.Fatalf("reloaded prefs mismatch:\ngot:  %+v\nwant: %+v", reloaded, updated)
 	}
 
-	// 5. Turkish (tr) appLanguage is preserved (not reset to "system")
-	if got := normalizeAppLanguage("tr-TR"); got != "tr" {
-		t.Fatalf("normalizeAppLanguage(tr-TR) = %q, want tr", got)
-	}
-	recTr := httptest.NewRecorder()
-	p.HandleUIPreferences(recTr, httptest.NewRequest(http.MethodPost, "/gateway/ui-preferences", bytes.NewReader([]byte(`{"appLanguage":"tr"}`))))
-	if recTr.Code != http.StatusOK {
-		t.Fatalf("POST tr status = %d", recTr.Code)
-	}
-	if got := GetActiveUIPreferences().AppLanguage; got != "tr" {
-		t.Fatalf("expected persisted appLanguage tr, got %q", got)
+	// 5. Turkish (tr), Vietnamese (vi), Korean (ko), and Brazilian Portuguese (pt-BR) appLanguage values are preserved
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{"tr-TR", "tr"},
+		{"vi-VN", "vi"},
+		{"ko-KR", "ko"},
+		{"pt-BR", "pt-BR"},
+		{"pt_PT", "pt-BR"},
+		{"pt", "pt-BR"},
+	} {
+		if got := normalizeAppLanguage(tc.raw); got != tc.want {
+			t.Fatalf("normalizeAppLanguage(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+		recLang := httptest.NewRecorder()
+		p.HandleUIPreferences(recLang, httptest.NewRequest(http.MethodPost, "/gateway/ui-preferences", bytes.NewReader([]byte(`{"appLanguage":"`+tc.raw+`"}`))))
+		if recLang.Code != http.StatusOK {
+			t.Fatalf("POST %s status = %d", tc.raw, recLang.Code)
+		}
+		if got := GetActiveUIPreferences().AppLanguage; got != tc.want {
+			t.Fatalf("expected persisted appLanguage %q for %q, got %q", tc.want, tc.raw, got)
+		}
 	}
 }

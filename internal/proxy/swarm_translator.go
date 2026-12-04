@@ -60,6 +60,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "投稿を待機中", true
 		case "tr":
 			return "Yeni mesaj bekleniyor", true
+		case "vi":
+			return "Đang chờ bài đăng mới", true
+		case "ko":
+			return "새 게시물 대기 중", true
+		case "pt":
+			return "Aguardando novas mensagens", true
 		}
 		return "", false
 	}
@@ -76,6 +82,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "ボードを確認中", true
 		case "tr":
 			return "Pano okunuyor", true
+		case "vi":
+			return "Đang đọc bảng cộng tác", true
+		case "ko":
+			return "협업 보드 읽는 중", true
+		case "pt":
+			return "Lendo o painel", true
 		}
 		return "", false
 	case "Posting to the board":
@@ -89,6 +101,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "ボードに投稿中", true
 		case "tr":
 			return "Panoya yazılıyor", true
+		case "vi":
+			return "Đang đăng lên bảng cộng tác", true
+		case "ko":
+			return "협업 보드에 게시 중", true
+		case "pt":
+			return "Postando no painel", true
 		}
 		return "", false
 	case "Replying…", "Replying...":
@@ -102,6 +120,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "返信中…", true
 		case "tr":
 			return "Yanıtlanıyor…", true
+		case "vi":
+			return "Đang trả lời…", true
+		case "ko":
+			return "답변 중…", true
+		case "pt":
+			return "Respondendo…", true
 		}
 		return "", false
 	}
@@ -112,12 +136,15 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 		zhHant string
 		ja     string
 		tr     string
+		vi     string
+		ko     string
+		ptBR   string
 	}
 	for _, pm := range []prefixMap{
-		{prefix: "Read ", zhHans: "读取 ", zhHant: "讀取 ", ja: "読み込み: ", tr: "Okunuyor: "},
-		{prefix: "Edit ", zhHans: "编辑 ", zhHant: "編輯 ", ja: "編集: ", tr: "Düzenleniyor: "},
-		{prefix: "Write ", zhHans: "写入 ", zhHant: "寫入 ", ja: "書き込み: ", tr: "Yazılıyor: "},
-		{prefix: "Search ", zhHans: "搜索 ", zhHant: "搜尋 ", ja: "検索: ", tr: "Aranıyor: "},
+		{prefix: "Read ", zhHans: "读取 ", zhHant: "讀取 ", ja: "読み込み: ", tr: "Okunuyor: ", vi: "Đọc ", ko: "읽는 중: ", ptBR: "Lendo "},
+		{prefix: "Edit ", zhHans: "编辑 ", zhHant: "編輯 ", ja: "編集: ", tr: "Düzenleniyor: ", vi: "Chỉnh sửa ", ko: "편집 중: ", ptBR: "Editando "},
+		{prefix: "Write ", zhHans: "写入 ", zhHant: "寫入 ", ja: "書き込み: ", tr: "Yazılıyor: ", vi: "Ghi ", ko: "작성 중: ", ptBR: "Gravando "},
+		{prefix: "Search ", zhHans: "搜索 ", zhHant: "搜尋 ", ja: "検索: ", tr: "Aranıyor: ", vi: "Tìm kiếm ", ko: "검색 중: ", ptBR: "Pesquisando "},
 	} {
 		if strings.HasPrefix(t, pm.prefix) {
 			rest := strings.TrimSpace(strings.TrimPrefix(t, pm.prefix))
@@ -134,6 +161,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 				return pm.ja + rest, true
 			case "tr":
 				return pm.tr + rest, true
+			case "vi":
+				return pm.vi + rest, true
+			case "ko":
+				return pm.ko + rest, true
+			case "pt":
+				return pm.ptBR + rest, true
 			}
 			return "", false
 		}
