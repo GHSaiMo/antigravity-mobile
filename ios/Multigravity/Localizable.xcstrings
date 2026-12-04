@@ -91072,6 +91072,618 @@
           }
         }
       }
+    },
+    "支持 Multigravity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support Multigravity"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity を支援"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity'yi Destekle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持 Multigravity"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持 Multigravity"
+          }
+        }
+      }
+    },
+    "请喝一杯咖啡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buy a Coffee"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コーヒーを1杯おごる"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir Kahve Ismarla"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请喝一杯咖啡"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請喝一杯咖啡"
+          }
+        }
+      }
+    },
+    "一杯咖啡的能量，支持持续迭代": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuel ongoing updates and improvements"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "継続的なアップデート開発を応援"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sürekli güncellemeleri ve geliştirmeleri destekle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一杯咖啡的能量，支持持续迭代"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一杯咖啡的能量，支持持續迭代"
+          }
+        }
+      }
+    },
+    "助力中继节点": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuel a Relay Node"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リレーノードを支援"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir Relay Sunucusunu Destekle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助力中继节点"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助力中繼節點"
+          }
+        }
+      }
+    },
+    "分摊全球 9 节点零知识 E2EE 中继运维": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Help cover the 9 global zero-knowledge E2EE relays"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "世界9拠点のゼロ知識E2EEリレー運用費を支援"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Küresel 9 sıfır-bilgi E2EE relay sunucusunun giderlerine katkı sağla"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分摊全球 9 节点零知识 E2EE 中继运维"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分攤全球 9 節點零知識 E2EE 中繼維運"
+          }
+        }
+      }
+    },
+    "强力支持项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Super Supporter"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スーパーサポーター"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Süper Destekçi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "强力支持项目"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "強力支持專案"
+          }
+        }
+      }
+    },
+    "助力全端研发、推送网关与服务器开支": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Help sustain multi-platform builds, push relay & hosting"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マルチプラットフォーム開発・プッシュ基盤・サーバー費を支援"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çoklu platform geliştirme, bildirim altyapısı ve sunucu giderlerini destekle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助力全端研发、推送网关与服务器开支"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助力全端研發、推播閘道與伺服器開支"
+          }
+        }
+      }
+    },
+    "开源免费，感谢同行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free & Open-Source, Sustained Together"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オープンソース・無料でみんなと育てる"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açık Kaynak ve Ücretsiz, Birlikte Sürdürülebilir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开源免费，感谢同行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開源免費，感謝同行"
+          }
+        }
+      }
+    },
+    "Multigravity 坚持 MIT 开源且核心功能永久免费、无功能付费墙。所有自愿赞赏将优先用于分摊全球 9 节点零知识 E2EE 中继服务器、推送网关与开发者运维开支。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity is MIT open-source with all core features permanently free and zero feature paywalls. Voluntary tips go directly toward our 9 global E2EE relay servers, push gateway, and developer infrastructure."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity は MIT オープンソースで、主要機能はすべて永久無料・機能課金なしです。いただいた任意のチップは世界9拠点の E2EE リレー、プッシュ通知基盤、開発運用コストに充当します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity, MIT açık kaynaklıdır ve tüm temel özellikler ödeme duvarı olmadan kalıcı olarak ücretsizdir. Gönüllü destekler doğrudan 9 küresel E2EE relay sunucusu, bildirim altyapısı ve geliştirici giderlerine aktarılır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 坚持 MIT 开源且核心功能永久免费、无功能付费墙。所有自愿赞赏将优先用于分摊全球 9 节点零知识 E2EE 中继服务器、推送网关与开发者运维开支。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 堅持 MIT 開源且核心功能永久免費、無功能付費牆。所有自願讚賞將優先用於分攤全球 9 節點零知識 E2EE 中繼伺服器、推播閘道與開發者維運開支。"
+          }
+        }
+      }
+    },
+    "非常感谢你的支持！": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thank you so much!"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ご支援ありがとうございます！"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desteğiniz için çok teşekkürler!"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "非常感谢你的支持！"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "非常感謝你的支持！"
+          }
+        }
+      }
+    },
+    "已收到你的「%@」赞赏，每一份支持都在帮中继服务跑得更稳。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Received your \"%@\" tip — every bit helps keep the relay pool fast and reliable."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」のご支援を受け取りました。リレー基盤の安定運用に大切に役立てます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" desteğiniz alındı; her katkı relay ağının hızlı ve kararlı kalmasına yardımcı olur."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收到你的「%@」赞赏，每一份支持都在帮中继服务跑得更稳。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收到你的「%@」讚賞，每一份支持都在幫中繼服務跑得更穩。"
+          }
+        }
+      }
+    },
+    "正在加载支持档位...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading support options..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支援プランを読み込み中..."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destek seçenekleri yükleniyor..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载支持档位..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在載入支持檔位..."
+          }
+        }
+      }
+    },
+    "暂未获取到 App Store 赞赏档位": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support options are currently unavailable from the App Store"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在 App Store から支援プランを取得できません"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Store destek seçenekleri şu anda yüklenemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂未获取到 App Store 赞赏档位"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫未取得 App Store 讚賞檔位"
+          }
+        }
+      }
+    },
+    "纯自愿一次性赞赏，不解锁额外功能，也不会自动续费。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voluntary one-time tip. Unlocks no extra features and never auto-renews."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任意の一回限りチップです。機能の解放はなく、自動更新もされません。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamamen gönüllü tek seferlik destektir. Ek özellik kilidi açmaz ve otomatik yenilenmez."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "纯自愿一次性赞赏，不解锁额外功能，也不会自动续费。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "純自願一次性讚賞，不解鎖額外功能，也不會自動續費。"
+          }
+        }
+      }
+    },
+    "你已累计支持 %lld 次，衷心感谢。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You've supported %lld time(s) so far — thank you!"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これまでに %lld 回ご支援いただきました。心より感謝します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şu ana kadar %lld kez destek oldunuz, teşekkürler."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你已累计支持 %lld 次，衷心感谢。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你已累計支持 %lld 次，衷心感謝。"
+          }
+        }
+      }
+    },
+    "交易校验未通过，请稍后重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not verify the transaction. Please try again later."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "トランザクションを検証できませんでした。しばらくしてからお試しください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşlem doğrulanamadı. Lütfen daha sonra tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交易校验未通过，请稍后重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交易校驗未通過，請稍後重試"
+          }
+        }
+      }
+    },
+    "交易等待审批完成，确认后将自动生效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purchase is pending approval and will complete once confirmed."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "承認待ちです。承認され次第自動的に完了します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşlem onay bekliyor, onaylandıktan sonra otomatik olarak tamamlanacak."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交易等待审批完成，确认后将自动生效"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交易等待審批完成，確認後將自動生效"
+          }
+        }
+      }
+    },
+    "暂时无法完成付款，请稍后再试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to complete payment right now. Please try again later."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在お支払いを完了できません。しばらくしてから再度お試しください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ödeme şu anda tamamlanamıyor. Lütfen daha sonra tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时无法完成付款，请稍后再试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫時無法完成付款，請稍後再試"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -10,6 +10,8 @@ public struct SettingsSheet: View {
     @State private var connectionManager = ConnectionManager.shared
     @State private var pushManager = PushNotificationManager.shared
     @State private var aiAssist = AIAssistManager.shared
+    @State private var tipJar = TipJarManager.shared
+    @State private var showTipJarSheet: Bool = false
     @State private var showClearCacheAlert: Bool = false
     @State private var showUnpairAlert: Bool = false
     @State private var lanAddress: String = ""
@@ -532,6 +534,23 @@ public struct SettingsSheet: View {
                                     .foregroundColor(.secondary)
                             }
                         }
+                        if tipJar.hasAvailableProducts {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                showTipJarSheet = true
+                            } label: {
+                                HStack {
+                                    Text("支持 Multigravity")
+                                        .foregroundColor(.primary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                    Spacer(minLength: 8)
+                                    Image(systemName: "cup.and.saucer")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
                     }
                     if let shareURL = appShareURL {
                         Button {
@@ -638,6 +657,9 @@ public struct SettingsSheet: View {
         .onAppear {
             lanAddress = settings.lanServerURL ?? ""
             customAddress = settings.customServerURL ?? ""
+            if !settings.isDemoMode {
+                Task { await tipJar.loadProductsIfNeeded() }
+            }
             let normCached = PermissionStateResponse.canonicalMode(from: settings.cachedPermissionPreset)
             permissionPreset = normCached
             confirmedPermissionPreset = normCached
@@ -775,6 +797,9 @@ public struct SettingsSheet: View {
         }
         .sheet(isPresented: $showLicensesSheet) {
             OpenSourceLicensesSheet()
+        }
+        .sheet(isPresented: $showTipJarSheet) {
+            TipJarSheet()
         }
     }
 

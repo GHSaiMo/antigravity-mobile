@@ -45,8 +45,10 @@ struct MultigravityApp: App {
                     ConnectionManager.shared.ensureStarted()
                     ConnectionManager.shared.setAppForeground(true)
                     ActivityManager.shared.startRemoteTokenObservers()
+                    TipJarManager.shared.startObservingTransactions()
                     AppReviewManager.shared.recordActiveDayIfEligible()
                     Task { await AIAssistManager.shared.fetchStatus() }
+                    Task { await TipJarManager.shared.loadProductsIfNeeded() }
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
