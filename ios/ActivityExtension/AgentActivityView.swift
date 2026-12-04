@@ -371,12 +371,13 @@ private struct AgentActivityPresentationView: View {
 private struct AgentSmallActivityView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
     private var shouldHideSummary: Bool {
         currentLiveActivitySummaryVisibility().hidesLockScreenDetails
     }
 
-    private var isDark: Bool { colorScheme == .dark }
+    private var isDark: Bool { colorScheme == .dark || isLuminanceReduced }
 
     private var primaryColor: Color {
         isDark ? Color(red: 0.98, green: 0.98, blue: 0.99) : Color(red: 0.08, green: 0.09, blue: 0.12)
@@ -513,7 +514,8 @@ private struct AgentSmallActivityView: View {
                     let iconInfo = dynamicActionIcon(
                         for: detailText,
                         hasPendingAction: context.state.hasPendingAction,
-                        hasRunningTasks: context.state.runningTaskCount > 0
+                        hasRunningTasks: context.state.runningTaskCount > 0,
+                        isDark: isDark
                     )
                     Image(systemName: iconInfo.name)
                         .font(.system(size: 12.5, weight: .semibold))
@@ -552,6 +554,11 @@ struct AgentLockScreenView: View {
     /// Resolves Lock Screen appearance deterministically from SwiftUI's environment (never
     /// `UITraitCollection.current`, which stays frozen at the extension process launch trait
     /// across `chronod`'s dual Light/Dark archive passes) plus the user's in-app theme override.
+    /// Both the card surface and every foreground token MUST derive from this single `isDark`
+    /// source of truth: passing an Asset Catalog color (`Color("LiveActivityBackground")`) to
+    /// `.activityBackgroundTint` hits Apple FB15148099 where the platter tint falls back to its
+    /// Light (`Any`) white variant while the view body renders in `.dark`, causing white-on-white
+    /// unreadable text.
     private var isDark: Bool {
         switch appearancePreference {
         case .dark:
@@ -559,34 +566,20 @@ struct AgentLockScreenView: View {
         case .light:
             return isLuminanceReduced
         case .system:
-            return colorScheme == .dark
+            return colorScheme == .dark || isLuminanceReduced
         }
     }
 
     private var backgroundTintColor: Color {
-        switch appearancePreference {
-        case .system:
-            return Color("LiveActivityBackground")
-        case .dark:
-            return Color(red: 0.110, green: 0.110, blue: 0.118)
-        case .light:
-            return isLuminanceReduced
-                ? Color(red: 0.110, green: 0.110, blue: 0.118)
-                : Color.white
-        }
+        isDark
+            ? Color(red: 0.110, green: 0.110, blue: 0.118)
+            : Color.white
     }
 
     private var systemActionColor: Color {
-        switch appearancePreference {
-        case .system:
-            return Color("LiveActivitySystemAction")
-        case .dark:
-            return Color.white
-        case .light:
-            return isLuminanceReduced
-                ? Color.white
-                : Color(red: 0.10, green: 0.10, blue: 0.12)
-        }
+        isDark
+            ? Color.white
+            : Color(red: 0.10, green: 0.10, blue: 0.12)
     }
     
     // MARK: - Semantic Colors (Adaptive for Light and Dark)
@@ -616,7 +609,7 @@ struct AgentLockScreenView: View {
     private var secondaryTextColor: Color {
         isDark
             ? Color(red: 0.62, green: 0.65, blue: 0.70)
-            : Color(red: 0.42, green: 0.45, blue: 0.50)
+            : Color(red: 0.38, green: 0.41, blue: 0.46)
     }
     
     var body: some View {
@@ -656,7 +649,7 @@ struct AgentLockScreenView: View {
                     compositeRunningTasksBlock
                 } else {
                     HStack(alignment: .top, spacing: 6) {
-                        let iconInfo = dynamicActionIcon(for: context.state.latestAction, hasPendingAction: context.state.hasPendingAction, hasRunningTasks: false)
+                        let iconInfo = dynamicActionIcon(for: context.state.latestAction, hasPendingAction: context.state.hasPendingAction, hasRunningTasks: false, isDark: isDark)
                         Image(systemName: iconInfo.name)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(iconInfo.color)
@@ -772,6 +765,9 @@ struct AgentLockScreenView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(backgroundTintColor)
+        .environment(\.colorScheme, isDark ? .dark : .light)
         .activityBackgroundTint(backgroundTintColor)
         .activitySystemActionForegroundColor(systemActionColor)
     }
@@ -976,38 +972,38 @@ private func hiddenLiveActivitySummaryIcon(
     isDark: Bool
 ) -> (name: String, color: Color) {
     if state.hasPendingAction {
-        return ("exclamationmark.circle.fill", .orange)
+        return ("exclamationmark.circle.fill", isDark ? .orange : Color(red: 0.85, green: 0.35, blue: 0.0))
     }
     if state.runningTaskCount > 0 {
         return ("terminal.fill", isDark ? Color(red: 0.20, green: 0.78, blue: 1.0) : Color(red: 0.0, green: 0.44, blue: 0.75))
     }
     if state.status == "COMPLETED" {
-        return ("checkmark.circle.fill", Color(red: 0.25, green: 0.85, blue: 0.45))
+        return ("checkmark.circle.fill", isDark ? Color(red: 0.25, green: 0.85, blue: 0.45) : Color(red: 0.08, green: 0.55, blue: 0.25))
     }
     if state.status == "FAILED" || state.status == "CANCELLED" {
-        return ("info.circle.fill", isDark ? Color.white.opacity(0.68) : Color(red: 0.42, green: 0.45, blue: 0.50))
+        return ("info.circle.fill", isDark ? Color.white.opacity(0.68) : Color(red: 0.38, green: 0.41, blue: 0.46))
     }
     return ("sparkles", isDark ? Color(red: 0.52, green: 0.68, blue: 1.0) : Color(red: 0.14, green: 0.35, blue: 0.88))
 }
 
-private func dynamicActionIcon(for text: String, hasPendingAction: Bool, hasRunningTasks: Bool = false) -> (name: String, color: Color) {
+private func dynamicActionIcon(for text: String, hasPendingAction: Bool, hasRunningTasks: Bool = false, isDark: Bool = true) -> (name: String, color: Color) {
     if hasPendingAction {
-        return ("exclamationmark.circle.fill", .orange)
+        return ("exclamationmark.circle.fill", isDark ? .orange : Color(red: 0.85, green: 0.35, blue: 0.0))
     }
     if hasRunningTasks {
-        return ("bolt.fill", Color(red: 0.20, green: 0.78, blue: 1.0))
+        return ("bolt.fill", isDark ? Color(red: 0.20, green: 0.78, blue: 1.0) : Color(red: 0.0, green: 0.44, blue: 0.75))
     }
     let lower = text.lowercased()
     if lower.contains("error") || lower.contains("fail") || lower.contains("hata") || lower.contains("başarısız") || text.contains("失败") || text.contains("错误") || text.contains("失敗") || text.contains("錯誤") || text.contains("エラー") {
-        return ("xmark.circle.fill", Color.red)
+        return ("xmark.circle.fill", isDark ? Color.red : Color(red: 0.82, green: 0.14, blue: 0.14))
     }
     if lower.contains("success") || lower.contains("finish") || lower.contains("tamamland") || lower.contains("başarılı") || lower.contains("düzeltildi") || text.contains("完成") || text.contains("修复") || text.contains("修復") || text.contains("成功") || text.contains("完了") || text.contains("修正") {
-        return ("checkmark.circle.fill", Color(red: 0.25, green: 0.85, blue: 0.45))
+        return ("checkmark.circle.fill", isDark ? Color(red: 0.25, green: 0.85, blue: 0.45) : Color(red: 0.08, green: 0.55, blue: 0.25))
     }
     if lower.contains("build") || lower.contains("compile") || lower.contains("git") || lower.contains("derle") || lower.contains("komut") || lower.contains("terminal") || text.contains("编译") || text.contains("編譯") || text.contains("终端") || text.contains("終端") || text.contains("命令") || text.contains("指令") || text.contains("ビルド") || text.contains("コマンド") {
-        return ("terminal.fill", Color(red: 0.35, green: 0.75, blue: 1.0))
+        return ("terminal.fill", isDark ? Color(red: 0.35, green: 0.75, blue: 1.0) : Color(red: 0.0, green: 0.44, blue: 0.75))
     }
-    return ("sparkles", Color(red: 0.42, green: 0.68, blue: 1.0))
+    return ("sparkles", isDark ? Color(red: 0.42, green: 0.68, blue: 1.0) : Color(red: 0.14, green: 0.35, blue: 0.88))
 }
 
 private func autoCloseInlineMarkdown(_ text: String) -> String {
@@ -1071,10 +1067,9 @@ private func renderMarkdownText(_ rawText: String, defaultColor: Color, isDark: 
             } else if intent.contains(.emphasized) {
                 attr[runRange].font = .system(size: 13.5).italic()
             }
-        } else {
-            if attr[runRange].foregroundColor == nil {
-                attr[runRange].foregroundColor = defaultColor
-            }
+        }
+        if attr[runRange].foregroundColor == nil {
+            attr[runRange].foregroundColor = defaultColor
         }
     }
     return attr
