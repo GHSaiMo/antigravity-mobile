@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1217,7 +1218,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		st := cliSup.Status()
 		cliStatus = &st
 	}
+	externalCLIConflictPIDs := insp.ExternalCLIMissingCSRFPIDs()
 	upstreamDesc := formatUpstreamBannerDesc(hubCfg.Headless, insp.Current(), insp.LastFailureReason(), cliStatus)
+	cliConflictNotice := formatCLIConflictBanner(hubCfg.Headless, insp.Current(), insp.LastFailureReason(), cliStatus, externalCLIConflictPIDs)
 
 	lanDisplay := netAddrs.LANIPv4
 	if lanDisplay == "" && qrHost != "127.0.0.1" && !strings.Contains(qrHost, ":") {
@@ -1488,6 +1491,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		))
 	}
 	fmt.Println("  --------------------------------------------------")
+	if cliConflictNotice != "" {
+		fmt.Print(cliConflictNotice)
+	}
 
 	shouldPrintQR := false
 	if qrExplicitlySet {
@@ -2115,6 +2121,52 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	return restartBinaryPath
 }
 
+func formatPIDList(pids []int) string {
+	if len(pids) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(pids))
+	for _, pid := range pids {
+		if pid > 0 {
+			parts = append(parts, strconv.Itoa(pid))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func mergeExternalConflictPIDs(cur *inspector.InstanceInfo, cliStatus *inspector.CLISupervisorStatus, extra []int) []int {
+	seen := make(map[int]struct{})
+	excludePID := 0
+	if cur != nil && cur.IsHealthy && cur.PID > 0 {
+		excludePID = cur.PID
+	}
+	managedPID := 0
+	if cliStatus != nil && cliStatus.PID > 0 {
+		managedPID = cliStatus.PID
+	}
+	addAll := func(in []int) {
+		for _, pid := range in {
+			if pid <= 0 || pid == excludePID || pid == managedPID {
+				continue
+			}
+			seen[pid] = struct{}{}
+		}
+	}
+	if cliStatus != nil {
+		addAll(cliStatus.ExternalConflictPIDs)
+	}
+	addAll(extra)
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]int, 0, len(seen))
+	for pid := range seen {
+		out = append(out, pid)
+	}
+	sort.Ints(out)
+	return out
+}
+
 func formatUpstreamBannerDesc(headless bool, cur *inspector.InstanceInfo, reason string, cliStatus *inspector.CLISupervisorStatus) string {
 	if headless {
 		return i18n.T5(
@@ -2127,6 +2179,16 @@ func formatUpstreamBannerDesc(headless bool, cur *inspector.InstanceInfo, reason
 	}
 	if cur != nil && cur.IsHealthy {
 		if cliStatus != nil && cliStatus.PID > 0 && cur.PID == cliStatus.PID {
+			if conflictPIDs := mergeExternalConflictPIDs(cur, cliStatus, nil); len(conflictPIDs) > 0 {
+				return i18n.Sprintf5(
+					"已连接 (PID %d, 端口 %d, 托管 CLI | ⚠️ 外部存在无 Token agy PID %s，双进程可能分脑)",
+					"已連線 (PID %d, 連接埠 %d, 託管 CLI | ⚠️ 外部存在無 Token agy PID %s，雙行程可能分腦)",
+					"Connected (PID %d, Port %d, Managed CLI | ⚠️ external agy PID %s missing --csrf_token; split-brain risk)",
+					"接続済み (PID %d, ポート %d, 管理 CLI | ⚠️ 外部に Token なし agy PID %s が存在・二重起動の競合リスク)",
+					"Bağlandı (PID %d, Port %d, Yönetilen CLI | ⚠️ harici --csrf_token'siz agy PID %s var; çift süreç riski)",
+					cur.PID, cur.Port, formatPIDList(conflictPIDs),
+				)
+			}
 			return i18n.Sprintf5(
 				"已连接 (PID %d, 端口 %d, 托管 CLI)",
 				"已連線 (PID %d, 連接埠 %d, 託管 CLI)",
@@ -2156,6 +2218,16 @@ func formatUpstreamBannerDesc(headless bool, cur *inspector.InstanceInfo, reason
 				"agy CLI bulunamadı (agy'yi kurun veya .env içinde MGY_CLI_BINARY ayarlayın)",
 			)
 		case inspector.CLISupervisorStarting, inspector.CLISupervisorRunning:
+			if conflictPIDs := mergeExternalConflictPIDs(cur, cliStatus, nil); len(conflictPIDs) > 0 {
+				return i18n.Sprintf5(
+					"托管 Antigravity CLI (agy) 启动连接中... (⚠️ 检测到外部无 Token agy PID %s，双进程可能分脑)",
+					"託管 Antigravity CLI (agy) 啟動連線中... (⚠️ 偵測到外部無 Token agy PID %s，雙行程可能分腦)",
+					"Managed Antigravity CLI (agy) starting... (⚠️ external agy PID %s missing --csrf_token; split-brain risk)",
+					"管理 Antigravity CLI (agy) を起動中... (⚠️ 外部に Token なし agy PID %s を検出・二重起動リスク)",
+					"Yönetilen Antigravity CLI (agy) başlatılıyor... (⚠️ harici --csrf_token'siz agy PID %s algılandı; çift süreç riski)",
+					formatPIDList(conflictPIDs),
+				)
+			}
 			return i18n.T5(
 				"托管 Antigravity CLI (agy) 启动连接中...",
 				"託管 Antigravity CLI (agy) 啟動連線中...",
@@ -2168,11 +2240,11 @@ func formatUpstreamBannerDesc(headless bool, cur *inspector.InstanceInfo, reason
 	switch reason {
 	case inspector.ReasonCLIMissingCSRF:
 		return i18n.T5(
-			"检测到 agy 未生成 daemon 文件且缺少 --csrf_token（建议运行 mgy -cli 或在 .env 配置 MGY_AUTO_START_CLI=1）",
-			"偵測到 agy 未產生 daemon 檔案且缺少 --csrf_token（建議執行 mgy -cli 或在 .env 設定 MGY_AUTO_START_CLI=1）",
-			"agy running without daemon files or --csrf_token (use `mgy -cli` or set MGY_AUTO_START_CLI=1 in .env)",
-			"agy が daemon ファイルや --csrf_token なしで実行中です（`mgy -cli` または .env の MGY_AUTO_START_CLI=1 を推奨）",
-			"agy daemon dosyaları veya --csrf_token olmadan çalışıyor (`mgy -cli` kullanın veya .env içinde MGY_AUTO_START_CLI=1 ayarlayın)",
+			"检测到外部 agy 未生成 daemon 文件且缺少 --csrf_token（请二选一避免双开：先停旧 agy 再用 mgy -cli / MGY_AUTO_START_CLI=1，或外部带随机 --csrf_token 启动）",
+			"偵測到外部 agy 未產生 daemon 檔案且缺少 --csrf_token（請二選一避免雙開：先停舊 agy 再用 mgy -cli / MGY_AUTO_START_CLI=1，或外部帶隨機 --csrf_token 啟動）",
+			"External agy running without daemon files or --csrf_token (pick one: stop old agy before `mgy -cli` / MGY_AUTO_START_CLI=1, or start external agy with a random --csrf_token)",
+			"外部 agy が daemon ファイルや --csrf_token なしで実行中です（旧 agy を停止後に `mgy -cli` / MGY_AUTO_START_CLI=1、または外部 agy をランダム --csrf_token 付きで起動）",
+			"Harici agy daemon dosyaları veya --csrf_token olmadan çalışıyor (eski agy'yi durdurup `mgy -cli` / MGY_AUTO_START_CLI=1 kullanın veya rastgele --csrf_token ile başlatın)",
 		)
 	case inspector.ReasonLSAccessDenied:
 		return i18n.T5(
@@ -2190,6 +2262,96 @@ func formatUpstreamBannerDesc(headless bool, cur *inspector.InstanceInfo, reason
 		"Antigravity の起動を待機中...",
 		"Antigravity bekleniyor...",
 	)
+}
+
+func formatCLIConflictBanner(headless bool, cur *inspector.InstanceInfo, reason string, cliStatus *inspector.CLISupervisorStatus, externalConflictPIDs []int) string {
+	if headless {
+		return ""
+	}
+	conflictPIDs := mergeExternalConflictPIDs(cur, cliStatus, externalConflictPIDs)
+	isManagedActive := cliStatus != nil && (cliStatus.State == inspector.CLISupervisorRunning || cliStatus.State == inspector.CLISupervisorStarting)
+
+	if isManagedActive && len(conflictPIDs) > 0 {
+		extStr := formatPIDList(conflictPIDs)
+		managedPIDStr := strconv.Itoa(cliStatus.PID)
+		if cliStatus.PID <= 0 {
+			managedPIDStr = "starting"
+		}
+		return i18n.Sprintf5(
+			"  ⚠️  [双进程分脑警告] 检测到外部无 --csrf_token 的 agy (PID %s) 与 mgy 托管 agy (PID %s) 同时运行！\n"+
+				"      两个进程共用 ~/.gemini/antigravity-cli/ 但内存状态隔离，可能导致手机端与官方 Remote Control 网页端会话不同步，并额外占用内存。\n"+
+				"      请按需二选一（详见 docs/agy_cli_guide.md）：\n"+
+				"        • 方案 A（mgy 唯一托管，最省事）：停掉外部旧 agy 服务（如 systemctl --user disable --now <service> 或 agy remote-control stop），仅保留 mgy 托管进程\n"+
+				"        • 方案 B（外部独立托管，升级/重启 mgy 不断连）：由 systemd 等外部服务传入随机 --csrf_token 运行唯一 agy，并在 ~/.multigravity/.env 设为 MGY_PREFER_TARGET=cli 与 MGY_AUTO_START_CLI=0\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [雙行程分腦警告] 偵測到外部無 --csrf_token 的 agy (PID %s) 與 mgy 託管 agy (PID %s) 同時執行！\n"+
+				"      兩個行程共用 ~/.gemini/antigravity-cli/ 但記憶體狀態隔離，可能導致手機端與官方 Remote Control 網頁端對話不同步，並額外佔用記憶體。\n"+
+				"      請按需二選一（詳見 docs/agy_cli_guide_zh_hant.md）：\n"+
+				"        • 方案 A（mgy 唯一託管，最省事）：停掉外部舊 agy 服務（如 systemctl --user disable --now <service> 或 agy remote-control stop），僅保留 mgy 託管行程\n"+
+				"        • 方案 B（外部獨立託管，升級/重啟 mgy 不斷線）：由 systemd 等外部服務傳入隨機 --csrf_token 執行唯一 agy，並在 ~/.multigravity/.env 設為 MGY_PREFER_TARGET=cli 與 MGY_AUTO_START_CLI=0\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Split-Brain Warning] External agy without --csrf_token (PID %s) and mgy-managed agy (PID %s) are both running!\n"+
+				"      Both processes share ~/.gemini/antigravity-cli/ on disk with separate in-memory state, causing mobile vs. official Remote Control web desync and extra RAM usage.\n"+
+				"      Choose one ownership model (see docs/agy_cli_guide_en.md):\n"+
+				"        • Option A (mgy-managed, simplest): stop the old external agy service (e.g. systemctl --user disable --now <service> or agy remote-control stop) and keep only mgy's managed process\n"+
+				"        • Option B (externally managed, survives mgy upgrades/restarts): run a single agy with a random --csrf_token via systemd/service, and set MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0 in ~/.multigravity/.env\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [二重起動・状態競合の警告] --csrf_token なしの外部 agy (PID %s) と mgy 管理の agy (PID %s) が同時に稼働しています！\n"+
+				"      2 つのプロセスが ~/.gemini/antigravity-cli/ を共有しつつメモリ状態が分離するため、モバイルと公式 Remote Control Web 間で同期ズレや余分なメモリ消費が発生します。\n"+
+				"      運用方式をどちらか 1 つに統一してください（詳細: docs/agy_cli_guide_ja.md）：\n"+
+				"        • 方式 A（mgy 単独管理・最も手軽）: 外部の旧 agy サービスを停止（例: systemctl --user disable --now <service> / agy remote-control stop）し、mgy 管理プロセスのみを残す\n"+
+				"        • 方式 B（外部サービス単独管理・mgy 更新/再起動でも切断されない）: systemd 等からランダムな --csrf_token 付きで単一の agy を起動し、~/.multigravity/.env に MGY_PREFER_TARGET=cli と MGY_AUTO_START_CLI=0 を設定\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Çift Süreç Ayrışma Uyarısı] --csrf_token içermeyen harici agy (PID %s) ile mgy yönetimli agy (PID %s) aynı anda çalışıyor!\n"+
+				"      İki süreç diskte ~/.gemini/antigravity-cli/ dizinini paylaşıp bellekte ayrı durum tutar; mobil ve resmi Remote Control web arasında senkronizasyon bozulabilir ve ek RAM tüketilir.\n"+
+				"      Lütfen tek bir yönetim stratejisi seçin (bkz. docs/agy_cli_guide_tr.md):\n"+
+				"        • Seçenek A (yalnızca mgy yönetimi, en kolay): eski harici agy servisini durdurun (örn. systemctl --user disable --now <service> veya agy remote-control stop) ve sadece mgy yönetimli süreci bırakın\n"+
+				"        • Seçenek B (harici servis yönetimi, mgy güncelleme/yeniden başlatmada oturum kesilmez): systemd vb. ile rastgele --csrf_token vererek tek bir agy çalıştırın ve ~/.multigravity/.env içine MGY_PREFER_TARGET=cli ile MGY_AUTO_START_CLI=0 yazın\n"+
+				"  --------------------------------------------------\n",
+			extStr, managedPIDStr,
+		)
+	}
+
+	if reason == inspector.ReasonCLIMissingCSRF {
+		pidTag := ""
+		if len(conflictPIDs) > 0 {
+			pidTag = " (PID " + formatPIDList(conflictPIDs) + ")"
+		}
+		return i18n.Sprintf5(
+			"  ⚠️  [Antigravity CLI 防双进程分脑引导] 检测到外部 agy%s 未传入 --csrf_token，mgy 无法直接复用。\n"+
+				"      注意：若未停掉旧进程就直接开启 MGY_AUTO_START_CLI=1，mgy 会再拉起第 2 个 agy，导致手机端与官方网页端会话不同步。\n"+
+				"      请按需二选一（详见 docs/agy_cli_guide.md）：\n"+
+				"        • 方案 A（mgy 唯一托管，最省事）：先停掉外部旧 agy 服务，再配置 MGY_AUTO_START_CLI=1（或运行 mgy -cli）\n"+
+				"        • 方案 B（外部独立托管，重启/升级 mgy 不断连）：由 systemd 等传入随机 --csrf_token 启动唯一 agy，并配置 MGY_PREFER_TARGET=cli 与 MGY_AUTO_START_CLI=0\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Antigravity CLI 防雙行程分腦引導] 偵測到外部 agy%s 未傳入 --csrf_token，mgy 無法直接複用。\n"+
+				"      注意：若未停掉舊行程就直接開啟 MGY_AUTO_START_CLI=1，mgy 會再拉起第 2 個 agy，導致手機端與官方網頁端對話不同步。\n"+
+				"      請按需二選一（詳見 docs/agy_cli_guide_zh_hant.md）：\n"+
+				"        • 方案 A（mgy 唯一託管，最省事）：先停掉外部舊 agy 服務，再設定 MGY_AUTO_START_CLI=1（或執行 mgy -cli）\n"+
+				"        • 方案 B（外部獨立託管，重啟/升級 mgy 不斷線）：由 systemd 等傳入隨機 --csrf_token 啟動唯一 agy，並設定 MGY_PREFER_TARGET=cli 與 MGY_AUTO_START_CLI=0\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Antigravity CLI Split-Brain Prevention] External agy%s is running without --csrf_token, so mgy cannot reuse it.\n"+
+				"      Note: enabling MGY_AUTO_START_CLI=1 without stopping the old process will launch a 2nd agy and desync mobile vs. official web sessions.\n"+
+				"      Choose one ownership model (see docs/agy_cli_guide_en.md):\n"+
+				"        • Option A (mgy-managed, simplest): stop the old external agy service first, then enable MGY_AUTO_START_CLI=1 (or run `mgy -cli`)\n"+
+				"        • Option B (externally managed, survives mgy upgrades/restarts): start a single external agy with a random --csrf_token (e.g. systemd) and set MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Antigravity CLI 二重起動防止ガイド] 外部 agy%s が --csrf_token なしで稼働しており、mgy から直接再利用できません。\n"+
+				"      注意: 旧プロセスを止めずに MGY_AUTO_START_CLI=1 を有効にすると 2 つ目の agy が起動し、モバイルと公式 Web 間で同期ズレが発生します。\n"+
+				"      運用方式をどちらか 1 つ選択してください（詳細: docs/agy_cli_guide_ja.md）：\n"+
+				"        • 方式 A（mgy 単独管理・最も手軽）: まず外部の旧 agy サービスを停止してから MGY_AUTO_START_CLI=1（または `mgy -cli`）を使用\n"+
+				"        • 方式 B（外部サービス単独管理・mgy 更新/再起動でも切断されない）: systemd 等でランダムな --csrf_token 付き単一 agy を起動し、MGY_PREFER_TARGET=cli と MGY_AUTO_START_CLI=0 を設定\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Antigravity CLI Çift Süreç Önleme Rehberi] Harici agy%s --csrf_token olmadan çalışıyor; mgy bunu doğrudan yeniden kullanamaz.\n"+
+				"      Dikkat: eski süreci durdurmadan MGY_AUTO_START_CLI=1 açarsanız 2. bir agy başlatılır ve mobil ile resmi web oturumları senkronize olmaz.\n"+
+				"      Lütfen bir yönetim modeli seçin (bkz. docs/agy_cli_guide_tr.md):\n"+
+				"        • Seçenek A (yalnızca mgy yönetimi, en kolay): önce eski harici agy servisini durdurun, ardından MGY_AUTO_START_CLI=1 ayarlayın (veya `mgy -cli` çalıştırın)\n"+
+				"        • Seçenek B (harici servis yönetimi, mgy güncelleme/yeniden başlatmada kesinti olmaz): systemd vb. ile rastgele --csrf_token vererek tek bir agy çalıştırın ve MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0 ayarlayın\n"+
+				"  --------------------------------------------------\n",
+			pidTag,
+		)
+	}
+	return ""
 }
 
 func runVersionCmd() {

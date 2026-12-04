@@ -29,10 +29,11 @@ const (
 
 // CLISupervisorStatus is a snapshot of the managed CLI supervisor suitable for banners/diagnostics.
 type CLISupervisorStatus struct {
-	State      CLISupervisorState
-	PID        int
-	BinaryPath string
-	LastError  string
+	State                CLISupervisorState
+	PID                  int
+	BinaryPath           string
+	LastError            string
+	ExternalConflictPIDs []int
 }
 
 // CLISupervisorConfig configures a CLISupervisor.
@@ -153,14 +154,15 @@ func (p *osCLIManagedProcess) RecentOutput() string {
 type CLISupervisor struct {
 	cfg CLISupervisorConfig
 
-	mu          sync.Mutex
-	state       CLISupervisorState
-	activePID   int
-	activeToken string
-	binaryPath  string
-	lastErr     string
-	activeProc  cliManagedProcess
-	loggedMiss  bool
+	mu                   sync.Mutex
+	state                CLISupervisorState
+	activePID            int
+	activeToken          string
+	binaryPath           string
+	lastErr              string
+	externalConflictPIDs []int
+	activeProc           cliManagedProcess
+	loggedMiss           bool
 
 	startOnce sync.Once
 	stopOnce  sync.Once
@@ -224,13 +226,31 @@ func (s *CLISupervisor) Status() CLISupervisorStatus {
 		return CLISupervisorStatus{State: CLISupervisorIdle}
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return CLISupervisorStatus{
-		State:      s.state,
-		PID:        s.activePID,
-		BinaryPath: s.binaryPath,
-		LastError:  s.lastErr,
+	st := CLISupervisorStatus{
+		State:                s.state,
+		PID:                  s.activePID,
+		BinaryPath:           s.binaryPath,
+		LastError:            s.lastErr,
+		ExternalConflictPIDs: cloneIntSlice(s.externalConflictPIDs),
 	}
+	s.mu.Unlock()
+
+	if (st.State == CLISupervisorRunning || st.State == CLISupervisorStarting) && s.cfg.Inspector != nil {
+		if rep, ok := s.cfg.Inspector.(ExternalCLIConflictReporter); ok {
+			live := rep.ExternalCLIMissingCSRFPIDs()
+			if st.PID > 0 && len(live) > 0 {
+				filtered := make([]int, 0, len(live))
+				for _, pid := range live {
+					if pid != st.PID {
+						filtered = append(filtered, pid)
+					}
+				}
+				live = filtered
+			}
+			st.ExternalConflictPIDs = live
+		}
+	}
+	return st
 }
 
 // Start begins supervising the managed Antigravity CLI process in the background.
@@ -282,6 +302,7 @@ func (s *CLISupervisor) Stop() {
 		s.state = CLISupervisorStopped
 		s.activePID = 0
 		s.activeToken = ""
+		s.externalConflictPIDs = nil
 		s.activeProc = nil
 		s.mu.Unlock()
 	})
@@ -380,6 +401,21 @@ func (s *CLISupervisor) generateToken() (string, error) {
 	return generateRandomUUIDv4()
 }
 
+func (s *CLISupervisor) detectExternalCLIConflicts(excludePID int) []int {
+	if s.cfg.Inspector == nil {
+		return nil
+	}
+	rep, ok := s.cfg.Inspector.(ExternalCLIConflictReporter)
+	if !ok {
+		return nil
+	}
+	pids := rep.RefreshExternalCLIMissingCSRFPIDs(excludePID)
+	s.mu.Lock()
+	s.externalConflictPIDs = cloneIntSlice(pids)
+	s.mu.Unlock()
+	return pids
+}
+
 func (s *CLISupervisor) runLoop(ctx context.Context) {
 	defer close(s.doneCh)
 
@@ -393,6 +429,7 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 			s.mu.Lock()
 			s.state = CLISupervisorStandby
 			s.lastErr = ""
+			s.externalConflictPIDs = nil
 			s.mu.Unlock()
 
 			if !sleepOrWake(ctx, s.standbyTick, s.wakeupCh) {
@@ -430,11 +467,14 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 			continue
 		}
 
+		conflictPIDs := s.detectExternalCLIConflicts(0)
+
 		s.mu.Lock()
 		s.state = CLISupervisorStarting
 		s.binaryPath = binPath
 		s.lastErr = ""
 		s.loggedMiss = false
+		s.externalConflictPIDs = cloneIntSlice(conflictPIDs)
 		s.mu.Unlock()
 
 		proc, err := s.startProcess(binPath, token)
@@ -460,9 +500,17 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 		s.activePID = pid
 		s.activeToken = token
 		s.activeProc = proc
+		s.externalConflictPIDs = cloneIntSlice(conflictPIDs)
 		s.mu.Unlock()
 
 		slog.Info("[CLI-Supervisor] 🚀 已自动托管启动 Antigravity CLI (agy remote-control serve)", "pid", pid, "binary", filepath.Base(binPath))
+		if len(conflictPIDs) > 0 {
+			slog.Warn(
+				"[CLI-Supervisor] ⚠️  [双进程分脑警告] 检测到外部已存在无 --csrf_token 的 agy remote-control serve，本次自动托管已启动第 2 个 agy 实例；两个进程共用 ~/.gemini/antigravity-cli/ 但内存状态隔离，可能导致移动端与官方 Remote Control 网页端会话不同步并额外占用内存。请按需二选一：方案 A（mgy 唯一托管）停掉外部旧 agy 服务（如 systemctl --user disable --now / agy remote-control stop），仅保留 mgy 托管进程；方案 B（外部独立托管，重启/升级 mgy 不中断任务）由外部服务传入随机 --csrf_token 运行唯一 agy，并在 ~/.multigravity/.env 配置 MGY_PREFER_TARGET=cli 与 MGY_AUTO_START_CLI=0（详见 docs/agy_cli_guide.md）",
+				"external_pids", conflictPIDs,
+				"managed_pid", pid,
+			)
+		}
 
 		// Trigger fast initial probes so Inspector connects within ~1s instead of waiting for backoff.
 		probeCtx, cancelProbe := context.WithCancel(ctx)
@@ -533,6 +581,7 @@ func (s *CLISupervisor) clearActiveProcess(proc cliManagedProcess) {
 		s.activeProc = nil
 		s.activePID = 0
 		s.activeToken = ""
+		s.externalConflictPIDs = nil
 		if s.state == CLISupervisorRunning || s.state == CLISupervisorStarting {
 			s.state = CLISupervisorIdle
 		}

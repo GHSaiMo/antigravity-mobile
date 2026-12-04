@@ -1066,12 +1066,78 @@ func TestFormatUpstreamBannerDesc(t *testing.T) {
 	if got := formatUpstreamBannerDesc(false, managedCur, "", managedSt); !strings.Contains(got, "4321") || !strings.Contains(got, "CLI") {
 		t.Fatalf("managed CLI connected banner = %q, want PID and CLI tag", got)
 	}
+	conflictSt := &inspector.CLISupervisorStatus{
+		State:                inspector.CLISupervisorRunning,
+		PID:                  4321,
+		ExternalConflictPIDs: []int{12345},
+	}
+	if got := formatUpstreamBannerDesc(false, managedCur, "", conflictSt); !strings.Contains(got, "4321") || !strings.Contains(got, "12345") {
+		t.Fatalf("managed CLI conflict banner = %q, want both managed PID 4321 and external PID 12345", got)
+	}
+	startingConflictSt := &inspector.CLISupervisorStatus{
+		State:                inspector.CLISupervisorStarting,
+		ExternalConflictPIDs: []int{12345},
+	}
+	if got := formatUpstreamBannerDesc(false, nil, "", startingConflictSt); !strings.Contains(got, "12345") {
+		t.Fatalf("starting managed CLI conflict banner = %q, want external PID 12345", got)
+	}
 	missSt := &inspector.CLISupervisorStatus{State: inspector.CLISupervisorBinaryMissing}
 	if got := formatUpstreamBannerDesc(false, nil, "", missSt); !strings.Contains(got, "MGY_CLI_BINARY") {
 		t.Fatalf("missing binary banner = %q, want MGY_CLI_BINARY hint", got)
 	}
 	if got := formatUpstreamBannerDesc(false, nil, inspector.ReasonCLIMissingCSRF, nil); !strings.Contains(got, "csrf_token") || !strings.Contains(got, "MGY_AUTO_START_CLI") {
 		t.Fatalf("cli_missing_csrf banner = %q, want csrf_token and MGY_AUTO_START_CLI hint", got)
+	}
+}
+
+func TestFormatCLIConflictBanner(t *testing.T) {
+	managedCur := &inspector.InstanceInfo{PID: 4321, Port: 54321, IsHealthy: true}
+	cleanSt := &inspector.CLISupervisorStatus{State: inspector.CLISupervisorRunning, PID: 4321}
+
+	// 1. Clean single-process managed CLI or headless mode produces no warning noise.
+	if got := formatCLIConflictBanner(false, managedCur, "", cleanSt, nil); got != "" {
+		t.Fatalf("expected empty conflict banner for clean managed CLI, got %q", got)
+	}
+	if got := formatCLIConflictBanner(true, nil, inspector.ReasonCLIMissingCSRF, nil, []int{12345}); got != "" {
+		t.Fatalf("expected empty conflict banner for headless mode, got %q", got)
+	}
+
+	// 2 & 3. Verify all 5 supported languages render dual-process & prevention notices cleanly.
+	prevLang := i18n.GetLang()
+	defer i18n.SetLang(prevLang)
+
+	conflictSt := &inspector.CLISupervisorStatus{
+		State:                inspector.CLISupervisorRunning,
+		PID:                  4321,
+		ExternalConflictPIDs: []int{12345},
+	}
+	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "tr"} {
+		i18n.SetLang(lang)
+
+		desc := formatUpstreamBannerDesc(false, managedCur, "", conflictSt)
+		if !strings.Contains(desc, "4321") || !strings.Contains(desc, "12345") || strings.Contains(desc, "%!") {
+			t.Fatalf("[%s] conflict upstream banner invalid: %q", lang, desc)
+		}
+
+		dualNotice := formatCLIConflictBanner(false, managedCur, "", conflictSt, []int{12345})
+		for _, want := range []string{"12345", "4321", "MGY_PREFER_TARGET=cli", "MGY_AUTO_START_CLI=0", "agy_cli_guide"} {
+			if !strings.Contains(dualNotice, want) {
+				t.Fatalf("[%s] dual-process conflict banner missing %q:\n%s", lang, want, dualNotice)
+			}
+		}
+		if strings.Contains(dualNotice, "%!") {
+			t.Fatalf("[%s] dual-process conflict banner has fmt formatting artifact:\n%s", lang, dualNotice)
+		}
+
+		preventNotice := formatCLIConflictBanner(false, nil, inspector.ReasonCLIMissingCSRF, nil, []int{24680})
+		for _, want := range []string{"24680", "MGY_AUTO_START_CLI=1", "MGY_AUTO_START_CLI=0", "MGY_PREFER_TARGET=cli", "agy_cli_guide"} {
+			if !strings.Contains(preventNotice, want) {
+				t.Fatalf("[%s] split-brain prevention banner missing %q:\n%s", lang, want, preventNotice)
+			}
+		}
+		if strings.Contains(preventNotice, "%!") {
+			t.Fatalf("[%s] split-brain prevention banner has fmt formatting artifact:\n%s", lang, preventNotice)
+		}
 	}
 }
 

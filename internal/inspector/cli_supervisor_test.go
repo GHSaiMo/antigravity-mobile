@@ -271,6 +271,9 @@ func TestCLISupervisorPreferCLIOverridesDesktopApp(t *testing.T) {
 
 	insp := NewInspector(5 * time.Second)
 	insp.forceScanCooldown = 0
+	insp.findCandidatesFn = func(context.Context) processScanResult {
+		return processScanResult{}
+	}
 	insp.lookupCmdlinesFn = func(pids []int) map[int]string {
 		out := map[int]string{}
 		for _, pid := range pids {
@@ -539,6 +542,170 @@ func TestCLISupervisorDoesNotDuplicateHealthyExternalCLI(t *testing.T) {
 	}
 	if st := sup.Status(); st.State != CLISupervisorStandby {
 		t.Fatalf("Status().State = %q, want %q", st.State, CLISupervisorStandby)
+	}
+}
+
+func TestCLISupervisorReportsExternalConflictAndAutoClearsWhenStopped(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("MGY_PREFER_TARGET", "cli")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+	t.Setenv("MGY_UPSTREAM_CSRF_TOKEN", "")
+	t.Setenv("MULTIGRAVITY_UPSTREAM_CSRF_TOKEN", "")
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+
+	oldOverride := daemonDirOverride
+	daemonDirOverride = filepath.Join(tmpHome, "empty-daemon")
+	defer func() { daemonDirOverride = oldOverride }()
+
+	var externalAlive atomic.Bool
+	externalAlive.Store(true)
+
+	var managedTok atomic.Value
+	managedTok.Store("")
+
+	insp := NewInspector(5 * time.Second)
+	insp.forceScanCooldown = 0
+	insp.findCandidatesFn = func(context.Context) processScanResult {
+		if externalAlive.Load() {
+			return processScanResult{
+				Candidates: []processCandidate{
+					{PID: 7901, CSRFToken: "", Priority: 3, IsCLI: true},
+				},
+			}
+		}
+		return processScanResult{}
+	}
+	insp.findPortsFn = func(_ context.Context, pid int) ([]int, error) {
+		switch pid {
+		case 7901:
+			return []int{57901}, nil
+		case 7902:
+			return []int{57902}, nil
+		}
+		return nil, nil
+	}
+	insp.verifyPortFn = func(port int, token string) bool {
+		mt, _ := managedTok.Load().(string)
+		return port == 57902 && mt != "" && token == mt
+	}
+
+	// 1. Initial scan detects the external tokenless agy process and records its PID.
+	if info := insp.Scan(); info != nil {
+		t.Fatalf("expected nil on initial scan with tokenless external agy, got %+v", info)
+	}
+	if reason := insp.LastFailureReason(); reason != ReasonCLIMissingCSRF {
+		t.Fatalf("LastFailureReason() = %q, want %q", reason, ReasonCLIMissingCSRF)
+	}
+	if got := insp.ExternalCLIMissingCSRFPIDs(); len(got) != 1 || got[0] != 7901 {
+		t.Fatalf("ExternalCLIMissingCSRFPIDs() = %v, want [7901]", got)
+	}
+
+	// 2. Starting CLISupervisor connects to managed PID 7902 while preserving the split-brain conflict PID 7901.
+	sup := NewCLISupervisor(CLISupervisorConfig{
+		PreferCLI: true,
+		Inspector: insp,
+	})
+	sup.probeDelays = []time.Duration{20 * time.Millisecond, 50 * time.Millisecond, 100 * time.Millisecond}
+	sup.resolveBinaryFn = func(string) (string, error) { return "/mock/bin/agy", nil }
+	sup.startProcessFn = func(_ string, tok string) (cliManagedProcess, error) {
+		managedTok.Store(tok)
+		return newFakeManagedProc(7902, ""), nil
+	}
+
+	insp.SetManagedCandidateProvider(sup.ManagedCandidate)
+	sup.Start(context.Background())
+	defer sup.Stop()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cur := insp.Current(); cur != nil && cur.IsHealthy && cur.PID == 7902 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	cur := insp.Current()
+	if cur == nil || !cur.IsHealthy || cur.PID != 7902 {
+		t.Fatalf("expected managed CLI PID 7902 connected, got %+v", cur)
+	}
+
+	st := sup.Status()
+	if len(st.ExternalConflictPIDs) != 1 || st.ExternalConflictPIDs[0] != 7901 {
+		t.Fatalf("sup.Status().ExternalConflictPIDs = %v, want [7901]", st.ExternalConflictPIDs)
+	}
+
+	// 3. Once the external tokenless agy exits, periodic healthy-path recheck clears the conflict automatically.
+	externalAlive.Store(false)
+	insp.mu.Lock()
+	insp.lastExternalCLIRefreshAt = time.Now().Add(-35 * time.Second)
+	insp.mu.Unlock()
+
+	if again := insp.Scan(); again == nil || again.PID != 7902 {
+		t.Fatalf("expected Scan() to stay connected on PID 7902, got %+v", again)
+	}
+	if got := insp.ExternalCLIMissingCSRFPIDs(); len(got) != 0 {
+		t.Fatalf("expected ExternalCLIMissingCSRFPIDs() cleared after external exit, got %v", got)
+	}
+	if st2 := sup.Status(); len(st2.ExternalConflictPIDs) != 0 {
+		t.Fatalf("expected sup.Status().ExternalConflictPIDs cleared, got %v", st2.ExternalConflictPIDs)
+	}
+}
+
+func TestInspectorExternalConflictExcludesDaemonAndAccessDenied(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+	t.Setenv("MGY_UPSTREAM_CSRF_TOKEN", "")
+	t.Setenv("MULTIGRAVITY_UPSTREAM_CSRF_TOKEN", "")
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+
+	cliDaemonDir := filepath.Join(tmpHome, ".gemini", "antigravity-cli", "daemon")
+	if err := os.MkdirAll(cliDaemonDir, 0700); err != nil {
+		t.Fatalf("mkdir cli daemon: %v", err)
+	}
+	raw, _ := json.Marshal(daemonDiscoveryInfo{
+		PID:       9101,
+		HTTPSPort: 59101,
+		CSRFToken: "daemon-backed-token",
+	})
+	if err := os.WriteFile(filepath.Join(cliDaemonDir, "ls_59101.json"), raw, 0600); err != nil {
+		t.Fatalf("write daemon file: %v", err)
+	}
+
+	oldOverride := daemonDirOverride
+	daemonDirOverride = cliDaemonDir
+	defer func() { daemonDirOverride = oldOverride }()
+
+	insp := NewInspector(5 * time.Second)
+	insp.lookupCmdlinesFn = func(pids []int) map[int]string {
+		return map[int]string{
+			9101: "/usr/local/bin/agy remote-control serve",
+		}
+	}
+	insp.findCandidatesFn = func(context.Context) processScanResult {
+		return processScanResult{
+			AccessDenied: true,
+			Candidates: []processCandidate{
+				{PID: 9101, CSRFToken: "", Priority: 3, IsCLI: true},              // daemon-backed -> excluded
+				{PID: 9102, CSRFToken: "", Priority: 0, IsCLI: true},              // UAC access denied fallback -> excluded
+				{PID: 9103, CSRFToken: "has-token", Priority: 4, IsCLI: true},     // has --csrf_token -> excluded
+				{PID: 9104, CSRFToken: "", Priority: 3, IsCLI: false},             // Desktop LS -> excluded
+				{PID: 9106, CSRFToken: "", Priority: 3, IsCLI: true},              // external tokenless CLI -> included
+				{PID: 9105, CSRFToken: "", Priority: 3, IsCLI: true},              // external tokenless CLI -> included
+				{PID: 9105, CSRFToken: "", Priority: 3, IsCLI: true},              // duplicate -> deduplicated
+			},
+		}
+	}
+
+	got := insp.RefreshExternalCLIMissingCSRFPIDs(0)
+	if len(got) != 2 || got[0] != 9105 || got[1] != 9106 {
+		t.Fatalf("RefreshExternalCLIMissingCSRFPIDs(0) = %v, want [9105 9106]", got)
 	}
 }
 

@@ -69,16 +69,26 @@ type BackoffResetter interface {
 }
 
 var (
-	_ UpstreamDiscoverer    = (*Inspector)(nil)
-	_ ForceScanner          = (*Inspector)(nil)
-	_ BackoffResetter       = (*Inspector)(nil)
-	_ FailureReasonReporter = (*Inspector)(nil)
+	_ UpstreamDiscoverer          = (*Inspector)(nil)
+	_ ForceScanner                = (*Inspector)(nil)
+	_ BackoffResetter             = (*Inspector)(nil)
+	_ FailureReasonReporter       = (*Inspector)(nil)
+	_ ExternalCLIConflictReporter = (*Inspector)(nil)
 )
 
 // FailureReasonReporter is optionally implemented by UpstreamDiscoverer to expose the latest
 // sanitized discovery failure reason (never contains paths, PIDs, or tokens).
 type FailureReasonReporter interface {
 	LastFailureReason() string
+}
+
+// ExternalCLIConflictReporter is optionally implemented by UpstreamDiscoverer to report
+// external Antigravity CLI (`agy` / `antigravity-cli`) processes running without an accessible
+// `--csrf_token` (or daemon discovery file), which would cause a split-brain dual-process conflict
+// if a second managed CLI instance is started alongside them.
+type ExternalCLIConflictReporter interface {
+	ExternalCLIMissingCSRFPIDs() []int
+	RefreshExternalCLIMissingCSRFPIDs(excludePID int) []int
 }
 
 // ManagedCandidate describes a gateway-managed local upstream process (for example an
@@ -141,9 +151,11 @@ type Inspector struct {
 	lastForceScanAt   time.Time     // cooldown timestamp for ForceScan
 	forceScanCooldown time.Duration // minimum gap between forced full-scans (default 1.5s)
 
-	initialScanDone   bool
-	lastFailureReason string
-	lastLoggedReason  string
+	initialScanDone            bool
+	lastFailureReason          string
+	lastLoggedReason           string
+	externalCLIMissingCSRFPIDs []int
+	lastExternalCLIRefreshAt   time.Time
 
 	managedCandidateFn func() *ManagedCandidate
 
@@ -188,6 +200,128 @@ func (i *Inspector) LastFailureReason() string {
 		return ReasonNone
 	}
 	return i.lastFailureReason
+}
+
+func cloneIntSlice(in []int) []int {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]int, len(in))
+	copy(out, in)
+	return out
+}
+
+func intSlicesEqual(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for idx := range a {
+		if a[idx] != b[idx] {
+			return false
+		}
+	}
+	return true
+}
+
+func collectExternalCLIMissingCSRFPIDs(cands []processCandidate, excludePIDs map[int]struct{}) []int {
+	if len(cands) == 0 {
+		return nil
+	}
+	seen := make(map[int]struct{}, len(cands))
+	var out []int
+	for _, cand := range cands {
+		if !cand.IsCLI || cand.CSRFToken != "" || cand.Priority <= 0 || cand.PID <= 0 {
+			continue
+		}
+		if _, excluded := excludePIDs[cand.PID]; excluded {
+			continue
+		}
+		if _, dup := seen[cand.PID]; dup {
+			continue
+		}
+		seen[cand.PID] = struct{}{}
+		out = append(out, cand.PID)
+	}
+	sort.Ints(out)
+	return out
+}
+
+// ExternalCLIMissingCSRFPIDs returns the most recently observed external `agy` / `antigravity-cli`
+// PIDs running without an accessible `--csrf_token` (sorted ascending).
+func (i *Inspector) ExternalCLIMissingCSRFPIDs() []int {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return cloneIntSlice(i.externalCLIMissingCSRFPIDs)
+}
+
+func (i *Inspector) setExternalCLIMissingCSRFPIDs(pids []int) {
+	normalized := cloneIntSlice(pids)
+	sort.Ints(normalized)
+
+	i.mu.Lock()
+	prev := i.externalCLIMissingCSRFPIDs
+	changed := !intSlicesEqual(prev, normalized)
+	i.externalCLIMissingCSRFPIDs = normalized
+	i.lastExternalCLIRefreshAt = time.Now()
+	isHealthyCLI := i.current != nil && i.current.IsHealthy && i.current.IsCLI
+	curPID := 0
+	if i.current != nil {
+		curPID = i.current.PID
+	}
+	i.mu.Unlock()
+
+	if changed && len(prev) > 0 && len(normalized) == 0 && isHealthyCLI {
+		connectedPrevConflict := false
+		for _, pid := range prev {
+			if pid == curPID {
+				connectedPrevConflict = true
+				break
+			}
+		}
+		if !connectedPrevConflict {
+			slog.Info("[Inspector] ✅ 外部无 --csrf_token 的 agy 进程已退出，当前已恢复单进程模式")
+		}
+	}
+}
+
+// RefreshExternalCLIMissingCSRFPIDs performs a lightweight process-table check for external
+// `agy remote-control serve` processes running without `--csrf_token` (or daemon discovery files),
+// excluding excludePID, any currently connected healthy PID, any gateway-managed CLI PID, and any
+// PID backed by a daemon discovery file. Safe to call concurrently with Scan().
+func (i *Inspector) RefreshExternalCLIMissingCSRFPIDs(excludePID int) []int {
+	if upstreamCSRFTokenOverride() != "" {
+		return i.ExternalCLIMissingCSRFPIDs()
+	}
+
+	var procRes processScanResult
+	if i.findCandidatesFn != nil {
+		procRes = i.findCandidatesFn(context.Background())
+	} else {
+		procRes = i.findProcessCandidates(context.Background())
+	}
+
+	exclude := make(map[int]struct{})
+	if excludePID > 0 {
+		exclude[excludePID] = struct{}{}
+	}
+	if managed := i.getManagedCandidate(); managed != nil && managed.PID > 0 {
+		exclude[managed.PID] = struct{}{}
+	}
+	i.mu.RLock()
+	if i.current != nil && i.current.IsHealthy && i.current.PID > 0 {
+		exclude[i.current.PID] = struct{}{}
+	}
+	i.mu.RUnlock()
+
+	for _, dc := range discoverDaemonCandidates(i.lookupCmdlines) {
+		if dc.PID > 0 && strings.TrimSpace(dc.CSRFToken) != "" {
+			exclude[dc.PID] = struct{}{}
+		}
+	}
+
+	pids := collectExternalCLIMissingCSRFPIDs(procRes.Candidates, exclude)
+	i.setExternalCLIMissingCSRFPIDs(pids)
+	return cloneIntSlice(pids)
 }
 
 // OnUpdate registers a listener callback called when instance info changes.
@@ -479,6 +613,15 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 	// Stick with the current healthy, non-excluded instance when no strictly higher-precedence
 	// daemon or managed candidate superseded it.
 	if currHealthy {
+		// If an external conflicting CLI process was previously recorded, periodically re-check
+		// so the split-brain warning clears automatically once the user stops the external process.
+		i.mu.RLock()
+		hasConflict := len(i.externalCLIMissingCSRFPIDs) > 0
+		lastRefresh := i.lastExternalCLIRefreshAt
+		i.mu.RUnlock()
+		if hasConflict && time.Since(lastRefresh) >= 30*time.Second {
+			i.RefreshExternalCLIMissingCSRFPIDs(curr.PID)
+		}
 		return curr
 	}
 
@@ -529,6 +672,13 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 
 	envCSRF := upstreamCSRFTokenOverride()
 	cliMissingCSRF := false
+	daemonPIDs := make(map[int]struct{}, len(daemonCands))
+	for _, dc := range daemonCands {
+		if dc.PID > 0 && strings.TrimSpace(dc.CSRFToken) != "" {
+			daemonPIDs[dc.PID] = struct{}{}
+		}
+	}
+	var observedMissingCSRFPIDs []int
 
 	for _, cand := range procRes.Candidates {
 		ports, err := findPorts(context.Background(), cand.PID)
@@ -568,6 +718,19 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 						fromDaemon: false,
 						priority:   cand.Priority,
 					})
+					if envCSRF == "" {
+						exclude := make(map[int]struct{}, len(daemonPIDs)+2)
+						for pid := range daemonPIDs {
+							exclude[pid] = struct{}{}
+						}
+						exclude[cand.PID] = struct{}{}
+						if managed != nil && managed.PID > 0 {
+							exclude[managed.PID] = struct{}{}
+						}
+						i.setExternalCLIMissingCSRFPIDs(collectExternalCLIMissingCSRFPIDs(procRes.Candidates, exclude))
+					} else {
+						i.setExternalCLIMissingCSRFPIDs(nil)
+					}
 					return info
 				}
 			}
@@ -579,8 +742,15 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 		// or managed by mgy (`mgy -cli` / MGY_AUTO_START_CLI=1).
 		if cand.IsCLI && cand.CSRFToken == "" && envCSRF == "" {
 			cliMissingCSRF = true
+			if cand.Priority > 0 && cand.PID > 0 {
+				if _, isDaemon := daemonPIDs[cand.PID]; !isDaemon && (managed == nil || cand.PID != managed.PID) {
+					observedMissingCSRFPIDs = append(observedMissingCSRFPIDs, cand.PID)
+				}
+			}
 		}
 	}
+
+	i.setExternalCLIMissingCSRFPIDs(observedMissingCSRFPIDs)
 
 	reason := ReasonAntigravityNotRunning
 	switch {
@@ -639,7 +809,8 @@ func (i *Inspector) markUnhealthyWithReason(reason string) {
 			case ReasonLSAccessDenied:
 				slog.Warn("[Inspector] ⚠️  检测到 language_server 进程但无权读取命令行（Windows 管理员权限隔离）；请以管理员身份运行 mgy 或普通权限启动 Antigravity")
 			case ReasonCLIMissingCSRF:
-				slog.Warn("[Inspector] ⚠️  检测到 Antigravity CLI (agy remote-control serve) 正在运行，但未生成 daemon/*.json 且启动参数缺少 --csrf_token（Token 仅在内存中）；推荐改用 `mgy -cli` 或在 ~/.multigravity/.env 配置 MGY_AUTO_START_CLI=1 由 mgy 自动托管，或手动传入随机 --csrf_token 启动 agy")
+				conflictPIDs := cloneIntSlice(i.externalCLIMissingCSRFPIDs)
+				slog.Warn("[Inspector] ⚠️  检测到外部 Antigravity CLI (agy remote-control serve) 正在运行，但未生成 daemon/*.json 且启动参数缺少 --csrf_token（Token 仅在内存中，mgy 无法直接复用）；请按需二选一避免双进程分脑：方案 A（mgy 唯一托管）先停掉外部旧 agy 服务再运行 `mgy -cli` 或在 ~/.multigravity/.env 配置 MGY_AUTO_START_CLI=1；方案 B（外部独立托管，重启/升级 mgy 不中断任务）为外部 agy 传入随机 --csrf_token 启动并配置 MGY_PREFER_TARGET=cli 与 MGY_AUTO_START_CLI=0（详见 docs/agy_cli_guide.md）", "external_pids", conflictPIDs)
 			case ReasonLSNotReady:
 				slog.Info("[Inspector] ⏳ 检测到 Antigravity 已启动，等待 language_server 本地服务就绪...")
 			}

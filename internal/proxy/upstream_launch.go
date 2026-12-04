@@ -448,11 +448,11 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 		)
 	case inspector.ReasonCLIMissingCSRF:
 		return i18n.T5For(uiLang,
-			"检测到手动启动的 agy 缺少 --csrf_token，请改用 `mgy -cli` 或在 .env 中配置 MGY_AUTO_START_CLI=1",
-			"偵測到手動啟動的 agy 缺少 --csrf_token，請改用 `mgy -cli` 或在 .env 中設定 MGY_AUTO_START_CLI=1",
-			"A manually started agy process is missing --csrf_token. Start with `mgy -cli` or set MGY_AUTO_START_CLI=1 in .env.",
-			"手動起動された agy に --csrf_token がありません。`mgy -cli` で起動するか .env に MGY_AUTO_START_CLI=1 を設定してください。",
-			"Elle başlatılan bir agy işleminde --csrf_token eksik. `mgy -cli` ile başlatın veya .env içine MGY_AUTO_START_CLI=1 ekleyin.",
+			"检测到外部 agy 缺少 --csrf_token：请二选一避免双进程分脑——先停掉旧 agy 再改用 `mgy -cli` / MGY_AUTO_START_CLI=1，或由外部带随机 --csrf_token 启动 agy 并配置 MGY_AUTO_START_CLI=0",
+			"偵測到外部 agy 缺少 --csrf_token：請二選一避免雙行程分腦——先停掉舊 agy 再改用 `mgy -cli` / MGY_AUTO_START_CLI=1，或由外部帶隨機 --csrf_token 啟動 agy 並設定 MGY_AUTO_START_CLI=0",
+			"An external agy process is missing --csrf_token. To avoid split-brain dual processes, either stop the old agy before using `mgy -cli` / MGY_AUTO_START_CLI=1, or start external agy with a random --csrf_token and set MGY_AUTO_START_CLI=0.",
+			"外部の agy プロセスに --csrf_token がありません。二重起動の競合を防ぐため、旧 agy を停止してから `mgy -cli` / MGY_AUTO_START_CLI=1 を使うか、外部 agy をランダムな --csrf_token 付きで起動し MGY_AUTO_START_CLI=0 に設定してください。",
+			"Harici bir agy işleminde --csrf_token eksik. Çift süreç ayrışmasını önlemek için eski agy'yi durdurup `mgy -cli` / MGY_AUTO_START_CLI=1 kullanın veya harici agy'yi rastgele --csrf_token ile başlatıp MGY_AUTO_START_CLI=0 ayarlayın.",
 		)
 	case inspector.LaunchReasonUnsupportedOS:
 		return i18n.T5For(uiLang,

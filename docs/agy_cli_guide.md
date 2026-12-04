@@ -4,7 +4,7 @@
 
 **Multigravity (`mgy`)** 不仅支持桌面端 **Antigravity App** 与 **Antigravity IDE**，同样支持接入无界面 / 终端优先的 **Antigravity CLI (`agy`)**（涵盖 Windows、macOS 与 Linux）。
 
-> **版本要求**：自动托管启动（`mgy -cli` / `MGY_AUTO_START_CLI=1`）、`MGY_PREFER_TARGET=cli`、缺 `--csrf_token` 精准诊断与 `MGY_UPSTREAM_CSRF_TOKEN` 兜底均已内置于 **`v1.3.1+`**。
+> **版本要求**：自动托管启动（`mgy -cli` / `MGY_AUTO_START_CLI=1`）、`MGY_PREFER_TARGET=cli`、缺 `--csrf_token` 精准诊断、防双进程分脑提醒与 `MGY_UPSTREAM_CSRF_TOKEN` 兜底均已内置于 **`v1.3.1+`**。
 
 ---
 
@@ -13,7 +13,7 @@
 1. [为什么直接跑 `agy` / `agy remote-control start` 有时会连不上？](#1-为什么直接跑-agy--agy-remote-control-start-有时会连不上)
 2. [第一步：升级 `mgy` 到 `v1.3.1+`](#2-第一步升级-mgy-到-v131)
 3. [方案 A（推荐）：由 `mgy` 全自动托管启动 CLI（零手工参数）](#3-方案-a推荐由-mgy-全自动托管启动-cli零手工参数)
-4. [方案 B：自行启动 `agy` 守护进程（手动管理生命周期）](#4-方案-b自行启动-agy-守护进程手动管理生命周期)
+4. [方案 B：自行启动 `agy` 守护进程（外部独立托管，`mgy` 仅复用）](#4-方案-b自行启动-agy-守护进程外部独立托管mgy-仅复用)
 5. [环境变量速查表](#5-环境变量速查表)
 6. [验证连接状态与语音模式说明](#6-验证连接状态与语音模式说明)
 7. [排查清单与现场诊断命令](#7-排查清单与现场诊断命令)
@@ -33,6 +33,20 @@
 4. **App 与 CLI 数据目录相互独立**
    - Antigravity App：`~/.gemini/antigravity/`（Windows：`%USERPROFILE%\.gemini\antigravity\`）
    - Antigravity CLI：`~/.gemini/antigravity-cli/`（Windows：`%USERPROFILE%\.gemini\antigravity-cli\`）
+5. **严禁双开 `agy` 进程（防“分脑”风险与方案 A / B 选型）**
+   - 在 Linux 无头服务器等环境下，如果原先已通过 `systemd --user` 或手动运行着不带 `--csrf_token` 的官方 `agy remote-control serve`（用于官方 Remote Control 网页端），在**未停止旧进程**的情况下直接开启 `MGY_AUTO_START_CLI=1`，`mgy` 会无法复用旧进程而再托管拉起**第 2 个** `agy` 实例。
+   - 两个 `agy` 进程共用同一份 `~/.gemini/antigravity-cli/` 磁盘数据，但在内存中各自维护状态与云端句柄，会导致：
+     - **移动端与官方网页端“分脑”**：一端新建、删除会话或发送消息后，另一端列表/状态不同步；
+     - 云端远程句柄互相竞争，并额外多占约 200~900 MB 常驻内存。
+   - **因此请务必只保留 1 个 `agy` 进程，按需在以下两种托管策略中二选一**：
+
+| 维度 | 方案 A：`mgy` 唯一托管（最省事） | 方案 B：外部独立托管，`mgy` 仅复用（服务器长跑推荐） |
+| :--- | :--- | :--- |
+| 谁管理 `agy` 进程 | `mgy` 自动拉起并守护 | 系统服务（如 Linux `systemd --user`）独立守护 |
+| `~/.multigravity/.env` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=1` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=0` |
+| 移动端与官方网页端互通 | 实时互通（单进程） | 实时互通（单进程） |
+| 升级 / 重启 `mgy` 的影响 | 会一并重启托管的 `agy` 子进程 | **不影响**正在运行的 `agy` 任务与官方网页端连接 |
+| 关键前提 | 启动前**务必先停掉**外部旧 `agy` 服务 | 启动外部 `agy` 时需传入随机 `--csrf_token` |
 
 > **Windows 权限一致性提醒**：请全程使用**同一个普通用户的普通权限 PowerShell** 运行 `agy` 与 `mgy`，不要一个用管理员权限、另一个用普通权限（Windows UAC 隔离会导致无法读取进程命令行或落到不同的用户目录）。
 
@@ -80,7 +94,7 @@ mgy version
 
 ## 3. 方案 A（推荐）：由 `mgy` 全自动托管启动 CLI（零手工参数）
 
-> **准备工作**：请确保已在本机执行过 `agy` 完成账号登录；如果此前运行过 `agy remote-control start`，建议先执行一次 `agy remote-control stop` 清理冗余的后台任务。
+> **准备工作（防双进程分脑）**：请确保已在本机执行过 `agy` 完成账号登录；如果此前运行过 `agy remote-control start`、手动 `agy remote-control serve` 或自建的 Linux `systemd --user` `agy` 服务，**务必先彻底停掉并禁用旧服务**（如 `agy remote-control stop` 或 `systemctl --user disable --now <旧服务名>`），确保全机只保留 `mgy` 托管的唯一 `agy` 进程。
 
 ### 方式 1：前台一条命令直接启动
 
@@ -117,9 +131,16 @@ mgy service restart
 
 ---
 
-## 4. 方案 B：自行启动 `agy` 守护进程（手动管理生命周期）
+## 4. 方案 B：自行启动 `agy` 守护进程（外部独立托管，`mgy` 仅复用）
 
-如果你希望自行控制 `agy` 进程而不交给 `mgy` 托管，可先在 `~/.multigravity/.env` 中配置 `MGY_PREFER_TARGET=cli`，然后按你的平台环境选择以下方式：
+如果你希望由系统服务独立管理唯一的 `agy` 进程而不交给 `mgy` 托管（**特别适合 Linux 无头服务器长跑场景**：由于 `mgy` 迭代高频，该方式在每次升级/重启 `mgy` 时**不会中断**正在执行的任务与官方 Remote Control 网页端连接），请先在 `~/.multigravity/.env` 中明确关闭自动托管并锁定 CLI 偏好：
+
+```env
+MGY_PREFER_TARGET=cli
+MGY_AUTO_START_CLI=0
+```
+
+然后按你的平台环境选择以下方式启动唯一 `agy` 进程：
 
 ### 4.1 生成 `daemon/*.json` 的环境（常见于部分 Linux / macOS 版本）
 
@@ -129,22 +150,55 @@ agy remote-control start
 agy remote-control status
 ```
 
-### 4.2 不生成 `daemon/*.json` 的环境（如当前 Windows `agy`）
+### 4.2 不生成 `daemon/*.json` 的环境（如 Linux 无头服务器 `systemd` / 当前 Windows `agy`）
 
-显式传入**随机生成的 UUID** 作为 `--csrf_token` 启动（避免使用固定的示例字符串）：
+显式传入**随机生成的 UUID** 作为 `--csrf_token` 启动（避免使用固定的示例字符串，也无需把静态凭据落盘）：
+
+- **Linux 持久化常驻（`systemd --user`，无头服务器推荐）**：
+
+  先确认 `agy` 绝对路径（`command -v agy`，若在 `~/.local/bin/agy` 等位置请按实际路径替换下方 `ExecStart`），然后创建 `~/.config/systemd/user/agy-remote-control.service`：
+
+  ```ini
+  [Unit]
+  Description=antigravity remote-control daemon
+  After=network.target
+
+  [Service]
+  Type=simple
+  ExecStart=/bin/sh -c 'exec /usr/local/bin/agy --csrf_token="$(cat /proc/sys/kernel/random/uuid)" remote-control serve'
+  Restart=on-failure
+  RestartSec=10s
+
+  [Install]
+  WantedBy=default.target
+  ```
+
+  利用 Linux 内核 `/proc/sys/kernel/random/uuid` 每次启动自动生成一次性随机 Token，无需落盘静态凭据。启用并验证服务：
+
+  ```bash
+  # 若此前有旧的 agy 进程，先停掉确保单进程运行
+  agy remote-control stop 2>/dev/null || true
+
+  systemctl --user daemon-reload
+  systemctl --user enable --now agy-remote-control.service
+  systemctl --user status agy-remote-control.service
+
+  # 可选：让用户级 systemd 服务在退出 SSH 登录后及开机时保持常驻
+  loginctl enable-linger "$USER"
+  ```
 
 - **Windows（PowerShell，后台隐藏窗口运行）**：
   ```powershell
   agy remote-control stop
   Start-Process -WindowStyle Hidden agy -ArgumentList "--csrf_token=$([guid]::NewGuid())", "remote-control", "serve"
   ```
-- **macOS / Linux（后台运行）**：
+- **macOS / Linux（临时后台运行，重启后不会自启；Linux 服务器请优先用上方 `systemd --user`）**：
   ```bash
   agy remote-control stop
   nohup agy --csrf_token="$(uuidgen | tr '[:upper:]' '[:lower:]')" remote-control serve >/dev/null 2>&1 &
   ```
 
-然后再启动 `mgy`（或 `mgy service restart`），`mgy` 会自动从进程命令行识别该随机 Token 并完成握手。
+然后再启动 `mgy`（或 `mgy service restart`），`mgy` 会自动从进程命令行识别该随机 Token 并复用这一唯一 `agy` 进程完成握手。
 
 ---
 
@@ -154,7 +208,7 @@ agy remote-control status
 
 | 环境变量 | 说明 | 示例值 |
 | :--- | :--- | :--- |
-| `MGY_AUTO_START_CLI` | 开启 `mgy` 自动托管拉起与守护 `agy remote-control serve`（等价 `-cli`） | `1` |
+| `MGY_AUTO_START_CLI` | 设为 `1` 开启 `mgy` 唯一托管启动并守护 `agy remote-control serve`（方案 A，等价 `-cli`）；设为 `0` 禁用自动拉起，仅复用外部独立托管的 `agy`（方案 B） | `1` / `0` |
 | `MGY_PREFER_TARGET` | 多实例共存时的目标偏好（`app` / `ide` / `cli`），同时影响零 RPC 会话列表目录偏好 | `cli` |
 | `MGY_CLI_BINARY` | 显式指定 `agy` / `antigravity-cli` 可执行文件绝对路径（适合服务 `PATH` 精简时） | `C:\Users\Alice\.local\bin\agy.exe` |
 | `MGY_ANTIGRAVITY_DATA_DIR` | 强制锁定读取的数据目录（同一台电脑 App + CLI 共存且需严格隔离时） | `C:\Users\Alice\.gemini\antigravity-cli` |
@@ -166,10 +220,11 @@ agy remote-control status
 
 查看 `mgy` 启动看板的 **「目标实例」** 一行：
 
-- **托管模式连接成功**：显示 `➜ 目标实例: 已连接 (PID xxxx, 端口 xxxxx, 托管 CLI)`；
-- **外部模式连接成功**：显示 `➜ 目标实例: 已连接 (PID xxxx, 端口 xxxxx)`；
+- **托管模式连接成功（单进程）**：显示 `➜ 目标实例: 已连接 (PID xxxx, 端口 xxxxx, 托管 CLI)`；
+- **托管模式但检测到外部冲突进程**：看板会高亮提示 `⚠️ [双进程分脑警告]` 并列出外部旧 `agy` PID，请按提示停掉外部旧进程（方案 A）或改由外部带随机 `--csrf_token` 独立托管并设 `MGY_AUTO_START_CLI=0`（方案 B）；
+- **外部模式连接成功（单进程复用）**：显示 `➜ 目标实例: 已连接 (PID xxxx, 端口 xxxxx)`；
 - **找不到 `agy` 二进制**：显示 `未找到 agy CLI（请先安装 agy 或在 .env 中设置 MGY_CLI_BINARY）`；
-- **检测到无 Token 的外部 `agy`**：显示 `检测到 agy 未生成 daemon 文件且缺少 --csrf_token（建议运行 mgy -cli 或在 .env 配置 MGY_AUTO_START_CLI=1）`。
+- **检测到无 Token 的外部 `agy`（未开启自动托管）**：显示缺少 `--csrf_token` 提示并输出方案 A / B 防分脑引导。
 
 > **语音功能说明**：在 `agy CLI`（`remote-control serve`）模式下，Google 上游默认禁用实时全双工语音通道（`/voice/ws` 返回 `404`），`mgy` 会自动探测并给出引导提示；移动端可正常使用**长按麦克风流式语音听写**或文字对话。
 
@@ -194,7 +249,7 @@ Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'agy|language_serv
 Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in (Get-Process -Name agy,antigravity-cli,*language_server* -ErrorAction SilentlyContinue).Id } | Select-Object LocalAddress,LocalPort,OwningProcess
 ```
 
-*(macOS / Linux 可用 `ls -la ~/.gemini/antigravity-cli/daemon` 与 `ps -eo pid,command | grep -E 'agy|language_server'` 排查。)*
+*(macOS / Linux 可用 `ls -la ~/.gemini/antigravity-cli/daemon` 与 `ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep` 排查，同时确认全机只存在 **1 个** `agy remote-control serve` 进程，避免双进程分脑。)*
 
 ### 7.2 前台直出日志验证（排查 `agy` 自身未登录或启动报错）
 

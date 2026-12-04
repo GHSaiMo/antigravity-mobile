@@ -4,7 +4,7 @@
 
 **Multigravity (`mgy`)** yalnızca **Antigravity App** ve **Antigravity IDE** ile değil, Windows, macOS ve Linux üzerinde terminal odaklı / headless **Antigravity CLI (`agy`)** ile de çalışır.
 
-> **Sürüm Gereksinimi**: Otomatik yönetilen CLI başlatma (`mgy -cli` / `MGY_AUTO_START_CLI=1`), `MGY_PREFER_TARGET=cli`, `cli_missing_csrf` tanılaması ve `MGY_UPSTREAM_CSRF_TOKEN` yedeği **`v1.3.1+`** sürümünde yerleşiktir.
+> **Sürüm Gereksinimi**: Otomatik yönetilen CLI başlatma (`mgy -cli` / `MGY_AUTO_START_CLI=1`), `MGY_PREFER_TARGET=cli`, `cli_missing_csrf` tanılaması, çift süreç ayrışma (split-brain) algılaması ve `MGY_UPSTREAM_CSRF_TOKEN` yedeği **`v1.3.1+`** sürümünde yerleşiktir.
 
 ---
 
@@ -13,7 +13,7 @@
 1. [Yalın `agy` veya `agy remote-control start` Neden Bazen Bağlanmaz?](#1-yalın-agy-veya-agy-remote-control-start-neden-bazen-bağlanmaz)
 2. [Adım 1: `mgy` Aracını `v1.3.1+` Sürümüne Yükseltin](#2-adım-1-mgy-aracını-v131-sürümüne-yükseltin)
 3. [Seçenek A (Önerilen): CLI'yı `mgy`'nin Otomatik Başlatıp Yönetmesine İzin Verin (Manuel Bayraksız)](#3-seçenek-a-önerilen-cliyı-mgynin-otomatik-başlatıp-yönetmesine-izin-verin-manuel-bayraksız)
-4. [Seçenek B: `agy`'yi Kendiniz Çalıştırın (Manuel Süreç Yönetimi)](#4-seçenek-b-agyyi-kendiniz-çalıştırın-manuel-süreç-yönetimi)
+4. [Seçenek B: `agy`'yi Harici Servisle Bağımsız Çalıştırın (`mgy` Yalnızca Yeniden Kullanır)](#4-seçenek-b-agyyi-harici-servisle-bağımsız-çalıştırın-mgy-yalnızca-yeniden-kullanır)
 5. [Ortam Değişkenleri Hızlı Başvuru](#5-ortam-değişkenleri-hızlı-başvuru)
 6. [Bağlantı Doğrulama ve Ses Modu Notları](#6-bağlantı-doğrulama-ve-ses-modu-notları)
 7. [Sorun Giderme ve Tanılama Komutları](#7-sorun-giderme-ve-tanılama-komutları)
@@ -33,6 +33,20 @@
 4. **App ve CLI için Ayrı Veri Dizinleri**
    - Antigravity App: `~/.gemini/antigravity/` (Windows: `%USERPROFILE%\.gemini\antigravity\`)
    - Antigravity CLI: `~/.gemini/antigravity-cli/` (Windows: `%USERPROFILE%\.gemini\antigravity-cli\`)
+5. **Aynı Anda İki `agy` Süreci Çalıştırmaktan Kaçının (Split-Brain Önleme ve Seçenek A / B)**
+   - Headless Linux sunucularda, resmi Remote Control web arayüzü için `systemd --user` veya elle başlatılmış `--csrf_token` içermeyen harici bir `agy remote-control serve` zaten çalışıyorsa, **eski süreci durdurmadan** `MGY_AUTO_START_CLI=1` açmak `mgy`'nin **2. bir** yönetilen `agy` süreci başlatmasına neden olur.
+   - İki `agy` süreci diskte aynı `~/.gemini/antigravity-cli/` dizinini paylaşıp bellekte ayrı durum ve bulut tanıtıcıları tuttuğu için:
+     - **Mobil ve resmi web arasında "split-brain" (ayrışma)** oluşur: bir tarafta oturum oluşturma, silme veya mesaj gönderme diğer tarafla senkronize olmaz;
+     - Uzak tanıtıcı çakışması yaşanır ve fazladan ~200–900 MB RAM tüketilir.
+   - **Makinede her zaman tek bir `agy` süreci çalışacak şekilde iki stratejiden birini seçin**:
+
+| Ölçüt | Seçenek A: Yalnızca `mgy` Yönetimi (En Kolay) | Seçenek B: Harici Servis Yönetimi, `mgy` Yalnızca Yeniden Kullanır (Sunucular İçin Önerilen) |
+| :--- | :--- | :--- |
+| Süreç yöneticisi | `mgy` otomatik başlatır ve gözetler | İşletim sistemi servisi (örn. Linux `systemd --user`) bağımsız yönetir |
+| `~/.multigravity/.env` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=1` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=0` |
+| Mobil & resmi web senkronu | Gerçek zamanlı senkron (tek süreç) | Gerçek zamanlı senkron (tek süreç) |
+| `mgy` güncelleme / yeniden başlatma | Yönetilen `agy` alt süreci de yeniden başlar | Çalışan `agy` görevleri ve resmi web bağlantısı **kesintiye uğramaz** |
+| Temel koşul | Başlamadan önce **eski harici `agy` servisini mutlaka durdurun** | Harici `agy` başlatılırken rastgele `--csrf_token` geçirilmelidir |
 
 > **Windows UAC / Yetki Tutarlılığı**: Hem `agy` hem de `mgy` araçlarını **aynı Windows kullanıcı hesabı** altında **standart (Yönetici olmayan) bir PowerShell** içinde çalıştırın. Yönetici ve standart istemleri karıştırmak UAC yalıtımını tetikler; bu da süreç komut satırlarını gizleyebilir veya farklı kullanıcı profillerine yönlendirebilir.
 
@@ -80,7 +94,7 @@ mgy version
 
 ## 3. Seçenek A (Önerilen): CLI'yı `mgy`'nin Otomatik Başlatıp Yönetmesine İzin Verin (Manuel Bayraksız)
 
-> **Ön Koşul**: `agy` üzerinden en az bir kez oturum açtığınızdan emin olun. Daha önce `agy remote-control start` çalıştırdıysanız, fazladan boşta bir arka plan görevi bırakmamak için bir kez `agy remote-control stop` çalıştırın.
+> **Ön Koşul (Çift Süreç Ayrışmasını Önleme)**: `agy` üzerinden en az bir kez oturum açtığınızdan emin olun. Daha önce `agy remote-control start`, elle başlatılmış `agy remote-control serve` veya özel bir Linux `systemd --user` servisi kullandıysanız, **önce eski harici servisi tamamen durdurup devre dışı bırakın** (örn. `agy remote-control stop` veya `systemctl --user disable --now <eski-servis>`); böylece yalnızca `mgy`'nin yönettiği tek `agy` süreci çalışır.
 
 ### Mod 1: Tek Komutla Ön Planda Başlatma
 
@@ -117,9 +131,16 @@ mgy service restart
 
 ---
 
-## 4. Seçenek B: `agy`'yi Kendiniz Çalıştırın (Manuel Süreç Yönetimi)
+## 4. Seçenek B: `agy`'yi Harici Servisle Bağımsız Çalıştırın (`mgy` Yalnızca Yeniden Kullanır)
 
-`agy` arka plan servisini bağımsız yönetmeyi tercih ediyorsanız, `~/.multigravity/.env` dosyasına `MGY_PREFER_TARGET=cli` ekleyin ve derlemenize uygun yöntemi seçin:
+Tek bir `agy` arka plan servisini `mgy` yerine işletim sistemi servisiyle bağımsız yönetmek istiyorsanız (**uzun süre çalışan headless Linux sunucular için önerilir**: `mgy` sık güncellendiği için her güncelleme veya yeniden başlatmada devam eden `agy` görevleri ve resmi Remote Control web bağlantısı **kesilmez**), önce `~/.multigravity/.env` dosyasında otomatik başlatmayı açıkça kapatıp CLI tercihini sabitleyin:
+
+```env
+MGY_PREFER_TARGET=cli
+MGY_AUTO_START_CLI=0
+```
+
+Ardından ortamınıza uygun yöntemle tek `agy` sürecini başlatın:
 
 ### 4.1 `daemon/*.json` Yazan Derlemeler (Bazı Linux / macOS Derlemelerinde Yaygın)
 
@@ -129,22 +150,55 @@ agy remote-control start
 agy remote-control status
 ```
 
-### 4.2 `daemon/*.json` Yazmayan Derlemeler (örn. Mevcut Windows `agy`)
+### 4.2 `daemon/*.json` Yazmayan Derlemeler (Headless Linux `systemd` / Mevcut Windows `agy`)
 
-`--csrf_token` üzerinden **yeni üretilmiş rastgele bir UUID** geçirin (statik örnek token'ları yeniden kullanmaktan kaçının):
+`--csrf_token` üzerinden **yeni üretilmiş rastgele bir UUID** geçirin (statik örnek token'ları kullanmayın ve diske statik kimlik bilgisi yazmayın):
+
+- **Linux Kalıcı Servis (`systemd --user`, headless sunucular için önerilen)**:
+
+  Önce `agy` mutlak yolunu doğrulayın (`command -v agy`; örn. `~/.local/bin/agy` ise aşağıdaki `ExecStart` yolunu güncelleyin), ardından `~/.config/systemd/user/agy-remote-control.service` dosyasını oluşturun:
+
+  ```ini
+  [Unit]
+  Description=antigravity remote-control daemon
+  After=network.target
+
+  [Service]
+  Type=simple
+  ExecStart=/bin/sh -c 'exec /usr/local/bin/agy --csrf_token="$(cat /proc/sys/kernel/random/uuid)" remote-control serve'
+  Restart=on-failure
+  RestartSec=10s
+
+  [Install]
+  WantedBy=default.target
+  ```
+
+  Bu yapılandırma her başlatmada Linux çekirdeğindeki `/proc/sys/kernel/random/uuid` kaynağından tek kullanımlık rastgele bir Token üretir ve diske statik bir gizli anahtar kaydetmez. Servisi etkinleştirip doğrulayın:
+
+  ```bash
+  # Tek süreç çalıştırmak için varsa önceki agy sürecini durdurun
+  agy remote-control stop 2>/dev/null || true
+
+  systemctl --user daemon-reload
+  systemctl --user enable --now agy-remote-control.service
+  systemctl --user status agy-remote-control.service
+
+  # İsteğe bağlı: SSH çıkışından ve yeniden başlatmalardan sonra kullanıcı systemd servisinin canlı kalmasını sağlayın
+  loginctl enable-linger "$USER"
+  ```
 
 - **Windows (PowerShell, gizli arka plan süreci)**:
   ```powershell
   agy remote-control stop
   Start-Process -WindowStyle Hidden agy -ArgumentList "--csrf_token=$([guid]::NewGuid())", "remote-control", "serve"
   ```
-- **macOS / Linux (arka plan)**:
+- **macOS / Linux (geçici arka plan süreci; yeniden başlatmada otomatik açılmaz — Linux sunucularda yukarıdaki `systemd --user` yöntemini tercih edin)**:
   ```bash
   agy remote-control stop
   nohup agy --csrf_token="$(uuidgen | tr '[:upper:]' '[:lower:]')" remote-control serve >/dev/null 2>&1 &
   ```
 
-Ardından `mgy` başlatın (veya `mgy service restart` çalıştırın). `mgy`, süreç komut satırından `--csrf_token` değerini okur ve otomatik bağlanır.
+Ardından `mgy` başlatın (veya `mgy service restart` çalıştırın). `mgy`, süreç komut satırından rastgele `--csrf_token` değerini okur ve bu tek `agy` sürecini otomatik yeniden kullanır.
 
 ---
 
@@ -154,7 +208,7 @@ Bunları `~/.multigravity/.env` (Windows: `%USERPROFILE%\.multigravity\.env`) do
 
 | Değişken | Açıklama | Örnek |
 | :--- | :--- | :--- |
-| `MGY_AUTO_START_CLI` | Rastgele bir UUID ile `agy remote-control serve` sürecini otomatik başlatır ve gözetler (`-cli` ile aynı) | `1` |
+| `MGY_AUTO_START_CLI` | `1`: tekil CLI sürecini `mgy` otomatik başlatır ve gözetler (Seçenek A, `-cli` ile aynı); `0`: otomatik başlatmayı kapatır, yalnızca harici yönetilen `agy` yeniden kullanılır (Seçenek B) | `1` / `0` |
 | `MGY_PREFER_TARGET` | Birden fazla örnek birlikte çalışırken tercih edilen hedef (`app` / `ide` / `cli`); sıfır-RPC SQLite dizin sırasını da hizalar | `cli` |
 | `MGY_CLI_BINARY` | `agy` / `antigravity-cli` için açık mutlak yol (arka plan servislerinde kısıtlı `PATH` varken yararlıdır) | `C:\Users\Alice\.local\bin\agy.exe` |
 | `MGY_ANTIGRAVITY_DATA_DIR` | Veri dizinini kesin olarak belirli bir yola sabitler | `C:\Users\Alice\.gemini\antigravity-cli` |
@@ -166,10 +220,11 @@ Bunları `~/.multigravity/.env` (Windows: `%USERPROFILE%\.multigravity\.env`) do
 
 `mgy` başlangıç bilgisindeki **Core Engine** satırını kontrol edin:
 
-- **Yönetilen CLI bağlı**: `➜ Core Engine: Connected (PID xxxx, Port xxxxx, Managed CLI)`
-- **Harici örnek bağlı**: `➜ Core Engine: Connected (PID xxxx, Port xxxxx)`
-- **İkili dosya bulunamadı**: `agy CLI not found (install agy or set MGY_CLI_BINARY in .env)`
-- **Harici `agy` CSRF token'ı eksik**: `agy running without daemon files or --csrf_token (use mgy -cli or set MGY_AUTO_START_CLI=1 in .env)`
+- **Yönetilen CLI bağlı (tek süreç)**: `➜ Ana Motor: Bağlandı (PID xxxx, Port xxxxx, Yönetilen CLI)`
+- **Yönetilen CLI ile çakışan harici `agy` algılandı**: başlangıç panosu harici PID(ler) ile `⚠️ [Çift Süreç Ayrışma Uyarısı]` gösterir; eski harici süreci durdurmanız (Seçenek A) veya rastgele `--csrf_token` + `MGY_AUTO_START_CLI=0` ile harici yönetime geçmeniz (Seçenek B) gerekir
+- **Harici örnek bağlı (tek süreç yeniden kullanımı)**: `➜ Ana Motor: Bağlandı (PID xxxx, Port xxxxx)`
+- **İkili dosya bulunamadı**: `agy CLI bulunamadı (agy'yi kurun veya .env içinde MGY_CLI_BINARY ayarlayın)`
+- **Harici `agy` CSRF token'ı eksik (otomatik başlatma kapalı)**: eksik `--csrf_token` uyarısını ve Seçenek A / B çift süreç önleme rehberini gösterir
 
 > **Ses Modu Notu**: `agy CLI` (`remote-control serve`) altında Google'ın üst akış arka ucu tam çift yönlü canlı sesi devre dışı bırakır (`/voice/ws` isteği `404` döner). `mgy` bunu otomatik algılar ve mobil istemcileri bunun yerine **basılı tutarak akışlı sesli dikte** veya metin sohbeti kullanmaya yönlendirir.
 
@@ -192,7 +247,7 @@ Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'agy|language_serv
 Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in (Get-Process -Name agy,antigravity-cli,*language_server* -ErrorAction SilentlyContinue).Id } | Select-Object LocalAddress,LocalPort,OwningProcess
 ```
 
-*(macOS / Linux üzerinde `ls -la ~/.gemini/antigravity-cli/daemon` ve `ps -eo pid,command | grep -E 'agy|language_server'` komutlarını çalıştırın.)*
+*(macOS / Linux üzerinde `ls -la ~/.gemini/antigravity-cli/daemon` ve `ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep` komutlarını çalıştırın ve ayrışmayı önlemek için yalnızca **tek bir** `agy remote-control serve` sürecinin çalıştığını doğrulayın.)*
 
 ### 7.2 Ön Plan Çıktı Kontrolü (`agy` Oturum Açma veya Başlatma Hatalarını Teşhis Etme)
 

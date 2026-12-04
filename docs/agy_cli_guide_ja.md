@@ -4,7 +4,7 @@
 
 **Multigravity (`mgy`)** はデスクトップ版 **Antigravity App** や **Antigravity IDE** だけでなく、ターミナル中心・ヘッドレス運用向けの **Antigravity CLI (`agy`)**（Windows / macOS / Linux）にも対応しています。
 
-> **推奨バージョン**：CLI 自動起動・管理（`mgy -cli` / `MGY_AUTO_START_CLI=1`）、`MGY_PREFER_TARGET=cli`、`--csrf_token` 未設定の精密診断、および `MGY_UPSTREAM_CSRF_TOKEN` フォールバックは **`v1.3.1+`** に標準搭載されています。
+> **推奨バージョン**：CLI 自動起動・管理（`mgy -cli` / `MGY_AUTO_START_CLI=1`）、`MGY_PREFER_TARGET=cli`、`--csrf_token` 未設定の精密診断、二重起動（スプリットブレイン）警告、および `MGY_UPSTREAM_CSRF_TOKEN` フォールバックは **`v1.3.1+`** に標準搭載されています。
 
 ---
 
@@ -13,7 +13,7 @@
 1. [なぜ `agy` や `agy remote-control start` で接続できないことがあるのか？](#1-なぜ-agy-や-agy-remote-control-start-で接続できないことがあるのか)
 2. [ステップ 1：`mgy` を `v1.3.1+` へ更新](#2-ステップ-1mgy-を-v131へ更新)
 3. [方法 A（推奨）：`mgy` による CLI 全自動起動・管理（手動オプション不要）](#3-方法-a推奨mgy-による-cli-全自動起動管理手動オプション不要)
-4. [方法 B：`agy` デーモンを手動で起動して管理する](#4-方法-bagy-デーモンを手動で起動して管理する)
+4. [方法 B：`agy` デーモンを外部サービスで独立管理する（`mgy` は再利用のみ）](#4-方法-bagy-デーモンを外部サービスで独立管理するmgy-は再利用のみ)
 5. [環境変数クイックリファレンス](#5-環境変数クイックリファレンス)
 6. [接続状態の確認と音声機能についての注意](#6-接続状態の確認と音声機能についての注意)
 7. [トラブルシューティングと診断コマンド](#7-トラブルシューティングと診断コマンド)
@@ -33,6 +33,20 @@
 4. **App と CLI のデータディレクトリは独立**
    - Antigravity App：`~/.gemini/antigravity/`（Windows：`%USERPROFILE%\.gemini\antigravity\`）
    - Antigravity CLI：`~/.gemini/antigravity-cli/`（Windows：`%USERPROFILE%\.gemini\antigravity-cli\`）
+5. **`agy` の二重起動厳禁（スプリットブレイン防止と方法 A / B の選び方）**
+   - Linux ヘッドレスサーバー等で、`systemd --user` や手動実行により `--csrf_token` なしの公式 `agy remote-control serve`（公式 Remote Control Web 用）がすでに動いている状態で、**旧プロセスを止めずに** `MGY_AUTO_START_CLI=1` を有効にすると、`mgy` は旧プロセスを再利用できず **2 つ目の** `agy` を管理起動してしまいます。
+   - 2 つの `agy` が `~/.gemini/antigravity-cli/` を共有しながらメモリ状態を別々に保持するため、以下の問題が起きます：
+     - **モバイルと公式 Web の同期ズレ（スプリットブレイン）**：片方で会話を作成・削除・送信しても、もう片方に正しく反映されない；
+     - クラウドのリモートハンドル競合に加え、常駐メモリを約 200〜900 MB 余分に消費する。
+   - **必ず単一の `agy` プロセスのみを維持し、用途に応じて方法 A / B のどちらか 1 つを選択してください**：
+
+| 観点 | 方法 A：`mgy` 単独管理（最も手軽） | 方法 B：外部サービス単独管理・`mgy` は再利用のみ（サーバー常駐向け） |
+| :--- | :--- | :--- |
+| `agy` の管理主体 | `mgy` が自動起動・監視 | OS サービス（Linux `systemd --user` 等）が独立監視 |
+| `~/.multigravity/.env` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=1` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=0` |
+| モバイルと公式 Web の同期 | リアルタイム同期（単一プロセス） | リアルタイム同期（単一プロセス） |
+| `mgy` 更新・再起動時の影響 | 管理下の `agy` 子プロセスも同時に再起動 | 実行中の `agy` タスクや公式 Web 接続を**中断しない** |
+| 必須条件 | 起動前に**外部の旧 `agy` サービスを必ず停止** | 外部 `agy` 起動時にランダムな `--csrf_token` を付与 |
 
 > **Windows の権限統一に関する注意**：`agy` と `mgy` は必ず**同一ユーザーの通常権限 PowerShell** で起動してください。管理者権限と通常権限を混在させると、UAC 分離によりコマンドライン取得失敗や `%USERPROFILE%` 不一致の原因になります。
 
@@ -80,7 +94,7 @@ mgy version
 
 ## 3. 方法 A（推奨）：`mgy` による CLI 全自動起動・管理（手動オプション不要）
 
-> **事前準備**：あらかじめ `agy` で初回ログインを済ませてください。以前 `agy remote-control start` を実行していた場合は、余分なバックグラウンドタスクを残さないよう一度 `agy remote-control stop` を実行しておくと安心です。
+> **事前準備（二重起動防止）**：あらかじめ `agy` で初回ログインを済ませてください。以前 `agy remote-control start`、手動の `agy remote-control serve`、あるいは自作の Linux `systemd --user` サービスを動かしていた場合は、**必ず先に旧サービスを停止・無効化**（例：`agy remote-control stop` や `systemctl --user disable --now <旧サービス名>`）し、`mgy` が管理する単一の `agy` プロセスのみが稼働する状態にしてください。
 
 ### パターン 1：フォアグラウンドで 1 コマンド起動
 
@@ -117,9 +131,16 @@ mgy service restart
 
 ---
 
-## 4. 方法 B：`agy` デーモンを手動で起動して管理する
+## 4. 方法 B：`agy` デーモンを外部サービスで独立管理する（`mgy` は再利用のみ）
 
-`agy` プロセスを自分で管理したい場合は、`~/.multigravity/.env` に `MGY_PREFER_TARGET=cli` を設定したうえで環境に合わせて起動します：
+`agy` プロセスを OS サービス側で独立管理したい場合（**Linux ヘッドレスサーバーの長期運用に特におすすめ**：`mgy` の頻繁なアップデート・再起動時にも実行中のタスクや公式 Remote Control Web 接続が**途切れません**）、まず `~/.multigravity/.env` で自動起動を明示的に無効化し CLI 優先に設定します：
+
+```env
+MGY_PREFER_TARGET=cli
+MGY_AUTO_START_CLI=0
+```
+
+そのうえで、環境に合わせて単一の `agy` プロセスを起動します：
 
 ### 4.1 `daemon/*.json` を生成する環境（一部 Linux / macOS ビルド）
 
@@ -129,22 +150,55 @@ agy remote-control start
 agy remote-control status
 ```
 
-### 4.2 `daemon/*.json` を生成しない環境（現在の Windows 版 `agy` 等）
+### 4.2 `daemon/*.json` を生成しない環境（Linux ヘッドレス `systemd` / 現在の Windows 版 `agy` 等）
 
-固定のサンプル値ではなく、**毎回ランダム生成した UUID** を `--csrf_token` に渡して起動します：
+固定のサンプル値ではなく、**毎回ランダム生成した UUID** を `--csrf_token` に渡して起動します（静的トークンをディスクに保存する必要もありません）：
+
+- **Linux 永続サービス（`systemd --user`、ヘッドレスサーバー推奨）**：
+
+  まず `agy` の絶対パスを確認し（`command -v agy`、`~/.local/bin/agy` 等の場合は下の `ExecStart` を適宜置換）、`~/.config/systemd/user/agy-remote-control.service` を作成します：
+
+  ```ini
+  [Unit]
+  Description=antigravity remote-control daemon
+  After=network.target
+
+  [Service]
+  Type=simple
+  ExecStart=/bin/sh -c 'exec /usr/local/bin/agy --csrf_token="$(cat /proc/sys/kernel/random/uuid)" remote-control serve'
+  Restart=on-failure
+  RestartSec=10s
+
+  [Install]
+  WantedBy=default.target
+  ```
+
+  Linux カーネルの `/proc/sys/kernel/random/uuid` により起動のたびに使い捨てのランダム Token を自動生成するため、静的な認証情報をファイルに残しません。サービスを有効化して確認します：
+
+  ```bash
+  # 旧 agy プロセスがある場合は先に停止して単一プロセスを保証
+  agy remote-control stop 2>/dev/null || true
+
+  systemctl --user daemon-reload
+  systemctl --user enable --now agy-remote-control.service
+  systemctl --user status agy-remote-control.service
+
+  # 任意：SSH ログアウト後や再起動後もユーザー systemd サービスを常駐させる
+  loginctl enable-linger "$USER"
+  ```
 
 - **Windows（PowerShell・ウィンドウ非表示でバックグラウンド起動）**：
   ```powershell
   agy remote-control stop
   Start-Process -WindowStyle Hidden agy -ArgumentList "--csrf_token=$([guid]::NewGuid())", "remote-control", "serve"
   ```
-- **macOS / Linux（バックグラウンド起動）**：
+- **macOS / Linux（一時的なバックグラウンド起動：再起動後は自動起動しないため、Linux サーバーでは上の `systemd --user` を推奨）**：
   ```bash
   agy remote-control stop
   nohup agy --csrf_token="$(uuidgen | tr '[:upper:]' '[:lower:]')" remote-control serve >/dev/null 2>&1 &
   ```
 
-その後 `mgy`（または `mgy service restart`）を起動すると、プロセスコマンドラインから `--csrf_token` を自動検出して接続します。
+その後 `mgy`（または `mgy service restart`）を起動すると、プロセスコマンドラインからランダムな `--csrf_token` を自動検出してこの単一 `agy` プロセスを再利用します。
 
 ---
 
@@ -154,7 +208,7 @@ agy remote-control status
 
 | 環境変数 | 説明 | 設定例 |
 | :--- | :--- | :--- |
-| `MGY_AUTO_START_CLI` | ランダム UUID 付きで `agy remote-control serve` を自動起動・管理（`-cli` と同等） | `1` |
+| `MGY_AUTO_START_CLI` | `1` で `mgy` 単独管理の自動起動・監視を有効化（方法 A、`-cli` と同等）。`0` で自動起動を無効化し、外部管理の `agy` のみを再利用（方法 B） | `1` / `0` |
 | `MGY_PREFER_TARGET` | 複数インスタンス共存時の優先先（`app` / `ide` / `cli`）。ゼロ RPC 会話一覧の参照順にも反映 | `cli` |
 | `MGY_CLI_BINARY` | `agy` / `antigravity-cli` の実行ファイル絶対パスを明示指定（サービス実行時の最小 `PATH` 対策） | `C:\Users\Alice\.local\bin\agy.exe` |
 | `MGY_ANTIGRAVITY_DATA_DIR` | 参照するデータディレクトリを厳密に固定 | `C:\Users\Alice\.gemini\antigravity-cli` |
@@ -166,10 +220,11 @@ agy remote-control status
 
 起動バナーの **Core Engine** 行を確認します：
 
-- **自動管理 CLI 接続成功**：`➜ Core Engine: Connected (PID xxxx, Port xxxxx, Managed CLI)`
-- **外部インスタンス接続成功**：`➜ Core Engine: Connected (PID xxxx, Port xxxxx)`
-- **バイナリ未検出**：`agy CLI not found (install agy or set MGY_CLI_BINARY in .env)`
-- **トークン欠落の外部 `agy` を検出**：`agy running without daemon files or --csrf_token (use mgy -cli or set MGY_AUTO_START_CLI=1 in .env)`
+- **自動管理 CLI 接続成功（単一プロセス）**：`➜ 接続先: 接続済み (PID xxxx, ポート xxxxx, 管理 CLI)`
+- **自動管理中に外部の競合 `agy` を検出**：バナーに `⚠️ [二重起動・状態競合の警告]` と外部 PID が表示されます。案内に従い外部の旧プロセスを停止（方法 A）するか、外部側へランダムな `--csrf_token` を渡して `MGY_AUTO_START_CLI=0` に切り替え（方法 B）てください
+- **外部インスタンス接続成功（単一プロセス再利用）**：`➜ 接続先: 接続済み (PID xxxx, ポート xxxxx)`
+- **バイナリ未検出**：`agy CLI が見つかりません（agy をインストールするか .env に MGY_CLI_BINARY を設定してください）`
+- **トークン欠落の外部 `agy` を検出（自動起動無効時）**：`--csrf_token` 不足の案内とともに方法 A / B の二重起動防止ガイドを表示
 
 > **音声機能についての注意**：`agy CLI`（`remote-control serve`）では Google 上流側でリアルタイム全二重音声（`/voice/ws` が `404`）が無効化されています。`mgy` が自動検出して案内するため、モバイルでは**マイク長押しのストリーミング音声入力（ディクテーション）**またはテキスト入力をご利用ください。
 
@@ -192,7 +247,7 @@ Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'agy|language_serv
 Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in (Get-Process -Name agy,antigravity-cli,*language_server* -ErrorAction SilentlyContinue).Id } | Select-Object LocalAddress,LocalPort,OwningProcess
 ```
 
-*（macOS / Linux は `ls -la ~/.gemini/antigravity-cli/daemon` と `ps -eo pid,command | grep -E 'agy|language_server'` で確認できます。）*
+*（macOS / Linux は `ls -la ~/.gemini/antigravity-cli/daemon` と `ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep` で確認し、`agy remote-control serve` が **1 プロセスのみ**稼働していることも併せて確認してください。）*
 
 ### 7.2 フォアグラウンド出力確認（`agy` 未ログインや起動エラーの切り分け）
 
