@@ -157,6 +157,10 @@ func estimateCheckpointSummaryTokens(s TrajectoryStep) int64 {
 }
 
 func estimateSingleStepContribution(stepIdx int, s TrajectoryStep, lang string) (category string, kind string, label string, tokens int64) {
+	if s.Type == "CORTEX_STEP_TYPE_CONFIG" {
+		// Antigravity 2.38.0 internal prompt/tool config snapshot/delta step; omit from tool/consumer attribution.
+		return "system_attachments", "attachment", "", 0
+	}
 	if s.UserInput != nil {
 		text, _ := s.UserInput.ExtractTextAndSlashCommands()
 		tok := estimateTextTokens(text)

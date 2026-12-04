@@ -298,7 +298,8 @@ func extractActiveTurnPlanAndFocus(steps []TrajectoryStep, lastUserIdx int) (*St
 		if strings.HasPrefix(s.Type, "CORTEX_STEP_TYPE_") &&
 			s.Type != "CORTEX_STEP_TYPE_SYSTEM_MESSAGE" &&
 			s.Type != "CORTEX_STEP_TYPE_ERROR_MESSAGE" &&
-			s.Type != "CORTEX_STEP_TYPE_SUGGESTED_RESPONSES" {
+			s.Type != "CORTEX_STEP_TYPE_SUGGESTED_RESPONSES" &&
+			s.Type != "CORTEX_STEP_TYPE_CONFIG" {
 			// Antigravity 2.37.0 parity: a completed trailing MCP App step does not re-arm the live focus timer.
 			if s.McpTool != nil && s.McpTool.AppView != nil && strings.TrimSpace(s.McpTool.AppView.ResourceURI) != "" && !isStepActiveStatus(s.Status) {
 				continue

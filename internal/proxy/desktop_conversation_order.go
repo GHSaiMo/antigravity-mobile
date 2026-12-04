@@ -19,9 +19,11 @@ type desktopOrderPatch struct {
 }
 
 // The desktop workbench is served by Antigravity. These structural regex signatures target the
-// 2.36.0/2.37.0+ list comparators, settings, and sidebar reordering hooks while capturing
+// 2.36.0–2.38.0+ list comparators, settings, and sidebar reordering hooks while capturing
 // minified identifiers dynamically so routine upstream minifier renames do not break injection.
 // Leave the bundle intact (with an explicit warning log) when any signature misses or is ambiguous.
+var reConversationRowIndented = regexp.MustCompile(`cascadeId:[a-zA-Z0-9_$]+,variant:[a-zA-Z0-9_$]+="sidebar",[^}]{0,200}isIndented:([a-zA-Z0-9_$]+)`)
+
 var desktopConversationOrderPatches = []desktopOrderPatch{
 	{
 		name: "sortRows_custom_hook",
@@ -75,7 +77,7 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 	},
 	{
 		name: "sort_mode_change_callback",
-		re:   regexp.MustCompile(`var ([a-zA-Z0-9_$]+)=\(0,([a-zA-Z0-9_$]+)\.useCallback\)\(([a-zA-Z0-9_$]+)=>\{([a-zA-Z0-9_$]+)==="custom"&&([a-zA-Z0-9_$]+)\.length===0&&([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)\.map\(([a-zA-Z0-9_$]+)=>[a-zA-Z0-9_$]+\.cascadeId\)\);([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+\)\}`),
+		re:   regexp.MustCompile(`var ([a-zA-Z0-9_$]+)=\(0,([a-zA-Z0-9_$]+)\.useCallback\)\(([a-zA-Z0-9_$]+)=>\{([a-zA-Z0-9_$]+)===\s*"custom"&&([a-zA-Z0-9_$]+)\.length===0&&([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)\.map\(([a-zA-Z0-9_$]+)=>[a-zA-Z0-9_$]+\.cascadeId\)\);([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+\)\}`),
 		repl: `var ${1}=(0,${2}.useCallback)(${3}=>{if(mgyDesktopConversationOrder.byCreation&&${3}!=="custom"){${12}(${3});mgyDesktopConversationOrder.changeMode("activity");return}${4}==="custom"&&${5}.length===0&&${6}(${7}(${8},${9},${10}).map(${11}=>${11}.cascadeId));${12}(${3})}`,
 	},
 	{
@@ -115,13 +117,13 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 	},
 	{
 		name: "repo_group_sort_lock",
-		re:   regexp.MustCompile(`(h==="last_updated"\|\|h==="last_user_prompt"\?A\.sort\(\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)=>[a-zA-Z0-9_$]+\.lastUpdated!==[a-zA-Z0-9_$]+\.lastUpdated\?[a-zA-Z0-9_$]+\.lastUpdated-[a-zA-Z0-9_$]+\.lastUpdated:[a-zA-Z0-9_$]+\.label\.localeCompare\([a-zA-Z0-9_$]+\.label\)\):A\.sort\(\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\)=>[a-zA-Z0-9_$]+\.label\.localeCompare\([a-zA-Z0-9_$]+\.label\)\));`),
+		re:   regexp.MustCompile(`(h==="last_updated"\|\|h==="last_user_prompt"\?[a-zA-Z0-9_$]+\.sort\(\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)=>[a-zA-Z0-9_$]+\.lastUpdated!==[a-zA-Z0-9_$]+\.lastUpdated\?[a-zA-Z0-9_$]+\.lastUpdated-\s*[a-zA-Z0-9_$]+\.lastUpdated:[a-zA-Z0-9_$]+\.label\.localeCompare\([a-zA-Z0-9_$]+\.label\)\):[a-zA-Z0-9_$]+\.sort\(\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\)=>[a-zA-Z0-9_$]+\.label\.localeCompare\([a-zA-Z0-9_$]+\.label\)\));`),
 		repl: `mgyDesktopConversationOrder.lockFolderOrder||(${1});`,
 	},
 	{
 		name: "unindexed_folder_sort_lock",
-		re:   regexp.MustCompile(`(h==="last_updated"\|\|h==="last_user_prompt"\?v\.sort\(\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)=>[a-zA-Z0-9_$]+\.lastUpdated!==[a-zA-Z0-9_$]+\.lastUpdated\?[a-zA-Z0-9_$]+\.lastUpdated-[a-zA-Z0-9_$]+\.lastUpdated:[a-zA-Z0-9_$]+\.sortLabel\.localeCompare\([a-zA-Z0-9_$]+\.sortLabel\)\):v\.sort\(\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\)=>[a-zA-Z0-9_$]+\.sortLabel\.localeCompare\([a-zA-Z0-9_$]+\.sortLabel\)\))`),
-		repl: `mgyDesktopConversationOrder.lockFolderOrder?mgyDesktopConversationOrder.sortUnindexedFolders(v,d):(${1})`,
+		re:   regexp.MustCompile(`(h==="last_updated"\|\|h==="last_user_prompt"\?([a-zA-Z0-9_$]+)\.sort\(\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)=>[a-zA-Z0-9_$]+\.lastUpdated!==[a-zA-Z0-9_$]+\.lastUpdated\?[a-zA-Z0-9_$]+\.lastUpdated-\s*[a-zA-Z0-9_$]+\.lastUpdated:(?:[a-zA-Z0-9_$]+\.sortLabel\.localeCompare\([a-zA-Z0-9_$]+\.sortLabel\)|[a-zA-Z0-9_$]+\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\))\):[a-zA-Z0-9_$]+\.sort\((?:\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\)=>[a-zA-Z0-9_$]+\.sortLabel\.localeCompare\([a-zA-Z0-9_$]+\.sortLabel\)|[a-zA-Z0-9_$]+)\))`),
+		repl: `mgyDesktopConversationOrder.lockFolderOrder?mgyDesktopConversationOrder.sortUnindexedFolders(${2},d):(${1})`,
 	},
 	{
 		name: "pinned_workspaces_sidebar_flag",
@@ -160,19 +162,19 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 	},
 	{
 		name: "pinned_row_subtitle_indented_guard",
-		re:   regexp.MustCompile(`([a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\(a,([a-zA-Z0-9_$]+)&&)(!U&&b==="sidebar",d\))`),
-		repl: `${1}!f&&${3}`,
+		re:   regexp.MustCompile(`([a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\(a,([a-zA-Z0-9_$]+)&&)(![a-zA-Z0-9_$]+&&b==="sidebar",[a-zA-Z0-9_$]+\))`),
+		repl: `${1}!__MGY_INDENTED__&&${3}`,
 	},
 	{
 		name: "pinned_row_indicator_indented",
-		re:   regexp.MustCompile(`(b==="sidebar"&&[a-zA-Z0-9_$]+&&)U(&&[a-zA-Z0-9_$]+\.createElement\([a-zA-Z0-9_$]+,\{name:"keep",size:14,className:"text-muted-foreground shrink-0","data-testid":"conversation-pinned-indicator"\}\))`),
-		repl: `${1}(U||f)${2}`,
+		re:   regexp.MustCompile(`(b==="sidebar"&&[a-zA-Z0-9_$]+&&)([a-zA-Z0-9_$]+)(&&[a-zA-Z0-9_$]+\.createElement\([a-zA-Z0-9_$]+,\{name:"keep",size:14,className:"text-muted-foreground shrink-0","data-testid":"conversation-pinned-indicator"\}\))`),
+		repl: `${1}(${2}||__MGY_INDENTED__)${3}`,
 	},
 	{
 		// Auto-collapse ALL sidebar folders (projects, unindexed/repo groups, and pinned workspaces)
 		// whenever dragging a folder, and automatically restore the user's prior expand state on drop.
 		name: "folder_drag_collapse_all_guard",
-		re:   regexp.MustCompile(`=\(0,([a-zA-Z0-9_$]+)\.useMemo\)\(\(\)=>\{if\(([a-zA-Z0-9_$]+)\)\{var ([a-zA-Z0-9_$]+)=\{\.\.\.([a-zA-Z0-9_$]+)\};for\(var ([a-zA-Z0-9_$]+) of ([a-zA-Z0-9_$]+)\)[a-zA-Z0-9_$]+\[[a-zA-Z0-9_$]+\]=!0;return [a-zA-Z0-9_$]+\}if\(!([a-zA-Z0-9_$]+)\)return [a-zA-Z0-9_$]+;[a-zA-Z0-9_$]+=\{\.\.\.[a-zA-Z0-9_$]+\};for\([a-zA-Z0-9_$]+ of ([a-zA-Z0-9_$]+)\)[a-zA-Z0-9_$]+\[[a-zA-Z0-9_$]+\.id\]=!0;return [a-zA-Z0-9_$]+\},\[[a-zA-Z0-9_$,]+\]\)`),
+		re:   regexp.MustCompile(`=\(0,([a-zA-Z0-9_$]+)\.useMemo\)\(\(\)=>\{if\(([a-zA-Z0-9_$]+)\)\{var ([a-zA-Z0-9_$]+)=\{\.\.\.([a-zA-Z0-9_$]+)\};for\(var ([a-zA-Z0-9_$]+) of ([a-zA-Z0-9_$]+)\)[a-zA-Z0-9_$]+\[[a-zA-Z0-9_$]+\]=!0;return [a-zA-Z0-9_$]+\}\s*if\(!([a-zA-Z0-9_$]+)\)return [a-zA-Z0-9_$]+;\s*[a-zA-Z0-9_$]+=\{\.\.\.[a-zA-Z0-9_$]+\};for\([a-zA-Z0-9_$]+ of ([a-zA-Z0-9_$]+)\)[a-zA-Z0-9_$]+\[[a-zA-Z0-9_$]+\.id\]=!0;return [a-zA-Z0-9_$]+\},\[[a-zA-Z0-9_$,]+\]\)`),
 		repl: `=(0,${1}.useMemo)(()=>{if(!${2}&&!${7})return ${4};var ${3}={...${4}};for(var ${5} of ${6})${3}[${5}]=!0;for(var ${5} of ${8})${3}[${5}.id]=!0;return new Proxy(${3},{get:(t,k)=>typeof k==="string"&&!(k in Object.prototype)&&k!=="then"&&k!=="toJSON"?!0:t[k]})},[${7},${2},${6},${4},${8}])`,
 	},
 	{
@@ -192,6 +194,10 @@ func patchDesktopConversationOrder(raw []byte, lang string) []byte {
 		old string
 		new string
 	}
+	indentedVar := "f"
+	if m := reConversationRowIndented.FindSubmatch(raw); len(m) == 2 {
+		indentedVar = string(m[1])
+	}
 	replacements := make([]replacement, 0, len(desktopConversationOrderPatches))
 	var missed []string
 	for _, patch := range desktopConversationOrderPatches {
@@ -202,7 +208,8 @@ func patchDesktopConversationOrder(raw []byte, lang string) []byte {
 		}
 		loc := matches[0]
 		matched := raw[loc[0]:loc[1]]
-		expanded := patch.re.Expand(nil, []byte(patch.repl), raw, loc)
+		replTemplate := strings.ReplaceAll(patch.repl, "__MGY_INDENTED__", indentedVar)
+		expanded := patch.re.Expand(nil, []byte(replTemplate), raw, loc)
 		replacements = append(replacements, replacement{old: string(matched), new: string(expanded)})
 	}
 	if len(missed) > 0 {

@@ -262,6 +262,14 @@ func (p *Proxy) HandleSendStepsToBackground(w http.ResponseWriter, r *http.Reque
 		writeRPCError(w, http.StatusBadRequest, "无效的请求体")
 		return
 	}
+	if known, present := p.hasUpstreamLSRPC("SendStepsToBackground"); known && !present {
+		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+			"ok":          false,
+			"unsupported": true,
+			"message":     "SendStepsToBackground is not supported by this Antigravity version (removed in 2.38.0)",
+		})
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	body, status, err := p.callUpstreamRPC(ctx, "SendStepsToBackground", map[string]interface{}{
@@ -274,9 +282,10 @@ func (p *Proxy) HandleSendStepsToBackground(w http.ResponseWriter, r *http.Reque
 	}
 	if status != http.StatusOK {
 		msg := strings.TrimSpace(string(body))
+		lower := strings.ToLower(msg)
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":          false,
-			"unsupported": strings.Contains(strings.ToLower(msg), "deprecated") || strings.Contains(strings.ToLower(msg), "unimplemented"),
+			"unsupported": status == http.StatusNotFound || status == http.StatusNotImplemented || strings.Contains(lower, "deprecated") || strings.Contains(lower, "unimplemented"),
 			"message":     msg,
 		})
 		return

@@ -783,6 +783,9 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 		} else if stepType == "CORTEX_STEP_TYPE_SUGGESTED_RESPONSES" {
 			// 快捷回复建议不折进工具执行胶囊，统一挂载到 TrajectoryDetails.SuggestedResponses
 			continue
+		} else if stepType == "CORTEX_STEP_TYPE_CONFIG" {
+			// Antigravity 2.38.0 internal prompt/tool config snapshot/delta step; never surface as a tool bubble.
+			continue
 		} else if isUpdateStepsStep(s) {
 			// 与桌面端一致：update_steps 原地更新本轮步骤清单卡片，不计入普通工具执行计数
 			if p := extractStepPlanFromStep(s, idx); p != nil {

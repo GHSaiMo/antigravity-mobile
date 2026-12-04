@@ -32,8 +32,9 @@ type AutomationSchedule struct {
 	NextRunAt      string   `json:"nextRunAt,omitempty"`
 	LastError      string   `json:"lastError,omitempty"`
 	StartTimeMs    string   `json:"startTimeMs,omitempty"`
-	Enabled        bool     `json:"enabled"`
-	WorkspaceURI   string   `json:"workspaceUri,omitempty"`
+	Enabled           bool     `json:"enabled"`
+	ReuseConversation bool     `json:"reuseConversation,omitempty"`
+	WorkspaceURI      string   `json:"workspaceUri,omitempty"`
 	WorkspaceURIs  []string `json:"workspaceUris,omitempty"`
 	ProjectID      string   `json:"projectId,omitempty"`
 	ProjectName    string   `json:"projectName,omitempty"`
@@ -75,85 +76,181 @@ var scheduleFlagsWithValue = map[string]bool{
 	"--project":   true,
 }
 
-// parseScheduleArgs mirrors Antigravity desktop's fzd/gzd parsing for schedule sidecar args,
-// and also tolerates an optional leading "--once" scheduler flag before the cron expression.
-func parseScheduleArgs(args []string) (cronPattern, timeZone, model, prompt string, flags []string) {
-	if len(args) == 0 {
-		return "", "", "", "", nil
-	}
-	offset := 0
-	if strings.TrimSpace(args[0]) == "--once" && len(args) > 1 {
-		offset = 1
-	}
-	cronPattern = strings.TrimSpace(args[offset])
-	if m := cronTZPrefixRe.FindStringSubmatch(cronPattern); len(m) == 3 {
-		timeZone = m[1]
-	}
-
-	flagStart := offset + 3
-	if len(args) <= flagStart {
-		return cronPattern, timeZone, "", "", nil
-	}
-
-	// Look for explicit "--" separator at index >= flagStart.
-	sepIdx := -1
-	for i := flagStart; i < len(args); i++ {
-		if args[i] == "--" {
-			sepIdx = i
-			break
-		}
-	}
-	if sepIdx != -1 {
-		flags = append(flags, args[flagStart:sepIdx]...)
-		if sepIdx+1 < len(args) {
-			prompt = strings.Join(args[sepIdx+1:], " ")
-		}
-	} else {
-		i := flagStart
-		for i < len(args) {
-			tok := args[i]
-			if strings.HasPrefix(tok, "-") {
-				if strings.Contains(tok, "=") {
-					flags = append(flags, tok)
-					i++
-				} else if scheduleFlagsWithValue[tok] && i+1 < len(args) {
-					flags = append(flags, tok, args[i+1])
-					i += 2
-				} else {
-					flags = append(flags, tok)
-					i++
-				}
-			} else {
-				break
-			}
-		}
-		if i < len(args) {
-			prompt = strings.Join(args[i:], " ")
-		}
-	}
-
-	// Extract --model / -model value from flags.
-	for i := 0; i < len(flags); i++ {
-		f := flags[i]
-		if f == "--model" || f == "-model" || f == "-m" {
-			if i+1 < len(flags) {
-				model = flags[i+1]
-				break
-			}
-		} else if strings.HasPrefix(f, "--model=") {
-			model = strings.TrimPrefix(f, "--model=")
-			break
-		} else if strings.HasPrefix(f, "-model=") {
-			model = strings.TrimPrefix(f, "-model=")
-			break
-		}
-	}
-	return cronPattern, timeZone, model, prompt, flags
+type parsedScheduleArgs struct {
+	preCronFlags      []string
+	cronPattern       string
+	timeZone          string
+	postCronFlags     []string
+	isAgentAPI        bool
+	customCmdArgs     []string
+	agentFlags        []string
+	model             string
+	prompt            string
+	reuseConversation bool
 }
 
-// buildScheduleArgs mirrors Antigravity desktop's kzd builder, preserving non-model flags and --once.
+// splitScheduleArgs parses schedule sidecar args, supporting:
+//   - leading scheduler flags before cron (e.g. "--once")
+//   - post-cron scheduler flags (e.g. Antigravity 2.38.0's "--reuse-conversation")
+//   - "agentapi new-conversation [flags] [--] <prompt>"
+//   - custom command schedules (preserving their command & arguments intact)
+func splitScheduleArgs(args []string) parsedScheduleArgs {
+	var out parsedScheduleArgs
+	if len(args) == 0 {
+		return out
+	}
+
+	idx := 0
+	for idx < len(args)-1 {
+		tok := strings.TrimSpace(args[idx])
+		if strings.HasPrefix(tok, "-") {
+			out.preCronFlags = append(out.preCronFlags, tok)
+			if tok == "--reuse-conversation" {
+				out.reuseConversation = true
+			}
+			idx++
+			continue
+		}
+		break
+	}
+
+	out.cronPattern = strings.TrimSpace(args[idx])
+	if m := cronTZPrefixRe.FindStringSubmatch(out.cronPattern); len(m) == 3 {
+		out.timeZone = m[1]
+	}
+	idx++
+
+	for idx < len(args) {
+		tok := strings.TrimSpace(args[idx])
+		if strings.HasPrefix(tok, "-") {
+			out.postCronFlags = append(out.postCronFlags, tok)
+			if tok == "--reuse-conversation" {
+				out.reuseConversation = true
+			}
+			idx++
+			continue
+		}
+		break
+	}
+
+	if idx >= len(args) {
+		return out
+	}
+
+	if args[idx] == "agentapi" && idx+1 < len(args) && args[idx+1] == "new-conversation" {
+		out.isAgentAPI = true
+		flagStart := idx + 2
+		if len(args) <= flagStart {
+			return out
+		}
+
+		// Look for explicit "--" separator at index >= flagStart.
+		sepIdx := -1
+		for i := flagStart; i < len(args); i++ {
+			if args[i] == "--" {
+				sepIdx = i
+				break
+			}
+		}
+		if sepIdx != -1 {
+			out.agentFlags = append(out.agentFlags, args[flagStart:sepIdx]...)
+			if sepIdx+1 < len(args) {
+				out.prompt = strings.Join(args[sepIdx+1:], " ")
+			}
+		} else {
+			i := flagStart
+			for i < len(args) {
+				tok := args[i]
+				if strings.HasPrefix(tok, "-") {
+					if strings.Contains(tok, "=") {
+						out.agentFlags = append(out.agentFlags, tok)
+						i++
+					} else if scheduleFlagsWithValue[tok] && i+1 < len(args) {
+						out.agentFlags = append(out.agentFlags, tok, args[i+1])
+						i += 2
+					} else {
+						out.agentFlags = append(out.agentFlags, tok)
+						i++
+					}
+				} else {
+					break
+				}
+			}
+			if i < len(args) {
+				out.prompt = strings.Join(args[i:], " ")
+			}
+		}
+
+		// Extract --model / -model value from flags.
+		for i := 0; i < len(out.agentFlags); i++ {
+			f := out.agentFlags[i]
+			if f == "--model" || f == "-model" || f == "-m" {
+				if i+1 < len(out.agentFlags) {
+					out.model = out.agentFlags[i+1]
+					break
+				}
+			} else if strings.HasPrefix(f, "--model=") {
+				out.model = strings.TrimPrefix(f, "--model=")
+				break
+			} else if strings.HasPrefix(f, "-model=") {
+				out.model = strings.TrimPrefix(f, "-model=")
+				break
+			}
+		}
+		return out
+	}
+
+	// Custom command scheduled automation: preserve command and arguments verbatim.
+	out.customCmdArgs = append(out.customCmdArgs, args[idx:]...)
+	return out
+}
+
+// parseScheduleArgs mirrors Antigravity desktop's schedule sidecar arg parsing,
+// tolerating leading "--once" and post-cron "--reuse-conversation" scheduler flags.
+func parseScheduleArgs(args []string) (cronPattern, timeZone, model, prompt string, flags []string) {
+	p := splitScheduleArgs(args)
+	return p.cronPattern, p.timeZone, p.model, p.prompt, p.agentFlags
+}
+
+// buildScheduleArgs mirrors Antigravity desktop's schedule arg builder, preserving
+// non-model flags, leading "--once", post-cron "--reuse-conversation", and custom commands.
 func buildScheduleArgs(origArgs []string, cronPattern string, newModel *string, prompt string) []string {
-	_, _, _, _, origFlags := parseScheduleArgs(origArgs)
+	return buildScheduleArgsWithReuse(origArgs, cronPattern, newModel, prompt, nil)
+}
+
+func buildScheduleArgsWithReuse(origArgs []string, cronPattern string, newModel *string, prompt string, reuseConversation *bool) []string {
+	parts := splitScheduleArgs(origArgs)
+
+	preFlags := append([]string(nil), parts.preCronFlags...)
+	postFlags := append([]string(nil), parts.postCronFlags...)
+	if reuseConversation != nil {
+		filterReuse := func(in []string) []string {
+			out := make([]string, 0, len(in))
+			for _, f := range in {
+				if f != "--reuse-conversation" {
+					out = append(out, f)
+				}
+			}
+			return out
+		}
+		preFlags = filterReuse(preFlags)
+		postFlags = filterReuse(postFlags)
+		if *reuseConversation {
+			postFlags = append([]string{"--reuse-conversation"}, postFlags...)
+		}
+	}
+
+	// Preserve custom-command schedules verbatim without overwriting their arguments with agentapi flags/prompt.
+	if len(origArgs) > 0 && !parts.isAgentAPI && len(parts.customCmdArgs) > 0 {
+		out := make([]string, 0, len(preFlags)+1+len(postFlags)+len(parts.customCmdArgs))
+		out = append(out, preFlags...)
+		out = append(out, strings.TrimSpace(cronPattern))
+		out = append(out, postFlags...)
+		out = append(out, parts.customCmdArgs...)
+		return out
+	}
+
+	origFlags := parts.agentFlags
 	var updatedFlags []string
 	if newModel != nil {
 		trimmedModel := strings.TrimSpace(*newModel)
@@ -186,26 +283,11 @@ func buildScheduleArgs(origArgs []string, cronPattern string, newModel *string, 
 		updatedFlags = append(updatedFlags, origFlags...)
 	}
 
-	hasOnce := len(origArgs) > 1 && strings.TrimSpace(origArgs[0]) == "--once"
-	offset := 0
-	if hasOnce {
-		offset = 1
-	}
-
-	cmd1 := "agentapi"
-	cmd2 := "new-conversation"
-	if len(origArgs) > offset+1 && strings.TrimSpace(origArgs[offset+1]) != "" {
-		cmd1 = origArgs[offset+1]
-	}
-	if len(origArgs) > offset+2 && strings.TrimSpace(origArgs[offset+2]) != "" {
-		cmd2 = origArgs[offset+2]
-	}
-
-	out := make([]string, 0, 6+len(updatedFlags))
-	if hasOnce {
-		out = append(out, "--once")
-	}
-	out = append(out, strings.TrimSpace(cronPattern), cmd1, cmd2)
+	out := make([]string, 0, len(preFlags)+1+len(postFlags)+4+len(updatedFlags))
+	out = append(out, preFlags...)
+	out = append(out, strings.TrimSpace(cronPattern))
+	out = append(out, postFlags...)
+	out = append(out, "agentapi", "new-conversation")
 	out = append(out, updatedFlags...)
 	out = append(out, "--", strings.TrimSpace(prompt))
 	return out
@@ -303,17 +385,17 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 						strings.Contains(strings.ToLower(sc.Name), "schedule") ||
 						strings.Contains(strings.ToLower(sc.Config.DisplayName), "schedule")
 
-					if !isSchedule && len(sc.Config.Args) > 0 {
-						if len(sc.Config.Args) >= 3 && sc.Config.Args[1] == "agentapi" && sc.Config.Args[2] == "new-conversation" {
-							isSchedule = true
-						}
+					parsedArgs := splitScheduleArgs(sc.Config.Args)
+					if !isSchedule && parsedArgs.isAgentAPI {
+						isSchedule = true
 					}
 
 					if !isSchedule {
 						continue
 					}
 
-					cron, tz, model, prompt, _ := parseScheduleArgs(sc.Config.Args)
+					cron, tz, model, prompt := parsedArgs.cronPattern, parsedArgs.timeZone, parsedArgs.model, parsedArgs.prompt
+					reuseConversation := parsedArgs.reuseConversation
 					if cron == "" && sc.Metadata != nil {
 						cron = sc.Metadata["cron"]
 					}
@@ -370,6 +452,7 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 					if found {
 						existing.Status = status
 						existing.Enabled = enabled
+						existing.ReuseConversation = reuseConversation
 						existing.LastError = sc.LastError
 						existing.StartTimeMs = sc.StartTimeMs
 						if cron != "" {
@@ -414,8 +497,9 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 							Prompt:         prompt,
 							LastError:      sc.LastError,
 							StartTimeMs:    sc.StartTimeMs,
-							Enabled:        enabled,
-							WorkspaceURI:   primaryWS,
+							Enabled:           enabled,
+							ReuseConversation: reuseConversation,
+							WorkspaceURI:      primaryWS,
 							WorkspaceURIs:  wsURIs,
 							ProjectID:      projectID,
 							AccessGrants:   grants,
@@ -622,13 +706,14 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		SidecarID   string  `json:"sidecarId"`
-		Name        *string `json:"name"`
-		Description *string `json:"description"`
-		Cron        *string `json:"cron"`
-		Model       *string `json:"model"`
-		Prompt      *string `json:"prompt"`
-		ProjectID   *string `json:"projectId"`
+		SidecarID         string  `json:"sidecarId"`
+		Name              *string `json:"name"`
+		Description       *string `json:"description"`
+		Cron              *string `json:"cron"`
+		Model             *string `json:"model"`
+		Prompt            *string `json:"prompt"`
+		ProjectID         *string `json:"projectId"`
+		ReuseConversation *bool   `json:"reuseConversation"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 512*1024)).Decode(&req); err != nil {
 		writeJSONError(w, "invalid request: "+err.Error(), http.StatusBadRequest)
@@ -648,7 +733,7 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	hasConfigUpdate := req.Name != nil || req.Description != nil || req.Cron != nil || req.Model != nil || req.Prompt != nil
+	hasConfigUpdate := req.Name != nil || req.Description != nil || req.Cron != nil || req.Model != nil || req.Prompt != nil || req.ReuseConversation != nil
 
 	if hasConfigUpdate {
 		// 1. Load existing sidecar config (prefer live GetSidecars to preserve all upstream proto fields)
@@ -715,7 +800,8 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		curCron, _, _, curPrompt, _ := parseScheduleArgs(origArgs)
+		curParts := splitScheduleArgs(origArgs)
+		curCron, curPrompt := curParts.cronPattern, curParts.prompt
 
 		newCron := curCron
 		if req.Cron != nil {
@@ -729,7 +815,8 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, "cron expression cannot be empty", http.StatusBadRequest)
 			return
 		}
-		if newPrompt == "" {
+		isCustomCmd := len(origArgs) > 0 && !curParts.isAgentAPI && len(curParts.customCmdArgs) > 0
+		if newPrompt == "" && !isCustomCmd {
 			writeJSONError(w, "prompt cannot be empty", http.StatusBadRequest)
 			return
 		}
@@ -746,8 +833,8 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 		if _, hasBuiltin := cfgMap["builtin"]; !hasBuiltin {
 			cfgMap["builtin"] = "schedule"
 		}
-		if req.Cron != nil || req.Model != nil || req.Prompt != nil {
-			cfgMap["args"] = buildScheduleArgs(origArgs, newCron, req.Model, newPrompt)
+		if req.Cron != nil || req.Model != nil || req.Prompt != nil || req.ReuseConversation != nil {
+			cfgMap["args"] = buildScheduleArgsWithReuse(origArgs, newCron, req.Model, newPrompt, req.ReuseConversation)
 		}
 
 		// 2. Persist via upstream ManageSidecar(SIDECAR_ACTION_UPDATE) when online
@@ -1046,13 +1133,15 @@ func readLocalSidecars() map[string]*AutomationSchedule {
 			continue
 		}
 
+		parsedArgs := splitScheduleArgs(sc.Args)
 		if sc.Builtin != "schedule" && !strings.Contains(strings.ToLower(sid), "schedule") {
-			if len(sc.Args) < 3 || sc.Args[1] != "agentapi" || sc.Args[2] != "new-conversation" {
+			if !parsedArgs.isAgentAPI {
 				continue
 			}
 		}
 
-		cron, tz, model, prompt, _ := parseScheduleArgs(sc.Args)
+		cron, tz, model, prompt := parsedArgs.cronPattern, parsedArgs.timeZone, parsedArgs.model, parsedArgs.prompt
+		reuseConversation := parsedArgs.reuseConversation
 
 		name := sc.DisplayName
 		if name == "" {
@@ -1100,8 +1189,9 @@ func readLocalSidecars() map[string]*AutomationSchedule {
 			TimeZone:       tz,
 			Model:          model,
 			Prompt:         prompt,
-			Enabled:        enabled,
-			WorkspaceURI:   primaryWS,
+			Enabled:           enabled,
+			ReuseConversation: reuseConversation,
+			WorkspaceURI:      primaryWS,
 			WorkspaceURIs:  wsURIs,
 			ProjectID:      projectIDMap[sid],
 			AccessGrants:   grants,

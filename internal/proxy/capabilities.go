@@ -83,11 +83,11 @@ var Features = []Feature{
 	{ID: "worktree_fork", RPCs: []string{"ForkConversation", "CreateWorktree", "CheckoutWorktree", "GetWorktreeDiff", "DeleteWorktree", "CloneGitHubRepo"}},
 	{ID: "worktree_pr", RPCs: []string{"UpdatePRForWorktree"}},
 	{ID: "permissions", RPCs: []string{"GetPermissionSettings", "UpdatePermissionSettings"}},
-	{ID: "terminals", RPCs: []string{"ListTerminals", "CreateTerminal", "StreamTerminalOutput", "SendTerminalInput", "CloseTerminal", "SendStepsToBackground"}},
+	{ID: "terminals", RPCs: []string{"ListTerminals", "CreateTerminal", "StreamTerminalOutput", "SendTerminalInput", "CloseTerminal"}},
 	{ID: "subagent_collab", RPCs: []string{"SendAgentMessage", "GetAgentTeamMetadata", "SkipBrowserSubagent"}},
 	{ID: "audio_narration", RPCs: []string{"StreamAudioTranscription", "SendAudioChunk", "EndAudioSession", "StartNarration", "SendNarrationTurn", "EndNarration"}},
 	{ID: "mcp_apps", RPCs: []string{"ToggleMcpServer", "RefreshMcpServers", "LaunchMcpApp", "GetMcpAppResource", "CallMcpAppTool"}},
-	{ID: "memories_rules", RPCs: []string{"GetAllRules", "GetCascadeMemories", "DeleteCascadeMemory"}},
+	{ID: "memories_rules", RPCs: []string{"GetAllRules"}},
 	{ID: "git_discard", RPCs: []string{"DiscardFileChanges"}},
 	{ID: "workspace_trust", RPCs: []string{"GetProjectTrustStatus", "SetWorkspaceTrust"}},
 	{ID: "desktop_update", RPCs: []string{"GetUpdateStatus", "ApplyUpdate", "GetChangelog"}},
@@ -292,7 +292,8 @@ func applyVoiceRelayProbe(c *Compatibility, probe voiceRelayProbeResult) {
 type compatState struct {
 	mu      sync.RWMutex
 	current Compatibility
-	key     string // identity of the instance the result belongs to
+	methods map[string]bool // scanned methods from language_server binary (nil when unknown)
+	key     string          // identity of the instance the result belongs to
 	ready   bool
 }
 
@@ -313,9 +314,38 @@ func (c *compatState) get() (Compatibility, bool) {
 }
 
 func (c *compatState) set(key string, v Compatibility) {
+	c.setWithMethods(key, v, nil)
+}
+
+func (c *compatState) setWithMethods(key string, v Compatibility, methods map[string]bool) {
 	c.mu.Lock()
-	c.current, c.key, c.ready = cloneCompatibility(v), key, true
+	var copied map[string]bool
+	if len(methods) > 0 {
+		copied = make(map[string]bool, len(methods))
+		for k, val := range methods {
+			copied[k] = val
+		}
+	}
+	c.current, c.methods, c.key, c.ready = cloneCompatibility(v), copied, key, true
 	c.mu.Unlock()
+}
+
+func (c *compatState) hasMethod(method string) (known bool, present bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if !c.ready || len(c.methods) == 0 {
+		return false, false
+	}
+	return true, c.methods[method]
+}
+
+// hasUpstreamLSRPC reports whether the inspected language_server binary exposes method.
+// Returns known=false when binary inspection was unavailable.
+func (p *Proxy) hasUpstreamLSRPC(method string) (known bool, present bool) {
+	if p == nil {
+		return false, false
+	}
+	return p.compat.hasMethod(method)
 }
 
 func (c *compatState) setFeatureUnavailable(featureID string, unavailable bool) bool {
@@ -421,7 +451,7 @@ func (p *Proxy) refreshCompatibility(info inspector.InstanceInfo) {
 	}
 	result := evaluateCompatibility(methods, version)
 	applyVoiceRelayProbe(&result, voiceProbe)
-	p.compat.set(key, result)
+	p.compat.setWithMethods(key, result, methods)
 
 	label := version
 	if label == "" {

@@ -490,8 +490,9 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 			Schedule    string `json:"schedule"`
 			Model       string `json:"model"`
 			ProjectID   string `json:"projectId"`
-			Prompt      string `json:"prompt"`
-			Enabled     *bool  `json:"enabled"`
+			Prompt            string `json:"prompt"`
+			Enabled           *bool  `json:"enabled"`
+			ReuseConversation *bool  `json:"reuseConversation"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
 			writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
@@ -525,7 +526,7 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 			modelPtr = &m
 		}
 		projectID := strings.TrimSpace(req.ProjectID)
-		args := buildScheduleArgs(nil, cronExpr, modelPtr, req.Prompt)
+		args := buildScheduleArgsWithReuse(nil, cronExpr, modelPtr, req.Prompt, req.ReuseConversation)
 		displayName := firstNonEmpty(req.Name, sid)
 
 		createdUpstream := false

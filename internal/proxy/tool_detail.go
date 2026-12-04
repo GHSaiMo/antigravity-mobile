@@ -79,7 +79,7 @@ func stepErrorShortText(s TrajectoryStep) string {
 
 func isHiddenToolStep(s TrajectoryStep) bool {
 	switch s.Type {
-	case "CORTEX_STEP_TYPE_CHECKPOINT", "CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE":
+	case "CORTEX_STEP_TYPE_CHECKPOINT", "CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE", "CORTEX_STEP_TYPE_CONFIG":
 		return true
 	}
 	if s.Generic != nil && s.Generic.Result != nil && s.Generic.Result.StepRenderInfo != nil {

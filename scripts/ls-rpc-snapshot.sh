@@ -43,13 +43,18 @@ extract() {
     | sed 's#.*\.##' | grep -vx 'func' | LC_ALL=C sort -u
 }
 
-# 项目源码中引用到的方法名（网关 Go、Android、iOS、Web）
+# 项目源码中引用到的方法名（网关 Go、Android、iOS、Web，含 callUpstreamRPC 与 capabilities.go Features）
 used() {
-  (cd "$ROOT" && grep -rhoE 'LanguageServerService/[A-Za-z]+|rpc\("[A-Za-z]+"' \
-      --include='*.go' --include='*.kt' --include='*.swift' --include='*.js' \
-      --exclude='*_test.go' --exclude-dir=build --exclude-dir=node_modules \
-      internal cmd android/app/src ios web 2>/dev/null) \
-    | sed -E 's#^LanguageServerService/##; s#^rpc\("##; s#"$##' | LC_ALL=C sort -u
+  {
+    (cd "$ROOT" && grep -rhoE 'LanguageServerService/[A-Za-z]+|rpc\("[A-Za-z]+"|callUpstreamRPC(Long)?\([^,]+,\s*"[A-Za-z]+"' \
+        --include='*.go' --include='*.kt' --include='*.swift' --include='*.js' \
+        --exclude='*_test.go' --exclude-dir=build --exclude-dir=node_modules \
+        internal cmd android/app/src ios web 2>/dev/null) \
+      | sed -E 's#^LanguageServerService/##; s#^rpc\("##; s#^callUpstreamRPC(Long)?\([^,]+,[[:space:]]*"##; s#"$##'
+    # Also scan capabilities.go Features RPC lists
+    grep -oE 'RPCs: \[\]string\{[^}]+\}' "$ROOT/internal/proxy/capabilities.go" 2>/dev/null \
+      | grep -oE '"[A-Z][A-Za-z]+"' | tr -d '"'
+  } | LC_ALL=C sort -u
 }
 
 # 不要执行 language_server 取版本（它不是普通 CLI，可能直接起服务挂住）
@@ -89,10 +94,12 @@ case "$MODE" in
       if grep -qx "$m" "$tmp/used"; then echo "$m   <-- 项目正在使用！"; broken=1; else echo "$m"; fi
     done < "$tmp/removed"
     echo
-    # 项目使用但当前二进制里找不到（已知的非 LanguageServerService 名字见 KNOWN_NON_LS）
+    # 项目使用但当前二进制里找不到（已知的非 LanguageServerService 名字见 KNOWN_NON_LS，
+    # 已下线但保留老版本兼容降级的见 KNOWN_LEGACY_OPTIONAL_LS）
     KNOWN_NON_LS=" FindFiles GetFileDetails IM SetCascadeTrajectoryMetadata "
+    KNOWN_LEGACY_OPTIONAL_LS=" SendStepsToBackground "
     while read -r u; do
-      [[ "$KNOWN_NON_LS" == *" $u "* ]] && continue
+      [[ "$KNOWN_NON_LS" == *" $u "* || "$KNOWN_LEGACY_OPTIONAL_LS" == *" $u "* ]] && continue
       grep -qx "$u" "$tmp/new" || { echo "!! 已使用的 $u 不在当前二进制中"; broken=1; }
     done < "$tmp/used"
     [[ $broken -eq 0 ]] && echo "✅ 项目使用的 RPC 均仍存在" || { echo "❌ 存在已使用 RPC 消失，请排查"; exit 1; }
