@@ -373,6 +373,25 @@ func TestPhase2ReactiveSummariesAndEventsSinceRev(t *testing.T) {
 		t.Fatal("timed out waiting for JetboxSubscribeToSummaries connection")
 	}
 
+	// Wait until the initial Jetbox burst and runEventsDetector's first baseline
+	// check have settled (hasSig=true & warm allTrajectories snapshot) so the live
+	// delta pushed below cannot race ahead of cold-start baseline initialization.
+	baselineDeadline := time.Now().Add(2 * time.Second)
+	for {
+		_, hasSig := p.events.currentRevAndHasSig()
+		p.allTrajectories.mu.Lock()
+		warm := p.allTrajectories.entries != nil
+		p.allTrajectories.mu.Unlock()
+		if p.IsReactiveSummariesLive() && hasSig && warm {
+			break
+		}
+		if time.Now().After(baselineDeadline) {
+			t.Fatalf("timed out waiting for initial reactive summary baseline (live=%v hasSig=%v warm=%v)",
+				p.IsReactiveSummariesLive(), hasSig, warm)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
 	// Push live summary update via Connect stream -> client should get "changed" immediately without polling!
 	summaryPushCh <- map[string]interface{}{
 		"updates": map[string]interface{}{
