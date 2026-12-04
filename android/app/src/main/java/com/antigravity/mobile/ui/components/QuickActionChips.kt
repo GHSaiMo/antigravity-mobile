@@ -970,6 +970,9 @@ private fun SuggestedReplyChip(
                             com.antigravity.mobile.ui.util.L10n.AppLang.EN -> "Dismiss suggestion"
                             com.antigravity.mobile.ui.util.L10n.AppLang.JA -> "提案を閉じる"
                             com.antigravity.mobile.ui.util.L10n.AppLang.TR -> "Öneriyi kapat"
+                            com.antigravity.mobile.ui.util.L10n.AppLang.VI -> "Đóng gợi ý"
+                            com.antigravity.mobile.ui.util.L10n.AppLang.KO -> "제안 닫기"
+                            com.antigravity.mobile.ui.util.L10n.AppLang.PT_BR -> "Dispensar sugestão"
                             com.antigravity.mobile.ui.util.L10n.AppLang.ZH_HANT -> "關閉建議"
                             com.antigravity.mobile.ui.util.L10n.AppLang.ZH -> "关闭建议"
                         },

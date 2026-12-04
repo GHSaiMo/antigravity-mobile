@@ -3,12 +3,23 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const i18nSource = fs.readFileSync(path.join(__dirname, "js/i18n.js"), "utf8");
+const i18nDir = path.join(__dirname, "i18n");
+const PACK_LANGS = ["en", "ja", "zh-Hant", "tr", "vi", "ko", "pt-BR"];
 
-function loadI18nInBrowserSandbox({ navigatorLanguages = ["en-US"], savedLang = null } = {}) {
+function readPackRaw(lang) {
+  return fs.readFileSync(path.join(i18nDir, `${lang}.json`), "utf8");
+}
+
+function readPackJson(lang) {
+  return JSON.parse(readPackRaw(lang));
+}
+
+function loadI18nInBrowserSandbox({ navigatorLanguages = ["en-US"], savedLang = null, preloadLangs = [] } = {}) {
   const storage = new Map();
   if (savedLang) storage.set("antigravity_language", savedLang);
   const attrs = new Map();
@@ -22,6 +33,18 @@ function loadI18nInBrowserSandbox({ navigatorLanguages = ["en-US"], savedLang = 
     },
   };
   let cookieStr = "";
+  const fetchedUrls = [];
+  const fetchMock = async (url) => {
+    fetchedUrls.push(String(url));
+    const m = String(url).match(/^\/i18n\/([^/?]+)\.json/);
+    if (!m) return { ok: false, status: 404 };
+    const code = decodeURIComponent(m[1]);
+    const fp = path.join(i18nDir, `${code}.json`);
+    if (!fs.existsSync(fp)) return { ok: false, status: 404 };
+    const parsed = JSON.parse(fs.readFileSync(fp, "utf8"));
+    return { ok: true, status: 200, json: async () => parsed };
+  };
+
   const sandbox = {
     console,
     Date,
@@ -35,6 +58,8 @@ function loadI18nInBrowserSandbox({ navigatorLanguages = ["en-US"], savedLang = 
     Boolean,
     Math,
     Promise,
+    encodeURIComponent,
+    fetch: fetchMock,
     CustomEvent: function CustomEvent(type, init) {
       this.type = type;
       this.detail = init?.detail;
@@ -71,12 +96,19 @@ function loadI18nInBrowserSandbox({ navigatorLanguages = ["en-US"], savedLang = 
     addEventListener: () => {},
     dispatchEvent: () => {},
   };
+  if (preloadLangs.length > 0) {
+    sandbox.__mgyI18nPreload = {};
+    for (const code of preloadLangs) {
+      sandbox.__mgyI18nPreload[code] = Promise.resolve(readPackJson(code));
+    }
+  }
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(i18nSource, sandbox, { filename: "web/js/i18n.js" });
   return {
     sandbox,
     I18n: sandbox.I18n,
+    fetchedUrls,
     getManifestHref: () => manifestHref,
     getCookie: () => cookieStr,
     getDocLang: () => sandbox.document.documentElement.lang,
@@ -84,43 +116,47 @@ function loadI18nInBrowserSandbox({ navigatorLanguages = ["en-US"], savedLang = 
   };
 }
 
-test("DICT_TR has 100% key parity with DICT_EN and clean Turkish placeholders", () => {
-  const { I18n } = loadI18nInBrowserSandbox();
-  const enKeys = Object.keys(I18n.dictEn);
-  const trKeys = Object.keys(I18n.dictTr);
-  assert.equal(trKeys.length, enKeys.length, "DICT_TR key count must equal DICT_EN");
-  assert.deepEqual(trKeys, enKeys, "DICT_TR keys must match DICT_EN exactly");
+test("web/i18n/{tr,vi,ko,pt-BR}.json have 100% key parity with en.json and clean placeholders", () => {
+  const enPack = readPackJson("en");
+  const enKeys = Object.keys(enPack.dict);
 
   const CJK_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
-  const FORBIDDEN_RE = /(反代|封号|封號|reverse\s*proxy|ters\s*proxy|hesap\s*ban|banlan)/i;
+  const FORBIDDEN_RE = /(反代|封号|封號|reverse\s*proxy|ters\s*proxy|proxy\s*ngược|역방향\s*프록시|proxy\s*reverso|hesap\s*ban|banlan|khóa\s*tài\s*khoản|계정\s*정지|계정\s*차단|banimento\s*de\s*conta)/i;
   const PLACEHOLDER_RE = /(\{[a-zA-Z0-9_]+\}|%[sdif]|%\d+\$[@sd]|\$\{[^}]+\})/g;
 
-  for (const key of enKeys) {
-    const enVal = I18n.dictEn[key];
-    const trVal = I18n.dictTr[key];
-    assert.equal(typeof trVal, "string", `DICT_TR[${key}] must be string`);
-    if (enVal.trim() !== "") {
-      assert.notEqual(trVal.trim(), "", `DICT_TR[${key}] must not be empty`);
+  for (const lang of ["tr", "vi", "ko", "pt-BR"]) {
+    const pack = readPackJson(lang);
+    const keys = Object.keys(pack.dict);
+    assert.equal(keys.length, enKeys.length, `${lang}.json dict key count must equal en.json`);
+    assert.deepEqual(keys, enKeys, `${lang}.json dict keys must match en.json exactly`);
+
+    for (const key of enKeys) {
+      const enVal = enPack.dict[key];
+      const val = pack.dict[key];
+      assert.equal(typeof val, "string", `${lang}.json[${key}] must be string`);
+      if (enVal.trim() !== "") {
+        assert.notEqual(val.trim(), "", `${lang}.json[${key}] must not be empty`);
+      }
+      assert.equal(CJK_RE.test(val), false, `CJK leak in ${lang}.json[${key}]: ${val}`);
+      assert.equal(FORBIDDEN_RE.test(val), false, `Forbidden phrase in ${lang}.json[${key}]: ${val}`);
+      const enPh = (enVal.match(PLACEHOLDER_RE) || []).sort();
+      const ph = (val.match(PLACEHOLDER_RE) || []).sort();
+      assert.deepEqual(ph, enPh, `Placeholder mismatch in ${lang}.json[${key}]`);
     }
-    assert.equal(CJK_RE.test(trVal), false, `CJK leak in DICT_TR[${key}]: ${trVal}`);
-    assert.equal(FORBIDDEN_RE.test(trVal), false, `Forbidden phrase in DICT_TR[${key}]: ${trVal}`);
-    const enPh = (enVal.match(PLACEHOLDER_RE) || []).sort();
-    const trPh = (trVal.match(PLACEHOLDER_RE) || []).sort();
-    assert.deepEqual(trPh, enPh, `Placeholder mismatch in DICT_TR[${key}]`);
   }
 });
 
-test("DYNAMIC_RULES_TR has 100% parity with DYNAMIC_RULES_EN and translates sample strings", () => {
+test("lazy loading fetches ONLY the active locale pack and translates dynamic rules cleanly", async () => {
   const env = loadI18nInBrowserSandbox({ navigatorLanguages: ["tr-TR"] });
   const { I18n } = env;
-  assert.equal(I18n.dynamicRulesTr.length, I18n.dynamicRulesEn.length);
-  for (let i = 0; i < I18n.dynamicRulesEn.length; i++) {
-    assert.equal(
-      I18n.dynamicRulesTr[i][0].toString(),
-      I18n.dynamicRulesEn[i][0].toString(),
-      `Regex mismatch at dynamic rule index ${i}`
-    );
-  }
+  await I18n.ready();
+
+  assert.deepEqual(env.fetchedUrls, [`/i18n/tr.json?v=${I18n.PACK_VERSION}`]);
+  assert.equal(I18n.isPackLoaded("tr"), true);
+  assert.equal(I18n.isPackLoaded("ja"), false);
+  assert.equal(I18n.isPackLoaded("zh-Hant"), false);
+  assert.equal(I18n.isPackLoaded("en"), false);
+
   assert.equal(I18n.getLanguage(), "tr");
   assert.equal(I18n.isTr(), true);
   assert.equal(env.sandbox.isTr(), true);
@@ -141,28 +177,83 @@ test("DYNAMIC_RULES_TR has 100% parity with DYNAMIC_RULES_EN and translates samp
   assert.equal(I18n.formatRelativeTime(new Date(now - 5 * 60_000).toISOString()), "5 dk önce");
   assert.equal(I18n.formatRelativeTime(new Date(now - 2 * 3600_000).toISOString()), "2 sa önce");
   assert.equal(I18n.formatRelativeTime(new Date(now - 3 * 86400_000).toISOString()), "3 gün önce");
+
+  // zh-CN startup fetches zero locale packs
+  const zhEnv = loadI18nInBrowserSandbox({ navigatorLanguages: ["zh-CN"] });
+  await zhEnv.I18n.ready();
+  assert.deepEqual(zhEnv.fetchedUrls, []);
+  assert.equal(zhEnv.I18n.t("安全确认"), "安全确认");
+
+  // vi / ko / pt-BR lazy-load ONLY their active locale pack, set manifests/cookies, and format relative time
+  for (const tc of [
+    { nav: ["vi-VN"], lang: "vi", manifest: "/manifest-vi.json", flag: "isVi", pickVal: "VI", justNow: "Vừa xong", min5: "5 phút trước", hr2: "2 giờ trước", day3: "3 ngày trước" },
+    { nav: ["ko-KR"], lang: "ko", manifest: "/manifest-ko.json", flag: "isKo", pickVal: "KO", justNow: "방금", min5: "5분 전", hr2: "2시간 전", day3: "3일 전" },
+    { nav: ["pt-PT"], lang: "pt-BR", manifest: "/manifest-pt-br.json", flag: "isPtBR", pickVal: "PT", justNow: "Agora", min5: "há 5 min", hr2: "há 2h", day3: "há 3d" },
+  ]) {
+    const lenv = loadI18nInBrowserSandbox({ navigatorLanguages: tc.nav });
+    await lenv.I18n.ready();
+    assert.deepEqual(lenv.fetchedUrls, [`/i18n/${tc.lang}.json?v=${lenv.I18n.PACK_VERSION}`]);
+    assert.equal(lenv.I18n.getLanguage(), tc.lang);
+    assert.equal(lenv.I18n[tc.flag](), true);
+    assert.equal(lenv.sandbox[tc.flag](), true);
+    assert.equal(lenv.getDocLang(), tc.lang);
+    assert.equal(lenv.getDataLang(), tc.lang);
+    assert.equal(lenv.getManifestHref(), tc.manifest);
+    assert.equal(lenv.I18n.isPackLoaded(tc.lang), true);
+    assert.equal(lenv.I18n.isPackLoaded("en"), false);
+    assert.equal(lenv.I18n.pick("简", "繁", "EN", "JA", "TR", "VI", "KO", "PT"), tc.pickVal);
+    assert.equal(lenv.I18n.pick("简", "繁", "EN", "JA"), "EN");
+    assert.equal(lenv.I18n.formatRelativeTime(new Date(now - 10_000).toISOString()), tc.justNow);
+    assert.equal(lenv.I18n.formatRelativeTime(new Date(now - 5 * 60_000).toISOString()), tc.min5);
+    assert.equal(lenv.I18n.formatRelativeTime(new Date(now - 2 * 3600_000).toISOString()), tc.hr2);
+    assert.equal(lenv.I18n.formatRelativeTime(new Date(now - 3 * 86400_000).toISOString()), tc.day3);
+    assert.notEqual(lenv.I18n.t("安全确认"), "安全确认", `${tc.lang} should translate 安全确认`);
+    assert.notEqual(lenv.I18n.t("3 个附件"), "3 个附件", `${tc.lang} dynamic rules should translate 3 个附件`);
+  }
 });
 
-test("setLanguage('tr') persists preference, sets cookie, and updates manifest/lang", () => {
-  const env = loadI18nInBrowserSandbox({ navigatorLanguages: ["en-US"] });
+test("head preload promise is consumed without duplicate fetch, and setLanguage lazy-loads new locale", async () => {
+  const env = loadI18nInBrowserSandbox({ navigatorLanguages: ["en-US"], preloadLangs: ["en"] });
+  await env.I18n.ready();
+  assert.deepEqual(env.fetchedUrls, [], "should consume window.__mgyI18nPreload['en'] without extra fetch");
   assert.equal(env.I18n.getLanguage(), "en");
-  env.I18n.setLanguage("tr");
+  assert.equal(env.I18n.t("安全确认"), "Safety Confirmation");
+
+  await env.I18n.setLanguage("tr");
+  assert.deepEqual(env.fetchedUrls, [`/i18n/tr.json?v=${env.I18n.PACK_VERSION}`]);
   assert.equal(env.I18n.getLanguage(), "tr");
   assert.equal(env.I18n.getPreference(), "tr");
   assert.equal(env.getDocLang(), "tr");
   assert.equal(env.getManifestHref(), "/manifest-tr.json");
   assert.match(env.getCookie(), /^mgy_lang=tr;/);
+  assert.equal(env.I18n.t("安全确认"), "Güvenlik Onayı");
 });
 
-test("manifest-tr.json is valid JSON and sw.js / index.html asset versions match", () => {
-  const manifestTr = JSON.parse(fs.readFileSync(path.join(__dirname, "manifest-tr.json"), "utf8"));
-  assert.equal(manifestTr.lang, "tr");
-  assert.equal(manifestTr.name, "Multigravity");
+test("manifests (tr/vi/ko/pt-BR) are valid JSON and sw.js / index.html asset versions match", () => {
+  for (const [file, lang] of [
+    ["manifest-tr.json", "tr"],
+    ["manifest-vi.json", "vi"],
+    ["manifest-ko.json", "ko"],
+    ["manifest-pt-br.json", "pt-BR"],
+  ]) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, file), "utf8"));
+    assert.equal(manifest.lang, lang, `${file} lang mismatch`);
+    assert.equal(manifest.name, "Multigravity", `${file} name mismatch`);
+  }
 
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const sw = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
   assert.match(html, /<option value="tr" data-i18n-skip="1">Türkçe<\/option>/);
+  assert.match(html, /<option value="vi" data-i18n-skip="1">Tiếng Việt<\/option>/);
+  assert.match(html, /<option value="ko" data-i18n-skip="1">한국어<\/option>/);
+  assert.match(html, /<option value="pt-BR" data-i18n-skip="1">Português \(Brasil\)<\/option>/);
   assert.match(sw, /"\/manifest-tr\.json"/);
+  assert.match(sw, /"\/manifest-vi\.json"/);
+  assert.match(sw, /"\/manifest-ko\.json"/);
+  assert.match(sw, /"\/manifest-pt-br\.json"/);
+
+  // sw.js must NOT precache all /i18n/*.json packs eagerly (they lazy-cache via ?v=...)
+  assert.equal(sw.includes('"/i18n/'), false, "sw.js ASSETS must not eagerly precache all /i18n/ packs");
 
   const htmlAssets = [...html.matchAll(/(?:href|src)="(\/(?:style\.css|js\/[^"]+)\?v=\d+)"/g)].map((m) => m[1]);
   assert.ok(htmlAssets.length > 20, "expected versioned CSS/JS assets in index.html");
@@ -171,33 +262,43 @@ test("manifest-tr.json is valid JSON and sw.js / index.html asset versions match
   }
 });
 
-test("all 4 Web i18n dictionaries have zero duplicate keys, 100% parity, and clean cross-client labels", () => {
-  const lines = i18nSource.split("\n");
-  for (const name of ["DICT_EN", "DICT_JA", "DICT_ZH_HANT", "DICT_TR"]) {
-    const start = lines.findIndex((l) => l.includes(`const ${name} = {`));
-    assert.ok(start >= 0, `${name} must exist in web/js/i18n.js`);
-    let end = start + 1;
-    while (end < lines.length && !/^\s*\};/.test(lines[end])) end++;
+test("all 7 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .json.gz, and clean labels", async () => {
+  const enPack = readPackJson("en");
+  const enKeys = Object.keys(enPack.dict);
+
+  for (const lang of PACK_LANGS) {
+    const raw = readPackRaw(lang);
+    // Detect duplicate keys inside the "dict" object before JSON.parse overwrites them
+    const lines = raw.split("\n");
+    const dictStart = lines.findIndex((l) => l.includes('"dict": {'));
+    const rulesStart = lines.findIndex((l) => l.includes('"rules": ['));
+    assert.ok(dictStart >= 0 && rulesStart > dictStart, `${lang}.json must have dict and rules sections`);
     const seen = new Set();
     const dups = [];
-    for (let i = start + 1; i < end; i++) {
+    for (let i = dictStart + 1; i < rulesStart; i++) {
       const m = lines[i].match(/^\s*("(?:[^"\\]|\\.)*")\s*:/);
       if (!m) continue;
       const k = JSON.parse(m[1]);
       if (seen.has(k)) dups.push(k);
       seen.add(k);
     }
-    assert.deepEqual(dups, [], `Duplicate keys found in ${name}`);
+    assert.deepEqual(dups, [], `Duplicate keys found in web/i18n/${lang}.json`);
+
+    // Verify pre-compressed .json.gz matches .json byte-for-byte
+    const gzBytes = fs.readFileSync(path.join(i18nDir, `${lang}.json.gz`));
+    assert.equal(zlib.gunzipSync(gzBytes).toString("utf8"), raw, `web/i18n/${lang}.json.gz is out of sync with ${lang}.json`);
+
+    const pack = JSON.parse(raw);
+    assert.deepEqual(Object.keys(pack.dict), enKeys, `${lang}.json dict keys must match en.json`);
+    assert.equal(pack.rules.length, enPack.rules.length, `${lang}.json rules length must match en.json`);
+    for (let i = 0; i < enPack.rules.length; i++) {
+      assert.equal(pack.rules[i][0], enPack.rules[i][0], `Regex mismatch at ${lang}.json rules[${i}]`);
+    }
   }
 
-  const { I18n } = loadI18nInBrowserSandbox({ navigatorLanguages: ["tr-TR"] });
-  const enKeys = Object.keys(I18n.dictEn);
-  assert.deepEqual(Object.keys(I18n.dictJa), enKeys, "DICT_JA keys must match DICT_EN");
-  assert.deepEqual(Object.keys(I18n.dictZhHant), enKeys, "DICT_ZH_HANT keys must match DICT_EN");
-  assert.deepEqual(Object.keys(I18n.dictTr), enKeys, "DICT_TR keys must match DICT_EN");
-  assert.equal(I18n.dynamicRulesJa.length, I18n.dynamicRulesEn.length);
-  assert.equal(I18n.dynamicRulesZhHant.length, I18n.dynamicRulesEn.length);
-  assert.equal(I18n.dynamicRulesTr.length, I18n.dynamicRulesEn.length);
+  const env = loadI18nInBrowserSandbox({ navigatorLanguages: ["tr-TR"] });
+  const { I18n } = env;
+  await I18n.ready();
 
   // Cross-client banked quota, safety confirmation, Swarm Graph, Worktree, and Drafts parity
   assert.equal(I18n.t("重置卡"), "Sıfırlama Hakkı");
@@ -208,6 +309,8 @@ test("all 4 Web i18n dictionaries have zero duplicate keys, 100% parity, and cle
   assert.equal(I18n.t("[2 图 · 3 附件]"), "[2 görsel · 3 ek]");
   assert.equal(I18n.t("4 节点 · 6 链路"), "4 düğüm · 6 bağlantı");
   assert.equal(I18n.t("分叉自第 3 轮"), "3. turdan çatallandı");
+
+  await I18n.setLanguage("zh-Hant");
   assert.equal(I18n.dictZhHant["新建对话"], "新增對話");
   assert.equal(I18n.dictZhHant["创建会话失败"], "建立對話失敗");
 });

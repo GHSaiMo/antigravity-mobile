@@ -29,65 +29,65 @@ var streamRunningKeepaliveInterval = 25 * time.Second
 
 // StreamUpdatePayload represents a real-time event pushed over WebSocket.
 type StreamUpdatePayload struct {
-	Type               string               `json:"type"` // "init", "update", "noop", "progress", "error"
-	Rev                uint64               `json:"rev,omitempty"`
-	CascadeID          string               `json:"cascadeId"`
-	Title              string               `json:"title,omitempty"`
-	Status             string               `json:"status"`
-	HasError           bool                 `json:"hasError"`
-	ErrorMessage       string               `json:"errorMessage,omitempty"`
-	ProgressStage      string               `json:"progressStage,omitempty"`   // "connecting" | "loading_trajectory" | "paging_steps" | "parsing" | "syncing_meta"
-	ProgressPercent    int                  `json:"progressPercent,omitempty"` // 0..100
-	ProgressDetail     string               `json:"progressDetail,omitempty"`
-	LoadedSteps        int                  `json:"loadedSteps,omitempty"`
-	ExpectedSteps      int                  `json:"expectedSteps,omitempty"`
-	BytesLoaded        int64                `json:"bytesLoaded,omitempty"`
-	Duration           string               `json:"duration"`
-	TotalSteps         int                  `json:"totalSteps"`
-	StepsOffset        int                  `json:"stepsOffset,omitempty"`
-	HasMoreSteps       bool                 `json:"hasMoreSteps,omitempty"`
-	TotalTools         int                  `json:"totalTools"`
-	TotalMessages      int                  `json:"totalMessages"`
-	HasMore            bool                 `json:"hasMore"`
-	NextOffset         int                  `json:"nextOffset"`
-	WorkspaceURI       string               `json:"workspaceUri"`
-	Steps              []TrajectoryStep     `json:"steps,omitempty"`
-	Messages           []CascadeMessageItem `json:"messages,omitempty"`
-	TurnOutline        []TurnOutlineItem    `json:"turnOutline,omitempty"`
-	QueuedMessages     []QueuedMessageItem  `json:"queuedMessages"`
-	QueueMode          string               `json:"queueMode,omitempty"`
-	RunningTasks       []RunningTaskItem    `json:"runningTasks,omitempty"`
-	Subagents          []SubagentItem         `json:"subagents,omitempty"`
-	HasRunningSubagents bool                  `json:"hasRunningSubagents,omitempty"`
-	ParentConversation string                 `json:"parentConversationId,omitempty"`
-	SubagentRole       string                 `json:"subagentRole,omitempty"`
-	BranchOrigin       *SideQuestionOrigin    `json:"branchOrigin,omitempty"`
-	SideQuestions      []SideQuestionCardItem `json:"sideQuestions,omitempty"`
-	IsFullSnapshot     bool                   `json:"isFullSnapshot"`
-	CascadeConfigRaw   string               `json:"cascadeConfigRaw,omitempty"`
-	CanProceed           bool                `json:"canProceed"`
-	ProceedDismissed     bool                `json:"proceedDismissed,omitempty"`
-	ErrorDismissed       bool                `json:"errorDismissed,omitempty"`
-	InteractionDismissed bool                `json:"interactionDismissed,omitempty"`
-	AttentionDismissed   bool                `json:"attentionDismissed,omitempty"`
-	ProceedArtifactURI   string              `json:"proceedArtifactUri,omitempty"`
-	PendingInteraction *PendingInteraction  `json:"pendingInteraction,omitempty"`
-	ActiveModel            string               `json:"activeModel,omitempty"`
-	ActiveModelName        string               `json:"activeModelName,omitempty"`
-	ModelDisplayName       string               `json:"modelDisplayName,omitempty"`
-	DesktopActiveModel     string               `json:"desktopActiveModel,omitempty"`
-	DesktopActiveModelName string               `json:"desktopActiveModelName,omitempty"`
-	StartedAt          string               `json:"startedAt,omitempty"`
-	Swarm              *SwarmBrief          `json:"swarm,omitempty"`
-	ContextMeter            *ContextMeterItem `json:"contextMeter,omitempty"`
-	SuggestedResponses      []string          `json:"suggestedResponses,omitempty"`
-	SuggestedResponseSource string            `json:"suggestedResponseSource,omitempty"`
-	TaskProgress            *TaskProgressItem `json:"taskProgress,omitempty"`
-	ActiveFocus          string               `json:"activeFocus,omitempty"`
-	ActiveFocusStarted   string               `json:"activeFocusStartedAt,omitempty"`
-	ActivePlan           *StepPlanItem        `json:"activePlan,omitempty"`
-	LiveTextTranslations map[string]string    `json:"liveTextTranslations,omitempty"`
-	IsScheduledTask      bool                 `json:"isScheduledTask,omitempty"`
+	Type                    string                 `json:"type"` // "init", "update", "noop", "progress", "error"
+	Rev                     uint64                 `json:"rev,omitempty"`
+	CascadeID               string                 `json:"cascadeId"`
+	Title                   string                 `json:"title,omitempty"`
+	Status                  string                 `json:"status"`
+	HasError                bool                   `json:"hasError"`
+	ErrorMessage            string                 `json:"errorMessage,omitempty"`
+	ProgressStage           string                 `json:"progressStage,omitempty"`   // "connecting" | "loading_trajectory" | "paging_steps" | "parsing" | "syncing_meta"
+	ProgressPercent         int                    `json:"progressPercent,omitempty"` // 0..100
+	ProgressDetail          string                 `json:"progressDetail,omitempty"`
+	LoadedSteps             int                    `json:"loadedSteps,omitempty"`
+	ExpectedSteps           int                    `json:"expectedSteps,omitempty"`
+	BytesLoaded             int64                  `json:"bytesLoaded,omitempty"`
+	Duration                string                 `json:"duration"`
+	TotalSteps              int                    `json:"totalSteps"`
+	StepsOffset             int                    `json:"stepsOffset,omitempty"`
+	HasMoreSteps            bool                   `json:"hasMoreSteps,omitempty"`
+	TotalTools              int                    `json:"totalTools"`
+	TotalMessages           int                    `json:"totalMessages"`
+	HasMore                 bool                   `json:"hasMore"`
+	NextOffset              int                    `json:"nextOffset"`
+	WorkspaceURI            string                 `json:"workspaceUri"`
+	Steps                   []TrajectoryStep       `json:"steps,omitempty"`
+	Messages                []CascadeMessageItem   `json:"messages,omitempty"`
+	TurnOutline             []TurnOutlineItem      `json:"turnOutline,omitempty"`
+	QueuedMessages          []QueuedMessageItem    `json:"queuedMessages"`
+	QueueMode               string                 `json:"queueMode,omitempty"`
+	RunningTasks            []RunningTaskItem      `json:"runningTasks,omitempty"`
+	Subagents               []SubagentItem         `json:"subagents,omitempty"`
+	HasRunningSubagents     bool                   `json:"hasRunningSubagents,omitempty"`
+	ParentConversation      string                 `json:"parentConversationId,omitempty"`
+	SubagentRole            string                 `json:"subagentRole,omitempty"`
+	BranchOrigin            *SideQuestionOrigin    `json:"branchOrigin,omitempty"`
+	SideQuestions           []SideQuestionCardItem `json:"sideQuestions,omitempty"`
+	IsFullSnapshot          bool                   `json:"isFullSnapshot"`
+	CascadeConfigRaw        string                 `json:"cascadeConfigRaw,omitempty"`
+	CanProceed              bool                   `json:"canProceed"`
+	ProceedDismissed        bool                   `json:"proceedDismissed,omitempty"`
+	ErrorDismissed          bool                   `json:"errorDismissed,omitempty"`
+	InteractionDismissed    bool                   `json:"interactionDismissed,omitempty"`
+	AttentionDismissed      bool                   `json:"attentionDismissed,omitempty"`
+	ProceedArtifactURI      string                 `json:"proceedArtifactUri,omitempty"`
+	PendingInteraction      *PendingInteraction    `json:"pendingInteraction,omitempty"`
+	ActiveModel             string                 `json:"activeModel,omitempty"`
+	ActiveModelName         string                 `json:"activeModelName,omitempty"`
+	ModelDisplayName        string                 `json:"modelDisplayName,omitempty"`
+	DesktopActiveModel      string                 `json:"desktopActiveModel,omitempty"`
+	DesktopActiveModelName  string                 `json:"desktopActiveModelName,omitempty"`
+	StartedAt               string                 `json:"startedAt,omitempty"`
+	Swarm                   *SwarmBrief            `json:"swarm,omitempty"`
+	ContextMeter            *ContextMeterItem      `json:"contextMeter,omitempty"`
+	SuggestedResponses      []string               `json:"suggestedResponses,omitempty"`
+	SuggestedResponseSource string                 `json:"suggestedResponseSource,omitempty"`
+	TaskProgress            *TaskProgressItem      `json:"taskProgress,omitempty"`
+	ActiveFocus             string                 `json:"activeFocus,omitempty"`
+	ActiveFocusStarted      string                 `json:"activeFocusStartedAt,omitempty"`
+	ActivePlan              *StepPlanItem          `json:"activePlan,omitempty"`
+	LiveTextTranslations    map[string]string      `json:"liveTextTranslations,omitempty"`
+	IsScheduledTask         bool                   `json:"isScheduledTask,omitempty"`
 
 	// Delta framing, only set for clients that connect with delta=1 (see streamDeltaState).
 	Delta      bool     `json:"delta,omitempty"`
@@ -476,7 +476,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	}
 	streamTitle := p.lookupCascadeTitle(cascadeID, curPort, curToken)
 	if streamTitle == "" {
-		streamTitle = i18n.T5For(streamUILang, "当前会话", "目前對話", "Current Session", "現在のセッション", "Mevcut Oturum")
+		streamTitle = i18n.T8For(streamUILang, "当前会话", "目前對話", "Current Session", "現在のセッション", "Mevcut Oturum", "Phiên hiện tại", "현재 세션", "Sessão atual")
 	}
 	p.SetActiveStream(cascadeID, streamTitle)
 	defer p.ClearActiveStream(cascadeID)

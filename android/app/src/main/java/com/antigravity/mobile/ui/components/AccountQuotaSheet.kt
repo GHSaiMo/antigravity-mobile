@@ -485,6 +485,9 @@ fun AccountQuotaSheet(
                                                 L10n.AppLang.EN -> "Auto Tightest"
                                                 L10n.AppLang.JA -> "自動最小"
                                                 L10n.AppLang.TR -> "Oto En Az"
+                                                L10n.AppLang.VI -> "Tự động thấp nhất"
+                                                L10n.AppLang.KO -> "자동 최소"
+                                                L10n.AppLang.PT_BR -> "Auto Menor"
                                                 L10n.AppLang.ZH_HANT -> "自動最緊"
                                                 L10n.AppLang.ZH -> "自动最紧"
                                             },
@@ -1725,6 +1728,9 @@ private fun WeeklyPaceDetailDialog(
                                     L10n.AppLang.EN -> "Observed Cycle Used"
                                     L10n.AppLang.JA -> "今周期の観測消費量"
                                     L10n.AppLang.TR -> "Dönemde Gözlenen Kullanım"
+                                    L10n.AppLang.VI -> "Đã dùng ghi nhận kỳ này"
+                                    L10n.AppLang.KO -> "이번 주기 관측 사용량"
+                                    L10n.AppLang.PT_BR -> "Uso Observado no Ciclo"
                                     L10n.AppLang.ZH_HANT -> "本週期觀測已耗"
                                     L10n.AppLang.ZH -> "本周期观测已耗"
                                 },
@@ -1738,6 +1744,9 @@ private fun WeeklyPaceDetailDialog(
                                     L10n.AppLang.EN -> "Estimated Remaining"
                                     L10n.AppLang.JA -> "残り推定トークン"
                                     L10n.AppLang.TR -> "Tahmini Kalan"
+                                    L10n.AppLang.VI -> "Ước tính còn lại"
+                                    L10n.AppLang.KO -> "예상 잔여 토큰"
+                                    L10n.AppLang.PT_BR -> "Restante Estimado"
                                     L10n.AppLang.ZH_HANT -> "本週期估算約剩"
                                     L10n.AppLang.ZH -> "本周期估算约剩"
                                 },
@@ -1814,6 +1823,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.EN -> "Watching"
             L10n.AppLang.JA -> "監視中"
             L10n.AppLang.TR -> "İzleniyor"
+            L10n.AppLang.VI -> "Đang theo dõi"
+            L10n.AppLang.KO -> "모니터링 중"
+            L10n.AppLang.PT_BR -> "Monitorando"
             L10n.AppLang.ZH_HANT -> "監控中"
             L10n.AppLang.ZH -> "监控中"
         }
@@ -1821,6 +1833,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.EN -> "Pending"
             L10n.AppLang.JA -> "確認中"
             L10n.AppLang.TR -> "Bekliyor"
+            L10n.AppLang.VI -> "Đang chờ xác nhận"
+            L10n.AppLang.KO -> "확인 대기"
+            L10n.AppLang.PT_BR -> "Pendente"
             L10n.AppLang.ZH_HANT -> "防抖確認"
             L10n.AppLang.ZH -> "防抖确认"
         }
@@ -1828,6 +1843,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.EN -> "Cooldown"
             L10n.AppLang.JA -> "クールダウン"
             L10n.AppLang.TR -> "Bekleme Süresi"
+            L10n.AppLang.VI -> "Đang hồi chiêu"
+            L10n.AppLang.KO -> "대기 시간"
+            L10n.AppLang.PT_BR -> "Aguardando"
             L10n.AppLang.ZH_HANT -> "冷卻中"
             L10n.AppLang.ZH -> "冷却中"
         }
@@ -1835,6 +1853,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.EN -> "Waiting Idle"
             L10n.AppLang.JA -> "待機中"
             L10n.AppLang.TR -> "Boşta Bekliyor"
+            L10n.AppLang.VI -> "Chờ rảnh"
+            L10n.AppLang.KO -> "유휴 대기"
+            L10n.AppLang.PT_BR -> "Aguardando ociosidade"
             L10n.AppLang.ZH_HANT -> "等待閒置"
             L10n.AppLang.ZH -> "等待空闲"
         }
@@ -1842,6 +1863,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.EN -> "No Backup"
             L10n.AppLang.JA -> "候補なし"
             L10n.AppLang.TR -> "Yedek Yok"
+            L10n.AppLang.VI -> "Không có tài khoản dự phòng"
+            L10n.AppLang.KO -> "예비 계정 없음"
+            L10n.AppLang.PT_BR -> "Sem Backup"
             L10n.AppLang.ZH_HANT -> "無可用備號"
             L10n.AppLang.ZH -> "无可用备号"
         }
@@ -1849,6 +1873,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.EN -> "Switched"
             L10n.AppLang.JA -> "切替済"
             L10n.AppLang.TR -> "Değiştirildi"
+            L10n.AppLang.VI -> "Đã chuyển"
+            L10n.AppLang.KO -> "전환됨"
+            L10n.AppLang.PT_BR -> "Alternado"
             L10n.AppLang.ZH_HANT -> "已切換"
             L10n.AppLang.ZH -> "已切换"
         }
@@ -1856,6 +1883,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.EN -> "Error"
             L10n.AppLang.JA -> "エラー"
             L10n.AppLang.TR -> "Hata"
+            L10n.AppLang.VI -> "Lỗi"
+            L10n.AppLang.KO -> "오류"
+            L10n.AppLang.PT_BR -> "Erro"
             L10n.AppLang.ZH_HANT -> "切換異常"
             L10n.AppLang.ZH -> "切换异常"
         }
@@ -1863,6 +1893,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.EN -> "Off"
             L10n.AppLang.JA -> "オフ"
             L10n.AppLang.TR -> "Kapalı"
+            L10n.AppLang.VI -> "Tắt"
+            L10n.AppLang.KO -> "꺼짐"
+            L10n.AppLang.PT_BR -> "Desativado"
             L10n.AppLang.ZH_HANT -> "已關閉"
             L10n.AppLang.ZH -> "已关闭"
         }
@@ -1892,6 +1925,9 @@ private fun AutoSwitchCollapsibleCard() {
                         L10n.AppLang.EN -> "Threshold Auto-Switch"
                         L10n.AppLang.JA -> "しきい値自動アカウント切替"
                         L10n.AppLang.TR -> "Eşikli Otomatik Geçiş"
+                        L10n.AppLang.VI -> "Tự động chuyển theo ngưỡng"
+                        L10n.AppLang.KO -> "임계값 자동 계정 전환"
+                        L10n.AppLang.PT_BR -> "Troca Automática por Limite"
                         L10n.AppLang.ZH_HANT -> "閾值自動切換帳號"
                         L10n.AppLang.ZH -> "阈值自动切号"
                     },
@@ -1942,6 +1978,9 @@ private fun AutoSwitchCollapsibleCard() {
                             L10n.AppLang.EN -> "Enable Auto-Switch"
                             L10n.AppLang.JA -> "自動切替を有効にする"
                             L10n.AppLang.TR -> "Otomatik Geçişi Etkinleştir"
+                            L10n.AppLang.VI -> "Bật tự động chuyển"
+                            L10n.AppLang.KO -> "자동 전환 활성화"
+                            L10n.AppLang.PT_BR -> "Ativar Troca Automática"
                             L10n.AppLang.ZH_HANT -> "啟用閾值自動切換"
                             L10n.AppLang.ZH -> "启用阈值自动切换"
                         },
@@ -1963,6 +2002,9 @@ private fun AutoSwitchCollapsibleCard() {
                         L10n.AppLang.EN -> "Monitored Bucket"
                         L10n.AppLang.JA -> "監視バケット"
                         L10n.AppLang.TR -> "İzlenen Kota Havuzu"
+                        L10n.AppLang.VI -> "Nhóm hạn mức theo dõi"
+                        L10n.AppLang.KO -> "모니터링 할당량 풀"
+                        L10n.AppLang.PT_BR -> "Cota Monitorada"
                         L10n.AppLang.ZH_HANT -> "監控額度維度"
                         L10n.AppLang.ZH -> "监控额度维度"
                     },
@@ -2006,6 +2048,9 @@ private fun AutoSwitchCollapsibleCard() {
                         L10n.AppLang.EN -> "Switch Below Remaining (%)"
                         L10n.AppLang.JA -> "残量しきい値 (%)"
                         L10n.AppLang.TR -> "Kalan Şunun Altına Düşünce Geç (%)"
+                        L10n.AppLang.VI -> "Chuyển khi còn dưới (%)"
+                        L10n.AppLang.KO -> "잔여 임계값 미만 시 전환 (%)"
+                        L10n.AppLang.PT_BR -> "Alternar Abaixo de (%)"
                         L10n.AppLang.ZH_HANT -> "剩餘低於閾值時切換"
                         L10n.AppLang.ZH -> "剩余低于阈值时切换"
                     },
@@ -2050,6 +2095,9 @@ private fun AutoSwitchCollapsibleCard() {
                                 L10n.AppLang.EN -> "Wait Until Idle"
                                 L10n.AppLang.JA -> "実行完了まで待機"
                                 L10n.AppLang.TR -> "Boşta Olana Kadar Bekle"
+                                L10n.AppLang.VI -> "Chờ đến khi rảnh"
+                                L10n.AppLang.KO -> "유휴 상태까지 대기"
+                                L10n.AppLang.PT_BR -> "Aguardar Ociosidade"
                                 L10n.AppLang.ZH_HANT -> "僅在閒置時切換"
                                 L10n.AppLang.ZH -> "仅在空闲时切换"
                             },
@@ -2061,6 +2109,9 @@ private fun AutoSwitchCollapsibleCard() {
                                 L10n.AppLang.EN -> "Avoid restarting IDE while a task is running"
                                 L10n.AppLang.JA -> "タスク実行中の IDE 再起動を防止します"
                                 L10n.AppLang.TR -> "Görev çalışırken IDE'nin yeniden başlatılmasını önler"
+                                L10n.AppLang.VI -> "Tránh khởi động lại IDE khi tác vụ đang chạy"
+                                L10n.AppLang.KO -> "작업 실행 중 IDE 재시작을 방지합니다"
+                                L10n.AppLang.PT_BR -> "Evita reiniciar o IDE enquanto uma tarefa está em execução"
                                 L10n.AppLang.ZH_HANT -> "避免在任務執行中重新啟動 Antigravity"
                                 L10n.AppLang.ZH -> "避免在任务执行中重启 Antigravity"
                             },

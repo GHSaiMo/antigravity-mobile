@@ -954,17 +954,27 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 	}
 
 	for lang, wantHTML := range map[string]string{
-		i18n.LangZh: `<html lang="zh-CN">`,
-		i18n.LangEn: `<html lang="en">`,
-		i18n.LangJa: `<html lang="ja">`,
-		i18n.LangTr: `<html lang="tr">`,
+		i18n.LangZh:   `<html lang="zh-CN">`,
+		i18n.LangEn:   `<html lang="en">`,
+		i18n.LangJa:   `<html lang="ja">`,
+		i18n.LangTr:   `<html lang="tr">`,
+		i18n.LangVi:   `<html lang="vi">`,
+		i18n.LangKo:   `<html lang="ko">`,
+		i18n.LangPtBR: `<html lang="pt-BR">`,
 	} {
 		got := renderDesktopPairingHTML(lang)
 		if !strings.Contains(got, wantHTML) {
 			t.Errorf("pairing HTML for %q missing %q", lang, wantHTML)
 		}
-		if !strings.Contains(got, `data-lang="tr">Türkçe</button>`) {
-			t.Errorf("pairing HTML for %q missing Turkish language switcher button", lang)
+		for _, btn := range []string{
+			`data-lang="tr">Türkçe</button>`,
+			`data-lang="vi">Tiếng Việt</button>`,
+			`data-lang="ko">한국어</button>`,
+			`data-lang="pt-BR">Português (BR)</button>`,
+		} {
+			if !strings.Contains(got, btn) {
+				t.Errorf("pairing HTML for %q missing switcher button %q", lang, btn)
+			}
 		}
 	}
 
@@ -1001,6 +1011,29 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 	serveDesktopPairingPage(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<html lang="tr">`) || !strings.Contains(rec.Body.String(), `Bu Cihazı Eşleştir`) {
 		t.Errorf("serveDesktopPairingPage with Accept-Language tr-TR returned status=%d without Turkish HTML", rec.Code)
+	}
+
+	for _, tc := range []struct {
+		accept  string
+		lang    string
+		heading string
+		shell   string
+	}{
+		{"vi-VN,vi;q=0.9", "vi", "Ghép đôi thiết bị này", "Đang kết nối tới Workbench…"},
+		{"ko-KR,ko;q=0.9", "ko", "이 기기 페어링", "워크벤치에 연결 중…"},
+		{"pt-BR,pt;q=0.9", "pt-BR", "Parear este dispositivo", "Conectando ao Workbench…"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/desktop", nil)
+		r.Header.Set("Accept-Language", tc.accept)
+		w := httptest.NewRecorder()
+		serveDesktopPairingPage(w, r)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<html lang="`+tc.lang+`">`) || !strings.Contains(w.Body.String(), tc.heading) {
+			t.Errorf("serveDesktopPairingPage(%s) missing localized HTML: status=%d", tc.accept, w.Code)
+		}
+		sh := renderDesktopRelayShellHTML(tc.lang)
+		if !strings.Contains(sh, `<html lang="`+tc.lang+`">`) || !strings.Contains(sh, tc.shell) {
+			t.Errorf("renderDesktopRelayShellHTML(%s) missing localized shell copy", tc.lang)
+		}
 	}
 }
 
@@ -1111,7 +1144,7 @@ func TestFormatCLIConflictBanner(t *testing.T) {
 		PID:                  4321,
 		ExternalConflictPIDs: []int{12345},
 	}
-	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "tr"} {
+	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR"} {
 		i18n.SetLang(lang)
 
 		desc := formatUpstreamBannerDesc(false, managedCur, "", conflictSt)

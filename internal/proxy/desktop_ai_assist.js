@@ -7,7 +7,10 @@
   const IS_ZH_HANT = UI_LANG === "zh-Hant";
   const IS_JA = UI_LANG === "ja";
   const IS_TR = UI_LANG === "tr";
-  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR;
+  const IS_VI = UI_LANG === "vi";
+  const IS_KO = UI_LANG === "ko";
+  const IS_PT_BR = UI_LANG === "pt-BR";
+  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR;
 
   const L = IS_EN ? {
     btnLabel: "AI Translate",
@@ -137,6 +140,198 @@
     hookReady: "Kanca Hazır",
     hookPending: "Kanca Etkin Değil",
     peekTip: "Özgün / çeviri arasında geçiş yapmak için çift tıklayın"
+  } : IS_VI ? {
+    btnLabel: "Dịch AI",
+    modalTitle: "Trợ lý AI & Nhật ký dịch",
+    tabSettings: "Cài đặt & Động cơ",
+    tabLogs: "Nhật ký dịch",
+    secToggles: "Công tắc dịch & hỗ trợ",
+    tTitle: "Tự động dịch tiêu đề hội thoại mới",
+    tTitleSub: "Dịch tiêu đề hội thoại tiếng Anh mới tạo ở nền (không sửa lịch sử hiện có).",
+    tStepPlan: "Dịch kế hoạch bước trực tiếp",
+    tStepPlanSub: "Tự động dịch các bước kiểm tra tiếng Anh trong khung hội thoại.",
+    tFocus: "Dịch trạng thái / tiêu điểm trực tiếp",
+    tFocusSub: "Dịch văn bản trạng thái hoạt động thời gian thực của Agent.",
+    tDetail: "Dịch theo nhu cầu suy nghĩ & tóm tắt công cụ",
+    tDetailSub: "Chỉ dịch khối suy nghĩ khi mở rộng và tiêu đề nhóm công cụ. Không bao giờ tự dịch đầu ra công cụ.",
+    tChapter: "Dịch tiêu đề chương dàn ý",
+    tChapterSub: "Tự động tạo và dịch tiêu đề chương trong ngăn Dàn ý hội thoại.",
+    tSwarm: "Dịch bảng Swarm",
+    tSwarmSub: "Dịch tiêu đề, mục tiêu, luồng, trạng thái và bài đăng bảng Swarm tiếng Anh trên di động & web.",
+    tNextPrompt: "Thẻ gợi ý câu lệnh tiếp theo",
+    tNextPromptSub: "Hiển thị thẻ gợi ý câu hỏi tiếp theo do AI dự đoán phía trên ô nhập sau mỗi lượt.",
+    tRehydrate: "Bổ sung ngữ cảnh sau khi nén",
+    tRehydrateSub: "Cài đặt hook PreInvocation cục bộ gọn nhẹ để khôi phục mục tiêu gần đây, tệp đã sửa và việc còn mở một lần sau /compact.",
+    tLang: "Ngôn ngữ dịch đích",
+    secEngine: "Kênh suy luận (Dịch & Gợi ý tiếp theo)",
+    engineTabTranslate: "Động cơ dịch",
+    engineTabNextPrompt: "Động cơ gợi ý câu lệnh",
+    optInheritTranslate: "Theo động cơ dịch",
+    provider: "Nhà cung cấp",
+    builtinNotice: "Lưu ý: Antigravity tích hợp gọi mô hình gọn nhẹ qua RPC GetModelResponse của language_server cục bộ và tiêu thụ một phần nhỏ hạn mức gói Antigravity. Nếu bạn lo ngại mức tiêu thụ hạn mức hoặc rủi ro tài khoản, hãy chọn động cơ suy luận/dịch tùy chỉnh (tương thích OpenAI, Gemini hoặc Anthropic).",
+    presets: "Mẫu cấu hình nhanh",
+    baseUrl: "Base URL",
+    apiKey: "API Key",
+    apiKeySaved: "Đã lưu: ",
+    apiKeyClear: "Xóa khóa",
+    modelId: "ID mô hình",
+    fetchModels: "Lấy danh sách mô hình",
+    fetching: "Đang tải...",
+    saveBtn: "Lưu cài đặt",
+    testBtn: "Thử dịch ngay",
+    testPromptBtn: "Thử động cơ gợi ý",
+    testing: "Đang kiểm tra...",
+    savedOk: "Đã lưu thành công",
+    logsFilterAll: "Tất cả mô-đun",
+    logsStatusAll: "Tất cả trạng thái",
+    logsStatusErr: "Chỉ lỗi",
+    logsStatusCache: "Trúng bộ nhớ đệm",
+    logsRefresh: "Làm mới",
+    logsClear: "Xóa nhật ký",
+    logsEmpty: "Chưa có nhật ký dịch nào.",
+    logsNote: "Ghi lại máy khách, mô-đun kích hoạt, nhà cung cấp/mô hình, độ trễ, trúng bộ đệm, lỗi và mẫu gốc -> bản dịch (không bao giờ ghi API Key).",
+    pillTranslate: "Dịch",
+    pillTranslating: "Đang dịch...",
+    pillOriginal: "Bản gốc",
+    pillTranslated: "Bản dịch",
+    close: "Đóng",
+    langAuto: "Theo hệ thống / Tự động",
+    curEnginePrefix: "Động cơ hiện tại: ",
+    targetLangPrefix: "Đích: ",
+    noTranslationReturned: "Không có bản dịch trả về — chuyển sang tab Nhật ký để xem chi tiết.",
+    loadingLogs: "Đang tải nhật ký...",
+    logMetaTr: (tr, req, cacheHits) => `Đã dịch ${tr}/${req}` + (cacheHits ? ` (${cacheHits} bộ đệm)` : ""),
+    hookReady: "Hook sẵn sàng",
+    hookPending: "Hook chưa bật",
+    peekTip: "Nhấp đúp để chuyển giữa bản gốc / bản dịch"
+  } : IS_KO ? {
+    btnLabel: "AI 번역",
+    modalTitle: "AI 어시스트 및 번역 로그",
+    tabSettings: "설정 및 엔진",
+    tabLogs: "번역 로그",
+    secToggles: "번역 및 어시스트 토글",
+    tTitle: "새 대화 제목 자동 번역",
+    tTitleSub: "새로 생성된 영어 대화 제목을 백그라운드에서 번역합니다(기존 기록은 유지).",
+    tStepPlan: "실시간 단계 계획 번역",
+    tStepPlanSub: "대화 화면에 표시되는 영어 체크리스트 단계를 자동 번역합니다.",
+    tFocus: "실시간 포커스 / 상태 번역",
+    tFocusSub: "에이전트의 실시간 활동 상태 텍스트를 번역합니다.",
+    tDetail: "사고 과정 및 도구 요약 지연 번역",
+    tDetailSub: "사고 블록은 펼칠 때만 번역하고 도구 그룹 제목을 번역합니다. 도구 실행 출력은 절대 자동 번역하지 않습니다.",
+    tChapter: "개요 챕터 제목 번역",
+    tChapterSub: "대화 개요 서랍의 섹션 챕터 제목을 자동 생성하고 번역합니다.",
+    tSwarm: "Swarm 보드 번역",
+    tSwarmSub: "모바일 및 웹 대시보드에서 Swarm 보드의 영어 제목, 목표, 스레드, 상태 및 게시물을 번역합니다.",
+    tNextPrompt: "다음 프롬프트 제안 칩",
+    tNextPromptSub: "턴 완료 후 입력창 위에 AI가 예측한 후속 프롬프트 제안을 표시합니다.",
+    tRehydrate: "압축 후 컨텍스트 복원",
+    tRehydrateSub: "/compact 이후 최근 목표, 수정된 파일 및 미완료 항목을 한 번 복원하는 경량 로컬 PreInvocation 훅을 설치합니다.",
+    tLang: "대상 번역 언어",
+    secEngine: "추론 채널 (번역 및 다음 프롬프트)",
+    engineTabTranslate: "번역 엔진",
+    engineTabNextPrompt: "프롬프트 제안 엔진",
+    optInheritTranslate: "번역 엔진 따르기",
+    provider: "제공자",
+    builtinNotice: "안내: Antigravity 기본 내장 엔진은 로컬 language_server의 GetModelResponse RPC를 통해 경량 모델을 호출하며 Antigravity 구독 할당량을 소량 사용합니다. 할당량 소모나 계정 리스크가 우려되면 OpenAI 호환, Gemini 또는 Anthropic 등 사용자 지정 추론/번역 엔진을 선택하세요.",
+    presets: "빠른 프리셋",
+    baseUrl: "Base URL",
+    apiKey: "API 키",
+    apiKeySaved: "저장됨: ",
+    apiKeyClear: "키 지우기",
+    modelId: "모델 ID",
+    fetchModels: "원격 모델 가져오기",
+    fetching: "가져오는 중...",
+    saveBtn: "설정 저장",
+    testBtn: "지금 번역 테스트",
+    testPromptBtn: "제안 엔진 테스트",
+    testing: "테스트 중...",
+    savedOk: "저장되었습니다",
+    logsFilterAll: "모든 모듈",
+    logsStatusAll: "모든 상태",
+    logsStatusErr: "오류만",
+    logsStatusCache: "캐시 적중",
+    logsRefresh: "새로고침",
+    logsClear: "로그 지우기",
+    logsEmpty: "아직 기록된 번역 로그가 없습니다.",
+    logsNote: "클라이언트, 트리거 모듈, 제공자/모델, 지연 시간, 캐시 적중, 오류 및 원문 -> 번역 샘플을 기록합니다(API 키는 절대 기록하지 않음).",
+    pillTranslate: "번역",
+    pillTranslating: "번역 중...",
+    pillOriginal: "원문",
+    pillTranslated: "번역본",
+    close: "닫기",
+    langAuto: "시스템 따르기 / 자동",
+    curEnginePrefix: "활성 엔진: ",
+    targetLangPrefix: "대상: ",
+    noTranslationReturned: "반환된 번역이 없습니다 — 로그 탭에서 자세한 내용을 확인하세요.",
+    loadingLogs: "로그 불러오는 중...",
+    logMetaTr: (tr, req, cacheHits) => `${tr}/${req} 번역됨` + (cacheHits ? ` (캐시 ${cacheHits})` : ""),
+    hookReady: "훅 준비됨",
+    hookPending: "훅 비활성",
+    peekTip: "더블 클릭하여 원문 / 번역 전환"
+  } : IS_PT_BR ? {
+    btnLabel: "Tradução IA",
+    modalTitle: "Assistente de IA e Logs de Tradução",
+    tabSettings: "Configurações e Motor",
+    tabLogs: "Logs de Tradução",
+    secToggles: "Opções de Tradução e Assistência",
+    tTitle: "Traduzir novos títulos de conversa automaticamente",
+    tTitleSub: "Traduz em segundo plano novos títulos de conversa em inglês (o histórico existente permanece intacto).",
+    tStepPlan: "Tradução ao vivo do plano de etapas",
+    tStepPlanSub: "Traduz automaticamente as etapas de checklist em inglês na visualização da conversa.",
+    tFocus: "Tradução ao vivo de foco / status",
+    tFocusSub: "Traduz o texto de status da atividade do agente em tempo real.",
+    tDetail: "Tradução sob demanda de raciocínio e resumo de ferramentas",
+    tDetailSub: "Traduz blocos de raciocínio apenas ao expandir e cabeçalhos de grupos de ferramentas. Saídas de ferramentas NUNCA são traduzidas automaticamente.",
+    tChapter: "Tradução de títulos de capítulo do sumário",
+    tChapterSub: "Gera e traduz títulos de capítulos na gaveta de Sumário da Conversa.",
+    tSwarm: "Tradução do painel Swarm",
+    tSwarmSub: "Traduz títulos, objetivos, threads, status e postagens em inglês do painel Swarm no mobile e na web.",
+    tNextPrompt: "Sugestões de próximo prompt",
+    tNextPromptSub: "Mostra chips de prompts de acompanhamento previstos por IA acima do campo de entrada após cada turno.",
+    tRehydrate: "Re-hidratação de contexto pós-compact",
+    tRehydrateSub: "Instala um hook PreInvocation local leve que restaura objetivos recentes, arquivos editados e pendências uma vez após /compact.",
+    tLang: "Idioma de destino da tradução",
+    secEngine: "Canais de Inferência (Tradução e Próximo Prompt)",
+    engineTabTranslate: "Motor de Tradução",
+    engineTabNextPrompt: "Motor de Próximo Prompt",
+    optInheritTranslate: "Seguir Motor de Tradução",
+    provider: "Provedor",
+    builtinNotice: "Nota: O motor integrado do Antigravity chama um modelo leve via RPC GetModelResponse do language_server local e consome uma pequena parte da sua cota Antigravity. Se preferir evitar uso de cota ou risco à conta, escolha um motor personalizado (compatível com OpenAI, Gemini ou Anthropic).",
+    presets: "Predefinições rápidas",
+    baseUrl: "Base URL",
+    apiKey: "Chave de API",
+    apiKeySaved: "Salva: ",
+    apiKeyClear: "Limpar chave",
+    modelId: "ID do modelo",
+    fetchModels: "Buscar modelos remotos",
+    fetching: "Buscando...",
+    saveBtn: "Salvar configurações",
+    testBtn: "Testar tradução agora",
+    testPromptBtn: "Testar motor de sugestões",
+    testing: "Testando...",
+    savedOk: "Salvo com sucesso",
+    logsFilterAll: "Todos os módulos",
+    logsStatusAll: "Todos os status",
+    logsStatusErr: "Apenas erros",
+    logsStatusCache: "Acertos de cache",
+    logsRefresh: "Atualizar",
+    logsClear: "Limpar logs",
+    logsEmpty: "Nenhum log de tradução registrado ainda.",
+    logsNote: "Registra cliente, módulo acionador, provedor/modelo, latência, acertos de cache, erros e amostras original -> traduzido (nunca registra chaves de API).",
+    pillTranslate: "Traduzir",
+    pillTranslating: "Traduzindo...",
+    pillOriginal: "Original",
+    pillTranslated: "Traduzido",
+    close: "Fechar",
+    langAuto: "Seguir sistema / Automático",
+    curEnginePrefix: "Motor ativo: ",
+    targetLangPrefix: "Destino: ",
+    noTranslationReturned: "Nenhuma tradução retornada — veja detalhes na aba Logs.",
+    loadingLogs: "Carregando logs...",
+    logMetaTr: (tr, req, cacheHits) => `${tr}/${req} traduzidos` + (cacheHits ? ` (${cacheHits} em cache)` : ""),
+    hookReady: "Hook pronto",
+    hookPending: "Hook inativo",
+    peekTip: "Clique duas vezes para alternar original / traduzido"
   } : IS_JA ? {
     btnLabel: "AI 翻訳",
     modalTitle: "AI アシスト・翻訳ログ",
@@ -1738,6 +1933,39 @@
     engineOff: "Kapalı",
     engineUnset: "Ayarlı değil",
     engineBuiltin: "Dahili"
+  } : IS_VI ? {
+    title: "Hạn mức mô hình",
+    titleShort: "Hạn mức",
+    refresh: "Làm mới hạn mức",
+    loading: "Đang tải hạn mức...",
+    unavailable: "Không có dữ liệu hạn mức",
+    w5h: "5g",
+    wWeek: "Tuần",
+    engineOff: "Tắt",
+    engineUnset: "Chưa cấu hình",
+    engineBuiltin: "Tích hợp"
+  } : IS_KO ? {
+    title: "모델 할당량",
+    titleShort: "할당량",
+    refresh: "할당량 새로고침",
+    loading: "할당량 불러오는 중...",
+    unavailable: "할당량 정보 없음",
+    w5h: "5시간",
+    wWeek: "주간",
+    engineOff: "꺼짐",
+    engineUnset: "미설정",
+    engineBuiltin: "내장"
+  } : IS_PT_BR ? {
+    title: "Cota de modelos",
+    titleShort: "Cota",
+    refresh: "Atualizar cota",
+    loading: "Carregando cota...",
+    unavailable: "Cota indisponível",
+    w5h: "5h",
+    wWeek: "Sem.",
+    engineOff: "Desativado",
+    engineUnset: "Não definido",
+    engineBuiltin: "Integrado"
   } : IS_JA ? {
     title: "残りクォータ",
     titleShort: "残枠",
@@ -1832,9 +2060,9 @@
     const days = Math.floor(diffSec / 86400);
     const hours = Math.floor((diffSec % 86400) / 3600);
     const mins = Math.floor((diffSec % 3600) / 60);
-    const uDay = IS_EN ? "d" : (IS_TR ? "g" : (IS_JA ? "日" : "天"));
-    const uHour = IS_EN ? "h" : (IS_TR ? "sa" : (IS_JA ? "時間" : (IS_ZH_HANT ? "時" : "时")));
-    const uMin = IS_EN ? "m" : (IS_TR ? "dk" : "分");
+    const uDay = (IS_EN || IS_PT_BR) ? "d" : (IS_TR ? "g" : (IS_VI ? "ng" : (IS_KO ? "일" : (IS_JA ? "日" : "天"))));
+    const uHour = (IS_EN || IS_PT_BR) ? "h" : (IS_TR ? "sa" : (IS_VI ? "g" : (IS_KO ? "시간" : (IS_JA ? "時間" : (IS_ZH_HANT ? "時" : "时")))));
+    const uMin = IS_EN ? "m" : (IS_PT_BR ? "min" : (IS_TR ? "dk" : (IS_VI ? "p" : (IS_KO ? "분" : "分"))));
     if (days > 0) return days + uDay + (hours > 0 ? (hours + uHour) : "");
     if (hours > 0) return hours + uHour + (mins > 0 ? (mins + uMin) : "");
     return mins + uMin;
@@ -2381,7 +2609,7 @@
     btn.id = "mgy-desktop-ai-btn";
     btn.type = "button";
 
-    const settingsCenterLabel = IS_EN ? "Multigravity Center" : (IS_TR ? "Multigravity Merkezi" : (IS_JA ? "Multigravity 設定" : (IS_ZH_HANT ? "Multigravity 設定中心" : "Multigravity 设置中心")));
+    const settingsCenterLabel = IS_EN ? "Multigravity Center" : (IS_TR ? "Multigravity Merkezi" : (IS_VI ? "Trung tâm Multigravity" : (IS_KO ? "Multigravity 센터" : (IS_PT_BR ? "Central Multigravity" : (IS_JA ? "Multigravity 設定" : (IS_ZH_HANT ? "Multigravity 設定中心" : "Multigravity 设置中心"))))));
     const leftWrap = document.createElement("span");
     leftWrap.style.cssText = "display:inline-flex;align-items:center;gap:8px;min-width:0;";
     leftWrap.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;opacity:0.78;"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>`;
@@ -2694,12 +2922,12 @@
             }
           }
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
           }
         } catch (_) {
           sw.setAttribute("aria-checked", prevVal ? "true" : "false");
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
           }
         }
       });
@@ -2722,8 +2950,10 @@
       ["zh-Hans", "简体中文 (zh-Hans)"],
       ["zh-Hant", "繁體中文 (zh-Hant)"],
       ["ja", "日本語 (ja)"],
-      ["tr", "Türkçe (tr)"],
       ["ko", "한국어 (ko)"],
+      ["vi", "Tiếng Việt (vi)"],
+      ["pt-BR", "Português (Brasil) (pt-BR)"],
+      ["tr", "Türkçe (tr)"],
       ["en", "English (en)"]
     ].forEach(([val, label]) => {
       const o = document.createElement("option");
@@ -2739,12 +2969,12 @@
         state.cache.clear();
         scheduleDomScan();
         if (typeof window.__mgyFlashCenterSyncPill === "function") {
-          window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+          window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
         }
       } catch (_) {
         langSel.value = prevLang;
         if (typeof window.__mgyFlashCenterSyncPill === "function") {
-          window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
+          window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
         }
       }
     });
@@ -2787,10 +3017,10 @@
 
       const isNP = state.engineTarget === "next_prompt";
       const baseProviders = state.providers.length ? state.providers : [
-        { id: "openai", name: IS_EN ? "OpenAI-Compatible API" : (IS_TR ? "OpenAI Uyumlu API" : (IS_JA ? "OpenAI 互換 API" : (IS_ZH_HANT ? "OpenAI 相容介面" : "OpenAI 兼容接口"))), defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
+        { id: "openai", name: IS_EN ? "OpenAI-Compatible API" : (IS_TR ? "OpenAI Uyumlu API" : (IS_VI ? "API tương thích OpenAI" : (IS_KO ? "OpenAI 호환 API" : (IS_PT_BR ? "API compatível com OpenAI" : (IS_JA ? "OpenAI 互換 API" : (IS_ZH_HANT ? "OpenAI 相容介面" : "OpenAI 兼容接口")))))), defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
           { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-chat" }
         ] },
-        { id: "builtin", name: IS_EN ? "Antigravity Built-in" : (IS_TR ? "Antigravity Dahili" : (IS_JA ? "Antigravity 内蔵" : (IS_ZH_HANT ? "Antigravity 內建" : "Antigravity 内置"))), defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false, notice: L.builtinNotice }
+        { id: "builtin", name: IS_EN ? "Antigravity Built-in" : (IS_TR ? "Antigravity Dahili" : (IS_VI ? "Antigravity tích hợp" : (IS_KO ? "Antigravity 기본 내장" : (IS_PT_BR ? "Antigravity Integrado" : (IS_JA ? "Antigravity 内蔵" : (IS_ZH_HANT ? "Antigravity 內建" : "Antigravity 内置")))))), defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false, notice: L.builtinNotice }
       ];
       const providers = isNP
         ? [{ id: "inherit", name: L.optInheritTranslate, requiresApiKey: false }].concat(baseProviders)
@@ -3097,7 +3327,7 @@
           if (data.error) {
             remoteModelsWrap.innerHTML = `<span style="color:var(--mgy-red,#f87171);font-size:11.5px;">${escHtml(data.error)}</span>`;
           } else if (!models.length) {
-            remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub" style="margin-top:0;">${IS_EN ? "No models returned" : (IS_TR ? "Model dönmedi" : (IS_JA ? "モデルが返されませんでした" : (IS_ZH_HANT ? "未傳回模型" : "未返回模型")))}</span>`;
+            remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub" style="margin-top:0;">${IS_EN ? "No models returned" : (IS_TR ? "Model dönmedi" : (IS_VI ? "Không có mô hình nào trả về" : (IS_KO ? "반환된 모델 없음" : (IS_PT_BR ? "Nenhum modelo retornado" : (IS_JA ? "モデルが返されませんでした" : (IS_ZH_HANT ? "未傳回模型" : "未返回模型"))))))}</span>`;
           } else {
             const shown = models.slice(0, 60);
             const cap = document.createElement("div");
@@ -3105,7 +3335,7 @@
             cap.style.cssText = "margin-top:0;font-size:11px;opacity:0.72;";
             cap.textContent = IS_EN
               ? `Fetched models (${models.length})`
-              : (IS_TR ? `Alınan modeller (${models.length})` : (IS_JA ? `取得したモデル (${models.length})` : (IS_ZH_HANT ? `已取得的模型 (${models.length})` : `已获取的模型 (${models.length})`)));
+              : (IS_TR ? `Alınan modeller (${models.length})` : (IS_VI ? `Mô hình đã lấy (${models.length})` : (IS_KO ? `가져온 모델 (${models.length})` : (IS_PT_BR ? `Modelos obtidos (${models.length})` : (IS_JA ? `取得したモデル (${models.length})` : (IS_ZH_HANT ? `已取得的模型 (${models.length})` : `已获取的模型 (${models.length})`))))));
             const listBox = document.createElement("div");
             listBox.className = "mgy-ai-chips";
             listBox.style.cssText = "max-height:132px;overflow-y:auto;padding-top:2px;";
@@ -3201,7 +3431,7 @@
           feedback.style.color = "var(--mgy-green,#22c55e)";
           feedback.textContent = "✓ " + L.savedOk + (effName ? (" (" + effName + ")") : "");
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
           }
           if (!isNP) scheduleDomScan();
         } catch (err) {
@@ -3471,6 +3701,42 @@
     cancel: "İptal",
     emptyErr: "Lütfen bir klasör adı girin.",
     failed: "Klasör oluşturulamadı."
+  } : IS_VI ? {
+    btn: "Thư mục mới",
+    pickerBtn: "+ Thư mục mới tại đây",
+    parentLabel: "Thư mục cha",
+    nameLabel: "Tên thư mục mới",
+    namePh: "vd: my-new-project",
+    createAndAdd: "Tạo & Thêm",
+    createAndSelect: "Tạo & Chọn",
+    creating: "Đang tạo...",
+    cancel: "Hủy",
+    emptyErr: "Vui lòng nhập tên thư mục.",
+    failed: "Không thể tạo thư mục."
+  } : IS_KO ? {
+    btn: "새 폴더",
+    pickerBtn: "+ 여기에 새 폴더 만들기",
+    parentLabel: "상위 폴더",
+    nameLabel: "새 폴더 이름",
+    namePh: "예: my-new-project",
+    createAndAdd: "생성 및 추가",
+    createAndSelect: "생성 및 선택",
+    creating: "생성 중...",
+    cancel: "취소",
+    emptyErr: "폴더 이름을 입력하세요.",
+    failed: "폴더 생성에 실패했습니다."
+  } : IS_PT_BR ? {
+    btn: "Nova pasta",
+    pickerBtn: "+ Nova pasta aqui",
+    parentLabel: "Pasta pai",
+    nameLabel: "Nome da nova pasta",
+    namePh: "ex.: my-new-project",
+    createAndAdd: "Criar e adicionar",
+    createAndSelect: "Criar e selecionar",
+    creating: "Criando...",
+    cancel: "Cancelar",
+    emptyErr: "Digite um nome para a pasta.",
+    failed: "Falha ao criar a pasta."
   } : IS_JA ? {
     btn: "新規フォルダ",
     pickerBtn: "+ この場所に新規フォルダを作成",

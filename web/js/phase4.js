@@ -1265,12 +1265,13 @@
       load("");
     },
 
-    // --- 9. Unified Long-Press Context ActionSheet (Rename / Star / Pin / Archive / Delete) ---
+    // --- 9. Unified Long-Press Context ActionSheet (Rename / Star / Pin / Mute / Archive / Delete) ---
     openConvContextMenu(id, title) {
       if (!id) return;
       const item = typeof currentTrajectories === "object" ? currentTrajectories[id] : null;
       const isSideQuestion = Boolean(item?.isSideQuestion);
       const isPinned = !isSideQuestion && Boolean(item?.annotations?.pinned);
+      const isMuted = !isSideQuestion && Boolean(item?.annotations?.muted);
       const isStarred = !isSideQuestion && Boolean(item?.annotations?.starred);
       const isArchived = !isSideQuestion && Boolean(item?.annotations?.archived);
 
@@ -1287,6 +1288,7 @@
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-rename">${_esc(_t("重命名会话"))}</button>
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-star">${_esc(isStarred ? _t("取消星标") : _t("星标会话"))}</button>
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-pin">${_esc(isPinned ? _t("取消置顶") : _t("置顶会话"))}</button>
+            <button type="button" class="ios-actionsheet-btn" id="p4-cm-mute">${_esc(isMuted ? _t("取消静音") : _t("静音通知"))}</button>
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-archive">${_esc(isArchived ? _t("取消归档") : _t("归档会话"))}</button>`;
       overlay.innerHTML = `
         <div class="ios-actionsheet-backdrop" id="p4-conv-menu-backdrop"></div>
@@ -1317,6 +1319,10 @@
         close();
         this.togglePinConversation(id, !isPinned);
       });
+      document.getElementById("p4-cm-mute")?.addEventListener("click", () => {
+        close();
+        this.toggleMuteConversation(id, !isMuted);
+      });
       document.getElementById("p4-cm-archive")?.addEventListener("click", () => {
         close();
         if (typeof openArchiveActionSheet === "function") openArchiveActionSheet(id, !isArchived);
@@ -1325,6 +1331,36 @@
         close();
         if (typeof openDeleteActionSheet === "function") openDeleteActionSheet(id);
       });
+    },
+
+    async toggleMuteConversation(id, muted) {
+      if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
+      const prev = currentTrajectories?.[id]?.annotations?.muted;
+      if (currentTrajectories && currentTrajectories[id]) {
+        if (!currentTrajectories[id].annotations) currentTrajectories[id].annotations = {};
+        currentTrajectories[id].annotations.muted = muted;
+        if (typeof renderConversationList === "function") {
+          renderConversationList(currentTrajectories, { forceReorder: false });
+        }
+      }
+      try {
+        const res = await fetch("/gateway/cascade/mute", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cascadeId: id, muted: !!muted }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        showToast?.(muted ? _t("已静音通知") : _t("已取消静音"));
+      } catch (_) {
+        if (currentTrajectories && currentTrajectories[id]?.annotations) {
+          currentTrajectories[id].annotations.muted = prev;
+          if (typeof renderConversationList === "function") {
+            renderConversationList(currentTrajectories, { forceReorder: false });
+          }
+        }
+        showToast?.(_t("静音操作失败"));
+      }
     },
 
     async toggleStarConversation(id, starred) {

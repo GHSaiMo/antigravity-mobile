@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Multigravity</string>
+    <string name="pair_title">Ghép nối thiết bị</string>
+    <string name="conversations_title">Cuộc trò chuyện</string>
+    <string name="chat_placeholder">Gửi chỉ thị cho Multigravity...</string>
+    <string name="send">Gửi</string>
+    <string name="stop">Dừng</string>
+    <string name="proceed">Tiếp tục</string>
+    <string name="approve">Phê duyệt</string>
+    <string name="reject">Từ chối</string>
+    <string name="channel_task_status">Thông báo tác vụ Antigravity</string>
+    <string name="channel_task_status_desc">Cập nhật trạng thái theo thời gian thực, lệnh gọi công cụ và hoàn thành tác vụ Agent</string>
+    <string name="channel_live_activity">Thông báo Hoạt động Trực tiếp</string>
+    <string name="channel_live_activity_desc">Thẻ tiến độ động trên màn hình khóa và thanh trạng thái</string>
+    <string name="channel_approval">Phê duyệt &amp; Xác nhận thủ công</string>
+    <string name="channel_approval_desc">Cảnh báo ưu tiên cao yêu cầu quyền hoặc xác nhận của người dùng</string>
+</resources>

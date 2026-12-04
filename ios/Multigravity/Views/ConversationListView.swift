@@ -797,6 +797,10 @@ public struct ConversationListView: View {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     viewModel.togglePin(item: item)
                 },
+                onToggleMute: (item.isDraft || item.isSideQuestion) ? nil : {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    viewModel.toggleMute(item: item)
+                },
                 onMoveToTop: (canManualMove && peerIndex > 0) ? { viewModel.moveConversationToTop(item) } : nil,
                 onMoveUp: (canManualMove && peerIndex > 0) ? { viewModel.moveConversation(item, down: false) } : nil,
                 onMoveDown: (canManualMove && (peerIndex + 1) < peerCount) ? { viewModel.moveConversation(item, down: true) } : nil,
@@ -4757,33 +4761,42 @@ public struct ConversationListView: View {
                     .fixedSize(horizontal: true, vertical: false)
                 }
 
-                if item.isDraft || (item.stepCount == 0 && hasDraft) {
-                    if !item.relativeTimeString.isEmpty {
-                        Text("草稿 • \(item.relativeTimeString)")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    } else {
-                        Text("草稿")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                HStack(spacing: 4) {
+                    if item.isMuted {
+                        Image(systemName: "bell.slash.fill")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.secondary.opacity(0.75))
+                            .fixedSize()
+                            .accessibilityLabel(String(localized: "已静音"))
                     }
-                } else {
-                    if !item.relativeTimeString.isEmpty {
-                        Text("\(item.stepCount) 步骤 • \(item.relativeTimeString)")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                    if item.isDraft || (item.stepCount == 0 && hasDraft) {
+                        if !item.relativeTimeString.isEmpty {
+                            Text("草稿 • \(item.relativeTimeString)")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        } else {
+                            Text("草稿")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     } else {
-                        Text("\(item.stepCount) 步骤")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                        if !item.relativeTimeString.isEmpty {
+                            Text("\(item.stepCount) 步骤 • \(item.relativeTimeString)")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        } else {
+                            Text("\(item.stepCount) 步骤")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
                 }
             }
@@ -6034,11 +6047,12 @@ private struct SharePendingDeliveryPillV27: View {
 }
 #endif
 
-/// Row interactions: long-press native context menu with Pin, Rename, Archive, Copy Session ID, and Delete.
+/// Row interactions: long-press native context menu with Pin, Mute, Rename, Archive, Copy Session ID, and Delete.
 private struct RowActions: ViewModifier {
     let isSplit: Bool
     let item: ConversationItem
     var onTogglePin: (() -> Void)? = nil
+    var onToggleMute: (() -> Void)? = nil
     var onMoveToTop: (() -> Void)? = nil
     var onMoveUp: (() -> Void)? = nil
     var onMoveDown: (() -> Void)? = nil
@@ -6058,6 +6072,16 @@ private struct RowActions: ViewModifier {
                     Label(
                         item.isPinned ? String(localized: "取消置顶") : String(localized: "置顶"),
                         systemImage: item.isPinned ? "pin.slash" : "pin"
+                    )
+                }
+            }
+            if !item.isDraft && !item.isSideQuestion, let onToggleMute {
+                Button {
+                    onToggleMute()
+                } label: {
+                    Label(
+                        item.isMuted ? String(localized: "取消静音") : String(localized: "静音通知"),
+                        systemImage: item.isMuted ? "bell" : "bell.slash"
                     )
                 }
             }
@@ -6679,6 +6703,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHant: return "待確認"
         case .ja: return "確認待ち"
         case .tr: return "Onay gerekli"
+        case .vi: return "Cần xác nhận"
+        case .ko: return "확인 필요"
+        case .ptBR: return "Ação necessária"
         case .en: return "Action required"
         }
     }
@@ -6689,6 +6716,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHant: return "待確認"
         case .ja: return "確認待ち"
         case .tr: return "İşlem"
+        case .vi: return "Duyệt"
+        case .ko: return "확인"
+        case .ptBR: return "Ação"
         case .en: return "Action"
         }
     }
@@ -6699,6 +6729,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHant: return "異常"
         case .ja: return "エラー"
         case .tr: return "Hata"
+        case .vi: return "Lỗi"
+        case .ko: return "오류"
+        case .ptBR: return "Erro"
         case .en: return "Error"
         }
     }
@@ -6709,6 +6742,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHant: return "執行中"
         case .ja: return "実行中"
         case .tr: return "Çalışıyor"
+        case .vi: return "Đang chạy"
+        case .ko: return "실행 중"
+        case .ptBR: return "Em execução"
         case .en: return "Working"
         }
     }
@@ -6719,6 +6755,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHant: return "執行命令"
         case .ja: return "コマンド実行中"
         case .tr: return "Komut çalışıyor"
+        case .vi: return "Đang chạy lệnh"
+        case .ko: return "명령 실행 중"
+        case .ptBR: return "Executando comando"
         case .en: return "Running command"
         }
     }
@@ -6728,6 +6767,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans, .zhHant: return "草稿"
         case .ja: return "下書き"
         case .tr: return "TASLAK"
+        case .vi: return "NHÁP"
+        case .ko: return "초안"
+        case .ptBR: return "RASCUNHO"
         case .en: return "DRAFT"
         }
     }
@@ -6737,6 +6779,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans, .zhHant: return "已忽略"
         case .ja: return "無視済み"
         case .tr: return "Yoksayıldı"
+        case .vi: return "Đã bỏ qua"
+        case .ko: return "무시됨"
+        case .ptBR: return "Ignorado"
         case .en: return "Ignored"
         }
     }
@@ -6746,6 +6791,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans, .zhHant: return "已中止"
         case .ja: return "中断"
         case .tr: return "Durduruldu"
+        case .vi: return "Đã dừng"
+        case .ko: return "중단됨"
+        case .ptBR: return "Parado"
         case .en: return "Stopped"
         }
     }
@@ -6756,6 +6804,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHant: return "佇列 \(count)"
         case .ja: return "キュー \(count)"
         case .tr: return "Sıra \(count)"
+        case .vi: return "Hàng đợi \(count)"
+        case .ko: return "대기열 \(count)"
+        case .ptBR: return "Fila \(count)"
         case .en: return "Queue \(count)"
         }
     }
@@ -6768,6 +6819,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .zhHant: return "待審批"
             case .ja: return "承認待ち"
             case .tr: return "Onay"
+            case .vi: return "Phê duyệt"
+            case .ko: return "승인"
+            case .ptBR: return "Aprovar"
             case .en: return "Approve"
             }
         case "question":
@@ -6775,6 +6829,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .zhHans, .zhHant: return "待回答"
             case .ja: return "回答待ち"
             case .tr: return "Soru"
+            case .vi: return "Câu hỏi"
+            case .ko: return "질문"
+            case .ptBR: return "Pergunta"
             case .en: return "Question"
             }
         case "proceed":
@@ -6783,6 +6840,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .zhHant: return short ? "待確認" : "待確認計劃"
             case .ja: return "計画確認"
             case .tr: return "Plan"
+            case .vi: return "Xem kế hoạch"
+            case .ko: return "계획 확인"
+            case .ptBR: return "Revisar plano"
             case .en: return "Review Plan"
             }
         default:

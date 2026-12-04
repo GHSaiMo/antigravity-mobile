@@ -51,37 +51,53 @@ type gatewaySelfUpdateState struct {
 func formatSelfUpdateStageMessage(lang, stageKind, rawMessage, targetVer string) string {
 	switch stageKind {
 	case "checking":
-		return i18n.T5For(lang,
+		return i18n.T8For(
+			lang,
 			"正在检查 mgy 最新版本...",
 			"正在檢查 mgy 最新版本...",
 			"Checking for latest mgy version...",
 			"mgy の最新バージョンを確認中...",
 			"En son mgy sürümü denetleniyor...",
+			"Đang kiểm tra phiên bản mgy mới nhất...",
+			"최신 mgy 버전을 확인하는 중...",
+			"Verificando a versão mais recente do mgy...",
 		)
 	case "up_to_date":
-		return i18n.T5For(lang,
+		return i18n.T8For(
+			lang,
 			"当前已是最新版本",
 			"目前已是最新版本",
 			"Already up to date",
 			"すでに最新バージョンです",
 			"Zaten güncel",
+			"Đã là phiên bản mới nhất",
+			"이미 최신 버전입니다",
+			"Já está atualizado",
 		)
 	case "restarting":
-		return i18n.Sprintf5For(lang,
+		return i18n.Sprintf8For(
+			lang,
 			"已安装 v%s，正在重启网关...",
 			"已安裝 v%s，正在重新啟動閘道...",
 			"Installed v%s, restarting gateway...",
 			"v%s をインストールしました。ゲートウェイを再起動中...",
 			"v%s yüklendi, ağ geçidi yeniden başlatılıyor...",
+			"Đã cài đặt v%s, đang khởi động lại gateway...",
+			"v%s 설치 완료, 게이트웨이를 재시작하는 중...",
+			"v%s instalado, reiniciando o gateway...",
 			targetVer,
 		)
 	case "completed_manual":
-		return i18n.Sprintf5For(lang,
+		return i18n.Sprintf8For(
+			lang,
 			"已安装 v%s，请重启网关使新版本生效",
 			"已安裝 v%s，請重新啟動閘道以套用新版本",
 			"Installed v%s; please restart the gateway to apply",
 			"v%s をインストールしました。ゲートウェイを再起動してください",
 			"v%s yüklendi; uygulamak için lütfen ağ geçidini yeniden başlatın",
+			"Đã cài đặt v%s; vui lòng khởi động lại gateway để áp dụng",
+			"v%s 설치 완료. 적용하려면 게이트웨이를 재시작하세요",
+			"v%s instalado; reinicie o gateway para aplicar",
 			targetVer,
 		)
 	default:
@@ -297,11 +313,11 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		Confirm bool `json:"confirm"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
 		return
 	}
 	if !req.Confirm {
-		writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "请确认后再执行 mgy 网关更新", "請確認後再執行 mgy 閘道更新", "Please confirm before updating the mgy gateway", "mgy ゲートウェイを更新する前に確認してください", "Lütfen mgy ağ geçidini güncellemeden önce onaylayın"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "请确认后再执行 mgy 网关更新", "請確認後再執行 mgy 閘道更新", "Please confirm before updating the mgy gateway", "mgy ゲートウェイを更新する前に確認してください", "Lütfen mgy ağ geçidini güncellemeden önce onaylayın", "Vui lòng xác nhận trước khi cập nhật gateway mgy", "mgy 게이트웨이를 업데이트하기 전에 확인해 주세요", "Confirme antes de atualizar o gateway mgy"))
 		return
 	}
 
@@ -310,12 +326,16 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 	if !capInfo.CanUpdate {
 		reason := capInfo.Reason
 		if reason == "" {
-			reason = i18n.T5For(uiLang,
+			reason = i18n.T8For(
+				uiLang,
 				"当前环境不支持远程自动更新，请在电脑端执行 mgy update",
 				"目前環境不支援遠端自動更新，請在電腦端執行 mgy update",
 				"Remote auto-update is not supported in this environment. Run `mgy update` on your computer.",
 				"この環境ではリモート自動更新に対応していません。PCで `mgy update` を実行してください。",
 				"Bu ortamda uzaktan otomatik güncelleme desteklenmiyor. Bilgisayarınızda `mgy update` komutunu çalıştırın.",
+				"Môi trường hiện tại không hỗ trợ tự cập nhật từ xa. Hãy chạy `mgy update` trên máy tính.",
+				"현재 환경에서는 원격 자동 업데이트를 지원하지 않습니다. 컴퓨터에서 `mgy update`를 실행하세요.",
+				"A atualização automática remota não é suportada neste ambiente. Execute `mgy update` no computador.",
 			)
 		}
 		writeRPCError(w, http.StatusBadRequest, reason)
@@ -331,12 +351,16 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 			"ok":       true,
 			"accepted": true,
 			"state":    curState,
-			"message": firstNonEmpty(stageMsg, i18n.T5For(uiLang,
+			"message": firstNonEmpty(stageMsg, i18n.T8For(
+				uiLang,
 				"mgy 网关更新正在进行中",
 				"mgy 閘道更新正在進行中",
 				"mgy gateway update is already in progress",
 				"mgy ゲートウェイの更新が進行中です",
 				"mgy ağ geçidi güncellemesi zaten devam ediyor",
+				"Quá trình cập nhật gateway mgy đang diễn ra",
+				"mgy 게이트웨이 업데이트가 이미 진행 중입니다",
+				"A atualização do gateway mgy já está em andamento",
 			)),
 		})
 		return
@@ -448,12 +472,16 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		"accepted":    true,
 		"state":       "checking",
 		"restartMode": restartMode,
-		"message": i18n.T5For(uiLang,
+		"message": i18n.T8For(
+			uiLang,
 			"已开始下载并更新 mgy 网关",
 			"已開始下載並更新 mgy 閘道",
 			"Started downloading and updating mgy gateway",
 			"mgy ゲートウェイのダウンロードと更新を開始しました",
 			"mgy ağ geçidini indirme ve güncelleme başlatıldı",
+			"Đã bắt đầu tải xuống và cập nhật gateway mgy",
+			"mgy 게이트웨이 다운로드 및 업데이트를 시작했습니다",
+			"Download e atualização do gateway mgy iniciados",
 		),
 	})
 }

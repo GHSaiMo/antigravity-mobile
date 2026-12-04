@@ -13,6 +13,9 @@ const (
 	LangEn     = "en"
 	LangJa     = "ja"
 	LangTr     = "tr"
+	LangVi     = "vi"
+	LangKo     = "ko"
+	LangPtBR   = "pt-BR"
 )
 
 var (
@@ -155,6 +158,21 @@ func IsTr() bool {
 	return GetLang() == LangTr
 }
 
+// IsVi reports whether Vietnamese is the active language.
+func IsVi() bool {
+	return GetLang() == LangVi
+}
+
+// IsKo reports whether Korean is the active language.
+func IsKo() bool {
+	return GetLang() == LangKo
+}
+
+// IsPtBR reports whether Brazilian Portuguese is the active language.
+func IsPtBR() bool {
+	return GetLang() == LangPtBR
+}
+
 // T returns zh if Simplified Chinese is active, or en otherwise.
 func T(zh, en string) string {
 	if IsZh() {
@@ -254,6 +272,71 @@ func T5For(lang, zhHans, zhHant, en, ja, tr string) string {
 	}
 }
 
+// T8 returns a localized string across all 8 supported UI languages (zh, zh-Hant, en, ja, tr, vi, ko, pt-BR).
+// Missing target strings fall back to English.
+func T8(zhHans, zhHant, en, ja, tr, vi, ko, ptBR string) string {
+	return T8For(GetLang(), zhHans, zhHant, en, ja, tr, vi, ko, ptBR)
+}
+
+// T8For returns a localized string for an explicit language code across all 8 supported UI languages.
+// Unsupported codes and missing target strings fall back to English.
+func T8For(lang, zhHans, zhHant, en, ja, tr, vi, ko, ptBR string) string {
+	switch normalizeLang(lang) {
+	case LangZh:
+		return zhHans
+	case LangZhHant:
+		if zhHant != "" {
+			return zhHant
+		}
+		return en
+	case LangJa:
+		if ja != "" {
+			return ja
+		}
+		return en
+	case LangTr:
+		if tr != "" {
+			return tr
+		}
+		return en
+	case LangVi:
+		if vi != "" {
+			return vi
+		}
+		return en
+	case LangKo:
+		if ko != "" {
+			return ko
+		}
+		return en
+	case LangPtBR:
+		if ptBR != "" {
+			return ptBR
+		}
+		return en
+	default:
+		return en
+	}
+}
+
+// TMap selects a localized string from a language-keyed map for the active language, falling back to LangEn.
+func TMap(m map[string]string) string {
+	return TMapFor(GetLang(), m)
+}
+
+// TMapFor selects a localized string from a language-keyed map for an explicit language, falling back to LangEn.
+func TMapFor(lang string, m map[string]string) string {
+	if len(m) == 0 {
+		return ""
+	}
+	if norm := normalizeLang(lang); norm != "" {
+		if v := m[norm]; v != "" {
+			return v
+		}
+	}
+	return m[LangEn]
+}
+
 // ResolveLang resolves a caller/device language string into "zh", "zh-Hant", "en", "ja", or "tr".
 // Explicit non-empty locales other than Simplified Chinese, Traditional Chinese, Japanese, or Turkish
 // (e.g. "ko-KR", "fr-FR") always fall back to English ("en") rather than the gateway host language.
@@ -307,6 +390,16 @@ func Sprintf5For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt string, a ...an
 	return fmt.Sprintf(T5For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt), a...)
 }
 
+// Sprintf8 formats according to the active language's 8-language format string.
+func Sprintf8(zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt, viFmt, koFmt, ptBRFmt string, a ...any) string {
+	return fmt.Sprintf(T8(zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt, viFmt, koFmt, ptBRFmt), a...)
+}
+
+// Sprintf8For formats according to an explicit language code across all 8 supported UI languages.
+func Sprintf8For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt, viFmt, koFmt, ptBRFmt string, a ...any) string {
+	return fmt.Sprintf(T8For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt, viFmt, koFmt, ptBRFmt), a...)
+}
+
 // NormalizeLang normalizes a locale string (e.g. "ja_JP.UTF-8", "zh-CN", "zh-TW", "zh-Hant", "tr_TR.UTF-8", "en_US")
 // into "zh", "zh-Hant", "en", "ja", "tr", or "".
 func NormalizeLang(s string) string {
@@ -331,6 +424,12 @@ func normalizeLang(s string) string {
 		return LangJa
 	case "turkish", "türkçe", "turkce":
 		return LangTr
+	case "vn", "vie", "vietnamese", "tiếng việt", "tieng viet", "tieng-viet":
+		return LangVi
+	case "kr", "kor", "korean", "한국어":
+		return LangKo
+	case "portuguese", "português", "portugues", "pt-br", "ptbr", "brazilian-portuguese":
+		return LangPtBR
 	case "english":
 		return LangEn
 	}
@@ -359,6 +458,12 @@ func normalizeLang(s string) string {
 		return LangJa
 	case norm == "tr" || strings.HasPrefix(norm, "tr-"):
 		return LangTr
+	case norm == "vi" || strings.HasPrefix(norm, "vi-"):
+		return LangVi
+	case norm == "ko" || strings.HasPrefix(norm, "ko-"):
+		return LangKo
+	case norm == "pt" || strings.HasPrefix(norm, "pt-"):
+		return LangPtBR
 	case norm == "en" || strings.HasPrefix(norm, "en-"):
 		return LangEn
 	default:
@@ -385,8 +490,14 @@ func windowsLangIDToLang(langID uint16) string {
 		}
 	case 0x11:
 		return LangJa
+	case 0x12:
+		return LangKo
+	case 0x16:
+		return LangPtBR
 	case 0x1F:
 		return LangTr
+	case 0x2A:
+		return LangVi
 	default:
 		return LangEn
 	}

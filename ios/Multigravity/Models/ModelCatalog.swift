@@ -43,7 +43,7 @@ public enum ModelEffortRank: Int, Comparable, Sendable {
 
     public var displayLabel: String {
         let lang = AppUILanguage.current
-        guard lang != .en && lang != .tr else { return englishLabel }
+        guard lang.usesIdeographicComma else { return englishLabel }
         switch self {
         case .low: return "低"
         case .medium: return "中"
@@ -59,7 +59,7 @@ public enum ModelEffortRank: Int, Comparable, Sendable {
 
     public var shortLabel: String {
         let lang = AppUILanguage.current
-        guard lang != .en && lang != .tr else {
+        guard lang.usesIdeographicComma else {
             switch self {
             case .low: return "Low"
             case .medium: return "Med"
@@ -159,7 +159,7 @@ public struct ModelVariant: Identifiable, Hashable, Sendable {
             return rank.displayLabel
         }
         let clean = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        if AppUILanguage.current != .en && AppUILanguage.current != .tr && (clean.caseInsensitiveCompare("thinking") == .orderedSame || clean.caseInsensitiveCompare("think") == .orderedSame) {
+        if AppUILanguage.current.usesIdeographicComma && (clean.caseInsensitiveCompare("thinking") == .orderedSame || clean.caseInsensitiveCompare("think") == .orderedSame) {
             return "思考"
         }
         return label
@@ -691,7 +691,7 @@ public enum ModelDefaultsLogic {
     /// 格式化模型选择器选项展示名：过滤掉 "New" / "Fast" / "Notice" 等冗余特性标签及前导的点符号，保持手机端菜单简洁。
     public static func formatPickerLabel(name: String, tag: String?) -> String {
         var normalizedName = normalizeDisplayName(name)
-        if AppUILanguage.current != .en && AppUILanguage.current != .tr,
+        if AppUILanguage.current.usesIdeographicComma,
            let openParen = normalizedName.lastIndex(of: "("),
            normalizedName.hasSuffix(")"),
            openParen > normalizedName.startIndex {
@@ -747,7 +747,7 @@ public enum ModelDefaultsLogic {
 
     private static func localizeCompactEffortSuffix(_ compact: String) -> String {
         let lang = AppUILanguage.current
-        guard lang != .en && lang != .tr else { return compact }
+        guard lang.usesIdeographicComma else { return compact }
         guard let sepRange = compact.range(of: " · ", options: .backwards) else { return compact }
         let base = String(compact[..<sepRange.lowerBound])
         let suffix = String(compact[sepRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -764,7 +764,7 @@ public enum ModelDefaultsLogic {
             case .zhHans: mapped = "极高"
             case .zhHant: mapped = "極高"
             case .ja: mapped = "最高"
-            case .en, .tr: mapped = nil
+            case .en, .tr, .vi, .ko, .ptBR: mapped = nil
             }
         case "think", "thinking":
             mapped = "思考"

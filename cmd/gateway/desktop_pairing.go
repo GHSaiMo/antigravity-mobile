@@ -76,6 +76,45 @@ func desktopPairingCopyFor(lang string) desktopPairingCopy {
 			errHttpPrefix: "Eşleştirme başarısız (HTTP ",
 			errExpired:    "Eşleştirme başarısız. Kodun süresinin dolup dolmadığını kontrol edin.",
 		}
+	case i18n.LangVi:
+		return desktopPairingCopy{
+			htmlLang:      "vi",
+			pageTitle:     "Multigravity - Ghép đôi thiết bị",
+			heading:       "Ghép đôi thiết bị này",
+			desc:          `Xác thực mạng LAN / truy cập từ xa của Gateway đang bật. Nhập mã ghép đôi hoặc liên kết (<code>agy://pair?...&amp;code=...</code>) để tiếp tục vào bàn làm việc máy tính.`,
+			placeholder:   "Mã ghép đôi / liên kết",
+			submit:        "Ghép đôi & Tiếp tục",
+			hint:          "Xem mã ghép đôi trong terminal đang chạy mgy (bên dưới mã QR) hoặc tạo mã từ ứng dụng di động đã ghép đôi.",
+			errEmpty:      "Vui lòng nhập mã ghép đôi hoặc liên kết hợp lệ",
+			errHttpPrefix: "Ghép đôi thất bại (HTTP ",
+			errExpired:    "Ghép đôi thất bại. Hãy kiểm tra xem mã đã hết hạn chưa.",
+		}
+	case i18n.LangKo:
+		return desktopPairingCopy{
+			htmlLang:      "ko",
+			pageTitle:     "Multigravity - 기기 페어링",
+			heading:       "이 기기 페어링",
+			desc:          `게이트웨이 LAN / 원격 접근 인증이 활성화되어 있습니다. 데스크톱 워크벤치를 계속 사용하려면 페어링 코드 또는 링크(<code>agy://pair?...&amp;code=...</code>)를 입력하세요.`,
+			placeholder:   "페어링 코드 / 링크",
+			submit:        "페어링 후 계속",
+			hint:          "mgy가 실행 중인 터미널(QR 코드 아래)에서 페어링 코드를 확인하거나, 페어링된 모바일 앱에서 생성할 수 있습니다.",
+			errEmpty:      "유효한 페어링 코드 또는 링크를 입력하세요",
+			errHttpPrefix: "페어링 실패 (HTTP ",
+			errExpired:    "페어링에 실패했습니다. 코드가 만료되었는지 확인하세요.",
+		}
+	case i18n.LangPtBR:
+		return desktopPairingCopy{
+			htmlLang:      "pt-BR",
+			pageTitle:     "Multigravity - Pareamento de dispositivo",
+			heading:       "Parear este dispositivo",
+			desc:          `A autenticação LAN / remota do Gateway está ativada. Digite um código ou link de pareamento (<code>agy://pair?...&amp;code=...</code>) para continuar no workbench desktop.`,
+			placeholder:   "Código / link de pareamento",
+			submit:        "Parear e continuar",
+			hint:          "Encontre o código no terminal executando o mgy (abaixo do QR code) ou gere um pelo aplicativo móvel já pareado.",
+			errEmpty:      "Digite um código ou link de pareamento válido",
+			errHttpPrefix: "Falha no pareamento (HTTP ",
+			errExpired:    "Falha no pareamento. Verifique se o código expirou.",
+		}
 	default:
 		return desktopPairingCopy{
 			htmlLang:      "en",
@@ -131,6 +170,9 @@ func renderDesktopPairingHTML(lang string) string {
   <div class="lang-bar" aria-label="Language">
     <button type="button" data-lang="en">English</button>
     <button type="button" data-lang="ja">日本語</button>
+    <button type="button" data-lang="ko">한국어</button>
+    <button type="button" data-lang="vi">Tiếng Việt</button>
+    <button type="button" data-lang="pt-BR">Português (BR)</button>
     <button type="button" data-lang="tr">Türkçe</button>
     <button type="button" data-lang="zh">简体中文</button>
     <button type="button" data-lang="zh-Hant">繁體中文</button>
@@ -245,6 +287,21 @@ func renderDesktopRelayShellHTML(lang string) string {
 		loadingDesc = "Masaüstü çalışma alanı uçtan uca şifreli (E2EE) Relay kanalı üzerinden yükleniyor."
 		retryLabel = "Tekrar Dene"
 		repairLabel = "Tarayıcıyı Yeniden Eşleştir"
+	case i18n.LangVi:
+		loadingTitle = "Đang kết nối tới Workbench…"
+		loadingDesc = "Đang tải bàn làm việc máy tính qua kênh Relay mã hóa đầu cuối (E2EE)."
+		retryLabel = "Thử lại"
+		repairLabel = "Ghép đôi lại trình duyệt"
+	case i18n.LangKo:
+		loadingTitle = "워크벤치에 연결 중…"
+		loadingDesc = "종단간 암호화(E2EE) 릴레이 채널을 통해 데스크톱 워크벤치를 불러오는 중입니다."
+		retryLabel = "다시 시도"
+		repairLabel = "브라우저 다시 페어링"
+	case i18n.LangPtBR:
+		loadingTitle = "Conectando ao Workbench…"
+		loadingDesc = "Carregando o workbench desktop pelo canal Relay com criptografia de ponta a ponta (E2EE)."
+		retryLabel = "Tentar novamente"
+		repairLabel = "Parear navegador novamente"
 	}
 
 	return fmt.Sprintf(`<!DOCTYPE html>
@@ -288,6 +345,9 @@ func renderDesktopRelayShellHTML(lang string) string {
   <div class="lang-bar" aria-label="Language">
     <button type="button" data-lang="en">English</button>
     <button type="button" data-lang="ja">日本語</button>
+    <button type="button" data-lang="ko">한국어</button>
+    <button type="button" data-lang="vi">Tiếng Việt</button>
+    <button type="button" data-lang="pt-BR">Português (BR)</button>
     <button type="button" data-lang="tr">Türkçe</button>
     <button type="button" data-lang="zh">简体中文</button>
     <button type="button" data-lang="zh-Hant">繁體中文</button>

@@ -27,6 +27,19 @@ func TestLocalizeMainJSCheckedPassesThroughAndTranslates(t *testing.T) {
 	if string(outTr) != `x="Düşünüyor..."` {
 		t.Fatalf("expected Turkish translation for Thinking..., got %q", string(outTr))
 	}
+	for _, tc := range []struct {
+		lang string
+		want string
+	}{
+		{i18n.LangVi, `x="Đang suy nghĩ..."`},
+		{i18n.LangKo, `x="생각 중..."`},
+		{i18n.LangPtBR, `x="Pensando..."`},
+	} {
+		got := localizeMainJSCheckedForLang(in, tc.lang)
+		if string(got) != tc.want {
+			t.Fatalf("expected %s translation %q, got %q", tc.lang, tc.want, string(got))
+		}
+	}
 	unrelated := []byte(`var a=1;`)
 	if got := localizeMainJSChecked(unrelated); string(got) != string(unrelated) {
 		t.Fatalf("unrelated input must be unchanged")

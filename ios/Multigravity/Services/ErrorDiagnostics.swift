@@ -313,27 +313,39 @@ public enum ErrorDiagnostics {
             lower.contains("antigravity is not open") ||
             lower.contains("antigravity が起動") ||
             lower.contains("antigravity açık değil") ||
+            lower.contains("antigravity chưa mở") ||
+            lower.contains("antigravity chưa được mở") ||
+            lower.contains("antigravity가 열려 있지") ||
+            lower.contains("antigravity não está aberto") ||
             lower.contains("权限隔离") ||
             lower.contains("權限隔離") ||
             lower.contains("privilege") ||
             lower.contains("権限") ||
             lower.contains("yetki izolasyonu") ||
+            lower.contains("cách ly quyền") ||
+            lower.contains("권한 격리") ||
+            lower.contains("isolamento de privilégio") ||
+            lower.contains("privilégio") ||
             lower.contains("等待服务就绪") ||
             lower.contains("等待服務就緒") ||
             lower.contains("servisin hazır olması bekleniyor") ||
+            lower.contains("chờ dịch vụ") ||
+            lower.contains("서비스 준비 대기") ||
+            lower.contains("aguardando o serviço") ||
+            lower.contains("aguardando serviço") ||
             lower.contains("antigravity upstream not connected") ||
             lower.contains("language_server is not connected") ||
             lower.contains("language_server not connected") {
             let checks: [String]
             let resolvedReason: String
-            if reason == "ls_access_denied" || lower.contains("ls_access_denied") || lower.contains("权限隔离") || lower.contains("權限隔離") || lower.contains("privilege") || lower.contains("権限") || lower.contains("yetki izolasyonu") {
+            if reason == "ls_access_denied" || lower.contains("ls_access_denied") || lower.contains("权限隔离") || lower.contains("權限隔離") || lower.contains("privilege") || lower.contains("権限") || lower.contains("yetki izolasyonu") || lower.contains("cách ly quyền") || lower.contains("권한 격리") || lower.contains("isolamento de privilégio") || lower.contains("privilégio") {
                 resolvedReason = "ls_access_denied"
                 checks = [
                     String(localized: "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）"),
                     String(localized: "请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关"),
                     String(localized: "重启完成后点击下方「重试」即可恢复")
                 ]
-            } else if reason == "ls_not_ready" || lower.contains("ls_not_ready") || lower.contains("等待服务就绪") || lower.contains("等待服務就緒") || lower.contains("warming up") || lower.contains("waiting for service") || lower.contains("起動処理") || lower.contains("servisin hazır olması") {
+            } else if reason == "ls_not_ready" || lower.contains("ls_not_ready") || lower.contains("等待服务就绪") || lower.contains("等待服務就緒") || lower.contains("warming up") || lower.contains("waiting for service") || lower.contains("起動処理") || lower.contains("servisin hazır olması") || lower.contains("chờ dịch vụ") || lower.contains("서비스 준비 대기") || lower.contains("aguardando o serviço") || lower.contains("aguardando serviço") {
                 resolvedReason = "ls_not_ready"
                 checks = [
                     String(localized: "已检测到电脑端 Antigravity 进程，服务仍在初始化中"),
@@ -693,10 +705,16 @@ public enum ErrorDiagnostics {
             lower.contains("交握失敗") ||
             lower.contains("ハンドシェイク") ||
             lower.contains("el sıkışma") ||
+            lower.contains("bắt tay") ||
+            lower.contains("핸드셰이크") ||
+            lower.contains("handshake") ||
             lower.contains("证书") ||
             lower.contains("憑證") ||
             lower.contains("証明書") ||
-            lower.contains("sertifika") {
+            lower.contains("sertifika") ||
+            lower.contains("chứng chỉ") ||
+            lower.contains("인증서") ||
+            lower.contains("certificado") {
             return FriendlyErrorGuide(
                 category: .networkUnavailable,
                 severity: .critical,
@@ -736,7 +754,20 @@ public enum ErrorDiagnostics {
             lower.contains("接続できません") ||
             lower.contains("zaman aşımı") ||
             lower.contains("çevrimdışı") ||
-            lower.contains("bağlanılamadı") {
+            lower.contains("bağlanılamadı") ||
+            lower.contains("hết thời gian") ||
+            lower.contains("quá thời gian") ||
+            lower.contains("ngoại tuyến") ||
+            lower.contains("không thể kết nối") ||
+            lower.contains("kết nối mạng") ||
+            lower.contains("시간 초과") ||
+            lower.contains("오프라인") ||
+            lower.contains("연결할 수 없") ||
+            lower.contains("네트워크") ||
+            lower.contains("tempo esgotado") ||
+            lower.contains("tempo limite") ||
+            lower.contains("sem conexão") ||
+            lower.contains("não foi possível conectar") {
             return FriendlyErrorGuide(
                 category: .networkUnavailable,
                 severity: .critical,

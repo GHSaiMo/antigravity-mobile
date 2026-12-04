@@ -141,15 +141,30 @@ object DemoGateway {
             L10n.AppLang.ZH -> "zh"
             L10n.AppLang.JA -> "ja"
             L10n.AppLang.TR -> "tr"
+            L10n.AppLang.VI -> "vi"
+            L10n.AppLang.KO -> "ko"
+            L10n.AppLang.PT_BR -> "pt-BR"
             L10n.AppLang.EN -> "en"
         }
 
-    private fun t(zh: String, en: String, ja: String = en, zhHant: String = zh, tr: String = en): String =
+    private fun t(
+        zh: String,
+        en: String,
+        ja: String = en,
+        zhHant: String = zh,
+        tr: String = en,
+        vi: String = en,
+        ko: String = en,
+        ptBR: String = en
+    ): String =
         when (currentLangKey()) {
             "zh" -> zh
             "zh-Hant" -> zhHant
             "ja" -> ja
             "tr" -> tr
+            "vi" -> vi
+            "ko" -> ko
+            "pt-BR" -> ptBR
             else -> en
         }
 
@@ -631,7 +646,7 @@ object DemoGateway {
                 put("gatewayVersion", "1.3.1")
                 put("os", "darwin")
                 put("platform", "macos")
-                put("hostname", t("演示模式（本地离线）", "Demo Mode (Offline)", "デモモード（オフライン）", zhHant = "演示模式（本機離線）", tr = "Demo Modu (Çevrimdışı)"))
+                put("hostname", t("演示模式（本地离线）", "Demo Mode (Offline)", "デモモード（オフライン）", zhHant = "演示模式（本機離線）", tr = "Demo Modu (Çevrimdışı)", vi = "Chế độ Demo (Ngoại tuyến)", ko = "데모 모드 (오프라인)", ptBR = "Modo Demo (Offline)"))
                 put("upstream", "antigravity")
                 put("upstreamConnected", true)
                 put("capabilities", buildJsonArray {
@@ -1136,7 +1151,7 @@ object DemoGateway {
         val ultra = buildJsonObject {
             put("id", "demo-ultra-1")
             put("email", "alex.dev@example.com")
-            put("name", t("主力号 (演示)", "Alex (Demo)", "メイン (デモ)", zhHant = "主力帳號 (演示)", tr = "Ana Hesap (Demo)"))
+            put("name", t("主力号 (演示)", "Alex (Demo)", "メイン (デモ)", zhHant = "主力帳號 (演示)", tr = "Ana Hesap (Demo)", vi = "Tài khoản chính (Demo)", ko = "메인 계정 (데모)", ptBR = "Conta Principal (Demo)"))
             put("subscription_tier", "ULTRA")
             put("is_current", activeAccountId == "demo-ultra-1")
             put("gemini_5h", buildJsonObject {
@@ -1166,7 +1181,7 @@ object DemoGateway {
             put("banked_resets", buildJsonArray {
                 add(buildJsonObject {
                     put("reset_id", "demo-reset-ultra-all")
-                    put("display_label", t("额度重置卡", "Quota Reset", "クォータリセット", zhHant = "額度重設卡", tr = "Kota Sıfırlama"))
+                    put("display_label", t("额度重置卡", "Quota Reset", "クォータリセット", zhHant = "額度重設卡", tr = "Kota Sıfırlama", vi = "Đặt lại hạn mức", ko = "할당량 초기화", ptBR = "Redefinição de Cota"))
                     put("expire_time", isoNowOffset(14L * 24L * 60L))
                     put("claimable", true)
                     put("remaining_count", 2)
@@ -1183,7 +1198,7 @@ object DemoGateway {
         val pro = buildJsonObject {
             put("id", "demo-pro-2")
             put("email", "ci.backup@example.com")
-            put("name", t("备用号 Pro (演示)", "Backup Pro (Demo)", "予備 Pro (デモ)", zhHant = "備用帳號 Pro (演示)", tr = "Yedek Pro (Demo)"))
+            put("name", t("备用号 Pro (演示)", "Backup Pro (Demo)", "予備 Pro (デモ)", zhHant = "備用帳號 Pro (演示)", tr = "Yedek Pro (Demo)", vi = "Dự phòng Pro (Demo)", ko = "예비 Pro (데모)", ptBR = "Backup Pro (Demo)"))
             put("subscription_tier", "PRO")
             put("is_current", activeAccountId == "demo-pro-2")
             put("gemini_5h", buildJsonObject {
@@ -1213,7 +1228,7 @@ object DemoGateway {
             put("banked_resets", buildJsonArray {
                 add(buildJsonObject {
                     put("reset_id", "demo-reset-pro-all")
-                    put("display_label", t("额度重置卡", "Quota Reset", "クォータリセット", zhHant = "額度重設卡", tr = "Kota Sıfırlama"))
+                    put("display_label", t("额度重置卡", "Quota Reset", "クォータリセット", zhHant = "額度重設卡", tr = "Kota Sıfırlama", vi = "Đặt lại hạn mức", ko = "할당량 초기화", ptBR = "Redefinição de Cota"))
                     put("expire_time", isoNowOffset(9L * 24L * 60L))
                     put("claimable", false)
                     put("ineligible_reason", "USAGE_BELOW_THRESHOLD")

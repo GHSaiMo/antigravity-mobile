@@ -1116,8 +1116,8 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 
 	reqQueryKo := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs?lang=ko-KR", nil)
 	reqQueryKo.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "zh"})
-	if gotUI, gotNat := resolveRequestUILang(reqQueryKo), resolveRequestNativeLocale(reqQueryKo); gotUI != i18n.LangEn || gotNat != "ko-KR" {
-		t.Fatalf("?lang=ko-KR: ui=%q native=%q, want en / ko-KR", gotUI, gotNat)
+	if gotUI, gotNat := resolveRequestUILang(reqQueryKo), resolveRequestNativeLocale(reqQueryKo); gotUI != i18n.LangKo || gotNat != "ko-KR" {
+		t.Fatalf("?lang=ko-KR: ui=%q native=%q, want ko / ko-KR", gotUI, gotNat)
 	}
 
 	reqQueryAuto := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs?lang=auto", nil)
@@ -1140,9 +1140,11 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 		{"ja-JP,ja;q=0.9", "ja", "Japanese"},
 		{"tr-TR,tr;q=0.9", "tr", "Turkish"},
 		{"tr-CY,tr;q=0.9", "tr", "Turkish"},
+		{"vi-VN,vi;q=0.9", "vi", "Vietnamese"},
+		{"ko-KR,ko;q=0.9", "ko", "Korean"},
+		{"pt-BR,pt;q=0.9", "pt-BR", "Brazilian Portuguese"},
 		{"en-US,en;q=0.9", "en", "English"},
 		{"fr-FR,fr;q=0.9,en;q=0.8", "fr-FR", "French"},
-		{"ko-KR,ko;q=0.9", "ko-KR", "Korean"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
 		req.Header.Set("Accept-Language", tc.al)

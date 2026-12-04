@@ -195,6 +195,7 @@ public struct Annotations: Codable, Sendable {
     public let archived: Bool?
     public let pinned: Bool?
     public let starred: Bool?
+    public let muted: Bool?
 }
 
 public struct TrajectoryMetadata: Codable, Sendable {
@@ -285,6 +286,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     public let isPinned: Bool
     public let isArchived: Bool
     public let isStarred: Bool
+    public let isMuted: Bool
     public let hasRunningTasks: Bool
     public let hasRunningSubagents: Bool
     public let hasSwarm: Bool
@@ -349,6 +351,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         case isPinned
         case isArchived
         case isStarred
+        case isMuted
         case hasRunningTasks
         case hasRunningSubagents
         case hasSwarm
@@ -390,6 +393,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.isPinned = decodedSideQuestion ? false : (try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false)
         self.isArchived = decodedSideQuestion ? false : (try container.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false)
         self.isStarred = try container.decodeIfPresent(Bool.self, forKey: .isStarred) ?? false
+        self.isMuted = decodedSideQuestion ? false : (try container.decodeIfPresent(Bool.self, forKey: .isMuted) ?? false)
         self.hasRunningTasks = try container.decodeIfPresent(Bool.self, forKey: .hasRunningTasks) ?? false
         self.hasRunningSubagents = try container.decodeIfPresent(Bool.self, forKey: .hasRunningSubagents) ?? false
         self.hasSwarm = try container.decodeIfPresent(Bool.self, forKey: .hasSwarm) ?? false
@@ -430,6 +434,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         try container.encode(isPinned, forKey: .isPinned)
         if isArchived { try container.encode(isArchived, forKey: .isArchived) }
         if isStarred { try container.encode(isStarred, forKey: .isStarred) }
+        if isMuted { try container.encode(isMuted, forKey: .isMuted) }
         try container.encode(hasRunningTasks, forKey: .hasRunningTasks)
         try container.encode(hasRunningSubagents, forKey: .hasRunningSubagents)
         if hasSwarm { try container.encode(hasSwarm, forKey: .hasSwarm) }
@@ -495,6 +500,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isPinned: self.isPinned,
             isArchived: self.isArchived,
             isStarred: self.isStarred,
+            isMuted: self.isMuted,
             hasRunningTasks: self.hasRunningTasks,
             hasRunningSubagents: self.hasRunningSubagents,
             hasSwarm: self.hasSwarm,
@@ -533,6 +539,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isPinned: self.isSideQuestion ? false : pinned,
             isArchived: self.isArchived,
             isStarred: self.isStarred,
+            isMuted: self.isMuted,
             hasRunningTasks: self.hasRunningTasks,
             hasRunningSubagents: self.hasRunningSubagents,
             hasSwarm: self.hasSwarm,
@@ -572,6 +579,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isPinned: self.isPinned,
             isArchived: effectiveArchived,
             isStarred: self.isStarred,
+            isMuted: self.isMuted,
             hasRunningTasks: self.hasRunningTasks,
             hasRunningSubagents: self.hasRunningSubagents,
             hasSwarm: self.hasSwarm,
@@ -654,6 +662,42 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isPinned: self.isPinned,
             isArchived: self.isArchived,
             isStarred: starred,
+            isMuted: self.isMuted,
+            hasRunningTasks: self.hasRunningTasks,
+            hasRunningSubagents: self.hasRunningSubagents,
+            hasSwarm: self.hasSwarm,
+            swarmWorkingCount: self.swarmWorkingCount,
+            swarmTotalMembers: self.swarmTotalMembers,
+            currentBranch: self.currentBranch,
+            pullRequest: self.pullRequest,
+            isSideQuestion: self.isSideQuestion,
+            branchParentId: self.branchParentId,
+            branchParentTitle: self.branchParentTitle,
+            forkStepIndex: self.forkStepIndex
+        )
+    }
+
+    public func withMuted(_ muted: Bool) -> ConversationItem {
+        ConversationItem(
+            id: self.id,
+            title: self.title,
+            status: self.status,
+            stepCount: self.stepCount,
+            workspaceName: self.workspaceName,
+            projectID: self.projectID,
+            workspaceURI: self.workspaceURI,
+            isScheduledTask: self.isScheduledTask,
+            createdAt: self.createdAt,
+            lastModified: self.lastModified,
+            isSubagent: self.isSubagent,
+            isUnread: self.isUnread,
+            draftProject: self.draftProject,
+            parentConversationId: self.parentConversationId,
+            nestingDepth: self.nestingDepth,
+            isPinned: self.isPinned,
+            isArchived: self.isArchived,
+            isStarred: self.isStarred,
+            isMuted: self.isSideQuestion ? false : muted,
             hasRunningTasks: self.hasRunningTasks,
             hasRunningSubagents: self.hasRunningSubagents,
             hasSwarm: self.hasSwarm,
@@ -931,6 +975,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         }
         self.isArchived = effectiveArchived
         self.isStarred = summary.annotations?.starred == true
+        self.isMuted = isSideQ ? false : (summary.annotations?.muted == true)
         self.currentBranch = summary.currentBranch
         self.pullRequest = summary.pullRequest
         self.isSideQuestion = isSideQ
@@ -958,6 +1003,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         isPinned: Bool = false,
         isArchived: Bool = false,
         isStarred: Bool = false,
+        isMuted: Bool = false,
         hasRunningTasks: Bool = false,
         hasRunningSubagents: Bool = false,
         hasSwarm: Bool = false,
@@ -995,6 +1041,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.isPinned = isPinned
         self.isArchived = isArchived
         self.isStarred = isStarred
+        self.isMuted = isMuted
         self.hasRunningTasks = hasRunningTasks
         self.hasRunningSubagents = hasRunningSubagents
         self.hasSwarm = hasSwarm

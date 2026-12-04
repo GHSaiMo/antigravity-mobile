@@ -575,10 +575,19 @@ public final class AppSettings {
         if low == "tr" || low.hasPrefix("tr-") {
             return "tr"
         }
+        if low == "vi" || low.hasPrefix("vi-") {
+            return "vi"
+        }
+        if low == "ko" || low.hasPrefix("ko-") {
+            return "ko"
+        }
+        if low == "pt" || low.hasPrefix("pt-") {
+            return "pt-BR"
+        }
         return "system"
     }
 
-    /// 跨端漫游应用语言偏好："system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr"（与 Gateway / Web / Android 对齐）
+    /// 跨端漫游应用语言偏好："system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR"（与 Gateway / Web / Android 对齐）
     public var appLanguage: String {
         didSet {
             let normalized = Self.normalizeAppLanguage(appLanguage)

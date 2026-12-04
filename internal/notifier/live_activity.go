@@ -341,6 +341,18 @@ func isLiveActivityUntitledTitle(title string) bool {
 		t == "Adsız Sohbet" ||
 		t == "Mevcut Oturum" ||
 		t == "Yeni Sohbet" ||
+		t == "Phiên chưa đặt tên" ||
+		t == "Cuộc trò chuyện chưa đặt tên" ||
+		t == "Phiên hiện tại" ||
+		t == "Hội thoại mới" ||
+		t == "제목 없는 세션" ||
+		t == "제목 없는 대화" ||
+		t == "현재 세션" ||
+		t == "새 대화" ||
+		strings.EqualFold(t, "Sessão sem título") ||
+		strings.EqualFold(t, "Conversa sem título") ||
+		strings.EqualFold(t, "Sessão atual") ||
+		strings.EqualFold(t, "Nova conversa") ||
 		strings.EqualFold(t, "Untitled") ||
 		strings.EqualFold(t, "Untitled Session") ||
 		strings.EqualFold(t, "Current Session") ||
@@ -510,10 +522,10 @@ func buildRedactedLatestActionForLang(details *proxy.TrajectoryDetails, blocking
 		if pi.ApprovalPreview != nil && pi.ApprovalPreview.RiskLevel == "high" && pi.Type != "ask_question" {
 			return msgRedactedLiveActivityHighRiskFor(resolvedLang)
 		}
-		return i18n.T5For(resolvedLang, "等待用户审批操作", "等待使用者審批操作", "Waiting for approval", "承認待ちです", "Onay bekleniyor")
+		return i18n.T8For(resolvedLang, "等待用户审批操作", "等待使用者審批操作", "Waiting for approval", "承認待ちです", "Onay bekleniyor", "Đang chờ phê duyệt", "승인 대기 중", "Aguardando aprovação")
 	}
 	if hasActiveProceed(details) {
-		return i18n.T5For(resolvedLang, "方案待确认，可点击 Proceed", "方案待確認，可點擊 Proceed", "Plan ready — tap Proceed", "計画を確認して Proceed", "Plan hazır — Proceed'e dokunun")
+		return i18n.T8For(resolvedLang, "方案待确认，可点击 Proceed", "方案待確認，可點擊 Proceed", "Plan ready — tap Proceed", "計画を確認して Proceed", "Plan hazır — Proceed'e dokunun", "Kế hoạch sẵn sàng — nhấn Proceed", "계획 준비됨 — Proceed를 누르세요", "Plano pronto — toque em Proceed")
 	}
 	if details.ActivePlan != nil && details.ActivePlan.TotalCount > 0 {
 		return fmt.Sprintf("%d/%d", details.ActivePlan.DoneCount, details.ActivePlan.TotalCount)
@@ -522,9 +534,9 @@ func buildRedactedLatestActionForLang(details *proxy.TrajectoryDetails, blocking
 		return msgRedactedLiveActivityRunningTasksFor(resolvedLang, blockingCount)
 	}
 	if details.TotalSteps > 0 {
-		return i18n.Sprintf5For(resolvedLang, "正在执行第 %d 步...", "正在執行第 %d 步...", "Running step %d...", "ステップ %d を実行中...", "Adım %d çalışıyor...", details.TotalSteps)
+		return i18n.Sprintf8For(resolvedLang, "正在执行第 %d 步...", "正在執行第 %d 步...", "Running step %d...", "ステップ %d を実行中...", "Adım %d çalışıyor...", "Đang chạy bước %d...", "%d단계 실행 중...", "Executando passo %d...", details.TotalSteps)
 	}
-	return i18n.T5For(resolvedLang, "Agent 正在执行...", "Agent 正在執行...", "Agent is working...", "Agent が実行中...", "Agent çalışıyor...")
+	return i18n.T8For(resolvedLang, "Agent 正在执行...", "Agent 正在執行...", "Agent is working...", "Agent が実行中...", "Agent çalışıyor...", "Agent đang xử lý...", "Agent 작업 중...", "O Agent está trabalhando...")
 }
 
 func buildLatestActionSummaryForLang(details *proxy.TrajectoryDetails, activeTaskTitle, lang string) string {
@@ -536,12 +548,12 @@ func buildLatestActionSummaryForLang(details *proxy.TrajectoryDetails, activeTas
 			summary = strings.TrimSpace(SanitizePushText(pi.Title))
 		}
 		if summary == "" {
-			return i18n.T5For(resolvedLang, "等待用户审批操作", "等待使用者審批操作", "Waiting for approval", "承認待ちです", "Onay bekleniyor")
+			return i18n.T8For(resolvedLang, "等待用户审批操作", "等待使用者審批操作", "Waiting for approval", "承認待ちです", "Onay bekleniyor", "Đang chờ phê duyệt", "승인 대기 중", "Aguardando aprovação")
 		}
-		return i18n.Sprintf5For(resolvedLang, "待审批: %s", "待審批: %s", "Approval: %s", "承認待ち: %s", "Onay: %s", truncateString(summary, 80))
+		return i18n.Sprintf8For(resolvedLang, "待审批: %s", "待審批: %s", "Approval: %s", "承認待ち: %s", "Onay: %s", "Phê duyệt: %s", "승인 대기: %s", "Aprovação: %s", truncateString(summary, 80))
 	}
 	if hasActiveProceed(details) {
-		return i18n.T5For(resolvedLang, "方案待确认，可点击 Proceed", "方案待確認，可點擊 Proceed", "Plan ready — tap Proceed", "計画を確認して Proceed", "Plan hazır — Proceed'e dokunun")
+		return i18n.T8For(resolvedLang, "方案待确认，可点击 Proceed", "方案待確認，可點擊 Proceed", "Plan ready — tap Proceed", "計画を確認して Proceed", "Plan hazır — Proceed'e dokunun", "Kế hoạch sẵn sàng — nhấn Proceed", "계획 준비됨 — Proceed를 누르세요", "Plano pronto — toque em Proceed")
 	}
 	if activeTaskTitle != "" {
 		return activeTaskTitle
@@ -567,9 +579,9 @@ func buildLatestActionSummaryForLang(details *proxy.TrajectoryDetails, activeTas
 		}
 	}
 	if details.TotalSteps > 0 {
-		return i18n.Sprintf5For(resolvedLang, "正在执行第 %d 步...", "正在執行第 %d 步...", "Running step %d...", "ステップ %d を実行中...", "Adım %d çalışıyor...", details.TotalSteps)
+		return i18n.Sprintf8For(resolvedLang, "正在执行第 %d 步...", "正在執行第 %d 步...", "Running step %d...", "ステップ %d を実行中...", "Adım %d çalışıyor...", "Đang chạy bước %d...", "%d단계 실행 중...", "Executando passo %d...", details.TotalSteps)
 	}
-	return i18n.T5For(resolvedLang, "Agent 正在执行...", "Agent 正在執行...", "Agent is working...", "Agent が実行中...", "Agent çalışıyor...")
+	return i18n.T8For(resolvedLang, "Agent 正在执行...", "Agent 正在執行...", "Agent is working...", "Agent が実行中...", "Agent çalışıyor...", "Agent đang xử lý...", "Agent 작업 중...", "O Agent está trabalhando...")
 }
 
 func buildPlanOrFocusSummary(details *proxy.TrajectoryDetails) string {
@@ -926,15 +938,15 @@ func (d *LiveActivityDispatcher) EndSessionImmediate(ctx context.Context, cascad
 func liveActivityEndSummary(lang, finalStatus string, quiet bool) string {
 	resolved := i18n.ResolveLang(lang)
 	if quiet {
-		return i18n.T5For(resolved, "已让位给需要处理的会话", "已讓位給需要處理的對話", "Yielded to a session needing attention", "対応が必要なセッションに切替え", "Dikkat gereken oturuma geçildi")
+		return i18n.T8For(resolved, "已让位给需要处理的会话", "已讓位給需要處理的對話", "Yielded to a session needing attention", "対応が必要なセッションに切替え", "Dikkat gereken oturuma geçildi", "Đã nhường cho phiên cần chú ý", "확인이 필요한 세션으로 전환됨", "Substituída por uma sessão que precisa de atenção")
 	}
 	switch finalStatus {
 	case "FAILED":
-		return i18n.T5For(resolved, "执行遇到错误", "執行遇到錯誤", "Execution error", "実行エラー", "Çalıştırma hatası")
+		return i18n.T8For(resolved, "执行遇到错误", "執行遇到錯誤", "Execution error", "実行エラー", "Çalıştırma hatası", "Lỗi thực thi", "실행 오류", "Erro de execução")
 	case "CANCELLED":
-		return i18n.T5For(resolved, "任务已终止", "任務已終止", "Task stopped", "タスク停止", "Görev durduruldu")
+		return i18n.T8For(resolved, "任务已终止", "任務已終止", "Task stopped", "タスク停止", "Görev durduruldu", "Tác vụ đã dừng", "작업 중단됨", "Tarefa interrompida")
 	default:
-		return i18n.T5For(resolved, "任务已完成", "任務已完成", "Task completed", "タスク完了", "Görev tamamlandı")
+		return i18n.T8For(resolved, "任务已完成", "任務已完成", "Task completed", "タスク完了", "Görev tamamlandı", "Tác vụ đã hoàn tất", "작업 완료", "Tarefa concluída")
 	}
 }
 

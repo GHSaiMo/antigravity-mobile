@@ -39,7 +39,7 @@
 > 🎉 **iOS için Multigravity artık Apple App Store'da resmi olarak yayında!**  
 > Manuel derleme veya kendi kendine imzalama gerektirmez. Doğrudan **[App Store](https://apps.apple.com/app/id6835508934)** üzerinden indirin (ABD dahil 174 ülke ve bölgede kullanılabilir; kurulum gerektirmeyen dahili **çevrimdışı Demo Modu** içerir) veya en yeni önizleme sürümleri için **[TestFlight Herkese Açık Beta](https://testflight.apple.com/join/YM7f4aSK)** programına katılın.
 
-https://github.com/user-attachments/assets/37360cde-3875-45bf-947e-7774e800094c
+https://github.com/user-attachments/assets/7d85bf25-4ec9-4f4e-896e-d8b48c816ea6
 
 ---
 

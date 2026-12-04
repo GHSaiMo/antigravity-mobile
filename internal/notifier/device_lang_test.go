@@ -67,13 +67,32 @@ func TestPushDeviceStore_LanguagePersistence(t *testing.T) {
 		t.Fatalf("expected tr-TR to persist as Lang=tr, got %+v", targets)
 	}
 
-	// Unsupported explicit locale (e.g. ko-KR) must persist as "en" (never remain empty / leak zh).
-	if err := reloaded.UpdateLanguage("dev-ja", "ko-KR"); err != nil {
-		t.Fatalf("UpdateLanguage(ko-KR): %v", err)
+	// Vietnamese, Korean, and Brazilian Portuguese locale tags must persist as canonical codes.
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{"vi-VN", i18n.LangVi},
+		{"ko-KR", i18n.LangKo},
+		{"pt-BR", i18n.LangPtBR},
+		{"pt-PT", i18n.LangPtBR},
+	} {
+		if err := reloaded.UpdateLanguage("dev-ja", tc.raw); err != nil {
+			t.Fatalf("UpdateLanguage(%s): %v", tc.raw, err)
+		}
+		targets = reloaded.ListAlertTargets()
+		if len(targets) != 1 || targets[0].Lang != tc.want {
+			t.Fatalf("expected %s to persist as Lang=%s, got %+v", tc.raw, tc.want, targets)
+		}
+	}
+
+	// Unsupported explicit locale (e.g. fr-FR) must persist as "en" (never remain empty / leak zh).
+	if err := reloaded.UpdateLanguage("dev-ja", "fr-FR"); err != nil {
+		t.Fatalf("UpdateLanguage(fr-FR): %v", err)
 	}
 	targets = reloaded.ListAlertTargets()
 	if len(targets) != 1 || targets[0].Lang != i18n.LangEn {
-		t.Fatalf("expected ko-KR to persist as Lang=en, got %+v", targets)
+		t.Fatalf("expected fr-FR to persist as Lang=en, got %+v", targets)
 	}
 }
 

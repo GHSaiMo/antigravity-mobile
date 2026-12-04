@@ -1557,11 +1557,25 @@ func compactRelativeTimeText(from date: Date, now: Date = Date()) -> String {
 
 // MARK: - Shared Formatting & Semantic Helpers
 
+private enum WidgetCountdownLocale {
+    case tr
+    case vi
+    case ko
+    case other
+
+    static var current: WidgetCountdownLocale {
+        let primary = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "")
+            .replacingOccurrences(of: "_", with: "-")
+            .lowercased()
+        if primary == "tr" || primary.hasPrefix("tr-") { return .tr }
+        if primary == "vi" || primary.hasPrefix("vi-") { return .vi }
+        if primary == "ko" || primary.hasPrefix("ko-") { return .ko }
+        return .other
+    }
+}
+
 private func isWidgetTurkishLocale() -> Bool {
-    let primary = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "")
-        .replacingOccurrences(of: "_", with: "-")
-        .lowercased()
-    return primary == "tr" || primary.hasPrefix("tr-")
+    WidgetCountdownLocale.current == .tr
 }
 
 func widgetFormatPercent(_ value: Double, decimals: Int = 1) -> String {
@@ -1579,7 +1593,7 @@ func quotaTintColor(percent: Double) -> Color {
     }
 }
 
-/// Formats compact remaining duration (`6d 15h 23m`, `2h 49m`, `34m`, `<1m`; Turkish: `6g 15sa 23dk`, `2sa 49dk`, `<1dk`) matching `AccountQuotaSheet`.
+/// Formats compact remaining duration (`6d 15h 23m`, `2h 49m`, `34m`, `<1m`; Turkish: `6g 15sa 23dk`, Korean: `6일 15시간 23분`, Vietnamese: `6 ngày 15g 23p`) matching `AccountQuotaSheet`.
 func panelShortCountdownText(for bucket: QuotaWidgetBucketSnapshot?, now: Date = Date()) -> String {
     if let resetAt = bucket?.resetAt {
         let diff = resetAt.timeIntervalSince(now)
@@ -1590,12 +1604,30 @@ func panelShortCountdownText(for bucket: QuotaWidgetBucketSnapshot?, now: Date =
         let days = totalMinutes / (24 * 60)
         let hours = (totalMinutes % (24 * 60)) / 60
         let minutes = totalMinutes % 60
-        let isTR = isWidgetTurkishLocale()
+        let loc = WidgetCountdownLocale.current
         var parts: [String] = []
-        if days > 0 { parts.append(isTR ? "\(days)g" : "\(days)d") }
-        if hours > 0 { parts.append(isTR ? "\(hours)sa" : "\(hours)h") }
-        if minutes > 0 { parts.append(isTR ? "\(minutes)dk" : "\(minutes)m") }
-        return parts.isEmpty ? (isTR ? "<1dk" : "<1m") : parts.joined(separator: " ")
+        switch loc {
+        case .tr:
+            if days > 0 { parts.append("\(days)g") }
+            if hours > 0 { parts.append("\(hours)sa") }
+            if minutes > 0 { parts.append("\(minutes)dk") }
+            return parts.isEmpty ? "<1dk" : parts.joined(separator: " ")
+        case .vi:
+            if days > 0 { parts.append("\(days) ngày") }
+            if hours > 0 { parts.append("\(hours)g") }
+            if minutes > 0 { parts.append("\(minutes)p") }
+            return parts.isEmpty ? "<1p" : parts.joined(separator: " ")
+        case .ko:
+            if days > 0 { parts.append("\(days)일") }
+            if hours > 0 { parts.append("\(hours)시간") }
+            if minutes > 0 { parts.append("\(minutes)분") }
+            return parts.isEmpty ? "<1분" : parts.joined(separator: " ")
+        case .other:
+            if days > 0 { parts.append("\(days)d") }
+            if hours > 0 { parts.append("\(hours)h") }
+            if minutes > 0 { parts.append("\(minutes)m") }
+            return parts.isEmpty ? "<1m" : parts.joined(separator: " ")
+        }
     }
     if let friendly = bucket?.resetFriendly?.trimmingCharacters(in: .whitespacesAndNewlines), !friendly.isEmpty {
         if friendly == "已就绪" || friendly == "就绪" {

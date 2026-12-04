@@ -994,13 +994,13 @@ private func dynamicActionIcon(for text: String, hasPendingAction: Bool, hasRunn
         return ("bolt.fill", isDark ? Color(red: 0.20, green: 0.78, blue: 1.0) : Color(red: 0.0, green: 0.44, blue: 0.75))
     }
     let lower = text.lowercased()
-    if lower.contains("error") || lower.contains("fail") || lower.contains("hata") || lower.contains("başarısız") || text.contains("失败") || text.contains("错误") || text.contains("失敗") || text.contains("錯誤") || text.contains("エラー") {
+    if lower.contains("error") || lower.contains("fail") || lower.contains("hata") || lower.contains("başarısız") || lower.contains("lỗi") || lower.contains("thất bại") || lower.contains("erro") || lower.contains("falh") || text.contains("오류") || text.contains("실패") || text.contains("에러") || text.contains("失败") || text.contains("错误") || text.contains("失敗") || text.contains("錯誤") || text.contains("エラー") {
         return ("xmark.circle.fill", isDark ? Color.red : Color(red: 0.82, green: 0.14, blue: 0.14))
     }
-    if lower.contains("success") || lower.contains("finish") || lower.contains("tamamland") || lower.contains("başarılı") || lower.contains("düzeltildi") || text.contains("完成") || text.contains("修复") || text.contains("修復") || text.contains("成功") || text.contains("完了") || text.contains("修正") {
+    if lower.contains("success") || lower.contains("finish") || lower.contains("tamamland") || lower.contains("başarılı") || lower.contains("düzeltildi") || lower.contains("hoàn thành") || lower.contains("thành công") || lower.contains("đã sửa") || lower.contains("concluíd") || lower.contains("sucesso") || lower.contains("corrigid") || lower.contains("finalizad") || text.contains("완료") || text.contains("성공") || text.contains("수정") || text.contains("完成") || text.contains("修复") || text.contains("修復") || text.contains("成功") || text.contains("完了") || text.contains("修正") {
         return ("checkmark.circle.fill", isDark ? Color(red: 0.25, green: 0.85, blue: 0.45) : Color(red: 0.08, green: 0.55, blue: 0.25))
     }
-    if lower.contains("build") || lower.contains("compile") || lower.contains("git") || lower.contains("derle") || lower.contains("komut") || lower.contains("terminal") || text.contains("编译") || text.contains("編譯") || text.contains("终端") || text.contains("終端") || text.contains("命令") || text.contains("指令") || text.contains("ビルド") || text.contains("コマンド") {
+    if lower.contains("build") || lower.contains("compile") || lower.contains("git") || lower.contains("derle") || lower.contains("komut") || lower.contains("terminal") || lower.contains("biên dịch") || lower.contains("lệnh") || lower.contains("compil") || lower.contains("comando") || text.contains("빌드") || text.contains("컴파일") || text.contains("명령") || text.contains("터미널") || text.contains("编译") || text.contains("編譯") || text.contains("终端") || text.contains("終端") || text.contains("命令") || text.contains("指令") || text.contains("ビルド") || text.contains("コマンド") {
         return ("terminal.fill", isDark ? Color(red: 0.35, green: 0.75, blue: 1.0) : Color(red: 0.0, green: 0.44, blue: 0.75))
     }
     return ("sparkles", isDark ? Color(red: 0.42, green: 0.68, blue: 1.0) : Color(red: 0.14, green: 0.35, blue: 0.88))

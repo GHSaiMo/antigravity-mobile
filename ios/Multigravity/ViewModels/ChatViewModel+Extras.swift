@@ -94,8 +94,8 @@ extension ChatViewModel {
             switch AppUILanguage.current {
             case .zhHans, .zhHant: return "提交"
             case .ja: return "コミット"
-            case .en: return "Commit"
-            case .tr: return "Commit"
+            case .ko: return "커밋"
+            case .en, .tr, .vi, .ptBR: return "Commit"
             }
         }()
         if let firstPR = prs.first, firstPR.number > 0 {

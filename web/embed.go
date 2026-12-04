@@ -20,7 +20,8 @@ import (
 	"time"
 )
 
-//go:embed index.html style.css js manifest.json manifest-zh-hant.json manifest-en.json manifest-ja.json manifest-tr.json sw.js icons mermaid.min.js favicon.ico
+//go:generate python3 ../scripts/sync-web-i18n-gz.py
+//go:embed index.html style.css js i18n/*.json.gz manifest.json manifest-zh-hant.json manifest-en.json manifest-ja.json manifest-tr.json manifest-vi.json manifest-ko.json manifest-pt-br.json sw.js icons mermaid.min.js favicon.ico
 var staticFiles embed.FS
 
 var gzipPool = sync.Pool{
@@ -230,13 +231,17 @@ func (g *gzipResponseWriter) Unwrap() http.ResponseWriter {
 // staticAsset is one embedded file with its validator and (lazily built) gzip variant.
 // embed.FS reports a zero ModTime, so http.FileServer can never answer conditional
 // requests; we derive a content-hash ETag instead and compress each file only once.
+// Assets embedded pre-compressed as <path>.gz (e.g. i18n/<lang>.json.gz) serve their
+// gzip payload directly with zero copy/compression and only gunzip lazily for non-gzip clients.
 type staticAsset struct {
-	name     string
-	raw      []byte
-	etag     string
-	ctype    string
-	gzOnce   sync.Once
-	gzipBody []byte
+	name          string
+	raw           []byte
+	rawOnce       sync.Once
+	precompressed bool
+	etag          string
+	ctype         string
+	gzOnce        sync.Once
+	gzipBody      []byte
 }
 
 var (
@@ -261,10 +266,29 @@ func loadAsset(path string) (*staticAsset, bool) {
 		return a, true
 	}
 	raw, err := staticFiles.ReadFile(path)
+	var preGz []byte
+	precompressed := false
 	if err != nil {
-		return nil, false
+		// Fall back to a pre-compressed embedded artifact (<path>.gz, e.g. i18n/<lang>.json.gz)
+		// to keep the compiled Go binary lean while serving gzip browsers zero-copy.
+		if !strings.HasSuffix(path, ".gz") {
+			gzBytes, gzErr := staticFiles.ReadFile(path + ".gz")
+			if gzErr == nil {
+				preGz = gzBytes
+				precompressed = true
+			}
+		}
+		if !precompressed {
+			return nil, false
+		}
 	}
-	sum := sha256.Sum256(raw)
+
+	var sum [32]byte
+	if precompressed {
+		sum = sha256.Sum256(preGz)
+	} else {
+		sum = sha256.Sum256(raw)
+	}
 	ext := strings.ToLower(filepath.Ext(path))
 	ctype := mime.TypeByExtension(ext)
 	if ctype == "" {
@@ -273,15 +297,23 @@ func loadAsset(path string) (*staticAsset, bool) {
 			ctype = "font/woff2"
 		case ".woff":
 			ctype = "font/woff"
+		case ".json":
+			ctype = "application/json"
 		default:
-			ctype = http.DetectContentType(raw)
+			if precompressed {
+				ctype = "application/octet-stream"
+			} else {
+				ctype = http.DetectContentType(raw)
+			}
 		}
 	}
 	a = &staticAsset{
-		name:  path,
-		raw:   raw,
-		etag:  `"` + hex.EncodeToString(sum[:8]) + `"`,
-		ctype: ctype,
+		name:          path,
+		raw:           raw,
+		precompressed: precompressed,
+		gzipBody:      preGz,
+		etag:          `"` + hex.EncodeToString(sum[:8]) + `"`,
+		ctype:         ctype,
 	}
 	assetsMu.Lock()
 	if existing, ok := assets[path]; ok {
@@ -293,8 +325,29 @@ func loadAsset(path string) (*staticAsset, bool) {
 	return a, true
 }
 
+// identityBytes returns the uncompressed bytes, lazily gunzipping pre-compressed assets on demand.
+func (a *staticAsset) identityBytes() []byte {
+	if !a.precompressed {
+		return a.raw
+	}
+	a.rawOnce.Do(func() {
+		zr, err := gzip.NewReader(bytes.NewReader(a.gzipBody))
+		if err != nil {
+			return
+		}
+		defer zr.Close()
+		if plain, err := io.ReadAll(zr); err == nil {
+			a.raw = plain
+		}
+	})
+	return a.raw
+}
+
 // gzipped returns the cached gzip variant, or nil when it would not be smaller.
 func (a *staticAsset) gzipped() []byte {
+	if a.precompressed {
+		return a.gzipBody
+	}
 	a.gzOnce.Do(func() {
 		if !compressibleAsset(strings.ToLower(filepath.Ext(a.name))) || len(a.raw) < 1024 {
 			return
@@ -316,7 +369,7 @@ func serveAsset(w http.ResponseWriter, r *http.Request, a *staticAsset) {
 	h.Set("Content-Type", a.ctype)
 	h.Add("Vary", "Accept-Encoding")
 
-	body := a.raw
+	var body []byte
 	// Range requests address the identity representation, so only use gzip for full-body GETs.
 	if r.Header.Get("Range") == "" && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 		if gz := a.gzipped(); gz != nil {
@@ -327,6 +380,9 @@ func serveAsset(w http.ResponseWriter, r *http.Request, a *staticAsset) {
 			// Distinct validator per representation, as required for shared caches.
 			h.Set("ETag", strings.TrimSuffix(a.etag, `"`)+`-gz"`)
 		}
+	}
+	if body == nil {
+		body = a.identityBytes()
 	}
 	// ServeContent handles If-None-Match (304), HEAD, Range and Content-Length.
 	http.ServeContent(w, r, a.name, time.Time{}, bytes.NewReader(body))

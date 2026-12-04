@@ -481,6 +481,14 @@
       "android": "supported",
       "note": "Supports paginated history plus incremental tail catch-up (afterOffset, knownEpoch -> historyEpoch, incremental, deltaFromOffset, truncated) and canonical summary/active-tier parity across all clients."
     },
+    "/gateway/cascade/mute": {
+      "category": "conversation",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Per-session remote push notification mute persisted gateway-side; Desktop Web does not receive mobile APNs/FCM push notifications."
+    },
     "/gateway/cascade/new": {
       "category": "conversation",
       "desktop_web": "native_upstream",

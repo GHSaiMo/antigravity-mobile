@@ -320,6 +320,12 @@ suspend fun ApiClient.setCascadeStarred(cascadeId: String, starred: Boolean): Re
         put("starred", starred)
     }).mapCatching { json.decodeFromString(it) }
 
+suspend fun ApiClient.setCascadeMuted(cascadeId: String, muted: Boolean): Result<MuteCascadeResponse> =
+    p3PostJson("/gateway/cascade/mute", buildJsonObject {
+        put("cascadeId", cascadeId)
+        put("muted", muted)
+    }).mapCatching { json.decodeFromString(it) }
+
 suspend fun ApiClient.fetchFileTransferLimits(): Result<FileTransferLimits> =
     p3Get("/gateway/file-limits").mapCatching { json.decodeFromString(it) }
 

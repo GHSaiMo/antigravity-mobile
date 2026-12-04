@@ -1844,7 +1844,7 @@ fun ConversationListScreen(
         )
     }
 
-    // Unified Long-Press Conversation Context Dialog (Rename / Pin / Reorder / Archive / Delete)
+    // Unified Long-Press Conversation Context Dialog (Rename / Pin / Mute / Reorder / Archive / Delete)
     longPressedItem?.let { item ->
         AlertDialog(
             onDismissRequest = { longPressedItem = null },
@@ -1900,6 +1900,30 @@ fun ConversationListScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(if (item.isPinned) "取消置顶".loc else "置顶会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
+                        if (!item.isDraft) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val target = item
+                                        longPressedItem = null
+                                        haptic.light()
+                                        viewModel.toggleMuteConversation(target.id)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (item.isMuted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(if (item.isMuted) "取消静音".loc else "静音通知".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                            }
                         }
                         if (groupConversationsByWorkspace || selectedWorkspaceFilter != null) {
                             if (viewModel.canMoveConversationInFolder(item, down = false)) {
@@ -2798,6 +2822,9 @@ private fun ConversationListContent(
                                 L10n.AppLang.EN -> if (hiddenPendingApprovalCount == 1) "1 approval waiting in other workspaces" else "$hiddenPendingApprovalCount approvals waiting in other workspaces"
                                 L10n.AppLang.JA -> "他ワークスペースに承認待ち ${hiddenPendingApprovalCount} 件"
                                 L10n.AppLang.TR -> "Diğer çalışma alanlarında $hiddenPendingApprovalCount onay bekliyor"
+                                L10n.AppLang.VI -> "$hiddenPendingApprovalCount phê duyệt đang chờ ở không gian làm việc khác"
+                                L10n.AppLang.KO -> "다른 워크스페이스에 승인 대기 ${hiddenPendingApprovalCount}건"
+                                L10n.AppLang.PT_BR -> if (hiddenPendingApprovalCount == 1) "1 aprovação pendente em outros workspaces" else "$hiddenPendingApprovalCount aprovações pendentes em outros workspaces"
                                 L10n.AppLang.ZH_HANT -> "其他工作區有 $hiddenPendingApprovalCount 個待審核"
                                 L10n.AppLang.ZH -> "其他工作区有 $hiddenPendingApprovalCount 个待审批"
                             },
@@ -2813,6 +2840,9 @@ private fun ConversationListContent(
                                 L10n.AppLang.EN -> "Show ›"
                                 L10n.AppLang.JA -> "表示 ›"
                                 L10n.AppLang.TR -> "Göster ›"
+                                L10n.AppLang.VI -> "Xem ›"
+                                L10n.AppLang.KO -> "보기 ›"
+                                L10n.AppLang.PT_BR -> "Ver ›"
                                 L10n.AppLang.ZH_HANT -> "檢視 ›"
                                 L10n.AppLang.ZH -> "查看 ›"
                             },
@@ -4829,7 +4859,7 @@ fun ConversationCard(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     if (conversation.queuedCount > 0) {
                         Text(
@@ -4843,6 +4873,14 @@ fun ConversationCard(
                                 .clip(CircleShape)
                                 .background(colors.border.copy(alpha = 0.42f))
                                 .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                        )
+                    }
+                    if (conversation.isMuted) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsOff,
+                            contentDescription = "已静音".loc,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(12.dp)
                         )
                     }
                     Text(

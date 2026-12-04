@@ -799,6 +799,295 @@ func InspectSwarmCoordinatorForList(
 	}
 }
 
+const swarmPendingBoardWakeWindow = 2 * time.Minute
+
+// SwarmActivityState summarizes live Swarm activity for Watcher notification decisions.
+// Unlike SwarmBrief.Active (which is true whenever members.json exists on disk),
+// SwarmActivityState distinguishes actively collaborating Swarms from finished ones.
+type SwarmActivityState struct {
+	HasSwarm            bool
+	LiveWorkerCount     int
+	LiveWorkerIDs       []string
+	KilledWorkerIDs     map[string]bool
+	WorkingWorkerCount  int
+	BusyWorkerCount     int
+	HasPendingBoardWake bool
+	LatestActivityTime  time.Time
+}
+
+// IsActivelyWorking reports whether any non-killed, non-narrator Swarm worker is currently
+// running, holding a non-daemon background task / notFullyIdle state, or has an unread
+// recent board wakeup assignment in flight.
+func (s *SwarmActivityState) IsActivelyWorking() bool {
+	return s != nil && (s.WorkingWorkerCount > 0 || s.BusyWorkerCount > 0 || s.HasPendingBoardWake)
+}
+
+// IsRecentlyActive reports whether Swarm metadata, board posts, or live workers had activity
+// within window relative to now.
+func (s *SwarmActivityState) IsRecentlyActive(now time.Time, window time.Duration) bool {
+	if s == nil || s.LatestActivityTime.IsZero() || window <= 0 {
+		return false
+	}
+	diff := now.Sub(s.LatestActivityTime)
+	if diff < -5*time.Second {
+		return false
+	}
+	return diff <= window
+}
+
+func isSwarmCoordinatorMember(name, cid, role, coordID string) bool {
+	return (cid != "" && cid == coordID) ||
+		strings.EqualFold(strings.TrimSpace(name), "coordinator") ||
+		strings.EqualFold(strings.TrimSpace(role), "coordinator")
+}
+
+func isSwarmNarratorMember(name, role string) bool {
+	return strings.EqualFold(strings.TrimSpace(role), "narrator") || narratorNameRegex.MatchString(strings.TrimSpace(name))
+}
+
+func boardMessageMentionsWorker(msg SwarmBoardMessage, workerName string) bool {
+	if strings.EqualFold(strings.TrimSpace(msg.Agent), strings.TrimSpace(workerName)) {
+		return false
+	}
+	found := mentionRegex.FindAllStringSubmatch(msg.Text, -1)
+	for _, m := range found {
+		if len(m) <= 1 {
+			continue
+		}
+		target := strings.TrimSpace(m[1])
+		if strings.EqualFold(target, workerName) || strings.EqualFold(target, "all") {
+			return true
+		}
+	}
+	return false
+}
+
+// InspectSwarmActivityForWatcher evaluates whether coordID owns a Swarm with active workers,
+// waiting workers holding background tasks/timers (rawMemberBusy), or recent unread board handoffs.
+// Non-swarm conversations reuse swarmListMissCache and incur at most two stat syscalls.
+func InspectSwarmActivityForWatcher(
+	coordID string,
+	rawMemberStatuses map[string]string,
+	rawMemberBusy map[string]bool,
+	rawMemberModTimes map[string]time.Time,
+	now time.Time,
+) *SwarmActivityState {
+	if coordID == "" || !cascadeIDRe.MatchString(coordID) {
+		return nil
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	candidates := antigravityHomeCandidates()
+	isRunning := rawMemberStatuses[coordID] == "CASCADE_RUN_STATUS_RUNNING"
+	var modNano int64
+	if mt, ok := rawMemberModTimes[coordID]; ok && !mt.IsZero() {
+		modNano = mt.UnixNano()
+	}
+	primaryBase := ""
+	if len(candidates) > 0 {
+		primaryBase = candidates[0]
+	}
+	missKey := primaryBase + "\x00" + coordID
+	wallNow := time.Now()
+	missTTL := swarmMissIdleTTL
+	if isRunning {
+		missTTL = swarmMissRunningTTL
+	}
+	swarmListMissMu.RLock()
+	if miss, ok := swarmListMissCache[missKey]; ok && miss.modTimeNano == modNano && wallNow.Sub(miss.checkedAt) < missTTL {
+		swarmListMissMu.RUnlock()
+		return nil
+	}
+	swarmListMissMu.RUnlock()
+
+	var brainBase, swarmDir, membersPath string
+	var fiMembers os.FileInfo
+	var fiSwarmOnly os.FileInfo
+	for _, agDir := range candidates {
+		candBase := filepath.Join(agDir, "brain")
+		candSwarm := filepath.Join(candBase, coordID, ".system_generated", "swarm")
+		candMembers := filepath.Join(candSwarm, "members.json")
+		if fi, err := os.Stat(candMembers); err == nil && !fi.IsDir() {
+			brainBase = candBase
+			swarmDir = candSwarm
+			membersPath = candMembers
+			fiMembers = fi
+			break
+		}
+		if fiSwarm, sErr := os.Stat(filepath.Join(candSwarm, "swarm.json")); sErr == nil && !fiSwarm.IsDir() {
+			fiSwarmOnly = fiSwarm
+		}
+	}
+	if fiMembers == nil {
+		if fiSwarmOnly != nil {
+			return &SwarmActivityState{
+				HasSwarm:           true,
+				LatestActivityTime: fiSwarmOnly.ModTime(),
+			}
+		}
+		swarmListMissMu.Lock()
+		if len(swarmListMissCache) >= maxSwarmListMissEntries {
+			swarmListMissCache = make(map[string]cachedSwarmMissEntry)
+		}
+		swarmListMissCache[missKey] = cachedSwarmMissEntry{
+			modTimeNano: modNano,
+			checkedAt:   wallNow,
+		}
+		swarmListMissMu.Unlock()
+		return nil
+	}
+
+	cacheKey := brainBase + "\x00" + coordID
+	members, err := loadCachedSwarmMembers(cacheKey, membersPath, fiMembers)
+	if err != nil {
+		return &SwarmActivityState{HasSwarm: true, LatestActivityTime: fiMembers.ModTime()}
+	}
+
+	state := &SwarmActivityState{
+		HasSwarm: true,
+	}
+	var latestActivity time.Time
+	recordActivity := func(t time.Time) {
+		if !t.IsZero() && t.After(latestActivity) {
+			latestActivity = t
+		}
+	}
+
+	type liveWorkerRef struct {
+		name  string
+		entry rawSwarmMemberEntry
+	}
+	liveWorkers := make([]liveWorkerRef, 0, len(members))
+
+	for name, m := range members {
+		cid := strings.TrimSpace(m.ConversationID)
+		if isSwarmCoordinatorMember(name, cid, m.Role, coordID) || isSwarmNarratorMember(name, m.Role) {
+			continue
+		}
+		if m.Killed {
+			if cid != "" {
+				if state.KilledWorkerIDs == nil {
+					state.KilledWorkerIDs = make(map[string]bool)
+				}
+				state.KilledWorkerIDs[cid] = true
+			}
+			continue
+		}
+		state.LiveWorkerCount++
+		if cid != "" {
+			state.LiveWorkerIDs = append(state.LiveWorkerIDs, cid)
+			if mt, ok := rawMemberModTimes[cid]; ok {
+				recordActivity(mt)
+			}
+		}
+		liveWorkers = append(liveWorkers, liveWorkerRef{name: name, entry: m})
+
+		tPath := ""
+		if brainBase != "" && cid != "" && cascadeIDRe.MatchString(cid) {
+			tPath = filepath.Join(brainBase, cid, ".system_generated", "logs", "transcript.jsonl")
+			if fiT, tErr := os.Stat(tPath); tErr == nil && !fiT.IsDir() {
+				recordActivity(fiT.ModTime())
+			}
+		}
+
+		if rawSt, hasUpstream := rawMemberStatuses[cid]; hasUpstream && rawSt != "" {
+			if rawSt == "CASCADE_RUN_STATUS_RUNNING" {
+				state.WorkingWorkerCount++
+				continue
+			}
+			if rawMemberBusy[cid] {
+				state.BusyWorkerCount++
+			}
+			continue
+		}
+
+		if cid != "" && rawMemberBusy[cid] {
+			state.BusyWorkerCount++
+			continue
+		}
+		wakeMode := strings.TrimSpace(m.WakeMode)
+		if strings.EqualFold(wakeMode, "working") {
+			state.WorkingWorkerCount++
+		} else if wakeMode == "" && tPath != "" {
+			if st, _ := readMemberTranscriptActivity(tPath); st == "working" {
+				state.WorkingWorkerCount++
+			}
+		}
+	}
+
+	// Only fold filesystem mtimes when live workers exist or board has recent posts,
+	// so historical finished swarms with upstream timestamps from yesterday don't look "recent"
+	// just because a file was copied or created during a test.
+	boardPath := filepath.Join(swarmDir, "board.jsonl")
+	fiBoard, boardErr := os.Stat(boardPath)
+	hasBoard := boardErr == nil && !fiBoard.IsDir() && fiBoard.Size() > 0
+
+	if state.LiveWorkerCount > 0 && hasBoard {
+		msgs, latestSeq, _, _, _, _ := readSwarmBoardWindow(boardPath, fiBoard.ModTime().UnixNano(), fiBoard.Size(), 0, 0, 30)
+		var latestBoardMsgTime time.Time
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if ts := strings.TrimSpace(msgs[i].Time); ts != "" {
+				if parsed, pErr := time.Parse(time.RFC3339Nano, ts); pErr == nil {
+					latestBoardMsgTime = parsed
+					break
+				}
+			}
+		}
+		if !latestBoardMsgTime.IsZero() {
+			recordActivity(latestBoardMsgTime)
+		} else {
+			recordActivity(fiBoard.ModTime())
+		}
+
+		if !state.IsActivelyWorking() && latestSeq > 0 {
+			boardRefTime := latestBoardMsgTime
+			if boardRefTime.IsZero() {
+				boardRefTime = fiBoard.ModTime()
+			}
+			age := now.Sub(boardRefTime)
+			if age >= -5*time.Second && age <= swarmPendingBoardWakeWindow {
+				for _, lw := range liveWorkers {
+					if lw.entry.LastNudgedSeq > lw.entry.LastReadSeq {
+						state.HasPendingBoardWake = true
+						break
+					}
+					if latestSeq <= lw.entry.LastReadSeq {
+						continue
+					}
+					for i := len(msgs) - 1; i >= 0; i-- {
+						msg := msgs[i]
+						if msg.Seq <= lw.entry.LastReadSeq {
+							break
+						}
+						if boardMessageMentionsWorker(msg, lw.name) {
+							state.HasPendingBoardWake = true
+							break
+						}
+					}
+					if state.HasPendingBoardWake {
+						break
+					}
+				}
+			}
+		}
+	}
+
+	if state.WorkingWorkerCount > 0 || state.BusyWorkerCount > 0 || state.HasPendingBoardWake {
+		recordActivity(fiMembers.ModTime())
+		if hasBoard {
+			recordActivity(fiBoard.ModTime())
+		}
+	}
+	if latestActivity.IsZero() && state.LiveWorkerCount > 0 {
+		recordActivity(fiMembers.ModTime())
+	}
+
+	state.LatestActivityTime = latestActivity
+	return state
+}
+
 // readBoardLatestSeqTail reads the highest sequence number near the end of board.jsonl
 // using a bounded reverse-tail seek instead of scanning the entire file from byte 0.
 func readBoardLatestSeqTail(boardPath string) int {

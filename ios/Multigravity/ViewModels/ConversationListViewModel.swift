@@ -233,6 +233,8 @@ public final class ConversationListViewModel {
     private var archiveAutoExitTask: Task<Void, Never>? = nil
     // Optimistic pin overrides to prevent in-flight background polls from reverting local pin toggles before RPC settles
     private var pendingPinStates: [String: (pinned: Bool, expiresAt: Date)] = [:]
+    // Optimistic mute overrides to prevent in-flight background polls from reverting local mute toggles before RPC settles
+    private var pendingMuteStates: [String: (muted: Bool, token: UUID, expiresAt: Date)] = [:]
     
     private var pollTask: Task<Void, Never>? = nil
     /// Gateway push hints for list changes; polling is the fallback and a slow safety net.
@@ -2031,10 +2033,12 @@ public final class ConversationListViewModel {
         isRetryingSync = false
         let drafts = cacheManager.loadLocalDraftConversations()
         let draftIDs = Set(drafts.map(\.id))
-        let nonDraft = applyPinOverrides(
-            applyArchiveOverrides(
-                Array(byID.values).filter { !$0.isDraft && !draftIDs.contains($0.id) && !$0.isSubagent },
-                fetchedAt: now
+        let nonDraft = applyMuteOverrides(
+            applyPinOverrides(
+                applyArchiveOverrides(
+                    Array(byID.values).filter { !$0.isDraft && !draftIDs.contains($0.id) && !$0.isSubagent },
+                    fetchedAt: now
+                )
             )
         )
         anchorAndRegisterVisibleFolders(from: nonDraft)
@@ -2219,6 +2223,7 @@ public final class ConversationListViewModel {
         pendingArchiveStates.removeAll()
         recentlyArchivedStates.removeAll()
         pendingPinStates.removeAll()
+        pendingMuteStates.removeAll()
 
         errorMessage = nil
         isLoading = false
@@ -2392,10 +2397,12 @@ public final class ConversationListViewModel {
             }
             let drafts = cacheManager.loadLocalDraftConversations()
             let draftIds = Set(drafts.map(\.id))
-            let nonDraftEnriched = applyPinOverrides(
-                applyArchiveOverrides(
-                    enriched.filter { !draftIds.contains($0.id) && !$0.isDraft },
-                    fetchedAt: fetchStartedAt
+            let nonDraftEnriched = applyMuteOverrides(
+                applyPinOverrides(
+                    applyArchiveOverrides(
+                        enriched.filter { !draftIds.contains($0.id) && !$0.isDraft },
+                        fetchedAt: fetchStartedAt
+                    )
                 )
             )
             anchorAndRegisterVisibleFolders(from: nonDraftEnriched)
@@ -2450,10 +2457,12 @@ public final class ConversationListViewModel {
                     }
                     let drafts = cacheManager.loadLocalDraftConversations()
                     let draftIds = Set(drafts.map(\.id))
-                    let nonDraftEnriched = applyPinOverrides(
-                        applyArchiveOverrides(
-                            enriched.filter { !draftIds.contains($0.id) && !$0.isDraft },
-                            fetchedAt: retryStartedAt
+                    let nonDraftEnriched = applyMuteOverrides(
+                        applyPinOverrides(
+                            applyArchiveOverrides(
+                                enriched.filter { !draftIds.contains($0.id) && !$0.isDraft },
+                                fetchedAt: retryStartedAt
+                            )
                         )
                     )
                     anchorAndRegisterVisibleFolders(from: nonDraftEnriched)
@@ -2831,6 +2840,62 @@ public final class ConversationListViewModel {
         guard let url = settings.serverURL, settings.isPaired else { return }
         Task {
             try? await apiClient.setConversationPinned(cascadeId: item.id, pinned: newPinned, baseURL: url)
+        }
+    }
+
+    private func applyMuteOverrides(_ items: [ConversationItem]) -> [ConversationItem] {
+        guard !pendingMuteStates.isEmpty else { return items }
+        let now = Date()
+        pendingMuteStates = pendingMuteStates.filter { $0.value.expiresAt > now }
+        guard !pendingMuteStates.isEmpty else { return items }
+        return items.map { item in
+            if let override = pendingMuteStates[item.id] {
+                if item.isMuted == override.muted {
+                    return item
+                }
+                return item.withMuted(override.muted)
+            }
+            return item
+        }
+    }
+
+    @MainActor
+    public func toggleMute(item: ConversationItem) {
+        guard !item.isDraft && !item.isSideQuestion else { return }
+        let newMuted = !item.isMuted
+        let token = UUID()
+        pendingMuteStates[item.id] = (muted: newMuted, token: token, expiresAt: Date().addingTimeInterval(4.0))
+        if let idx = conversations.firstIndex(where: { $0.id == item.id }) {
+            var updated = conversations
+            updated[idx] = updated[idx].withMuted(newMuted)
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                self.conversations = updated
+            }
+            cacheManager.saveConversations(updated.filter { !$0.isDraft && !$0.isSubagent })
+        }
+        guard !settings.isDemoMode, let url = settings.serverURL, settings.isPaired else {
+            pendingMuteStates.removeValue(forKey: item.id)
+            return
+        }
+        Task {
+            do {
+                try await apiClient.setConversationMuted(cascadeId: item.id, muted: newMuted, baseURL: url)
+                if self.pendingMuteStates[item.id]?.token == token {
+                    self.pendingMuteStates[item.id] = (muted: newMuted, token: token, expiresAt: Date().addingTimeInterval(2.0))
+                }
+            } catch {
+                if self.pendingMuteStates[item.id]?.token == token {
+                    self.pendingMuteStates.removeValue(forKey: item.id)
+                    if let idx = self.conversations.firstIndex(where: { $0.id == item.id }) {
+                        var reverted = self.conversations
+                        reverted[idx] = reverted[idx].withMuted(!newMuted)
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                            self.conversations = reverted
+                        }
+                        self.cacheManager.saveConversations(reverted.filter { !$0.isDraft && !$0.isSubagent })
+                    }
+                }
+            }
         }
     }
 

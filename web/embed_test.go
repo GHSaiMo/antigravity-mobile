@@ -1,10 +1,14 @@
 package web
 
 import (
+	"bytes"
 	"compress/gzip"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -67,9 +71,73 @@ func TestHandlerFallbackAnd404(t *testing.T) {
 	if rec := get(t, h, "/", nil); rec.Header().Get("Cache-Control") != "no-cache, must-revalidate" {
 		t.Fatalf("index cache-control: %q", rec.Header().Get("Cache-Control"))
 	}
-	for _, p := range []string{"/manifest.json", "/manifest-zh-hant.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-tr.json", "/js/i18n.js"} {
+	for _, p := range []string{"/manifest.json", "/manifest-zh-hant.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/js/i18n.js", "/i18n/en.json", "/i18n/ja.json", "/i18n/zh-Hant.json", "/i18n/tr.json", "/i18n/vi.json", "/i18n/ko.json", "/i18n/pt-BR.json"} {
 		if rec := get(t, h, p, nil); rec.Code != http.StatusOK {
 			t.Fatalf("expected 200 for %s, got %d", p, rec.Code)
+		}
+	}
+}
+
+func TestPrecompressedWebI18nPacksMatchSources(t *testing.T) {
+	h := Handler()
+	entries, err := filepath.Glob("i18n/*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) < 7 {
+		t.Fatalf("expected at least 7 web/i18n/*.json packs, got %v", entries)
+	}
+
+	for _, srcPath := range entries {
+		rawSrc, err := os.ReadFile(srcPath)
+		if err != nil {
+			t.Fatalf("read %s: %v", srcPath, err)
+		}
+		urlPath := "/" + filepath.ToSlash(srcPath)
+
+		// 1. Gzip clients get the pre-compressed embedded payload directly with JSON content type.
+		gzRec := get(t, h, urlPath+"?v=1", map[string]string{"Accept-Encoding": "gzip"})
+		if gzRec.Code != http.StatusOK {
+			t.Fatalf("gzip GET %s: status=%d", urlPath, gzRec.Code)
+		}
+		if gzRec.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatalf("gzip GET %s: expected Content-Encoding=gzip, got %q", urlPath, gzRec.Header().Get("Content-Encoding"))
+		}
+		if !strings.Contains(gzRec.Header().Get("Content-Type"), "application/json") {
+			t.Fatalf("gzip GET %s: expected application/json, got %q", urlPath, gzRec.Header().Get("Content-Type"))
+		}
+		if gzRec.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
+			t.Fatalf("gzip GET %s?v=1: unexpected Cache-Control %q", urlPath, gzRec.Header().Get("Cache-Control"))
+		}
+		zr, err := gzip.NewReader(bytes.NewReader(gzRec.Body.Bytes()))
+		if err != nil {
+			t.Fatalf("gunzip %s: %v", urlPath, err)
+		}
+		gunzipped, err := io.ReadAll(zr)
+		_ = zr.Close()
+		if err != nil {
+			t.Fatalf("read gunzipped %s: %v", urlPath, err)
+		}
+		if !bytes.Equal(gunzipped, rawSrc) {
+			t.Fatalf("web/%s.gz is out of sync with web/%s — run: python3 scripts/sync-web-i18n-gz.py", srcPath, srcPath)
+		}
+
+		// 2. Plain (non-gzip) clients lazily gunzip to exact source JSON bytes.
+		plainRec := get(t, h, urlPath, nil)
+		if plainRec.Code != http.StatusOK || plainRec.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("plain GET %s: status=%d enc=%q", urlPath, plainRec.Code, plainRec.Header().Get("Content-Encoding"))
+		}
+		if !bytes.Equal(plainRec.Body.Bytes(), rawSrc) {
+			t.Fatalf("plain GET %s body differs from %s", urlPath, srcPath)
+		}
+		if gzRec.Header().Get("ETag") == plainRec.Header().Get("ETag") {
+			t.Fatalf("expected distinct ETags for gzip vs plain %s", urlPath)
+		}
+
+		// 3. Conditional 304 on pre-compressed ETag.
+		cond := get(t, h, urlPath, map[string]string{"Accept-Encoding": "gzip", "If-None-Match": gzRec.Header().Get("ETag")})
+		if cond.Code != http.StatusNotModified || cond.Body.Len() != 0 {
+			t.Fatalf("304 check %s: code=%d body=%d", urlPath, cond.Code, cond.Body.Len())
 		}
 	}
 }

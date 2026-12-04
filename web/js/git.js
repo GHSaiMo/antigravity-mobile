@@ -363,7 +363,13 @@ async function openGitBranchPicker() {
               ? `現在のブランチ: ${cur}\n\n選択可能なブランチ:\n${listText}\n\n番号またはブランチ名を入力して切替、+新ブランチ名 で作成して切替：`
               : (window.I18n?.isTr?.()
                   ? `Mevcut branch: ${cur}\n\nKullanılabilir branch'ler:\n${listText}\n\nGeçmek için numara veya branch adı girin, oluşturup geçmek için +yeni-branch yazın:`
-                  : `Current branch: ${cur}\n\nAvailable branches:\n${listText}\n\nEnter a number or branch name to switch, or +new-branch to create & switch:`)));
+                  : (window.I18n?.isVi?.()
+                      ? `Nhánh hiện tại: ${cur}\n\nCác nhánh hiện có:\n${listText}\n\nNhập số thứ tự hoặc tên nhánh để chuyển, hoặc +nhánh-mới để tạo và chuyển:`
+                      : (window.I18n?.isKo?.()
+                          ? `현재 브랜치: ${cur}\n\n사용 가능한 브랜치:\n${listText}\n\n전환할 번호나 브랜치 이름을 입력하거나, +새-브랜치 를 입력해 생성 후 전환:`
+                          : (window.I18n?.isPtBR?.()
+                              ? `Branch atual: ${cur}\n\nBranches disponíveis:\n${listText}\n\nDigite um número ou nome do branch para alternar, ou +novo-branch para criar e alternar:`
+                              : `Current branch: ${cur}\n\nAvailable branches:\n${listText}\n\nEnter a number or branch name to switch, or +new-branch to create & switch:`))))));
     const raw = await window.MgyDialog.prompt(branchPrompt, "");
     if (!raw || !raw.trim()) return;
     let trimmed = raw.trim();

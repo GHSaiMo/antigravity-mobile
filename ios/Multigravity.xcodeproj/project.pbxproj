@@ -167,6 +167,9 @@
 				"zh-Hant",
 				ja,
 				tr,
+				vi,
+				ko,
+				"pt-BR",
 				Base,
 			);
 			mainGroup = 3756FE0B2F42C00F00EDA5E9;

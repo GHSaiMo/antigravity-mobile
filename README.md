@@ -38,7 +38,7 @@
 > 🎉 **反重力智能体移动伴侣 iOS 版现已正式上架 Apple App Store！**  
 > 无需本地编译或自签，直接前往 **[App Store 下载 Multigravity](https://apps.apple.com/app/id6835508934)**（支持美区等海外 174 地区，中文系统自动展示简体中文介绍与展示图，并内置零配置**离线演示模式**）；想抢先体验最新公测版也可加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**。
 
-https://github.com/user-attachments/assets/37360cde-3875-45bf-947e-7774e800094c
+https://github.com/user-attachments/assets/b31b2c66-1635-42e5-98fe-c61220e832b2
 
 ---
 

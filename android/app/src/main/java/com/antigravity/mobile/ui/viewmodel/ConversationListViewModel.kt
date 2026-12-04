@@ -23,6 +23,7 @@ import com.antigravity.mobile.data.service.ConversationEventsClient
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.SummariesDeltaEvent
 import com.antigravity.mobile.data.service.fetchConversationOrder
+import com.antigravity.mobile.data.service.setCascadeMuted
 import com.antigravity.mobile.data.service.setCascadeStarred
 import com.antigravity.mobile.data.service.updateConversationOrder
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -2422,6 +2423,28 @@ class ConversationListViewModel(
             apiClient.setConversationPinned(cascadeId, willPin)
             if (prefs.isPaired()) {
                 apiClient.updateConversationOrder(pinnedConversationOrder = nextPinnedOrder)
+            }
+        }
+    }
+
+    fun toggleMuteConversation(cascadeId: String) {
+        val current = rawConversations.find { it.id == cascadeId } ?: return
+        if (current.isDraft || current.isSideQuestion) return
+        val willMute = !current.isMuted
+        rawConversations = rawConversations.map { item ->
+            if (item.id == cascadeId) item.copy(isMuted = willMute) else item
+        }
+        persistConversationsToCache(rawConversations)
+        applyFilter()
+
+        if (!prefs.isPaired()) return
+        viewModelScope.launch {
+            apiClient.setCascadeMuted(cascadeId, willMute).onFailure {
+                rawConversations = rawConversations.map { item ->
+                    if (item.id == cascadeId) item.copy(isMuted = !willMute) else item
+                }
+                persistConversationsToCache(rawConversations)
+                applyFilter()
             }
         }
     }

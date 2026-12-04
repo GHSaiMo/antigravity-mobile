@@ -118,13 +118,13 @@ type accountEventMsg struct {
 type eventSub struct {
 	wantDelta       bool
 	excludeArchived bool
-	wake            chan struct{}            // capacity 1: bursts of changes coalesce into one frame
-	deltas          chan summariesDeltaMsg   // incremental summaries_delta frames for ?delta=1 clients
-	accountEvents   chan accountEventMsg     // real-time account_switched / quota_changed broadcasts
-	alerts          chan EventsAlert         // verified task completion/approval/error alerts
-	drafts          chan DraftChangeEvent    // real-time cross-device roaming draft updates
-	uiPrefs         chan int64               // capacity 1: coalesced ui_preferences_changed timestamp
-	convOrder       chan int64               // capacity 1: coalesced conversation_order_changed timestamp
+	wake            chan struct{}          // capacity 1: bursts of changes coalesce into one frame
+	deltas          chan summariesDeltaMsg // incremental summaries_delta frames for ?delta=1 clients
+	accountEvents   chan accountEventMsg   // real-time account_switched / quota_changed broadcasts
+	alerts          chan EventsAlert       // verified task completion/approval/error alerts
+	drafts          chan DraftChangeEvent  // real-time cross-device roaming draft updates
+	uiPrefs         chan int64             // capacity 1: coalesced ui_preferences_changed timestamp
+	convOrder       chan int64             // capacity 1: coalesced conversation_order_changed timestamp
 }
 
 // eventsHub fans change notifications out to subscribers. The zero value is ready to use.
@@ -479,12 +479,15 @@ func extractAlertMetaFromDetails(kind string, details *TrajectoryDetails) (convT
 				summary = stripMarkdownForAlertSummary(pi.Questions[0].Question, 140)
 			}
 		} else if details.CanProceed && !details.ProceedDismissed {
-			summary = i18n.T5(
+			summary = i18n.T8(
 				"方案已就绪，等待确认 Proceed 继续执行",
 				"方案已就緒，等待確認 Proceed 繼續執行",
 				"Plan is ready — waiting for Proceed confirmation",
 				"プランの準備が完了しました。Proceed の確認待ちです",
 				"Plan hazır — devam etmek için Proceed onayı bekleniyor",
+				"Kế hoạch đã sẵn sàng — đang chờ xác nhận Tiếp tục",
+				"계획이 준비되었습니다 — 계속 진행 확인 대기 중",
+				"Plano pronto — aguardando confirmação para Prosseguir",
 			)
 		}
 	case "error":
@@ -607,6 +610,7 @@ func (p *Proxy) BroadcastDraftEvent(ev DraftChangeEvent) {
 	}
 	p.events.broadcastDraft(ev)
 }
+
 // BroadcastAccountSwitched pushes an account_switched event to all connected /gateway/events clients.
 func (p *Proxy) BroadcastAccountSwitched(email string, epoch uint64, reason string) {
 	if p == nil {

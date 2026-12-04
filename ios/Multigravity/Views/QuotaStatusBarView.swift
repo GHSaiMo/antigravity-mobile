@@ -144,7 +144,7 @@ public struct QuotaStatusBarView: View {
                         .layoutPriority(1)
                     
                     // Mini progress bar - stretched to fill available width with pace needle
-                    let paceInfo = bucket?.calculatePaceForTitle(resolvedKind.displayTitle, tier: account?.subscriptionTier)
+                    let paceInfo = bucket?.calculatePace(for: resolvedKind)
                     let showCursor = AppSettings.shared.shouldShowWeeklyPaceCursor && paceInfo != nil
 
                     GeometryReader { geo in

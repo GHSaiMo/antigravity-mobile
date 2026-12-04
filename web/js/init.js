@@ -868,9 +868,9 @@ function initApp() {
 
   const syncCompactUI = () => {
     const tr = (s) => (typeof t === "function" ? t(s) : s);
-    const pick4 = (zhHans, zhHant, en, ja, tr) => window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, tr)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : en))));
+    const pick4 = (zhHans, zhHant, en, ja, tr, vi, ko, ptBR) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : en)))))));
     const showTools = window.CompactModePrefs.showToolDetails();
     const showTasks = window.CompactModePrefs.showRunningTasksExpanded();
     const showAlwaysCtx = window.CompactModePrefs.showAlwaysContextMeter();
@@ -902,7 +902,7 @@ function initApp() {
       } else if (count === 0) {
         kmSummary.textContent = tr("全部关闭");
       } else {
-        kmSummary.textContent = pick4(`已开 ${count}/6`, `已開 ${count}/6`, `${count}/6 On`, `${count}/6 オン`, `${count}/6 Açık`);
+        kmSummary.textContent = pick4(`已开 ${count}/6`, `已開 ${count}/6`, `${count}/6 On`, `${count}/6 オン`, `${count}/6 Açık`, `Bật ${count}/6`, `${count}/6 켜짐`, `${count}/6 ativos`);
       }
     }
   };
@@ -1059,9 +1059,9 @@ function initApp() {
   };
 
   const syncAlertPrefsUI = (errorText = "") => {
-    const p4 = (zhHans, zhHant, en, ja, tr) => window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, tr)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : en))));
+    const p4 = (zhHans, zhHant, en, ja, tr, vi, ko, ptBR) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : en)))))));
     const isCacheMissLive = String(currentAlertPrefs.cache_miss_mode || "shadow").toLowerCase() === "live";
     const cacheMissRow = document.getElementById("settings-alert-cache-miss-row");
     if (cacheMissRow) {
@@ -1081,11 +1081,11 @@ function initApp() {
     const summaryEl = document.getElementById("settings-alerts-summary");
     if (summaryEl) {
       if (enabled === visibleAlertKeys.length) {
-        summaryEl.textContent = p4("全部开启", "全部開啟", "All On", "すべてオン", "Tümü Açık");
+        summaryEl.textContent = p4("全部开启", "全部開啟", "All On", "すべてオン", "Tümü Açık", "Bật tất cả", "모두 켜짐", "Tudo ativado");
       } else if (enabled === 0) {
-        summaryEl.textContent = p4("全部关闭", "全部關閉", "All Off", "すべてオフ", "Tümü Kapalı");
+        summaryEl.textContent = p4("全部关闭", "全部關閉", "All Off", "すべてオフ", "Tümü Kapalı", "Tắt tất cả", "모두 꺼짐", "Tudo desativado");
       } else {
-        summaryEl.textContent = p4(`已开 ${enabled}/${visibleAlertKeys.length}`, `已開 ${enabled}/${visibleAlertKeys.length}`, `${enabled}/${visibleAlertKeys.length} On`, `${enabled}/${visibleAlertKeys.length} オン`, `${enabled}/${visibleAlertKeys.length} Açık`);
+        summaryEl.textContent = p4(`已开 ${enabled}/${visibleAlertKeys.length}`, `已開 ${enabled}/${visibleAlertKeys.length}`, `${enabled}/${visibleAlertKeys.length} On`, `${enabled}/${visibleAlertKeys.length} オン`, `${enabled}/${visibleAlertKeys.length} Açık`, `Bật ${enabled}/${visibleAlertKeys.length}`, `${enabled}/${visibleAlertKeys.length} 켜짐`, `${enabled}/${visibleAlertKeys.length} ativos`);
       }
     }
     const stallDesc = document.getElementById("settings-alert-stall-desc");
@@ -1096,7 +1096,10 @@ function initApp() {
         `連續 ${mins} 分鐘無新輸出或步驟推進時提醒`,
         `Notify after ${mins} min with no new output or step progress`,
         `${mins} 分間新しい出力や進行がない場合に通知`,
-        `${mins} dk boyunca yeni çıktı veya adım ilerlemesi olmazsa bildir`
+        `${mins} dk boyunca yeni çıktı veya adım ilerlemesi olmazsa bildir`,
+        `Thông báo sau ${mins} phút không có đầu ra mới hoặc tiến triển bước`,
+        `${mins}분 동안 새 출력이나 단계 진행이 없으면 알림`,
+        `Notificar após ${mins} min sem nova saída ou progresso de etapas`
       );
     }
     const cacheMissDesc = document.getElementById("settings-alert-cache-miss-desc");
@@ -1106,7 +1109,10 @@ function initApp() {
         "長任務連續 3 步大上下文未命中快取時提醒",
         "Notify after 3 consecutive large-context cache misses",
         "大コンテキストで3ステップ連続キャッシュ未命中時に通知",
-        "Büyük bağlamda art arda 3 adımda cache isabetsizliği olursa bildir"
+        "Büyük bağlamda art arda 3 adımda cache isabetsizliği olursa bildir",
+        "Thông báo sau 3 bước liên tiếp trượt bộ nhớ đệm với ngữ cảnh lớn",
+        "대규모 컨텍스트에서 3단계 연속 캐시 미스 시 알림",
+        "Notificar após 3 falhas consecutivas de cache em contexto grande"
       );
     }
     const footerEl = document.getElementById("settings-alerts-footer");
@@ -1118,7 +1124,10 @@ function initApp() {
           "開關即時同步至本機閘道並跨裝置生效。",
           "Toggles sync live to your local gateway across paired devices.",
           "設定はローカルゲートウェイへ即時同期され、全端末に反映されます。",
-          "Ayarlar yerel ağ geçidine anında senkronize edilir ve tüm eşleştirilmiş cihazlarda geçerli olur."
+          "Ayarlar yerel ağ geçidine anında senkronize edilir ve tüm eşleştirilmiş cihazlarda geçerli olur.",
+          "Cài đặt đồng bộ trực tiếp tới cổng kết nối cục bộ trên tất cả thiết bị đã ghép nối.",
+          "설정은 로컬 게이트웨이에 실시간 동기화되어 연결된 모든 기기에 적용됩니다.",
+          "As opções sincronizam em tempo real com o gateway local em todos os dispositivos pareados."
         );
     }
   };
@@ -1149,7 +1158,7 @@ function initApp() {
         if (!resp || !resp.ok) {
           currentAlertPrefs = prev;
           const errMsg = window.I18n?.pick
-            ? window.I18n.pick("同步失败，请检查网关连接", "同步失敗，請檢查閘道連線", "Sync failed. Check gateway connection.", "同期に失敗しました。接続を確認してください。", "Senkronizasyon başarısız. Ağ geçidi bağlantısını kontrol edin.")
+            ? window.I18n.pick("同步失败，请检查网关连接", "同步失敗，請檢查閘道連線", "Sync failed. Check gateway connection.", "同期に失敗しました。接続を確認してください。", "Senkronizasyon başarısız. Ağ geçidi bağlantısını kontrol edin.", "Đồng bộ thất bại. Hãy kiểm tra kết nối cổng.", "동기화에 실패했습니다. 게이트웨이 연결을 확인하세요.", "Falha na sincronização. Verifique a conexão com o gateway.")
             : (typeof t === "function" ? t("同步失败，请检查网关连接") : "同步失败，请检查网关连接");
           syncAlertPrefsUI(errMsg);
           return;
@@ -1346,19 +1355,19 @@ function initApp() {
     return String(raw || "").split(/\n\n+/).map((s) => s.trim()).filter(Boolean);
   }
 
-  function stepDetailP4(zhHans, zhHant, en, ja, tr) {
+  function stepDetailP4(zhHans, zhHant, en, ja, tr, vi, ko, ptBR) {
     return window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, tr)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : en))));
+      ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : en)))))));
   }
 
   function buildStepTrPillInnerHtml(isLoading, hasTr, showOrig) {
     if (isLoading) {
-      return `<span class="step-tr-spin" aria-hidden="true"></span><span>${stepDetailP4("翻译中", "翻譯中", "Translating", "翻訳中", "Çevriliyor")}</span>`;
+      return `<span class="step-tr-spin" aria-hidden="true"></span><span>${stepDetailP4("翻译中", "翻譯中", "Translating", "翻訳中", "Çevriliyor", "Đang dịch", "번역 중", "Traduzindo")}</span>`;
     }
     const label = hasTr
-      ? (showOrig ? stepDetailP4("看译文", "看譯文", "Translated", "翻訳を見る", "Çeviri") : stepDetailP4("原文", "原文", "Original", "原文", "Orijinal"))
-      : stepDetailP4("翻译", "翻譯", "Translate", "翻訳", "Çevir");
+      ? (showOrig ? stepDetailP4("看译文", "看譯文", "Translated", "翻訳を見る", "Çeviri", "Xem bản dịch", "번역 보기", "Traduzido") : stepDetailP4("原文", "原文", "Original", "原文", "Orijinal", "Bản gốc", "원문", "Original"))
+      : stepDetailP4("翻译", "翻譯", "Translate", "翻訳", "Çevir", "Dịch", "번역", "Traduzir");
     return `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg><span>${label}</span>`;
   }
 
@@ -1702,6 +1711,9 @@ function initApp() {
     if (pref === "zh-CN") return { kind: "zh-Hans", bcp47: "zh-Hans", englishName: "Simplified Chinese", isEnglish: false };
     if (pref === "ja") return { kind: "ja", bcp47: "ja", englishName: "Japanese", isEnglish: false };
     if (pref === "tr") return { kind: "tr", bcp47: "tr", englishName: "Turkish", isEnglish: false };
+    if (pref === "vi") return { kind: "vi", bcp47: "vi", englishName: "Vietnamese", isEnglish: false };
+    if (pref === "ko") return { kind: "ko", bcp47: "ko", englishName: "Korean", isEnglish: false };
+    if (pref === "pt-BR") return { kind: "pt-BR", bcp47: "pt-BR", englishName: "Brazilian Portuguese", isEnglish: false };
 
     const raw = (
       (navigator.languages && navigator.languages[0]) ||
@@ -1724,6 +1736,15 @@ function initApp() {
     if (lower === "tr" || lower.startsWith("tr-")) {
       return { kind: "tr", bcp47: "tr", englishName: "Turkish", isEnglish: false };
     }
+    if (lower === "vi" || lower.startsWith("vi-")) {
+      return { kind: "vi", bcp47: "vi", englishName: "Vietnamese", isEnglish: false };
+    }
+    if (lower === "ko" || lower.startsWith("ko-")) {
+      return { kind: "ko", bcp47: "ko", englishName: "Korean", isEnglish: false };
+    }
+    if (lower === "pt" || lower.startsWith("pt-")) {
+      return { kind: "pt-BR", bcp47: "pt-BR", englishName: "Brazilian Portuguese", isEnglish: false };
+    }
     const base = lower.split("-")[0] || lower;
     let displayName = raw;
     try {
@@ -1738,22 +1759,22 @@ function initApp() {
     return { kind: "other", bcp47: raw || base, englishName: displayName || raw, isEnglish: false };
   }
 
-  function p4AI(zhHans, zhHant, en, ja, tr) {
+  function p4AI(zhHans, zhHant, en, ja, tr, vi, ko, ptBR) {
     return window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, tr)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : en))));
+      ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : en)))))));
   }
 
   function localizeAIAssistProviderNameWeb(spec) {
     const id = String(spec?.id || "").trim().toLowerCase();
     if (id === "builtin") {
-      return p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Yerleşik");
+      return p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Yerleşik", "Tích hợp Antigravity", "Antigravity 내장", "Integrado ao Antigravity");
     }
     if (id === "gemini") {
-      return p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API");
+      return p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API");
     }
     if (id === "openai") {
-      return p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API");
+      return p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API", "API tương thích OpenAI", "OpenAI 호환 API", "API compatível com OpenAI");
     }
     if (id === "anthropic") {
       return "Anthropic Claude API";
@@ -2036,6 +2057,45 @@ function initApp() {
         if (swarmLbl) swarmLbl.textContent = "Swarm Arayüzü Çevirisi";
         if (swarmDesc) swarmDesc.textContent = "Swarm panosundaki İngilizce başlıkları, hedefleri, akışları, durumları ve pano mesajlarını Türkçeye çevirir";
         if (footer) footer.textContent = "Başlık çevirisi yalnızca açıldıktan sonraki yeni sohbetleri günceller, mevcut sohbetlere dokunmaz. Diğer çeviriler yalnızca ekranda gösterilir.";
+      } else if (dev.kind === "vi") {
+        if (hdr) hdr.textContent = "Dịch thông minh";
+        if (titleLbl) titleLbl.textContent = "Dịch tiêu đề cuộc trò chuyện";
+        if (titleDesc) titleDesc.textContent = "Tự động dịch và cập nhật tiêu đề tiếng Anh của các cuộc trò chuyện mới sang tiếng Việt";
+        if (chapterLbl) chapterLbl.textContent = "Dịch tiêu đề mục lục";
+        if (chapterDesc) chapterDesc.textContent = "Dịch tiêu đề chương tiếng Anh sang tiếng Việt khi mở mục lục cuộc trò chuyện";
+        if (liveStatusLbl) liveStatusLbl.textContent = "Dịch trạng thái trực tiếp";
+        if (liveStatusDesc) liveStatusDesc.textContent = "Dịch tóm tắt trạng thái và danh sách bước tiếng Anh đang chạy sang tiếng Việt";
+        if (detailLbl) detailLbl.textContent = "Dịch bước thực thi";
+        if (detailDesc) detailDesc.textContent = "Dịch chi tiết bước thực thi và quá trình suy luận tiếng Anh sang tiếng Việt khi mở rộng";
+        if (swarmLbl) swarmLbl.textContent = "Dịch giao diện Swarm";
+        if (swarmDesc) swarmDesc.textContent = "Dịch tiêu đề, mục tiêu, luồng, trạng thái và bài đăng trên bảng Swarm sang tiếng Việt";
+        if (footer) footer.textContent = "Dịch tiêu đề chỉ áp dụng cho cuộc trò chuyện mới sau khi bật; các bản dịch khác chỉ hiển thị trên thiết bị và không thay đổi dữ liệu gốc.";
+      } else if (dev.kind === "ko") {
+        if (hdr) hdr.textContent = "스마트 번역";
+        if (titleLbl) titleLbl.textContent = "대화 제목 번역";
+        if (titleDesc) titleDesc.textContent = "새 대화의 영어 제목을 한국어로 자동 번역하여 동기화합니다";
+        if (chapterLbl) chapterLbl.textContent = "개요 목차 번역";
+        if (chapterDesc) chapterDesc.textContent = "대화 개요를 열 때 영어 챕터 제목을 한국어로 번역합니다";
+        if (liveStatusLbl) liveStatusLbl.textContent = "실시간 상태 번역";
+        if (liveStatusDesc) liveStatusDesc.textContent = "실행 중인 영어 상태 요약과 단계 목록을 한국어로 번역합니다";
+        if (detailLbl) detailLbl.textContent = "실행 단계 번역";
+        if (detailDesc) detailDesc.textContent = "실행 단계와 사고 과정을 펼칠 때 영어 내용을 한국어로 번역합니다";
+        if (swarmLbl) swarmLbl.textContent = "Swarm 화면 번역";
+        if (swarmDesc) swarmDesc.textContent = "Swarm 보드의 영어 제목, 목표, 스레드, 상태 및 보드 메시지를 한국어로 번역합니다";
+        if (footer) footer.textContent = "제목 번역은 활성화 후 새로 생성된 대화에만 적용됩니다. 나머지 번역은 화면 표시 전용이며 원본 기록은 변경하지 않습니다.";
+      } else if (dev.kind === "pt-BR") {
+        if (hdr) hdr.textContent = "Tradução Inteligente";
+        if (titleLbl) titleLbl.textContent = "Tradução de Títulos";
+        if (titleDesc) titleDesc.textContent = "Traduz automaticamente títulos em inglês de novas conversas para português do Brasil";
+        if (chapterLbl) chapterLbl.textContent = "Tradução de Capítulos do Resumo";
+        if (chapterDesc) chapterDesc.textContent = "Traduz títulos em inglês ao abrir o resumo da conversa";
+        if (liveStatusLbl) liveStatusLbl.textContent = "Tradução de Status ao Vivo";
+        if (liveStatusDesc) liveStatusDesc.textContent = "Traduz resumos de status e listas de etapas em andamento para português";
+        if (detailLbl) detailLbl.textContent = "Tradução de Etapas de Execução";
+        if (detailDesc) detailDesc.textContent = "Traduz etapas de execução e raciocínio ao expandir o bloco";
+        if (swarmLbl) swarmLbl.textContent = "Tradução da Interface Swarm";
+        if (swarmDesc) swarmDesc.textContent = "Traduz títulos, metas, fluxos, status e mensagens do painel Swarm para português";
+        if (footer) footer.textContent = "A tradução de títulos afeta apenas novas conversas após ser ativada. As demais traduções são apenas para exibição local.";
       } else {
         const targetName = dev.englishName;
         if (hdr) hdr.textContent = "Smart Translation";
@@ -3263,8 +3323,16 @@ function initApp() {
   }
 }
 
+function bootApp() {
+  if (window.I18n && typeof window.I18n.ready === "function") {
+    window.I18n.ready().then(initApp, initApp);
+  } else {
+    initApp();
+  }
+}
+
 if (document.readyState === "loading") {
-  window.addEventListener("DOMContentLoaded", initApp);
+  window.addEventListener("DOMContentLoaded", bootApp);
 } else {
-  initApp();
+  bootApp();
 }

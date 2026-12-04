@@ -198,6 +198,12 @@ func normalizeTitleTargetLang(rawCode, rawName string) (string, string) {
 		return "ja", "Japanese"
 	case lower == "tr" || strings.HasPrefix(lower, "tr-") || lower == "turkish" || lower == "türkçe" || lower == "turkce":
 		return "tr", "Turkish"
+	case lower == "vi" || strings.HasPrefix(lower, "vi-") || lower == "vn" || lower == "vietnamese":
+		return "vi", "Vietnamese"
+	case lower == "ko" || strings.HasPrefix(lower, "ko-") || lower == "kr" || lower == "korean":
+		return "ko", "Korean"
+	case lower == "pt-br" || strings.HasPrefix(lower, "pt-br-") || lower == "pt" || strings.HasPrefix(lower, "pt-") || lower == "portuguese":
+		return "pt-BR", "Brazilian Portuguese"
 	case lower == "en" || strings.HasPrefix(lower, "en-"):
 		return "en", "English"
 	}

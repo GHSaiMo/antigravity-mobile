@@ -88,10 +88,23 @@ func TestResolveDesktopLangPrecedence(t *testing.T) {
 		t.Fatalf("?lang=zh should override cookie en, got %q", got)
 	}
 
-	// 3b. Explicit non-zh/ja ?lang= or cookie maps to en (never falls through to zh)
-	reqUnknownQuery := httptest.NewRequest(http.MethodGet, "/?lang=ko-KR", nil)
+	// 3b. Explicit unsupported ?lang= or cookie maps to en (never falls through to zh)
+	reqUnknownQuery := httptest.NewRequest(http.MethodGet, "/?lang=es-ES", nil)
 	if got := ResolveDesktopLang(reqUnknownQuery); got != i18n.LangEn {
-		t.Fatalf("?lang=ko-KR should fall back to en, got %q", got)
+		t.Fatalf("?lang=es-ES should fall back to en, got %q", got)
+	}
+	for _, tc := range []struct {
+		q    string
+		want string
+	}{
+		{"vi-VN", i18n.LangVi},
+		{"ko-KR", i18n.LangKo},
+		{"pt-BR", i18n.LangPtBR},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/?lang="+tc.q, nil)
+		if got := ResolveDesktopLang(req); got != tc.want {
+			t.Fatalf("?lang=%s = %q, want %q", tc.q, got, tc.want)
+		}
 	}
 	reqUnknownCookie := httptest.NewRequest(http.MethodGet, "/", nil)
 	reqUnknownCookie.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "de-DE"})
@@ -151,6 +164,29 @@ func TestLocalizeMainJSForLang_Trilingual(t *testing.T) {
 		t.Fatalf("TR bundle must still apply runtime patches, got: %s", string(trOut))
 	}
 
+	// Vietnamese, Korean, Brazilian Portuguese: localized strings + runtime patches, zero Han leakage
+	for _, tc := range []struct {
+		lang string
+		conv string
+		set  string
+		comp string
+	}{
+		{i18n.LangVi, `"Cuộc trò chuyện mới"`, `text: "Cài đặt"`, `"Máy tính này"`},
+		{i18n.LangKo, `"새 대화"`, `text: "설정"`, `"이 컴퓨터"`},
+		{i18n.LangPtBR, `"Nova Conversa"`, `text: "Configurações"`, `"Este Computador"`},
+	} {
+		out := LocalizeMainJSForLang(sample, tc.lang)
+		if containsHan(out) {
+			t.Fatalf("%s bundle must contain zero Han chars, got: %s", tc.lang, string(out))
+		}
+		if !bytes.Contains(out, []byte(tc.conv)) || !bytes.Contains(out, []byte(tc.set)) || !bytes.Contains(out, []byte(tc.comp)) {
+			t.Fatalf("%s bundle missing expected translations: %s", tc.lang, string(out))
+		}
+		if bytes.Contains(out, []byte(`fonts.googleapis.com`)) || !bytes.Contains(out, []byte(`this._disposeEntry(a)},0)`)) {
+			t.Fatalf("%s bundle must still apply runtime patches, got: %s", tc.lang, string(out))
+		}
+	}
+
 	// Chinese: existing behavior preserved
 	zhOut := LocalizeMainJSForLang(sample, i18n.LangZh)
 	if !bytes.Contains(zhOut, []byte(`"新建会话"`)) || !bytes.Contains(zhOut, []byte(`text: "系统设置"`)) {
@@ -168,11 +204,24 @@ func TestLocalizeRPCResponseForLang(t *testing.T) {
 	}
 
 	// Empty or unsupported locale must also stay verbatim English (never fall back to Chinese)
-	for _, fallbackLang := range []string{"", "ko-KR", "fr-FR"} {
+	for _, fallbackLang := range []string{"", "es-ES", "fr-FR"} {
 		out := LocalizeRPCResponseForLang(path, body, fallbackLang)
 		if string(out) != string(body) || containsHan(out) {
 			t.Fatalf("RPC response for %q should remain verbatim English, got: %s", fallbackLang, string(out))
 		}
+	}
+
+	viOut := LocalizeRPCResponseForLang(path, body, i18n.LangVi)
+	if !strings.Contains(string(viOut), "Mô hình Gemini") || containsHan(viOut) {
+		t.Fatalf("VI RPC response mismatch: %s", string(viOut))
+	}
+	koOut := LocalizeRPCResponseForLang(path, body, i18n.LangKo)
+	if !strings.Contains(string(koOut), "Gemini 모델") || containsHan(koOut) {
+		t.Fatalf("KO RPC response mismatch: %s", string(koOut))
+	}
+	ptOut := LocalizeRPCResponseForLang(path, body, i18n.LangPtBR)
+	if !strings.Contains(string(ptOut), "Modelos Gemini") || containsHan(ptOut) {
+		t.Fatalf("PT-BR RPC response mismatch: %s", string(ptOut))
 	}
 
 	jaOut := LocalizeRPCResponseForLang(path, body, i18n.LangJa)

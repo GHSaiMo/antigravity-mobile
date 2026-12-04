@@ -648,10 +648,18 @@ extension ChatViewModel {
                         || lower.contains("timed out")
                         || desc.contains("タイムアウト")
                         || lower.contains("zaman aşımı")
+                        || lower.contains("hết thời gian")
+                        || lower.contains("quá thời gian")
+                        || desc.contains("시간 초과")
+                        || lower.contains("tempo esgotado")
+                        || lower.contains("tempo limite")
                         || desc.contains("送达服务器")
                         || desc.contains("送達伺服器")
                         || desc.contains("サーバーに届き")
                         || lower.contains("sunucuya ulaşmış olabilir")
+                        || lower.contains("đã đến máy chủ")
+                        || desc.contains("서버에 전달")
+                        || lower.contains("chegado ao servidor")
                 }
                 let attemptSend: () async throws -> Void = {
                     try await self.apiClient.sendMessage(
@@ -963,10 +971,18 @@ extension ChatViewModel {
                                        errorLower.contains("timed out") ||
                                        errorDesc.contains("タイムアウト") ||
                                        errorLower.contains("zaman aşımı") ||
+                                       errorLower.contains("hết thời gian") ||
+                                       errorLower.contains("quá thời gian") ||
+                                       errorDesc.contains("시간 초과") ||
+                                       errorLower.contains("tempo esgotado") ||
+                                       errorLower.contains("tempo limite") ||
                                        errorDesc.contains("送达服务器") ||
                                        errorDesc.contains("送達伺服器") ||
                                        errorDesc.contains("サーバーに届き") ||
-                                       errorLower.contains("sunucuya ulaşmış olabilir")
+                                       errorLower.contains("sunucuya ulaşmış olabilir") ||
+                                       errorLower.contains("đã đến máy chủ") ||
+                                       errorDesc.contains("서버에 전달") ||
+                                       errorLower.contains("chegado ao servidor")
             
             if isTimeoutOrDispatched {
                 PendingOptimisticSendStore.shared.markConfirming(cascadeId: cascadeId, messageId: optId)

@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
     private val pendingDeepLinkPairFlow = MutableStateFlow<PairingInfo?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.antigravity.mobile.ui.util.L10n.init(applicationContext)
         com.antigravity.mobile.data.service.DiagnosticLogStore.installCrashHandler(applicationContext)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

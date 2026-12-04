@@ -1072,15 +1072,15 @@ func TestNodePushRelaySender_FourLanguages(t *testing.T) {
 		Title:     "Task Complete",
 		Body:      "Done",
 		Localize: func(lang string) (string, string) {
-			return i18n.T5For(lang, "任务完成", "任務完成", "Task Complete", "タスク完了", "Görev Tamamlandı"),
-				i18n.T5For(lang, "请查看终端输出", "請檢視終端機輸出", "Check terminal output", "ターミナル出力を確認してください", "Terminal çıktısını kontrol edin")
+			return i18n.T8For(lang, "任务完成", "任務完成", "Task Complete", "タスク完了", "Görev Tamamlandı", "Hoàn thành tác vụ", "작업 완료", "Tarefa concluída"),
+				i18n.T8For(lang, "请查看终端输出", "請檢視終端機輸出", "Check terminal output", "ターミナル出力を確認してください", "Terminal çıktısını kontrol edin", "Kiểm tra đầu ra terminal", "터미널 출력을 확인하세요", "Verifique a saída do terminal")
 		},
 	})
 	if err != nil {
 		t.Fatalf("nodePushRelaySender.Send failed: %v", err)
 	}
 
-	for _, wantLang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr} {
+	for _, wantLang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR} {
 		if _, ok := got.Localized[wantLang]; !ok {
 			t.Fatalf("missing language %q in relayed event Localized map: %+v", wantLang, got.Localized)
 		}
@@ -1090,6 +1090,15 @@ func TestNodePushRelaySender_FourLanguages(t *testing.T) {
 	}
 	if pair := got.Localized[i18n.LangTr]; pair[0] != "Görev Tamamlandı" || pair[1] != "Terminal çıktısını kontrol edin" {
 		t.Fatalf("unexpected tr localized relay payload: %+v", pair)
+	}
+	if pair := got.Localized[i18n.LangVi]; pair[0] != "Hoàn thành tác vụ" || pair[1] != "Kiểm tra đầu ra terminal" {
+		t.Fatalf("unexpected vi localized relay payload: %+v", pair)
+	}
+	if pair := got.Localized[i18n.LangKo]; pair[0] != "작업 완료" || pair[1] != "터미널 출력을 확인하세요" {
+		t.Fatalf("unexpected ko localized relay payload: %+v", pair)
+	}
+	if pair := got.Localized[i18n.LangPtBR]; pair[0] != "Tarefa concluída" || pair[1] != "Verifique a saída do terminal" {
+		t.Fatalf("unexpected pt-BR localized relay payload: %+v", pair)
 	}
 }
 

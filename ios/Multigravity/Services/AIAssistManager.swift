@@ -292,8 +292,8 @@ public struct AIAssistStatusPayload: Codable, Equatable, Sendable {
 
 /// Resolves the device's true preferred OS/app language for adaptive Smart Translation UX:
 /// - English (`en*`): Smart Translation module is hidden.
-/// - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`) & Turkish (`tr`): native localized menu.
-/// - All other non-English languages (e.g. `pt-BR`, `ko`, `es`, `fr`): English menu dynamically naming the user's language.
+/// - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), Turkish (`tr`), Vietnamese (`vi`), Korean (`ko`) & Brazilian Portuguese (`pt-BR`): native localized menu.
+/// - All other non-English languages (e.g. `es`, `fr`, `de`): English menu dynamically naming the user's language.
 public struct DeviceTitleTargetLanguage: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case english
@@ -301,6 +301,9 @@ public struct DeviceTitleTargetLanguage: Equatable, Sendable {
         case traditionalChinese
         case japanese
         case turkish
+        case vietnamese
+        case korean
+        case brazilianPortuguese
         case otherNonEnglish
     }
 
@@ -332,6 +335,15 @@ public struct DeviceTitleTargetLanguage: Equatable, Sendable {
         if lower == "tr" || lower.hasPrefix("tr-") {
             return DeviceTitleTargetLanguage(kind: .turkish, bcp47Tag: "tr", englishDisplayName: "Turkish")
         }
+        if lower == "vi" || lower.hasPrefix("vi-") {
+            return DeviceTitleTargetLanguage(kind: .vietnamese, bcp47Tag: "vi", englishDisplayName: "Vietnamese")
+        }
+        if lower == "ko" || lower.hasPrefix("ko-") {
+            return DeviceTitleTargetLanguage(kind: .korean, bcp47Tag: "ko", englishDisplayName: "Korean")
+        }
+        if lower == "pt" || lower.hasPrefix("pt-") {
+            return DeviceTitleTargetLanguage(kind: .brazilianPortuguese, bcp47Tag: "pt-BR", englishDisplayName: "Brazilian Portuguese")
+        }
 
         let baseCode = lower.split(separator: "-").first.map(String.init) ?? lower
         let englishLocale = Locale(identifier: "en")
@@ -343,11 +355,14 @@ public struct DeviceTitleTargetLanguage: Equatable, Sendable {
     }
 }
 
-/// Canonical 5-language UI locale resolver aligned with the cross-platform wire contract:
+/// Canonical 8-language UI locale resolver aligned with the cross-platform wire contract:
 /// - `zh-Hant` / `zh-TW` / `zh-HK` / `zh-MO` -> `.zhHant`
 /// - `zh-Hans` / `zh-CN` / `zh-SG` / bare `zh` -> `.zhHans`
 /// - `ja*` -> `.ja`
 /// - `tr*` -> `.tr`
+/// - `vi*` -> `.vi`
+/// - `ko*` -> `.ko`
+/// - `pt*` -> `.ptBR`
 /// - others -> `.en`
 public enum AppUILanguage: String, Equatable, Sendable {
     case zhHans = "zh-Hans"
@@ -355,6 +370,9 @@ public enum AppUILanguage: String, Equatable, Sendable {
     case en = "en"
     case ja = "ja"
     case tr = "tr"
+    case vi = "vi"
+    case ko = "ko"
+    case ptBR = "pt-BR"
 
     public static func resolve(from rawCode: String) -> AppUILanguage {
         let lower = rawCode
@@ -376,6 +394,15 @@ public enum AppUILanguage: String, Equatable, Sendable {
         }
         if lower == "tr" || lower.hasPrefix("tr-") {
             return .tr
+        }
+        if lower == "vi" || lower.hasPrefix("vi-") {
+            return .vi
+        }
+        if lower == "ko" || lower.hasPrefix("ko-") {
+            return .ko
+        }
+        if lower == "pt" || lower.hasPrefix("pt-") {
+            return .ptBR
         }
         return .en
     }
@@ -1100,7 +1127,15 @@ public final class AIAssistManager {
                 return false
             }
             return latinCount >= 4 || hanCount >= 2
-        case .turkish, .otherNonEnglish:
+        case .korean:
+            if kanaCount >= 2 || hanCount >= 2 || otherForeignCount >= 3 {
+                return true
+            }
+            if hangulCount >= 2 && (hangulCount * 3 >= (hangulCount + latinCount) || !hasEnglishGlueWords(proseOnly)) {
+                return false
+            }
+            return latinCount >= 4
+        case .turkish, .vietnamese, .brazilianPortuguese, .otherNonEnglish:
             return latinCount >= 4 || hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || otherForeignCount >= 3
         }
     }

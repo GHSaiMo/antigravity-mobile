@@ -221,16 +221,28 @@ class L10nTest {
         )
         assertEquals("3m ago", missingPatternFallback)
 
-        // 2. Non-zh/ja system locales (e.g. Korean, French) must resolve to English, never Chinese.
+        // 2. Supported system locales resolve to native AppLang; unsupported locales (e.g. French) resolve to English, never Chinese.
         val prevLocale = java.util.Locale.getDefault()
         try {
             L10n.setLanguagePreference("system")
             java.util.Locale.setDefault(java.util.Locale.KOREA)
-            assertEquals(L10n.AppLang.EN, L10n.currentLang)
-            assertEquals("Settings", "设置".loc)
+            assertEquals(L10n.AppLang.KO, L10n.currentLang)
+            assertTrue(L10n.isKorean)
+            assertTrue(L10n.isKo())
+
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("vi-VN"))
+            assertEquals(L10n.AppLang.VI, L10n.currentLang)
+            assertTrue(L10n.isVietnamese)
+            assertTrue(L10n.isVi())
+
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("pt-BR"))
+            assertEquals(L10n.AppLang.PT_BR, L10n.currentLang)
+            assertTrue(L10n.isPortugueseBR)
+            assertTrue(L10n.isPtBR())
 
             java.util.Locale.setDefault(java.util.Locale.FRANCE)
             assertEquals(L10n.AppLang.EN, L10n.currentLang)
+            assertEquals("Settings", "设置".loc)
 
             java.util.Locale.setDefault(java.util.Locale.JAPAN)
             assertEquals(L10n.AppLang.JA, L10n.currentLang)
@@ -320,10 +332,24 @@ class L10nTest {
 
             Locale.setDefault(Locale.KOREA)
             val ko = com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.current()
-            assertEquals(com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.OTHER_NON_ENGLISH, ko.kind)
+            assertEquals(com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.KOREAN, ko.kind)
             assertTrue(ko.shouldShowSmartTranslation)
-            assertEquals("ko-KR", ko.bcp47Tag)
+            assertEquals("ko", ko.bcp47Tag)
             assertEquals("Korean", ko.englishDisplayName)
+
+            Locale.setDefault(Locale.forLanguageTag("vi-VN"))
+            val vi = com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.current()
+            assertEquals(com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.VIETNAMESE, vi.kind)
+            assertTrue(vi.shouldShowSmartTranslation)
+            assertEquals("vi", vi.bcp47Tag)
+            assertEquals("Vietnamese", vi.englishDisplayName)
+
+            Locale.setDefault(Locale.forLanguageTag("pt-BR"))
+            val ptBR = com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.current()
+            assertEquals(com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.PORTUGUESE_BR, ptBR.kind)
+            assertTrue(ptBR.shouldShowSmartTranslation)
+            assertEquals("pt-BR", ptBR.bcp47Tag)
+            assertEquals("Portuguese (Brazil)", ptBR.englishDisplayName)
 
             // Explicit app preference "zh" must also resolve to Simplified Chinese even on en-US OS
             Locale.setDefault(Locale.US)
@@ -713,15 +739,21 @@ class L10nTest {
             assertEquals("\"Demo\" içinde Çalışıyor sohbet yok", "「%s」暂无%s会话".loc("Demo", "Çalışıyor"))
             assertEquals("Görev 2 · Ajan 1", "终端 %1\$d · 子智能体 %2\$d".loc(2, 1))
 
-            // Key-set parity & zero-duplicate check across all 4 localized dictionaries
+            // Key-set parity & zero-duplicate check across all 7 localized dictionaries
             val enKeys = L10n.dictEnForTest().keys
             assertEquals(enKeys, L10n.dictJaForTest().keys)
             assertEquals(enKeys, L10n.dictZhHantForTest().keys)
             assertEquals(enKeys, L10n.dictTrForTest().keys)
+            assertEquals(enKeys, L10n.dictViForTest().keys)
+            assertEquals(enKeys, L10n.dictKoForTest().keys)
+            assertEquals(enKeys, L10n.dictPtBRForTest().keys)
             assertEquals(emptyList<String>(), L10n.duplicateKeysForTest(L10n.AppLang.EN))
             assertEquals(emptyList<String>(), L10n.duplicateKeysForTest(L10n.AppLang.JA))
             assertEquals(emptyList<String>(), L10n.duplicateKeysForTest(L10n.AppLang.ZH_HANT))
             assertEquals(emptyList<String>(), L10n.duplicateKeysForTest(L10n.AppLang.TR))
+            assertEquals(emptyList<String>(), L10n.duplicateKeysForTest(L10n.AppLang.VI))
+            assertEquals(emptyList<String>(), L10n.duplicateKeysForTest(L10n.AppLang.KO))
+            assertEquals(emptyList<String>(), L10n.duplicateKeysForTest(L10n.AppLang.PT_BR))
 
             // Deduplicated canonical translations & banked quota reset partial scope pills across all 5 languages
             val partialReset = com.antigravity.mobile.data.model.BankedQuotaReset(
@@ -767,6 +799,101 @@ class L10nTest {
             assertEquals("Sabitlemeyi Kaldır", "取消置顶工作区".loc)
             assertEquals("Taslak Mac üzerinde güncellendi", "检测到来自 %s 的草稿更新".loc("Mac"))
             assertEquals(listOf("Gemini · 5 sa", "Claude · Haftalık"), partialReset.scopePills)
+        } finally {
+            Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference("system")
+        }
+    }
+
+    @Test
+    fun testAssetBackedDictionariesLoadLazilyPerActiveLanguage() {
+        val prevLocale = Locale.getDefault()
+        try {
+            L10n.clearPackCache()
+            L10n.setLanguagePreference("zh")
+            assertEquals("设置", "设置".loc)
+            assertEquals(emptySet<L10n.AppLang>(), L10n.loadedLangsForTest())
+
+            L10n.setLanguagePreference("tr")
+            assertEquals("Ayarlar", "设置".loc)
+            assertEquals(setOf(L10n.AppLang.TR), L10n.loadedLangsForTest())
+
+            L10n.setLanguagePreference("en")
+            assertEquals("Settings", "设置".loc)
+            assertEquals(setOf(L10n.AppLang.TR, L10n.AppLang.EN), L10n.loadedLangsForTest())
+
+            L10n.clearPackCache()
+            L10n.setLanguagePreference("vi")
+            assertEquals("Cài đặt", "设置".loc)
+            assertEquals(setOf(L10n.AppLang.VI), L10n.loadedLangsForTest())
+
+            L10n.clearPackCache()
+            L10n.setLanguagePreference("ko")
+            assertEquals("설정", "设置".loc)
+            assertEquals(setOf(L10n.AppLang.KO), L10n.loadedLangsForTest())
+
+            L10n.clearPackCache()
+            L10n.setLanguagePreference("pt-BR")
+            assertEquals("Configurações", "设置".loc)
+            assertEquals(setOf(L10n.AppLang.PT_BR), L10n.loadedLangsForTest())
+        } finally {
+            L10n.clearPackCache()
+            Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference("system")
+        }
+    }
+
+    @Test
+    fun testViKoPtBRQualityPlaceholdersAndRules() {
+        val prevLocale = Locale.getDefault()
+        val cjkRe = Regex("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+        val forbiddenRe = Regex("(反代|封号|封號|reverse\\s*proxy|proxy\\s*ngược|역방향\\s*프록시|proxy\\s*reverso|khóa\\s*tài\\s*khoản|계정\\s*정지|계정\\s*차단|banimento\\s*de\\s*conta)", RegexOption.IGNORE_CASE)
+        val placeholderRe = Regex("(%\\d+\\$[@sdif]|%\\.\\d+f|%[sdif]|\\{[a-zA-Z0-9_]+\\})")
+        val enDict = L10n.dictEnForTest()
+
+        val packs = listOf(
+            "vi" to L10n.dictViForTest(),
+            "ko" to L10n.dictKoForTest(),
+            "pt-BR" to L10n.dictPtBRForTest(),
+        )
+        for ((lang, dict) in packs) {
+            assertEquals("Key count parity for $lang", enDict.size, dict.size)
+            for ((k, enVal) in enDict) {
+                val trVal = dict[k] ?: error("Missing key $k in $lang")
+                if (enVal.isNotBlank()) {
+                    assertTrue("Empty value in $lang for key $k", trVal.isNotBlank())
+                }
+                assertFalse("CJK leak in $lang[$k]: $trVal", cjkRe.containsMatchIn(trVal))
+                assertFalse("Forbidden term in $lang[$k]: $trVal", forbiddenRe.containsMatchIn(trVal))
+                val enPh = placeholderRe.findAll(enVal).map { it.value }.sorted().toList()
+                val trPh = placeholderRe.findAll(trVal).map { it.value }.sorted().toList()
+                assertEquals("Placeholder mismatch in $lang[$k]", enPh, trPh)
+            }
+        }
+
+        try {
+            // Pattern rules, quota formatting, and zero Clash/TUN troubleshoot prompts
+            for (lang in listOf(L10n.AppLang.VI, L10n.AppLang.KO, L10n.AppLang.PT_BR)) {
+                val prompt = VoiceCallManager.troubleshootPrompt(lang)
+                assertFalse("$lang voice troubleshoot prompt must not mention Clash", prompt.contains("Clash", ignoreCase = true))
+                assertFalse("$lang voice troubleshoot prompt must not mention TUN", prompt.contains("TUN"))
+            }
+
+            L10n.setLanguagePreference("vi")
+            assertEquals("3 phút trước", "3 分钟前".loc)
+            assertEquals("12 tệp", "12 个文件".loc)
+            assertFalse("No iOS mention in VI alert sound text", "跟随 iOS 系统提示音".loc.contains("iOS"))
+
+            L10n.setLanguagePreference("ko")
+            assertEquals("3분 전", "3 分钟前".loc)
+            assertEquals("파일 12개", "12 个文件".loc)
+            assertEquals("4일 16시간", L10n.localizeResetFriendly("4d 16h"))
+            assertFalse("No iOS mention in KO alert sound text", "跟随 iOS 系统提示音".loc.contains("iOS"))
+
+            L10n.setLanguagePreference("pt-BR")
+            assertEquals("há 3 min", "3 分钟前".loc)
+            assertEquals("12 arquivos", "12 个文件".loc)
+            assertFalse("No iOS mention in pt-BR alert sound text", "跟随 iOS 系统提示音".loc.contains("iOS"))
         } finally {
             Locale.setDefault(prevLocale)
             L10n.setLanguagePreference("system")

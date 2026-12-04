@@ -32,6 +32,24 @@
             "state": "translated",
             "value": "%@ %lld%%"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%%"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%%"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%%"
+          }
         }
       }
     },
@@ -66,6 +84,24 @@
             "state": "translated",
             "value": "%@ %lld%% · "
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · "
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · "
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · "
+          }
         }
       }
     },
@@ -96,6 +132,24 @@
           }
         },
         "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · %@"
+          }
+        },
+        "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "%@ %lld%% · %@"
@@ -146,6 +200,36 @@
             "state": "translated",
             "value": "%lld 個任務"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld tác vụ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 %lld개"
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tarefa"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tarefas"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -191,6 +275,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 個背景任務執行中 · 輕點查看"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld tác vụ nền đang chạy · Chạm để xem"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "백그라운드 작업 %lld개 실행 중 · 탭하여 보기"
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tarefa ativa em segundo plano · Toque para ver"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tarefas ativas em segundo plano · Toque para ver"
+                }
+              }
+            }
           }
         }
       }
@@ -238,6 +352,36 @@
             "state": "translated",
             "value": "%lld 任務"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld tác vụ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 %lld개"
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tarefa"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tarefas"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -271,6 +415,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 任務執行中"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld đang chạy"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행 중 %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld rodando"
           }
         }
       }
@@ -306,6 +468,24 @@
             "state": "translated",
             "value": "%lld 待確認"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld chờ duyệt"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확인 대기 %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld pendente"
+          }
         }
       }
     },
@@ -339,6 +519,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 執行中"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld đang chạy"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행 중 %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld rodando"
           }
         }
       }
@@ -380,6 +578,24 @@
             "state": "translated",
             "value": "+%lld 個任務排隊中"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%lld tác vụ đang chờ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%lld개 대기 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%lld na fila"
+          }
         }
       }
     },
@@ -413,6 +629,24 @@
           }
         },
         "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "00:00"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "00:00"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "00:00"
+          }
+        },
+        "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "00:00"
@@ -451,6 +685,24 @@
             "state": "translated",
             "value": "0:00:00"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0:00:00"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0:00:00"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0:00:00"
+          }
         }
       }
     },
@@ -485,6 +737,24 @@
             "state": "translated",
             "value": "Agent 執行中"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chạy"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em execução"
+          }
         }
       }
     },
@@ -518,6 +788,24 @@
           }
         },
         "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude"
+          }
+        },
+        "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Claude"
@@ -562,6 +850,24 @@
             "state": "translated",
             "value": "Gemini"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini"
+          }
         }
       }
     },
@@ -598,6 +904,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity 未配對"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity chưa ghép nối"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 페어링 안 됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity não pareado"
           }
         }
       }
@@ -639,6 +963,24 @@
             "state": "translated",
             "value": "·"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "·"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "·"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "·"
+          }
         }
       }
     },
@@ -673,6 +1015,24 @@
             "state": "translated",
             "value": "從本機 Multigravity 閘道拉取最新 5 小時與 7 天額度。"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lấy hạn mức 5 giờ và 7 ngày mới nhất từ Gateway Multigravity cục bộ của bạn."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로컬 Multigravity 게이트웨이에서 최신 5시간 및 7일 할당량을 가져와요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Busca a cota mais recente de 5h e 7d do seu gateway local do Multigravity."
+          }
         }
       }
     },
@@ -706,6 +1066,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "從本機 Multigravity 閘道拉取最新活躍對話與 Agent 狀態。"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lấy các cuộc trò chuyện đang hoạt động và trạng thái Agent mới nhất từ Multigravity Gateway cục bộ."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로컬 Multigravity 게이트웨이에서 최신 활성 대화와 Agent 상태를 가져와요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Busca as conversas ativas mais recentes e o status do Agent no seu gateway Multigravity local."
           }
         }
       }
@@ -753,6 +1131,36 @@
             "state": "translated",
             "value": "任務已完成 · 共 %lld 步"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoàn tất · %lld bước"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 완료 · 총 %lld단계"
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Concluído · %lld etapa"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Concluído · %lld etapas"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -786,6 +1194,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "任務已完成 · 輕點查看結果"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tác vụ hoàn tất · Chạm để xem kết quả"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 완료 · 탭하여 결과 보기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarefa concluída · Toque para ver o resultado"
           }
         }
       }
@@ -821,6 +1247,24 @@
             "state": "translated",
             "value": "任務執行中 · 輕點查看進度"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chạy tác vụ · Chạm để xem tiến độ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 실행 중 · 탭하여 진행 상황 보기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarefa em execução · Toque para ver o progresso"
+          }
         }
       }
     },
@@ -854,6 +1298,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "最佳化資料庫索引查詢耗時"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tối ưu độ trễ truy vấn chỉ mục DB"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DB 인덱스 쿼리 지연 시간 최적화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otimizar latência de consulta de índice no BD"
           }
         }
       }
@@ -889,6 +1351,24 @@
             "state": "translated",
             "value": "修復付款回呼逾時"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa lỗi hết thời gian chờ webhook thanh toán"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "결제 웹훅 시간 초과 수정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corrigir timeout do webhook de pagamento"
+          }
         }
       }
     },
@@ -922,6 +1402,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "偏快 %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhanh %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빠름 %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rápido %@"
           }
         }
       }
@@ -957,6 +1455,24 @@
             "state": "translated",
             "value": "停止"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dừng"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중지"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar"
+          }
         }
       }
     },
@@ -990,6 +1506,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "停止任務"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dừng tác vụ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 중지"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar tarefa"
           }
         }
       }
@@ -1025,6 +1559,24 @@
             "state": "translated",
             "value": "允許"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cho phép"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir"
+          }
         }
       }
     },
@@ -1059,6 +1611,24 @@
             "state": "translated",
             "value": "允許執行"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cho phép thực hiện"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행 허용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir ação"
+          }
         }
       }
     },
@@ -1092,6 +1662,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "充裕 %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dư dả %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여유 %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folga %@"
           }
         }
       }
@@ -1139,6 +1727,36 @@
             "state": "translated",
             "value": "共 %lld 個對話"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld cuộc trò chuyện"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대화 %lld개"
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld conversa"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld conversas"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1174,6 +1792,24 @@
             "state": "translated",
             "value": "剛剛"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vừa xong"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "방금"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora mesmo"
+          }
         }
       }
     },
@@ -1207,6 +1843,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新整理活躍對話"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Làm mới trò chuyện đang mở"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "활성 대화 새로고침"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar conversas ativas"
           }
         }
       }
@@ -1242,6 +1896,24 @@
             "state": "translated",
             "value": "重新整理額度"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Làm mới hạn mức"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "할당량 새로 고침"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar cota"
+          }
         }
       }
     },
@@ -1275,6 +1947,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "勻速 %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đúng nhịp %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "적정 %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No ritmo %@"
           }
         }
       }
@@ -1322,6 +2012,36 @@
             "state": "translated",
             "value": "另有 %lld 個任務排隊中..."
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn %lld tác vụ khác trong hàng đợi..."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대기열에 작업 %lld개 더 있음..."
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Mais %lld tarefa na fila..."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Mais %lld tarefas na fila..."
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1355,6 +2075,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "背景任務"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tác vụ nền"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "백그라운드 작업"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarefa em segundo plano"
           }
         }
       }
@@ -1390,6 +2128,24 @@
             "state": "translated",
             "value": "背景任務執行中 · 輕點查看"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tác vụ nền đang chạy · Chạm để xem"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "백그라운드 작업 실행 중 · 탭하여 보기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarefa em segundo plano ativa · Toque para ver"
+          }
         }
       }
     },
@@ -1423,6 +2179,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "後重設"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "đến khi đặt lại"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "후 초기화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "para redefinir"
           }
         }
       }
@@ -1458,6 +2232,24 @@
             "state": "translated",
             "value": "在主畫面與 CarPlay 隨時查看待確認、執行中的 Agent 任務，輕點直達對話。"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo dõi các yêu cầu chờ phê duyệt và tác vụ Agent đang chạy trên Màn hình chính và CarPlay, chạm để mở ngay cuộc trò chuyện."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 화면과 CarPlay에서 승인 대기 중이거나 실행 중인 Agent 작업을 확인하고, 탭하여 바로 대화로 이동할 수 있어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acompanhe aprovações pendentes e tarefas do Agent em execução na Tela de Início e no CarPlay, e abra qualquer conversa com um toque."
+          }
         }
       }
     },
@@ -1491,6 +2283,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "在鎖定螢幕、主畫面、iPad 與 CarPlay 查看 5 小時與 7 天額度餘量、重設倒數與活躍對話。"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo dõi hạn mức 5 giờ & 7 ngày còn lại, đếm ngược đặt lại và các cuộc trò chuyện đang hoạt động trên Màn hình khóa, Màn hình chính, iPad và CarPlay."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "잠금 화면, 홈 화면, iPad 및 CarPlay에서 5시간 및 7일 할당량 잔여량, 초기화 카운트다운, 활성 대화를 확인할 수 있어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acompanhe o saldo das cotas de 5h e 7d, as contagens regressivas de redefinição e as conversas ativas na Tela Bloqueada, Tela de Início, iPad e CarPlay."
           }
         }
       }
@@ -1526,6 +2336,24 @@
             "state": "translated",
             "value": "在鎖定螢幕、主畫面與 CarPlay 隨時查看 5 小時與 7 天額度餘量及重設倒數。"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo dõi hạn mức 5 giờ và 7 ngày còn lại cùng bộ đếm ngược đặt lại trên Màn hình khóa, Màn hình chính và CarPlay."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "잠금 화면, 홈 화면 및 CarPlay에서 5시간 및 7일 할당량 잔여량과 초기화 카운트다운을 확인할 수 있어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acompanhe o saldo das suas cotas de 5h e 7d e a contagem regressiva de redefinição na Tela Bloqueada, Tela de Início e CarPlay."
+          }
         }
       }
     },
@@ -1559,6 +2387,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "失敗"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thất bại"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실패"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falhou"
           }
         }
       }
@@ -1594,6 +2440,24 @@
             "state": "translated",
             "value": "審批內容已更新，請重新確認"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nội dung phê duyệt đã thay đổi — vui lòng xem lại"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "승인 내용이 변경되었어요 — 다시 확인해 주세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprovação alterada — revise novamente"
+          }
         }
       }
     },
@@ -1627,6 +2491,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "尚未配對閘道"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa ghép nối"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "페어링 안 됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não pareado"
           }
         }
       }
@@ -1662,6 +2544,24 @@
             "state": "translated",
             "value": "已停止"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã dừng"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중지됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parado"
+          }
         }
       }
     },
@@ -1695,6 +2595,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "已允許，繼續執行中..."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã cho phép, đang tiếp tục..."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용됨, 계속 실행 중..."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitido, continuando..."
           }
         }
       }
@@ -1730,6 +2648,24 @@
             "state": "translated",
             "value": "已在其他裝置處理，繼續執行中"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã xử lý trên thiết bị khác, đang tiếp tục..."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 기기에서 처리되어 계속 실행 중..."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolvido em outro dispositivo, continuando..."
+          }
         }
       }
     },
@@ -1763,6 +2699,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "已完成"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xong"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "완료"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluído"
           }
         }
       }
@@ -1798,6 +2752,24 @@
             "state": "translated",
             "value": "已就緒"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sẵn sàng"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "준비됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pronto"
+          }
         }
       }
     },
@@ -1831,6 +2803,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "已拒絕該操作"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã từ chối thao tác"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업이 거부됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ação rejeitada"
           }
         }
       }
@@ -1866,6 +2856,24 @@
             "state": "translated",
             "value": "異常"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lỗi"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "오류"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erro"
+          }
         }
       }
     },
@@ -1899,6 +2907,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "目前第 %lld 步"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bước %lld"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld단계"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etapa %lld"
           }
         }
       }
@@ -1934,6 +2960,24 @@
             "state": "translated",
             "value": "錄音中"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang ghi âm"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gravando"
+          }
         }
       }
     },
@@ -1967,6 +3011,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "錄音中 · %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang ghi âm · %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음 중 · %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gravando · %@"
           }
         }
       }
@@ -2002,6 +3064,24 @@
             "state": "translated",
             "value": "待審批"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phê duyệt"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "승인"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprovação"
+          }
         }
       }
     },
@@ -2035,6 +3115,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "待確認"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần xử lý"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확인 필요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ação"
           }
         }
       }
@@ -2070,6 +3168,24 @@
             "state": "translated",
             "value": "開啟 App 同步額度"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở ứng dụng để đồng bộ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱을 열어 동기화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra o app para sincronizar"
+          }
         }
       }
     },
@@ -2103,6 +3219,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "執行已結束 · 輕點查看詳情"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chạy xong · Chạm để xem chi tiết"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행 종료 · 탭하여 상세 보기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Execução encerrada · Toque para ver detalhes"
           }
         }
       }
@@ -2138,6 +3272,24 @@
             "state": "translated",
             "value": "拒絕"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Từ chối"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "거부"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Negar"
+          }
         }
       }
     },
@@ -2171,6 +3323,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "拒絕操作"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Từ chối thao tác"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 거부"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rejeitar Ação"
           }
         }
       }
@@ -2206,6 +3376,24 @@
             "state": "translated",
             "value": "操作失敗，請重試"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thao tác thất bại, vui lòng thử lại"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업에 실패했어요. 다시 시도해 주세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falha na ação, tente novamente"
+          }
         }
       }
     },
@@ -2239,6 +3427,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "整理週會架構討論紀要"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tóm tắt ghi chú kiến trúc tuần"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "주간 아키텍처 회의록 요약"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resumir notas semanais de arquitetura"
           }
         }
       }
@@ -2274,6 +3480,24 @@
             "state": "translated",
             "value": "尚無活躍對話，輕點開啟 Multigravity"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có cuộc trò chuyện hoạt động — chạm để mở Multigravity"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "활성 대화가 없어요 — 탭하여 Multigravity 열기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma conversa ativa — toque para abrir o Multigravity"
+          }
         }
       }
     },
@@ -2307,6 +3531,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "尚無進行中的任務"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có tác vụ đang chạy"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "진행 중인 작업 없음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma tarefa ativa"
           }
         }
       }
@@ -2342,6 +3584,24 @@
             "state": "translated",
             "value": "有待確認操作 · 進入 App 處理"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần xác nhận · Mở ứng dụng để kiểm tra"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확인 필요 · 앱을 열어 검토하기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ação necessária · Abra o app para revisar"
+          }
         }
       }
     },
@@ -2375,6 +3635,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "未命名對話"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đặt tên"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제목 없음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem título"
           }
         }
       }
@@ -2410,6 +3688,24 @@
             "state": "translated",
             "value": "未知"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không rõ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "알 수 없음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconhecido"
+          }
         }
       }
     },
@@ -2443,6 +3739,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "未讀"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đọc"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "읽지 않음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não lido"
           }
         }
       }
@@ -2478,6 +3792,24 @@
             "state": "translated",
             "value": "核對本週發版日誌與翻譯"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra ghi chú phát hành tuần & bản dịch"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "주간 릴리스 노트 및 현지화 점검"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisar notas de lançamento e traduções da semana"
+          }
         }
       }
     },
@@ -2511,6 +3843,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在執行第 %lld 步"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chạy bước %lld"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld단계 실행 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Executando etapa %lld"
           }
         }
       }
@@ -2546,6 +3896,24 @@
             "state": "translated",
             "value": "活躍對話"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trò chuyện hoạt động"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "활성 대화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversas ativas"
+          }
         }
       }
     },
@@ -2579,6 +3947,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "點擊開啟 App 同步最近活躍對話與任務狀態"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để mở ứng dụng và đồng bộ trò chuyện & tác vụ đang hoạt động"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭하여 앱을 열고 활성 대화 및 작업 동기화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque para abrir o app e sincronizar conversas e tarefas"
           }
         }
       }
@@ -2614,6 +4000,24 @@
             "state": "translated",
             "value": "點擊開啟 App 掃碼配對本機閘道"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để mở ứng dụng và ghép nối với Gateway cục bộ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭하여 앱을 열고 로컬 게이트웨이와 페어링"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque para abrir o app e parear com o gateway local"
+          }
         }
       }
     },
@@ -2647,6 +4051,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "點擊開啟 App 取得最新 5h/7d 額度"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để mở ứng dụng và đồng bộ hạn mức 5 giờ/7 ngày"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭하여 앱을 열고 5시간/7일 할당량 동기화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque para abrir o app e sincronizar a cota 5h/7d"
           }
         }
       }
@@ -2682,6 +4104,24 @@
             "state": "translated",
             "value": "正式叢集灰度發佈與快取清理"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triển khai canary & dọn dẹp Redis TTL"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "카나리 배포 및 Redis TTL 정리"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rollout canário e limpeza de TTL do Redis"
+          }
         }
       }
     },
@@ -2715,6 +4155,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "監控模型"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mô hình"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelo"
           }
         }
       }
@@ -2750,6 +4208,24 @@
             "state": "translated",
             "value": "離線草稿衝突三路合併"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hợp nhất xung đột 3 chiều cho bản nháp ngoại tuyến"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "오프라인 임시 저장 3-way 충돌 병합"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesclagem de conflito de 3 vias do rascunho offline"
+          }
         }
       }
     },
@@ -2783,6 +4259,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "第 %lld 步"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bước %lld"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld단계"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etapa %lld"
           }
         }
       }
@@ -2818,6 +4312,24 @@
             "state": "translated",
             "value": "等待"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chờ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대기 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando"
+          }
         }
       }
     },
@@ -2851,6 +4363,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "等待中"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chờ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대기 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando"
           }
         }
       }
@@ -2886,6 +4416,24 @@
             "state": "translated",
             "value": "等待同步對話"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chờ trò chuyện"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대화 동기화 대기 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando conversas"
+          }
         }
       }
     },
@@ -2919,6 +4467,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "等待同步額度"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chờ đồng bộ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화 대기 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando sincronização"
           }
         }
       }
@@ -2954,6 +4520,24 @@
             "state": "translated",
             "value": "結束並傳送"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dừng & Gửi"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중지 후 전송"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar e enviar"
+          }
         }
       }
     },
@@ -2987,6 +4571,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "結束錄音"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dừng"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중지"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar"
           }
         }
       }
@@ -3022,6 +4624,24 @@
             "state": "translated",
             "value": "補齊 iOS 全尺寸小工具"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bổ sung Widget iOS đủ kích thước"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전체 크기 iOS 위젯 추가"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar widgets completos no iOS"
+          }
         }
       }
     },
@@ -3055,6 +4675,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "訂單表無鎖複合索引遷移評審"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Di chuyển chỉ mục bảng đơn hàng không gián đoạn"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무중단 주문 테이블 인덱스 마이그레이션"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migração sem inatividade de índice de pedidos"
           }
         }
       }
@@ -3090,6 +4728,24 @@
             "state": "translated",
             "value": "請先開啟 App 配對"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở ứng dụng để ghép nối"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱을 열어 페어링"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra o app para parear"
+          }
         }
       }
     },
@@ -3123,6 +4779,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "請在手機上確認審批"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phê duyệt trên iPhone"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone에서 승인"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprove no iPhone"
           }
         }
       }
@@ -3158,6 +4832,24 @@
             "state": "translated",
             "value": "請開啟 App 查看完整詳情並確認"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở app để xem đầy đủ chi tiết"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱을 열어 전체 내용을 확인하세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra o app para ver todos os detalhes"
+          }
         }
       }
     },
@@ -3191,6 +4883,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "跟隨 App"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo ứng dụng"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱 설정 따름"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir o app"
           }
         }
       }
@@ -3226,6 +4936,24 @@
             "state": "translated",
             "value": "輕點開啟 Multigravity 開始新對話"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để mở Multigravity và bắt đầu trò chuyện"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭하여 Multigravity를 열고 새 대화 시작"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque para abrir o Multigravity e iniciar uma conversa"
+          }
         }
       }
     },
@@ -3259,6 +4987,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "輕點開啟 Multigravity 查看歷史或新增對話"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để mở Multigravity để xem hoặc bắt đầu trò chuyện"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭하여 Multigravity를 열고 대화 보기 또는 시작"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque para abrir o Multigravity para explorar ou iniciar uma conversa"
           }
         }
       }
@@ -3294,6 +5040,24 @@
             "state": "translated",
             "value": "輕點進入 App 查看詳情並確認"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để xem & xác nhận trong app"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭하여 앱에서 확인 및 승인"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque para revisar e confirmar no app"
+          }
         }
       }
     },
@@ -3327,6 +5091,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "邊緣閘道快取與 SSR 架構重構"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kế hoạch bộ nhớ đệm biên SSR & canary"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "엣지 SSR 및 카나리 캐싱 아키텍처"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plano de SSR de borda e cache canário"
           }
         }
       }
@@ -3362,6 +5144,24 @@
             "state": "translated",
             "value": "執行中"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chạy"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em execução"
+          }
         }
       }
     },
@@ -3395,6 +5195,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "進 App 確認"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem trong App"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱에서 확인"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisar no app"
           }
         }
       }
@@ -3430,6 +5248,24 @@
             "state": "translated",
             "value": "選擇小工具優先顯示的模型額度。"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn hạn mức mô hình mà Widget này ưu tiên hiển thị."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 위젯에 우선 표시할 모델 할당량을 선택해 주세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha qual cota de modelo este widget destaca."
+          }
         }
       }
     },
@@ -3463,6 +5299,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "額度充足"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hạn mức dồi dào"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "할당량 여유"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cota saudável"
           }
         }
       }
@@ -3498,6 +5352,24 @@
             "state": "translated",
             "value": "附件串流上傳與 SHA-256 校驗"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tải lên tệp đính kèm dạng luồng & kiểm tra SHA-256"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "첨부 파일 스트리밍 업로드 및 SHA-256 검증"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envio de anexo em streaming e SHA-256"
+          }
         }
       }
     },
@@ -3531,6 +5403,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "額度監控"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo dõi hạn mức"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "할당량 모니터"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monitor de cota"
           }
         }
       }
@@ -3566,6 +5456,24 @@
             "state": "translated",
             "value": "額度監控設定"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cài đặt Widget hạn mức"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "할당량 위젯 설정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurações do widget de cota"
+          }
         }
       }
     },
@@ -3599,6 +5507,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Claude · 5小時"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude · 5 giờ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude · 5시간"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude · 5h"
           }
         }
       }
@@ -3634,6 +5560,24 @@
             "state": "translated",
             "value": "Claude · 每週"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude · Hàng tuần"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude · 주간"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude · Semanal"
+          }
         }
       }
     },
@@ -3668,6 +5612,24 @@
             "state": "translated",
             "value": "Gemini · 5小時"
           }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini · 5 giờ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini · 5시간"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini · 5h"
+          }
         }
       }
     },
@@ -3701,6 +5663,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gemini · 每週"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini · Hàng tuần"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini · 주간"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini · Semanal"
           }
         }
       }

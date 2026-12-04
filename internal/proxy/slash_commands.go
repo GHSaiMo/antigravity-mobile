@@ -269,39 +269,45 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 		if out[i].Kind == "system" && out[i].DefinitionPath == "" {
 			switch strings.ToLower(strings.TrimSpace(out[i].Name)) {
 			case "workflow":
-				out[i].Title = i18n.T5For(l, "工作流", "工作流", "Workflow", "ワークフロー", "İş Akışı")
-				out[i].Description = i18n.T5For(l,
+				out[i].Title = i18n.T8For(l, "工作流", "工作流", "Workflow", "ワークフロー", "İş Akışı", "Quy trình", "워크플로", "Fluxo de trabalho")
+				out[i].Description = i18n.T8For(l,
 					"编排 Python 多智能体工作流，并行执行多阶段任务",
 					"編排 Python 多智慧體工作流，並行執行多階段任務",
 					"Orchestrate a Python multi-agent workflow for parallel staged tasks",
 					"Python マルチエージェントワークフローで複数タスクを並列実行",
 					"Paralel aşamalı görevler için Python çoklu ajan iş akışını orkestre et",
+					"Điều phối quy trình đa tác nhân Python để chạy song song nhiều giai đoạn",
+					"병렬 단계 작업을 위한 Python 멀티 에이전트 워크플로 오케스트레이션",
+					"Orquestre um fluxo multiagente em Python para tarefas paralelas em etapas",
 				)
 			case "btw":
-				out[i].Title = i18n.T5For(l, "旁路提问", "旁路提問", "Side Question", "サイド質問", "Yan Soru")
-				out[i].Description = i18n.T5For(l,
+				out[i].Title = i18n.T8For(l, "旁路提问", "旁路提問", "Side Question", "サイド質問", "Yan Soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta Paralela")
+				out[i].Description = i18n.T8For(l,
 					"基于当前上下文分支快问，不打断主对话",
 					"基於目前上下文分支快問，不中斷主對話",
 					"Ask a quick side question from current context without interrupting the main chat",
 					"現在のコンテキストからメイン会話を止めずに分岐質問",
 					"Ana sohbeti bölmeden mevcut bağlamdan hızlı bir yan soru sor",
+					"Hỏi nhanh theo ngữ cảnh hiện tại mà không làm gián đoạn cuộc trò chuyện chính",
+					"현재 대화 흐름을 끊지 않고 현재 컨텍스트에서 빠르게 사이드 질문하기",
+					"Faça uma pergunta rápida no contexto atual sem interromper a conversa principal",
 				)
 			case "compact":
-				out[i].Title = i18n.T5For(l, "压缩上下文", "壓縮上下文", out[i].Title, "コンテキスト圧縮", "Bağlamı Sıkıştır")
+				out[i].Title = i18n.T8For(l, "压缩上下文", "壓縮上下文", out[i].Title, "コンテキスト圧縮", "Bağlamı Sıkıştır", "Nén ngữ cảnh", "컨텍스트 압축", "Compactar contexto")
 			case "plan":
-				out[i].Title = i18n.T5For(l, "规划方案", "規劃方案", out[i].Title, "プラン作成", "Plan Oluştur")
+				out[i].Title = i18n.T8For(l, "规划方案", "規劃方案", out[i].Title, "プラン作成", "Plan Oluştur", "Lập kế hoạch", "계획 수립", "Planejar")
 			case "goal":
-				out[i].Title = i18n.T5For(l, "持续目标", "持續目標", out[i].Title, "ゴール実行", "Hedef Yürüt")
+				out[i].Title = i18n.T8For(l, "持续目标", "持續目標", out[i].Title, "ゴール実行", "Hedef Yürüt", "Mục tiêu liên tục", "목표 실행", "Executar meta")
 			case "boost":
-				out[i].Title = i18n.T5For(l, "深度增强", "深度增強", out[i].Title, "ブースト", "Güçlendir")
+				out[i].Title = i18n.T8For(l, "深度增强", "深度增強", out[i].Title, "ブースト", "Güçlendir", "Tăng cường sâu", "부스트", "Aprofundar")
 			case "teamwork":
-				out[i].Title = i18n.T5For(l, "团队协作", "團隊協作", out[i].Title, "チームワーク", "Ekip Çalışması")
+				out[i].Title = i18n.T8For(l, "团队协作", "團隊協作", out[i].Title, "チームワーク", "Ekip Çalışması", "Làm việc nhóm", "팀워크", "Trabalho em equipe")
 			case "grill-me":
-				out[i].Title = i18n.T5For(l, "追问对齐", "追問對齊", out[i].Title, "要件ヒアリング", "Gereksinim Hizala")
+				out[i].Title = i18n.T8For(l, "追问对齐", "追問對齊", out[i].Title, "要件ヒアリング", "Gereksinim Hizala", "Phỏng vấn làm rõ", "요구사항 정렬", "Alinhar requisitos")
 			case "learn":
-				out[i].Title = i18n.T5For(l, "沉淀经验", "沉澱經驗", out[i].Title, "学習ルール化", "Deneyimi Kaydet")
+				out[i].Title = i18n.T8For(l, "沉淀经验", "沉澱經驗", out[i].Title, "学習ルール化", "Deneyimi Kaydet", "Lưu kinh nghiệm", "경험 학습", "Salvar aprendizado")
 			case "swarm":
-				out[i].Title = i18n.T5For(l, "蜂群协作", "蜂群協作", out[i].Title, "スウォーム", "Sürü İş Birliği")
+				out[i].Title = i18n.T8For(l, "蜂群协作", "蜂群協作", out[i].Title, "スウォーム", "Sürü İş Birliği", "Cộng tác Swarm", "Swarm 협업", "Colaboração Swarm")
 			}
 		}
 	}
@@ -406,7 +412,7 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 
 	_, infoByName, _, syntheticNames, err := p.slashCommandsSnapshotAll(ctx, false)
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", i18n.T5("斜杠命令列表不可用", "斜線指令清單不可用", "slash commands unavailable", "スラッシュコマンド一覧を利用できません", "eğik çizgi komutları kullanılamıyor"), err)
+		return false, fmt.Errorf("%s: %w", i18n.T8("斜杠命令列表不可用", "斜線指令清單不可用", "slash commands unavailable", "スラッシュコマンド一覧を利用できません", "eğik çizgi komutları kullanılamıyor", "Danh sách lệnh gạch chéo không khả dụng", "슬래시 명령 목록을 사용할 수 없습니다", "Lista de comandos de barra indisponível"), err)
 	}
 	refreshed := false
 	for idx, it := range items {
@@ -428,12 +434,15 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 		if syntheticNames[name] || syntheticNames[lowerName] {
 			switch lowerName {
 			case "btw":
-				return false, fmt.Errorf("invalid_argument: %s", i18n.T5(
+				return false, fmt.Errorf("invalid_argument: %s", i18n.T8(
 					"/btw 为旁路快问命令，不能通过主对话发送，请单独使用旁路快问",
 					"/btw 為旁路快問指令，無法透過主對話傳送，請單獨使用旁路快問",
 					"/btw is a side-question command and must be sent via /gateway/btw/start instead of the main chat",
 					"/btw はサイド質問コマンドのためメイン会話からは送信できません",
 					"/btw bir yan soru komutudur ve ana sohbet yerine /gateway/btw/start üzerinden gönderilmelidir",
+					"/btw là lệnh hỏi nhanh bên lề, hãy gửi qua /gateway/btw/start thay vì khung chat chính",
+					"/btw는 사이드 질문 명령이므로 메인 대화 대신 /gateway/btw/start로 보내세요",
+					"/btw é um comando de pergunta paralela e deve ser enviado via /gateway/btw/start em vez do chat principal",
 				))
 			case "workflow":
 				items[idx] = map[string]interface{}{"text": "/workflow"}
@@ -450,12 +459,15 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 				syntheticNames = freshSyn
 				if syntheticNames[name] || syntheticNames[lowerName] {
 					if lowerName == "btw" {
-						return false, fmt.Errorf("invalid_argument: %s", i18n.T5(
+						return false, fmt.Errorf("invalid_argument: %s", i18n.T8(
 							"/btw 为旁路快问命令，不能通过主对话发送，请单独使用旁路快问",
 							"/btw 為旁路快問指令，無法透過主對話傳送，請單獨使用旁路快問",
 							"/btw is a side-question command and must be sent via /gateway/btw/start instead of the main chat",
 							"/btw はサイド質問コマンドのためメイン会話からは送信できません",
 							"/btw bir yan soru komutudur ve ana sohbet yerine /gateway/btw/start üzerinden gönderilmelidir",
+							"/btw là lệnh hỏi nhanh bên lề, hãy gửi qua /gateway/btw/start thay vì khung chat chính",
+							"/btw는 사이드 질문 명령이므로 메인 대화 대신 /gateway/btw/start로 보내세요",
+							"/btw é um comando de pergunta paralela e deve ser enviado via /gateway/btw/start em vez do chat principal",
 						))
 					}
 					if lowerName == "workflow" {

@@ -537,6 +537,21 @@ func desktopConnectingSplashHTML(lang string) []byte {
 		title = "Multigravity Başlatılıyor..."
 		heading = "Multigravity Ajan Hizmetine Bağlanılıyor..."
 		sub = "language_server başlatıldığında çalışma alanı otomatik olarak yüklenecek"
+	case i18n.LangVi:
+		htmlLang = "vi"
+		title = "Đang khởi động Multigravity..."
+		heading = "Đang kết nối dịch vụ Agent Multigravity..."
+		sub = "Workbench sẽ tự động tải sau khi language_server khởi động"
+	case i18n.LangKo:
+		htmlLang = "ko"
+		title = "Multigravity 시작 중..."
+		heading = "Multigravity 에이전트 서비스에 연결 중..."
+		sub = "language_server가 시작되면 워크벤치가 자동으로 로드됩니다"
+	case i18n.LangPtBR:
+		htmlLang = "pt-BR"
+		title = "Iniciando o Multigravity..."
+		heading = "Conectando ao serviço de agente Multigravity..."
+		sub = "O workbench será carregado automaticamente assim que o language_server iniciar"
 	}
 	return []byte(fmt.Sprintf(`<!DOCTYPE html>
 <html lang="%s">
@@ -992,6 +1007,282 @@ func desktopTextInterceptorJS(lang string) string {
           return text;
         }` + safeHooksJS + `
       })();`
+	case i18n.LangVi:
+		return `      // Ancestor-aware O(1) DOM text/attribute interceptor for dynamic Vietnamese strings
+      (() => {
+        const dict = {
+          "Ask anything, @ to mention, / for actions": "Hỏi bất cứ điều gì, @ để nhắc đến, / cho thao tác",
+          "Ask anything, @ to mention": "Hỏi bất cứ điều gì, @ để nhắc đến",
+          ", / for actions": ", / cho thao tác",
+          "No Model Selected": "Chưa chọn mô hình",
+          "No Models Available": "Không có mô hình khả dụng",
+          "No models are available for your current project or organization.": "Không có mô hình nào khả dụng cho dự án hoặc tổ chức hiện tại của bạn.",
+          "No Project": "Không có dự án",
+          "Main Agent": "Agent chính",
+          "New Conversation": "Cuộc trò chuyện mới",
+          "New Workspace": "Không gian làm việc mới",
+          "Thinking...": "Đang suy nghĩ...",
+          "No conversations yet": "Chưa có cuộc trò chuyện nào",
+          "Pinned Conversations": "Cuộc trò chuyện đã ghim",
+          "Search settings": "Tìm kiếm cài đặt",
+          "Knowledge Work": "Công việc tri thức",
+          "Simplified interface for research, writing, and everyday tasks.": "Giao diện tinh gọn cho nghiên cứu, viết lách và tác vụ hằng ngày.",
+          "Software Engineering": "Kỹ thuật phần mềm",
+          "Full interface for coding, developer tools, and managing agents.": "Giao diện đầy đủ cho lập trình, công cụ nhà phát triển và quản lý Agent.",
+          "Gemini Models": "Mô hình Gemini",
+          "Claude and GPT models": "Mô hình Claude và GPT",
+          "Weekly Limit Remaining": "Hạn mức tuần còn lại",
+          "Five Hour Limit Remaining": "Hạn mức 5 giờ còn lại",
+          "You are subscribed to the best Google AI plan.": "Bạn đang đăng ký gói Google AI cao cấp nhất.",
+          "Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Trong mỗi nhóm, các mô hình dùng chung hạn mức tuần và hạn mức 5 giờ. Hạn mức tiêu thụ tỷ lệ thuận với chi phí token, nên tác vụ ngắn hơn hoặc mô hình tiết kiệm hơn sẽ dùng được lâu hơn. Hạn mức 5 giờ giúp phân bổ công bằng năng lực toàn cầu, còn hạn mức tuần gắn trực tiếp với gói cá nhân của bạn.",
+          "Manage project folders and settings.": "Quản lý thư mục dự án và cài đặt.",
+          "Manage workspace folders and settings.": "Quản lý thư mục không gian làm việc và cài đặt.",
+          "Mcp Tools": "Công cụ MCP",
+          "Run until the specified goal is completely finished.": "Chạy liên tục cho đến khi hoàn thành mục tiêu đã nêu.",
+          "Compact the conversation now (summarize history to free up the context window).": "Nén cuộc trò chuyện ngay (tóm tắt lịch sử để giải phóng cửa sổ ngữ cảnh).",
+          "Run an instruction on a recurring schedule or as a one-time timer.": "Chạy chỉ thị theo lịch định kỳ hoặc hẹn giờ một lần.",
+          "Invoke a browser agent for web tasks.": "Gọi Agent trình duyệt cho tác vụ web.",
+          "Plan carefully before executing a task.": "Lập kế hoạch cẩn thận trước khi thực thi tác vụ.",
+          "Interview me to align on a plan.": "Đặt câu hỏi để thống nhất kế hoạch.",
+          "Invoke a team of agents to autonomously tackle large projects.": "Gọi nhóm Agent tự chủ xử lý dự án lớn.",
+          "Persist a correction or setup so the agent remembers it in future tasks.": "Lưu lại điều chỉnh hoặc thiết lập để Agent ghi nhớ cho các tác vụ sau.",
+          "Run a deep-thinking, multi-perspective coding or research workflow.": "Chạy quy trình lập trình hoặc nghiên cứu tư duy sâu, đa góc nhìn.",
+          "Design and create a scheduled background automation.": "Thiết kế và tạo tác vụ tự động chạy nền theo lịch.",
+          "Manage plugins — install, enable, disable, or create plugins.": "Quản lý plugin — cài đặt, bật, tắt hoặc tạo plugin.",
+          "Copy Project Name": "Sao chép tên dự án",
+          "Copy Workspace Name": "Sao chép tên không gian làm việc",
+          "Project Settings": "Cài đặt dự án",
+          "Workspace Settings": "Cài đặt không gian làm việc",
+          "Delete Project": "Xóa dự án",
+          "Delete Workspace": "Xóa không gian làm việc",
+          "Archive Project": "Lưu trữ dự án",
+          "Archive Workspace": "Lưu trữ không gian làm việc",
+          "Pin Project": "Ghim dự án",
+          "Unpin Project": "Bỏ ghim dự án",
+          "Pin Workspace": "Ghim không gian làm việc",
+          "Unpin Workspace": "Bỏ ghim không gian làm việc",
+          "Custom Order": "Thứ tự tùy chỉnh",
+          "Manual Order": "Thứ tự thủ công",
+          "Sort Projects": "Sắp xếp dự án",
+          "Sort Workspaces": "Sắp xếp không gian làm việc",
+          "Auto Pin": "Tự động ghim"
+        };
+        const reQuotaUsed = /^You have used (some|all) of your (weekly|5-hour) limit, it will fully refresh in (.+)\.$/;
+        const reQuotaGroup = /^Models within this group: (.+)$/;
+        const reYourPlan = /^Your plan: (.+)$/;
+        const reAvailCredits = /^Available AI credits: (.+)$/;
+        const reDurUnit = /(\d+)\s+(day|hour|minute|second)s?/g;
+        const unitMap = { day: "ngày", hour: "giờ", minute: "phút", second: "giây" };
+        function fmtDur(s) {
+          return s.replace(reDurUnit, (_, n, u) => n + " " + (unitMap[u] || u))
+            .replace(/, and /g, " ").replace(/, /g, " ").replace(/ and /g, " ");
+        }
+        function translateText(text) {
+          if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
+          const tr = text.trim();
+          if (!tr) return text;
+          if (dict[tr]) return text.replace(tr, dict[tr]);
+          let m;
+          const c0 = tr.charCodeAt(0);
+          if (c0 === 89) {
+            if ((m = reQuotaUsed.exec(tr))) {
+              const amt = m[1] === "all" ? "toàn bộ" : "một phần";
+              const kind = m[2] === "weekly" ? "tuần" : "5 giờ";
+              return text.replace(tr, "Bạn đã dùng " + amt + " hạn mức " + kind + ", sẽ làm mới hoàn toàn sau " + fmtDur(m[3]) + ".");
+            }
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Gói của bạn: " + m[1]);
+          } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
+            return text.replace(tr, "Các mô hình trong nhóm này: " + m[1]);
+          } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
+            return text.replace(tr, "Tín dụng AI khả dụng: " + m[1]);
+          }
+          return text;
+        }` + safeHooksJS + `
+      })();`
+	case i18n.LangKo:
+		return `      // Ancestor-aware O(1) DOM text/attribute interceptor for dynamic Korean strings
+      (() => {
+        const dict = {
+          "Ask anything, @ to mention, / for actions": "무엇이든 물어보세요. @로 멘션, /로 작업 실행",
+          "Ask anything, @ to mention": "무엇이든 물어보세요. @로 멘션",
+          ", / for actions": ", /로 작업 실행",
+          "No Model Selected": "선택된 모델 없음",
+          "No Models Available": "사용 가능한 모델 없음",
+          "No models are available for your current project or organization.": "현재 프로젝트 또는 조직에서 사용할 수 있는 모델이 없습니다.",
+          "No Project": "프로젝트 없음",
+          "Main Agent": "메인 에이전트",
+          "New Conversation": "새 대화",
+          "New Workspace": "새 워크스페이스",
+          "Thinking...": "생각 중...",
+          "No conversations yet": "아직 대화가 없습니다",
+          "Pinned Conversations": "고정된 대화",
+          "Search settings": "설정 검색",
+          "Knowledge Work": "지식 작업",
+          "Simplified interface for research, writing, and everyday tasks.": "리서치, 글쓰기 및 일상 작업을 위한 간소화된 인터페이스입니다.",
+          "Software Engineering": "소프트웨어 엔지니어링",
+          "Full interface for coding, developer tools, and managing agents.": "코딩, 개발자 도구 및 에이전트 관리를 위한 전체 인터페이스입니다.",
+          "Gemini Models": "Gemini 모델",
+          "Claude and GPT models": "Claude 및 GPT 모델",
+          "Weekly Limit Remaining": "남은 주간 한도",
+          "Five Hour Limit Remaining": "남은 5시간 한도",
+          "You are subscribed to the best Google AI plan.": "최고 등급의 Google AI 요금제를 구독 중입니다.",
+          "Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "각 그룹 내 모델은 주간 한도와 5시간 한도를 공유합니다. 할당량은 토큰 비용에 비례해 소모되므로 짧은 작업이나 비용 효율적인 모델을 사용할수록 더 오래 유지됩니다. 5시간 한도는 전체 수요를 완화해 글로벌 용량을 공정하게 배분하며, 주간 한도는 개인 요금제에 직접 연동됩니다.",
+          "Manage project folders and settings.": "프로젝트 폴더 및 설정을 관리합니다.",
+          "Manage workspace folders and settings.": "워크스페이스 폴더 및 설정을 관리합니다.",
+          "Mcp Tools": "MCP 도구",
+          "Run until the specified goal is completely finished.": "지정한 목표가 완전히 끝날 때까지 계속 실행합니다.",
+          "Compact the conversation now (summarize history to free up the context window).": "지금 대화를 압축합니다(기록을 요약해 컨텍스트 창 확보).",
+          "Run an instruction on a recurring schedule or as a one-time timer.": "반복 일정 또는 일회성 타이머로 지시를 실행합니다.",
+          "Invoke a browser agent for web tasks.": "웹 작업을 위한 브라우저 에이전트를 호출합니다.",
+          "Plan carefully before executing a task.": "작업을 실행하기 전에 신중하게 계획을 세웁니다.",
+          "Interview me to align on a plan.": "계획을 맞추기 위해 질문으로 인터뷰합니다.",
+          "Invoke a team of agents to autonomously tackle large projects.": "대규모 프로젝트를 자율적으로 처리할 에이전트 팀을 호출합니다.",
+          "Persist a correction or setup so the agent remembers it in future tasks.": "에이전트가 향후 작업에서도 기억하도록 수정 사항이나 설정을 저장합니다.",
+          "Run a deep-thinking, multi-perspective coding or research workflow.": "심층 사고와 다각도 검증을 포함한 코딩·리서치 워크플로를 실행합니다.",
+          "Design and create a scheduled background automation.": "예약된 백그라운드 자동화를 설계하고 생성합니다.",
+          "Manage plugins — install, enable, disable, or create plugins.": "플러그인 관리 — 설치, 활성화, 비활성화 또는 생성.",
+          "Copy Project Name": "프로젝트 이름 복사",
+          "Copy Workspace Name": "워크스페이스 이름 복사",
+          "Project Settings": "프로젝트 설정",
+          "Workspace Settings": "워크스페이스 설정",
+          "Delete Project": "프로젝트 삭제",
+          "Delete Workspace": "워크스페이스 삭제",
+          "Archive Project": "프로젝트 보관",
+          "Archive Workspace": "워크스페이스 보관",
+          "Pin Project": "프로젝트 고정",
+          "Unpin Project": "프로젝트 고정 해제",
+          "Pin Workspace": "워크스페이스 고정",
+          "Unpin Workspace": "워크스페이스 고정 해제",
+          "Custom Order": "사용자 지정 순서",
+          "Manual Order": "수동 순서",
+          "Sort Projects": "프로젝트 정렬",
+          "Sort Workspaces": "워크스페이스 정렬",
+          "Auto Pin": "자동 고정"
+        };
+        const reQuotaUsed = /^You have used (some|all) of your (weekly|5-hour) limit, it will fully refresh in (.+)\.$/;
+        const reQuotaGroup = /^Models within this group: (.+)$/;
+        const reYourPlan = /^Your plan: (.+)$/;
+        const reAvailCredits = /^Available AI credits: (.+)$/;
+        const reDurUnit = /(\d+)\s+(day|hour|minute|second)s?/g;
+        const unitMap = { day: "일", hour: "시간", minute: "분", second: "초" };
+        function fmtDur(s) {
+          return s.replace(reDurUnit, (_, n, u) => n + (unitMap[u] || u))
+            .replace(/, and /g, " ").replace(/, /g, " ").replace(/ and /g, " ");
+        }
+        function translateText(text) {
+          if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
+          const tr = text.trim();
+          if (!tr) return text;
+          if (dict[tr]) return text.replace(tr, dict[tr]);
+          let m;
+          const c0 = tr.charCodeAt(0);
+          if (c0 === 89) {
+            if ((m = reQuotaUsed.exec(tr))) {
+              const amt = m[1] === "all" ? "모두" : "일부";
+              const kind = m[2] === "weekly" ? "주간" : "5시간";
+              return text.replace(tr, kind + " 한도의 " + amt + "를 사용했습니다. " + fmtDur(m[3]) + " 후 완전히 초기화됩니다.");
+            }
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "현재 요금제: " + m[1]);
+          } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
+            return text.replace(tr, "이 그룹의 모델: " + m[1]);
+          } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
+            return text.replace(tr, "사용 가능한 AI 크레딧: " + m[1]);
+          }
+          return text;
+        }` + safeHooksJS + `
+      })();`
+	case i18n.LangPtBR:
+		return `      // Ancestor-aware O(1) DOM text/attribute interceptor for dynamic Brazilian Portuguese strings
+      (() => {
+        const dict = {
+          "Ask anything, @ to mention, / for actions": "Pergunte qualquer coisa, @ para mencionar, / para ações",
+          "Ask anything, @ to mention": "Pergunte qualquer coisa, @ para mencionar",
+          ", / for actions": ", / para ações",
+          "No Model Selected": "Nenhum modelo selecionado",
+          "No Models Available": "Nenhum modelo disponível",
+          "No models are available for your current project or organization.": "Não há modelos disponíveis para seu projeto ou organização atual.",
+          "No Project": "Sem projeto",
+          "Main Agent": "Agente principal",
+          "New Conversation": "Nova conversa",
+          "New Workspace": "Novo workspace",
+          "Thinking...": "Pensando...",
+          "No conversations yet": "Nenhuma conversa ainda",
+          "Pinned Conversations": "Conversas fixadas",
+          "Search settings": "Buscar configurações",
+          "Knowledge Work": "Trabalho de conhecimento",
+          "Simplified interface for research, writing, and everyday tasks.": "Interface simplificada para pesquisa, escrita e tarefas do dia a dia.",
+          "Software Engineering": "Engenharia de software",
+          "Full interface for coding, developer tools, and managing agents.": "Interface completa para programação, ferramentas de desenvolvimento e gestão de agentes.",
+          "Gemini Models": "Modelos Gemini",
+          "Claude and GPT models": "Modelos Claude e GPT",
+          "Weekly Limit Remaining": "Limite semanal restante",
+          "Five Hour Limit Remaining": "Limite de 5 horas restante",
+          "You are subscribed to the best Google AI plan.": "Você assina o melhor plano do Google AI.",
+          "Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Em cada grupo, os modelos compartilham um limite semanal e um limite de 5 horas. A cota é consumida proporcionalmente ao custo dos tokens; tarefas mais curtas ou modelos mais econômicos fazem os limites durarem mais. O limite de 5 horas equilibra a demanda global entre todos os usuários, enquanto o limite semanal está ligado diretamente ao seu plano.",
+          "Manage project folders and settings.": "Gerencie pastas e configurações do projeto.",
+          "Manage workspace folders and settings.": "Gerencie pastas e configurações do workspace.",
+          "Mcp Tools": "Ferramentas MCP",
+          "Run until the specified goal is completely finished.": "Executar até concluir totalmente o objetivo especificado.",
+          "Compact the conversation now (summarize history to free up the context window).": "Compactar a conversa agora (resumir o histórico para liberar a janela de contexto).",
+          "Run an instruction on a recurring schedule or as a one-time timer.": "Executar uma instrução em agenda recorrente ou temporizador único.",
+          "Invoke a browser agent for web tasks.": "Acionar um agente de navegador para tarefas na web.",
+          "Plan carefully before executing a task.": "Planejar com cuidado antes de executar uma tarefa.",
+          "Interview me to align on a plan.": "Me entreviste para alinhar um plano.",
+          "Invoke a team of agents to autonomously tackle large projects.": "Acionar uma equipe de agentes para lidar de forma autônoma com projetos grandes.",
+          "Persist a correction or setup so the agent remembers it in future tasks.": "Salvar uma correção ou configuração para o agente lembrar em tarefas futuras.",
+          "Run a deep-thinking, multi-perspective coding or research workflow.": "Executar um fluxo de programação ou pesquisa com raciocínio profundo e múltiplas perspectivas.",
+          "Design and create a scheduled background automation.": "Projetar e criar uma automação agendada em segundo plano.",
+          "Manage plugins — install, enable, disable, or create plugins.": "Gerenciar plugins — instalar, ativar, desativar ou criar plugins.",
+          "Copy Project Name": "Copiar nome do projeto",
+          "Copy Workspace Name": "Copiar nome do workspace",
+          "Project Settings": "Configurações do projeto",
+          "Workspace Settings": "Configurações do workspace",
+          "Delete Project": "Excluir projeto",
+          "Delete Workspace": "Excluir workspace",
+          "Archive Project": "Arquivar projeto",
+          "Archive Workspace": "Arquivar workspace",
+          "Pin Project": "Fixar projeto",
+          "Unpin Project": "Desafixar projeto",
+          "Pin Workspace": "Fixar workspace",
+          "Unpin Workspace": "Desafixar workspace",
+          "Custom Order": "Ordem personalizada",
+          "Manual Order": "Ordem manual",
+          "Sort Projects": "Ordenar projetos",
+          "Sort Workspaces": "Ordenar workspaces",
+          "Auto Pin": "Fixação automática"
+        };
+        const reQuotaUsed = /^You have used (some|all) of your (weekly|5-hour) limit, it will fully refresh in (.+)\.$/;
+        const reQuotaGroup = /^Models within this group: (.+)$/;
+        const reYourPlan = /^Your plan: (.+)$/;
+        const reAvailCredits = /^Available AI credits: (.+)$/;
+        const reDurUnit = /(\d+)\s+(day|hour|minute|second)s?/g;
+        const unitMap = { day: "d", hour: "h", minute: "min", second: "s" };
+        function fmtDur(s) {
+          return s.replace(reDurUnit, (_, n, u) => n + (unitMap[u] || u))
+            .replace(/, and /g, " ").replace(/, /g, " ").replace(/ and /g, " ");
+        }
+        function translateText(text) {
+          if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
+          const tr = text.trim();
+          if (!tr) return text;
+          if (dict[tr]) return text.replace(tr, dict[tr]);
+          let m;
+          const c0 = tr.charCodeAt(0);
+          if (c0 === 89) {
+            if ((m = reQuotaUsed.exec(tr))) {
+              const amt = m[1] === "all" ? "todo o" : "parte do";
+              const kind = m[2] === "weekly" ? "semanal" : "de 5 horas";
+              return text.replace(tr, "Você usou " + amt + " seu limite " + kind + "; ele será renovado totalmente em " + fmtDur(m[3]) + ".");
+            }
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Seu plano: " + m[1]);
+          } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
+            return text.replace(tr, "Modelos neste grupo: " + m[1]);
+          } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
+            return text.replace(tr, "Créditos de IA disponíveis: " + m[1]);
+          }
+          return text;
+        }` + safeHooksJS + `
+      })();`
 	default:
 		return ""
 	}
@@ -1013,13 +1304,22 @@ func desktopLangSwitcherJS(lang, pref string) string {
 	case i18n.LangTr:
 		autoLabel = "Otomatik"
 		ariaLabel = "Dil"
+	case i18n.LangVi:
+		autoLabel = "Tự động"
+		ariaLabel = "Ngôn ngữ"
+	case i18n.LangKo:
+		autoLabel = "자동"
+		ariaLabel = "언어"
+	case i18n.LangPtBR:
+		autoLabel = "Automático"
+		ariaLabel = "Idioma"
 	}
 	return fmt.Sprintf(`      // Subtle native-matching Desktop Workbench language selector (sidebar footer next to Settings)
       (() => {
         const currentPref = %q;
         const autoLabel = %q;
         const ariaLabel = %q;
-        const settingsRe = /^(Settings|系统设置|系統設定|設定|Ayarlar)$/;
+        const settingsRe = /^(Settings|系统设置|系統設定|設定|Ayarlar|Cài đặt|설정|Configurações)$/;
         function mountLangControl() {
           if (document.getElementById("mgy-desktop-lang-select")) return true;
           const btns = document.querySelectorAll(".bg-sidebar button");
@@ -1057,6 +1357,9 @@ func desktopLangSwitcherJS(lang, pref string) string {
             ["auto", autoLabel],
             ["en", "English"],
             ["ja", "日本語"],
+            ["ko", "한국어"],
+            ["vi", "Tiếng Việt"],
+            ["pt-BR", "Português (BR)"],
             ["tr", "Türkçe"],
             ["zh", "简体中文"],
             ["zh-Hant", "繁體中文"]
@@ -1257,6 +1560,15 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	case i18n.LangTr:
 		htmlLang = "tr"
 		manifestHref = "/manifest-tr.json"
+	case i18n.LangVi:
+		htmlLang = "vi"
+		manifestHref = "/manifest-vi.json"
+	case i18n.LangKo:
+		htmlLang = "ko"
+		manifestHref = "/manifest-ko.json"
+	case i18n.LangPtBR:
+		htmlLang = "pt-BR"
+		manifestHref = "/manifest-pt-br.json"
 	}
 	htmlStr = strings.Replace(htmlStr, `<html lang="en">`, fmt.Sprintf(`<html lang="%s">`, htmlLang), 1)
 

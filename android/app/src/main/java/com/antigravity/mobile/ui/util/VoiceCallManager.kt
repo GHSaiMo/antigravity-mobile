@@ -4,6 +4,9 @@ import com.antigravity.mobile.ui.util.loc
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -12,6 +15,9 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.antigravity.mobile.data.service.CloudflareOptimizedDns
 import com.antigravity.mobile.data.service.E2eeWebSocketHelper
@@ -175,6 +181,84 @@ class VoiceCallManager(private val context: Context) {
                 |- Düzeltme sonrasında ses bağlantısının düzeldiğini doğrula.
             """.trimMargin()
 
+            L10n.AppLang.VI -> """
+                |[Nhiệm vụ] Chẩn đoán lý do tính năng thoại thời gian thực (Gemini Live) không thể kết nối hoặc bị ngắt đột ngột trên máy tính này.
+                |
+                |[Hiện tượng]
+                |- Cuộc gọi thoại không thể kết nối hoặc bị ngắt bất ngờ (ví dụ: "Couldn't connect / Try again").
+                |
+                |[Các bước kiểm tra theo thứ tự]
+                |1. Đăng nhập & Quyền OAuth (Scope):
+                |   - Kiểm tra xem OAuth token hiện tại có đầy đủ các scope cần thiết cho thoại hay không; phiên đăng nhập cũ có thể thiếu quyền thoại.
+                |   - Nếu cần cấp quyền lại, hãy thoát hoàn toàn Antigravity, đổi tên hoặc di chuyển tệp `jetski-standalone-oauth-token`, rồi mở lại và đăng nhập để làm mới scope.
+                |2. Mạng, Tường lửa, VPN & Luồng gRPC:
+                |   - Thoại thời gian thực yêu cầu kết nối luồng hai chiều bền vững HTTP/2 / gRPC tới `*.googleapis.com`.
+                |   - Kiểm tra xem mạng hiện tại, VPN, tường lửa doanh nghiệp hoặc proxy có chặn hoặc làm gián đoạn kết nối HTTP/2 / gRPC hay không.
+                |   - Kiểm tra nhật ký xem có lỗi quá thời gian chờ hoặc ngắt luồng như `context canceled while waiting for connections` không.
+                |3. Micro hệ thống:
+                |   - Xác nhận quyền truy cập micro đã được cấp cho ứng dụng máy tính và thiết bị thu âm mặc định đang hoạt động, không bị ứng dụng khác chiếm độc quyền.
+                |4. Liên kết cổng cục bộ:
+                |   - Kiểm tra đường truyền WebSocket `/voice/ws` của cổng cục bộ và nhật ký `mgy` xem có lỗi từ thượng nguồn không.
+                |   - Nếu `/voice/ws` thượng nguồn trả về HTTP 404, tính năng chuyển tiếp thoại thời gian thực đang tắt ở backend này (ví dụ: `agy remote-control serve`).
+                |
+                |[Yêu cầu đầu ra]
+                |- Báo cáo nguyên nhân gốc rễ kèm bằng chứng cụ thể (nhật ký hoặc kết quả lệnh) trước, sau đó nêu các bước khắc phục.
+                |- Tự động áp dụng các bản sửa an toàn; giải thích trước khi sửa cấu hình, khởi động lại dịch vụ hoặc yêu cầu đăng nhập lại.
+                |- Xác minh kết nối thoại đã khôi phục sau khi sửa.
+            """.trimMargin()
+
+            L10n.AppLang.KO -> """
+                |[작업] 이 컴퓨터에서 실시간 음성(Gemini Live)이 연결되지 않거나 예기치 않게 끊기는 원인을 진단하세요.
+                |
+                |[증상]
+                |- 음성 통화가 연결되지 않거나 예기치 않게 끊김(예: "Couldn't connect / Try again").
+                |
+                |[순서대로 점검할 항목]
+                |1. 로그인 및 OAuth 권한(Scope):
+                |   - 현재 OAuth 토큰에 음성 기능에 필요한 모든 스코프가 포함되어 있는지 확인하세요. 이전 로그인 세션에는 음성 권한이 누락되어 있을 수 있습니다.
+                |   - 재인증이 필요하면 Antigravity를 완전히 종료하고 `jetski-standalone-oauth-token` 파일의 이름을 바꾸거나 이동한 뒤 다시 실행하고 로그인하여 스코프를 갱신하세요.
+                |2. 네트워크, 방화벽, VPN 및 gRPC 스트리밍:
+                |   - 실시간 음성은 `*.googleapis.com`으로의 지속적인 양방향 HTTP/2 / gRPC 스트리밍 연결이 필요합니다.
+                |   - 네트워크, VPN, 사내 방화벽 또는 프록시가 HTTP/2 / gRPC 연결을 차단하거나 끊고 있는지 확인하세요.
+                |   - 로그에 `context canceled while waiting for connections` 같은 시간 초과나 스트림 오류가 있는지 확인하세요.
+                |3. 시스템 마이크:
+                |   - 데스크톱 클라이언트에 마이크 접근 권한이 허용되어 있는지, 기본 입력 장치가 정상 작동하며 다른 앱이 독점하고 있지 않은지 확인하세요.
+                |4. 로컬 게이트웨이 연결:
+                |   - 로컬 게이트웨이 `/voice/ws` WebSocket 릴레이와 `mgy` 로그에서 업스트림 오류를 확인하세요.
+                |   - 업스트림 `/voice/ws`가 HTTP 404를 반환하면 현재 백엔드(예: `agy remote-control serve`)에서 실시간 음성 릴레이가 비활성화된 상태입니다.
+                |
+                |[출력 요구사항]
+                |- 먼저 구체적인 근거(로그 또는 명령 출력)와 함께 근본 원인을 보고하고, 이어서 해결 단계를 제시하세요.
+                |- 안전한 수정은 자동으로 적용하되, 설정 변경·서비스 재시작·재로그인이 필요한 경우 먼저 설명한 뒤 진행하세요.
+                |- 수정 후 음성 연결이 복구되었는지 확인하세요.
+            """.trimMargin()
+
+            L10n.AppLang.PT_BR -> """
+                |[Tarefa] Diagnosticar por que a voz em tempo real (Gemini Live) não consegue conectar ou foi interrompida inesperadamente neste computador.
+                |
+                |[Sintomas]
+                |- Chamadas de voz falham ao conectar ou caem inesperadamente (ex.: "Couldn't connect / Try again").
+                |
+                |[Etapas de diagnóstico (em ordem)]
+                |1. Login e Escopos OAuth:
+                |   - Verifique se o token OAuth atual inclui todos os escopos necessários para voz; sessões antigas podem não ter permissões de voz.
+                |   - Se precisar reautorizar, feche o Antigravity completamente, renomeie ou mova o arquivo `jetski-standalone-oauth-token`, depois abra e faça login novamente para atualizar os escopos.
+                |2. Rede, Firewall, VPN e Streaming gRPC:
+                |   - A voz em tempo real requer streaming bidirecional persistente HTTP/2 / gRPC para `*.googleapis.com`.
+                |   - Verifique se a rede, VPN, firewall corporativo ou proxy está bloqueando ou derrubando conexões HTTP/2 / gRPC.
+                |   - Inspecione os logs em busca de timeouts ou erros de stream como `context canceled while waiting for connections`.
+                |3. Microfone do Sistema:
+                |   - Confirme que o acesso ao microfone foi concedido ao cliente desktop e que o dispositivo de entrada padrão está ativo e não bloqueado exclusivamente por outro aplicativo.
+                |4. Link do Gateway Local:
+                |   - Verifique o relay WebSocket `/voice/ws` do gateway local e os logs do `mgy` quanto a erros de upstream.
+                |   - Se o `/voice/ws` upstream retornar HTTP 404, o relay de voz em tempo real está desativado neste backend (ex.: `agy remote-control serve`).
+                |
+                |[Requisitos de saída]
+                |- Relate primeiro a causa raiz com evidências concretas (logs ou saída de comandos), seguido pelas etapas de correção.
+                |- Aplique correções seguras automaticamente; explique antes de alterar configurações, reiniciar serviços ou exigir novo login.
+                |- Verifique se a conectividade de voz foi restaurada após a correção.
+            """.trimMargin()
+
             L10n.AppLang.EN -> """
                 |[Task] Diagnose why real-time voice (Gemini Live) cannot connect or was unexpectedly interrupted on this computer.
                 |
@@ -212,6 +296,58 @@ class VoiceCallManager(private val context: Context) {
         private const val CHUNK_BYTES = CHUNK_SAMPLES * 2 // 1280 bytes
         private const val MIN_JITTER_BYTES = 7200 // ~150ms @ 24kHz 16-bit mono
         private const val JITTER_TIMEOUT_MS = 120L // 120ms max initial wait
+
+        /**
+         * 判断音频设备类型是否为真正支持语音通话路由的外部耳机/听筒设备。
+         * 刻意排除 TYPE_BLUETOOTH_A2DP / TYPE_USB_DEVICE / TYPE_BLE_SPEAKER / TYPE_BLE_BROADCAST，
+         * 避免在 MODE_IN_COMMUNICATION 下因误判外设而关闭扬声器并回落到听筒。
+         */
+        internal fun isExternalCommunicationDeviceType(type: Int): Boolean = when (type) {
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_HEARING_AID,
+            AudioDeviceInfo.TYPE_BLE_HEADSET -> true
+            else -> false
+        }
+
+        /**
+         * 按「有线/USB 耳机 > 蓝牙通话耳机/助听器 > 机身扬声器」优先级选出通信输出设备类型。
+         * 避免未显式指定通信设备时 Android 12+ / HyperOS 默认回落到低音量听筒。
+         */
+        internal fun selectPreferredCommunicationDeviceType(availableTypes: List<Int>): Int? {
+            val wiredPriority = listOf(
+                AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_USB_HEADSET
+            )
+            wiredPriority.firstOrNull { it in availableTypes }?.let { return it }
+
+            val wirelessVoicePriority = listOf(
+                AudioDeviceInfo.TYPE_BLE_HEADSET,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                AudioDeviceInfo.TYPE_HEARING_AID
+            )
+            wirelessVoicePriority.firstOrNull { it in availableTypes }?.let { return it }
+
+            if (AudioDeviceInfo.TYPE_BUILTIN_SPEAKER in availableTypes) {
+                return AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            }
+            return null
+        }
+
+        internal fun selectPreferredCommunicationDevice(
+            availableDevices: List<AudioDeviceInfo>
+        ): AudioDeviceInfo? {
+            val preferredType = selectPreferredCommunicationDeviceType(availableDevices.map { it.type })
+                ?: return null
+            return availableDevices.firstOrNull { it.type == preferredType }
+        }
+
+        internal fun shouldUseSpeakerphoneLegacy(outputDeviceTypes: List<Int>): Boolean {
+            return outputDeviceTypes.none { isExternalCommunicationDeviceType(it) }
+        }
 
         fun resolvePlanModelInt(modelIdOrEnum: String?): Int {
             val raw = modelIdOrEnum?.trim().orEmpty()
@@ -306,6 +442,42 @@ class VoiceCallManager(private val context: Context) {
     private var noiseSuppressor: NoiseSuppressor? = null
     @Volatile
     private var audioPipelineActive = false
+    @Volatile
+    private var hasAudioFocus = false
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var audioDeviceCallback: AudioDeviceCallback? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioTrackLock = Any()
+    private val audioRecordLock = Any()
+
+    private val voiceAudioAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
+
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasAudioFocus = true
+                if (audioPipelineActive && _isInCall.value) {
+                    ioScope.launch { restoreActiveAudioState() }
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                synchronized(audioTrackLock) {
+                    try {
+                        audioTrack?.setVolume(if (_isSpeakerMuted.value) 0f else 0.25f)
+                    } catch (_: Exception) {}
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                hasAudioFocus = false
+            }
+        }
+    }
 
     private var micCaptureJob: Job? = null
     private var durationJob: Job? = null
@@ -424,9 +596,22 @@ class VoiceCallManager(private val context: Context) {
     fun toggleSpeakerMute() {
         val next = !_isSpeakerMuted.value
         _isSpeakerMuted.value = next
-        try {
-            audioTrack?.setVolume(if (next) 0f else 1f)
-        } catch (_: Exception) {}
+        synchronized(audioTrackLock) {
+            try {
+                audioTrack?.setVolume(if (next) 0f else 1f)
+            } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * 应用从后台/其他媒体 App（如 YouTube）切回前台时调用：
+     * 重新申请语音焦点、恢复 MODE_IN_COMMUNICATION 与首选外放/耳机路由，并重建失效的音轨/录音器。
+     */
+    fun onForegroundResumed() {
+        if (!_isInCall.value || !audioPipelineActive) return
+        ioScope.launch {
+            restoreActiveAudioState()
+        }
     }
 
     fun cyclePlaybackSpeed() {
@@ -444,135 +629,135 @@ class VoiceCallManager(private val context: Context) {
         }
     }
 
-    private fun hasExternalAudioOutput(audioManager: AudioManager): Boolean {
-        val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        return devices.any { dev ->
-            when (dev.type) {
-                android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
-                android.media.AudioDeviceInfo.TYPE_USB_DEVICE -> true
-                else -> {
-                    val isHearingAid = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P &&
-                        dev.type == android.media.AudioDeviceInfo.TYPE_HEARING_AID
-                    val isBleAudio = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && (
-                        dev.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                            dev.type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER ||
-                            dev.type == android.media.AudioDeviceInfo.TYPE_BLE_BROADCAST
-                        )
-                    isHearingAid || isBleAudio
+    private fun requestVoiceAudioFocus(audioManager: AudioManager) {
+        try {
+            audioFocusRequest?.let { existing ->
+                try {
+                    audioManager.abandonAudioFocusRequest(existing)
+                } catch (_: Exception) {}
+            }
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(voiceAudioAttributes)
+                .setAcceptsDelayedFocusGain(false)
+                .setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener(audioFocusChangeListener, mainHandler)
+                .build()
+            val result = audioManager.requestAudioFocus(request)
+            audioFocusRequest = request
+            hasAudioFocus = (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        } catch (e: Exception) {
+            Log.w("VoiceCallManager", "AudioFocus request failed: ${e.message}")
+        }
+    }
+
+    private fun abandonVoiceAudioFocus(audioManager: AudioManager) {
+        val req = audioFocusRequest ?: return
+        audioFocusRequest = null
+        hasAudioFocus = false
+        try {
+            audioManager.abandonAudioFocusRequest(req)
+        } catch (_: Exception) {}
+    }
+
+    private fun applyPreferredAudioRoute(audioManager: AudioManager, track: AudioTrack?) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val available = audioManager.availableCommunicationDevices
+                val target = selectPreferredCommunicationDevice(available)
+                if (target != null) {
+                    val ok = audioManager.setCommunicationDevice(target)
+                    if (!ok) {
+                        Log.w("VoiceCallManager", "setCommunicationDevice(type=${target.type}) returned false")
+                    }
+                    track?.preferredDevice = if (target.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                        target
+                    } else {
+                        null
+                    }
+                    return
                 }
             }
+            val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val useSpeaker = shouldUseSpeakerphoneLegacy(outputs.map { it.type })
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = useSpeaker
+            track?.preferredDevice = if (useSpeaker) {
+                outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Log.w("VoiceCallManager", "Failed to apply preferred audio route: ${e.message}")
+        }
+    }
+
+    private fun registerAudioDeviceObserver(audioManager: AudioManager) {
+        audioDeviceCallback?.let { prev ->
+            try {
+                audioManager.unregisterAudioDeviceCallback(prev)
+            } catch (_: Exception) {}
+        }
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                if (!audioPipelineActive || !_isInCall.value || !hasAudioFocus) return
+                if (addedDevices.any { it.isSink }) {
+                    synchronized(audioTrackLock) {
+                        applyPreferredAudioRoute(audioManager, audioTrack)
+                    }
+                }
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                if (!audioPipelineActive || !_isInCall.value || !hasAudioFocus) return
+                if (removedDevices.any { it.isSink }) {
+                    synchronized(audioTrackLock) {
+                        applyPreferredAudioRoute(audioManager, audioTrack)
+                    }
+                }
+            }
+        }
+        audioDeviceCallback = callback
+        try {
+            audioManager.registerAudioDeviceCallback(callback, mainHandler)
+        } catch (e: Exception) {
+            Log.w("VoiceCallManager", "Failed to register AudioDeviceCallback: ${e.message}")
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun setupAudioPipeline(): Boolean {
-        return try {
-            audioPipelineActive = true
-            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION
-            val externalConnected = audioManager?.let { hasExternalAudioOutput(it) } == true
-            @Suppress("DEPRECATION")
-            audioManager?.isSpeakerphoneOn = !externalConnected
+    private fun createAndStartAudioRecordLocked(): AudioRecord? {
+        releaseAudioRecordLocked()
+        val minInBuf = AudioRecord.getMinBufferSize(
+            MIC_SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(CHUNK_BYTES * 4)
 
-            val minInBuf = AudioRecord.getMinBufferSize(
-                MIC_SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(CHUNK_BYTES * 4)
-
-            val record = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                MIC_SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minInBuf
-            )
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
-                record.release()
-                return false
-            }
-
-            if (AcousticEchoCanceler.isAvailable()) {
-                echoCanceler = AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true }
-            }
-            if (NoiseSuppressor.isAvailable()) {
-                noiseSuppressor = NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true }
-            }
-
-            val minOutBuf = AudioTrack.getMinBufferSize(
-                PLAYBACK_SAMPLE_RATE,
-                AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(PLAYBACK_SAMPLE_RATE * 2 / 2) // 500ms headroom for jitter tolerance
-
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(PLAYBACK_SAMPLE_RATE)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(minOutBuf)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-
-            track.setVolume(if (_isSpeakerMuted.value) 0f else 1f)
-            track.play()
-            record.startRecording()
-
-            audioRecord = record
-            audioTrack = track
-
-            startMicCaptureLoop(record)
-            true
-        } catch (e: Exception) {
-            Log.e("VoiceCallManager", "Audio pipeline setup failed", e)
-            teardownAudioPipeline()
-            false
+        val record = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MIC_SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            minInBuf
+        )
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            record.release()
+            return null
         }
+
+        if (AcousticEchoCanceler.isAvailable()) {
+            echoCanceler = AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true }
+        }
+        if (NoiseSuppressor.isAvailable()) {
+            noiseSuppressor = NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true }
+        }
+
+        record.startRecording()
+        audioRecord = record
+        return record
     }
 
-    private fun startMicCaptureLoop(record: AudioRecord) {
-        micCaptureJob?.cancel()
-        micCaptureJob = ioScope.launch {
-            val frameBuf = ByteArray(CHUNK_BYTES)
-            val silenceBuf = ByteArray(CHUNK_BYTES)
-            while (isActive && _isInCall.value) {
-                var offset = 0
-                while (offset < CHUNK_BYTES && isActive && _isInCall.value) {
-                    val read = record.read(frameBuf, offset, CHUNK_BYTES - offset)
-                    if (read <= 0) break
-                    offset += read
-                }
-                if (offset < CHUNK_BYTES || !_isInCall.value) continue
-
-                val muted = _isMicMuted.value
-                if (!_isAgentSpeaking.value) {
-                    val level = if (muted) 0.10f else computePcm16Rms(frameBuf).coerceIn(0.12f, 1.0f)
-                    pushSoundLevel(level)
-                }
-
-                if (isSocketReady) {
-                    val payload = if (muted) silenceBuf else frameBuf
-                    val protoFrame = encodeMicAudioFrame(payload)
-                    webSocket?.send(protoFrame.toByteString())
-                }
-            }
-        }
-    }
-
-    private fun teardownAudioPipeline() {
+    private fun releaseAudioRecordLocked() {
         try {
             echoCanceler?.release()
         } catch (_: Exception) {}
@@ -590,20 +775,232 @@ class VoiceCallManager(private val context: Context) {
             audioRecord?.release()
         } catch (_: Exception) {}
         audioRecord = null
+    }
 
+    private fun createAndStartAudioTrackLocked(audioManager: AudioManager?): AudioTrack {
+        releaseAudioTrackLocked()
+        val minOutBuf = AudioTrack.getMinBufferSize(
+            PLAYBACK_SAMPLE_RATE,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(PLAYBACK_SAMPLE_RATE * 2 / 2) // 500ms headroom for jitter tolerance
+
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(voiceAudioAttributes)
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(PLAYBACK_SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(minOutBuf)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        if (audioManager != null) {
+            applyPreferredAudioRoute(audioManager, track)
+        }
+        track.setVolume(if (_isSpeakerMuted.value) 0f else 1f)
+        track.play()
+        audioTrack = track
+        return track
+    }
+
+    private fun releaseAudioTrackLocked() {
         try {
             audioTrack?.pause()
             audioTrack?.flush()
             audioTrack?.release()
         } catch (_: Exception) {}
         audioTrack = null
+    }
 
-        if (audioPipelineActive) {
-            audioPipelineActive = false
+    private fun recreateAudioRecord() {
+        if (!audioPipelineActive || !_isInCall.value) return
+        synchronized(audioRecordLock) {
+            if (!audioPipelineActive || !_isInCall.value) return
             try {
-                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                audioManager?.mode = AudioManager.MODE_NORMAL
+                createAndStartAudioRecordLocked()
+            } catch (e: Exception) {
+                Log.w("VoiceCallManager", "AudioRecord recovery failed: ${e.message}")
+            }
+        }
+    }
+
+    private fun restoreActiveAudioState() {
+        if (!audioPipelineActive || !_isInCall.value) return
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        requestVoiceAudioFocus(audioManager)
+        try {
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        } catch (e: Exception) {
+            Log.w("VoiceCallManager", "Failed to restore MODE_IN_COMMUNICATION: ${e.message}")
+        }
+        synchronized(audioTrackLock) {
+            if (!audioPipelineActive || !_isInCall.value) return@synchronized
+            val track = audioTrack
+            if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
+                try {
+                    createAndStartAudioTrackLocked(audioManager)
+                } catch (e: Exception) {
+                    Log.w("VoiceCallManager", "AudioTrack restore failed: ${e.message}")
+                }
+            } else {
+                try {
+                    applyPreferredAudioRoute(audioManager, track)
+                    track.setVolume(if (_isSpeakerMuted.value) 0f else 1f)
+                    if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                        track.play()
+                    }
+                } catch (e: Exception) {
+                    Log.w("VoiceCallManager", "AudioTrack resume failed, recreating: ${e.message}")
+                    try {
+                        createAndStartAudioTrackLocked(audioManager)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+        val needRecordRecovery = synchronized(audioRecordLock) {
+            val rec = audioRecord
+            rec == null ||
+                rec.state != AudioRecord.STATE_INITIALIZED ||
+                rec.recordingState != AudioRecord.RECORDSTATE_RECORDING
+        }
+        if (needRecordRecovery) {
+            recreateAudioRecord()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun setupAudioPipeline(): Boolean {
+        return try {
+            audioPipelineActive = true
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (audioManager != null) {
+                requestVoiceAudioFocus(audioManager)
+                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                applyPreferredAudioRoute(audioManager, null)
+            }
+
+            val record = synchronized(audioRecordLock) {
+                createAndStartAudioRecordLocked()
+            }
+            if (record == null) {
+                teardownAudioPipeline()
+                return false
+            }
+
+            synchronized(audioTrackLock) {
+                createAndStartAudioTrackLocked(audioManager)
+            }
+
+            if (audioManager != null) {
+                registerAudioDeviceObserver(audioManager)
+            }
+
+            startMicCaptureLoop()
+            true
+        } catch (e: Exception) {
+            Log.e("VoiceCallManager", "Audio pipeline setup failed", e)
+            teardownAudioPipeline()
+            false
+        }
+    }
+
+    private fun startMicCaptureLoop() {
+        micCaptureJob?.cancel()
+        micCaptureJob = ioScope.launch {
+            val frameBuf = ByteArray(CHUNK_BYTES)
+            val silenceBuf = ByteArray(CHUNK_BYTES)
+            var consecutiveErrors = 0
+            while (isActive && _isInCall.value && audioPipelineActive) {
+                val record = synchronized(audioRecordLock) { audioRecord }
+                if (record == null || record.state != AudioRecord.STATE_INITIALIZED) {
+                    delay(150)
+                    if (isActive && _isInCall.value && audioPipelineActive) {
+                        recreateAudioRecord()
+                    }
+                    continue
+                }
+                var offset = 0
+                var fatalReadError = false
+                while (offset < CHUNK_BYTES && isActive && _isInCall.value && audioPipelineActive) {
+                    val read = try {
+                        record.read(frameBuf, offset, CHUNK_BYTES - offset)
+                    } catch (_: Exception) {
+                        AudioRecord.ERROR_INVALID_OPERATION
+                    }
+                    if (read <= 0) {
+                        if (read == AudioRecord.ERROR_DEAD_OBJECT || read == AudioRecord.ERROR_INVALID_OPERATION) {
+                            fatalReadError = true
+                        }
+                        break
+                    }
+                    offset += read
+                }
+                if (fatalReadError) {
+                    consecutiveErrors++
+                    delay((150L * consecutiveErrors).coerceAtMost(1000L))
+                    if (isActive && _isInCall.value && audioPipelineActive) {
+                        recreateAudioRecord()
+                    }
+                    continue
+                }
+                if (offset < CHUNK_BYTES || !_isInCall.value || !audioPipelineActive) {
+                    delay(15)
+                    continue
+                }
+                consecutiveErrors = 0
+
+                val muted = _isMicMuted.value
+                if (!_isAgentSpeaking.value) {
+                    val level = if (muted) 0.10f else computePcm16Rms(frameBuf).coerceIn(0.12f, 1.0f)
+                    pushSoundLevel(level)
+                }
+
+                if (isSocketReady) {
+                    val payload = if (muted) silenceBuf else frameBuf
+                    val protoFrame = encodeMicAudioFrame(payload)
+                    webSocket?.send(protoFrame.toByteString())
+                }
+            }
+        }
+    }
+
+    private fun teardownAudioPipeline() {
+        val wasActive = audioPipelineActive
+        audioPipelineActive = false
+
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        audioDeviceCallback?.let { cb ->
+            try {
+                audioManager?.unregisterAudioDeviceCallback(cb)
             } catch (_: Exception) {}
+        }
+        audioDeviceCallback = null
+
+        synchronized(audioRecordLock) {
+            releaseAudioRecordLocked()
+        }
+
+        synchronized(audioTrackLock) {
+            releaseAudioTrackLocked()
+        }
+
+        if (wasActive && audioManager != null) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    audioManager.clearCommunicationDevice()
+                } else {
+                    @Suppress("DEPRECATION")
+                    audioManager.isSpeakerphoneOn = false
+                }
+            } catch (_: Exception) {}
+            try {
+                audioManager.mode = AudioManager.MODE_NORMAL
+            } catch (_: Exception) {}
+            abandonVoiceAudioFocus(audioManager)
         }
     }
 
@@ -685,30 +1082,32 @@ class VoiceCallManager(private val context: Context) {
         _isAgentSpeaking.value = true
         pushSoundLevel(level)
 
+        var drainBuffered = false
+        var writeDirect = false
         synchronized(jitterLock) {
             if (isJitterBuffering) {
                 jitterBuffer.add(pcmBytes)
                 jitterBufferedBytes += pcmBytes.size
 
-                if (jitterFlushJob == null) {
-                    jitterFlushJob = scope.launch {
-                        delay(JITTER_TIMEOUT_MS)
-                        synchronized(jitterLock) {
-                            flushJitterBufferLocked()
-                        }
-                    }
-                }
-
                 if (jitterBufferedBytes >= MIN_JITTER_BYTES) {
                     jitterFlushJob?.cancel()
                     jitterFlushJob = null
-                    flushJitterBufferLocked()
+                    drainBuffered = true
+                } else if (jitterFlushJob == null) {
+                    jitterFlushJob = ioScope.launch {
+                        delay(JITTER_TIMEOUT_MS)
+                        drainAndWritePlayback(extraChunk = null)
+                    }
                 }
             } else {
-                try {
-                    audioTrack?.write(pcmBytes, 0, pcmBytes.size)
-                } catch (_: Exception) {}
+                writeDirect = true
             }
+        }
+
+        if (drainBuffered) {
+            drainAndWritePlayback(extraChunk = null)
+        } else if (writeDirect) {
+            drainAndWritePlayback(extraChunk = pcmBytes)
         }
 
         agentSpeakingDecayJob?.cancel()
@@ -721,33 +1120,78 @@ class VoiceCallManager(private val context: Context) {
         }
     }
 
-    private fun flushJitterBufferLocked() {
-        jitterFlushJob?.cancel()
-        jitterFlushJob = null
-        isJitterBuffering = false
+    private fun drainAndWritePlayback(extraChunk: ByteArray?) {
+        if (!audioPipelineActive || !_isInCall.value) return
+        synchronized(audioTrackLock) {
+            if (!audioPipelineActive || !_isInCall.value) return
+            val bufferedChunks = synchronized(jitterLock) {
+                jitterFlushJob?.cancel()
+                jitterFlushJob = null
+                isJitterBuffering = false
+                if (jitterBuffer.isNotEmpty()) {
+                    val copy = jitterBuffer.toList()
+                    jitterBuffer.clear()
+                    jitterBufferedBytes = 0
+                    copy
+                } else {
+                    emptyList()
+                }
+            }
+            for (chunk in bufferedChunks) {
+                writePcmToTrackLocked(chunk)
+            }
+            if (extraChunk != null) {
+                writePcmToTrackLocked(extraChunk)
+            }
+        }
+    }
 
-        for (chunk in jitterBuffer) {
+    private fun writePcmToTrackLocked(pcmBytes: ByteArray) {
+        if (!audioPipelineActive || !_isInCall.value || pcmBytes.isEmpty()) return
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        var track = audioTrack
+        if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
+            track = try {
+                createAndStartAudioTrackLocked(audioManager)
+            } catch (e: Exception) {
+                Log.w("VoiceCallManager", "AudioTrack lazy init failed: ${e.message}")
+                return
+            }
+        }
+        try {
+            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                track.play()
+            }
+            val written = track.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
+            if (written == AudioTrack.ERROR_DEAD_OBJECT || written == AudioTrack.ERROR_INVALID_OPERATION) {
+                Log.w("VoiceCallManager", "AudioTrack write error ($written), recreating playback track")
+                val recovered = createAndStartAudioTrackLocked(audioManager)
+                recovered.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
+            }
+        } catch (e: Exception) {
+            Log.w("VoiceCallManager", "AudioTrack write exception: ${e.message}")
             try {
-                audioTrack?.write(chunk, 0, chunk.size)
+                val recovered = createAndStartAudioTrackLocked(audioManager)
+                recovered.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
             } catch (_: Exception) {}
         }
-        jitterBuffer.clear()
-        jitterBufferedBytes = 0
     }
 
     private fun clearPlaybackQueue() {
-        synchronized(jitterLock) {
-            jitterFlushJob?.cancel()
-            jitterFlushJob = null
-            jitterBuffer.clear()
-            jitterBufferedBytes = 0
-            isJitterBuffering = true
+        synchronized(audioTrackLock) {
+            synchronized(jitterLock) {
+                jitterFlushJob?.cancel()
+                jitterFlushJob = null
+                jitterBuffer.clear()
+                jitterBufferedBytes = 0
+                isJitterBuffering = true
+            }
+            try {
+                audioTrack?.pause()
+                audioTrack?.flush()
+                audioTrack?.play()
+            } catch (_: Exception) {}
         }
-        try {
-            audioTrack?.pause()
-            audioTrack?.flush()
-            audioTrack?.play()
-        } catch (_: Exception) {}
         _isAgentSpeaking.value = false
     }
 
