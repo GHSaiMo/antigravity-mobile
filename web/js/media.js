@@ -860,6 +860,19 @@ function processMathSymbols(text) {
 // --- Media & Image Handling ---
 
 /**
+ * Strips leading "file://" while normalizing RFC 8089 Windows drive URIs
+ * ("file:///D:/a.png" -> "D:/a.png") instead of leaving a leading slash ("/D:/a.png").
+ */
+function stripFileSchemeForGateway(raw) {
+  if (!raw || !raw.startsWith("file://")) return raw || "";
+  const dropped = raw.slice(7);
+  if (/^[/\\][A-Za-z](?::|%3[Aa])/.test(dropped)) {
+    return dropped.slice(1);
+  }
+  return dropped;
+}
+
+/**
  * Normalizes raw image paths/URIs into a URL loadable by the browser.
  * Converts local filesystem paths (/Users/..., file:///..., etc.) into /api/v1/files/raw with auth token.
  */
@@ -878,9 +891,7 @@ function resolveMediaRawUrl(rawPath) {
   if (clean.startsWith("http://") || clean.startsWith("https://")) {
     return clean;
   }
-  if (clean.startsWith("file://")) {
-    clean = clean.slice(7);
-  }
+  clean = stripFileSchemeForGateway(clean);
   
   // C-1: Same-origin requests automatically transmit the HttpOnly session cookie (agy_dt).
   // Long-lived tokens are never appended to URL query parameters.
@@ -927,10 +938,10 @@ function extractImageFileName(rawPath) {
   let clean = String(rawPath).trim();
   if (clean.startsWith("MEDIA:")) clean = clean.slice(6).trim();
   clean = clean.replace(/^[`"'<(\[]+|[`>"')\]]+$/g, "");
-  if (clean.startsWith("file://")) clean = clean.slice(7);
+  clean = stripFileSchemeForGateway(clean);
   if (clean.includes("#")) clean = clean.split("#")[0];
   if (clean.includes("?")) clean = clean.split("?")[0];
-  const parts = clean.split("/");
+  const parts = clean.split(/[/\\]/);
   const last = parts.pop() || "";
   return last || _mdT("图片");
 }

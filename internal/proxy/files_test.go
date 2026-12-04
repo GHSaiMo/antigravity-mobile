@@ -1467,3 +1467,75 @@ func TestResolveLocalFilePath_DoesNotHijackArbitraryBrainPathsOrBrainHome(t *tes
 		})
 	}
 }
+
+func TestStripWindowsLeadingSlashForOS(t *testing.T) {
+	cases := []struct {
+		goos string
+		in   string
+		want string
+	}{
+		{"windows", "/D:/Projects/SillyFaceMirror/Saved/shot.png", "D:/Projects/SillyFaceMirror/Saved/shot.png"},
+		{"windows", `\C:\Users\Eano\Pictures\shot.png`, `C:\Users\Eano\Pictures\shot.png`},
+		{"windows", "/d:/capture.jpg", "d:/capture.jpg"},
+		{"windows", "D:/Projects/shot.png", "D:/Projects/shot.png"},
+		{"windows", "/AGENTS.md", "/AGENTS.md"},
+		{"windows", "//server/share/shot.png", "//server/share/shot.png"},
+		{"windows", "/etc/passwd", "/etc/passwd"},
+		{"darwin", "/D:/Projects/shot.png", "/D:/Projects/shot.png"},
+		{"linux", "/D:/Projects/shot.png", "/D:/Projects/shot.png"},
+	}
+	for _, tc := range cases {
+		if got := stripWindowsLeadingSlashForOS(tc.goos, tc.in); got != tc.want {
+			t.Errorf("stripWindowsLeadingSlashForOS(%q, %q) = %q, want %q", tc.goos, tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestRestrictedFileHandlersSetStructuredMgyErrorHeader(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
+	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
+	resetWorkspaceRootsForTest()
+	t.Cleanup(resetWorkspaceRootsForTest)
+
+	p := &Proxy{}
+	secretURI := filepath.Join(home, ".ssh", "id_rsa")
+
+	rawRR := httptest.NewRecorder()
+	p.HandleFileRaw(rawRR, httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(secretURI), nil))
+	if rawRR.Code != http.StatusForbidden {
+		t.Fatalf("HandleFileRaw status = %d, want 403", rawRR.Code)
+	}
+	if got := rawRR.Header().Get(HeaderMgyError); got != ErrCodeFileAccessRestricted {
+		t.Fatalf("HandleFileRaw X-Mgy-Error = %q, want %q", got, ErrCodeFileAccessRestricted)
+	}
+
+	contentRR := httptest.NewRecorder()
+	p.HandleFileContent(contentRR, httptest.NewRequest(http.MethodGet, "/api/v1/files/content?uri="+url.QueryEscape(secretURI), nil))
+	if contentRR.Code != http.StatusForbidden {
+		t.Fatalf("HandleFileContent status = %d, want 403", contentRR.Code)
+	}
+	if got := contentRR.Header().Get(HeaderMgyError); got != ErrCodeFileAccessRestricted {
+		t.Fatalf("HandleFileContent X-Mgy-Error = %q, want %q", got, ErrCodeFileAccessRestricted)
+	}
+
+	chatRR := httptest.NewRecorder()
+	p.HandleWeChatChatArchive(chatRR, httptest.NewRequest(http.MethodGet, "/api/v1/files/wechat-chat?uri="+url.QueryEscape(secretURI), nil))
+	if chatRR.Code != http.StatusForbidden {
+		t.Fatalf("HandleWeChatChatArchive status = %d, want 403", chatRR.Code)
+	}
+	if got := chatRR.Header().Get(HeaderMgyError); got != ErrCodeFileAccessRestricted {
+		t.Fatalf("HandleWeChatChatArchive X-Mgy-Error = %q, want %q", got, ErrCodeFileAccessRestricted)
+	}
+
+	zipRR := httptest.NewRecorder()
+	p.HandleZipEntry(zipRR, httptest.NewRequest(http.MethodGet, "/api/v1/files/zip-entry?uri="+url.QueryEscape(secretURI)+"&entry=a.txt", nil))
+	if zipRR.Code != http.StatusForbidden {
+		t.Fatalf("HandleZipEntry status = %d, want 403", zipRR.Code)
+	}
+	if got := zipRR.Header().Get(HeaderMgyError); got != ErrCodeFileAccessRestricted {
+		t.Fatalf("HandleZipEntry X-Mgy-Error = %q, want %q", got, ErrCodeFileAccessRestricted)
+	}
+}

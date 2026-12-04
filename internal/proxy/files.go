@@ -282,17 +282,15 @@ func resolveLocalFilePathExactWithWorkspaces(rawURI, cascadeID string, workspace
 	// 2. file:// protocol
 	if strings.HasPrefix(clean, "file://") {
 		clean = strings.TrimPrefix(clean, "file://")
-		if runtime.GOOS == "windows" {
-			if len(clean) > 2 && (clean[0] == '/' || clean[0] == '\\') && isWindowsDriveLetter(clean[1]) && clean[2] == ':' {
-				clean = clean[1:]
-			}
-		}
 	}
 	if strings.Contains(clean, "%") {
 		if unescaped, err := url.PathUnescape(clean); err == nil {
 			clean = unescaped
 		}
 	}
+	// Strip a single leading "/" or "\" before a Windows drive letter (e.g. "/D:/Projects/shot.png" -> "D:/Projects/shot.png"),
+	// regardless of whether the client already stripped "file://" or percent-encoded the colon.
+	clean = stripWindowsLeadingSlashForOS(runtime.GOOS, clean)
 
 	// Expand leading "~/" or "~\" before brain/absolute path checks.
 	if strings.HasPrefix(clean, "~/") || strings.HasPrefix(clean, "~\\") {
@@ -445,17 +443,13 @@ func shouldTryCascadeWorkspaceLookup(rawURI string, fastErr error) bool {
 	}
 	if strings.HasPrefix(clean, "file://") {
 		clean = strings.TrimPrefix(clean, "file://")
-		if runtime.GOOS == "windows" {
-			if len(clean) > 2 && (clean[0] == '/' || clean[0] == '\\') && isWindowsDriveLetter(clean[1]) && clean[2] == ':' {
-				clean = clean[1:]
-			}
-		}
 	}
 	if strings.Contains(clean, "%") {
 		if unescaped, err := url.PathUnescape(clean); err == nil {
 			clean = unescaped
 		}
 	}
+	clean = stripWindowsLeadingSlashForOS(runtime.GOOS, clean)
 	if home, err := os.UserHomeDir(); err == nil {
 		if _, _, isBrain := extractAntigravityBrainSubPath(home, clean); isBrain {
 			return false
@@ -655,6 +649,17 @@ func (p *Proxy) resolveFilePathForRequest(ctx context.Context, rawURI, cascadeID
 
 func isWindowsDriveLetter(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+// stripWindowsLeadingSlashForOS removes a single leading "/" or "\" before a Windows drive
+// letter (e.g. "/D:/Projects/shot.png" -> "D:/Projects/shot.png") on Windows.
+// Mobile/Web clients frequently strip "file://" from RFC 8089 "file:///D:/..." URIs before
+// calling /api/v1/files/raw, leaving a leading slash that Go's filepath.IsAbs rejects on Windows.
+func stripWindowsLeadingSlashForOS(goos, p string) string {
+	if goos == "windows" && len(p) > 2 && (p[0] == '/' || p[0] == '\\') && isWindowsDriveLetter(p[1]) && p[2] == ':' {
+		return p[1:]
+	}
+	return p
 }
 
 // resolveMovedInboxAttachment locates an Inbox attachment that Antigravity moved into
@@ -1541,6 +1546,7 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 		status := http.StatusNotFound
 		if errors.Is(err, errAccessRestricted) {
 			status = http.StatusForbidden
+			w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 		}
 		errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -1587,6 +1593,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, errAccessRestricted) {
 			slog.Info("[Files] denied raw download", "uri", uri)
+			w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 			http.Error(w, "access to file is restricted", http.StatusForbidden)
 			return
 		}
@@ -1599,6 +1606,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	if !IsSafeReadableFilePath(filePath) {
 		slog.Info("[Files] denied raw download", "path", filePath, "uri", uri)
+		w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 		http.Error(w, "access to file is restricted", http.StatusForbidden)
 		return
 	}
@@ -1611,6 +1619,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	if strings.HasSuffix(strings.ToLower(filePath), ".key") && isPrivateKeyFileHeader(f) {
 		slog.Info(fmt.Sprintf("[Files] denied raw download of private key header in %s", filePath))
+		w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 		http.Error(w, "access to file is restricted", http.StatusForbidden)
 		return
 	}

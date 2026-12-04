@@ -11,6 +11,7 @@ public struct FriendlyErrorGuide: Identifiable, Sendable, Equatable {
         case attachmentInvalid = "attachment_invalid"
         case protocolMismatch = "protocol_mismatch"
         case policyBlocked = "policy_blocked"
+        case fileAccessRestricted = "file_access_restricted"
         case authExpired = "auth_expired"
         case notFound = "not_found"
         case payloadTooLarge = "payload_too_large"
@@ -232,10 +233,11 @@ public enum ErrorDiagnostics {
         } else {
             result = "\(guide.title)（HTTP \(statusCode)）"
         }
+        let recordedCode = resolvedCode ?? (guide.category == .fileAccessRestricted ? "file_access_restricted" : nil)
         recordStructuredContext(
             StructuredErrorContext(
                 statusCode: statusCode,
-                mgyError: resolvedCode,
+                mgyError: recordedCode,
                 upstreamReason: nil,
                 isNetworkError: false,
                 rawDetail: cleanRaw.isEmpty ? "HTTP \(statusCode)" : cleanRaw
@@ -525,6 +527,33 @@ public enum ErrorDiagnostics {
             )
         }
 
+        // 7c. File / directory access restricted (HTTP 403) — classify BEFORE bare 403 -> authExpired
+        if code == "file_access_restricted" ||
+            lower.contains("access to file is restricted") ||
+            lower.contains("forbidden log path") ||
+            (statusCode == 403 && (
+                lower.contains("file_access_restricted") ||
+                lower.contains("不在允许访问的目录") ||
+                lower.contains("不在允許存取的目錄") ||
+                lower.contains("path escapes allowlisted")
+            )) {
+            return FriendlyErrorGuide(
+                category: .fileAccessRestricted,
+                severity: .warning,
+                title: String(localized: "文件访问受限"),
+                summary: String(localized: "电脑端网关基于安全目录限制拒绝访问该文件（并非设备配对失效）。"),
+                checks: [
+                    String(localized: "确认该文件位于当前项目工作区、用户主目录或临时目录内，且不属于敏感密钥/配置文件"),
+                    String(localized: "若电脑为 Windows 且文件路径含盘符（如 D:\\），请在电脑终端运行 mgy update 升级网关并重启"),
+                    String(localized: "如在环境变量中配置了 ALLOWED_WORKSPACE_ROOTS，请确认目标目录已加入白名单")
+                ],
+                primaryAction: .dismiss,
+                secondaryAction: .retry,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
+            )
+        }
+
         // 8. Auth / permission expired (HTTP 401 / 403)
         if statusCode == 401 || statusCode == 403 ||
             code == "upstream_auth_expired" ||
@@ -586,8 +615,9 @@ public enum ErrorDiagnostics {
                     let t = msg.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !t.isEmpty { return t }
                 }
-                if !cleanRaw.isEmpty, cleanRaw.lowercased() != code {
-                    return cleanRaw
+                let stripped = stripLeadingErrorCodeTag(cleanRaw)
+                if !stripped.isEmpty, stripped.lowercased() != code {
+                    return stripped
                 }
                 return nil
             }()
@@ -913,6 +943,7 @@ public enum ErrorDiagnostics {
             "e2ee_required",
             "marketplace_disabled",
             "admin_policy_blocked",
+            "file_access_restricted",
             "payload_too_large",
             "too_large",
             "relay_response_too_large",
@@ -1214,6 +1245,11 @@ public enum LinkDiagnosticRunner {
             return [
                 "Check `mgy version` and `mgy service logs` to confirm whether this error came from upstream Antigravity or a local payload/size limit.",
                 "If it is a conversation/payload issue (e.g. context overflow, stale session, or oversized/corrupted attachment), explain the cause and recommend starting a new conversation or resending a smaller attachment."
+            ]
+        case .fileAccessRestricted:
+            return [
+                "Device pairing is valid (do NOT re-pair or run `mgy clear`). Check `mgy version` and update via `mgy update` (fixes Windows `file:///X:/` drive path handling).",
+                "Inspect `mgy service logs` for `[Files] denied` to see the exact blocked path, and confirm it sits inside `$HOME`, a registered workspace, temp dir, or `ALLOWED_WORKSPACE_ROOTS` (and is not a sensitive secret/config path)."
             ]
         case .rateLimited, .upstreamOverloaded, .policyBlocked:
             return [

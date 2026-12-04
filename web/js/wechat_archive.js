@@ -45,9 +45,12 @@ function isWeChatChatArchiveName(pathOrName) {
   if (!pathOrName) return false;
   let s = String(pathOrName).trim().replace(/^[`'"]+|[`'"]+$/g, "");
   if (!s) return false;
-  if (s.startsWith("file://")) s = s.slice(7);
+  if (s.startsWith("file://")) {
+    s = s.slice(7);
+    if (/^[/\\][A-Za-z](?::|%3[Aa])/.test(s)) s = s.slice(1);
+  }
   s = s.split("#")[0].split("?")[0];
-  const rawBase = s.split("/").pop() || "";
+  const rawBase = s.split(/[/\\]/).pop() || "";
   const base = stripGatewayHexPrefix(rawBase);
   const lower = base.toLowerCase();
   if (!lower.endsWith(".zip")) return false;

@@ -65,9 +65,7 @@ extension APIClient {
             return "\(base)\(clean)"
         }
         
-        if clean.hasPrefix("file://") {
-            clean = String(clean.dropFirst(7))
-        }
+        clean = stripFileSchemeForGateway(clean)
         
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/v1/files/raw"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "uri", value: clean)]
@@ -129,7 +127,7 @@ extension APIClient {
             if httpResp.statusCode == 401 {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
             }
-            let msg = String(data: data, encoding: .utf8) ?? "HTTP \(httpResp.statusCode)"
+            let msg = Self.formattedServerErrorMessage(data: data, headers: httpResp.allHeaderFields, statusCode: httpResp.statusCode)
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
         }
         do {
@@ -202,15 +200,28 @@ extension APIClient {
         let isDirectHttp = uri.hasPrefix("http://") || uri.hasPrefix("https://")
         if isDirectHttp, let directURL = URL(string: uri) {
             // Document/image download sheets (QuickLookPreviewSheet) must always fetch the original untouched file.
-            endpoint = originalMediaURL(directURL)
+            var resolvedDirect = originalMediaURL(directURL)
+            if let cid = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines), !cid.isEmpty,
+               Self.isSameGatewayHost(resolvedDirect, gateway: baseURL),
+               var comps = URLComponents(url: resolvedDirect, resolvingAgainstBaseURL: false),
+               comps.path.hasSuffix("/api/v1/files/raw") {
+                var items = comps.queryItems ?? []
+                let hasCascade = items.contains { $0.name.lowercased() == "cascade_id" && !($0.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                if !hasCascade {
+                    items.append(URLQueryItem(name: "cascade_id", value: cid))
+                    comps.queryItems = items
+                    if let updated = comps.url {
+                        resolvedDirect = updated
+                    }
+                }
+            }
+            endpoint = resolvedDirect
         } else {
             var cleanPath = uri.trimmingCharacters(in: .whitespacesAndNewlines)
             if cleanPath.hasPrefix("MEDIA:") {
                 cleanPath = String(cleanPath.dropFirst(6)).trimmingCharacters(in: .whitespaces)
             }
-            if cleanPath.hasPrefix("file://") {
-                cleanPath = String(cleanPath.dropFirst(7))
-            }
+            cleanPath = stripFileSchemeForGateway(cleanPath)
             cleanPath = cleanPath.trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
             
             var components = URLComponents(url: baseURL.appendingPathComponent("api/v1/files/raw"), resolvingAgainstBaseURL: false)
@@ -297,19 +308,7 @@ extension APIClient {
             if httpResp.statusCode == 401 {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: errData)
             }
-            struct ErrJSON: Decodable { let message: String?; let error: String? }
-            let decoded = try? JSONDecoder().decode(ErrJSON.self, from: errData)
-            let decodedMsg = decoded?.message?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let decodedErr = decoded?.error?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let rawMsg = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let msg: String
-            if let decodedMsg, !decodedMsg.isEmpty {
-                msg = decodedMsg
-            } else if let decodedErr, !decodedErr.isEmpty {
-                msg = decodedErr
-            } else {
-                msg = rawMsg.isEmpty ? "HTTP \(httpResp.statusCode)" : rawMsg
-            }
+            let msg = Self.formattedServerErrorMessage(data: errData, headers: httpResp.allHeaderFields, statusCode: httpResp.statusCode)
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
         }
         
@@ -371,7 +370,7 @@ extension APIClient {
             if httpResp.statusCode == 401 {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
             }
-            let msg = String(data: data, encoding: .utf8) ?? "HTTP \(httpResp.statusCode)"
+            let msg = Self.formattedServerErrorMessage(data: data, headers: httpResp.allHeaderFields, statusCode: httpResp.statusCode)
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
         }
         do {
@@ -426,10 +425,25 @@ extension APIClient {
             if httpResp.statusCode == 401 {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
             }
-            let msg = String(data: data, encoding: .utf8) ?? "HTTP \(httpResp.statusCode)"
+            let msg = Self.formattedServerErrorMessage(data: data, headers: httpResp.allHeaderFields, statusCode: httpResp.statusCode)
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
         }
         return data
+    }
+
+    private func stripFileSchemeForGateway(_ raw: String) -> String {
+        guard raw.hasPrefix("file://") else { return raw }
+        let dropped = String(raw.dropFirst(7))
+        // Preserve Windows drive paths cleanly: "file:///D:/a.png" -> "D:/a.png" (avoid leading "/D:/a.png").
+        let utf8 = Array(dropped.utf8)
+        if utf8.count >= 3,
+           (utf8[0] == UInt8(ascii: "/") || utf8[0] == UInt8(ascii: "\\")),
+           ((utf8[1] >= UInt8(ascii: "A") && utf8[1] <= UInt8(ascii: "Z")) || (utf8[1] >= UInt8(ascii: "a") && utf8[1] <= UInt8(ascii: "z"))),
+           (utf8[2] == UInt8(ascii: ":") ||
+            (utf8.count >= 5 && utf8[2] == UInt8(ascii: "%") && utf8[3] == UInt8(ascii: "3") && (utf8[4] == UInt8(ascii: "A") || utf8[4] == UInt8(ascii: "a")))) {
+            return String(dropped.dropFirst())
+        }
+        return dropped
     }
 
     private func normalizeFileURIForGateway(_ uri: String) -> String {
@@ -437,9 +451,7 @@ extension APIClient {
         if cleanPath.hasPrefix("MEDIA:") {
             cleanPath = String(cleanPath.dropFirst(6)).trimmingCharacters(in: .whitespaces)
         }
-        if cleanPath.hasPrefix("file://") {
-            cleanPath = String(cleanPath.dropFirst(7))
-        }
+        cleanPath = stripFileSchemeForGateway(cleanPath)
         return cleanPath.trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
     }
     

@@ -1791,14 +1791,27 @@ class ApiClient(
         return "$baseUrl/api/v1/files/zip-entry?uri=$encodedUri&entry=$encodedEntry$cidParam$thumbParam"
     }
 
+    private fun stripFileSchemeForGateway(raw: String): String {
+        if (!raw.startsWith("file://")) return raw
+        val dropped = raw.removePrefix("file://")
+        // Preserve Windows drive paths cleanly: "file:///D:/a.png" -> "D:/a.png" (avoid leading "/D:/a.png").
+        if (dropped.length >= 3 &&
+            (dropped[0] == '/' || dropped[0] == '\\') &&
+            ((dropped[1] in 'A'..'Z') || (dropped[1] in 'a'..'z')) &&
+            (dropped[2] == ':' ||
+                (dropped.length >= 5 && dropped[2] == '%' && dropped[3] == '3' && (dropped[4] == 'A' || dropped[4] == 'a')))
+        ) {
+            return dropped.substring(1)
+        }
+        return dropped
+    }
+
     private fun normalizeUriForGateway(raw: String): String {
         var clean = raw.trim()
         if (clean.startsWith("MEDIA:", ignoreCase = true)) {
             clean = clean.substring(6).trim()
         }
-        if (clean.startsWith("file://")) {
-            clean = clean.removePrefix("file://")
-        }
+        clean = stripFileSchemeForGateway(clean)
         clean = clean.trim('`', '"', '\'', '(', ')', '[', ']', '<', '>')
         return try { URLDecoder.decode(clean, "UTF-8") } catch (_: Exception) { clean }
     }
@@ -1882,9 +1895,7 @@ class ApiClient(
             return "$baseUrl$clean"
         }
 
-        if (clean.startsWith("file://")) {
-            clean = clean.removePrefix("file://")
-        }
+        clean = stripFileSchemeForGateway(clean)
 
         if (baseUrl.isBlank()) return clean
 
@@ -1985,16 +1996,17 @@ class ApiClient(
                         )
                     }
                     if (!response.isSuccessful) {
-                        val serverMsg = runCatching {
-                            val raw = response.body?.string().orEmpty()
-                            if (raw.isNotBlank()) {
-                                val obj = json.parseToJsonElement(raw).jsonObject
-                                obj["message"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
-                            } else null
-                        }.getOrNull()
-                        return@withContext Result.failure(
-                            HttpStatusException(response.code, serverMsg ?: "下载文件失败: HTTP %d".loc(response.code))
-                        )
+                        val (mgyCode, detail) = ErrorDiagnostics.extractResponseSummary(response)
+                        val formatted = ErrorDiagnostics.formatHttpResponseError(response)
+                        val msg = if ((mgyCode == "preview_limit_exceeded" || mgyCode == "download_limit_exceeded") &&
+                            detail.isNotBlank() &&
+                            !detail.startsWith("HTTP ", ignoreCase = true)
+                        ) {
+                            "$detail (HTTP ${response.code} [$mgyCode])"
+                        } else {
+                            formatted
+                        }
+                        return@withContext Result.failure(HttpStatusException(response.code, msg))
                     }
                     val body = response.body ?: return@withContext Result.failure(RuntimeException("空响应体".loc))
                     val totalLength = body.contentLength()

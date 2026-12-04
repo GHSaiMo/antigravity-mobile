@@ -797,7 +797,11 @@ func (p *Proxy) HandleWeChatChatArchive(w http.ResponseWriter, r *http.Request) 
 
 	filePath, status, err := p.resolveSafeZipPath(r.Context(), uri, cascadeID)
 	if err != nil {
-		writeAttachmentError(w, status, "invalid_file", err.Error())
+		errCode := "invalid_file"
+		if status == http.StatusForbidden {
+			errCode = ErrCodeFileAccessRestricted
+		}
+		writeAttachmentError(w, status, errCode, err.Error())
 		return
 	}
 
@@ -837,6 +841,9 @@ func (p *Proxy) HandleZipEntry(w http.ResponseWriter, r *http.Request) {
 
 	filePath, status, err := p.resolveSafeZipPath(r.Context(), uri, cascadeID)
 	if err != nil {
+		if status == http.StatusForbidden {
+			w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
+		}
 		http.Error(w, err.Error(), status)
 		return
 	}

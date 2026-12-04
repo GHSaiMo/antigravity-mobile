@@ -90902,6 +90902,176 @@
           }
         }
       }
+    },
+    "文件访问受限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File access restricted"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルアクセスが制限されています"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosya erişimi kısıtlandı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件访问受限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檔案存取受限"
+          }
+        }
+      }
+    },
+    "电脑端网关基于安全目录限制拒绝访问该文件（并非设备配对失效）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The desktop gateway denied access to this file due to directory safety restrictions (not an expired device pairing)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディレクトリ安全制限によりデスクトップゲートウェイがこのファイルへのアクセスを拒否しました（ペアリング失効ではありません）。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masaüstü ağ geçidi, dizin güvenlik kısıtlamaları nedeniyle bu dosyaya erişimi reddetti (cihaz eşleştirmesi geçersiz değil)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑端网关基于安全目录限制拒绝访问该文件（并非设备配对失效）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電腦端閘道基於安全目錄限制拒絕存取該檔案（並非裝置配對失效）。"
+          }
+        }
+      }
+    },
+    "确认该文件位于当前项目工作区、用户主目录或临时目录内，且不属于敏感密钥/配置文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verify the file is inside the current workspace, your home directory, or a temp directory and is not a sensitive key/config file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルが現在のワークスペース・ホームディレクトリ・一時ディレクトリ内にあり、機密キーや設定ファイルでないことを確認してください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosyanın mevcut çalışma alanında, ana dizininizde veya geçici dizinde olduğunu ve hassas bir anahtar/yapılandırma dosyası olmadığını doğrulayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认该文件位于当前项目工作区、用户主目录或临时目录内，且不属于敏感密钥/配置文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認該檔案位於目前專案工作區、使用者主目錄或暫存目錄內，且不屬於敏感金鑰/設定檔"
+          }
+        }
+      }
+    },
+    "若电脑为 Windows 且文件路径含盘符（如 D:\\），请在电脑终端运行 mgy update 升级网关并重启": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If your computer runs Windows and the path uses a drive letter (e.g. D:\\), run `mgy update` on your computer to update and restart the gateway."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows でドライブ文字を含むパス（例: D:\\）の場合、PC のターミナルで `mgy update` を実行してゲートウェイを更新・再起動してください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarınız Windows kullanıyorsa ve dosya yolu sürücü harfi (ör. D:\\) içeriyorsa, bilgisayarda `mgy update` çalıştırıp ağ geçidini güncelleyin ve yeniden başlatın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若电脑为 Windows 且文件路径含盘符（如 D:\\），请在电脑终端运行 mgy update 升级网关并重启"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若電腦為 Windows 且檔案路徑含磁碟機代號（如 D:\\），請在電腦終端機執行 mgy update 升級閘道並重啟"
+          }
+        }
+      }
+    },
+    "如在环境变量中配置了 ALLOWED_WORKSPACE_ROOTS，请确认目标目录已加入白名单": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If ALLOWED_WORKSPACE_ROOTS is set in your environment, verify the target folder is included in the allowlist."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "環境変数 ALLOWED_WORKSPACE_ROOTS を設定している場合は、対象フォルダが許可リストに含まれているか確認してください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ortam değişkenlerinde ALLOWED_WORKSPACE_ROOTS tanımlıysa hedef klasörün izin listesinde olduğunu doğrulayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如在环境变量中配置了 ALLOWED_WORKSPACE_ROOTS，请确认目标目录已加入白名单"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如在環境變數中設定了 ALLOWED_WORKSPACE_ROOTS，請確認目標目錄已加入白名單"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

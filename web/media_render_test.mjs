@@ -757,3 +757,14 @@ test("renderUserTextWithSlashPills turns bare URLs in user bubbles into clickabl
   const out = ctx.renderUserTextWithSlashPills("请看 https://multigravity.app/guide-mobile.html，谢谢", []);
   assert.match(out, /请看 <a href="https:\/\/multigravity\.app\/guide-mobile\.html" class="user-inline-link" target="_blank" rel="noopener noreferrer">https:\/\/multigravity\.app\/guide-mobile\.html<\/a>，谢谢/);
 });
+
+test("resolveMediaRawUrl strips file:// without leaving a leading slash before Windows drive letters", () => {
+  const winUrl = media.resolveMediaRawUrl("file:///D:/Projects/SillyFaceMirror/Saved/shot.png");
+  assert.equal(new URL(winUrl, "https://example.invalid").searchParams.get("uri"), "D:/Projects/SillyFaceMirror/Saved/shot.png");
+
+  const encodedColonUrl = media.resolveMediaRawUrl("file:///c%3A/Users/Eano/capture.jpg");
+  assert.equal(new URL(encodedColonUrl, "https://example.invalid").searchParams.get("uri"), "c%3A/Users/Eano/capture.jpg");
+
+  const unixUrl = media.resolveMediaRawUrl("file:///Users/alice/shot.png");
+  assert.equal(new URL(unixUrl, "https://example.invalid").searchParams.get("uri"), "/Users/alice/shot.png");
+});

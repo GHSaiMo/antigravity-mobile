@@ -155,6 +155,26 @@ class ErrorDiagnosticsTest {
     }
 
     @Test
+    fun `403 file access restricted does not map to AUTH_EXPIRED even on legacy gateway`() {
+        val legacyResp = fakeResponse(403, "access to file is restricted", null)
+        val formattedLegacy = ErrorDiagnostics.formatHttpResponseError(legacyResp)
+        val guideLegacy = ErrorDiagnostics.diagnose("下载文档失败: $formattedLegacy")
+        assertEquals(ErrorCategory.FILE_ACCESS_RESTRICTED, guideLegacy.category)
+        assertEquals(ErrorSeverity.WARNING, guideLegacy.severity)
+        assertFalse(guideLegacy.showsLinkDiagnostics)
+
+        val structuredResp = fakeResponse(403, "access to file is restricted", "file_access_restricted")
+        val formattedStructured = ErrorDiagnostics.formatHttpResponseError(structuredResp)
+        val guideStructured = ErrorDiagnostics.diagnose(formattedStructured)
+        assertEquals(ErrorCategory.FILE_ACCESS_RESTRICTED, guideStructured.category)
+
+        val report = ErrorDiagnostics.formatReport(guideStructured, emptyList())
+        assertTrue(report.contains("Category: file_access_restricted"))
+        assertTrue(report.contains("do NOT re-pair"))
+        assertFalse(report.contains("mgy pair"))
+    }
+
+    @Test
     fun `non-zh-Hans upstream and network errors preserve diagnosis across languages`() {
         val prevPref = L10n.getLanguagePreference()
         try {

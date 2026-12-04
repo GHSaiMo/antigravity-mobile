@@ -116,3 +116,26 @@ test("formatReport redacts bearer tokens, query secrets, headers, and relay SIDs
   assert.match(report, /pk=\[REDACTED\]/);
   assert.match(report, /mgy pair/);
 });
+
+test("403 file access restricted maps to file_access_restricted instead of auth_expired", () => {
+  const ED = loadErrorDiagnostics();
+  const legacyGuide = ED.diagnose({
+    statusCode: 403,
+    rawMessage: "access to file is restricted",
+  });
+  assert.equal(legacyGuide.category, "file_access_restricted");
+  assert.equal(legacyGuide.severity, "warning");
+  assert.equal(legacyGuide.showsLinkDiagnostics, false);
+
+  const structuredGuide = ED.diagnose({
+    statusCode: 403,
+    mgyError: "file_access_restricted",
+    rawMessage: "HTTP 403",
+  });
+  assert.equal(structuredGuide.category, "file_access_restricted");
+
+  const report = ED.formatReport(legacyGuide, []);
+  assert.match(report, /Category: file_access_restricted/);
+  assert.match(report, /do NOT re-pair/);
+  assert.doesNotMatch(report, /mgy pair/);
+});

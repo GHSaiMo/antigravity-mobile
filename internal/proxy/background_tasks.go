@@ -504,6 +504,7 @@ func (p *Proxy) HandleBackgroundTaskLog(w http.ResponseWriter, r *http.Request) 
 
 	localPath := uriToPath(logURI)
 	if localPath == "" || !IsSafeFilePath(localPath) || (!verifiedByUpstream && !isAllowedBackgroundTaskLogPath(localPath)) {
+		w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 		writeJSONError(w, "forbidden log path", http.StatusForbidden)
 		return
 	}
