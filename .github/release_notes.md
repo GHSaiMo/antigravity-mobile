@@ -1,23 +1,23 @@
 # 🚀 Multigravity v1.3.2
 
 > 🎉 **Multigravity（反重力智能体移动伴侣）全端 `v1.3.2` 正式发布！**  
-> - **iOS**：**[App Store](https://apps.apple.com/app/id6835508934)** `1.3.2 (77)` 正在审核中（过审后自动发布，覆盖海外 174 个国家/地区，内置零配置**离线演示模式**）；现在可前往 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)** 立即体验 `1.3.2 (77)`，或下载下方 `Multigravity-v1.3.2-unsigned.ipa` 自签侧载。  
+> - **iOS**：**[App Store](https://apps.apple.com/app/id6835508934)** `1.3.2 (77)` 现已正式上架（覆盖海外 174 个国家/地区，内置零配置**离线演示模式**）；也可通过 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)** 体验最新测试版，或下载下方 `Multigravity-v1.3.2-unsigned.ipa` 自签侧载。  
 > - **Android**：直接下载下方 `Multigravity-v1.3.2.apk`（`versionCode 64`），或在应用内一键覆盖升级；也欢迎加入 **[Google Play 封闭测试](https://multigravity.app/play-beta?lang=zh)** 体验同步更新的 Play 闭测版 `1.3.2 (64)`。
 >
 > 🎉 **Multigravity（反重力智慧代理行動伴侶）全端 `v1.3.2` 正式發布！**  
-> - **iOS**：**[App Store](https://apps.apple.com/app/id6835508934)** `1.3.2 (77)` 審核中（過審後自動上架），可先透過 **[TestFlight 公開測試](https://testflight.apple.com/join/YM7f4aSK)** 搶先體驗，或下載下方 `Multigravity-v1.3.2-unsigned.ipa`。  
+> - **iOS**：**[App Store](https://apps.apple.com/app/id6835508934)** `1.3.2 (77)` 現已正式上架（涵蓋台灣、香港、美國等 174 個國家／地區，內建免設定**離線展示模式**）；亦可透過 **[TestFlight 公開測試](https://testflight.apple.com/join/YM7f4aSK)** 體驗最新測試版，或下載下方 `Multigravity-v1.3.2-unsigned.ipa`。  
 > - **Android**：下載下方 `Multigravity-v1.3.2.apk`（`versionCode 64`）一鍵覆蓋升級，或加入 **[Google Play 封閉測試](https://multigravity.app/play-beta?lang=zh-hant)**。
 >
 > 🎉 **Multigravity `v1.3.2` is now live across all platforms!**  
-> - **iOS**: `1.3.2 (77)` is currently in **[App Store](https://apps.apple.com/app/id6835508934)** review (auto-releases upon approval across 174 countries & regions, with built-in zero-config **offline Demo Mode**). Install `1.3.2 (77)` immediately via **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.2-unsigned.ipa` attached below.  
+> - **iOS**: `1.3.2 (77)` is now live on the **[App Store](https://apps.apple.com/app/id6835508934)** across 174 countries & regions (with built-in zero-config **offline Demo Mode**); you can also join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** for pre-release builds, or sideload `Multigravity-v1.3.2-unsigned.ipa` attached below.  
 > - **Android**: Download `Multigravity-v1.3.2.apk` (`versionCode 64`) below or upgrade in-app; you can also join the **[Google Play Closed Beta](https://multigravity.app/play-beta?lang=en)** (`1.3.2 (64)`).
 >
 > 🎉 **Multigravity `v1.3.2` 全プラットフォーム正式リリース！**  
-> - **iOS**：**[App Store](https://apps.apple.com/app/id6835508934)** `1.3.2 (77)` 審査中（承認後自動配信）。今すぐ **[TestFlight パブリックベータ](https://testflight.apple.com/join/YM7f4aSK)** または下記の `Multigravity-v1.3.2-unsigned.ipa` でお試しいただけます。👉 **[日本語公式サイト](https://multigravity.app/ja.html)**  
+> - **iOS**：**[App Store](https://apps.apple.com/app/id6835508934)** `1.3.2 (77)` 正式配信開始（日本・米国など 174 の国と地域で無料・オフラインデモ対応）。**[TestFlight パブリックベータ](https://testflight.apple.com/join/YM7f4aSK)** や下記の `Multigravity-v1.3.2-unsigned.ipa` も引き続きご利用いただけます。👉 **[日本語公式サイト](https://multigravity.app/ja.html)**  
 > - **Android**：下記の `Multigravity-v1.3.2.apk`（`versionCode 64`）で直接上書き更新、または **[Google Play クローズドテスト](https://multigravity.app/play-beta?lang=ja)** にご参加ください。
 >
 > 🎉 **Multigravity `v1.3.2` şimdi yerel Türkçe (`tr`) desteğiyle tüm platformlarda yayında!**  
-> - **iOS**: `1.3.2 (77)` **[App Store](https://apps.apple.com/app/id6835508934)** incelemesinde; hemen denemek için **[TestFlight Herkese Açık Beta](https://testflight.apple.com/join/YM7f4aSK)** veya aşağıdaki `Multigravity-v1.3.2-unsigned.ipa` dosyasını kullanın.  
+> - **iOS**: `1.3.2 (77)` şimdi Türkiye dahil 174 ülke ve bölgede **[App Store](https://apps.apple.com/app/id6835508934)** üzerinde yayında (sıfır kurulumlu **Çevrimdışı Demo Modu** dahil); ön sürümler için **[TestFlight Herkese Açık Beta](https://testflight.apple.com/join/YM7f4aSK)** veya aşağıdaki `Multigravity-v1.3.2-unsigned.ipa` dosyasını da kullanabilirsiniz.  
 > - **Android**: Aşağıdaki `Multigravity-v1.3.2.apk` (`versionCode 64`) ile doğrudan güncelleyin veya **[Google Play Kapalı Beta](https://multigravity.app/play-beta?lang=tr)** programına katılın.
 
 ---
@@ -50,7 +50,7 @@
   - **iOS**：彻底修复锁屏灵动岛浅色模式「白底白字」对比度问题与明暗主题粘滞，冷启动自动刷新活跃灵动岛并同步应用内主题；锚定设置页网络状态 `TimelineView` 调度基准时间；恢复 iOS 18 大标题长按切主机（含嵌入式搜索栏适配）；裁剪聊天滚动区防气泡与 Swarm 横幅重叠；新增基于 StoreKit 2 的可选自愿赞赏支持代码（不设任何付费墙，Demo 模式下自动隐藏，待下版联审启用）；
   - **网关与上游协议**：新增 `agy` CLI 脑裂冲突检测与五语 systemd 方案 A/B 部署指南（#57）；Antigravity 2.0 切号自动同步 `<userData>/app_storage.json` 免重走引导弹窗（#53，感谢 @fthinebolu-alt）；Windows 服务改用 Job 外独立自重启助手并加快任务状态检测（#54）；加固 Hub 鉴权/路由与三模式 HTTP 契约测试（#56），修复 Mermaid 10.9.1 自动修复残留异常 SVG、接入 `agy` CLI 误报桌面端更新（#45）以及 Orchestrator 切回普通模型残留 `declarativeMixinConfig` 报错（#46）。
 - 📦 **全端版本号对齐**：
-  - iOS `1.3.2`（Build `77`，App Store 审核中 / TestFlight 已可抢先安装，附 `Multigravity-v1.3.2-unsigned.ipa`）；Android `1.3.2`（`versionCode 64`，GitHub 直装版与 Google Play 封闭测试同步）；桌面/服务端网关 `mgy` `1.3.2`（Homebrew Tap / WinGet 自动同步）；Web / PWA Service Worker `v132`。
+  - iOS `1.3.2`（Build `77`，App Store 正式版已上架，附 `Multigravity-v1.3.2-unsigned.ipa`）；Android `1.3.2`（`versionCode 64`，GitHub 直装版与 Google Play 封闭测试同步）；桌面/服务端网关 `mgy` `1.3.2`（Homebrew Tap / WinGet 自动同步）；Web / PWA Service Worker `v132`。
 
 ---
 
@@ -63,7 +63,7 @@
 - 📝 **跨端漫遊草稿同步、工作台模式與 Swarm AI 翻譯**：跨裝置即時同步未送出草稿與最多 24 個附件；新增工作台模式（手動排序、資料夾整理、Git 分支角標）、Swarm AI 翻譯與「停止前確認」開關。
 - 🛠️ **Windows 磁碟機路徑 403、裸網址自動成鏈與分流 VPN 加固**：徹底修復 Windows `file:///D:/...` 403 與誤報憑證失效，全端支援裸網址自動連結與外鏈路由修正，並強化行動網路分流 VPN／Tailscale 強制區網探活。
 - ⚡ **效能優化、囤積額度票根卡與雙端穩定性治理**：Jetbox 摘要索引與 `summaries_delta` 增量同步、囤積額度票根卡重設計、Android 新增離線展示模式並修復啟動崩潰與記憶體洩漏、iOS 修復鎖屏動態島淺色對比度與 iOS 18 長按切換主機，並修復 `agy` CLI 腦裂偵測（#57）與切號重走引導（#53）。
-- 📦 **全端版本對齊**：iOS `1.3.2`（Build `77`，App Store 審核中／TestFlight 可搶先安裝）/ Android `1.3.2`（`versionCode 64`）/ 閘道 `mgy` `1.3.2` / Web PWA `v132`。
+- 📦 **全端版本對齊**：iOS `1.3.2`（Build `77`，App Store 正式版已上架）/ Android `1.3.2`（`versionCode 64`）/ 閘道 `mgy` `1.3.2` / Web PWA `v132`。
 
 ---
 
@@ -95,7 +95,7 @@
   - **iOS**: eliminated white-on-white Lock Screen Live Activity text in light mode, fixed light/dark theme sticking, refreshed active Live Activities on cold launch, and synced in-app theme mode; anchored the Settings network status `TimelineView` schedule; restored iOS 18 large-title long-press host picker; clipped chat scroll views against the Swarm banner; added dormant StoreKit 2 voluntary Tip Jar code (100% voluntary, zero paywalls, auto-hidden until enabled in a future release);
   - **Gateway & Upstream Fixes**: added `agy` CLI split-brain conflict detection and 5-language systemd Option A/B deployment docs (#57); synced `<userData>/app_storage.json` onboarding keys on Antigravity 2.0 account switch (#53, thanks @fthinebolu-alt); moved Windows service self-restart out-of-job (#54); hardened Hub auth/discovery/routing and added a 3-mode upstream HTTP contract test matrix (#56); fixed leaked Mermaid 10.9.1 error SVGs, `agy` CLI false desktop update prompts (#45), and lingering `declarativeMixinConfig` errors after switching off Orchestrator (#46).
 - 📦 **Version Alignment**:
-  - iOS `1.3.2` (Build `77`, in App Store review / live on TestFlight with `Multigravity-v1.3.2-unsigned.ipa` attached); Android `1.3.2` (`versionCode 64`, synced on GitHub Direct APK and Google Play Closed Beta); gateway `mgy` `1.3.2` (auto-synced to Homebrew Tap & WinGet); Web / PWA Service Worker `v132`.
+  - iOS `1.3.2` (Build `77`, live on App Store with `Multigravity-v1.3.2-unsigned.ipa` attached); Android `1.3.2` (`versionCode 64`, synced on GitHub Direct APK and Google Play Closed Beta); gateway `mgy` `1.3.2` (auto-synced to Homebrew Tap & WinGet); Web / PWA Service Worker `v132`.
 
 ---
 
@@ -108,7 +108,7 @@
 - 📝 **クロスデバイス下書き同期・ワークベンチモード・Swarm AI 翻訳**：Desktop／Web／iOS／Android 間で未送信下書きと最大 24 件の添付ファイルをリアルタイム同期。手動並び替え・フォルダ管理・Git ブランチバッジ（ワークベンチモード）および Swarm AI 翻訳、停止前確認トグルを追加。
 - 🛠️ **Windows ドライブ文字パス 403 修正・URL 自動リンク・スプリット VPN 強化**：`file:///D:/...` の 403 エラーと認証切れ誤判定を解消。チャット内の生 URL を自動リンク化し、スプリット VPN／Tailscale 環境での強制 LAN プローブを強化。
 - ⚡ **高速化・貯蓄クォータチケットカード・安定性向上**：Jetbox 概要インデックス＆`summaries_delta` 差分同期、Android オフラインデモモード追加＆起動時 NPE 修正・WebView リーク解消、iOS ロック画面 Live Activity ライトモード視認性修正、`agy` CLI スプリットブレイン検出（#57）およびアカウント切替時のオンボーディング同期（#53）を収録。
-- 📦 **バージョン統一**：iOS `1.3.2` (Build `77`・App Store 審査中／TestFlight 配信中・未署名 IPA 同梱) / Android `1.3.2` (`versionCode 64`) / ゲートウェイ `mgy` `1.3.2` / Web PWA `v132`。
+- 📦 **バージョン統一**：iOS `1.3.2` (Build `77`・App Store 正式配信中・未署名 IPA 同梱) / Android `1.3.2` (`versionCode 64`) / ゲートウェイ `mgy` `1.3.2` / Web PWA `v132`。
 
 ---
 
@@ -121,4 +121,4 @@
 - 📝 **Cihazlar Arası Taslak Senkronizasyonu, Workbench Modu ve Swarm AI Çevirisi**: Desktop, Web, iOS ve Android arasında 24 eke kadar gerçek zamanlı taslak senkronizasyonu, manuel konuşma sıralama, Git dal rozetleri, Swarm AI çevirisi ve durdurma öncesi onay seçeneği.
 - 🛠️ **Windows Sürücü Yolu 403 Düzeltmesi, Otomatik URL Bağlantıları ve VPN/Tailscale İyileştirmeleri**: Windows `file:///D:/...` 403 ve yanlış oturum süresi doldu uyarıları düzeltildi; ham `http(s)://` bağlantıları otomatik tıklanabilir hale getirildi ve bölünmüş tünelli VPN/Tailscale LAN algılaması güçlendirildi.
 - ⚡ **Performans ve Kararlılık**: Jetbox özet dizini ve `summaries_delta`, yeniden tasarlanan birikmiş kota kartları, Android Çevrimdışı Demo Modu ve başlatma çökmesi/WebView sızıntı düzeltmeleri, iOS açık mod Kilit Ekranı Live Activity kontrast düzeltmesi ve `agy` CLI çakışma tespiti (#57).
-- 📦 **Sürüm Hizalaması**: iOS `1.3.2` (Build `77`, App Store incelemesinde / TestFlight'ta yayında) · Android `1.3.2` (`versionCode 64`) · `mgy` `1.3.2` · Web PWA `v132`.
+- 📦 **Sürüm Hizalaması**: iOS `1.3.2` (Build `77`, App Store'da yayında) · Android `1.3.2` (`versionCode 64`) · `mgy` `1.3.2` · Web PWA `v132`.
