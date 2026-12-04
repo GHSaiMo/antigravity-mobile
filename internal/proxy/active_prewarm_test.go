@@ -11,47 +11,63 @@ import (
 )
 
 func TestSelectTopPrewarmCandidates_PrioritizesActiveAndExcludesArchived(t *testing.T) {
+	now := time.Now().UTC()
 	perID := make(map[string]json.RawMessage)
-	// Add 15 idle recent tasks
-	for i := 0; i < 15; i++ {
-		id := fmt.Sprintf("idle-%02d", i)
-		perID[id] = json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":%d,"lastModifiedTime":"2026-12-05T00:%02d:00Z"}`, i+1, i))
+	// Add 10 read+idle tasks (must NOT consume prewarm slots!)
+	for i := 0; i < 10; i++ {
+		id := fmt.Sprintf("read-idle-%02d", i)
+		mod := now.Add(-time.Duration(i+1) * time.Minute).Format(time.RFC3339)
+		view := now.Format(time.RFC3339)
+		perID[id] = json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":%d,"lastModifiedTime":%q,"annotations":{"lastUserViewTime":%q}}`, i+1, mod, view))
 	}
-	// Add 3 running tasks
+	// Add 2 recent unread idle tasks (ActiveTier 3 -> priority 2)
+	for i := 0; i < 2; i++ {
+		id := fmt.Sprintf("unread-%02d", i)
+		mod := now.Add(-time.Duration(i+1) * time.Minute).Format(time.RFC3339)
+		perID[id] = json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":5,"lastModifiedTime":%q}`, mod))
+	}
+	// Add 3 running tasks (ActiveTier 1 -> priority 4)
 	for i := 0; i < 3; i++ {
 		id := fmt.Sprintf("run-%02d", i)
-		perID[id] = json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":10,"lastModifiedTime":"2026-12-04T23:%02d:00Z"}`, i))
+		mod := now.Add(-time.Duration(i+1) * time.Minute).Format(time.RFC3339)
+		perID[id] = json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":10,"lastModifiedTime":%q}`, mod))
 	}
-	// Add 2 waiting-for-user tasks
+	// Add 2 needsInput tasks (ActiveTier 0 -> priority 5, highest!)
 	for i := 0; i < 2; i++ {
-		id := fmt.Sprintf("wait-%02d", i)
-		perID[id] = json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_WAITING_FOR_USER","stepCount":8,"lastModifiedTime":"2026-12-04T22:%02d:00Z"}`, i))
+		id := fmt.Sprintf("action-%02d", i)
+		mod := now.Add(-time.Duration(i+1) * time.Minute).Format(time.RFC3339)
+		perID[id] = json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","needsInput":true,"stepCount":8,"lastModifiedTime":%q}`, mod))
 	}
-	// Add an archived running task (must be excluded)
-	perID["archived-run"] = json.RawMessage(`{"status":"CASCADE_RUN_STATUS_RUNNING","archived":true,"stepCount":99,"lastModifiedTime":"2026-12-05T00:59:00Z"}`)
+	// Add archived via annotations.archived, archived via top-level, and a subagent (ALL must be excluded!)
+	perID["archived-ann"] = json.RawMessage(`{"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":99,"lastModifiedTime":"2026-12-05T00:59:00Z","annotations":{"archived":true}}`)
+	perID["archived-top"] = json.RawMessage(`{"status":"CASCADE_RUN_STATUS_RUNNING","archived":true,"stepCount":99,"lastModifiedTime":"2026-12-05T00:59:00Z"}`)
+	perID["subagent-run"] = json.RawMessage(`{"status":"CASCADE_RUN_STATUS_RUNNING","parentConversationId":"root-1","stepCount":12,"lastModifiedTime":"2026-12-05T00:59:00Z"}`)
 
 	got := selectTopPrewarmCandidates(perID, ActiveTasksPrewarmTopN)
-	if len(got) != ActiveTasksPrewarmTopN {
-		t.Fatalf("got %d candidates, want %d", len(got), ActiveTasksPrewarmTopN)
+	// Strictly 2 action + 3 running + 2 unread = 7 (read-idle, archived, subagent excluded!)
+	if len(got) != 7 {
+		t.Fatalf("got %d candidates, want 7 (excluding read-idle, archived, subagents): %+v", len(got), got)
 	}
 	for _, c := range got {
-		if c.id == "archived-run" {
-			t.Fatalf("archived cascade must not be selected for prewarm")
+		if c.id == "archived-ann" || c.id == "archived-top" || c.id == "subagent-run" {
+			t.Fatalf("excluded cascade %s must not be selected for prewarm", c.id)
 		}
 	}
-	// First 3 must be priority 3 (running), next 2 must be priority 2 (waiting), remaining 5 priority 1 (newest idle)
-	for i := 0; i < 3; i++ {
-		if got[i].priority != 3 {
-			t.Fatalf("got[%d] (%s) priority = %d, want 3", i, got[i].id, got[i].priority)
+	// First 2 must be priority 5 (ACTION), next 3 priority 4 (RUNNING), last 2 priority 2 (UNREAD)
+	for i := 0; i < 2; i++ {
+		if got[i].priority != 5 {
+			t.Fatalf("got[%d] (%s) priority = %d, want 5", i, got[i].id, got[i].priority)
 		}
 	}
-	for i := 3; i < 5; i++ {
+	for i := 2; i < 5; i++ {
+		if got[i].priority != 4 {
+			t.Fatalf("got[%d] (%s) priority = %d, want 4", i, got[i].id, got[i].priority)
+		}
+	}
+	for i := 5; i < 7; i++ {
 		if got[i].priority != 2 {
 			t.Fatalf("got[%d] (%s) priority = %d, want 2", i, got[i].id, got[i].priority)
 		}
-	}
-	if got[5].id != "idle-14" {
-		t.Fatalf("expected newest idle task idle-14 at index 5, got %s", got[5].id)
 	}
 }
 

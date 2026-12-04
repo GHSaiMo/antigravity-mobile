@@ -1465,7 +1465,9 @@ class ApiClient(
         cascadeId: String,
         limit: Int = 15,
         offset: Int? = null,
-        fromOffset: Int? = null
+        fromOffset: Int? = null,
+        afterOffset: Int? = null,
+        knownEpoch: String? = null
     ): Result<StreamUpdatePayload> = withContext(Dispatchers.IO) {
         if (!CacheManager.isValidCascadeId(cascadeId)) {
             return@withContext Result.failure(IllegalArgumentException("无效的会话 ID".loc))
@@ -1475,6 +1477,10 @@ class ApiClient(
         val urlBuilder = StringBuilder("$baseUrl/gateway/cascade/messages?cascadeId=$encodedCid&limit=$limit")
         offset?.let { urlBuilder.append("&offset=$it") }
         fromOffset?.let { urlBuilder.append("&fromOffset=$it") }
+        afterOffset?.let { urlBuilder.append("&afterOffset=$it") }
+        knownEpoch?.takeIf { it.isNotBlank() }?.let {
+            urlBuilder.append("&knownEpoch=${URLEncoder.encode(it, "UTF-8")}")
+        }
 
         try {
             val urlStr = urlBuilder.toString()
@@ -3856,6 +3862,34 @@ class ApiClient(
             client.newCall(request).await().use { response ->
                 if (response.isSuccessful) Result.success(Unit)
                 else Result.failure(RuntimeException(formatHttpError(response, "归档操作失败".loc)))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setConversationUnread(cascadeId: String, unread: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        val url = "$baseUrl/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations"
+        val payload = buildJsonObject {
+            put("cascadeIds", buildJsonArray { add(JsonPrimitive(cascadeId)) })
+            put("annotations", buildJsonObject {
+                put("markedAsUnread", unread)
+                if (!unread) {
+                    val iso = java.time.Instant.now().toString()
+                    put("lastUserViewTime", iso)
+                }
+            })
+            put("mergeAnnotations", true)
+        }
+        try {
+            val request = buildAuthorizedRequest(url)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .header("Connect-Protocol-Version", "1")
+                .build()
+            client.newCall(request).await().use { response ->
+                if (response.isSuccessful) Result.success(Unit)
+                else Result.failure(RuntimeException(formatHttpError(response, "更新未读状态失败".loc)))
             }
         } catch (e: Exception) {
             Result.failure(e)

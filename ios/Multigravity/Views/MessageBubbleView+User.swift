@@ -11,7 +11,12 @@ extension MessageBubbleView {
         let isVoiceMessage = VoiceTranscriptCleaner.isVoiceMessage(body: parsed.body, files: parsed.files)
         let isScheduledTaskMessage = !isVoiceMessage && (isScheduledTaskPrompt || message.isScheduledTask == true) && !parsed.body.isEmpty
 
-        return VStack(alignment: .trailing, spacing: 4) {
+        return HStack(alignment: .bottom, spacing: 6) {
+            if let status = deliveryStatus, !isShareExport {
+                userDeliveryStatusBadge(status)
+                    .padding(.bottom, 3)
+                    .transition(.opacity)
+            }
             VStack(alignment: .trailing, spacing: 6) {
             if !isVoiceMessage {
                 if userAttachmentItems.count == 1, let singleItem = userAttachmentItems.first {
@@ -118,7 +123,7 @@ extension MessageBubbleView {
                     Button {
                         onAskBtw(message.effectiveStepIndex, parsed.body)
                     } label: {
-                        Label("旁路快问", systemImage: "questionmark.bubble")
+                        Label("旁路提问", systemImage: "questionmark.bubble")
                     }
                 }
             }
@@ -133,13 +138,8 @@ extension MessageBubbleView {
                     }
                 }
             }
-            if let status = deliveryStatus, !isShareExport {
-                userDeliveryStatusBadge(status)
-                    .padding(.trailing, 4)
-                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
-            }
         }
-        .animation(.easeInOut(duration: 0.2), value: deliveryStatus)
+        .animation(.easeOut(duration: 0.18), value: deliveryStatus)
     }
 
     @ViewBuilder
@@ -440,6 +440,17 @@ private struct UserAsyncImageBubbleView: View {
             hasFailed = false
             return
         }
+        if let localMediaURL = CacheManager.shared.cachedMediaFileURL(forKey: fullURL.absoluteString, preferredExtension: "jpg")
+            ?? CacheManager.shared.cachedMediaFileURL(forKey: targetURL.absoluteString, preferredExtension: "jpg"),
+           let localData = try? Data(contentsOf: localMediaURL),
+           let decoded = await MarkdownImageCache.decodeOffMainThread(data: localData) {
+            guard !Task.isCancelled else { return }
+            MarkdownImageCache.shared.insert(decoded, for: targetURL)
+            uiImage = decoded
+            hasLoadedRemote = true
+            hasFailed = false
+            return
+        }
         if let diskDecoded = await MarkdownImageCache.loadFromURLCacheOffMainThread(url: targetURL) {
             guard !Task.isCancelled else { return }
             MarkdownImageCache.shared.insert(diskDecoded, for: targetURL)
@@ -463,6 +474,8 @@ private struct UserAsyncImageBubbleView: View {
             }
             if let decoded = await MarkdownImageCache.decodeOffMainThread(data: data) {
                 guard !Task.isCancelled else { return }
+                let ext = targetURL.pathExtension.isEmpty ? "jpg" : targetURL.pathExtension
+                CacheManager.shared.storeMediaData(data, forKeys: [targetURL.absoluteString, fullURL.absoluteString], preferredExtension: ext)
                 MarkdownImageCache.shared.insert(decoded, for: targetURL)
                 uiImage = decoded
                 hasLoadedRemote = true

@@ -178,7 +178,8 @@ internal fun ChatViewModel.saveSessionToCache() {
         activeModelName = state.activeModelName,
         startedAt = state.startedAt,
         branchOrigin = state.branchOrigin,
-        sideQuestions = state.sideQuestions.takeIf { it.isNotEmpty() }
+        sideQuestions = state.sideQuestions.takeIf { it.isNotEmpty() },
+        historyEpoch = state.historyEpoch
     )
     cm.saveSession(session)
 }
@@ -349,6 +350,7 @@ private fun ChatViewModel.buildStateFromCachedSession(
         isLatestMessageError = cached.status.equals("CASCADE_RUN_STATUS_ERROR", ignoreCase = true) || cached.status.equals("ERROR", ignoreCase = true),
         hasMore = hasMore,
         nextOffset = nextOffset,
+        historyEpoch = cached.historyEpoch,
         turnOutline = cached.turnOutline.orEmpty(),
         stepCount = cached.stepCount,
         totalTools = cached.totalTools,
@@ -721,21 +723,35 @@ internal fun ChatViewModel.initSession(
         } else if (hasPendingSendForLoad) {
             _uiState.value = _uiState.value.copy(isSyncingLive = false, isShowingCachedMessages = false, syncFailureWhileCached = null)
         }
-        apiClient.fetchMessages(cascadeId, limit = 15)
+        val existingMsgs = _uiState.value.messages.filter { !it.id.startsWith("opt_") }
+        val knownEpoch = _uiState.value.historyEpoch?.takeIf { it.isNotBlank() }
+        val deltaAfterOffset: Int? = if (existingMsgs.isNotEmpty() && knownEpoch != null) {
+            maxOf(0, _uiState.value.nextOffset) + existingMsgs.size
+        } else {
+            null
+        }
+        apiClient.fetchMessages(
+            cascadeId = cascadeId,
+            limit = 15,
+            afterOffset = deltaAfterOffset,
+            knownEpoch = knownEpoch
+        )
             .onSuccess { payload ->
                 if (_uiState.value.cascadeId == cascadeId) {
                     val incoming = payload.messages ?: emptyList()
+                    val isIncrementalDelta = payload.incremental && !payload.truncated && deltaAfterOffset != null
                     val currentClientMaxStep = maxStepIndexOf(_uiState.value.messages)
                     val incomingMaxStep = maxStepIndexOf(incoming)
-                    if (_uiState.value.messages.isNotEmpty() && shouldIgnoreStaleStepRegression(incomingMaxStep, currentClientMaxStep)) {
+                    if (!isIncrementalDelta && _uiState.value.messages.isNotEmpty() && shouldIgnoreStaleStepRegression(incomingMaxStep, currentClientMaxStep)) {
                         _uiState.value = _uiState.value.copy(isLoading = false)
                         return@onSuccess
                     }
                     prefs?.updateDesktopActiveModel(payload.desktopActiveModel, payload.desktopActiveModelName)
-                    val mergedMsgs = if (_uiState.value.messages.isNotEmpty()) {
-                        mergeIncomingMessages(incoming)
-                    } else {
-                        sanitizeMessageOrder(incoming)
+                    val mergedMsgs = when {
+                        isIncrementalDelta && incoming.isEmpty() -> _uiState.value.messages
+                        payload.truncated && incoming.isNotEmpty() -> sanitizeMessageOrder(incoming)
+                        _uiState.value.messages.isNotEmpty() -> mergeIncomingMessages(incoming)
+                        else -> sanitizeMessageOrder(incoming)
                     }
 
                     val lastMsg = mergedMsgs.lastOrNull()
@@ -748,7 +764,7 @@ internal fun ChatViewModel.initSession(
                     val wsFromPayload = payload.workspaceUri?.trimEnd('/')?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
 
                     val hasEarliest = mergedMsgs.any { (it.stepIndex ?: extractStepIndex(it.id)) == 0 }
-                    val hasExpandedHistory = mergedMsgs.size > incoming.size && incoming.isNotEmpty()
+                    val hasExpandedHistory = !payload.truncated && mergedMsgs.size > incoming.size && (incoming.isNotEmpty() || isIncrementalDelta)
                     val hasMore = if (hasEarliest) false else if (hasExpandedHistory) _uiState.value.hasMore else payload.hasMore
                     val nextOffset = if (hasEarliest) 0 else if (hasExpandedHistory) _uiState.value.nextOffset else payload.nextOffset
                     val resolvedOutline = if (mergedMsgs.isEmpty()) emptyList() else (payload.turnOutline ?: _uiState.value.turnOutline)
@@ -806,6 +822,7 @@ internal fun ChatViewModel.initSession(
                         isLatestMessageError = isError,
                         hasMore = hasMore,
                         nextOffset = nextOffset,
+                        historyEpoch = payload.historyEpoch?.takeIf { it.isNotBlank() } ?: _uiState.value.historyEpoch,
                         turnOutline = resolvedOutline,
                         stepCount = payload.totalSteps,
                         totalTools = payload.totalTools,

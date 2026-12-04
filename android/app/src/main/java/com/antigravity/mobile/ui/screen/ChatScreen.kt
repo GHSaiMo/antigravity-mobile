@@ -277,24 +277,8 @@ fun ChatScreen(
     val lastMsg = uiState.messages.lastOrNull()
     val hasActiveToolTail = isStreamingOrRunning && lastMsg?.isTools == true
     val shouldShowThinkingBubble = isStreamingOrRunning && !hasActiveToolTail
-    val resolvedPinnedStepPlan = remember(uiState.activePlan, uiState.messages) {
-        uiState.activePlan?.takeIf { it.items.isNotEmpty() } ?: run {
-            val lastUserIdx = uiState.messages.indexOfLast { it.isUser }
-            val tailStart = lastUserIdx + 1
-            if (tailStart >= uiState.messages.size) return@run null
-            var found: com.antigravity.mobile.data.model.StepPlanItem? = null
-            for (i in uiState.messages.lastIndex downTo tailStart) {
-                val p = uiState.messages[i].stepPlan
-                if (p != null && p.items.isNotEmpty()) {
-                    found = p
-                    break
-                }
-            }
-            found
-        }
-    }
-    val activePlanId = remember(uiState.messages, isStreamingOrRunning, resolvedPinnedStepPlan) {
-        if (resolvedPinnedStepPlan != null || !isStreamingOrRunning) return@remember null
+    val activePlanId = remember(uiState.messages, isStreamingOrRunning) {
+        if (!isStreamingOrRunning) return@remember null
         val lastUserIdx = uiState.messages.indexOfLast { it.isUser }
         val tailStart = lastUserIdx + 1
         if (tailStart >= uiState.messages.size) return@remember null
@@ -758,6 +742,7 @@ fun ChatScreen(
 
     fun jumpToTurn(turn: com.antigravity.mobile.data.model.ConversationTurn) {
         activeTurnJumpJob?.cancel()
+        adaptiveScrollJob?.cancel()
         lockedTurnIndex = turn.turnIndex
         hasUserInteracted = true
         hasUserManuallyScrolledThisVisit = true
@@ -765,12 +750,13 @@ fun ChatScreen(
             isProgrammaticScrolling = true
             try {
                 val currentState = viewModel.uiState.value
+                val branchPrefix = if (currentState.branchOrigin != null) 1 else 0
                 val existingIdx = currentState.messages.indexOfFirst { it.id == turn.firstMessageId }
                 if (existingIdx >= 0) {
                     jumpTransitionDimmed = false
                     jumpingToTurnIndex = null
                     val hasHeader = if (currentState.hasMore) 1 else 0
-                    val scrollIdx = existingIdx + hasHeader
+                    val scrollIdx = existingIdx + hasHeader + branchPrefix
                     val distance = kotlin.math.abs(listState.firstVisibleItemIndex - scrollIdx)
                     if (distance > 30) {
                         listState.scrollToItem(scrollIdx)
@@ -789,12 +775,16 @@ fun ChatScreen(
                 if (updatedMsgs.isNotEmpty()) {
                     val targetIdx = updatedMsgs.indexOfFirst { it.id == turn.firstMessageId }
                         .takeIf { it >= 0 }
+                        ?: turn.startStepIndex?.let { s -> updatedMsgs.indexOfFirst { it.stepIndex == s } }?.takeIf { it >= 0 }
                         ?: 0
                     val hasHeader = if (updatedState.hasMore) 1 else 0
-                    val scrollIdx = targetIdx + hasHeader
-                    delay(40L)
-                    listState.scrollToItem(scrollIdx)
-                    delay(60L)
+                    val updatedBranchPrefix = if (updatedState.branchOrigin != null) 1 else 0
+                    val scrollIdx = targetIdx + hasHeader + updatedBranchPrefix
+                    for (delayMs in longArrayOf(40L, 100L, 180L)) {
+                        delay(delayMs)
+                        if (listState.isScrollInProgress) break
+                        listState.scrollToItem(scrollIdx, 0)
+                    }
                     highlightedTurnMessageId = updatedMsgs.getOrNull(targetIdx)?.id ?: turn.firstMessageId
                 }
             } finally {
@@ -2129,7 +2119,7 @@ fun ChatScreen(
                                         text = if (parentTitleText.isNotEmpty()) {
                                             "主对话 · %s".loc(parentTitleText)
                                         } else {
-                                            "旁路快问 · 回主会话".loc
+                                            "旁路提问 · 回主会话".loc
                                         },
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -2388,11 +2378,11 @@ fun ChatScreen(
                             containerColor = colors.surface
                         ) {
                             DropdownMenuItem(
-                                text = { Text("旁路快问".loc) },
+                                text = { Text("旁路提问".loc) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Outlined.LiveHelp,
-                                        contentDescription = "旁路快问".loc,
+                                        contentDescription = "旁路提问".loc,
                                         tint = colors.accentIndigo,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -2959,8 +2949,8 @@ fun ChatScreen(
                                 }
                             }
 
-                            val topFloatingClearance = if (resolvedPinnedStepPlan != null ||
-                                (useFloatingOverviewHub && (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning } || uiState.swarmBrief?.active == true))
+                            val topFloatingClearance = if (
+                                useFloatingOverviewHub && (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning } || uiState.swarmBrief?.active == true)
                             ) 46.dp else 8.dp
                             LazyColumn(
                                 state = listState,
@@ -3241,10 +3231,10 @@ fun ChatScreen(
                     }
                 }
 
-                // Floating sticky top collapse pill when scrolled down inside an expanded tool batch / output
-                val hasTopFloatingChip = resolvedPinnedStepPlan != null ||
-                    (useFloatingOverviewHub && (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning }))
-                if (!isPinnedPlanExpanded && !isOverviewHubExpanded && !isInputExpanded) {
+                // Floating sticky top collapse pill when scrolled down inside an expanded tool batch / step plan
+                val hasTopFloatingChip = useFloatingOverviewHub &&
+                    (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning } || uiState.swarmBrief?.active == true)
+                if (!isOverviewHubExpanded && !isInputExpanded) {
                     com.antigravity.mobile.ui.components.ChatStickyCollapseBar(
                         state = chatStickyCollapseState,
                         modifier = Modifier
@@ -3498,28 +3488,6 @@ fun ChatScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(top = 8.dp, bottom = 8.dp)
-                    )
-                }
-
-                // Top-Leading Pinned Step Plan Overlay (mutually exclusive with Top-Right Overview Hub)
-                val pinnedPlan = resolvedPinnedStepPlan
-                if (pinnedPlan != null && !(showVoiceTroubleshootBubble && !isInVoiceCall) && !isInputExpanded) {
-                    com.antigravity.mobile.ui.components.PinnedStepPlanFloatingOverlay(
-                        plan = pinnedPlan,
-                        isRunning = isStreamingOrRunning,
-                        isExpanded = isPinnedPlanExpanded,
-                        onExpandedChange = { expanded ->
-                            if (expanded) {
-                                dismissKeyboard()
-                                isOverviewHubExpanded = false
-                            }
-                            isPinnedPlanExpanded = expanded
-                        },
-                        isDimmedForOtherOverlay = isOverviewHubExpanded,
-                        maxAvailableHeight = maxHeight,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .zIndex(if (isPinnedPlanExpanded) 30f else 18f)
                     )
                 }
 
@@ -4292,7 +4260,7 @@ fun ChatScreen(
                                             val isActivelyRunning = uiState.isRunning || uiState.isAwaitingResponse || uiState.runningTasks.hasBlockingTasks
                                             if (inputText.isEmpty()) {
                                                 val placeholderText = when {
-                                                    uiState.selectedSlashCommands.any { it.name.equals("btw", ignoreCase = true) } -> "输入旁路快问（不打断主对话）...".loc
+                                                    uiState.selectedSlashCommands.any { it.name.equals("btw", ignoreCase = true) } -> "输入旁路提问（不打断主对话）...".loc
                                                     isActivelyRunning -> "向队列添加指令...".loc
                                                     else -> "发送对 Agent 的指令...".loc
                                                 }

@@ -434,6 +434,10 @@ type CascadeMessagesResponse struct {
 	TotalMessages      int                    `json:"totalMessages"`
 	HasMore            bool                   `json:"hasMore"`
 	NextOffset         int                    `json:"nextOffset"`
+	HistoryEpoch       string                 `json:"historyEpoch,omitempty"`
+	Incremental        bool                   `json:"incremental,omitempty"`
+	DeltaFromOffset    int                    `json:"deltaFromOffset,omitempty"`
+	Truncated          bool                   `json:"truncated,omitempty"`
 	Messages           []CascadeMessageItem   `json:"messages"`
 	TurnOutline        []TurnOutlineItem      `json:"turnOutline,omitempty"`
 	QueuedMessages     []QueuedMessageItem    `json:"queuedMessages"`

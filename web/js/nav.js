@@ -898,8 +898,12 @@ let lastConvActionIds = new Set();
 let lastConvRunningIds = new Set();
 let pendingConvReorderTimer = null;
 
+const UNREAD_COLD_START_WINDOW_MS = 14 * 24 * 3600 * 1000;
+
 function isConversationNeedsAction(item) {
   if (!item) return false;
+  const resolved = String(item.resolvedStatus || "").toUpperCase();
+  if (resolved) return resolved === "ACTION";
   if (item.needsInput) return true;
   const st = String(item.status || "").toUpperCase();
   return st.includes("WAITING");
@@ -907,9 +911,53 @@ function isConversationNeedsAction(item) {
 
 function isConversationRunning(item) {
   if (!item) return false;
-  if (item.hasError || item.status === "CASCADE_RUN_STATUS_ERROR") return false;
   if (isConversationNeedsAction(item)) return false;
-  return item.status === "CASCADE_RUN_STATUS_RUNNING" || Boolean(item.hasRunningSubagents) || Number(item.swarmWorkingCount || 0) > 0;
+  const resolved = String(item.resolvedStatus || "").toUpperCase();
+  if (resolved) return resolved === "RUNNING";
+  if (typeof item.isWorking === "boolean") return item.isWorking;
+  if (item.hasError || item.status === "CASCADE_RUN_STATUS_ERROR") return false;
+  const st = String(item.status || "").toUpperCase();
+  return (
+    st === "CASCADE_RUN_STATUS_RUNNING" ||
+    st === "RUNNING" ||
+    Boolean(item.hasRunningTasks) ||
+    Number(item.runningTaskCount || 0) > 0 ||
+    Number(item.backgroundTaskCount || 0) > 0 ||
+    Boolean(item.notFullyIdle) ||
+    Boolean(item.hasRunningSubagents) ||
+    Number(item.swarmWorkingCount || 0) > 0
+  );
+}
+
+function isConversationError(item) {
+  if (!item) return false;
+  if (isConversationNeedsAction(item) || isConversationRunning(item)) return false;
+  const resolved = String(item.resolvedStatus || "").toUpperCase();
+  if (resolved) return resolved === "ERROR";
+  if (item.errorDismissed) return false;
+  const st = String(item.status || "").toUpperCase();
+  const term = String(item.latestExecutorTerminationReason || "").toUpperCase();
+  return Boolean(item.hasError) || st === "CASCADE_RUN_STATUS_ERROR" || st === "ERROR" || st === "CASCADE_RUN_STATUS_FAILED" || term === "EXECUTOR_TERMINATION_REASON_ERROR";
+}
+
+function isConversationCancelled(item) {
+  if (!item) return false;
+  if (isConversationNeedsAction(item) || isConversationRunning(item) || isConversationError(item)) return false;
+  const resolved = String(item.resolvedStatus || "").toUpperCase();
+  if (resolved) return resolved === "CANCELLED";
+  const st = String(item.status || "").toUpperCase();
+  return st === "CASCADE_RUN_STATUS_CANCELED" || st === "CASCADE_RUN_STATUS_CANCELLED" || st === "CANCELED" || st === "CANCELLED";
+}
+
+function getConversationActiveTier(item) {
+  if (!item || item.isSubagent || (!item.isSideQuestion && item.annotations?.archived)) return -1;
+  if (typeof item.activeTier === "number") return item.activeTier;
+  if (isConversationNeedsAction(item)) return 0;
+  if (isConversationRunning(item)) return 1;
+  if (isConversationError(item)) return 2;
+  if (isConversationUnread(item)) return 3;
+  if (Number(item.queuedCount || 0) > 0) return 4;
+  return -1;
 }
 
 const CONV_SORT_STORAGE_KEY = "mgy_conversation_sort_order";
@@ -1534,21 +1582,24 @@ function scheduleWebActiveTasksPrefetch(trajectories) {
   const candidates = [];
   for (const [cid, summary] of Object.entries(trajectories)) {
     if (!cid || !summary || typeof summary !== "object") continue;
-    if (cid === openCid || summary.isSubagent || summary.annotations?.archived) continue;
-    const st = String(summary.status || "").toUpperCase();
-    const isRunning = st.includes("RUNNING") || Boolean(summary.hasRunningTasks) || Boolean(summary.hasRunningSubagents);
-    const isNeedsAttn = st.includes("WAITING") || st.includes("ERROR") || Boolean(summary.needsInput);
-    const rank = isRunning ? 0 : (isNeedsAttn ? 1 : (summary.unread ? 2 : 3));
+    if (cid === openCid || summary.isSubagent || (!summary.isSideQuestion && summary.annotations?.archived)) continue;
+    const item = { id: cid, ...summary };
+    const tier = getConversationActiveTier(item);
+    if (tier < 0) continue;
+    const isHot = tier === 0 || tier === 1;
     const modMs = Date.parse(summary.lastModifiedTime || "") || 0;
-    const sig = `${st}|${summary.stepCount || 0}|${summary.lastModifiedTime || ""}`;
-    candidates.push({ cid, rank, modMs, isHot: isRunning || isNeedsAttn, sig });
+    const sig = `${summary.resolvedStatus || summary.status || ""}|${summary.stepCount || 0}|${summary.lastModifiedTime || ""}|${isConversationUnread(item) ? 1 : 0}|${summary.queuedCount || 0}`;
+    candidates.push({ cid, rank: tier, modMs, isHot, sig });
   }
   candidates.sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : b.modMs - a.modMs));
   const now = Date.now();
   const toFetch = candidates.slice(0, 10).filter((c) => {
     const prev = webActivePrefetchMeta.get(c.cid);
-    const cooldown = c.isHot ? 8000 : 10000;
-    if (prev && prev.sig === c.sig && now - prev.at < 45000) return false;
+    const cooldown = c.isHot ? 8000 : 15000;
+    if (prev && prev.sig === c.sig) {
+      if (!c.isHot) return false;
+      if (now - prev.at < 45000) return false;
+    }
     return !prev || (now - prev.at) >= cooldown;
   });
   if (toFetch.length === 0) return;
@@ -1832,27 +1883,61 @@ function arrangeConversationBranchTree(items) {
 
 function isConversationUnread(item) {
   if (!item) return false;
-  // 运行中或等待操作时不显示未读蓝点，优先展示状态标签
-  if (item.status === "CASCADE_RUN_STATUS_RUNNING") return false;
-  if (item.needsInput) return false;
+  if (isConversationNeedsAction(item) || isConversationRunning(item) || isConversationError(item)) return false;
   if (!item.isSideQuestion && item.annotations?.archived) return false;
+  if (item.isSubagent) return false;
   if (item.annotations?.markedAsUnread) return true;
 
   const lastMod = item.lastModifiedTime ? new Date(item.lastModifiedTime).getTime() : 0;
-  if (!lastMod) return false;
-
-  const serverView = item.annotations?.lastUserViewTime
-    ? new Date(item.annotations.lastUserViewTime).getTime()
-    : 0;
-
   let localView = 0;
   try {
     const stored = localStorage.getItem(`ag_last_view_${item.id}`);
     if (stored) localView = Number(stored);
   } catch (e) {}
+  if (localView > 0 && lastMod > 0 && localView >= lastMod) return false;
+  if (typeof item.isUnread === "boolean") return item.isUnread;
+  if (!lastMod) return false;
 
+  const serverView = item.annotations?.lastUserViewTime
+    ? new Date(item.annotations.lastUserViewTime).getTime()
+    : 0;
   const effectiveView = Math.max(serverView, localView);
-  return lastMod > effectiveView;
+  if (effectiveView > 0) return lastMod > effectiveView;
+  if ((item.stepCount || 0) <= 0) return false;
+  return (Date.now() - lastMod) <= UNREAD_COLD_START_WINDOW_MS;
+}
+
+async function setConversationUnread(cascadeId, unread) {
+  if (!cascadeId) return;
+  if (!unread) {
+    await markConversationAsRead(cascadeId);
+    renderConversationList(currentTrajectories || {}, { forceReorder: false });
+    return;
+  }
+  try { localStorage.removeItem(`ag_last_view_${cascadeId}`); } catch (_) {}
+  const traj = currentTrajectories && currentTrajectories[cascadeId];
+  if (traj) {
+    if (!traj.annotations) traj.annotations = {};
+    traj.annotations.markedAsUnread = true;
+    traj.isUnread = true;
+  }
+  renderConversationList(currentTrajectories || {}, { forceReorder: false });
+  try {
+    await fetch("/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Connect-Protocol-Version": "1",
+      },
+      body: JSON.stringify({
+        cascadeIds: [cascadeId],
+        annotations: { markedAsUnread: true },
+        mergeAnnotations: true,
+      }),
+    });
+  } catch (e) {
+    console.warn("[Unread] Failed to mark unread:", e);
+  }
 }
 
 const lastReadReportedByCascade = new Map();
@@ -2015,9 +2100,11 @@ function toggleBranchGroup(parentId, hasAction, isSearching) {
 }
 
 function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLastBranchChild = false, hasAttachedBranches = false } = {}) {
-  const hasError = !!item.hasError || item.status === "CASCADE_RUN_STATUS_ERROR";
-  const hasAction = !hasError && !!item.needsInput;
-  const isRunning = !hasError && !hasAction && isConversationRunning(item);
+  const _tr = (s) => (typeof t === "function" ? t(s) : s);
+  const hasAction = isConversationNeedsAction(item);
+  const isRunning = isConversationRunning(item);
+  const hasError = isConversationError(item);
+  const isCancelled = isConversationCancelled(item);
   const hasSwarm = Boolean(item.hasSwarm);
   const isSwarmWorking = hasSwarm && (Number(item.swarmWorkingCount || 0) > 0 || isRunning);
   const swarmBeeHtml =
@@ -2025,35 +2112,42 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
       ? SwarmManager.renderListBeeBadge(isSwarmWorking)
       : "";
   const hasDraftAnywhere = DraftManager.has(item.id);
-  const hasDraft = !hasError && !hasAction && !isRunning && hasDraftAnywhere;
-  const isUnread = !hasError && !isRunning && !hasAction && !hasDraft && isConversationUnread(item);
+  const isUnread = !hasError && !isRunning && !hasAction && !isCancelled && isConversationUnread(item);
   const unreadDotHtml = isUnread
-    ? `<div class="status-unread-dot" title="${escapeHtml(typeof t === "function" ? t("未读新消息") : "未读新消息")}" data-testid="status-unread-dot"><div class="dot-halo"></div><div class="dot-core"></div></div>`
+    ? `<div class="status-unread-dot" title="${escapeHtml(_tr("未读新消息"))}" data-testid="status-unread-dot"><div class="dot-halo"></div><div class="dot-core"></div></div>`
     : "";
   const isIgnored = Boolean(item.attentionDismissed || item.errorDismissed || item.interactionDismissed || item.proceedDismissed);
-  const extraDraftPill = hasDraftAnywhere && !hasDraft
-    ? `<span class="badge badge-draft">DRAFT</span>`
+  const actionKindLabel = item.actionKind === "approval"
+    ? _tr("待审批")
+    : (item.actionKind === "question" ? _tr("待回答") : (item.actionKind === "proceed" ? _tr("待确认计划") : _tr("待确认")));
+  const hasPrimarySlot = hasAction || isRunning || hasError || isCancelled || isUnread;
+  const extraDraftPill = hasDraftAnywhere && hasPrimarySlot
+    ? `<span class="badge badge-draft">${escapeHtml(_tr("草稿"))}</span>`
     : "";
-  const ignoredPill = isIgnored && !hasError && !hasAction
-    ? `<span class="badge" style="background:rgba(148,163,184,0.18);color:var(--ios-secondary-label);font-size:10px;">${escapeHtml(typeof t === "function" ? t("已忽略") : "已忽略")}</span>`
+  const ignoredPill = isIgnored && !hasError && !hasAction && !isRunning
+    ? `<span class="badge" style="background:rgba(148,163,184,0.18);color:var(--ios-secondary-label);font-size:10px;">${escapeHtml(_tr("已忽略"))}</span>`
     : "";
-  const primaryBadgeHtml = hasError
-    ? `<span class="badge badge-error">error</span>`
-    : (hasAction
-      ? `<span class="badge badge-action">ACTION</span>`
-      : (isRunning
-        ? `<span class="badge badge-running">${escapeHtml(typeof t === "function" ? t("运行中") : "运行中")}</span>`
-        : (hasDraft
-          ? `<span class="badge badge-draft">DRAFT</span>`
-          : (ignoredPill || unreadDotHtml))));
+  const primaryBadgeHtml = hasAction
+    ? `<span class="badge badge-action">${escapeHtml(actionKindLabel)}</span>`
+    : (isRunning
+      ? `<span class="badge badge-running">${escapeHtml(_tr(item.hasRunningTasks ? "运行命令" : "运行中"))}</span>`
+      : (hasError
+        ? `<span class="badge badge-error">${escapeHtml(_tr("异常"))}</span>`
+        : (isCancelled
+          ? `<span class="badge" style="background:rgba(148,163,184,0.18);color:var(--ios-secondary-label);font-size:10px;">${escapeHtml(_tr("已中止"))}</span>`
+          : (unreadDotHtml || (hasDraftAnywhere ? `<span class="badge badge-draft">${escapeHtml(_tr("草稿"))}</span>` : ignoredPill)))));
   const ignoreActionBtn = (hasError || hasAction)
-    ? `<button type="button" class="conv-card-ignore-btn" data-conv-ignore="${escapeHtml(item.id || "")}" data-conv-ignore-kind="${hasError ? "error" : "all"}" data-conv-ignore-steps="${item.stepCount || 0}">${escapeHtml(typeof t === "function" ? t("忽略") : "忽略")}</button>`
+    ? `<button type="button" class="conv-card-ignore-btn" data-conv-ignore="${escapeHtml(item.id || "")}" data-conv-ignore-kind="${hasError ? "error" : "all"}" data-conv-ignore-steps="${item.stepCount || 0}">${escapeHtml(_tr("忽略"))}</button>`
     : (isIgnored
-      ? `<button type="button" class="conv-card-ignore-btn" data-conv-restore="${escapeHtml(item.id || "")}">${escapeHtml(typeof t === "function" ? t("恢复") : "恢复")}</button>`
+      ? `<button type="button" class="conv-card-ignore-btn" data-conv-restore="${escapeHtml(item.id || "")}">${escapeHtml(_tr("恢复"))}</button>`
       : "");
   const badgeHtml = (extraDraftPill || ignoreActionBtn)
-    ? `<span class="conv-badge-group">${primaryBadgeHtml}${extraDraftPill}${ignoreActionBtn}</span>`
+    ? `<span class="conv-badge-group">${extraDraftPill}${primaryBadgeHtml}${ignoreActionBtn}</span>`
     : primaryBadgeHtml;
+  const queuedCount = Number(item.queuedCount || 0);
+  const queuedPillHtml = queuedCount > 0
+    ? `<span class="conv-draft-att-pill" title="${escapeHtml(_tr("队列"))}">${escapeHtml(`${_tr("队列")} ${queuedCount}`)}</span>`
+    : "";
   const convDraftObj = hasDraftAnywhere && DraftManager.getDraft ? DraftManager.getDraft(item.id) : null;
   const convDraftAttCount = Array.isArray(convDraftObj?.attachments) ? convDraftObj.attachments.length : 0;
   const convDraftAttBadge = convDraftAttCount > 0
@@ -2101,8 +2195,20 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
         </svg>
       </button>`;
 
+  const canToggleUnread = !isSideQuestion && !isArchived && !hasAction && !isRunning && !hasError;
+  const unreadActionLabel = isUnread ? _tr("标为已读") : _tr("标为未读");
+  const unreadBtnHtml = canToggleUnread
+    ? `<button class="conv-card-unread-btn" type="button" aria-label="${escapeHtml(unreadActionLabel)}" title="${escapeHtml(unreadActionLabel)}" data-id="${idEsc}" data-unread="${isUnread ? "1" : "0"}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
+          <polyline points="22,6 12,13 2,6"></polyline>
+        </svg>
+      </button>`
+    : "";
+
   const actionsHtml = `
     <div class="conv-card-actions">
+      ${unreadBtnHtml}
       ${archiveBtnHtml}
       <button class="conv-card-delete-btn" type="button" aria-label="${typeof t === "function" ? t("删除会话") : "删除会话"}" data-id="${idEsc}">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -2152,7 +2258,7 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
         : `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
           </svg>`}
-      <span class="ws-name"${isChatWs ? "" : ' data-i18n-skip="1"'}>${escapeHtml(wsName)}</span>${scheduledIconHtml}${formatConvPrBadge(item)}${convDraftAttBadge}`;
+      <span class="ws-name"${isChatWs ? "" : ' data-i18n-skip="1"'}>${escapeHtml(wsName)}</span>${scheduledIconHtml}${formatConvPrBadge(item)}${convDraftAttBadge}${queuedPillHtml}`;
   const rightMetaHtml = isSideQuestion ? escapeHtml(timeStr) : `${stepCount} ${stepLabel} • ${timeStr}`;
 
   return `
@@ -2427,25 +2533,26 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
   const archivedCount = serverArchivedCount !== null ? Math.max(0, serverArchivedCount) : localArchivedItems.length;
   const starredCount = activeItems.filter((it) => Boolean(it.annotations?.starred)).length;
   const allRoamingSessionDrafts = window.MgyDraftsSync ? window.MgyDraftsSync.listSessionDrafts() : [];
-  const isItemError = (it) => Boolean(it.hasError || it.status === "CASCADE_RUN_STATUS_ERROR");
-  const isItemIgnored = (it) => Boolean(it.attentionDismissed || it.errorDismissed || it.interactionDismissed || it.proceedDismissed);
-  const isItemPending = (it) => !isItemError(it) && !isConversationRunning(it) && (isConversationNeedsAction(it) || isConversationUnread(it));
-  const isItemOther = (it) => isItemError(it) || DraftManager.has(it.id) || isItemIgnored(it);
+  const isItemError = (it) => isConversationError(it);
+  const isItemPending = (it) => isConversationNeedsAction(it) || (!isConversationRunning(it) && !isItemError(it) && isConversationUnread(it));
   const runningCount = activeItems.filter((it) => isConversationRunning(it)).length;
   const pendingCount = activeItems.filter(isItemPending).length;
-  const otherConvCount = activeItems.filter(isItemOther).length;
-  const totalDraftCount = otherConvCount + allRoamingSessionDrafts.length;
-  const completedCount = activeItems.filter((it) => !isConversationRunning(it) && !isItemPending(it) && !isItemOther(it)).length;
+  const errorCount = activeItems.filter(isItemError).length;
+  const completedCount = activeItems.filter((it) => !isConversationRunning(it) && !isItemPending(it) && !isItemError(it)).length;
+  const totalDraftCount = activeItems.filter((it) => DraftManager.has(it.id)).length + allRoamingSessionDrafts.length;
 
   if (showArchivedOnly && archivedCount === 0) {
     showArchivedOnly = false;
+  }
+  if (activeStatusFilter === "other" || activeStatusFilter === "drafts") {
+    activeStatusFilter = "all";
   }
   if (activeStatusFilter === "starred" && starredCount === 0) {
     activeStatusFilter = "all";
     showStarredOnly = false;
   }
   showStarredOnly = activeStatusFilter === "starred";
-  showDraftsOnly = activeStatusFilter === "other";
+  showDraftsOnly = false;
 
   const sortOrder = getConversationSortOrder();
   const pinnedConvRank = new Map((gatewayOrderState.pinnedConversationOrder || []).map((id, idx) => [id, idx]));
@@ -2461,8 +2568,8 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
         if (activeStatusFilter === "starred") return !it.isSideQuestion && Boolean(it.annotations?.starred);
         if (activeStatusFilter === "running") return isConversationRunning(it);
         if (activeStatusFilter === "pending") return isItemPending(it);
-        if (activeStatusFilter === "completed") return !isConversationRunning(it) && !isItemPending(it) && !isItemOther(it);
-        if (activeStatusFilter === "other") return isItemOther(it);
+        if (activeStatusFilter === "error") return isItemError(it);
+        if (activeStatusFilter === "completed") return !isConversationRunning(it) && !isItemPending(it) && !isItemError(it);
         return true;
       });
   const sortedAll = (usingServerArchivedPages || activeStatusFilter === "all"
@@ -2509,7 +2616,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
       );
   const items = arrangeConversationBranchTree(queryFiltered);
 
-  const visibleRoamingDrafts = (!showArchivedOnly && (activeStatusFilter === "all" || activeStatusFilter === "other"))
+  const visibleRoamingDrafts = (!showArchivedOnly && activeStatusFilter === "all")
     ? allRoamingSessionDrafts.filter((d) => {
         if (!query) return true;
         const hay = [
@@ -2535,12 +2642,11 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
          ${useWorkspaceGrouping && currentVisibleFolderKeys.length > 0 ? `<button type="button" class="conv-ws-fold-btn" data-ws-fold-all="${anyFolderExpanded ? "collapse" : "expand"}">${escapeHtml(_tr(anyFolderExpanded ? "收起全部" : "展开全部"))}</button>` : ""}
        </div>
        <div class="conv-quick-filter-bar">
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "all" ? " active" : ""}" data-conv-filter="all">${escapeHtml(_tr("全部"))}</button>
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "running" ? " active" : ""}" data-conv-filter="running">${escapeHtml(_tr("运行中"))}${runningCount > 0 ? ` (${runningCount})` : ""}</button>
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "pending" ? " active" : ""}" data-conv-filter="pending">${escapeHtml(_tr("待处理"))}${pendingCount > 0 ? ` (${pendingCount})` : ""}</button>
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "completed" ? " active" : ""}" data-conv-filter="completed">${escapeHtml(_tr("完成"))}${completedCount > 0 ? ` (${completedCount})` : ""}</button>
-         <button type="button" class="conv-filter-pill conv-filter-pill-drafts${activeStatusFilter === "other" ? " active" : ""}" data-conv-filter="other">${escapeHtml(_tr("其他"))}${totalDraftCount > 0 ? ` (${totalDraftCount})` : ""}</button>
-         ${starredCount > 0 ? `<button type="button" class="conv-filter-pill${activeStatusFilter === "starred" ? " active" : ""}" data-conv-filter="starred">★ (${starredCount})</button>` : ""}
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "all" ? " active" : ""}" data-conv-filter="all">${escapeHtml(_tr("全部"))} (${activeItems.length})</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "running" ? " active" : ""}" data-conv-filter="running">${runningCount > 0 ? '<span class="conv-filter-dot is-running"></span>' : ""}${escapeHtml(_tr("运行中"))}${runningCount > 0 ? ` (${runningCount})` : ""}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "pending" ? " active" : ""}" data-conv-filter="pending">${pendingCount > 0 ? '<span class="conv-filter-dot is-pending"></span>' : ""}${escapeHtml(_tr("待处理"))}${pendingCount > 0 ? ` (${pendingCount})` : ""}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "error" ? " active" : ""}" data-conv-filter="error">${errorCount > 0 ? '<span class="conv-filter-dot is-error"></span>' : ""}${escapeHtml(_tr("异常"))}${errorCount > 0 ? ` (${errorCount})` : ""}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "completed" ? " active" : ""}" data-conv-filter="completed">${escapeHtml(_tr("已完成"))}${completedCount > 0 ? ` (${completedCount})` : ""}</button>
        </div>`
     : "";
 
@@ -2756,7 +2862,13 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
         ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>`
         : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`;
       const overflowRowHtml = (!collapsed && hiddenCount > 0)
-        ? `<button type="button" class="conv-ws-overflow-btn" data-ws-overflow-toggle="${keyEsc}" style="width:100%;padding:8px 12px;border:none;background:transparent;color:var(--accent,#3b82f6);font-size:12.5px;font-weight:600;cursor:pointer;text-align:center;">▾ ${escapeHtml(_tr("展开全部"))} (+${hiddenCount})</button>`
+        ? `<div class="conv-ws-overflow-stack">
+             <button type="button" class="conv-ws-overflow-btn" data-ws-overflow-toggle="${keyEsc}">
+               <span class="conv-ws-overflow-label">${escapeHtml(_tr(`展开其余 ${hiddenCount} 个会话`))}</span>
+               <span class="conv-ws-overflow-chev" aria-hidden="true">▾</span>
+             </button>
+             ${hiddenCount >= 2 ? `<div class="conv-ws-overflow-peek" aria-hidden="true"></div>` : ""}
+           </div>`
         : "";
       return `
         <section class="conv-ws-folder${collapsed ? " is-collapsed" : ""}" data-ws-folder-key="${keyEsc}" data-ws-folder-name="${escapeHtml(f.name)}" data-ws-overflow-expanded="${isOverflowExpanded ? "1" : "0"}">
@@ -2876,9 +2988,9 @@ function updateWsStickyCollapseBar() {
       if (pillBtn) {
         e.stopPropagation();
         const mode = pillBtn.getAttribute("data-conv-filter") || "all";
-        activeStatusFilter = mode === "drafts" ? "other" : mode;
+        activeStatusFilter = (activeStatusFilter === mode && mode !== "all") ? "all" : mode;
         showStarredOnly = activeStatusFilter === "starred";
-        showDraftsOnly = activeStatusFilter === "other";
+        showDraftsOnly = false;
         showArchivedOnly = false;
         renderConversationList(currentTrajectories || {}, { forceReorder: true });
       }
@@ -2954,7 +3066,7 @@ function initConversationCardDelegation() {
 
   listEl.addEventListener("touchstart", (e) => {
     if (e.touches.length > 1) return;
-    if (e.target.closest(".conv-card-delete-btn") || e.target.closest(".conv-card-archive-btn") || e.target.closest(".roaming-draft-delete-btn") || e.target.closest(".roaming-draft-card")) return;
+    if (e.target.closest(".conv-card-delete-btn") || e.target.closest(".conv-card-archive-btn") || e.target.closest(".conv-card-unread-btn") || e.target.closest(".roaming-draft-delete-btn") || e.target.closest(".roaming-draft-card")) return;
     const card = e.target.closest(".conv-card");
     if (!card) return;
     const wrapper = card.closest(".conv-card-wrapper");
@@ -3177,9 +3289,9 @@ function initConversationCardDelegation() {
     if (filterPillBtn) {
       e.stopPropagation();
       const mode = filterPillBtn.getAttribute("data-conv-filter") || "all";
-      activeStatusFilter = mode === "drafts" ? "other" : mode;
+      activeStatusFilter = (activeStatusFilter === mode && mode !== "all") ? "all" : mode;
       showStarredOnly = activeStatusFilter === "starred";
-      showDraftsOnly = activeStatusFilter === "other";
+      showDraftsOnly = false;
       showArchivedOnly = false;
       renderConversationList(currentTrajectories || {}, { forceReorder: true });
       return;
@@ -3187,14 +3299,7 @@ function initConversationCardDelegation() {
     const openArchBtn = e.target.closest(".conv-open-archived-btn");
     if (openArchBtn) {
       e.stopPropagation();
-      showArchivedOnly = true;
-      showStarredOnly = false;
-      showDraftsOnly = false;
-      if (serverArchivedCount !== null) {
-        loadArchivedConversationsPage(true);
-      } else {
-        renderConversationList(currentTrajectories || {}, { forceReorder: true });
-      }
+      openArchivedConversationsModal();
       return;
     }
     const loadMoreArchBtn = e.target.closest(".conv-load-more-archived-btn");
@@ -3234,6 +3339,15 @@ function initConversationCardDelegation() {
       if (scopeKey && typeof openRoamingDraft === "function") {
         openRoamingDraft(scopeKey);
       }
+      return;
+    }
+    const unreadBtn = e.target.closest(".conv-card-unread-btn");
+    if (unreadBtn) {
+      e.stopPropagation();
+      triggerHaptic("light");
+      const id = unreadBtn.getAttribute("data-id") || unreadBtn.closest(".conv-card-wrapper")?.getAttribute("data-id");
+      const isCurrentlyUnread = unreadBtn.getAttribute("data-unread") === "1";
+      if (id) setConversationUnread(id, !isCurrentlyUnread);
       return;
     }
     const archiveBtn = e.target.closest(".conv-card-archive-btn");
@@ -3594,6 +3708,117 @@ function bindConversationDragAndFolderControls(listEl) {
       pendingListRenderAfterDrag = null;
       renderConversationList(currentTrajectories || {}, { forceReorder: true });
     });
+  });
+}
+
+function openArchivedConversationsModal() {
+  const _tr = (s) => (typeof t === "function" ? t(s) : s);
+  let modal = document.getElementById("mgy-archived-modal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "mgy-archived-modal";
+    modal.className = "mgy-archived-modal hidden";
+    modal.innerHTML = `
+      <div class="mgy-archived-dialog" role="dialog" aria-modal="true">
+        <div class="mgy-archived-header">
+          <h3 class="mgy-archived-title"></h3>
+          <button type="button" class="mgy-archived-close" aria-label="${escapeHtml(_tr("关闭"))}">✕</button>
+        </div>
+        <div class="mgy-archived-search-wrap">
+          <input type="search" class="mgy-archived-search" placeholder="${escapeHtml(_tr("搜索归档会话"))}" />
+        </div>
+        <div class="mgy-archived-list"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    const closeModal = () => modal.classList.add("hidden");
+    modal.querySelector(".mgy-archived-close")?.addEventListener("click", closeModal);
+    modal.addEventListener("click", (ev) => {
+      if (ev.target === modal) closeModal();
+    });
+    modal.querySelector(".mgy-archived-search")?.addEventListener("input", () => {
+      renderArchivedConversationsModalBody();
+    });
+  }
+  const searchInp = modal.querySelector(".mgy-archived-search");
+  if (searchInp) searchInp.value = "";
+  modal.classList.remove("hidden");
+  renderArchivedConversationsModalBody();
+  if (serverArchivedCount !== null) {
+    loadArchivedConversationsPage(true).then(() => renderArchivedConversationsModalBody()).catch(() => {});
+  }
+}
+
+function renderArchivedConversationsModalBody() {
+  const modal = document.getElementById("mgy-archived-modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  const _tr = (s) => (typeof t === "function" ? t(s) : s);
+  const q = String(modal.querySelector(".mgy-archived-search")?.value || "").trim().toLowerCase();
+  const localArchived = Object.entries(currentTrajectories || {})
+    .filter(([, info]) => !isSubagentSummary(info) && !info?.isSideQuestion && Boolean(info?.annotations?.archived))
+    .map(([id, info]) => ({ id, ...info }));
+  const source = (serverArchivedCount !== null && archivedPageState.items.length > 0) ? archivedPageState.items : localArchived;
+  const filtered = q
+    ? source.filter((it) => {
+        const title = formatConversationTitle(it.annotations, it.summary, "").toLowerCase();
+        const ws = String(it.workspaceName || it.workspaceUris?.[0] || "").toLowerCase();
+        return title.includes(q) || ws.includes(q) || String(it.id || "").toLowerCase().includes(q);
+      })
+    : source;
+  const totalCount = Math.max(serverArchivedCount ?? 0, source.length);
+  const titleEl = modal.querySelector(".mgy-archived-title");
+  if (titleEl) titleEl.textContent = `${_tr("已归档会话")} (${totalCount})`;
+  const listEl = modal.querySelector(".mgy-archived-list");
+  if (!listEl) return;
+  if (archivedPageState.loading && source.length === 0) {
+    listEl.innerHTML = `<div class="loading-state" style="padding:28px 12px;"><div class="ios-spinner"></div><p>${escapeHtml(_tr("正在加载归档会话…"))}</p></div>`;
+    return;
+  }
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="empty-state" style="padding:28px 12px;"><p>${escapeHtml(_tr(q ? "未找到匹配的归档会话" : "暂无已归档会话"))}</p></div>`;
+    return;
+  }
+  const rowsHtml = filtered.map((it) => {
+    const idEsc = escapeHtml(it.id || "");
+    const title = formatConversationTitle(it.annotations, it.summary, _tr("未命名会话"));
+    const rawWs = it.workspaceName || it.workspaceUris?.[0]?.split("/").filter(Boolean).pop() || "";
+    const wsLabel = (!rawWs || rawWs === "Chat") ? _tr("对话") : rawWs;
+    const rel = formatRelativeTime(it.lastModifiedTime);
+    return `
+      <div class="mgy-archived-row" data-arch-open="${idEsc}" data-arch-title="${escapeHtml(title)}">
+        <div class="mgy-archived-row-main">
+          <div class="mgy-archived-row-title" data-i18n-skip="1">${escapeHtml(title)}</div>
+          <div class="mgy-archived-row-meta">${escapeHtml(rel ? `${wsLabel} · ${rel}` : wsLabel)}</div>
+        </div>
+        <button type="button" class="mgy-archived-unarchive-btn" data-arch-unarchive="${idEsc}">${escapeHtml(_tr("取消归档"))}</button>
+      </div>
+    `;
+  }).join("");
+  const loadMoreHtml = (serverArchivedCount !== null && archivedPageState.hasMore)
+    ? `<button type="button" class="mgy-archived-more-btn">${escapeHtml(_tr(`加载更多已归档会话 (${archivedPageState.items.length}/${archivedPageState.total})`))}</button>`
+    : "";
+  listEl.innerHTML = rowsHtml + loadMoreHtml;
+  listEl.querySelectorAll("[data-arch-open]").forEach((row) => {
+    row.addEventListener("click", (ev) => {
+      if (ev.target.closest("[data-arch-unarchive]")) return;
+      const cid = row.getAttribute("data-arch-open");
+      const title = row.getAttribute("data-arch-title") || "";
+      modal.classList.add("hidden");
+      if (cid) navigateTo(`#chat/${encodeURIComponent(cid)}`, title);
+    });
+  });
+  listEl.querySelectorAll("[data-arch-unarchive]").forEach((btn) => {
+    btn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const cid = btn.getAttribute("data-arch-unarchive");
+      if (!cid) return;
+      await setConversationArchived(cid, false);
+      archivedPageState.items = archivedPageState.items.filter((x) => x.id !== cid);
+      renderArchivedConversationsModalBody();
+    });
+  });
+  listEl.querySelector(".mgy-archived-more-btn")?.addEventListener("click", () => {
+    loadArchivedConversationsPage(false).then(() => renderArchivedConversationsModalBody()).catch(() => {});
   });
 }
 

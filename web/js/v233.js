@@ -921,7 +921,7 @@
       container.innerHTML = cards
         .map((c) => {
           const idEsc = escapeHtmlLocal(c.cascadeId || "");
-          const titleEsc = escapeHtmlLocal(c.title || c.question || "旁路快问");
+          const titleEsc = escapeHtmlLocal(c.title || c.question || "旁路提问");
           const isRunning = c.status === "running" || c.status === "CASCADE_RUN_STATUS_RUNNING";
           const isError = c.status === "error" || c.status === "CASCADE_RUN_STATUS_ERROR";
           const dotClass = isRunning ? "running" : isError ? "error" : "done";
@@ -934,7 +934,7 @@
           return `
             <button type="button" class="btw-inline-card" data-btw-branch-id="${idEsc}">
               <div class="btw-inline-card-head">
-                <span class="btw-inline-card-tag">${btwIconHtml(11)}<span>${escapeHtmlLocal(typeof t === "function" ? t("旁路快问") : "旁路快问")}</span></span>
+                <span class="btw-inline-card-tag">${btwIconHtml(11)}<span>${escapeHtmlLocal(typeof t === "function" ? t("旁路提问") : "旁路提问")}</span></span>
                 <span class="btw-inline-card-title">${titleEsc}</span>
                 <span class="btw-inline-card-dot ${dotClass}"></span>
                 <span class="btw-inline-card-arrow">›</span>

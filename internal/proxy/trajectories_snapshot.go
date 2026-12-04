@@ -690,20 +690,6 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 	}
 	defaultTrajCache.trajCacheMu.RUnlock()
 
-	parseISO := func(v interface{}) (time.Time, bool) {
-		str, ok := v.(string)
-		if !ok || strings.TrimSpace(str) == "" {
-			return time.Time{}, false
-		}
-		if t, err := time.Parse(time.RFC3339Nano, str); err == nil {
-			return t, true
-		}
-		if t, err := time.Parse(time.RFC3339, str); err == nil {
-			return t, true
-		}
-		return time.Time{}, false
-	}
-
 	out := &GatewaySummary{}
 	for id, s := range env.TrajectorySummaries {
 		if s == nil || IsDeletedCascade(id) || isSubagentTrajectoryMap(s, id) {
@@ -753,11 +739,17 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		if entry, ok := defaultSummaryEnrichment.GetFresh(id, stepCount, modStr, status); ok {
 			proceedDismissed := entry.CanProceed && IsProceedDismissed(entry.CascadeID, entry.StepCount)
 			interactionDismissed := entry.HasPendingInteract && IsInteractionDismissed(entry.CascadeID, entry.StepCount)
+			errorDismissed := entry.HasError && IsErrorDismissed(entry.CascadeID, entry.StepCount)
 			if (entry.HasPendingInteract && !interactionDismissed) || (entry.CanProceed && !proceedDismissed) {
 				needsInput = true
 			}
 			if entry.HasRunningTasks || entry.HasRunningSubagents {
 				isRunning = true
+			}
+			if entry.HasError && !errorDismissed {
+				s["hasError"] = true
+			} else if errorDismissed {
+				s["errorDismissed"] = true
 			}
 		} else if sn, ok := cachedByID[id]; ok && isTrajectorySnapshotFreshForSummary(s, status, sn.fetchedAt, sn.data) {
 			details := p.ParseTrajectoryDetailsCached(sn.data)
@@ -767,29 +759,37 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			if HasActiveNonDaemonTasks(details.RunningTasks) || details.HasRunningSubagents {
 				isRunning = true
 			}
-		}
-
-		if needsInput {
-			out.ActionCount++
-			continue
-		}
-		if isRunning {
-			out.RunningCount++
-			continue
-		}
-
-		unread := false
-		if ann != nil {
-			if mu, ok := ann["markedAsUnread"].(bool); ok && mu {
-				unread = true
-			} else if modT, hasMod := parseISO(s["lastModifiedTime"]); hasMod {
-				if viewT, hasView := parseISO(ann["lastUserViewTime"]); hasView && modT.After(viewT) {
-					unread = true
-				}
+			if details.HasError && !details.ErrorDismissed {
+				s["hasError"] = true
+			} else if details.ErrorDismissed {
+				s["errorDismissed"] = true
 			}
 		}
-		if unread {
-			out.UnreadCount++
+		if needsInput {
+			s["needsInput"] = true
+		}
+		if isRunning && status != "CASCADE_RUN_STATUS_RUNNING" {
+			s["hasRunningTasks"] = true
+		}
+
+		qCount := p.GetSummaryQueuedCount(id)
+		if qCount > 0 {
+			out.QueuedCount += qCount
+		}
+		cs := ComputeCanonicalSummaryState(s, qCount, time.Now())
+		switch cs.ResolvedStatus {
+		case ResolvedStatusAction:
+			out.ActionCount++
+			out.PendingCount++
+		case ResolvedStatusRunning:
+			out.RunningCount++
+		case ResolvedStatusError:
+			out.ErrorCount++
+		default:
+			if cs.IsUnread {
+				out.UnreadCount++
+				out.PendingCount++
+			}
 		}
 	}
 

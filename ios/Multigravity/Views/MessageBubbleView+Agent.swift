@@ -267,7 +267,7 @@ extension MessageBubbleView {
                         Button {
                             onAskBtw(message.effectiveStepIndex, agentPlainText)
                         } label: {
-                            Label("旁路快问", systemImage: "questionmark.bubble")
+                            Label("旁路提问", systemImage: "questionmark.bubble")
                         }
                     }
                 }

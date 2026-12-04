@@ -464,6 +464,30 @@ class PreferencesManager(context: Context) {
     private val _showHomeStatusFilterBarFlow = MutableStateFlow(showHomeStatusFilterBar)
     val showHomeStatusFilterBarFlow: StateFlow<Boolean> = _showHomeStatusFilterBarFlow.asStateFlow()
 
+    /** 本地历史对话与媒体缓存保留天数（默认 2 天，按时间自动滚动清理） */
+    var cacheRetentionDays: Int
+        get() = prefs.getInt(KEY_CACHE_RETENTION_DAYS, 2).coerceIn(1, 30)
+        set(value) {
+            val clamped = value.coerceIn(1, 30)
+            prefs.edit().putInt(KEY_CACHE_RETENTION_DAYS, clamped).apply()
+            _cacheRetentionDaysFlow.value = clamped
+        }
+
+    private val _cacheRetentionDaysFlow = MutableStateFlow(cacheRetentionDays)
+    val cacheRetentionDaysFlow: StateFlow<Int> = _cacheRetentionDaysFlow.asStateFlow()
+
+    /** 本地发送/查看媒体缓存上限 MB（默认 1024 MB = 1 GB） */
+    var mediaCacheMaxMB: Int
+        get() = prefs.getInt(KEY_MEDIA_CACHE_MAX_MB, 1024).coerceIn(100, 4096)
+        set(value) {
+            val clamped = value.coerceIn(100, 4096)
+            prefs.edit().putInt(KEY_MEDIA_CACHE_MAX_MB, clamped).apply()
+            _mediaCacheMaxMBFlow.value = clamped
+        }
+
+    private val _mediaCacheMaxMBFlow = MutableStateFlow(mediaCacheMaxMB)
+    val mediaCacheMaxMBFlow: StateFlow<Int> = _mediaCacheMaxMBFlow.asStateFlow()
+
     /** 首页：会话卡片 Git 分支标签（设备本地，默认开启） */
     var showConversationBranchBadge: Boolean
         get() = prefs.getBoolean(KEY_SHOW_CONVERSATION_BRANCH_BADGE, true)
@@ -1373,6 +1397,10 @@ class PreferencesManager(context: Context) {
         prefs.edit().putLong(scopedKey(KEY_LAST_VIEW_PREFIX + cascadeId), time).apply()
     }
 
+    fun clearLastViewTime(cascadeId: String) {
+        prefs.edit().remove(scopedKey(KEY_LAST_VIEW_PREFIX + cascadeId)).apply()
+    }
+
     // MARK: - Draft Persistence
     fun getDraftText(cascadeId: String): String {
         return prefs.getString(scopedKey(KEY_DRAFT_TEXT_PREFIX + cascadeId), "") ?: ""
@@ -2044,5 +2072,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_GATEWAY_PROFILES_V1 = "antigravity_gateway_profiles_v1"
         private const val KEY_ACTIVE_GATEWAY_PROFILE_ID_V1 = "antigravity_active_gateway_profile_id_v1"
         private const val KEY_IS_DEMO_MODE = "is_demo_mode"
+        private const val KEY_CACHE_RETENTION_DAYS = "cache_retention_days_v1"
+        private const val KEY_MEDIA_CACHE_MAX_MB = "media_cache_max_mb_v1"
     }
 }

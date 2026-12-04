@@ -1559,7 +1559,7 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 		previewETag := buildFileRawETag(att.Path, fi, previewMode)
 		if ifNoneMatchMatches(r.Header.Get("If-None-Match"), previewETag) {
 			w.Header().Set("ETag", previewETag)
-			w.Header().Set("Cache-Control", "private, max-age=3600")
+			w.Header().Set("Cache-Control", "private, max-age=172800, immutable")
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
@@ -1569,7 +1569,7 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q; filename*=UTF-8''%s", previewName, url.PathEscape(previewName)))
 			w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'none'; script-src 'none'; sandbox")
 			w.Header().Set("ETag", previewETag)
-			w.Header().Set("Cache-Control", "private, max-age=3600")
+			w.Header().Set("Cache-Control", "private, max-age=172800, immutable")
 			w.Header().Set("X-Attachment-Id", id)
 			http.ServeContent(w, r, previewName, fi.ModTime(), bytes.NewReader(previewBytes))
 			return
@@ -1586,7 +1586,7 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 	etag := fmt.Sprintf(`"att-%s-%d"`, id, fi.Size())
 	if ifNoneMatchMatches(r.Header.Get("If-None-Match"), etag) {
 		w.Header().Set("ETag", etag)
-		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.Header().Set("Cache-Control", "private, max-age=172800, immutable")
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -1605,7 +1605,7 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", disposition, att.Name, url.PathEscape(att.Name)))
 	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.Header().Set("Cache-Control", "private, max-age=172800, immutable")
 	w.Header().Set("X-Attachment-Id", id)
 	http.ServeContent(w, r, att.Name, fi.ModTime(), f)
 }

@@ -964,7 +964,7 @@ private struct ChatInputTextAndSendRow: View {
 
     private var placeholderText: String {
         if viewModel.selectedSlashCommands.contains(where: { $0.name.lowercased() == "btw" }) {
-            return String(localized: "输入旁路快问（不打断主对话）...")
+            return String(localized: "输入旁路提问（不打断主对话）...")
         }
         if viewModel.isActivelyRunning {
             return String(localized: "向队列添加指令...")
@@ -1229,7 +1229,7 @@ private struct ChatExpandedComposerOverlay: View {
 
     private var expandedPlaceholderText: String {
         if viewModel.selectedSlashCommands.contains(where: { $0.name.lowercased() == "btw" }) {
-            return String(localized: "输入旁路快问（不打断主对话）...")
+            return String(localized: "输入旁路提问（不打断主对话）...")
         }
         if viewModel.isActivelyRunning {
             return String(localized: "向队列添加指令...")

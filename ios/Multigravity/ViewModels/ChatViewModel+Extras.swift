@@ -193,7 +193,7 @@ extension ChatViewModel {
         guard let url = settings.serverURL else { return }
         guard !isLocalDraftSession else {
             errorMessage = initialTab == .files
-                ? String(localized: "新会话还没有关联工作区文件")
+                ? String(localized: "新会话还没有关联文件")
                 : String(localized: "新会话还没有任何改动")
             return
         }

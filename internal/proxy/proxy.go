@@ -32,6 +32,9 @@ type GatewaySummary struct {
 	RunningCount int `json:"running_count"`
 	ActionCount  int `json:"action_count"`
 	UnreadCount  int `json:"unread_count"`
+	PendingCount int `json:"pending_count"`
+	ErrorCount   int `json:"error_count"`
+	QueuedCount  int `json:"queued_count"`
 	TotalActive  int `json:"total_active"`
 }
 

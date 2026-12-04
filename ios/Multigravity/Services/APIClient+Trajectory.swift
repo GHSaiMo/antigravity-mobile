@@ -101,6 +101,10 @@ extension APIClient {
             duration: decoded.duration,
             hasMore: decoded.hasMore,
             nextOffset: decoded.nextOffset,
+            historyEpoch: decoded.historyEpoch,
+            incremental: decoded.incremental ?? false,
+            deltaFromOffset: decoded.deltaFromOffset ?? 0,
+            truncated: decoded.truncated ?? false,
             turnOutline: decoded.turnOutline,
             cascadeConfigRaw: decoded.cascadeConfigRaw,
             title: decoded.title,
@@ -135,12 +139,14 @@ extension APIClient {
         )
     }
 
-    // Fast lightweight paginated messages endpoint served by Go gateway
+    // Fast lightweight paginated / incremental messages endpoint served by Go gateway
     public func fetchMessages(
         cascadeId: String,
         limit: Int = 10,
         offset: Int? = nil,
         fromOffset: Int? = nil,
+        afterOffset: Int? = nil,
+        knownEpoch: String? = nil,
         baseURL: URL
     ) async throws -> FetchMessagesResult {
         var comps = URLComponents(url: baseURL.appendingPathComponent("gateway/cascade/messages"), resolvingAgainstBaseURL: true)
@@ -153,6 +159,12 @@ extension APIClient {
         }
         if let fo = fromOffset {
             queryItems.append(URLQueryItem(name: "fromOffset", value: "\(fo)"))
+        }
+        if let ao = afterOffset {
+            queryItems.append(URLQueryItem(name: "afterOffset", value: "\(ao)"))
+        }
+        if let ke = knownEpoch, !ke.isEmpty {
+            queryItems.append(URLQueryItem(name: "knownEpoch", value: ke))
         }
         comps?.queryItems = queryItems
         
@@ -214,6 +226,10 @@ extension APIClient {
             duration: dur,
             hasMore: false,
             nextOffset: 0,
+            historyEpoch: nil,
+            incremental: false,
+            deltaFromOffset: 0,
+            truncated: false,
             turnOutline: nil,
             cascadeConfigRaw: nil,
             title: title,

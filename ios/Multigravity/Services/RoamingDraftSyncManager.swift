@@ -884,6 +884,14 @@ public final class RoamingDraftSyncManager: ObservableObject {
                     displayName: displayName,
                     baseURL: baseURL
                 )
+                let resolvedRawURL = APIClient.shared.resolveMediaURL(uploaded.path, baseURL: baseURL)
+                let attURL = baseURL.appendingPathComponent("api/v1/attachments/\(uploaded.id.lowercased())").absoluteString
+                let imgExt = (displayName as NSString).pathExtension
+                CacheManager.shared.storeMediaData(
+                    imageData,
+                    forKeys: [uploaded.id.lowercased(), uploaded.path, resolvedRawURL, attURL],
+                    preferredExtension: imgExt.isEmpty ? "jpg" : imgExt
+                )
                 return RoamingDraftAttachment(
                     attachmentId: uploaded.id.lowercased(),
                     kind: "image",

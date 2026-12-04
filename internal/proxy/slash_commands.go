@@ -278,7 +278,7 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 					"Paralel aşamalı görevler için Python çoklu ajan iş akışını orkestre et",
 				)
 			case "btw":
-				out[i].Title = i18n.T5For(l, "旁路快问", "旁路快問", "Side Question", "サイド質問", "Yan Soru")
+				out[i].Title = i18n.T5For(l, "旁路提问", "旁路提問", "Side Question", "サイド質問", "Yan Soru")
 				out[i].Description = i18n.T5For(l,
 					"基于当前上下文分支快问，不打断主对话",
 					"基於目前上下文分支快問，不中斷主對話",

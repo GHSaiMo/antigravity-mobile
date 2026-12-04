@@ -1105,11 +1105,11 @@ public final class GatewayProfileStore {
         for (_, s) in summaries {
             if s.isSubagent || s.annotations?.archived == true { continue }
             total += 1
-            if s.needsInput == true {
+            if s.resolvedStatus?.uppercased() == "ACTION" || s.needsInput == true {
                 action += 1
-            } else if s.status == "CASCADE_RUN_STATUS_RUNNING" || s.hasRunningSubagents == true || (s.swarmWorkingCount ?? 0) > 0 {
+            } else if s.resolvedStatus?.uppercased() == "RUNNING" || s.isWorking == true || s.status == "CASCADE_RUN_STATUS_RUNNING" || s.hasRunningTasks == true || s.hasRunningSubagents == true || (s.swarmWorkingCount ?? 0) > 0 {
                 running += 1
-            } else if s.annotations?.markedAsUnread == true {
+            } else if s.isUnread == true || s.annotations?.markedAsUnread == true {
                 unread += 1
             }
         }

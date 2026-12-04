@@ -51,64 +51,40 @@ func newActivePrewarmCoordinator() *activePrewarmCoordinator {
 	}
 }
 
-type prewarmSummaryLite struct {
-	Status              string `json:"status"`
-	StepCount           int    `json:"stepCount"`
-	LastModifiedTime    string `json:"lastModifiedTime"`
-	Archived            bool   `json:"archived"`
-	HasRunningTasks     bool   `json:"hasRunningTasks"`
-	HasRunningSubagents bool   `json:"hasRunningSubagents"`
-	HasError            bool   `json:"hasError"`
-	CanProceed          bool   `json:"canProceed"`
-	NeedsAction         bool   `json:"needsAction"`
-	WaitingForUser      bool   `json:"waitingForUser"`
-	AttentionDismissed  bool   `json:"attentionDismissed"`
-	SwarmWorkingCount   int    `json:"swarmWorkingCount"`
-}
-
 func classifyPrewarmCandidate(id string, raw json.RawMessage) (prewarmCandidate, bool) {
 	if strings.TrimSpace(id) == "" || IsDeletedCascade(id) {
 		return prewarmCandidate{}, false
 	}
-	var s prewarmSummaryLite
-	if err := json.Unmarshal(raw, &s); err != nil {
+	var s map[string]interface{}
+	if err := json.Unmarshal(raw, &s); err != nil || s == nil {
 		return prewarmCandidate{}, false
 	}
-	if s.Archived {
+	cs := ComputeCanonicalSummaryState(s, summaryInt(s, "queuedCount"), time.Now())
+	if cs.IsArchived || cs.IsSubagent || cs.ActiveTier < 0 {
 		return prewarmCandidate{}, false
 	}
-	st := strings.ToUpper(strings.TrimSpace(s.Status))
-	isRunning := st == "CASCADE_RUN_STATUS_RUNNING" || st == "RUNNING" || s.HasRunningTasks || s.HasRunningSubagents || s.SwarmWorkingCount > 0
-	needsAttention := !s.AttentionDismissed && (st == "CASCADE_RUN_STATUS_WAITING_FOR_USER" || s.WaitingForUser || s.NeedsAction || s.CanProceed || s.HasError)
-
-	priority := 0
-	switch {
-	case isRunning:
-		priority = 3
-	case needsAttention:
-		priority = 2
-	default:
-		// Only warm recently modified non-archived idle tasks as lowest-priority fill up to Top 10.
-		if s.LastModifiedTime == "" {
-			return prewarmCandidate{}, false
-		}
+	// Map canonical activeTier (0=ACTION, 1=RUNNING, 2=ERROR, 3=UNREAD, 4=QUEUED) to descending priority (5..1).
+	priority := 5 - cs.ActiveTier
+	if priority < 1 {
 		priority = 1
 	}
 
-	sig := st + "|" + s.LastModifiedTime + "|" + itoaFast(s.StepCount)
-	if s.HasRunningTasks {
-		sig += "|rt"
+	lastMod, _ := s["lastModifiedTime"].(string)
+	stepCount := summaryStepCount(s["stepCount"])
+	sig := cs.ResolvedStatus + "|" + lastMod + "|" + itoaFast(stepCount) + "|t" + itoaFast(cs.ActiveTier)
+	if cs.IsWorking {
+		sig += "|w"
 	}
-	if s.HasRunningSubagents {
-		sig += "|sa"
+	if cs.IsUnread {
+		sig += "|u"
 	}
-	if needsAttention {
-		sig += "|att"
+	if cs.QueuedCount > 0 {
+		sig += "|q" + itoaFast(cs.QueuedCount)
 	}
 	return prewarmCandidate{
 		id:               id,
 		priority:         priority,
-		lastModifiedTime: s.LastModifiedTime,
+		lastModifiedTime: lastMod,
 		sig:              sig,
 	}, true
 }

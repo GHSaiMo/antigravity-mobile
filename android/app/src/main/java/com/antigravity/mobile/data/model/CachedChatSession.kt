@@ -26,5 +26,6 @@ data class CachedChatSession(
     val startedAt: String? = null,
     val branchOrigin: SideQuestionOrigin? = null,
     val sideQuestions: List<SideQuestionCardItem>? = null,
+    val historyEpoch: String? = null,
     val savedAtEpochMs: Long = System.currentTimeMillis()
 )

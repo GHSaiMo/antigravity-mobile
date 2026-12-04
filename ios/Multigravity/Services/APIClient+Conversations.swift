@@ -274,6 +274,34 @@ extension APIClient {
         struct EmptyResp: Decodable {}
         _ = try? await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResp
     }
+
+    /// Manually mark a conversation as unread (or read) and sync to upstream annotations.
+    public func setConversationUnread(cascadeId: String, unread: Bool, baseURL: URL) async throws {
+        guard !cascadeId.isEmpty else { return }
+        if unread {
+            CacheManager.shared.markConversationAsUnread(cascadeId: cascadeId)
+            struct AnnotationsPayload: Encodable {
+                let markedAsUnread: Bool
+            }
+            struct UpdateReq: Encodable {
+                let cascadeIds: [String]
+                let annotations: AnnotationsPayload
+                let mergeAnnotations: Bool
+            }
+            struct EmptyResp: Decodable {}
+            _ = try await rpc(
+                method: "UpdateConversationAnnotations",
+                body: UpdateReq(
+                    cascadeIds: [cascadeId],
+                    annotations: AnnotationsPayload(markedAsUnread: true),
+                    mergeAnnotations: true
+                ),
+                baseURL: baseURL
+            ) as EmptyResp
+        } else {
+            await markConversationAsRead(cascadeId: cascadeId, baseURL: baseURL)
+        }
+    }
     
     // Delete conversation from upstream language_server
     public func deleteConversation(cascadeId: String, baseURL: URL) async throws {

@@ -85,8 +85,8 @@ public final class ConversationListViewModel {
         case all
         case running
         case needsAction
+        case error
         case completed
-        case draft
 
         public var title: String {
             switch self {
@@ -96,25 +96,27 @@ public final class ConversationListViewModel {
                 return String(localized: "运行中")
             case .needsAction:
                 return String(localized: "待处理")
+            case .error:
+                return String(localized: "异常")
             case .completed:
-                return String(localized: "完成")
-            case .draft:
-                return String(localized: "其他")
+                return String(localized: "已完成")
             }
         }
 
+        /// Strictly mutually exclusive primary triage buckets:
+        /// running + needsAction (action + unread) + error + completed === all.
         public func matches(_ item: ConversationItem, hasLocalDraft: Bool) -> Bool {
             switch self {
             case .all:
                 return true
             case .running:
-                return item.isWorking
+                return !item.status.needsAction && item.isWorking
             case .needsAction:
-                return !item.isWorking && !item.status.isError && (item.status.needsAction || item.isUnread)
-            case .draft:
-                return item.status.isError || item.isDraft || hasLocalDraft || item.attentionDismissed
+                return item.status.needsAction || (!item.isWorking && !item.status.isError && item.isUnread)
+            case .error:
+                return !item.status.needsAction && !item.isWorking && item.status.isError
             case .completed:
-                return !item.isDraft && !hasLocalDraft && !item.isWorking && !item.status.needsAction && !item.isUnread && !item.status.isError && !item.attentionDismissed
+                return !item.status.needsAction && !item.isWorking && !item.status.isError && !item.isUnread
             }
         }
     }
@@ -1686,16 +1688,16 @@ public final class ConversationListViewModel {
         public var all: Int = 0
         public var running: Int = 0
         public var needsAction: Int = 0
+        public var error: Int = 0
         public var completed: Int = 0
-        public var draft: Int = 0
 
         public func count(for filter: StatusQuickFilter) -> Int {
             switch filter {
             case .all: return all
             case .running: return running
             case .needsAction: return needsAction
+            case .error: return error
             case .completed: return completed
-            case .draft: return draft
             }
         }
     }
@@ -1705,25 +1707,37 @@ public final class ConversationListViewModel {
         var counts = StatusFilterCounts()
         counts.all = base.count
         for item in base {
-            let hasLocalDraft: Bool
-            if let activeDraftIDs {
-                hasLocalDraft = item.isDraft || activeDraftIDs.contains(item.id)
-            } else {
-                hasLocalDraft = item.isDraft || cacheManager.hasDraft(for: item.id)
-            }
-            if item.isWorking {
-                counts.running += 1
-            } else if !item.status.isError && (item.status.needsAction || item.isUnread) {
+            if item.status.needsAction {
                 counts.needsAction += 1
-            }
-            if item.status.isError || hasLocalDraft || item.attentionDismissed {
-                counts.draft += 1
-            }
-            if !hasLocalDraft && !item.isWorking && !item.status.needsAction && !item.isUnread && !item.status.isError && !item.attentionDismissed {
+            } else if item.isWorking {
+                counts.running += 1
+            } else if item.status.isError {
+                counts.error += 1
+            } else if item.isUnread {
+                counts.needsAction += 1
+            } else {
                 counts.completed += 1
             }
         }
         return counts
+    }
+
+    @MainActor
+    public func setConversationUnread(for item: ConversationItem, unread: Bool) async {
+        guard !item.isDraft, !item.isArchived, let url = settings.serverURL else { return }
+        if let idx = conversations.firstIndex(where: { $0.id == item.id }) {
+            conversations[idx] = conversations[idx].withUnread(unread)
+        }
+        if unread {
+            cacheManager.markConversationAsUnread(cascadeId: item.id)
+        } else {
+            cacheManager.markConversationAsRead(cascadeId: item.id)
+        }
+        do {
+            try await apiClient.setConversationUnread(cascadeId: item.id, unread: unread, baseURL: url)
+        } catch {
+            // Best-effort refresh on next poll
+        }
     }
 
     public var filteredConversations: [ConversationItem] {
@@ -2047,14 +2061,14 @@ public final class ConversationListViewModel {
         let openKeys = ChatSessionStore.shared.activeMountedSessionKeys
         let now = Date()
 
-        // Filter to active non-archived, non-draft, non-subagent tasks (skip read+idle)
+        // Filter to active non-archived, non-draft, non-subagent tasks using canonical activeTier/isWorking
         let ranked = items
             .filter { item in
                 !item.isArchived
                     && !item.isDraft
                     && !item.isSubagent
                     && !openKeys.contains(item.id)
-                    && (item.isUnread || item.status.isRunning || item.status.needsAction || item.status.isError)
+                    && (item.activeTier >= 0 || item.isUnread || item.isWorking || item.status.needsAction || item.status.isError || item.queuedCount > 0)
             }
             .sorted { (a: ConversationItem, b: ConversationItem) -> Bool in
                 let pa = Self.prefetchPriority(for: a)
@@ -2067,20 +2081,20 @@ public final class ConversationListViewModel {
         var candidates: [(item: ConversationItem, sig: String)] = []
         for item in ranked {
             let modStamp = Int((item.lastModified ?? .distantPast).timeIntervalSince1970)
-            let sig = "\(item.status.rawValue)|\(item.stepCount)|\(modStamp)|\(item.isUnread ? 1 : 0)"
+            let sig = "\(item.status.rawValue)|\(item.stepCount)|\(modStamp)|\(item.isUnread ? 1 : 0)|\(item.isWorking ? 1 : 0)|\(item.queuedCount)"
             if activePrefetchLastSig[item.id] == sig {
                 continue
             }
-            let cooldown = item.status.isRunning ? Self.activePrefetchCooldownRunning : Self.activePrefetchCooldownIdle
+            let cooldown = item.isWorking ? Self.activePrefetchCooldownRunning : Self.activePrefetchCooldownIdle
             if let prev = activePrefetchLastAt[item.id], now.timeIntervalSince(prev) < cooldown {
                 continue
             }
             if let cached = cacheManager.loadMemoryCachedSession(for: item.id),
-               !item.status.isRunning,
+               !item.isWorking,
                cached.stepCount >= item.stepCount,
                cached.stepCount > 0,
                !cached.messages.isEmpty,
-               (cached.status == "CASCADE_RUN_STATUS_RUNNING") == item.status.isRunning {
+               (cached.status == "CASCADE_RUN_STATUS_RUNNING") == item.isWorking {
                 activePrefetchLastSig[item.id] = sig
                 continue
             }
@@ -2154,10 +2168,14 @@ public final class ConversationListViewModel {
     }
 
     private static func prefetchPriority(for item: ConversationItem) -> Int {
-        if item.status.needsAction { return 4 }
-        if item.isUnread { return 3 }
-        if item.status.isRunning { return 2 }
-        if item.status.isError { return 1 }
+        if item.activeTier >= 0 {
+            return max(1, 5 - item.activeTier)
+        }
+        if item.status.needsAction { return 5 }
+        if item.isWorking { return 4 }
+        if item.status.isError { return 3 }
+        if item.isUnread { return 2 }
+        if item.queuedCount > 0 { return 1 }
         return 0
     }
 

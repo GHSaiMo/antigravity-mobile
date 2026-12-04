@@ -113,8 +113,70 @@ const PersistentStepsCache = {
   pending: new Map(),
   flushTimer: null,
   WRITE_INTERVAL_MS: 1500,
-  MAX_SESSIONS: 50,
+  MAX_SESSIONS: 200,
   LRU_KEY: "agy_steps_cache_lru",
+  RETENTION_DAYS_KEY: "mgy_cache_retention_days",
+  MEDIA_MAX_MB_KEY: "mgy_media_cache_max_mb",
+  getRetentionDays() {
+    try {
+      const v = Number(localStorage.getItem(this.RETENTION_DAYS_KEY) || "2");
+      return Number.isFinite(v) && v >= 1 && v <= 30 ? Math.round(v) : 2;
+    } catch (_) { return 2; }
+  },
+  setRetentionDays(days) {
+    const clamped = Math.max(1, Math.min(30, Math.round(Number(days) || 2)));
+    try { localStorage.setItem(this.RETENTION_DAYS_KEY, String(clamped)); } catch (_) {}
+    this.pruneExpired().catch(() => {});
+    return clamped;
+  },
+  getMediaMaxMB() {
+    try {
+      const v = Number(localStorage.getItem(this.MEDIA_MAX_MB_KEY) || "1024");
+      return Number.isFinite(v) && v >= 100 && v <= 4096 ? Math.round(v) : 1024;
+    } catch (_) { return 1024; }
+  },
+  setMediaMaxMB(mb) {
+    const clamped = Math.max(100, Math.min(4096, Math.round(Number(mb) || 1024)));
+    try { localStorage.setItem(this.MEDIA_MAX_MB_KEY, String(clamped)); } catch (_) {}
+    this.pruneExpired().catch(() => {});
+    return clamped;
+  },
+  async pruneExpired() {
+    const cutoffMs = Date.now() - this.getRetentionDays() * 86400 * 1000;
+    const db = await this.getDB();
+    if (db) {
+      await new Promise((resolve) => {
+        try {
+          const tx = db.transaction("session_steps", "readwrite");
+          const store = tx.objectStore("session_steps");
+          const req = store.openCursor();
+          req.onsuccess = (ev) => {
+            const cursor = ev.target.result;
+            if (!cursor) { resolve(); return; }
+            const val = cursor.value;
+            if (val && typeof val.updatedAt === "number" && val.updatedAt > 0 && val.updatedAt < cutoffMs) {
+              cursor.delete();
+            }
+            cursor.continue();
+          };
+          req.onerror = () => resolve();
+        } catch (_) { resolve(); }
+      });
+    }
+    if (typeof caches !== "undefined") {
+      try {
+        const cache = await caches.open("mgy-media-cache-v1");
+        const reqs = await cache.keys();
+        for (const req of reqs) {
+          const res = await cache.match(req);
+          const cachedAt = Number(res?.headers?.get("x-mgy-cached-at") || "0");
+          if (cachedAt > 0 && cachedAt < cutoffMs) {
+            await cache.delete(req);
+          }
+        }
+      } catch (_) {}
+    }
+  },
 
   schedule(cascadeId, data) {
     if (!cascadeId || !data) return;
@@ -239,6 +301,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") PersistentStepsCache.flush();
 });
 window.addEventListener("pagehide", () => PersistentStepsCache.flush());
+setTimeout(() => { PersistentStepsCache.pruneExpired().catch(() => {}); }, 2500);
 
 async function purgeAuthSessionData(clearDrafts = false) {
   if (pollTimer) {

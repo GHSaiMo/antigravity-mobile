@@ -139,7 +139,8 @@ public struct MessageBubbleView: View {
                 if let plan = message.stepPlan {
                     StepPlanCardView(
                         plan: plan,
-                        isActivePlan: isActivePlan
+                        isActivePlan: isActivePlan,
+                        scrollAnchorID: message.id
                     )
                 }
             case .answeredQuestion:

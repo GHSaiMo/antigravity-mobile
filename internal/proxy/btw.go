@@ -1385,11 +1385,11 @@ func formatSideQuestionCards(parentID string, entries []BtwSideQuestionEntry, al
 
 func isDefaultSideQuestionTitle(title string) bool {
 	t := strings.TrimSpace(title)
-	return t == "" || t == "旁路快问" || t == "旁路快問" || t == "サイド質問" || t == "Yan soru" || t == "Yan Soru" || strings.EqualFold(t, "Side question")
+	return t == "" || t == "旁路提问" || t == "旁路提問" || t == "旁路快问" || t == "旁路快問" || t == "サイド質問" || t == "Yan soru" || t == "Yan Soru" || strings.EqualFold(t, "Side question")
 }
 
 func defaultSideQuestionTitleForLang(lang string) string {
-	return i18n.T5For(i18n.ResolveLang(lang), "旁路快问", "旁路快問", "Side question", "サイド質問", "Yan soru")
+	return i18n.T5For(i18n.ResolveLang(lang), "旁路提问", "旁路提問", "Side question", "サイド質問", "Yan soru")
 }
 func resolveSideQuestionAnchorMessageID(allMessages []CascadeMessageItem, forkStepIndex int) string {
 	if len(allMessages) == 0 {

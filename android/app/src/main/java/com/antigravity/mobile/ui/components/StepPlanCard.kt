@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,6 +67,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -302,6 +306,8 @@ fun StepPlanCard(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     var isManuallyExpanded by remember(plan.anchorStepIndex) { mutableStateOf(false) }
+    var isManuallyCollapsedWhenActive by remember(plan.anchorStepIndex) { mutableStateOf(false) }
+    val isCardExpanded = (isActivePlan && !isManuallyCollapsedWhenActive) || (!isActivePlan && isManuallyExpanded)
 
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
     val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
@@ -309,8 +315,8 @@ fun StepPlanCard(
     var translatedTitles by remember(plan.anchorStepIndex) { mutableStateOf<Map<String, String>>(emptyMap()) }
     val itemsSignature = remember(plan.items) { plan.items.joinToString("\u001F") { "${it.key}:${it.title}" } }
 
-    LaunchedEffect(plan.anchorStepIndex, isActivePlan, isManuallyExpanded, itemsSignature, contentTranslateActive, currentCascadeId) {
-        if (!(isActivePlan || isManuallyExpanded) || !contentTranslateActive) return@LaunchedEffect
+    LaunchedEffect(plan.anchorStepIndex, isActivePlan, isManuallyExpanded, isManuallyCollapsedWhenActive, itemsSignature, contentTranslateActive, currentCascadeId) {
+        if (!isCardExpanded || !contentTranslateActive) return@LaunchedEffect
         val reqItems = plan.items.mapNotNull { item ->
             val raw = item.title.trim()
             if (raw.isEmpty() || !AIAssistCache.needsStepDetailTranslation(raw)) return@mapNotNull null
@@ -341,6 +347,9 @@ fun StepPlanCard(
     LaunchedEffect(isActivePlan) {
         if (!isActivePlan) {
             isManuallyExpanded = false
+            isManuallyCollapsedWhenActive = false
+        } else {
+            isManuallyCollapsedWhenActive = false
         }
     }
 
@@ -364,13 +373,49 @@ fun StepPlanCard(
         label = "stepPlanChevron"
     )
 
+    val stickyTracker = LocalChatStickyCollapseTracker.current
+    val stickyKey = remember(plan.anchorStepIndex) { "step_plan_${plan.anchorStepIndex}" }
+    val density = LocalDensity.current
+    val stickyTitle = remember(plan.items, chipLabel, translatedTitles, contentTranslateActive) {
+        val active = plan.items.firstOrNull { it.status == "in_progress" }
+        val activeTitle = active?.let { resolveTitle(it) }?.takeIf { it.isNotBlank() }
+        if (activeTitle != null) "$chipLabel · $activeTitle" else chipLabel
+    }
+    DisposableEffect(stickyTracker, stickyKey, isCardExpanded) {
+        if (!isCardExpanded) stickyTracker?.remove(stickyKey)
+        onDispose { stickyTracker?.remove(stickyKey) }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 4.dp)
+            .then(
+                if (isCardExpanded && stickyTracker != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        val minY = coords.positionInWindow().y - stickyTracker.viewportTopY
+                        val height = coords.size.height.toFloat()
+                        stickyTracker.update(
+                            id = stickyKey,
+                            title = stickyTitle,
+                            depth = 0,
+                            minY = minY,
+                            height = height,
+                            densityPx = density.density,
+                            onCollapse = {
+                                if (isActivePlan) {
+                                    isManuallyCollapsedWhenActive = true
+                                } else {
+                                    isManuallyExpanded = false
+                                }
+                            }
+                        )
+                    }
+                } else Modifier
+            ),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        if (isActivePlan) {
+        if (isActivePlan && !isManuallyCollapsedWhenActive) {
             StepPlanChecklistBox(plan = plan, isRunning = true, resolveTitle = resolveTitle)
         } else {
             Row(
@@ -380,17 +425,25 @@ fun StepPlanCard(
                     .border(0.7.dp, colors.border, RoundedCornerShape(9.dp))
                     .clickable {
                         haptic.light()
-                        isManuallyExpanded = !isManuallyExpanded
+                        if (isActivePlan) {
+                            isManuallyCollapsedWhenActive = false
+                        } else {
+                            isManuallyExpanded = !isManuallyExpanded
+                        }
                     }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                StepPlanProgressRing(
-                    done = done,
-                    total = total,
-                    color = colors.textSecondary
-                )
+                if (isActivePlan) {
+                    StepPlanDotSpinner(color = colors.textPrimary, size = 13.dp)
+                } else {
+                    StepPlanProgressRing(
+                        done = done,
+                        total = total,
+                        color = colors.textSecondary
+                    )
+                }
                 Text(
                     text = chipLabel,
                     color = if (isManuallyExpanded) colors.textPrimary else colors.textSecondary,

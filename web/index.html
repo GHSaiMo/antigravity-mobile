@@ -811,10 +811,31 @@
 
           <!-- Section 3: 本地数据与缓存 -->
           <div class="ios-grouped-section">
+            <div class="ios-cell between">
+              <span class="cell-label" data-i18n="缓存保留时长">缓存保留时长</span>
+              <select id="settings-cache-retention-days" class="settings-select-inline">
+                <option value="1" data-i18n="1 天">1 天</option>
+                <option value="2" selected data-i18n="2 天（默认）">2 天（默认）</option>
+                <option value="3" data-i18n="3 天">3 天</option>
+                <option value="7" data-i18n="7 天">7 天</option>
+                <option value="14" data-i18n="14 天">14 天</option>
+                <option value="30" data-i18n="30 天">30 天</option>
+              </select>
+            </div>
+            <div class="ios-cell between">
+              <span class="cell-label" data-i18n="媒体缓存上限">媒体缓存上限</span>
+              <select id="settings-media-cache-max-mb" class="settings-select-inline">
+                <option value="300">300 MB</option>
+                <option value="512">512 MB</option>
+                <option value="1024" selected data-i18n="1 GB（默认）">1 GB（默认）</option>
+                <option value="2048">2 GB</option>
+              </select>
+            </div>
             <button id="btn-clear-web-cache" class="ios-cell-button destructive" type="button">
               <span data-i18n="清空本地对话与文档缓存">清空本地对话与文档缓存</span>
             </button>
           </div>
+          <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="历史对话与发送/查看过的图片、视频将按设定天数与上限自动时间滚动清理，无需重复请求网关。">历史对话与发送/查看过的图片、视频将按设定天数与上限自动时间滚动清理，无需重复请求网关。</div>
 
           <!-- Section 5: 关于 -->
           <div class="ios-grouped-section">
@@ -1730,7 +1751,7 @@
     <div class="v233-dialog-head">
       <div class="v233-dialog-title-wrap">
         <span class="v233-btw-badge">/btw</span>
-        <h2 id="btw-dialog-title" class="v233-dialog-title">旁路快问（独立分支）</h2>
+        <h2 id="btw-dialog-title" class="v233-dialog-title">旁路提问（独立分支）</h2>
       </div>
       <button type="button" id="btn-btw-dialog-close" class="v233-dialog-close" aria-label="关闭">✕</button>
     </div>

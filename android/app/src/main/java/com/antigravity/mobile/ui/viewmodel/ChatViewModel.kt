@@ -145,6 +145,7 @@ data class ChatUiState(
     val weChatArchiveItem: WeChatArchiveSessionItem? = null,
     val hasMore: Boolean = false,
     val nextOffset: Int = 0,
+    val historyEpoch: String? = null,
     val isLoadingOlder: Boolean = false,
     val turnOutline: List<TurnOutlineItem> = emptyList(),
     val stepCount: Int = 0,

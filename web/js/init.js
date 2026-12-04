@@ -108,13 +108,63 @@ function initApp() {
       document.body.appendChild(overlay);
       const closeModal = () => {
         const v = overlay.querySelector("video");
-        if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+        if (v) {
+          v.pause();
+          const objUrl = v.dataset.mgyBlobUrl;
+          if (objUrl) {
+            try { URL.revokeObjectURL(objUrl); } catch (_) {}
+            delete v.dataset.mgyBlobUrl;
+          }
+          v.removeAttribute("src");
+          v.load();
+        }
+        overlay.style.background = "";
+        if (v) v.style.transform = "";
         overlay.classList.add("hidden");
       };
       overlay.querySelector(".mgy-video-preview-close")?.addEventListener("click", closeModal);
       overlay.addEventListener("click", (ev) => {
         if (ev.target === overlay) closeModal();
       });
+      // Vertical swipe-down gesture to dismiss video preview
+      let touchStartY = 0;
+      let touchDragY = 0;
+      let isDraggingDown = false;
+      overlay.addEventListener("touchstart", (ev) => {
+        if (ev.touches.length !== 1) return;
+        touchStartY = ev.touches[0].clientY;
+        touchDragY = 0;
+        isDraggingDown = true;
+      }, { passive: true });
+      overlay.addEventListener("touchmove", (ev) => {
+        if (!isDraggingDown || ev.touches.length !== 1) return;
+        const dy = Math.max(0, ev.touches[0].clientY - touchStartY);
+        touchDragY = dy;
+        const v = overlay.querySelector("video");
+        const progress = Math.min(1, dy / 220);
+        if (v) {
+          v.style.transition = "none";
+          v.style.transform = `translateY(${dy}px) scale(${(1 - progress * 0.14).toFixed(3)})`;
+        }
+        overlay.style.background = `rgba(0, 0, 0, ${(0.95 - progress * 0.65).toFixed(3)})`;
+      }, { passive: true });
+      const finishSwipe = () => {
+        if (!isDraggingDown) return;
+        isDraggingDown = false;
+        const v = overlay.querySelector("video");
+        if (touchDragY >= 100) {
+          closeModal();
+        } else {
+          if (v) {
+            v.style.transition = "transform 0.2s ease";
+            v.style.transform = "";
+          }
+          overlay.style.background = "";
+        }
+        touchDragY = 0;
+      };
+      overlay.addEventListener("touchend", finishSwipe, { passive: true });
+      overlay.addEventListener("touchcancel", finishSwipe, { passive: true });
       document.addEventListener("keydown", (ev) => {
         if (ev.key === "Escape" && !overlay.classList.contains("hidden")) closeModal();
       });
@@ -123,8 +173,35 @@ function initApp() {
     const vidEl = overlay.querySelector("video");
     if (titleEl) titleEl.textContent = title || "视频";
     if (vidEl) {
-      vidEl.src = url;
-      vidEl.play?.().catch?.(() => {});
+      const assignSrc = (srcUrl, isBlob = false) => {
+        if (vidEl.dataset.mgyBlobUrl) {
+          try { URL.revokeObjectURL(vidEl.dataset.mgyBlobUrl); } catch (_) {}
+          delete vidEl.dataset.mgyBlobUrl;
+        }
+        if (isBlob) vidEl.dataset.mgyBlobUrl = srcUrl;
+        vidEl.src = srcUrl;
+        vidEl.play?.().catch?.(() => {});
+      };
+      if (typeof caches !== "undefined" && !url.startsWith("blob:") && !url.startsWith("data:")) {
+        caches.open("mgy-media-cache-v1").then(async (cache) => {
+          const hit = await cache.match(url);
+          if (hit) {
+            const blob = await hit.blob();
+            assignSrc(URL.createObjectURL(blob), true);
+            return;
+          }
+          assignSrc(url, false);
+          fetch(url, { credentials: "same-origin" }).then(async (resp) => {
+            if (!resp.ok) return;
+            const blob = await resp.blob();
+            const headers = new Headers(resp.headers);
+            headers.set("x-mgy-cached-at", String(Date.now()));
+            await cache.put(url, new Response(blob, { status: 200, headers }));
+          }).catch(() => {});
+        }).catch(() => assignSrc(url, false));
+      } else {
+        assignSrc(url, false);
+      }
     }
     overlay.classList.remove("hidden");
   };
@@ -519,6 +596,20 @@ function initApp() {
   });
   document.getElementById("btn-unpair-device")?.addEventListener("click", unpairDevice);
   document.getElementById("btn-clear-web-cache")?.addEventListener("click", clearWebCache);
+  const retSel = document.getElementById("settings-cache-retention-days");
+  if (retSel && typeof PersistentStepsCache !== "undefined") {
+    retSel.value = String(PersistentStepsCache.getRetentionDays());
+    retSel.addEventListener("change", () => {
+      PersistentStepsCache.setRetentionDays(Number(retSel.value));
+    });
+  }
+  const capSel = document.getElementById("settings-media-cache-max-mb");
+  if (capSel && typeof PersistentStepsCache !== "undefined") {
+    capSel.value = String(PersistentStepsCache.getMediaMaxMB());
+    capSel.addEventListener("change", () => {
+      PersistentStepsCache.setMediaMaxMB(Number(capSel.value));
+    });
+  }
   const sheetSettings = document.getElementById("sheet-settings");
   sheetSettings?.addEventListener("click", (e) => {
     if (e.target === sheetSettings) closeSettingsSheet();

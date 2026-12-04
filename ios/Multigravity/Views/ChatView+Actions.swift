@@ -80,7 +80,7 @@ extension ChatView {
                     viewModel.selectedSlashCommands = []
                 }
                 if viewModel.isDraftConversation || viewModel.cascadeId.isEmpty {
-                    viewModel.errorMessage = String(localized: "请先在主会话发送至少一条消息后再发起旁路快问")
+                    viewModel.errorMessage = String(localized: "请先在主会话发送至少一条消息后再发起旁路提问")
                 } else {
                     btwSheetPresentation = BtwSheetPresentation()
                 }

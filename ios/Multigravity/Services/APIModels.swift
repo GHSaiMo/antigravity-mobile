@@ -231,6 +231,10 @@ public struct PaginatedMessagesResponse: Codable, Sendable {
     public let totalMessages: Int
     public let hasMore: Bool
     public let nextOffset: Int
+    public let historyEpoch: String?
+    public let incremental: Bool?
+    public let deltaFromOffset: Int?
+    public let truncated: Bool?
     public let messages: [GatewayMessageItem]?
     public let turnOutline: [TurnOutlineItem]?
     public let cascadeConfigRaw: String?
@@ -311,6 +315,10 @@ public struct FetchMessagesResult: Sendable {
     public let duration: String
     public let hasMore: Bool
     public let nextOffset: Int
+    public let historyEpoch: String?
+    public let incremental: Bool
+    public let deltaFromOffset: Int
+    public let truncated: Bool
     public let turnOutline: [TurnOutlineItem]?
     public let cascadeConfigRaw: String?
     public let title: String?

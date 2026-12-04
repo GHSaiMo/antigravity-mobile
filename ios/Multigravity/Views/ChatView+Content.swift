@@ -381,14 +381,15 @@ extension ChatView {
         .defaultScrollAnchor((entryBookmark == nil || entryIsUnread) ? .bottom : nil, for: .initialOffset)
         .defaultScrollAnchor(.top, for: .alignment)
         .overlay(alignment: .top) {
-            let hasTopFloatingPill = (resolvedPinnedStepPlan != nil)
-                || (AppSettings.shared.useFloatingOverviewHub
-                    && (!viewModel.runningTasks.isEmpty
-                        || viewModel.subagents.contains(where: \.isRunning)))
+            let hasTopFloatingPill = AppSettings.shared.useFloatingOverviewHub
+                && (!viewModel.runningTasks.isEmpty
+                    || viewModel.subagents.contains(where: \.isRunning)
+                    || viewModel.isSwarmActive)
+            let swarmBannerOffset: CGFloat = viewModel.swarmBrief?.active == true ? 46 : 0
             ChatStickyCollapseBarView(
                 tracker: stickyCollapseTracker,
-                topOffset: hasTopFloatingPill ? 42 : 0,
-                isSuppressed: isPinnedPlanExpanded || isOverviewHubExpanded || isInputExpanded
+                topOffset: (hasTopFloatingPill ? 44 : 0) + swarmBannerOffset,
+                isSuppressed: isOverviewHubExpanded || isInputExpanded
             ) { entry in
                 stickyCollapseTracker.remove(id: entry.id)
                 entry.onCollapse()
@@ -854,9 +855,9 @@ extension ChatView {
                     scrollHUD.markProgrammaticScroll()
                     proxy.scrollTo(targetId, anchor: .top)
 
-                    // 3. 在 Sheet 转场关闭及 Lazy 视图实例化阶段做可取消的多级微调校准（用户一旦触摸拖动立即中止）
+                    // 3. 在 Sheet 转场关闭及 Lazy 视图实例化/前置加载重排阶段做可取消的多级微调校准（用户一旦触摸拖动立即中止）
                     scrollHUD.turnJumpTask = Task { @MainActor in
-                        for delayNs: UInt64 in [80_000_000, 140_000_000, 180_000_000] {
+                        for delayNs: UInt64 in [50_000_000, 110_000_000, 180_000_000, 260_000_000] {
                             try? await Task.sleep(nanoseconds: delayNs)
                             guard !Task.isCancelled, !scrollHUD.isUserDragging else { return }
                             scrollHUD.markProgrammaticScroll()
@@ -865,8 +866,10 @@ extension ChatView {
                     }
                 }
                 highlightedTurnMessageId = targetId
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    targetScrollTurnId = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.72) {
+                    if targetScrollTurnId == targetId {
+                        targetScrollTurnId = nil
+                    }
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
                     if highlightedTurnMessageId == targetId {
@@ -903,11 +906,8 @@ extension ChatView {
     func messagesList(proxy: ScrollViewProxy, viewportHeight: CGFloat) -> some View {
         let lastId = viewModel.messages.last?.id
         let isStreamingOrRunning = viewModel.isRunning || viewModel.isAwaitingResponse
-        let hasPinnedStepPlan = resolvedPinnedStepPlan != nil
         let activePlanId: String? = {
-            // When the active plan is pinned at top-leading, keep inline StepPlan rows compact
-            // (collapsed chip, expandable on tap) instead of duplicating a large open card inline.
-            guard !hasPinnedStepPlan, isStreamingOrRunning else { return nil }
+            guard isStreamingOrRunning else { return nil }
             let lastUserIdx = viewModel.messages.lastIndex(where: { $0.isUser }) ?? -1
             let tailStart = lastUserIdx + 1
             guard tailStart < viewModel.messages.count else { return nil }
@@ -962,11 +962,10 @@ extension ChatView {
             return ([], viewModel.messages)
         }()
 
-        let shouldReserveFloatingHubTopClearance = hasPinnedStepPlan
-            || (AppSettings.shared.useFloatingOverviewHub
-                && (!viewModel.runningTasks.isEmpty
-                    || viewModel.subagents.contains(where: \.isRunning)
-                    || viewModel.isSwarmActive))
+        let shouldReserveFloatingHubTopClearance = AppSettings.shared.useFloatingOverviewHub
+            && (!viewModel.runningTasks.isEmpty
+                || viewModel.subagents.contains(where: \.isRunning)
+                || viewModel.isSwarmActive)
         messagesStack {
             Color.clear
                 .frame(maxWidth: .infinity)
@@ -1776,6 +1775,9 @@ extension ChatView {
     
     func jumpToTurn(_ turn: ConversationTurn) {
         activeTurnJumpTask?.cancel()
+        scrollHUD.cancelScrollHealAndJumpTasks()
+        scrollHUD.enterUserBrowsing()
+        scrollHUD.isNearBottom = false
         scrollHUD.lockedTurnIndex = turn.turnIndex
         scrollHUD.currentVisibleTurnIndex = turn.turnIndex
 
@@ -1786,11 +1788,19 @@ extension ChatView {
                     jumpingToTurnIndex = nil
                 }
             }
-            targetScrollTurnId = turn.firstMessageId
+            if targetScrollTurnId == turn.firstMessageId {
+                targetScrollTurnId = nil
+                DispatchQueue.main.async {
+                    targetScrollTurnId = turn.firstMessageId
+                }
+            } else {
+                targetScrollTurnId = turn.firstMessageId
+            }
             return
         }
 
         activeTurnJumpTask = Task { @MainActor in
+            scrollHUD.markProgrammaticScroll(duration: 0.8)
             withAnimation(.easeOut(duration: 0.14)) {
                 jumpingToTurnIndex = turn.turnIndex
                 jumpTransitionDimmed = true
@@ -1801,8 +1811,15 @@ extension ChatView {
             )
             guard !Task.isCancelled else { return }
 
+            scrollHUD.enterUserBrowsing()
+            scrollHUD.isNearBottom = false
+
             if !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages) {
                 useLazyMessagesStack = true
+                try? await Task.sleep(nanoseconds: 55_000_000)
+                guard !Task.isCancelled else { return }
+            } else {
+                // Allow SwiftUI to mount newly prepended rows before issuing scrollTo.
                 try? await Task.sleep(nanoseconds: 40_000_000)
                 guard !Task.isCancelled else { return }
             }
@@ -1811,6 +1828,10 @@ extension ChatView {
                 if viewModel.messages.contains(where: { $0.id == turn.firstMessageId }) {
                     return turn.firstMessageId
                 }
+                if let startIdx = turn.startStepIndex,
+                   let byStep = viewModel.messages.first(where: { $0.effectiveStepIndex == startIdx })?.id {
+                    return byStep
+                }
                 if let matched = viewModel.turns.first(where: { $0.turnIndex == turn.turnIndex })?.messages.first?.id {
                     return matched
                 }
@@ -1818,10 +1839,15 @@ extension ChatView {
             }()
 
             if let targetId = resolvedId {
+                if targetScrollTurnId == targetId {
+                    targetScrollTurnId = nil
+                    try? await Task.sleep(nanoseconds: 16_000_000)
+                    guard !Task.isCancelled else { return }
+                }
                 targetScrollTurnId = targetId
             }
 
-            try? await Task.sleep(nanoseconds: 110_000_000)
+            try? await Task.sleep(nanoseconds: 140_000_000)
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.22)) {
                 jumpTransitionDimmed = false

@@ -855,7 +855,7 @@
             <label><input type="checkbox" id="p4-ws-regex" /> ${_esc(_t("正则 .*"))}</label>
             <label><input type="checkbox" id="p4-ws-case" /> ${_esc(_t("区分大小写 Aa"))}</label>
           </div>` : ""}
-        <div id="p4-ws-results" class="p4-search-results"><div class="p3-empty">${_esc(isCode ? _t("输入关键词检索工作区代码") : _t("输入文件名快速定位工作区文件"))}</div></div>`;
+        <div id="p4-ws-results" class="p4-search-results"><div class="p3-empty">${_esc(isCode ? _t("输入关键词检索工作区代码") : _t("输入文件名快速定位文件"))}</div></div>`;
 
       const run = async () => {
         const q = document.getElementById("p4-ws-q")?.value.trim();

@@ -423,6 +423,45 @@ fun MessageBubble(
         // Render Message Content
         val displayText = message.effectiveText
         if (isUser) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (deliveryStatus != null && !LocalShareExport.current) {
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .size(13.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when (deliveryStatus) {
+                            MessageDeliveryStatus.SENDING -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(10.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = colors.textSecondary
+                                )
+                            }
+                            MessageDeliveryStatus.DELIVERED -> {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "已送达".loc,
+                                    tint = colors.accentGreen,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            MessageDeliveryStatus.CONFIRMING -> {
+                                Icon(
+                                    imageVector = Icons.Default.Schedule,
+                                    contentDescription = "等待服务端确认".loc,
+                                    tint = colors.textSecondary.copy(alpha = 0.68f),
+                                    modifier = Modifier.size(11.5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
             // Consolidated attached user images (aligning with iOS / Web: use imageUrls as primary with bytes as thumbnail, fallback to bytes)
             val allUserImages = remember(message.imageUrls, message.media, message.imageDataList, urlResolver) {
                 val imageBytesList = message.effectiveImageDataList
@@ -907,8 +946,8 @@ fun MessageBubble(
                         if (onAskBtwClick != null && message.stepIndex != null) {
                             HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
                             DropdownMenuItem(
-                                text = { Text("旁路快问".loc) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LiveHelp, contentDescription = "旁路快问".loc) },
+                                text = { Text("旁路提问".loc) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LiveHelp, contentDescription = "旁路提问".loc) },
                                 onClick = {
                                     showContextMenu = false
                                     onAskBtwClick(message.stepIndex, userBodyText)
@@ -1071,8 +1110,8 @@ fun MessageBubble(
                         if (onAskBtwClick != null && message.stepIndex != null) {
                             HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
                             DropdownMenuItem(
-                                text = { Text("旁路快问".loc) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LiveHelp, contentDescription = "旁路快问".loc) },
+                                text = { Text("旁路提问".loc) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LiveHelp, contentDescription = "旁路提问".loc) },
                                 onClick = {
                                     showContextMenu = false
                                     onAskBtwClick(message.stepIndex, userBodyText)
@@ -1099,38 +1138,6 @@ fun MessageBubble(
                     }
                 }
             }
-            if (deliveryStatus != null && !LocalShareExport.current) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 4.dp, end = 4.dp)
-                        .size(13.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    when (deliveryStatus) {
-                        MessageDeliveryStatus.SENDING -> {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(10.dp),
-                                strokeWidth = 1.5.dp,
-                                color = colors.textSecondary
-                            )
-                        }
-                        MessageDeliveryStatus.DELIVERED -> {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "已送达".loc,
-                                tint = colors.accentGreen,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
-                        MessageDeliveryStatus.CONFIRMING -> {
-                            Icon(
-                                imageVector = Icons.Default.Schedule,
-                                contentDescription = "等待服务端确认".loc,
-                                tint = colors.textSecondary.copy(alpha = 0.68f),
-                                modifier = Modifier.size(11.5.dp)
-                            )
-                        }
-                    }
                 }
             }
         } else {
@@ -1347,8 +1354,8 @@ fun MessageBubble(
                                 }
                                 if (onAskBtwClick != null) {
                                     DropdownMenuItem(
-                                        text = { Text("旁路快问".loc) },
-                                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LiveHelp, contentDescription = "旁路快问".loc) },
+                                        text = { Text("旁路提问".loc) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LiveHelp, contentDescription = "旁路提问".loc) },
                                         onClick = {
                                             showAgentMenu = false
                                             val plain = MarkdownPlainText.convert(effectiveAgentText)

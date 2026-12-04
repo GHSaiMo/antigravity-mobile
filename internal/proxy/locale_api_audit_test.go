@@ -106,7 +106,7 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		wantNoHan bool
 		wantBtw   string
 	}{
-		{"zh-CN", false, "旁路快问"},
+		{"zh-CN", false, "旁路提问"},
 		{"ja-JP", false, "サイド質問"},
 		{"tr-TR", true, "Yan Soru"},
 		{"en-US", true, "Side Question"},

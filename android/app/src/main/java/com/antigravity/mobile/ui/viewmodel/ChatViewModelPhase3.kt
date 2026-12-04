@@ -219,7 +219,7 @@ internal fun ChatViewModel.sendTaskToBackground(stepIndex: Int, onNotice: (Strin
     }
 }
 
-/** 发起旁路快问分支（可选 stepIndex 精准继承至该条消息及之前上下文），支持附带图片、文件与 @ 上下文，成功后立即进入完整分支会话。 */
+/** 发起旁路提问分支（可选 stepIndex 精准继承至该条消息及之前上下文），支持附带图片、文件与 @ 上下文，成功后立即进入完整分支会话。 */
 internal suspend fun ChatViewModel.startBtwAndOpen(
     question: String,
     stepIndex: Int? = null,
@@ -245,7 +245,7 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
     val state = _uiState.value
     val parentId = state.cascadeId
     if (parentId.isBlank() || parentId.startsWith("local_draft_") || parentId.startsWith("draft_")) {
-        _uiState.value = state.copy(attachmentNotice = "请先在主会话发送至少一条消息后再发起旁路快问".loc)
+        _uiState.value = state.copy(attachmentNotice = "请先在主会话发送至少一条消息后再发起旁路提问".loc)
         return false
     }
     if (state.isStartingBtw) return false
@@ -263,7 +263,7 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
         ).getOrElse { err ->
             _uiState.value = _uiState.value.copy(
                 isStartingBtw = false,
-                attachmentNotice = "发起旁路快问失败: %s".loc(err.message.orEmpty())
+                attachmentNotice = "发起旁路提问失败: %s".loc(err.message.orEmpty())
             )
             return false
         }
@@ -271,7 +271,7 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
             trimmedQ.isNotEmpty() -> trimmedQ
             trimmedQuote.isNotEmpty() -> trimmedQuote
             contextItems.firstOrNull()?.label?.isNotBlank() == true -> "@${contextItems.first().label}"
-            else -> "旁路快问".loc
+            else -> "旁路提问".loc
         }
         val resolvedTitle = res.title?.trim()?.takeIf { it.isNotEmpty() }
             ?: ConversationItem.sanitizeTitle(fallbackTitle)
@@ -331,7 +331,7 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
     } catch (e: Exception) {
         _uiState.value = _uiState.value.copy(
             isStartingBtw = false,
-            attachmentNotice = "发起旁路快问失败: %s".loc(e.message.orEmpty())
+            attachmentNotice = "发起旁路提问失败: %s".loc(e.message.orEmpty())
         )
         false
     }

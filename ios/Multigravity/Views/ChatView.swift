@@ -327,32 +327,11 @@ public struct ChatView: View {
                             .readableChatWidth(horizontalSizeClass == .regular)
                     }
                 }
-                .overlay(alignment: .topLeading) {
-                    pinnedStepPlanOverlay
-                        .padding(.top, viewModel.swarmBrief?.active == true ? 46 : 0)
-                        .zIndex(isPinnedPlanExpanded ? 60 : 40)
-                }
                 .overlay(alignment: .topTrailing) {
                     if AppSettings.shared.useFloatingOverviewHub {
                         floatingActivityHub
                             .padding(.top, viewModel.swarmBrief?.active == true ? 46 : 0)
-                            .opacity(isPinnedPlanExpanded && !isOverviewHubExpanded ? 0.35 : 1.0)
-                            .allowsHitTesting(!(isPinnedPlanExpanded && !isOverviewHubExpanded))
                             .zIndex(isOverviewHubExpanded ? 60 : 45)
-                    }
-                }
-                .onChange(of: isOverviewHubExpanded) { _, expanded in
-                    if expanded && isPinnedPlanExpanded {
-                        withAnimation(.snappy(duration: 0.22)) {
-                            isPinnedPlanExpanded = false
-                        }
-                    }
-                }
-                .onChange(of: isPinnedPlanExpanded) { _, expanded in
-                    if expanded && isOverviewHubExpanded {
-                        withAnimation(.snappy(duration: 0.22)) {
-                            isOverviewHubExpanded = false
-                        }
                     }
                 }
                 .onChange(of: isInputExpanded) { _, expanded in
@@ -681,7 +660,7 @@ public struct ChatView: View {
                     markChatToolsPermissionTipSeen()
                     btwSheetPresentation = BtwSheetPresentation()
                 } label: {
-                    Label("旁路快问", systemImage: "questionmark.bubble")
+                    Label("旁路提问", systemImage: "questionmark.bubble")
                 }
                 if !viewModel.isDraftConversation && !viewModel.cascadeId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Button {
@@ -2578,7 +2557,7 @@ private struct ChatToolbarPrincipalView: View {
                             if let pTitle = origin.parentTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !pTitle.isEmpty {
                                 return String(localized: "主对话 · \(pTitle)")
                             }
-                            return String(localized: "旁路快问 · 回主会话")
+                            return String(localized: "旁路提问 · 回主会话")
                         }()
                         HStack(spacing: 3) {
                             Image(systemName: "arrow.uturn.backward")

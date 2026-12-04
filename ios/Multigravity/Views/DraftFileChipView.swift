@@ -314,14 +314,16 @@ final class DraftVideoThumbnailCache {
         if let existing = cachedLocalVideoURL(for: url) {
             return existing
         }
-        let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined().prefix(16)
         let ext = url.pathExtension.isEmpty ? (preferredExtension.isEmpty ? "mp4" : preferredExtension) : url.pathExtension
-        let cacheDir = FileManager.default.temporaryDirectory.appendingPathComponent("mgy_video_cache", isDirectory: true)
-        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
-        let dest = cacheDir.appendingPathComponent("\(digest).\(ext)")
-        if FileManager.default.fileExists(atPath: dest.path) {
-            localFileCache[key] = dest
-            return dest
+        if let persistentHit = CacheManager.shared.cachedMediaFileURL(forKey: key, preferredExtension: ext) {
+            localFileCache[key] = persistentHit
+            return persistentHit
+        }
+        // Also try attachmentId key when URL is /api/v1/attachments/<id>
+        let lastSeg = url.lastPathComponent
+        if !lastSeg.isEmpty, let attHit = CacheManager.shared.cachedMediaFileURL(forKey: lastSeg, preferredExtension: ext) {
+            localFileCache[key] = attHit
+            return attHit
         }
         var req = URLRequest(url: url)
         req.timeoutInterval = 45
@@ -334,9 +336,11 @@ final class DraftVideoThumbnailCache {
                 return nil
             }
             guard !data.isEmpty else { return nil }
-            try data.write(to: dest, options: .atomic)
-            localFileCache[key] = dest
-            return dest
+            if let saved = CacheManager.shared.storeMediaData(data, forKeys: [key, lastSeg], preferredExtension: ext) {
+                localFileCache[key] = saved
+                return saved
+            }
+            return nil
         } catch {
             return nil
         }
@@ -632,32 +636,42 @@ public struct DraftVideoPreviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var playableURL: URL? = nil
     @State private var loadFailed: Bool = false
+    @State private var dragOffsetY: CGFloat = 0
 
     public init(item: DraftVideoPreviewItem) {
         self.item = item
     }
 
+    private var dismissProgress: Double {
+        min(1.0, max(0.0, Double(dragOffsetY) / 260.0))
+    }
+
     public var body: some View {
         ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
+            Color.black.opacity(1.0 - dismissProgress * 0.55)
+                .ignoresSafeArea()
 
-            if let playableURL {
-                NativeVideoPlayerViewer(url: playableURL)
-                    .ignoresSafeArea()
-            } else if loadFailed {
-                VStack(spacing: 10) {
-                    Image(systemName: "video.slash")
-                        .font(.system(size: 32))
-                        .foregroundStyle(.secondary)
-                    Text(String(localized: "无法加载视频预览"))
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.85))
+            Group {
+                if let playableURL {
+                    NativeVideoPlayerViewer(url: playableURL)
+                        .ignoresSafeArea()
+                } else if loadFailed {
+                    VStack(spacing: 10) {
+                        Image(systemName: "video.slash")
+                            .font(.system(size: 32))
+                            .foregroundStyle(.secondary)
+                        Text(String(localized: "无法加载视频预览"))
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                } else {
+                    ProgressView()
+                        .tint(.white)
+                        .scaleEffect(1.1)
                 }
-            } else {
-                ProgressView()
-                    .tint(.white)
-                    .scaleEffect(1.1)
             }
+            .offset(y: dragOffsetY)
+            .scaleEffect(1.0 - dismissProgress * 0.08)
 
             HStack {
                 Text(item.title)
@@ -685,7 +699,31 @@ public struct DraftVideoPreviewSheet: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
+            .opacity(1.0 - dismissProgress * 1.2)
         }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 18)
+                .onChanged { value in
+                    // Only track clear downward swipes so horizontal scrubbing on AVPlayer stays smooth
+                    guard value.translation.height > 0,
+                          abs(value.translation.height) > abs(value.translation.width) * 1.35 else {
+                        return
+                    }
+                    dragOffsetY = value.translation.height
+                }
+                .onEnded { value in
+                    guard dragOffsetY > 0 else { return }
+                    let shouldDismiss = value.translation.height > 96 || value.predictedEndTranslation.height > 210
+                    if shouldDismiss {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        dismiss()
+                    } else {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                            dragOffsetY = 0
+                        }
+                    }
+                }
+        )
         .task(id: item.url) {
             let ext = (item.title as NSString).pathExtension
             if let local = await DraftVideoThumbnailCache.shared.resolvePlayableLocalURL(for: item.url, preferredExtension: ext) {

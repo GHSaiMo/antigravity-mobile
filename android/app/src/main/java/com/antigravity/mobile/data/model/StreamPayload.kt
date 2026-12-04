@@ -410,7 +410,11 @@ data class StreamUpdatePayload(
     val attentionDismissed: Boolean = false,
     val errorDismissed: Boolean = false,
     val interactionDismissed: Boolean = false,
-    val proceedDismissed: Boolean = false
+    val proceedDismissed: Boolean = false,
+    val historyEpoch: String? = null,
+    val incremental: Boolean = false,
+    val deltaFromOffset: Int = 0,
+    val truncated: Boolean = false
 )
 
 @Serializable

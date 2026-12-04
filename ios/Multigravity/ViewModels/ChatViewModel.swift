@@ -1103,6 +1103,7 @@ public final class ChatViewModel {
     @ObservationIgnored var decodedStreamMediaCache: [String: (rawMedia: [String], decoded: [Data])] = [:]
     @ObservationIgnored var lastUserCancelledAt: Date = .distantPast
     @ObservationIgnored var currentTurnHadRemoteApproval: Bool = false
+    @ObservationIgnored public var historyEpoch: String? = nil
     
     public init(
         cascadeId: String,
@@ -1521,6 +1522,7 @@ public final class ChatViewModel {
                 Self.isUserQueuedItem(qm) && !Self.isQueuedItemInMessages(qm, userMessages: userMsgs)
             }
             self.runningTasks = cached.runningTasks ?? []
+            self.historyEpoch = cached.historyEpoch
             self.knownServerMessageIds = Set(healed.map(\.id))
             if healed.count != cached.messages.count {
                 self.cacheManager.saveSession(CachedChatSession(
@@ -1569,12 +1571,21 @@ public final class ChatViewModel {
         syncFailureWhileCached = false
         
         do {
+            // Incremental tail catch-up: when full history prefix is already cached locally with a valid
+            // historyEpoch, request only the delta after our known message count to save bandwidth.
+            let nonOptimisticCount = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }.count
+            let useIncremental = !self.hasMore && nonOptimisticCount > 0 && self.historyEpoch != nil && self.pendingOptimisticMessageId == nil
             let result = try await apiClient.fetchMessages(
                 cascadeId: cascadeId,
                 limit: 15,
                 offset: nil,
+                afterOffset: useIncremental ? nonOptimisticCount : nil,
+                knownEpoch: useIncremental ? self.historyEpoch : nil,
                 baseURL: url
             )
+            if let ep = result.historyEpoch, !ep.isEmpty {
+                self.historyEpoch = ep
+            }
             let wasSyncPillVisible = self.isSyncingLive || self.isShowingCachedMessages || self.syncFailureWhileCached || self.isRetryingSync
             self.markLiveSyncCompleted(wasVisible: wasSyncPillVisible)
             let clientMaxStep = self.messages.compactMap { self.extractStepIndex(from: $0) }.max() ?? -1
@@ -1687,9 +1698,15 @@ public final class ChatViewModel {
                     }
                 }
                 
-                let isTruncatedOrReverted = serverMaxStep < clientMaxStep
+                let isTruncatedOrReverted = result.truncated || (serverMaxStep < clientMaxStep && !result.incremental)
                 
-                if (isBackgroundPoll || self.pendingOptimisticMessageId != nil) && !self.messages.isEmpty && !isTruncatedOrReverted {
+                if result.incremental && !result.truncated && !self.messages.isEmpty {
+                    self.mergeIncomingMessages(result.messages)
+                    if self.messages.contains(where: { self.extractStepIndex(from: $0) == 0 }) {
+                        self.hasMore = false
+                        self.nextOffset = 0
+                    }
+                } else if (isBackgroundPoll || self.pendingOptimisticMessageId != nil) && !self.messages.isEmpty && !isTruncatedOrReverted {
                     self.mergeIncomingMessages(result.messages)
                     if self.messages.contains(where: { self.extractStepIndex(from: $0) == 0 }) {
                         self.hasMore = false
@@ -1796,7 +1813,8 @@ public final class ChatViewModel {
                 runningTasks: self.runningTasks,
                 workspaceName: self.workspaceName,
                 branchOrigin: self.branchOrigin,
-                sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions
+                sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions,
+                historyEpoch: self.historyEpoch
             ))
             if self.pendingOptimisticMessageId == nil {
                 self.knownServerMessageIds = Set(toCache.map(\.id))
@@ -1977,7 +1995,8 @@ public final class ChatViewModel {
                 runningTasks: self.runningTasks,
                 workspaceName: self.workspaceName,
                 branchOrigin: self.branchOrigin,
-                sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions
+                sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions,
+                historyEpoch: self.historyEpoch
             ))
             
             UIImpactFeedbackGenerator(style: .light).impactOccurred()

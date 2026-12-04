@@ -510,8 +510,32 @@ public struct SettingsSheet: View {
                 // MARK: - 7. 存储 (整体下移一行，放在关于的上面)
                 Section(
                     header: Text("存储"),
-                    footer: Text("清除本地缓存的会话与文档数据，下次访问时将从网关重新拉取。")
+                    footer: Text("历史对话与发送/查看过的图片、视频将按设定天数与上限自动时间滚动清理，无需重复请求网关。")
                 ) {
+                    Picker(String(localized: "缓存保留时长"), selection: $settings.cacheRetentionDays) {
+                        Text(String(localized: "1 天")).tag(1)
+                        Text(String(localized: "2 天（默认）")).tag(2)
+                        Text(String(localized: "3 天")).tag(3)
+                        Text(String(localized: "7 天")).tag(7)
+                        Text(String(localized: "14 天")).tag(14)
+                        Text(String(localized: "30 天")).tag(30)
+                    }
+
+                    Picker(String(localized: "媒体缓存上限"), selection: $settings.mediaCacheMaxMB) {
+                        Text("300 MB").tag(300)
+                        Text("512 MB").tag(512)
+                        Text(String(localized: "1 GB（默认）")).tag(1024)
+                        Text("2 GB").tag(2048)
+                    }
+
+                    HStack {
+                        Text(String(localized: "当前本地缓存"))
+                        Spacer()
+                        Text(ByteCountFormatter.string(fromByteCount: CacheManager.shared.totalLocalCacheBytes(), countStyle: .file))
+                            .foregroundColor(.secondary)
+                            .monospacedDigit()
+                    }
+
                     Button(role: .destructive, action: {
                         showClearCacheAlert = true
                     }) {

@@ -131,7 +131,7 @@
     sbFilterAll: "All",
     sbFilterRunning: "Running",
     sbFilterWaiting: "Action",
-    sbFilterDrafts: "Other",
+    sbFilterDrafts: "Errors",
     sbFilterDone: "Done",
     sbBadgeRunning: "Running",
     sbBadgeWaiting: "Action",
@@ -148,7 +148,7 @@
     sbBackAll: "All",
     sbEmptyRunning: "No running conversations right now.",
     sbEmptyWaiting: "No pending or unread conversations.",
-    sbEmptyDrafts: "No errors, drafts, or ignored conversations.",
+    sbEmptyDrafts: "No error conversations.",
     sbEmptyDone: "No completed conversations found.",
     sbStandaloneWs: "Standalone",
     sbUntitled: "Untitled Conversation",
@@ -253,7 +253,7 @@
     sbFilterAll: "Tümü",
     sbFilterRunning: "Çalışıyor",
     sbFilterWaiting: "Onay",
-    sbFilterDrafts: "Taslaklar",
+    sbFilterDrafts: "Hatalar",
     sbFilterDone: "Tamamlandı",
     sbBadgeRunning: "Çalışıyor",
     sbBadgeWaiting: "Onay",
@@ -262,7 +262,7 @@
     sbBackAll: "Tümü",
     sbEmptyRunning: "Şu anda çalışan sohbet yok.",
     sbEmptyWaiting: "Onay veya girdi bekleyen sohbet yok.",
-    sbEmptyDrafts: "Cihazlar arasında gönderilmemiş taslak yok.",
+    sbEmptyDrafts: "Hatalı sohbet yok.",
     sbEmptyDone: "Tamamlanmış sohbet bulunamadı.",
     sbStandaloneWs: "Bağımsız",
     sbUntitled: "Başlıksız Sohbet",
@@ -367,7 +367,7 @@
     sbFilterAll: "すべて",
     sbFilterRunning: "実行中",
     sbFilterWaiting: "要対応",
-    sbFilterDrafts: "その他",
+    sbFilterDrafts: "エラー",
     sbFilterDone: "完了",
     sbBadgeRunning: "実行中",
     sbBadgeWaiting: "要対応",
@@ -384,7 +384,7 @@
     sbBackAll: "すべて表示",
     sbEmptyRunning: "実行中の会話はありません",
     sbEmptyWaiting: "要対応・未読の会話はありません",
-    sbEmptyDrafts: "エラー・下書き・無視済みの会話はありません",
+    sbEmptyDrafts: "エラーのある会話はありません",
     sbEmptyDone: "完了済みの会話はありません",
     sbStandaloneWs: "独立した会話",
     sbUntitled: "無題の会話",
@@ -489,7 +489,7 @@
     sbFilterAll: "全部",
     sbFilterRunning: "執行中",
     sbFilterWaiting: "待處理",
-    sbFilterDrafts: "其他",
+    sbFilterDrafts: "異常",
     sbFilterDone: "完成",
     sbBadgeRunning: "執行中",
     sbBadgeWaiting: "待處理",
@@ -506,7 +506,7 @@
     sbBackAll: "返回全部",
     sbEmptyRunning: "目前沒有執行中的對話",
     sbEmptyWaiting: "目前沒有待處理或未讀的對話",
-    sbEmptyDrafts: "暫無異常、草稿或已忽略的對話",
+    sbEmptyDrafts: "暫無異常對話",
     sbEmptyDone: "暫無已完成的對話",
     sbStandaloneWs: "獨立對話",
     sbUntitled: "未命名對話",
@@ -611,7 +611,7 @@
     sbFilterAll: "全部",
     sbFilterRunning: "运行中",
     sbFilterWaiting: "待处理",
-    sbFilterDrafts: "其他",
+    sbFilterDrafts: "异常",
     sbFilterDone: "完成",
     sbBadgeRunning: "运行中",
     sbBadgeWaiting: "待处理",
@@ -628,7 +628,7 @@
     sbBackAll: "返回全部",
     sbEmptyRunning: "当前没有运行中的会话",
     sbEmptyWaiting: "当前没有待处理或未读的会话",
-    sbEmptyDrafts: "暂无异常、草稿或已忽略的会话",
+    sbEmptyDrafts: "暂无异常会话",
     sbEmptyDone: "暂无已完成的会话",
     sbStandaloneWs: "独立会话",
     sbUntitled: "未命名会话",
@@ -6075,12 +6075,27 @@
     lastViewSig: "",
   };
 
+  const SB_UNREAD_COLD_START_MS = 14 * 24 * 3600 * 1000;
+
   function classifyTrajectoryStatus(item) {
     if (!item || typeof item !== "object") return "done";
+    const resolved = String(item.resolvedStatus || "").toUpperCase();
+    if (resolved === "ACTION") return "waiting";
+    if (resolved === "RUNNING") return "running";
+    if (resolved === "ERROR") return "error";
+    if (resolved === "CANCELLED" || resolved === "IDLE") return "done";
     const st = String(item.status || "").toUpperCase();
+    if (item.needsInput || st.includes("WAITING")) {
+      return "waiting";
+    }
     const isRunning =
       st === "CASCADE_RUN_STATUS_RUNNING" ||
       st === "CASCADE_RUN_STATUS_TASK_RUNNING" ||
+      Boolean(item.isWorking) ||
+      Boolean(item.hasRunningTasks) ||
+      Number(item.runningTaskCount || 0) > 0 ||
+      Number(item.backgroundTaskCount || 0) > 0 ||
+      Boolean(item.notFullyIdle) ||
       Boolean(item.hasRunningSubagents) ||
       Number(item.swarmWorkingCount || 0) > 0;
     if (isRunning) {
@@ -6088,15 +6103,13 @@
     }
     const term = String(item.latestExecutorTerminationReason || "").toUpperCase();
     if (
-      item.hasError ||
-      st === "CASCADE_RUN_STATUS_ERROR" ||
-      st === "CASCADE_RUN_STATUS_FAILED" ||
-      term === "EXECUTOR_TERMINATION_REASON_ERROR"
+      !item.errorDismissed &&
+      (item.hasError ||
+        st === "CASCADE_RUN_STATUS_ERROR" ||
+        st === "CASCADE_RUN_STATUS_FAILED" ||
+        term === "EXECUTOR_TERMINATION_REASON_ERROR")
     ) {
       return "error";
-    }
-    if (item.needsInput || st.includes("WAITING")) {
-      return "waiting";
     }
     return "done";
   }
@@ -6176,8 +6189,13 @@
     const updatedAtMs = parseIsoOrProtoMs(item.lastModifiedTime) || parseIsoOrProtoMs(item.createdTime);
     const lastViewMs = parseIsoOrProtoMs(ann.lastUserViewTime);
     const attentionDismissed = Boolean(item.attentionDismissed || item.errorDismissed || item.interactionDismissed || item.proceedDismissed);
-    const isUnread = statusKind !== "running" && statusKind !== "waiting" && (
-      Boolean(ann.markedAsUnread) || (updatedAtMs > 0 && lastViewMs > 0 && updatedAtMs > lastViewMs)
+    const stepCount = Number(item.stepCount || 0) || 0;
+    const isUnread = statusKind !== "running" && statusKind !== "waiting" && statusKind !== "error" && (
+      typeof item.isUnread === "boolean"
+        ? item.isUnread
+        : (Boolean(ann.markedAsUnread) ||
+          (updatedAtMs > 0 && lastViewMs > 0 && updatedAtMs > lastViewMs) ||
+          (updatedAtMs > 0 && lastViewMs === 0 && stepCount > 0 && (Date.now() - updatedAtMs) <= SB_UNREAD_COLD_START_MS))
     );
     return {
       cascadeId: cid,
@@ -6307,26 +6325,17 @@
     let running = 0;
     let waiting = 0;
     let otherErrors = 0;
-    let otherIgnored = 0;
     let done = 0;
-    const { list: draftsList, byCascade: draftsByCid } = getDraftsByCascadeMap();
-    const otherCascadeSet = new Set();
-    for (const d of draftsList) {
-      otherCascadeSet.add(d.cascadeId || ("scope:" + d.scopeKey));
-    }
     for (const item of sidebarStatusState.trajectories.values()) {
-      const hasDraft = draftsByCid.has(item.cascadeId);
-      if (item.statusKind === "running") {
-        running++;
-      } else if (item.statusKind === "waiting" || item.isUnread) {
+      if (item.statusKind === "waiting") {
         waiting++;
+      } else if (item.statusKind === "running") {
+        running++;
       } else if (item.statusKind === "error") {
         otherErrors++;
-        otherCascadeSet.add(item.cascadeId);
-      } else if (item.attentionDismissed) {
-        otherIgnored++;
-        otherCascadeSet.add(item.cascadeId);
-      } else if (!hasDraft) {
+      } else if (item.isUnread) {
+        waiting++;
+      } else {
         done++;
       }
     }
@@ -6334,9 +6343,9 @@
       all: sidebarStatusState.trajectories.size,
       running,
       waiting,
-      drafts: otherCascadeSet.size,
+      drafts: otherErrors,
       otherErrors,
-      otherIgnored,
+      otherIgnored: 0,
       done,
     };
   }
@@ -6532,10 +6541,9 @@
 
     const matched = [];
     for (const item of sidebarStatusState.trajectories.values()) {
-      const hasDraft = draftsByCid.has(item.cascadeId);
       if (filter === "running" && item.statusKind === "running") matched.push(item);
-      else if (filter === "waiting" && (item.statusKind === "waiting" || item.isUnread)) matched.push(item);
-      else if (filter === "done" && item.statusKind === "done" && !item.isUnread && !item.attentionDismissed && !hasDraft) matched.push(item);
+      else if (filter === "waiting" && (item.statusKind === "waiting" || (item.statusKind === "done" && item.isUnread))) matched.push(item);
+      else if (filter === "done" && item.statusKind === "done" && !item.isUnread) matched.push(item);
     }
     matched.sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
@@ -6643,7 +6651,7 @@
           <button type="button" class="mgy-sf-btn sf-all" data-mgy-sf="all" role="tab" aria-label="${esc(T.sbFilterAll)}">${ICONS.sfAll}</button>
           <button type="button" class="mgy-sf-btn sf-running" data-mgy-sf="running" role="tab" aria-label="${esc(T.sbFilterRunning)}">${ICONS.sfRunning}<span class="mgy-sf-cnt" data-mgy-sf-cnt="running"></span></button>
           <button type="button" class="mgy-sf-btn sf-waiting" data-mgy-sf="waiting" role="tab" aria-label="${esc(T.sbFilterWaiting)}">${ICONS.sfWaiting}<span class="mgy-sf-cnt" data-mgy-sf-cnt="waiting"></span><span class="mgy-sf-pin" aria-hidden="true"></span></button>
-          <button type="button" class="mgy-sf-btn sf-drafts" data-mgy-sf="drafts" role="tab" aria-label="${esc(T.sbFilterDrafts)}">${ICONS.sfDraft}<span class="mgy-sf-cnt" data-mgy-sf-cnt="drafts"></span></button>
+          <button type="button" class="mgy-sf-btn sf-drafts" data-mgy-sf="drafts" role="tab" aria-label="${esc(T.sbFilterDrafts)}">${ICONS.sfError}<span class="mgy-sf-cnt" data-mgy-sf-cnt="drafts"></span></button>
           <button type="button" class="mgy-sf-btn sf-done" data-mgy-sf="done" role="tab" aria-label="${esc(T.sbFilterDone)}">${ICONS.sfDone}</button>
         </div>
         <div class="mgy-sf-glide-tip" aria-hidden="true"></div>

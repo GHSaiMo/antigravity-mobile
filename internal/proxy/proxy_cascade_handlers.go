@@ -1790,6 +1790,7 @@ func (p *Proxy) HandleCascadeRevertExecute(w http.ResponseWriter, r *http.Reques
 	}
 
 	ClearTrajectoryCache(req.CascadeID)
+	BumpCascadeHistoryEpoch(req.CascadeID)
 	p.ClearSentDraftTombstoneForCascade(req.CascadeID)
 
 	data, err := json.Marshal(map[string]interface{}{

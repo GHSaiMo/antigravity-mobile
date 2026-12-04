@@ -4059,7 +4059,7 @@ function buildStepPlanCardHtml(plan, isActivePlan) {
     </div>
   `;
   if (isActivePlan) {
-    return listHtml;
+    return `<div class="step-plan-sticky-wrap">${listHtml}</div>`;
   }
   const done = Number(plan.doneCount) || 0;
   const total = Number(plan.totalCount) || 0;
@@ -4258,16 +4258,16 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
       const alarmSvg = '<svg class="scheduled-task-alarm-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2"></path><path d="M5 3 2 6"></path><path d="m22 6-3-3"></path><path d="M6.38 18.7 4 21"></path><path d="M17.64 18.67 20 21"></path></svg>';
       const schedBubbleHtml = `<div class="bubble scheduled-task-bubble" data-action="toggle-scheduled-prompt" role="button" tabindex="0" aria-expanded="false">${imagesHtml}<div class="scheduled-task-header">${alarmSvg}<span>${escapeHtml(schedLabel)}</span></div><div class="user-message-text scheduled-task-body" data-i18n-skip="1">${renderedUserText}</div></div>`;
       if (!filesHtml) {
-        return `<div class="bubble-col">${schedBubbleHtml}${deliveryHtml}${buildMessageActionsHtml("user")}</div>`;
+        return `<div class="bubble-col"><div class="user-bubble-row">${deliveryHtml}${schedBubbleHtml}</div>${buildMessageActionsHtml("user")}</div>`;
       }
-      return `<div class="bubble-col user-bubble-stack">${filesHtml}${schedBubbleHtml}${deliveryHtml}${buildMessageActionsHtml("user")}</div>`;
+      return `<div class="bubble-col user-bubble-stack">${filesHtml}<div class="user-bubble-row">${deliveryHtml}${schedBubbleHtml}</div>${buildMessageActionsHtml("user")}</div>`;
     }
     const bubbleInner = `${imagesHtml}${renderedUserText ? `<div class="user-message-text" data-i18n-skip="1">${renderedUserText}</div>` : ""}`;
     if (!filesHtml) {
-      return `<div class="bubble-col"><div class="bubble">${bubbleInner}</div>${deliveryHtml}${buildMessageActionsHtml("user")}</div>`;
+      return `<div class="bubble-col"><div class="user-bubble-row">${deliveryHtml}<div class="bubble">${bubbleInner}</div></div>${buildMessageActionsHtml("user")}</div>`;
     }
     const bubbleHtml = bubbleInner ? `<div class="bubble">${bubbleInner}</div>` : "";
-    return `<div class="bubble-col user-bubble-stack">${filesHtml}${bubbleHtml}${deliveryHtml}${buildMessageActionsHtml("user")}</div>`;
+    return `<div class="bubble-col user-bubble-stack"><div class="user-bubble-row">${deliveryHtml}<div class="user-bubble-stack-inner">${filesHtml}${bubbleHtml}</div></div>${buildMessageActionsHtml("user")}</div>`;
   }
 
   if (item.type === "agent") {
@@ -4566,8 +4566,8 @@ window.updatePendingOptimisticDeliveryStatus = function updatePendingOptimisticD
   if (id) {
     const rowEl = document.getElementById(id);
     if (rowEl) {
-      const col = rowEl.querySelector(".bubble-col") || rowEl;
-      const existingBadge = col.querySelector(".msg-delivery-status");
+      const targetRow = rowEl.querySelector(".user-bubble-row") || rowEl.querySelector(".bubble-col") || rowEl;
+      const existingBadge = targetRow.querySelector(".msg-delivery-status");
       const nextHtml = buildUserDeliveryStatusHtml(status);
       if (existingBadge) {
         if (nextHtml) {
@@ -4576,7 +4576,7 @@ window.updatePendingOptimisticDeliveryStatus = function updatePendingOptimisticD
           existingBadge.remove();
         }
       } else if (nextHtml) {
-        col.insertAdjacentHTML("beforeend", nextHtml);
+        targetRow.insertAdjacentHTML("afterbegin", nextHtml);
       }
     }
   }
@@ -4687,24 +4687,12 @@ function renderMessages(steps, isRunning = false, options = null) {
 
   const lastItem = items[items.length - 1];
   const isAwaiting = isRunning && lastItem?.type !== "tools";
-  let pinnedPlanItem = null;
-  {
-    let lastUserIdx = -1;
-    for (let i = items.length - 1; i >= 0; i--) {
-      if (items[i].type === "user") { lastUserIdx = i; break; }
-    }
-    for (let i = items.length - 1; i > lastUserIdx; i--) {
-      if (items[i].type === "step_plan" && items[i].stepPlan && Array.isArray(items[i].stepPlan.items) && items[i].stepPlan.items.length > 0) {
-        pinnedPlanItem = items[i].stepPlan;
-        break;
-      }
-    }
-  }
   if (typeof PinnedStepPlanManager !== "undefined") {
-    PinnedStepPlanManager.update(activeCascadeId, pinnedPlanItem, isRunning);
+    // Restore original natural inline sticky StepPlan card instead of permanent top-leading pill
+    PinnedStepPlanManager.update(activeCascadeId, null, false);
   }
   let activePlanId = null;
-  if (isRunning && !pinnedPlanItem) {
+  if (isRunning) {
     let lastUserIdx = -1;
     for (let i = items.length - 1; i >= 0; i--) {
       if (items[i].type === "user") { lastUserIdx = i; break; }

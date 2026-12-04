@@ -895,6 +895,22 @@ func (p *Proxy) PeekCachedPendingMessages(cascadeID string) ([]QueuedMessageItem
 	return nil, false
 }
 
+// peekCachedPendingMessages returns currently cached queued messages for cascadeID without triggering network I/O.
+func (p *Proxy) peekCachedPendingMessages(cascadeID string) ([]QueuedMessageItem, bool) {
+	if cascadeID == "" {
+		return nil, false
+	}
+	pendingCacheMu.RLock()
+	entry, ok := pendingCache[cascadeID]
+	if ok && entry != nil && (time.Since(entry.fetchedAt) < 2*time.Minute || (p != nil && p.agentStateHub.IsLive(cascadeID))) {
+		cached := filterTombstonedMessages(cascadeID, entry.messages)
+		pendingCacheMu.RUnlock()
+		return cached, true
+	}
+	pendingCacheMu.RUnlock()
+	return nil, false
+}
+
 // GetCachedOrFetchPendingMessages returns cached queued messages if fresh, or queries upstream language_server.
 func (p *Proxy) GetCachedOrFetchPendingMessages(cascadeID string, port int, token string) []QueuedMessageItem {
 	if cascadeID == "" || port <= 0 {

@@ -314,12 +314,15 @@ public struct AnsweredQuestionCardView: View {
 public struct StepPlanCardView: View {
     public let plan: StepPlanItem
     public let isActivePlan: Bool
+    public var scrollAnchorID: String? = nil
     @State private var isManuallyExpanded: Bool = false
+    @State private var isManuallyCollapsedWhenActive: Bool = false
     @State private var translatedTitles: [String: String] = [:]
 
-    public init(plan: StepPlanItem, isActivePlan: Bool) {
+    public init(plan: StepPlanItem, isActivePlan: Bool, scrollAnchorID: String? = nil) {
         self.plan = plan
         self.isActivePlan = isActivePlan
+        self.scrollAnchorID = scrollAnchorID
     }
 
     private func resolvedTitle(for item: StepPlanItemEntry) -> String {
@@ -344,19 +347,41 @@ public struct StepPlanCardView: View {
         return parts.joined(separator: " · ")
     }
 
+    private var isCardExpanded: Bool {
+        (isActivePlan && !isManuallyCollapsedWhenActive) || (!isActivePlan && isManuallyExpanded)
+    }
+
+    private var stickyTitle: String {
+        if let active = plan.items.first(where: { $0.status == "in_progress" }) {
+            let title = resolvedTitle(for: active)
+            if !title.isEmpty {
+                return "\(chipLabel) · \(title)"
+            }
+        }
+        return chipLabel
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if isActivePlan {
+            if isActivePlan && !isManuallyCollapsedWhenActive {
                 checklistCard(isRunning: true)
             } else {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     withAnimation(.spring(response: 0.28, dampingFraction: 1.0)) {
-                        isManuallyExpanded.toggle()
+                        if isActivePlan {
+                            isManuallyCollapsedWhenActive = false
+                        } else {
+                            isManuallyExpanded.toggle()
+                        }
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        StepPlanProgressRing(done: plan.doneCount, total: plan.totalCount)
+                        if isActivePlan {
+                            StepPlanDotSpinner(size: 13)
+                        } else {
+                            StepPlanProgressRing(done: plan.doneCount, total: plan.totalCount)
+                        }
                         Text(chipLabel)
                             .font(.system(size: 12.5, weight: .medium).monospacedDigit())
                             .foregroundColor(isManuallyExpanded ? .primary : .secondary)
@@ -377,22 +402,40 @@ public struct StepPlanCardView: View {
                 .buttonStyle(.plain)
                 .zIndex(2)
 
-                AccordionRevealContainer(isExpanded: isManuallyExpanded, topSpacing: 6) {
+                AccordionRevealContainer(isExpanded: !isActivePlan && isManuallyExpanded, topSpacing: 6) {
                     checklistCard(isRunning: false)
                 }
                 .zIndex(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .onChange(of: isActivePlan) { wasActive, nowActive in
-            if wasActive && !nowActive {
-                withAnimation(.easeInOut(duration: 0.22)) {
+        .chatStickyCollapsible(
+            id: "step-plan-\(plan.anchorStepIndex)-\(scrollAnchorID ?? "inline")",
+            title: stickyTitle,
+            scrollAnchorID: scrollAnchorID,
+            depth: 0,
+            isExpanded: isCardExpanded
+        ) {
+            withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
+                if isActivePlan {
+                    isManuallyCollapsedWhenActive = true
+                } else {
                     isManuallyExpanded = false
                 }
             }
         }
+        .onChange(of: isActivePlan) { wasActive, nowActive in
+            if wasActive && !nowActive {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    isManuallyExpanded = false
+                    isManuallyCollapsedWhenActive = false
+                }
+            } else if !wasActive && nowActive {
+                isManuallyCollapsedWhenActive = false
+            }
+        }
         .task(id: "\(plan.anchorStepIndex)|\(isActivePlan)|\(isManuallyExpanded)|\(plan.items.map(\.title).joined(separator: "\u{1F}"))|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
-            guard isActivePlan || isManuallyExpanded else { return }
+            guard isCardExpanded else { return }
             let assist = AIAssistManager.shared
             guard assist.isAnyContentTranslateActive else { return }
             let reqItems: [(id: String, kind: String, text: String)] = plan.items.compactMap { item in

@@ -153,7 +153,7 @@ class LiveActivityNotificationManager(
         val jsonStr = prefs?.cachedConversationsJson ?: return emptySet()
         return try {
             val items = JsonConfig.instance.decodeFromString<List<ConversationItem>>(jsonStr)
-            items.filter { it.status.isRunning || it.status.needsAction }.map { it.id }.toSet()
+            items.filter { it.isWorking || it.status.needsAction }.map { it.id }.toSet()
         } catch (_: Exception) {
             emptySet()
         }

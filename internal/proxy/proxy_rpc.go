@@ -1534,6 +1534,16 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 		}
 	}
 
+	// Stamp canonical single-source-of-truth status, unread (14d cold-start window),
+	// mutually exclusive triageBucket, activeTier, and queuedCount onto every summary entry.
+	canonicalNow := time.Now()
+	for cid, s := range summaries {
+		if s == nil {
+			continue
+		}
+		ApplyCanonicalStateToSummaryMap(s, p.GetSummaryQueuedCount(cid), canonicalNow)
+	}
+
 	if isWidgetLite {
 		summaries = compactSummariesForWidget(summaries)
 		rawMap = map[string]json.RawMessage{}
@@ -1564,8 +1574,12 @@ func applyTrajectoryDetailsToSummary(s map[string]interface{}, cid string, detai
 	effectiveNeedsInput := (details.PendingInteraction != nil && !details.InteractionDismissed) || (details.CanProceed && !details.ProceedDismissed)
 	if !isSummaryArchived(s) && effectiveNeedsInput {
 		s["needsInput"] = true
+		if ak := resolveActionKindFromDetails(details); ak != "" {
+			s["actionKind"] = ak
+		}
 	} else if details.InteractionDismissed || details.ProceedDismissed {
 		s["needsInput"] = false
+		delete(s, "actionKind")
 	}
 	if details.ProceedDismissed {
 		s["proceedDismissed"] = true
@@ -1864,6 +1878,13 @@ func compactSummariesForWidget(summaries map[string]map[string]interface{}) map[
 		"swarmTotalMembers",
 		"notFullyIdle",
 		"backgroundTaskCount",
+		"resolvedStatus",
+		"actionKind",
+		"isWorking",
+		"isUnread",
+		"triageBucket",
+		"activeTier",
+		"queuedCount",
 	}
 	for id, s := range summaries {
 		if s == nil {

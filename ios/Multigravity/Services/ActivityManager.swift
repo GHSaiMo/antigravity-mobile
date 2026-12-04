@@ -689,8 +689,8 @@ public final class ActivityManager {
                     endActivity(for: cid, finalStatus: "COMPLETED", dismissalPolicy: .immediate)
                     continue
                 }
-                let isProceedSuppressed = !item.status.isRunning && item.status.needsAction && isProceedDismissed(cascadeId: cid, stepCount: item.stepCount)
-                let isWorking = item.status.isRunning || (item.status.needsAction && !isProceedSuppressed) || item.hasRunningSubagents
+                let isProceedSuppressed = !item.isWorking && item.status.needsAction && isProceedDismissed(cascadeId: cid, stepCount: item.stepCount)
+                let isWorking = item.isWorking || (item.status.needsAction && !isProceedSuppressed)
                 if !isWorking {
                     if !isProceedSuppressed {
                         locallyDismissedCascadeIds.remove(cid)
@@ -722,8 +722,8 @@ public final class ActivityManager {
         var working: [ConversationItem] = []
         for item in conversations {
             guard !item.isSubagent, !item.isDraft, !item.isArchived else { continue }
-            let isProceedSuppressed = !item.status.isRunning && item.status.needsAction && isProceedDismissed(cascadeId: item.id, stepCount: item.stepCount)
-            let isWorking = item.status.isRunning || (item.status.needsAction && !isProceedSuppressed) || item.hasRunningSubagents
+            let isProceedSuppressed = !item.isWorking && item.status.needsAction && isProceedDismissed(cascadeId: item.id, stepCount: item.stepCount)
+            let isWorking = item.isWorking || (item.status.needsAction && !isProceedSuppressed)
             if !isWorking {
                 if !isProceedSuppressed {
                     locallyDismissedCascadeIds.remove(item.id)
@@ -739,7 +739,7 @@ public final class ActivityManager {
         let allowed = Set(working.prefix(Self.maxConcurrentCards).map { $0.id })
         if !conversations.isEmpty {
             for cid in Array(activeActivitiesByCascade.keys) where !allowed.contains(cid) {
-                if let item = convById[cid], !(item.status.isRunning || item.status.needsAction || item.hasRunningSubagents) {
+                if let item = convById[cid], !(item.isWorking || item.status.needsAction) {
                     continue // finished sessions are handled above
                 }
                 if let startedAt = activityStartDates[cid],

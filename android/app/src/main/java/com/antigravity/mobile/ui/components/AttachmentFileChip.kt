@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,6 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -397,6 +405,26 @@ fun VideoPreviewDialog(
     title: String,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val dismissThresholdPx = remember(density) { with(density) { 110.dp.toPx() } }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    // Resolve cached local video file first so sent/viewed videos play instantly without re-fetching gateway
+    val resolvedUri = remember(source, title) {
+        val cacheMgr = com.antigravity.mobile.data.service.CacheManager(context)
+        val ext = title.substringAfterLast('.', "").takeIf { it.isNotBlank() }
+        val cached = cacheMgr.getCachedMediaFile(source, ext)
+            ?: Regex("/api/v1/attachments/([^/?#]+)").find(source)?.groupValues?.getOrNull(1)?.let { id ->
+                cacheMgr.getCachedMediaFile(id, ext) ?: cacheMgr.getCachedMediaFile("/api/v1/attachments/$id", ext)
+            }
+        if (cached != null) Uri.fromFile(cached) else Uri.parse(source)
+    }
+
+    val dragProgress = (dragOffsetY / (dismissThresholdPx * 2.2f)).coerceIn(0f, 1f)
+    val backdropAlpha = (1f - dragProgress * 0.72f).coerceIn(0.25f, 1f)
+    val contentScale = (1f - dragProgress * 0.14f).coerceIn(0.86f, 1f)
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -404,7 +432,22 @@ fun VideoPreviewDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(Color.Black.copy(alpha = backdropAlpha))
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (dragOffsetY >= dismissThresholdPx) {
+                                onDismiss()
+                            } else {
+                                dragOffsetY = 0f
+                            }
+                        },
+                        onDragCancel = { dragOffsetY = 0f },
+                        onVerticalDrag = { _, dragAmount ->
+                            dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
+                        }
+                    )
+                }
         ) {
             AndroidView(
                 factory = { ctx ->
@@ -412,7 +455,7 @@ fun VideoPreviewDialog(
                         val mc = MediaController(ctx)
                         mc.setAnchorView(this)
                         setMediaController(mc)
-                        setVideoURI(Uri.parse(source))
+                        setVideoURI(resolvedUri)
                         setOnPreparedListener { mp ->
                             mp.isLooping = false
                             start()
@@ -422,13 +465,16 @@ fun VideoPreviewDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.Center)
+                    .offset { IntOffset(0, dragOffsetY.roundToInt()) }
+                    .graphicsLayer(scaleX = contentScale, scaleY = contentScale)
             )
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                    .padding(horizontal = 16.dp, vertical = 18.dp)
+                    .graphicsLayer(alpha = (1f - dragProgress * 1.4f).coerceIn(0f, 1f)),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {

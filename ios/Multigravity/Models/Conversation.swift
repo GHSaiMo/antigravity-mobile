@@ -148,6 +148,13 @@ public struct TrajectorySummary: Codable, Sendable {
     public let branchParentId: String?
     public let branchParentTitle: String?
     public let forkStepIndex: Int?
+    public let resolvedStatus: String?
+    public let actionKind: String?
+    public let isWorking: Bool?
+    public let isUnread: Bool?
+    public let triageBucket: String?
+    public let activeTier: Int?
+    public let queuedCount: Int?
     
     public var isSubagent: Bool {
         if isSideQuestion == true {
@@ -293,6 +300,9 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     public let errorDismissed: Bool
     public let interactionDismissed: Bool
     public let proceedDismissed: Bool
+    public let actionKind: String?
+    public let queuedCount: Int
+    public let activeTier: Int
     
     public var isDraft: Bool {
         id.hasPrefix("local_draft_") || id.hasPrefix("draft_") || draftProject != nil
@@ -313,7 +323,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     }
 
     public var isWorking: Bool {
-        status.isRunning || hasRunningTasks
+        status.isRunning || hasRunningTasks || hasRunningSubagents || swarmWorkingCount > 0
     }
 
     public var isSwarmWorking: Bool {
@@ -354,6 +364,9 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         case errorDismissed
         case interactionDismissed
         case proceedDismissed
+        case actionKind
+        case queuedCount
+        case activeTier
     }
     
     public init(from decoder: Decoder) throws {
@@ -392,6 +405,9 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.errorDismissed = try container.decodeIfPresent(Bool.self, forKey: .errorDismissed) ?? false
         self.interactionDismissed = try container.decodeIfPresent(Bool.self, forKey: .interactionDismissed) ?? false
         self.proceedDismissed = try container.decodeIfPresent(Bool.self, forKey: .proceedDismissed) ?? false
+        self.actionKind = try container.decodeIfPresent(String.self, forKey: .actionKind)
+        self.queuedCount = try container.decodeIfPresent(Int.self, forKey: .queuedCount) ?? 0
+        self.activeTier = try container.decodeIfPresent(Int.self, forKey: .activeTier) ?? -1
     }
     
     public func encode(to encoder: Encoder) throws {
@@ -429,6 +445,9 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         if errorDismissed { try container.encode(errorDismissed, forKey: .errorDismissed) }
         if interactionDismissed { try container.encode(interactionDismissed, forKey: .interactionDismissed) }
         if proceedDismissed { try container.encode(proceedDismissed, forKey: .proceedDismissed) }
+        try container.encodeIfPresent(actionKind, forKey: .actionKind)
+        if queuedCount > 0 { try container.encode(queuedCount, forKey: .queuedCount) }
+        if activeTier >= 0 { try container.encode(activeTier, forKey: .activeTier) }
     }
     
     public enum ConversationStatus: String, Sendable, Codable {
@@ -437,6 +456,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         case idle = "IDLE"
         case unknown = "UNKNOWN"
         case error = "ERROR"
+        case cancelled = "CANCELLED"
         
         public var isRunning: Bool {
             self == .running
@@ -448,6 +468,10 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         
         public var isError: Bool {
             self == .error
+        }
+
+        public var isCancelled: Bool {
+            self == .cancelled
         }
     }
     
@@ -562,7 +586,51 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             attentionDismissed: self.attentionDismissed,
             errorDismissed: self.errorDismissed,
             interactionDismissed: self.interactionDismissed,
-            proceedDismissed: self.proceedDismissed
+            proceedDismissed: self.proceedDismissed,
+            actionKind: self.actionKind,
+            queuedCount: self.queuedCount,
+            activeTier: self.activeTier
+        )
+    }
+
+    public func withUnread(_ unread: Bool) -> ConversationItem {
+        ConversationItem(
+            id: self.id,
+            title: self.title,
+            status: self.status,
+            stepCount: self.stepCount,
+            workspaceName: self.workspaceName,
+            projectID: self.projectID,
+            workspaceURI: self.workspaceURI,
+            isScheduledTask: self.isScheduledTask,
+            createdAt: self.createdAt,
+            lastModified: self.lastModified,
+            isSubagent: self.isSubagent,
+            isUnread: (self.isArchived || self.isWorking || self.status.needsAction || self.status.isError) ? false : unread,
+            draftProject: self.draftProject,
+            parentConversationId: self.parentConversationId,
+            nestingDepth: self.nestingDepth,
+            isPinned: self.isPinned,
+            isArchived: self.isArchived,
+            isStarred: self.isStarred,
+            hasRunningTasks: self.hasRunningTasks,
+            hasRunningSubagents: self.hasRunningSubagents,
+            hasSwarm: self.hasSwarm,
+            swarmWorkingCount: self.swarmWorkingCount,
+            swarmTotalMembers: self.swarmTotalMembers,
+            currentBranch: self.currentBranch,
+            pullRequest: self.pullRequest,
+            isSideQuestion: self.isSideQuestion,
+            branchParentId: self.branchParentId,
+            branchParentTitle: self.branchParentTitle,
+            forkStepIndex: self.forkStepIndex,
+            attentionDismissed: self.attentionDismissed,
+            errorDismissed: self.errorDismissed,
+            interactionDismissed: self.interactionDismissed,
+            proceedDismissed: self.proceedDismissed,
+            actionKind: self.actionKind,
+            queuedCount: self.queuedCount,
+            activeTier: self.activeTier
         )
     }
 
@@ -736,7 +804,6 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.title = (resolvedTitle.isEmpty || resolvedTitle == untitledLocalized) ? untitledLocalized : resolvedTitle
         
         self.hasRunningTasks = summary.hasRunningTasks == true ||
-            (summary.runningTaskCount ?? 0) > 0 ||
             (summary.backgroundTaskCount ?? 0) > 0 ||
             summary.notFullyIdle == true
         self.hasRunningSubagents = summary.hasRunningSubagents == true
@@ -753,19 +820,28 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.proceedDismissed = procDismissed
         self.attentionDismissed = anyDismissed
 
-        if summary.needsInput == true {
+        let rawUp = (summary.status ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let termUp = (summary.latestExecutorTerminationReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if let resolved = summary.resolvedStatus?.uppercased(), let mapped = ConversationStatus(rawValue: resolved) {
+            self.status = mapped
+        } else if summary.needsInput == true || rawUp.contains("WAITING") {
             self.status = .action
-        } else if summary.status == "CASCADE_RUN_STATUS_RUNNING" || self.hasRunningSubagents || self.swarmWorkingCount > 0 {
+        } else if rawUp == "CASCADE_RUN_STATUS_RUNNING" || rawUp == "RUNNING" || self.hasRunningTasks || self.hasRunningSubagents || self.swarmWorkingCount > 0 {
             self.status = .running
         } else if !errDismissed && (summary.hasError == true
-            || summary.status == "CASCADE_RUN_STATUS_ERROR"
-            || summary.latestExecutorTerminationReason == "EXECUTOR_TERMINATION_REASON_ERROR") {
+            || rawUp == "CASCADE_RUN_STATUS_ERROR"
+            || rawUp == "CASCADE_RUN_STATUS_FAILED"
+            || termUp == "EXECUTOR_TERMINATION_REASON_ERROR") {
             self.status = .error
-        } else if summary.status == "CASCADE_RUN_STATUS_IDLE" || errDismissed {
+        } else if rawUp == "CASCADE_RUN_STATUS_CANCELLED" || rawUp == "CASCADE_RUN_STATUS_CANCELED" || termUp == "EXECUTOR_TERMINATION_REASON_CANCELLED" {
+            self.status = .cancelled
+        } else if rawUp == "CASCADE_RUN_STATUS_IDLE" || errDismissed {
             self.status = .idle
         } else {
             self.status = .unknown
         }
+        self.actionKind = (self.status == .action) ? summary.actionKind : nil
+        self.queuedCount = max(0, summary.queuedCount ?? 0)
         
         self.stepCount = summary.stepCount ?? 0
         
@@ -800,26 +876,50 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         let isSideQ = summary.isSideQuestion == true
         let effectiveArchived = isSideQ ? false : (summary.annotations?.archived == true)
         
-        // 未读状态计算：排除运行中、等待交互及归档会话
+        // Canonical unread calculation (aligned with Go gateway + 14-day cold-start window):
+        let isWorkingNow = self.status.isRunning || self.hasRunningTasks || self.hasRunningSubagents || self.swarmWorkingCount > 0
         var unread = false
-        if self.status != .running && self.status != .action && !effectiveArchived {
+        if !isWorkingNow && self.status != .action && self.status != .error && !effectiveArchived && !self.isSubagent {
+            let localViewDate = CacheManager.shared.getLastViewDate(for: id)
             if summary.annotations?.markedAsUnread == true {
                 unread = true
+            } else if let serverUnread = summary.isUnread {
+                if serverUnread, let modDate = self.lastModified, let localV = localViewDate, localV >= modDate {
+                    unread = false
+                } else {
+                    unread = serverUnread
+                }
             } else if let modDate = self.lastModified {
                 var serverViewDate: Date? = nil
                 if let uvStr = summary.annotations?.lastUserViewTime {
                     serverViewDate = Self.ISO8601Parser.shared.parse(uvStr)
                 }
-                let localViewDate = CacheManager.shared.getLastViewDate(for: id)
                 let effectiveDate = [serverViewDate, localViewDate].compactMap { $0 }.max()
                 if let eff = effectiveDate {
                     unread = modDate > eff
-                } else {
-                    unread = true
+                } else if self.stepCount > 0 {
+                    unread = Date().timeIntervalSince(modDate) <= 14.0 * 86400.0
                 }
             }
         }
         self.isUnread = unread
+        if let tier = summary.activeTier {
+            self.activeTier = tier
+        } else if effectiveArchived || self.isSubagent {
+            self.activeTier = -1
+        } else if self.status == .action {
+            self.activeTier = 0
+        } else if isWorkingNow {
+            self.activeTier = 1
+        } else if self.status == .error {
+            self.activeTier = 2
+        } else if unread {
+            self.activeTier = 3
+        } else if self.queuedCount > 0 {
+            self.activeTier = 4
+        } else {
+            self.activeTier = -1
+        }
         self.parentConversationId = summary.parentConversationId ?? summary.trajectoryMetadata?.parentConversationId
         self.nestingDepth = summary.nestingDepth ?? summary.trajectoryMetadata?.nestingDepth ?? 0
         if isSideQ {
@@ -872,7 +972,10 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         attentionDismissed: Bool = false,
         errorDismissed: Bool = false,
         interactionDismissed: Bool = false,
-        proceedDismissed: Bool = false
+        proceedDismissed: Bool = false,
+        actionKind: String? = nil,
+        queuedCount: Int = 0,
+        activeTier: Int = -1
     ) {
         self.id = id
         self.title = title
@@ -907,6 +1010,9 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.errorDismissed = errorDismissed
         self.interactionDismissed = interactionDismissed
         self.proceedDismissed = proceedDismissed
+        self.actionKind = actionKind
+        self.queuedCount = queuedCount
+        self.activeTier = activeTier
     }
     
     public var effectiveCreatedAt: Date {

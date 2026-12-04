@@ -105,24 +105,24 @@ enum class StatusQuickFilter(val rawKey: String) {
     ALL("all"),
     RUNNING("running"),
     NEEDS_ACTION("needsAction"),
-    COMPLETED("completed"),
-    DRAFT("draft");
+    ERROR("error"),
+    COMPLETED("completed");
 
     val title: String
         get() = when (this) {
             ALL -> "全部".loc
             RUNNING -> "运行中".loc
             NEEDS_ACTION -> "待处理".loc
+            ERROR -> "异常".loc
             COMPLETED -> "已完成".loc
-            DRAFT -> "草稿".loc
         }
 
-    fun matches(item: ConversationItem, hasLocalDraft: Boolean): Boolean = when (this) {
+    fun matches(item: ConversationItem, @Suppress("UNUSED_PARAMETER") hasLocalDraft: Boolean = false): Boolean = when (this) {
         ALL -> true
-        RUNNING -> item.isWorking
-        NEEDS_ACTION -> item.status.needsAction || item.status.isError
-        DRAFT -> item.isDraft || hasLocalDraft
-        COMPLETED -> !item.isDraft && !hasLocalDraft && !item.isWorking && !item.status.needsAction && !item.status.isError
+        RUNNING -> !item.status.needsAction && item.isWorking
+        NEEDS_ACTION -> item.status.needsAction || (!item.isWorking && !item.status.isError && item.isUnread)
+        ERROR -> !item.status.needsAction && !item.isWorking && item.status.isError
+        COMPLETED -> !item.status.needsAction && !item.isWorking && !item.status.isError && !item.isUnread
     }
 }
 
@@ -130,15 +130,15 @@ data class StatusFilterCounts(
     val all: Int = 0,
     val running: Int = 0,
     val needsAction: Int = 0,
-    val completed: Int = 0,
-    val draft: Int = 0
+    val error: Int = 0,
+    val completed: Int = 0
 ) {
     fun countFor(filter: StatusQuickFilter): Int = when (filter) {
         StatusQuickFilter.ALL -> all
         StatusQuickFilter.RUNNING -> running
         StatusQuickFilter.NEEDS_ACTION -> needsAction
+        StatusQuickFilter.ERROR -> error
         StatusQuickFilter.COMPLETED -> completed
-        StatusQuickFilter.DRAFT -> draft
     }
 }
 
@@ -298,27 +298,27 @@ object WorkbenchGroupingEngine {
 
     fun computeStatusFilterCounts(
         items: List<ConversationItem>,
-        hasLocalDraft: (String) -> Boolean
+        @Suppress("UNUSED_PARAMETER") hasLocalDraft: (String) -> Boolean
     ): StatusFilterCounts {
         var running = 0
         var needsAction = 0
+        var error = 0
         var completed = 0
-        var draft = 0
         for (item in items) {
-            val isDraftItem = item.isDraft || hasLocalDraft(item.id)
-            if (item.isWorking) running++
-            if (item.status.needsAction || item.status.isError) needsAction++
-            if (isDraftItem) draft++
-            if (!isDraftItem && !item.isWorking && !item.status.needsAction && !item.status.isError) {
-                completed++
+            when {
+                item.status.needsAction -> needsAction++
+                item.isWorking -> running++
+                item.status.isError -> error++
+                item.isUnread -> needsAction++
+                else -> completed++
             }
         }
         return StatusFilterCounts(
             all = items.size,
             running = running,
             needsAction = needsAction,
-            completed = completed,
-            draft = draft
+            error = error,
+            completed = completed
         )
     }
 
@@ -595,6 +595,9 @@ class ConversationListViewModel(
 
     private val _archivedCount = MutableStateFlow(0)
     val archivedCount: StateFlow<Int> = _archivedCount.asStateFlow()
+
+    private val _archivedConversations = MutableStateFlow<List<ConversationItem>>(emptyList())
+    val archivedConversations: StateFlow<List<ConversationItem>> = _archivedConversations.asStateFlow()
 
     private val _archivedHasMore = MutableStateFlow(false)
     val archivedHasMore: StateFlow<Boolean> = _archivedHasMore.asStateFlow()
@@ -1649,19 +1652,13 @@ class ConversationListViewModel(
                 !item.isArchived &&
                     !item.isDraft &&
                     !item.isSubagent &&
+                    item.activeTier >= 0 &&
                     item.id != openCid &&
                     com.antigravity.mobile.data.service.CacheManager.isValidCascadeId(item.id)
             }
             .sortedWith(
                 compareBy<ConversationItem>(
-                    {
-                        when {
-                            it.status == ConversationStatus.RUNNING || it.hasRunningTasks || it.hasRunningSubagents -> 0
-                            it.status == ConversationStatus.ACTION || it.status == ConversationStatus.ERROR -> 1
-                            it.isUnread -> 2
-                            else -> 3
-                        }
-                    },
+                    { it.activeTier },
                     { -it.lastModifiedEpochMs }
                 )
             )
@@ -1670,15 +1667,16 @@ class ConversationListViewModel(
 
         val now = System.currentTimeMillis()
         val toFetch = candidates.filter { item ->
-            val isHot = item.status == ConversationStatus.RUNNING ||
-                item.status == ConversationStatus.ACTION ||
-                item.hasRunningTasks ||
-                item.hasRunningSubagents
-            val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}"
+            val isHot = item.status.needsAction || item.isWorking
+            val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}|${item.queuedCount}"
             val lastAt = lastActivePrefetchAtMs[item.id] ?: 0L
             val lastSig = lastActivePrefetchSig[item.id]
-            val cooldownMs = if (isHot) 8_000L else 10_000L
-            if (lastSig == sig && (now - lastAt) < 45_000L) return@filter false
+            val cooldownMs = if (isHot) 8_000L else 15_000L
+            // Only re-fetch when unchanged if actively running/waiting; never loop-fetch unchanged idle/unread chats.
+            if (lastSig == sig) {
+                if (!isHot) return@filter false
+                if ((now - lastAt) < 45_000L) return@filter false
+            }
             (now - lastAt) >= cooldownMs
         }
         if (toFetch.isEmpty()) return
@@ -1691,7 +1689,7 @@ class ConversationListViewModel(
                 if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) break
                 if (ChatViewModel.activeOpenCascadeId == item.id) continue
                 if (idx > 0) kotlinx.coroutines.delay(180L)
-                val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}"
+                val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}|${item.queuedCount}"
                 lastActivePrefetchAtMs[item.id] = System.currentTimeMillis()
                 lastActivePrefetchSig[item.id] = sig
                 apiClient.fetchMessages(item.id, limit = 15).onSuccess { payload ->
@@ -1721,7 +1719,8 @@ class ConversationListViewModel(
                             activeModelName = payload.activeModelName,
                             startedAt = payload.startedAt,
                             branchOrigin = payload.branchOrigin,
-                            sideQuestions = payload.sideQuestions
+                            sideQuestions = payload.sideQuestions,
+                            historyEpoch = payload.historyEpoch
                         )
                     )
                 }
@@ -2361,6 +2360,23 @@ class ConversationListViewModel(
         }
     }
 
+    fun setConversationUnread(cascadeId: String, unread: Boolean) {
+        if (cascadeId.startsWith("local_draft_")) return
+        if (!unread) {
+            markConversationAsRead(cascadeId)
+            return
+        }
+        prefs.clearLastViewTime(cascadeId)
+        rawConversations = rawConversations.map { item ->
+            if (item.id == cascadeId) item.copy(isUnread = true) else item
+        }
+        persistConversationsToCache(rawConversations)
+        applyFilter()
+        viewModelScope.launch {
+            apiClient.setConversationUnread(cascadeId, true)
+        }
+    }
+
     fun deleteConversation(cascadeId: String) {
         liveActivityManager?.cancelActivity(cascadeId)
         deletedCascadeIds.add(cascadeId)
@@ -2783,6 +2799,7 @@ class ConversationListViewModel(
                     .onSuccess { page ->
                         if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
                         archivedPageItems = if (shouldReset) page.items else (archivedPageItems + page.items).distinctBy { it.id }
+                        _archivedConversations.value = archivedPageItems
                         archivedNextOffset = page.nextOffset
                         _archivedHasMore.value = page.hasMore
                         if (query.isEmpty()) {
@@ -2841,6 +2858,11 @@ class ConversationListViewModel(
         val archived = source.filter { !it.isSubagent && it.isArchived }
         _totalVisibleCount.value = visible.size
         _archivedCount.value = serverArchivedCount ?: archived.size
+        if (serverArchivedCount == null) {
+            _archivedConversations.value = archived
+        } else if (archivedPageItems.isNotEmpty()) {
+            _archivedConversations.value = archivedPageItems
+        }
 
         var chatCount = 0
         var chatLatest = 0L

@@ -528,6 +528,14 @@ extension ChatViewModel {
                     }
                 )
                 guard !Task.isCancelled else { return }
+                let resolvedRawURL = APIClient.shared.resolveMediaURL(uploaded.path, baseURL: baseURL)
+                let attURL = baseURL.appendingPathComponent("api/v1/attachments/\(uploaded.id)").absoluteString
+                let fileExt = (file.name as NSString).pathExtension
+                CacheManager.shared.storeMediaFile(
+                    from: localURL,
+                    forKeys: [uploaded.id, uploaded.path, resolvedRawURL, attURL],
+                    preferredExtension: fileExt.isEmpty ? "bin" : fileExt
+                )
                 await MainActor.run {
                     DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
                     DraftFileStore.shared.updateFile(key: key, fileId: fileId) {
@@ -637,6 +645,14 @@ extension ChatViewModel {
                     }
                 )
                 guard !Task.isCancelled else { return }
+                let resolvedRawURL = APIClient.shared.resolveMediaURL(uploaded.path, baseURL: baseURL)
+                let attURL = baseURL.appendingPathComponent("api/v1/attachments/\(uploaded.id)").absoluteString
+                let fileExt = (file.name as NSString).pathExtension
+                CacheManager.shared.storeMediaFile(
+                    from: localURL,
+                    forKeys: [uploaded.id, uploaded.path, resolvedRawURL, attURL],
+                    preferredExtension: fileExt.isEmpty ? "bin" : fileExt
+                )
                 await MainActor.run {
                     DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
                     if let self {
