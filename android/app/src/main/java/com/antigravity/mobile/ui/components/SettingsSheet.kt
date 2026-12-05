@@ -94,8 +94,10 @@ import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.clearAIAssistLogs
 import com.antigravity.mobile.data.service.fetchAIAssistLogs
 import com.antigravity.mobile.data.service.fetchDesktopUpdateStatus
+import com.antigravity.mobile.data.service.fetchFileTransferLimits
 import com.antigravity.mobile.data.service.fetchGatewaySelfUpdateStatus
 import com.antigravity.mobile.data.service.fetchPermissionSettings
+import com.antigravity.mobile.data.service.updateFileTransferLimits
 import com.antigravity.mobile.data.service.updatePermissionPreset
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.theme.modelProviderAccent
@@ -593,6 +595,7 @@ fun SettingsSheet(
                                             onThemeModeChange = onThemeModeChange,
                                             onOpenNetworkDiagnostics = { openSubpage(SettingsSubpage.NETWORK_DIAGNOSTICS) },
                                             onOpenCompactSettings = { openSubpage(SettingsSubpage.COMPACT) },
+                                            onOpenFilesAndStorage = { openSubpage(SettingsSubpage.FILES_AND_STORAGE) },
                                             onOpenAgentPermissions = {
                                                 permSyncError = null
                                                 openSubpage(SettingsSubpage.AGENT_PERMISSIONS)
@@ -647,6 +650,9 @@ fun SettingsSheet(
                                             onOpenWorkbenchMode = { openSubpage(SettingsSubpage.WORKBENCH_MODE) }
                                         )
                                         SettingsSubpage.WORKBENCH_MODE -> WorkbenchModeSubpageContent(
+                                            prefs = prefs
+                                        )
+                                        SettingsSubpage.FILES_AND_STORAGE -> FilesAndStorageSubpageContent(
                                             prefs = prefs
                                         )
                                         SettingsSubpage.NOTIFICATION_ALERTS -> NotificationAlertsSubpageContent(
@@ -842,7 +848,7 @@ fun SettingsSheet(
                         com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()
                             ?.clearActiveLocalCache(context)
                             ?: run {
-                                com.antigravity.mobile.data.service.CacheManager(context).clearAllSessions()
+                                com.antigravity.mobile.data.service.CacheManager.shared(context).clearAllSessions()
                                 com.antigravity.mobile.data.service.DocumentCacheManager(context).clearCache()
                                 com.antigravity.mobile.data.service.AIAssistCache.clearStepDetailCache()
                             }
@@ -989,6 +995,7 @@ private fun MainSettingsContent(
     onThemeModeChange: (String) -> Unit,
     onOpenNetworkDiagnostics: () -> Unit,
     onOpenCompactSettings: () -> Unit,
+    onOpenFilesAndStorage: () -> Unit,
     onOpenAgentPermissions: () -> Unit,
     onOpenAIAssist: () -> Unit,
     onOpenNotificationAlerts: () -> Unit,
@@ -1966,6 +1973,8 @@ private fun MainSettingsContent(
         val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
         val useFloatingOverviewHub by prefs.useFloatingOverviewHubFlow.collectAsState()
         val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
+        val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
+        val managedQueueMergeEnabled by prefs.managedQueueMergeEnabledFlow.collectAsState()
         val currentFontScale by prefs.fontSizeScaleFlow.collectAsState()
         val displaySummary = remember(
             showToolDetails,
@@ -1979,13 +1988,17 @@ private fun MainSettingsContent(
             showConversationBranchBadge,
             useFloatingOverviewHub,
             useGlassAttachmentPopover,
+            useFloatingComposer,
+            managedQueueMergeEnabled,
             currentLang
         ) {
             val workbenchCustomized = groupConversationsByWorkspace ||
                 showHomeStatusFilterBar ||
                 showConversationBranchBadge ||
                 useFloatingOverviewHub ||
-                useGlassAttachmentPopover
+                useGlassAttachmentPopover ||
+                useFloatingComposer ||
+                managedQueueMergeEnabled
             if (workbenchCustomized) {
                 "自定义".loc
             } else {
@@ -1998,7 +2011,7 @@ private fun MainSettingsContent(
                     pickerQuotaEnabled
                 ).count { it }
                 when (activeCount) {
-                    6 -> "全部开启".loc
+                    6 -> "默认".loc
                     0 -> "全部关闭".loc
                     else -> "已开 %d/6".loc(activeCount)
                 }
@@ -2190,32 +2203,78 @@ private fun MainSettingsContent(
             }
         }
 
-        if (isPaired && !isDemoMode) {
-            LaunchedEffect(isPaired, isDemoMode) {
-                prefs.syncUIPreferencesFromGateway()
+        // MARK: - 7. 文件与存储（一级仅保留二级入口 + 清空本地缓存快捷按钮）
+        val cacheRetentionDays by prefs.cacheRetentionDaysFlow.collectAsState()
+        val mediaCacheMaxMB by prefs.mediaCacheMaxMBFlow.collectAsState()
+        var cacheSizeLabel by remember { mutableStateOf("") }
+        LaunchedEffect(localContext, cacheRetentionDays, mediaCacheMaxMB) {
+            val bytes = withContext(Dispatchers.IO) {
+                com.antigravity.mobile.data.service.CacheManager.shared(localContext).totalLocalCacheBytes()
             }
+            cacheSizeLabel = android.text.format.Formatter.formatShortFileSize(localContext, bytes)
         }
 
-        // MARK: - 7. 存储 (整体下移一行，放在关于的上面)
         SettingsSection(
-            title = "存储".loc,
-            footer = "清除本地缓存的会话与文档数据，下次访问时将从网关重新拉取。".loc
+            title = "文件与存储".loc,
+            footer = "管理附件预览/下载体积限额与本地滚动缓存策略。".loc
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                    .clickable { onPromptClearCache() }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "清空本地缓存".loc,
-                    color = colors.accentRed,
-                    fontSize = 15.sp
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenFilesAndStorage() }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "文件与存储".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (cacheSizeLabel.isNotBlank()) {
+                            Text(
+                                text = cacheSizeLabel,
+                                color = colors.textSecondary,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = colors.border, thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPromptClearCache() }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "清空本地缓存".loc,
+                        color = colors.accentRed,
+                        fontSize = 15.sp
+                    )
+                }
             }
         }
 
@@ -3602,6 +3661,17 @@ private fun CompactModeSubpageContent(
     val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
     val useFloatingOverviewHub by prefs.useFloatingOverviewHubFlow.collectAsState()
     val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
+    val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
+    val managedQueueMergeEnabled by prefs.managedQueueMergeEnabledFlow.collectAsState()
+    val queueScope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        if (prefs.isPaired() && !prefs.isDemoMode) {
+            ApiClient.defaultInstance?.fetchManagedQueueEnabled()?.onSuccess { enabled ->
+                prefs.managedQueueMergeEnabled = enabled
+            }
+        }
+    }
 
     val workbenchSummary = remember(
         groupConversationsByWorkspace,
@@ -3609,6 +3679,7 @@ private fun CompactModeSubpageContent(
         showConversationBranchBadge,
         useFloatingOverviewHub,
         useGlassAttachmentPopover,
+        useFloatingComposer,
         currentLang
     ) {
         val count = listOf(
@@ -3616,12 +3687,13 @@ private fun CompactModeSubpageContent(
             showHomeStatusFilterBar,
             showConversationBranchBadge,
             useFloatingOverviewHub,
-            useGlassAttachmentPopover
+            useGlassAttachmentPopover,
+            useFloatingComposer
         ).count { it }
         when (count) {
             0 -> "已关闭".loc
-            5 -> "全部开启".loc
-            else -> "已开 %d/5".loc(count)
+            6 -> "全部开启".loc
+            else -> "已开 %d/6".loc(count)
         }
     }
 
@@ -3750,6 +3822,28 @@ private fun CompactModeSubpageContent(
                         prefs.newChatLaunchpadEnabled = it
                     }
                 )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "队列合并发送".loc,
+                    subtitle = "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列".loc,
+                    checked = managedQueueMergeEnabled,
+                    enabled = true,
+                    onCheckedChange = { enabled ->
+                        haptic.light()
+                        prefs.managedQueueMergeEnabled = enabled
+                        if (prefs.isPaired() && !prefs.isDemoMode) {
+                            queueScope.launch {
+                                ApiClient.defaultInstance?.setManagedQueueEnabled(enabled)?.onSuccess { confirmed ->
+                                    prefs.managedQueueMergeEnabled = confirmed
+                                }
+                            }
+                        }
+                    }
+                )
             }
         }
 
@@ -3852,12 +3946,14 @@ private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
     val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
     val useFloatingOverviewHub by prefs.useFloatingOverviewHubFlow.collectAsState()
     val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
+    val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
 
     val isWorkbenchEnabled = groupConversationsByWorkspace ||
         showHomeStatusFilterBar ||
         showConversationBranchBadge ||
         useFloatingOverviewHub ||
-        useGlassAttachmentPopover
+        useGlassAttachmentPopover ||
+        useFloatingComposer
 
     Column(
         modifier = Modifier
@@ -3868,7 +3964,7 @@ private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         SettingsSection(
-            footer = "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。".loc
+            footer = "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选基础工作台模块，底部悬浮输入框需下方手动单独开启。".loc
         ) {
             Row(
                 modifier = Modifier
@@ -3926,7 +4022,7 @@ private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
                 )
                 CompactSubpageToggleRow(
                     title = "状态快捷筛选条".loc,
-                    subtitle = "在首页顶部显示全部、运行中、待处理与草稿快捷筛选胶囊".loc,
+                    subtitle = "在首页顶部显示全部、运行中、待处理、异常与已完成 5 标签筛选胶囊".loc,
                     checked = showHomeStatusFilterBar,
                     enabled = true,
                     onCheckedChange = {
@@ -3985,6 +4081,252 @@ private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
                         prefs.useGlassAttachmentPopover = it
                     }
                 )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "底部悬浮输入框".loc,
+                    subtitle = "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作".loc,
+                    checked = useFloatingComposer,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.useFloatingComposer = it
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
+    val colors = AntigravityTheme.colors
+    val localContext = LocalContext.current
+    val isPaired = prefs.isPaired()
+    val isDemoMode by prefs.isDemoModeFlow.collectAsState()
+    val cacheRetentionDays by prefs.cacheRetentionDaysFlow.collectAsState()
+    val mediaCacheMaxMB by prefs.mediaCacheMaxMBFlow.collectAsState()
+
+    var maxPreviewMB by remember { mutableIntStateOf(20) }
+    var maxDownloadMB by remember { mutableIntStateOf(0) }
+    var showPreviewMenu by remember { mutableStateOf(false) }
+    var showDownloadMenu by remember { mutableStateOf(false) }
+    val limitsScope = rememberCoroutineScope()
+    val previewOptions = remember { listOf(20, 50, 100, 200, 500) }
+    val downloadOptions = remember { listOf(64, 200, 500, 1024, 2048, 0) }
+    fun formatLimitMB(mb: Int, isDownload: Boolean): String = when {
+        mb <= 0 -> "不限制".loc + if (isDownload) " (LAN)" else ""
+        mb == 64 && isDownload -> "64 MB (Relay)"
+        mb >= 1024 && mb % 1024 == 0 -> "${mb / 1024} GB (LAN)"
+        mb > 64 -> "$mb MB (LAN)"
+        else -> "$mb MB"
+    }
+
+    var cacheSizeLabel by remember { mutableStateOf("--") }
+    var showRetentionMenu by remember { mutableStateOf(false) }
+    var showMediaCapMenu by remember { mutableStateOf(false) }
+    val retentionOptions = listOf(1 to "1 天".loc, 2 to "2 天（默认）".loc, 3 to "3 天".loc, 7 to "7 天".loc, 14 to "14 天".loc, 30 to "30 天".loc)
+    val mediaCapOptions = listOf(300 to "300 MB", 512 to "512 MB", 1024 to "1 GB（默认）".loc, 2048 to "2 GB")
+
+    LaunchedEffect(isPaired, isDemoMode) {
+        if (isPaired && !isDemoMode) {
+            prefs.syncUIPreferencesFromGateway()
+            ApiClient.defaultInstance?.fetchFileTransferLimits()?.onSuccess { lim ->
+                maxPreviewMB = if (lim.maxPreviewMB in previewOptions) lim.maxPreviewMB else 20
+                maxDownloadMB = if (lim.maxDownloadMB in downloadOptions) lim.maxDownloadMB else 0
+            }
+        }
+    }
+    LaunchedEffect(localContext, cacheRetentionDays, mediaCacheMaxMB) {
+        val bytes = withContext(Dispatchers.IO) {
+            com.antigravity.mobile.data.service.CacheManager.shared(localContext).totalLocalCacheBytes()
+        }
+        cacheSizeLabel = android.text.format.Formatter.formatShortFileSize(localContext, bytes)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        if (isPaired && !isDemoMode) {
+            SettingsSection(
+                title = "文件传输限额".loc,
+                footer = "与桌面端和网页端共享同一套限额。E2EE 中继链路单文件硬上限 64 MB，局域网直连可按需放宽。".loc
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showPreviewMenu = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(text = "在线预览上限".loc, color = colors.textPrimary, fontSize = 15.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(text = formatLimitMB(maxPreviewMB, false), color = colors.textSecondary, fontSize = 14.sp)
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        DropdownMenu(expanded = showPreviewMenu, onDismissRequest = { showPreviewMenu = false }) {
+                            previewOptions.forEach { mb ->
+                                DropdownMenuItem(
+                                    text = { Text(formatLimitMB(mb, false), color = if (mb == maxPreviewMB) colors.accentBlue else colors.textPrimary) },
+                                    onClick = {
+                                        showPreviewMenu = false
+                                        maxPreviewMB = mb
+                                        limitsScope.launch {
+                                            ApiClient.defaultInstance?.updateFileTransferLimits(maxPreviewMB = mb)?.onSuccess { lim ->
+                                                maxPreviewMB = lim.maxPreviewMB
+                                                maxDownloadMB = lim.maxDownloadMB
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showDownloadMenu = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(text = "单文件下载上限".loc, color = colors.textPrimary, fontSize = 15.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(text = formatLimitMB(maxDownloadMB, true), color = colors.textSecondary, fontSize = 14.sp)
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        DropdownMenu(expanded = showDownloadMenu, onDismissRequest = { showDownloadMenu = false }) {
+                            downloadOptions.forEach { mb ->
+                                DropdownMenuItem(
+                                    text = { Text(formatLimitMB(mb, true), color = if (mb == maxDownloadMB) colors.accentBlue else colors.textPrimary) },
+                                    onClick = {
+                                        showDownloadMenu = false
+                                        maxDownloadMB = mb
+                                        limitsScope.launch {
+                                            ApiClient.defaultInstance?.updateFileTransferLimits(maxDownloadMB = mb)?.onSuccess { lim ->
+                                                maxPreviewMB = lim.maxPreviewMB
+                                                maxDownloadMB = lim.maxDownloadMB
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        SettingsSection(
+            title = "本地滚动缓存".loc,
+            footer = "历史对话与发送/查看过的图片、视频将按设定天数与上限自动时间滚动清理，无需重复请求网关。".loc
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showRetentionMenu = true }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("缓存保留时长".loc, color = colors.textPrimary, fontSize = 15.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = retentionOptions.firstOrNull { it.first == cacheRetentionDays }?.second ?: "${cacheRetentionDays} 天",
+                                color = colors.textSecondary,
+                                fontSize = 14.sp
+                            )
+                            Icon(Icons.Default.UnfoldMore, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    DropdownMenu(expanded = showRetentionMenu, onDismissRequest = { showRetentionMenu = false }) {
+                        retentionOptions.forEach { (days, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    showRetentionMenu = false
+                                    prefs.cacheRetentionDays = days
+                                    com.antigravity.mobile.data.service.CacheManager.shared(localContext).pruneRollingCaches(days, mediaCacheMaxMB)
+                                }
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = colors.border, thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showMediaCapMenu = true }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("媒体缓存上限".loc, color = colors.textPrimary, fontSize = 15.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = mediaCapOptions.firstOrNull { it.first == mediaCacheMaxMB }?.second ?: "${mediaCacheMaxMB} MB",
+                                color = colors.textSecondary,
+                                fontSize = 14.sp
+                            )
+                            Icon(Icons.Default.UnfoldMore, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    DropdownMenu(expanded = showMediaCapMenu, onDismissRequest = { showMediaCapMenu = false }) {
+                        mediaCapOptions.forEach { (mb, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    showMediaCapMenu = false
+                                    prefs.mediaCacheMaxMB = mb
+                                    com.antigravity.mobile.data.service.CacheManager.shared(localContext).pruneRollingCaches(cacheRetentionDays, mb)
+                                }
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = colors.border, thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("当前本地缓存".loc, color = colors.textPrimary, fontSize = 15.sp)
+                    Text(cacheSizeLabel, color = colors.textSecondary, fontSize = 14.sp)
+                }
             }
         }
 

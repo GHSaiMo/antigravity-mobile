@@ -104,6 +104,7 @@ private val BadgeCompactTextStyle = TextStyle(
 fun StatusBadge(
     status: ConversationStatus,
     hasRunningTasks: Boolean = false,
+    actionKind: String? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
@@ -112,12 +113,17 @@ fun StatusBadge(
         status.needsAction -> BadgeConfig(
             bg = colors.accentBlue.copy(alpha = 0.15f),
             fg = colors.accentBlue,
-            label = "待审批".loc
+            label = when (actionKind?.lowercase()) {
+                "approval" -> "待审批".loc
+                "question" -> "待回答".loc
+                "proceed" -> "待确认计划".loc
+                else -> "待确认".loc
+            }
         )
         status.isError -> BadgeConfig(
             bg = colors.accentRed.copy(alpha = 0.15f),
             fg = colors.accentRed,
-            label = "错误".loc
+            label = "异常".loc
         )
         isRunningCommand -> BadgeConfig(
             bg = colors.accentGreen.copy(alpha = 0.15f),
@@ -137,7 +143,12 @@ fun StatusBadge(
         status.isRunning -> BadgeConfig(
             bg = colors.accentGreen.copy(alpha = 0.15f),
             fg = colors.accentGreen,
-            label = "工作中".loc
+            label = "运行中".loc
+        )
+        status.isCancelled -> BadgeConfig(
+            bg = colors.border.copy(alpha = 0.45f),
+            fg = colors.textSecondary,
+            label = "已中止".loc
         )
         else -> BadgeConfig(
             bg = colors.surfaceVariant,

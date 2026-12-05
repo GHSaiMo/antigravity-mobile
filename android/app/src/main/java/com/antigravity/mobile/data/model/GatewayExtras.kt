@@ -115,7 +115,7 @@ data class SideQuestionCardItem(
     val displayTitle: String
         get() = title?.trim()?.takeIf { it.isNotEmpty() }
             ?: question?.trim()?.takeIf { it.isNotEmpty() }
-            ?: "旁路快问".loc
+            ?: "旁路提问".loc
 }
 
 @Serializable

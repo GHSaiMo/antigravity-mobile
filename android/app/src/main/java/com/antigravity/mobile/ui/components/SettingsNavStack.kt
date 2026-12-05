@@ -8,6 +8,7 @@ internal enum class SettingsSubpage {
     NETWORK_DIAGNOSTICS,
     COMPACT,
     WORKBENCH_MODE,
+    FILES_AND_STORAGE,
     AGENT_PERMISSIONS,
     NOTIFICATION_ALERTS,
     NOTIFICATION_SOUNDS,
@@ -24,6 +25,7 @@ internal enum class SettingsSubpage {
             NETWORK_DIAGNOSTICS -> "网络连接与诊断".loc
             COMPACT -> "界面显示".loc
             WORKBENCH_MODE -> "工作台模式".loc
+            FILES_AND_STORAGE -> "文件与存储".loc
             AGENT_PERMISSIONS -> "Agent 权限模式".loc
             NOTIFICATION_ALERTS -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Alert Types"

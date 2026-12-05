@@ -214,6 +214,11 @@ fun ConversationListScreen(
     var pinningItem by remember { mutableStateOf<ConversationItem?>(null) }
     var archivingItem by remember { mutableStateOf<ConversationItem?>(null) }
     var longPressedItem by remember { mutableStateOf<ConversationItem?>(null) }
+    var showArchivedModal by remember { mutableStateOf(false) }
+    var archivedSearchQuery by remember { mutableStateOf("") }
+    val archivedConversations by viewModel.archivedConversations.collectAsStateWithLifecycle()
+    val archivedHasMore by viewModel.archivedHasMore.collectAsStateWithLifecycle()
+    val isLoadingArchivedPage by viewModel.isLoadingArchivedPage.collectAsStateWithLifecycle()
     var swipedConversationId by remember { mutableStateOf<String?>(null) }
     var editingAliasProject by remember { mutableStateOf<ProjectItem?>(null) }
     var aliasInputText by remember { mutableStateOf("") }
@@ -691,7 +696,12 @@ fun ConversationListScreen(
                                 com.antigravity.mobile.data.service.DiscoveryTooltipManager.markWorkspaceFilterTipSeen(screenContext)
                                 swipedConversationId = null
                                 haptic.light()
-                                viewModel.selectWorkspaceFilter(filter)
+                                if (filter == WorkspaceFilter.Archived) {
+                                    showArchivedModal = true
+                                    viewModel.loadArchivedConversationsPage(reset = true)
+                                } else {
+                                    viewModel.selectWorkspaceFilter(filter)
+                                }
                             },
                             onClearWorkspaceFilter = {
                                 dismissHomeDiscoveryTooltips()
@@ -862,6 +872,94 @@ fun ConversationListScreen(
                 }
             }
 
+
+            // Mutually-exclusive distance-faded Scroll-to-Top / Scroll-to-Bottom floating button (PromptJumpStepper language)
+            if (uiState is ConversationListUiState.Success && searchQuery.isBlank() && !hasBlockingHomeOverlay) {
+                var listJumpToTopActive by remember { mutableStateOf(false) }
+                var prevScrollKey by remember { mutableStateOf(0 to 0) }
+                LaunchedEffect(listState) {
+                    snapshotFlow {
+                        Triple(
+                            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
+                            listState.canScrollBackward,
+                            listState.canScrollForward
+                        )
+                    }.collect { (pos, canBack, canFwd) ->
+                        when {
+                            !canBack -> listJumpToTopActive = false
+                            !canFwd -> listJumpToTopActive = true
+                            pos.first > prevScrollKey.first || (pos.first == prevScrollKey.first && pos.second > prevScrollKey.second + 12) -> {
+                                listJumpToTopActive = false
+                            }
+                            pos.first < prevScrollKey.first || (pos.first == prevScrollKey.first && pos.second < prevScrollKey.second - 12) -> {
+                                listJumpToTopActive = true
+                            }
+                        }
+                        prevScrollKey = pos
+                    }
+                }
+                val edgeJumpAlpha by remember(listState, listJumpToTopActive) {
+                    derivedStateOf {
+                        val info = listState.layoutInfo
+                        val total = info.totalItemsCount
+                        val visible = info.visibleItemsInfo
+                        if (total <= 3 || visible.isEmpty() || (!listState.canScrollBackward && !listState.canScrollForward)) {
+                            0f
+                        } else if (listJumpToTopActive) {
+                            if (!listState.canScrollBackward) 0f
+                            else {
+                                val avgH = visible.map { it.size }.average().toFloat().coerceAtLeast(120f)
+                                val distPx = listState.firstVisibleItemIndex * avgH + listState.firstVisibleItemScrollOffset
+                                ((distPx - 60f) / 680f).coerceIn(0f, 1f)
+                            }
+                        } else {
+                            if (!listState.canScrollForward) 0f
+                            else {
+                                val lastVis = visible.last()
+                                val avgH = visible.map { it.size }.average().toFloat().coerceAtLeast(120f)
+                                val remainingItems = (total - 1 - lastVis.index).coerceAtLeast(0)
+                                val tailOverflow = (lastVis.offset + lastVis.size - info.viewportEndOffset).coerceAtLeast(0)
+                                val distPx = remainingItems * avgH + tailOverflow
+                                ((distPx - 60f) / 680f).coerceIn(0f, 1f)
+                            }
+                        }
+                    }
+                }
+                if (edgeJumpAlpha > 0.02f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                            .padding(end = 16.dp, bottom = 82.dp)
+                            .zIndex(220f)
+                            .graphicsLayer { alpha = edgeJumpAlpha }
+                            .size(40.dp)
+                            .shadow(elevation = 4.dp, shape = CircleShape)
+                            .clip(CircleShape)
+                            .background(colors.surfaceVariant.copy(alpha = 0.90f))
+                            .border(width = 0.7.dp, color = colors.accentIndigo.copy(alpha = 0.28f), shape = CircleShape)
+                            .clickable(enabled = edgeJumpAlpha > 0.12f) {
+                                haptic.light()
+                                coroutineScope.launch {
+                                    if (listJumpToTopActive) {
+                                        listState.animateScrollToItem(0)
+                                    } else {
+                                        val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                                        listState.animateScrollToItem(lastIdx)
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (listJumpToTopActive) Icons.Default.KeyboardDoubleArrowUp else Icons.Default.KeyboardDoubleArrowDown,
+                            contentDescription = if (listJumpToTopActive) "回到顶部".loc else "直达底部".loc,
+                            modifier = Modifier.size(19.dp),
+                            tint = colors.accentIndigo
+                        )
+                    }
+                }
+            }
 
             // iOS-Style Floating Bottom Search Bar (as specified in session_list.jpg)
             Box(
@@ -1884,6 +1982,30 @@ fun ConversationListScreen(
                             Text(if (item.isArchived) "取消归档".loc else "归档会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
                         }
                     }
+                    if (!item.isDraft && !item.isArchived && !item.status.needsAction && !item.status.isError && !item.isWorking) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val target = item
+                                    longPressedItem = null
+                                    haptic.light()
+                                    viewModel.setConversationUnread(target.id, !target.isUnread)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (item.isUnread) Icons.Default.MarkEmailRead else Icons.Default.MarkEmailUnread,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(if (item.isUnread) "标为已读".loc else "标为未读".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
+                    }
                     if (!item.isDraft && item.id.isNotBlank()) {
                         Row(
                             modifier = Modifier
@@ -1929,6 +2051,192 @@ fun ConversationListScreen(
             confirmButton = {
                 TextButton(onClick = { longPressedItem = null }) {
                     Text("取消".loc, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    // Dedicated Modal Sheet for Archived Conversations (prevents in-place main list context switch)
+    LaunchedEffect(showArchivedModal, archivedSearchQuery) {
+        if (!showArchivedModal) return@LaunchedEffect
+        if (archivedSearchQuery.isNotBlank()) {
+            kotlinx.coroutines.delay(220)
+        }
+        viewModel.loadArchivedConversationsPage(reset = true, queryOverride = archivedSearchQuery)
+    }
+    if (showArchivedModal) {
+        val filteredArchived = remember(archivedConversations, archivedSearchQuery) {
+            val q = archivedSearchQuery.trim().lowercase()
+            if (q.isEmpty()) archivedConversations
+            else archivedConversations.filter {
+                it.displayTitle.lowercase().contains(q) ||
+                    it.workspaceName.lowercase().contains(q) ||
+                    it.id.lowercase().contains(q)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = {
+                showArchivedModal = false
+                archivedSearchQuery = ""
+            },
+            containerColor = colors.surface,
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "已归档会话 (%d)".loc(maxOf(archivedCount, archivedConversations.size)),
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    IconButton(
+                        onClick = {
+                            showArchivedModal = false
+                            archivedSearchQuery = ""
+                        },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "关闭".loc, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 200.dp, max = 460.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = archivedSearchQuery,
+                        onValueChange = { archivedSearchQuery = it },
+                        placeholder = { Text("搜索归档会话".loc, fontSize = 13.sp, color = colors.textMuted) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = colors.background,
+                            unfocusedContainerColor = colors.background,
+                            focusedBorderColor = colors.accentIndigo,
+                            unfocusedBorderColor = colors.border,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
+                        )
+                    )
+                    when {
+                        isLoadingArchivedPage && archivedConversations.isEmpty() -> {
+                            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = colors.accentIndigo)
+                            }
+                        }
+                        filteredArchived.isEmpty() -> {
+                            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (archivedSearchQuery.isBlank()) "暂无归档会话".loc else "未找到匹配的归档会话".loc,
+                                    color = colors.textSecondary,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(filteredArchived, key = { it.id }) { item ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(colors.background)
+                                            .border(0.6.dp, colors.border, RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                showArchivedModal = false
+                                                archivedSearchQuery = ""
+                                                onSelectConversation(
+                                                    item.id,
+                                                    item.displayTitle,
+                                                    false,
+                                                    false,
+                                                    item.status,
+                                                    item.lastModifiedTime
+                                                )
+                                            }
+                                            .padding(horizontal = 11.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = item.displayTitle,
+                                                color = colors.textPrimary,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            val meta = buildString {
+                                                append(if (item.isPureChat) "独立会话".loc else item.workspaceName)
+                                                val rel = item.relativeTimeString
+                                                if (rel.isNotBlank()) append(" · $rel")
+                                            }
+                                            Text(
+                                                text = meta,
+                                                color = colors.textSecondary,
+                                                fontSize = 11.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Text(
+                                            text = "取消归档".loc,
+                                            color = colors.textPrimary.copy(alpha = 0.82f),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(colors.surfaceVariant)
+                                                .clickable {
+                                                    haptic.light()
+                                                    viewModel.toggleArchiveConversation(item.id)
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 4.5.dp)
+                                        )
+                                    }
+                                }
+                                if (archivedHasMore || isLoadingArchivedPage) {
+                                    item(key = "archived_modal_load_more") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable(enabled = !isLoadingArchivedPage) {
+                                                    viewModel.loadArchivedConversationsPage(reset = false)
+                                                }
+                                                .padding(vertical = 10.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (isLoadingArchivedPage) {
+                                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 1.8.dp, color = colors.textSecondary)
+                                            } else {
+                                                Text("加载更多".loc, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showArchivedModal = false
+                    archivedSearchQuery = ""
+                }) {
+                    Text("完成".loc, color = colors.accentIndigo, fontWeight = FontWeight.SemiBold)
                 }
             }
         )
@@ -2158,6 +2466,7 @@ private enum class BranchAggregateStatus {
     ACTION, ERROR, WORKING, DRAFT, UNREAD, NONE
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationListContent(
     conversations: List<ConversationItem>,
@@ -2555,13 +2864,14 @@ private fun ConversationListContent(
             }
         }
 
-        // G2 & G3: Workbench toolbar + Status quick filter bar, or classic Global Background Tasks capsule
+        // G2 & G3: Sticky Workbench toolbar + Status quick filter bar (Quota bar above scrolls away cleanly!)
         if (showWorkbenchHeaderBlock) {
-            item(key = "header_workbench_bar") {
+            stickyHeader(key = "header_workbench_bar") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
+                        .background(colors.background)
+                        .padding(top = 6.dp, bottom = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (showWorkbenchToolbar) {
@@ -2872,7 +3182,10 @@ private fun ConversationListContent(
                                 hasLocalDraft = hasDraftFor,
                                 onToggleOverflow = { onToggleFolderOverflow(section.folderId) },
                                 modifier = Modifier
-                                    .padding(top = 4.dp, bottom = 2.dp)
+                                    .padding(
+                                        top = if (section.isExpandedOverflow) 4.dp else 0.dp,
+                                        bottom = if (section.isExpandedOverflow) 4.dp else 6.dp
+                                    )
                                     .animateItem(
                                         placementSpec = spring(
                                             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -4125,12 +4438,30 @@ fun ConversationCard(
                             softWrap = false
                         )
                     }
-                    if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError) {
-                        StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks)
+                    val hasPrimarySide = conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled || conversation.isUnread
+                    if (hasPrimarySide) {
+                        if (hasDraft || conversation.isDraft) {
+                            DraftBadge()
+                        }
+                        if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled) {
+                            StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks, actionKind = conversation.actionKind)
+                        } else if (conversation.isUnread) {
+                            UnreadDot(modifier = Modifier.size(14.dp))
+                        }
                     } else if (hasDraft || conversation.isDraft) {
                         DraftBadge()
-                    } else if (conversation.isUnread) {
-                        UnreadDot(modifier = Modifier.size(14.dp))
+                    } else if (conversation.attentionDismissed) {
+                        Text(
+                            text = "已忽略".loc,
+                            color = colors.textSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(colors.border.copy(alpha = 0.45f))
+                                .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                        )
                     }
                 }
             }
@@ -4165,7 +4496,7 @@ fun ConversationCard(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.LiveHelp,
-                            contentDescription = "旁路快问".loc,
+                            contentDescription = "旁路提问".loc,
                             tint = colors.accentIndigo,
                             modifier = Modifier.size(13.dp)
                         )
@@ -4190,12 +4521,35 @@ fun ConversationCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError) {
-                        StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks)
+                    val hasPrimarySideStandalone = conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled || conversation.isUnread
+                    if (hasPrimarySideStandalone) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (hasDraft || conversation.isDraft) {
+                                DraftBadge()
+                            }
+                            if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled) {
+                                StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks, actionKind = conversation.actionKind)
+                            } else if (conversation.isUnread) {
+                                UnreadDot()
+                            }
+                        }
                     } else if (hasDraft || conversation.isDraft) {
                         DraftBadge()
-                    } else if (conversation.isUnread) {
-                        UnreadDot()
+                    } else if (conversation.attentionDismissed) {
+                        Text(
+                            text = "已忽略".loc,
+                            color = colors.textSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(colors.border.copy(alpha = 0.45f))
+                                .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                        )
                     }
                 }
 
@@ -4318,12 +4672,35 @@ fun ConversationCard(
                     )
                 }
 
-                if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError) {
-                    StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks)
+                val hasPrimaryMain = conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled || conversation.isUnread
+                if (hasPrimaryMain) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (hasDraft || conversation.isDraft) {
+                            DraftBadge()
+                        }
+                        if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled) {
+                            StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks, actionKind = conversation.actionKind)
+                        } else if (conversation.isUnread) {
+                            UnreadDot()
+                        }
+                    }
                 } else if (hasDraft || conversation.isDraft) {
                     DraftBadge()
-                } else if (conversation.isUnread) {
-                    UnreadDot()
+                } else if (conversation.attentionDismissed) {
+                    Text(
+                        text = "已忽略".loc,
+                        color = colors.textSecondary,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.border.copy(alpha = 0.45f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
                 }
             }
 
@@ -4489,8 +4866,22 @@ fun ConversationCard(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    if (conversation.queuedCount > 0) {
+                        Text(
+                            text = "队列 %d".loc(conversation.queuedCount),
+                            color = colors.textSecondary,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.border.copy(alpha = 0.42f))
+                                .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                        )
+                    }
                     if (conversation.isMuted) {
                         Icon(
                             imageVector = Icons.Default.NotificationsOff,

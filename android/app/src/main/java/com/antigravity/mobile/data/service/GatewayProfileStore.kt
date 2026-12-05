@@ -570,7 +570,8 @@ class GatewayProfileStore private constructor(
             totalActive++
             when {
                 item.status == ConversationStatus.ACTION -> actionCount++
-                item.status == ConversationStatus.RUNNING || item.hasRunningTasks || item.hasRunningSubagents || item.isSwarmWorking -> runningCount++
+                item.isWorking -> runningCount++
+                item.status == ConversationStatus.ERROR -> {}
                 item.isUnread -> unreadCount++
             }
         }

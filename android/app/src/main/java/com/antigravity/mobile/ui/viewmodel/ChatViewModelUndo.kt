@@ -249,6 +249,9 @@ internal fun ChatViewModel.confirmUndo() {
             lastLocalSendAtMs = 0L
             preSendMaxStepIndex = -1
             knownServerMessageIds = emptySet()
+            revertedStepFloor = stepIndex
+            revertedStepFloorUntilMs = System.currentTimeMillis() + 4_000L
+            draftSyncManager?.markRestoredFromUndo(activeCid)
             onInputTextChanged(message.effectiveText)
             pendingOptimisticMessageId = null
 
@@ -270,6 +273,7 @@ internal fun ChatViewModel.confirmUndo() {
                     draftSyncManager?.uploadDraftImageEagerly(activeCid, att.byteArray, att.mimeType)
                 }
             }
+            draftSyncManager?.forcePushRestoredDraft(activeCid)
 
             _uiState.value = _uiState.value.copy(
                 showConfirmUndoSheet = false,

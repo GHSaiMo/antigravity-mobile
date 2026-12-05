@@ -617,7 +617,7 @@ fun ChatActivityFloatingHub(
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
                     ) {
-                        // 2. Quick Actions Section (审核+提交 / 工作区文件 / 插件中心 / 后台任务)
+                        // 2. Quick Actions Section (审核+提交 / 文件 / 插件 / 后台任务)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -699,7 +699,7 @@ fun ChatActivityFloatingHub(
                             // Workspace Files row
                             HubQuickActionRow(
                                 icon = Icons.Default.FolderOpen,
-                                label = "工作区文件".loc,
+                                label = "文件".loc,
                                 enabled = !isDraftConversation,
                                 onClick = {
                                     haptic.light()
@@ -710,7 +710,7 @@ fun ChatActivityFloatingHub(
                             // Plugins / MCP & Skills row
                             HubQuickActionRow(
                                 icon = Icons.Default.Extension,
-                                label = "插件中心".loc,
+                                label = "插件".loc,
                                 enabled = true,
                                 onClick = {
                                     haptic.light()
@@ -1335,7 +1335,7 @@ fun ChatActivityFloatingHub(
                             }
                         }
 
-                        // 7. Side Questions Section (旁路快问)
+                        // 7. Side Questions Section (旁路提问)
                         if (!isDraftConversation) {
                             HorizontalDivider(thickness = 0.5.dp, color = colors.separator.copy(alpha = 0.4f))
                             Column(
@@ -1362,7 +1362,7 @@ fun ChatActivityFloatingHub(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
-                                            text = "旁路快问".loc,
+                                            text = "旁路提问".loc,
                                             color = colors.textSecondary,
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold
@@ -1458,7 +1458,7 @@ fun ChatActivityFloatingHub(
                             }
                         }
 
-                        // 8. Deliverables / Artifacts Section (交付工件)
+                        // 8. Deliverables / Artifacts Section (产物)
                         if (deliverables.isNotEmpty()) {
                             HorizontalDivider(thickness = 0.5.dp, color = colors.separator.copy(alpha = 0.4f))
                             Column(
@@ -1468,7 +1468,7 @@ fun ChatActivityFloatingHub(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 HubCollapsibleSectionHeader(
-                                    title = "交付工件".loc,
+                                    title = "产物".loc,
                                     count = deliverables.size,
                                     isCollapsed = isDeliverablesCollapsed,
                                     onToggle = { isDeliverablesCollapsed = !isDeliverablesCollapsed }

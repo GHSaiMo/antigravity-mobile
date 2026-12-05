@@ -67,6 +67,10 @@ data class TrajectorySummary(
     val hasError: Boolean? = null,
     val errorMessage: String? = null,
     val latestExecutorTerminationReason: String? = null,
+    val attentionDismissed: Boolean? = null,
+    val errorDismissed: Boolean? = null,
+    val interactionDismissed: Boolean? = null,
+    val proceedDismissed: Boolean? = null,
     val parentConversationId: String? = null,
     val nestingDepth: Int? = null,
     val hasRunningTasks: Boolean? = null,
@@ -85,7 +89,15 @@ data class TrajectorySummary(
     val isSideQuestion: Boolean? = null,
     val branchParentId: String? = null,
     val branchParentTitle: String? = null,
-    val forkStepIndex: Int? = null
+    val forkStepIndex: Int? = null,
+    // Canonical gateway-computed single-source state fields
+    val resolvedStatus: String? = null,
+    val actionKind: String? = null,
+    val isWorking: Boolean? = null,
+    val isUnread: Boolean? = null,
+    val triageBucket: String? = null,
+    val activeTier: Int? = null,
+    val queuedCount: Int? = null
 ) {
     val isSubagent: Boolean
         get() {
@@ -170,19 +182,33 @@ object GetAllCascadeTrajectoriesResponseSerializer : KSerializer<GetAllCascadeTr
 
 @Serializable(with = GetAllCascadeTrajectoriesResponseSerializer::class)
 data class GetAllCascadeTrajectoriesResponse(
-    val trajectorySummaries: Map<String, TrajectorySummary>? = null
+    val trajectorySummaries: Map<String, TrajectorySummary>? = null,
+    val archivedCount: Int? = null
+)
+
+@Serializable
+data class ArchivedConversationsPageResponse(
+    val trajectorySummaries: Map<String, TrajectorySummary>? = null,
+    val orderedIds: List<String>? = null,
+    val total: Int = 0,
+    val offset: Int = 0,
+    val limit: Int = 50,
+    val hasMore: Boolean = false,
+    val nextOffset: Int = 0
 )
 
 enum class ConversationStatus(val raw: String) {
     RUNNING("RUNNING"),
     ACTION("ACTION"),
     ERROR("ERROR"),
+    CANCELLED("CANCELLED"),
     IDLE("IDLE"),
     UNKNOWN("UNKNOWN");
 
     val isRunning: Boolean get() = this == RUNNING
     val needsAction: Boolean get() = this == ACTION
     val isError: Boolean get() = this == ERROR
+    val isCancelled: Boolean get() = this == CANCELLED
 }
 
 @Serializable
@@ -216,7 +242,13 @@ data class ConversationItem(
     val branchParentTitle: String? = null,
     val forkStepIndex: Int? = null,
     val projectId: String? = null,
-    val workspaceUri: String? = null
+    val workspaceUri: String? = null,
+    val attentionDismissed: Boolean = false,
+    val errorDismissed: Boolean = false,
+    val interactionDismissed: Boolean = false,
+    val proceedDismissed: Boolean = false,
+    val actionKind: String? = null,
+    val queuedCount: Int = 0
 ) {
     val displayTitle: String
         get() = title.ifBlank { "未命名会话".loc }
@@ -287,11 +319,25 @@ data class ConversationItem(
     val isPureChat: Boolean
         get() = workspaceName == "Chat" || workspaceName.isEmpty() || draftProject?.isPureChat == true
 
+    val workspaceFolderId: String
+        get() = if (isPureChat) "__chat__" else "ws:${workspaceName.trim()}"
+
     val isWorking: Boolean
-        get() = status.isRunning || hasRunningTasks
+        get() = status.isRunning || hasRunningTasks || hasRunningSubagents || swarmWorkingCount > 0
 
     val isSwarmWorking: Boolean
         get() = hasSwarm && (swarmWorkingCount > 0 || status.isRunning)
+
+    val activeTier: Int
+        get() = when {
+            isArchived || isSubagent -> -1
+            status.needsAction -> 0
+            isWorking -> 1
+            status.isError -> 2
+            isUnread -> 3
+            queuedCount > 0 -> 4
+            else -> -1
+        }
 
     val isDraft: Boolean
         get() = id.startsWith("local_draft_") || id.startsWith("draft_") || draftProject != null
@@ -314,6 +360,7 @@ data class ConversationItem(
 
     companion object {
         const val MANUAL_CHAT_FOLDER_ID = "chat"
+        const val UNREAD_COLD_START_WINDOW_MS = 14L * 24L * 3600L * 1000L
         private const val EXECUTOR_TERMINATION_REASON_ERROR = "EXECUTOR_TERMINATION_REASON_ERROR"
 
         private val TIME_ONLY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
@@ -358,12 +405,24 @@ data class ConversationItem(
             val terminationIsError = summary.latestExecutorTerminationReason
                 ?.trim()
                 ?.equals(EXECUTOR_TERMINATION_REASON_ERROR, ignoreCase = true) == true
+            val errDismissed = summary.errorDismissed == true
+            val interDismissed = summary.interactionDismissed == true
+            val procDismissed = summary.proceedDismissed == true
+            val anyDismissed = summary.attentionDismissed == true || errDismissed || interDismissed || procDismissed
 
+            val rawUpper = summary.status?.trim()?.uppercase(Locale.US).orEmpty()
+            val resolvedUpper = summary.resolvedStatus?.trim()?.uppercase(Locale.US).orEmpty()
             val status = when {
-                summary.needsInput == true || summary.status?.contains("WAITING", ignoreCase = true) == true -> ConversationStatus.ACTION
-                summary.status.equals("CASCADE_RUN_STATUS_RUNNING", ignoreCase = true) || summary.status.equals("RUNNING", ignoreCase = true) || hasRunningSubagents || swarmWorkingCount > 0 -> ConversationStatus.RUNNING
-                summary.hasError == true || summary.status.equals("CASCADE_RUN_STATUS_ERROR", ignoreCase = true) || summary.status.equals("ERROR", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_FAILED", ignoreCase = true) || terminationIsError -> ConversationStatus.ERROR
-                summary.status.equals("CASCADE_RUN_STATUS_IDLE", ignoreCase = true) || summary.status.equals("IDLE", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_DONE", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_COMPLETED", ignoreCase = true) -> ConversationStatus.IDLE
+                resolvedUpper == "ACTION" -> ConversationStatus.ACTION
+                resolvedUpper == "RUNNING" -> ConversationStatus.RUNNING
+                resolvedUpper == "ERROR" -> ConversationStatus.ERROR
+                resolvedUpper == "CANCELLED" -> ConversationStatus.CANCELLED
+                resolvedUpper == "IDLE" -> ConversationStatus.IDLE
+                summary.needsInput == true || rawUpper.contains("WAITING") -> ConversationStatus.ACTION
+                rawUpper == "CASCADE_RUN_STATUS_RUNNING" || rawUpper == "RUNNING" || hasRunningTasks || hasRunningSubagents || swarmWorkingCount > 0 -> ConversationStatus.RUNNING
+                !errDismissed && (summary.hasError == true || rawUpper == "CASCADE_RUN_STATUS_ERROR" || rawUpper == "ERROR" || rawUpper == "CASCADE_RUN_STATUS_FAILED" || terminationIsError) -> ConversationStatus.ERROR
+                rawUpper == "CASCADE_RUN_STATUS_CANCELED" || rawUpper == "CASCADE_RUN_STATUS_CANCELLED" || rawUpper == "CANCELED" || rawUpper == "CANCELLED" -> ConversationStatus.CANCELLED
+                rawUpper == "CASCADE_RUN_STATUS_IDLE" || rawUpper == "IDLE" || rawUpper == "CASCADE_RUN_STATUS_DONE" || rawUpper == "CASCADE_RUN_STATUS_COMPLETED" || errDismissed -> ConversationStatus.IDLE
                 else -> ConversationStatus.UNKNOWN
             }
 
@@ -392,16 +451,28 @@ data class ConversationItem(
             val effectiveArchived = !isSideQ && summary.annotations?.archived == true
             val effectivePinned = !isSideQ && isPinned
 
-            // Unread calculation
+            // Canonical unread calculation (14-day cold-start guard + local viewTime merge)
+            val isWorkingResolved = summary.isWorking == true || status == ConversationStatus.RUNNING || hasRunningTasks || hasRunningSubagents || swarmWorkingCount > 0
             var unread = false
-            if (status != ConversationStatus.RUNNING && status != ConversationStatus.ACTION && !effectiveArchived) {
-                if (summary.annotations?.markedAsUnread == true) {
+            if (status != ConversationStatus.RUNNING && status != ConversationStatus.ACTION && status != ConversationStatus.ERROR && !isWorkingResolved && !effectiveArchived && !summary.isSubagent) {
+                val explicitUnread = summary.annotations?.markedAsUnread == true
+                if (explicitUnread) {
                     unread = true
-                } else if (!resolvedTime.isNullOrBlank()) {
-                    val modDate = parseIsoDate(resolvedTime)
+                } else {
+                    val modDate = resolvedTime?.let { parseIsoDate(it) } ?: 0L
                     val serverViewDate = summary.annotations?.lastUserViewTime?.let { parseIsoDate(it) } ?: 0L
                     val effectiveDate = maxOf(serverViewDate, localViewTime)
-                    unread = if (effectiveDate > 0) modDate > effectiveDate else true
+                    if (localViewTime > 0L && modDate > 0L && localViewTime >= modDate) {
+                        unread = false
+                    } else if (summary.isUnread != null) {
+                        unread = summary.isUnread
+                    } else if (modDate > 0L) {
+                        if (effectiveDate > 0L) {
+                            unread = modDate > effectiveDate
+                        } else if (stepCount > 0) {
+                            unread = (System.currentTimeMillis() - modDate) <= UNREAD_COLD_START_WINDOW_MS
+                        }
+                    }
                 }
             }
 
@@ -439,7 +510,13 @@ data class ConversationItem(
                 branchParentTitle = summary.branchParentTitle,
                 forkStepIndex = summary.forkStepIndex,
                 projectId = projectId,
-                workspaceUri = normalizedWsUri
+                workspaceUri = normalizedWsUri,
+                attentionDismissed = anyDismissed,
+                errorDismissed = errDismissed,
+                interactionDismissed = interDismissed,
+                proceedDismissed = procDismissed,
+                actionKind = summary.actionKind?.trim()?.takeIf { it.isNotEmpty() },
+                queuedCount = (summary.queuedCount ?: 0).coerceAtLeast(0)
             )
         }
 

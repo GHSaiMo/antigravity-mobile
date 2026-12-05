@@ -92,6 +92,12 @@ data class QueuedMessageTombstone(
 )
 
 @androidx.compose.runtime.Immutable
+enum class MessageDeliveryStatus {
+    SENDING,
+    DELIVERED,
+    CONFIRMING
+}
+
 data class ChatUiState(
     val cascadeId: String = "",
     val title: String = "会话详情".loc,
@@ -108,6 +114,8 @@ data class ChatUiState(
     val parentConversationId: String? = null,
     val subagentRole: String? = null,
     val queuedMessages: List<QueuedMessageItem> = emptyList(),
+    val queueDeliveryMode: String = "merge",
+    val managedQueueEnabled: Boolean = false,
     val isLoading: Boolean = false,
     val isNewConversation: Boolean = false,
     val isRunning: Boolean = false,
@@ -138,6 +146,7 @@ data class ChatUiState(
     val weChatArchiveItem: WeChatArchiveSessionItem? = null,
     val hasMore: Boolean = false,
     val nextOffset: Int = 0,
+    val historyEpoch: String? = null,
     val isLoadingOlder: Boolean = false,
     val turnOutline: List<TurnOutlineItem> = emptyList(),
     val stepCount: Int = 0,
@@ -186,8 +195,37 @@ data class ChatUiState(
     val branchOrigin: SideQuestionOrigin? = null,
     val sideQuestions: List<SideQuestionCardItem> = emptyList(),
     val isStartingBtw: Boolean = false,
-    val isScheduledTask: Boolean = false
+    val isScheduledTask: Boolean = false,
+    val loadingProgressPercent: Int = 0,
+    val loadingStageLabel: String = "",
+    val loadingStepDetail: String = "",
+    val isShowingCachedMessages: Boolean = false,
+    val isSyncingLive: Boolean = false,
+    val syncFailureWhileCached: String? = null,
+    val isRetryingSync: Boolean = false,
+    val showJustSyncedPill: Boolean = false,
+    val errorDismissed: Boolean = false,
+    val interactionDismissed: Boolean = false,
+    val messageDeliveryStates: Map<String, MessageDeliveryStatus> = emptyMap(),
+    val inFlightQueueClientIds: Set<String> = emptySet(),
+    val recentlyDeliveredQueueClientIds: Set<String> = emptySet(),
+    val confirmingQueueClientIds: Set<String> = emptySet()
 ) {
+    val hasActiveSendDelivery: Boolean
+        get() = messageDeliveryStates.isNotEmpty() ||
+            inFlightQueueClientIds.isNotEmpty() ||
+            confirmingQueueClientIds.isNotEmpty() ||
+            recentlyDeliveredQueueClientIds.isNotEmpty()
+
+    fun deliveryStatusFor(msg: GatewayMessageItem): MessageDeliveryStatus? {
+        if (!msg.isUser) return null
+        messageDeliveryStates[msg.id]?.let { return it }
+        val cid = msg.clientMessageId?.trim().orEmpty()
+        if (cid.isNotEmpty()) {
+            messageDeliveryStates["cid:$cid"]?.let { return it }
+        }
+        return null
+    }
     val isPredictedSuggestion: Boolean
         get() = suggestedResponseSource == "predicted"
 
@@ -240,6 +278,104 @@ class ChatViewModel(
 
     internal val _activeDraftConflict = MutableStateFlow<DraftConflictState?>(null)
     val activeDraftConflict: StateFlow<DraftConflictState?> = _activeDraftConflict.asStateFlow()
+
+    internal var justSyncedDismissJob: kotlinx.coroutines.Job? = null
+    internal var deferredCachedPillJob: kotlinx.coroutines.Job? = null
+    internal val deliveryClearJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    internal val queueDeliveryClearJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+
+    internal fun deliveryKeysFor(msg: GatewayMessageItem): List<String> {
+        val keys = mutableListOf<String>()
+        if (msg.id.isNotBlank()) keys.add(msg.id)
+        val cid = msg.clientMessageId?.trim().orEmpty()
+        if (cid.isNotEmpty()) keys.add("cid:$cid")
+        return keys
+    }
+
+    internal fun setMessageDeliveryStatus(
+        status: MessageDeliveryStatus?,
+        keys: List<String>,
+        autoClearAfterMs: Long? = null
+    ) {
+        val cleanKeys = keys.filter { it.isNotBlank() }
+        if (cleanKeys.isEmpty()) return
+        val updated = _uiState.value.messageDeliveryStates.toMutableMap()
+        for (key in cleanKeys) {
+            deliveryClearJobs.remove(key)?.cancel()
+            if (status != null) {
+                updated[key] = status
+                if (autoClearAfterMs != null && autoClearAfterMs > 0L) {
+                    deliveryClearJobs[key] = viewModelScope.launch {
+                        kotlinx.coroutines.delay(autoClearAfterMs)
+                        deliveryClearJobs.remove(key)
+                        val cur = _uiState.value.messageDeliveryStates
+                        if (cur.containsKey(key)) {
+                            _uiState.value = _uiState.value.copy(messageDeliveryStates = cur - key)
+                        }
+                    }
+                }
+            } else {
+                updated.remove(key)
+            }
+        }
+        _uiState.value = _uiState.value.copy(messageDeliveryStates = updated)
+    }
+
+    internal fun markQueueItemInFlight(clientMessageId: String, inFlight: Boolean) {
+        val cid = clientMessageId.trim()
+        if (cid.isEmpty()) return
+        val cur = _uiState.value.inFlightQueueClientIds
+        val next = if (inFlight) cur + cid else cur - cid
+        if (next != cur) {
+            _uiState.value = _uiState.value.copy(inFlightQueueClientIds = next)
+        }
+    }
+
+    internal fun markQueueItemConfirming(clientMessageId: String) {
+        val cid = clientMessageId.trim()
+        if (cid.isEmpty()) return
+        _uiState.value = _uiState.value.copy(
+            inFlightQueueClientIds = _uiState.value.inFlightQueueClientIds - cid,
+            confirmingQueueClientIds = _uiState.value.confirmingQueueClientIds + cid
+        )
+    }
+
+    internal fun markQueueItemDelivered(clientMessageId: String, holdMs: Long = 3500L) {
+        val cid = clientMessageId.trim()
+        if (cid.isEmpty()) return
+        queueDeliveryClearJobs.remove(cid)?.cancel()
+        _uiState.value = _uiState.value.copy(
+            inFlightQueueClientIds = _uiState.value.inFlightQueueClientIds - cid,
+            confirmingQueueClientIds = _uiState.value.confirmingQueueClientIds - cid,
+            recentlyDeliveredQueueClientIds = _uiState.value.recentlyDeliveredQueueClientIds + cid
+        )
+        queueDeliveryClearJobs[cid] = viewModelScope.launch {
+            kotlinx.coroutines.delay(holdMs)
+            queueDeliveryClearJobs.remove(cid)
+            val cur = _uiState.value.recentlyDeliveredQueueClientIds
+            if (cur.contains(cid)) {
+                _uiState.value = _uiState.value.copy(recentlyDeliveredQueueClientIds = cur - cid)
+            }
+        }
+    }
+
+    internal fun triggerJustSyncedPillIfNeeded(wasVisible: Boolean) {
+        deferredCachedPillJob?.cancel()
+        deferredCachedPillJob = null
+        if (!wasVisible || _uiState.value.messages.isEmpty() || _uiState.value.hasActiveSendDelivery) return
+        justSyncedDismissJob?.cancel()
+        _uiState.value = _uiState.value.copy(showJustSyncedPill = true)
+        justSyncedDismissJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(550L)
+            _uiState.value = _uiState.value.copy(showJustSyncedPill = false)
+        }
+    }
+
+    internal fun isCancellationThrowable(error: Throwable): Boolean {
+        if (error is kotlinx.coroutines.CancellationException) return true
+        val msg = error.message?.lowercase().orEmpty()
+        return msg.contains("canceled") || msg.contains("cancelled") || msg.contains("已取消")
+    }
 
     internal fun refreshActiveDraftConflict() {
         val mgr = draftSyncManager
@@ -433,6 +569,21 @@ class ChatViewModel(
     internal var preSendMaxStepIndex: Int = -1
     internal var lastLocalSendAtMs: Long = 0L
     internal var awaitingStartedAtMs: Long = 0L
+    internal var revertedStepFloor: Int? = null
+    internal var revertedStepFloorUntilMs: Long = 0L
+
+    internal fun filterActiveRevertFloor(list: List<GatewayMessageItem>): List<GatewayMessageItem> {
+        val floor = revertedStepFloor ?: return list
+        if (System.currentTimeMillis() >= revertedStepFloorUntilMs) {
+            revertedStepFloor = null
+            revertedStepFloorUntilMs = 0L
+            return list
+        }
+        return list.filter { msg ->
+            val idx = msg.stepIndex ?: extractStepIndex(msg.id)
+            idx == null || idx < floor
+        }
+    }
 
     internal fun maxStepIndexOf(messages: List<GatewayMessageItem>): Int {
         return messages
@@ -459,6 +610,7 @@ class ChatViewModel(
     internal val deletedQueueTombstones = mutableListOf<QueuedMessageTombstone>()
     internal val inFlightDeletingQueueIds = mutableSetOf<String>()
     internal val inFlightSendingQueueIds = mutableSetOf<String>()
+    internal var isDispatchingMergedQueue: Boolean = false
     internal val inFlightQueueUploadJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
     internal val cancelledQueueClientIds: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     internal val stoppedTaskKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -572,6 +724,12 @@ class ChatViewModel(
             cancelledQueueClientIds.add(cid)
         }
         inFlightQueueUploadJobs.remove(cid)?.cancel()
+        queueDeliveryClearJobs.remove(cid)?.cancel()
+        _uiState.value = _uiState.value.copy(
+            inFlightQueueClientIds = _uiState.value.inFlightQueueClientIds - cid,
+            confirmingQueueClientIds = _uiState.value.confirmingQueueClientIds - cid,
+            recentlyDeliveredQueueClientIds = _uiState.value.recentlyDeliveredQueueClientIds - cid
+        )
     }
 
     fun onInputTextChanged(text: String) {
@@ -875,6 +1033,8 @@ class ChatViewModel(
 
     companion object {
         const val MAX_DRAFT_IMAGES = 10
+        @Volatile
+        var activeOpenCascadeId: String? = null
     }
 }
 

@@ -238,15 +238,31 @@ internal fun ChatViewModel.saveDraftFor(
     }
 }
 
+internal data class ResolvedSendImages(
+    val inlineImages: List<Pair<ByteArray, String>>,
+    val mediaAttachmentIds: List<String>
+)
+
 /**
- * Resolves full-resolution bytes for draft images before sending.
- * Locally picked images already hold full bytes; roamed remote images (`isThumbOnly == true`)
- * fetch their original bytes from `GET /api/v1/attachments/{id}` transparently.
+ * Resolves draft images for sending: any image already eagerly uploaded to Gateway Inbox
+ * (`attachmentId` present) travels as a lightweight 16-byte ID in `mediaAttachmentIds` so the
+ * gateway hydrates it from SSD in ~1ms instead of re-uploading megabytes of duplicate base64.
  */
 internal suspend fun ChatViewModel.resolveImagePayloadsForSend(
     attachments: List<AttachmentImage>
-): List<Pair<ByteArray, String>> = withContext(Dispatchers.IO) {
-    attachments.mapNotNull { img ->
+): ResolvedSendImages = withContext(Dispatchers.IO) {
+    val inline = mutableListOf<Pair<ByteArray, String>>()
+    val mediaIds = mutableListOf<String>()
+    val canUseMediaIds = draftSyncManager?.supportsCloudDraftSend == true
+    for (img in attachments) {
+        var attId = img.attachmentId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (canUseMediaIds && attId == null && img.sha256.isNotBlank()) {
+            attId = draftSyncManager?.awaitInFlightImageUpload(img.sha256, timeoutMs = 12_000L)
+        }
+        if (canUseMediaIds && attId != null && mediaIds.size < 12) {
+            mediaIds.add(attId)
+            continue
+        }
         val resolvedBytes = if (img.isThumbOnly && !img.attachmentId.isNullOrBlank()) {
             apiClient.fetchAttachmentBytes(img.attachmentId, previewThumb = false)
                 .getOrNull()
@@ -255,7 +271,35 @@ internal suspend fun ChatViewModel.resolveImagePayloadsForSend(
         } else {
             img.byteArray
         }
-        if (resolvedBytes.isEmpty()) null else Pair(resolvedBytes, img.mimeType.ifBlank { "image/jpeg" })
+        if (resolvedBytes.isNotEmpty()) {
+            inline.add(Pair(resolvedBytes, img.mimeType.ifBlank { "image/jpeg" }))
+        }
+    }
+    ResolvedSendImages(inlineImages = inline, mediaAttachmentIds = mediaIds)
+}
+
+fun ChatViewModel.toggleQueueDeliveryMode() {
+    val nextMode = if (_uiState.value.queueDeliveryMode == "sequential") "merge" else "sequential"
+    setQueueDeliveryMode(nextMode)
+}
+
+fun ChatViewModel.setQueueDeliveryMode(mode: String) {
+    val normalized = if (mode == "sequential") "sequential" else "merge"
+    val previous = _uiState.value.queueDeliveryMode
+    if (previous == normalized) return
+    _uiState.value = _uiState.value.copy(queueDeliveryMode = normalized)
+    val cid = _uiState.value.cascadeId
+    if (cid.isBlank() || cid.startsWith("local_draft_")) return
+    viewModelScope.launch {
+        apiClient.setQueueMode(cid, normalized).onSuccess { confirmed ->
+            if (_uiState.value.cascadeId == cid) {
+                _uiState.value = _uiState.value.copy(queueDeliveryMode = confirmed)
+            }
+        }.onFailure {
+            if (_uiState.value.cascadeId == cid) {
+                _uiState.value = _uiState.value.copy(queueDeliveryMode = previous)
+            }
+        }
     }
 }
 
@@ -293,8 +337,13 @@ internal fun ChatViewModel.sendMessage(
     }
     val model = _uiState.value.activeModel
 
-    val isRunningOrAwaiting = _uiState.value.isRunning || _uiState.value.isAwaitingResponse
-    val canQueue = !forceImmediate && isRunningOrAwaiting && cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")
+    val stateNow = _uiState.value
+    val shouldQueue = stateNow.isRunning
+        || stateNow.isAwaitingResponse
+        || stateNow.runningTasks.hasBlockingTasks
+        || stateNow.subagents.any { it.isRunning }
+        || stateNow.queuedMessages.isNotEmpty()
+    val canQueue = !forceImmediate && shouldQueue && cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")
 
     if (canQueue) {
         val trimmed = displayText.trim()
@@ -334,26 +383,42 @@ internal fun ChatViewModel.sendMessage(
         notifyConversationUpdated()
 
         val targetCascadeId = cascadeId
+        markQueueItemInFlight(queueClientMsgId, true)
         val uploadJob = viewModelScope.launch {
             fun isSupersededOrCancelled(): Boolean =
                 !isActive || cancelledQueueClientIds.contains(queueClientMsgId)
 
             if (isSupersededOrCancelled()) return@launch
-            val imagePayloads = resolveImagePayloadsForSend(attachments)
+            val resolvedImages = resolveImagePayloadsForSend(attachments)
             if (isSupersededOrCancelled()) return@launch
+            val cloudDraft = if (cleanSlashes.isEmpty()) {
+                draftSyncManager?.resolveCloudDraftSend(
+                    scopeKey = draftScopeKey,
+                    text = text,
+                    mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
+                    attachmentIds = attachmentIds,
+                    hasInlineImages = resolvedImages.inlineImages.isNotEmpty(),
+                    allFilesUploaded = files.all { !it.attachmentId.isNullOrBlank() }
+                )
+            } else {
+                null
+            }
 
             suspend fun attemptSend(): Result<Unit> = runCatching {
                 apiClient.sendMessage(
                     cascadeId = targetCascadeId,
                     text = text,
                     model = model,
-                    images = imagePayloads,
+                    images = resolvedImages.inlineImages,
                     deliveryStrategy = 2,
                     clientMessageId = queueClientMsgId,
                     attachmentIds = attachmentIds,
+                    mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
                     slashCommands = cleanSlashes,
                     contextItems = ctxItems,
-                    draftScopeKey = draftScopeKey
+                    draftScopeKey = draftScopeKey,
+                    useCloudDraft = cloudDraft != null,
+                    draftRev = cloudDraft?.rev
                 )
             }.fold(
                 onSuccess = { it },
@@ -384,11 +449,14 @@ internal fun ChatViewModel.sendMessage(
 
             if (isSupersededOrCancelled()) return@launch
 
-            result.onFailure { err ->
+            result.onSuccess {
+                markQueueItemDelivered(queueClientMsgId)
+            }.onFailure { err ->
                 if (isSupersededOrCancelled()) return@onFailure
                 val errMsg = err.message.orEmpty()
                 Log.w("ChatViewModel", "Failed to deliver queued message upstream: $errMsg", err)
                 if (isTimeoutOrDispatched(errMsg)) {
+                    markQueueItemConfirming(queueClientMsgId)
                     // Server may have received the queued message; reconcile after a short delay without duplicating draft.
                     delay(2000L)
                     if (isSupersededOrCancelled()) return@onFailure
@@ -447,6 +515,7 @@ internal fun ChatViewModel.sendMessage(
         inFlightQueueUploadJobs[queueClientMsgId] = uploadJob
         uploadJob.invokeOnCompletion {
             inFlightQueueUploadJobs.remove(queueClientMsgId, uploadJob)
+            markQueueItemInFlight(queueClientMsgId, false)
         }
         return
     }
@@ -460,6 +529,8 @@ internal fun ChatViewModel.sendMessage(
     knownServerMessageIds = confirmedMessages.map { it.id }.toSet()
     preSendMaxStepIndex = maxStepIndexOf(confirmedMessages)
     lastLocalSendAtMs = System.currentTimeMillis()
+    revertedStepFloor = null
+    revertedStepFloorUntilMs = 0L
     if (cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_") && !cascadeId.startsWith("draft_")) {
         prefs?.setLastViewTime(cascadeId, System.currentTimeMillis())
         ChatScrollBookmarkStore.clear(cascadeId)
@@ -494,8 +565,20 @@ internal fun ChatViewModel.sendMessage(
         messages = _uiState.value.messages + optimisticUserMsg,
         isRunning = true,
         isAwaitingResponse = true,
+        isShowingCachedMessages = false,
+        isSyncingLive = false,
+        showJustSyncedPill = false,
         isLatestMessageError = false
     )
+    setMessageDeliveryStatus(MessageDeliveryStatus.SENDING, deliveryKeysFor(optimisticUserMsg))
+    if (cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_") && !cascadeId.startsWith("draft_")) {
+        PendingOptimisticSendStore.record(
+            cascadeId = cascadeId,
+            message = optimisticUserMsg,
+            preSendMaxStepIndex = preSendMaxStepIndex,
+            knownServerMessageIds = knownServerMessageIds
+        )
+    }
     _scrollToBottomTrigger.value++
     notifyConversationUpdated()
     saveSessionToCache()
@@ -599,38 +682,81 @@ internal fun ChatViewModel.sendMessage(
                 )
 
                 wsClient.connect(newCascadeId)
+                PendingOptimisticSendStore.record(
+                    cascadeId = newCascadeId,
+                    message = optimisticUserMsg,
+                    preSendMaxStepIndex = preSendMaxStepIndex,
+                    knownServerMessageIds = knownServerMessageIds
+                )
                 ensureWebSocketObserving()
                 ensureRunningFallbackPolling()
 
                 if (needsSeparateSend) {
-                    val imagePayloads = resolveImagePayloadsForSend(attachments)
+                    val resolvedImages = resolveImagePayloadsForSend(attachments)
+                    val cloudDraft = if (cleanSlashes.isEmpty()) {
+                        draftSyncManager?.resolveCloudDraftSend(
+                            scopeKey = effectiveDraftScopeKey,
+                            text = text,
+                            mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
+                            attachmentIds = attachmentIds,
+                            hasInlineImages = resolvedImages.inlineImages.isNotEmpty(),
+                            allFilesUploaded = files.all { !it.attachmentId.isNullOrBlank() }
+                        )
+                    } else {
+                        null
+                    }
                     val sendResult = apiClient.sendMessage(
-                        newCascadeId, text, model, imagePayloads,
+                        newCascadeId, text, model, resolvedImages.inlineImages,
                         clientMessageId = optId,
                         attachmentIds = attachmentIds,
+                        mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
                         slashCommands = cleanSlashes,
                         contextItems = ctxItems,
-                        draftScopeKey = effectiveDraftScopeKey
+                        draftScopeKey = effectiveDraftScopeKey,
+                        useCloudDraft = cloudDraft != null,
+                        draftRev = cloudDraft?.rev
                     )
                     draftSyncManager?.onLocalDraftSent(
                         scopeKey = effectiveDraftScopeKey,
                         newCascadeId = newCascadeId,
                         sendRemoteTombstone = false
                     )
-                    sendResult.onFailure { err ->
-                        clearPostSendStopGuard()
-                        awaitingStartedAtMs = 0L
-                        lastLocalSendAtMs = 0L
-                        hasObservedServerRunningForAwaiting = false
-                        stopRunningFallbackPolling()
-                        _uiState.value = _uiState.value.copy(
-                            errorMessage = "发送失败: %s".loc(err.message.orEmpty()),
-                            isRunning = false,
-                            isAwaitingResponse = false
-                        )
-                        liveActivityManager?.endActivity(cascadeId = newCascadeId, finalStatus = "FAILED", title = title)
-                        notifyConversationUpdated()
-                        saveSessionToCache()
+                    sendResult.onSuccess {
+                        PendingOptimisticSendStore.markDispatched(newCascadeId, optId)
+                        if (pendingOptimisticMessageId == optId) {
+                            setMessageDeliveryStatus(MessageDeliveryStatus.DELIVERED, deliveryKeysFor(optimisticUserMsg))
+                        }
+                    }.onFailure { err ->
+                        val errMsg = err.message.orEmpty()
+                        val lower = errMsg.lowercase()
+                        val isTimeoutOrDispatched = errMsg.contains("超时") || errMsg.contains("逾時") || errMsg.contains("送达服务器") || errMsg.contains("送達伺服器") || errMsg.contains("タイムアウト") || lower.contains("timed out") || lower.contains("timeout")
+                        if (isTimeoutOrDispatched) {
+                            PendingOptimisticSendStore.markConfirming(newCascadeId, optId)
+                            setMessageDeliveryStatus(MessageDeliveryStatus.CONFIRMING, deliveryKeysFor(optimisticUserMsg))
+                            clearPostSendStopGuard()
+                            awaitingStartedAtMs = 0L
+                            _uiState.value = _uiState.value.copy(isRunning = false, isAwaitingResponse = false, errorMessage = null)
+                            viewModelScope.launch {
+                                delay(2000L)
+                                if (_uiState.value.cascadeId == newCascadeId) refresh()
+                            }
+                        } else {
+                            PendingOptimisticSendStore.clear(newCascadeId, optId)
+                            setMessageDeliveryStatus(null, deliveryKeysFor(optimisticUserMsg))
+                            clearPostSendStopGuard()
+                            awaitingStartedAtMs = 0L
+                            lastLocalSendAtMs = 0L
+                            hasObservedServerRunningForAwaiting = false
+                            stopRunningFallbackPolling()
+                            _uiState.value = _uiState.value.copy(
+                                errorMessage = "发送失败: %s".loc(errMsg),
+                                isRunning = false,
+                                isAwaitingResponse = false
+                            )
+                            liveActivityManager?.endActivity(cascadeId = newCascadeId, finalStatus = "FAILED", title = title)
+                            notifyConversationUpdated()
+                            saveSessionToCache()
+                        }
                     }
                 } else {
                     // Plain-text createCascade bypassed SendUserCascadeMessage; mark source draft scope sent authoritatively.
@@ -639,6 +765,10 @@ internal fun ChatViewModel.sendMessage(
                         newCascadeId = newCascadeId,
                         sendRemoteTombstone = true
                     )
+                    PendingOptimisticSendStore.markDispatched(newCascadeId, optId)
+                    if (pendingOptimisticMessageId == optId) {
+                        setMessageDeliveryStatus(MessageDeliveryStatus.DELIVERED, deliveryKeysFor(optimisticUserMsg))
+                    }
                 }
 
                 delay(250)
@@ -725,35 +855,75 @@ internal fun ChatViewModel.sendMessage(
     val deliveryStrategy = if (forceImmediate) 1 else null
 
     viewModelScope.launch {
-        val imagePayloads = resolveImagePayloadsForSend(attachments)
+        val resolvedImages = resolveImagePayloadsForSend(attachments)
+        val cloudDraft = if (cleanSlashes.isEmpty()) {
+            draftSyncManager?.resolveCloudDraftSend(
+                scopeKey = draftScopeKey,
+                text = text,
+                mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
+                attachmentIds = attachmentIds,
+                hasInlineImages = resolvedImages.inlineImages.isNotEmpty(),
+                allFilesUploaded = files.all { !it.attachmentId.isNullOrBlank() }
+            )
+        } else {
+            null
+        }
         val result = apiClient.sendMessage(
             cascadeId = cascadeId,
             text = text,
             model = model,
-            images = imagePayloads,
+            images = resolvedImages.inlineImages,
             deliveryStrategy = deliveryStrategy,
             clientMessageId = optId,
             supersedesClientMessageId = supersedesClientMessageId,
             supersedesMessageId = supersedesMessageId,
             attachmentIds = attachmentIds,
+            mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
             slashCommands = cleanSlashes,
             contextItems = ctxItems,
-            draftScopeKey = draftScopeKey
+            draftScopeKey = draftScopeKey,
+            useCloudDraft = cloudDraft != null,
+            draftRev = cloudDraft?.rev
         )
-        result.onFailure { err ->
+        result.onSuccess {
+            PendingOptimisticSendStore.markDispatched(cascadeId, optId)
+            if (pendingOptimisticMessageId == optId) {
+                setMessageDeliveryStatus(MessageDeliveryStatus.DELIVERED, deliveryKeysFor(optimisticUserMsg))
+            }
+        }.onFailure { err ->
+            val errMsg = err.message.orEmpty()
+            val lower = errMsg.lowercase()
+            val isTimeoutOrDispatched = errMsg.contains("超时") || errMsg.contains("逾時") || errMsg.contains("送达服务器") || errMsg.contains("送達伺服器") || errMsg.contains("タイムアウト") || lower.contains("timed out") || lower.contains("timeout")
             clearPostSendStopGuard()
-            awaitingStartedAtMs = 0L
-            lastLocalSendAtMs = 0L
-            hasObservedServerRunningForAwaiting = false
-            stopRunningFallbackPolling()
-            _uiState.value = _uiState.value.copy(
-                errorMessage = "发送失败: %s".loc(err.message.orEmpty()),
-                isRunning = false,
-                isAwaitingResponse = false
-            )
-            liveActivityManager?.endActivity(cascadeId = cascadeId, finalStatus = "FAILED", title = _uiState.value.title)
-            notifyConversationUpdated()
-            saveSessionToCache()
+            if (isTimeoutOrDispatched) {
+                PendingOptimisticSendStore.markConfirming(cascadeId, optId)
+                setMessageDeliveryStatus(MessageDeliveryStatus.CONFIRMING, deliveryKeysFor(optimisticUserMsg))
+                awaitingStartedAtMs = 0L
+                _uiState.value = _uiState.value.copy(
+                    errorMessage = null,
+                    isRunning = false,
+                    isAwaitingResponse = false
+                )
+                viewModelScope.launch {
+                    delay(2000L)
+                    if (_uiState.value.cascadeId == cascadeId) refresh()
+                }
+            } else {
+                PendingOptimisticSendStore.clear(cascadeId, optId)
+                setMessageDeliveryStatus(null, deliveryKeysFor(optimisticUserMsg))
+                awaitingStartedAtMs = 0L
+                lastLocalSendAtMs = 0L
+                hasObservedServerRunningForAwaiting = false
+                stopRunningFallbackPolling()
+                _uiState.value = _uiState.value.copy(
+                    errorMessage = "发送失败: %s".loc(errMsg),
+                    isRunning = false,
+                    isAwaitingResponse = false
+                )
+                liveActivityManager?.endActivity(cascadeId = cascadeId, finalStatus = "FAILED", title = _uiState.value.title)
+                notifyConversationUpdated()
+                saveSessionToCache()
+            }
         }
     }
 }

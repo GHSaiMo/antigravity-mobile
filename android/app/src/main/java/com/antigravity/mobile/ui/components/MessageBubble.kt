@@ -16,8 +16,11 @@ import androidx.compose.material.icons.automirrored.outlined.LiveHelp
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
@@ -25,8 +28,10 @@ import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.SubdirectoryArrowLeft
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +62,7 @@ import com.antigravity.mobile.data.model.SubagentItem
 import com.antigravity.mobile.ui.screen.AntigravityVoiceIcon
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.rememberHaptic
+import com.antigravity.mobile.ui.viewmodel.MessageDeliveryStatus
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -94,6 +100,7 @@ fun MessageBubble(
     isActivePlan: Boolean = false,
     isStreaming: Boolean = false,
     isScheduledTaskPrompt: Boolean = false,
+    deliveryStatus: MessageDeliveryStatus? = null,
     onPlanClick: ((uri: String, title: String) -> Unit)? = null,
     urlResolver: ((String) -> String)? = null,
     onImageClick: ((url: String?, bitmap: Bitmap?) -> Unit)? = null,
@@ -137,6 +144,15 @@ fun MessageBubble(
         StepPlanCard(
             plan = plan,
             isActivePlan = isActivePlan,
+            modifier = modifier
+        )
+        return
+    }
+
+    // 已完成问答记录卡片 (ask_question，对齐桌面端问答卡片)
+    message.answeredQuestion?.takeIf { message.isAnsweredQuestion && it.items.isNotEmpty() }?.let { qa ->
+        AnsweredQuestionCard(
+            card = qa,
             modifier = modifier
         )
         return
@@ -407,6 +423,45 @@ fun MessageBubble(
         // Render Message Content
         val displayText = message.effectiveText
         if (isUser) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (deliveryStatus != null && !LocalShareExport.current) {
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .size(13.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when (deliveryStatus) {
+                            MessageDeliveryStatus.SENDING -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(10.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = colors.textSecondary
+                                )
+                            }
+                            MessageDeliveryStatus.DELIVERED -> {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "已送达".loc,
+                                    tint = colors.accentGreen,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            MessageDeliveryStatus.CONFIRMING -> {
+                                Icon(
+                                    imageVector = Icons.Default.Schedule,
+                                    contentDescription = "等待服务端确认".loc,
+                                    tint = colors.textSecondary.copy(alpha = 0.68f),
+                                    modifier = Modifier.size(11.5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
             // Consolidated attached user images (aligning with iOS / Web: use imageUrls as primary with bytes as thumbnail, fallback to bytes)
             val allUserImages = remember(message.imageUrls, message.media, message.imageDataList, urlResolver) {
                 val imageBytesList = message.effectiveImageDataList
@@ -533,39 +588,112 @@ fun MessageBubble(
             val isScheduledTaskMessage = !isVoiceMessage && (isScheduledTaskPrompt || message.isScheduledTask) && userBodyText.isNotBlank()
 
             if (attachedFiles.isNotEmpty() && !isVoiceMessage) {
-                Column(
-                    modifier = Modifier.padding(bottom = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    attachedFiles.forEach { f ->
-                        Row(
-                            modifier = Modifier
-                                .widthIn(max = 280.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.surface)
-                                .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                                .clickable { onPlanClick?.invoke(f.path, f.name) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            FileTypeBadge(f.name, 36.dp)
-                            Column {
-                                Text(
-                                    text = f.name,
-                                    color = colors.textPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val typeLabel = if (FileIconResolver.isWeChatChatArchive(f.name)) "微信聊天记录".loc else f.ext.uppercase()
-                                Text(
-                                    text = "$typeLabel · ${f.sizeLabel}",
-                                    color = colors.textMuted,
-                                    fontSize = 11.sp
-                                )
+                val attachedVideos = remember(attachedFiles) { attachedFiles.filter { isVideoFileName(it.name) } }
+                val attachedDocs = remember(attachedFiles) { attachedFiles.filter { !isVideoFileName(it.name) } }
+                if (attachedVideos.isNotEmpty()) {
+                    var bubbleVideoPreview by remember { mutableStateOf<Pair<String, String>?>(null) }
+                    bubbleVideoPreview?.let { (src, title) ->
+                        VideoPreviewDialog(source = src, title = title, onDismiss = { bubbleVideoPreview = null })
+                    }
+                    Row(
+                        modifier = Modifier.padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val cardSize = if (attachedVideos.size == 1) 132.dp else 92.dp
+                        attachedVideos.forEach { vf ->
+                            val resolvedVideoUrl = urlResolver?.invoke(vf.path) ?: vf.path
+                            Box(
+                                modifier = Modifier
+                                    .size(cardSize)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFF1E1E24))
+                                    .border(0.8.dp, colors.border, RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        if (resolvedVideoUrl.isNotBlank()) {
+                                            bubbleVideoPreview = resolvedVideoUrl to vf.name
+                                        } else {
+                                            onPlanClick?.invoke(vf.path, vf.name)
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.55f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Default.PlayArrow,
+                                        contentDescription = "预览视频".loc,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .fillMaxWidth()
+                                        .background(Color.Black.copy(alpha = 0.60f))
+                                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Default.Videocam,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Text(
+                                        text = vf.sizeLabel,
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (attachedDocs.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.padding(bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        attachedDocs.forEach { f ->
+                            Row(
+                                modifier = Modifier
+                                    .widthIn(max = 280.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.surface)
+                                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                                    .clickable { onPlanClick?.invoke(f.path, f.name) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                FileTypeBadge(f.name, 36.dp)
+                                Column {
+                                    Text(
+                                        text = f.name,
+                                        color = colors.textPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val typeLabel = if (FileIconResolver.isWeChatChatArchive(f.name)) "微信聊天记录".loc else f.ext.uppercase()
+                                    Text(
+                                        text = "$typeLabel · ${f.sizeLabel}",
+                                        color = colors.textMuted,
+                                        fontSize = 11.sp
+                                    )
+                                }
                             }
                         }
                     }
@@ -818,8 +946,8 @@ fun MessageBubble(
                         if (onAskBtwClick != null && message.stepIndex != null) {
                             HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
                             DropdownMenuItem(
-                                text = { Text("旁路快问".loc) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LiveHelp, contentDescription = "旁路快问".loc) },
+                                text = { Text("旁路提问".loc) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LiveHelp, contentDescription = "旁路提问".loc) },
                                 onClick = {
                                     showContextMenu = false
                                     onAskBtwClick(message.stepIndex, userBodyText)
@@ -982,8 +1110,8 @@ fun MessageBubble(
                         if (onAskBtwClick != null && message.stepIndex != null) {
                             HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
                             DropdownMenuItem(
-                                text = { Text("旁路快问".loc) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LiveHelp, contentDescription = "旁路快问".loc) },
+                                text = { Text("旁路提问".loc) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LiveHelp, contentDescription = "旁路提问".loc) },
                                 onClick = {
                                     showContextMenu = false
                                     onAskBtwClick(message.stepIndex, userBodyText)
@@ -1008,6 +1136,8 @@ fun MessageBubble(
                             )
                         }
                     }
+                }
+            }
                 }
             }
         } else {
@@ -1224,8 +1354,8 @@ fun MessageBubble(
                                 }
                                 if (onAskBtwClick != null) {
                                     DropdownMenuItem(
-                                        text = { Text("旁路快问".loc) },
-                                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LiveHelp, contentDescription = "旁路快问".loc) },
+                                        text = { Text("旁路提问".loc) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LiveHelp, contentDescription = "旁路提问".loc) },
                                         onClick = {
                                             showAgentMenu = false
                                             val plain = MarkdownPlainText.convert(effectiveAgentText)

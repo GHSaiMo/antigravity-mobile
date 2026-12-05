@@ -603,8 +603,12 @@ private fun AgentEmbedWebViewContainer(
                     }
 
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                        val scheme = request?.url?.scheme
-                        if (AgentEmbedSecurityPolicy.isBlockedSubresourceScheme(scheme)) {
+                        val scheme = request?.url?.scheme?.lowercase()
+                        val isExternalSubframe = request != null && !request.isForMainFrame &&
+                            (scheme == "http" || scheme == "https") &&
+                            (request.requestHeaders?.get("Sec-Fetch-Dest")?.equals("iframe", ignoreCase = true) == true ||
+                                request.requestHeaders?.get("Sec-Fetch-Dest")?.equals("document", ignoreCase = true) == true)
+                        if (AgentEmbedSecurityPolicy.isBlockedSubresourceScheme(scheme) || isExternalSubframe) {
                             return WebResourceResponse(
                                 "text/plain",
                                 "UTF-8",
@@ -616,6 +620,13 @@ private fun AgentEmbedWebViewContainer(
                         }
                         return super.shouldInterceptRequest(view, request)
                     }
+                }
+                val lastEmbedTouchAtMs = java.util.concurrent.atomic.AtomicLong(0L)
+                setOnTouchListener { _, event ->
+                    if (event != null && (event.actionMasked == android.view.MotionEvent.ACTION_DOWN || event.actionMasked == android.view.MotionEvent.ACTION_UP)) {
+                        lastEmbedTouchAtMs.set(android.os.SystemClock.uptimeMillis())
+                    }
+                    false
                 }
 
                 addJavascriptInterface(
@@ -763,6 +774,18 @@ private fun AgentEmbedWebViewContainer(
                     },
                     "AndroidAgentEmbedBridge"
                 )
+                addJavascriptInterface(
+                    AndroidWebViewClipboardBridge(
+                        appContext = ctx.applicationContext,
+                        isAllowedOrigin = { activeMainOriginIsAbout.get() },
+                        isReleased = { isReleased.get() },
+                        hasRecentUserGesture = {
+                            val t = lastEmbedTouchAtMs.get()
+                            t > 0L && (android.os.SystemClock.uptimeMillis() - t) <= 3_000L
+                        }
+                    ),
+                    GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME
+                )
 
                 tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark)
                 loadDataWithBaseURL(targetBaseUrl, enhancedHtml, "text/html", "UTF-8", null)
@@ -788,6 +811,7 @@ private fun AgentEmbedWebViewContainer(
             runCatching {
                 webView.stopLoading()
                 webView.removeJavascriptInterface("AndroidAgentEmbedBridge")
+                webView.removeJavascriptInterface(GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME)
                 webView.webChromeClient = null
                 webView.webViewClient = WebViewClient()
                 (webView.parent as? android.view.ViewGroup)?.removeView(webView)

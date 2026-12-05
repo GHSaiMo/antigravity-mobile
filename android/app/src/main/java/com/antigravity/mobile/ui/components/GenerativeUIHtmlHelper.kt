@@ -1,6 +1,67 @@
 package com.antigravity.mobile.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.webkit.JavascriptInterface
+import android.widget.Toast
+import com.antigravity.mobile.ui.util.loc
 import org.json.JSONObject
+
+/**
+ * Native Android clipboard bridge exposed as `window.MgyAndroidClipboard` to sandboxed `about:blank`
+ * WebViews (standalone HTML previews and inline `<agent-embed>` widgets).
+ */
+internal class AndroidWebViewClipboardBridge(
+    private val appContext: Context,
+    private val isAllowedOrigin: () -> Boolean,
+    private val isReleased: () -> Boolean,
+    private val hasRecentUserGesture: () -> Boolean = { true }
+) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val recentWriteTimestamps = ArrayDeque<Long>()
+    private var lastCopiedText: String? = null
+    private var lastCopiedAtMs: Long = 0L
+
+    @JavascriptInterface
+    fun copy(rawText: String?): Boolean {
+        if (isReleased() || !isAllowedOrigin() || !hasRecentUserGesture()) return false
+        val text = rawText ?: return false
+        if (text.isEmpty() || text.length > MAX_CLIPBOARD_LENGTH) return false
+        val now = SystemClock.uptimeMillis()
+        synchronized(recentWriteTimestamps) {
+            while (recentWriteTimestamps.isNotEmpty() && now - recentWriteTimestamps.first() > RATE_LIMIT_WINDOW_MS) {
+                recentWriteTimestamps.removeFirst()
+            }
+            if (recentWriteTimestamps.size >= MAX_WRITES_PER_WINDOW) {
+                return false
+            }
+            recentWriteTimestamps.addLast(now)
+        }
+        mainHandler.post {
+            if (isReleased() || !isAllowedOrigin()) return@post
+            val clipboard = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@post
+            clipboard.setPrimaryClip(ClipData.newPlainText("Multigravity", text))
+            val toastNow = SystemClock.uptimeMillis()
+            val duplicate = (lastCopiedText == text && (toastNow - lastCopiedAtMs) < 400L)
+            lastCopiedText = text
+            lastCopiedAtMs = toastNow
+            if (!duplicate) {
+                Toast.makeText(appContext, "已复制到剪贴板".loc, Toast.LENGTH_SHORT).show()
+            }
+        }
+        return true
+    }
+
+    companion object {
+        private const val MAX_CLIPBOARD_LENGTH = 1_048_576
+        private const val MAX_WRITES_PER_WINDOW = 8
+        private const val RATE_LIMIT_WINDOW_MS = 2_000L
+    }
+}
 
 /**
  * Shared Antigravity Generative UI HTML theme injector for both inline `<agent-embed>` widgets
@@ -8,8 +69,120 @@ import org.json.JSONObject
  */
 internal object GenerativeUIHtmlHelper {
     const val STYLE_ELEMENT_ID = "antigravity-theme-vars"
+    const val CLIPBOARD_BRIDGE_NAME = "MgyAndroidClipboard"
     const val DARK_BG_HEX = "#0f1117"
     const val LIGHT_BG_HEX = "#ffffff"
+
+    val CLIPBOARD_BRIDGE_SCRIPT_TAG: String = """
+        <script id="mgy-android-clipboard-bridge">
+          (function() {
+            if (window.__MGY_NATIVE_CLIPBOARD_BRIDGE__) return;
+            window.__MGY_NATIVE_CLIPBOARD_BRIDGE__ = true;
+
+            function hasUserGesture() {
+              try {
+                if (window.navigator && window.navigator.userActivation && typeof window.navigator.userActivation.isActive === 'boolean') {
+                  return window.navigator.userActivation.isActive;
+                }
+              } catch (_) {}
+              return true;
+            }
+
+            function postNativeCopy(rawText) {
+              if (!hasUserGesture()) return false;
+              var text = String(rawText == null ? '' : rawText);
+              if (!text) return false;
+              try {
+                if (window.MgyAndroidClipboard && typeof window.MgyAndroidClipboard.copy === 'function') {
+                  return !!window.MgyAndroidClipboard.copy(text);
+                }
+              } catch (_) {}
+              return false;
+            }
+
+            function bridgeWriteText(rawText) {
+              var text = String(rawText == null ? '' : rawText);
+              if (!text) {
+                return Promise.reject(new Error('Empty clipboard payload'));
+              }
+              if (postNativeCopy(text)) {
+                return Promise.resolve();
+              }
+              return Promise.reject(new Error('Native clipboard bridge unavailable'));
+            }
+
+            function bridgeWrite(items) {
+              if (Array.isArray(items) && items.length > 0 && items[0] && typeof items[0].getType === 'function') {
+                return items[0].getType('text/plain')
+                  .then(function(blob) { return blob.text(); })
+                  .then(function(txt) { return bridgeWriteText(txt); });
+              }
+              return Promise.reject(new Error('ClipboardItem write unavailable'));
+            }
+
+            try {
+              var nav = window.navigator;
+              if (nav) {
+                var origClipboard = null;
+                try { origClipboard = nav.clipboard || null; } catch (_) {}
+                var installed = false;
+                if (origClipboard) {
+                  try {
+                    Object.defineProperty(origClipboard, 'writeText', { configurable: true, writable: true, value: bridgeWriteText });
+                    Object.defineProperty(origClipboard, 'write', { configurable: true, writable: true, value: bridgeWrite });
+                    installed = true;
+                  } catch (_) {}
+                  if (!installed && typeof Clipboard !== 'undefined' && Clipboard.prototype) {
+                    try {
+                      Object.defineProperty(Clipboard.prototype, 'writeText', { configurable: true, writable: true, value: bridgeWriteText });
+                      Object.defineProperty(Clipboard.prototype, 'write', { configurable: true, writable: true, value: bridgeWrite });
+                      installed = true;
+                    } catch (_) {}
+                  }
+                }
+                if (!installed) {
+                  var shim = { writeText: bridgeWriteText, write: bridgeWrite };
+                  try {
+                    Object.defineProperty(nav, 'clipboard', { configurable: true, get: function() { return shim; } });
+                    installed = true;
+                  } catch (_) {}
+                  if (!installed && typeof Navigator !== 'undefined' && Navigator.prototype) {
+                    try {
+                      Object.defineProperty(Navigator.prototype, 'clipboard', { configurable: true, get: function() { return shim; } });
+                    } catch (_) {}
+                  }
+                }
+              }
+            } catch (_) {}
+
+            try {
+              var origExecCommand = typeof document.execCommand === 'function' ? document.execCommand.bind(document) : null;
+              if (origExecCommand) {
+                document.execCommand = function(commandId, showUI, value) {
+                  if (String(commandId || '').toLowerCase() === 'copy') {
+                    var selected = '';
+                    try {
+                      var el = document.activeElement;
+                      if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && typeof el.value === 'string') {
+                        var start = typeof el.selectionStart === 'number' ? el.selectionStart : 0;
+                        var end = typeof el.selectionEnd === 'number' ? el.selectionEnd : el.value.length;
+                        selected = end > start ? el.value.slice(start, end) : el.value;
+                      }
+                      if (!selected && window.getSelection) {
+                        selected = String(window.getSelection() || '');
+                      }
+                    } catch (_) {}
+                    if (selected && postNativeCopy(selected)) {
+                      return true;
+                    }
+                  }
+                  return origExecCommand(commandId, showUI, value);
+                };
+              }
+            } catch (_) {}
+          })();
+        </script>
+    """.trimIndent()
 
     enum class RenderMode {
         INLINE_EMBED,
@@ -190,7 +363,7 @@ internal object GenerativeUIHtmlHelper {
             """<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">"""
         }
         var modified = if (isGenUi) applyHtmlRootThemeClass(html, isDark) else html
-        val injection = listOf(viewportTag, styleTag).filter { it.isNotEmpty() }.joinToString("\n")
+        val injection = listOf(viewportTag, styleTag, CLIPBOARD_BRIDGE_SCRIPT_TAG).filter { it.isNotEmpty() }.joinToString("\n")
         val rootClass = if (isGenUi) (if (isDark) "dark" else "light") else null
         modified = injectIntoHead(modified, injection, rootClass)
         return PreparedHtml(html = modified, isGenerativeUi = isGenUi)
@@ -206,7 +379,7 @@ internal object GenerativeUIHtmlHelper {
         val themeStyle = "<style id=\"$STYLE_ELEMENT_ID\">\n${themeCssBody(isDark, RenderMode.INLINE_EMBED, includeContainerTheme = true)}\n</style>"
         var modified = viewportMetaRegex.replace(html, "")
         modified = applyHtmlRootThemeClass(modified, isDark)
-        val injection = listOf(viewportMeta, themeStyle, reporterScript).joinToString("\n")
+        val injection = listOf(viewportMeta, themeStyle, CLIPBOARD_BRIDGE_SCRIPT_TAG, reporterScript).joinToString("\n")
         return injectIntoHead(modified, injection, darkClass)
     }
 

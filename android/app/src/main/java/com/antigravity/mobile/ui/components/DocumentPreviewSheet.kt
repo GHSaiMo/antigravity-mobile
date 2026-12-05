@@ -869,10 +869,11 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                         </script>
                     """.trimIndent()
 
+                    val marpInjection = "$mobileSlideStyle\n${GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_SCRIPT_TAG}"
                     htmlContent = if (htmlContent.contains("</head>", ignoreCase = true)) {
-                        htmlContent.replaceFirst("</head>", "$mobileSlideStyle</head>", ignoreCase = true)
+                        htmlContent.replaceFirst("</head>", "$marpInjection</head>", ignoreCase = true)
                     } else {
-                        "$mobileSlideStyle$htmlContent"
+                        "$marpInjection$htmlContent"
                     }
                     PreparedHtmlDocument(
                         html = htmlContent,
@@ -906,9 +907,12 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
             CircularProgressIndicator(color = colors.accentIndigo)
         }
     } else {
+        val isReleased = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
+                isReleased.set(false)
+                val activeMainOriginIsAbout = java.util.concurrent.atomic.AtomicBoolean(true)
                 // Use applicationContext so Android 14 Chromium UiModeManager listeners never retain MainActivity.
                 WebView(ctx.applicationContext).apply {
                     // Prevent ModalBottomSheet swipe-to-dismiss from hijacking vertical/horizontal
@@ -937,6 +941,11 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                         }
                     )
                     webViewClient = object : WebViewClient() {
+                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                            super.onPageStarted(view, url, favicon)
+                            activeMainOriginIsAbout.set(url.isNullOrEmpty() || url.startsWith("about:"))
+                        }
+
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                             val reqUrl = request?.url ?: return true
                             val scheme = reqUrl.scheme?.lowercase().orEmpty()
@@ -954,7 +963,11 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
 
                         override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                             val scheme = request?.url?.scheme?.lowercase().orEmpty()
-                            if (scheme == "file" || scheme == "content" || scheme == "intent") {
+                            val isExternalSubframe = request != null && !request.isForMainFrame &&
+                                (scheme == "http" || scheme == "https") &&
+                                (request.requestHeaders?.get("Sec-Fetch-Dest")?.equals("iframe", ignoreCase = true) == true ||
+                                    request.requestHeaders?.get("Sec-Fetch-Dest")?.equals("document", ignoreCase = true) == true)
+                            if (scheme == "file" || scheme == "content" || scheme == "intent" || isExternalSubframe) {
                                 return WebResourceResponse(
                                     "text/plain",
                                     "UTF-8",
@@ -966,6 +979,13 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                             }
                             return super.shouldInterceptRequest(view, request)
                         }
+                    }
+                    val lastUserTouchAtMs = java.util.concurrent.atomic.AtomicLong(0L)
+                    setOnTouchListener { _, event ->
+                        if (event != null && (event.actionMasked == android.view.MotionEvent.ACTION_DOWN || event.actionMasked == android.view.MotionEvent.ACTION_UP)) {
+                            lastUserTouchAtMs.set(android.os.SystemClock.uptimeMillis())
+                        }
+                        false
                     }
                     webChromeClient = WebChromeClient()
                     settings.apply {
@@ -985,6 +1005,18 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                         useWideViewPort = true
                         loadWithOverviewMode = true
                     }
+                    addJavascriptInterface(
+                        AndroidWebViewClipboardBridge(
+                            appContext = ctx.applicationContext,
+                            isAllowedOrigin = { activeMainOriginIsAbout.get() },
+                            isReleased = { isReleased.get() },
+                            hasRecentUserGesture = {
+                                val t = lastUserTouchAtMs.get()
+                                t > 0L && (android.os.SystemClock.uptimeMillis() - t) <= 3_000L
+                            }
+                        ),
+                        GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME
+                    )
                     tag = LoadedDocWebViewState(
                         html = currentPrepared.html,
                         isDark = currentPrepared.initialIsDark,
@@ -1036,9 +1068,11 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                 }
             },
             onRelease = { wv ->
+                isReleased.set(true)
                 runCatching {
                     wv.setOnTouchListener(null)
                     wv.stopLoading()
+                    wv.removeJavascriptInterface(GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME)
                     wv.webChromeClient = null
                     wv.webViewClient = WebViewClient()
                     (wv.parent as? android.view.ViewGroup)?.removeView(wv)

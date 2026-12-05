@@ -30,6 +30,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -41,7 +42,8 @@ data class SummariesDeltaEvent(
     val baseRev: Long = 0L,
     val upserted: Map<String, JsonObject> = emptyMap(),
     val removed: List<String> = emptyList(),
-    val etag: String? = null
+    val etag: String? = null,
+    val archivedCount: Int? = null
 )
 
 data class AccountSwitchEvent(
@@ -91,11 +93,13 @@ internal fun parseConversationEventFrame(text: String): ConversationEventFrame? 
             }
             val etag = (deltaObj["etag"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
                 ?: (obj["etag"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            val archivedCount = (deltaObj["archivedCount"] as? JsonPrimitive)?.intOrNull
             SummariesDeltaEvent(
                 baseRev = baseRev,
                 upserted = upserted,
                 removed = removed,
-                etag = etag
+                etag = etag,
+                archivedCount = archivedCount
             )
         }
         val accountEvent = (obj["account"] as? JsonObject)?.let { accObj ->
@@ -146,7 +150,7 @@ class ConversationEventsClient(
     private val client = OkHttpClient.Builder()
         .connectionPool(connectionPool)
         .dns(CloudflareOptimizedDns)
-        .pingInterval(15, TimeUnit.SECONDS)
+        .pingInterval(30, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS) // infinite for websockets
         .addInterceptor(CloudflareEdgeFallbackInterceptor(connectionPool))
         .addInterceptor(LanCleartextSecurityInterceptor())
@@ -319,7 +323,8 @@ class ConversationEventsClient(
         lastHost = hostPart
         val langTag = DeviceTitleTargetLanguage.current().bcp47Tag
         val encodedLang = URLEncoder.encode(langTag, "UTF-8")
-        val query = if (lastRev > 0L) "?sinceRev=$lastRev&lang=$encodedLang&delta=1" else "?lang=$encodedLang&delta=1"
+        val baseParams = "lang=$encodedLang&delta=1&excludeArchived=1&beatSec=15"
+        val query = if (lastRev > 0L) "?sinceRev=$lastRev&$baseParams" else "?$baseParams"
         val url = "$scheme://$hostPart/gateway/events$query"
 
         val builder = Request.Builder()

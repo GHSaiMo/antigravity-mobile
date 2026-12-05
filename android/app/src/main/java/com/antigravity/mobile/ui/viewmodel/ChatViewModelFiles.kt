@@ -397,6 +397,15 @@ internal fun ChatViewModel.startUpload(cid: String, fileId: String) {
         }
         coroutineContext.ensureActive()
         result.onSuccess { up ->
+            cacheManager?.storeMediaFile(
+                source = localFile,
+                keys = listOfNotNull(
+                    up.id.takeIf { it.isNotBlank() },
+                    up.id.takeIf { it.isNotBlank() }?.let { "/api/v1/attachments/$it" },
+                    up.path?.takeIf { it.isNotBlank() }
+                ),
+                extHint = file.name.substringAfterLast('.', "").takeIf { it.isNotBlank() }
+            )
             updateDraftFiles(cid, persist = true) {
                 it.mapById(fileId) { f ->
                     f.copy(
