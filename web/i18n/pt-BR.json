@@ -227,10 +227,10 @@
     "§%lld %@": "§%lld %@",
     "·": "·",
     "· %@": "· %@",
-    "· %lld 步": "· %lld passos",
+    "· %lld 步": "· %lld etapas",
     " ": " ",
     "• %@": "• %@",
-    "• %lld 步": "• %lld passos",
+    "• %lld 步": "• %lld etapas",
     "• 单账号用户无需配置，当前额度已正常监控。": "• Não é necessário para usuários de conta única. A cota atual já está sendo monitorada.",
     "• 若需管理多个 Antigravity 账号并在手机上一键切号，可配合开源工具 Cockpit Tools 与网关联动。": "• Para gerenciar várias contas do Antigravity e alternar entre elas no celular, vincule ao Cockpit Tools.",
     "‹ 返回": "‹ Voltar",
@@ -546,9 +546,9 @@
     "后台终端命令": "Comando em segundo plano",
     "向 Agent 说明打回原因或修改诉求:": "Diga ao Agent o que alterar:",
     "向 Multigravity 发送指令...": "Enviar mensagem ao Multigravity...",
-    "向子代理中途插话 / 指示": "Enviar instrução ao Subagent",
-    "向子代理发送指令": "Enviar orientação ao Subagent",
-    "向正在运行的子代理发送补充指令…": "Enviar instruções adicionais ao subagent em execução…",
+    "向子代理中途插话 / 指示": "Enviar instrução ao Subagente",
+    "向子代理发送指令": "Enviar orientação ao Subagente",
+    "向正在运行的子代理发送补充指令…": "Enviar instruções adicionais ao subagente em execução…",
     "向终端发送输入...": "Enviar entrada ao terminal...",
     "向终端发送输入并回车…": "Enviar entrada ao terminal e pressionar Enter…",
     "向队列添加指令...": "Enfileirar um prompt de acompanhamento...",
@@ -571,7 +571,7 @@
     "在下方输入临时问题，独立旁路求解；解答完成后可一键插入主对话或作为独立会话继续。": "Digite uma pergunta paralela rápida abaixo. Após a resposta, você pode inseri-la no chat principal ou abrir como uma nova conversa.",
     "在文档中查找": "Localizar no documento",
     "在新标签页中打开": "Abrir em nova aba",
-    "在此配置电脑端全局默认权限并查看 MCP 工具与技能；进入会话后长按右上角工具按钮也可随时切换该全局权限。": "Configure as permissões globais padrão do seu computador e veja ferramentas MCP e skills. Mantenha pressionado o ícone de ferramentas em qualquer conversa para alternar essa predefinição global.",
+    "在此配置电脑端全局默认权限并查看 MCP 工具与技能；进入会话后长按右上角工具按钮也可随时切换该全局权限。": "Configure as permissões globais padrão do seu computador e veja ferramentas MCP e skills. Mantenha pressionado o ícone de ferramentas em qualquer conversa para alternar esse padrão global.",
     "在此配置默认权限并查看 MCP 工具与技能；进入会话后，长按右上角工具按钮也可以随时改变该会话的权限。": "Configure as permissões padrão e veja ferramentas MCP e skills. Dentro de uma conversa, mantenha pressionado o ícone de ferramentas no canto superior direito para alterar as permissões a qualquer momento.",
     "在浏览器中查看完整英文/中文隐私政策": "Ver Política de Privacidade completa (EN/ZH) no navegador",
     "在浏览器打开 ↗": "Abrir no navegador ↗",
@@ -622,10 +622,10 @@
     "如 http://100.x.x.x:58900": "ex.: http://100.x.x.x:58900",
     "如 http://192.168.1.50:58900": "ex.: http://192.168.1.50:58900",
     "如果都不行，是否让智能体自动排查？": "Ainda falhando? Deixar um agent diagnosticar automaticamente?",
-    "子代理": "Subagents",
-    "子代理会话 · 只读": "Chat de Subagent · Somente leitura",
-    "子代理协作": "Colaboração de Subagents",
-    "子代理详情": "Detalhes do subagent",
+    "子代理": "Subagentes",
+    "子代理会话 · 只读": "Chat de Subagente · Somente leitura",
+    "子代理协作": "Colaboração de Subagentes",
+    "子代理详情": "Detalhes do subagente",
     "字号缩放": "Tamanho do texto",
     "存储": "Armazenamento",
     "存储 WebM 录屏到“文件”": "Salvar gravação WebM em Arquivos",
@@ -638,8 +638,8 @@
     "安装失败: %@": "Falha na instalação: %@",
     "安装插件失败": "Falha ao instalar plugin",
     "完成": "Concluído",
-    "定义子代理": "Definir Subagent",
-    "定时": "Agendamentos",
+    "定义子代理": "Definir Subagente",
+    "定时": "Rotinas",
     "定时任务": "Tarefa agendada",
     "定时自动化任务": "Automações agendadas",
     "定时计划 (%lld)": "Automações (%lld)",
@@ -713,7 +713,7 @@
     "已删除": "Excluído",
     "已刷新": "Atualizado",
     "已加入站点白名单": "Site adicionado à lista de permissões",
-    "已向子代理发送指示": "Instrução enviada ao subagent",
+    "已向子代理发送指示": "Instrução enviada ao subagente",
     "已启用": "Ativado",
     "已复制": "Copiado",
     "已复制代码": "Código copiado",
@@ -812,7 +812,7 @@
     "在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求与改动文件（仅注入一次，不额外消耗模型调用）。": "Registra um hook PreInvocation local do Antigravity em ~/.gemini/config/hooks.json. Após /compact ou compactação automática, injeta uma única vez os turnos recentes do usuário e os arquivos modificados no próximo turno.",
     "已压缩": "Compactado",
     "上下文占用分布": "Detalhamento do contexto",
-    "自动最紧": "Automático mais compacto",
+    "自动最紧": "Auto (menor cota)",
     "推理引擎": "Motor de inferência",
     "推理通道": "Canal de inferência",
     "推理引擎与 API 来源": "Motor e origem da API",
@@ -861,7 +861,7 @@
     "当前使用账号": "Conta Ativa",
     "重置卡": "Reset Acumulado",
     "可核销": "Pronto",
-    "未达阈值": "Abaixo do Limite",
+    "未达阈值": "Abaixo mín.",
     "仅方案管理员": "Somente Gerente do Plano",
     "暂不可用": "Indisponível",
     "已过期": "Expirado",
@@ -987,7 +987,7 @@
     "提交审批选择失败": "Falha ao enviar escolha de aprovação",
     "提交并推送": "Commit e Push",
     "提交成功": "Commit realizado com sucesso",
-    "提交改动": "Fazer Commit das Alterações",
+    "提交改动": "Commitar alterações",
     "提交选项失败: %@": "Falha ao enviar escolha: %@",
     "提示": "Aviso",
     "提示词 / 命令模板（必填）": "Prompt / Modelo de Comando (Obrigatório)",
@@ -1324,7 +1324,7 @@
     "点击直接导入参数并立即连接": "Toque para importar parâmetros e conectar",
     "点击立即进入自动化执行": "Toque para executar agora",
     "点击进入编辑，或编辑单个模板开启「加入长按快捷菜单」": "Toque em Editar ou ative \"Adicionar ao Menu Rápido\" em um modelo",
-    "点击重试": "Toque para tentar novamente",
+    "点击重试": "Tentar novamente",
     "点击预览并播放视频": "Toque para visualizar e reproduzir o vídeo",
     "照片轮播": "Carrossel de fotos",
     "版本": "Versão",
@@ -1406,7 +1406,7 @@
     "管理": "Gerenciar",
     "管理 ›": "Gerenciar ›",
     "管理后台任务": "Gerenciar tarefas em segundo plano",
-    "管理子代理": "Gerenciar Subagents",
+    "管理子代理": "Gerenciar Subagentes",
     "管理当前设备与 %@ 的配对状态。": "Gerencie o status de pareamento entre este dispositivo e o seu %@.",
     "类别": "Categoria",
     "精简模式": "Modo Leitura",
@@ -1450,8 +1450,8 @@
     "终止": "Parar",
     "终止任务": "Parar tarefa",
     "终止任务失败:": "Falha ao parar tarefa: ",
-    "终止子代理失败: ": "Falha ao encerrar subagent: ",
-    "终止该子代理": "Parar Subagent",
+    "终止子代理失败: ": "Falha ao encerrar subagente: ",
+    "终止该子代理": "Parar Subagente",
     "终端交互": "Terminal",
     "终端脚本": "Script Shell",
     "终端输出的配对码 (5分钟有效)": "Código de pareamento do terminal (válido por 5 min)",
@@ -1595,7 +1595,7 @@
     "读取日志失败": "Falha ao ler log",
     "读取网页": "Ler página da web",
     "调用 MCP 工具": "Chamar ferramenta MCP",
-    "调用子代理": "Invocar Subagent",
+    "调用子代理": "Invocar Subagente",
     "调研": "Pesquisa",
     "调研分析": "Pesquisa",
     "负责人: %@": "Responsável: %@",
@@ -2228,7 +2228,7 @@
     "切换当前会话审核模式": "Alternar modo de permissão da conversa",
     "跟随全局默认": "Seguir global",
     "同步桌面端全局默认权限": "Sincronizar com o padrão global do Desktop",
-    "智能自动": "Automático Inteligente",
+    "智能自动": "Auto inteligente",
     "全自动": "Automático Total",
     "开启当前会话的「全自动 · 无沙箱」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Ativar Automático Total (Sem Sandbox) nesta conversa permite que o Agent execute comandos no terminal e acesse arquivos fora do workspace apenas nesta conversa. Ativar mesmo assim?",
     "当前网关版本不支持单会话权限，请先更新本机 mgy 网关": "Seu gateway ainda não oferece suporte a permissões por conversa. Atualize o mgy primeiro.",
@@ -2244,7 +2244,7 @@
     "引用": "Menção",
     "命令": "Comando",
     "消息发送中": "Enviando mensagem",
-    "智能自动 (沙箱)": "Automático Inteligente (Sandbox)",
+    "智能自动 (沙箱)": "Auto inteligente (Sandbox)",
     "全自动 (无沙箱)": "Automático Total (Sem Sandbox)",
     "命令与文件修改前均需确认": "Perguntar antes de executar comandos ou editar arquivos",
     "安全命令自动执行，其余需确认": "Executar comandos seguros automaticamente; confirmar os demais",
@@ -2256,7 +2256,7 @@
     "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Ativar Automático Total (Sem Sandbox) nesta conversa permite que o Agent execute comandos no terminal e acesse arquivos fora do workspace apenas nesta conversa. Ativar mesmo assim?",
     "建议排查步骤": "Verificações sugeridas",
     "链路自检结果": "Resultados do diagnóstico de conexão",
-    "一键链路自检": "Executar diagnóstico de conexão",
+    "一键链路自检": "Diagnosticar conexão",
     "链路自检": "Diagnóstico de conexão",
     "检测中...": "Verificando...",
     "正在探测网关与上游链路...": "Testando gateway e conexão upstream...",
@@ -2639,16 +2639,16 @@
     "桌面快捷键": "Atalhos de desktop",
     "高频效率技巧": "Dicas de produtividade",
     "工具与后台任务看板": "Ferramentas e tarefas em segundo plano",
-    "活跃子智能体": "Subagents ativos",
+    "活跃子智能体": "Subagentes ativos",
     "空闲": "Ocioso",
-    "当前会话暂无运行中的子智能体": "Nenhum subagent em execução nesta conversa",
+    "当前会话暂无运行中的子智能体": "Nenhum subagente em execução nesta conversa",
     "蜂群协作看板与拓扑图": "Quadro e Topologia Swarm",
     "实时上下文与缓存诊断": "Medidor de Contexto e Diagnóstico de Cache",
     "本会话代码改动 (Diff)": "Alterações de Código da Sessão (Diff)",
     "有改动": "Modificado",
     "Git 提交 / Worktree 管理": "Commit Git / Worktree",
     "活动中心": "Central de Atividades",
-    "活动中心（任务 / 子代理 / 蜂群 / 改动）": "Central de Atividades (Tarefas / Subagents / Swarm / Diff)",
+    "活动中心（任务 / 子代理 / 蜂群 / 改动）": "Central de Atividades (Tarefas / Subagentes / Swarm / Diff)",
     "无法定位该轮次的撤回步骤索引": "Não foi possível localizar o índice da etapa para reverter este turno",
     "撤回并回滚到此轮": "Reverter e Voltar para Este Turno",
     "正在计算受影响文件差异…": "Calculando diffs dos arquivos afetados…",
@@ -2709,7 +2709,7 @@
     "后台对话完成、需审批或出错时触发弹窗与标签页闪烁": "Mostrar alertas flutuantes e piscar o título da aba quando conversas em segundo plano terminarem, precisarem de aprovação ou falharem",
     "周额度显示消耗进度线": "Linha de Ritmo da Cota Semanal",
     "在首页与额度条上显示按时间均速推进的消耗进度线": "Exibir marcador de ritmo uniforme do tempo decorrido na tela inicial e barras de cota",
-    "子智能体": "Subagents",
+    "子智能体": "Subagentes",
     "完成与审批实时弹窗": "Alertas de Conclusão e Aprovação",
     "实时状态翻译": "Tradução de Status ao Vivo",
     "实时额度": "Cota em Tempo Real",
@@ -2879,7 +2879,7 @@
     "等待服务端确认": "Confirmando…",
     "预览视频": "Visualizar vídeo",
     "移除视频": "Remover vídeo",
-    "视频": "Vídeos",
+    "视频": "Vídeo",
     "逐个": "Um por vez",
     "合并发送": "Mesclar e enviar",
     "逐个发送": "Enviar um por vez",
@@ -2907,7 +2907,7 @@
     "{count} 个问题": "{count} perguntas",
     "同步失败": "Falha na sincronização",
     "离线缓存": "Em cache",
-    "重试中…": "Tentando novamente…",
+    "重试中…": "Tentando…",
     "正在连接网关…": "Conectando ao gateway…",
     "正在读取会话历史…": "Carregando histórico da conversa…",
     "正在加载会话步骤…": "Carregando etapas da conversa…",
@@ -2917,22 +2917,26 @@
     "正在加载归档会话…": "Carregando conversas arquivadas…",
     "文件与存储": "Arquivos e armazenamento",
     "管理附件预览/下载体积限额与本地滚动缓存策略。": "Gerencie os limites de visualização/download de anexos e a política de cache local.",
-    "在线预览上限": "Limite de visualização",
-    "单文件下载上限": "Limite de download por arquivo",
+    "在线预览上限": "Limite de prévia online",
+    "单文件下载上限": "Limite por arquivo",
     "控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Controla os limites de visualização e download de anexos com sincronização em tempo real no gateway local (limite fixo de 64 MB no relay).",
     "本地滚动缓存": "Cache local rotativo",
     "工作台模式": "Modo Workbench",
-    "默认关闭以保持经典简洁布局；点进可按需开启工作区默认折叠、5 标签状态筛选、堆积抽屉与底部悬浮输入框。": "Desativado por padrão para manter o layout clássico. Abra para ativar pastas recolhidas, filtros de 5 abas, gavetas de excesso e barra flutuante.",
+    "默认关闭以保持经典简洁布局；点进可按需开启工作区默认折叠、5 标签状态筛选、堆积抽屉与底部悬浮输入框。": "Desativado por padrão para manter o layout clássico. Abra para ativar workspaces recolhidos, filtros de 5 abas, gavetas de excesso e barra flutuante.",
     "仅作用于当前浏览器，默认关闭以维持简洁布局；开启后启用基础列表效率模块，底部悬浮输入框需下方手动单独开启。": "Aplica-se apenas a este navegador e vem desativado. Ativar liga os recursos principais da lista; a barra flutuante continua opcional abaixo.",
     "首页列表": "Lista inicial",
-    "工作区默认折叠": "Recolher espaços não fixados",
-    "非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起": "Mantém pastas não fixadas recolhidas por padrão com botão de expandir/recolher tudo no topo.",
+    "工作区默认折叠": "Recolher workspaces não fixados",
+    "非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起": "Mantém workspaces não fixados recolhidos por padrão com botão de expandir/recolher tudo no topo.",
     "状态筛选与堆积抽屉": "Filtros de status e gaveta",
     "顶部 5 标签状态筛选（运行中/待处理/异常/已完成）、工作区堆积抽屉与快跳按钮": "Barra superior com 5 filtros (Executando/Pendente/Erro/Concluído), gaveta de excesso e botão de salto rápido.",
     "底部悬浮输入框": "Barra de entrada flutuante",
     "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "Cartão de entrada flutuante arredondado de 24pt com ação rápida Ignorar para pendências e erros.",
     "队列合并发送": "Fila de envio mesclado",
-    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Permite mesclar várias mensagens na fila ou alternar para envio sequencial; desativado mantém a fila clássica."
+    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Permite mesclar várias mensagens na fila ou alternar para envio sequencial; desativado mantém a fila clássica.",
+    "直达最新消息": "Ir para a última mensagem",
+    "仅提交": "Commitar",
+    "Gemini · Weekly": "Gemini · Semanal",
+    "Claude · Weekly": "Claude · Semanal"
   },
   "rules": [
     [
@@ -2996,12 +3000,20 @@
       "$1 tarefas em execução"
     ],
     [
+      "^1\\s*个子代理运行中$",
+      "1 subagente em execução"
+    ],
+    [
       "^(\\d+)\\s*个子代理运行中$",
       "$1 subagentes em execução"
     ],
     [
+      "^1\\s*个工作区$",
+      "1 Workspace"
+    ],
+    [
       "^(\\d+)\\s*个工作区$",
-      "$1 workspaces"
+      "$1 Workspaces"
     ],
     [
       "^(\\d+)\\s*个产物$",
@@ -3182,6 +3194,10 @@
     [
       "^\\[(\\d+)\\s*张图片\\]$",
       "[$1 imagens]"
+    ],
+    [
+      "^1\\s*会话$",
+      "1 conversa"
     ],
     [
       "^(\\d+)\\s*会话$",
@@ -3408,8 +3424,12 @@
       "Excluir tarefa agendada \"$1\"?"
     ],
     [
+      "^1\\s*个子代理运行中\\s*·\\s*点击查看\\s*›$",
+      "1 subagente em execução · Toque para ver ›"
+    ],
+    [
       "^(\\d+)\\s*个子代理运行中\\s*·\\s*点击查看\\s*›$",
-      "$1 subagents em execução · Toque para ver ›"
+      "$1 subagentes em execução · Toque para ver ›"
     ],
     [
       "^⚠️\\s*待处理事项\\s*\\((\\d+)\\)$",
@@ -3629,7 +3649,7 @@
     ],
     [
       "^子代理「(.+)」\\((.+)\\)$",
-      "Subagent \"$1\" ($2)"
+      "Subagente \"$1\" ($2)"
     ],
     [
       "^\\[(\\d+) 图 · (\\d+) 附件\\]$",
@@ -3645,7 +3665,7 @@
     ],
     [
       "^回放步 (\\d+) \\/ (\\d+)$",
-      "Passo do replay $1 / $2"
+      "Etapa do replay $1 / $2"
     ],
     [
       "^(\\d+) 节点 · (\\d+) 链路$",
@@ -3682,6 +3702,10 @@
     [
       "^展开其余\\s*(\\d+)\\s*个会话$",
       "Mostrar mais $1 conversas"
+    ],
+    [
+      "^缓存命中率\\s+(\\d+%)$",
+      "Taxa de acerto de cache $1"
     ]
   ]
 }

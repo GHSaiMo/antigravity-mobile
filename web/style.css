@@ -178,6 +178,11 @@ html, body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+html[lang="ko"] {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
 #app {
   display: flex;
   flex-direction: column;
@@ -2597,10 +2602,11 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .sheet-header {
-  height: 48px;
+  min-height: 48px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   padding: 0 16px;
   border-bottom: 0.5px solid var(--ios-separator-subtle);
 }
@@ -2609,6 +2615,12 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   font-size: 17px;
   font-weight: 600;
   color: var(--ios-label);
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sheet-header-btn {
@@ -2619,6 +2631,28 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   font-weight: 400;
   cursor: pointer;
   padding: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 420px) {
+  .sheet-header {
+    padding: 0 12px;
+    gap: 4px;
+  }
+  .sheet-title {
+    font-size: 15.5px;
+  }
+  .sheet-header-btn {
+    font-size: 14.5px;
+    padding: 6px 4px;
+  }
+  #settings-header-sub #settings-sub-back-label {
+    max-width: 60px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .sheet-header-btn.primary {
@@ -2840,8 +2874,9 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .ios-cell.between > .cell-label {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
+  line-height: 1.3;
 }
 
 .ios-cell.no-padding {
@@ -3437,6 +3472,15 @@ a.ios-cell-button.between {
 .queued-top-status.is-blocking {
   background: rgba(245, 158, 11, 0.12);
   color: #f59e0b;
+  min-width: 0;
+  overflow: hidden;
+}
+.queued-top-status.is-blocking > span:last-child {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .queued-blocking-dot {
   width: 6px;
@@ -3567,9 +3611,15 @@ a.ios-cell-button.between {
 .queued-messages-card.is-keyboard-compact .queued-top-status.is-blocking {
   padding: 3.5px 8px;
   font-size: 11px;
-  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+.queued-messages-card.is-keyboard-compact .queued-top-status.is-blocking > span:last-child {
+  min-width: 0;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .queued-messages-card.is-keyboard-compact .queued-items-list {
   min-height: 44px;
@@ -4207,9 +4257,11 @@ html[data-theme="light"].mgy-floating-composer .ios-input-bar {
 
 .quota-banked-reset-stub {
   position: relative;
-  width: 78px;
+  min-width: 82px;
+  width: auto;
+  max-width: 112px;
   flex-shrink: 0;
-  padding: 7px 5px;
+  padding: 7px 6px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -7398,8 +7450,14 @@ html[data-unavail~="models"] [data-feature="models"] {
   background: transparent;
   border: none;
   color: var(--ios-secondary-label, #8e8e93);
-  font-size: 14px;
+  font-size: 13.5px;
   text-align: right;
+  text-align-last: right;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 56%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   outline: none;
   cursor: pointer;
 }
@@ -7567,12 +7625,14 @@ html[data-unavail~="models"] [data-feature="models"] {
 }
 .mgy-sync-retry-btn {
   border: none;
-  background: currentColor;
-  color: #0b0b0f;
+  background: var(--ios-label, #f5f5f7);
+  color: var(--ios-bg, #0b0b0f);
   border-radius: 999px;
-  padding: 2px 8px;
+  padding: 2px 9px;
   font-size: 11px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
 }
 .mgy-sync-retry-btn:disabled { opacity: 0.6; cursor: default; }
@@ -8413,22 +8473,61 @@ html[data-clipped] #view-conversations::after {
 /* ==========================================================================
    Swarm UI Styles (Antigravity 2.31+)
    ========================================================================== */
+.swarm-chat-bar {
+  position: absolute;
+  top: calc(var(--navbar-height) + var(--safe-top) + 6px);
+  left: 12px;
+  right: 12px;
+  z-index: 45;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.swarm-chat-bar.hidden {
+  display: none !important;
+}
+#view-chat.has-swarm-pill .messages-container {
+  padding-top: calc(var(--navbar-height) + var(--safe-top) + 48px);
+}
 .swarm-header-pill {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: rgba(99, 102, 241, 0.15);
-  border: 1px solid rgba(99, 102, 241, 0.35);
+  max-width: min(100%, 360px);
+  min-width: 0;
+  background: color-mix(in srgb, var(--glass-bg-strong, rgba(28, 28, 30, 0.88)) 84%, #6366f1 16%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(99, 102, 241, 0.38);
   border-radius: 14px;
   padding: 4px 10px;
   color: #818cf8;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.swarm-header-pill.hidden {
+  display: none !important;
+}
+:root[data-theme="light"] .swarm-header-pill {
+  color: #4338ca;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .swarm-header-pill {
+    color: #4338ca;
+  }
 }
 .swarm-header-pill:hover {
-  background: rgba(99, 102, 241, 0.25);
+  background: color-mix(in srgb, var(--glass-bg-strong, rgba(28, 28, 30, 0.88)) 74%, #6366f1 26%);
+}
+.swarm-header-pill .swarm-pill-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 .swarm-header-pill .swarm-dot {
   width: 7px;
@@ -8436,6 +8535,7 @@ html[data-clipped] #view-conversations::after {
   border-radius: 50%;
   background: #10b981;
   box-shadow: 0 0 6px #10b981;
+  flex-shrink: 0;
 }
 .swarm-header-pill .swarm-pill-badge {
   background: #6366f1;
@@ -8444,6 +8544,7 @@ html[data-clipped] #view-conversations::after {
   padding: 1px 6px;
   font-size: 10px;
   font-weight: 700;
+  flex-shrink: 0;
 }
 .swarm-modal-overlay {
   position: fixed;
@@ -10493,13 +10594,16 @@ body.font-comfortable pre, body.font-comfortable code {
 .p3-tools-card { max-height: 86vh; }
 .p3-tab-bar {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
   padding: 6px 10px;
   background: rgba(120,120,128,0.12);
   margin: 0 14px 10px;
   border-radius: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.p3-tab-bar::-webkit-scrollbar { display: none; }
 .p3-tab {
   border: none;
   background: transparent;
@@ -10514,9 +10618,11 @@ body.font-comfortable pre, body.font-comfortable code {
   cursor: pointer;
 }
 :root[data-lang="ja"] .p3-tab,
-:root[data-lang="tr"] .p3-tab {
+:root[data-lang="tr"] .p3-tab,
+:root[data-lang="vi"] .p3-tab,
+:root[data-lang="pt-BR"] .p3-tab {
   font-size: 10.5px;
-  letter-spacing: -0.3px;
+  letter-spacing: -0.25px;
 }
 .p3-tab.active {
   background: var(--ios-secondary-bg);
@@ -10540,6 +10646,17 @@ body.font-comfortable pre, body.font-comfortable code {
   margin-bottom: 8px;
 }
 .p3-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+@media (max-width: 480px) {
+  .p3-mcp-head {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .p3-mcp-actions {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+}
 .p3-title { font-size: 14px; font-weight: 600; color: var(--ios-label); }
 .p3-sub { font-size: 12px; color: var(--ios-secondary-label); margin-top: 2px; word-break: break-word; }
 .p3-badge {
@@ -11756,6 +11873,7 @@ a.ios-cell-button {
   justify-content: flex-end;
   gap: 7px;
   min-width: 0;
+  max-width: 58%;
   flex-shrink: 1;
   margin-inline-start: auto;
 }
@@ -11764,6 +11882,7 @@ a.ios-cell-button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 100%;
 }
 
 .settings-chevron {
@@ -12706,6 +12825,8 @@ dialog::backdrop {
   padding: 4px 11px;
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }

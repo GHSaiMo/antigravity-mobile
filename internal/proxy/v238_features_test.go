@@ -661,7 +661,7 @@ func TestV238_DesktopL10nNew238StringsAllFourLanguages(t *testing.T) {
 		i18n.LangJa:     {"毎回同じ会話を使用", "挨拶画面、設定、フィードバック画面で名前、メールアドレス、プロフィール写真を非表示にします。", "Gemini API キー", "良い音声通話", "このマシンで実行"},
 		i18n.LangTr:     {"Her çalıştırmada aynı sohbet", "Karşılama, ayarlar ve geri bildirim ekranlarında adınızı, e-postanızı ve profil fotoğrafınızı gizleyin.", "Gemini API Anahtarı", "İyi sesli arama", "Bu makinede çalışır"},
 		i18n.LangVi:     {"Dùng cùng một cuộc trò chuyện mỗi lần chạy", "Ẩn tên, email và ảnh đại diện của bạn khỏi màn hình chào mừng, cài đặt và phản hồi.", "Khóa API Gemini", "Cuộc gọi thoại tốt", "Chạy trên máy này"},
-		i18n.LangKo:     {"매 실행마다 같은 대화 사용", "환영 화면, 설정 및 피드백 화면에서 이름, 이메일 및 프로필 사진을 숨깁니다.", "Gemini API 키", "좋은 음성 통화", "이 기기에서 실행"},
+		i18n.LangKo:     {"매 실행마다 같은 대화 사용", "환영 화면, 설정 및 피드백 화면에서 이름, 이메일 및 프로필 사진을 숨겨요.", "Gemini API 키", "좋은 음성 통화", "이 기기에서 실행"},
 		i18n.LangPtBR:   {"Mesma conversa a cada execução", "Oculte seu nome, e-mail e foto de perfil das telas de boas-vindas, configurações e feedback.", "Chave de API Gemini", "Boa chamada de voz", "Executa nesta máquina"},
 	}
 

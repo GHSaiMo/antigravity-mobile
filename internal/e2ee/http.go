@@ -13,7 +13,57 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"antigravity-mobile/internal/i18n"
 )
+
+func resolveE2EERequestLang(r *http.Request) string {
+	if r == nil {
+		return i18n.LangEn
+	}
+	if explicit := strings.TrimSpace(r.Header.Get("X-Mgy-Lang")); explicit != "" {
+		if norm := i18n.NormalizeLang(explicit); norm != "" {
+			return norm
+		}
+	}
+	if c, err := r.Cookie("mgy_lang"); err == nil && c != nil {
+		if norm := i18n.NormalizeLang(c.Value); norm != "" {
+			return norm
+		}
+	}
+	if al := strings.TrimSpace(r.Header.Get("Accept-Language")); al != "" {
+		for _, part := range strings.Split(al, ",") {
+			tag := strings.TrimSpace(strings.SplitN(part, ";", 2)[0])
+			if norm := i18n.NormalizeLang(tag); norm != "" {
+				return norm
+			}
+		}
+	}
+	return i18n.LangEn
+}
+
+func buildRelayResponseTooLargeBody(r *http.Request) []byte {
+	lang := resolveE2EERequestLang(r)
+	msg := i18n.T8For(
+		lang,
+		"文件超过中继 64MB 限制：免费中继带宽由大家共享，为避免大文件占满通道影响消息响应，请切换局域网或 VPN 直连后预览或下载，感谢理解。",
+		"檔案超過中繼 64MB 限制：免費中繼頻寬由大家共享，為避免大檔案佔滿通道影響訊息回應，請切換區域網路或 VPN 直連後預覽或下載，感謝理解。",
+		"File exceeds the 64 MB relay limit. Free relay bandwidth is shared by all users—please switch to LAN or VPN direct connection to preview or download large files.",
+		"ファイルが中継の 64MB 上限を超えています。無料中継帯域は全ユーザーで共有されるため、大容量ファイルは LAN または VPN 直接接続でプレビュー・ダウンロードしてください。",
+		"Dosya 64 MB aktarım sınırını aşıyor. Ücretsiz aktarım bant genişliği tüm kullanıcılarla paylaşılır; büyük dosyalar için lütfen LAN veya VPN doğrudan bağlantısına geçin.",
+		"Tệp vượt quá giới hạn 64 MB của Relay. Băng thông Relay miễn phí được dùng chung — hãy chuyển sang kết nối LAN hoặc VPN trực tiếp để xem trước hoặc tải tệp lớn.",
+		"파일이 릴레이 64 MB 제한을 초과했어요. 무료 릴레이 대역폭은 모든 사용자가 함께 쓰므로 대용량 파일은 LAN 또는 VPN 직접 연결로 미리보거나 다운로드해 주세요.",
+		"O arquivo excede o limite de 64 MB do relay. A banda do relay gratuito é compartilhada — use conexão direta via LAN ou VPN para visualizar ou baixar arquivos grandes.",
+	)
+	b, err := json.Marshal(map[string]string{
+		"error":   "relay_response_too_large",
+		"message": msg,
+	})
+	if err != nil {
+		return []byte(`{"error":"relay_response_too_large","message":"File exceeds the 64 MB relay limit."}`)
+	}
+	return b
+}
 
 const (
 	// HeaderDeviceID identifies which paired device's E2EE session key decrypts the request.
@@ -501,7 +551,7 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 			"Cache-Control": "no-store",
 			"X-Mgy-Error":   "relay_response_too_large",
 		}
-		respBody = []byte(`{"error":"relay_response_too_large","message":"文件超过中继 64MB 限制：免费中继带宽由大家共享，为避免大文件占满通道影响消息响应，请切换局域网或 VPN 直连后预览或下载，感谢理解。"}`)
+		respBody = buildRelayResponseTooLargeBody(innerReq)
 	} else {
 		respStatus = rec.statusCode
 		respHeaders = make(map[string]string, len(rec.header))

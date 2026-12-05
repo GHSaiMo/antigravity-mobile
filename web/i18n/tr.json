@@ -2932,7 +2932,11 @@
     "底部悬浮输入框": "Yüzen Alt Giriş Çubuğu",
     "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "24pt yuvarlatılmış yüzen giriş kartı ve bekleyen/hatalı durumlar için hızlı Yoksay eylemi.",
     "队列合并发送": "Birleştirilmiş Kuyruk Gönderimi",
-    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Birden fazla sıradaki mesajı birleştirerek gönderin veya sıralı moda geçin; kapalıyken klasik kuyruk korunur."
+    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Birden fazla sıradaki mesajı birleştirerek gönderin veya sıralı moda geçin; kapalıyken klasik kuyruk korunur.",
+    "直达最新消息": "Son mesaja git",
+    "仅提交": "Commit",
+    "Gemini · Weekly": "Gemini · Haftalık",
+    "Claude · Weekly": "Claude · Haftalık"
   },
   "rules": [
     [
@@ -2996,8 +3000,16 @@
       "$1 görev çalışıyor"
     ],
     [
+      "^1\\s*个子代理运行中$",
+      "1 alt ajan çalışıyor"
+    ],
+    [
       "^(\\d+)\\s*个子代理运行中$",
       "$1 subagent çalışıyor"
+    ],
+    [
+      "^1\\s*个工作区$",
+      "1 çalışma alanı"
     ],
     [
       "^(\\d+)\\s*个工作区$",
@@ -3182,6 +3194,10 @@
     [
       "^\\[(\\d+)\\s*张图片\\]$",
       "[$1 görsel]"
+    ],
+    [
+      "^1\\s*会话$",
+      "1 sohbet"
     ],
     [
       "^(\\d+)\\s*会话$",
@@ -3406,6 +3422,10 @@
     [
       "^确定删除定时任务「(.+)」？$",
       "\"$1\" zamanlanmış görevi silinsin mi?"
+    ],
+    [
+      "^1\\s*个子代理运行中\\s*·\\s*点击查看\\s*›$",
+      "1 alt ajan çalışıyor · Görüntülemek için dokun ›"
     ],
     [
       "^(\\d+)\\s*个子代理运行中\\s*·\\s*点击查看\\s*›$",
@@ -3682,6 +3702,10 @@
     [
       "^展开其余\\s*(\\d+)\\s*个会话$",
       "Diğer $1 sohbeti göster"
+    ],
+    [
+      "^缓存命中率\\s+(\\d+%)$",
+      "Önbellek İsabet Oranı $1"
     ]
   ]
 }

@@ -4911,7 +4911,7 @@ function renderMessages(steps, isRunning = false, options = null) {
   const activeFocusText = (items._activeFocus || "").trim();
   const activeFocusStartedAt = items._activeFocusStartedAt || "";
   const buildThinkingIndicatorHtml = () => {
-    return buildActiveFocusRowHtml(activeFocusText || "Working", activeFocusStartedAt, "", "", false);
+    return buildActiveFocusRowHtml(activeFocusText || (typeof t === "function" ? t("Working") : "Working"), activeFocusStartedAt, "", "", false);
   };
 
   const shouldFollowBottom = autoFollowStream && !isUserTouching;
@@ -6035,6 +6035,20 @@ const LocalQueueManager = {
     let audCursor = 1;
     let docCursor = 1;
 
+    const uiLang = typeof getDesktopUiLangWeb === "function" ? getDesktopUiLangWeb() : "zh";
+    const attTagSpec = (() => {
+      switch (uiLang) {
+        case "zh-Hant": return { img: "圖片", vid: "影片", aud: "音訊", doc: "文件", sep: "、" };
+        case "en": return { img: "Image", vid: "Video", aud: "Audio", doc: "Document", sep: ", " };
+        case "ja": return { img: "画像", vid: "動画", aud: "音声", doc: "ドキュメント", sep: "、" };
+        case "tr": return { img: "Görsel", vid: "Video", aud: "Ses", doc: "Belge", sep: ", " };
+        case "vi": return { img: "Ảnh", vid: "Video", aud: "Âm thanh", doc: "Tài liệu", sep: ", " };
+        case "ko": return { img: "이미지", vid: "동영상", aud: "오디오", doc: "문서", sep: ", " };
+        case "pt-BR": return { img: "Imagem", vid: "Vídeo", aud: "Áudio", doc: "Documento", sep: ", " };
+        default: return { img: "图片", vid: "视频", aud: "音频", doc: "文档", sep: "、" };
+      }
+    })();
+
     const mergedLines = items.map((it, idx) => {
       const num = idx + 1;
       const rawText = String(it.text || "");
@@ -6052,7 +6066,11 @@ const LocalQueueManager = {
         const s = imgCursor;
         const e = imgCursor + imgCount - 1;
         imgCursor += imgCount;
-        badgeParts.push(imgCount === 1 ? `图片${s}` : (imgCount === 2 ? `图片${s}、图片${e}` : `图片${s}-${e}`));
+        badgeParts.push(
+          imgCount === 1
+            ? `${attTagSpec.img}${s}`
+            : (imgCount === 2 ? `${attTagSpec.img}${s}${attTagSpec.sep}${attTagSpec.img}${e}` : `${attTagSpec.img}${s}-${e}`)
+        );
       }
 
       for (const line of attLines) {
@@ -6065,15 +6083,15 @@ const LocalQueueManager = {
         const dispName = base.replace(/^[0-9a-f]{16}-/i, "");
         const ext = (dispName.split(".").pop() || "").toLowerCase();
         if (["mp4", "mov", "mkv", "webm", "avi", "m4v", "3gp"].includes(ext)) {
-          badgeParts.push(`视频${vidCursor++}: ${dispName}`);
+          badgeParts.push(`${attTagSpec.vid}${vidCursor++}: ${dispName}`);
         } else if (["mp3", "m4a", "wav", "aac", "flac", "ogg", "opus", "caf"].includes(ext)) {
-          badgeParts.push(`音频${audCursor++}: ${dispName}`);
+          badgeParts.push(`${attTagSpec.aud}${audCursor++}: ${dispName}`);
         } else {
-          badgeParts.push(`文档${docCursor++}: ${dispName}`);
+          badgeParts.push(`${attTagSpec.doc}${docCursor++}: ${dispName}`);
         }
       }
 
-      const assetTag = badgeParts.length > 0 ? `(${badgeParts.join("、")})` : "";
+      const assetTag = badgeParts.length > 0 ? `(${badgeParts.join(attTagSpec.sep)})` : "";
       if (assetTag && body) return `[${num}] ${assetTag} ${body}`;
       if (assetTag) return `[${num}] ${assetTag}`;
       if (body) return `[${num}] ${body}`;
@@ -6410,7 +6428,9 @@ const LocalQueueManager = {
     let subText = "当前任务完成后自动发送";
     let subColor = "";
     if (blockers.length > 0) {
-      const head = blockers.slice(0, 2).join("、");
+      const uiLang = typeof getDesktopUiLangWeb === "function" ? getDesktopUiLangWeb() : "zh";
+      const sep = (uiLang === "zh" || uiLang === "zh-Hant") ? "、" : (uiLang === "ja" ? "・" : ", ");
+      const head = blockers.slice(0, 2).join(sep);
       subText = blockers.length > 2
         ? `等待 ${head} 等${blockers.length}项完成后出列`
         : `等待 ${head} 完成后出列`;

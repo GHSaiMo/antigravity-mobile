@@ -191,6 +191,9 @@ function renderRoute() {
     if (backBtn) backBtn.classList.remove("hidden");
     if (brandHeader) brandHeader.classList.add("hidden");
     if (inlineTitle) inlineTitle.classList.remove("hidden");
+    if (changed && typeof SwarmManager !== "undefined" && SwarmManager.reset) {
+      SwarmManager.reset();
+    }
     if (changed && window.Phase3) {
       Phase3.contextItems = [];
       Phase3.suggestedResponses = [];
@@ -325,6 +328,7 @@ function renderRoute() {
     lastRenderedScopeKey = targetScopeKey;
     closeActiveWs(true);
     SubagentManager.reset();
+    if (typeof SwarmManager !== "undefined" && SwarmManager.reset) SwarmManager.reset();
     window.MgyTurnOutline?.reset?.();
     lastReturnedCascadeId = "";
     syncSplitSelectedCard(null, targetScopeKey);
@@ -378,7 +382,15 @@ function renderRoute() {
     window.ErrorDiagnostics?.hideChatErrorBanner?.();
     window.V233?.checkWorkspaceTrust?.("", activeDraftSession?.isPure ? "" : (activeDraftSession?.uri || ""));
 
-    if (titleText) titleText.textContent = activeDraftSession.isPure ? "新对话" : activeDraftSession.name;
+    if (titleText) {
+      if (activeDraftSession.isPure) {
+        titleText.removeAttribute("data-i18n-skip");
+        titleText.textContent = typeof t === "function" ? t("新对话") : "新对话";
+      } else {
+        titleText.setAttribute("data-i18n-skip", "1");
+        titleText.textContent = activeDraftSession.name;
+      }
+    }
     if (wsText) wsText.textContent = activeDraftSession.isPure ? "Chat" : `📁 ${activeDraftSession.name}`;
 
     const streamEl = document.getElementById("messages-stream");
@@ -446,6 +458,7 @@ function renderRoute() {
     lastRenderedScopeKey = "";
     closeActiveWs(true);
     SubagentManager.reset();
+    if (typeof SwarmManager !== "undefined" && SwarmManager.reset) SwarmManager.reset();
     window.MgyTurnOutline?.reset?.();
     const isInWorkspaceFolders = Boolean(document.querySelector("#conversations-list .conv-ws-folder"));
     lastReturnedCascadeId = (previousCascadeId && !isSplitDesktop && !isInWorkspaceFolders) ? previousCascadeId : "";
@@ -2646,17 +2659,18 @@ function renderBranchDrawerHtml(parentId, branches, isExpanded, aggStatus) {
     : "";
   const hasAction = aggStatus === "action";
 
+  const _trBadge = (s) => (typeof t === "function" ? t(s) : s);
   let aggStatusHtml = "";
   if (aggStatus === "action") {
-    aggStatusHtml = `<span class="badge badge-action conv-branch-toggle-badge">ACTION</span>`;
+    aggStatusHtml = `<span class="badge badge-action conv-branch-toggle-badge">${escapeHtml(_trBadge("待确认"))}</span>`;
   } else if (aggStatus === "error") {
-    aggStatusHtml = `<span class="badge badge-error conv-branch-toggle-badge">error</span>`;
+    aggStatusHtml = `<span class="badge badge-error conv-branch-toggle-badge">${escapeHtml(_trBadge("异常"))}</span>`;
   } else if (aggStatus === "working") {
-    aggStatusHtml = `<span class="badge badge-running conv-branch-toggle-badge">${escapeHtml(typeof t === "function" ? t("运行中") : "运行中")}</span>`;
+    aggStatusHtml = `<span class="badge badge-running conv-branch-toggle-badge">${escapeHtml(_trBadge("运行中"))}</span>`;
   } else if (aggStatus === "draft") {
-    aggStatusHtml = `<span class="badge badge-draft conv-branch-toggle-badge">DRAFT</span>`;
+    aggStatusHtml = `<span class="badge badge-draft conv-branch-toggle-badge">${escapeHtml(_trBadge("草稿"))}</span>`;
   } else if (aggStatus === "unread") {
-    aggStatusHtml = `<div class="status-unread-dot conv-branch-toggle-dot" title="${escapeHtml(typeof t === "function" ? t("未读新消息") : "未读新消息")}"><div class="dot-halo"></div><div class="dot-core"></div></div>`;
+    aggStatusHtml = `<div class="status-unread-dot conv-branch-toggle-dot" title="${escapeHtml(_trBadge("未读新消息"))}"><div class="dot-halo"></div><div class="dot-core"></div></div>`;
   }
 
   const childrenHtml = branches
@@ -2756,7 +2770,7 @@ function renderRoamingDraftCardHtml(draft) {
             <span class="conv-title-text" data-i18n-skip="1">${escapeHtml(displayTitle)}</span>
           </div>
           <div class="roaming-draft-top-right">
-            <span class="badge badge-draft">DRAFT</span>
+            <span class="badge badge-draft">${escapeHtml(tr("草稿"))}</span>
             <button type="button" class="roaming-draft-delete-btn" data-draft-delete="${scopeEsc}" aria-label="${escapeHtml(delLabel)}" title="${escapeHtml(delLabel)}">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="3 6 5 6 21 6"></polyline>
@@ -2977,7 +2991,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
   const showFoldToolbar = !showArchivedOnly && !query && (wbFolderCollapseOn || wbFilterOverflowOn) && useWorkspaceGrouping && currentVisibleFolderKeys.length > 0;
   const quickFilterBarHtml = !showArchivedOnly && !query && (wbFilterOverflowOn || showFoldToolbar)
     ? `${(wbFilterOverflowOn || showFoldToolbar) ? `<div class="conv-ws-toolbar-row">
-         <span class="conv-ws-toolbar-label">${useWorkspaceGrouping ? `${currentVisibleFolderKeys.length} ${escapeHtml(_tr("工作区"))}` : `${activeItems.length} ${escapeHtml(_tr("会话"))}`}</span>
+         <span class="conv-ws-toolbar-label">${useWorkspaceGrouping ? escapeHtml(_tr(`${currentVisibleFolderKeys.length} 个工作区`)) : escapeHtml(_tr(`${activeItems.length} 会话`))}</span>
          ${useWorkspaceGrouping && currentVisibleFolderKeys.length > 0 ? `<button type="button" class="conv-ws-fold-btn" data-ws-fold-all="${anyFolderExpanded ? "collapse" : "expand"}">${escapeHtml(_tr(anyFolderExpanded ? "收起全部" : "展开全部"))}</button>` : ""}
        </div>` : ""}
        ${wbFilterOverflowOn ? `<div class="conv-quick-filter-bar">
@@ -3224,7 +3238,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
             <span class="conv-ws-folder-icon" aria-hidden="true">${iconSvg}</span>
             <span class="conv-ws-folder-name" data-i18n-skip="1">${escapeHtml(f.name)}</span>
             <span class="conv-ws-folder-count">${orderedGroups.length}</span>
-            ${collapsed && f.hasAction ? `<span class="badge badge-action" style="font-size:9.5px;padding:1px 6px;">ACTION</span>` : ""}
+            ${collapsed && f.hasAction ? `<span class="badge badge-action" style="font-size:9.5px;padding:1px 6px;">${escapeHtml(_tr("待确认"))}</span>` : ""}
             <span style="flex:1;"></span>
             <button type="button" class="conv-ws-folder-pin${isPinned ? " active" : ""}" data-ws-folder-pin="${keyEsc}" title="${escapeHtml(typeof t === "function" ? t(isPinned ? "取消置顶文件夹" : "置顶文件夹") : (isPinned ? "取消置顶文件夹" : "置顶文件夹"))}" aria-label="${escapeHtml(typeof t === "function" ? t(isPinned ? "取消置顶文件夹" : "置顶文件夹") : (isPinned ? "取消置顶文件夹" : "置顶文件夹"))}">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="${isPinned ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>
@@ -3242,7 +3256,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
   bindConversationDragAndFolderControls(listEl);
   updateWsStickyCollapseBar();
   updateListEdgeJumpButton();
-  scheduleWebActiveTasksPrefetch(trajectories);
+  scheduleWebActiveTasksPrefetch(summaries);
 
   attachConversationCardInteractions();
   if (useFolders) lastReturnedCascadeId = "";
@@ -5202,7 +5216,7 @@ const _LP_PURE_PROMPT_POOL = [
 
 const _LP_WS_PROMPT_POOL = [
   { id: "ws_git_diff", svg: "prompt_git_diff", tintName: "amber", tint: "#f59e0b", requiresDirty: true, zh: "审查未提交改动", zhHant: "審查未提交改動", en: "Review Dirty Diff", ja: "未コミット変更確認", tr: "Diff İncele", vi: "Xem thay đổi chưa commit", ko: "미커밋 변경 검토", ptBR: "Revisar diff pendente", sZh: "检查 git diff 风险与优化", sZhHant: "檢查 git diff 風險與最佳化", sEn: "Inspect git diff risks & fixes", sJa: "git diff のリスクと改善確認", sTr: "git diff risklerini ve iyileştirmeleri incele", sVi: "Kiểm tra rủi ro và tối ưu trong git diff", sKo: "git diff 리스크 및 개선점 점검", sPtBR: "Inspecione riscos e melhorias no git diff", pZh: "请先检查当前未提交的改动，指出潜在风险并给出优化建议", pZhHant: "請先檢查目前未提交的改動，指出潛在風險並給出最佳化建議", pEn: "Please review the current uncommitted changes, highlight potential risks, and suggest improvements", pJa: "現在の未コミット変更を確認し、潜在リスクと改善案を教えてください", pTr: "Lütfen mevcut commit edilmemiş değişiklikleri incele, olası riskleri belirt ve iyileştirme önerileri sun", pVi: "Hãy kiểm tra các thay đổi chưa commit hiện tại, chỉ ra rủi ro tiềm ẩn và đề xuất cải thiện", pKo: "현재 커밋되지 않은 변경 사항을 검토하고 잠재적 리스크와 개선 방안을 알려주세요", pPtBR: "Por favor, revise as alterações ainda não commitadas, destaque possíveis riscos e sugira melhorias" },
-  { id: "ws_arch", svg: "prompt_arch", tintName: "indigo", tint: "#6366f1", zh: "梳理项目架构", zhHant: "梳理專案架構", en: "Map Architecture", ja: "構成を把握", tr: "Mimariyi Çıkar", vi: "Sơ đồ kiến trúc", ko: "아키텍처 파악", ptBR: "Mapear arquitetura", sZh: "快速定位核心模块与入口", sZhHant: "快速定位核心模組與入口", sEn: "Find core modules & entry points", sJa: "主要モジュールと入口を整理", sTr: "Temel modülleri ve giriş noktalarını bul", sVi: "Tìm nhanh các mô-đun lõi và điểm vào", sKo: "핵심 모듈과 진입점 빠르게 파악", sPtBR: "Encontre módulos centrais e pontos de entrada", pZh: "请先梳理这个工作区的整体架构、核心模块分工与关键入口文件", pZhHant: "請先梳理這個工作區的整體架構、核心模組分工與關鍵入口檔案", pEn: "Please map out the overall architecture, core modules, and key entry points of this workspace", pJa: "このワークスペースの全体構造、主要モジュール、エントリポイントを整理してください", pTr: "Lütfen bu çalışma alanının genel mimarisini, temel modüllerini ve ana giriş noktalarını özetle", pVi: "Hãy tóm tắt kiến trúc tổng thể, các mô-đun cốt lõi và tệp điểm vào chính của không gian làm việc này", pKo: "이 워크스페이스의 전체 아키텍처, 핵심 모듈 구성 및 주요 진입 파일을 정리해 주세요", pPtBR: "Por favor, mapeie a arquitetura geral, os módulos centrais e os principais pontos de entrada deste workspace" },
+  { id: "ws_arch", svg: "prompt_arch", tintName: "indigo", tint: "#6366f1", zh: "梳理项目架构", zhHant: "梳理專案架構", en: "Map Architecture", ja: "構成を把握", tr: "Mimariyi Çıkar", vi: "Sơ đồ kiến trúc", ko: "아키텍처 파악", ptBR: "Mapear arquitetura", sZh: "快速定位核心模块与入口", sZhHant: "快速定位核心模組與入口", sEn: "Find core modules & entry points", sJa: "主要モジュールと入口を整理", sTr: "Temel modülleri ve giriş noktalarını bul", sVi: "Tìm nhanh các mô-đun lõi và điểm vào", sKo: "핵심 모듈과 진입점 빠르게 파악", sPtBR: "Encontre módulos centrais e pontos de entrada", pZh: "请先梳理这个工作区的整体架构、核心模块分工与关键入口文件", pZhHant: "請先梳理這個工作區的整體架構、核心模組分工與關鍵入口檔案", pEn: "Please map out the overall architecture, core modules, and key entry points of this workspace", pJa: "このワークスペースの全体構造、主要モジュール、エントリポイントを整理してください", pTr: "Lütfen bu çalışma alanının genel mimarisini, temel modüllerini ve ana giriş noktalarını özetle", pVi: "Hãy tóm tắt kiến trúc tổng thể, các mô-đun cốt lõi và tệp điểm vào chính của Workspace này", pKo: "이 워크스페이스의 전체 아키텍처, 핵심 모듈 구성 및 주요 진입 파일을 정리해 주세요", pPtBR: "Por favor, mapeie a arquitetura geral, os módulos centrais e os principais pontos de entrada deste workspace" },
   { id: "ws_bug", svg: "prompt_bug", tintName: "coral", tint: "#ef4444", zh: "定位排查 Bug", zhHant: "定位排查 Bug", en: "Debug Root Cause", ja: "バグ原因調査", tr: "Bug Kök Nedeni", vi: "Truy tìm nguyên nhân lỗi", ko: "버그 원인 추적", ptBR: "Depurar causa raiz", sZh: "结合代码与日志追查根因", sZhHant: "結合程式碼與日誌追查根因", sEn: "Trace root cause from code & logs", sJa: "コードとログから根本原因特定", sTr: "Kod ve günlüklerden kök nedeni izle", sVi: "Dò nguyên nhân gốc từ mã nguồn và nhật ký", sKo: "코드와 로그로 근본 원인 분석", sPtBR: "Rastreie a causa raiz no código e logs", pZh: "请帮我排查并定位以下问题的根因，先分析再给修复方案：", pZhHant: "請幫我排查並定位以下問題的根因，先分析再給修復方案：", pEn: "Please investigate and find the root cause of this issue before proposing a fix: ", pJa: "以下の問題の根本原因を分析し、修正案を提示してください：", pTr: "Lütfen çözüm önermeden önce şu sorunun kök nedenini araştırıp analiz et: ", pVi: "Hãy điều tra và tìm nguyên nhân gốc của sự cố sau trước khi đề xuất cách sửa: ", pKo: "수정 방안을 제안하기 전에 다음 문제의 근본 원인을 먼저 조사해 주세요: ", pPtBR: "Por favor, investigue e encontre a causa raiz deste problema antes de propor uma correção: " },
   { id: "ws_refactor", svg: "prompt_refactor", tintName: "teal", tint: "#14b8a6", zh: "代码优化重构", zhHant: "程式碼最佳化重構", en: "Refactor & Polish", ja: "最適化・改善", tr: "Refaktör ve İyileştir", vi: "Tái cấu trúc mã", ko: "리팩터링 및 최적화", ptBR: "Refatorar e otimizar", sZh: "提升可读性、性能与稳定性", sZhHant: "提升可讀性、效能與穩定性", sEn: "Improve clarity, speed & stability", sJa: "可読性・性能・安定性を改善", sTr: "Okunabilirlik, hız ve kararlılığı artır", sVi: "Nâng cao độ rõ ràng, tốc độ và ổn định", sKo: "가독성·성능·안정성 개선", sPtBR: "Melhore clareza, velocidade e estabilidade", pZh: "请分析当前模块可优化的设计点，给出轻量低侵入的重构方案：", pZhHant: "請分析目前模組可最佳化的設計點，給出輕量低侵入的重構方案：", pEn: "Please identify improvements in the current module and propose a low-impact refactor: ", pJa: "現在のモジュールの改善点を分析し、低侵襲なリファクタ案を提案してください：", pTr: "Lütfen mevcut modüldeki iyileştirme noktalarını belirle ve düşük riskli bir refaktör planı öner: ", pVi: "Hãy phân tích điểm có thể tối ưu trong mô-đun hiện tại và đề xuất phương án tái cấu trúc ít xâm lấn: ", pKo: "현재 모듈의 개선 포인트를 분석하고 영향이 적은 리팩터링 방안을 제안해 주세요: ", pPtBR: "Por favor, identifique melhorias no módulo atual e proponha uma refatoração de baixo impacto: " },
   { id: "ws_tests", svg: "prompt_tests", tintName: "emerald", tint: "#22c55e", zh: "补全单元测试", zhHant: "補全單元測試", en: "Add Unit Tests", ja: "単体テスト追加", tr: "Birim Test Ekle", vi: "Thêm kiểm thử đơn vị", ko: "단위 테스트 추가", ptBR: "Adicionar testes unitários", sZh: "覆盖核心路径与边界条件", sZhHant: "涵蓋核心路徑與邊界條件", sEn: "Cover core flows & edge cases", sJa: "主要経路と境界ケースを網羅", sTr: "Ana akışları ve uç durumları kapsa", sVi: "Bao phủ luồng chính và các trường hợp biên", sKo: "핵심 흐름과 경계 케이스 커버", sPtBR: "Cubra fluxos centrais e casos extremos", pZh: "请为以下模块补充单元测试，重点覆盖异常分支与边界情况：", pZhHant: "請為以下模組補充單元測試，重點涵蓋異常分支與邊界情況：", pEn: "Please add high-value unit tests focusing on edge cases and error paths for: ", pJa: "以下のモジュールに異常系・境界条件を重視した単体テストを追加してください：", pTr: "Lütfen şu modül için uç durumlara ve hata yollarına odaklanan yüksek değerli birim testler ekle: ", pVi: "Hãy bổ sung kiểm thử đơn vị chất lượng cao tập trung vào các trường hợp biên và nhánh lỗi cho: ", pKo: "다음 모듈에 예외 경로와 경계 조건을 중점적으로 검증하는 단위 테스트를 추가해 주세요: ", pPtBR: "Por favor, adicione testes unitários focando em casos extremos e caminhos de erro para: " },
@@ -5886,7 +5900,7 @@ window.renderNewChatLaunchpad = function (streamEl, draft) {
   const isFocusState = isMobile ? _launchpadKeyboardFocused : !_launchpadDesktopExploreMode;
 
   const switchLabel = _lpPick("切换", "切換", "Switch", "切替", "Değiştir", "Đổi", "전환", "Trocar");
-  const pickWsLabel = _lpPick("选工作区", "選工作區", "Workspace", "選択", "Alan Seç", "Không gian", "워크스페이스", "Workspace");
+  const pickWsLabel = _lpPick("选工作区", "選工作區", "Workspace", "選択", "Alan Seç", "Workspace", "워크스페이스", "Workspace");
   const cleanLabel = _lpPick("干净", "乾淨", "Clean", "クリーン", "Temiz", "Sạch", "깨끗함", "Limpo");
   const pureDesc = _lpPick("纯对话模式 · 不关联代码工作区", "純對話模式 · 不關聯程式碼工作區", "Pure chat · No workspace linked", "チャット専用 · ワークスペース未連携", "Saf sohbet · Bağlı çalışma alanı yok", "Trò chuyện thuần · Không liên kết không gian làm việc", "순수 대화 · 연결된 워크스페이스 없음", "Conversa pura · Sem workspace vinculado");
   const dirtyLabel = _lpPick(`${dirtyCount} 改动`, `${dirtyCount} 改動`, `${dirtyCount} dirty`, `${dirtyCount} 変更`, `${dirtyCount} değişiklik`, `${dirtyCount} thay đổi`, `변경 ${dirtyCount}`, `${dirtyCount} pendentes`);

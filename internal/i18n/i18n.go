@@ -29,7 +29,7 @@ var (
 // 2. Environment variables: `MGY_LANG` or `MULTIGRAVITY_LANG`
 // 3. System locale auto-detection (macOS / Linux / Windows)
 // UI language defaults to LangEn unless explicitly configured or detected as Simplified Chinese (zh),
-// Traditional Chinese (zh-Hant), Japanese (ja), or Turkish (tr), while GetNativeLocale preserves the
+// Traditional Chinese (zh-Hant), Japanese (ja), Turkish (tr), Vietnamese (vi), Korean (ko), or Brazilian Portuguese (pt-BR), while GetNativeLocale preserves the
 // host's real BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-TW", "tr-TR") for AI Assist.
 func Init(override string) {
 	mu.Lock()
@@ -81,7 +81,7 @@ func Init(override string) {
 	activeLang = LangEn
 }
 
-// SetLang explicitly sets the active UI language ("zh", "zh-Hant", "en", "ja", or "tr") and aligns native locale.
+// SetLang explicitly sets the active UI language ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", or "pt-BR") and aligns native locale.
 func SetLang(lang string) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -97,7 +97,7 @@ func SetLang(lang string) {
 }
 
 // SetNativeLocale explicitly sets the host native BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-TW", "tr-TR")
-// and derives activeLang ("zh", "zh-Hant", "ja", "tr", or "en" fallback) from it.
+// and derives activeLang ("zh", "zh-Hant", "ja", "tr", "vi", "ko", "pt-BR", or "en" fallback) from it.
 func SetNativeLocale(locale string) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -113,7 +113,7 @@ func SetNativeLocale(locale string) {
 	}
 }
 
-// GetLang returns the current active UI language code ("zh", "zh-Hant", "en", "ja", or "tr").
+// GetLang returns the current active UI language code ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", or "pt-BR").
 func GetLang() string {
 	mu.RLock()
 	defer mu.RUnlock()
@@ -337,7 +337,7 @@ func TMapFor(lang string, m map[string]string) string {
 	return m[LangEn]
 }
 
-// ResolveLang resolves a caller/device language string into "zh", "zh-Hant", "en", "ja", or "tr".
+// ResolveLang resolves a caller/device language string into "zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", or "pt-BR".
 // Explicit non-empty locales other than Simplified Chinese, Traditional Chinese, Japanese, or Turkish
 // (e.g. "ko-KR", "fr-FR") always fall back to English ("en") rather than the gateway host language.
 // Only an empty string falls back to GetLang() (which itself defaults to "en").
@@ -401,7 +401,7 @@ func Sprintf8For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt, viFmt, koFmt, 
 }
 
 // NormalizeLang normalizes a locale string (e.g. "ja_JP.UTF-8", "zh-CN", "zh-TW", "zh-Hant", "tr_TR.UTF-8", "en_US")
-// into "zh", "zh-Hant", "en", "ja", "tr", or "".
+// into "zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", or "".
 func NormalizeLang(s string) string {
 	return normalizeLang(s)
 }

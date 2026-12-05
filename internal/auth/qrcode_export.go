@@ -210,14 +210,14 @@ func pairingCardCopyFor(lang string) pairingCardCopy {
 			subtitle:      "Multigravity 모바일 앱으로 아래 고해상도 QR 코드를 스캔하거나 페어링 링크를 복사해 앱에서 \"페어링 링크 붙여넣기\"를 누르세요.",
 			codeLabel:     "페어링 코드",
 			copyBtn:       "페어링 링크 복사",
-			copiedBtn:     "페어링 링크가 복사되었습니다",
+			copiedBtn:     "페어링 링크를 복사했어요",
 			copyFail:      "복사 실패 — 아래 URI를 직접 복사해 주세요",
 			portalLabel:   "전용 웹 URL (PC / 모바일 브라우저)",
 			expiresPrefix: "만료까지 ",
 			expiredBadge:  "만료됨",
-			expiredTitle:  "페어링 QR 코드가 만료되었습니다",
+			expiredTitle:  "페어링 QR 코드가 만료되었어요",
 			expiredHint:   "새 QR 코드를 생성하려면 mgy pair -open을 다시 실행하세요",
-			footer:        "로컬 mgy CLI에서 오프라인으로 생성되었습니다. 일회용 페어링 코드는 5분간 유효합니다.",
+			footer:        "로컬 mgy CLI에서 오프라인으로 생성되었어요. 일회용 페어링 코드는 5분간 유효해요.",
 		}
 	case i18n.LangPtBR:
 		return pairingCardCopy{

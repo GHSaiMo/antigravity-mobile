@@ -70,7 +70,7 @@
       }
       .mgy-submodal-sec-title {
         font-size: 12px; font-weight: 700; color: var(--ios-secondary-label);
-        display: flex; align-items: center; justify-content: space-between;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
         margin-bottom: 6px;
       }
       .mgy-submodal-list {
@@ -95,6 +95,7 @@
         border: 0.5px solid var(--ios-separator, rgba(128,128,128,0.32));
         background: rgba(128,128,128,0.14); color: var(--ios-label);
         font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 8px; cursor: pointer;
+        white-space: nowrap; flex-shrink: 0;
       }
       .mgy-mini-chip.primary { background: var(--ios-blue, #0a84ff); color: #fff; border-color: transparent; }
       .mgy-mini-chip.danger { color: #ff453a; border-color: rgba(255,69,58,0.4); }

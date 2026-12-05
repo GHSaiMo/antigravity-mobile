@@ -286,16 +286,18 @@ function formatResetDateTime(isoStr) {
 }
 
 function getQuotaResetDisplayText(bucket) {
-  if (!bucket || !bucket.reset_friendly) return "配额充足";
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  if (!bucket || !bucket.reset_friendly) return tr("配额充足");
   const friendly = bucket.reset_friendly;
+  const localizedFriendly = tr(friendly);
   if (friendly === "已就绪" || friendly === "未知" || friendly === "配额充足" || friendly === "就绪") {
-    return friendly;
+    return localizedFriendly;
   }
   const dateTime = formatResetDateTime(bucket.reset_time);
   if (dateTime) {
-    return `${friendly} ${dateTime}`;
+    return `${localizedFriendly} ${dateTime}`;
   }
-  return friendly;
+  return localizedFriendly;
 }
 
 function maybeRefreshNewChatLaunchpadFromQuota() {
@@ -551,10 +553,11 @@ function renderPacedMetricBox(title, titleClass, bucket, tier, options = {}) {
   ].filter(Boolean).join(" ");
   const keyAttr = bucketKey ? ` data-bucket-key="${escapeHtml(bucketKey)}"` : "";
 
+  const localizedTitle = typeof t === "function" ? t(title) : title;
   return `
     <div class="metric-box metric-box-weekly ${extraClasses}"${keyAttr} title="${escapeHtml(fullTitle)}">
       <div class="metric-box-header">
-        <span class="metric-box-title ${titleClass}">${escapeHtml(title)}</span>
+        <span class="metric-box-title ${titleClass}">${escapeHtml(localizedTitle)}</span>
         <span class="metric-box-value ${statusClass}">${remaining.toFixed(1)}%</span>
       </div>
       <div class="metric-mini-track weekly-track">
@@ -884,8 +887,8 @@ function renderQuotaSheet(data) {
     const isAuto = selectedQuotaBucket === "auto";
     autoBtn.classList.toggle("active", isAuto);
     autoBtn.textContent = window.I18n?.pick
-      ? window.I18n.pick("自动最紧", "自動最緊", "Auto Tightest", "自動最小", "Oto En Dar", "Tự động chặt nhất", "자동 최소", "Auto mais restrito")
-      : (window.I18n?.isZhHant?.() ? "自動最緊" : (window.I18n?.isZhHans?.() ? "自动最紧" : (window.I18n?.isJa?.() ? "自動最小" : (window.I18n?.isTr?.() ? "Oto En Dar" : (window.I18n?.isVi?.() ? "Tự động chặt nhất" : (window.I18n?.isKo?.() ? "자동 최소" : (window.I18n?.isPtBR?.() ? "Auto mais restrito" : "Auto Tightest")))))));
+      ? window.I18n.pick("自动最紧", "自動最緊", "Auto Tightest", "自動最小", "Oto En Dar", "Tự động (thấp nhất)", "자동 최소", "Auto (menor cota)")
+      : (window.I18n?.isZhHant?.() ? "自動最緊" : (window.I18n?.isZhHans?.() ? "自动最紧" : (window.I18n?.isJa?.() ? "自動最小" : (window.I18n?.isTr?.() ? "Oto En Dar" : (window.I18n?.isVi?.() ? "Tự động (thấp nhất)" : (window.I18n?.isKo?.() ? "자동 최소" : (window.I18n?.isPtBR?.() ? "Auto (menor cota)" : "Auto Tightest")))))));
   }
 
   const currentContainer = document.getElementById("quota-current-card");
@@ -1658,7 +1661,8 @@ function renderToken14dBarChart(data) {
   const maxVal = Math.max(1, ...last14.map((d) => Number(d.total) || 0));
   const hitRate = computeTokenCacheHitRate(data);
   if (cacheEl) {
-    cacheEl.textContent = hitRate !== null ? `缓存命中率 ${hitRate}%` : "";
+    const rawCacheLabel = `缓存命中率 ${hitRate}%`;
+    cacheEl.textContent = hitRate !== null ? (typeof t === "function" ? t(rawCacheLabel) : rawCacheLabel) : "";
   }
   container.innerHTML = last14
     .map((d, idx) => {
@@ -1666,9 +1670,10 @@ function renderToken14dBarChart(data) {
       const pct = Math.max(4, Math.round((total / maxVal) * 100));
       const shortDate = String(d.date || "").slice(5);
       const isToday = idx === last14.length - 1;
+      const showDateTick = idx === 0 || isToday || (idx % 4 === 0 && idx < last14.length - 2);
       return `<button type="button" class="token-14d-col${isToday ? " is-today" : ""}" data-date="${escapeHtml(d.date || "")}" title="${escapeHtml(d.date || "")}: ${total.toLocaleString()} tokens">
         <div class="token-14d-bar-track"><div class="token-14d-bar-fill" style="height:${pct}%"></div></div>
-        <span class="token-14d-date">${idx === 0 || idx === last14.length - 1 || idx % 4 === 0 ? escapeHtml(shortDate) : ""}</span>
+        <span class="token-14d-date">${showDateTick ? escapeHtml(shortDate) : ""}</span>
       </button>`;
     })
     .join("");

@@ -167,13 +167,13 @@ func msgBodyWaitingFor(lang, title string) string {
 func msgBodyWaiting(title string) string { return msgBodyWaitingFor("", title) }
 
 func msgBodyProceedFor(lang, plan string) string {
-	return i18n.Sprintf8For(i18n.ResolveLang(lang), MsgBodyProceed, "「%s」已完成編寫，等待您點擊 Proceed 確認以繼續執行。", "\"%s\" is ready — tap Proceed to continue.", "「%s」の計画が完了しました。Proceed をタップして続行してください。", "\"%s\" hazır — devam etmek için Proceed'e dokunun.", "\"%s\" đã sẵn sàng — nhấn Proceed để tiếp tục.", "\"%s\" 계획이 준비되었습니다. Proceed를 눌러 계속 진행하세요.", "\"%s\" está pronto — toque em Proceed para continuar.", plan)
+	return i18n.Sprintf8For(i18n.ResolveLang(lang), MsgBodyProceed, "「%s」已完成編寫，等待您點擊 Proceed 確認以繼續執行。", "\"%s\" is ready — tap Proceed to continue.", "「%s」の計画が完了しました。Proceed をタップして続行してください。", "\"%s\" hazır — devam etmek için Proceed'e dokunun.", "\"%s\" đã sẵn sàng — nhấn Tiếp tục để tiếp tục.", "\"%s\" 계획이 준비되었어요. 계속을 눌러 진행해 주세요.", "\"%s\" está pronto — toque em Continuar para prosseguir.", plan)
 }
 
 func msgBodyProceed(plan string) string { return msgBodyProceedFor("", plan) }
 
 func msgBodyCompletedFor(lang, task string, steps int) string {
-	return i18n.Sprintf8For(i18n.ResolveLang(lang), MsgBodyCompleted, "「%s」已順利執行完畢，共執行 %d 個步驟。", "\"%s\" finished (%d steps).", "「%s」が完了しました（全 %d ステップ）。", "\"%s\" tamamlandı (%d adım).", "\"%s\" đã hoàn tất (%d bước).", "\"%s\" 작업이 완료되었습니다 (총 %d단계).", "\"%s\" concluída (%d passos).", task, steps)
+	return i18n.Sprintf8For(i18n.ResolveLang(lang), MsgBodyCompleted, "「%s」已順利執行完畢，共執行 %d 個步驟。", "\"%s\" finished (%d steps).", "「%s」が完了しました（全 %d ステップ）。", "\"%s\" tamamlandı (%d adım).", "\"%s\" đã hoàn tất (%d bước).", "\"%s\" 작업이 완료되었어요 (총 %d단계).", "\"%s\" concluída (%d etapas).", task, steps)
 }
 
 func msgBodyCompleted(task string, steps int) string { return msgBodyCompletedFor("", task, steps) }
@@ -412,9 +412,9 @@ func msgRedactedProceedBodyFor(lang string, totalSteps int) string {
 			"Plan ready (%d steps). Open app to confirm Proceed.",
 			"計画の準備が完了しました（全 %d ステップ）。アプリで Proceed を確認してください。",
 			"Plan hazır (%d adım). Proceed'i onaylamak için uygulamayı açın.",
-			"Kế hoạch đã sẵn sàng (%d bước). Mở ứng dụng để xác nhận Proceed.",
-			"계획이 준비되었습니다(총 %d단계). 앱을 열어 Proceed를 확인하세요.",
-			"Plano pronto (%d passos). Abra o app para confirmar Proceed.",
+			"Kế hoạch đã sẵn sàng (%d bước). Mở ứng dụng để nhấn Tiếp tục.",
+			"계획이 준비되었어요(총 %d단계). 앱을 열어 계속을 눌러 주세요.",
+			"Plano pronto (%d etapas). Abra o app e toque em Continuar.",
 			totalSteps,
 		)
 	}
@@ -424,9 +424,9 @@ func msgRedactedProceedBodyFor(lang string, totalSteps int) string {
 		"Plan ready. Open app to confirm Proceed.",
 		"計画の準備が完了しました。アプリで Proceed を確認してください。",
 		"Plan hazır. Proceed'i onaylamak için uygulamayı açın.",
-		"Kế hoạch đã sẵn sàng. Mở ứng dụng để xác nhận Proceed.",
-		"계획이 준비되었습니다. 앱을 열어 Proceed를 확인하세요.",
-		"Plano pronto. Abra o app para confirmar Proceed.",
+		"Kế hoạch đã sẵn sàng. Mở ứng dụng để nhấn Tiếp tục.",
+		"계획이 준비되었어요. 앱을 열어 계속을 눌러 주세요.",
+		"Plano pronto. Abra o app e toque em Continuar.",
 	)
 }
 
@@ -440,8 +440,8 @@ func msgRedactedCompletedBodyFor(lang string, totalSteps int) string {
 			"タスクが完了しました（全 %d ステップ）。",
 			"Görev tamamlandı (%d adım).",
 			"Tác vụ đã hoàn tất (%d bước).",
-			"작업이 완료되었습니다(총 %d단계).",
-			"Tarefa concluída (%d passos).",
+			"작업이 완료되었어요(총 %d단계).",
+			"Tarefa concluída (%d etapas).",
 			totalSteps,
 		)
 	}

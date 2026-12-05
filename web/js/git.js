@@ -139,7 +139,7 @@ function renderGitSheet() {
     <textarea id="git-message" class="git-message" rows="3" placeholder="提交信息">${escapeHtml(gitState.message)}</textarea>
     ${gitState.actionError ? `<div class="git-error">${escapeHtml(gitState.actionError)}</div>` : ""}
     <div class="git-actions">
-      <button type="button" class="git-btn" data-git="commit" ${canCommit ? "" : "disabled"}>提交</button>
+      <button type="button" class="git-btn" id="btn-git-commit" data-git="commit" ${canCommit ? "" : "disabled"}>仅提交</button>
       <button type="button" class="git-btn primary" data-git="commit-push" ${canCommit ? "" : "disabled"}>${gitState.working ? "处理中…" : "提交并推送"}</button>
     </div>
     <button type="button" class="git-link" data-git="delegate" ${gitState.working ? "disabled" : ""}>让 Agent 写提交信息并提交</button>`;

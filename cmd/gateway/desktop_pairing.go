@@ -79,28 +79,28 @@ func desktopPairingCopyFor(lang string) desktopPairingCopy {
 	case i18n.LangVi:
 		return desktopPairingCopy{
 			htmlLang:      "vi",
-			pageTitle:     "Multigravity - Ghép đôi thiết bị",
-			heading:       "Ghép đôi thiết bị này",
-			desc:          `Xác thực mạng LAN / truy cập từ xa của Gateway đang bật. Nhập mã ghép đôi hoặc liên kết (<code>agy://pair?...&amp;code=...</code>) để tiếp tục vào bàn làm việc máy tính.`,
-			placeholder:   "Mã ghép đôi / liên kết",
-			submit:        "Ghép đôi & Tiếp tục",
-			hint:          "Xem mã ghép đôi trong terminal đang chạy mgy (bên dưới mã QR) hoặc tạo mã từ ứng dụng di động đã ghép đôi.",
-			errEmpty:      "Vui lòng nhập mã ghép đôi hoặc liên kết hợp lệ",
-			errHttpPrefix: "Ghép đôi thất bại (HTTP ",
-			errExpired:    "Ghép đôi thất bại. Hãy kiểm tra xem mã đã hết hạn chưa.",
+			pageTitle:     "Multigravity - Ghép nối thiết bị",
+			heading:       "Ghép nối thiết bị này",
+			desc:          `Xác thực mạng LAN / truy cập từ xa của Gateway đang bật. Nhập mã ghép nối hoặc liên kết (<code>agy://pair?...&amp;code=...</code>) để tiếp tục vào Workbench máy tính.`,
+			placeholder:   "Mã ghép nối / liên kết",
+			submit:        "Ghép nối & Tiếp tục",
+			hint:          "Xem mã ghép nối trong terminal đang chạy mgy (bên dưới mã QR) hoặc tạo mã từ ứng dụng di động đã ghép nối.",
+			errEmpty:      "Vui lòng nhập mã ghép nối hoặc liên kết hợp lệ",
+			errHttpPrefix: "Ghép nối thất bại (HTTP ",
+			errExpired:    "Ghép nối thất bại. Hãy kiểm tra xem mã đã hết hạn chưa.",
 		}
 	case i18n.LangKo:
 		return desktopPairingCopy{
 			htmlLang:      "ko",
 			pageTitle:     "Multigravity - 기기 페어링",
 			heading:       "이 기기 페어링",
-			desc:          `게이트웨이 LAN / 원격 접근 인증이 활성화되어 있습니다. 데스크톱 워크벤치를 계속 사용하려면 페어링 코드 또는 링크(<code>agy://pair?...&amp;code=...</code>)를 입력하세요.`,
+			desc:          `게이트웨이 LAN / 원격 접근 인증이 활성화되어 있어요. 데스크톱 워크벤치를 계속 사용하려면 페어링 코드 또는 링크(<code>agy://pair?...&amp;code=...</code>)를 입력해 주세요.`,
 			placeholder:   "페어링 코드 / 링크",
 			submit:        "페어링 후 계속",
-			hint:          "mgy가 실행 중인 터미널(QR 코드 아래)에서 페어링 코드를 확인하거나, 페어링된 모바일 앱에서 생성할 수 있습니다.",
-			errEmpty:      "유효한 페어링 코드 또는 링크를 입력하세요",
+			hint:          "mgy가 실행 중인 터미널(QR 코드 아래)에서 페어링 코드를 확인하거나, 페어링된 모바일 앱에서 생성할 수 있어요.",
+			errEmpty:      "유효한 페어링 코드 또는 링크를 입력해 주세요",
 			errHttpPrefix: "페어링 실패 (HTTP ",
-			errExpired:    "페어링에 실패했습니다. 코드가 만료되었는지 확인하세요.",
+			errExpired:    "페어링에 실패했어요. 코드가 만료되었는지 확인해 주세요.",
 		}
 	case i18n.LangPtBR:
 		return desktopPairingCopy{
@@ -289,12 +289,12 @@ func renderDesktopRelayShellHTML(lang string) string {
 		repairLabel = "Tarayıcıyı Yeniden Eşleştir"
 	case i18n.LangVi:
 		loadingTitle = "Đang kết nối tới Workbench…"
-		loadingDesc = "Đang tải bàn làm việc máy tính qua kênh Relay mã hóa đầu cuối (E2EE)."
+		loadingDesc = "Đang tải Workbench máy tính qua kênh Relay mã hóa đầu cuối (E2EE)."
 		retryLabel = "Thử lại"
-		repairLabel = "Ghép đôi lại trình duyệt"
+		repairLabel = "Ghép nối lại trình duyệt"
 	case i18n.LangKo:
 		loadingTitle = "워크벤치에 연결 중…"
-		loadingDesc = "종단간 암호화(E2EE) 릴레이 채널을 통해 데스크톱 워크벤치를 불러오는 중입니다."
+		loadingDesc = "종단간 암호화(E2EE) 릴레이 채널을 통해 데스크톱 워크벤치를 불러오는 중이에요."
 		retryLabel = "다시 시도"
 		repairLabel = "브라우저 다시 페어링"
 	case i18n.LangPtBR:

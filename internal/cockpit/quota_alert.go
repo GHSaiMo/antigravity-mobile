@@ -29,7 +29,7 @@ import (
 //   - 短时异常骤降（Rapid Anomaly）：仅在同一 resetTime 周期内检测 15 分钟内剧烈突降（周池 ≥15%、5h/Argon ≥45%），
 //     同样需连续确认（≥2 次观测且跨度 ≥60s），同池 4h 冷却；若同轮已触发低水位告警或发生 resetTime 回退则不推；
 //     空闲期掉额告警已移除，避免云端延迟结算与副本闪切造成夜间误打扰；
-//   - 文案按网关原生语言（zh / zh-Hant / en / ja / tr）输出。
+//   - 文案按网关原生语言（zh / zh-Hant / en / ja / tr / vi / ko / pt-BR）输出。
 
 const (
 	defaultWarnFraction     = 0.20
@@ -102,7 +102,7 @@ type QuotaAlertConfig struct {
 	// FetchQuota optionally provides quota snapshots directly (e.g. live language_server + Cockpit overlay),
 	// enabling alerts even when Cockpit Tools is not installed.
 	FetchQuota func() (*CockpitQuotaResponse, string, error)
-	// Lang optionally overrides the active UI language ("zh", "zh-Hant", "en", "ja", "tr"); defaults to i18n.GetLang.
+	// Lang optionally overrides the active UI language ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR"); defaults to i18n.GetLang.
 	Lang         func() string
 	PollInterval time.Duration
 	Notify       func(QuotaAlert)

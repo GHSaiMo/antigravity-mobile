@@ -1019,7 +1019,7 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 		heading string
 		shell   string
 	}{
-		{"vi-VN,vi;q=0.9", "vi", "Ghép đôi thiết bị này", "Đang kết nối tới Workbench…"},
+		{"vi-VN,vi;q=0.9", "vi", "Ghép nối thiết bị này", "Đang kết nối tới Workbench…"},
 		{"ko-KR,ko;q=0.9", "ko", "이 기기 페어링", "워크벤치에 연결 중…"},
 		{"pt-BR,pt;q=0.9", "pt-BR", "Parear este dispositivo", "Conectando ao Workbench…"},
 	} {

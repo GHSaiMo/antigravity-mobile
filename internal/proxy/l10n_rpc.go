@@ -314,7 +314,7 @@ var l10nRPCExactKo = map[string]string{
 	"Weekly Limit Remaining":    "남은 주간 한도",
 	"Five Hour Limit Remaining": "남은 5시간 한도",
 	"Notice":                    "안내",
-	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "각 그룹 내 모델은 주간 한도와 5시간 한도를 공유합니다. 할당량은 토큰 비용에 비례해 소모되므로 짧은 작업이나 비용 효율적인 모델을 사용하면 더 오래 사용할 수 있습니다. 5시간 한도는 전 세계 사용자에게 용량을 공정하게 배분하기 위한 것이며, 주간 한도는 개인 플랜에 직접 연동됩니다.",
+	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "각 그룹 내 모델은 주간 한도와 5시간 한도를 공유해요. 할당량은 토큰 비용에 비례해 소모되므로 짧은 작업이나 비용 효율적인 모델을 사용하면 더 오래 사용할 수 있어요. 5시간 한도는 전 세계 사용자에게 용량을 공정하게 배분하기 위한 것이며, 주간 한도는 개인 플랜에 직접 연동돼요.",
 }
 
 var koDurUnit = map[string]string{"day": "일", "hour": "시간", "minute": "분", "second": "초"}
@@ -341,18 +341,21 @@ func translateRPCTextKo(s string) (string, bool) {
 		return v, true
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
-		amount := map[string]string{"some": "일부를", "all": "모두"}[m[1]]
 		kind := map[string]string{"weekly": "주간", "5-hour": "5시간"}[m[2]]
-		return kind + " 한도의 " + amount + " 사용했습니다. " + koDuration(m[3]) + " 후 완전히 초기화됩니다.", true
+		usage := kind + " 한도의 일부를 사용했어요. "
+		if m[1] == "all" {
+			usage = kind + " 한도를 모두 사용했어요. "
+		}
+		return usage + koDuration(m[3]) + " 후 완전히 초기화돼요.", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "이 그룹의 모델: " + m[1], true
 	}
 	if m := reModelAvail.FindStringSubmatch(s); m != nil {
-		return m[1] + " 모델은 이제 유료 Pro 및 Ultra 플랜에서 사용할 수 있습니다. " + koDate(m[2]) + "부터 현재 플랜에서는 서드파티 모델에 액세스할 수 없습니다.", true
+		return m[1] + " 모델은 이제 유료 Pro 및 Ultra 플랜에서 사용할 수 있어요. " + koDate(m[2]) + "부터 현재 플랜에서는 서드파티 모델에 액세스할 수 없어요.", true
 	}
 	if m := reModelRemove.FindStringSubmatch(s); m != nil {
-		return m[1] + " 모델은 " + koDate(m[2]) + "에 Antigravity에서 제거됩니다.", true
+		return m[1] + " 모델은 " + koDate(m[2]) + "에 Antigravity에서 제거돼요.", true
 	}
 	return "", false
 }

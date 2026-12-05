@@ -490,7 +490,21 @@ async function sendMessage(options = null) {
         : null;
       const isTimeoutErr = (e) => {
         const m = String(e?.message || e || "").toLowerCase();
-        return m.includes("超时") || m.includes("timeout") || m.includes("timed out") || m.includes("送达服务器");
+        return (
+          m.includes("超时") ||
+          m.includes("逾時") ||
+          m.includes("timeout") ||
+          m.includes("timed out") ||
+          m.includes("送达服务器") ||
+          m.includes("送達伺服器") ||
+          m.includes("タイムアウト") ||
+          m.includes("zaman aşımı") ||
+          m.includes("hết thời gian") ||
+          m.includes("quá thời gian") ||
+          m.includes("시간 초과") ||
+          m.includes("tempo esgotado") ||
+          m.includes("tempo limite")
+        );
       };
       const sendHeaders = { "X-Client-Message-Id": queueClientMsgId };
       if (typeof LocalQueueManager !== "undefined" && typeof LocalQueueManager.isManagedQueueEnabled === "function" && LocalQueueManager.isManagedQueueEnabled()) {
@@ -523,7 +537,20 @@ async function sendMessage(options = null) {
       }
       console.warn("[Queue] SendUserCascadeMessage with WHEN_IDLE failed:", err);
       const msg = String(err?.message || err || "").toLowerCase();
-      const timedOut = msg.includes("超时") || msg.includes("timeout") || msg.includes("timed out") || msg.includes("送达服务器");
+      const timedOut =
+        msg.includes("超时") ||
+        msg.includes("逾時") ||
+        msg.includes("timeout") ||
+        msg.includes("timed out") ||
+        msg.includes("送达服务器") ||
+        msg.includes("送達伺服器") ||
+        msg.includes("タイムアウト") ||
+        msg.includes("zaman aşımı") ||
+        msg.includes("hết thời gian") ||
+        msg.includes("quá thời gian") ||
+        msg.includes("시간 초과") ||
+        msg.includes("tempo esgotado") ||
+        msg.includes("tempo limite");
       if (timedOut) {
         LocalQueueManager.markConfirming(queueClientMsgId);
       } else {
@@ -696,7 +723,20 @@ async function sendMessage(options = null) {
   } catch (err) {
     clearPostSendStopGuard();
     const errMsg = String(err?.message || err || "").toLowerCase();
-    const isTimeoutOrDispatched = errMsg.includes("超时") || errMsg.includes("逾時") || errMsg.includes("timeout") || errMsg.includes("timed out") || errMsg.includes("送达服务器") || errMsg.includes("送達伺服器") || errMsg.includes("タイムアウト");
+    const isTimeoutOrDispatched =
+      errMsg.includes("超时") ||
+      errMsg.includes("逾時") ||
+      errMsg.includes("timeout") ||
+      errMsg.includes("timed out") ||
+      errMsg.includes("送达服务器") ||
+      errMsg.includes("送達伺服器") ||
+      errMsg.includes("タイムアウト") ||
+      errMsg.includes("zaman aşımı") ||
+      errMsg.includes("hết thời gian") ||
+      errMsg.includes("quá thời gian") ||
+      errMsg.includes("시간 초과") ||
+      errMsg.includes("tempo esgotado") ||
+      errMsg.includes("tempo limite");
     if (isTimeoutOrDispatched) {
       if (targetCascadeForOptimistic && typeof window.updatePendingOptimisticDeliveryStatus === "function") {
         window.updatePendingOptimisticDeliveryStatus(targetCascadeForOptimistic, tempId, "confirming");
@@ -1093,7 +1133,7 @@ async function openMarkdownViewer(uri, title) {
       const rawErrMsg = String(err && err.message ? err.message : err || "");
       const exceededPreview =
         (err && err.status === 413) ||
-        /exceeds .*preview limit|exceeds .*limit|超过.*上限|超過.*上限|上限.*超|sınırını aşıyor|\b413\b/i.test(rawErrMsg);
+        /exceeds .*preview limit|exceeds .*limit|超过.*上限|超過.*上限|上限.*超|sınırını aşıyor|vượt quá giới hạn|미리보기 한도|한도를 초과|excede o limite|ultrapassa o limite|\b413\b/i.test(rawErrMsg);
       if (errText) {
         if (exceededPreview && currentViewerUri) {
           const _t = (s) => (typeof t === "function" ? t(s) : s);

@@ -1178,9 +1178,9 @@ func desktopTextInterceptorJS(lang string) string {
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
-              const amt = m[1] === "all" ? "모두" : "일부";
               const kind = m[2] === "weekly" ? "주간" : "5시간";
-              return text.replace(tr, kind + " 한도의 " + amt + "를 사용했습니다. " + fmtDur(m[3]) + " 후 완전히 초기화됩니다.");
+              const usage = m[1] === "all" ? (kind + " 한도를 모두 사용했어요. ") : (kind + " 한도의 일부를 사용했어요. ");
+              return text.replace(tr, usage + fmtDur(m[3]) + " 후 완전히 초기화돼요.");
             }
             if ((m = reYourPlan.exec(tr))) return text.replace(tr, "현재 요금제: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
@@ -1352,7 +1352,7 @@ func desktopLangSwitcherJS(lang, pref string) string {
           sel.id = "mgy-desktop-lang-select";
           sel.setAttribute("aria-label", ariaLabel);
           sel.title = ariaLabel;
-          sel.style.cssText = "flex:0 0 auto;background:transparent;color:var(--mgy-ink-2,var(--secondary-foreground,inherit));opacity:0.95;border:none;border-radius:7px;padding:4px 6px;font-size:11.5px;font-weight:500;cursor:pointer;outline:none;max-width:96px;transition:opacity 160ms cubic-bezier(0.22,1,0.36,1),color 160ms cubic-bezier(0.22,1,0.36,1),background-color 160ms cubic-bezier(0.22,1,0.36,1);";
+          sel.style.cssText = "flex:0 0 auto;background:transparent;color:var(--mgy-ink-2,var(--secondary-foreground,inherit));opacity:0.95;border:none;border-radius:7px;padding:4px 6px;font-size:11.5px;font-weight:500;cursor:pointer;outline:none;max-width:132px;transition:opacity 160ms cubic-bezier(0.22,1,0.36,1),color 160ms cubic-bezier(0.22,1,0.36,1),background-color 160ms cubic-bezier(0.22,1,0.36,1);";
           const opts = [
             ["auto", autoLabel],
             ["en", "English"],

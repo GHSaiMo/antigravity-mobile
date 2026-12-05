@@ -415,7 +415,16 @@
       lower.includes("超過中繼 64 mb") ||
       lower.includes("64mb relay") ||
       lower.includes("64 mb relay") ||
-      lower.includes("当前通过中继连接，单文件上限 64mb");
+      lower.includes("当前通过中继连接，单文件上限 64mb") ||
+      lower.includes("giới hạn 64mb") ||
+      lower.includes("giới hạn 64 mb") ||
+      lower.includes("릴레이 64mb") ||
+      lower.includes("릴레이 64 mb") ||
+      lower.includes("64mb 제한") ||
+      lower.includes("limite de 64mb") ||
+      lower.includes("limite de 64 mb") ||
+      lower.includes("64mbの中継") ||
+      lower.includes("64mb aktarım");
 
     if (isRelay64Limit) {
       return {
@@ -529,9 +538,30 @@
       lower.includes("networkerror") ||
       lower.includes("load failed") ||
       lower.includes("timeout") ||
+      lower.includes("timed out") ||
       lower.includes("offline") ||
       lower.includes("网络连接失败") ||
-      lower.includes("无法连接")
+      lower.includes("无法连接") ||
+      lower.includes("網路連線失敗") ||
+      lower.includes("無法連線") ||
+      lower.includes("逾時") ||
+      lower.includes("タイムアウト") ||
+      lower.includes("オフライン") ||
+      lower.includes("接続できません") ||
+      lower.includes("zaman aşımı") ||
+      lower.includes("çevrimdışı") ||
+      lower.includes("bağlanılamadı") ||
+      lower.includes("hết thời gian") ||
+      lower.includes("quá thời gian") ||
+      lower.includes("ngoại tuyến") ||
+      lower.includes("không thể kết nối") ||
+      lower.includes("시간 초과") ||
+      lower.includes("오프라인") ||
+      lower.includes("연결할 수 없") ||
+      lower.includes("tempo esgotado") ||
+      lower.includes("tempo limite") ||
+      lower.includes("sem conexão") ||
+      lower.includes("não foi possível conectar")
     ) {
       return {
         category: "network_unavailable",

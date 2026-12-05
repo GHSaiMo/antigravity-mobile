@@ -517,7 +517,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 
 		// Slash commands: swap the client's {name} for the authoritative info (modelFacingText etc.),
 		// and upgrade leading plain-text system commands (e.g. "/compact", "/plan ...").
-		slashApplied, slashErr := p.expandSlashCommands(r.Context(), rawMap)
+		slashApplied, slashErr := p.expandSlashCommandsForLang(r.Context(), rawMap, resolveRequestUILang(r))
 		if slashErr != nil {
 			cleanupStagedMediaPaths(rawMap)
 			slog.Warn("[Proxy] SendUserCascadeMessage slash command rejected", "err", slashErr)
@@ -792,7 +792,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		// hold WHEN_IDLE messages in disk-backed managed queue so they can be merged (or sent sequentially)
 		// when the agent goes idle, and ACK immediately without blocking the client on slow upstream waits.
 		if shouldHoldInManagedQueue(p, cascadeID, rawMap, queueAware) {
-			p.EnqueueManagedQueueItemWithMediaIDs(cascadeID, clientMsgID, targetModel, rawMap, hydratedMediaIDs)
+			p.EnqueueManagedQueueItemWithMediaIDsAndLang(cascadeID, clientMsgID, targetModel, rawMap, hydratedMediaIDs, resolveRequestUILang(r))
 			p.MarkDraftSentFromPayloadWithMediaIDs(cascadeID, bodyBytes, hydratedMediaIDs, draftScopeKey)
 			upstreamSucceeded = true
 			p.TryDispatchManagedQueueAsync(cascadeID, nil)

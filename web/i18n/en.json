@@ -2932,7 +2932,11 @@
     "底部悬浮输入框": "Floating Bottom Composer",
     "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "24pt rounded floating composer card with quick Ignore actions for pending prompts and errors.",
     "队列合并发送": "Managed Merge Queue",
-    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Combine multiple queued messages into one prompt or switch sequential mode; off keeps the classic native queue."
+    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Combine multiple queued messages into one prompt or switch sequential mode; off keeps the classic native queue.",
+    "直达最新消息": "Jump to latest message",
+    "仅提交": "Commit",
+    "Gemini · Weekly": "Gemini · Weekly",
+    "Claude · Weekly": "Claude · Weekly"
   },
   "rules": [
     [
@@ -2996,8 +3000,16 @@
       "$1 tasks running"
     ],
     [
+      "^1\\s*个子代理运行中$",
+      "1 sub-agent running"
+    ],
+    [
       "^(\\d+)\\s*个子代理运行中$",
       "$1 sub-agents running"
+    ],
+    [
+      "^1\\s*个工作区$",
+      "1 Workspace"
     ],
     [
       "^(\\d+)\\s*个工作区$",
@@ -3182,6 +3194,10 @@
     [
       "^\\[(\\d+)\\s*张图片\\]$",
       "[$1 images]"
+    ],
+    [
+      "^1\\s*会话$",
+      "1 chat"
     ],
     [
       "^(\\d+)\\s*会话$",
@@ -3406,6 +3422,10 @@
     [
       "^确定删除定时任务「(.+)」？$",
       "Delete scheduled task \"$1\"?"
+    ],
+    [
+      "^1\\s*个子代理运行中\\s*·\\s*点击查看\\s*›$",
+      "1 sub-agent running · Tap to view ›"
     ],
     [
       "^(\\d+)\\s*个子代理运行中\\s*·\\s*点击查看\\s*›$",
@@ -3682,6 +3702,10 @@
     [
       "^展开其余\\s*(\\d+)\\s*个会话$",
       "Show $1 more chats"
+    ],
+    [
+      "^缓存命中率\\s+(\\d+%)$",
+      "Cache Hit Rate $1"
     ]
   ]
 }

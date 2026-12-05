@@ -1286,13 +1286,13 @@ export function renderDedicatedPortalHTML(sid, candidates) {
   body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; background:var(--bg); color:var(--fg);
          font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","PingFang TC","Hiragino Sans","Microsoft YaHei",sans-serif; }
   .card { width:min(440px,100%); background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px; box-shadow:0 8px 30px rgba(0,0,0,0.06); }
-  .top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:18px; }
-  .brand { display:flex; align-items:center; gap:8px; font-weight:650; font-size:15px; letter-spacing:-0.01em; }
+  .top { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+  .brand { display:flex; align-items:center; gap:8px; font-weight:650; font-size:15px; letter-spacing:-0.01em; flex-shrink:0; }
   .dot { width:9px; height:9px; border-radius:50%; background:var(--accent); display:inline-block; }
   .dot.ok { background:var(--ok); }
   .dot.err { background:var(--err); }
-  .lang { display:flex; gap:4px; }
-  .lang button { border:1px solid transparent; background:transparent; color:var(--sub); font-size:12px; padding:3px 7px; border-radius:6px; cursor:pointer; }
+  .lang { display:flex; flex-wrap:wrap; gap:4px; justify-content:flex-end; }
+  .lang button { border:1px solid transparent; background:transparent; color:var(--sub); font-size:12px; padding:3px 7px; border-radius:6px; cursor:pointer; white-space:nowrap; }
   .lang button.active { color:var(--fg); border-color:var(--line); }
   h1 { font-size:20px; margin:0 0 8px; letter-spacing:-0.01em; }
   p { margin:0 0 18px; font-size:13.5px; line-height:1.58; color:var(--sub); }
@@ -1316,6 +1316,10 @@ export function renderDedicatedPortalHTML(sid, candidates) {
     <div class="lang" id="langBar">
       <button type="button" data-lang="en">EN</button>
       <button type="button" data-lang="ja">日本語</button>
+      <button type="button" data-lang="ko">한국어</button>
+      <button type="button" data-lang="vi">VI</button>
+      <button type="button" data-lang="pt-BR">PT-BR</button>
+      <button type="button" data-lang="tr">TR</button>
       <button type="button" data-lang="zh">简中</button>
       <button type="button" data-lang="zh-Hant">繁中</button>
     </div>
@@ -1417,6 +1421,62 @@ export function renderDedicatedPortalHTML(sid, candidates) {
       offDesc: "アクティブな E2EE リレー接続が見つかりませんでした。PC で mgy が起動しているか確認して再試行してください。",
       retryBtn: "再接続",
     },
+    tr: {
+      loadTitle: "Gateway'inize bağlanılıyor...",
+      loadDesc: "Bu alan adı için aktif sıfır bilgili E2EE aktarım düğümü bulunuyor.",
+      pairTitle: "Bu Tarayıcıyı Eşleştir",
+      pairDesc: "Uçtan uca şifreli aktarım çevrimiçi. Workbench'i açmak için bilgisayarınızdaki eşleştirme kodunu veya bağlantısını (agy://pair?...) girin.",
+      placeholder: "Eşleştirme kodu / agy://pair bağlantısı",
+      pairBtn: "Eşleştir ve Workbench'i Aç",
+      pairHint: "Bilgisayarınızda mgy pair çalıştırın veya eşleştirilmiş mobil uygulamadan kod oluşturun.",
+      errEmpty: "Lütfen geçerli bir eşleştirme kodu veya bağlantısı girin.",
+      errFail: "Eşleştirme başarısız. Kodun süresinin dolup dolmadığını kontrol edin.",
+      offTitle: "Gateway Çevrimdışı",
+      offDesc: "Bu gateway için aktif bir E2EE aktarım tüneli bulunamadı. Bilgisayarınızda mgy'nin çalıştığından emin olup tekrar deneyin.",
+      retryBtn: "Bağlantıyı Yeniden Dene",
+    },
+    vi: {
+      loadTitle: "Đang kết nối tới Gateway của bạn...",
+      loadDesc: "Đang tìm máy chủ Relay E2EE không lưu khóa đang hoạt động cho tên miền này.",
+      pairTitle: "Ghép nối trình duyệt này",
+      pairDesc: "Kênh Relay mã hóa đầu cuối đã trực tuyến. Nhập mã ghép nối hoặc liên kết (agy://pair?...) từ máy tính để mở Workbench.",
+      placeholder: "Mã ghép nối / liên kết agy://pair",
+      pairBtn: "Ghép nối & Mở Workbench",
+      pairHint: "Chạy mgy pair trên máy tính hoặc tạo mã trong ứng dụng di động đã ghép nối.",
+      errEmpty: "Vui lòng nhập mã ghép nối hoặc liên kết hợp lệ.",
+      errFail: "Ghép nối thất bại. Hãy kiểm tra xem mã đã hết hạn chưa.",
+      offTitle: "Gateway đang ngoại tuyến",
+      offDesc: "Không tìm thấy kênh Relay E2EE nào đang hoạt động cho Gateway này. Hãy kiểm tra mgy trên máy tính rồi thử lại.",
+      retryBtn: "Thử kết nối lại",
+    },
+    ko: {
+      loadTitle: "게이트웨이에 연결하는 중...",
+      loadDesc: "이 도메인의 활성 영지식 E2EE 릴레이 노드를 찾는 중이에요.",
+      pairTitle: "이 브라우저 페어링",
+      pairDesc: "종단간 암호화 릴레이가 온라인 상태예요. 워크벤치를 열려면 컴퓨터의 페어링 코드 또는 링크(agy://pair?...)를 입력해 주세요.",
+      placeholder: "페어링 코드 / agy://pair 링크",
+      pairBtn: "페어링 후 워크벤치 열기",
+      pairHint: "컴퓨터에서 mgy pair를 실행하거나 페어링된 모바일 앱에서 코드를 생성해 주세요.",
+      errEmpty: "유효한 페어링 코드 또는 링크를 입력해 주세요.",
+      errFail: "페어링에 실패했어요. 코드가 만료되었는지 확인해 주세요.",
+      offTitle: "게이트웨이 오프라인",
+      offDesc: "이 게이트웨이의 활성 E2EE 릴레이 터널을 찾지 못했어요. 컴퓨터에서 mgy가 실행 중인지 확인한 뒤 다시 시도해 주세요.",
+      retryBtn: "다시 연결",
+    },
+    "pt-BR": {
+      loadTitle: "Conectando ao seu gateway...",
+      loadDesc: "Localizando o nó de relay E2EE de conhecimento zero ativo para este domínio.",
+      pairTitle: "Parear este navegador",
+      pairDesc: "O relay com criptografia de ponta a ponta está online. Digite o código ou link de pareamento (agy://pair?...) do computador para abrir o Workbench.",
+      placeholder: "Código / link agy://pair",
+      pairBtn: "Parear e abrir Workbench",
+      pairHint: "Execute mgy pair no computador ou gere um código no app móvel já pareado.",
+      errEmpty: "Digite um código ou link de pareamento válido.",
+      errFail: "Falha no pareamento. Verifique se o código expirou.",
+      offTitle: "Gateway offline",
+      offDesc: "Nenhum túnel de relay E2EE ativo foi encontrado para este gateway. Confirme se o mgy está rodando no computador e tente novamente.",
+      retryBtn: "Tentar conectar novamente",
+    },
   };
 
   function detectLang() {
@@ -1425,9 +1485,13 @@ export function renderDedicatedPortalHTML(sid, candidates) {
       if (saved && COPY[saved]) return saved;
     } catch (_) {}
     const nav = String(navigator.language || "en").toLowerCase().replace(/_/g, "-");
-    if (nav.startsWith("zh-tw") || nav.startsWith("zh-hk") || nav.startsWith("zh-hant")) return "zh-Hant";
+    if (nav.startsWith("zh-tw") || nav.startsWith("zh-hk") || nav.startsWith("zh-mo") || nav.startsWith("zh-hant")) return "zh-Hant";
     if (nav.startsWith("zh")) return "zh";
     if (nav.startsWith("ja")) return "ja";
+    if (nav.startsWith("tr")) return "tr";
+    if (nav.startsWith("vi")) return "vi";
+    if (nav.startsWith("ko")) return "ko";
+    if (nav.startsWith("pt")) return "pt-BR";
     return "en";
   }
 

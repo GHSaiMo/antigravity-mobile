@@ -23,6 +23,9 @@ const SwarmManager = (() => {
       if (modal && !modal.classList.contains("hidden")) {
         toggleSwarmModal(false);
       }
+      if (!String(window.location.hash || "").startsWith("#c=")) {
+        reset();
+      }
     });
     document.addEventListener("visibilitychange", () => {
       const modal = document.getElementById("swarm-modal");
@@ -33,11 +36,24 @@ const SwarmManager = (() => {
   }
 
   function createSwarmUI() {
-    // 1. Swarm Header Pill (in chat header)
+    // 1. Swarm Header Pill (mounted in a dedicated chat-only sub-bar inside #view-chat so it never collides with #ios-navbar)
     if (!document.getElementById("swarm-header-pill")) {
-      const headerRight = document.querySelector(".chat-header-actions") || document.querySelector(".header-right") || document.querySelector("header");
-      if (headerRight) {
+      const chatView = document.getElementById("view-chat");
+      if (chatView) {
+        let bar = document.getElementById("swarm-chat-bar");
+        if (!bar) {
+          bar = document.createElement("div");
+          bar.id = "swarm-chat-bar";
+          bar.className = "swarm-chat-bar hidden";
+          const anchor = document.getElementById("workspace-trust-banner") || document.getElementById("messages-stream");
+          if (anchor && anchor.parentElement === chatView) {
+            chatView.insertBefore(bar, anchor);
+          } else {
+            chatView.prepend(bar);
+          }
+        }
         const pill = document.createElement("button");
+        pill.type = "button";
         pill.id = "swarm-header-pill";
         pill.className = "swarm-header-pill hidden";
         pill.innerHTML = `
@@ -46,7 +62,7 @@ const SwarmManager = (() => {
           <span class="swarm-pill-badge" id="swarm-pill-badge">0</span>
         `;
         pill.onclick = () => toggleSwarmModal(true);
-        headerRight.prepend(pill);
+        bar.appendChild(pill);
       }
     }
 
@@ -150,19 +166,35 @@ const SwarmManager = (() => {
     }
   }
 
+  function reset() {
+    activeCascadeId = null;
+    swarmBrief = null;
+    swarmSnapshot = null;
+    lastETag = "";
+    updateHeaderPill(false);
+  }
+
   function updateHeaderPill(visible) {
     const pill = document.getElementById("swarm-header-pill");
+    const bar = document.getElementById("swarm-chat-bar");
+    const chatView = document.getElementById("view-chat");
+    const inActiveChat = !chatView || chatView.classList.contains("active");
     if (!pill) return;
-    if (!visible || !swarmBrief) {
+    if (!visible || !swarmBrief || !inActiveChat) {
       pill.classList.add("hidden");
+      if (bar) bar.classList.add("hidden");
+      if (chatView) chatView.classList.remove("has-swarm-pill");
       return;
     }
     pill.classList.remove("hidden");
+    if (bar) bar.classList.remove("hidden");
+    if (chatView) chatView.classList.add("has-swarm-pill");
     const titleSpan = pill.querySelector(".swarm-pill-title");
     const badgeSpan = document.getElementById("swarm-pill-badge");
     if (titleSpan) {
+      const fallbackTitle = typeof t === "function" ? t("蜂群") : "蜂群";
       const phase = swarmBrief.phase ? ` · ${swarmBrief.phase}` : "";
-      titleSpan.textContent = `${swarmBrief.title || "蜂群"}${phase}`;
+      titleSpan.textContent = `${swarmBrief.title || fallbackTitle}${phase}`;
     }
     if (badgeSpan) {
       if (swarmBrief.attentionCount > 0) {
@@ -1343,11 +1375,16 @@ const SwarmManager = (() => {
   return {
     init,
     sync,
+    reset,
     toggleSwarmModal,
     renderListBeeBadge,
     onTranslatePrefChanged,
   };
 })();
+
+if (typeof window !== "undefined") {
+  window.SwarmManager = SwarmManager;
+}
 
 // Auto-initialize when DOM ready
 if (document.readyState === "loading") {

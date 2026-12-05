@@ -697,25 +697,32 @@
     const prose = stripNonProseTokens(t);
     if (!prose) return false;
 
-    let han = 0, kana = 0, latin = 0;
+    let han = 0, kana = 0, hangul = 0, latin = 0;
     for (let i = 0; i < prose.length; i++) {
       const c = prose.charCodeAt(i);
       if ((c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf)) han++;
       else if (c >= 0x3040 && c <= 0x30ff) kana++;
+      else if ((c >= 0xac00 && c <= 0xd7a3) || (c >= 0x1100 && c <= 0x11ff) || (c >= 0x3130 && c <= 0x318f)) hangul++;
       else if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) latin++;
     }
     const base = String(targetLang || "").toLowerCase().split("-")[0];
     if (base === "zh") {
-      if (kana >= 2) return true;
+      if (kana >= 2 || hangul >= 2) return true;
       if (han > 0 && han * 3 >= (han + latin)) return false;
       if (han >= 2 && !RE_GLUE_WORDS.test(prose)) return false;
       return latin >= 4;
     }
     if (base === "ja") {
+      if (hangul >= 2) return true;
       if (kana >= 2 && (kana + han) * 3 >= (kana + han + latin)) return false;
       return latin >= 4 || han >= 2;
     }
-    return latin >= 4 || han >= 2 || kana >= 2;
+    if (base === "ko") {
+      if (kana >= 2) return true;
+      if (hangul >= 2 && hangul * 3 >= (hangul + latin)) return false;
+      return latin >= 4 || han >= 2;
+    }
+    return latin >= 4 || han >= 2 || kana >= 2 || hangul >= 2;
   }
 
   function isInsideProtectedTag(node) {
@@ -1216,6 +1223,33 @@
       Analyzing: "İnceleniyor", Analyzed: "İncelendi", Checking: "Kontrol ediliyor", Checked: "Kontrol edildi",
       "Running command": "Komut çalıştırılıyor", "Exploring": "Keşfediliyor", "Explored": "Keşfedildi",
       "Working": "Çalışıyor", "Thinking": "Düşünüyor", "Compacting": "Sıkıştırılıyor"
+    },
+    "vi": {
+      Reading: "Đang đọc", Read: "Đã đọc", Editing: "Đang sửa", Edited: "Đã sửa",
+      Writing: "Đang ghi", Wrote: "Đã ghi", Creating: "Đang tạo", Created: "Đã tạo",
+      Deleting: "Đang xóa", Deleted: "Đã xóa", Viewing: "Đang xem", Viewed: "Đã xem",
+      Listing: "Đang liệt kê", Listed: "Đã liệt kê", Searching: "Đang tìm", Searched: "Đã tìm",
+      Analyzing: "Đang phân tích", Analyzed: "Đã phân tích", Checking: "Đang kiểm tra", Checked: "Đã kiểm tra",
+      "Running command": "Đang chạy lệnh", "Exploring": "Đang khám phá", "Explored": "Đã khám phá",
+      "Working": "Đang xử lý", "Thinking": "Đang suy nghĩ", "Compacting": "Đang nén"
+    },
+    "ko": {
+      Reading: "읽는 중", Read: "읽음", Editing: "편집 중", Edited: "편집됨",
+      Writing: "작성 중", Wrote: "작성됨", Creating: "생성 중", Created: "생성됨",
+      Deleting: "삭제 중", Deleted: "삭제됨", Viewing: "보는 중", Viewed: "조회함",
+      Listing: "목록 조회 중", Listed: "목록 조회됨", Searching: "검색 중", Searched: "검색됨",
+      Analyzing: "분석 중", Analyzed: "분석 완료", Checking: "확인 중", Checked: "확인됨",
+      "Running command": "명령 실행 중", "Exploring": "탐색 중", "Explored": "탐색 완료",
+      "Working": "작업 중", "Thinking": "생각 중", "Compacting": "압축 중"
+    },
+    "pt-br": {
+      Reading: "Lendo", Read: "Leu", Editing: "Editando", Edited: "Editou",
+      Writing: "Escrevendo", Wrote: "Escreveu", Creating: "Criando", Created: "Criou",
+      Deleting: "Excluindo", Deleted: "Excluiu", Viewing: "Visualizando", Viewed: "Visualizou",
+      Listing: "Listando", Listed: "Listou", Searching: "Buscando", Searched: "Buscou",
+      Analyzing: "Analisando", Analyzed: "Analisou", Checking: "Verificando", Checked: "Verificou",
+      "Running command": "Executando comando", "Exploring": "Explorando", "Explored": "Explorou",
+      "Working": "Trabalhando", "Thinking": "Pensando", "Compacting": "Compactando"
     }
   };
 
@@ -1225,13 +1259,25 @@
     const lowerLang = String(targetLang || "").toLowerCase();
     const mapKey = lowerLang.startsWith("zh-hant") || lowerLang.startsWith("zh-tw") || lowerLang.startsWith("zh-hk")
       ? "zh-hant"
-      : (lowerLang.startsWith("zh") ? "zh" : (lowerLang.startsWith("ja") ? "ja" : (lowerLang.startsWith("tr") ? "tr" : "")));
+      : (lowerLang.startsWith("zh")
+        ? "zh"
+        : (lowerLang.startsWith("ja")
+          ? "ja"
+          : (lowerLang.startsWith("tr")
+            ? "tr"
+            : (lowerLang.startsWith("vi")
+              ? "vi"
+              : (lowerLang.startsWith("ko")
+                ? "ko"
+                : (lowerLang.startsWith("pt") ? "pt-br" : ""))))));
     if (!mapKey) return null;
     const dict = LOCAL_VERB_MAPS[mapKey];
     if (dict[t]) return dict[t];
     const m = LOCAL_FILE_VERB_RE.exec(t);
     if (m && dict[m[1]]) {
-      return mapKey === "ja" ? (m[2] + " を" + dict[m[1]]) : (dict[m[1]] + " " + m[2]);
+      if (mapKey === "ja") return m[2] + " を" + dict[m[1]];
+      if (mapKey === "ko") return m[2] + " " + dict[m[1]];
+      return dict[m[1]] + " " + m[2];
     }
     return null;
   }

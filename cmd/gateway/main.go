@@ -1291,51 +1291,63 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 
 	deviceCount := len(authStore.ListDevices())
-	deviceDesc := i18n.T5("0 台", "0 台", "0 devices", "0 台", "0 cihaz")
+	deviceDesc := i18n.T8("0 台", "0 台", "0 devices", "0 台", "0 cihaz", "0 thiết bị", "0대", "0 dispositivos")
 	if deviceCount > 0 {
-		deviceDesc = i18n.Sprintf5("%d 台已配对", "%d 台已配對", "%d device(s) paired", "%d 台ペアリング済み", "%d cihaz eşleştirildi", deviceCount)
+		deviceDesc = i18n.Sprintf8("%d 台已配对", "%d 台已配對", "%d device(s) paired", "%d 台ペアリング済み", "%d cihaz eşleştirildi", "%d thiết bị đã ghép nối", "%d대 페어링됨", "%d dispositivo(s) pareado(s)", deviceCount)
 	}
 
 	// 打印清爽紧凑的启动看板
 	fmt.Println()
 	fmt.Printf("  Multigravity (mgy) v%s\n", Version)
 	fmt.Println("  --------------------------------------------------")
-	fmt.Print(i18n.Sprintf5(
+	fmt.Print(i18n.Sprintf8(
 		"  ➜  本地访问:   http://127.0.0.1:%d (免配对)\n",
 		"  ➜  本機存取:   http://127.0.0.1:%d (免配對)\n",
 		"  ➜  Local:        http://127.0.0.1:%d (No pairing needed)\n",
 		"  ➜  ローカル:     http://127.0.0.1:%d (ペアリング不要)\n",
 		"  ➜  Yerel:        http://127.0.0.1:%d (Eşleştirme gerekmez)\n",
+		"  ➜  Cục bộ:       http://127.0.0.1:%d (Không cần ghép nối)\n",
+		"  ➜  로컬:         http://127.0.0.1:%d (페어링 불필요)\n",
+		"  ➜  Local:        http://127.0.0.1:%d (Sem pareamento)\n",
 		*port,
 	))
 	if lanURL != "-" {
 		if authPolicy.TrustLAN {
-			fmt.Print(i18n.Sprintf5(
+			fmt.Print(i18n.Sprintf8(
 				"  ➜  局域网络:   %s (已信任免配对)\n",
 				"  ➜  區域網路:   %s (已信任免配對)\n",
 				"  ➜  LAN:          %s (Trusted, no pairing needed)\n",
 				"  ➜  LAN:          %s (信頼済み・ペアリング不要)\n",
 				"  ➜  Yerel Ağ:     %s (Güvenilir, eşleştirme gerekmez)\n",
+				"  ➜  Mạng LAN:     %s (Đáng tin cậy, không cần ghép nối)\n",
+				"  ➜  LAN:          %s (신뢰됨, 페어링 불필요)\n",
+				"  ➜  LAN:          %s (Confiável, sem pareamento)\n",
 				lanURL,
 			))
 		} else {
-			fmt.Print(i18n.Sprintf5(
+			fmt.Print(i18n.Sprintf8(
 				"  ➜  局域网络:   %s (需配对码)\n",
 				"  ➜  區域網路:   %s (需配對碼)\n",
 				"  ➜  LAN:          %s (Pairing required)\n",
 				"  ➜  LAN:          %s (ペアリング必須)\n",
 				"  ➜  Yerel Ağ:     %s (Eşleştirme gerekir)\n",
+				"  ➜  Mạng LAN:     %s (Cần ghép nối)\n",
+				"  ➜  LAN:          %s (페어링 필요)\n",
+				"  ➜  LAN:          %s (Pareamento obrigatório)\n",
 				lanURL,
 			))
 		}
 	}
 	if ipv6Active {
-		fmt.Print(i18n.Sprintf5(
+		fmt.Print(i18n.Sprintf8(
 			"  ➜  双栈监听:   IPv4 / IPv6 双栈已开启 (%s | 支持 Tailscale/反代/DDNS 直连)\n",
 			"  ➜  雙堆疊監聽: IPv4 / IPv6 雙堆疊已開啟 (%s | 支援 Tailscale/DDNS 直連)\n",
 			"  ➜  Listen Stack: IPv4 / IPv6 dual-stack enabled (%s | Tailscale/proxy/DDNS direct ready)\n",
 			"  ➜  待受スタック: IPv4 / IPv6 デュアルスタック有効 (%s | Tailscale/DDNS 直接接続対応)\n",
 			"  ➜  Dinleme:      IPv4 / IPv6 çift yığın etkin (%s | Tailscale/DDNS doğrudan hazır)\n",
+			"  ➜  Nghe kép:     Đã bật IPv4 / IPv6 dual-stack (%s | Sẵn sàng Tailscale/proxy/DDNS trực tiếp)\n",
+			"  ➜  듀얼 스택:    IPv4 / IPv6 듀얼 스택 활성화 (%s | Tailscale/프록시/DDNS 직접 연결 지원)\n",
+			"  ➜  Pilha dupla:  IPv4 / IPv6 ativado (%s | Pronto para Tailscale/proxy/DDNS direto)\n",
 			listenAddr,
 		))
 	}
@@ -1353,88 +1365,115 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				tlsDisplayURL = "https://" + cleanDisplayHost
 			}
 		}
-		fmt.Print(i18n.Sprintf5(
+		fmt.Print(i18n.Sprintf8(
 			"  ➜  原生 HTTPS: %s (TLS 1.2+，证书自动热重载，监听 %s)\n",
 			"  ➜  原生 HTTPS: %s (TLS 1.2+，憑證自動熱重新載入，監聽 %s)\n",
 			"  ➜  Native HTTPS: %s (TLS 1.2+, auto-reload cert, listening on %s)\n",
 			"  ➜  ネイティブ HTTPS: %s (TLS 1.2+、証明書自動リロード、待受 %s)\n",
 			"  ➜  Yerel HTTPS:  %s (TLS 1.2+, sertifika otomatik yenilenir, dinlenen: %s)\n",
+			"  ➜  HTTPS gốc:    %s (TLS 1.2+, tự nạp lại chứng chỉ, đang nghe %s)\n",
+			"  ➜  기본 HTTPS:   %s (TLS 1.2+, 인증서 자동 리로드, 수신 %s)\n",
+			"  ➜  HTTPS nativo: %s (TLS 1.2+, recarga automática de cert, ouvindo %s)\n",
 			tlsDisplayURL, tlsListenAddr,
 		))
 	}
 	bannerShownPortalURL := ""
 	if customRelayRes != nil {
-		fmt.Print(i18n.Sprintf5(
+		fmt.Print(i18n.Sprintf8(
 			"  ➜  云端穿透:   自建 E2EE 中继已就绪 (%s | 跳过公共调度器)\n",
 			"  ➜  雲端穿透:   自建 E2EE 中繼已就緒 (%s | 略過公共排程器)\n",
 			"  ➜  Cloud Tunnel: Self-hosted E2EE relay active (%s | BYO-Relay)\n",
 			"  ➜  クラウドトンネル: 自前 E2EE リレー稼働中 (%s | BYO-Relay)\n",
 			"  ➜  Bulut Tüneli: Kendi E2EE Relay sunucunuz etkin (%s | BYO-Relay)\n",
+			"  ➜  Cloud Tunnel: Relay E2EE tự lưu trữ đang hoạt động (%s | BYO-Relay)\n",
+			"  ➜  클라우드 터널: 자체 호스팅 E2EE 릴레이 활성화 (%s | BYO-Relay)\n",
+			"  ➜  Túnel na nuvem: Relay E2EE próprio ativo (%s | BYO-Relay)\n",
 			customRelayRes.URL,
 		))
 	} else if cfDomain != "" {
 		if cfDomainMode == tunnel.ModeRelayV1 {
-			fmt.Print(i18n.T5(
+			fmt.Print(i18n.T8(
 				"  ➜  云端穿透:   E2EE 端到端加密专属多池已就绪 (强制配对)\n",
 				"  ➜  雲端穿透:   E2EE 端對端加密專屬多池已就緒 (強制配對)\n",
 				"  ➜  Cloud Tunnel: E2EE exclusive multi-node relay active (Pairing required)\n",
 				"  ➜  クラウドトンネル: E2EE 専用マルチノードリレー稼働中 (ペアリング必須)\n",
 				"  ➜  Bulut Tüneli: E2EE çok düğümlü özel Relay etkin (Eşleştirme zorunlu)\n",
+				"  ➜  Cloud Tunnel: Relay E2EE đa node riêng đang hoạt động (Cần ghép nối)\n",
+				"  ➜  클라우드 터널: E2EE 전용 멀티노드 릴레이 활성화 (페어링 필수)\n",
+				"  ➜  Túnel na nuvem: Relay E2EE multinó exclusivo ativo (Pareamento obrigatório)\n",
 			))
 			if portalURL := tunnel.OfficialRelayPortalURL(cfCfg.WorkerURL, cfDomain); portalURL != "" {
 				bannerShownPortalURL = portalURL
-				fmt.Print(i18n.Sprintf5(
+				fmt.Print(i18n.Sprintf8(
 					"  ➜  专属公网:   %s (PC/手机浏览器直达，切节点免重配)\n",
 					"  ➜  專屬公網:   %s (PC/手機瀏覽器直達，切節點免重配)\n",
 					"  ➜  Public Web:   %s (PC/Mobile browser, survives node switches)\n",
 					"  ➜  公開 Web:     %s (PC/スマホブラウザ直結、ノード切替時も再ペアリング不要)\n",
 					"  ➜  Genel Web:    %s (PC/Mobil tarayıcı, düğüm değişiminde yeniden eşleştirme gerekmez)\n",
+					"  ➜  Web công khai: %s (Trình duyệt PC/di động, giữ kết nối khi đổi node)\n",
+					"  ➜  전용 웹:      %s (PC/모바일 브라우저 접속, 노드 전환 시 재페어링 불필요)\n",
+					"  ➜  Web pública:  %s (Navegador PC/móvel, mantém ao trocar de nó)\n",
 					portalURL,
 				))
 			}
 		} else {
-			fmt.Print(i18n.T5(
+			fmt.Print(i18n.T8(
 				"  ➜  云端穿透:   Cloudflare 专属域名已生成 (强制配对)\n",
 				"  ➜  雲端穿透:   Cloudflare 專屬網域已產生 (強制配對)\n",
 				"  ➜  Cloud Tunnel: Cloudflare exclusive HTTPS domain active (Pairing required)\n",
 				"  ➜  クラウドトンネル: Cloudflare 専用 HTTPS ドメイン稼働中 (ペアリング必須)\n",
 				"  ➜  Bulut Tüneli: Cloudflare özel HTTPS alan adı etkin (Eşleştirme zorunlu)\n",
+				"  ➜  Cloud Tunnel: Tên miền HTTPS riêng của Cloudflare đang hoạt động (Cần ghép nối)\n",
+				"  ➜  클라우드 터널: Cloudflare 전용 HTTPS 도메인 활성화 (페어링 필수)\n",
+				"  ➜  Túnel na nuvem: Domínio HTTPS exclusivo da Cloudflare ativo (Pareamento obrigatório)\n",
 			))
 		}
 	} else if cfCfg.Enabled && cfCfg.Token != "" {
-		fmt.Print(i18n.T5(
+		fmt.Print(i18n.T8(
 			"  ➜  云端穿透:   自定义 Cloudflare Tunnel Token 已启用（建议同时配置 DDNS_HOST=<你的域名> 或 CF_TUNNEL_DOMAIN 以自动写入配对二维码）\n",
 			"  ➜  雲端穿透:   自訂 Cloudflare Tunnel Token 已啟用（建議同時設定 DDNS_HOST=<你的網域> 或 CF_TUNNEL_DOMAIN 以自動寫入配對 QR Code）\n",
 			"  ➜  Cloud Tunnel: Custom Cloudflare Tunnel token active (set DDNS_HOST or CF_TUNNEL_DOMAIN so pairing QR includes your public domain)\n",
 			"  ➜  クラウドトンネル: カスタム Cloudflare Tunnel Token 稼働中（ペアリング QR に公開ドメインを含めるには DDNS_HOST または CF_TUNNEL_DOMAIN を設定してください）\n",
 			"  ➜  Bulut Tüneli: Özel Cloudflare Tunnel Token etkin (eşleştirme QR koduna genel alan adınızı eklemek için DDNS_HOST veya CF_TUNNEL_DOMAIN ayarlayın)\n",
+			"  ➜  Cloud Tunnel: Token Cloudflare Tunnel tùy chỉnh đang hoạt động (hãy đặt DDNS_HOST hoặc CF_TUNNEL_DOMAIN để mã QR ghép nối có tên miền công khai)\n",
+			"  ➜  클라우드 터널: 사용자 지정 Cloudflare Tunnel 토큰 활성화 (페어링 QR에 공개 도메인을 포함하려면 DDNS_HOST 또는 CF_TUNNEL_DOMAIN을 설정하세요)\n",
+			"  ➜  Túnel na nuvem: Token personalizado do Cloudflare Tunnel ativo (defina DDNS_HOST ou CF_TUNNEL_DOMAIN para incluir seu domínio público no QR de pareamento)\n",
 		))
 	} else if cfCfg.Enabled {
-		fmt.Print(i18n.T5(
+		fmt.Print(i18n.T8(
 			"  ➜  云端穿透:   云端专属隧道后台连接中... (强制配对)\n",
 			"  ➜  雲端穿透:   雲端專屬通道背景連線中... (強制配對)\n",
 			"  ➜  Cloud Tunnel: Cloud exclusive HTTPS tunnel connecting in background... (Pairing required)\n",
 			"  ➜  クラウドトンネル: クラウド専用 HTTPS トンネルをバックグラウンド接続中... (ペアリング必須)\n",
 			"  ➜  Bulut Tüneli: Özel HTTPS bulut tüneli arka planda bağlanıyor... (Eşleştirme zorunlu)\n",
+			"  ➜  Cloud Tunnel: Đang kết nối đường hầm HTTPS riêng ở nền... (Cần ghép nối)\n",
+			"  ➜  클라우드 터널: 클라우드 전용 HTTPS 터널을 백그라운드에서 연결 중... (페어링 필수)\n",
+			"  ➜  Túnel na nuvem: Conectando túnel HTTPS exclusivo em segundo plano... (Pareamento obrigatório)\n",
 		))
 	} else if *ddnsHost != "" {
 		_, _, _, resolvedDDNSURL, ok := auth.ResolveCustomDomainEndpoint(*ddnsHost, *port, false, nativeTLSPort)
 		if ok && resolvedDDNSURL != "" {
-			fmt.Print(i18n.Sprintf5(
+			fmt.Print(i18n.Sprintf8(
 				"  ➜  自定义域名: %s (已写入配对二维码，强制配对)\n",
 				"  ➜  自訂網域:   %s (已寫入配對 QR Code，強制配對)\n",
 				"  ➜  Custom URL:   %s (Included in pairing QR, pairing required)\n",
 				"  ➜  カスタムURL:  %s (ペアリング QR に反映済み・ペアリング必須)\n",
 				"  ➜  Özel URL:     %s (Eşleştirme QR koduna eklendi, eşleştirme zorunlu)\n",
+				"  ➜  URL tùy chỉnh: %s (Đã ghi vào mã QR ghép nối, cần ghép nối)\n",
+				"  ➜  사용자 URL:   %s (페어링 QR에 포함됨, 페어링 필수)\n",
+				"  ➜  URL personalizada: %s (Incluída no QR de pareamento, pareamento obrigatório)\n",
 				resolvedDDNSURL,
 			))
 		} else {
-			fmt.Print(i18n.T5(
+			fmt.Print(i18n.T8(
 				"  ➜  云端穿透:   DDNS 专属域名已配置 (强制配对)\n",
 				"  ➜  雲端穿透:   DDNS 專屬網域已設定 (強制配對)\n",
 				"  ➜  Cloud Tunnel: DDNS domain configured (Pairing required)\n",
 				"  ➜  クラウドトンネル: DDNS ドメイン設定済み (ペアリング必須)\n",
 				"  ➜  Bulut Tüneli: DDNS alan adı yapılandırıldı (Eşleştirme zorunlu)\n",
+				"  ➜  Cloud Tunnel: Đã cấu hình tên miền DDNS (Cần ghép nối)\n",
+				"  ➜  클라우드 터널: DDNS 도메인 설정됨 (페어링 필수)\n",
+				"  ➜  Túnel na nuvem: Domínio DDNS configurado (Pareamento obrigatório)\n",
 			))
 		}
 	}
@@ -1453,105 +1492,135 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		secSuffix = " [" + strings.Join(secFlags, ", ") + "]"
 	}
 	if authPolicy.TrustLAN {
-		fmt.Print(i18n.Sprintf5(
+		fmt.Print(i18n.Sprintf8(
 			"  ➜  安全策略:   局域网已信任免密放行 (可通过 mgy lan 切换策略)%s\n",
 			"  ➜  安全原則:   區域網路已信任免密放行 (可透過 mgy lan 切換原則)%s\n",
 			"  ➜  Security:     LAN trusted without pairing (Switch policy via mgy lan)%s\n",
 			"  ➜  セキュリティ: LAN ペアリング不要で信頼中 (mgy lan で切替可能)%s\n",
 			"  ➜  Güvenlik:     Yerel ağ eşleştirmesiz güvenilir (mgy lan ile değiştirin)%s\n",
+			"  ➜  Bảo mật:      Tin cậy LAN không cần ghép nối (Đổi chính sách qua mgy lan)%s\n",
+			"  ➜  보안 정책:    LAN 페어링 없이 신뢰됨 (mgy lan으로 변경 가능)%s\n",
+			"  ➜  Segurança:    LAN confiável sem pareamento (Altere via mgy lan)%s\n",
 			secSuffix,
 		))
 	} else {
-		fmt.Print(i18n.Sprintf5(
+		fmt.Print(i18n.Sprintf8(
 			"  ➜  安全策略:   局域网标准安全配对 (可通过 mgy lan 切换策略)%s\n",
 			"  ➜  安全原則:   區域網路標準安全配對 (可透過 mgy lan 切換原則)%s\n",
 			"  ➜  Security:     LAN standard pairing (Switch policy via mgy lan)%s\n",
 			"  ➜  セキュリティ: LAN 標準ペアリング認証 (mgy lan で切替可能)%s\n",
 			"  ➜  Güvenlik:     Yerel ağ standart eşleştirme (mgy lan ile değiştirin)%s\n",
+			"  ➜  Bảo mật:      Ghép nối chuẩn LAN (Đổi chính sách qua mgy lan)%s\n",
+			"  ➜  보안 정책:    LAN 표준 페어링 인증 (mgy lan으로 변경 가능)%s\n",
+			"  ➜  Segurança:    Pareamento padrão na LAN (Altere via mgy lan)%s\n",
 			secSuffix,
 		))
 	}
-	fmt.Print(i18n.Sprintf5(
+	fmt.Print(i18n.Sprintf8(
 		"  ➜  目标实例:   %s\n",
 		"  ➜  目標實例:   %s\n",
 		"  ➜  Core Engine:  %s\n",
 		"  ➜  接続先:       %s\n",
 		"  ➜  Ana Motor:    %s\n",
+		"  ➜  Core Engine:  %s\n",
+		"  ➜  코어 엔진:    %s\n",
+		"  ➜  Motor Core:   %s\n",
 		upstreamDesc,
 	))
-	fmt.Print(i18n.Sprintf5(
+	fmt.Print(i18n.Sprintf8(
 		"  ➜  远程推送:   %s\n",
 		"  ➜  遠端推播:   %s\n",
 		"  ➜  Remote Push:  %s\n",
 		"  ➜  リモート通知: %s\n",
 		"  ➜  Bildirimler:  %s\n",
+		"  ➜  Đẩy từ xa:    %s\n",
+		"  ➜  원격 푸시:    %s\n",
+		"  ➜  Push remoto:  %s\n",
 		pushSummary,
 	))
-	fmt.Print(i18n.Sprintf5(
+	fmt.Print(i18n.Sprintf8(
 		"  ➜  已配设备:   %s\n",
 		"  ➜  已配裝置:   %s\n",
 		"  ➜  Paired:       %s\n",
 		"  ➜  ペア済端末:   %s\n",
 		"  ➜  Eşleştirilen: %s\n",
+		"  ➜  Đã ghép nối:  %s\n",
+		"  ➜  페어링 기기:  %s\n",
+		"  ➜  Pareados:     %s\n",
 		deviceDesc,
 	))
 	if hubMgr != nil {
-		hubModeLabel := i18n.T5("本机 + 局域网多机聚合", "本機 + 區域網路多機聚合", "Local + LAN Multi-Node", "ローカル + LAN マルチノード集約", "Yerel + Yerel Ağ Çoklu Düğüm")
+		hubModeLabel := i18n.T8("本机 + 局域网多机聚合", "本機 + 區域網路多機聚合", "Local + LAN Multi-Node", "ローカル + LAN マルチノード集約", "Yerel + Yerel Ağ Çoklu Düğüm", "Cục bộ + Đa máy chủ LAN", "로컬 + LAN 멀티노드", "Local + Multinó na LAN")
 		if hubMgr.Headless() {
-			hubModeLabel = i18n.T5("无头聚合 (Headless)", "無頭聚合 (Headless)", "Headless Aggregator", "ヘッドレス集約 (Headless)", "Headless Toplayıcı")
+			hubModeLabel = i18n.T8("无头聚合 (Headless)", "無頭聚合 (Headless)", "Headless Aggregator", "ヘッドレス集約 (Headless)", "Headless Toplayıcı", "Tổng hợp Headless", "헤드리스 집계 (Headless)", "Agregador Headless")
 		}
-		fmt.Print(i18n.Sprintf5(
+		fmt.Print(i18n.Sprintf8(
 			"  ➜  Hub 模式:   %s (已存节点: %d | 加入码: %s)\n",
 			"  ➜  Hub 模式:   %s (已存節點: %d | 加入碼: %s)\n",
 			"  ➜  Hub Mode:     %s (Nodes: %d | Join Code: %s)\n",
 			"  ➜  Hub モード:   %s (登録ノード: %d | 参加コード: %s)\n",
 			"  ➜  Hub Modu:     %s (Düğümler: %d | Katılım Kodu: %s)\n",
+			"  ➜  Chế độ Hub:   %s (Node: %d | Mã tham gia: %s)\n",
+			"  ➜  Hub 모드:     %s (노드: %d | 참여 코드: %s)\n",
+			"  ➜  Modo Hub:     %s (Nós: %d | Código: %s)\n",
 			hubModeLabel, len(hubMgr.Store().ListNodes()), hubMgr.JoinCode(),
 		))
 		joinTarget := lanURL
 		if joinTarget == "-" {
 			joinTarget = fmt.Sprintf("http://127.0.0.1:%d", *port)
 		}
-		fmt.Print(i18n.Sprintf5(
+		fmt.Print(i18n.Sprintf8(
 			"  ➜  节点接入:   mgy node -hub %s -code %s\n",
 			"  ➜  節點接入:   mgy node -hub %s -code %s\n",
 			"  ➜  Join Node:    mgy node -hub %s -code %s\n",
 			"  ➜  ノード参加:   mgy node -hub %s -code %s\n",
 			"  ➜  Düğüm Katıl:  mgy node -hub %s -code %s\n",
+			"  ➜  Thêm Node:    mgy node -hub %s -code %s\n",
+			"  ➜  노드 연결:    mgy node -hub %s -code %s\n",
+			"  ➜  Conectar nó:  mgy node -hub %s -code %s\n",
 			joinTarget, hubMgr.JoinCode(),
 		))
 		if len(startupDiscovered) > 0 {
-			fmt.Print(i18n.Sprintf5(
+			fmt.Print(i18n.Sprintf8(
 				"  ➜  局域网发现: 扫到 %d 台待配对 mgy 设备（需 6 位确认码）:\n",
 				"  ➜  區域網路探索: 找到 %d 台待配對 mgy 裝置（需 6 位確認碼）:\n",
 				"  ➜  LAN Scan:     Found %d mgy host(s) awaiting pairing code:\n",
 				"  ➜  LAN 検出:     ペアリング待ちの mgy ホスト %d 台を検出:\n",
 				"  ➜  Yerel Ağ Tarama: Eşleştirme kodu bekleyen %d mgy ana bilgisayarı bulundu:\n",
+				"  ➜  Quét LAN:     Tìm thấy %d máy chủ mgy đang chờ mã ghép nối:\n",
+				"  ➜  LAN 탐색:     페어링 코드를 기다리는 mgy 호스트 %d대 발견:\n",
+				"  ➜  Busca LAN:    Encontrado(s) %d host(s) mgy aguardando código de pareamento:\n",
 				len(startupDiscovered),
 			))
 			for _, d := range startupDiscovered {
 				fmt.Printf("       • %s (%s)  [mgy hub pair %s]\n", d.Name, d.BaseURL, d.Name)
 			}
 		} else if !disableDiscovery {
-			fmt.Print(i18n.T5(
+			fmt.Print(i18n.T8(
 				"  ➜  局域网发现: 暂未发现新的局域网 mgy（其他电脑运行 mgy 后可执行 mgy hub scan 或 mgy hub pair <名称/IP>）\n",
 				"  ➜  區域網路探索: 暫未發現新的區域網路 mgy（其他電腦執行 mgy 後可執行 mgy hub scan 或 mgy hub pair <名稱/IP>）\n",
 				"  ➜  LAN Scan:     No new LAN mgy hosts yet (run `mgy hub scan` or `mgy hub pair <name|IP>` anytime)\n",
 				"  ➜  LAN 検出:     新しい LAN mgy ホストは未検出（いつでも `mgy hub scan` / `mgy hub pair <名前|IP>` を実行可能）\n",
 				"  ➜  Yerel Ağ Tarama: Henüz yeni LAN mgy ana bilgisayarı bulunamadı (istediğiniz zaman `mgy hub scan` veya `mgy hub pair <ad|IP>` çalıştırın)\n",
+				"  ➜  Quét LAN:     Chưa tìm thấy máy chủ mgy mới nào trên LAN (chạy `mgy hub scan` hoặc `mgy hub pair <tên|IP>` bất kỳ lúc nào)\n",
+				"  ➜  LAN 탐색:     새 LAN mgy 호스트가 아직 없어요 (언제든 `mgy hub scan` 또는 `mgy hub pair <이름|IP>` 실행 가능)\n",
+				"  ➜  Busca LAN:    Nenhum novo host mgy na LAN ainda (execute `mgy hub scan` ou `mgy hub pair <nome|IP>` quando quiser)\n",
 			))
 		}
 	} else if hubCfg.Mode == modeNode && nodeAgent != nil {
 		hubTarget := nodeAgent.HubURL()
 		if hubTarget == "" {
-			hubTarget = i18n.T5("局域网自动发现中...", "區域網路自動探索中...", "LAN Auto-Discovering...", "LAN 自動検出中...", "Yerel ağda otomatik keşfediliyor...")
+			hubTarget = i18n.T8("局域网自动发现中...", "區域網路自動探索中...", "LAN Auto-Discovering...", "LAN 自動検出中...", "Yerel ağda otomatik keşfediliyor...", "Đang tự động tìm trên LAN...", "LAN 자동 탐색 중...", "Descobrindo automaticamente na LAN...")
 		}
-		fmt.Print(i18n.Sprintf5(
+		fmt.Print(i18n.Sprintf8(
 			"  ➜  节点模式:   %s (%s) -> Hub: %s\n",
 			"  ➜  節點模式:   %s (%s) -> Hub: %s\n",
 			"  ➜  Node Mode:    %s (%s) -> Hub: %s\n",
 			"  ➜  ノードモード: %s (%s) -> Hub: %s\n",
 			"  ➜  Düğüm Modu:   %s (%s) -> Hub: %s\n",
+			"  ➜  Chế độ Node:  %s (%s) -> Hub: %s\n",
+			"  ➜  노드 모드:    %s (%s) -> Hub: %s\n",
+			"  ➜  Modo Nó:      %s (%s) -> Hub: %s\n",
 			nodeAgent.NodeName(), nodeAgent.NodeID(), hubTarget,
 		))
 	} else if nodeAgent != nil && len(nodeAgent.ListHubLinks()) > 0 {
@@ -1560,12 +1629,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		for _, lk := range links {
 			names = append(names, lk.HubName)
 		}
-		fmt.Print(i18n.Sprintf5(
+		fmt.Print(i18n.Sprintf8(
 			"  ➜  已连 Hub:   %d 个 (%s | 可用 mgy hub links 管理)\n",
 			"  ➜  已連 Hub:   %d 個 (%s | 可用 mgy hub links 管理)\n",
 			"  ➜  Linked Hubs:  %d (%s | manage via mgy hub links)\n",
 			"  ➜  接続済 Hub:   %d 件 (%s | mgy hub links で管理)\n",
 			"  ➜  Bağlı Hub:    %d (%s | mgy hub links ile yönetin)\n",
+			"  ➜  Hub đã nối:   %d (%s | quản lý qua mgy hub links)\n",
+			"  ➜  연결된 Hub:   %d개 (%s | mgy hub links로 관리)\n",
+			"  ➜  Hubs ligados: %d (%s | gerencie com mgy hub links)\n",
 			len(links), strings.Join(names, ", "),
 		))
 	}

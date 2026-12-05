@@ -804,22 +804,22 @@
             const authAction = sv.needsPluginSignIn
               ? `<button type="button" class="p3-mini-btn primary" data-mcp-open-plugins="1">${escapeHtml(tr("前往插件登录"))}</button>`
               : `<button type="button" class="p3-mini-btn${sv.authUrl ? " primary" : ""}" data-mcp-oauth="${escapeHtml(sv.name)}">${escapeHtml(sv.authUrl ? tr("OAuth 授权") : "OAuth")}</button>`;
-            return `<div class="p3-row" style="flex-direction:column;align-items:stretch;gap:6px;">
-              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+            return `<div class="p3-row p3-mcp-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+              <div class="p3-mcp-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                 <div class="p3-row-main" style="min-width:0;flex:1;">
                   <div class="p3-row-title" style="word-break:break-word;display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
                     <span>${escapeHtml(sv.name)}</span>
                     <span class="p3-badge ${sv.badgeClass}">${escapeHtml(sv.statusLabel)}</span>
                   </div>
-                  ${metaLine ? `<div class="p3-row-sub">${escapeHtml(metaLine)}</div>` : ""}
-                  ${errLine}
                 </div>
-                <div class="p3-row-actions" style="flex-shrink:0;display:flex;align-items:center;gap:6px;">
+                <div class="p3-row-actions p3-mcp-actions" style="flex-shrink:0;display:flex;align-items:center;gap:6px;">
                   ${authAction}
                   ${!sv.needsPluginSignIn ? `<button type="button" class="p3-mini-btn danger" data-mcp-oauth-disconnect="${escapeHtml(sv.name)}" title="${escapeHtml(tr("断开 MCP OAuth 授权"))}">${escapeHtml(tr("断开"))}</button>` : ""}
                   ${sv.canToggle ? `<label class="wf-switch"><input type="checkbox" data-mcp-toggle="${escapeHtml(sv.name)}" ${!sv.isDisabled ? "checked" : ""}><span class="wf-switch-slider"></span></label>` : ""}
                 </div>
               </div>
+              ${metaLine ? `<div class="p3-row-sub p3-mcp-meta">${escapeHtml(metaLine)}</div>` : ""}
+              ${errLine}
             </div>`;
           }).join("") + `</div>`;
           body.querySelectorAll("[data-mcp-open-plugins]").forEach((btn) => {
@@ -1435,7 +1435,7 @@
             </div>
             <div id="p3-terminal-drawer" class="p3-terminal-drawer ${this.activeTerminalId ? "" : "hidden"}">
               <div class="p3-terminal-head">
-                <span class="monospaced" id="p3-term-active-label">终端: ${escapeHtml(this.activeTerminalId)}</span>
+                <span id="p3-term-active-label">${escapeHtml(typeof t === "function" ? t("终端") : "终端")}: <span class="monospaced">${escapeHtml(this.activeTerminalId)}</span></span>
                 <div class="p3-term-quick">
                   <button type="button" class="p3-mini-btn" data-term-key="y&#10;">y</button>
                   <button type="button" class="p3-mini-btn" data-term-key="n&#10;">n</button>
@@ -1443,9 +1443,9 @@
                   <button type="button" class="p3-mini-btn danger" data-term-key="&#x03;">Ctrl+C</button>
                 </div>
               </div>
-              <pre id="p3-term-log" class="p3-term-log">${escapeHtml(this.terminalLogs[this.activeTerminalId] || "等待输出…")}</pre>
+              <pre id="p3-term-log" class="p3-term-log">${escapeHtml(this.terminalLogs[this.activeTerminalId] || (typeof t === "function" ? t("等待输出…") : "等待输出…"))}</pre>
               <div class="p3-term-input-row">
-                <input type="text" id="p3-term-input" class="p3-input monospaced" placeholder="向终端发送输入并回车…" />
+                <input type="text" id="p3-term-input" class="p3-input monospaced" placeholder="${escapeHtml(typeof t === "function" ? t("向终端发送输入并回车…") : "向终端发送输入并回车…")}" />
                 <button type="button" id="p3-term-send" class="p3-mini-btn primary">发送</button>
               </div>
             </div>
@@ -1562,7 +1562,10 @@
       const mySeq = (this._termStreamSeq = (this._termStreamSeq || 0) + 1);
       document.getElementById("p3-terminal-drawer")?.classList.remove("hidden");
       const label = document.getElementById("p3-term-active-label");
-      if (label) label.textContent = `终端: ${terminalId}`;
+      if (label) {
+        const termPrefix = typeof t === "function" ? t("终端") : "终端";
+        label.innerHTML = `${escapeHtml(termPrefix)}: <span class="monospaced">${escapeHtml(terminalId)}</span>`;
+      }
       if (this.activeTerminalWs) {
         try { this.activeTerminalWs.close(); } catch (_) {}
         this.activeTerminalWs = null;

@@ -198,7 +198,7 @@
     "Wi-Fi": "Wi-Fi",
     "Wi-Fi (Tailscale)": "Wi-Fi (Tailscale)",
     "Wi-Fi (专属公网 HTTPS)": "Wi-Fi (HTTPS riêng)",
-    "Wi-Fi (公网直连)": "Wi-Fi (Công cộng trực tiếp)",
+    "Wi-Fi (公网直连)": "Wi-Fi (IP công khai)",
     "Wi-Fi 局域网直连": "Wi-Fi LAN trực tiếp",
     "Windows (PowerShell)": "Windows (PowerShell)",
     "Windows 网关": "Gateway Windows",
@@ -272,7 +272,7 @@
     "下载的文件为空": "Tệp tải xuống bị trống",
     "下载确认": "Xác nhận tải xuống",
     "下载视频失败: %@": "Tải video thất bại: %@",
-    "不关联任何工作区": "Chưa gắn không gian làm việc",
+    "不关联任何工作区": "Chưa gắn Workspace",
     "不刺耳的渐进提示": "Âm báo nhẹ tăng dần",
     "不打断主线任务地独立旁问": "Hỏi nhanh nhánh phụ không làm gián đoạn tác vụ chính",
     "不支持 16kHz PCM 音频格式": "Không hỗ trợ định dạng âm thanh PCM 16kHz",
@@ -283,7 +283,7 @@
     "个任务正在执行": "tác vụ đang chạy",
     "个后台任务运行中": "tác vụ nền đang chạy",
     "个子代理运行中": "Subagent đang chạy",
-    "个工作区": "không gian làm việc",
+    "个工作区": "Workspace",
     "个常驻": "tiến trình nền",
     "个文件": "tệp",
     "个文件变更": "tệp đã thay đổi",
@@ -364,7 +364,7 @@
     "停止当前任务": "Dừng tác vụ hiện tại",
     "停止服务": "Dừng dịch vụ",
     "停止朗读": "Dừng đọc",
-    "停止语音听写": "Dừng đọc chính tả",
+    "停止语音听写": "Dừng nhập giọng nói",
     "停用": "Đã tắt",
     "催促 / 唤醒": "Nhắc / Đánh thức",
     "催促失败: %@": "Không thể nhắc: %@",
@@ -430,7 +430,7 @@
     "分享失败": "Chia sẻ thất bại",
     "分享视频": "Chia sẻ video",
     "分享长图": "Chia sẻ ảnh dài",
-    "分叉会话": "Phân nhánh trò chuyện",
+    "分叉会话": "Tách nhánh",
     "分叉会话失败": "Không thể phân nhánh cuộc trò chuyện",
     "分叉会话失败: %@": "Không thể phân nhánh cuộc trò chuyện: %@",
     "分叉失败:": "Phân nhánh thất bại: ",
@@ -537,7 +537,7 @@
     "可选功能": "Tùy chọn",
     "号角提醒": "Còi hiệu",
     "各会话中执行的后台终端命令、常驻开发服务器与定时任务会实时汇总在此处": "Các lệnh nền, máy chủ dev và tác vụ định kỳ trên các phiên sẽ hiển thị tại đây theo thời gian thực",
-    "合并": "Hợp nhất",
+    "合并": "Gộp",
     "同步中...": "Đang đồng bộ...",
     "同步工作区备注失败: %@": "Cập nhật tên gọi workspace thất bại: %@",
     "后台任务正在执行": "Tác vụ nền đang chạy",
@@ -552,7 +552,7 @@
     "向终端发送输入...": "Gửi đầu vào tới terminal...",
     "向终端发送输入并回车…": "Gửi đầu vào tới terminal và nhấn Enter…",
     "向队列添加指令...": "Xếp hàng prompt tiếp theo...",
-    "听写结束，可编辑后发送": "Đã đọc chính tả xong, sẵn sàng chỉnh sửa và gửi",
+    "听写结束，可编辑后发送": "Đã nhập giọng nói xong, có thể sửa rồi gửi",
     "启动": "Khởi chạy",
     "启动中": "Đang khởi chạy",
     "启动麦克风失败: %@": "Khởi động micrô thất bại: %@",
@@ -650,10 +650,10 @@
     "实时活动": "Live Activity",
     "实时监控与物理窗口分析": "Giám sát thời gian thực & phân tích cửa sổ vật lý",
     "实时语音对话": "Chế độ thoại thời gian thực",
-    "实时语音对话，按住流式听写": "Chạm để gọi thoại trực tiếp, nhấn giữ để đọc chính tả liên tục",
+    "实时语音对话，按住流式听写": "Chạm để gọi thoại trực tiếp, nhấn giữ để nhập giọng nói liên tục",
     "实时语音对话，长按录制语音消息": "Chạm để gọi thoại trực tiếp; nhấn giữ để ghi âm tin nhắn thoại",
     "实时语音连接断开": "Đã ngắt kết nối cuộc gọi thoại",
-    "当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。": "Backend này chưa bật thoại thời gian thực (VD: chế độ agy CLI). Bạn vẫn có thể nhấn giữ nút micrô để đọc chính tả liên tục.",
+    "当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。": "Backend này chưa bật thoại thời gian thực (VD: chế độ agy CLI). Bạn vẫn có thể nhấn giữ micrô để nhập giọng nói liên tục.",
     "实时配额": "Hạn mức trực tiếp",
     "审批内容已更新，请重新确认": "Nội dung phê duyệt đã thay đổi — vui lòng xem lại",
     "审批提交失败:": "Gửi phê duyệt thất bại: ",
@@ -791,7 +791,7 @@
     "开启后可折叠对话中的工具执行过程与底部任务辅助栏，让长对话阅读更聚焦。": "Thu gọn quá trình chạy công cụ và thanh tác vụ bên dưới để đọc cuộc trò chuyện dài gọn hơn.",
     "开启后，在聊天栏长按 Workflow 按钮向上滑动即可直接快速填入该模板。": "Khi bật, nhấn giữ nút Workflow và vuốt lên để chèn nhanh mẫu này.",
     "开启后，输入框为空且空闲时右侧按钮将变为实时语音对话入口（单击开始双工通话，长按离线录音）；关闭时保持原有的发送按钮。": "Khi bật và ô nhập trống, nút bên phải sẽ bắt đầu cuộc gọi thoại thời gian thực khi chạm hoặc ghi âm khi nhấn giữ.",
-    "开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。": "Khi bật, chạm nút bên phải khi rảnh để gọi thoại song công trực tiếp, hoặc nhấn giữ để đọc chính tả trực tuyến.",
+    "开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。": "Khi bật, chạm nút bên phải khi rảnh để gọi thoại song công trực tiếp, hoặc nhấn giữ để nhập giọng nói trực tuyến.",
     "开启推送通知": "Bật thông báo đẩy",
     "开启新会话": "Tạo trò chuyện mới",
     "开启演示模式时，所有示例工程与会话均在设备本地离线生成，不会发起网络请求。": "Ở Chế độ Demo, mọi dự án và cuộc trò chuyện mẫu đều được tạo ngoại tuyến ngay trên thiết bị, không gửi yêu cầu mạng.",
@@ -812,7 +812,7 @@
     "在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求与改动文件（仅注入一次，不额外消耗模型调用）。": "Đăng ký hook Antigravity PreInvocation cục bộ trong ~/.gemini/config/hooks.json. Sau khi chạy /compact hoặc tự động nén, hệ thống sẽ tự chèn lại các lượt gần đây và tệp đã sửa một lần ở lượt kế tiếp.",
     "已压缩": "Đã nén",
     "上下文占用分布": "Phân bổ ngữ cảnh",
-    "自动最紧": "Tự động nén chặt nhất",
+    "自动最紧": "Tự động (thấp nhất)",
     "推理引擎": "Công cụ suy luận",
     "推理通道": "Kênh suy luận",
     "推理引擎与 API 来源": "Công cụ & Nguồn API",
@@ -877,7 +877,7 @@
     "当前实际剩余": "Còn lại thực tế",
     "当前实际已用": "Đã dùng thực tế",
     "当前对话": "Trò chuyện hiện tại",
-    "当前工作区尚未设为完全信任": "Không gian làm việc hiện tại chưa được tin cậy hoàn toàn",
+    "当前工作区尚未设为完全信任": "Workspace hiện tại chưa được tin cậy hoàn toàn",
     "当前工作区规则 (.agents/rules)": "Quy tắc Workspace (.agents/rules)",
     "当前已有另一个会话正在使用麦克风录音，请先结束该录音后再开启新录音。": "Một phiên khác đang ghi âm bằng micro. Vui lòng dừng ghi âm đó trước khi bắt đầu bản ghi mới.",
     "当前无法连接语音": "Dịch vụ giọng nói không khả dụng",
@@ -1065,7 +1065,7 @@
     "新标签页打开 / 下载 ↗": "Mở tab mới / Tải xuống ↗",
     "方案待确认，可点击 Proceed": "Kế hoạch đã sẵn sàng — chạm Proceed để tiếp tục",
     "方案查阅完毕": "Đã xem kế hoạch",
-    "旁路快问": "Hỏi nhanh nhánh phụ",
+    "旁路快问": "Nhánh phụ",
     "旁问 (/btw)": "Hỏi nhánh phụ (/btw)",
     "旁问对话 (不干扰主线)": "Hỏi nhanh nhánh phụ (Thảo luận riêng)",
     "无可用网关端点地址": "Không có điểm cuối Gateway khả dụng",
@@ -1241,7 +1241,7 @@
     "正在检索工作区上下文...": "Đang tìm kiếm ngữ cảnh Workspace...",
     "正在汇总代码改动...": "Đang tóm tắt thay đổi mã nguồn...",
     "正在汇总代码改动…": "Đang tổng hợp thay đổi mã nguồn…",
-    "正在流式听写，松开结束": "Đang đọc chính tả, thả ra để dừng",
+    "正在流式听写，松开结束": "Đang nhập giọng nói, thả ra để dừng",
     "正在添加本地工作区…": "Đang thêm Workspace cục bộ…",
     "正在清理缓存...": "Đang xóa bộ nhớ đệm...",
     "正在统计本地 Transcript Token 历史...": "Đang quét lịch sử Token của bản ghi cục bộ...",
@@ -1348,7 +1348,7 @@
     "直接向蜂群协作板发送人类反馈，协调各成员或给出方向指令（发送至协调者）。": "Gửi phản hồi trực tiếp lên bảng Swarm (chuyển đến Điều phối viên).",
     "相机": "Camera",
     "相机仅用于扫描配对二维码；本地网络仅用于发现与连接局域网/VPN 网关；麦克风与语音识别仅用于语音输入；相册仅用于选取附件或保存图片。": "Camera chỉ dùng để quét mã QR ghép nối; Mạng cục bộ tìm kiếm các Gateway LAN/VPN; Micro và Nhận dạng giọng nói hỗ trợ nhập liệu giọng nói; Ảnh chỉ dùng để chọn tệp đính kèm hoặc lưu ảnh.",
-    "短按开始实时语音对话，按住说话可进行流式听写": "Chạm để trò chuyện giọng nói trực tiếp, hoặc nhấn giữ để đọc chính tả liên tục",
+    "短按开始实时语音对话，按住说话可进行流式听写": "Chạm để trò chuyện giọng nói trực tiếp, hoặc nhấn giữ để nhập giọng nói liên tục",
     "短按快切首选与次选模型，长按或右键选择全部模型": "Chạm để đổi mô hình chính/phụ, nhấn giữ hoặc nhấp chuột phải để chọn tất cả",
     "短按打开工具与任务看板，长按切换全局权限模式": "Chạm để mở bảng Công cụ & Tác vụ; nhấn giữ để đổi chế độ quyền toàn cục",
     "确定": "OK",
@@ -1440,7 +1440,7 @@
     "余量窗口": "Khung hạn mức",
     "每周": "Hàng tuần",
     "长按模型胶囊上滑时，在每个模型行右侧显示所属额度池（Gemini / Claude）的剩余百分比，低于 20% 标红。": "Khi nhấn giữ thẻ mô hình và vuốt lên, mỗi dòng mô hình sẽ hiển thị phần trăm còn lại của nhóm hạn mức (Gemini / Claude). Dưới 20% sẽ chuyển màu đỏ.",
-    "系统": "Theo hệ thống",
+    "系统": "Hệ thống",
     "系统朗读中": "Đang đọc bằng giọng hệ thống",
     "系统权限用途": "Quyền hệ thống",
     "系统默认": "Mặc định hệ thống",
@@ -1516,7 +1516,7 @@
     "蜂窝网络": "Mạng di động",
     "蜂窝网络 (Tailscale)": "Mạng di động (Tailscale)",
     "蜂窝网络 (专属公网 HTTPS)": "Mạng di động (HTTPS riêng)",
-    "蜂窝网络 (公网直连)": "Mạng di động (Công khai trực tiếp)",
+    "蜂窝网络 (公网直连)": "Mạng di động (IP công khai)",
     "蜂群协作": "Cộng tác Swarm",
     "蜂群协同 (Swarm)": "Cộng tác Swarm",
     "蜂群协同任务": "Tác vụ Swarm",
@@ -1560,7 +1560,7 @@
     "语音播报中": "Đang phát giọng đọc",
     "语音服务并发受限，请稍后重试": "Dịch vụ thoại đang bận — vui lòng thử lại sau",
     "语音服务重连中...": "Đang kết nối lại dịch vụ thoại...",
-    "语音识别连接中断: %@": "Kết nối đọc chính tả bị gián đoạn: %@",
+    "语音识别连接中断: %@": "Kết nối nhập giọng nói bị gián đoạn: %@",
     "语音连接中断": "Kết nối thoại bị gián đoạn",
     "语音连接超时": "Kết nối thoại quá thời gian chờ",
     "语音通话已断开": "Đã ngắt cuộc gọi thoại",
@@ -1692,7 +1692,7 @@
     "重新登录": "Đăng nhập lại",
     "重置": "Đặt lại",
     "重置 Workflow 模板失败": "Không thể đặt lại mẫu Workflow",
-    "重置倒计时": "Đặt lại đếm ngược",
+    "重置倒计时": "Đếm ngược đặt lại",
     "重试": "Thử lại",
     "重试推送": "Thử đẩy lại",
     "重连中": "Đang kết nối lại...",
@@ -1820,7 +1820,7 @@
     "会话上下文超出模型上限": "Ngữ cảnh cuộc trò chuyện vượt quá giới hạn mô hình",
     "例如：并发安全审计": "VD: Kiểm tra bảo mật song song",
     "保存修改": "Lưu thay đổi",
-    "信任设置失败:": "Không thể tin cậy không gian làm việc:",
+    "信任设置失败:": "Không thể tin cậy Workspace:",
     "克隆失败": "Clone thất bại",
     "克隆完成，已加入项目列表": "Clone hoàn tất — đã thêm vào dự án",
     "克隆完成后会自动加入 Antigravity 项目列表": "Tự động thêm vào dự án Antigravity sau khi clone",
@@ -1863,7 +1863,7 @@
     "工作区已在项目列表中": "Workspace đã có trong Dự án",
     "已保存修改": "Đã lưu thay đổi",
     "已保存到本机缓存，网关同步失败：": "Đã lưu cục bộ, nhưng đồng bộ Gateway thất bại: ",
-    "已信任当前工作区": "Đã tin cậy không gian làm việc",
+    "已信任当前工作区": "Đã tin cậy Workspace",
     "已催促": "Đã nhắc",
     "已共享前文上下文（默认折叠）": "Đã đính kèm ngữ cảnh chung (mặc định thu gọn)",
     "已展开共享前文": "Đang hiện ngữ cảnh chung",
@@ -1948,7 +1948,7 @@
     "模板内容（点选后直接填充到输入框）": "Nội dung mẫu (tự điền vào ô nhập khi chạm)",
     "正在克隆仓库…": "Đang clone kho lưu trữ…",
     "正在启动克隆…": "Đang bắt đầu clone…",
-    "正在添加工作区…": "Đang thêm không gian làm việc…",
+    "正在添加工作区…": "Đang thêm Workspace…",
     "正在渲染图表...": "Đang kết xuất sơ đồ...",
     "正在独立生成回复…": "Đang tạo câu trả lời nhánh phụ…",
     "正在读取 Git 状态…": "Đang đọc trạng thái Git…",
@@ -2156,7 +2156,7 @@
     "上次": "Lần trước",
     "如 0 9 * * 1-5": "VD: 0 9 * * 1-5",
     "如 Asia/Shanghai": "VD: Asia/Shanghai",
-    "开启「全自动 · 无沙箱」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Bật Tự động hoàn toàn (Không sandbox) cho phép Agent tự chạy lệnh terminal và truy cập tệp ngoài Không gian làm việc trên mọi cuộc trò chuyện Desktop. Vẫn bật?",
+    "开启「全自动 · 无沙箱」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Bật Tự động hoàn toàn (Không sandbox) cho phép Agent tự chạy lệnh terminal và truy cập tệp ngoài Workspace trên mọi cuộc trò chuyện Desktop. Vẫn bật?",
     "沙箱内基础安全操作自动放行": "Tự động phê duyệt thao tác an toàn cơ bản trong sandbox",
     "Antigravity 2.35 沙箱内智能放行": "Tự động phê duyệt thông minh trong sandbox Antigravity 2.35",
     "该 MCP 服务无需或不支持 OAuth": "Máy chủ MCP này không yêu cầu hoặc không hỗ trợ OAuth",
@@ -2561,15 +2561,15 @@
     "本机": "Máy cục bộ",
     "全部节点": "Tất cả nút",
     "集群管理": "Cụm",
-    "Hub 多机集群节点": "Nút cụm Hub",
+    "Hub 多机集群节点": "Máy chủ cụm Hub",
     "单机模式": "Độc lập",
     "扫描局域网": "Quét LAN",
-    "添加节点": "Thêm nút",
+    "添加节点": "Thêm máy chủ",
     "本机网关": "Gateway cục bộ",
     "已筛选": "Đã lọc",
     "仅看本机": "Chỉ cục bộ",
     "筛选": "Lọc",
-    "暂无远程集群节点；可添加同局域网/Tailscale 的其他 mgy 节点": "Chưa có nút cụm từ xa; có thể thêm các nút mgy khác qua LAN hoặc Tailscale",
+    "暂无远程集群节点；可添加同局域网/Tailscale 的其他 mgy 节点": "Chưa có máy chủ cụm từ xa; có thể thêm các node mgy khác qua LAN hoặc Tailscale",
     "多宿主机网关书签（跨网直连）": "Dấu trang Gateway máy chủ (Chuyển trực tiếp)",
     "收藏网关": "Lưu máy chủ",
     "当前宿主机": "Máy chủ hiện tại",
@@ -2811,7 +2811,7 @@
     "(暂无日志输出)": "(Không có đầu ra log)",
     "正在加载日志…": "Đang tải nhật ký…",
     "后台任务日志": "Nhật ký tác vụ nền",
-    "听写错误: ": "Lỗi đọc chính tả: ",
+    "听写错误: ": "Lỗi nhập giọng nói: ",
     "独立 Worktree": "Worktree mới",
     "普通分叉": "Phân nhánh thường",
     "暂无草稿": "Chưa có bản nháp",
@@ -2846,7 +2846,7 @@
     "旁路提问（独立分支）": "Hỏi nhanh nhánh phụ (Nhánh độc lập)",
     "输入文件名快速定位文件": "Nhập tên tệp để tìm nhanh tệp",
     "轻点任意消息气泡展开操作条：支持复制、/btw 旁路提问、分叉、撤回、语音播报、分享 7 皮肤长图与导出 Markdown。": "Chạm vào bất kỳ bong bóng tin nhắn nào để mở thao tác: sao chép, /btw hỏi nhanh nhánh phụ, phân nhánh, hoàn tác, đọc văn bản (TTS), thẻ chia sẻ 7 giao diện và xuất Markdown.",
-    "产物": "Sản phẩm",
+    "产物": "Artifact",
     "标为未读": "Đánh dấu chưa đọc",
     "标为已读": "Đánh dấu đã đọc",
     "已中止": "Đã dừng",
@@ -2856,8 +2856,8 @@
     "待确认计划": "Xem kế hoạch",
     "搜索归档会话": "Tìm cuộc trò chuyện đã lưu trữ",
     "未找到匹配的归档会话": "Không tìm thấy cuộc trò chuyện đã lưu trữ phù hợp",
-    "缓存保留时长": "Thời gian lưu bộ nhớ đệm",
-    "媒体缓存上限": "Giới hạn bộ nhớ đệm phương tiện",
+    "缓存保留时长": "Thời gian lưu đệm",
+    "媒体缓存上限": "Giới hạn đệm phương tiện",
     "历史对话与发送/查看过的图片、视频将按设定天数与上限自动时间滚动清理，无需重复请求网关。": "Lịch sử trò chuyện và ảnh/video đã gửi hoặc xem sẽ tự động dọn dẹp theo số ngày và giới hạn dung lượng mà không cần tải lại từ gateway.",
     "1 天": "1 ngày",
     "2 天（默认）": "2 ngày (Mặc định)",
@@ -2866,7 +2866,7 @@
     "14 天": "14 ngày",
     "30 天": "30 ngày",
     "1 GB（默认）": "1 GB (Mặc định)",
-    "待处理": "Chờ xử lý",
+    "待处理": "Cần xử lý",
     "其他": "Khác",
     "已忽略": "Đã bỏ qua",
     "恢复": "Khôi phục",
@@ -2919,20 +2919,24 @@
     "管理附件预览/下载体积限额与本地滚动缓存策略。": "Quản lý giới hạn xem trước/tải tệp đính kèm và chính sách bộ nhớ đệm cục bộ.",
     "在线预览上限": "Giới hạn xem trước",
     "单文件下载上限": "Giới hạn tải một tệp",
-    "控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Kiểm soát giới hạn xem trước và tải xuống tệp đính kèm, đồng bộ trực tiếp tới cổng cục bộ (trần relay 64 MB).",
+    "控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Kiểm soát giới hạn xem trước và tải xuống tệp đính kèm, đồng bộ trực tiếp tới Gateway cục bộ (trần relay 64 MB).",
     "本地滚动缓存": "Bộ nhớ đệm cuộn cục bộ",
-    "工作台模式": "Chế độ Bàn làm việc",
+    "工作台模式": "Chế độ Workbench",
     "默认关闭以保持经典简洁布局；点进可按需开启工作区默认折叠、5 标签状态筛选、堆积抽屉与底部悬浮输入框。": "Tắt mặc định để giữ bố cục cổ điển gọn gàng. Mở để bật thu gọn thư mục, bộ lọc 5 thẻ trạng thái, ngăn kéo xếp chồng và khung nhập nổi.",
     "仅作用于当前浏览器，默认关闭以维持简洁布局；开启后启用基础列表效率模块，底部悬浮输入框需下方手动单独开启。": "Chỉ áp dụng cho trình duyệt này và tắt mặc định. Bật sẽ kích hoạt các tính năng danh sách cơ bản; khung nhập nổi cần bật thủ công bên dưới.",
     "首页列表": "Danh sách trang chủ",
-    "工作区默认折叠": "Thu gọn thư mục chưa ghim",
-    "非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起": "Mặc định thu gọn thư mục chưa ghim kèm nút mở/thu gọn tất cả ở đầu danh sách.",
+    "工作区默认折叠": "Thu gọn Workspace chưa ghim",
+    "非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起": "Mặc định thu gọn Workspace chưa ghim kèm nút mở/thu gọn tất cả ở đầu danh sách.",
     "状态筛选与堆积抽屉": "Bộ lọc trạng thái & Ngăn kéo",
     "顶部 5 标签状态筛选（运行中/待处理/异常/已完成）、工作区堆积抽屉与快跳按钮": "Thanh lọc 5 thẻ (Đang chạy/Chờ xử lý/Lỗi/Hoàn tất), ngăn kéo xếp chồng và nút nhảy nhanh.",
     "底部悬浮输入框": "Khung nhập nổi phía dưới",
     "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "Thẻ nhập liệu nổi bo tròn 24pt kèm thao tác Bỏ qua nhanh cho thông báo chờ và lỗi.",
     "队列合并发送": "Gộp hàng đợi gửi",
-    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Gộp nhiều tin nhắn đang chờ thành một hoặc chuyển chế độ tuần tự; tắt để giữ hàng đợi cổ điển."
+    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Gộp nhiều tin nhắn đang chờ thành một hoặc chuyển chế độ tuần tự; tắt để giữ hàng đợi cổ điển.",
+    "直达最新消息": "Đi tới tin nhắn mới nhất",
+    "仅提交": "Commit",
+    "Gemini · Weekly": "Gemini · Tuần",
+    "Claude · Weekly": "Claude · Tuần"
   },
   "rules": [
     [
@@ -2996,12 +3000,20 @@
       "$1 tác vụ đang chạy"
     ],
     [
+      "^1\\s*个子代理运行中$",
+      "1 Subagent đang chạy"
+    ],
+    [
       "^(\\d+)\\s*个子代理运行中$",
-      "$1 subagent đang chạy"
+      "$1 Subagent đang chạy"
+    ],
+    [
+      "^1\\s*个工作区$",
+      "1 Workspace"
     ],
     [
       "^(\\d+)\\s*个工作区$",
-      "$1 workspace"
+      "$1 Workspace"
     ],
     [
       "^(\\d+)\\s*个产物$",
@@ -3184,6 +3196,10 @@
       "[$1 ảnh]"
     ],
     [
+      "^1\\s*会话$",
+      "1 cuộc trò chuyện"
+    ],
+    [
       "^(\\d+)\\s*会话$",
       "$1 cuộc trò chuyện"
     ],
@@ -3233,7 +3249,7 @@
     ],
     [
       "^并行启动\\s*(\\d+)\\s*个子代理$",
-      "Đã khởi chạy song song $1 subagent"
+      "Đã khởi chạy song song $1 Subagent"
     ],
     [
       "^🧠\\s*Agent\\s*思考过程\\s*\\((\\d+)\\s*字符\\)$",
@@ -3408,8 +3424,12 @@
       "Xóa tác vụ định kỳ \"$1\"?"
     ],
     [
+      "^1\\s*个子代理运行中\\s*·\\s*点击查看\\s*›$",
+      "1 Subagent đang chạy · Chạm để xem ›"
+    ],
+    [
       "^(\\d+)\\s*个子代理运行中\\s*·\\s*点击查看\\s*›$",
-      "$1 subagent đang chạy · Chạm để xem ›"
+      "$1 Subagent đang chạy · Chạm để xem ›"
     ],
     [
       "^⚠️\\s*待处理事项\\s*\\((\\d+)\\)$",
@@ -3541,7 +3561,7 @@
     ],
     [
       "^信任设置失败:\\s*(.+)$",
-      "Không thể tin cậy không gian làm việc: $1"
+      "Không thể tin cậy Workspace: $1"
     ],
     [
       "^分叉失败:\\s*(.+)$",
@@ -3649,7 +3669,7 @@
     ],
     [
       "^(\\d+) 节点 · (\\d+) 链路$",
-      "$1 nút · $2 liên kết"
+      "$1 node · $2 liên kết"
     ],
     [
       "^(\\d+) 次协作$",
@@ -3657,7 +3677,7 @@
     ],
     [
       "^将当前 Worktree \\(([^)]*)\\) 检出合并回主工作区？$",
-      "Checkout và hợp nhất Worktree ($1) về không gian làm việc chính?"
+      "Checkout và gộp Worktree ($1) về Workspace chính?"
     ],
     [
       "^确定永久删除当前 Worktree \\(([^)]*)\\)？未提交的改动将丢失且不可撤销。$",
@@ -3682,6 +3702,10 @@
     [
       "^展开其余\\s*(\\d+)\\s*个会话$",
       "Hiện thêm $1 cuộc trò chuyện"
+    ],
+    [
+      "^缓存命中率\\s+(\\d+%)$",
+      "Tỷ lệ trúng đệm $1"
     ]
   ]
 }

@@ -68,7 +68,7 @@ var l10nExactPatchesVi = []staticReplacement{
 	{old: []byte(`:"Exploring"`), new: []byte(`:"Đang khám phá"`)},
 	{old: []byte(`custom:"Custom Order"`), new: []byte(`custom:"Thứ tự tùy chỉnh"`)},
 	{old: []byte(`custom:"Manual Order"`), new: []byte(`custom:"Thứ tự thủ công"`)},
-	{old: []byte(`?"Sort Workspaces":"Sort Projects"`), new: []byte(`?"Sắp xếp Không gian làm việc":"Sắp xếp Dự án"`)},
+	{old: []byte(`?"Sort Workspaces":"Sort Projects"`), new: []byte(`?"Sắp xếp Workspace":"Sắp xếp Dự án"`)},
 	{old: []byte(`repo:"Repo",location:"Environment",status:"Status",none:"None"`), new: []byte(`repo:"Kho mã",location:"Môi trường",status:"Trạng thái",none:"Không có"`)},
 	{old: []byte(`"view-option-auto-pin"},"Auto Pin"`), new: []byte(`"view-option-auto-pin"},"Tự động ghim"`)},
 	{old: []byte(`,"Decorations")`), new: []byte(`,"Trang trí")`)},
@@ -85,9 +85,9 @@ var l10nPatchesVi = []l10nPatch{
 	rx(`" ago"`, `"in "\+(\w+):(\w+)\+" ago"`, `"sau "+${1}:${2}+" trước"`),
 	rx(`"just now"`, `return (\w+)==="now"\?"just now":`+"`\\$\\{(\\w+)\\} ago`", `return ${1}==="now"?"vừa xong":`+"`$${${2}} trước`"),
 	rx(`{startedAtMs:`, `([a-zA-Z0-9_$]+)=\(\{startedAtMs:(\w+)\}\)=>\{var \[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\(\(\)=>Date\.now\(\)\);(\w+)\(\(\)=>\w+\(Date\.now\(\)\),1E3\);`, `${1}=({startedAtMs:${2}})=>{var _sn=()=>window.__mgyServerNow?window.__mgyServerNow():Date.now(),_m0=(0,${5}.useRef)(_sn()),[${3},${4}]=(0,${5}.useState)(_sn);${6}(()=>${4}(_sn()),1E3);${2}=Math.min(${2},_m0.current);`),
-	rx(`h ${`, `return (\w+)>0\?`+"`\\$\\{\\w+\\}h \\$\\{(\\w+)\\}m \\$\\{(\\w+)\\}s`:"+`\w+>0\?`+"`\\$\\{\\w+\\}m \\$\\{\\w+\\}s`:`\\$\\{\\w+\\}s`", `return ${1}>0?`+"`$${${1}}g $${${2}}p $${${3}}g`:${2}>0?`$${${2}}p $${${3}}g`:`$${${3}}s`"),
+	rx(`h ${`, `return (\w+)>0\?`+"`\\$\\{\\w+\\}h \\$\\{(\\w+)\\}m \\$\\{(\\w+)\\}s`:"+`\w+>0\?`+"`\\$\\{\\w+\\}m \\$\\{\\w+\\}s`:`\\$\\{\\w+\\}s`", `return ${1}>0?`+"`$${${1}}g $${${2}}p $${${3}}s`:${2}>0?`$${${2}}p $${${3}}s`:`$${${3}}s`"),
 	rx(`viewableAt;`, `(\w+)\(Math\.floor\(\(Date\.now\(\)-(\w+)\)/1E3\)\)`, `${1}(Math.floor(((window.__mgyServerNow?window.__mgyServerNow():Date.now())-${2})/1E3))`),
-	rx(`lowercasePlural:"workspaces"`, `\{lowercase:"workspace",lowercasePlural:"workspaces",capitalized:"Workspace"\}:\{lowercase:"project",lowercasePlural:"projects",capitalized:"Project"\}`, `{lowercase:"không gian làm việc",lowercasePlural:"không gian làm việc",capitalized:"Không gian làm việc"}:{lowercase:"dự án",lowercasePlural:"dự án",capitalized:"Dự án"}`),
+	rx(`lowercasePlural:"workspaces"`, `\{lowercase:"workspace",lowercasePlural:"workspaces",capitalized:"Workspace"\}:\{lowercase:"project",lowercasePlural:"projects",capitalized:"Project"\}`, `{lowercase:"Workspace",lowercasePlural:"Workspace",capitalized:"Workspace"}:{lowercase:"dự án",lowercasePlural:"dự án",capitalized:"Dự án"}`),
 	rx("`Copy ${", "`Copy \\$\\{(\\w+\\.capitalized)\\} Name`", "`Sao chép tên $${${1}}`"),
 	rx(" Settings`", "`\\$\\{(\\w+\\.capitalized)\\} Settings`", "`Cài đặt $${${1}}`"),
 	rx("`Delete ${", "`Delete \\$\\{(\\w+\\.(?:capitalized|lowercase))\\}`", "`Xóa $${${1}}`"),
@@ -185,8 +185,8 @@ var l10nPatchesVi = []l10nPatch{
 	tpl("Load {} later steps", "Tải {1} bước sau"),
 	tpl("Model unavailable, retrying in {}s{}", "Mô hình không khả dụng, thử lại sau {1}s{2}"),
 	tpl("Model unavailable, retrying{}", "Mô hình không khả dụng, đang thử lại{1}"),
-	tpl("Deleted workspace {}", "Đã xóa không gian làm việc {1}"),
-	tpl("Delete workspace {}", "Xóa không gian làm việc {1}"),
+	tpl("Deleted workspace {}", "Đã xóa Workspace {1}"),
+	tpl("Delete workspace {}", "Xóa Workspace {1}"),
 	tpl("Pushed to {}.", "Đã push lên {1}."),
 	tpl("Committed to {}.", "Đã commit vào {1}."),
 	tpl("Push {} commit{} to {}", "Push {1} commit lên {3}"),
@@ -195,7 +195,7 @@ var l10nPatchesVi = []l10nPatch{
 	tpl("Process exited with code {}.", "Tiến trình kết thúc với mã {1}."),
 	tpl("Exited with code {}.", "Kết thúc với mã {1}."),
 	tpl("Executing task: {}", "Đang thực thi tác vụ: {1}"),
-	tpl(`Creating workspace "{}"...`, `Đang tạo không gian làm việc "{1}"...`),
+	tpl(`Creating workspace "{}"...`, `Đang tạo Workspace "{1}"...`),
 	tpl("Cost summary: {}", "Tóm tắt chi phí: {1}"),
 }
 
@@ -636,7 +636,7 @@ var l10nSafeVi = map[string]string{
 	"Configure the agent's visual theme and display preferences.":          "Cấu hình giao diện trực quan và tùy chọn hiển thị của Agent.",
 	"Choose how much detail is shown during a conversation.":               "Chọn mức độ chi tiết hiển thị trong cuộc trò chuyện.",
 	"Manage project folders and settings.":                                 "Quản lý thư mục dự án và cài đặt.",
-	"Manage workspace folders and settings.":                               "Quản lý thư mục không gian làm việc và cài đặt.",
+	"Manage workspace folders and settings.":                               "Quản lý thư mục Workspace và cài đặt.",
 	"Pinned Conversations":                                                 "Cuộc trò chuyện đã ghim",
 	"Not in Project":                                                       "Ngoài dự án",
 	"Outside of Project":                                                   "Ngoài dự án",
@@ -693,7 +693,7 @@ var l10nSafeVi = map[string]string{
 
 var l10nHeaderPropVi = map[string]string{
 	"Conversations": "Cuộc trò chuyện",
-	"Workspaces":    "Không gian làm việc",
+	"Workspaces":    "Workspace",
 }
 
 func applyL10nPatchesVi(data []byte) []byte {
