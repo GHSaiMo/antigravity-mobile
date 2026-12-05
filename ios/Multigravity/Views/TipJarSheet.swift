@@ -58,7 +58,7 @@ struct TipJarSheet: View {
                 .font(.headline)
                 .foregroundColor(.primary)
 
-            Text("Multigravity 坚持 MIT 开源且核心功能永久免费、无功能付费墙。所有自愿赞赏将优先用于分摊全球 9 节点零知识 E2EE 中继服务器、推送网关与开发者运维开支。")
+            Text("Multigravity 坚持 MIT 开源且核心功能永久免费、无功能付费墙。所有自愿赞赏将优先用于分摊全球零知识 E2EE 中继服务器、推送网关与开发者运维开支。")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)

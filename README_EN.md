@@ -289,7 +289,7 @@ Scan the QR code below to join the **mgy WeChat User Group** (valid for 7 days; 
 
 **Multigravity** is completely free, open-source, ad-free, and has no paywalls on core features. If it saves you time in your daily workflow, consider buying the author a coffee on **Ko-fi** (PayPal / Visa / Mastercard, 0% platform fee) or **Afdian** (WeChat Pay / Alipay) — all sponsorships go directly toward covering ongoing infrastructure costs:
 
-- 🌐 **9-region zero-knowledge relay pool (`mgy-relay`)** & VPS bandwidth
+- 🌐 **Global multi-region zero-knowledge relay pool (`mgy-relay`)** & VPS bandwidth
 - 🔔 **APNs / push notification relay**, Cloudflare infrastructure & website domain hosting
 - 🍎 **Apple Developer Program annual membership** (for official iOS App Store & TestFlight distribution)
 

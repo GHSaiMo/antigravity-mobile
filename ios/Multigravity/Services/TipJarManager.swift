@@ -60,7 +60,7 @@ public final class TipJarManager {
         public var localizedSubtitle: String {
             switch self {
             case .coffee: return String(localized: "一杯咖啡的能量，支持持续迭代")
-            case .relay: return String(localized: "分摊全球 9 节点零知识 E2EE 中继运维")
+            case .relay: return String(localized: "分摊全球零知识 E2EE 中继运维")
             case .superSupporter: return String(localized: "助力全端研发、推送网关与服务器开支")
             }
         }

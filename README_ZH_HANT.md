@@ -281,7 +281,7 @@ make test           # 執行 Go 單元與整合測試
 ### ☕ 贊助與支持
 **Multigravity** 堅持免費開源、無廣告且核心功能不設付費牆，歡迎透過 **Ko-fi**（海外推薦，支援 PayPal / Visa / Mastercard，0% 平台抽成）或 **愛發電（Afdian）**（支援微信 / 支付寶）支持我們——所有贊助將優先用於分攤以下長期維運開銷：
 
-- 🌐 **全球 9 節點零知識中繼池 (`mgy-relay`)** 與伺服器頻寬費用
+- 🌐 **全球多節點零知識中繼池 (`mgy-relay`)** 與伺服器頻寬費用
 - 🔔 **APNs / 推播服務**、Cloudflare 基礎設施與官網網域維運
 - 🍎 **Apple Developer 開發者年費**（用於 iOS App Store 正式分發與 TestFlight 公測）
 

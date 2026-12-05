@@ -13273,54 +13273,54 @@
         }
       }
     },
-    "Multigravity 坚持 MIT 开源且核心功能永久免费、无功能付费墙。所有自愿赞赏将优先用于分摊全球 9 节点零知识 E2EE 中继服务器、推送网关与开发者运维开支。": {
+    "Multigravity 坚持 MIT 开源且核心功能永久免费、无功能付费墙。所有自愿赞赏将优先用于分摊全球零知识 E2EE 中继服务器、推送网关与开发者运维开支。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Multigravity is MIT open-source with all core features permanently free and zero feature paywalls. Voluntary tips go directly toward our 9 global E2EE relay servers, push gateway, and developer infrastructure."
+            "value": "Multigravity is MIT open-source with all core features permanently free and zero feature paywalls. Voluntary tips go directly toward our global E2EE relay servers, push gateway, and developer infrastructure."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Multigravity は MIT オープンソースで、主要機能はすべて永久無料・機能課金なしです。いただいた任意のチップは世界9拠点の E2EE リレー、プッシュ通知基盤、開発運用コストに充当します。"
+            "value": "Multigravity は MIT オープンソースで、主要機能はすべて永久無料・機能課金なしです。いただいた任意のチップはグローバル E2EE リレーサーバー、プッシュ通知基盤、開発運用コストに充当します。"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Multigravity, MIT açık kaynaklıdır ve tüm temel özellikler ödeme duvarı olmadan kalıcı olarak ücretsizdir. Gönüllü destekler doğrudan 9 küresel E2EE relay sunucusu, bildirim altyapısı ve geliştirici giderlerine aktarılır."
+            "value": "Multigravity, MIT açık kaynaklıdır ve tüm temel özellikler ödeme duvarı olmadan kalıcı olarak ücretsizdir. Gönüllü destekler doğrudan küresel E2EE relay sunucuları, bildirim altyapısı ve geliştirici giderlerine aktarılır."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Multigravity 坚持 MIT 开源且核心功能永久免费、无功能付费墙。所有自愿赞赏将优先用于分摊全球 9 节点零知识 E2EE 中继服务器、推送网关与开发者运维开支。"
+            "value": "Multigravity 坚持 MIT 开源且核心功能永久免费、无功能付费墙。所有自愿赞赏将优先用于分摊全球零知识 E2EE 中继服务器、推送网关与开发者运维开支。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Multigravity 堅持 MIT 開源且核心功能永久免費、無功能付費牆。所有自願讚賞將優先用於分攤全球 9 節點零知識 E2EE 中繼伺服器、推播閘道與開發者維運開支。"
+            "value": "Multigravity 堅持 MIT 開源且核心功能永久免費、無功能付費牆。所有自願讚賞將優先用於分攤全球零知識 E2EE 中繼伺服器、推播閘道與開發者維運開支。"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Multigravity mã nguồn mở theo giấy phép MIT, miễn phí vĩnh viễn mọi tính năng cốt lõi và không có tường phí. Mọi khoản ủng hộ tự nguyện sẽ được dùng trực tiếp cho 9 máy chủ Relay E2EE toàn cầu, cổng thông báo đẩy và hạ tầng phát triển."
+            "value": "Multigravity mã nguồn mở theo giấy phép MIT, miễn phí vĩnh viễn mọi tính năng cốt lõi và không có tường phí. Mọi khoản ủng hộ tự nguyện sẽ được dùng trực tiếp cho hệ thống máy chủ Relay E2EE toàn cầu, cổng thông báo đẩy và hạ tầng phát triển."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Multigravity는 MIT 오픈소스이며 모든 핵심 기능을 유료 장벽 없이 영구 무료로 제공해요. 자발적인 후원금은 전 세계 9개 E2EE Relay 서버, 푸시 게이트웨이, 개발 인프라 유지 비용으로 우선 사용돼요."
+            "value": "Multigravity는 MIT 오픈소스이며 모든 핵심 기능을 유료 장벽 없이 영구 무료로 제공해요. 자발적인 후원금은 글로벌 E2EE Relay 서버, 푸시 게이트웨이, 개발 인프라 유지 비용으로 우선 사용돼요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Multigravity é código aberto sob licença MIT, com todos os recursos principais gratuitos para sempre e sem paywalls. As contribuições voluntárias vão diretamente para nossos 9 servidores Relay E2EE globais, gateway push e infraestrutura de desenvolvimento."
+            "value": "O Multigravity é código aberto sob licença MIT, com todos os recursos principais gratuitos para sempre e sem paywalls. As contribuições voluntárias vão diretamente para nossos servidores Relay E2EE globais, gateway push e infraestrutura de desenvolvimento."
           }
         }
       }
@@ -35702,54 +35702,54 @@
         }
       }
     },
-    "分摊全球 9 节点零知识 E2EE 中继运维": {
+    "分摊全球零知识 E2EE 中继运维": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Help cover the 9 global zero-knowledge E2EE relays"
+            "value": "Help cover the global zero-knowledge E2EE relays"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "世界9拠点のゼロ知識E2EEリレー運用費を支援"
+            "value": "グローバル・ゼロ知識E2EEリレー運用費を支援"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Küresel 9 sıfır-bilgi E2EE relay sunucusunun giderlerine katkı sağla"
+            "value": "Küresel sıfır-bilgi E2EE relay sunucularının giderlerine katkı sağla"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "分摊全球 9 节点零知识 E2EE 中继运维"
+            "value": "分摊全球零知识 E2EE 中继运维"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "分攤全球 9 節點零知識 E2EE 中繼維運"
+            "value": "分攤全球零知識 E2EE 中繼維運"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chung tay duy trì 9 máy chủ Relay E2EE zero-knowledge toàn cầu"
+            "value": "Chung tay duy trì hệ thống máy chủ Relay E2EE zero-knowledge toàn cầu"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "전 세계 9개 영지식 E2EE Relay 노드 운영을 함께해 주세요"
+            "value": "글로벌 영지식 E2EE Relay 노드 운영을 함께해 주세요"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajude a manter os 9 nós Relay E2EE globais de conhecimento zero"
+            "value": "Ajude a manter os nós Relay E2EE globais de conhecimento zero"
           }
         }
       }

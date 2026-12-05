@@ -289,7 +289,7 @@ Hata bildirimleri, özellik istekleri, tartışmalar ve sürüm duyuruları içi
 
 **Multigravity** tamamen ücretsiz, açık kaynaklı, reklamsızdır ve temel özelliklerde hiçbir ödeme duvarı yoktur. Günlük iş akışınızda size zaman kazandırıyorsa **Ko-fi** (PayPal / Visa / Mastercard, %0 platform komisyonu) veya **Afdian** (WeChat Pay / Alipay) üzerinden projeye destek olabilirsiniz — tüm destekler doğrudan süregelen altyapı giderlerini karşılamak için kullanılır:
 
-- 🌐 **9 bölgeli sıfır bilgi relay havuzu (`mgy-relay`)** ve VPS bant genişliği
+- 🌐 **Küresel çok bölgeli sıfır bilgi relay havuzu (`mgy-relay`)** ve VPS bant genişliği
 - 🔔 **APNs / anlık bildirim relay'i**, Cloudflare altyapısı ve web sitesi alan adı barındırması
 - 🍎 **Apple Developer Program yıllık üyeliği** (resmi iOS App Store ve TestFlight dağıtımı için)
 

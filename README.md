@@ -281,7 +281,7 @@ make test           # 运行 Go 单元与集成测试
 
 **Multigravity** 坚持免费开源、无广告且核心功能不设付费墙。如果它确实提升了你的日常开发效率，欢迎通过 **Ko-fi**（海外推荐，支持 PayPal / Visa / Mastercard，0% 平台抽成）或 **爱发电**（国内推荐，支持微信 / 支付宝）请作者喝杯咖啡——所有赞赏将优先用于分摊以下长期运维开支：
 
-- 🌐 **全球 9 节点零知识中继池 (`mgy-relay`)** 与服务器带宽费用
+- 🌐 **全球多节点零知识中继池 (`mgy-relay`)** 与服务器带宽费用
 - 🔔 **APNs / 推送服务**、Cloudflare 基础设施与官网域名运维
 - 🍎 **Apple Developer 开发者年费**（用于 iOS App Store 正式分发与 TestFlight 公测）
 
