@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -766,11 +768,184 @@ func TestCloudDraftDirectSend_HydratesTextImageFileAndMarksSent(t *testing.T) {
 		t.Fatalf("expected hydrated PNG media[], got %+v", captured)
 	}
 
-	// Draft must now be marked deleted/sent.
+	// Draft must now be marked deleted/sent with exact sent fingerprint.
 	draftsMu.Lock()
 	after := cloneDraft(draftsStore[scope])
 	draftsMu.Unlock()
 	if after == nil || !after.Deleted || after.DeletedReason != "sent" {
 		t.Fatalf("expected cloud draft tombstoned as sent, got %+v", after)
+	}
+	if after.SentTextHash != hashDraftText("请分析这张截图和文档") {
+		t.Fatalf("expected SentTextHash=%q, got %q", hashDraftText("请分析这张截图和文档"), after.SentTextHash)
+	}
+	if len(after.SentAttachmentIDs) != 2 {
+		t.Fatalf("expected 2 SentAttachmentIDs, got %+v", after.SentAttachmentIDs)
+	}
+}
+
+func TestRoamingDrafts_NonDraftCommandsSkipPhantomTombstoneAndPopulateWSSentFingerprint(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+
+	var wsEvents []DraftChangeEvent
+	var wsMu sync.Mutex
+	prevSink := hubDraftSink
+	SetHubDraftChangeSink(func(ev DraftChangeEvent) {
+		wsMu.Lock()
+		wsEvents = append(wsEvents, ev)
+		wsMu.Unlock()
+	})
+	defer SetHubDraftChangeSink(prevSink)
+
+	// 1. /compact and empty command on clean conv:* must NOT manufacture a phantom sent tombstone.
+	cid := "cid-compact-clean"
+	scope := "conv:" + cid
+	p.MarkDraftSentFromPayload(cid, []byte(`{"cascadeId":"cid-compact-clean","items":[{"text":"/compact"}]}`))
+	p.MarkDraftSentFromPayload(cid, []byte(`{"cascadeId":"cid-compact-clean","items":[{"text":"   "}]}`))
+
+	draftsMu.Lock()
+	phantom := cloneDraft(draftsStore[scope])
+	draftsMu.Unlock()
+	if phantom != nil {
+		t.Fatalf("expected no phantom tombstone after /compact or empty send, got %+v", phantom)
+	}
+
+	// Typing a fresh draft immediately after /compact with baseRev=0 succeeds cleanly.
+	recNew := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope,
+		"baseRev":  0,
+		"deviceId": "web-1",
+		"text":     "follow up right after compact",
+	})
+	if recNew.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK after /compact, got %d %s", recNew.Code, recNew.Body.String())
+	}
+	var newResp struct {
+		Status string        `json:"status"`
+		Draft  *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(recNew.Body.Bytes(), &newResp); err != nil {
+		t.Fatalf("decode newResp: %v", err)
+	}
+	if newResp.Status != "ok" || newResp.Draft == nil || newResp.Draft.Deleted {
+		t.Fatalf("expected active ok draft after /compact, got %+v", newResp)
+	}
+
+	// 2. Sending a real message populates SentTextHash + SentAttachmentIDs on both stored tombstone and WS DraftChangeEvent.
+	attID := "aabbccdd11223344"
+	p.MarkDraftSentFromPayload(cid, []byte(`{"cascadeId":"cid-compact-clean","items":[{"text":"follow up right after compact"}],"mediaAttachmentIds":["`+attID+`"]}`), scope)
+
+	draftsMu.Lock()
+	tomb := cloneDraft(draftsStore[scope])
+	draftsMu.Unlock()
+	wantHash := hashDraftText("follow up right after compact")
+	if tomb == nil || !tomb.Deleted || tomb.DeletedReason != "sent" {
+		t.Fatalf("expected sent tombstone, got %+v", tomb)
+	}
+	if tomb.SentTextHash != wantHash {
+		t.Fatalf("expected SentTextHash=%q, got %q", wantHash, tomb.SentTextHash)
+	}
+	if len(tomb.SentAttachmentIDs) != 1 || tomb.SentAttachmentIDs[0] != attID {
+		t.Fatalf("expected SentAttachmentIDs=[%s], got %+v", attID, tomb.SentAttachmentIDs)
+	}
+
+	wsMu.Lock()
+	var sentEv *DraftChangeEvent
+	for i := range wsEvents {
+		if wsEvents[i].ScopeKey == scope && wsEvents[i].Deleted && wsEvents[i].DeletedReason == "sent" {
+			evCopy := wsEvents[i]
+			sentEv = &evCopy
+		}
+	}
+	wsMu.Unlock()
+	if sentEv == nil {
+		t.Fatalf("expected WS DraftChangeEvent for sent tombstone, got %+v", wsEvents)
+	}
+	if sentEv.SentTextHash != wantHash || len(sentEv.SentAttachmentIDs) != 1 || sentEv.SentAttachmentIDs[0] != attID {
+		t.Fatalf("expected WS DraftChangeEvent fingerprint (%q, [%s]), got %+v", wantHash, attID, sentEv)
+	}
+}
+
+func TestCloudDraftDirectSend_ConcurrentInFlightReturns409DraftInFlight(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+	t.Setenv("MGY_INBOX_DIR", filepath.Join(tmp, "Inbox"))
+
+	draftsMu.Lock()
+	draftsLoaded = false
+	draftsPath = ""
+	draftsGlobalRev = 0
+	draftsStore = make(map[string]*RoamingDraft)
+	draftsInFlightSends = make(map[cloudDraftClaimKey]cloudDraftSendClaim)
+	draftsMu.Unlock()
+
+	upstreamStarted := make(chan struct{})
+	releaseUpstream := make(chan struct{})
+	var upstreamCalls int32
+
+	p := newContractMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage") {
+			if atomic.AddInt32(&upstreamCalls, 1) == 1 {
+				close(upstreamStarted)
+				<-releaseUpstream
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	cid := "cid-cloud-inflight-1"
+	scope := "conv:" + cid
+	putRec := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope,
+		"baseRev":  0,
+		"deviceId": "ios-1",
+		"text":     "only send once",
+	})
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT draft failed: %d %s", putRec.Code, putRec.Body.String())
+	}
+
+	body := `{"cascadeId":"` + cid + `","draftScopeKey":"` + scope + `","useCloudDraft":true,"draftRev":1}`
+	firstDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		firstDone <- rec
+	}()
+
+	select {
+	case <-upstreamStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for first cloud draft send to enter upstream")
+	}
+
+	// Second concurrent send of the exact same (scope, rev) must get 409 draft_in_flight (not draft_stale!).
+	secondReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", strings.NewReader(body))
+	secondReq.Header.Set("Content-Type", "application/json")
+	secondRec := httptest.NewRecorder()
+	p.ServeHTTP(secondRec, secondReq)
+	if secondRec.Code != http.StatusConflict || secondRec.Header().Get(HeaderMgyError) != ErrCodeDraftInFlight {
+		t.Fatalf("expected 409 draft_in_flight, got %d hdr=%q body=%s", secondRec.Code, secondRec.Header().Get(HeaderMgyError), secondRec.Body.String())
+	}
+
+	close(releaseUpstream)
+	firstRec := <-firstDone
+	if firstRec.Code != http.StatusOK {
+		t.Fatalf("expected first cloud draft send 200 OK, got %d %s", firstRec.Code, firstRec.Body.String())
+	}
+	if got := atomic.LoadInt32(&upstreamCalls); got != 1 {
+		t.Fatalf("expected exactly 1 upstream SendUserCascadeMessage call, got %d", got)
+	}
+
+	// After completion, the claim is released and the draft is tombstoned -> subsequent rev=1 send returns draft_stale.
+	thirdReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", strings.NewReader(body))
+	thirdReq.Header.Set("Content-Type", "application/json")
+	thirdRec := httptest.NewRecorder()
+	p.ServeHTTP(thirdRec, thirdReq)
+	if thirdRec.Code != http.StatusConflict || thirdRec.Header().Get(HeaderMgyError) != ErrCodeDraftStale {
+		t.Fatalf("expected 409 draft_stale after completion, got %d hdr=%q body=%s", thirdRec.Code, thirdRec.Header().Get(HeaderMgyError), thirdRec.Body.String())
 	}
 }

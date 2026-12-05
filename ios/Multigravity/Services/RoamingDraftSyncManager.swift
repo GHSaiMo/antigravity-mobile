@@ -139,10 +139,17 @@ public final class RoamingDraftSyncManager: ObservableObject {
     private var serverSyncedAttIdsByScope: [String: Set<String>] = [:]
     public private(set) var supportsCloudDraftSend: Bool = false
     public private(set) var supportsBtwMediaAttachmentIds: Bool = false
+    private struct SubmittedDraftSnapshot {
+        let textHash: String
+        let attachmentIds: Set<String>
+        let submittedAt: Date
+    }
+
     private var isApplyingRemoteUpdateScopes: Set<String> = []
     private var undoRestoreGraceUntilByScope: [String: Date] = [:]
     private var sendStartedEditGenByScope: [String: UInt64] = [:]
     private var postSendGuardUntilByScope: [String: Date] = [:]
+    private var lastSubmittedSnapshotByScope: [String: SubmittedDraftSnapshot] = [:]
     private var registeredViewModels: [WeakViewModelBox] = []
 
     private var pullTask: Task<Void, Never>? = nil
@@ -224,6 +231,10 @@ public final class RoamingDraftSyncManager: ObservableObject {
         lastPushedSignatureByScope.removeAll()
         serverSyncedTextHashByScope.removeAll()
         serverSyncedAttIdsByScope.removeAll()
+        undoRestoreGraceUntilByScope.removeAll()
+        sendStartedEditGenByScope.removeAll()
+        postSendGuardUntilByScope.removeAll()
+        lastSubmittedSnapshotByScope.removeAll()
         supportsCloudDraftSend = false
         supportsBtwMediaAttachmentIds = false
         isApplyingRemoteUpdateScopes.removeAll()
@@ -395,6 +406,101 @@ public final class RoamingDraftSyncManager: ObservableObject {
         if forceRefresh || !dirtyScopes.contains(scopeKey) || localDirtyStartedAtMsByScope[scopeKey] == nil {
             localDirtyStartedAtMsByScope[scopeKey] = Int64(Date().timeIntervalSince1970 * 1000)
         }
+    }
+
+    private func recordSyncedServerDraftState(_ remote: RoamingDraft, scopeKey: String) {
+        if remote.deleted {
+            serverSyncedTextHashByScope.removeValue(forKey: scopeKey)
+            serverSyncedAttIdsByScope.removeValue(forKey: scopeKey)
+        } else {
+            let trimmed = remote.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            serverSyncedTextHashByScope[scopeKey] = Self.sha256Hex(Data(trimmed.utf8))
+            serverSyncedAttIdsByScope[scopeKey] = Set(
+                remote.attachments
+                    .map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                    .filter { !$0.isEmpty }
+            )
+        }
+    }
+
+    private func snapshotMatchesFingerprint(
+        _ snap: LocalDraftSnapshot,
+        targetTextHash: String,
+        targetAttIds: Set<String>
+    ) -> Bool {
+        let trimmed = snap.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let localAttIds = Set(
+            snap.attachments
+                .map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        let allAttsInTarget = localAttIds.isSubset(of: targetAttIds)
+        if !trimmed.isEmpty {
+            guard allAttsInTarget else { return false }
+            let normTarget = targetTextHash.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !normTarget.isEmpty else { return false }
+            return Self.textHash(trimmed) == normTarget || Self.textHash(snap.text) == normTarget
+        }
+        if !localAttIds.isEmpty {
+            return !targetAttIds.isEmpty && allAttsInTarget
+        }
+        return false
+    }
+
+    private func matchesSentTombstone(_ snap: LocalDraftSnapshot, tombstone: RoamingDraft) -> Bool {
+        let tHash = tombstone.sentTextHash.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let tAtts = Set(
+            tombstone.sentAttachmentIds
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        guard !tHash.isEmpty || !tAtts.isEmpty else { return false }
+        return snapshotMatchesFingerprint(snap, targetTextHash: tHash, targetAttIds: tAtts)
+    }
+
+    private func matchesLastSubmittedSnapshot(_ snap: LocalDraftSnapshot, scopeKey: String) -> Bool {
+        guard let sub = lastSubmittedSnapshotByScope[scopeKey] else { return false }
+        if Date().timeIntervalSince(sub.submittedAt) > 60.0 {
+            lastSubmittedSnapshotByScope.removeValue(forKey: scopeKey)
+            return false
+        }
+        return snapshotMatchesFingerprint(snap, targetTextHash: sub.textHash, targetAttIds: sub.attachmentIds)
+    }
+
+    private func divergesFromLastSyncedState(_ snap: LocalDraftSnapshot, scopeKey: String) -> Bool {
+        guard let syncedFullHash = serverSyncedTextHashByScope[scopeKey],
+              let syncedAttIds = serverSyncedAttIdsByScope[scopeKey] else {
+            return true
+        }
+        let trimmed = snap.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let localFullHash = Self.sha256Hex(Data(trimmed.utf8))
+        let localAttIds = Set(
+            snap.attachments
+                .map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        return localFullHash != syncedFullHash || localAttIds != syncedAttIds
+    }
+
+    private func shouldPreserveActivelyTypedDraftAgainstSent(
+        _ tombstone: RoamingDraft,
+        scopeKey: String,
+        localKey: String,
+        snapshot: LocalDraftSnapshot? = nil
+    ) -> Bool {
+        let snap = snapshot ?? buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
+        guard !snap.isEmpty else { return false }
+        if isWithinUndoRestoreGrace(scopeKey: scopeKey) { return true }
+        if matchesLastSubmittedSnapshot(snap, scopeKey: scopeKey) { return false }
+        let hasTombFingerprint = !tombstone.sentTextHash.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !tombstone.sentAttachmentIds.isEmpty
+        if hasTombFingerprint && matchesSentTombstone(snap, tombstone: tombstone) { return false }
+        if hasNewLocalEditsSinceSend(scopeKey: scopeKey, localKey: localKey) { return true }
+        if shouldPreserveLocalDraftOverStaleTombstone(tombstone, scopeKey: scopeKey) { return true }
+        // Never resurrect a clean synced draft sent on another device.
+        guard dirtyScopes.contains(scopeKey) else { return false }
+        guard focusedScopeKey == scopeKey else { return false }
+        return hasTombFingerprint ? true : divergesFromLastSyncedState(snap, scopeKey: scopeKey)
     }
 
     private func shouldPreserveLocalDraftOverStaleTombstone(_ remote: RoamingDraft, scopeKey: String) -> Bool {
@@ -627,6 +733,24 @@ public final class RoamingDraftSyncManager: ObservableObject {
     /// Cancels any pending debounce for `localKey` right before submitting a message (without deleting remote draft yet).
     public func noteDraftSubmitting(localKey: String) {
         guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return }
+        let preSnap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
+        let trimmed = preSnap.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let attIds = Set(
+            preSnap.attachments
+                .map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        if !trimmed.isEmpty || !attIds.isEmpty {
+            lastSubmittedSnapshotByScope[scopeKey] = SubmittedDraftSnapshot(
+                textHash: trimmed.isEmpty ? "" : Self.textHash(trimmed),
+                attachmentIds: attIds,
+                submittedAt: Date()
+            )
+        } else {
+            lastSubmittedSnapshotByScope.removeValue(forKey: scopeKey)
+        }
+        serverSyncedTextHashByScope.removeValue(forKey: scopeKey)
+        serverSyncedAttIdsByScope.removeValue(forKey: scopeKey)
         debounceTasksByScope[scopeKey]?.cancel()
         debounceTasksByScope[scopeKey] = nil
         clearLocalDirtyTracking(scopeKey: scopeKey)
@@ -643,7 +767,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 let resolvedLocal = localKey ?? Self.localKey(forScopeKey: scopeKey)
                 if let lk = resolvedLocal {
                     let snap = buildLocalSnapshot(scopeKey: scopeKey, localKey: lk)
-                    if !snap.isEmpty {
+                    if !snap.isEmpty && !matchesLastSubmittedSnapshot(snap, scopeKey: scopeKey) {
                         return true
                     }
                 }
@@ -653,7 +777,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
             let resolvedLocal = localKey ?? Self.localKey(forScopeKey: scopeKey)
             if let lk = resolvedLocal {
                 let snap = buildLocalSnapshot(scopeKey: scopeKey, localKey: lk)
-                if !snap.isEmpty && (dirtyScopes.contains(scopeKey) || focusedScopeKey == scopeKey) {
+                if !snap.isEmpty && !matchesLastSubmittedSnapshot(snap, scopeKey: scopeKey) && (dirtyScopes.contains(scopeKey) || focusedScopeKey == scopeKey) {
                     return true
                 }
             }
@@ -1057,7 +1181,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 updatedByDeviceId: event.updatedByDeviceId,
                 updatedByDeviceLabel: event.updatedByDeviceLabel,
                 deleted: true,
-                deletedReason: event.deletedReason
+                deletedReason: event.deletedReason,
+                sentTextHash: event.sentTextHash,
+                sentAttachmentIds: event.sentAttachmentIds
             )
             handleRemoteDeletedDraft(tombstone, scopeKey: scopeKey, localKey: localKey)
             return
@@ -1267,7 +1393,14 @@ public final class RoamingDraftSyncManager: ObservableObject {
         return false
     }
 
-    private func pushDraft(scopeKey: String, force: Bool, overrideBaseRev: UInt64? = nil, overrideText: String? = nil, overrideAttachments: [RoamingDraftAttachment]? = nil) async {
+    private func pushDraft(
+        scopeKey: String,
+        force: Bool,
+        overrideBaseRev: UInt64? = nil,
+        overrideText: String? = nil,
+        overrideAttachments: [RoamingDraftAttachment]? = nil,
+        allowSentRebase: Bool = true
+    ) async {
         guard canSyncWithGateway,
               let localKey = Self.localKey(forScopeKey: scopeKey),
               let baseURL = AppSettings.shared.serverURL else {
@@ -1370,20 +1503,24 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
             if resp.isSupersededBySent {
                 let serverRev = resp.draft?.rev ?? (baseRev + 1)
-                let preserveForStaleTombstone = (resp.draft != nil && !isEmptyPayload && shouldPreserveLocalDraftOverStaleTombstone(resp.draft!, scopeKey: scopeKey))
-                let preserveForUndoOrNewEdits = isWithinUndoRestoreGrace(scopeKey: scopeKey) || hasNewLocalEditsSinceSend(scopeKey: scopeKey, localKey: localKey)
-                if preserveForStaleTombstone || preserveForUndoOrNewEdits {
-                    // A fresh post-send draft, share delivery, or undo-restored prompt pushed with a stale baseRev
-                    // against an older sent tombstone: adopt its rev and rebase-push once instead of wiping.
+                let tomb = resp.draft ?? RoamingDraft(
+                    scopeKey: scopeKey,
+                    rev: serverRev,
+                    globalRev: resp.globalRev,
+                    text: "",
+                    deleted: true,
+                    deletedReason: "sent"
+                )
+                if allowSentRebase && !isEmptyPayload && shouldPreserveActivelyTypedDraftAgainstSent(tomb, scopeKey: scopeKey, localKey: localKey, snapshot: snapshot) {
+                    // A fresh post-send draft, active diverged typing, share delivery, or undo-restored prompt
+                    // pushed with a stale baseRev against a sent tombstone: adopt its rev and rebase-push once.
                     revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, serverRev)
                     shareProtectedScopes.remove(scopeKey)
+                    dirtyScopes.insert(scopeKey)
                     schedulePersistState()
-                    if preserveForUndoOrNewEdits && !force {
-                        Task { @MainActor [weak self] in
-                            await self?.pushDraft(scopeKey: scopeKey, force: true)
-                        }
-                    } else if serverRev > baseRev {
-                        pendingRepushScopes.insert(scopeKey)
+                    let retryForce = isWithinUndoRestoreGrace(scopeKey: scopeKey)
+                    Task { @MainActor [weak self] in
+                        await self?.pushDraft(scopeKey: scopeKey, force: retryForce, allowSentRebase: false)
                     }
                     return
                 }
@@ -1393,7 +1530,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
                     localKey: localKey,
                     rev: serverRev,
                     globalRev: resp.globalRev,
-                    reason: resp.draft?.deletedReason ?? "sent"
+                    reason: tomb.deletedReason.isEmpty ? "sent" : tomb.deletedReason
                 )
                 return
             }
@@ -1430,14 +1567,10 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, saved.rev)
                 if saved.deleted {
                     knownActiveServerScopes.remove(scopeKey)
-                    serverSyncedTextHashByScope.removeValue(forKey: scopeKey)
-                    serverSyncedAttIdsByScope.removeValue(forKey: scopeKey)
                 } else {
                     knownActiveServerScopes.insert(scopeKey)
-                    let trimmedSyncedText = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    serverSyncedTextHashByScope[scopeKey] = Self.sha256Hex(Data(trimmedSyncedText.utf8))
-                    serverSyncedAttIdsByScope[scopeKey] = Set(saved.attachments.map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
                 }
+                recordSyncedServerDraftState(saved, scopeKey: scopeKey)
                 lastPushedSignatureByScope[scopeKey] = signature
                 if force {
                     pendingConflictByScope.removeValue(forKey: scopeKey)
@@ -1505,6 +1638,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
         // Self-echo guard: never pop a conflict banner against our own device's writes!
         if remote.updatedByDeviceId == deviceId {
+            recordSyncedServerDraftState(remote, scopeKey: scopeKey)
             if remote.rev <= (revByScope[scopeKey] ?? 0) {
                 knownActiveServerScopes.insert(scopeKey)
                 return
@@ -1524,6 +1658,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         if sameText && sameAtts {
             revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
             knownActiveServerScopes.insert(scopeKey)
+            recordSyncedServerDraftState(remote, scopeKey: scopeKey)
             pendingConflictByScope.removeValue(forKey: scopeKey)
             if !dirtyScopes.contains(scopeKey) {
                 removedAttachmentIdsByScope[scopeKey] = remote.removedAttachmentIds
@@ -1657,9 +1792,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         pendingConflictByScope.removeValue(forKey: scopeKey)
         revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
         knownActiveServerScopes.insert(scopeKey)
-        let trimmedRemoteText = remote.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        serverSyncedTextHashByScope[scopeKey] = Self.sha256Hex(Data(trimmedRemoteText.utf8))
-        serverSyncedAttIdsByScope[scopeKey] = Set(remote.attachments.map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
+        recordSyncedServerDraftState(remote, scopeKey: scopeKey)
         removedAttachmentIdsByScope[scopeKey] = remote.removedAttachmentIds
         imageRecordsByScope[scopeKey] = adoptedImageRecords
         richTextByScope[scopeKey] = remote.richText
@@ -1723,12 +1856,34 @@ public final class RoamingDraftSyncManager: ObservableObject {
     private func handleRemoteDeletedDraft(_ remote: RoamingDraft, scopeKey: String, localKey: String) {
         let currentSnap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
         let isSent = (remote.deletedReason == "sent")
+        if isSent {
+            if shouldPreserveActivelyTypedDraftAgainstSent(remote, scopeKey: scopeKey, localKey: localKey, snapshot: currentSnap) {
+                revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
+                dirtyScopes.insert(scopeKey)
+                schedulePersistState()
+                if !isWithinUndoRestoreGrace(scopeKey: scopeKey) {
+                    Task { @MainActor [weak self] in
+                        await self?.pushDraft(scopeKey: scopeKey, force: false, allowSentRebase: false)
+                    }
+                }
+                return
+            }
+            applyRemoteTombstone(
+                scopeKey: scopeKey,
+                localKey: localKey,
+                rev: remote.rev,
+                globalRev: remote.globalRev,
+                reason: "sent"
+            )
+            return
+        }
+
         if isWithinUndoRestoreGrace(scopeKey: scopeKey) || hasNewLocalEditsSinceSend(scopeKey: scopeKey, localKey: localKey) {
             revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
             if hasNewLocalEditsSinceSend(scopeKey: scopeKey, localKey: localKey) {
                 dirtyScopes.insert(scopeKey)
                 Task { @MainActor [weak self] in
-                    await self?.pushDraft(scopeKey: scopeKey, force: true)
+                    await self?.pushDraft(scopeKey: scopeKey, force: false, allowSentRebase: false)
                 }
             }
             return
@@ -1736,8 +1891,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         let isFocusedAndDirty = (focusedScopeKey == scopeKey && dirtyScopes.contains(scopeKey))
         let hasPendingConflict = pendingConflictByScope[scopeKey] != nil
 
-        // Protect freshly delivered shared files or brand-new local edits created AFTER an older server tombstone
-        // (e.g. a past `sent` tombstone whose rev wasn't cached locally yet when the user opened this conversation).
+        // Protect freshly delivered shared files or brand-new local edits created AFTER an older server tombstone.
         if !currentSnap.isEmpty && shouldPreserveLocalDraftOverStaleTombstone(remote, scopeKey: scopeKey) {
             if remote.rev > 0 {
                 revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
@@ -1746,7 +1900,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
             return
         }
 
-        if !isSent && (isFocusedAndDirty || hasPendingConflict) {
+        if isFocusedAndDirty || hasPendingConflict {
             if currentSnap.hasSyncedContent || hasPendingConflict {
                 debounceTasksByScope[scopeKey]?.cancel()
                 debounceTasksByScope[scopeKey] = nil
@@ -1766,7 +1920,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
             localKey: localKey,
             rev: remote.rev,
             globalRev: remote.globalRev,
-            reason: remote.deletedReason ?? "cleared"
+            reason: remote.deletedReason.isEmpty ? "cleared" : remote.deletedReason
         )
     }
 

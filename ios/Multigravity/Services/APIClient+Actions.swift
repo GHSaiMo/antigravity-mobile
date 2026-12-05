@@ -93,8 +93,9 @@ extension APIClient {
                     timeoutInterval: rpcTimeout
                 )
                 return
-            } catch APIError.serverError(let statusCode, _) where statusCode == 409 {
-                // Cloud draft rev changed or already cleared: fall through to standard payload seamlessly.
+            } catch APIError.serverError(let statusCode, let body) where statusCode == 409 && !body.localizedCaseInsensitiveContains("draft_in_flight") {
+                // Cloud draft rev changed or already cleared (409 draft_stale): fall through to standard payload seamlessly.
+                // Never bypass 409 draft_in_flight, which means another send of this exact cloud draft is already executing.
             }
         }
 

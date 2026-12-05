@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -469,15 +470,23 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		}
 
 		// Cloud-draft direct send: hydrate text + image/file attachment IDs directly from the gateway's
-		// stored RoamingDraft when client sends `useCloudDraft: true` (returns 409 draft_stale on mismatch).
-		cloudDraftHydrated, cloudDraftStripped, cloudDraftErr := HydrateCloudDraftForSend(rawMap, cascadeID, draftScopeKey)
+		// stored RoamingDraft when client sends `useCloudDraft: true` (returns 409 draft_stale on mismatch
+		// or 409 draft_in_flight when an identical send is already in flight).
+		cloudDraftHydrated, cloudDraftStripped, releaseCloudDraft, cloudDraftErr := HydrateCloudDraftForSend(rawMap, cascadeID, draftScopeKey)
+		if releaseCloudDraft != nil {
+			defer releaseCloudDraft()
+		}
 		if cloudDraftErr != nil {
-			slog.Warn("[Proxy] SendUserCascadeMessage cloud draft hydration failed", "cascadeId", shortCascadeID(cascadeID), "scope", draftScopeKey, "err", cloudDraftErr)
-			w.Header().Set(HeaderMgyError, ErrCodeDraftStale)
+			errCode := ErrCodeDraftStale
+			if errors.Is(cloudDraftErr, ErrCloudDraftInFlight) {
+				errCode = ErrCodeDraftInFlight
+			}
+			slog.Warn("[Proxy] SendUserCascadeMessage cloud draft hydration failed", "cascadeId", shortCascadeID(cascadeID), "scope", draftScopeKey, "code", errCode, "err", cloudDraftErr)
+			w.Header().Set(HeaderMgyError, errCode)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusConflict)
 			_ = json.NewEncoder(w).Encode(map[string]string{
-				"code":  ErrCodeDraftStale,
+				"code":  errCode,
 				"error": cloudDraftErr.Error(),
 			})
 			return

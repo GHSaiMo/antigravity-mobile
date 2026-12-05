@@ -851,13 +851,31 @@ class ChatViewModel(
         }
         val cid = _uiState.value.cascadeId
         val sendingScopeKey = draftSyncManager?.scopeKeyFor(cid)
+        val submittedAttIds = buildSet {
+            images.mapNotNull { it.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
+                .forEach { add(it) }
+            files.mapNotNull { it.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
+                .forEach { add(it) }
+            prefs?.loadDraftImageMetas(cid)
+                ?.mapNotNull { it.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
+                ?.forEach { add(it) }
+        }
         if (!cid.startsWith("local_draft_")) {
             prefs?.clearDraftText(cid)
             prefs?.clearDraftImages(cid)
             prefs?.clearDraftFiles(cid)
-            draftSyncManager?.onLocalDraftSent(sendingScopeKey, newCascadeId = cid)
+            draftSyncManager?.onLocalDraftSent(
+                sendingScopeKey,
+                newCascadeId = cid,
+                submittedText = text,
+                submittedAttachmentIds = submittedAttIds
+            )
         } else {
-            draftSyncManager?.onLocalDraftSent(sendingScopeKey)
+            draftSyncManager?.onLocalDraftSent(
+                sendingScopeKey,
+                submittedText = text,
+                submittedAttachmentIds = submittedAttIds
+            )
         }
         val slashes = _uiState.value.selectedSlashCommands
         armPostSendStopGuard(650L)

@@ -19,6 +19,95 @@
   const MAX_REMOVED_IDS = 64;
   const ATTACHMENT_ID_RE = /^[0-9a-f]{16}$/;
   const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|heic|heif|avif|svg)$/i;
+  const SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]);
+  const textEncoder = typeof TextEncoder !== "undefined" ? new TextEncoder() : null;
+
+  function utf8Bytes(str) {
+    const s = String(str == null ? "" : str);
+    if (textEncoder) return textEncoder.encode(s);
+    const out = [];
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c < 0x80) out.push(c);
+      else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+      else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+        const c2 = s.charCodeAt(++i);
+        const cp = ((c - 0xd800) << 10) + (c2 - 0xdc00) + 0x10000;
+        out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+      } else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+    }
+    return new Uint8Array(out);
+  }
+
+  // Matches Go hashDraftText(text): hex.EncodeToString(sha256.Sum256([]byte(text))[:16]) -> 32 lowercase hex chars
+  function sha256TextPrefix(str) {
+    const data = utf8Bytes(str);
+    const bitLenHi = Math.floor(data.length / 0x20000000);
+    const bitLenLo = (data.length << 3) >>> 0;
+    const paddedLen = (((data.length + 9 + 63) >> 6) << 6);
+    const buf = new Uint8Array(paddedLen);
+    buf.set(data);
+    buf[data.length] = 0x80;
+    const view = new DataView(buf.buffer);
+    view.setUint32(paddedLen - 8, bitLenHi, false);
+    view.setUint32(paddedLen - 4, bitLenLo, false);
+
+    let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    const w = new Uint32Array(64);
+    for (let off = 0; off < paddedLen; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const x = w[i - 15];
+        const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+        const y = w[i - 2];
+        const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+        const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0;
+        d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+    }
+    return (
+      h0.toString(16).padStart(8, "0") +
+      h1.toString(16).padStart(8, "0") +
+      h2.toString(16).padStart(8, "0") +
+      h3.toString(16).padStart(8, "0")
+    );
+  }
+
+  function normalizeSentAttachmentIds(list) {
+    if (!Array.isArray(list) || list.length === 0) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of list) {
+      const id = String(raw || "").toLowerCase().trim();
+      if (!ATTACHMENT_ID_RE.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+    }
+    out.sort();
+    return out;
+  }
 
   function generateUuid() {
     try {
@@ -265,6 +354,8 @@
       updatedByDeviceLabel: String(d.updatedByDeviceLabel || ""),
       deleted: Boolean(d.deleted),
       deletedReason: String(d.deletedReason || ""),
+      sentTextHash: String(d.sentTextHash || "").toLowerCase().trim(),
+      sentAttachmentIds: normalizeSentAttachmentIds(d.sentAttachmentIds),
       dirty: Boolean(d.dirty),
       clearPending: Boolean(d.clearPending),
     };
@@ -289,6 +380,8 @@
       updatedByDeviceLabel: String(raw.updatedByDeviceLabel || ""),
       deleted: Boolean(raw.deleted),
       deletedReason: String(raw.deletedReason || ""),
+      sentTextHash: String(raw.sentTextHash || "").toLowerCase().trim(),
+      sentAttachmentIds: normalizeSentAttachmentIds(raw.sentAttachmentIds),
       dirty: false,
       clearPending: false,
     };
@@ -305,7 +398,109 @@
   let supportsBtwMediaAttachmentIds = false;
   const undoGraceByScope = new Map(); // scopeKey -> expiresAtMs
   const postSendGuardByScope = new Map(); // scopeKey -> { expiresAtMs, sendSeq }
+  const lastSyncedStateByScope = new Map(); // scopeKey -> { textHash, attIds: Set<string> }
+  const lastSubmittedSnapshotByScope = new Map(); // scopeKey -> { textHash, attIds: Set<string>, atMs }
   const listeners = new Set();
+
+  function recordSyncedServerState(scopeKey, draft) {
+    if (!scopeKey) return;
+    if (!draft || draft.deleted) {
+      lastSyncedStateByScope.delete(scopeKey);
+      return;
+    }
+    const trimmed = String(draft.text || "").trim();
+    const textHash = trimmed ? sha256TextPrefix(trimmed) : "";
+    const attIds = new Set(
+      normalizeSentAttachmentIds((draft.attachments || []).map((a) => a && a.attachmentId))
+    );
+    lastSyncedStateByScope.set(scopeKey, { textHash, attIds });
+  }
+
+  function getLiveDraftSnapshot(scopeKey) {
+    const local = store.drafts[scopeKey];
+    const activeInfo = getActiveComposerInfo();
+    const isActive = Boolean(activeInfo && activeInfo.scopeKey === scopeKey);
+    const focused = Boolean(isActive && activeInfo.focused);
+    const storedText = local && !local.deleted ? (local.text || "") : "";
+    const liveText = isActive && typeof activeInfo.text === "string" ? activeInfo.text : storedText;
+    const trimmedText = String(liveText || "").trim();
+    const textHash = trimmedText ? sha256TextPrefix(trimmedText) : "";
+    const attIds = new Set(
+      normalizeSentAttachmentIds(
+        (local && !local.deleted && Array.isArray(local.attachments) ? local.attachments : []).map((a) => a && a.attachmentId)
+      )
+    );
+    const hasContent = Boolean(trimmedText || attIds.size > 0);
+    const hasUnsyncedLocalEdits = Boolean(local && (local.dirty || local.clearPending)) || (isActive && liveText !== storedText);
+    return { isActive, focused, liveText, trimmedText, textHash, attIds, hasContent, hasUnsyncedLocalEdits };
+  }
+
+  function snapshotMatchesFingerprint(snap, targetTextHash, targetAttIdSet) {
+    if (!snap || !snap.hasContent) return false;
+    const tHash = String(targetTextHash || "").toLowerCase().trim();
+    const tAtts = targetAttIdSet instanceof Set ? targetAttIdSet : new Set();
+    let allAttsInTarget = true;
+    for (const id of snap.attIds) {
+      if (!tAtts.has(id)) {
+        allAttsInTarget = false;
+        break;
+      }
+    }
+    if (snap.trimmedText) {
+      if (!allAttsInTarget) return false;
+      return Boolean(tHash && (snap.textHash === tHash || sha256TextPrefix(snap.liveText) === tHash));
+    }
+    if (snap.attIds.size > 0) {
+      return tAtts.size > 0 && allAttsInTarget;
+    }
+    return false;
+  }
+
+  function matchesSentTombstone(snap, tombstone) {
+    if (!tombstone || typeof tombstone !== "object") return false;
+    const tHash = String(tombstone.sentTextHash || "").toLowerCase().trim();
+    const tAtts = new Set(normalizeSentAttachmentIds(tombstone.sentAttachmentIds));
+    if (!tHash && tAtts.size === 0) return false;
+    return snapshotMatchesFingerprint(snap, tHash, tAtts);
+  }
+
+  function matchesLastSubmittedSnapshot(scopeKey, snap) {
+    const sub = lastSubmittedSnapshotByScope.get(scopeKey);
+    if (!sub) return false;
+    if (Date.now() - sub.atMs > 60000) {
+      lastSubmittedSnapshotByScope.delete(scopeKey);
+      return false;
+    }
+    return snapshotMatchesFingerprint(snap, sub.textHash, sub.attIds);
+  }
+
+  function divergesFromLastSyncedState(scopeKey, snap) {
+    const synced = lastSyncedStateByScope.get(scopeKey);
+    if (!synced) return true;
+    if (snap.textHash !== synced.textHash) return true;
+    if (snap.attIds.size !== synced.attIds.size) return true;
+    for (const id of snap.attIds) {
+      if (!synced.attIds.has(id)) return true;
+    }
+    return false;
+  }
+
+  function shouldPreserveLocalDraftAgainstSentTombstone(scopeKey, tombstone) {
+    const snap = getLiveDraftSnapshot(scopeKey);
+    if (!snap.hasContent) return false;
+    if (isInUndoGrace(scopeKey)) return true;
+    if (matchesLastSubmittedSnapshot(scopeKey, snap)) return false;
+    const hasTombFingerprint = Boolean(
+      String(tombstone?.sentTextHash || "").trim() ||
+      (Array.isArray(tombstone?.sentAttachmentIds) && tombstone.sentAttachmentIds.length > 0)
+    );
+    if (hasTombFingerprint && matchesSentTombstone(snap, tombstone)) return false;
+    if (hasNewLocalEditsSinceSend(scopeKey)) return true;
+    // Never resurrect a clean synced draft sent on another device.
+    if (!snap.hasUnsyncedLocalEdits) return false;
+    if (!snap.focused) return false;
+    return hasTombFingerprint ? true : divergesFromLastSyncedState(scopeKey, snap);
+  }
 
   function isInUndoGrace(scopeKey) {
     const until = undoGraceByScope.get(scopeKey) || 0;
@@ -394,9 +589,14 @@
               updatedByDeviceLabel: String(v.updatedByDeviceLabel || ""),
               deleted: Boolean(v.deleted),
               deletedReason: String(v.deletedReason || ""),
+              sentTextHash: String(v.sentTextHash || "").toLowerCase().trim(),
+              sentAttachmentIds: normalizeSentAttachmentIds(v.sentAttachmentIds),
               dirty: Boolean(v.dirty),
               clearPending: Boolean(v.clearPending),
             };
+            if (!loaded.drafts[norm].dirty && !loaded.drafts[norm].clearPending && !loaded.drafts[norm].deleted && loaded.drafts[norm].rev > 0) {
+              recordSyncedServerState(norm, loaded.drafts[norm]);
+            }
           }
         }
       }
@@ -476,6 +676,8 @@
           updatedByDeviceLabel: d.updatedByDeviceLabel || "",
           deleted: Boolean(d.deleted),
           deletedReason: d.deletedReason || "",
+          sentTextHash: d.sentTextHash || "",
+          sentAttachmentIds: normalizeSentAttachmentIds(d.sentAttachmentIds),
           dirty: Boolean(d.dirty),
           clearPending: Boolean(d.clearPending),
         };
@@ -561,6 +763,8 @@
         updatedByDeviceLabel: "",
         deleted: false,
         deletedReason: "",
+        sentTextHash: "",
+        sentAttachmentIds: [],
         dirty: false,
         clearPending: false,
       };
@@ -726,9 +930,29 @@
     notify({ type: "cleared", scopeKey, reason: options.reason || "cleared" });
   }
 
-  function markSentLocal(scopeKeyRaw) {
+  function markSentLocal(scopeKeyRaw, submitted = null) {
     const scopeKey = normalizeScopeKey(scopeKeyRaw);
     if (!scopeKey) return;
+    let submittedTrimmed = "";
+    let submittedAttIds = [];
+    if (submitted && typeof submitted === "object") {
+      submittedTrimmed = String(submitted.text || "").trim();
+      submittedAttIds = normalizeSentAttachmentIds(submitted.attachmentIds);
+    } else {
+      const preSnap = getLiveDraftSnapshot(scopeKey);
+      submittedTrimmed = preSnap.trimmedText;
+      submittedAttIds = Array.from(preSnap.attIds);
+    }
+    if (submittedTrimmed || submittedAttIds.length > 0) {
+      lastSubmittedSnapshotByScope.set(scopeKey, {
+        textHash: submittedTrimmed ? sha256TextPrefix(submittedTrimmed) : "",
+        attIds: new Set(submittedAttIds),
+        atMs: Date.now(),
+      });
+    } else {
+      lastSubmittedSnapshotByScope.delete(scopeKey);
+    }
+    lastSyncedStateByScope.delete(scopeKey);
     undoGraceByScope.delete(scopeKey);
     cancelRemotePush(scopeKey);
     conflicts.delete(scopeKey);
@@ -741,6 +965,8 @@
       existing.removedAttachmentIds = [];
       existing.deleted = true;
       existing.deletedReason = "sent";
+      existing.sentTextHash = submittedTrimmed ? sha256TextPrefix(submittedTrimmed) : "";
+      existing.sentAttachmentIds = submittedAttIds;
       existing.dirty = false;
       existing.clearPending = false;
       existing.updatedAtMs = Date.now();
@@ -819,6 +1045,7 @@
     nextEntry.dirty = false;
     nextEntry.clearPending = false;
     store.drafts[scopeKey] = nextEntry;
+    recordSyncedServerState(scopeKey, nextEntry);
     conflicts.delete(scopeKey);
     persistLocalNow();
     notify({
@@ -861,18 +1088,24 @@
     const scopeKey = remote.scopeKey;
     const local = store.drafts[scopeKey];
 
-    // Rule 2: Authoritative Sent Tombstone — clears local draft unless inside post-Undo grace or user already typed new follow-up.
+    // Rule 2: Authoritative Sent Tombstone — clears clean/matching drafts, while protecting
+    // Undo restores and genuinely unsynced diverged active typing against stale sent tombstones.
     if (remote.deleted && remote.deletedReason === "sent") {
-      if (isInUndoGrace(scopeKey) || hasNewLocalEditsSinceSend(scopeKey)) {
-        if (local && remote.rev > (local.rev || 0)) {
-          local.rev = remote.rev;
-          local.deleted = false;
-          local.deletedReason = "";
-          local.dirty = true;
-          persistLocalNow();
+      if (shouldPreserveLocalDraftAgainstSentTombstone(scopeKey, remote)) {
+        const snap = getLiveDraftSnapshot(scopeKey);
+        const entry = ensureEntry(scopeKey);
+        if (snap.isActive && snap.liveText !== entry.text) {
+          entry.text = snap.liveText;
         }
-        if (hasNewLocalEditsSinceSend(scopeKey)) {
-          setTimeout(() => pushScope(scopeKey, { force: true }), 0);
+        entry.rev = Math.max(entry.rev || 0, remote.rev || 0);
+        entry.globalRev = Math.max(entry.globalRev || 0, remote.globalRev || 0);
+        entry.deleted = false;
+        entry.deletedReason = "";
+        entry.dirty = true;
+        entry.clearPending = false;
+        persistLocalNow();
+        if (!isInUndoGrace(scopeKey)) {
+          setTimeout(() => pushScope(scopeKey, { force: false, allowSentRebase: false }), 0);
         }
         return;
       }
@@ -884,6 +1117,7 @@
     // Self-echo guard: never pop a conflict banner against this exact device's own writes!
     const isFromSelf = Boolean(remote.updatedByDeviceId && remote.updatedByDeviceId === deviceId);
     if (isFromSelf && !remote.deleted) {
+      recordSyncedServerState(scopeKey, remote);
       if (local && remote.rev > 0 && remote.rev <= (local.rev || 0)) {
         return;
       }
@@ -955,6 +1189,7 @@
       } else {
         store.drafts[scopeKey] = cloneEntry(remote);
       }
+      recordSyncedServerState(scopeKey, store.drafts[scopeKey]);
       conflicts.delete(scopeKey);
       persistLocalNow();
       notify({ type: "remote_synced", scopeKey, draft: cloneEntry(store.drafts[scopeKey]) });
@@ -991,7 +1226,7 @@
     }
   }
 
-  async function pushScope(scopeKeyRaw, { force = false, clear = false, reason = "", keepalive = false } = {}) {
+  async function pushScope(scopeKeyRaw, { force = false, clear = false, reason = "", keepalive = false, allowSentRebase = true } = {}) {
     const scopeKey = normalizeScopeKey(scopeKeyRaw);
     if (!scopeKey) return null;
     const entry = store.drafts[scopeKey];
@@ -1072,18 +1307,6 @@
 
       // Case 2: superseded_by_sent -> Rule 2 authoritative tombstone
       if (data.status === "superseded_by_sent") {
-        if (isInUndoGrace(scopeKey) || hasNewLocalEditsSinceSend(scopeKey)) {
-          const tombRev = Number(data.draft?.rev || (entry.rev || 0) + 1);
-          entry.rev = Math.max(entry.rev || 0, tombRev);
-          entry.deleted = false;
-          entry.deletedReason = "";
-          entry.dirty = true;
-          persistLocalNow();
-          if (!force) {
-            setTimeout(() => pushScope(scopeKey, { force: true }), 0);
-          }
-          return data;
-        }
         const tomb = normalizeRemoteDraft(data.draft) || {
           scopeKey,
           rev: (entry.rev || 0) + 1,
@@ -1099,9 +1322,27 @@
           updatedByDeviceLabel: "Gateway",
           deleted: true,
           deletedReason: "sent",
+          sentTextHash: "",
+          sentAttachmentIds: [],
           dirty: false,
           clearPending: false,
         };
+        if (allowSentRebase && shouldPreserveLocalDraftAgainstSentTombstone(scopeKey, tomb)) {
+          const snap = getLiveDraftSnapshot(scopeKey);
+          if (snap.isActive && snap.liveText !== entry.text) {
+            entry.text = snap.liveText;
+          }
+          entry.rev = Math.max(entry.rev || 0, tomb.rev || 0);
+          entry.globalRev = Math.max(entry.globalRev || 0, tomb.globalRev || 0);
+          entry.deleted = false;
+          entry.deletedReason = "";
+          entry.dirty = true;
+          entry.clearPending = false;
+          persistLocalNow();
+          const retryForce = isInUndoGrace(scopeKey);
+          setTimeout(() => pushScope(scopeKey, { force: retryForce, allowSentRebase: false }), 0);
+          return data;
+        }
         applyRemoteDraftSilently(tomb, { fromSentTombstone: true });
         return data;
       }
@@ -1138,6 +1379,7 @@
       const saved = data.draft ? normalizeRemoteDraft(data.draft) : null;
       const curSeq = localMutSeq.get(scopeKey) || 0;
       if (saved) {
+        recordSyncedServerState(scopeKey, saved);
         if (curSeq === sentSeq) {
           store.drafts[scopeKey] = saved;
           conflicts.delete(scopeKey);
@@ -1152,6 +1394,7 @@
         }
       } else if (isClear && curSeq === sentSeq) {
         delete store.drafts[scopeKey];
+        lastSyncedStateByScope.delete(scopeKey);
         conflicts.delete(scopeKey);
         persistLocalNow();
         notify({ type: "pushed", scopeKey, cleared: true });
@@ -1301,6 +1544,8 @@
         updatedByDeviceLabel: draftEvent.updatedByDeviceLabel || "",
         deleted: true,
         deletedReason: draftEvent.deletedReason || "cleared",
+        sentTextHash: String(draftEvent.sentTextHash || "").toLowerCase().trim(),
+        sentAttachmentIds: normalizeSentAttachmentIds(draftEvent.sentAttachmentIds),
       }, { fromWS: true });
       return;
     }
@@ -1320,6 +1565,7 @@
     applied.dirty = false;
     applied.clearPending = false;
     store.drafts[scopeKey] = applied;
+    recordSyncedServerState(scopeKey, applied);
     conflicts.delete(scopeKey);
     bumpSeq(scopeKey);
     persistLocalNow();
@@ -1495,6 +1741,10 @@
       localPersistTimer = 0;
     }
     conflicts.clear();
+    undoGraceByScope.clear();
+    postSendGuardByScope.clear();
+    lastSyncedStateByScope.clear();
+    lastSubmittedSnapshotByScope.clear();
     supportsCloudDraftSend = false;
     supportsBtwMediaAttachmentIds = false;
     store = { globalRev: 0, drafts: {} };
@@ -1607,6 +1857,7 @@
     flushScope,
     flushAll,
     pullAll,
+    pullNow: () => pullAll({ full: false, force: true }),
     pullScope,
     pushScope,
     handleWSEvent,

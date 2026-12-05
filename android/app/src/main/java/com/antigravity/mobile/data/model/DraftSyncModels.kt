@@ -78,7 +78,9 @@ data class RoamingDraft(
     val updatedByDeviceId: String = "",
     val updatedByDeviceLabel: String = "",
     val deleted: Boolean = false,
-    val deletedReason: String = ""
+    val deletedReason: String = "",
+    val sentTextHash: String = "",
+    val sentAttachmentIds: List<String> = emptyList()
 )
 
 /**
@@ -95,7 +97,9 @@ data class DraftChangeEvent(
     val updatedByDeviceId: String = "",
     val updatedByDeviceLabel: String = "",
     val deleted: Boolean = false,
-    val deletedReason: String = ""
+    val deletedReason: String = "",
+    val sentTextHash: String = "",
+    val sentAttachmentIds: List<String> = emptyList()
 )
 
 /** Response of `GET /gateway/drafts` (full or incremental `?sinceRev=`). */

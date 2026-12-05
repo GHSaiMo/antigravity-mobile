@@ -109,8 +109,15 @@ class DraftSyncManager(
     private val removedAttachmentIds = HashMap<String, MutableList<String>>()
     private val knownActiveServerScopes = HashSet<String>()
     private val richTextByScope = HashMap<String, RoamingDraftRichText>()
+    private data class SubmittedDraftSnapshot(
+        val textHash: String,
+        val attachmentIds: Set<String>,
+        val submittedAtMs: Long
+    )
+
     private val undoRestoreGraceUntilByScope = ConcurrentHashMap<String, Long>()
     private val postSendGuardUntilByScope = ConcurrentHashMap<String, Long>()
+    private val lastSubmittedSnapshotByScope = ConcurrentHashMap<String, SubmittedDraftSnapshot>()
     private val serverSyncedTextHashByScope = ConcurrentHashMap<String, String>()
     private val serverSyncedAttIdsByScope = ConcurrentHashMap<String, Set<String>>()
     @Volatile var supportsCloudDraftSend: Boolean = false
@@ -440,6 +447,90 @@ class DraftSyncManager(
         shareProtectedScopes.remove(scopeKey)
     }
 
+    private fun localAttachmentIdsFor(localId: String): Set<String> = buildSet {
+        prefs.loadDraftImageMetas(localId)
+            .mapNotNull { it.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
+            .forEach { add(it) }
+        prefs.loadDraftFiles(localId)
+            .mapNotNull { it.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
+            .forEach { add(it) }
+    }
+
+    private fun localMatchesFingerprint(
+        localText: String,
+        localAttIds: Set<String>,
+        targetTextHash: String,
+        targetAttIds: Set<String>
+    ): Boolean {
+        val trimmed = localText.trim()
+        val allAttsInTarget = localAttIds.all { it in targetAttIds }
+        if (trimmed.isNotEmpty()) {
+            if (!allAttsInTarget) return false
+            val normTarget = targetTextHash.trim().lowercase()
+            if (normTarget.isEmpty()) return false
+            return DraftSyncHelpers.textHash(trimmed).equals(normTarget, ignoreCase = true) ||
+                DraftSyncHelpers.textHash(localText).equals(normTarget, ignoreCase = true)
+        }
+        if (localAttIds.isNotEmpty()) {
+            return targetAttIds.isNotEmpty() && allAttsInTarget
+        }
+        return false
+    }
+
+    private fun matchesSentTombstone(localText: String, localAttIds: Set<String>, tombstone: RoamingDraft): Boolean {
+        val tHash = tombstone.sentTextHash.trim().lowercase()
+        val tAtts = tombstone.sentAttachmentIds
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (tHash.isEmpty() && tAtts.isEmpty()) return false
+        return localMatchesFingerprint(localText, localAttIds, tHash, tAtts)
+    }
+
+    private fun matchesLastSubmittedSnapshot(scopeKey: String, localText: String, localAttIds: Set<String>): Boolean {
+        val sub = lastSubmittedSnapshotByScope[scopeKey] ?: return false
+        if (System.currentTimeMillis() - sub.submittedAtMs > 60_000L) {
+            lastSubmittedSnapshotByScope.remove(scopeKey, sub)
+            return false
+        }
+        return localMatchesFingerprint(localText, localAttIds, sub.textHash, sub.attachmentIds)
+    }
+
+    private fun divergesFromLastSyncedState(scopeKey: String, localText: String, localAttIds: Set<String>): Boolean {
+        val syncedHash = serverSyncedTextHashByScope[scopeKey] ?: return true
+        val syncedAtts = serverSyncedAttIdsByScope[scopeKey] ?: return true
+        val localHash = DraftSyncHelpers.textHash(localText.trim())
+        return !localHash.equals(syncedHash, ignoreCase = true) || localAttIds != syncedAtts
+    }
+
+    private fun shouldPreserveActivelyTypedDraftAgainstSent(
+        tombstone: RoamingDraft,
+        scopeKey: String,
+        localId: String
+    ): Boolean {
+        val localText = prefs.getDraftText(localId)
+        val localFiles = prefs.loadDraftFiles(localId)
+        val localImgMetas = prefs.loadDraftImageMetas(localId)
+        val hasLocalContent = localText.isNotBlank() || localFiles.isNotEmpty() || localImgMetas.isNotEmpty() || prefs.hasDraftImages(localId)
+        if (!hasLocalContent) return false
+        if (isInUndoRestoreGrace(scopeKey)) return true
+        val localAttIds = buildSet {
+            localImgMetas.mapNotNull { it.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
+                .forEach { add(it) }
+            localFiles.mapNotNull { it.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
+                .forEach { add(it) }
+        }
+        if (matchesLastSubmittedSnapshot(scopeKey, localText, localAttIds)) return false
+        val hasTombFingerprint = tombstone.sentTextHash.isNotBlank() || tombstone.sentAttachmentIds.isNotEmpty()
+        if (hasTombFingerprint && matchesSentTombstone(localText, localAttIds, tombstone)) return false
+        if (hasNewLocalEditsSinceSend(scopeKey, localId)) return true
+        if (shouldPreserveLocalDraftOverStaleTombstone(tombstone, scopeKey)) return true
+        // Never resurrect a clean synced draft sent on another device.
+        if (!dirtyScopes.contains(scopeKey)) return false
+        if (!(activeScopeKey == scopeKey && isComposerFocused)) return false
+        return if (hasTombFingerprint) true else divergesFromLastSyncedState(scopeKey, localText, localAttIds)
+    }
+
     private fun shouldPreserveLocalDraftOverStaleTombstone(remote: RoamingDraft, scopeKey: String): Boolean {
         if (!dirtyScopes.contains(scopeKey) && !shareProtectedScopes.contains(scopeKey)) {
             return false
@@ -601,7 +692,9 @@ class DraftSyncManager(
             prefs.loadDraftFiles(localId).isNotEmpty() ||
             prefs.loadDraftImageMetas(localId).isNotEmpty() ||
             prefs.hasDraftImages(localId)
-        return hasContent && (dirtyScopes.contains(scopeKey) || (activeScopeKey == scopeKey && isComposerFocused))
+        if (!hasContent) return false
+        if (matchesLastSubmittedSnapshot(scopeKey, localText, localAttachmentIdsFor(localId))) return false
+        return dirtyScopes.contains(scopeKey) || (activeScopeKey == scopeKey && isComposerFocused)
     }
 
     /** Marks a scope as freshly restored by Undo so stale `"sent"` tombstones cannot wipe the restored prompt. */
@@ -651,7 +744,9 @@ class DraftSyncManager(
     fun onLocalDraftSent(
         scopeKey: String?,
         newCascadeId: String? = null,
-        sendRemoteTombstone: Boolean = false
+        sendRemoteTombstone: Boolean = false,
+        submittedText: String? = null,
+        submittedAttachmentIds: Set<String>? = null
     ) {
         val keys = buildList {
             scopeKey?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
@@ -660,9 +755,25 @@ class DraftSyncManager(
             }
         }
         keys.forEach { sk ->
+            val lid = resolveOrBindLocalId(sk)
+            val snapText = (submittedText ?: lid?.let { prefs.getDraftText(it) }.orEmpty()).trim()
+            val snapAtts = (submittedAttachmentIds ?: lid?.let { localAttachmentIdsFor(it) }.orEmpty())
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            if (snapText.isNotEmpty() || snapAtts.isNotEmpty()) {
+                lastSubmittedSnapshotByScope[sk] = SubmittedDraftSnapshot(
+                    textHash = if (snapText.isNotEmpty()) DraftSyncHelpers.textHash(snapText) else "",
+                    attachmentIds = snapAtts,
+                    submittedAtMs = System.currentTimeMillis()
+                )
+            } else {
+                lastSubmittedSnapshotByScope.remove(sk)
+            }
+            serverSyncedTextHashByScope.remove(sk)
+            serverSyncedAttIdsByScope.remove(sk)
             undoRestoreGraceUntilByScope.remove(sk)
             postSendGuardUntilByScope[sk] = System.currentTimeMillis() + 30_000L
-            val lid = resolveOrBindLocalId(sk)
             if (lid != null && hasNewLocalEditsSinceSend(sk, lid)) {
                 return@forEach
             }
@@ -784,7 +895,9 @@ class DraftSyncManager(
                         updatedByDeviceId = event.updatedByDeviceId,
                         updatedByDeviceLabel = event.updatedByDeviceLabel,
                         deleted = true,
-                        deletedReason = event.deletedReason
+                        deletedReason = event.deletedReason,
+                        sentTextHash = event.sentTextHash,
+                        sentAttachmentIds = event.sentAttachmentIds
                     )
                     applyRemoteDraftLocked(tombstone)
                     return@withLock
@@ -999,6 +1112,9 @@ class DraftSyncManager(
         dirtyScopes.clear()
         localDirtyStartedAtMs.clear()
         shareProtectedScopes.clear()
+        undoRestoreGraceUntilByScope.clear()
+        postSendGuardUntilByScope.clear()
+        lastSubmittedSnapshotByScope.clear()
         serverSyncedTextHashByScope.clear()
         serverSyncedAttIdsByScope.clear()
         supportsCloudDraftSend = false
@@ -1195,16 +1311,6 @@ class DraftSyncManager(
             }
             when {
                 resp.isSupersededBySent -> {
-                    if (isInUndoRestoreGrace(scopeKey) || hasNewLocalEditsSinceSend(scopeKey, localId)) {
-                        val tombRev = resp.draft?.rev ?: (baseRev + 1)
-                        setScopeRev(scopeKey, maxOf(getScopeRev(scopeKey), tombRev))
-                        if (!force) {
-                            scope.launch {
-                                pushScopeInternal(localId, scopeKey, force = true)
-                            }
-                        }
-                        return@onSuccess
-                    }
                     val tomb = resp.draft ?: RoamingDraft(
                         scopeKey = scopeKey,
                         rev = baseRev + 1,
@@ -1212,17 +1318,15 @@ class DraftSyncManager(
                         deleted = true,
                         deletedReason = "sent"
                     )
-                    if (allowSentRebase &&
-                        !isEmpty &&
-                        shouldPreserveLocalDraftOverStaleTombstone(tomb, scopeKey) &&
-                        tomb.rev > baseRev
-                    ) {
-                        setScopeRev(scopeKey, tomb.rev)
+                    if (allowSentRebase && !isEmpty && shouldPreserveActivelyTypedDraftAgainstSent(tomb, scopeKey, localId)) {
+                        setScopeRev(scopeKey, maxOf(getScopeRev(scopeKey), tomb.rev))
                         shareProtectedScopes.remove(scopeKey)
-                        pushScopeLocked(localId, scopeKey, force = force, allowSentRebase = false)
+                        dirtyScopes.add(scopeKey)
+                        val retryForce = isInUndoRestoreGrace(scopeKey)
+                        pushScopeLocked(localId, scopeKey, force = retryForce, allowSentRebase = false)
                         return@onSuccess
                     }
-                    applyRemoteDraftLocked(tomb)
+                    applyRemoteDraftLocked(tomb, allowSentRebase = false)
                 }
                 resp.isConflict -> {
                     val serverDraft = resp.serverDraft ?: return@onSuccess
@@ -1315,11 +1419,12 @@ class DraftSyncManager(
         }
     }
 
-    private suspend fun applyRemoteDraftLocked(remote: RoamingDraft) {
+    private suspend fun applyRemoteDraftLocked(remote: RoamingDraft, allowSentRebase: Boolean = true) {
         val sk = remote.scopeKey
         val knownRev = getScopeRev(sk)
         if (remote.rev < knownRev) return
         if (remote.updatedByDeviceId == deviceId && !remote.deleted) {
+            recordSyncedServerDraftState(remote)
             if (remote.rev <= knownRev) return
             if (dirtyScopes.contains(sk) || (activeScopeKey == sk && isComposerFocused)) {
                 setScopeRev(sk, remote.rev)
@@ -1329,23 +1434,42 @@ class DraftSyncManager(
 
         val localId = resolveOrBindLocalId(sk) ?: return
 
-        // Rule 2: Deleted / Sent tombstone clears immediately (unless non-sent clear collides with active conflict/typing)
+        // Rule 2: Deleted / Sent tombstone clears clean/matching drafts, while protecting
+        // Undo restores and genuinely unsynced diverged active typing against stale sent tombstones.
         if (remote.deleted) {
             // Already observed/processed this tombstone revision: NEVER re-wipe newer local edits/deliveries!
             if (remote.rev > 0L && remote.rev <= knownRev) {
+                return
+            }
+            val isSent = remote.deletedReason == "sent"
+            if (isSent) {
+                if (allowSentRebase && shouldPreserveActivelyTypedDraftAgainstSent(remote, sk, localId)) {
+                    setScopeRev(sk, maxOf(getScopeRev(sk), remote.rev))
+                    dirtyScopes.add(sk)
+                    if (!isInUndoRestoreGrace(sk)) {
+                        pushScopeLocked(localId, sk, force = false, allowSentRebase = false)
+                    }
+                    return
+                }
+                clearLocalDraftForRemoteTombstoneLocked(
+                    scopeKey = sk,
+                    localId = localId,
+                    rev = remote.rev,
+                    reason = "sent"
+                )
                 return
             }
             if (isInUndoRestoreGrace(sk) || hasNewLocalEditsSinceSend(sk, localId)) {
                 setScopeRev(sk, maxOf(getScopeRev(sk), remote.rev))
                 if (hasNewLocalEditsSinceSend(sk, localId)) {
                     dirtyScopes.add(sk)
-                    flushScopeNow(localId, force = true)
+                    pushScopeLocked(localId, sk, force = false, allowSentRebase = false)
                 }
                 return
             }
             // Ignore own-device non-sent deleted echoes (e.g. a local clear PUT whose WS frame or pull races HTTP response).
             val isOwnEcho = remote.updatedByDeviceId.isNotBlank() && remote.updatedByDeviceId == deviceId
-            if (isOwnEcho && remote.deletedReason != "sent") {
+            if (isOwnEcho) {
                 if (remote.rev > knownRev) {
                     setScopeRev(sk, remote.rev)
                 }
@@ -1362,10 +1486,9 @@ class DraftSyncManager(
                 }
                 return
             }
-            val isSent = remote.deletedReason == "sent"
             val isOpenAndFocused = (activeScopeKey == sk) && isComposerFocused
             val hasUnresolvedConflict = _conflicts.value.containsKey(sk)
-            if (!isSent && ((isOpenAndFocused && dirtyScopes.contains(sk)) || hasUnresolvedConflict)) {
+            if ((isOpenAndFocused && dirtyScopes.contains(sk)) || hasUnresolvedConflict) {
                 if (hasLocalContent || hasUnresolvedConflict) {
                     debounceJobs.remove(sk)?.cancel()
                     val localRoamingAtts = buildLocalRoamingAttachments(localImgMetas, localFiles)
@@ -1410,6 +1533,7 @@ class DraftSyncManager(
         if (sameContent) {
             setScopeRev(sk, remote.rev)
             markScopeKnownActive(sk)
+            recordSyncedServerDraftState(remote)
             if (!dirtyScopes.contains(sk)) {
                 setScopeRichText(sk, remote.richText)
             }

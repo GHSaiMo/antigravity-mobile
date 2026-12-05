@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -2355,6 +2356,7 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 	}
 
 	var remoteDraftScopeKey string
+	var hubDraftSentPayload []byte
 	if useRemote && rawMap != nil && (isRPCMethod(r.URL.Path, "SendUserCascadeMessage") ||
 		r.URL.Path == "/gateway/btw/start" ||
 		r.URL.Path == "/gateway/btw/reply") {
@@ -2365,6 +2367,7 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 				bodyBytes = stripped
 			}
 		}
+		hubDraftSentPayload = bodyBytes
 	}
 
 	// Build response hooks for creation/fork/btw/subagent/swarm/delete so cascadeIndex & events
@@ -2379,7 +2382,11 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 				onStatus: func(statusCode int) {
 					if statusCode >= 200 && statusCode < 300 {
 						if cascadeID != "" || remoteDraftScopeKey != "" {
-							proxy.MarkDraftSent(cascadeID, remoteDraftScopeKey)
+							sentPayload := hubDraftSentPayload
+							if len(sentPayload) == 0 {
+								sentPayload = bodyBytes
+							}
+							proxy.MarkDraftSentFromPayload(cascadeID, sentPayload, remoteDraftScopeKey)
 						}
 						h.BumpEvents()
 					}
@@ -2460,11 +2467,18 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 	// first hydrate any Hub-stored cloud draft (since /gateway/drafts lives on Hub local), then
 	// lazily replicate any Hub-staged file or media attachments onto that remote node!
 	if rawMap != nil && isRPCMethod(r.URL.Path, "SendUserCascadeMessage") {
-		hydrated, stripped, draftErr := proxy.HydrateCloudDraftForSend(rawMap, cascadeID, remoteDraftScopeKey)
+		hydrated, stripped, releaseCloudDraft, draftErr := proxy.HydrateCloudDraftForSend(rawMap, cascadeID, remoteDraftScopeKey)
+		if releaseCloudDraft != nil {
+			defer releaseCloudDraft()
+		}
 		if draftErr != nil {
-			w.Header().Set(proxy.HeaderMgyError, proxy.ErrCodeDraftStale)
+			errCode := proxy.ErrCodeDraftStale
+			if errors.Is(draftErr, proxy.ErrCloudDraftInFlight) {
+				errCode = proxy.ErrCodeDraftInFlight
+			}
+			w.Header().Set(proxy.HeaderMgyError, errCode)
 			writeJSON(w, http.StatusConflict, map[string]string{
-				"code":  proxy.ErrCodeDraftStale,
+				"code":  errCode,
 				"error": draftErr.Error(),
 			})
 			return
@@ -2472,6 +2486,7 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 		if hydrated || stripped {
 			if updated, merr := json.Marshal(rawMap); merr == nil {
 				bodyBytes = updated
+				hubDraftSentPayload = updated
 			}
 		}
 	}

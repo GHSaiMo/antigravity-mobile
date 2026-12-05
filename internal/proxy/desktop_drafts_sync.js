@@ -1684,6 +1684,17 @@
       if (!res.ok || !data) return;
 
       if (data.status === "superseded_by_sent" && data.draft) {
+        if (opts.allowSentRebase !== false && shouldPreserveActivelyTypedDraftAgainstSent(scopeKey, st, data.draft)) {
+          const tombRev = Number(data.draft.rev || 0);
+          if (tombRev > st.rev) {
+            st.rev = tombRev;
+            persistedRevs[scopeKey] = { ...(persistedRevs[scopeKey] || {}), rev: st.rev };
+            savePersistedMeta();
+          }
+          st.dirty = true;
+          setTimeout(() => flushScopeNow(scopeKey, { force: false, allowSentRebase: false, keepalive: false }), 0);
+          return;
+        }
         // Rule 2: Authoritative sent tombstone! Immediately clear local draft & update rev.
         applyRemoteDraft(data.draft, { forceClearSent: true });
         return;
@@ -1743,6 +1754,59 @@
 
   // ---- Applying Incoming Remote Drafts (Focus Protection + Sent Tombstones) ----
 
+  function normalizeSentAttachmentIds(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of list) {
+      const id = String(raw || "").trim().toLowerCase();
+      if (!/^[0-9a-f]{16}$/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+    }
+    out.sort();
+    return out;
+  }
+
+  function matchesSentTombstone(tombstone, liveText, liveAtts) {
+    if (!tombstone || typeof tombstone !== "object") return false;
+    const tHash = String(tombstone.sentTextHash || "").trim().toLowerCase();
+    const tAtts = new Set(normalizeSentAttachmentIds(tombstone.sentAttachmentIds));
+    if (!tHash && tAtts.size === 0) return false;
+    const localAttIds = normalizeSentAttachmentIds((liveAtts || []).map((a) => a && a.attachmentId));
+    const allAttsInSent = localAttIds.every((id) => tAtts.has(id));
+    const trimmed = String(liveText || "").trim();
+    if (trimmed !== "") {
+      if (!allAttsInSent) return false;
+      return Boolean(tHash && (sha256TextPrefix(trimmed) === tHash || sha256TextPrefix(String(liveText || "")) === tHash));
+    }
+    if (localAttIds.length > 0 && tAtts.size > 0) {
+      return allAttsInSent;
+    }
+    return false;
+  }
+
+  function shouldPreserveActivelyTypedDraftAgainstSent(scopeKey, st, tombstone) {
+    if (!scopeKey || !st || !tombstone) return false;
+    const isActive = scopeKey === getActiveEffectiveScopeKey();
+    if (!isActive || !isComposerFocused() || !userEditedCurrentRoute) return false;
+    if (!hasUnsyncedLocalEdits(scopeKey)) return false;
+    const live = readLiveEditorSnapshot();
+    const liveText = live ? String(live.text || "") : String(st.text || "");
+    const trimmed = liveText.trim();
+    const liveAtts = normalizeAttachmentList(st.attachments);
+    if (!trimmed && liveAtts.length === 0) return false;
+    const hasTombFingerprint = Boolean(
+      String(tombstone.sentTextHash || "").trim() ||
+      (Array.isArray(tombstone.sentAttachmentIds) && tombstone.sentAttachmentIds.length > 0)
+    );
+    if (hasTombFingerprint) {
+      return !matchesSentTombstone(tombstone, liveText, liveAtts);
+    }
+    const liveHash = sha256TextPrefix(liveText);
+    return trimmed !== "" && liveHash !== st.lastSyncedTextHash;
+  }
+
   function hasUnsyncedLocalEdits(scopeKey) {
     const st = getScopeState(scopeKey);
     if (st.dirty || pushTimers.has(scopeKey)) return true;
@@ -1798,6 +1862,17 @@
     // Case 1: Deleted / Sent Tombstone
     if (draft.deleted) {
       const isSent = draft.deletedReason === "sent" || opts.forceClearSent;
+      if (isSent && !opts.force && !opts.forceClearSent && !opts.userInitiated && shouldPreserveActivelyTypedDraftAgainstSent(scopeKey, st, draft)) {
+        const tombRev = Number(draft.rev || 0);
+        if (tombRev > st.rev) {
+          st.rev = tombRev;
+          persistedRevs[scopeKey] = { ...(persistedRevs[scopeKey] || {}), rev: st.rev };
+          savePersistedMeta();
+        }
+        st.dirty = true;
+        setTimeout(() => flushScopeNow(scopeKey, { force: false, allowSentRebase: false, keepalive: false }), 0);
+        return;
+      }
       if (!isSent && !opts.force && !opts.userInitiated && (st.conflict || (isActive && isComposerFocused() && hasUnsyncedLocalEdits(scopeKey)))) {
         // Focus & conflict protection: remote cleared while user is typing or has an unresolved conflict -> keep non-blocking conflict banner!
         const live = isActive ? readLiveEditorSnapshot() : null;

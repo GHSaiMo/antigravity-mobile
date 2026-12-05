@@ -127,6 +127,8 @@ public nonisolated struct RoamingDraft: Codable, Equatable, Hashable, Sendable {
     public let updatedByDeviceLabel: String
     public let deleted: Bool
     public let deletedReason: String
+    public let sentTextHash: String
+    public let sentAttachmentIds: [String]
 
     public init(
         scopeKey: String,
@@ -144,7 +146,9 @@ public nonisolated struct RoamingDraft: Codable, Equatable, Hashable, Sendable {
         updatedByDeviceId: String = "",
         updatedByDeviceLabel: String = "",
         deleted: Bool = false,
-        deletedReason: String = ""
+        deletedReason: String = "",
+        sentTextHash: String = "",
+        sentAttachmentIds: [String] = []
     ) {
         self.scopeKey = scopeKey
         self.rev = rev
@@ -162,6 +166,8 @@ public nonisolated struct RoamingDraft: Codable, Equatable, Hashable, Sendable {
         self.updatedByDeviceLabel = updatedByDeviceLabel
         self.deleted = deleted
         self.deletedReason = deletedReason
+        self.sentTextHash = sentTextHash
+        self.sentAttachmentIds = sentAttachmentIds
     }
 
     enum CodingKeys: String, CodingKey {
@@ -181,6 +187,8 @@ public nonisolated struct RoamingDraft: Codable, Equatable, Hashable, Sendable {
         case updatedByDeviceLabel
         case deleted
         case deletedReason
+        case sentTextHash
+        case sentAttachmentIds
     }
 
     public init(from decoder: Decoder) throws {
@@ -201,6 +209,8 @@ public nonisolated struct RoamingDraft: Codable, Equatable, Hashable, Sendable {
         self.updatedByDeviceLabel = try c.decodeIfPresent(String.self, forKey: .updatedByDeviceLabel) ?? ""
         self.deleted = try c.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
         self.deletedReason = try c.decodeIfPresent(String.self, forKey: .deletedReason) ?? ""
+        self.sentTextHash = try c.decodeIfPresent(String.self, forKey: .sentTextHash) ?? ""
+        self.sentAttachmentIds = try c.decodeIfPresent([String].self, forKey: .sentAttachmentIds) ?? []
     }
 }
 
@@ -214,6 +224,8 @@ public nonisolated struct DraftChangeEvent: Codable, Equatable, Hashable, Sendab
     public let updatedByDeviceLabel: String
     public let deleted: Bool
     public let deletedReason: String
+    public let sentTextHash: String
+    public let sentAttachmentIds: [String]
 
     public init(
         scopeKey: String,
@@ -223,7 +235,9 @@ public nonisolated struct DraftChangeEvent: Codable, Equatable, Hashable, Sendab
         updatedByDeviceId: String = "",
         updatedByDeviceLabel: String = "",
         deleted: Bool = false,
-        deletedReason: String = ""
+        deletedReason: String = "",
+        sentTextHash: String = "",
+        sentAttachmentIds: [String] = []
     ) {
         self.scopeKey = scopeKey
         self.rev = rev
@@ -233,6 +247,8 @@ public nonisolated struct DraftChangeEvent: Codable, Equatable, Hashable, Sendab
         self.updatedByDeviceLabel = updatedByDeviceLabel
         self.deleted = deleted
         self.deletedReason = deletedReason
+        self.sentTextHash = sentTextHash
+        self.sentAttachmentIds = sentAttachmentIds
     }
 
     enum CodingKeys: String, CodingKey {
@@ -244,6 +260,8 @@ public nonisolated struct DraftChangeEvent: Codable, Equatable, Hashable, Sendab
         case updatedByDeviceLabel
         case deleted
         case deletedReason
+        case sentTextHash
+        case sentAttachmentIds
     }
 
     public init(from decoder: Decoder) throws {
@@ -256,6 +274,8 @@ public nonisolated struct DraftChangeEvent: Codable, Equatable, Hashable, Sendab
         self.updatedByDeviceLabel = try c.decodeIfPresent(String.self, forKey: .updatedByDeviceLabel) ?? ""
         self.deleted = try c.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
         self.deletedReason = try c.decodeIfPresent(String.self, forKey: .deletedReason) ?? ""
+        self.sentTextHash = try c.decodeIfPresent(String.self, forKey: .sentTextHash) ?? ""
+        self.sentAttachmentIds = try c.decodeIfPresent([String].self, forKey: .sentAttachmentIds) ?? []
     }
 }
 

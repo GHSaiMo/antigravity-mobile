@@ -1919,3 +1919,155 @@ func TestHub_EventsHelloWatermarksAndDeviceRevocationDisconnect(t *testing.T) {
 		t.Fatalf("expected dev-b to remain connected and receive changed frame, err=%v frame=%+v", err, frameB)
 	}
 }
+
+func TestHub_RemoteDraftCompactSuppressionSentFingerprintAndInFlightLock(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+	t.Setenv("MGY_INBOX_DIR", filepath.Join(tmp, "Inbox"))
+
+	const remoteCID = "cid-hub-draft-1"
+	const scope = "conv:" + remoteCID
+	upstreamStarted := make(chan struct{})
+	releaseUpstream := make(chan struct{})
+	var cloudCalls atomic.Int32
+
+	remoteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/gateway/status":
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "connected", "os": "linux"})
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"trajectorySummaries": map[string]any{
+					remoteCID: map[string]any{"summary": "Remote Draft Test"},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+			raw, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(raw), "hub remote cloud message") {
+				if cloudCalls.Add(1) == 1 {
+					close(upstreamStarted)
+					<-releaseUpstream
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer remoteSrv.Close()
+
+	localProxy := proxy.NewProxy(&stubInspector{healthy: true, port: 44444})
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/gateway/drafts", localProxy.HandleDrafts)
+
+	h, err := NewHub(Options{
+		HubID:            "hub-draft-locks",
+		HubName:          "TestHubDraftLocks",
+		Headless:         true,
+		DataDir:          tmp,
+		StaticNodes:      []string{"m1=" + remoteSrv.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	h.indexCascade(remoteCID, "m1")
+
+	handler := h.WrapHandler(localMux)
+
+	// 1. Remote /compact on a clean conv:* must NOT create a phantom sent tombstone on Hub.
+	compactReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		strings.NewReader(`{"cascadeId":"`+remoteCID+`","items":[{"text":"/compact"}]}`),
+	)
+	compactReq.Header.Set("Content-Type", "application/json")
+	compactRec := httptest.NewRecorder()
+	handler.ServeHTTP(compactRec, compactReq)
+	if compactRec.Code != http.StatusOK {
+		t.Fatalf("remote /compact failed: %d %s", compactRec.Code, compactRec.Body.String())
+	}
+
+	getAfterCompact := httptest.NewRecorder()
+	handler.ServeHTTP(getAfterCompact, httptest.NewRequest(http.MethodGet, "/gateway/drafts?scopeKey="+scope, nil))
+	if getAfterCompact.Code != http.StatusOK {
+		t.Fatalf("GET drafts failed: %d %s", getAfterCompact.Code, getAfterCompact.Body.String())
+	}
+	var compactDraftResp struct {
+		Draft *proxy.RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(getAfterCompact.Body.Bytes(), &compactDraftResp); err != nil {
+		t.Fatalf("decode compactDraftResp: %v", err)
+	}
+	if compactDraftResp.Draft != nil {
+		t.Fatalf("expected no phantom tombstone after remote /compact, got %+v", compactDraftResp.Draft)
+	}
+
+	// 2. Save a cloud draft on Hub.
+	putReq := httptest.NewRequest(
+		http.MethodPut,
+		"/gateway/drafts",
+		strings.NewReader(`{"scopeKey":"`+scope+`","baseRev":0,"deviceId":"ios-1","text":"hub remote cloud message"}`),
+	)
+	putReq.Header.Set("Content-Type", "application/json")
+	putRec := httptest.NewRecorder()
+	handler.ServeHTTP(putRec, putReq)
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT draft failed: %d %s", putRec.Code, putRec.Body.String())
+	}
+
+	// 3. Start slow cloud-draft send through Hub; concurrent duplicate send must receive 409 draft_in_flight.
+	sendBody := `{"cascadeId":"` + remoteCID + `","draftScopeKey":"` + scope + `","useCloudDraft":true,"draftRev":1}`
+	firstDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", strings.NewReader(sendBody))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		firstDone <- rec
+	}()
+
+	select {
+	case <-upstreamStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for Hub remote send to reach mock node")
+	}
+
+	dupReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", strings.NewReader(sendBody))
+	dupReq.Header.Set("Content-Type", "application/json")
+	dupRec := httptest.NewRecorder()
+	handler.ServeHTTP(dupRec, dupReq)
+	if dupRec.Code != http.StatusConflict || dupRec.Header().Get(proxy.HeaderMgyError) != proxy.ErrCodeDraftInFlight {
+		t.Fatalf("expected 409 draft_in_flight from Hub, got %d hdr=%q body=%s", dupRec.Code, dupRec.Header().Get(proxy.HeaderMgyError), dupRec.Body.String())
+	}
+
+	close(releaseUpstream)
+	firstRec := <-firstDone
+	if firstRec.Code != http.StatusOK {
+		t.Fatalf("expected first Hub cloud draft send 200 OK, got %d %s", firstRec.Code, firstRec.Body.String())
+	}
+	if cloudCalls.Load() != 1 {
+		t.Fatalf("expected exactly 1 remote send call, got %d", cloudCalls.Load())
+	}
+
+	// 4. Verify Hub tombstoned the draft with a non-empty SentTextHash.
+	getAfterSend := httptest.NewRecorder()
+	handler.ServeHTTP(getAfterSend, httptest.NewRequest(http.MethodGet, "/gateway/drafts?scopeKey="+scope, nil))
+	var afterSendResp struct {
+		Draft *proxy.RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(getAfterSend.Body.Bytes(), &afterSendResp); err != nil {
+		t.Fatalf("decode afterSendResp: %v", err)
+	}
+	if afterSendResp.Draft == nil || !afterSendResp.Draft.Deleted || afterSendResp.Draft.DeletedReason != "sent" {
+		t.Fatalf("expected sent tombstone on Hub, got %+v", afterSendResp.Draft)
+	}
+	if len(afterSendResp.Draft.SentTextHash) != 32 {
+		t.Fatalf("expected 32-hex SentTextHash on Hub tombstone, got %q", afterSendResp.Draft.SentTextHash)
+	}
+}
