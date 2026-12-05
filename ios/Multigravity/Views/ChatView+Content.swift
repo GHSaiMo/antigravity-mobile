@@ -383,7 +383,7 @@ extension ChatView {
         .overlay(alignment: .top) {
             ChatStickyCollapseBarView(
                 tracker: stickyCollapseTracker,
-                topOffset: 0,
+                topOffset: showsCollapsedFloatingActivityPill ? 38 : 0,
                 isSuppressed: isOverviewHubExpanded || isInputExpanded
             ) { entry in
                 stickyCollapseTracker.remove(id: entry.id)
@@ -944,10 +944,11 @@ extension ChatView {
             return ([], viewModel.messages)
         }()
 
+        let shouldReserveFloatingHubTopClearance = showsCollapsedFloatingActivityPill
         messagesStack {
             Color.clear
                 .frame(maxWidth: .infinity)
-                .frame(height: 1)
+                .frame(height: shouldReserveFloatingHubTopClearance ? 40 : 1)
                 .id("TOP_ANCHOR")
 
             if let origin = branchOrigin {

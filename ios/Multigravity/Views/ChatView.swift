@@ -286,6 +286,13 @@ public struct ChatView: View {
         )
     }
 
+    var showsCollapsedFloatingActivityPill: Bool {
+        AppSettings.shared.useFloatingOverviewHub
+            && !isInputExpanded
+            && !(showVoiceTroubleshootBubble && !voiceCall.isInCall)
+            && (!viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning))
+    }
+
     @ViewBuilder
     private var rootChatLayout: some View {
         ZStack(alignment: .top) {
@@ -309,20 +316,6 @@ public struct ChatView: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 6)
                             .zIndex(2)
-                        }
-                        // Reserve a clean 40pt top lane whenever the collapsed Floating Overview Hub pill
-                        // (e.g. "终端运行 1 ⌄") is displayed, preventing it from covering top message cards
-                        // and letting ChatStickyCollapseBarView dock cleanly right beneath it.
-                        if AppSettings.shared.useFloatingOverviewHub
-                            && !isInputExpanded
-                            && !(showVoiceTroubleshootBubble && !voiceCall.isInCall)
-                            && (!viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning)) {
-                            Color(uiColor: .systemBackground)
-                                .frame(height: 40)
-                                .overlay(alignment: .bottom) {
-                                    Divider().opacity(0.35)
-                                }
-                                .zIndex(1)
                         }
                         contentArea
                             .environment(\.stepPlanCascadeId, viewModel.cascadeId)
