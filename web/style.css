@@ -876,15 +876,146 @@ html, body {
 }
 
 .message-row.user {
-  justify-content: flex-end;
-  padding-left: 40px;
+  flex-direction: column;
+  align-items: stretch;
+  padding-left: 0;
 }
 
 .message-row.agent {
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   justify-content: flex-start;
+  padding-right: 0;
+}
+
+/* ---------- 方案 A：智能时间分隔条 + 左滑时间轨 + 桌面悬停显时 ---------- */
+#messages-stream {
+  --mgy-time-drag: 0px;
+  --mgy-time-drag-progress: 0;
+}
+
+.msg-time-divider {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  padding: 8px 0 6px;
+  user-select: none;
+  pointer-events: none;
+}
+
+.msg-time-divider > span {
+  display: inline-block;
+  padding: 2.5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  color: var(--ios-secondary-label);
+  background: color-mix(in srgb, var(--ios-fill) 65%, transparent);
+}
+
+.msg-swipe-stage {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.msg-swipe-content {
+  width: 100%;
+  min-width: 0;
+  transform: translate3d(calc(var(--mgy-time-drag, 0px) * -1), 0, 0);
+}
+
+#messages-stream.mgy-time-dragging .msg-swipe-content {
+  will-change: transform;
+}
+
+#messages-stream.mgy-time-snapping .msg-swipe-content,
+#messages-stream.mgy-time-snapping .msg-time-rail {
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.message-row.user .msg-swipe-content {
+  display: flex;
+  justify-content: flex-end;
+  padding-left: 40px;
+}
+
+.message-row.agent .msg-swipe-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   padding-right: 20px;
+}
+
+.msg-time-rail {
+  position: absolute;
+  right: 0;
+  bottom: 6px;
+  width: 74px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  padding-right: 2px;
+  font-size: 10.5px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  color: var(--ios-secondary-label);
+  opacity: var(--mgy-time-drag-progress, 0);
+  transform: translate3d(calc(76px - var(--mgy-time-drag, 0px)), 0, 0);
+  pointer-events: none;
+  user-select: none;
+  z-index: 2;
+}
+
+.msg-time-rail-clock {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.msg-time-rail-dur {
+  font-size: 10px;
+  color: var(--ios-tertiary-label);
+  white-space: nowrap;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #messages-stream:not(.mgy-time-dragging) .msg-time-rail {
+    top: -10px;
+    bottom: auto;
+    right: 4px;
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 0.5px solid var(--ios-separator-subtle);
+    background: color-mix(in srgb, var(--ios-secondary-bg) 88%, transparent);
+    backdrop-filter: blur(12px) saturate(160%);
+    -webkit-backdrop-filter: blur(12px) saturate(160%);
+    transform: translate3d(0, 2px, 0);
+    opacity: 0;
+    transition: opacity 0.14s ease, transform 0.14s ease;
+    cursor: pointer;
+    z-index: 4;
+  }
+
+  #messages-stream:not(.mgy-time-dragging) .msg-time-rail-dur::before {
+    content: "·";
+    margin-right: 5px;
+    opacity: 0.7;
+  }
+
+  #messages-stream:not(.mgy-time-dragging) .message-row:hover .msg-time-rail {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    pointer-events: auto;
+  }
 }
 
 @keyframes fadeIn {
@@ -5739,9 +5870,15 @@ html[data-unavail~="models"] [data-feature="models"] {
 }
 
 .message-row.actions-open .msg-actions {
-  max-height: 96px;
+  max-height: 144px;
   margin-top: 6px;
   opacity: 1;
+}
+
+.msg-action-btn.msg-action-time {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ios-secondary-label);
 }
 
 .msg-action-btn {

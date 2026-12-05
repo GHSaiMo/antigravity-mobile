@@ -132,8 +132,12 @@ type CascadeMessageItem struct {
 	StepPlan *StepPlanItem `json:"stepPlan,omitempty"`
 	// AnsweredQuestion is set for Type "ask_question": completed Q&A card matching Desktop Antigravity.
 	AnsweredQuestion *AnsweredQuestionItem `json:"answeredQuestion,omitempty"`
-	// Timestamp is the RFC3339 timestamp when this step or turn was created.
+	// Timestamp is the RFC3339 timestamp when this message was sent (user) or completed/created (agent).
 	Timestamp string `json:"timestamp,omitempty"`
+	// CompletedAt is the RFC3339 timestamp when an agent response step completed (if available).
+	CompletedAt string `json:"completedAt,omitempty"`
+	// DurationMs is the elapsed response duration in milliseconds for an agent reply (turn start / prior reply -> completion).
+	DurationMs int64 `json:"durationMs,omitempty"`
 	// ClientMessageID is the client-supplied UUID (Antigravity 2.30+ native field or mgy-client tag) for user messages.
 	ClientMessageID string `json:"clientMessageId,omitempty"`
 	// ErrorKind indicates structured error type: "context_overflow", "rate_limited", etc.
@@ -387,6 +391,15 @@ type TurnOutlineItem struct {
 	Timestamp       string `json:"timestamp,omitempty"`
 	IsVoiceTurn     bool   `json:"isVoiceTurn,omitempty"`
 	IsScheduledTask bool   `json:"isScheduledTask,omitempty"`
+}
+
+// MessageTimestampMeta is a slim per-message timestamp record carried in fields=meta responses
+// so Desktop Web can render smart time dividers and hover timestamps without downloading full bodies.
+type MessageTimestampMeta struct {
+	StepIndex  int    `json:"stepIndex"`
+	Role       string `json:"role"` // "user" | "assistant"
+	Timestamp  string `json:"timestamp,omitempty"`
+	DurationMs int64  `json:"durationMs,omitempty"`
 }
 
 type TrajectoryParentReference struct {

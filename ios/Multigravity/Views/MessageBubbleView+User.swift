@@ -87,6 +87,20 @@ extension MessageBubbleView {
         }
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contextMenu {
+            if let tsHeader = MessageTimestampFormatter.fullMenuHeader(
+                for: message.timestamp,
+                isAgent: false,
+                durationMs: nil,
+                previousTimestamp: previousTimestamp
+            ) {
+                Section(tsHeader) {
+                    Button {
+                        copyWholeText(tsHeader)
+                    } label: {
+                        Label("复制时间", systemImage: "clock")
+                    }
+                }
+            }
             Section {
                 if isScheduledTaskMessage {
                     Button {

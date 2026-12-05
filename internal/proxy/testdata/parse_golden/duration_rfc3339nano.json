@@ -26,7 +26,8 @@
         "text": "b",
         "content": "b",
         "stepIndex": 1,
-        "timestamp": "2026-01-01T11:05:07.500000000Z"
+        "timestamp": "2026-01-01T11:05:07.500000000Z",
+        "durationMs": 3907500
       }
     ],
     "queuedMessages": [],

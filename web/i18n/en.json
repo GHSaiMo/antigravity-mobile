@@ -2931,7 +2931,10 @@
     "底部悬浮输入框": "Floating Bottom Composer",
     "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "24pt rounded floating composer card with quick Ignore actions for pending prompts and errors.",
     "队列合并发送": "Managed Merge Queue",
-    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Combine multiple queued messages into one prompt or switch sequential mode; off keeps the classic native queue."
+    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Combine multiple queued messages into one prompt or switch sequential mode; off keeps the classic native queue.",
+    "用时 %s": "Took %s",
+    "复制时间": "Copy time",
+    "已复制时间": "Time copied"
   },
   "rules": [
     [

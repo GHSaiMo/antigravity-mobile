@@ -2931,7 +2931,10 @@
     "底部悬浮输入框": "Barra de entrada flutuante",
     "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "Cartão de entrada flutuante arredondado de 24pt com ação rápida Ignorar para pendências e erros.",
     "队列合并发送": "Fila de envio mesclado",
-    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Permite mesclar várias mensagens na fila ou alternar para envio sequencial; desativado mantém a fila clássica."
+    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Permite mesclar várias mensagens na fila ou alternar para envio sequencial; desativado mantém a fila clássica.",
+    "用时 %s": "Levou %s",
+    "复制时间": "Copiar horário",
+    "已复制时间": "Horário copiado"
   },
   "rules": [
     [

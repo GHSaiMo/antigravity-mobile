@@ -481,6 +481,14 @@ public struct ConversationNavigatorSheet: View {
                     
                     Spacer(minLength: 4)
                     
+                    if let timeLabel = MessageTimestampFormatter.outlineLabel(for: turn.timestamp) {
+                        Text(timeLabel)
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundColor(.secondary.opacity(0.85))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    
                     if turn.isActive {
                         HStack(spacing: 4) {
                             ProgressView()

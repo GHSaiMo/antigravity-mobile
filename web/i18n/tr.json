@@ -2931,7 +2931,10 @@
     "底部悬浮输入框": "Yüzen Alt Giriş Çubuğu",
     "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "24pt yuvarlatılmış yüzen giriş kartı ve bekleyen/hatalı durumlar için hızlı Yoksay eylemi.",
     "队列合并发送": "Birleştirilmiş Kuyruk Gönderimi",
-    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Birden fazla sıradaki mesajı birleştirerek gönderin veya sıralı moda geçin; kapalıyken klasik kuyruk korunur."
+    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Birden fazla sıradaki mesajı birleştirerek gönderin veya sıralı moda geçin; kapalıyken klasik kuyruk korunur.",
+    "用时 %s": "%s sürdü",
+    "复制时间": "Zamanı kopyala",
+    "已复制时间": "Zaman kopyalandı"
   },
   "rules": [
     [

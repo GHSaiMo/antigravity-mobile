@@ -2931,7 +2931,10 @@
     "底部悬浮输入框": "Khung nhập nổi phía dưới",
     "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "Thẻ nhập liệu nổi bo tròn 24pt kèm thao tác Bỏ qua nhanh cho thông báo chờ và lỗi.",
     "队列合并发送": "Gộp hàng đợi gửi",
-    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Gộp nhiều tin nhắn đang chờ thành một hoặc chuyển chế độ tuần tự; tắt để giữ hàng đợi cổ điển."
+    "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列": "Gộp nhiều tin nhắn đang chờ thành một hoặc chuyển chế độ tuần tự; tắt để giữ hàng đợi cổ điển.",
+    "用时 %s": "Mất %s",
+    "复制时间": "Sao chép thời gian",
+    "已复制时间": "Đã sao chép thời gian"
   },
   "rules": [
     [

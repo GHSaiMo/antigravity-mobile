@@ -104,6 +104,8 @@ data class GatewayMessageItem(
     val imageUrls: List<String>? = null,
     val artifacts: List<ArtifactItem>? = null,
     val timestamp: String? = null,
+    val completedAt: String? = null,
+    val durationMs: Long? = null,
     /** 生成这条回复的模型 id 与展示名（仅 Agent 消息；未知时为空）。 */
     val model: String? = null,
     val modelName: String? = null,
@@ -352,7 +354,7 @@ data class TurnOutlineItem(
 
 @Serializable
 data class StreamUpdatePayload(
-    val type: String = "update", // "init", "update", "noop", "error"
+    val type: String = "update", // "init", "update", "noop", "retry", "progress", "error"
     val rev: Long = 0L,
     val cascadeId: String = "",
     val title: String? = null,

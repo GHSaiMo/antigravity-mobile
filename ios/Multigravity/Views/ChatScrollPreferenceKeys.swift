@@ -51,12 +51,28 @@ nonisolated struct RowVerticalSpan: Equatable, Sendable {
     let maxY: CGFloat
 }
 
+/// Isolated 120Hz horizontal swipe state for revealing per-message timestamps on the trailing edge.
+/// Kept as a separate `@Observable` object behind `@ObservationIgnored` on `ChatScrollHUDState` so
+/// leftward drag updates ONLY the lightweight swipe row wrappers without invalidating `ChatView` or `LazyVStack`.
+@Observable
+@MainActor
+final class MessageTimestampRevealState {
+    var dragOffset: CGFloat = 0
+    var isDragging: Bool = false
+
+    func reset() {
+        dragOffset = 0
+        isDragging = false
+    }
+}
+
 @Observable
 @MainActor
 final class ChatScrollHUDState {
     var stepperOpacity: Double = 0.0
     var currentVisibleTurnIndex: Int = 1
     var isNearBottom: Bool = true
+    @ObservationIgnored let timestampReveal = MessageTimestampRevealState()
     @ObservationIgnored var messagesContentHeight: CGFloat = 0
     /// 单一权威滚动模式（仅 followingBottom / userBrowsing 二态）。
     @ObservationIgnored var mode: ChatScrollMode = .followingBottom
@@ -123,6 +139,7 @@ final class ChatScrollHUDState {
         rowFramesInContent.removeAll()
         lastKnownVisibleMessageId = nil
         lastTurnCheckOffsetY = -.greatestFiniteMagnitude
+        timestampReveal.reset()
         lastQuantizedOffsetY = -1
         lastQuantizedDistanceFromBottom = 0
         lastKnownContentHeight = 0
@@ -315,6 +332,7 @@ final class ChatScrollHUDState {
         lastKnownContentHeight = 0
         lastKnownVisibleMessageId = nil
         lastTurnCheckOffsetY = -.greatestFiniteMagnitude
+        timestampReveal.reset()
         cancelEntryPhaseTask()
         cancelScrollHealAndJumpTasks()
     }
@@ -424,7 +442,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var scrollHUD: ChatScrollHUDState
         var canPin: Bool
         var preserveScrollOnReturn: Bool
@@ -438,6 +456,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         var onNeedLazyBottomSync: () -> Void
         weak var scrollView: UIScrollView?
         weak var anchorView: UIView?
+        private var timestampRevealPan: UIPanGestureRecognizer?
         private var contentSizeObservation: NSKeyValueObservation?
         private var boundsObservation: NSKeyValueObservation?
         private var pendingBoundsPinWorkItem: DispatchWorkItem?
@@ -494,6 +513,12 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             scrollHUD.bottomPinner = self
             onAttachScrollView()
             sv.panGestureRecognizer.addTarget(self, action: #selector(handlePanGesture(_:)))
+            let revealPan = UIPanGestureRecognizer(target: self, action: #selector(handleTimestampSwipePan(_:)))
+            revealPan.delegate = self
+            revealPan.cancelsTouchesInView = false
+            revealPan.maximumNumberOfTouches = 1
+            sv.addGestureRecognizer(revealPan)
+            timestampRevealPan = revealPan
             contentSizeObservation = sv.observe(\.contentSize, options: [.old, .new]) { [weak self] scrollView, change in
                 guard Thread.isMainThread, let oldSize = change.oldValue, let newSize = change.newValue else { return }
                 MainActor.assumeIsolated {
@@ -628,10 +653,15 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             boundsObservation = nil
             if let sv = scrollView {
                 sv.panGestureRecognizer.removeTarget(self, action: #selector(handlePanGesture(_:)))
+                if let revealPan = timestampRevealPan {
+                    sv.removeGestureRecognizer(revealPan)
+                }
                 if scrollHUD.underlyingScrollView === sv {
                     scrollHUD.underlyingScrollView = nil
                 }
             }
+            timestampRevealPan = nil
+            scrollHUD.timestampReveal.reset()
             if scrollHUD.bottomPinner === self {
                 scrollHUD.bottomPinner = nil
             }
@@ -1187,6 +1217,67 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             sv.contentOffset = CGPoint(x: sv.contentOffset.x, y: y)
             CATransaction.commit()
             isApplyingOffset = false
+        }
+
+        // MARK: - iMessage-style Left-Swipe Timestamp Reveal Gesture
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === timestampRevealPan,
+                  let pan = gestureRecognizer as? UIPanGestureRecognizer,
+                  let sv = scrollView else {
+                return true
+            }
+            // Protect iOS interactive edge pop-back gesture on the leading 44pt edge.
+            let locInSelf = pan.location(in: sv)
+            let locInWindow = sv.convert(locInSelf, to: sv.window)
+            if locInWindow.x < 44 {
+                return false
+            }
+            // Only claim clearly horizontal leftward drags so vertical 120Hz scrolling is never delayed.
+            let velocity = pan.velocity(in: sv)
+            guard velocity.x < -18, abs(velocity.x) > abs(velocity.y) * 1.4 else {
+                return false
+            }
+            // Never steal drags that originate inside a horizontally scrollable subview (code blocks, tables, image rows).
+            var hit = sv.hitTest(locInSelf, with: nil)
+            while let cur = hit, cur !== sv {
+                if let innerSV = cur as? UIScrollView,
+                   innerSV.isScrollEnabled,
+                   innerSV.contentSize.width > innerSV.bounds.width + 2 {
+                    return false
+                }
+                hit = cur.superview
+            }
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            if gestureRecognizer === timestampRevealPan || otherGestureRecognizer === timestampRevealPan {
+                return false
+            }
+            return false
+        }
+
+        @objc private func handleTimestampSwipePan(_ pan: UIPanGestureRecognizer) {
+            guard let sv = scrollView else { return }
+            let maxReveal: CGFloat = 82
+            switch pan.state {
+            case .began, .changed:
+                let dx = max(0, -pan.translation(in: sv).x)
+                let clamped = dx <= maxReveal ? dx : maxReveal + (dx - maxReveal) * 0.22
+                scrollHUD.timestampReveal.isDragging = true
+                scrollHUD.timestampReveal.dragOffset = clamped
+            case .ended, .cancelled, .failed:
+                scrollHUD.timestampReveal.isDragging = false
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    scrollHUD.timestampReveal.dragOffset = 0
+                }
+            default:
+                break
+            }
         }
     }
 }
