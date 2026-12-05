@@ -53,17 +53,21 @@ extension ChatViewModel {
                 return true
             }
         }
-        let normText = normalizeForComparison(text)
-        let hasAttachments = (media != nil && !media!.isEmpty) || (imageUrls != nil && !imageUrls!.isEmpty)
+        let parsedQm = AttachmentRules.parseBlock(text)
+        let bodyOnly = parsedQm.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normText = normalizeForComparison(bodyOnly.isEmpty ? text : bodyOnly)
+        let hasAttachments = (media != nil && !media!.isEmpty) || (imageUrls != nil && !imageUrls!.isEmpty) || !parsedQm.files.isEmpty
         
         for uMsg in userMessages.reversed() {
             if let afterId = enqueuedAfterMessageId, uMsg.id == afterId {
                 break
             }
             
+            let trimmedUContent = uMsg.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isMergedUserTurn = trimmedUContent.hasPrefix("[1] ") && trimmedUContent.contains("\n\n[2] ")
             let uClientId = uMsg.clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !cleanClientId.isEmpty && !uClientId.isEmpty && cleanClientId != uClientId {
-                // Provably distinct messages: do not hide a still-queued item just because a
+            if !cleanClientId.isEmpty && !uClientId.isEmpty && cleanClientId != uClientId && !isMergedUserTurn {
+                // Provably distinct non-merged messages: do not hide a still-queued item just because a
                 // different immediate/previous turn had identical text.
                 continue
             }
@@ -73,6 +77,9 @@ extension ChatViewModel {
             
             if !normText.isEmpty {
                 if normText == normMsg {
+                    return true
+                }
+                if isMergedUserTurn && normText.count >= 4 && normMsg.contains(normText) {
                     return true
                 }
                 if normText.count >= 6 && normMsg.count >= 6 && (normText.contains(normMsg) || normMsg.contains(normText)) {
@@ -565,8 +572,9 @@ extension ChatViewModel {
         currentTurnHadRemoteApproval = false
         AppReviewManager.shared.cancelScheduledPrompt()
         
-        // If agent is currently running and session already exists, queue follow-up message!
-        if (self.isRunning || self.isAwaitingResponse) && !self.cascadeId.isEmpty {
+        // Queue whenever the agent/background tasks are running OR earlier items are already waiting in queue,
+        // preventing a newer message from ever jumping ahead of older queued items!
+        if self.shouldQueueNewMessage && !self.cascadeId.isEmpty {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             let targetCascadeId = self.cascadeId
             let targetDraftKey = self.draftKey

@@ -329,8 +329,13 @@ internal fun ChatViewModel.sendMessage(
     }
     val model = _uiState.value.activeModel
 
-    val isRunningOrAwaiting = _uiState.value.isRunning || _uiState.value.isAwaitingResponse
-    val canQueue = !forceImmediate && isRunningOrAwaiting && cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")
+    val stateNow = _uiState.value
+    val shouldQueue = stateNow.isRunning
+        || stateNow.isAwaitingResponse
+        || stateNow.runningTasks.hasBlockingTasks
+        || stateNow.subagents.any { it.isRunning }
+        || stateNow.queuedMessages.isNotEmpty()
+    val canQueue = !forceImmediate && shouldQueue && cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")
 
     if (canQueue) {
         val trimmed = displayText.trim()

@@ -1086,7 +1086,11 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 
 	filtered := make([]QueuedMessageItem, 0, len(queued))
 	for _, qm := range queued {
-		normQm := normalizeTextForComparison(qm.Text)
+		qmBody, _ := splitAttachmentBlockFromText(qm.Text)
+		normQm := normalizeTextForComparison(qmBody)
+		if normQm == "" {
+			normQm = normalizeTextForComparison(qm.Text)
+		}
 		qmCID := strings.TrimSpace(qm.ClientMessageID)
 		qmHasMedia := len(qm.Media) > 0 || len(qm.ImageURLs) > 0
 		var qmTime time.Time
@@ -1100,6 +1104,8 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 		// Iterate backwards from the latest user turn
 		for i := len(userTurns) - 1; i >= 0; i-- {
 			u := userTurns[i]
+			uTrim := strings.TrimSpace(u.Text)
+			isMergedTurn := strings.HasPrefix(uTrim, "[1] ") && strings.Contains(uTrim, "\n\n[2] ")
 
 			if qmCID != "" && u.ClientMessageID != "" {
 				if qmCID == u.ClientMessageID {
@@ -1107,10 +1113,11 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 					matchedID = u.ID
 					break
 				}
-				// Both messages carry distinct client IDs (e.g. a Send-Now immediate message vs
-				// an un-deleted WHEN_IDLE queued copy, or two separate identical follow-ups):
-				// never hide the live queued item by text matching against a different message.
-				continue
+				// Merged dispatches receive a brand-new dispatch clientMessageId; do NOT skip them
+				// when checking whether a constituent queued item has already entered the conversation.
+				if !isMergedTurn {
+					continue
+				}
 			}
 
 			// If both timestamps are available, ensure user step was not created significantly before qm
@@ -1120,6 +1127,11 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 
 			if normQm != "" {
 				if normQm == u.NormText {
+					isEntered = true
+					matchedID = u.ID
+					break
+				}
+				if isMergedTurn && utf8.RuneCountInString(normQm) >= 4 && strings.Contains(u.NormText, normQm) {
 					isEntered = true
 					matchedID = u.ID
 					break

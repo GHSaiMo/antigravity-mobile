@@ -906,22 +906,9 @@ extension ChatView {
     func messagesList(proxy: ScrollViewProxy, viewportHeight: CGFloat) -> some View {
         let lastId = viewModel.messages.last?.id
         let isStreamingOrRunning = viewModel.isRunning || viewModel.isAwaitingResponse
-        let activePlanId: String? = {
-            guard isStreamingOrRunning else { return nil }
-            let lastUserIdx = viewModel.messages.lastIndex(where: { $0.isUser }) ?? -1
-            let tailStart = lastUserIdx + 1
-            guard tailStart < viewModel.messages.count else { return nil }
-            for idx in stride(from: viewModel.messages.count - 1, through: tailStart, by: -1) {
-                let m = viewModel.messages[idx]
-                if m.isAgent {
-                    return nil
-                }
-                if m.isStepPlan {
-                    return m.id
-                }
-            }
-            return nil
-        }()
+        // Default-expand the LAST step_plan card on entry (whether running or completed)
+        // unless the user previously explicitly collapsed that plan card.
+        let activePlanId: String? = viewModel.messages.last(where: { $0.isStepPlan })?.id
         let firstUserMessageId: String? = (viewModel.isScheduledTask && !viewModel.hasMore && !viewModel.isSubagentSession)
             ? viewModel.messages.first(where: { $0.isUser })?.id
             : nil

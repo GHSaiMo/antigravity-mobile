@@ -278,7 +278,6 @@
           </div>
         </div>
         <!-- Top-Leading Pinned Active Step Plan Overlay -->
-        <div id="pinned-step-plan-overlay" class="pinned-step-plan-overlay hidden"></div>
         <div id="messages-stream" class="messages-container">
           <div class="loading-state">
             <div class="ios-spinner"></div>
@@ -344,11 +343,12 @@
             <div class="queued-header-left">
               <span class="queued-title">队列</span>
               <span id="queued-badge-count" class="queued-badge">0</span>
-              <span id="queued-mode-badge" class="queued-mode-badge">合并模式</span>
+              <button type="button" id="queued-mode-badge" class="queued-mode-badge" data-action="queue-toggle-mode">合并模式</button>
               <span id="queued-header-delivery" class="queued-header-delivery hidden"></span>
               <span class="queued-subtitle hidden">当前任务完成后自动发送</span>
             </div>
             <div class="queued-header-right">
+              <button id="btn-queued-compact-send" class="queued-compact-send-btn hidden" type="button" data-action="queue-send-all-merged">立即发送</button>
               <button id="btn-queued-expand" class="queued-expand-pill" type="button" aria-label="折叠队列" title="折叠/展开队列" data-testid="queued-messages-expand-button">
                 <span id="queued-expand-label">收起</span>
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 -960 960 960" fill="currentColor" class="expand-arrow">

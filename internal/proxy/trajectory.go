@@ -228,8 +228,8 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		} else if details.QueuedMessages == nil {
 			details.QueuedMessages = []QueuedMessageItem{}
 		}
-		details.QueuedMessages = p.FilterQueuedMessagesAgainstTrajectory(cascadeID, details.QueuedMessages, rawResp.Trajectory.Steps, details.AllMessages)
 		details.QueuedMessages = p.MergeWithManagedQueuedMessages(cascadeID, details.QueuedMessages)
+		details.QueuedMessages = p.FilterQueuedMessagesAgainstTrajectory(cascadeID, details.QueuedMessages, rawResp.Trajectory.Steps, details.AllMessages)
 		p.TryDispatchManagedQueueAsync(cascadeID, &details)
 	}
 	details.ContextMeter = applyTrajectoryContextEnrichmentForLang(

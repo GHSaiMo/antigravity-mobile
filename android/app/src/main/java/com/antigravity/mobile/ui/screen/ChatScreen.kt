@@ -277,21 +277,9 @@ fun ChatScreen(
     val lastMsg = uiState.messages.lastOrNull()
     val hasActiveToolTail = isStreamingOrRunning && lastMsg?.isTools == true
     val shouldShowThinkingBubble = isStreamingOrRunning && !hasActiveToolTail
-    val activePlanId = remember(uiState.messages, isStreamingOrRunning) {
-        if (!isStreamingOrRunning) return@remember null
-        val lastUserIdx = uiState.messages.indexOfLast { it.isUser }
-        val tailStart = lastUserIdx + 1
-        if (tailStart >= uiState.messages.size) return@remember null
-        var found: String? = null
-        for (i in uiState.messages.lastIndex downTo tailStart) {
-            val m = uiState.messages[i]
-            if (m.isAgent) break
-            if (m.isStepPlan) {
-                found = m.id
-                break
-            }
-        }
-        found
+    // Default-expand the LAST step_plan on entry (running or completed) unless explicitly collapsed.
+    val activePlanId = remember(uiState.messages) {
+        uiState.messages.lastOrNull { it.isStepPlan }?.id
     }
     val coroutineScope = rememberCoroutineScope()
     var adaptiveScrollJob by remember { mutableStateOf<Job?>(null) }
@@ -855,7 +843,7 @@ fun ChatScreen(
     }
 
     fun handleFloatingCardToggle(isExpanded: Boolean) {
-        if (!hasUserInteracted) {
+        if (!hasUserInteracted || (!isExpanded && isNearBottom)) {
             performAdaptiveCardScroll(resetUserInteraction = false)
         }
     }
@@ -1069,7 +1057,6 @@ fun ChatScreen(
     val useFloatingOverviewHub by voicePrefs.useFloatingOverviewHubFlow.collectAsState()
     val useGlassAttachmentPopover by voicePrefs.useGlassAttachmentPopoverFlow.collectAsState()
     var isOverviewHubExpanded by remember(cascadeId) { mutableStateOf(false) }
-    var isPinnedPlanExpanded by remember(cascadeId) { mutableStateOf(false) }
     DisposableEffect(cascadeId, uiState.cascadeId) {
         val activeId = uiState.cascadeId.ifBlank { cascadeId }
         ChatViewModel.activeOpenCascadeId = activeId.takeIf { it.isNotBlank() }
@@ -1084,20 +1071,9 @@ fun ChatScreen(
             isOverviewHubExpanded = false
         }
     }
-    LaunchedEffect(isOverviewHubExpanded) {
-        if (isOverviewHubExpanded && isPinnedPlanExpanded) {
-            isPinnedPlanExpanded = false
-        }
-    }
-    LaunchedEffect(isPinnedPlanExpanded) {
-        if (isPinnedPlanExpanded && isOverviewHubExpanded) {
-            isOverviewHubExpanded = false
-        }
-    }
     LaunchedEffect(isInputExpanded) {
         if (isInputExpanded) {
             isOverviewHubExpanded = false
-            isPinnedPlanExpanded = false
         }
     }
     var rootBoxTopLeftInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -1397,9 +1373,6 @@ fun ChatScreen(
     }
     BackHandler(enabled = isInputExpanded && !hasNavigatedBack) {
         isInputExpanded = false
-    }
-    BackHandler(enabled = isPinnedPlanExpanded && !hasNavigatedBack) {
-        isPinnedPlanExpanded = false
     }
     BackHandler(enabled = isOverviewHubExpanded && !hasNavigatedBack) {
         isOverviewHubExpanded = false
@@ -3762,6 +3735,7 @@ fun ChatScreen(
                             deliveredClientIds = uiState.recentlyDeliveredQueueClientIds,
                             confirmingClientIds = uiState.confirmingQueueClientIds,
                             queueMode = uiState.queueDeliveryMode,
+                            isInputFocused = isInputFocused || isImeVisible,
                             onSelectQueueMode = { mode -> viewModel.setQueueDeliveryMode(mode) },
                             onToggleQueueMode = { viewModel.toggleQueueDeliveryMode() },
                             onSendAllMergedNow = {
@@ -4283,11 +4257,15 @@ fun ChatScreen(
                                                 ),
                                             contentAlignment = Alignment.CenterStart
                                         ) {
-                                            val isActivelyRunning = uiState.isRunning || uiState.isAwaitingResponse || uiState.runningTasks.hasBlockingTasks
+                                            val shouldQueueNow = uiState.isRunning
+                                                || uiState.isAwaitingResponse
+                                                || uiState.runningTasks.hasBlockingTasks
+                                                || uiState.subagents.any { it.isRunning }
+                                                || uiState.queuedMessages.isNotEmpty()
                                             if (inputText.isEmpty()) {
                                                 val placeholderText = when {
                                                     uiState.selectedSlashCommands.any { it.name.equals("btw", ignoreCase = true) } -> "输入旁路提问（不打断主对话）...".loc
-                                                    isActivelyRunning -> "向队列添加指令...".loc
+                                                    shouldQueueNow -> "向队列添加指令...".loc
                                                     else -> "发送对 Agent 的指令...".loc
                                                 }
                                                 Text(
@@ -5139,7 +5117,11 @@ fun ChatScreen(
 
     // 非破坏性长文本编辑浮层（叠加在 Scaffold 之上，不卸载 LazyColumn、保留滚动位置与审批卡）
     if (isInputExpanded) {
-        val overlayActivelyRunning = uiState.isRunning || uiState.isAwaitingResponse || uiState.runningTasks.hasBlockingTasks
+        val overlayActivelyRunning = uiState.isRunning
+            || uiState.isAwaitingResponse
+            || uiState.runningTasks.hasBlockingTasks
+            || uiState.subagents.any { it.isRunning }
+            || uiState.queuedMessages.isNotEmpty()
         val overlayHasSendable = inputText.isNotBlank() ||
             uiState.selectedImages.isNotEmpty() ||
             uiState.selectedFiles.isNotEmpty() ||

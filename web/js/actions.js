@@ -371,6 +371,10 @@ async function sendMessage(options = null) {
   isSendingMessage = true;
   armPostSendStopGuard(650);
   const isRunning = isCascadeRunning(activeCascadeId);
+  const hasActiveBgWork = (typeof RunningTasksManager !== "undefined" && Array.isArray(RunningTasksManager.tasks) && RunningTasksManager.tasks.some((t) => !t.isDaemon))
+    || (typeof SubagentManager !== "undefined" && Array.isArray(SubagentManager.list) && SubagentManager.list.some((s) => s && s.status === "running"));
+  const hasExistingQueue = typeof LocalQueueManager !== "undefined" && Array.isArray(LocalQueueManager.queue) && LocalQueueManager.queue.length > 0;
+  const shouldQueue = isRunning || hasActiveBgWork || hasExistingQueue;
   const targetConvScope = window.MgyDraftsSync ? window.MgyDraftsSync.scopeForConversation(activeCascadeId) : "";
 
   const imagesToSend = preserveDraft ? [] : [...pendingImages];
@@ -406,8 +410,8 @@ async function sendMessage(options = null) {
   if (!preserveDraft) clearSelectedSlash();
   const { mediaPayload, mediaAttachmentIds, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
 
-  if (isRunning) {
-    // Enqueue message while agent is running
+  if (shouldQueue) {
+    // Enqueue message while agent/background work is active or earlier messages are already queued
     const targetCascadeId = activeCascadeId;
     const queueClientMsgId = "web-q-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
     const qLabel = displayText || (attachmentsToSend.length ? `[${attachmentsToSend.length} 个附件]` : (imagesToSend.length ? `[${imagesToSend.length} 张图片]` : ""));

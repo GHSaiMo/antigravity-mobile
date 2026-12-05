@@ -30,6 +30,7 @@ func resetQueueCoordForTest(t *testing.T) {
 	managedQueues = make(map[string][]managedQueueEntry)
 	dispatchingCascades = make(map[string]bool)
 	dispatchBackoff = make(map[string]time.Time)
+	recentlyDispatchedMap = make(map[string][]dispatchedQueueMarker)
 	queueCoordMu.Unlock()
 }
 
@@ -94,7 +95,7 @@ func TestManagedQueueEnqueueMergeAndDelete(t *testing.T) {
 	if model != "MODEL_B" {
 		t.Fatalf("merged targetModel = %q, want MODEL_B", model)
 	}
-	if txt, _ := merged["text"].(string); !strings.Contains(txt, "[1] 第一条指令（对应附图：图1）") || !strings.Contains(txt, "[2] 第二条指令（对应附图：图2）") {
+	if txt, _ := merged["text"].(string); !strings.Contains(txt, "[1] (图片1) 第一条指令") || !strings.Contains(txt, "[2] (图片2) 第二条指令") {
 		t.Fatalf("merged text missing numbered image correspondence: %q", txt)
 	}
 	if mediaList, _ := merged["media"].([]interface{}); len(mediaList) != 2 {
@@ -210,5 +211,132 @@ func TestMarkDraftSentFromPayloadPreservesNewerDivergedDraft(t *testing.T) {
 	draftsMu.Unlock()
 	if dAfter == nil || !dAfter.Deleted || dAfter.DeletedReason != "sent" {
 		t.Fatalf("expected matching draft to be tombstoned as sent, got %+v", dAfter)
+	}
+}
+
+func TestMergedDispatchMultiAssetAttributionAndConsolidation(t *testing.T) {
+	resetQueueCoordForTest(t)
+	p := &Proxy{wsConns: map[*websocket.Conn]struct{}{}}
+	cid := "cid-multi-asset"
+
+	attVidLine := "- /Users/dev/Inbox/2026-12/0123456789abcdef-ScreenRecording_07-13.mp4 (mp4, 3.9 MB)"
+	attPdfLine := "- /Users/dev/Inbox/2026-12/fedcba9876543210-spec.pdf (pdf, 1.2 MB)"
+
+	p.EnqueueManagedQueueItem(cid, "cmid-1", "MODEL_A", map[string]interface{}{
+		"cascadeId": cid,
+		"items":     []interface{}{map[string]interface{}{"text": "先看这两张图和规格文档\n\n" + attachmentHeader + "\n" + attPdfLine}},
+		"media": []interface{}{
+			map[string]interface{}{"inlineData": "QUFB", "mimeType": "image/jpeg"},
+			map[string]interface{}{"inlineData": "QkJC", "mimeType": "image/png"},
+		},
+	})
+	p.EnqueueManagedQueueItem(cid, "cmid-2", "MODEL_A", map[string]interface{}{
+		"cascadeId": cid,
+		"items":     []interface{}{map[string]interface{}{"text": "展开正常，收起不正常\n\n" + attachmentHeader + "\n" + attVidLine}},
+		"media": []interface{}{
+			// Staged copy of the same video should NOT double-count!
+			map[string]interface{}{"uri": "file:///Users/dev/Inbox/.tmp/media-1/0123456789abcdef-ScreenRecording_07-13.mp4", "mimeType": "video/mp4"},
+		},
+	})
+	p.EnqueueManagedQueueItem(cid, "cmid-3", "MODEL_B", map[string]interface{}{
+		"cascadeId": cid,
+		"items":     []interface{}{map[string]interface{}{"text": ""}},
+		"media": []interface{}{
+			map[string]interface{}{"inlineData": "Q0ND", "mimeType": "image/webp"},
+		},
+	})
+
+	queueCoordMu.Lock()
+	entries := append([]managedQueueEntry(nil), managedQueues[cid]...)
+	queueCoordMu.Unlock()
+
+	merged, model := buildMergedDispatchPayload(entries)
+	if model != "MODEL_B" {
+		t.Fatalf("model = %q, want MODEL_B", model)
+	}
+	txt, _ := merged["text"].(string)
+	if !strings.Contains(txt, "[1] (图片1、图片2、文档1: spec.pdf) 先看这两张图和规格文档") {
+		t.Fatalf("entry 1 missing clear image+doc attribution: %q", txt)
+	}
+	if !strings.Contains(txt, "[2] (视频1: ScreenRecording_07-13.mp4) 展开正常，收起不正常") {
+		t.Fatalf("entry 2 missing deduplicated video attribution: %q", txt)
+	}
+	if !strings.Contains(txt, "[3] (图片3)") {
+		t.Fatalf("media-only entry 3 missing or misnumbered: %q", txt)
+	}
+	// Attachment header must appear ONLY ONCE, consolidated at the very end!
+	if count := strings.Count(txt, attachmentHeader); count != 1 {
+		t.Fatalf("expected exactly 1 consolidated attachment header, got %d in %q", count, txt)
+	}
+	headerPos := strings.Index(txt, attachmentHeader)
+	entry3Pos := strings.Index(txt, "[3] (图片3)")
+	if headerPos < entry3Pos {
+		t.Fatalf("attachment header must follow all numbered entries: header=%d entry3=%d", headerPos, entry3Pos)
+	}
+	if !strings.Contains(txt[headerPos:], attPdfLine) || !strings.Contains(txt[headerPos:], attVidLine) {
+		t.Fatalf("consolidated attachment block missing files: %q", txt[headerPos:])
+	}
+}
+
+func TestManagedQueueFIFOGuardrailPreventsLineJumping(t *testing.T) {
+	resetQueueCoordForTest(t)
+	p := &Proxy{wsConns: map[*websocket.Conn]struct{}{}}
+	cid := "cid-fifo-guard"
+
+	// Existing queued item 1
+	p.EnqueueManagedQueueItem(cid, "cmid-1", "MODEL_A", map[string]interface{}{
+		"cascadeId": cid,
+		"items":     []interface{}{map[string]interface{}{"text": "先发的任务"}},
+	})
+
+	// A newer normal message WITHOUT deliveryStrategy must NOT jump ahead of managed queue!
+	normalMsg := map[string]interface{}{
+		"cascadeId": cid,
+		"items":     []interface{}{map[string]interface{}{"text": "后发的需求"}},
+	}
+	if !shouldHoldInManagedQueue(p, cid, normalMsg, false) {
+		t.Fatalf("expected normal message without deliveryStrategy to be held in FIFO order when queue is non-empty")
+	}
+
+	// Explicit force-immediate (deliveryStrategy=1) is still allowed to bypass as user override.
+	forceImmediateMsg := map[string]interface{}{
+		"cascadeId":        cid,
+		"deliveryStrategy": 1,
+		"items":            []interface{}{map[string]interface{}{"text": "强行插队"}},
+	}
+	if shouldHoldInManagedQueue(p, cid, forceImmediateMsg, true) {
+		t.Fatalf("expected explicit deliveryStrategy=1 force-immediate to bypass queue hold")
+	}
+}
+
+func TestFilterQueuedMessagesMatchesMergedDispatchAndDispatchedMarker(t *testing.T) {
+	resetQueueCoordForTest(t)
+	p := &Proxy{wsConns: map[*websocket.Conn]struct{}{}}
+	cid := "cid-dedup-merged"
+
+	q1 := QueuedMessageItem{ID: "mgyq-1", ClientMessageID: "cid-1", Text: "临时加个需求，删掉左上角那个步骤悬浮"}
+	q2 := QueuedMessageItem{ID: "mgyq-2", ClientMessageID: "cid-2", Text: "展开队列的往上推正常了，收起队列往下不正常\n\n" + attachmentHeader + "\n- /tmp/a.mp4 (mp4, 3.9 MB)"}
+
+	// Merged user message entered trajectory with a brand-new dispatch clientMessageId
+	allMsgs := []CascadeMessageItem{
+		{
+			ID:              "step-10",
+			Type:            "user",
+			ClientMessageID: "dispatch-merged-999",
+			Text:            "[1] 临时加个需求，删掉左上角那个步骤悬浮\n\n[2] (视频1: a.mp4) 展开队列的往上推正常了，收起队列往下不正常\n\n" + attachmentHeader + "\n- /tmp/a.mp4 (mp4, 3.9 MB)",
+		},
+	}
+	remaining := p.FilterQueuedMessagesAgainstTrajectory(cid, []QueuedMessageItem{q1, q2}, nil, allMsgs)
+	if len(remaining) != 0 {
+		t.Fatalf("expected merged items to be filtered once merged prompt is in trajectory, got %+v", remaining)
+	}
+
+	// Recently dispatched marker suppresses stale upstream echo immediately before trajectory updates
+	queueCoordMu.Lock()
+	recordDispatchedEntriesLocked(cid, []managedQueueEntry{{ID: "mgyq-3", ClientMessageID: "cid-3", Text: "刚点立即发送的条目"}})
+	queueCoordMu.Unlock()
+	mergedOut := p.MergeWithManagedQueuedMessages(cid, []QueuedMessageItem{{ID: "upstream-echo", ClientMessageID: "cid-3", Text: "刚点立即发送的条目"}})
+	if len(mergedOut) != 0 {
+		t.Fatalf("expected recently dispatched item to be suppressed immediately, got %+v", mergedOut)
 	}
 }

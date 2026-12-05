@@ -4102,8 +4102,51 @@ function buildAnsweredQuestionCardHtml(qa) {
   `;
 }
 
-function buildStepPlanCardHtml(plan, isActivePlan) {
+const STEP_PLAN_COLLAPSE_STORAGE_KEY = "mgy_collapsed_step_plans_v1";
+const STEP_PLAN_COLLAPSE_MAX_KEYS = 200;
+let _collapsedStepPlanKeys = null;
+
+function _loadCollapsedStepPlans() {
+  if (_collapsedStepPlanKeys) return _collapsedStepPlanKeys;
+  try {
+    const raw = JSON.parse(localStorage.getItem(STEP_PLAN_COLLAPSE_STORAGE_KEY) || "[]");
+    _collapsedStepPlanKeys = Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : [];
+  } catch (_) {
+    _collapsedStepPlanKeys = [];
+  }
+  return _collapsedStepPlanKeys;
+}
+
+function getStepPlanMemoryKey(cascadeId, anchorStepIndex) {
+  const cid = String(cascadeId || "").trim();
+  return cid ? `${cid}#${anchorStepIndex || 0}` : `plan#${anchorStepIndex || 0}`;
+}
+
+function isStepPlanCollapsedByUser(key) {
+  return _loadCollapsedStepPlans().includes(key);
+}
+
+function setStepPlanCollapsedByUser(key, collapsed) {
+  const list = _loadCollapsedStepPlans();
+  const idx = list.indexOf(key);
+  let changed = false;
+  if (collapsed && idx < 0) {
+    list.push(key);
+    while (list.length > STEP_PLAN_COLLAPSE_MAX_KEYS) list.shift();
+    changed = true;
+  } else if (!collapsed && idx >= 0) {
+    list.splice(idx, 1);
+    changed = true;
+  }
+  if (changed) {
+    try { localStorage.setItem(STEP_PLAN_COLLAPSE_STORAGE_KEY, JSON.stringify(list)); } catch (_) {}
+  }
+}
+
+function buildStepPlanCardHtml(plan, isActivePlan, isRunningNow = false) {
   if (!plan || !Array.isArray(plan.items) || plan.items.length === 0) return "";
+  const hasInProgress = plan.items.some((it) => it.status === "in_progress");
+  const showSpinner = Boolean(isActivePlan && isRunningNow && hasInProgress);
   const listHtml = `
     <div class="step-plan-card">
       <ol class="step-plan-list">
@@ -4111,7 +4154,7 @@ function buildStepPlanCardHtml(plan, isActivePlan) {
           const st = it.status || "pending";
           return `
             <li class="step-plan-item status-${escapeHtml(st)}">
-              ${buildStepPlanStatusIconHtml(st, isActivePlan)}
+              ${buildStepPlanStatusIconHtml(st, showSpinner)}
               <span class="step-plan-title" data-i18n-skip="1">${escapeHtml(it.title || "")}</span>
             </li>
           `;
@@ -4119,9 +4162,6 @@ function buildStepPlanCardHtml(plan, isActivePlan) {
       </ol>
     </div>
   `;
-  if (isActivePlan) {
-    return `<div class="step-plan-sticky-wrap">${listHtml}</div>`;
-  }
   const done = Number(plan.doneCount) || 0;
   const total = Number(plan.totalCount) || 0;
   const failed = Number(plan.failedCount) || 0;
@@ -4147,13 +4187,18 @@ function buildStepPlanCardHtml(plan, isActivePlan) {
     parts.push(isZhHantLang ? `${skipped} 略過` : (isZhHansLang ? `${skipped} 跳过` : (isJapanese ? `${skipped} スキップ` : (isTurkish ? `${skipped} atlandı` : (isVietnamese ? `${skipped} đã bỏ qua` : (isKorean ? `${skipped} 건너뜀` : (isPtBR ? `${skipped} puladas` : `${skipped} skipped`)))))));
   }
   const label = parts.join(" · ");
-  return `
-    <details class="step-plan-collapsible">
-      <summary class="step-plan-chip">
-        <svg class="step-plan-ring" width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
+  const memKey = getStepPlanMemoryKey(typeof activeCascadeId !== "undefined" ? activeCascadeId : "", plan.anchorStepIndex);
+  const shouldOpenByDefault = Boolean(isActivePlan && !isStepPlanCollapsedByUser(memKey));
+  const chipIconHtml = showSpinner
+    ? `<span class="step-plan-dot-spinner"><span></span><span></span><span></span><span></span></span>`
+    : `<svg class="step-plan-ring" width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
           <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="2"></circle>
           <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="${(ratio * circ).toFixed(2)} ${circ.toFixed(2)}" transform="rotate(-90 7 7)"></circle>
-        </svg>
+        </svg>`;
+  return `
+    <details class="step-plan-collapsible" data-step-plan-key="${escapeHtml(memKey)}" data-is-latest-plan="${isActivePlan ? "1" : "0"}"${shouldOpenByDefault ? " open" : ""}>
+      <summary class="step-plan-chip">
+        ${chipIconHtml}
         <span class="step-plan-chip-label">${escapeHtml(label)}</span>
         <svg class="step-plan-chip-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"></polyline></svg>
       </summary>
@@ -4193,7 +4238,7 @@ function buildActiveFocusRowHtml(focusText, startedAt, thinkingHtml, stepItemsHt
 
 function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
   if (item.type === "step_plan") {
-    return buildStepPlanCardHtml(item.stepPlan, isActivePlan);
+    return buildStepPlanCardHtml(item.stepPlan, isActivePlan, isRunning);
   }
   if (item.type === "ask_question") {
     return buildAnsweredQuestionCardHtml(item.answeredQuestion);
@@ -4751,23 +4796,25 @@ function renderMessages(steps, isRunning = false, options = null) {
 
   const lastItem = items[items.length - 1];
   const isAwaiting = isRunning && lastItem?.type !== "tools";
-  if (typeof PinnedStepPlanManager !== "undefined") {
-    // Restore original natural inline sticky StepPlan card instead of permanent top-leading pill
-    PinnedStepPlanManager.update(activeCascadeId, null, false);
-  }
+  // Default-expand the LAST step_plan on entry (running or completed) unless explicitly collapsed.
   let activePlanId = null;
-  if (isRunning) {
-    let lastUserIdx = -1;
-    for (let i = items.length - 1; i >= 0; i--) {
-      if (items[i].type === "user") { lastUserIdx = i; break; }
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i].type === "step_plan") {
+      activePlanId = items[i].id;
+      break;
     }
-    for (let i = items.length - 1; i > lastUserIdx; i--) {
-      if (items[i].type === "agent") break;
-      if (items[i].type === "step_plan") {
-        activePlanId = items[i].id;
-        break;
+  }
+  if (!streamEl.__stepPlanToggleBound) {
+    streamEl.__stepPlanToggleBound = true;
+    streamEl.addEventListener("toggle", (e) => {
+      const det = e.target;
+      if (!det || !det.matches?.("details.step-plan-collapsible")) return;
+      if (det.getAttribute("data-is-latest-plan") !== "1") return;
+      const key = det.getAttribute("data-step-plan-key");
+      if (key) {
+        setStepPlanCollapsedByUser(key, !det.open);
       }
-    }
+    }, true);
   }
   const activeFocusText = (items._activeFocus || "").trim();
   const activeFocusStartedAt = items._activeFocusStartedAt || "";
@@ -5480,18 +5527,28 @@ const LocalQueueManager = {
     return serverQueue.find(s => (s.text || '').trim() === targetText) || null;
   },
 
+  _stripAttachmentBlockBody(raw) {
+    const s = String(raw || "");
+    const header = "📎 附件（已上传到本机，可直接读取）：";
+    const idx = s.indexOf(header);
+    return (idx >= 0 ? s.slice(0, idx) : s).trim();
+  },
+
   isQueuedItemInMessages(item, userItems) {
     const cleanCid = (item.clientMessageId || '').trim();
     if (cleanCid && userItems.some(u => (u.clientMessageId || '').trim() === cleanCid)) {
       return true;
     }
-    const normText = this.normalizeForComparison(item.text);
+    const bodyOnly = this._stripAttachmentBlockBody(item.text);
+    const normText = this.normalizeForComparison(bodyOnly || item.text);
     const hasAttachments = (item.media && item.media.length > 0) || (item.imageUrls && item.imageUrls.length > 0);
     
     for (let i = userItems.length - 1; i >= 0; i--) {
       const u = userItems[i];
+      const trimmedU = String(u.text || '').trim();
+      const isMergedTurn = trimmedU.startsWith('[1] ') && trimmedU.includes('\n\n[2] ');
       const uCid = (u.clientMessageId || '').trim();
-      if (cleanCid && uCid && cleanCid !== uCid) {
+      if (cleanCid && uCid && cleanCid !== uCid && !isMergedTurn) {
         continue;
       }
       const normMsg = this.normalizeForComparison(u.text);
@@ -5499,6 +5556,9 @@ const LocalQueueManager = {
       
       if (normText) {
         if (normText === normMsg) return true;
+        if (isMergedTurn && normText.length >= 4 && normMsg.includes(normText)) {
+          return true;
+        }
         if (normText.length >= 6 && normMsg.length >= 6 && (normText.includes(normMsg) || normMsg.includes(normText))) {
           return true;
         }
@@ -5870,29 +5930,61 @@ const LocalQueueManager = {
     this.queue = [];
     this.save();
 
-    const perItemCounts = items.map((it) => {
+    const headerMarker = "📎 附件（已上传到本机，可直接读取）：";
+    const consolidatedAttLines = [];
+    const seenAttLines = new Set();
+    let imgCursor = 1;
+    let vidCursor = 1;
+    let audCursor = 1;
+    let docCursor = 1;
+
+    const mergedLines = items.map((it, idx) => {
+      const num = idx + 1;
+      const rawText = String(it.text || "");
+      const hIdx = rawText.indexOf(headerMarker);
+      const body = (hIdx >= 0 ? rawText.slice(0, hIdx) : rawText).trim();
+      const attLines = hIdx >= 0
+        ? rawText.slice(hIdx + headerMarker.length).split("\n").map((l) => l.trim()).filter((l) => l.startsWith("- "))
+        : [];
+      const badgeParts = [];
+
       const mLen = Array.isArray(it.media) ? it.media.length : 0;
       const uLen = this._filterImageUrls(it.imageUrls).length;
-      return Math.max(mLen, uLen);
-    });
-    const hasAnyImg = perItemCounts.some((c) => c > 0);
-    let imgCursor = 1;
-    const mergedText = items.map((it, idx) => {
-      const num = idx + 1;
-      const c = perItemCounts[idx];
-      let note = "";
-      if (hasAnyImg && c > 0) {
+      const imgCount = Math.max(mLen, uLen);
+      if (imgCount > 0) {
         const s = imgCursor;
-        const e = imgCursor + c - 1;
-        imgCursor += c;
-        note = c === 1 ? `（对应附图：图${s}）` : (c === 2 ? `（对应附图：图${s}、图${e}）` : `（对应附图：图${s}–图${e}）`);
+        const e = imgCursor + imgCount - 1;
+        imgCursor += imgCount;
+        badgeParts.push(imgCount === 1 ? `图片${s}` : (imgCount === 2 ? `图片${s}、图片${e}` : `图片${s}-${e}`));
       }
-      const body = String(it.text || "").trim();
-      if (body && note) return `[${num}] ${body} ${note}`;
+
+      for (const line of attLines) {
+        if (!seenAttLines.has(line)) {
+          seenAttLines.add(line);
+          consolidatedAttLines.push(line);
+        }
+        const rawPath = line.replace(/^-\s*/, "").replace(/\s+\([^)]*\)\s*$/, "").trim();
+        const base = rawPath.split(/[\\/]/).pop() || rawPath;
+        const dispName = base.replace(/^[0-9a-f]{16}-/i, "");
+        const ext = (dispName.split(".").pop() || "").toLowerCase();
+        if (["mp4", "mov", "mkv", "webm", "avi", "m4v", "3gp"].includes(ext)) {
+          badgeParts.push(`视频${vidCursor++}: ${dispName}`);
+        } else if (["mp3", "m4a", "wav", "aac", "flac", "ogg", "opus", "caf"].includes(ext)) {
+          badgeParts.push(`音频${audCursor++}: ${dispName}`);
+        } else {
+          badgeParts.push(`文档${docCursor++}: ${dispName}`);
+        }
+      }
+
+      const assetTag = badgeParts.length > 0 ? `(${badgeParts.join("、")})` : "";
+      if (assetTag && body) return `[${num}] ${assetTag} ${body}`;
+      if (assetTag) return `[${num}] ${assetTag}`;
       if (body) return `[${num}] ${body}`;
-      if (note) return `[${num}] ${note}`;
       return "";
-    }).filter(Boolean).join("\n\n");
+    }).filter(Boolean);
+    const mergedText = consolidatedAttLines.length > 0
+      ? `${mergedLines.join("\n\n")}\n\n${headerMarker}\n${consolidatedAttLines.join("\n")}`
+      : mergedLines.join("\n\n");
 
     const streamEl = document.getElementById("messages-stream");
     const tempId = `temp-user-merged-${Date.now()}`;
@@ -6252,6 +6344,12 @@ const LocalQueueManager = {
       modeBadgeEl.classList.toggle("is-merge", isMerge);
     }
 
+    const compactSendBtnEl = document.getElementById("btn-queued-compact-send");
+    if (compactSendBtnEl) {
+      compactSendBtnEl.textContent = tr("立即发送");
+      compactSendBtnEl.classList.toggle("hidden", !(isMerge && this.isExpanded && this.queue.length > 0));
+    }
+
     const expandLabelEl = document.getElementById("queued-expand-label");
     if (expandLabelEl) {
       expandLabelEl.textContent = tr(this.isExpanded ? "收起" : "展开");
@@ -6352,95 +6450,6 @@ const LocalQueueManager = {
         </div>
       </div>
     `;}).join("");
-  }
-};
-
-// Top-Leading Pinned Step Plan Overlay (mutually exclusive with top-right floating cards)
-const PinnedStepPlanManager = {
-  cascadeId: "",
-  plan: null,
-  isRunning: false,
-  isExpanded: false,
-  _lastSig: "",
-  _outsideBound: false,
-
-  update(cascadeId, plan, isRunning) {
-    if (this.cascadeId !== (cascadeId || "")) {
-      this.cascadeId = cascadeId || "";
-      this.isExpanded = false;
-    }
-    this.plan = (plan && Array.isArray(plan.items) && plan.items.length > 0) ? plan : null;
-    this.isRunning = Boolean(isRunning);
-    this.render();
-  },
-
-  collapse() {
-    if (!this.isExpanded) return;
-    this.isExpanded = false;
-    this.render();
-  },
-
-  render() {
-    const el = document.getElementById("pinned-step-plan-overlay");
-    if (!el) return;
-    if (!this.plan) {
-      if (this._lastSig !== "empty") {
-        el.classList.add("hidden");
-        el.innerHTML = "";
-        this._lastSig = "empty";
-      }
-      return;
-    }
-    const items = this.plan.items || [];
-    const doneCount = typeof this.plan.doneCount === "number"
-      ? this.plan.doneCount
-      : items.filter((it) => it.status === "done").length;
-    const totalCount = typeof this.plan.totalCount === "number" && this.plan.totalCount > 0
-      ? this.plan.totalCount
-      : items.filter((it) => it.status !== "skipped").length;
-    const sig = `${this.isExpanded ? 1 : 0}|${this.isRunning ? 1 : 0}|${doneCount}/${totalCount}|${items.map((it) => `${it.status}:${it.title}`).join("\x1f")}`;
-    if (sig === this._lastSig && !el.classList.contains("hidden")) return;
-    this._lastSig = sig;
-
-    const tr = (s) => (typeof t === "function" ? t(s) : s);
-    const hasInProgress = items.some((it) => it.status === "in_progress");
-    const chipIcon = (this.isRunning && hasInProgress)
-      ? `<span class="step-plan-dot-spinner"><span></span><span></span><span></span><span></span></span>`
-      : `<svg class="step-plan-ring" width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-opacity="0.24" stroke-width="1.6"></circle><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="${(2 * Math.PI * 5.5).toFixed(1)}" stroke-dashoffset="${(2 * Math.PI * 5.5 * (1 - (totalCount > 0 ? Math.min(1, doneCount / totalCount) : 0))).toFixed(1)}" transform="rotate(-90 7 7)"></circle></svg>`;
-    const cardHtml = this.isExpanded
-      ? `<div class="pinned-step-plan-card"><ol class="step-plan-list">${items.map((it) => {
-          const st = it.status || "pending";
-          const iconHtml = st === "done"
-            ? `<span class="step-plan-icon done is-green" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1.2 14.4L6.8 12.4l1.41-1.41 2.59 2.58 5.79-5.79L18 9.2l-7.2 7.2z"/></svg></span>`
-            : (typeof renderStepPlanStatusIcon === "function" ? renderStepPlanStatusIcon(st, this.isRunning) : "");
-          return `<li class="step-plan-item status-${escapeHtml(st)}">${iconHtml}<span class="step-plan-title" data-i18n-skip="1">${escapeHtml(it.title || "")}</span></li>`;
-        }).join("")}</ol></div>`
-      : "";
-    el.classList.remove("hidden");
-    el.classList.toggle("is-expanded", this.isExpanded);
-    el.innerHTML = `
-      <button type="button" class="pinned-step-plan-pill" data-pinned-plan-toggle="1" aria-expanded="${this.isExpanded ? "true" : "false"}">
-        ${chipIcon}
-        <span>${escapeHtml(`${doneCount}/${totalCount} ${tr("步")}`)}</span>
-        <svg class="pinned-step-plan-chevron ${this.isExpanded ? "open" : ""}" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-      </button>
-      ${cardHtml}
-    `;
-    el.querySelector("[data-pinned-plan-toggle]")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.isExpanded = !this.isExpanded;
-      this.render();
-    });
-    if (!this._outsideBound) {
-      this._outsideBound = true;
-      document.addEventListener("click", (e) => {
-        if (!this.isExpanded) return;
-        const container = document.getElementById("pinned-step-plan-overlay");
-        if (container && !container.contains(e.target)) {
-          this.collapse();
-        }
-      });
-    }
   }
 };
 

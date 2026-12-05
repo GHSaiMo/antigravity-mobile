@@ -824,7 +824,17 @@ public final class ChatViewModel {
     
     /// Whether the conversation is currently actively running, executing tasks, or awaiting responses
     public var isActivelyRunning: Bool {
-        isRunning || isAwaitingResponse || runningTasks.hasBlockingTasks || (initialConversationStatus?.isRunning == true)
+        isRunning
+            || isAwaitingResponse
+            || runningTasks.hasBlockingTasks
+            || subagents.contains(where: \.isRunning)
+            || (initialConversationStatus?.isRunning == true)
+    }
+
+    /// Whether a newly submitted user prompt must enter the managed queue rather than jumping ahead
+    /// directly (true while running, awaiting background work, or whenever earlier items are already queued).
+    public var shouldQueueNewMessage: Bool {
+        isActivelyRunning || !queuedMessages.isEmpty
     }
     
     /// Whether this conversation on entry has unread messages, error messages, or action messages

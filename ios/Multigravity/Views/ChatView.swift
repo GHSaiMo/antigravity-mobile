@@ -40,7 +40,6 @@ public struct ChatView: View {
     @State var showAttachmentSheet = false
     @State var showNavigatorSheet = false
     @State var isOverviewHubExpanded = false
-    @State var isPinnedPlanExpanded = false
     @State var showMcpSkillsSheet = false
     @State var mcpSkillsInitialTabOverride: McpSkillsSheet.Tab? = nil
     @State var showSwarmSheet = false
@@ -312,6 +311,7 @@ public struct ChatView: View {
                             .zIndex(2)
                         }
                         contentArea
+                            .environment(\.stepPlanCascadeId, viewModel.cascadeId)
                             .clipped()
                         errorBanner
                         floatingCards
@@ -337,11 +337,7 @@ public struct ChatView: View {
                 .onChange(of: isInputExpanded) { _, expanded in
                     if expanded {
                         isOverviewHubExpanded = false
-                        isPinnedPlanExpanded = false
                     }
-                }
-                .onChange(of: viewModel.cascadeId) { _, _ in
-                    isPinnedPlanExpanded = false
                 }
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
@@ -1345,7 +1341,6 @@ public struct ChatView: View {
         showSendQueuedNowConfirmAlert = false
         queuedItemToSendNow = nil
         pendingSendAllMergedConfirm = false
-        isPinnedPlanExpanded = false
         showAutoPermissionConfirm = false
         showStopTaskConfirmAlert = false
         if modelPickerState.isPresented { modelPickerState.dismiss() }

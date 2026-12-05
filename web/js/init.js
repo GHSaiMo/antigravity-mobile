@@ -3023,11 +3023,27 @@ function initApp() {
   });
 
   // Expand / Collapse Queued Messages Card — entire bottom header bar is tappable
-  document.getElementById("queued-header-bar")?.addEventListener("click", () => {
+  // except inline compact controls (mode toggle & compact send pill) when keyboard is active
+  document.getElementById("queued-header-bar")?.addEventListener("click", (e) => {
+    const modeBtn = e.target.closest?.('[data-action="queue-toggle-mode"]');
+    if (modeBtn) {
+      const card = document.getElementById("queued-messages-card");
+      if (card?.classList.contains("is-keyboard-compact") && LocalQueueManager.isExpanded) {
+        e.stopPropagation();
+        LocalQueueManager.selectQueueMode(LocalQueueManager.queueMode === "sequential" ? "merge" : "sequential");
+        return;
+      }
+    }
+    const sendBtn = e.target.closest?.('[data-action="queue-send-all-merged"]');
+    if (sendBtn) {
+      e.stopPropagation();
+      LocalQueueManager.sendAllMergedNow();
+      return;
+    }
     LocalQueueManager.toggleExpand();
   });
 
-  // Keep chat stream pinned to bottom synchronously whenever ANY bottom panel grows/expands
+  // Keep chat stream pinned to bottom synchronously whenever ANY bottom panel grows OR collapses
   if (typeof ResizeObserver !== "undefined") {
     const bottomStackEl = document.getElementById("chat-bottom-stack");
     const streamEl = document.getElementById("messages-stream");
@@ -3040,10 +3056,17 @@ function initApp() {
         if (Math.abs(nextH - prevBottomH) < 0.5) return;
         const grew = nextH > prevBottomH;
         prevBottomH = nextH;
-        if (grew && (autoFollowStream || userIsNearBottom) && !isUserTouching) {
-          isProgrammaticScroll = true;
-          streamEl.scrollTop = Math.max(0, streamEl.scrollHeight - streamEl.clientHeight);
-          requestAnimationFrame(() => { isProgrammaticScroll = false; });
+        if (!isUserTouching) {
+          const maxScroll = Math.max(0, streamEl.scrollHeight - streamEl.clientHeight);
+          if (grew && (autoFollowStream || userIsNearBottom)) {
+            isProgrammaticScroll = true;
+            streamEl.scrollTop = maxScroll;
+            requestAnimationFrame(() => { isProgrammaticScroll = false; });
+          } else if (!grew && (streamEl.scrollTop > maxScroll + 1 || autoFollowStream || userIsNearBottom)) {
+            isProgrammaticScroll = true;
+            streamEl.scrollTop = maxScroll;
+            requestAnimationFrame(() => { isProgrammaticScroll = false; });
+          }
         }
       });
       bottomResizeObs.observe(bottomStackEl);
@@ -3212,7 +3235,10 @@ function initApp() {
       window.Phase3?.syncExpandInputButton?.();
     });
 
+    let queueCompactBlurTimer = null;
     chatInput.addEventListener("focus", () => {
+      clearTimeout(queueCompactBlurTimer);
+      document.getElementById("queued-messages-card")?.classList.add("is-keyboard-compact");
       // Keep messages pinned to bottom if already near bottom; avoid unconditional
       // window.scrollTo(0, 0) here so iOS Standalone WebClips that lift the scroll view
       // instead of shrinking visualViewport.height never yank the input back behind the keyboard.
@@ -3229,6 +3255,12 @@ function initApp() {
     });
 
     chatInput.addEventListener("blur", () => {
+      clearTimeout(queueCompactBlurTimer);
+      queueCompactBlurTimer = setTimeout(() => {
+        if (document.activeElement !== chatInput) {
+          document.getElementById("queued-messages-card")?.classList.remove("is-keyboard-compact");
+        }
+      }, 160);
       // Immediately flush roaming draft on composer blur
       const scopeKey = typeof getActiveDraftScopeKey === "function" ? getActiveDraftScopeKey() : "";
       if (scopeKey && typeof syncCurrentComposerToDraft === "function") {

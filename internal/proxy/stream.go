@@ -813,10 +813,11 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		}
 		if details.QueuedMessages == nil {
 			details.QueuedMessages = []QueuedMessageItem{}
-		} else if fetchedLivePending && len(details.QueuedMessages) > 0 {
-			details.QueuedMessages = p.FilterQueuedMessagesAgainstTrajectory(cascadeID, details.QueuedMessages, rawResp.Trajectory.Steps, details.AllMessages)
 		}
 		details.QueuedMessages = p.MergeWithManagedQueuedMessages(cascadeID, details.QueuedMessages)
+		if len(details.QueuedMessages) > 0 && (fetchedLivePending || len(details.AllMessages) > 0) {
+			details.QueuedMessages = p.FilterQueuedMessagesAgainstTrajectory(cascadeID, details.QueuedMessages, rawResp.Trajectory.Steps, details.AllMessages)
+		}
 		p.TryDispatchManagedQueueAsync(cascadeID, &details)
 		emitProgress("syncing_meta", 92, "", len(rawResp.Trajectory.Steps), rawResp.NumTotalSteps, 0)
 		var baseMeta *ContextMeterItem

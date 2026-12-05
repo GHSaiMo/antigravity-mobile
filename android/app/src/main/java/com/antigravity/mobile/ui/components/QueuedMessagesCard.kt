@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.MergeType
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.*
@@ -63,6 +63,7 @@ fun QueuedMessagesCard(
     deliveredClientIds: Set<String> = emptySet(),
     confirmingClientIds: Set<String> = emptySet(),
     queueMode: String = "merge",
+    isInputFocused: Boolean = false,
     onSelectQueueMode: ((String) -> Unit)? = null,
     onToggleQueueMode: (() -> Unit)? = null,
     onSendAllMergedNow: (() -> Unit)? = null,
@@ -141,20 +142,29 @@ fun QueuedMessagesCard(
         }
     }
 
+    val triggerSendAllMerged: () -> Unit = {
+        if (onSendAllMergedNow != null) {
+            onSendAllMergedNow()
+        } else if (items.isNotEmpty()) {
+            onSendNow(items.first())
+        }
+    }
+    val canSwitchMode = onSelectQueueMode != null || onToggleQueueMode != null
+
     Card(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
                 elevation = 2.dp,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isInputFocused) 12.dp else 14.dp),
                 ambientColor = Color.Black.copy(alpha = 0.04f),
                 spotColor = Color.Black.copy(alpha = 0.08f)
             ),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (isInputFocused) 12.dp else 14.dp),
         colors = CardDefaults.cardColors(containerColor = colors.surface),
         border = CardDefaults.outlinedCardBorder().copy(brush = androidx.compose.ui.graphics.SolidColor(colors.border))
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = if (isInputFocused) 10.dp else 12.dp, vertical = if (isInputFocused) 8.dp else 12.dp)) {
             // Expandable panel ABOVE the stationary bottom header so expand/collapse target never jumps.
             AnimatedVisibility(
                 visible = isExpanded,
@@ -170,43 +180,46 @@ fun QueuedMessagesCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(bottom = if (isInputFocused) 6.dp else 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isInputFocused) 5.dp else 8.dp)
                 ) {
-                    // 1. Top waiting status banner (moved to top of expanded window)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (hasActiveBackgroundWork) Color(0xFFFF9800).copy(alpha = 0.10f)
-                                else colors.surfaceVariant.copy(alpha = 0.65f)
-                            )
-                            .padding(horizontal = 9.dp, vertical = 6.dp)
-                    ) {
-                        if (hasActiveBackgroundWork) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFFF9800))
+                    // 1. Top waiting status banner (compressed to 1 line / hidden when idle in keyboard-compact mode)
+                    if (!isInputFocused || hasActiveBackgroundWork) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (hasActiveBackgroundWork) Color(0xFFFF9800).copy(alpha = 0.10f)
+                                    else colors.surfaceVariant.copy(alpha = 0.65f)
+                                )
+                                .padding(horizontal = 8.dp, vertical = if (isInputFocused) 3.5.dp else 6.dp)
+                        ) {
+                            if (hasActiveBackgroundWork) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFF9800))
+                                )
+                            }
+                            Text(
+                                text = statusSubtitle,
+                                color = if (hasActiveBackgroundWork) Color(0xFFFF9800) else colors.textSecondary,
+                                fontSize = if (isInputFocused) 11.sp else 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = if (isInputFocused) 1 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                         }
-                        Text(
-                            text = statusSubtitle,
-                            color = if (hasActiveBackgroundWork) Color(0xFFFF9800) else colors.textSecondary,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
                     }
 
-                    // 2. Unmistakable 2-segment active mode selector + live explanation
-                    if (onSelectQueueMode != null || onToggleQueueMode != null) {
+                    // 2. Unmistakable 2-segment active mode selector + live explanation (hidden while typing;
+                    // compact tappable mode pill on footer bar handles switching without crowding queue text!)
+                    if (!isInputFocused && canSwitchMode) {
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(
                                 modifier = Modifier
@@ -218,7 +231,7 @@ fun QueuedMessagesCard(
                             ) {
                                 QueueModeSegment(
                                     label = "合并发送".loc,
-                                    icon = Icons.Default.MergeType,
+                                    icon = Icons.AutoMirrored.Filled.MergeType,
                                     selected = isMergeMode,
                                     colors = colors,
                                     onClick = { selectMode("merge") },
@@ -243,14 +256,15 @@ fun QueuedMessagesCard(
                         }
                     }
 
-                    // 3. Bounded scrollable queue list (prevents overflow when 11+ items are queued)
+                    // 3. Bounded scrollable queue list (keeps text visible even while soft keyboard is open)
                     val listScrollState = rememberScrollState()
+                    val listMaxHeight = if (isInputFocused) 148.dp else 220.dp
                     if (isMergeMode) {
                         // Merge Mode: grouped bundle with left accent rail + NO per-row send buttons
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 220.dp)
+                                .heightIn(min = 46.dp, max = listMaxHeight)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(colors.surfaceVariant.copy(alpha = 0.48f))
                                 .border(0.7.dp, colors.accentIndigo.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
@@ -265,8 +279,8 @@ fun QueuedMessagesCard(
                                 modifier = Modifier
                                     .weight(1f)
                                     .verticalScroll(listScrollState)
-                                    .padding(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    .padding(horizontal = 8.dp, vertical = if (isInputFocused) 5.dp else 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (isInputFocused) 4.dp else 6.dp)
                             ) {
                                 items.forEachIndexed { index, item ->
                                     QueueItemRow(
@@ -288,47 +302,43 @@ fun QueuedMessagesCard(
                             }
                         }
 
-                        // ONE unified action button for Merge Mode
-                        Button(
-                            onClick = {
-                                if (onSendAllMergedNow != null) {
-                                    onSendAllMergedNow()
-                                } else if (items.size == 1) {
-                                    onSendNow(items.first())
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.accentIndigo,
-                                contentColor = Color.White
-                            ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MergeType,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (items.size > 1) {
-                                    "合并并立即发送 (%d)".loc(items.size)
-                                } else {
-                                    "立即发送".loc
-                                },
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                        // ONE unified action button for Merge Mode (moves inline onto footer bar when keyboard active)
+                        if (!isInputFocused) {
+                            Button(
+                                onClick = triggerSendAllMerged,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accentIndigo,
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.MergeType,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (items.size > 1) {
+                                        "合并并立即发送 (%d)".loc(items.size)
+                                    } else {
+                                        "立即发送".loc
+                                    },
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     } else {
                         // Sequential Mode: numbered queue with #1 Next badge & per-row Send/Edit/Delete
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 220.dp)
+                                .heightIn(min = 46.dp, max = listMaxHeight)
                                 .verticalScroll(listScrollState),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                            verticalArrangement = Arrangement.spacedBy(if (isInputFocused) 5.dp else 7.dp)
                         ) {
                             items.forEachIndexed { index, item ->
                                 QueueItemRow(
@@ -352,7 +362,7 @@ fun QueuedMessagesCard(
                 }
             }
 
-            // 4. Stationary 100%-tappable Bottom Bar: read-only mode badge + unmistakable right Expand/Collapse capsule
+            // 4. Stationary Bottom Bar: in compact keyboard mode, exposes tappable mode pill & inline send pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -367,17 +377,17 @@ fun QueuedMessagesCard(
                     }
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         text = "队列".loc,
                         color = colors.textPrimary,
-                        fontSize = 14.sp,
+                        fontSize = if (isInputFocused) 13.sp else 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
 
@@ -385,7 +395,7 @@ fun QueuedMessagesCard(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(colors.surfaceVariant)
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .padding(horizontal = 6.5.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = "${items.size}",
@@ -395,7 +405,7 @@ fun QueuedMessagesCard(
                         )
                     }
 
-                    // Read-only current mode indicator badge (never ambiguous!)
+                    val showInteractiveModePill = isExpanded && isInputFocused && canSwitchMode
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -405,16 +415,27 @@ fun QueuedMessagesCard(
                                 if (isMergeMode) colors.accentIndigo.copy(alpha = 0.14f)
                                 else colors.surfaceVariant
                             )
-                            .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                            .then(
+                                if (showInteractiveModePill) {
+                                    Modifier.clickable { selectMode(if (isMergeMode) "sequential" else "merge") }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(horizontal = 7.dp, vertical = if (showInteractiveModePill) 3.dp else 2.5.dp)
                     ) {
                         Icon(
-                            imageVector = if (isMergeMode) Icons.Default.MergeType else Icons.AutoMirrored.Filled.List,
+                            imageVector = if (isMergeMode) Icons.AutoMirrored.Filled.MergeType else Icons.AutoMirrored.Filled.List,
                             contentDescription = null,
                             tint = if (isMergeMode) colors.accentIndigo else colors.textSecondary,
                             modifier = Modifier.size(11.dp)
                         )
                         Text(
-                            text = if (isMergeMode) "合并模式".loc else "逐个模式".loc,
+                            text = if (showInteractiveModePill) {
+                                if (isMergeMode) "合并".loc else "逐个".loc
+                            } else {
+                                if (isMergeMode) "合并模式".loc else "逐个模式".loc
+                            },
                             color = if (isMergeMode) colors.accentIndigo else colors.textSecondary,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -436,6 +457,32 @@ fun QueuedMessagesCard(
                     }
                 }
 
+                if (isExpanded && isInputFocused && isMergeMode) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.accentIndigo)
+                            .clickable(onClick = triggerSendAllMerged)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.MergeType,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "立即发送".loc,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
                 // Clear right-side Expand/Collapse capsule button
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -444,7 +491,7 @@ fun QueuedMessagesCard(
                         .clip(CircleShape)
                         .background(colors.surfaceVariant.copy(alpha = 0.9f))
                         .border(0.6.dp, colors.border.copy(alpha = 0.7f), CircleShape)
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .padding(horizontal = 8.5.dp, vertical = if (isInputFocused) 3.5.dp else 4.dp)
                 ) {
                     Text(
                         text = if (isExpanded) "收起".loc else "展开".loc,

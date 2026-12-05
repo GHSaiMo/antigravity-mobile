@@ -15,6 +15,7 @@ public struct QueuedMessagesCardView: View {
     public let confirmingClientIds: Set<String>
     public let queueMode: String
     public let maxAvailableHeight: CGFloat
+    public let isInputFocused: Bool
     public let onSelectQueueMode: (@MainActor @Sendable (String) -> Void)?
     public let onToggleQueueMode: (@MainActor @Sendable () -> Void)?
     public let onSendAllMergedNow: (@MainActor @Sendable () -> Void)?
@@ -24,6 +25,7 @@ public struct QueuedMessagesCardView: View {
     public let onToggleExpand: (@MainActor @Sendable (Bool) -> Void)?
     
     @State private var isExpanded: Bool = true
+    @State private var measuredListContentHeight: CGFloat = 0
     @State private var tappedActionItemIds: Set<String> = []
     @State private var previewImage: IdentifiableImage? = nil
     @State private var previewVideo: DraftVideoPreviewItem? = nil
@@ -39,6 +41,7 @@ public struct QueuedMessagesCardView: View {
         confirmingClientIds: Set<String> = [],
         queueMode: String = "merge",
         maxAvailableHeight: CGFloat = 460,
+        isInputFocused: Bool = false,
         onSelectQueueMode: (@MainActor @Sendable (String) -> Void)? = nil,
         onToggleQueueMode: (@MainActor @Sendable () -> Void)? = nil,
         onSendAllMergedNow: (@MainActor @Sendable () -> Void)? = nil,
@@ -56,6 +59,7 @@ public struct QueuedMessagesCardView: View {
         self.confirmingClientIds = confirmingClientIds
         self.queueMode = queueMode
         self.maxAvailableHeight = maxAvailableHeight
+        self.isInputFocused = isInputFocused
         self.onSelectQueueMode = onSelectQueueMode
         self.onToggleQueueMode = onToggleQueueMode
         self.onSendAllMergedNow = onSendAllMergedNow
@@ -149,39 +153,60 @@ public struct QueuedMessagesCardView: View {
     }
 
     public var body: some View {
-        let maxListHeight = min(230, max(108, (maxAvailableHeight > 0 ? maxAvailableHeight : 460) * 0.36))
-        VStack(alignment: .leading, spacing: 8) {
+        let availH = maxAvailableHeight > 0 ? maxAvailableHeight : 460
+        let isCompactForKeyboard = isInputFocused || availH < 340
+        let maxListHeight: CGFloat = isCompactForKeyboard
+            ? min(168, max(84, availH * 0.46))
+            : min(230, max(108, availH * 0.36))
+        let estimatedRowFallback: CGFloat = min(maxListHeight, CGFloat(max(1, items.count)) * (isCompactForKeyboard ? 46 : 56) + (isMergeMode ? 12 : 4))
+        let resolvedListHeight: CGFloat = min(
+            maxListHeight,
+            max(isCompactForKeyboard ? 44 : 48, measuredListContentHeight > 1 ? measuredListContentHeight : estimatedRowFallback)
+        )
+        let triggerSendAllMerged: () -> Void = {
+            if let onSendAllMergedNow {
+                onSendAllMergedNow()
+            } else if let first = items.first {
+                onSendNow(first)
+            }
+        }
+        VStack(alignment: .leading, spacing: isCompactForKeyboard ? 5 : 8) {
             // Expandable Content ABOVE the stationary Bottom Header Row so expanding grows upward
             // and collapsing shrinks downward — keeping the expand/collapse bar in the exact same position!
             if isExpanded {
-                VStack(alignment: .leading, spacing: 8) {
-                    // 1. Top Waiting Status Banner (full width, never truncated on cramped bottom row)
-                    HStack(alignment: .center, spacing: 6) {
-                        if hasActiveBackgroundWork {
-                            Circle()
-                                .fill(Color.orange)
-                                .frame(width: 6.5, height: 6.5)
-                        } else {
-                            Image(systemName: "clock")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(.secondary)
+                VStack(alignment: .leading, spacing: isCompactForKeyboard ? 5 : 8) {
+                    // 1. Top Waiting Status Banner (hidden in compact keyboard mode unless blocking work is active,
+                    // and compressed to 1 line when compact so queued message text stays prominently visible!)
+                    if !isCompactForKeyboard || hasActiveBackgroundWork {
+                        HStack(alignment: .center, spacing: 6) {
+                            if hasActiveBackgroundWork {
+                                Circle()
+                                    .fill(Color.orange)
+                                    .frame(width: 6, height: 6)
+                            } else {
+                                Image(systemName: "clock")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.secondary)
+                            }
+                            Text(statusSubtitleText)
+                                .font(.system(size: isCompactForKeyboard ? 11 : 12, weight: .medium))
+                                .foregroundColor(hasActiveBackgroundWork ? .orange : .secondary)
+                                .lineLimit(isCompactForKeyboard ? 1 : 2)
+                                .truncationMode(.tail)
+                                .fixedSize(horizontal: false, vertical: !isCompactForKeyboard)
+                            Spacer(minLength: 0)
                         }
-                        Text(statusSubtitleText)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(hasActiveBackgroundWork ? .orange : .secondary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
+                        .padding(.horizontal, isCompactForKeyboard ? 8 : 10)
+                        .padding(.vertical, isCompactForKeyboard ? 4 : 6.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: isCompactForKeyboard ? 8 : 10, style: .continuous)
+                                .fill(hasActiveBackgroundWork ? Color.orange.opacity(0.10) : Color(uiColor: .tertiarySystemFill).opacity(0.7))
+                        )
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6.5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(hasActiveBackgroundWork ? Color.orange.opacity(0.10) : Color(uiColor: .tertiarySystemFill).opacity(0.7))
-                    )
 
-                    // 2. Unmistakable 2-Segment Mode Switcher + Live Explanation
-                    if onSelectQueueMode != nil || onToggleQueueMode != nil {
+                    // 2. Unmistakable 2-Segment Mode Switcher + Live Explanation (hidden while keyboard is active;
+                    // mode switches cleanly via the inline tappable pill on the bottom bar!)
+                    if !isCompactForKeyboard, (onSelectQueueMode != nil || onToggleQueueMode != nil) {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 4) {
                                 modeSegmentButton(
@@ -214,9 +239,11 @@ public struct QueuedMessagesCardView: View {
                         }
                     }
 
-                    // 3. Bounded Scrollable Queue Items List (prevents overflow over nav/status bar!)
-                    ScrollView(.vertical, showsIndicators: items.count > 3) {
-                        VStack(spacing: 4) {
+                    // 3. Concrete-height Bounded Scrollable Queue Items List
+                    // Using measured content height clamped to maxListHeight guarantees SwiftUI never crushes
+                    // the queue text ScrollView to 0pt when the keyboard pushes up the composer!
+                    ScrollView(.vertical, showsIndicators: items.count > (isCompactForKeyboard ? 2 : 3)) {
+                        VStack(spacing: isCompactForKeyboard ? 2 : 4) {
                             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                 let isItemActionDisabled = tappedActionItemIds.contains(item.id)
                                 let itemDeliveryStatus = deliveryStatus(for: item)
@@ -224,6 +251,7 @@ public struct QueuedMessagesCardView: View {
                                     indexNumber: index + 1,
                                     isNextInSequential: !isMergeMode && index == 0,
                                     showPerItemSendButton: !isMergeMode,
+                                    isCompact: isCompactForKeyboard,
                                     item: item,
                                     deliveryStatus: itemDeliveryStatus,
                                     isActionDisabled: isItemActionDisabled,
@@ -258,42 +286,44 @@ public struct QueuedMessagesCardView: View {
                                 }
                             }
                         }
-                        .padding(.horizontal, isMergeMode ? 10 : 0)
-                        .padding(.vertical, isMergeMode ? 6 : 0)
+                        .padding(.horizontal, isMergeMode ? (isCompactForKeyboard ? 8 : 10) : 0)
+                        .padding(.vertical, isMergeMode ? (isCompactForKeyboard ? 4 : 6) : 0)
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height.rounded(.up)
+                        } action: { h in
+                            if h > 1, abs(measuredListContentHeight - h) > 0.5 {
+                                measuredListContentHeight = h
+                            }
+                        }
                     }
-                    .frame(maxHeight: maxListHeight)
+                    .frame(height: resolvedListHeight)
+                    .layoutPriority(1)
                     .background(
                         Group {
                             if isMergeMode {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                RoundedRectangle(cornerRadius: isCompactForKeyboard ? 10 : 12, style: .continuous)
                                     .fill(Color(uiColor: .tertiarySystemGroupedBackground).opacity(0.65))
                                     .overlay(
                                         HStack(spacing: 0) {
                                             RoundedRectangle(cornerRadius: 2, style: .continuous)
                                                 .fill(Color.accentColor.opacity(0.55))
                                                 .frame(width: 3)
-                                                .padding(.vertical, 8)
+                                                .padding(.vertical, isCompactForKeyboard ? 5 : 8)
                                                 .padding(.leading, 3)
                                             Spacer(minLength: 0)
                                         }
                                     )
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        RoundedRectangle(cornerRadius: isCompactForKeyboard ? 10 : 12, style: .continuous)
                                             .stroke(Color.accentColor.opacity(0.18), lineWidth: 0.8)
                                     )
                             }
                         }
                     )
 
-                    // 4. Merge Mode Single Unified Send Button (instantly communicates "all items merge into 1 send!")
-                    if isMergeMode {
-                        Button(action: {
-                            if let onSendAllMergedNow {
-                                onSendAllMergedNow()
-                            } else if let first = items.first {
-                                onSendNow(first)
-                            }
-                        }) {
+                    // 4. Merge Mode Single Unified Send Button (in compact keyboard mode, moves inline onto footer bar!)
+                    if isMergeMode && !isCompactForKeyboard {
+                        Button(action: triggerSendAllMerged) {
                             HStack(spacing: 6) {
                                 Image(systemName: items.count > 1 ? "arrow.triangle.merge" : "arrow.up.circle.fill")
                                     .font(.system(size: 13, weight: .semibold))
@@ -311,8 +341,10 @@ public struct QueuedMessagesCardView: View {
                         .accessibilityIdentifier("mgy.queueMergeSendAllButton")
                     }
 
-                    Divider().opacity(0.55)
-                        .padding(.top, 1)
+                    if !isCompactForKeyboard {
+                        Divider().opacity(0.55)
+                            .padding(.top, 1)
+                    }
                 }
                 .clipped()
                 .zIndex(1)
@@ -324,52 +356,97 @@ public struct QueuedMessagesCardView: View {
                 )
             }
 
-            // Stationary Bottom Header Row — entire row is ONE unified expand/collapse target,
-            // with an unmistakable right-side "收起 ⌄ / 展开 ⌃" pill!
-            Button(action: toggleExpandState) {
-                HStack(spacing: 7) {
-                    Text("队列")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.primary)
-                    
-                    // Count Badge
-                    Text("\(items.count)")
-                        .font(.system(size: 11, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(Color(uiColor: .tertiarySystemFill))
+            // Stationary Bottom Header Row — in compact keyboard mode, exposes 1-tap mode switch & inline send pill
+            // so users get full control while dedicating maximum screen height to queued message text!
+            HStack(spacing: 6) {
+                Button(action: toggleExpandState) {
+                    HStack(spacing: 6) {
+                        Text("队列")
+                            .font(.system(size: isCompactForKeyboard ? 13 : 14, weight: .semibold))
+                            .foregroundColor(.primary)
+                        
+                        // Count Badge
+                        Text("\(items.count)")
+                            .font(.system(size: 11, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2)
+                            .background(Color(uiColor: .tertiarySystemFill))
+                            .clipShape(Capsule())
+
+                        if !(isExpanded && isCompactForKeyboard && (onSelectQueueMode != nil || onToggleQueueMode != nil)) {
+                            HStack(spacing: 3) {
+                                Image(systemName: isMergeMode ? "arrow.triangle.merge" : "list.number")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text(isMergeMode ? String(localized: "合并模式") : String(localized: "逐个模式"))
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            .foregroundColor(isMergeMode ? Color.accentColor : .secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(isMergeMode ? Color.accentColor.opacity(0.12) : Color(uiColor: .tertiarySystemFill))
+                            .clipShape(Capsule())
+                        }
+                        
+                        if !isExpanded, let aggStatus = aggregateDeliveryStatus {
+                            QueuedDeliveryStatusGlyph(status: aggStatus)
+                                .accessibilityIdentifier("mgy.queuedHeaderDeliveryStatus")
+                        }
+                        
+                        if !isExpanded && hasActiveBackgroundWork {
+                            Circle()
+                                .fill(Color.orange)
+                                .frame(width: 6, height: 6)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if isExpanded && isCompactForKeyboard && (onSelectQueueMode != nil || onToggleQueueMode != nil) {
+                    Button(action: {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        selectMode(isMergeMode ? "sequential" : "merge")
+                    }) {
+                        HStack(spacing: 3) {
+                            Image(systemName: isMergeMode ? "arrow.triangle.merge" : "list.number")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text(isMergeMode ? String(localized: "合并") : String(localized: "逐个"))
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(isMergeMode ? Color.accentColor : .secondary)
+                        .padding(.horizontal, 7.5)
+                        .padding(.vertical, 3.5)
+                        .background(isMergeMode ? Color.accentColor.opacity(0.14) : Color(uiColor: .tertiarySystemFill))
                         .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("mgy.queueCompactModeToggle")
+                }
 
-                    // Clear read-only mode status badge (not a competing button!)
-                    HStack(spacing: 3) {
-                        Image(systemName: isMergeMode ? "arrow.triangle.merge" : "list.number")
-                            .font(.system(size: 9.5, weight: .semibold))
-                        Text(isMergeMode ? String(localized: "合并模式") : String(localized: "逐个模式"))
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundColor(isMergeMode ? Color.accentColor : .secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(isMergeMode ? Color.accentColor.opacity(0.12) : Color(uiColor: .tertiarySystemFill))
-                    .clipShape(Capsule())
-                    
-                    // Show aggregate delivery status on the collapsed header too!
-                    if !isExpanded, let aggStatus = aggregateDeliveryStatus {
-                        QueuedDeliveryStatusGlyph(status: aggStatus)
-                            .accessibilityIdentifier("mgy.queuedHeaderDeliveryStatus")
-                    }
-                    
-                    if !isExpanded && hasActiveBackgroundWork {
-                        Circle()
-                            .fill(Color.orange)
-                            .frame(width: 6, height: 6)
-                    }
-                    
-                    Spacer(minLength: 4)
+                Spacer(minLength: 4)
+                    .contentShape(Rectangle())
+                    .onTapGesture { toggleExpandState() }
 
-                    // Explicit right-side expand/collapse capsule for unmistakable affordance
+                if isExpanded && isCompactForKeyboard && isMergeMode {
+                    Button(action: triggerSendAllMerged) {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: items.count > 1 ? "arrow.triangle.merge" : "arrow.up.circle.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(String(localized: "立即发送"))
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 8.5)
+                        .padding(.vertical, 4)
+                        .background(Color.accentColor, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("mgy.queueMergeSendAllButton")
+                }
+
+                Button(action: toggleExpandState) {
                     HStack(spacing: 3.5) {
                         Text(isExpanded ? String(localized: "收起") : String(localized: "展开"))
                             .font(.system(size: 11.5, weight: .semibold))
@@ -378,31 +455,31 @@ public struct QueuedMessagesCardView: View {
                             .rotationEffect(.degrees(isExpanded ? 0 : 180))
                     }
                     .foregroundColor(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4.5)
+                    .padding(.horizontal, 8.5)
+                    .padding(.vertical, isCompactForKeyboard ? 3.5 : 4.5)
                     .background(Color(uiColor: .tertiarySystemFill))
                     .clipShape(Capsule())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("mgy.queuedHeaderToggle")
+                .accessibilityHint(isExpanded ? String(localized: "折叠队列") : String(localized: "展开队列"))
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("mgy.queuedHeaderToggle")
-            .accessibilityHint(isExpanded ? String(localized: "折叠队列") : String(localized: "展开队列"))
             .zIndex(10)
         }
         .frame(maxWidth: .infinity, alignment: .bottomLeading)
         .clipped()
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.horizontal, isCompactForKeyboard ? 11 : 14)
+        .padding(.vertical, isCompactForKeyboard ? 7.5 : 11)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: isCompactForKeyboard ? 15 : 18, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: isCompactForKeyboard ? 15 : 18, style: .continuous)
                 .stroke(Color.primary.opacity(0.08), lineWidth: 0.8)
         )
         .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
         .padding(.horizontal, 12)
-        .padding(.bottom, 6)
+        .padding(.bottom, isCompactForKeyboard ? 4 : 6)
+        .animation(.spring(response: 0.24, dampingFraction: 0.9), value: isCompactForKeyboard)
         .onChange(of: cascadeId) { _, newId in
             if !newId.isEmpty {
                 isExpanded = QueueExpandMemory.byCascade[newId] ?? true
@@ -561,6 +638,7 @@ private struct QueuedMessageRowView: View {
     let indexNumber: Int
     let isNextInSequential: Bool
     let showPerItemSendButton: Bool
+    let isCompact: Bool
     let item: QueuedMessageItem
     let deliveryStatus: MessageDeliveryStatus?
     let isActionDisabled: Bool
@@ -683,7 +761,7 @@ private struct QueuedMessageRowView: View {
                 .help("删除")
             }
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, isCompact ? 3 : 5)
     }
 }
 

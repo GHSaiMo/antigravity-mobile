@@ -3,58 +3,6 @@ import PhotosUI
 import AVFoundation
 
 extension ChatView {
-    /// Active step plan to pin at top-leading of the chat viewport (prefers live gateway `activePlan`,
-    /// with fallback to the latest stepPlan in the current turn so cached sessions remain pinned too).
-    var resolvedPinnedStepPlan: StepPlanItem? {
-        if let plan = viewModel.activePlan, !plan.items.isEmpty {
-            return plan
-        }
-        let lastUserIdx = viewModel.messages.lastIndex(where: { $0.isUser }) ?? -1
-        let tailStart = lastUserIdx + 1
-        guard tailStart < viewModel.messages.count else { return nil }
-        for idx in stride(from: viewModel.messages.count - 1, through: tailStart, by: -1) {
-            if let plan = viewModel.messages[idx].stepPlan, !plan.items.isEmpty {
-                return plan
-            }
-        }
-        return nil
-    }
-
-    @ViewBuilder
-    var pinnedStepPlanOverlay: some View {
-        let suppressForVoiceTip = showVoiceTroubleshootBubble && !voiceCall.isInCall
-        if !suppressForVoiceTip, !isInputExpanded, let plan = resolvedPinnedStepPlan {
-            if isPinnedPlanExpanded {
-                ZStack(alignment: .topLeading) {
-                    Color.black.opacity(0.001)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
-                                isPinnedPlanExpanded = false
-                            }
-                        }
-                    PinnedStepPlanFloatingView(
-                        plan: plan,
-                        isRunning: viewModel.isRunning || viewModel.isAwaitingResponse,
-                        maxAvailableHeight: chatAreaHeight > 0 ? chatAreaHeight : 460,
-                        isDimmedForOtherOverlay: isOverviewHubExpanded,
-                        isExpanded: $isPinnedPlanExpanded
-                    )
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else {
-                PinnedStepPlanFloatingView(
-                    plan: plan,
-                    isRunning: viewModel.isRunning || viewModel.isAwaitingResponse,
-                    maxAvailableHeight: chatAreaHeight > 0 ? chatAreaHeight : 460,
-                    isDimmedForOtherOverlay: isOverviewHubExpanded,
-                    isExpanded: $isPinnedPlanExpanded
-                )
-            }
-        }
-    }
-
     @ViewBuilder
     var floatingActivityHub: some View {
         let suppressForVoiceTip = showVoiceTroubleshootBubble && !voiceCall.isInCall
@@ -244,6 +192,7 @@ extension ChatView {
                 confirmingClientIds: viewModel.confirmingQueueClientIds,
                 queueMode: viewModel.queueDeliveryMode,
                 maxAvailableHeight: chatAreaHeight > 0 ? chatAreaHeight : 460,
+                isInputFocused: isInputFocused,
                 onSelectQueueMode: { mode in
                     viewModel.setQueueDeliveryMode(mode)
                 },

@@ -46,16 +46,20 @@ internal fun ChatViewModel.isQueuedItemInMessages(
     if (cleanClientId.isNotEmpty() && userMessages.any { it.clientMessageId == cleanClientId }) {
         return true
     }
-    val normText = normalizeForComparison(text)
-    val hasAttachments = !media.isNullOrEmpty() || !imageUrls.isNullOrEmpty()
+    val parsedQm = com.antigravity.mobile.data.service.AttachmentRules.parseBlock(text)
+    val bodyOnly = parsedQm.first.trim()
+    val normText = normalizeForComparison(bodyOnly.ifEmpty { text })
+    val hasAttachments = !media.isNullOrEmpty() || !imageUrls.isNullOrEmpty() || parsedQm.second.isNotEmpty()
 
     for (uMsg in userMessages.reversed()) {
         if (enqueuedAfterMessageId != null && uMsg.id == enqueuedAfterMessageId) {
             break
         }
+        val trimmedU = uMsg.effectiveText.trim()
+        val isMergedUserTurn = trimmedU.startsWith("[1] ") && trimmedU.contains("\n\n[2] ")
         val uClientId = uMsg.clientMessageId?.trim().orEmpty()
-        if (cleanClientId.isNotEmpty() && uClientId.isNotEmpty() && cleanClientId != uClientId) {
-            // Provably distinct messages: never hide a live queued item just because a
+        if (cleanClientId.isNotEmpty() && uClientId.isNotEmpty() && cleanClientId != uClientId && !isMergedUserTurn) {
+            // Provably distinct non-merged messages: never hide a live queued item just because a
             // different immediate/previous turn had identical text.
             continue
         }
@@ -64,6 +68,9 @@ internal fun ChatViewModel.isQueuedItemInMessages(
 
         if (normText.isNotEmpty()) {
             if (normText == normMsg) {
+                return true
+            }
+            if (isMergedUserTurn && normText.length >= 4 && normMsg.contains(normText)) {
                 return true
             }
             if (normText.length >= 6 && normMsg.length >= 6 && (normText.contains(normMsg) || normMsg.contains(normText))) {
@@ -386,39 +393,71 @@ internal fun ChatViewModel.sendAllQueuedMergedNow() {
 
     val allImageBytes = mutableListOf<ByteArray>()
     val allImageUrls = mutableListOf<String>()
-    val perItemImgCounts = items.map { it ->
+    val consolidatedFileLines = mutableListOf<String>()
+    val seenFileKeys = mutableSetOf<String>()
+    var imgCursor = 1
+    var vidCursor = 1
+    var audCursor = 1
+    var docCursor = 1
+
+    val mergedLines = items.mapIndexed { idx, it ->
+        val num = idx + 1
+        val (cleanBodyRaw, parsedFiles) = com.antigravity.mobile.data.service.AttachmentRules.parseBlock(it.text)
+        val body = cleanBodyRaw.trim()
         val decoded = it.media?.mapNotNull { b64 -> decodeBase64ToAttachment(b64)?.byteArray }.orEmpty()
         val urls = it.filteredImageUrls
         allImageBytes.addAll(decoded)
         allImageUrls.addAll(urls)
-        maxOf(decoded.size, urls.size)
-    }
-    val hasAnyImages = perItemImgCounts.any { it > 0 }
-    var imgCursor = 1
-    val mergedLines = items.mapIndexed { idx, it ->
-        val num = idx + 1
-        val count = perItemImgCounts[idx]
-        val imgNote = if (hasAnyImages && count > 0) {
+        val imgCount = maxOf(decoded.size, urls.size)
+
+        val badgeParts = mutableListOf<String>()
+        if (imgCount > 0) {
             val start = imgCursor
-            val end = imgCursor + count - 1
-            imgCursor += count
+            val end = imgCursor + imgCount - 1
+            imgCursor += imgCount
             when {
-                count == 1 -> "（对应附图：图$start）"
-                count == 2 -> "（对应附图：图$start、图$end）"
-                else -> "（对应附图：图$start–图$end）"
+                imgCount == 1 -> badgeParts.add("图片$start")
+                imgCount == 2 -> badgeParts.add("图片$start、图片$end")
+                else -> badgeParts.add("图片$start-$end")
             }
-        } else {
-            ""
         }
-        val body = it.text.trim()
+        for (f in parsedFiles) {
+            val key = f.path.takeIf { it.isNotBlank() } ?: f.name
+            if (seenFileKeys.add(key)) {
+                consolidatedFileLines.add("- ${f.path} (${f.ext}, ${f.sizeLabel})")
+            }
+            val ext = f.name.substringAfterLast('.', "").lowercase()
+            when {
+                com.antigravity.mobile.data.service.AttachmentRules.isVideoName(f.name) -> {
+                    badgeParts.add("视频$vidCursor: ${f.name}")
+                    vidCursor++
+                }
+                ext in setOf("mp3", "m4a", "wav", "aac", "flac", "ogg", "opus", "caf") -> {
+                    badgeParts.add("音频$audCursor: ${f.name}")
+                    audCursor++
+                }
+                else -> {
+                    badgeParts.add("文档$docCursor: ${f.name}")
+                    docCursor++
+                }
+            }
+        }
+
+        val assetTag = if (badgeParts.isNotEmpty()) "(${badgeParts.joinToString("、")})" else ""
         when {
-            body.isNotEmpty() && imgNote.isNotEmpty() -> "[$num] $body $imgNote"
+            assetTag.isNotEmpty() && body.isNotEmpty() -> "[$num] $assetTag $body"
+            assetTag.isNotEmpty() -> "[$num] $assetTag"
             body.isNotEmpty() -> "[$num] $body"
-            imgNote.isNotEmpty() -> "[$num] $imgNote"
             else -> ""
         }
     }.filter { it.isNotEmpty() }
-    val mergedText = mergedLines.joinToString("\n\n")
+    val joinedBody = mergedLines.joinToString("\n\n")
+    val mergedText = if (consolidatedFileLines.isEmpty()) {
+        joinedBody
+    } else {
+        val block = com.antigravity.mobile.data.service.AttachmentRules.BLOCK_HEADER + "\n" + consolidatedFileLines.joinToString("\n")
+        if (joinedBody.isBlank()) block else "$joinedBody\n\n$block"
+    }
 
     val dispatchClientMessageId = java.util.UUID.randomUUID().toString()
     val optId = "optimistic-$dispatchClientMessageId"

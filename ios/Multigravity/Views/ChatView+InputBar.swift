@@ -966,7 +966,7 @@ private struct ChatInputTextAndSendRow: View {
         if viewModel.selectedSlashCommands.contains(where: { $0.name.lowercased() == "btw" }) {
             return String(localized: "输入旁路提问（不打断主对话）...")
         }
-        if viewModel.isActivelyRunning {
+        if viewModel.shouldQueueNewMessage {
             return String(localized: "向队列添加指令...")
         }
         return String(localized: "发送对 Agent 的指令...")
@@ -1231,7 +1231,7 @@ private struct ChatExpandedComposerOverlay: View {
         if viewModel.selectedSlashCommands.contains(where: { $0.name.lowercased() == "btw" }) {
             return String(localized: "输入旁路提问（不打断主对话）...")
         }
-        if viewModel.isActivelyRunning {
+        if viewModel.shouldQueueNewMessage {
             return String(localized: "向队列添加指令...")
         }
         return String(localized: "输入较长指令，支持 @ 引用上下文或 / 调用命令...")

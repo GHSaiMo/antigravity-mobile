@@ -415,6 +415,11 @@ func (p *Proxy) handleCancelCascadeInvocation(w http.ResponseWriter, r *http.Req
 		}
 	}
 
+	if targetID != "" {
+		// Pause auto-dispatch briefly after manual Stop so users can review/edit queued prompts.
+		p.PauseManagedQueueDispatch(targetID, 5*time.Second)
+	}
+
 	fwdReq := r.Clone(r.Context())
 	fwdReq.URL.Path = reqPath
 	fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))

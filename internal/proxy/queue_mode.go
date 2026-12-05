@@ -44,15 +44,25 @@ type managedQueueDiskSnapshot struct {
 	Queues map[string][]managedQueueEntry `json:"queues"`
 }
 
+type dispatchedQueueMarker struct {
+	ID              string
+	ClientMessageID string
+	NormText        string
+	DispatchedAt    time.Time
+}
+
+const dispatchedQueueMarkerTTL = 35 * time.Second
+
 var (
-	queueCoordMu        sync.Mutex
-	queueCoordLoaded    bool
-	queueCoordDir       string
-	queueModesByCascade = make(map[string]string)
-	managedQueues       = make(map[string][]managedQueueEntry)
-	dispatchingCascades = make(map[string]bool)
-	dispatchBackoff     = make(map[string]time.Time)
-	queueWatcherOnce    sync.Once
+	queueCoordMu          sync.Mutex
+	queueCoordLoaded      bool
+	queueCoordDir         string
+	queueModesByCascade   = make(map[string]string)
+	managedQueues         = make(map[string][]managedQueueEntry)
+	dispatchingCascades   = make(map[string]bool)
+	dispatchBackoff       = make(map[string]time.Time)
+	recentlyDispatchedMap = make(map[string][]dispatchedQueueMarker)
+	queueWatcherOnce      sync.Once
 )
 
 func normalizeQueueMode(raw string) (string, bool) {
@@ -229,11 +239,42 @@ func isWhenIdleStrategyValue(raw interface{}) bool {
 	}
 }
 
-func shouldHoldInManagedQueue(p *Proxy, cascadeID string, rawMap map[string]interface{}, queueAware bool) bool {
-	if p == nil || strings.TrimSpace(cascadeID) == "" {
+func isForceImmediateStrategyValue(raw interface{}) bool {
+	if raw == nil {
 		return false
 	}
-	if !isWhenIdleStrategyValue(rawMap["deliveryStrategy"]) {
+	switch v := raw.(type) {
+	case float64:
+		return int(v) == 1
+	case int:
+		return v == 1
+	case int64:
+		return v == 1
+	case string:
+		up := strings.ToUpper(strings.TrimSpace(v))
+		return up == "1" || strings.Contains(up, "NEXT_INVOCATION") || strings.Contains(up, "IMMEDIATE")
+	default:
+		return false
+	}
+}
+
+// PauseManagedQueueDispatch delays automatic queue draining for cascadeID (e.g. after user clicks Stop).
+func (p *Proxy) PauseManagedQueueDispatch(cascadeID string, d time.Duration) {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" || d <= 0 {
+		return
+	}
+	queueCoordMu.Lock()
+	ensureQueueCoordLoadedLocked()
+	nextAt := time.Now().Add(d)
+	if cur, ok := dispatchBackoff[cid]; !ok || nextAt.After(cur) {
+		dispatchBackoff[cid] = nextAt
+	}
+	queueCoordMu.Unlock()
+}
+
+func shouldHoldInManagedQueue(p *Proxy, cascadeID string, rawMap map[string]interface{}, queueAware bool) bool {
+	if p == nil || strings.TrimSpace(cascadeID) == "" {
 		return false
 	}
 	cid := strings.TrimSpace(cascadeID)
@@ -241,7 +282,19 @@ func shouldHoldInManagedQueue(p *Proxy, cascadeID string, rawMap map[string]inte
 	ensureQueueCoordLoadedLocked()
 	_, hasExplicit := queueModesByCascade[cid]
 	hasExisting := len(managedQueues[cid]) > 0
+	isDispatching := dispatchingCascades[cid]
 	queueCoordMu.Unlock()
+
+	// Strict FIFO guardrail: if earlier messages are already waiting (or actively dispatching)
+	// in this cascade's managed queue, NEVER let a newer normal (non-force-immediate) message
+	// jump ahead of them! Append it to the queue so it merges or runs strictly in FIFO order.
+	if !isForceImmediateStrategyValue(rawMap["deliveryStrategy"]) && (hasExisting || isDispatching) {
+		return true
+	}
+
+	if !isWhenIdleStrategyValue(rawMap["deliveryStrategy"]) {
+		return false
+	}
 
 	// Hold BOTH "merge" and "sequential" WHEN_IDLE messages in the gateway's fast disk-backed
 	// managed queue so clients never block 50-70s on upstream SendUserCascadeMessage while an
@@ -408,19 +461,122 @@ func (p *Proxy) GetManagedQueuedMessages(cascadeID string) []QueuedMessageItem {
 	return out
 }
 
-// MergeWithManagedQueuedMessages appends gateway-held queue items onto upstream pending messages without duplicates.
-func (p *Proxy) MergeWithManagedQueuedMessages(cascadeID string, upstream []QueuedMessageItem) []QueuedMessageItem {
-	managed := p.GetManagedQueuedMessages(cascadeID)
-	if len(managed) == 0 {
-		if upstream == nil {
-			return []QueuedMessageItem{}
-		}
-		return upstream
+func recordDispatchedEntriesLocked(cascadeID string, entries []managedQueueEntry) {
+	if cascadeID == "" || len(entries) == 0 {
+		return
 	}
-	out := make([]QueuedMessageItem, 0, len(upstream)+len(managed))
-	seenID := make(map[string]bool, len(upstream))
-	seenClient := make(map[string]bool, len(upstream))
+	now := time.Now()
+	pruneDispatchedLocked(cascadeID, now)
+	cur := recentlyDispatchedMap[cascadeID]
+	for _, e := range entries {
+		body, _ := splitAttachmentBlockFromText(e.Text)
+		cur = append(cur, dispatchedQueueMarker{
+			ID:              e.ID,
+			ClientMessageID: strings.TrimSpace(e.ClientMessageID),
+			NormText:        normalizeTextForComparison(body),
+			DispatchedAt:    now,
+		})
+	}
+	recentlyDispatchedMap[cascadeID] = cur
+}
+
+func clearDispatchedEntriesLocked(cascadeID string, entries []managedQueueEntry) {
+	if cascadeID == "" || len(entries) == 0 {
+		return
+	}
+	cur := recentlyDispatchedMap[cascadeID]
+	if len(cur) == 0 {
+		return
+	}
+	dropIDs := make(map[string]bool, len(entries))
+	dropCIDs := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		if e.ID != "" {
+			dropIDs[e.ID] = true
+		}
+		if cid := strings.TrimSpace(e.ClientMessageID); cid != "" {
+			dropCIDs[cid] = true
+		}
+	}
+	kept := cur[:0]
+	for _, m := range cur {
+		if (m.ID != "" && dropIDs[m.ID]) || (m.ClientMessageID != "" && dropCIDs[m.ClientMessageID]) {
+			continue
+		}
+		kept = append(kept, m)
+	}
+	if len(kept) == 0 {
+		delete(recentlyDispatchedMap, cascadeID)
+	} else {
+		recentlyDispatchedMap[cascadeID] = kept
+	}
+}
+
+func pruneDispatchedLocked(cascadeID string, now time.Time) {
+	cur := recentlyDispatchedMap[cascadeID]
+	if len(cur) == 0 {
+		return
+	}
+	kept := cur[:0]
+	for _, m := range cur {
+		if now.Sub(m.DispatchedAt) < dispatchedQueueMarkerTTL {
+			kept = append(kept, m)
+		}
+	}
+	if len(kept) == 0 {
+		delete(recentlyDispatchedMap, cascadeID)
+	} else {
+		recentlyDispatchedMap[cascadeID] = kept
+	}
+}
+
+func isRecentlyDispatchedLocked(cascadeID string, item QueuedMessageItem, now time.Time) bool {
+	pruneDispatchedLocked(cascadeID, now)
+	cur := recentlyDispatchedMap[cascadeID]
+	if len(cur) == 0 {
+		return false
+	}
+	itemCID := strings.TrimSpace(item.ClientMessageID)
+	body, _ := splitAttachmentBlockFromText(item.Text)
+	norm := normalizeTextForComparison(body)
+	for _, m := range cur {
+		if item.ID != "" && m.ID == item.ID {
+			return true
+		}
+		if itemCID != "" && m.ClientMessageID != "" && m.ClientMessageID == itemCID {
+			return true
+		}
+		if norm != "" && m.NormText != "" && norm == m.NormText {
+			return true
+		}
+	}
+	return false
+}
+
+// MergeWithManagedQueuedMessages appends gateway-held queue items onto upstream pending messages without duplicates,
+// and strips items that were already popped & dispatched so the queue card vanishes immediately once sending starts.
+func (p *Proxy) MergeWithManagedQueuedMessages(cascadeID string, upstream []QueuedMessageItem) []QueuedMessageItem {
+	cid := strings.TrimSpace(cascadeID)
+	managed := p.GetManagedQueuedMessages(cid)
+
+	now := time.Now()
+	queueCoordMu.Lock()
+	filteredUpstream := make([]QueuedMessageItem, 0, len(upstream))
 	for _, u := range upstream {
+		if cid != "" && isRecentlyDispatchedLocked(cid, u, now) {
+			continue
+		}
+		filteredUpstream = append(filteredUpstream, u)
+	}
+	queueCoordMu.Unlock()
+
+	if len(managed) == 0 {
+		return filteredUpstream
+	}
+	out := make([]QueuedMessageItem, 0, len(filteredUpstream)+len(managed))
+	seenID := make(map[string]bool, len(filteredUpstream))
+	seenClient := make(map[string]bool, len(filteredUpstream))
+	for _, u := range filteredUpstream {
 		out = append(out, u)
 		if u.ID != "" {
 			seenID[u.ID] = true
@@ -481,17 +637,153 @@ func (p *Proxy) RemoveManagedQueueItem(cascadeID, messageID, clientMsgID string)
 	return removed
 }
 
-func formatImageRangeTag(startIdx, count int) string {
-	if count <= 0 {
+// splitAttachmentBlockFromText separates user prose from the gateway's trailing
+// "📎 附件（已上传到本机，可直接读取）：\n- /path ..." block so merged messages consolidate
+// all attachments cleanly at the end without breaking mid-message client parsing.
+func splitAttachmentBlockFromText(raw string) (body string, attLines []string) {
+	idx := strings.Index(raw, attachmentHeader)
+	if idx < 0 {
+		return strings.TrimSpace(raw), nil
+	}
+	before := strings.TrimSpace(raw[:idx])
+	after := raw[idx+len(attachmentHeader):]
+	var trailingProse []string
+	inList := true
+	for _, line := range strings.Split(after, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			if len(attLines) > 0 {
+				inList = false
+			}
+			continue
+		}
+		if inList && strings.HasPrefix(trimmed, "- ") {
+			attLines = append(attLines, trimmed)
+		} else {
+			inList = false
+			trailingProse = append(trailingProse, line)
+		}
+	}
+	if len(trailingProse) > 0 {
+		tail := strings.TrimSpace(strings.Join(trailingProse, "\n"))
+		if tail != "" {
+			if before == "" {
+				before = tail
+			} else {
+				before = before + "\n" + tail
+			}
+		}
+	}
+	return before, attLines
+}
+
+func stripInboxIDPrefix(baseName string) string {
+	// Inbox files are stored as <16-hex>-<originalName>
+	if len(baseName) > attachmentIDLen+1 && baseName[attachmentIDLen] == '-' {
+		prefix := baseName[:attachmentIDLen]
+		if attachmentIDPattern.MatchString(prefix) {
+			return baseName[attachmentIDLen+1:]
+		}
+	}
+	return baseName
+}
+
+func classifyMergedAssetCategory(mimeType, pathOrURI string) string {
+	mt := strings.ToLower(strings.TrimSpace(mimeType))
+	if strings.HasPrefix(mt, "image/") {
+		return "image"
+	}
+	if strings.HasPrefix(mt, "video/") {
+		return "video"
+	}
+	if strings.HasPrefix(mt, "audio/") {
+		return "audio"
+	}
+	clean := strings.TrimSpace(pathOrURI)
+	if idx := strings.IndexAny(clean, "?#"); idx >= 0 {
+		clean = clean[:idx]
+	}
+	if isQueuedImageMedia("", clean) {
+		return "image"
+	}
+	switch attachmentKind(filepath.Base(clean)) {
+	case "video":
+		return "video"
+	case "audio":
+		return "audio"
+	default:
+		return "file"
+	}
+}
+
+func parseAttachmentLineMeta(line string) (category, displayName, canonicalBase string) {
+	s := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "-"))
+	pathPart := s
+	if idx := strings.LastIndex(s, " ("); idx > 0 && strings.HasSuffix(s, ")") {
+		pathPart = strings.TrimSpace(s[:idx])
+	}
+	base := filepath.Base(pathPart)
+	displayName = stripInboxIDPrefix(base)
+	canonicalBase = strings.ToLower(base)
+	category = classifyMergedAssetCategory("", pathPart)
+	return category, displayName, canonicalBase
+}
+
+func formatCompactNumberedSeries(noun string, nums []int) string {
+	if len(nums) == 0 {
 		return ""
 	}
-	if count == 1 {
-		return fmt.Sprintf("（对应附图：图%d）", startIdx)
+	if len(nums) == 1 {
+		return fmt.Sprintf("%s%d", noun, nums[0])
 	}
-	if count == 2 {
-		return fmt.Sprintf("（对应附图：图%d、图%d）", startIdx, startIdx+1)
+	if len(nums) == 2 {
+		return fmt.Sprintf("%s%d、%s%d", noun, nums[0], noun, nums[1])
 	}
-	return fmt.Sprintf("（对应附图：图%d–图%d）", startIdx, startIdx+count-1)
+	contiguous := true
+	for i := 1; i < len(nums); i++ {
+		if nums[i] != nums[i-1]+1 {
+			contiguous = false
+			break
+		}
+	}
+	if contiguous {
+		return fmt.Sprintf("%s%d-%d", noun, nums[0], nums[len(nums)-1])
+	}
+	parts := make([]string, len(nums))
+	for i, n := range nums {
+		parts[i] = fmt.Sprintf("%s%d", noun, n)
+	}
+	return strings.Join(parts, "、")
+}
+
+func stripAttachmentBlockFromItems(items []interface{}) ([]interface{}, []string) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	out := make([]interface{}, 0, len(items))
+	var extractedLines []string
+	for _, rawIt := range items {
+		m, ok := rawIt.(map[string]interface{})
+		if !ok {
+			out = append(out, rawIt)
+			continue
+		}
+		if t, hasText := m["text"].(string); hasText && strings.Contains(t, attachmentHeader) {
+			body, lines := splitAttachmentBlockFromText(t)
+			extractedLines = append(extractedLines, lines...)
+			if strings.TrimSpace(body) != "" {
+				cp := make(map[string]interface{}, len(m))
+				for k, v := range m {
+					cp[k] = v
+				}
+				cp["text"] = body
+				out = append(out, cp)
+			}
+			continue
+		}
+		out = append(out, m)
+	}
+	return out, extractedLines
 }
 
 func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interface{}, string) {
@@ -516,54 +808,182 @@ func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interfa
 	var combinedItems []interface{}
 	var combinedTexts []string
 	var combinedMedia []interface{}
+	var consolidatedAttLines []string
+	seenAttLine := make(map[string]bool)
 
-	// Count total media so we annotate each message with its exact 1-based image indices
-	// whenever any entry carries images, ensuring the model maps every photo to its prompt.
-	totalMediaCount := 0
+	// Merge contextItems across all queued entries (deduplicated) so @file mentions in earlier items survive.
+	var mergedContextItems []interface{}
+	seenCtxKey := make(map[string]bool)
 	for _, e := range entries {
-		if mList, ok := e.Payload["media"].([]interface{}); ok {
-			totalMediaCount += len(mList)
+		if ctxList, ok := e.Payload["contextItems"].([]interface{}); ok {
+			for _, ci := range ctxList {
+				b, err := json.Marshal(ci)
+				if err != nil {
+					continue
+				}
+				key := string(b)
+				if !seenCtxKey[key] {
+					seenCtxKey[key] = true
+					mergedContextItems = append(mergedContextItems, ci)
+				}
+			}
 		}
 	}
 
-	nextMediaIndex := 1
+	nextImgIdx := 1
+	nextVidIdx := 1
+	nextAudIdx := 1
+	nextDocIdx := 1
+
 	for idx, e := range entries {
 		if idx > 0 && len(combinedItems) > 0 {
 			combinedItems = append(combinedItems, map[string]interface{}{"text": "\n\n"})
 		}
 
-		mList, _ := e.Payload["media"].([]interface{})
-		entryMediaCount := len(mList)
-		imgTag := ""
-		if totalMediaCount > 0 && entryMediaCount > 0 {
-			imgTag = formatImageRangeTag(nextMediaIndex, entryMediaCount)
+		bodyText, textAttLines := splitAttachmentBlockFromText(e.Text)
+		rawItems, _ := e.Payload["items"].([]interface{})
+		cleanItems, itemAttLines := stripAttachmentBlockFromItems(rawItems)
+
+		// Collect unique attachment lines belonging to this entry
+		entryAttLines := make([]string, 0, len(textAttLines)+len(itemAttLines))
+		entrySeenLine := make(map[string]bool)
+		for _, l := range append(itemAttLines, textAttLines...) {
+			if !entrySeenLine[l] {
+				entrySeenLine[l] = true
+				entryAttLines = append(entryAttLines, l)
+			}
+			if !seenAttLine[l] {
+				seenAttLine[l] = true
+				consolidatedAttLines = append(consolidatedAttLines, l)
+			}
 		}
-		if entryMediaCount > 0 {
-			combinedMedia = append(combinedMedia, mList...)
-			nextMediaIndex += entryMediaCount
+
+		// Classify assets for this entry: images, videos, audio, and documents/files.
+		var imgNums []int
+		var namedTags []string
+		entryCountedBases := make(map[string]bool)
+
+		// 1. Account for uploaded file attachments (videos, audio, docs, code, etc.)
+		for _, line := range entryAttLines {
+			cat, dispName, canonBase := parseAttachmentLineMeta(line)
+			if canonBase != "" {
+				entryCountedBases[canonBase] = true
+			}
+			switch cat {
+			case "image":
+				imgNums = append(imgNums, nextImgIdx)
+				nextImgIdx++
+			case "video":
+				if dispName != "" {
+					namedTags = append(namedTags, fmt.Sprintf("视频%d: %s", nextVidIdx, dispName))
+				} else {
+					namedTags = append(namedTags, fmt.Sprintf("视频%d", nextVidIdx))
+				}
+				nextVidIdx++
+			case "audio":
+				if dispName != "" {
+					namedTags = append(namedTags, fmt.Sprintf("音频%d: %s", nextAudIdx, dispName))
+				} else {
+					namedTags = append(namedTags, fmt.Sprintf("音频%d", nextAudIdx))
+				}
+				nextAudIdx++
+			default:
+				if dispName != "" {
+					namedTags = append(namedTags, fmt.Sprintf("文档%d: %s", nextDocIdx, dispName))
+				} else {
+					namedTags = append(namedTags, fmt.Sprintf("文档%d", nextDocIdx))
+				}
+				nextDocIdx++
+			}
+		}
+
+		// 2. Account for Payload["media"] entries (deduplicating staged native media already counted via attLines)
+		if mList, ok := e.Payload["media"].([]interface{}); ok && len(mList) > 0 {
+			for _, rawMedia := range mList {
+				combinedMedia = append(combinedMedia, rawMedia)
+				m, ok := rawMedia.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				mt, _ := m["mimeType"].(string)
+				u, _ := m["uri"].(string)
+				cleanURI := strings.TrimPrefix(strings.TrimSpace(u), "file://")
+				base := strings.ToLower(filepath.Base(cleanURI))
+				if base != "" && base != "." && entryCountedBases[base] {
+					continue
+				}
+				cat := classifyMergedAssetCategory(mt, cleanURI)
+				dispName := stripInboxIDPrefix(filepath.Base(cleanURI))
+				if dispName == "." || dispName == "/" {
+					dispName = ""
+				}
+				switch cat {
+				case "image":
+					imgNums = append(imgNums, nextImgIdx)
+					nextImgIdx++
+				case "video":
+					if dispName != "" {
+						namedTags = append(namedTags, fmt.Sprintf("视频%d: %s", nextVidIdx, dispName))
+					} else {
+						namedTags = append(namedTags, fmt.Sprintf("视频%d", nextVidIdx))
+					}
+					nextVidIdx++
+				case "audio":
+					if dispName != "" {
+						namedTags = append(namedTags, fmt.Sprintf("音频%d: %s", nextAudIdx, dispName))
+					} else {
+						namedTags = append(namedTags, fmt.Sprintf("音频%d", nextAudIdx))
+					}
+					nextAudIdx++
+				default:
+					if dispName != "" {
+						namedTags = append(namedTags, fmt.Sprintf("文档%d: %s", nextDocIdx, dispName))
+					} else {
+						namedTags = append(namedTags, fmt.Sprintf("文档%d", nextDocIdx))
+					}
+					nextDocIdx++
+				}
+			}
+		}
+
+		var badgeParts []string
+		if imgPart := formatCompactNumberedSeries("图片", imgNums); imgPart != "" {
+			badgeParts = append(badgeParts, imgPart)
+		}
+		badgeParts = append(badgeParts, namedTags...)
+		assetPrefix := ""
+		if len(badgeParts) > 0 {
+			assetPrefix = "(" + strings.Join(badgeParts, "、") + ")"
 		}
 
 		prefix := fmt.Sprintf("[%d] ", idx+1)
+		if assetPrefix != "" {
+			if bodyText != "" || len(cleanItems) > 0 {
+				prefix = fmt.Sprintf("[%d] %s ", idx+1, assetPrefix)
+			} else {
+				prefix = fmt.Sprintf("[%d] %s", idx+1, assetPrefix)
+			}
+		}
 		combinedItems = append(combinedItems, map[string]interface{}{"text": prefix})
 
-		trimmedText := strings.TrimSpace(e.Text)
-		if items, ok := e.Payload["items"].([]interface{}); ok && len(items) > 0 {
-			combinedItems = append(combinedItems, items...)
-		} else if trimmedText != "" {
-			combinedItems = append(combinedItems, map[string]interface{}{"text": trimmedText})
+		if len(cleanItems) > 0 {
+			combinedItems = append(combinedItems, cleanItems...)
+		} else if bodyText != "" {
+			combinedItems = append(combinedItems, map[string]interface{}{"text": bodyText})
 		}
 
-		if imgTag != "" {
-			combinedItems = append(combinedItems, map[string]interface{}{"text": imgTag})
+		displayLine := strings.TrimSpace(prefix + bodyText)
+		if displayLine != "" {
+			combinedTexts = append(combinedTexts, displayLine)
 		}
+	}
 
-		displayLine := prefix + trimmedText
-		if imgTag != "" {
-			displayLine += imgTag
-		}
-		if strings.TrimSpace(displayLine) != "" {
-			combinedTexts = append(combinedTexts, strings.TrimSpace(displayLine))
-		}
+	// Emit ONE consolidated attachment block at the very end so client AttachmentRules.parseBlock
+	// renders every video/document cleanly while inline [k] (视频1: ...) tags map each file to its prompt.
+	if len(consolidatedAttLines) > 0 {
+		block := attachmentHeader + "\n" + strings.Join(consolidatedAttLines, "\n")
+		combinedItems = append(combinedItems, map[string]interface{}{"text": "\n\n" + block})
+		combinedTexts = append(combinedTexts, block)
 	}
 
 	if len(combinedItems) > 0 {
@@ -574,6 +994,9 @@ func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interfa
 	}
 	if len(combinedMedia) > 0 {
 		merged["media"] = combinedMedia
+	}
+	if len(mergedContextItems) > 0 {
+		merged["contextItems"] = mergedContextItems
 	}
 	return merged, latest.TargetModel
 }
@@ -637,6 +1060,9 @@ func (p *Proxy) HandleQueueModeDispatch(w http.ResponseWriter, r *http.Request) 
 			delete(managedQueues, cid)
 			persistManagedQueuesLocked()
 		}
+	}
+	if len(popped) > 0 {
+		recordDispatchedEntriesLocked(cid, popped)
 	}
 	queueCoordMu.Unlock()
 
@@ -779,8 +1205,14 @@ func (p *Proxy) runManagedQueueDispatch(cascadeID string, verifyStatus bool) {
 		toSend = append([]managedQueueEntry(nil), entries...)
 		delete(managedQueues, cascadeID)
 	}
+	recordDispatchedEntriesLocked(cascadeID, toSend)
 	persistManagedQueuesLocked()
 	queueCoordMu.Unlock()
+
+	// Immediately clear cached pending messages and wake streams BEFORE the slow upstream RPC
+	// so the queue card disappears on frame 1 instead of lingering below while the message appears above.
+	ClearPendingMessagesCache(cascadeID)
+	p.notifyStreamTouch(cascadeID)
 
 	payloadMap, targetModel := buildMergedDispatchPayload(toSend)
 	p.dispatchEntriesToUpstream(cascadeID, toSend, payloadMap, targetModel, mode)
@@ -854,6 +1286,7 @@ func (p *Proxy) requeueFrontEntries(cascadeID string, entries []managedQueueEntr
 	}
 	queueCoordMu.Lock()
 	ensureQueueCoordLoadedLocked()
+	clearDispatchedEntriesLocked(cascadeID, entries)
 	existing := managedQueues[cascadeID]
 	restored := make([]managedQueueEntry, 0, len(entries)+len(existing))
 	restored = append(restored, entries...)

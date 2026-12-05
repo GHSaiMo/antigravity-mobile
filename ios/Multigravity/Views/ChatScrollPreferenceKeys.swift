@@ -808,18 +808,26 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 }
                 return
             } else if newHeight > oldHeight + 0.5 {
-                // 视口扩张（键盘收起、队列/浮卡折叠或消失、附件移除）：自动跟底且底部产生留白时同帧收敛
-                guard scrollHUD.isAutoFollowing else { return }
-                guard currentY > newMaxY + 0.5 else { return }
+                // 视口扩张（键盘收起、队列/浮卡折叠或消失、附件移除）：
+                // 只要 currentY 超过 newMaxY（底部出现无效越界留白），无论是否处于自动跟底态，
+                // 都必须同帧收敛回 newMaxY，彻底消除「收起队列后消息悬在半空留下大片黑区」的脱节问题。
+                let isRecentCardToggle = Date().timeIntervalSince(scrollHUD.lastCardToggleEventAt) < 0.55
+                let isOverscrolledPastBottom = currentY > newMaxY + 0.5
+                guard isOverscrolledPastBottom || (scrollHUD.isAutoFollowing && abs(currentY - newMaxY) > 0.5) else { return }
+                let targetY = isOverscrolledPastBottom ? newMaxY : newMaxY
                 stopAllAnimations()
                 let inheritedDur = UIView.inheritedAnimationDuration
                 if inheritedDur > 0.001 {
                     isApplyingOffset = true
                     scrollHUD.markProgrammaticScroll(duration: inheritedDur)
-                    scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x, y: newMaxY)
+                    scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x, y: targetY)
                     isApplyingOffset = false
                 } else {
-                    applyOffsetY(newMaxY, on: scrollView)
+                    applyOffsetY(targetY, on: scrollView)
+                }
+                // 浮卡弹簧折叠可能跨多帧完成布局：补一次合并终态校准，确保动画结束时严格贴底无留白。
+                if isRecentCardToggle {
+                    scheduleCoalescedBoundsPin(on: scrollView, allowDecrease: true)
                 }
                 return
             }
@@ -839,7 +847,6 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 guard self.canPin,
                       self.hasScrollableContent,
                       !self.preserveScrollOnReturn,
-                      self.scrollHUD.isAutoFollowing || self.scrollHUD.isKeyboardPinningBottom,
                       !self.scrollHUD.isUserDragging,
                       !sv.isTracking,
                       !sv.isDragging,
@@ -851,6 +858,10 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 let liveMinY = -sv.adjustedContentInset.top
                 let liveMaxY = max(liveMinY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
                 let currentY = sv.contentOffset.y
+                let isOverscrolledPastBottom = canDecrease && currentY > liveMaxY + 0.5
+                guard isOverscrolledPastBottom || self.scrollHUD.isAutoFollowing || self.scrollHUD.isKeyboardPinningBottom else {
+                    return
+                }
 
                 if !canDecrease {
                     guard liveMaxY > liveMinY + 1, liveMaxY > currentY + 0.5 else { return }

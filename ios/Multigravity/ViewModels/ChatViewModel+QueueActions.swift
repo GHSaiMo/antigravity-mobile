@@ -224,39 +224,80 @@ extension ChatViewModel {
         }
 
         // Build exact numbered preview matching gateway `buildMergedDispatchPayload`
+        // (inline per-item image/video/document attribution + ONE consolidated attachment block at the bottom).
         var combinedImages: [Data] = []
         var combinedImageUrls: [String] = []
-        let totalImages = itemsToMerge.reduce(0) { acc, it in
-            let inlineCount = (it.media ?? []).count
-            let urlCount = inlineCount == 0 ? it.filteredImageUrls.count : 0
-            return acc + inlineCount + urlCount
-        }
+        var consolidatedFileLines: [String] = []
+        var seenFilePaths = Set<String>()
         var nextImgIndex = 1
+        var nextVidIndex = 1
+        var nextAudIndex = 1
+        var nextDocIndex = 1
         var lines: [String] = []
+
         for (idx, it) in itemsToMerge.enumerated() {
+            let parsed = AttachmentRules.parseBlock(it.text)
+            let cleanBody = parsed.body.trimmingCharacters(in: .whitespacesAndNewlines)
             let itemImgs: [Data] = (it.media ?? []).compactMap { raw in
                 let cleaned = raw.firstIndex(of: ",").map { String(raw[raw.index(after: $0)...]) } ?? raw
                 return Data(base64Encoded: cleaned)
             }
             let itemUrls = itemImgs.isEmpty ? it.filteredImageUrls : []
-            let count = itemImgs.count + itemUrls.count
-            var tag = ""
-            if totalImages > 0 && count > 0 {
-                if count == 1 {
-                    tag = "（对应附图：图\(nextImgIndex)）"
-                } else if count == 2 {
-                    tag = "（对应附图：图\(nextImgIndex)、图\(nextImgIndex + 1)）"
-                } else {
-                    tag = "（对应附图：图\(nextImgIndex)–图\(nextImgIndex + count - 1)）"
-                }
-                nextImgIndex += count
-            }
+            let imgCount = itemImgs.count + itemUrls.count
             combinedImages.append(contentsOf: itemImgs)
             combinedImageUrls.append(contentsOf: itemUrls)
-            let clean = it.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            lines.append("[\(idx + 1)] \(clean)\(tag)".trimmingCharacters(in: .whitespaces))
+
+            var badgeParts: [String] = []
+            if imgCount > 0 {
+                let s = nextImgIndex
+                let e = nextImgIndex + imgCount - 1
+                nextImgIndex += imgCount
+                if imgCount == 1 {
+                    badgeParts.append("图片\(s)")
+                } else if imgCount == 2 {
+                    badgeParts.append("图片\(s)、图片\(e)")
+                } else {
+                    badgeParts.append("图片\(s)-\(e)")
+                }
+            }
+
+            for f in parsed.files {
+                let key = f.path.isEmpty ? f.name : f.path
+                if seenFilePaths.insert(key).inserted {
+                    consolidatedFileLines.append("- \(f.path) (\(f.ext), \(f.sizeLabel))")
+                }
+                let ext = (f.name as NSString).pathExtension.lowercased()
+                if AttachmentRules.isVideoName(f.name) {
+                    badgeParts.append("视频\(nextVidIndex): \(f.name)")
+                    nextVidIndex += 1
+                } else if ["mp3", "m4a", "wav", "aac", "flac", "ogg", "opus", "caf"].contains(ext) {
+                    badgeParts.append("音频\(nextAudIndex): \(f.name)")
+                    nextAudIndex += 1
+                } else {
+                    badgeParts.append("文档\(nextDocIndex): \(f.name)")
+                    nextDocIndex += 1
+                }
+            }
+
+            let assetTag = badgeParts.isEmpty ? "" : "(\(badgeParts.joined(separator: "、")))"
+            let line: String
+            if !assetTag.isEmpty && !cleanBody.isEmpty {
+                line = "[\(idx + 1)] \(assetTag) \(cleanBody)"
+            } else if !assetTag.isEmpty {
+                line = "[\(idx + 1)] \(assetTag)"
+            } else {
+                line = "[\(idx + 1)] \(cleanBody)"
+            }
+            lines.append(line.trimmingCharacters(in: .whitespaces))
         }
-        let mergedPreviewText = lines.joined(separator: "\n\n")
+        let bodyJoined = lines.joined(separator: "\n\n")
+        let mergedPreviewText: String
+        if consolidatedFileLines.isEmpty {
+            mergedPreviewText = bodyJoined
+        } else {
+            let block = AttachmentRules.blockHeader + "\n" + consolidatedFileLines.joined(separator: "\n")
+            mergedPreviewText = bodyJoined.isEmpty ? block : bodyJoined + "\n\n" + block
+        }
 
         let confirmedMessages = messages.filter { $0.id != pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }
         self.knownServerMessageIds = Set(confirmedMessages.map(\.id))
