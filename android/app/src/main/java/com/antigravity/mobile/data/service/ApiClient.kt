@@ -1630,6 +1630,9 @@ class ApiClient(
             if (deliveryStrategy == 2 && prefs.managedQueueMergeEnabled) {
                 builder.header("X-Mgy-Queue-Aware", "1")
             }
+            if (useCloudDraft || attachmentIds.isNotEmpty() || mediaAttachmentIds.isNotEmpty() || images.isNotEmpty()) {
+                builder.header("X-Mgy-Async-Media-Send", "1")
+            }
             return builder
         }
 

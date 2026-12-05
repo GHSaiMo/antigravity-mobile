@@ -202,6 +202,9 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		details.Status = "CASCADE_RUN_STATUS_RUNNING"
 		details.HasRunningSubagents = true
 	}
+	if p.hasAsyncMediaSend(cascadeID) {
+		details.Status = "CASCADE_RUN_STATUS_RUNNING"
+	}
 	if !isMetaOnly {
 		details.AllMessages = p.enrichSubagentMessages(details.AllMessages)
 		registerTrajectorySubagentLinks(cascadeID, details.ParentConversation, details.Subagents, details.AllMessages)

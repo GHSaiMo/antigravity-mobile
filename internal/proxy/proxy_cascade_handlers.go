@@ -447,10 +447,21 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 	if queueAware {
 		r.Header.Del("X-Mgy-Queue-Aware")
 	}
+	asyncMediaSendRequested := strings.TrimSpace(r.Header.Get("X-Mgy-Async-Media-Send")) == "1"
+	if asyncMediaSendRequested {
+		r.Header.Del("X-Mgy-Async-Media-Send")
+	}
 	draftScopeKey := strings.TrimSpace(r.Header.Get("X-Mgy-Draft-Scope"))
 	if draftScopeKey != "" {
 		r.Header.Del("X-Mgy-Draft-Scope")
 	}
+	hasGatewayMediaPayload := false
+	var asyncCloudRelease func()
+	defer func() {
+		if asyncCloudRelease != nil {
+			asyncCloudRelease()
+		}
+	}()
 	if err := json.Unmarshal(bodyBytes, &rawMap); err == nil {
 		cascadeID, _ = rawMap["cascadeId"].(string)
 		if dsk, ok := rawMap["draftScopeKey"].(string); ok {
@@ -469,7 +480,8 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 
 		// Cloud-draft direct send: hydrate text + image/file attachment IDs directly from the gateway's
 		// stored RoamingDraft when client sends `useCloudDraft: true` (returns 409 draft_stale on mismatch).
-		cloudDraftHydrated, cloudDraftStripped, cloudDraftErr := hydrateCloudDraftForSend(rawMap, cascadeID, draftScopeKey)
+		cloudDraftHydrated, cloudDraftStripped, releaseCloudDraft, cloudDraftErr := hydrateCloudDraftForSend(rawMap, cascadeID, draftScopeKey)
+		asyncCloudRelease = releaseCloudDraft
 		if cloudDraftErr != nil {
 			slog.Warn("[Proxy] SendUserCascadeMessage cloud draft hydration failed", "cascadeId", shortCascadeID(cascadeID), "scope", draftScopeKey, "err", cloudDraftErr)
 			w.Header().Set(HeaderMgyError, ErrCodeDraftStale)
@@ -490,6 +502,11 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			slog.Warn("[Proxy] SendUserCascadeMessage attachment resolution failed", "err", attErr)
 			writeAttachmentError(w, http.StatusBadRequest, ErrCodeInvalidAttachments, attErr.Error())
 			return
+		}
+		if attachmentsApplied {
+			hasGatewayMediaPayload = true
+		} else if mediaList, okM := rawMap["media"].([]interface{}); okM && len(mediaList) > 0 {
+			hasGatewayMediaPayload = true
 		}
 
 		// Antigravity 2.36.0 parity: reject corrupt or truncated inline images before forwarding
@@ -820,6 +837,93 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// Async media handoff: when an opt-in client sends an already-validated message whose images/videos/files
+	// are already staged on the gateway host's SSD, immediately acknowledge receipt (<50ms) so mobile UI never
+	// hangs 50-70s in "发送中..." while Antigravity language_server uploads & analyzes the video in Google Cloud.
+	// Any subsequent message for the same cascade is held strictly FIFO in Managed Queue until upstream finishes.
+	if asyncMediaSendRequested && cascadeID != "" && hasGatewayMediaPayload {
+		asyncBody := append([]byte(nil), bodyBytes...)
+		upstreamCtx, upstreamCancel := context.WithTimeout(context.Background(), sendUserCascadeUpstreamTimeout)
+		upstreamURL := *r.URL
+		upstreamURL.Path = reqPath
+		upstreamReq, reqErr := http.NewRequestWithContext(upstreamCtx, r.Method, upstreamURL.String(), bytes.NewReader(asyncBody))
+		if reqErr == nil {
+			upstreamReq.Host = r.Host
+			upstreamReq.Header = r.Header.Clone()
+			upstreamReq.ContentLength = int64(len(asyncBody))
+			upstreamReq.Header.Set("Content-Length", strconv.Itoa(len(asyncBody)))
+			upstreamReq.GetBody = func() (io.ReadCloser, error) {
+				return io.NopCloser(bytes.NewReader(asyncBody)), nil
+			}
+
+			upstreamSucceeded = true
+			p.beginAsyncMediaSend(cascadeID)
+			ClearAttentionDismissed(cascadeID, "all")
+			ClearTrajectoryCache(cascadeID)
+			MarkCascadeMutated(cascadeID, 15*time.Second)
+			ClearPendingMessagesCache(cascadeID)
+			p.MarkDraftSentFromPayloadWithMediaIDs(cascadeID, asyncBody, hydratedMediaIDs, draftScopeKey)
+			p.notifyStreamTouch(cascadeID)
+
+			bgRelease := asyncCloudRelease
+			asyncCloudRelease = nil
+			bgRawMap := rawMap
+			bgCascadeID := cascadeID
+			bgSupersedesMsgID := supersedesMsgID
+			bgSupersedesClientID := supersedesClientID
+			bgPort := port
+			bgToken := token
+
+			go func() {
+				defer upstreamCancel()
+				defer func() {
+					if bgRelease != nil {
+						bgRelease()
+					}
+				}()
+				rw := newBufferedResponseWriter()
+				defer rw.release()
+				rp.ServeHTTP(rw, upstreamReq)
+
+				okUpstream := rw.wroteHeader && rw.statusCode >= 200 && rw.statusCode < 300
+				p.endAsyncMediaSend(bgCascadeID)
+				if okUpstream {
+					ClearTrajectoryCache(bgCascadeID)
+					MarkCascadeMutated(bgCascadeID, 4*time.Second)
+					ClearPendingMessagesCache(bgCascadeID)
+					if bgSupersedesMsgID != "" || bgSupersedesClientID != "" {
+						p.RemoveManagedQueueItem(bgCascadeID, bgSupersedesMsgID, bgSupersedesClientID)
+						p.cleanupSupersededQueuedMessage(bgCascadeID, bgSupersedesMsgID, bgSupersedesClientID, bgPort, bgToken)
+					}
+					p.notifyStreamTouch(bgCascadeID)
+					p.TryDispatchManagedQueueAsync(bgCascadeID, nil)
+				} else {
+					cleanupStagedMediaPaths(bgRawMap)
+					safePreview := string(rw.body.Bytes())
+					if len(safePreview) > 256 {
+						safePreview = safePreview[:256] + "...(truncated)"
+					}
+					safePreview = strings.ReplaceAll(strings.ReplaceAll(safePreview, "\n", " "), "\r", " ")
+					slog.Warn("⚠️  [Proxy] Async media SendUserCascadeMessage upstream failed",
+						"cascadeId", shortCascadeID(bgCascadeID), "wroteHeader", rw.wroteHeader, "status", rw.statusCode, "bodyPreview", safePreview)
+					p.notifyStreamTouch(bgCascadeID)
+				}
+			}()
+
+			ackBody := []byte(`{"accepted":true,"async":true}`)
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Mgy-Send-Accepted", "async")
+			w.Header().Set("Content-Length", strconv.Itoa(len(ackBody)))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(ackBody)
+			if verboseRPC {
+				slog.Info("[Proxy] SendUserCascadeMessage accepted async media handoff", "cascadeId", shortCascadeID(cascadeID), "payloadLen", len(asyncBody))
+			}
+			return
+		}
+		upstreamCancel()
+	}
+
 	// Once validated and ready to dispatch, detach upstream forwarding from transient client
 	// disconnects (e.g. older 15s client timeouts, screen lock, Wi-Fi/5G switch) while bounding
 	// execution with sendUserCascadeUpstreamTimeout so large video/media ingestion completes cleanly.
@@ -898,6 +1002,44 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		w.Write(respBody)
 		slog.Warn("⚠️  [Proxy] SendUserCascadeMessage upstream error", "status", rw.statusCode, "body", string(respBody))
 	}
+}
+
+func (p *Proxy) beginAsyncMediaSend(cascadeID string) {
+	cid := strings.TrimSpace(cascadeID)
+	if p == nil || cid == "" {
+		return
+	}
+	p.asyncMediaMu.Lock()
+	if p.asyncMediaSends == nil {
+		p.asyncMediaSends = make(map[string]int)
+	}
+	p.asyncMediaSends[cid]++
+	p.asyncMediaMu.Unlock()
+}
+
+func (p *Proxy) endAsyncMediaSend(cascadeID string) {
+	cid := strings.TrimSpace(cascadeID)
+	if p == nil || cid == "" {
+		return
+	}
+	p.asyncMediaMu.Lock()
+	if cur := p.asyncMediaSends[cid]; cur <= 1 {
+		delete(p.asyncMediaSends, cid)
+	} else {
+		p.asyncMediaSends[cid] = cur - 1
+	}
+	p.asyncMediaMu.Unlock()
+}
+
+func (p *Proxy) hasAsyncMediaSend(cascadeID string) bool {
+	cid := strings.TrimSpace(cascadeID)
+	if p == nil || cid == "" {
+		return false
+	}
+	p.asyncMediaMu.Lock()
+	n := p.asyncMediaSends[cid]
+	p.asyncMediaMu.Unlock()
+	return n > 0
 }
 
 func (p *Proxy) setCascadePlanExecuteAnnotation(cascadeID string, port int, token string, enabled bool) bool {

@@ -54,6 +54,13 @@ extension APIClient {
         if deliveryStrategy == 2 && AppSettings.shared.managedQueueMergeEnabled {
             headers["X-Mgy-Queue-Aware"] = "1"
         }
+        let hasMediaOrCloudDraft = useCloudDraft
+            || (attachmentIds?.isEmpty == false)
+            || (mediaAttachmentIds?.isEmpty == false)
+            || (images?.isEmpty == false)
+        if hasMediaOrCloudDraft {
+            headers["X-Mgy-Async-Media-Send"] = "1"
+        }
         let rpcTimeout = Self.sendMessageRPCTimeout(
             text: text,
             images: images,

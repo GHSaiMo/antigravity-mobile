@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ func setupIsolatedDraftEnv(t *testing.T) (*Proxy, string) {
 	draftsPath = ""
 	draftsGlobalRev = 0
 	draftsStore = make(map[string]*RoamingDraft)
+	draftsInFlightSends = make(map[cloudDraftClaimKey]cloudDraftSendClaim)
 	draftsMu.Unlock()
 
 	p := &Proxy{wsConns: map[*websocket.Conn]struct{}{}}
@@ -673,6 +675,7 @@ func TestCloudDraftDirectSend_HydratesTextImageFileAndMarksSent(t *testing.T) {
 	draftsPath = ""
 	draftsGlobalRev = 0
 	draftsStore = make(map[string]*RoamingDraft)
+	draftsInFlightSends = make(map[cloudDraftClaimKey]cloudDraftSendClaim)
 	draftsMu.Unlock()
 
 	subDir := filepath.Join(inbox, "2026-12")
@@ -767,6 +770,288 @@ func TestCloudDraftDirectSend_HydratesTextImageFileAndMarksSent(t *testing.T) {
 	}
 
 	// Draft must now be marked deleted/sent.
+	draftsMu.Lock()
+	after := cloneDraft(draftsStore[scope])
+	draftsMu.Unlock()
+	if after == nil || !after.Deleted || after.DeletedReason != "sent" {
+		t.Fatalf("expected cloud draft tombstoned as sent, got %+v", after)
+	}
+}
+
+func TestHydrateCloudDraftForSend_InFlightLockAndSameDeviceTextOnlyOCC(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+	cid := "cid-inflight-occ-1"
+	scope := "conv:" + cid
+
+	// Save rev=1 then rev=2 text-only draft from same device.
+	if r := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope, "baseRev": 0, "deviceId": "dev-1", "deviceLabel": "Phone",
+		"text": "hello",
+	}); r.Code != http.StatusOK {
+		t.Fatalf("r1 status=%d", r.Code)
+	}
+	if r := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope, "baseRev": 1, "deviceId": "dev-1", "deviceLabel": "Phone",
+		"text": "hello world extended prompt",
+	}); r.Code != http.StatusOK {
+		t.Fatalf("r2 status=%d", r.Code)
+	}
+
+	// 1. Stale same-device text-only non-prefix shorter PUT (baseRev=1 < rev=2) must return 409 instead of wiping.
+	rStaleDiverged := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope, "baseRev": 1, "deviceId": "dev-1", "deviceLabel": "Phone",
+		"text": "old short",
+	})
+	if rStaleDiverged.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for stale same-device shorter diverged text-only PUT, got %d: %s", rStaleDiverged.Code, rStaleDiverged.Body.String())
+	}
+
+	// 2. Stale same-device text-only prefix-shorter PUT must keep the longer server text via OCC merge.
+	rStalePrefix := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope, "baseRev": 1, "deviceId": "dev-1", "deviceLabel": "Phone",
+		"text": "hello",
+	})
+	if rStalePrefix.Code != http.StatusOK {
+		t.Fatalf("expected prefix auto-merge 200, got %d: %s", rStalePrefix.Code, rStalePrefix.Body.String())
+	}
+	draftsMu.Lock()
+	cur := cloneDraft(draftsStore[scope])
+	draftsMu.Unlock()
+	if cur == nil || cur.Text != "hello world extended prompt" {
+		t.Fatalf("expected longer server text preserved, got %+v", cur)
+	}
+
+	// 3. HydrateCloudDraftForSend in-flight lock blocks concurrent second send for same (scope, rev) until released.
+	payload1 := map[string]interface{}{"cascadeId": cid, "useCloudDraft": true, "draftRev": cur.Rev}
+	hydrated1, _, release1, err1 := HydrateCloudDraftForSend(payload1, cid, scope)
+	if err1 != nil || !hydrated1 {
+		t.Fatalf("first HydrateCloudDraftForSend failed: hydrated=%v err=%v", hydrated1, err1)
+	}
+
+	payload2 := map[string]interface{}{"cascadeId": cid, "useCloudDraft": true, "draftRev": cur.Rev}
+	hydrated2, _, release2, err2 := HydrateCloudDraftForSend(payload2, cid, scope)
+	defer release2()
+	if err2 == nil || hydrated2 {
+		t.Fatalf("expected concurrent second HydrateCloudDraftForSend to fail with conflict, got hydrated=%v err=%v", hydrated2, err2)
+	}
+
+	// Releasing first claim allows retry to succeed cleanly.
+	release1()
+	payload3 := map[string]interface{}{"cascadeId": cid, "useCloudDraft": true, "draftRev": cur.Rev}
+	hydrated3, _, release3, err3 := HydrateCloudDraftForSend(payload3, cid, scope)
+	defer release3()
+	if err3 != nil || !hydrated3 {
+		t.Fatalf("expected retry after release to succeed, got hydrated=%v err=%v", hydrated3, err3)
+	}
+}
+
+func TestRoamingDrafts_NonDraftCommandDoesNotManufacturePhantomTombstone(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+	cid := "cid-compact-no-phantom"
+	scope := "conv:" + cid
+
+	// 1. User previously drafted and cleared this conversation (rev=1 -> cleared rev=2).
+	if r := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope, "baseRev": 0, "deviceId": "ios-1", "deviceLabel": "iPhone",
+		"text": "earlier draft",
+	}); r.Code != http.StatusOK {
+		t.Fatalf("seed draft failed: %d %s", r.Code, r.Body.String())
+	}
+	if r := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope, "baseRev": 1, "deviceId": "ios-1", "deviceLabel": "iPhone",
+		"text": "", "clear": true, "reason": "cleared",
+	}); r.Code != http.StatusOK {
+		t.Fatalf("clear draft failed: %d %s", r.Code, r.Body.String())
+	}
+
+	// 2. Non-draft /compact command completes (structured JSON with empty text & attachments, no draftScopeKey).
+	compactPayload := []byte(`{"cascadeId":"` + cid + `","items":[{"item":{"slashCommand":{"name":"compact"}}}]}`)
+	p.MarkDraftSentFromPayload(cid, compactPayload)
+
+	draftsMu.Lock()
+	afterCompact := cloneDraft(draftsStore[scope])
+	draftsMu.Unlock()
+	if afterCompact == nil || afterCompact.Rev != 2 || afterCompact.DeletedReason != "cleared" {
+		t.Fatalf("expected cleared draft rev=2 untouched by /compact, got %+v", afterCompact)
+	}
+
+	// 3. User immediately types "sssssss" with baseRev=2 -> MUST save cleanly (never superseded_by_sent!).
+	rType := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope, "baseRev": 2, "deviceId": "ios-1", "deviceLabel": "iPhone",
+		"text": "sssssss",
+	})
+	if rType.Code != http.StatusOK {
+		t.Fatalf("post-compact typing failed: %d %s", rType.Code, rType.Body.String())
+	}
+	var resp struct {
+		Status string        `json:"status"`
+		Draft  *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(rType.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Status != "ok" || resp.Draft == nil || resp.Draft.Text != "sssssss" || resp.Draft.Deleted {
+		t.Fatalf("expected saved draft 'sssssss', got status=%q draft=%+v", resp.Status, resp.Draft)
+	}
+}
+
+func TestRoamingDrafts_DivergedPostSendDraftNotWipedByStaleBaseRev(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+	cid := "cid-diverged-post-send"
+	scope := "conv:" + cid
+
+	// 1. Draft "please fix the login bug" saved at rev=1, then sent -> tombstone rev=2 with SentTextPreview.
+	if r := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope, "baseRev": 0, "deviceId": "ios-1", "deviceLabel": "iPhone",
+		"text": "please fix the login bug",
+	}); r.Code != http.StatusOK {
+		t.Fatalf("seed draft failed: %d %s", r.Code, r.Body.String())
+	}
+	sentPayload := []byte(`{"cascadeId":"` + cid + `","items":[{"text":"please fix the login bug"}]}`)
+	p.MarkDraftSentFromPayload(cid, sentPayload, scope)
+
+	// 2. Stale offline ghost resurrection of the same sent prompt (baseRev=1) MUST still return superseded_by_sent.
+	rGhost := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope, "baseRev": 1, "deviceId": "mac-offline", "deviceLabel": "Mac",
+		"text": "please fix the login bug (offline typo)",
+	})
+	var ghostResp struct {
+		Status string `json:"status"`
+	}
+	_ = json.Unmarshal(rGhost.Body.Bytes(), &ghostResp)
+	if ghostResp.Status != "superseded_by_sent" {
+		t.Fatalf("expected ghost resurrection superseded_by_sent, got %d %s", rGhost.Code, rGhost.Body.String())
+	}
+
+	// 3. Brand-new diverged typing ("sssssss") pushed with stale baseRev=1 MUST be saved instead of wiped!
+	rFresh := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope, "baseRev": 1, "deviceId": "ios-1", "deviceLabel": "iPhone",
+		"text": "sssssss",
+	})
+	var freshResp struct {
+		Status string        `json:"status"`
+		Draft  *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(rFresh.Body.Bytes(), &freshResp); err != nil {
+		t.Fatalf("decode fresh response: %v", err)
+	}
+	if rFresh.Code != http.StatusOK || freshResp.Status != "ok" || freshResp.Draft == nil || freshResp.Draft.Text != "sssssss" || freshResp.Draft.Deleted {
+		t.Fatalf("expected fresh diverged draft saved cleanly, got code=%d body=%s", rFresh.Code, rFresh.Body.String())
+	}
+}
+
+func TestAsyncMediaSendHandoff_ImmediateAckAndManagedQueueFIFO(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+	inbox := filepath.Join(tmp, "Inbox")
+	t.Setenv("MGY_INBOX_DIR", inbox)
+
+	draftsMu.Lock()
+	draftsLoaded = false
+	draftsPath = ""
+	draftsGlobalRev = 0
+	draftsStore = make(map[string]*RoamingDraft)
+	draftsInFlightSends = make(map[cloudDraftClaimKey]cloudDraftSendClaim)
+	draftsMu.Unlock()
+
+	subDir := filepath.Join(inbox, "2026-12")
+	if err := os.MkdirAll(subDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	imgID := "fedcba9876543210"
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.Set(0, 0, color.RGBA{R: 99, G: 88, B: 77, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, imgID+"-clip.png"), pngBuf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	upstreamStarted := make(chan struct{})
+	releaseUpstream := make(chan struct{})
+	upstreamDone := make(chan struct{})
+	var upstreamCalls int
+	var upstreamMu sync.Mutex
+
+	p := newContractMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage") {
+			upstreamMu.Lock()
+			upstreamCalls++
+			callNum := upstreamCalls
+			upstreamMu.Unlock()
+			if callNum == 1 {
+				close(upstreamStarted)
+				<-releaseUpstream
+				defer close(upstreamDone)
+			}
+		}
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	cid := "cid-async-media-1"
+	scope := "conv:" + cid
+	if r := doDraftPut(t, p, map[string]any{
+		"scopeKey":    scope,
+		"baseRev":     0,
+		"deviceId":    "ios-1",
+		"deviceLabel": "iPhone",
+		"text":        "analyze this uploaded video clip",
+		"attachments": []map[string]any{
+			{"attachmentId": imgID, "kind": "image", "filename": "clip.png", "mimeType": "image/png"},
+		},
+	}); r.Code != http.StatusOK {
+		t.Fatalf("PUT draft failed: %d %s", r.Code, r.Body.String())
+	}
+
+	// 1. Send with X-Mgy-Async-Media-Send: 1 -> must ACK immediately while upstream is still blocked!
+	sendReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		strings.NewReader(`{"cascadeId":"`+cid+`","draftScopeKey":"`+scope+`","useCloudDraft":true,"draftRev":1}`))
+	sendReq.Header.Set("Content-Type", "application/json")
+	sendReq.Header.Set("X-Mgy-Async-Media-Send", "1")
+	sendReq.Header.Set("X-Client-Message-Id", "cmsg-async-1")
+	sendRec := httptest.NewRecorder()
+	p.ServeHTTP(sendRec, sendReq)
+
+	if sendRec.Code != http.StatusOK || sendRec.Header().Get("X-Mgy-Send-Accepted") != "async" {
+		t.Fatalf("expected immediate async 200 ACK, got code=%d hdr=%q body=%s", sendRec.Code, sendRec.Header().Get("X-Mgy-Send-Accepted"), sendRec.Body.String())
+	}
+	if !p.hasAsyncMediaSend(cid) {
+		t.Fatalf("expected hasAsyncMediaSend(%q) == true while upstream blocked", cid)
+	}
+	<-upstreamStarted
+
+	// 2. While async media send is still ingesting upstream, a 2nd follow-up message must be held in Managed Queue FIFO.
+	qReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		strings.NewReader(`{"cascadeId":"`+cid+`","items":[{"text":"follow up while video ingesting"}],"deliveryStrategy":2}`))
+	qReq.Header.Set("Content-Type", "application/json")
+	qReq.Header.Set("X-Mgy-Queue-Aware", "1")
+	qReq.Header.Set("X-Client-Message-Id", "cmsg-async-2")
+	qRec := httptest.NewRecorder()
+	p.ServeHTTP(qRec, qReq)
+	if qRec.Code != http.StatusOK {
+		t.Fatalf("follow-up queued send failed: %d %s", qRec.Code, qRec.Body.String())
+	}
+	upstreamMu.Lock()
+	callsDuringBlock := upstreamCalls
+	upstreamMu.Unlock()
+	if callsDuringBlock != 1 {
+		t.Fatalf("expected follow-up held in managed queue (upstreamCalls=1), got %d", callsDuringBlock)
+	}
+
+	// 3. Release upstream -> async state clears cleanly and cloud draft is already tombstoned.
+	close(releaseUpstream)
+	<-upstreamDone
+	deadline := time.Now().Add(2 * time.Second)
+	for p.hasAsyncMediaSend(cid) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if p.hasAsyncMediaSend(cid) {
+		t.Fatalf("expected hasAsyncMediaSend(%q) == false after upstream completion", cid)
+	}
 	draftsMu.Lock()
 	after := cloneDraft(draftsStore[scope])
 	draftsMu.Unlock()

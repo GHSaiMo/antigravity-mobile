@@ -1684,6 +1684,33 @@
       if (!res.ok || !data) return;
 
       if (data.status === "superseded_by_sent" && data.draft) {
+        const isActive = scopeKey === getActiveEffectiveScopeKey();
+        const live = isActive ? readLiveEditorSnapshot() : null;
+        const liveText = String((live && live.text) || built.text || "").trim();
+        const sentPreview = String(data.draft.sentTextPreview || "").trim();
+        const matchesSentText = sentPreview !== "" && (
+          liveText === sentPreview ||
+          (sentPreview.length >= 4 && liveText.startsWith(sentPreview)) ||
+          (liveText.length >= 4 && sentPreview.startsWith(liveText))
+        );
+        const isFreshUnsyncedTyping = Boolean(
+          !built.isEmpty &&
+          !opts.force &&
+          isActive &&
+          isComposerFocused() &&
+          userEditedCurrentRoute &&
+          liveText !== "" &&
+          !matchesSentText &&
+          sha256TextPrefix(liveText) !== st.lastSyncedTextHash
+        );
+        if (isFreshUnsyncedTyping) {
+          st.rev = Math.max(st.rev || 0, Number(data.draft.rev || 0));
+          st.dirty = true;
+          persistedRevs[scopeKey] = { ...(persistedRevs[scopeKey] || {}), rev: st.rev };
+          savePersistedMeta();
+          setTimeout(() => flushScopeNow(scopeKey, { force: true }), 0);
+          return;
+        }
         // Rule 2: Authoritative sent tombstone! Immediately clear local draft & update rev.
         applyRemoteDraft(data.draft, { forceClearSent: true });
         return;
@@ -1798,6 +1825,24 @@
     // Case 1: Deleted / Sent Tombstone
     if (draft.deleted) {
       const isSent = draft.deletedReason === "sent" || opts.forceClearSent;
+      if (isSent && !opts.force && !opts.userInitiated && !opts.forceClearSent && isActive && isComposerFocused() && userEditedCurrentRoute && hasUnsyncedLocalEdits(scopeKey)) {
+        const live = readLiveEditorSnapshot();
+        const liveText = String((live && live.text) || "").trim();
+        const sentPreview = String(draft.sentTextPreview || "").trim();
+        const matchesSentText = sentPreview !== "" && (
+          liveText === sentPreview ||
+          (sentPreview.length >= 4 && liveText.startsWith(sentPreview)) ||
+          (liveText.length >= 4 && sentPreview.startsWith(liveText))
+        );
+        if (liveText !== "" && !matchesSentText && sha256TextPrefix(liveText) !== st.lastSyncedTextHash) {
+          st.rev = Math.max(st.rev || 0, incomingRev);
+          st.dirty = true;
+          persistedRevs[scopeKey] = { ...(persistedRevs[scopeKey] || {}), rev: st.rev };
+          savePersistedMeta();
+          setTimeout(() => flushScopeNow(scopeKey, { force: true }), 0);
+          return;
+        }
+      }
       if (!isSent && !opts.force && !opts.userInitiated && (st.conflict || (isActive && isComposerFocused() && hasUnsyncedLocalEdits(scopeKey)))) {
         // Focus & conflict protection: remote cleared while user is typing or has an unresolved conflict -> keep non-blocking conflict banner!
         const live = isActive ? readLiveEditorSnapshot() : null;

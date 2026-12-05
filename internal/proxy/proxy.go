@@ -178,6 +178,8 @@ type Proxy struct {
 	streamResume  streamResumeStore
 
 	activeStreamMu        sync.RWMutex
+	asyncMediaMu          sync.Mutex
+	asyncMediaSends       map[string]int
 	activeStreamCascadeID string
 	activeStreamTitle     string
 
