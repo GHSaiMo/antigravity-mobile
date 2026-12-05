@@ -60,11 +60,17 @@ fun SubagentsCard(
 ) {
     if (items.isEmpty()) return
 
-    var isExpanded by remember { mutableStateOf(true) }
+    val runningCount = items.count { it.isRunning }
+    var isExpanded by remember { mutableStateOf(runningCount > 0) }
+    var userToggled by remember { mutableStateOf(false) }
     var pendingStop by remember { mutableStateOf<SubagentItem?>(null) }
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
-    val runningCount = items.count { it.isRunning }
+    LaunchedEffect(runningCount > 0) {
+        if (!userToggled) {
+            isExpanded = runningCount > 0
+        }
+    }
 
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
     val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
@@ -136,6 +142,7 @@ fun SubagentsCard(
                                 haptic.light()
                                 onOpen(singleOpenable)
                             } else {
+                                userToggled = true
                                 isExpanded = !isExpanded
                                 onToggleExpand?.invoke(isExpanded)
                             }
@@ -177,6 +184,7 @@ fun SubagentsCard(
                 }
                 IconButton(
                     onClick = {
+                        userToggled = true
                         isExpanded = !isExpanded
                         onToggleExpand?.invoke(isExpanded)
                     },

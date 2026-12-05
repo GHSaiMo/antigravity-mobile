@@ -104,23 +104,42 @@ function buildWeChatBadgeSvg() {
 
 function buildUserAttachmentCardsHtml(files) {
   if (!Array.isArray(files) || files.length === 0) return "";
-  return `<div class="user-attachment-cards">` + files.map(f => {
-    const extBadge = escapeHtml((f.ext || "FILE").toUpperCase().slice(0, 4));
-    const badgeHtml = f.isWeChat
-      ? `<div class="user-file-badge wechat">${buildWeChatBadgeSvg()}</div>`
-      : `<div class="user-file-badge">${extBadge}</div>`;
-    const typeLabel = f.isWeChat ? "微信聊天记录" : (f.ext || "FILE").toUpperCase();
-    const sub = `${typeLabel} · ${f.sizeLabel}`;
-    return `
-      <button type="button" class="user-file-card" data-action="open-attachment-file" data-uri="${escapeHtml(f.path)}" data-name="${escapeHtml(f.name)}">
-        ${badgeHtml}
-        <div class="user-file-meta">
-          <div class="user-file-name">${escapeHtml(f.name)}</div>
-          <div class="user-file-sub">${escapeHtml(sub)}</div>
+  const isVidFile = (f) => /\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(String(f?.name || ""));
+  const videos = files.filter(isVidFile);
+  const docs = files.filter((f) => !isVidFile(f));
+  let html = "";
+  if (videos.length > 0) {
+    html += `<div class="user-message-images">` + videos.map((f) => {
+      const rawUrl = typeof resolveMediaRawUrl === "function" ? resolveMediaRawUrl(f.path) : f.path;
+      return `
+        <div class="user-video-card" data-action="preview-video" data-url="${escapeHtml(rawUrl)}" data-name="${escapeHtml(f.name)}">
+          <video class="video-thumb-media" src="${escapeHtml(rawUrl)}#t=0.1" muted playsinline preload="metadata"></video>
+          <div class="video-thumb-play is-large" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg></div>
+          <div class="video-thumb-badge"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg><span>${escapeHtml(f.sizeLabel || (f.ext || "MP4").toUpperCase())}</span></div>
         </div>
-      </button>
-    `;
-  }).join("") + `</div>`;
+      `;
+    }).join("") + `</div>`;
+  }
+  if (docs.length > 0) {
+    html += `<div class="user-attachment-cards">` + docs.map(f => {
+      const extBadge = escapeHtml((f.ext || "FILE").toUpperCase().slice(0, 4));
+      const badgeHtml = f.isWeChat
+        ? `<div class="user-file-badge wechat">${buildWeChatBadgeSvg()}</div>`
+        : `<div class="user-file-badge">${extBadge}</div>`;
+      const typeLabel = f.isWeChat ? "微信聊天记录" : (f.ext || "FILE").toUpperCase();
+      const sub = `${typeLabel} · ${f.sizeLabel}`;
+      return `
+        <button type="button" class="user-file-card" data-action="open-attachment-file" data-uri="${escapeHtml(f.path)}" data-name="${escapeHtml(f.name)}">
+          ${badgeHtml}
+          <div class="user-file-meta">
+            <div class="user-file-name">${escapeHtml(f.name)}</div>
+            <div class="user-file-sub">${escapeHtml(sub)}</div>
+          </div>
+        </button>
+      `;
+    }).join("") + `</div>`;
+  }
+  return html;
 }
 
 function buildZipEntryUrl(uri, entry, thumb = false) {

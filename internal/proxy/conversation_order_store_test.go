@@ -151,5 +151,40 @@ func TestConversationOrderPinnedFolderCanonicalOrderAndAnnotationSync(t *testing
 	if len(stUnpinned.PinnedConversationOrder) != 1 || stUnpinned.PinnedConversationOrder[0] != "cid-first" {
 		t.Fatalf("expected PinnedConversationOrder [cid-first] after unpin, got %v", stUnpinned.PinnedConversationOrder)
 	}
+
+	// 4. Roaming folder expand/collapse sync (disjoint enforcement + Web projections)
+	expBody, _ := json.Marshal(map[string]interface{}{
+		"expandedFolderIds":  []string{"project:bbb-mgy", "chat"},
+		"collapsedFolderIds": []string{"project:ccc-rec"},
+	})
+	recExp := httptest.NewRecorder()
+	p.HandleConversationOrder(recExp, httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", bytes.NewReader(expBody)))
+	if recExp.Code != http.StatusOK {
+		t.Fatalf("expected 200 on expand/collapse patch, got %d", recExp.Code)
+	}
+	var stExp ConversationOrderStatusResponse
+	if err := json.Unmarshal(recExp.Body.Bytes(), &stExp); err != nil {
+		t.Fatalf("unmarshal stExp: %v", err)
+	}
+	if len(stExp.ExpandedFolderIDs) != 2 || stExp.ExpandedFolderIDs[0] != "project:bbb-mgy" || stExp.ExpandedFolderIDs[1] != "chat" {
+		t.Fatalf("unexpected ExpandedFolderIDs: %v", stExp.ExpandedFolderIDs)
+	}
+	if len(stExp.WebExpandedProjectIDs) != 1 || stExp.WebExpandedProjectIDs[0] != "bbb-mgy" {
+		t.Fatalf("unexpected WebExpandedProjectIDs: %v", stExp.WebExpandedProjectIDs)
+	}
+	if len(stExp.CollapsedFolderIDs) != 1 || stExp.CollapsedFolderIDs[0] != "project:ccc-rec" {
+		t.Fatalf("unexpected CollapsedFolderIDs: %v", stExp.CollapsedFolderIDs)
+	}
+	// Moving ccc-rec into expanded removes it from collapsed automatically
+	expBody2, _ := json.Marshal(map[string]interface{}{
+		"webExpandedProjectIds": []string{"ccc-rec"},
+	})
+	recExp2 := httptest.NewRecorder()
+	p.HandleConversationOrder(recExp2, httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", bytes.NewReader(expBody2)))
+	var stExp2 ConversationOrderStatusResponse
+	_ = json.Unmarshal(recExp2.Body.Bytes(), &stExp2)
+	if len(stExp2.CollapsedFolderIDs) != 0 {
+		t.Fatalf("expected project:ccc-rec removed from CollapsedFolderIDs after web expand, got %v", stExp2.CollapsedFolderIDs)
+	}
 }
 

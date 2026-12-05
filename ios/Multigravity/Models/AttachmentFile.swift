@@ -96,6 +96,12 @@ public struct DraftFile: Identifiable, Codable, Equatable, Sendable {
     
     public var isUploaded: Bool { state == .done && attachmentId != nil }
 
+    public var isVideo: Bool {
+        if let kind = kind?.lowercased(), kind == "video" { return true }
+        if let mime = mimeType?.lowercased(), mime.hasPrefix("video/") { return true }
+        return AttachmentRules.isVideoName(name)
+    }
+
     /// Effective token estimate: server-provided value when available, otherwise lightweight local heuristic.
     public var resolvedEstimatedTokens: Int64 {
         if let est = estimatedTokens, est > 0 { return est }

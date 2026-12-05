@@ -29,8 +29,9 @@ import androidx.compose.ui.unit.dp
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 
 /**
- * 垂直纵向双钮跳跃导航条 (Prompt Jump Stepper)
- * 44×44dp 质感双圆钮堆叠，专用于在长篇会话中快速切轮跳转与直达最新。
+ * 垂直纵向快速定位导航条 (Prompt Jump Stepper)
+ * - 浏览长会话时：提供「上一轮」「下一轮（非末轮时）」与独立「快速到底部」圆钮；
+ * - 输入态且未在底部时：收拢为单枚轻量「快速到底部」圆钮，悬浮于输入框右上方。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -39,6 +40,7 @@ fun PromptJumpStepper(
     totalTurns: Int,
     isAtTop: Boolean,
     isAtLastTurn: Boolean,
+    compactBottomOnly: Boolean = false,
     onJumpPrevious: () -> Unit,
     onJumpNextOrBottom: () -> Unit,
     onForceJumpBottom: () -> Unit,
@@ -46,17 +48,18 @@ fun PromptJumpStepper(
 ) {
     val haptic = LocalHapticFeedback.current
     val colors = AntigravityTheme.colors
+    val buttonSize = if (compactBottomOnly) 38.dp else 40.dp
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 上方圆钮：上一轮提问 (▲) —— 仅在多轮对话中显示，单轮长回复仅露出下方单枚回底圆钮
-        if (totalTurns >= 2) {
+        if (!compactBottomOnly && totalTurns >= 2) {
+            // 上一轮提问
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(buttonSize)
                     .shadow(elevation = 4.dp, shape = CircleShape)
                     .clip(CircleShape)
                     .background(colors.surfaceVariant.copy(alpha = 0.88f))
@@ -76,45 +79,64 @@ fun PromptJumpStepper(
                     imageVector = Icons.Default.KeyboardArrowUp,
                     contentDescription = "上一轮提问".loc,
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(19.dp)
                         .alpha(if (isAtTop) 0.25f else 1.0f),
                     tint = colors.textPrimary
                 )
             }
+
+            // 下一轮提问（非最后一轮时展示，避免与下方独立快速到底部重复）
+            if (!isAtLastTurn) {
+                Box(
+                    modifier = Modifier
+                        .size(buttonSize)
+                        .shadow(elevation = 4.dp, shape = CircleShape)
+                        .clip(CircleShape)
+                        .background(colors.surfaceVariant.copy(alpha = 0.88f))
+                        .border(width = 0.5.dp, color = colors.border.copy(alpha = 0.18f), shape = CircleShape)
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onJumpNextOrBottom()
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "下一轮提问".loc,
+                        modifier = Modifier.size(19.dp),
+                        tint = colors.textPrimary
+                    )
+                }
+            }
         }
 
-        // 下方圆钮：自适应 下一轮提问 / ⏬ 直达最新
-        val showBottomIcon = totalTurns < 2 || isAtLastTurn
+        // 独立「快速到底部」圆钮：任意轮次与输入态均可一键直达底部
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(buttonSize)
                 .shadow(elevation = 4.dp, shape = CircleShape)
                 .clip(CircleShape)
-                .background(colors.surfaceVariant.copy(alpha = 0.88f))
-                .border(width = 0.5.dp, color = colors.border.copy(alpha = 0.18f), shape = CircleShape)
+                .background(colors.surfaceVariant.copy(alpha = 0.90f))
+                .border(width = 0.7.dp, color = colors.accentIndigo.copy(alpha = 0.28f), shape = CircleShape)
                 .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (totalTurns < 2) {
-                            onForceJumpBottom()
-                        } else {
-                            onJumpNextOrBottom()
-                        }
-                    },
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onForceJumpBottom()
                     }
                 ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = if (showBottomIcon) Icons.Default.KeyboardDoubleArrowDown else Icons.Default.KeyboardArrowDown,
-                contentDescription = if (showBottomIcon) "直达最新消息".loc else "下一轮提问".loc,
-                modifier = Modifier.size(if (showBottomIcon) 19.dp else 20.dp),
-                tint = colors.textPrimary
+                imageVector = Icons.Default.KeyboardDoubleArrowDown,
+                contentDescription = "直达最新消息".loc,
+                modifier = Modifier.size(19.dp),
+                tint = colors.accentIndigo
             )
         }
     }

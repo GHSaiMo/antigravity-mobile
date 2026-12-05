@@ -181,7 +181,7 @@ extension ChatViewModel {
                 let fileId = entry.placeholder.id
                 let asset = entry.asset
                 let preferredName = entry.meta.name
-                fileUploadTasks[fileId] = Task { [weak self] in
+                let exportTask = Task { [weak self] in
                     do {
                         let exported = try await VideoAttachmentProcessor.exportOriginalVideo(
                             asset: asset,
@@ -193,22 +193,52 @@ extension ChatViewModel {
                             return
                         }
                         await MainActor.run {
-                            guard let self else {
-                                try? FileManager.default.removeItem(at: exported.url)
-                                return
-                            }
-                            self.fileUploadTasks[fileId] = nil
-                            let others = self.selectedFiles.filter { $0.id != fileId }
-                            let relayNow = self.isRelayUploadActive
-                            switch AttachmentRules.checkFile(
-                                name: exported.name,
-                                size: exported.size,
-                                existing: others,
-                                isRelay: relayNow,
-                                forceVideo: true
-                            ) {
-                            case .allowed:
-                                self.updateFile(fileId, persist: true) {
+                            DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
+                            if let self {
+                                self.fileUploadTasks[fileId] = nil
+                                let others = self.selectedFiles.filter { $0.id != fileId }
+                                let relayNow = self.isRelayUploadActive
+                                switch AttachmentRules.checkFile(
+                                    name: exported.name,
+                                    size: exported.size,
+                                    existing: others,
+                                    isRelay: relayNow,
+                                    forceVideo: true
+                                ) {
+                                case .allowed:
+                                    self.updateFile(fileId, persist: true) {
+                                        $0.name = exported.name
+                                        $0.size = exported.size
+                                        $0.fileName = exported.url.lastPathComponent
+                                        $0.state = .pending
+                                        $0.progress = 0
+                                        $0.error = nil
+                                    }
+                                    self.startUpload(fileId: fileId)
+                                case .oversizedVideo(let maxBytes, let relay):
+                                    self.selectedFiles.removeAll(where: { $0.id == fileId })
+                                    self.persistDraftFiles()
+                                    NotificationCenter.default.post(name: .conversationDraftChanged, object: key)
+                                    self.pendingOversizedVideos.append(
+                                        PendingOversizedVideo(
+                                            sourceURL: exported.url,
+                                            ownsSourceFile: true,
+                                            name: exported.name,
+                                            sizeBytes: exported.size,
+                                            maxBytes: maxBytes,
+                                            isRelay: relay
+                                        )
+                                    )
+                                case .rejected(let reason):
+                                    try? FileManager.default.removeItem(at: exported.url)
+                                    self.selectedFiles.removeAll(where: { $0.id == fileId })
+                                    self.persistDraftFiles()
+                                    self.attachmentNotice = reason
+                                }
+                            } else {
+                                // User navigated back to the list while the video was exporting:
+                                // keep the exported file in DraftFileStore and seamlessly kick off background upload!
+                                DraftFileStore.shared.updateFile(key: key, fileId: fileId) {
                                     $0.name = exported.name
                                     $0.size = exported.size
                                     $0.fileName = exported.url.lastPathComponent
@@ -216,40 +246,33 @@ extension ChatViewModel {
                                     $0.progress = 0
                                     $0.error = nil
                                 }
-                                self.startUpload(fileId: fileId)
-                            case .oversizedVideo(let maxBytes, let relay):
-                                self.selectedFiles.removeAll(where: { $0.id == fileId })
-                                self.persistDraftFiles()
-                                NotificationCenter.default.post(name: .conversationDraftChanged, object: key)
-                                self.pendingOversizedVideos.append(
-                                    PendingOversizedVideo(
-                                        sourceURL: exported.url,
-                                        ownsSourceFile: true,
-                                        name: exported.name,
-                                        sizeBytes: exported.size,
-                                        maxBytes: maxBytes,
-                                        isRelay: relay
-                                    )
-                                )
-                            case .rejected(let reason):
-                                try? FileManager.default.removeItem(at: exported.url)
-                                self.selectedFiles.removeAll(where: { $0.id == fileId })
-                                self.persistDraftFiles()
-                                self.attachmentNotice = reason
+                                Self.startBackgroundUpload(draftKey: key, fileId: fileId)
                             }
                         }
                     } catch is CancellationError {
+                        await MainActor.run {
+                            DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
+                        }
                         return
                     } catch {
                         await MainActor.run {
-                            guard let self else { return }
-                            self.fileUploadTasks[fileId] = nil
-                            self.selectedFiles.removeAll(where: { $0.id == fileId })
-                            self.persistDraftFiles()
-                            self.attachmentNotice = error.localizedDescription
+                            DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
+                            if let self {
+                                self.fileUploadTasks[fileId] = nil
+                                self.selectedFiles.removeAll(where: { $0.id == fileId })
+                                self.persistDraftFiles()
+                                self.attachmentNotice = error.localizedDescription
+                            } else {
+                                DraftFileStore.shared.updateFile(key: key, fileId: fileId) {
+                                    $0.state = .failed
+                                    $0.error = error.localizedDescription
+                                }
+                                DraftFileUploadManager.shared.postUpdate(draftKey: key, fileId: fileId, state: .failed, progress: 0)
+                            }
                         }
                     }
                 }
+                DraftFileUploadManager.shared.registerTask(draftKey: key, fileId: fileId, initialState: .pending, task: exportTask)
             }
         }
 
@@ -334,11 +357,12 @@ extension ChatViewModel {
             }
 
             let ownedSrcToDelete = (item.ownsSourceFile && item.existingFileId == nil) ? item.sourceURL : nil
-            fileUploadTasks[fileId]?.cancel()
-            fileUploadTasks[fileId] = Task { [weak self] in
+            DraftFileUploadManager.shared.cancel(draftKey: key, fileId: fileId)
+            let compressTask = Task { [weak self] in
                 do {
                     let progressHandler: @Sendable (Double) -> Void = { p in
                         Task { @MainActor [weak self] in
+                            DraftFileUploadManager.shared.updateLiveProgress(draftKey: key, fileId: fileId, state: .compressing, progress: p)
                             self?.updateFile(fileId, persist: false) { f in
                                 guard f.state == .compressing else { return }
                                 f.progress = max(f.progress, p)
@@ -377,20 +401,35 @@ extension ChatViewModel {
                     }
 
                     await MainActor.run {
-                        guard let self else { return }
-                        self.fileUploadTasks[fileId] = nil
-                        self.updateFile(fileId, persist: true) {
-                            $0.name = compressedName
-                            $0.size = finalSize
-                            $0.fileName = localFileName
-                            $0.state = .pending
-                            $0.progress = 0
-                            $0.error = nil
+                        DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
+                        if let self {
+                            self.fileUploadTasks[fileId] = nil
+                            self.updateFile(fileId, persist: true) {
+                                $0.name = compressedName
+                                $0.size = finalSize
+                                $0.fileName = localFileName
+                                $0.state = .pending
+                                $0.progress = 0
+                                $0.error = nil
+                            }
+                            self.startUpload(fileId: fileId)
+                        } else {
+                            DraftFileStore.shared.updateFile(key: key, fileId: fileId) {
+                                $0.name = compressedName
+                                $0.size = finalSize
+                                $0.fileName = localFileName
+                                $0.state = .pending
+                                $0.progress = 0
+                                $0.error = nil
+                            }
+                            Self.startBackgroundUpload(draftKey: key, fileId: fileId)
                         }
-                        self.startUpload(fileId: fileId)
                     }
                 } catch is CancellationError {
                     try? FileManager.default.removeItem(at: outURL)
+                    await MainActor.run {
+                        DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
+                    }
                     return
                 } catch {
                     try? FileManager.default.removeItem(at: outURL)
@@ -398,22 +437,32 @@ extension ChatViewModel {
                         try? FileManager.default.removeItem(at: ownedSrcToDelete)
                     }
                     await MainActor.run {
-                        guard let self else { return }
-                        self.fileUploadTasks[fileId] = nil
-                        if item.existingFileId == nil {
-                            self.selectedFiles.removeAll(where: { $0.id == fileId })
-                            self.persistDraftFiles()
+                        DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
+                        if let self {
+                            self.fileUploadTasks[fileId] = nil
+                            if item.existingFileId == nil {
+                                self.selectedFiles.removeAll(where: { $0.id == fileId })
+                                self.persistDraftFiles()
+                            } else {
+                                self.updateFile(fileId, persist: true) {
+                                    $0.state = .failed
+                                    $0.progress = 0
+                                    $0.error = error.localizedDescription
+                                }
+                            }
+                            self.attachmentNotice = error.localizedDescription
                         } else {
-                            self.updateFile(fileId, persist: true) {
+                            DraftFileStore.shared.updateFile(key: key, fileId: fileId) {
                                 $0.state = .failed
                                 $0.progress = 0
                                 $0.error = error.localizedDescription
                             }
+                            DraftFileUploadManager.shared.postUpdate(draftKey: key, fileId: fileId, state: .failed, progress: 0)
                         }
-                        self.attachmentNotice = error.localizedDescription
                     }
                 }
             }
+            DraftFileUploadManager.shared.registerTask(draftKey: key, fileId: fileId, initialState: .compressing, task: compressTask)
         }
 
         if !rejected.isEmpty {
@@ -443,12 +492,104 @@ extension ChatViewModel {
     }
 
     @MainActor
+    private static func startBackgroundUpload(draftKey key: String, fileId: String) {
+        guard !key.isEmpty,
+              let baseURL = AppSettings.shared.serverURL,
+              let file = DraftFileStore.shared.load(key: key).first(where: { $0.id == fileId }) else {
+            return
+        }
+        let localURL = DraftFileStore.shared.localURL(for: file, key: key)
+        guard !file.fileName.isEmpty, FileManager.default.fileExists(atPath: localURL.path) else {
+            DraftFileStore.shared.updateFile(key: key, fileId: fileId) {
+                $0.state = .failed
+                $0.error = String(localized: "原本地文件已失效，请移除后重新选择")
+            }
+            DraftFileUploadManager.shared.postUpdate(draftKey: key, fileId: fileId, state: .failed, progress: 0)
+            return
+        }
+
+        DraftFileStore.shared.updateFile(key: key, fileId: fileId) {
+            $0.state = .uploading
+            $0.progress = 0
+            $0.error = nil
+        }
+        DraftFileUploadManager.shared.postUpdate(draftKey: key, fileId: fileId, state: .uploading, progress: 0)
+
+        let task = Task {
+            do {
+                let uploaded = try await APIClient.shared.uploadAttachment(
+                    fileURL: localURL,
+                    displayName: file.name,
+                    baseURL: baseURL,
+                    onProgress: { progress in
+                        Task { @MainActor in
+                            DraftFileUploadManager.shared.updateLiveProgress(draftKey: key, fileId: fileId, state: .uploading, progress: progress)
+                        }
+                    }
+                )
+                guard !Task.isCancelled else { return }
+                let resolvedRawURL = APIClient.shared.resolveMediaURL(uploaded.path, baseURL: baseURL)
+                let attURL = baseURL.appendingPathComponent("api/v1/attachments/\(uploaded.id)").absoluteString
+                let fileExt = (file.name as NSString).pathExtension
+                CacheManager.shared.storeMediaFile(
+                    from: localURL,
+                    forKeys: [uploaded.id, uploaded.path, resolvedRawURL, attURL],
+                    preferredExtension: fileExt.isEmpty ? "bin" : fileExt
+                )
+                await MainActor.run {
+                    DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
+                    DraftFileStore.shared.updateFile(key: key, fileId: fileId) {
+                        $0.state = .done
+                        $0.progress = 1
+                        $0.attachmentId = uploaded.id
+                        $0.line = uploaded.line
+                        $0.estimatedTokens = uploaded.estimatedTokens
+                        $0.mimeType = uploaded.mime
+                        $0.sha256 = uploaded.sha256
+                        $0.gatewayPath = uploaded.path
+                        $0.kind = uploaded.kind
+                        $0.error = nil
+                    }
+                    DraftFileUploadManager.shared.postUpdate(draftKey: key, fileId: fileId, state: .done, progress: 1)
+                    NotificationCenter.default.post(name: .conversationDraftChanged, object: key)
+                    RoamingDraftSyncManager.shared.noteLocalFilesChanged(localKey: key)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                let message = error.localizedDescription
+                await MainActor.run {
+                    DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
+                    DraftFileStore.shared.updateFile(key: key, fileId: fileId) {
+                        $0.state = .failed
+                        $0.error = message
+                    }
+                    DraftFileUploadManager.shared.postUpdate(draftKey: key, fileId: fileId, state: .failed, progress: 0)
+                }
+            }
+        }
+        DraftFileUploadManager.shared.registerTask(draftKey: key, fileId: fileId, initialState: .uploading, task: task)
+    }
+
+    @MainActor
     public func startUpload(fileId: String) {
-        guard let file = selectedFiles.first(where: { $0.id == fileId }),
-              let baseURL = settings.serverURL else { return }
+        guard let file = selectedFiles.first(where: { $0.id == fileId }) else { return }
+        guard let baseURL = settings.serverURL else {
+            attachmentNotice = String(localized: "未连接到网关，请检查连接后重试")
+            return
+        }
         let key = draftKey
         let localURL = DraftFileStore.shared.localURL(for: file, key: key)
-        guard !file.fileName.isEmpty, FileManager.default.fileExists(atPath: localURL.path) else { return }
+        guard !file.fileName.isEmpty, FileManager.default.fileExists(atPath: localURL.path) else {
+            let msg = String(localized: "原本地文件已失效，请移除后重新选择")
+            updateFile(fileId, persist: true) {
+                $0.state = .failed
+                $0.progress = 0
+                $0.error = msg
+            }
+            attachmentNotice = msg
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return
+        }
 
         let isRelay = apiClient.isRelayUploadActive(baseURL: baseURL)
         let actualSize = ((try? FileManager.default.attributesOfItem(atPath: localURL.path))?[.size] as? NSNumber)?.int64Value ?? file.size
@@ -483,11 +624,11 @@ extension ChatViewModel {
             return
         }
 
-        fileUploadTasks[fileId]?.cancel()
+        DraftFileUploadManager.shared.cancel(draftKey: key, fileId: fileId)
         updateFile(fileId, persist: true) { $0.state = .uploading; $0.progress = 0; $0.error = nil }
 
         let client = apiClient
-        fileUploadTasks[fileId] = Task { [weak self] in
+        let uploadTask = Task { [weak self] in
             do {
                 let uploaded = try await client.uploadAttachment(
                     fileURL: localURL,
@@ -495,6 +636,7 @@ extension ChatViewModel {
                     baseURL: baseURL,
                     onProgress: { progress in
                         Task { @MainActor [weak self] in
+                            DraftFileUploadManager.shared.updateLiveProgress(draftKey: key, fileId: fileId, state: .uploading, progress: progress)
                             self?.updateFile(fileId, persist: false) { file in
                                 guard file.state == .uploading else { return }
                                 file.progress = max(file.progress, progress)
@@ -503,7 +645,16 @@ extension ChatViewModel {
                     }
                 )
                 guard !Task.isCancelled else { return }
+                let resolvedRawURL = APIClient.shared.resolveMediaURL(uploaded.path, baseURL: baseURL)
+                let attURL = baseURL.appendingPathComponent("api/v1/attachments/\(uploaded.id)").absoluteString
+                let fileExt = (file.name as NSString).pathExtension
+                CacheManager.shared.storeMediaFile(
+                    from: localURL,
+                    forKeys: [uploaded.id, uploaded.path, resolvedRawURL, attURL],
+                    preferredExtension: fileExt.isEmpty ? "bin" : fileExt
+                )
                 await MainActor.run {
+                    DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
                     if let self {
                         self.updateFile(fileId, persist: true) {
                             $0.state = .done
@@ -522,8 +673,6 @@ extension ChatViewModel {
                             RoamingDraftSyncManager.shared.noteLocalFilesChanged(localKey: key)
                         }
                     } else {
-                        // Persist completion even if the user left this chat and the ViewModel was deallocated,
-                        // preventing redundant re-uploads when returning to the conversation.
                         DraftFileStore.shared.updateFile(key: key, fileId: fileId) {
                             $0.state = .done
                             $0.progress = 1
@@ -540,11 +689,13 @@ extension ChatViewModel {
                             RoamingDraftSyncManager.shared.noteLocalFilesChanged(localKey: key)
                         }
                     }
+                    DraftFileUploadManager.shared.postUpdate(draftKey: key, fileId: fileId, state: .done, progress: 1)
                 }
             } catch {
                 guard !Task.isCancelled else { return }
                 let message = error.localizedDescription
                 await MainActor.run {
+                    DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
                     if let self {
                         self.updateFile(fileId, persist: true) {
                             $0.state = .failed
@@ -557,23 +708,42 @@ extension ChatViewModel {
                             $0.error = message
                         }
                     }
+                    DraftFileUploadManager.shared.postUpdate(draftKey: key, fileId: fileId, state: .failed, progress: 0)
                 }
             }
         }
+        DraftFileUploadManager.shared.registerTask(draftKey: key, fileId: fileId, initialState: .uploading, task: uploadTask)
     }
 
     @MainActor
     public func retryFileUpload(_ fileId: String) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         startUpload(fileId: fileId)
     }
 
     @MainActor
+    public func handleBackgroundUploadUpdate(notification: Notification) {
+        guard let updatedKey = notification.object as? String,
+              !updatedKey.isEmpty,
+              updatedKey == draftKey,
+              !isSending else { return }
+        let saved = DraftFileStore.shared.load(key: updatedKey)
+        let synced = saved.map { DraftFileUploadManager.shared.liveOverlay(draftKey: updatedKey, file: $0) }
+        if synced != selectedFiles {
+            selectedFiles = synced
+        }
+    }
+
+    @MainActor
     public func removeFile(_ fileId: String) {
+        let key = draftKey
+        if !key.isEmpty {
+            DraftFileUploadManager.shared.cancel(draftKey: key, fileId: fileId)
+        }
         fileUploadTasks[fileId]?.cancel()
         fileUploadTasks[fileId] = nil
         guard let file = selectedFiles.first(where: { $0.id == fileId }) else { return }
         let removedAttId = file.attachmentId
-        let key = draftKey
         markDraftMutated()
         selectedFiles.removeAll(where: { $0.id == fileId })
         if !file.fileName.isEmpty {
@@ -612,9 +782,13 @@ extension ChatViewModel {
         let key = draftKey
         let inMemory = Dictionary(uniqueKeysWithValues: selectedFiles.map { ($0.id, $0) })
         var merged: [DraftFile] = saved.compactMap { f in
+            if DraftFileUploadManager.shared.isActive(draftKey: key, fileId: f.id) {
+                return DraftFileUploadManager.shared.liveOverlay(draftKey: key, file: f)
+            }
             if fileUploadTasks[f.id] != nil { return inMemory[f.id] ?? f }
             if let mem = inMemory[f.id], mem.isUploaded { return mem }
             if f.state == .done { return f }
+            if f.state == .failed { return f }
             if f.state == .compressing || f.fileName.isEmpty {
                 if !f.fileName.isEmpty {
                     try? FileManager.default.removeItem(at: DraftFileStore.shared.localURL(for: f, key: key))
@@ -639,7 +813,7 @@ extension ChatViewModel {
                 persistDraftFiles()
             }
         }
-        for file in merged where file.state == .pending && fileUploadTasks[file.id] == nil {
+        for file in merged where file.state == .pending && !DraftFileUploadManager.shared.isActive(draftKey: key, fileId: file.id) {
             startUpload(fileId: file.id)
         }
     }

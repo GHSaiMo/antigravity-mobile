@@ -67,9 +67,10 @@ type EventsAlert struct {
 // SummariesDeltaPayload carries incremental conversation-list upserts and removals for
 // /gateway/events?delta=1 clients so 500+ session lists update in O(|delta|) instead of full refetches.
 type SummariesDeltaPayload struct {
-	BaseRev  uint64                     `json:"baseRev"`
-	Upserted map[string]json.RawMessage `json:"upserted,omitempty"`
-	Removed  []string                   `json:"removed,omitempty"`
+	BaseRev       uint64                     `json:"baseRev"`
+	Upserted      map[string]json.RawMessage `json:"upserted,omitempty"`
+	Removed       []string                   `json:"removed,omitempty"`
+	ArchivedCount *int                       `json:"archivedCount,omitempty"`
 }
 
 // AccountEventPayload carries real-time account switch or quota refresh signals across all clients.
@@ -115,14 +116,15 @@ type accountEventMsg struct {
 }
 
 type eventSub struct {
-	wantDelta     bool
-	wake          chan struct{}          // capacity 1: bursts of changes coalesce into one frame
-	deltas        chan summariesDeltaMsg // incremental summaries_delta frames for ?delta=1 clients
-	accountEvents chan accountEventMsg   // real-time account_switched / quota_changed broadcasts
-	alerts        chan EventsAlert       // verified task completion/approval/error alerts
-	drafts        chan DraftChangeEvent  // real-time cross-device roaming draft updates
-	uiPrefs       chan int64             // capacity 1: coalesced ui_preferences_changed timestamp
-	convOrder     chan int64             // capacity 1: coalesced conversation_order_changed timestamp
+	wantDelta       bool
+	excludeArchived bool
+	wake            chan struct{}          // capacity 1: bursts of changes coalesce into one frame
+	deltas          chan summariesDeltaMsg // incremental summaries_delta frames for ?delta=1 clients
+	accountEvents   chan accountEventMsg   // real-time account_switched / quota_changed broadcasts
+	alerts          chan EventsAlert       // verified task completion/approval/error alerts
+	drafts          chan DraftChangeEvent  // real-time cross-device roaming draft updates
+	uiPrefs         chan int64             // capacity 1: coalesced ui_preferences_changed timestamp
+	convOrder       chan int64             // capacity 1: coalesced conversation_order_changed timestamp
 }
 
 // eventsHub fans change notifications out to subscribers. The zero value is ready to use.
@@ -152,19 +154,20 @@ func (h *eventsHub) currentRevAndHasSig() (uint64, bool) {
 
 // subscribe registers a standard subscriber; the first one starts the detector via start.
 func (h *eventsHub) subscribe(start func(ctx context.Context, nudge <-chan struct{})) (*eventSub, func()) {
-	return h.subscribeWithOptions(start, false)
+	return h.subscribeWithOptions(start, false, false)
 }
 
-func (h *eventsHub) subscribeWithOptions(start func(ctx context.Context, nudge <-chan struct{}), wantDelta bool) (*eventSub, func()) {
+func (h *eventsHub) subscribeWithOptions(start func(ctx context.Context, nudge <-chan struct{}), wantDelta bool, excludeArchived bool) (*eventSub, func()) {
 	s := &eventSub{
-		wantDelta:     wantDelta,
-		wake:          make(chan struct{}, 1),
-		deltas:        make(chan summariesDeltaMsg, 8),
-		accountEvents: make(chan accountEventMsg, 8),
-		alerts:        make(chan EventsAlert, 16),
-		drafts:        make(chan DraftChangeEvent, 32),
-		uiPrefs:       make(chan int64, 1),
-		convOrder:     make(chan int64, 1),
+		wantDelta:       wantDelta,
+		excludeArchived: excludeArchived,
+		wake:            make(chan struct{}, 1),
+		deltas:          make(chan summariesDeltaMsg, 8),
+		accountEvents:   make(chan accountEventMsg, 8),
+		alerts:          make(chan EventsAlert, 16),
+		drafts:          make(chan DraftChangeEvent, 32),
+		uiPrefs:         make(chan int64, 1),
+		convOrder:       make(chan int64, 1),
 	}
 	h.mu.Lock()
 	if h.subs == nil {
@@ -194,15 +197,15 @@ func (h *eventsHub) subscribeWithOptions(start func(ctx context.Context, nudge <
 
 // observe records a new list signature and notifies all subscribers when it differs from the last one.
 func (h *eventsHub) observe(sig uint64) {
-	changed, _, _, needDelta := h.observeWithDelta(sig)
-	if changed && needDelta {
+	changed, _, _, needFull, needActive := h.observeWithDelta(sig)
+	if changed && (needFull || needActive) {
 		h.wakeDeltaSubs()
 	}
 }
 
 // observeWithDelta records a new list signature, wakes non-delta subscribers immediately,
-// and tells the caller whether any ?delta=1 subscribers are waiting for a summaries_delta frame.
-func (h *eventsHub) observeWithDelta(sig uint64) (changed bool, prevRev uint64, newRev uint64, needDelta bool) {
+// and tells the caller which ?delta=1 subscriber buckets are waiting for a summaries_delta frame.
+func (h *eventsHub) observeWithDelta(sig uint64) (changed bool, prevRev uint64, newRev uint64, needFullDelta bool, needActiveDelta bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !h.hasSig {
@@ -211,10 +214,10 @@ func (h *eventsHub) observeWithDelta(sig uint64) (changed bool, prevRev uint64, 
 			h.rev++
 		}
 		h.lastKnownSig, h.hasLastKnownSig = sig, true
-		return false, h.rev, h.rev, false
+		return false, h.rev, h.rev, false, false
 	}
 	if sig == h.sig {
-		return false, h.rev, h.rev, false
+		return false, h.rev, h.rev, false, false
 	}
 	h.sig = sig
 	h.lastKnownSig, h.hasLastKnownSig = sig, true
@@ -223,7 +226,11 @@ func (h *eventsHub) observeWithDelta(sig uint64) (changed bool, prevRev uint64, 
 	newRev = h.rev
 	for s := range h.subs {
 		if s.wantDelta {
-			needDelta = true
+			if s.excludeArchived {
+				needActiveDelta = true
+			} else {
+				needFullDelta = true
+			}
 			continue
 		}
 		select {
@@ -231,7 +238,7 @@ func (h *eventsHub) observeWithDelta(sig uint64) (changed bool, prevRev uint64, 
 		default:
 		}
 	}
-	return true, prevRev, newRev, needDelta
+	return true, prevRev, newRev, needFullDelta, needActiveDelta
 }
 
 func (h *eventsHub) wakeDeltaSubs() {
@@ -249,11 +256,19 @@ func (h *eventsHub) wakeDeltaSubs() {
 }
 
 func (h *eventsHub) publishSummariesDelta(rev uint64, delta *SummariesDeltaPayload) {
+	h.publishSummariesDeltas(rev, delta, delta)
+}
+
+func (h *eventsHub) publishSummariesDeltas(rev uint64, fullDelta *SummariesDeltaPayload, activeDelta *SummariesDeltaPayload) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for s := range h.subs {
 		if !s.wantDelta {
 			continue
+		}
+		delta := fullDelta
+		if s.excludeArchived {
+			delta = activeDelta
 		}
 		if delta == nil {
 			select {
@@ -358,24 +373,28 @@ func sendCoalescedTimestamp(ch chan int64, ts int64) {
 // notifyEnrichedChange advances rev and wakes all subscribers when async trajectory enrichment
 // populates fresh needsInput / hasError / title metadata into the summary enrichment store.
 func (h *eventsHub) notifyEnrichedChange() {
-	_, _, needDelta := h.notifyEnrichedChangeWithDelta()
-	if needDelta {
+	_, _, needFull, needActive := h.notifyEnrichedChangeWithDelta()
+	if needFull || needActive {
 		h.wakeDeltaSubs()
 	}
 }
 
-func (h *eventsHub) notifyEnrichedChangeWithDelta() (prevRev uint64, newRev uint64, needDelta bool) {
+func (h *eventsHub) notifyEnrichedChangeWithDelta() (prevRev uint64, newRev uint64, needFullDelta bool, needActiveDelta bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.subs) == 0 {
-		return h.rev, h.rev, false
+		return h.rev, h.rev, false, false
 	}
 	prevRev = h.rev
 	h.rev++
 	newRev = h.rev
 	for s := range h.subs {
 		if s.wantDelta {
-			needDelta = true
+			if s.excludeArchived {
+				needActiveDelta = true
+			} else {
+				needFullDelta = true
+			}
 			continue
 		}
 		select {
@@ -383,7 +402,7 @@ func (h *eventsHub) notifyEnrichedChangeWithDelta() (prevRev uint64, newRev uint
 		default:
 		}
 	}
-	return prevRev, newRev, needDelta
+	return prevRev, newRev, needFullDelta, needActiveDelta
 }
 
 var (
@@ -449,7 +468,7 @@ func extractAlertMetaFromDetails(kind string, details *TrajectoryDetails) (convT
 
 	switch kind {
 	case "action":
-		if pi := details.PendingInteraction; pi != nil {
+		if pi := details.PendingInteraction; pi != nil && !details.InteractionDismissed {
 			for _, cand := range []string{pi.Target, pi.Title, pi.Description} {
 				if cleaned := stripMarkdownForAlertSummary(cand, 140); cleaned != "" {
 					summary = cleaned
@@ -472,6 +491,9 @@ func extractAlertMetaFromDetails(kind string, details *TrajectoryDetails) (convT
 			)
 		}
 	case "error":
+		if details.ErrorDismissed {
+			return convTitle, workspaceName, "", stepCount
+		}
 		if cleaned := stripMarkdownForAlertSummary(details.ErrorMessage, 140); cleaned != "" {
 			summary = cleaned
 		}
@@ -721,6 +743,18 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	hasSinceRev := r.URL.Query().Has("sinceRev")
 	sinceRev, sinceRevErr := strconv.ParseUint(r.URL.Query().Get("sinceRev"), 10, 64)
 	wantDelta := r.URL.Query().Get("delta") == "1" || r.URL.Query().Get("delta") == "true"
+	excludeArchived := r.URL.Query().Get("excludeArchived") == "1" || r.URL.Query().Get("excludeArchived") == "true"
+	beatInterval := eventsBeatInterval
+	if rawBeat := strings.TrimSpace(r.URL.Query().Get("beatSec")); rawBeat != "" {
+		if sec, berr := strconv.Atoi(rawBeat); berr == nil {
+			if sec < 5 {
+				sec = 5
+			} else if sec > 30 {
+				sec = 30
+			}
+			beatInterval = time.Duration(sec) * time.Second
+		}
+	}
 
 	sanitizeWebSocketHeaders(r)
 	conn, err := streamUpgrader.Upgrade(w, r, nil)
@@ -732,7 +766,7 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 	defer p.trackWSConn(conn)()
 
-	sub, unsubscribe := p.events.subscribeWithOptions(p.runEventsDetector, wantDelta)
+	sub, unsubscribe := p.events.subscribeWithOptions(p.runEventsDetector, wantDelta, excludeArchived)
 	defer unsubscribe()
 
 	var writeMu sync.Mutex
@@ -808,7 +842,7 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		return
 	}
-	beatTick := time.NewTicker(eventsBeatInterval)
+	beatTick := time.NewTicker(beatInterval)
 	defer beatTick.Stop()
 	desktopTick := time.NewTicker(eventsDesktopCheckInterval)
 	defer desktopTick.Stop()

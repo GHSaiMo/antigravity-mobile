@@ -573,8 +573,12 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 				}
 			}
 		}
+	}
 
-		// Also apply cached translations to RunningTasks ToolSummary, Subagent Role, and SideQuestion Title.
+	// Also apply cached translations to RunningTasks ToolSummary, Subagent Role, and SideQuestion Title
+	// whenever either StepPlan or Focus translation is enabled (fixing mismatch where scheduling ran under
+	// StepPlanTranslateEnabled while lookup previously required FocusTranslateEnabled).
+	if prefs.StepPlanTranslateEnabled || prefs.FocusTranslateEnabled {
 		if len(details.RunningTasks) > 0 {
 			var rtCopy []RunningTaskItem
 			for i, rt := range details.RunningTasks {
@@ -678,7 +682,7 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 
 	// 3. Schedule asynchronous translations for uncached recent items (bounded to prevent history storms).
 	if allowSchedule {
-		if prefs.StepPlanTranslateEnabled || prefs.TitleTranslateEnabled {
+		if prefs.StepPlanTranslateEnabled || prefs.FocusTranslateEnabled || prefs.TitleTranslateEnabled {
 			var missingSteps []string
 			seenStep := make(map[string]bool)
 			addAuxStepPhrase := func(raw string) {
@@ -698,6 +702,20 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 					return
 				}
 				missingSteps = append(missingSteps, orig)
+			}
+			// Prioritize active blocking work names (RunningTasks & Subagents shown in the queue subtitle)
+			// ahead of historical StepPlan items so they are never starved out of the batch cap.
+			if prefs.StepPlanTranslateEnabled || prefs.FocusTranslateEnabled {
+				for _, rt := range details.RunningTasks {
+					addAuxStepPhrase(rt.ToolSummary)
+				}
+				for _, sa := range details.Subagents {
+					addAuxStepPhrase(sa.Role)
+				}
+				addAuxStepPhrase(details.SubagentRole)
+				for _, sq := range details.SideQuestions {
+					addAuxStepPhrase(sq.Title)
+				}
 			}
 			if prefs.TitleTranslateEnabled {
 				if dt := strings.TrimSpace(details.Title); dt != "" && titleNeedsTranslation(dt, targetLang) {
@@ -721,20 +739,10 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 				for _, msgIdx := range stepPlanIndices[startIdx:] {
 					collectPlan(details.AllMessages[msgIdx].StepPlan)
 				}
-				for _, rt := range details.RunningTasks {
-					addAuxStepPhrase(rt.ToolSummary)
-				}
-				for _, sa := range details.Subagents {
-					addAuxStepPhrase(sa.Role)
-				}
 				for i := len(details.AllMessages) - 1; i >= 0 && len(missingSteps) < liveTextMaxStepBatchItems; i-- {
 					if details.AllMessages[i].Subagent != nil {
 						addAuxStepPhrase(details.AllMessages[i].Subagent.Role)
 					}
-				}
-				addAuxStepPhrase(details.SubagentRole)
-				for _, sq := range details.SideQuestions {
-					addAuxStepPhrase(sq.Title)
 				}
 			}
 			if len(missingSteps) > 0 {

@@ -668,7 +668,8 @@ public struct ChatActivityFloatingHubView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var showTerminalPanel: Bool = false
-    @State private var isSubagentsCollapsed: Bool = false
+    @State private var isSubagentsCollapsed: Bool = true
+    @State private var userToggledSubagents: Bool = false
     @State private var isSideQuestionsCollapsed: Bool = false
     @State private var isTasksCollapsed: Bool = false
     @State private var isDeliverablesCollapsed: Bool = false
@@ -746,6 +747,7 @@ public struct ChatActivityFloatingHubView: View {
         self.onStopTask = onStopTask
         self.onSendTaskToBackground = onSendTaskToBackground
         self.onStopSubagent = onStopSubagent
+        self._isSubagentsCollapsed = State(initialValue: !subagents.contains(where: \.isRunning))
     }
 
     private var runningSubagents: [SubagentItem] {
@@ -895,9 +897,21 @@ public struct ChatActivityFloatingHubView: View {
             .onChange(of: cascadeId) { _, _ in
                 isExpanded = false
                 showTerminalPanel = false
+                userToggledSubagents = false
+                isSubagentsCollapsed = runningSubagents.isEmpty
                 expandedCommandIds.removeAll()
                 liveDiffStats = nil
                 lastDiffFetchedForKey = ""
+            }
+            .onChange(of: runningSubagents.isEmpty) { _, isEmpty in
+                if !userToggledSubagents {
+                    isSubagentsCollapsed = isEmpty
+                }
+            }
+            .onChange(of: isExpanded) { _, expanded in
+                if expanded && !userToggledSubagents {
+                    isSubagentsCollapsed = runningSubagents.isEmpty
+                }
             }
             .task(id: labelTranslationSignature) {
                 await translateLabelsIfNeeded()
@@ -1026,7 +1040,7 @@ public struct ChatActivityFloatingHubView: View {
 
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 0) {
-                    // 2. Primary Web Overview Quick Actions (审核 / 工作区文件 / 集成终端 / 插件中心)
+                    // 2. Primary Web Overview Quick Actions (审核 / 文件 / 终端 / 插件)
                     VStack(alignment: .leading, spacing: 2) {
                         reviewQuickRow
                         workspaceFilesQuickRow
@@ -1084,7 +1098,8 @@ public struct ChatActivityFloatingHubView: View {
                             collapsibleSectionHeader(
                                 title: String(localized: "子智能体"),
                                 count: orderedSubagents.count,
-                                isCollapsed: $isSubagentsCollapsed
+                                isCollapsed: $isSubagentsCollapsed,
+                                onToggle: { userToggledSubagents = true }
                             )
                             if !isSubagentsCollapsed {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -1102,7 +1117,7 @@ public struct ChatActivityFloatingHubView: View {
                         .padding(.vertical, 9)
                     }
 
-                    // 5. Side Questions Section (旁路快问)
+                    // 5. Side Questions Section (旁路提问)
                     if !isDraftConversation {
                         Divider().opacity(0.4)
                         VStack(alignment: .leading, spacing: 6) {
@@ -1117,7 +1132,7 @@ public struct ChatActivityFloatingHubView: View {
                                     }
                                 } label: {
                                     HStack(spacing: 6) {
-                                        Text(String(localized: "旁路快问"))
+                                        Text(String(localized: "旁路提问"))
                                             .font(.system(size: 11.5, weight: .semibold))
                                             .foregroundColor(.secondary)
                                         if !sideQuestions.isEmpty {
@@ -1248,12 +1263,12 @@ public struct ChatActivityFloatingHubView: View {
                         .padding(.vertical, 9)
                     }
 
-                    // 7. Deliverables / Artifacts Section (交付工件)
+                    // 7. Deliverables / Artifacts Section (产物)
                     if !deliverables.isEmpty {
                         Divider().opacity(0.4)
                         VStack(alignment: .leading, spacing: 6) {
                             collapsibleSectionHeader(
-                                title: String(localized: "交付工件"),
+                                title: String(localized: "产物"),
                                 count: deliverables.count,
                                 isCollapsed: $isDeliverablesCollapsed
                             )
@@ -1405,7 +1420,7 @@ public struct ChatActivityFloatingHubView: View {
                     .font(.system(size: 14, weight: .regular))
                     .foregroundColor(.secondary)
                     .frame(width: 20)
-                Text(String(localized: "工作区文件"))
+                Text(String(localized: "文件"))
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundColor(isDraftConversation ? .secondary : .primary)
                 Spacer()
@@ -1433,7 +1448,7 @@ public struct ChatActivityFloatingHubView: View {
                     .font(.system(size: 13.5, weight: .regular))
                     .foregroundColor(showTerminalPanel ? .accentColor : .secondary)
                     .frame(width: 20)
-                Text(String(localized: "集成终端"))
+                Text(String(localized: "终端"))
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundColor(isDraftConversation ? .secondary : .primary)
                 if !runningTasks.isEmpty {
@@ -1464,7 +1479,7 @@ public struct ChatActivityFloatingHubView: View {
                     .font(.system(size: 13.5, weight: .regular))
                     .foregroundColor(.secondary)
                     .frame(width: 20)
-                Text(String(localized: "插件中心"))
+                Text(String(localized: "插件"))
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundColor(.primary)
                 Spacer()
@@ -1489,8 +1504,9 @@ public struct ChatActivityFloatingHubView: View {
             .clipShape(Capsule())
     }
 
-    private func collapsibleSectionHeader(title: String, count: Int, isCollapsed: Binding<Bool>) -> some View {
+    private func collapsibleSectionHeader(title: String, count: Int, isCollapsed: Binding<Bool>, onToggle: (() -> Void)? = nil) -> some View {
         Button {
+            onToggle?()
             withAnimation(.easeInOut(duration: 0.18)) {
                 isCollapsed.wrappedValue.toggle()
             }
@@ -1512,7 +1528,7 @@ public struct ChatActivityFloatingHubView: View {
 
     @ViewBuilder
     private func hubSideQuestionRow(_ sq: SideQuestionCardItem) -> some View {
-        let rawLabel = (sq.title?.isEmpty == false ? sq.title : sq.question) ?? String(localized: "旁路快问")
+        let rawLabel = (sq.title?.isEmpty == false ? sq.title : sq.question) ?? String(localized: "旁路提问")
         let label = resolvedLabel(rawLabel)
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()

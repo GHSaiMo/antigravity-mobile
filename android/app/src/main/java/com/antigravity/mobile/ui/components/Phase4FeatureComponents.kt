@@ -1624,7 +1624,7 @@ fun WorkspaceSearchTab(
         } else {
             if (fileHits.isEmpty()) {
                 Text(
-                    text = if (query.isBlank()) "输入文件名快速定位工作区文件".loc else "未找到匹配的文件".loc,
+                    text = if (query.isBlank()) "输入文件名快速定位文件".loc else "未找到匹配的文件".loc,
                     fontSize = 13.sp,
                     color = colors.textMuted,
                     modifier = Modifier.padding(top = 12.dp)

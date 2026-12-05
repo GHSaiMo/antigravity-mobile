@@ -47,6 +47,14 @@ data class AttachmentFile(
 ) {
     val isUploaded: Boolean get() = state == UploadState.DONE && attachmentId != null
 
+    val isVideo: Boolean
+        get() {
+            if (kind.equals("video", ignoreCase = true)) return true
+            if (mimeType.lowercase().startsWith("video/")) return true
+            val ext = name.substringAfterLast('.', "").lowercase()
+            return ext in setOf("mp4", "mov", "webm", "mkv", "m4v", "avi", "3gp")
+        }
+
     fun resolvedEstimatedTokens(): Long {
         if (estimatedTokens > 0L) return estimatedTokens
         if (size <= 0L) return 0L

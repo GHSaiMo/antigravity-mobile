@@ -1269,6 +1269,7 @@ const SANDBOX_IFRAME_CLIPBOARD_BRIDGE_JS = `(function() {
     if (e.data.ok !== false) entry.resolve();
     else entry.reject(new Error(e.data.error || 'Clipboard write failed'));
   });
+  var origExecCommand = typeof document.execCommand === 'function' ? document.execCommand.bind(document) : null;
   function execCopySync(text) {
     try {
       var host = document.body || document.documentElement;
@@ -1284,7 +1285,7 @@ const SANDBOX_IFRAME_CLIPBOARD_BRIDGE_JS = `(function() {
       ta.select();
       try { ta.setSelectionRange(0, text.length); } catch (_) {}
       var ok = false;
-      try { ok = !!document.execCommand('copy'); } catch (_) {}
+      try { ok = origExecCommand ? !!origExecCommand('copy') : false; } catch (_) {}
       ta.remove();
       if (prev && prev !== ta && typeof prev.focus === 'function') {
         try { prev.focus({ preventScroll: true }); } catch (_) {}
@@ -1390,6 +1391,41 @@ const SANDBOX_IFRAME_CLIPBOARD_BRIDGE_JS = `(function() {
     } catch (_) {}
     if (typeof Navigator !== 'undefined' && Navigator.prototype) {
       Object.defineProperty(Navigator.prototype, 'clipboard', { configurable: true, get: function() { return shim; } });
+    }
+  } catch (_) {}
+  try {
+    if (origExecCommand) {
+      document.execCommand = function(commandId, showUI, value) {
+        if (String(commandId || '').toLowerCase() === 'copy') {
+          var selected = '';
+          try {
+            var el = document.activeElement;
+            if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && typeof el.value === 'string') {
+              var start = typeof el.selectionStart === 'number' ? el.selectionStart : 0;
+              var end = typeof el.selectionEnd === 'number' ? el.selectionEnd : el.value.length;
+              selected = end > start ? el.value.slice(start, end) : el.value;
+            }
+            if (!selected && window.getSelection) {
+              selected = String(window.getSelection() || '');
+            }
+          } catch (_) {}
+          var ok = false;
+          try { ok = !!origExecCommand(commandId, showUI, value); } catch (_) {}
+          if (selected && !ok && window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
+            try {
+              window.parent.postMessage({
+                type: 'mgy:clipboard-write',
+                id: 'mgy_cb_exec_' + (++seq) + '_' + Date.now(),
+                text: selected,
+                syncCopied: false
+              }, '*');
+              return true;
+            } catch (_) {}
+          }
+          return ok;
+        }
+        return origExecCommand(commandId, showUI, value);
+      };
     }
   } catch (_) {}
 })();`;

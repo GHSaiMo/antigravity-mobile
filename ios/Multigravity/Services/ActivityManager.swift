@@ -15,6 +15,36 @@ public final class ActivityManager {
     private var startingCascadeIds: Set<String> = []
     private var activityStartDates: [String: Date] = [:]
     private var locallyDismissedCascadeIds: Set<String> = []
+
+    /// Semantic snapshot + trailing-edge throttle state per cascadeId so streaming frames
+    /// (3-4/sec) do not flood ActivityKit / SpringBoard XPC while idle or mid-step.
+    private struct LiveActivityUpdateSignature: Equatable {
+        let title: String
+        let status: String
+        let stepCount: Int
+        let latestAction: String
+        let runningTaskCount: Int
+        let activeTaskTitle: String?
+        let hasPendingAction: Bool
+        let pendingStepIndex: Int?
+        let pendingActionKind: String?
+
+        func isCriticalTransition(from previous: LiveActivityUpdateSignature?) -> Bool {
+            guard let previous else { return true }
+            return status != previous.status
+                || hasPendingAction != previous.hasPendingAction
+                || pendingStepIndex != previous.pendingStepIndex
+                || pendingActionKind != previous.pendingActionKind
+                || runningTaskCount != previous.runningTaskCount
+                || title != previous.title
+        }
+    }
+
+    private static let routineUpdateMinInterval: TimeInterval = 3.0
+    private var lastPushedSignatureByCascade: [String: LiveActivityUpdateSignature] = [:]
+    private var lastPushDateByCascade: [String: Date] = [:]
+    private var pendingThrottledUpdateTasks: [String: Task<Void, Never>] = [:]
+    private var pendingThrottledStates: [String: (signature: LiveActivityUpdateSignature, state: AgentActivityAttributes.ContentState)] = [:]
     private static let dismissedProceedStepsKey = "mgy.dismissedProceedSteps.v1"
     private var dismissedProceedSteps: [String: Int] = {
         (UserDefaults.standard.dictionary(forKey: "mgy.dismissedProceedSteps.v1") as? [String: Int]) ?? [:]
@@ -409,6 +439,25 @@ public final class ActivityManager {
             resolvedTitle = activity.attributes.conversationTitle
         }
         
+        let cidKey = activity.attributes.cascadeId
+        let signature = LiveActivityUpdateSignature(
+            title: resolvedTitle,
+            status: status,
+            stepCount: stepCount,
+            latestAction: actionText,
+            runningTaskCount: runningTaskCount,
+            activeTaskTitle: activeTaskTitle,
+            hasPendingAction: hasPendingAction,
+            pendingStepIndex: hasPendingAction ? pendingStepIndex : nil,
+            pendingActionKind: hasPendingAction ? pendingActionKind : nil
+        )
+
+        let previousSig = lastPushedSignatureByCascade[cidKey]
+        if previousSig == signature && pendingThrottledStates[cidKey] == nil {
+            // Identical semantic state: skip redundant XPC push completely.
+            return
+        }
+
         let updatedState = AgentActivityAttributes.ContentState(
             conversationTitle: resolvedTitle,
             status: status,
@@ -423,9 +472,40 @@ public final class ActivityManager {
             pendingActionKind: hasPendingAction ? pendingActionKind : nil,
             lastUpdated: Date()
         )
-        
-        Task {
-            await activity.update(.init(state: updatedState, staleDate: nil))
+
+        let now = Date()
+        let isCritical = signature.isCriticalTransition(from: previousSig)
+        let elapsedSinceLastPush = lastPushDateByCascade[cidKey].map { now.timeIntervalSince($0) } ?? .greatestFiniteMagnitude
+
+        if isCritical || elapsedSinceLastPush >= Self.routineUpdateMinInterval {
+            pendingThrottledUpdateTasks[cidKey]?.cancel()
+            pendingThrottledUpdateTasks.removeValue(forKey: cidKey)
+            pendingThrottledStates.removeValue(forKey: cidKey)
+            lastPushedSignatureByCascade[cidKey] = signature
+            lastPushDateByCascade[cidKey] = now
+            Task {
+                await activity.update(.init(state: updatedState, staleDate: nil))
+            }
+        } else {
+            // Coalesce routine step/action progress updates on a 3.0s trailing edge.
+            pendingThrottledStates[cidKey] = (signature: signature, state: updatedState)
+            if pendingThrottledUpdateTasks[cidKey] == nil {
+                let delay = max(0.25, Self.routineUpdateMinInterval - elapsedSinceLastPush)
+                pendingThrottledUpdateTasks[cidKey] = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                    guard let self, !Task.isCancelled else { return }
+                    self.pendingThrottledUpdateTasks.removeValue(forKey: cidKey)
+                    guard let pending = self.pendingThrottledStates.removeValue(forKey: cidKey),
+                          let liveActivity = self.findActiveActivity(for: cidKey),
+                          self.isAlive(liveActivity.activityState) else { return }
+                    if self.lastPushedSignatureByCascade[cidKey] == pending.signature {
+                        return
+                    }
+                    self.lastPushedSignatureByCascade[cidKey] = pending.signature
+                    self.lastPushDateByCascade[cidKey] = Date()
+                    await liveActivity.update(.init(state: pending.state, staleDate: nil))
+                }
+            }
         }
     }
     
@@ -504,6 +584,10 @@ public final class ActivityManager {
         }
         activeActivitiesByCascade.removeValue(forKey: targetCascadeId)
         activityStartDates.removeValue(forKey: targetCascadeId)
+        pendingThrottledUpdateTasks.removeValue(forKey: targetCascadeId)?.cancel()
+        pendingThrottledStates.removeValue(forKey: targetCascadeId)
+        lastPushedSignatureByCascade.removeValue(forKey: targetCascadeId)
+        lastPushDateByCascade.removeValue(forKey: targetCascadeId)
         if suppressAutoRestart {
             locallyDismissedCascadeIds.insert(targetCascadeId)
         } else {
@@ -524,6 +608,11 @@ public final class ActivityManager {
         activeActivitiesByCascade.removeAll()
         activityStartDates.removeAll()
         locallyDismissedCascadeIds.removeAll()
+        for (_, t) in pendingThrottledUpdateTasks { t.cancel() }
+        pendingThrottledUpdateTasks.removeAll()
+        pendingThrottledStates.removeAll()
+        lastPushedSignatureByCascade.removeAll()
+        lastPushDateByCascade.removeAll()
         for cid in cids {
             PushNotificationManager.shared.clearLiveActivityToken(cascadeId: cid)
         }
@@ -600,8 +689,8 @@ public final class ActivityManager {
                     endActivity(for: cid, finalStatus: "COMPLETED", dismissalPolicy: .immediate)
                     continue
                 }
-                let isProceedSuppressed = !item.status.isRunning && item.status.needsAction && isProceedDismissed(cascadeId: cid, stepCount: item.stepCount)
-                let isWorking = item.status.isRunning || (item.status.needsAction && !isProceedSuppressed) || item.hasRunningSubagents
+                let isProceedSuppressed = !item.isWorking && item.status.needsAction && isProceedDismissed(cascadeId: cid, stepCount: item.stepCount)
+                let isWorking = item.isWorking || (item.status.needsAction && !isProceedSuppressed)
                 if !isWorking {
                     if !isProceedSuppressed {
                         locallyDismissedCascadeIds.remove(cid)
@@ -633,8 +722,8 @@ public final class ActivityManager {
         var working: [ConversationItem] = []
         for item in conversations {
             guard !item.isSubagent, !item.isDraft, !item.isArchived else { continue }
-            let isProceedSuppressed = !item.status.isRunning && item.status.needsAction && isProceedDismissed(cascadeId: item.id, stepCount: item.stepCount)
-            let isWorking = item.status.isRunning || (item.status.needsAction && !isProceedSuppressed) || item.hasRunningSubagents
+            let isProceedSuppressed = !item.isWorking && item.status.needsAction && isProceedDismissed(cascadeId: item.id, stepCount: item.stepCount)
+            let isWorking = item.isWorking || (item.status.needsAction && !isProceedSuppressed)
             if !isWorking {
                 if !isProceedSuppressed {
                     locallyDismissedCascadeIds.remove(item.id)
@@ -650,7 +739,7 @@ public final class ActivityManager {
         let allowed = Set(working.prefix(Self.maxConcurrentCards).map { $0.id })
         if !conversations.isEmpty {
             for cid in Array(activeActivitiesByCascade.keys) where !allowed.contains(cid) {
-                if let item = convById[cid], !(item.status.isRunning || item.status.needsAction || item.hasRunningSubagents) {
+                if let item = convById[cid], !(item.isWorking || item.status.needsAction) {
                     continue // finished sessions are handled above
                 }
                 if let startedAt = activityStartDates[cid],

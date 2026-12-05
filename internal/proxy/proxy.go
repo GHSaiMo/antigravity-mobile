@@ -32,6 +32,9 @@ type GatewaySummary struct {
 	RunningCount int `json:"running_count"`
 	ActionCount  int `json:"action_count"`
 	UnreadCount  int `json:"unread_count"`
+	PendingCount int `json:"pending_count"`
+	ErrorCount   int `json:"error_count"`
+	QueuedCount  int `json:"queued_count"`
 	TotalActive  int `json:"total_active"`
 }
 
@@ -1194,8 +1197,16 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.HandleArchiveCascade(w, r)
 		return
 	}
+	if r.URL.Path == "/gateway/conversations/archived" {
+		p.HandleGetArchivedConversations(w, r)
+		return
+	}
 	if r.URL.Path == "/gateway/cascade/proceed/dismiss" {
 		p.HandleDismissProceed(w, r)
+		return
+	}
+	if r.URL.Path == "/gateway/cascade/attention/dismiss" {
+		p.HandleDismissAttention(w, r)
 		return
 	}
 
@@ -1344,6 +1355,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case r.URL.Path == "/gateway/drafts":
 		p.HandleDrafts(w, r)
+		return
+	case r.URL.Path == "/gateway/queue-mode":
+		p.HandleQueueMode(w, r)
+		return
+	case r.URL.Path == "/gateway/queue-mode/dispatch":
+		p.HandleQueueModeDispatch(w, r)
 		return
 	case strings.HasPrefix(r.URL.Path, "/api/v1/attachments/"):
 		p.HandleAttachmentRead(w, r)

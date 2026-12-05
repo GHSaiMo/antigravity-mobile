@@ -212,7 +212,7 @@ fun SubagentDetailBottomSheet(
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("旁路快问".loc, fontSize = 11.sp, color = colors.accentIndigo, maxLines = 1, softWrap = false)
+                                Text("旁路提问".loc, fontSize = 11.sp, color = colors.accentIndigo, maxLines = 1, softWrap = false)
                             }
                         }
                     }

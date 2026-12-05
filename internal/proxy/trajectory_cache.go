@@ -53,8 +53,10 @@ type annotationDirIndexEntry struct {
 const (
 	maxMetadataMapSize     = 256
 	maxAnnotationCacheSize = 4096
-	annotationCacheTTL     = 5 * time.Second
-	annotationDirIndexTTL  = 2 * time.Second
+	// Annotation sidecars (.pbtxt) only change on explicit rename/archive/star/permission writes,
+	// all of which call invalidateAnnotationCache; 60s TTL avoids re-reading thousands of .pbtxt files every 5s.
+	annotationCacheTTL    = 60 * time.Second
+	annotationDirIndexTTL = 15 * time.Second
 )
 
 // TrajectoryCache encapsulates all mutable trajectory-related state with proper synchronization.

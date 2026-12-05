@@ -47,6 +47,10 @@ Please review these before writing code so your PR can be merged smoothly withou
 4. **Local-First Security, Privacy & Product Scope**
    - Never weaken `RelayGuardMiddleware` / E2EE guarantees, weaken workspace path allowlists (`.env`, SSH keys, credential stores), log sensitive payloads, or introduce third-party proxy / OAuth credential extraction, analytics, tracking, or ad SDKs.
    - Multigravity focuses on deep native parity with **Google Antigravity IDE / `agy` CLI**. Open an Issue first before proposing major architectural changes, new cross-device state machines, or integrations with unrelated coding agents.
+5. **Cross-Platform Parity Default (Unified Design Language)**
+   - Any feature, UX improvement, filter/tab taxonomy, roaming state, or bug fix defaults to updating **all applicable surfaces together**: Go Gateway, Desktop Web, Web PWA, iOS, and Android, so every surface maintains a unified design language and predictable behavior.
+   - Surface-specific exceptions (such as mobile-only sticky scroll bars, edge-swipe drawer gestures, or platform-native APIs) must be explicitly identified and documented (and tracked in `docs/parity_manifest.json` for every `/gateway/*` or `/api/v1/*` route).
+   - If the target surface scope of a requirement is ambiguous, confirm which surfaces should be updated before implementing.
 
 ### 3. Local Verification Before Opening a PR
 
@@ -155,6 +159,10 @@ Accepted PRs are typically merged via **Squash and merge** so `main` stays linea
 4. **本地优先安全、隐私与产品边界**
    - 严禁削弱 `RelayGuardMiddleware` / E2EE 强制加密、放宽工作区路径安全校验（`.env`、SSH 密钥、凭证库）、打印敏感正文日志，或引入任何第三方反代/提取 OAuth 凭据、埋点统计、行为追踪与广告 SDK。
    - 项目聚焦于 **Google Antigravity IDE / `agy` CLI** 的原生深度移动体验；涉及重大架构变更、新增跨端同步状态机或非 Antigravity 生态集成请先在 Issue 讨论。
+5. **默认全端对齐约束（统一多端设计语言）**
+   - 凡提出新功能、交互改进、列表/状态分类调整、网关漫游状态或体验修复，**默认同步更新所有适用端**（Go 网关、Desktop Web、Web PWA、iOS、Android），确保各端设计语言、状态语义与数据行为完全一致。
+   - 仅属于特定形态的交互（如移动端专属下滑吸顶、侧滑抽屉手势、系统原生能力等）须明确标注适用端边界；新增或调整网关接口须同步登记到 `docs/parity_manifest.json`。
+   - 若某项需求不确定需要覆盖哪些端，**必须先向用户确认端范围后再落地**。
 
 ### 3. 提交 PR 前的本地校验命令
 

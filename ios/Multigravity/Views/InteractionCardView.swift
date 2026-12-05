@@ -20,6 +20,7 @@ public struct InteractionCardView: View {
     public let maxAvailableHeight: CGFloat?
     public let onSubmit: (String, String?, String?, [QuestionResponse]?) -> Void
     public let onSkip: ([QuestionResponse]?) -> Void
+    public let onIgnore: (() -> Void)?
     public let onToggleExpand: (@MainActor @Sendable (Bool) -> Void)?
     
     @State private var selectedOptionId: String
@@ -235,6 +236,7 @@ public struct InteractionCardView: View {
         maxAvailableHeight: CGFloat? = nil,
         onSubmit: @escaping (String, String?, String?, [QuestionResponse]?) -> Void,
         onSkip: @escaping ([QuestionResponse]?) -> Void,
+        onIgnore: (() -> Void)? = nil,
         onToggleExpand: (@MainActor @Sendable (Bool) -> Void)? = nil
     ) {
         self.interaction = interaction
@@ -242,6 +244,7 @@ public struct InteractionCardView: View {
         self.maxAvailableHeight = maxAvailableHeight
         self.onSubmit = onSubmit
         self.onSkip = onSkip
+        self.onIgnore = onIgnore
         self.onToggleExpand = onToggleExpand
         
         let defaultFallback = (interaction.hasWriteIn == true) ? "__write_in__" : "1"
@@ -1106,7 +1109,24 @@ public struct InteractionCardView: View {
     @ViewBuilder
     private var bottomActionBar: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                if let onIgnore {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        onIgnore()
+                    } label: {
+                        Text(String(localized: "忽略"))
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color(uiColor: .tertiarySystemFill))
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isSubmitting)
+                }
+
                 Button(action: handleSkip) {
                     Text("跳过")
                         .font(.system(size: 14, weight: .medium))

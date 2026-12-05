@@ -348,6 +348,8 @@ suspend fun ApiClient.updateConversationOrder(
     customFolderOrder: List<String>? = null,
     pinnedFolderIds: List<String>? = null,
     pinnedConversationOrder: List<String>? = null,
+    expandedFolderIds: List<String>? = null,
+    collapsedFolderIds: List<String>? = null,
     ifUnsetOnly: Boolean = false
 ): Result<ConversationOrderPrefs> =
     p3PostJson("/gateway/conversation-order", buildJsonObject {
@@ -369,8 +371,27 @@ suspend fun ApiClient.updateConversationOrder(
         if (pinnedConversationOrder != null) {
             put("pinnedConversationOrder", kotlinx.serialization.json.JsonArray(pinnedConversationOrder.map { kotlinx.serialization.json.JsonPrimitive(it) }))
         }
+        if (expandedFolderIds != null) {
+            put("expandedFolderIds", kotlinx.serialization.json.JsonArray(expandedFolderIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }
+        if (collapsedFolderIds != null) {
+            put("collapsedFolderIds", kotlinx.serialization.json.JsonArray(collapsedFolderIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }
         if (ifUnsetOnly) put("ifUnsetOnly", true)
     }).mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.dismissAttention(
+    cascadeId: String,
+    kind: String = "all",
+    totalSteps: Int = 0,
+    restore: Boolean = false
+): Result<Unit> =
+    p3PostJson("/gateway/cascade/attention/dismiss", buildJsonObject {
+        put("cascadeId", cascadeId)
+        put("kind", kind)
+        if (totalSteps > 0) put("totalSteps", totalSteps)
+        if (restore) put("restore", true)
+    }).map { Unit }
 
 suspend fun ApiClient.fetchAIAssistLogs(
     limit: Int = 100,

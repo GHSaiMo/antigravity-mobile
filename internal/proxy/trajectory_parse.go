@@ -81,9 +81,12 @@ func (p *Proxy) ParseTrajectoryDetails(rawResp *upstreamTrajectoryResp) Trajecto
 		StartedAt:          trajectoryStartedAt(steps),
 		CascadeConfig:      activeConfig,
 		CascadeConfigRaw:   activeConfigStr,
-		CanProceed:         canProceed,
-		ProceedDismissed:   canProceed && IsProceedDismissed(rawResp.Trajectory.CascadeID, totalSteps),
-		ProceedArtifactURI: proceedArtifactURI,
+		CanProceed:           canProceed,
+		ProceedDismissed:     canProceed && IsProceedDismissed(rawResp.Trajectory.CascadeID, totalSteps),
+		ErrorDismissed:       hasError && IsErrorDismissed(rawResp.Trajectory.CascadeID, totalSteps),
+		InteractionDismissed: pendingInteraction != nil && IsInteractionDismissed(rawResp.Trajectory.CascadeID, totalSteps),
+		AttentionDismissed:   (canProceed && IsProceedDismissed(rawResp.Trajectory.CascadeID, totalSteps)) || (hasError && IsErrorDismissed(rawResp.Trajectory.CascadeID, totalSteps)) || (pendingInteraction != nil && IsInteractionDismissed(rawResp.Trajectory.CascadeID, totalSteps)),
+		ProceedArtifactURI:   proceedArtifactURI,
 		PendingInteraction: pendingInteraction,
 		SuggestedResponses: suggestedResponses,
 		TaskProgress:       taskProgress,
@@ -786,6 +789,24 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 		} else if stepType == "CORTEX_STEP_TYPE_CONFIG" {
 			// Antigravity 2.38.0 internal prompt/tool config snapshot/delta step; never surface as a tool bubble.
 			continue
+		} else if stepType == "CORTEX_STEP_TYPE_ASK_QUESTION" || s.AskQuestion != nil {
+			// 与桌面端一致：已回答的 ask_question 独立内联展示为问答卡片；等待回答态由 PendingInteraction 卡片承载，绝不折入工具批
+			if aq := extractAnsweredQuestionFromStep(s, idx); aq != nil {
+				flushTools()
+				fallback := answeredQuestionFallbackText(aq)
+				stepIdx := idx
+				allMessages = append(allMessages, CascadeMessageItem{
+					ID:               fmt.Sprintf("ask-question-%d", idx),
+					Type:             "ask_question",
+					Role:             "assistant",
+					Text:             fallback,
+					Content:          fallback,
+					StepIndex:        &stepIdx,
+					AnsweredQuestion: aq,
+					Timestamp:        s.Metadata.CreatedAt,
+				})
+			}
+			continue
 		} else if isUpdateStepsStep(s) {
 			// 与桌面端一致：update_steps 原地更新本轮步骤清单卡片，不计入普通工具执行计数
 			if p := extractStepPlanFromStep(s, idx); p != nil {
@@ -884,6 +905,147 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 	}
 
 	return allMessages, totalToolsCount
+}
+
+// extractAnsweredQuestionFromStep extracts a completed Q&A card from a CORTEX_STEP_TYPE_ASK_QUESTION step
+// (or any step containing answered askQuestion / completedInteractions payloads), matching Desktop Antigravity.
+func extractAnsweredQuestionFromStep(s TrajectoryStep, stepIdx int) *AnsweredQuestionItem {
+	if s.Status == "CORTEX_STEP_STATUS_WAITING" || s.Status == "CORTEX_STEP_STATUS_PENDING" {
+		return nil
+	}
+	var entries []AnsweredQuestionEntry
+	hasAnyAnswer := false
+
+	if s.AskQuestion != nil && len(s.AskQuestion.Questions) > 0 {
+		for _, q := range s.AskQuestion.Questions {
+			optByID := make(map[string]string, len(q.Options))
+			for _, opt := range q.Options {
+				id := strings.TrimSpace(opt.ID)
+				if id != "" {
+					optByID[id] = strings.TrimSpace(opt.Text)
+				}
+			}
+			var answers []string
+			seenAns := make(map[string]bool)
+			for _, rawID := range q.SelectedOptionIDs {
+				id := strings.TrimSpace(rawID)
+				if id == "" {
+					continue
+				}
+				label := optByID[id]
+				if label == "" {
+					label = id
+				}
+				if !seenAns[label] {
+					seenAns[label] = true
+					answers = append(answers, label)
+				}
+			}
+			writeIn := strings.TrimSpace(q.WriteInResponse)
+			if len(answers) > 0 || writeIn != "" {
+				hasAnyAnswer = true
+			}
+			qText := strings.TrimSpace(q.Question)
+			if qText != "" || len(answers) > 0 || writeIn != "" {
+				entries = append(entries, AnsweredQuestionEntry{
+					Question: qText,
+					Answers:  answers,
+					WriteIn:  writeIn,
+				})
+			}
+		}
+	}
+
+	if !hasAnyAnswer && len(s.CompletedInteractions) > 0 {
+		entries = nil
+		for _, ci := range s.CompletedInteractions {
+			if ci.Request == nil || ci.Request.AskQuestion == nil || ci.Response == nil || ci.Response.AskQuestion == nil {
+				continue
+			}
+			qs := ci.Request.AskQuestion.Questions
+			resps := ci.Response.AskQuestion.Responses
+			for i, q := range qs {
+				optByID := make(map[string]string, len(q.Options))
+				for _, opt := range q.Options {
+					id := strings.TrimSpace(opt.ID)
+					if id != "" {
+						optByID[id] = strings.TrimSpace(opt.Text)
+					}
+				}
+				var answers []string
+				var writeIn string
+				if i < len(resps) {
+					seenAns := make(map[string]bool)
+					for _, rawID := range resps[i].SelectedOptionIDs {
+						id := strings.TrimSpace(rawID)
+						if id == "" {
+							continue
+						}
+						label := optByID[id]
+						if label == "" {
+							label = id
+						}
+						if !seenAns[label] {
+							seenAns[label] = true
+							answers = append(answers, label)
+						}
+					}
+					writeIn = strings.TrimSpace(resps[i].WriteInResponse)
+				}
+				if len(answers) > 0 || writeIn != "" {
+					hasAnyAnswer = true
+				}
+				qText := strings.TrimSpace(q.Question)
+				if qText != "" || len(answers) > 0 || writeIn != "" {
+					entries = append(entries, AnsweredQuestionEntry{
+						Question: qText,
+						Answers:  answers,
+						WriteIn:  writeIn,
+					})
+				}
+			}
+		}
+	}
+
+	if !hasAnyAnswer || len(entries) == 0 {
+		return nil
+	}
+	return &AnsweredQuestionItem{
+		StepIndex: stepIdx,
+		Items:     entries,
+	}
+}
+
+func answeredQuestionFallbackText(aq *AnsweredQuestionItem) string {
+	if aq == nil || len(aq.Items) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	for i, item := range aq.Items {
+		if i > 0 {
+			sb.WriteString("\n\n")
+		}
+		if item.Question != "" {
+			sb.WriteString("**")
+			sb.WriteString(item.Question)
+			sb.WriteString("**")
+		}
+		for _, ans := range item.Answers {
+			if ans != "" {
+				if sb.Len() > 0 {
+					sb.WriteString("\n")
+				}
+				sb.WriteString(ans)
+			}
+		}
+		if item.WriteIn != "" {
+			if sb.Len() > 0 {
+				sb.WriteString("\n")
+			}
+			sb.WriteString(item.WriteIn)
+		}
+	}
+	return sb.String()
 }
 
 // formatArtifactTitle formats a markdown file URI into a human-friendly Title Case title.

@@ -29,13 +29,14 @@ internal fun ChatViewModel.isStatusRunning(status: String?): Boolean {
 }
 
 internal fun ChatViewModel.sanitizeMessageOrder(list: List<GatewayMessageItem>): List<GatewayMessageItem> {
-    if (list.size < 2) return list
+    val guarded = filterActiveRevertFloor(list)
+    if (guarded.size < 2) return guarded
 
     var dropIndex: Int? = null
     var prevStep = -1
 
-    for (i in list.indices) {
-        val msg = list[i]
+    for (i in guarded.indices) {
+        val msg = guarded[i]
         val step = msg.stepIndex ?: extractStepIndex(msg.id)
         if (step != null) {
             if (prevStep != -1 && step < prevStep && (prevStep - step) >= 2) {
@@ -47,11 +48,11 @@ internal fun ChatViewModel.sanitizeMessageOrder(list: List<GatewayMessageItem>):
     }
 
     val ordered = if (dropIndex != null) {
-        val head = list.subList(0, dropIndex)
-        val tail = list.subList(dropIndex, list.size)
+        val head = guarded.subList(0, dropIndex)
+        val tail = guarded.subList(dropIndex, guarded.size)
         tail + head
     } else {
-        list
+        guarded
     }
     return collapseAttemptErrors(ordered)
 }
@@ -158,10 +159,11 @@ internal fun collapseAttemptErrors(list: List<GatewayMessageItem>): List<Gateway
 }
 
 internal fun ChatViewModel.mergeIncomingMessages(incoming: List<GatewayMessageItem>): List<GatewayMessageItem> {
-    if (incoming.isEmpty()) return _uiState.value.messages
-    val currentMessages = _uiState.value.messages
+    val filteredIncoming = filterActiveRevertFloor(incoming)
+    if (filteredIncoming.isEmpty()) return filterActiveRevertFloor(_uiState.value.messages)
+    val currentMessages = filterActiveRevertFloor(_uiState.value.messages)
     if (currentMessages.isEmpty()) {
-        val healed = sanitizeMessageOrder(incoming)
+        val healed = sanitizeMessageOrder(filteredIncoming)
         if (pendingOptimisticMessageId == null) {
             knownServerMessageIds = healed.filterNot { it.id.startsWith("opt_") || it.id.startsWith("optimistic-") }.map { it.id }.toSet()
         }
@@ -169,32 +171,55 @@ internal fun ChatViewModel.mergeIncomingMessages(incoming: List<GatewayMessageIt
     }
 
     val clientMaxStep = maxStepIndexOf(currentMessages)
-    val incomingMaxStep = maxStepIndexOf(incoming)
+    val incomingMaxStep = maxStepIndexOf(filteredIncoming)
     if (shouldIgnoreStaleStepRegression(incomingMaxStep, clientMaxStep)) {
         return currentMessages
     }
 
-    val currentOptId = pendingOptimisticMessageId
+    val cid = _uiState.value.cascadeId
+    var currentOptId = pendingOptimisticMessageId
     var optimisticMessage: GatewayMessageItem? = null
     if (currentOptId != null) {
         optimisticMessage = currentMessages.firstOrNull { it.id == currentOptId }
-        val serverHasUserTurn = incoming.any { msg ->
-            if (!msg.isUser) return@any false
+            ?: PendingOptimisticSendStore.activeRecord(cid)?.message
+    } else {
+        val pendingRec = PendingOptimisticSendStore.activeRecord(cid)
+        if (pendingRec != null) {
+            currentOptId = pendingRec.message.id
+            pendingOptimisticMessageId = pendingRec.message.id
+            preSendMaxStepIndex = pendingRec.preSendMaxStepIndex
+            knownServerMessageIds = pendingRec.knownServerMessageIds
+            optimisticMessage = pendingRec.message
+        }
+    }
+    if (currentOptId != null) {
+        val confirmedMsg = filteredIncoming.lastOrNull { msg ->
+            if (!msg.isUser) return@lastOrNull false
             val optClientId = optimisticMessage?.clientMessageId
             if (!optClientId.isNullOrEmpty() && msg.clientMessageId == optClientId) {
-                return@any true
+                return@lastOrNull true
             }
             if (msg.id != currentOptId && !knownServerMessageIds.contains(msg.id)) {
                 val stepIdx = msg.stepIndex ?: extractStepIndex(msg.id)
                 if (stepIdx != null && preSendMaxStepIndex >= 0) {
-                    return@any stepIdx > preSendMaxStepIndex
+                    return@lastOrNull stepIdx > preSendMaxStepIndex
                 }
-                return@any true
+                return@lastOrNull true
             }
             false
         }
-        if (serverHasUserTurn) {
+        if (confirmedMsg != null) {
+            val rec = PendingOptimisticSendStore.activeRecord(cid)
+            val elapsed = rec?.deliveredAtMs?.let { System.currentTimeMillis() - it } ?: 0L
+            val holdMs = (3500L - elapsed).coerceAtLeast(2200L)
+            val oldKeys = buildList {
+                add(currentOptId)
+                optimisticMessage?.clientMessageId?.takeIf { it.isNotBlank() }?.let { add("cid:$it") }
+            }
+            setMessageDeliveryStatus(null, oldKeys)
+            setMessageDeliveryStatus(MessageDeliveryStatus.DELIVERED, deliveryKeysFor(confirmedMsg), autoClearAfterMs = holdMs)
             pendingOptimisticMessageId = null
+            PendingOptimisticSendStore.clear(cid, currentOptId)
             optimisticMessage = null
         }
     }
@@ -206,14 +231,14 @@ internal fun ChatViewModel.mergeIncomingMessages(incoming: List<GatewayMessageIt
     }
 
     if (base.isEmpty()) {
-        base = incoming
+        base = filteredIncoming
     } else {
         var firstBaseMatchIdx: Int? = null
         var incomingMatchIdxForFirstBaseMatch: Int? = null
 
         for (baseIdx in base.indices) {
             val baseMsg = base[baseIdx]
-            val incIdx = incoming.indexOfFirst { it.id == baseMsg.id }
+            val incIdx = filteredIncoming.indexOfFirst { it.id == baseMsg.id }
             if (incIdx >= 0) {
                 firstBaseMatchIdx = baseIdx
                 incomingMatchIdxForFirstBaseMatch = incIdx
@@ -225,17 +250,17 @@ internal fun ChatViewModel.mergeIncomingMessages(incoming: List<GatewayMessageIt
             val bIdx = firstBaseMatchIdx
             val iIdx = incomingMatchIdxForFirstBaseMatch
             val prefix = base.subList(0, bIdx)
-            val incomingPrefix = incoming.subList(0, iIdx)
-            val incomingTail = incoming.subList(iIdx, incoming.size)
+            val incomingPrefix = filteredIncoming.subList(0, iIdx)
+            val incomingTail = filteredIncoming.subList(iIdx, filteredIncoming.size)
             base = prefix + incomingPrefix + incomingTail
         } else {
             val baseStep = base.mapNotNull { it.stepIndex ?: extractStepIndex(it.id) }.firstOrNull()
-            val incomingStep = incoming.mapNotNull { it.stepIndex ?: extractStepIndex(it.id) }.firstOrNull()
+            val incomingStep = filteredIncoming.mapNotNull { it.stepIndex ?: extractStepIndex(it.id) }.firstOrNull()
 
             if (baseStep != null && incomingStep != null && incomingStep < baseStep) {
-                base = incoming + base
+                base = filteredIncoming + base
             } else {
-                base = base + incoming
+                base = base + filteredIncoming
             }
         }
     }

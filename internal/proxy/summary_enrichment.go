@@ -31,6 +31,7 @@ type SummaryEnrichment struct {
 	HasError            bool                `json:"hasError,omitempty"`
 	ErrorMessage        string              `json:"errorMessage,omitempty"`
 	NeedsInput          bool                `json:"needsInput,omitempty"`
+	ActionKind          string              `json:"actionKind,omitempty"`
 	CanProceed          bool                `json:"canProceed,omitempty"`
 	HasPendingInteract  bool                `json:"hasPendingInteract,omitempty"`
 	RunningTaskCount    int                 `json:"runningTaskCount,omitempty"`
@@ -46,6 +47,7 @@ func (e SummaryEnrichment) listSignalsEqual(other SummaryEnrichment, wasUntitled
 	if e.HasError != other.HasError ||
 		e.ErrorMessage != other.ErrorMessage ||
 		e.NeedsInput != other.NeedsInput ||
+		e.ActionKind != other.ActionKind ||
 		e.CanProceed != other.CanProceed ||
 		e.HasPendingInteract != other.HasPendingInteract ||
 		e.DerivedStatus != other.DerivedStatus ||
@@ -331,6 +333,7 @@ func buildSummaryEnrichment(
 		HasError:            details.HasError,
 		ErrorMessage:        details.ErrorMessage,
 		NeedsInput:          needsInput,
+		ActionKind:          resolveActionKindFromDetails(details),
 		CanProceed:          details.CanProceed,
 		HasPendingInteract:  details.PendingInteraction != nil,
 		RunningTaskCount:    len(details.RunningTasks),
@@ -448,14 +451,40 @@ func ApplySummaryEnrichmentToMap(s map[string]interface{}, entry SummaryEnrichme
 		delete(untitledIDs, entry.CascadeID)
 	}
 	proceedDismissed := entry.CanProceed && IsProceedDismissed(entry.CascadeID, entry.StepCount)
-	effectiveNeedsInput := entry.HasPendingInteract || (entry.CanProceed && !proceedDismissed)
+	interactionDismissed := entry.HasPendingInteract && IsInteractionDismissed(entry.CascadeID, entry.StepCount)
+	errorDismissed := entry.HasError && IsErrorDismissed(entry.CascadeID, entry.StepCount)
+	effectiveNeedsInput := (entry.HasPendingInteract && !interactionDismissed) || (entry.CanProceed && !proceedDismissed)
 	if !isSummaryArchived(s) && effectiveNeedsInput {
 		s["needsInput"] = true
+		if entry.ActionKind != "" {
+			s["actionKind"] = entry.ActionKind
+		} else if entry.CanProceed && !proceedDismissed && !entry.HasPendingInteract {
+			s["actionKind"] = ActionKindProceed
+		}
+	} else if interactionDismissed || proceedDismissed {
+		s["needsInput"] = false
+		delete(s, "actionKind")
+	}
+	if proceedDismissed {
+		s["proceedDismissed"] = true
+		s["attentionDismissed"] = true
+	}
+	if interactionDismissed {
+		s["interactionDismissed"] = true
+		s["attentionDismissed"] = true
 	}
 	if entry.HasError {
-		s["hasError"] = true
-		s["status"] = "CASCADE_RUN_STATUS_ERROR"
-		s["errorMessage"] = entry.ErrorMessage
+		if errorDismissed {
+			s["hasError"] = false
+			s["errorDismissed"] = true
+			s["attentionDismissed"] = true
+			s["status"] = "CASCADE_RUN_STATUS_IDLE"
+			s["errorMessage"] = entry.ErrorMessage
+		} else {
+			s["hasError"] = true
+			s["status"] = "CASCADE_RUN_STATUS_ERROR"
+			s["errorMessage"] = entry.ErrorMessage
+		}
 	} else if s["status"] == "CASCADE_RUN_STATUS_ERROR" && !isSummaryExecutorError(s) {
 		s["hasError"] = false
 		if entry.DerivedStatus != "" {

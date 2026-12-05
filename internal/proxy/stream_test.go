@@ -372,23 +372,29 @@ func TestRawTrajectorySignature_DetectsEarlierStepMutationAndProceedDismissed(t 
 		t.Fatalf("Fingerprint failed to detect mutation in earlier step steps[1]")
 	}
 
-	// ProceedDismissed signature flips on MarkProceedDismissed and clears on advance / ClearProceedDismissed
+	// ProceedDismissed/AttentionDismissed signature flips on MarkProceedDismissed / MarkAttentionDismissed and clears on advance
 	p := &Proxy{}
 	const cid = "cid-proceed-sig"
 	ClearProceedDismissed(cid)
-	if got := p.proceedDismissedSignature(cid, 10); got != "pd:0" {
-		t.Fatalf("initial proceed sig = %q, want pd:0", got)
+	ClearAttentionDismissed(cid, "all")
+	if got := p.proceedDismissedSignature(cid, 10); got != "ad:000" {
+		t.Fatalf("initial proceed sig = %q, want ad:000", got)
 	}
 	MarkProceedDismissed(cid, 10)
-	if got := p.proceedDismissedSignature(cid, 10); got != "pd:1" {
-		t.Fatalf("dismissed proceed sig = %q, want pd:1", got)
+	if got := p.proceedDismissedSignature(cid, 10); got != "ad:100" {
+		t.Fatalf("dismissed proceed sig = %q, want ad:100", got)
 	}
-	if got := p.proceedDismissedSignature(cid, 11); got != "pd:0" {
-		t.Fatalf("advanced-step proceed sig = %q, want pd:0", got)
+	MarkAttentionDismissed(cid, "error", 10)
+	if got := p.proceedDismissedSignature(cid, 10); got != "ad:110" {
+		t.Fatalf("dismissed proceed+error sig = %q, want ad:110", got)
+	}
+	if got := p.proceedDismissedSignature(cid, 11); got != "ad:000" {
+		t.Fatalf("advanced-step proceed sig = %q, want ad:000", got)
 	}
 	ClearProceedDismissed(cid)
-	if got := p.proceedDismissedSignature(cid, 10); got != "pd:0" {
-		t.Fatalf("cleared proceed sig = %q, want pd:0", got)
+	ClearAttentionDismissed(cid, "all")
+	if got := p.proceedDismissedSignature(cid, 10); got != "ad:000" {
+		t.Fatalf("cleared proceed sig = %q, want ad:000", got)
 	}
 }
 
@@ -571,6 +577,74 @@ func TestCascadeStream_PagedWindowReanchorsOnRevert(t *testing.T) {
 	if afterRevert.Type != "init" || afterRevert.Delta || len(afterRevert.Steps) != 20 || afterRevert.StepsOffset != 0 || afterRevert.HasMoreSteps {
 		t.Fatalf("expected re-anchored full init after revert, got type=%q delta=%v len=%d offset=%d hasMore=%v",
 			afterRevert.Type, afterRevert.Delta, len(afterRevert.Steps), afterRevert.StepsOffset, afterRevert.HasMoreSteps)
+	}
+}
+
+func TestCascadeStream_ProgressFramesGatedByQueryParam(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const cid = "cid-stream-progress-check"
+	defer ClearTrajectoryCache(cid)
+
+	trajJSON := `{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + cid + `","summary":"Progress check","steps":[{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"userResponse":"hi"}},{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"hello"}}]}}`
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+			_, _ = w.Write([]byte(trajJSON))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.ServeHTTP(w, r)
+	}))
+	defer gw.Close()
+
+	// 1. Without progress=1: very first frame must be "init" (100% backwards-compatible)
+	wsLegacy := "ws" + strings.TrimPrefix(gw.URL, "http") + "/gateway/cascade/stream?cascadeId=" + cid + "&format=messages"
+	connLegacy, _, err := websocket.DefaultDialer.Dial(wsLegacy, nil)
+	if err != nil {
+		t.Fatalf("legacy WS dial failed: %v", err)
+	}
+	defer connLegacy.Close()
+	_ = connLegacy.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var firstLegacy StreamUpdatePayload
+	if err := connLegacy.ReadJSON(&firstLegacy); err != nil {
+		t.Fatalf("read legacy first frame: %v", err)
+	}
+	if firstLegacy.Type != "init" {
+		t.Fatalf("expected legacy first frame type=init, got %q", firstLegacy.Type)
+	}
+
+	// 2. With progress=1: receives at least one "progress" frame followed by "init"
+	ClearTrajectoryCache(cid)
+	wsProg := "ws" + strings.TrimPrefix(gw.URL, "http") + "/gateway/cascade/stream?cascadeId=" + cid + "&format=messages&progress=1"
+	connProg, _, err := websocket.DefaultDialer.Dial(wsProg, nil)
+	if err != nil {
+		t.Fatalf("progress WS dial failed: %v", err)
+	}
+	defer connProg.Close()
+	_ = connProg.SetReadDeadline(time.Now().Add(3 * time.Second))
+	sawProgress := false
+	sawInit := false
+	for i := 0; i < 8; i++ {
+		var frame StreamUpdatePayload
+		if err := connProg.ReadJSON(&frame); err != nil {
+			t.Fatalf("read progress stream frame #%d: %v", i, err)
+		}
+		if frame.Type == "progress" {
+			sawProgress = true
+			if frame.ProgressStage == "" || frame.ProgressPercent <= 0 {
+				t.Fatalf("expected non-empty stage & positive percent on progress frame, got stage=%q pct=%d", frame.ProgressStage, frame.ProgressPercent)
+			}
+		} else if frame.Type == "init" {
+			sawInit = true
+			break
+		}
+	}
+	if !sawProgress || !sawInit {
+		t.Fatalf("expected both progress and init frames when progress=1 (sawProgress=%v, sawInit=%v)", sawProgress, sawInit)
 	}
 }
 

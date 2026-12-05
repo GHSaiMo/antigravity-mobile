@@ -420,7 +420,7 @@ fun SideQuestionInlineCardsSection(
                             modifier = Modifier.size(12.dp)
                         )
                         Text(
-                            text = "旁路快问".loc,
+                            text = "旁路提问".loc,
                             color = colors.accentIndigo,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold
@@ -702,7 +702,7 @@ fun BtwSideQuestionBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("/btw 旁路快问".loc, color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("/btw 旁路提问".loc, color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 TextButton(onClick = onDismiss) { Text("关闭".loc) }
             }
 

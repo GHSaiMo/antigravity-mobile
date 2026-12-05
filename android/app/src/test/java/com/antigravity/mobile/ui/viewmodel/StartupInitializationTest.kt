@@ -151,22 +151,22 @@ class StartupInitializationTest {
     }
 
     @Test
-    fun `fresh defaults keep workbench mode and confirmBeforeStop off and clear resets all flows`() {
+    fun `fresh defaults enable workbench modules and keep confirmBeforeStop off and clear resets all flows`() {
         val fakeCtx = FakeAppContext(tempFolder.newFolder("workbench-clear"))
         val prefs = PreferencesManager(fakeCtx)
 
-        assertFalse(prefs.isWorkbenchModeActive)
-        assertEquals(0, prefs.enabledWorkbenchModuleCount)
-        assertFalse(prefs.groupConversationsByWorkspaceFlow.value)
-        assertFalse(prefs.showHomeStatusFilterBarFlow.value)
-        assertFalse(prefs.showConversationBranchBadgeFlow.value)
-        assertFalse(prefs.useFloatingOverviewHubFlow.value)
-        assertFalse(prefs.useGlassAttachmentPopoverFlow.value)
+        assertTrue(prefs.isWorkbenchModeActive)
+        assertEquals(5, prefs.enabledWorkbenchModuleCount)
+        assertTrue(prefs.groupConversationsByWorkspaceFlow.value)
+        assertTrue(prefs.showHomeStatusFilterBarFlow.value)
+        assertTrue(prefs.showConversationBranchBadgeFlow.value)
+        assertTrue(prefs.useFloatingOverviewHubFlow.value)
+        assertTrue(prefs.useGlassAttachmentPopoverFlow.value)
         assertFalse(prefs.confirmBeforeStop)
         assertFalse(prefs.confirmBeforeStopFlow.value)
         assertFalse(prefs.showInputBarPermissionChipFlow.value)
 
-        prefs.setAllWorkbenchModulesEnabled(true)
+        prefs.setAllWorkbenchModulesEnabled(false)
         prefs.confirmBeforeStop = true
         prefs.showInputBarPermissionChip = true
         prefs.showToolDetails = false
@@ -178,7 +178,8 @@ class StartupInitializationTest {
         prefs.cockpitEmailMasked = true
         prefs.appLanguage = "tr"
 
-        assertTrue(prefs.isWorkbenchModeActive)
+        assertFalse(prefs.isWorkbenchModeActive)
+        assertEquals(0, prefs.enabledWorkbenchModuleCount)
         assertTrue(prefs.confirmBeforeStopFlow.value)
         assertTrue(prefs.showInputBarPermissionChipFlow.value)
         assertEquals("tr", prefs.appLanguageFlow.value)
@@ -189,13 +190,13 @@ class StartupInitializationTest {
         assertEquals("system", prefs.appLanguageFlow.value)
         assertEquals("system", com.antigravity.mobile.ui.util.L10n.getLanguagePreference())
 
-        assertFalse(prefs.isWorkbenchModeActive)
-        assertEquals(0, prefs.enabledWorkbenchModuleCount)
-        assertFalse(prefs.groupConversationsByWorkspaceFlow.value)
-        assertFalse(prefs.showHomeStatusFilterBarFlow.value)
-        assertFalse(prefs.showConversationBranchBadgeFlow.value)
-        assertFalse(prefs.useFloatingOverviewHubFlow.value)
-        assertFalse(prefs.useGlassAttachmentPopoverFlow.value)
+        assertTrue(prefs.isWorkbenchModeActive)
+        assertEquals(5, prefs.enabledWorkbenchModuleCount)
+        assertTrue(prefs.groupConversationsByWorkspaceFlow.value)
+        assertTrue(prefs.showHomeStatusFilterBarFlow.value)
+        assertTrue(prefs.showConversationBranchBadgeFlow.value)
+        assertTrue(prefs.useFloatingOverviewHubFlow.value)
+        assertTrue(prefs.useGlassAttachmentPopoverFlow.value)
         assertFalse(prefs.confirmBeforeStop)
         assertFalse(prefs.confirmBeforeStopFlow.value)
         assertFalse(prefs.showInputBarPermissionChip)

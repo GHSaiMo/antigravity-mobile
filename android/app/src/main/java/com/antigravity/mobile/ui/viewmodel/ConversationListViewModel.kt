@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
@@ -105,24 +106,24 @@ enum class StatusQuickFilter(val rawKey: String) {
     ALL("all"),
     RUNNING("running"),
     NEEDS_ACTION("needsAction"),
-    COMPLETED("completed"),
-    DRAFT("draft");
+    ERROR("error"),
+    COMPLETED("completed");
 
     val title: String
         get() = when (this) {
             ALL -> "全部".loc
             RUNNING -> "运行中".loc
             NEEDS_ACTION -> "待处理".loc
+            ERROR -> "异常".loc
             COMPLETED -> "已完成".loc
-            DRAFT -> "草稿".loc
         }
 
-    fun matches(item: ConversationItem, hasLocalDraft: Boolean): Boolean = when (this) {
+    fun matches(item: ConversationItem, @Suppress("UNUSED_PARAMETER") hasLocalDraft: Boolean = false): Boolean = when (this) {
         ALL -> true
-        RUNNING -> item.isWorking
-        NEEDS_ACTION -> item.status.needsAction || item.status.isError
-        DRAFT -> item.isDraft || hasLocalDraft
-        COMPLETED -> !item.isDraft && !hasLocalDraft && !item.isWorking && !item.status.needsAction && !item.status.isError
+        RUNNING -> !item.status.needsAction && item.isWorking
+        NEEDS_ACTION -> item.status.needsAction || (!item.isWorking && !item.status.isError && item.isUnread)
+        ERROR -> !item.status.needsAction && !item.isWorking && item.status.isError
+        COMPLETED -> !item.status.needsAction && !item.isWorking && !item.status.isError && !item.isUnread
     }
 }
 
@@ -130,15 +131,15 @@ data class StatusFilterCounts(
     val all: Int = 0,
     val running: Int = 0,
     val needsAction: Int = 0,
-    val completed: Int = 0,
-    val draft: Int = 0
+    val error: Int = 0,
+    val completed: Int = 0
 ) {
     fun countFor(filter: StatusQuickFilter): Int = when (filter) {
         StatusQuickFilter.ALL -> all
         StatusQuickFilter.RUNNING -> running
         StatusQuickFilter.NEEDS_ACTION -> needsAction
+        StatusQuickFilter.ERROR -> error
         StatusQuickFilter.COMPLETED -> completed
-        StatusQuickFilter.DRAFT -> draft
     }
 }
 
@@ -298,27 +299,27 @@ object WorkbenchGroupingEngine {
 
     fun computeStatusFilterCounts(
         items: List<ConversationItem>,
-        hasLocalDraft: (String) -> Boolean
+        @Suppress("UNUSED_PARAMETER") hasLocalDraft: (String) -> Boolean
     ): StatusFilterCounts {
         var running = 0
         var needsAction = 0
+        var error = 0
         var completed = 0
-        var draft = 0
         for (item in items) {
-            val isDraftItem = item.isDraft || hasLocalDraft(item.id)
-            if (item.isWorking) running++
-            if (item.status.needsAction || item.status.isError) needsAction++
-            if (isDraftItem) draft++
-            if (!isDraftItem && !item.isWorking && !item.status.needsAction && !item.status.isError) {
-                completed++
+            when {
+                item.status.needsAction -> needsAction++
+                item.isWorking -> running++
+                item.status.isError -> error++
+                item.isUnread -> needsAction++
+                else -> completed++
             }
         }
         return StatusFilterCounts(
             all = items.size,
             running = running,
             needsAction = needsAction,
-            completed = completed,
-            draft = draft
+            error = error,
+            completed = completed
         )
     }
 
@@ -599,6 +600,21 @@ class ConversationListViewModel(
     private val _archivedCount = MutableStateFlow(0)
     val archivedCount: StateFlow<Int> = _archivedCount.asStateFlow()
 
+    private val _archivedConversations = MutableStateFlow<List<ConversationItem>>(emptyList())
+    val archivedConversations: StateFlow<List<ConversationItem>> = _archivedConversations.asStateFlow()
+
+    private val _archivedHasMore = MutableStateFlow(false)
+    val archivedHasMore: StateFlow<Boolean> = _archivedHasMore.asStateFlow()
+
+    private val _isLoadingArchivedPage = MutableStateFlow(false)
+    val isLoadingArchivedPage: StateFlow<Boolean> = _isLoadingArchivedPage.asStateFlow()
+
+    private var serverArchivedCount: Int? = null
+    private var archivedPageItems: List<ConversationItem> = emptyList()
+    private var archivedNextOffset: Int = 0
+    private var archivedLoadedQuery: String = ""
+    private var archivedFetchJob: kotlinx.coroutines.Job? = null
+
     private val _workspaceTotalCount = MutableStateFlow(0)
     val workspaceTotalCount: StateFlow<Int> = _workspaceTotalCount.asStateFlow()
 
@@ -660,6 +676,10 @@ class ConversationListViewModel(
     private var pollJob: kotlinx.coroutines.Job? = null
     private var eventsJob: kotlinx.coroutines.Job? = null
     private var summariesDeltaJob: kotlinx.coroutines.Job? = null
+    private val activeTasksPrefetchJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    private val activeTasksPrefetchSem = kotlinx.coroutines.sync.Semaphore(permits = 2)
+    private val lastActivePrefetchAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val lastActivePrefetchSig = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var accountSwitchJob: kotlinx.coroutines.Job? = null
     private var quotaChangedJob: kotlinx.coroutines.Job? = null
     private var draftEventsJob: kotlinx.coroutines.Job? = null
@@ -1474,10 +1494,18 @@ class ConversationListViewModel(
     ) {
         if (res.notModified) {
             if (res.etag != null) conversationsListETag = res.etag
+            res.archivedCount?.let {
+                serverArchivedCount = it
+                _archivedCount.value = it
+            }
             _syncWarningMessage.value = null
             return
         }
         conversationsListETag = res.etag
+        res.archivedCount?.let {
+            serverArchivedCount = it
+            _archivedCount.value = it
+        }
         _syncWarningMessage.value = if (res.partialNodes.isNotEmpty()) {
             "部分节点响应超时（%s），列表可能不完整".loc(res.partialNodes.joinToString(", "))
         } else {
@@ -1489,9 +1517,17 @@ class ConversationListViewModel(
         com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()?.updateActiveSummary(rawConversations)
         cacheManager?.prewarmSessions(rawConversations.take(15).map { it.id })
         liveActivityManager?.syncWithConversations(rawConversations)
+        scheduleActiveTasksAutoPrefetch(rawConversations)
+        if (_selectedWorkspaceFilter.value == WorkspaceFilter.Archived && serverArchivedCount != null) {
+            loadArchivedConversationsPage(reset = true)
+        }
     }
 
     private fun applySummariesDelta(delta: SummariesDeltaEvent) {
+        delta.archivedCount?.let {
+            serverArchivedCount = it
+            _archivedCount.value = it
+        }
         if (rawConversations.isEmpty()) {
             viewModelScope.launch { refreshConversationsFromServer() }
             return
@@ -1573,6 +1609,161 @@ class ConversationListViewModel(
         applyFilter()
         com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()?.updateActiveSummary(rawConversations)
         liveActivityManager?.syncWithConversations(rawConversations)
+        scheduleActiveTasksAutoPrefetch(rawConversations)
+    }
+
+    /**
+     * Event-driven, rate-limited Top-10 active conversation background prefetch.
+     * Pre-warms CacheManager (RAM + disk) via ETag-aware fetchMessages so tapping any active/unread
+     * task opens immediately with fresh messages, while strictly skipping archived/draft/open chats.
+     */
+    private fun scheduleActiveTasksAutoPrefetch(items: List<ConversationItem>) {
+        if (prefs.isDemoMode || !prefs.isPaired() || cacheManager == null) return
+        val openCid = ChatViewModel.activeOpenCascadeId
+        val candidates = items
+            .asSequence()
+            .filter { item ->
+                !item.isArchived &&
+                    !item.isDraft &&
+                    !item.isSubagent &&
+                    item.activeTier >= 0 &&
+                    item.id != openCid &&
+                    com.antigravity.mobile.data.service.CacheManager.isValidCascadeId(item.id)
+            }
+            .sortedWith(
+                compareBy<ConversationItem>(
+                    { it.activeTier },
+                    { -it.lastModifiedEpochMs }
+                )
+            )
+            .take(10)
+            .toList()
+
+        val now = System.currentTimeMillis()
+        val toFetch = candidates.filter { item ->
+            if (activeTasksPrefetchJobs.containsKey(item.id)) return@filter false
+            val isHot = item.status.needsAction || item.isWorking
+            val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}|${item.queuedCount}"
+            val lastAt = lastActivePrefetchAtMs[item.id] ?: 0L
+            val lastSig = lastActivePrefetchSig[item.id]
+            val cooldownMs = if (isHot) 3_500L else 5_000L
+            // Only re-fetch when unchanged if actively running/waiting; never loop-fetch unchanged idle/unread chats.
+            if (lastSig == sig) {
+                if (!isHot) return@filter false
+                if ((now - lastAt) < 25_000L) return@filter false
+            }
+            (now - lastAt) >= cooldownMs
+        }
+        if (toFetch.isEmpty()) return
+
+        // Launch per-cascade independent prefetch jobs guarded by a 2-slot semaphore so high-frequency
+        // events on one running chat NEVER cancel in-flight prefetches of the other Top-10 active chats.
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        for (item in toFetch) {
+            if (activeTasksPrefetchJobs.containsKey(item.id)) continue
+            val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}|${item.queuedCount}"
+            val job = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    activeTasksPrefetchSem.acquire()
+                    try {
+                        if (!kotlinx.coroutines.currentCoroutineContext().isActive) return@launch
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+                        if (ChatViewModel.activeOpenCascadeId == item.id) return@launch
+
+                        val existingCached = cacheManager.getMemoryCachedSession(item.id)
+                        val useIncremental = existingCached != null &&
+                            !existingCached.hasMore &&
+                            existingCached.messages.isNotEmpty() &&
+                            !existingCached.historyEpoch.isNullOrBlank()
+
+                        lastActivePrefetchAtMs[item.id] = System.currentTimeMillis()
+                        lastActivePrefetchSig[item.id] = sig
+                        apiClient.fetchMessages(
+                            cascadeId = item.id,
+                            limit = 15,
+                            afterOffset = if (useIncremental) existingCached?.messages?.size else null,
+                            knownEpoch = if (useIncremental) existingCached?.historyEpoch else null
+                        ).onSuccess { payload ->
+                            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                            val incoming = payload.messages.orEmpty()
+                            val mergedMsgs = when {
+                                payload.incremental && !payload.truncated && existingCached != null && existingCached.messages.isNotEmpty() -> {
+                                    val combined = existingCached.messages.toMutableList()
+                                    val idxById = HashMap<String, Int>(combined.size)
+                                    combined.forEachIndexed { idx, m -> idxById[m.id] = idx }
+                                    for (m in incoming) {
+                                        val existingIdx = idxById[m.id]
+                                        if (existingIdx != null) combined[existingIdx] = m else {
+                                            idxById[m.id] = combined.size
+                                            combined.add(m)
+                                        }
+                                    }
+                                    combined
+                                }
+                                existingCached != null && !payload.truncated && existingCached.messages.size > incoming.size && incoming.isNotEmpty() -> {
+                                    val combined = existingCached.messages.toMutableList()
+                                    val idxById = HashMap<String, Int>(combined.size)
+                                    combined.forEachIndexed { idx, m -> idxById[m.id] = idx }
+                                    for (m in incoming) {
+                                        val existingIdx = idxById[m.id]
+                                        if (existingIdx != null) combined[existingIdx] = m else {
+                                            idxById[m.id] = combined.size
+                                            combined.add(m)
+                                        }
+                                    }
+                                    combined
+                                }
+                                else -> incoming
+                            }
+                            if (mergedMsgs.isEmpty()) return@onSuccess
+                            val keepPrefixMeta = existingCached != null && !payload.truncated && mergedMsgs.size > incoming.size
+                            cacheManager.saveSession(
+                                com.antigravity.mobile.data.model.CachedChatSession(
+                                    cascadeId = item.id,
+                                    status = payload.status.ifBlank { item.status.name },
+                                    duration = payload.duration.orEmpty(),
+                                    stepCount = payload.totalSteps.takeIf { it > 0 } ?: item.stepCount,
+                                    totalTools = payload.totalTools,
+                                    hasMore = if (keepPrefixMeta) existingCached!!.hasMore else payload.hasMore,
+                                    nextOffset = if (keepPrefixMeta) existingCached!!.nextOffset else payload.nextOffset,
+                                    messages = mergedMsgs,
+                                    turnOutline = payload.turnOutline ?: existingCached?.turnOutline,
+                                    title = item.title,
+                                    workspaceName = item.workspaceName,
+                                    cascadeConfigRaw = payload.cascadeConfigRaw ?: existingCached?.cascadeConfigRaw,
+                                    canProceed = payload.canProceed,
+                                    proceedArtifactUri = payload.proceedArtifactUri,
+                                    pendingInteraction = payload.pendingInteraction,
+                                    queuedMessages = payload.queuedMessages,
+                                    runningTasks = payload.runningTasks,
+                                    subagents = payload.subagents ?: existingCached?.subagents,
+                                    contextMeter = payload.contextMeter ?: existingCached?.contextMeter,
+                                    activeFocus = payload.activeFocus,
+                                    activeFocusStartedAt = payload.activeFocusStartedAt,
+                                    activePlan = payload.activePlan,
+                                    swarmBrief = payload.swarm,
+                                    hasGitChanges = existingCached?.hasGitChanges,
+                                    hasUncommittedFiles = existingCached?.hasUncommittedFiles,
+                                    gitChipLabel = existingCached?.gitChipLabel,
+                                    hasSessionChanges = existingCached?.hasSessionChanges,
+                                    activeModel = payload.activeModel ?: existingCached?.activeModel,
+                                    activeModelName = payload.activeModelName ?: existingCached?.activeModelName,
+                                    startedAt = payload.startedAt ?: existingCached?.startedAt,
+                                    branchOrigin = payload.branchOrigin ?: existingCached?.branchOrigin,
+                                    sideQuestions = payload.sideQuestions ?: existingCached?.sideQuestions,
+                                    historyEpoch = payload.historyEpoch ?: existingCached?.historyEpoch
+                                )
+                            )
+                        }
+                    } finally {
+                        activeTasksPrefetchSem.release()
+                    }
+                } finally {
+                    activeTasksPrefetchJobs.remove(item.id)
+                }
+            }
+            activeTasksPrefetchJobs[item.id] = job
+        }
     }
 
     private suspend fun refreshConversationsFromServer() {
@@ -1636,6 +1827,10 @@ class ConversationListViewModel(
         contentSearchSeq++
         contentSearchJob?.cancel()
         contentSearchJob = null
+        activeTasksPrefetchJobs.values.forEach { it.cancel() }
+        activeTasksPrefetchJobs.clear()
+        lastActivePrefetchAtMs.clear()
+        lastActivePrefetchSig.clear()
 
         deletedCascadeIds.clear()
         rawConversations = emptyList()
@@ -2210,6 +2405,23 @@ class ConversationListViewModel(
 
         viewModelScope.launch {
             apiClient.markConversationAsRead(cascadeId, viewTime)
+        }
+    }
+
+    fun setConversationUnread(cascadeId: String, unread: Boolean) {
+        if (cascadeId.startsWith("local_draft_")) return
+        if (!unread) {
+            markConversationAsRead(cascadeId)
+            return
+        }
+        prefs.clearLastViewTime(cascadeId)
+        rawConversations = rawConversations.map { item ->
+            if (item.id == cascadeId) item.copy(isUnread = true) else item
+        }
+        persistConversationsToCache(rawConversations)
+        applyFilter()
+        viewModelScope.launch {
+            apiClient.setConversationUnread(cascadeId, true)
         }
     }
 
@@ -2856,9 +3068,49 @@ class ConversationListViewModel(
         }
     }
 
+    fun loadArchivedConversationsPage(reset: Boolean = false) {
+        if (!prefs.isPaired()) return
+        val query = _searchQuery.value.trim()
+        val sortParam = if (prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED) "created" else "activity"
+        val shouldReset = reset || query != archivedLoadedQuery
+        if (!shouldReset && (_isLoadingArchivedPage.value || !_archivedHasMore.value)) return
+        archivedFetchJob?.cancel()
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        val offset = if (shouldReset) 0 else archivedNextOffset
+        _isLoadingArchivedPage.value = true
+        if (shouldReset) {
+            archivedLoadedQuery = query
+            archivedNextOffset = 0
+        }
+        archivedFetchJob = viewModelScope.launch {
+            try {
+                apiClient.fetchArchivedConversations(limit = 50, offset = offset, query = query, sort = sortParam)
+                    .onSuccess { page ->
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                        archivedPageItems = if (shouldReset) page.items else (archivedPageItems + page.items).distinctBy { it.id }
+                        _archivedConversations.value = archivedPageItems
+                        archivedNextOffset = page.nextOffset
+                        _archivedHasMore.value = page.hasMore
+                        if (query.isEmpty()) {
+                            serverArchivedCount = page.total
+                            _archivedCount.value = page.total
+                        }
+                        applyFilter()
+                    }
+            } finally {
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                    _isLoadingArchivedPage.value = false
+                }
+            }
+        }
+    }
+
     fun selectWorkspaceFilter(filter: WorkspaceFilter) {
         if (_selectedWorkspaceFilter.value == filter) return
         _selectedWorkspaceFilter.value = filter
+        if (filter == WorkspaceFilter.Archived && serverArchivedCount != null) {
+            loadArchivedConversationsPage(reset = true)
+        }
         applyFilter()
         if (_searchQuery.value.isNotBlank()) {
             searchContent(_searchQuery.value.trim())
@@ -2894,7 +3146,12 @@ class ConversationListViewModel(
         val visible = source.filter { !it.isSubagent && !it.isArchived }
         val archived = source.filter { !it.isSubagent && it.isArchived }
         _totalVisibleCount.value = visible.size
-        _archivedCount.value = archived.size
+        _archivedCount.value = serverArchivedCount ?: archived.size
+        if (serverArchivedCount == null) {
+            _archivedConversations.value = archived
+        } else if (archivedPageItems.isNotEmpty()) {
+            _archivedConversations.value = archivedPageItems
+        }
 
         var chatCount = 0
         var chatLatest = 0L
@@ -3069,6 +3326,8 @@ class ConversationListViewModel(
         val activeFilter = _selectedWorkspaceFilter.value
         val scoped = if (activeFilter == null) {
             rawConversations.filter { !it.isArchived }
+        } else if (activeFilter == WorkspaceFilter.Archived && serverArchivedCount != null) {
+            archivedPageItems
         } else {
             rawConversations.filter { activeFilter.matches(it) }
         }
@@ -3102,6 +3361,7 @@ class ConversationListViewModel(
 
     fun getConversation(cascadeId: String): ConversationItem? {
         return rawConversations.find { it.id == cascadeId }
+            ?: archivedPageItems.find { it.id == cascadeId }
     }
 
     fun getWorkspaceName(cascadeId: String): String? {

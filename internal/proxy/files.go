@@ -1778,7 +1778,14 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 
 	etag := buildFileRawETag(filePath, fi, imagePreviewNone)
 	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "private, no-cache")
+	// Uploaded media inside the content-addressed Inbox is immutable; allow 2-day client caching
+	// so sent images and videos never re-download from the gateway on every open.
+	if inboxDir, err := AttachmentInboxDir(); err == nil && inboxDir != "" &&
+		strings.HasPrefix(filepath.Clean(filePath), filepath.Clean(inboxDir)+string(os.PathSeparator)) {
+		w.Header().Set("Cache-Control", "private, max-age=172800, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "private, no-cache")
+	}
 
 	http.ServeContent(w, r, fileName, fi.ModTime(), f)
 }

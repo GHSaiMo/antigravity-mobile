@@ -24,18 +24,28 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -43,6 +53,7 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,8 +63,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -67,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.antigravity.mobile.data.model.AnsweredQuestionItem
 import com.antigravity.mobile.data.model.StepPlanItem
 import com.antigravity.mobile.data.model.StepPlanItemEntry
 import com.antigravity.mobile.data.model.ThinkingBlockItem
@@ -178,10 +197,167 @@ fun StepPlanProgressRing(
 }
 
 /**
+ * Answered ask_question summary card (Desktop Antigravity parity).
+ */
+@Composable
+fun AnsweredQuestionCard(
+    card: AnsweredQuestionItem,
+    modifier: Modifier = Modifier
+) {
+    if (card.items.isEmpty()) return
+    val colors = AntigravityTheme.colors
+    val headerLabel = if (card.items.size == 1) {
+        "1 个问题".loc
+    } else {
+        "%d 个问题".loc(card.items.size)
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surface.copy(alpha = if (colors.isDark) 0.85f else 0.92f))
+            .border(0.9.dp, colors.border, RoundedCornerShape(12.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                contentDescription = null,
+                tint = colors.textSecondary,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = headerLabel,
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        HorizontalDivider(thickness = 0.6.dp, color = colors.border.copy(alpha = 0.7f))
+
+        SelectionContainer {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                card.items.forEachIndexed { idx, entry ->
+                    if (idx > 0) {
+                        HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.5f))
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (entry.question.isNotBlank()) {
+                            Text(
+                                text = entry.question,
+                                color = colors.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 19.sp
+                            )
+                        }
+                        entry.answers.forEach { ans ->
+                            if (ans.isNotBlank()) {
+                                Text(
+                                    text = ans,
+                                    color = colors.textSecondary,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.5.sp
+                                )
+                            }
+                        }
+                        if (entry.writeIn.isNotBlank()) {
+                            Text(
+                                text = entry.writeIn,
+                                color = colors.textSecondary,
+                                fontSize = 13.sp,
+                                lineHeight = 18.5.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private object StepPlanCollapseMemory {
+    private const val PREF_NAME = "mgy_step_plan_collapse_v1"
+    private const val KEY_LIST = "collapsed_keys"
+    private const val MAX_KEYS = 200
+    private val lock = Any()
+    private var loaded = false
+    private val orderedKeys = ArrayDeque<String>()
+    private val keySet = HashSet<String>()
+
+    private fun ensureLoaded(context: Context) {
+        if (loaded) return
+        loaded = true
+        val raw = context.applicationContext
+            .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LIST, null)
+            .orEmpty()
+        if (raw.isNotBlank()) {
+            raw.split('\u001F').filter { it.isNotBlank() }.forEach { k ->
+                if (keySet.add(k)) orderedKeys.addLast(k)
+            }
+        }
+    }
+
+    fun key(cascadeId: String, anchorStepIndex: Int): String {
+        val cid = cascadeId.trim()
+        return if (cid.isNotEmpty()) "$cid#$anchorStepIndex" else "plan#$anchorStepIndex"
+    }
+
+    fun isCollapsed(context: Context, key: String): Boolean = synchronized(lock) {
+        ensureLoaded(context)
+        keySet.contains(key)
+    }
+
+    fun setCollapsed(context: Context, key: String, collapsed: Boolean) = synchronized(lock) {
+        ensureLoaded(context)
+        var changed = false
+        if (collapsed) {
+            if (keySet.add(key)) {
+                orderedKeys.addLast(key)
+                while (orderedKeys.size > MAX_KEYS) {
+                    val dropped = orderedKeys.removeFirst()
+                    keySet.remove(dropped)
+                }
+                changed = true
+            }
+        } else {
+            if (keySet.remove(key)) {
+                orderedKeys.remove(key)
+                changed = true
+            }
+        }
+        if (changed) {
+            context.applicationContext
+                .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LIST, orderedKeys.joinToString("\u001F"))
+                .apply()
+        }
+    }
+}
+
+/**
  * Scheme A native StepPlan card:
- * - While running (`isActivePlan == true`): shows the full rounded checklist card.
- * - Once completed (`isActivePlan == false`): auto-collapses into a compact progress chip
- *   (`4/4 步`) that expands smoothly on tap.
+ * - The LAST step_plan in the conversation (`isActivePlan == true`) defaults to expanded on entry
+ *   unless the user previously explicitly collapsed it (persisted per cascadeId + anchorStepIndex).
+ * - Earlier step_plan cards (`isActivePlan == false`) stay collapsed as compact progress chips
+ *   (`4/4 步`) that expand smoothly on tap.
  */
 @Composable
 fun StepPlanCard(
@@ -193,16 +369,26 @@ fun StepPlanCard(
 
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
+    val context = LocalContext.current
+    val currentCascadeId = LocalCurrentCascadeId.current
+    val memoryKey = remember(currentCascadeId, plan.anchorStepIndex) {
+        StepPlanCollapseMemory.key(currentCascadeId.orEmpty(), plan.anchorStepIndex)
+    }
     var isManuallyExpanded by remember(plan.anchorStepIndex) { mutableStateOf(false) }
+    var isManuallyCollapsedWhenActive by remember(memoryKey) {
+        mutableStateOf(StepPlanCollapseMemory.isCollapsed(context, memoryKey))
+    }
+    val isCardExpanded = if (isActivePlan) !isManuallyCollapsedWhenActive else isManuallyExpanded
+    val hasInProgressStep = remember(plan.items) { plan.items.any { it.status == "in_progress" } }
+    val showRunningSpinner = isActivePlan && hasInProgressStep
 
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
     val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
-    val currentCascadeId = LocalCurrentCascadeId.current
     var translatedTitles by remember(plan.anchorStepIndex) { mutableStateOf<Map<String, String>>(emptyMap()) }
     val itemsSignature = remember(plan.items) { plan.items.joinToString("\u001F") { "${it.key}:${it.title}" } }
 
-    LaunchedEffect(plan.anchorStepIndex, isActivePlan, isManuallyExpanded, itemsSignature, contentTranslateActive, currentCascadeId) {
-        if (!(isActivePlan || isManuallyExpanded) || !contentTranslateActive) return@LaunchedEffect
+    LaunchedEffect(plan.anchorStepIndex, isActivePlan, isCardExpanded, itemsSignature, contentTranslateActive, currentCascadeId) {
+        if (!isCardExpanded || !contentTranslateActive) return@LaunchedEffect
         val reqItems = plan.items.mapNotNull { item ->
             val raw = item.title.trim()
             if (raw.isEmpty() || !AIAssistCache.needsStepDetailTranslation(raw)) return@mapNotNull null
@@ -230,9 +416,11 @@ fun StepPlanCard(
         }
     }
 
-    LaunchedEffect(isActivePlan) {
+    LaunchedEffect(isActivePlan, memoryKey) {
         if (!isActivePlan) {
             isManuallyExpanded = false
+        } else {
+            isManuallyCollapsedWhenActive = StepPlanCollapseMemory.isCollapsed(context, memoryKey)
         }
     }
 
@@ -251,66 +439,109 @@ fun StepPlanCard(
     }
 
     val chevronAngle by animateFloatAsState(
-        targetValue = if (isManuallyExpanded) 90f else 0f,
+        targetValue = if (isCardExpanded) 90f else 0f,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
         label = "stepPlanChevron"
     )
 
+    val stickyTracker = LocalChatStickyCollapseTracker.current
+    val stickyKey = remember(plan.anchorStepIndex) { "step_plan_${plan.anchorStepIndex}" }
+    val density = LocalDensity.current
+    val stickyTitle = remember(plan.items, chipLabel, translatedTitles, contentTranslateActive) {
+        val active = plan.items.firstOrNull { it.status == "in_progress" }
+        val activeTitle = active?.let { resolveTitle(it) }?.takeIf { it.isNotBlank() }
+        if (activeTitle != null) "$chipLabel · $activeTitle" else chipLabel
+    }
+    DisposableEffect(stickyTracker, stickyKey, isCardExpanded) {
+        if (!isCardExpanded) stickyTracker?.remove(stickyKey)
+        onDispose { stickyTracker?.remove(stickyKey) }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 4.dp)
+            .then(
+                if (isCardExpanded && stickyTracker != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        val minY = coords.positionInWindow().y - stickyTracker.viewportTopY
+                        val height = coords.size.height.toFloat()
+                        stickyTracker.update(
+                            id = stickyKey,
+                            title = stickyTitle,
+                            depth = 0,
+                            minY = minY,
+                            height = height,
+                            densityPx = density.density,
+                            onCollapse = {
+                                if (isActivePlan) {
+                                    isManuallyCollapsedWhenActive = true
+                                    StepPlanCollapseMemory.setCollapsed(context, memoryKey, true)
+                                } else {
+                                    isManuallyExpanded = false
+                                }
+                            }
+                        )
+                    }
+                } else Modifier
+            ),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        if (isActivePlan) {
-            StepPlanChecklistBox(plan = plan, isRunning = true, resolveTitle = resolveTitle)
-        } else {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(colors.surfaceVariant)
-                    .border(0.7.dp, colors.border, RoundedCornerShape(9.dp))
-                    .clickable {
-                        haptic.light()
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(9.dp))
+                .background(colors.surfaceVariant)
+                .border(0.7.dp, colors.border, RoundedCornerShape(9.dp))
+                .clickable {
+                    haptic.light()
+                    if (isActivePlan) {
+                        val nextCollapsed = isCardExpanded
+                        isManuallyCollapsedWhenActive = nextCollapsed
+                        StepPlanCollapseMemory.setCollapsed(context, memoryKey, nextCollapsed)
+                    } else {
                         isManuallyExpanded = !isManuallyExpanded
                     }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+                }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (showRunningSpinner) {
+                StepPlanDotSpinner(color = colors.textPrimary, size = 13.dp)
+            } else {
                 StepPlanProgressRing(
                     done = done,
                     total = total,
                     color = colors.textSecondary
                 )
-                Text(
-                    text = chipLabel,
-                    color = if (isManuallyExpanded) colors.textPrimary else colors.textSecondary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
-                )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = if (isManuallyExpanded) "Collapse" else "Expand",
-                    tint = colors.textSecondary.copy(alpha = 0.7f),
-                    modifier = Modifier
-                        .size(14.dp)
-                        .rotate(chevronAngle)
-                )
             }
+            Text(
+                text = chipLabel,
+                color = if (isCardExpanded) colors.textPrimary else colors.textSecondary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = if (isCardExpanded) "Collapse" else "Expand",
+                tint = colors.textSecondary.copy(alpha = 0.7f),
+                modifier = Modifier
+                    .size(14.dp)
+                    .rotate(chevronAngle)
+            )
+        }
 
-            AnimatedVisibility(
-                visible = isManuallyExpanded,
-                enter = expandVertically(
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-                ) + fadeIn(),
-                exit = shrinkVertically(
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-                ) + fadeOut()
-            ) {
-                StepPlanChecklistBox(plan = plan, isRunning = false, resolveTitle = resolveTitle)
-            }
+        AnimatedVisibility(
+            visible = isCardExpanded,
+            enter = expandVertically(
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+            ) + fadeIn(),
+            exit = shrinkVertically(
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+            ) + fadeOut()
+        ) {
+            StepPlanChecklistBox(plan = plan, isRunning = showRunningSpinner, resolveTitle = resolveTitle)
         }
     }
 }

@@ -57,12 +57,14 @@ struct AccordionRevealContainer<Content: View>: View {
 
     @State private var isMounted: Bool
     @State private var revealProgress: CGFloat
+    @State private var transitionGen: Int = 0
+    @State private var pendingRevealWork: DispatchWorkItem? = nil
     @State private var unmountTask: Task<Void, Never>? = nil
 
     init(
         isExpanded: Bool,
         topSpacing: CGFloat = 0,
-        animation: Animation = .spring(response: 0.28, dampingFraction: 1.0),
+        animation: Animation = .spring(response: 0.26, dampingFraction: 1.0),
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.isExpanded = isExpanded
@@ -81,12 +83,13 @@ struct AccordionRevealContainer<Content: View>: View {
                         .padding(.top, topSpacing)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .opacity(Double(min(max(revealProgress, 0), 1)))
+                .opacity(Double(min(max(revealProgress * 1.35, 0), 1)))
                 .clipped()
                 .allowsHitTesting(isExpanded)
             }
         }
         .onAppear {
+            guard transitionGen == 0 else { return }
             var tx = Transaction()
             tx.disablesAnimations = true
             withTransaction(tx) {
@@ -100,8 +103,13 @@ struct AccordionRevealContainer<Content: View>: View {
             }
         }
         .onChange(of: isExpanded) { _, expanded in
+            transitionGen &+= 1
+            let gen = transitionGen
+            pendingRevealWork?.cancel()
+            pendingRevealWork = nil
             unmountTask?.cancel()
             unmountTask = nil
+
             if expanded {
                 if !isMounted {
                     var tx = Transaction()
@@ -110,12 +118,14 @@ struct AccordionRevealContainer<Content: View>: View {
                         isMounted = true
                         revealProgress = 0
                     }
-                    DispatchQueue.main.async {
-                        guard isExpanded else { return }
+                    let work = DispatchWorkItem {
+                        guard gen == transitionGen else { return }
                         withAnimation(animation) {
                             revealProgress = 1
                         }
                     }
+                    pendingRevealWork = work
+                    DispatchQueue.main.async(execute: work)
                 } else {
                     withAnimation(animation) {
                         revealProgress = 1
@@ -126,8 +136,8 @@ struct AccordionRevealContainer<Content: View>: View {
                     revealProgress = 0
                 }
                 unmountTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 420_000_000)
-                    guard !Task.isCancelled, !isExpanded else { return }
+                    try? await Task.sleep(nanoseconds: 340_000_000)
+                    guard !Task.isCancelled, gen == transitionGen else { return }
                     var tx = Transaction()
                     tx.disablesAnimations = true
                     withTransaction(tx) {
@@ -137,6 +147,8 @@ struct AccordionRevealContainer<Content: View>: View {
             }
         }
         .onDisappear {
+            pendingRevealWork?.cancel()
+            pendingRevealWork = nil
             unmountTask?.cancel()
             unmountTask = nil
         }
@@ -157,7 +169,7 @@ public struct StepPlanDotSpinner: View {
     public var body: some View {
         let dotSize = max(3.0, (size / 4.0).rounded())
         let gap = max(2.0, (size / 7.5).rounded())
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             VStack(spacing: gap) {
                 HStack(spacing: gap) {
@@ -219,17 +231,177 @@ public struct StepPlanProgressRing: View {
     }
 }
 
+// MARK: - Answered Ask-Question Card (Desktop Antigravity Parity)
+
+public struct AnsweredQuestionCardView: View {
+    public let card: AnsweredQuestionItem
+
+    public init(card: AnsweredQuestionItem) {
+        self.card = card
+    }
+
+    private var headerTitle: String {
+        if card.items.count == 1 {
+            return String(localized: "1 个问题")
+        }
+        return String(localized: "\(card.items.count) 个问题")
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "questionmark.square")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text(headerTitle)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+
+            Divider()
+                .overlay(Color.primary.opacity(0.08))
+
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(card.items.enumerated()), id: \.offset) { idx, entry in
+                    if idx > 0 {
+                        Divider()
+                            .overlay(Color.primary.opacity(0.06))
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        if !entry.question.isEmpty {
+                            Text(entry.question)
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                        ForEach(Array(entry.answers.enumerated()), id: \.offset) { _, ans in
+                            Text(ans)
+                                .font(.system(size: 13, weight: .regular))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                        if !entry.writeIn.isEmpty {
+                            Text(entry.writeIn)
+                                .font(.system(size: 13, weight: .regular))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+        }
+        .background(Color(uiColor: .secondarySystemBackground).opacity(0.75))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.9)
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 // MARK: - Step Plan Card & Collapsed Progress Chip (Scheme A: 1:1 Desktop Parity)
 
+private struct StepPlanCascadeIdEnvironmentKey: EnvironmentKey {
+    static let defaultValue: String = ""
+}
+
+extension EnvironmentValues {
+    var stepPlanCascadeId: String {
+        get { self[StepPlanCascadeIdEnvironmentKey.self] }
+        set { self[StepPlanCascadeIdEnvironmentKey.self] = newValue }
+    }
+}
+
+@MainActor
+private enum StepPlanCollapseMemory {
+    private static let storageKey = "mgy.collapsedStepPlanKeys.v1"
+    private static let maxStoredKeys = 200
+    private static var loaded = false
+    private static var orderedKeys: [String] = []
+    private static var keySet: Set<String> = []
+
+    private static func ensureLoaded() {
+        guard !loaded else { return }
+        loaded = true
+        let saved = UserDefaults.standard.stringArray(forKey: storageKey) ?? []
+        orderedKeys = saved
+        keySet = Set(saved)
+    }
+
+    static func key(cascadeId: String, anchorStepIndex: Int, scrollAnchorID: String?) -> String {
+        let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cid.isEmpty {
+            return "\(cid)#\(anchorStepIndex)"
+        }
+        return "\(scrollAnchorID ?? "plan")#\(anchorStepIndex)"
+    }
+
+    static func isCollapsed(_ key: String) -> Bool {
+        ensureLoaded()
+        return keySet.contains(key)
+    }
+
+    static func setCollapsed(_ collapsed: Bool, for key: String) {
+        ensureLoaded()
+        if collapsed {
+            if !keySet.contains(key) {
+                orderedKeys.append(key)
+                keySet.insert(key)
+                if orderedKeys.count > maxStoredKeys {
+                    let overflow = orderedKeys.count - maxStoredKeys
+                    let dropped = Array(orderedKeys.prefix(overflow))
+                    orderedKeys.removeFirst(overflow)
+                    for d in dropped { keySet.remove(d) }
+                }
+                UserDefaults.standard.set(orderedKeys, forKey: storageKey)
+            }
+        } else {
+            if keySet.remove(key) != nil {
+                orderedKeys.removeAll(where: { $0 == key })
+                UserDefaults.standard.set(orderedKeys, forKey: storageKey)
+            }
+        }
+    }
+}
+
 public struct StepPlanCardView: View {
+    @Environment(\.stepPlanCascadeId) private var cascadeId
     public let plan: StepPlanItem
+    /// True when this is the LAST step_plan in the conversation (defaults to expanded on entry
+    /// unless the user previously explicitly collapsed this specific plan card).
     public let isActivePlan: Bool
+    public var scrollAnchorID: String? = nil
     @State private var isManuallyExpanded: Bool = false
+    @State private var isManuallyCollapsedWhenActive: Bool = false
+    @State private var didHydrateCollapseMemory: Bool = false
     @State private var translatedTitles: [String: String] = [:]
 
-    public init(plan: StepPlanItem, isActivePlan: Bool) {
+    public init(plan: StepPlanItem, isActivePlan: Bool, scrollAnchorID: String? = nil) {
         self.plan = plan
         self.isActivePlan = isActivePlan
+        self.scrollAnchorID = scrollAnchorID
+    }
+
+    private var memoryKey: String {
+        StepPlanCollapseMemory.key(
+            cascadeId: cascadeId,
+            anchorStepIndex: plan.anchorStepIndex,
+            scrollAnchorID: scrollAnchorID
+        )
+    }
+
+    private var hasInProgressStep: Bool {
+        plan.items.contains { $0.status == "in_progress" }
     }
 
     private func resolvedTitle(for item: StepPlanItemEntry) -> String {
@@ -254,55 +426,118 @@ public struct StepPlanCardView: View {
         return parts.joined(separator: " · ")
     }
 
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if isActivePlan {
-                checklistCard(isRunning: true)
-            } else {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 1.0)) {
-                        isManuallyExpanded.toggle()
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        StepPlanProgressRing(done: plan.doneCount, total: plan.totalCount)
-                        Text(chipLabel)
-                            .font(.system(size: 12.5, weight: .medium).monospacedDigit())
-                            .foregroundColor(isManuallyExpanded ? .primary : .secondary)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundColor(.secondary.opacity(0.7))
-                            .rotationEffect(.degrees(isManuallyExpanded ? 90 : 0))
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5.5)
-                    .background(Color(uiColor: .tertiarySystemBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.7)
-                    )
-                }
-                .buttonStyle(.plain)
-                .zIndex(2)
+    private var isCardExpanded: Bool {
+        if isActivePlan {
+            if !didHydrateCollapseMemory {
+                return !StepPlanCollapseMemory.isCollapsed(memoryKey)
+            }
+            return !isManuallyCollapsedWhenActive
+        }
+        return isManuallyExpanded
+    }
 
-                AccordionRevealContainer(isExpanded: isManuallyExpanded, topSpacing: 6) {
-                    checklistCard(isRunning: false)
-                }
-                .zIndex(1)
+    private var stickyTitle: String {
+        if let active = plan.items.first(where: { $0.status == "in_progress" }) {
+            let title = resolvedTitle(for: active)
+            if !title.isEmpty {
+                return "\(chipLabel) · \(title)"
             }
         }
+        return chipLabel
+    }
+
+    private func togglePlanExpanded() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.spring(response: 0.28, dampingFraction: 1.0)) {
+            if isActivePlan {
+                let nextCollapsed = isCardExpanded
+                didHydrateCollapseMemory = true
+                isManuallyCollapsedWhenActive = nextCollapsed
+                StepPlanCollapseMemory.setCollapsed(nextCollapsed, for: memoryKey)
+            } else {
+                isManuallyExpanded.toggle()
+            }
+        }
+    }
+
+    public var body: some View {
+        let expanded = isCardExpanded
+        let showRunningSpinner = isActivePlan && hasInProgressStep
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: togglePlanExpanded) {
+                HStack(spacing: 6) {
+                    if showRunningSpinner {
+                        StepPlanDotSpinner(size: 13)
+                    } else {
+                        StepPlanProgressRing(done: plan.doneCount, total: plan.totalCount)
+                    }
+                    Text(chipLabel)
+                        .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                        .foregroundColor(expanded ? .primary : .secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(.secondary.opacity(0.7))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5.5)
+                .background(Color(uiColor: .tertiarySystemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.7)
+                )
+            }
+            .buttonStyle(.plain)
+            .zIndex(2)
+
+            AccordionRevealContainer(isExpanded: expanded, topSpacing: 6) {
+                checklistCard(isRunning: showRunningSpinner)
+            }
+            .zIndex(1)
+        }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .chatStickyCollapsible(
+            id: "step-plan-\(plan.anchorStepIndex)-\(scrollAnchorID ?? "inline")",
+            title: stickyTitle,
+            scrollAnchorID: scrollAnchorID,
+            depth: 0,
+            isExpanded: expanded
+        ) {
+            withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
+                if isActivePlan {
+                    didHydrateCollapseMemory = true
+                    isManuallyCollapsedWhenActive = true
+                    StepPlanCollapseMemory.setCollapsed(true, for: memoryKey)
+                } else {
+                    isManuallyExpanded = false
+                }
+            }
+        }
+        .onAppear {
+            if isActivePlan && !didHydrateCollapseMemory {
+                isManuallyCollapsedWhenActive = StepPlanCollapseMemory.isCollapsed(memoryKey)
+                didHydrateCollapseMemory = true
+            }
+        }
+        .onChange(of: cascadeId) { _, _ in
+            if isActivePlan {
+                isManuallyCollapsedWhenActive = StepPlanCollapseMemory.isCollapsed(memoryKey)
+                didHydrateCollapseMemory = true
+            }
+        }
         .onChange(of: isActivePlan) { wasActive, nowActive in
             if wasActive && !nowActive {
                 withAnimation(.easeInOut(duration: 0.22)) {
                     isManuallyExpanded = false
                 }
+            } else if !wasActive && nowActive {
+                isManuallyCollapsedWhenActive = StepPlanCollapseMemory.isCollapsed(memoryKey)
+                didHydrateCollapseMemory = true
             }
         }
-        .task(id: "\(plan.anchorStepIndex)|\(isActivePlan)|\(isManuallyExpanded)|\(plan.items.map(\.title).joined(separator: "\u{1F}"))|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
-            guard isActivePlan || isManuallyExpanded else { return }
+        .task(id: "\(plan.anchorStepIndex)|\(isActivePlan)|\(expanded)|\(plan.items.map(\.title).joined(separator: "\u{1F}"))|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
+            guard expanded else { return }
             let assist = AIAssistManager.shared
             guard assist.isAnyContentTranslateActive else { return }
             let reqItems: [(id: String, kind: String, text: String)] = plan.items.compactMap { item in
@@ -524,7 +759,7 @@ struct PulsingOpacityModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         if isActive && !reduceMotion {
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 12.0)) { context in
                 let t = context.date.timeIntervalSinceReferenceDate
                 let phase = (t.truncatingRemainder(dividingBy: period) + period)
                     .truncatingRemainder(dividingBy: period) / period
@@ -553,6 +788,7 @@ public struct ActiveFocusToolRowView: View {
     public let toolDetails: [ToolDetailItem]?
     public let fallbackTools: [String]
     public let isExpandable: Bool
+    public let scrollAnchorID: String?
 
     @State private var isExpanded: Bool = false
 
@@ -564,7 +800,8 @@ public struct ActiveFocusToolRowView: View {
         thinkingBlocks: [ThinkingBlockItem]? = nil,
         toolDetails: [ToolDetailItem]? = nil,
         fallbackTools: [String] = [],
-        isExpandable: Bool = true
+        isExpandable: Bool = true,
+        scrollAnchorID: String? = nil
     ) {
         self.focusText = focusText
         self.startedAt = startedAt
@@ -574,6 +811,7 @@ public struct ActiveFocusToolRowView: View {
         self.toolDetails = toolDetails
         self.fallbackTools = fallbackTools
         self.isExpandable = isExpandable
+        self.scrollAnchorID = scrollAnchorID
     }
 
     private var hasTools: Bool {
@@ -596,9 +834,7 @@ public struct ActiveFocusToolRowView: View {
                 if hasDetails {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.spring(response: 0.28, dampingFraction: 1.0)) {
-                            isExpanded.toggle()
-                        }
+                        isExpanded.toggle()
                     } label: {
                         rowContent
                     }
@@ -616,12 +852,23 @@ public struct ActiveFocusToolRowView: View {
                     thinkingBlocks: thinkingBlocks,
                     toolDetails: toolDetails,
                     fallbackTools: fallbackTools,
-                    isParentExpanded: isExpanded && hasDetails
+                    isParentExpanded: isExpanded && hasDetails,
+                    scrollAnchorID: scrollAnchorID
                 )
             }
             .zIndex(1)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .chatStickyCollapsible(
+            id: "active-batch-\(scrollAnchorID ?? focusText)",
+            title: focusText,
+            scrollAnchorID: scrollAnchorID,
+            depth: 0,
+            isExpanded: isExpanded && hasDetails,
+            onCollapse: {
+                isExpanded = false
+            }
+        )
     }
 
     private var rowContent: some View {
@@ -647,6 +894,7 @@ public struct ActiveFocusToolRowView: View {
                     .font(.system(size: 10, weight: .medium))
                     .foregroundColor(.secondary.opacity(0.65))
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .animation(.snappy(duration: 0.22, extraBounce: 0), value: isExpanded)
             }
 
             Spacer(minLength: 0)

@@ -13,9 +13,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -176,15 +178,7 @@ fun StatusQuickFilterBar(
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
-    val visibleFilters = remember(counts.needsAction, selectedFilter) {
-        StatusQuickFilter.entries.filter { filter ->
-            if (filter == StatusQuickFilter.NEEDS_ACTION) {
-                counts.needsAction > 0 || selectedFilter == StatusQuickFilter.NEEDS_ACTION
-            } else {
-                true
-            }
-        }
-    }
+    val visibleFilters = StatusQuickFilter.entries
 
     Row(
         modifier = modifier
@@ -235,6 +229,13 @@ fun StatusQuickFilterBar(
                             .size(5.5.dp)
                             .clip(CircleShape)
                             .background(if (isSelected) Color.White else colors.accentBlue)
+                    )
+                } else if (filter == StatusQuickFilter.ERROR && count > 0) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.5.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) Color.White else colors.accentRed)
                     )
                 }
                 Text(
@@ -892,63 +893,102 @@ fun WorkspaceOverflowRow(
         else summarizeFolderGroups(section.hiddenGroups, hasLocalDraft)
     }
 
-    Row(
+    if (isExpanded) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.surface.copy(alpha = 0.72f))
+                .border(0.7.dp, colors.border.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
+                .clickable(onClick = onToggleOverflow)
+                .padding(horizontal = 13.dp, vertical = 8.5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowUp,
+                contentDescription = null,
+                tint = colors.textSecondary,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = "收起较早会话（默认显示前 5 条）".loc,
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        return
+    }
+
+    val topDrawerShape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 11.dp, bottomEnd = 11.dp)
+    val stackPeekShape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 9.dp, bottomEnd = 9.dp)
+    val drawerBg = if (colors.isDark) colors.surfaceVariant.copy(alpha = 0.88f) else colors.surface.copy(alpha = 0.90f)
+    val stackPeekBg = if (colors.isDark) colors.surfaceVariant.copy(alpha = 0.48f) else colors.surface.copy(alpha = 0.54f)
+    val hairline = colors.border.copy(alpha = if (colors.isDark) 0.9f else 0.75f)
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (isExpanded) {
-                    colors.surface.copy(alpha = 0.72f)
-                } else {
-                    colors.accentIndigo.copy(alpha = if (colors.isDark) 0.13f else 0.08f)
-                }
-            )
-            .border(
-                width = 0.8.dp,
-                color = if (isExpanded) Color.Transparent else colors.accentIndigo.copy(alpha = 0.24f),
-                shape = RoundedCornerShape(10.dp)
-            )
-            .clickable(onClick = onToggleOverflow)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
+            .padding(horizontal = 8.dp)
+            .clickable(onClick = onToggleOverflow),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.AddCircle,
-            contentDescription = null,
-            tint = if (isExpanded) colors.textSecondary else colors.accentIndigo,
-            modifier = Modifier.size(14.dp)
-        )
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(topDrawerShape)
+                .background(drawerBg)
+                .border(0.75.dp, hairline, topDrawerShape)
+                .padding(horizontal = 13.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Text(
-                text = if (isExpanded) {
-                    "收起较早会话（默认显示前 5 条）".loc
-                } else {
-                    "展开其余 %d 个会话".loc(section.hiddenOverflowCount)
-                },
-                color = if (isExpanded) colors.textSecondary else colors.accentIndigo,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+            Icon(
+                imageVector = Icons.Default.UnfoldMore,
+                contentDescription = null,
+                tint = colors.textSecondary,
+                modifier = Modifier.size(13.5.dp)
             )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(
+                    text = "展开其余 %d 个会话".loc(section.hiddenOverflowCount),
+                    color = colors.textPrimary.copy(alpha = 0.78f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
 
-            if (!isExpanded && hiddenSummary.kind != FolderAggregateKind.NONE) {
-                FolderAggregateStatusPill(summary = hiddenSummary)
+                if (hiddenSummary.kind != FolderAggregateKind.NONE) {
+                    FolderAggregateStatusPill(summary = hiddenSummary)
+                }
             }
-        }
-
-        if (!isExpanded) {
             Icon(
                 imageVector = Icons.Default.KeyboardArrowDown,
                 contentDescription = null,
-                tint = colors.accentIndigo.copy(alpha = 0.8f),
+                tint = colors.textSecondary.copy(alpha = 0.8f),
                 modifier = Modifier.size(14.dp)
+            )
+        }
+
+        if (section.hiddenOverflowCount >= 2) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp)
+                    .height(5.dp)
+                    .clip(stackPeekShape)
+                    .background(stackPeekBg)
+                    .border(0.65.dp, hairline.copy(alpha = 0.75f), stackPeekShape)
             )
         }
     }

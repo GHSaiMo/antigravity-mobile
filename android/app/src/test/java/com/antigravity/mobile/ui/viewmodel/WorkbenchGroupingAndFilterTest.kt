@@ -159,41 +159,42 @@ class WorkbenchGroupingAndFilterTest {
         val running = makeItem(id = "run-1", status = ConversationStatus.RUNNING)
         val bgTask = makeItem(id = "run-2", status = ConversationStatus.IDLE, hasRunningTasks = true)
         val action = makeItem(id = "act-1", status = ConversationStatus.ACTION)
+        val unread = makeItem(id = "unread-1", status = ConversationStatus.IDLE).copy(isUnread = true)
         val error = makeItem(id = "err-1", status = ConversationStatus.ERROR)
         val completed = makeItem(id = "done-1", status = ConversationStatus.IDLE)
-        val localDraft = makeItem(id = "local_draft_1", status = ConversationStatus.IDLE)
         val convWithUnsentDraft = makeItem(id = "has-draft-1", status = ConversationStatus.IDLE)
 
-        val all = listOf(running, bgTask, action, error, completed, localDraft, convWithUnsentDraft)
+        val all = listOf(running, bgTask, action, unread, error, completed, convWithUnsentDraft)
         val hasLocalDraft: (String) -> Boolean = { it == "has-draft-1" }
 
         val counts = WorkbenchGroupingEngine.computeStatusFilterCounts(all, hasLocalDraft)
         assertEquals(7, counts.all)
         assertEquals(2, counts.running)
         assertEquals(2, counts.needsAction)
-        assertEquals(2, counts.draft)
-        assertEquals(1, counts.completed)
+        assertEquals(1, counts.error)
+        assertEquals(2, counts.completed)
+        assertEquals(counts.all, counts.running + counts.needsAction + counts.error + counts.completed)
         assertEquals(7, counts.countFor(StatusQuickFilter.ALL))
         assertEquals(2, counts.countFor(StatusQuickFilter.RUNNING))
         assertEquals(2, counts.countFor(StatusQuickFilter.NEEDS_ACTION))
-        assertEquals(1, counts.countFor(StatusQuickFilter.COMPLETED))
-        assertEquals(2, counts.countFor(StatusQuickFilter.DRAFT))
+        assertEquals(1, counts.countFor(StatusQuickFilter.ERROR))
+        assertEquals(2, counts.countFor(StatusQuickFilter.COMPLETED))
 
         assertEquals(
             listOf("run-1", "run-2"),
             WorkbenchGroupingEngine.filterByStatus(all, StatusQuickFilter.RUNNING, hasLocalDraft).map { it.id }
         )
         assertEquals(
-            listOf("act-1", "err-1"),
+            listOf("act-1", "unread-1"),
             WorkbenchGroupingEngine.filterByStatus(all, StatusQuickFilter.NEEDS_ACTION, hasLocalDraft).map { it.id }
         )
         assertEquals(
-            listOf("done-1"),
-            WorkbenchGroupingEngine.filterByStatus(all, StatusQuickFilter.COMPLETED, hasLocalDraft).map { it.id }
+            listOf("err-1"),
+            WorkbenchGroupingEngine.filterByStatus(all, StatusQuickFilter.ERROR, hasLocalDraft).map { it.id }
         )
         assertEquals(
-            listOf("local_draft_1", "has-draft-1"),
-            WorkbenchGroupingEngine.filterByStatus(all, StatusQuickFilter.DRAFT, hasLocalDraft).map { it.id }
+            listOf("done-1", "has-draft-1"),
+            WorkbenchGroupingEngine.filterByStatus(all, StatusQuickFilter.COMPLETED, hasLocalDraft).map { it.id }
         )
     }
 

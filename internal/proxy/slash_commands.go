@@ -281,7 +281,7 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 					"Orquestre um fluxo multiagente em Python para tarefas paralelas em etapas",
 				)
 			case "btw":
-				out[i].Title = i18n.T8For(l, "旁路快问", "旁路快問", "Side Question", "サイド質問", "Yan Soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta Paralela")
+				out[i].Title = i18n.T8For(l, "旁路提问", "旁路提問", "Side Question", "サイド質問", "Yan Soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta Paralela")
 				out[i].Description = i18n.T8For(l,
 					"基于当前上下文分支快问，不打断主对话",
 					"基於目前上下文分支快問，不中斷主對話",

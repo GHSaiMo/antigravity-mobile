@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -812,18 +813,127 @@ func cleanupStagedMediaPaths(rawMap map[string]interface{}) {
 	}
 }
 
-// applyAttachmentsToMessage consumes the "attachments" field of a SendUserCascadeMessage body and
-// appends the attachment block to both "text" and "items[0].text". It returns whether the body
-// was changed. The "attachments" key is always removed so it never reaches the language server.
+// hydrateMediaAttachmentIDs resolves already-uploaded draft images referenced by attachmentId
+// (either in top-level "mediaAttachmentIds" or inside "media[]" objects) from local Inbox disk
+// directly into media[].inlineData so mobile clients never re-upload megabytes of base64 on Send.
+func hydrateMediaAttachmentIDs(rawMap map[string]interface{}, inbox string) (bool, error) {
+	changed := false
+	var hydratedIDs []string
+	var existingMedia []interface{}
+	if existing, ok := rawMap["media"].([]interface{}); ok {
+		existingMedia = existing
+	}
+
+	readImageToMediaObj := func(id string) (map[string]interface{}, error) {
+		cleanID := strings.ToLower(strings.TrimSpace(id))
+		if !attachmentIDPattern.MatchString(cleanID) {
+			return nil, fmt.Errorf("invalid media attachment id: %q", id)
+		}
+		if inbox == "" {
+			return nil, fmt.Errorf("attachment inbox unavailable for media id %s", cleanID)
+		}
+		att, ok := findAttachment(inbox, cleanID)
+		if !ok {
+			return nil, fmt.Errorf("media attachment %s not found in inbox", cleanID)
+		}
+		rawBytes, err := os.ReadFile(att.Path)
+		if err != nil {
+			return nil, fmt.Errorf("failed reading media attachment %s: %w", cleanID, err)
+		}
+		if len(rawBytes) == 0 {
+			return nil, fmt.Errorf("media attachment %s is empty", cleanID)
+		}
+		mimeType := strings.TrimSpace(att.Mime)
+		if mimeType == "" || !strings.HasPrefix(strings.ToLower(mimeType), "image/") {
+			mimeType = "image/jpeg"
+		}
+		hydratedIDs = append(hydratedIDs, cleanID)
+		return map[string]interface{}{
+			"inlineData": base64.StdEncoding.EncodeToString(rawBytes),
+			"mimeType":   mimeType,
+		}, nil
+	}
+
+	// 1. Expand inline media[] entries that specify attachmentId without inlineData.
+	for i, item := range existingMedia {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		attID, _ := m["attachmentId"].(string)
+		if strings.TrimSpace(attID) == "" {
+			continue
+		}
+		inline, _ := m["inlineData"].(string)
+		if strings.TrimSpace(inline) != "" {
+			delete(m, "attachmentId")
+			changed = true
+			continue
+		}
+		hydrated, err := readImageToMediaObj(attID)
+		if err != nil {
+			return true, err
+		}
+		existingMedia[i] = hydrated
+		changed = true
+	}
+
+	// 2. Consume top-level "mediaAttachmentIds": ["<id16>", ...]
+	if rawIDs, present := rawMap["mediaAttachmentIds"]; present {
+		delete(rawMap, "mediaAttachmentIds")
+		changed = true
+		if list, ok := rawIDs.([]interface{}); ok {
+			for _, it := range list {
+				var id string
+				switch v := it.(type) {
+				case string:
+					id = v
+				case map[string]interface{}:
+					id, _ = v["id"].(string)
+					if id == "" {
+						id, _ = v["attachmentId"].(string)
+					}
+				}
+				if strings.TrimSpace(id) == "" {
+					continue
+				}
+				hydrated, err := readImageToMediaObj(id)
+				if err != nil {
+					return true, err
+				}
+				existingMedia = append(existingMedia, hydrated)
+			}
+		}
+	}
+
+	if changed {
+		if len(existingMedia) > 0 {
+			rawMap["media"] = existingMedia
+		}
+		if len(hydratedIDs) > 0 && inbox != "" {
+			MarkAttachmentsSentInInbox(inbox, hydratedIDs)
+		}
+	}
+	return changed, nil
+}
+
+// applyAttachmentsToMessage consumes the "attachments" and "mediaAttachmentIds" fields of a
+// SendUserCascadeMessage body and appends the attachment block to both "text" and "items[0].text".
+// It returns whether the body was changed. Both fields are always removed before upstream forwarding.
 func applyAttachmentsToMessage(rawMap map[string]interface{}) (bool, error) {
 	inbox, _ := AttachmentInboxDir()
+
+	mediaHydrated, mediaErr := hydrateMediaAttachmentIDs(rawMap, inbox)
+	if mediaErr != nil {
+		return true, mediaErr
+	}
 
 	raw, present := rawMap["attachments"]
 	if !present {
 		// Fallback for "Send Now" / resent queued messages whose text already embeds the attachment
 		// block without the original attachments[] id list: re-attach staged native media when still in Inbox.
 		if inbox == "" {
-			return false, nil
+			return mediaHydrated, nil
 		}
 		var candidateTexts []string
 		if t, ok := rawMap["text"].(string); ok && strings.Contains(t, attachmentHeader) {
@@ -852,14 +962,14 @@ func applyAttachmentsToMessage(rawMap map[string]interface{}) (bool, error) {
 			}
 		}
 		if len(resolved) == 0 {
-			return false, nil
+			return mediaHydrated, nil
 		}
 		sentIDs := make([]string, 0, len(resolved))
 		for _, a := range resolved {
 			sentIDs = append(sentIDs, a.ID)
 		}
 		MarkAttachmentsSentInInbox(inbox, sentIDs)
-		return appendStagedNativeMedia(rawMap, inbox, resolved), nil
+		return appendStagedNativeMedia(rawMap, inbox, resolved) || mediaHydrated, nil
 	}
 	delete(rawMap, "attachments")
 

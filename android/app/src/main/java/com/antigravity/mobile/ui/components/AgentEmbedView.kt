@@ -763,6 +763,14 @@ private fun AgentEmbedWebViewContainer(
                     },
                     "AndroidAgentEmbedBridge"
                 )
+                addJavascriptInterface(
+                    AndroidWebViewClipboardBridge(
+                        appContext = ctx.applicationContext,
+                        isAllowedOrigin = { activeMainOriginIsAbout.get() },
+                        isReleased = { isReleased.get() }
+                    ),
+                    GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME
+                )
 
                 tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark)
                 loadDataWithBaseURL(targetBaseUrl, enhancedHtml, "text/html", "UTF-8", null)
@@ -788,6 +796,7 @@ private fun AgentEmbedWebViewContainer(
             runCatching {
                 webView.stopLoading()
                 webView.removeJavascriptInterface("AndroidAgentEmbedBridge")
+                webView.removeJavascriptInterface(GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME)
                 webView.webChromeClient = null
                 webView.webViewClient = WebViewClient()
                 (webView.parent as? android.view.ViewGroup)?.removeView(webView)

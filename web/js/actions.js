@@ -37,8 +37,10 @@ const MAX_ATTACHMENTS_PER_MESSAGE = 24;
 
 function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList) {
   const mediaPayload = [];
+  const mediaAttachmentIds = [];
   const attachmentRefs = [];
   const seenIds = new Set();
+  const seenMediaIds = new Set();
   const pushRef = (id) => {
     const clean = String(id || "").trim();
     if (!clean || seenIds.has(clean) || attachmentRefs.length >= MAX_ATTACHMENTS_PER_MESSAGE) return;
@@ -48,7 +50,11 @@ function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList) {
   for (const img of (imagesList || [])) {
     if (!img || img.uploading) continue;
     if (img.attachmentId) {
-      pushRef(img.attachmentId);
+      const clean = String(img.attachmentId).trim().toLowerCase();
+      if (clean && !seenMediaIds.has(clean) && mediaAttachmentIds.length < MAX_ATTACHMENTS_PER_MESSAGE) {
+        seenMediaIds.add(clean);
+        mediaAttachmentIds.push(clean);
+      }
     } else if (img.base64Data) {
       mediaPayload.push({
         inlineData: img.base64Data,
@@ -60,7 +66,34 @@ function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList) {
     if (!att || att.uploading) continue;
     pushRef(att.attachmentId || att.id);
   }
-  return { mediaPayload, attachmentRefs };
+  return { mediaPayload, mediaAttachmentIds, attachmentRefs };
+}
+
+async function sendUserCascadeMessageWithCloudFallback(fullPayload, cloudDraft, headers = {}, rpcOpts = {}) {
+  if (cloudDraft && cloudDraft.scopeKey && cloudDraft.rev > 0) {
+    const cloudPayload = {
+      cascadeId: fullPayload.cascadeId,
+      draftScopeKey: cloudDraft.scopeKey,
+      useCloudDraft: true,
+      draftRev: cloudDraft.rev,
+    };
+    if (fullPayload.model !== undefined) cloudPayload.model = fullPayload.model;
+    if (fullPayload.deliveryStrategy !== undefined) cloudPayload.deliveryStrategy = fullPayload.deliveryStrategy;
+    if (Array.isArray(fullPayload.contextItems) && fullPayload.contextItems.length > 0) {
+      cloudPayload.contextItems = fullPayload.contextItems;
+    }
+    try {
+      return await rpc("SendUserCascadeMessage", cloudPayload, headers, rpcOpts);
+    } catch (err) {
+      const st = Number(err?.status || err?.statusCode || 0);
+      const code = String(err?.mgyError || err?.code || "").toLowerCase();
+      const msg = String(err?.message || "").toLowerCase();
+      const isDraftStale = st === 409 || code === "draft_stale" || msg.includes("draft_stale");
+      if (!isDraftStale) throw err;
+      // 409 draft_stale: fall back transparently to full payload once.
+    }
+  }
+  return await rpc("SendUserCascadeMessage", fullPayload, headers, rpcOpts);
 }
 
 function collectDescriptorsFromMediaLists(imagesList, attachmentsList) {
@@ -246,7 +279,7 @@ async function sendMessage(options = null) {
         window.Phase3.localDraftPermissionMode = null;
       }
       if (needsSeparateMessage) {
-        const { mediaPayload, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
+        const { mediaPayload, mediaAttachmentIds, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
         const sendPayload = {
           cascadeId: newCascadeId,
           model: activeModel || undefined,
@@ -261,10 +294,21 @@ async function sendMessage(options = null) {
         if (mediaPayload.length > 0) {
           sendPayload.media = mediaPayload;
         }
+        if (mediaAttachmentIds.length > 0) {
+          sendPayload.mediaAttachmentIds = mediaAttachmentIds;
+        }
         if (attachmentRefs.length > 0) {
           sendPayload.attachments = attachmentRefs;
         }
-        await rpc("SendUserCascadeMessage", sendPayload);
+        const cloudDraft = (sentSlashes.length === 0 && draftScopeKey)
+          ? window.MgyDraftsSync?.getCloudDraftSendDescriptor?.(draftScopeKey, {
+              text: effectiveText,
+              mediaAttachmentIds,
+              attachmentRefs,
+              hasInlineImages: mediaPayload.length > 0,
+            })
+          : null;
+        await sendUserCascadeMessageWithCloudFallback(sendPayload, cloudDraft);
         if (draftScopeKey) {
           window.MgyDraftsSync?.markSentLocal?.(draftScopeKey);
         }
@@ -362,6 +406,10 @@ async function sendMessage(options = null) {
   isSendingMessage = true;
   armPostSendStopGuard(650);
   const isRunning = isCascadeRunning(activeCascadeId);
+  const hasActiveBgWork = (typeof RunningTasksManager !== "undefined" && Array.isArray(RunningTasksManager.tasks) && RunningTasksManager.tasks.some((t) => !t.isDaemon))
+    || (typeof SubagentManager !== "undefined" && Array.isArray(SubagentManager.list) && SubagentManager.list.some((s) => s && s.status === "running"));
+  const hasExistingQueue = typeof LocalQueueManager !== "undefined" && Array.isArray(LocalQueueManager.queue) && LocalQueueManager.queue.length > 0;
+  const shouldQueue = isRunning || hasActiveBgWork || hasExistingQueue;
   const targetConvScope = window.MgyDraftsSync ? window.MgyDraftsSync.scopeForConversation(activeCascadeId) : "";
 
   const imagesToSend = preserveDraft ? [] : [...pendingImages];
@@ -395,10 +443,10 @@ async function sendMessage(options = null) {
   const ctxItems = preserveDraft ? [] : (window.Phase3?.consumeContextItems?.() || []);
   const displayText = slashDisplayText(text, sentSlashes);
   if (!preserveDraft) clearSelectedSlash();
-  const { mediaPayload, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
+  const { mediaPayload, mediaAttachmentIds, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
 
-  if (isRunning) {
-    // Enqueue message while agent is running
+  if (shouldQueue) {
+    // Enqueue message while agent/background work is active or earlier messages are already queued
     const targetCascadeId = activeCascadeId;
     const queueClientMsgId = "web-q-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
     const qLabel = displayText || (attachmentsToSend.length ? `[${attachmentsToSend.length} 个附件]` : (imagesToSend.length ? `[${imagesToSend.length} 张图片]` : ""));
@@ -414,26 +462,40 @@ async function sendMessage(options = null) {
         items: items,
         deliveryStrategy: 2 // WHEN_IDLE
       };
+      if (!preserveDraft && targetConvScope) {
+        payload.draftScopeKey = targetConvScope;
+      }
       if (ctxItems.length > 0) {
         payload.contextItems = ctxItems;
       }
       if (mediaPayload.length > 0) {
         payload.media = mediaPayload;
       }
+      if (mediaAttachmentIds.length > 0) {
+        payload.mediaAttachmentIds = mediaAttachmentIds;
+      }
       if (attachmentRefs.length > 0) {
         payload.attachments = attachmentRefs;
       }
+      const cloudDraft = (!preserveDraft && sentSlashes.length === 0 && targetConvScope)
+        ? window.MgyDraftsSync?.getCloudDraftSendDescriptor?.(targetConvScope, {
+            text: effectiveText,
+            mediaAttachmentIds,
+            attachmentRefs,
+            hasInlineImages: mediaPayload.length > 0,
+          })
+        : null;
       const isTimeoutErr = (e) => {
         const m = String(e?.message || e || "").toLowerCase();
         return m.includes("超时") || m.includes("timeout") || m.includes("timed out") || m.includes("送达服务器");
       };
-      const sendHeaders = { "X-Client-Message-Id": queueClientMsgId };
+      const sendHeaders = { "X-Client-Message-Id": queueClientMsgId, "X-Mgy-Queue-Aware": "1" };
       const rpcOpts = abortCtrl ? { signal: abortCtrl.signal } : {};
       if (LocalQueueManager.isCancelled(queueClientMsgId)) {
         return;
       }
       try {
-        await rpc("SendUserCascadeMessage", payload, sendHeaders, rpcOpts);
+        await sendUserCascadeMessageWithCloudFallback(payload, cloudDraft, sendHeaders, rpcOpts);
       } catch (firstErr) {
         if (LocalQueueManager.isCancelled(queueClientMsgId) || firstErr?.name === "AbortError") {
           return;
@@ -443,7 +505,10 @@ async function sendMessage(options = null) {
         if (LocalQueueManager.isCancelled(queueClientMsgId)) {
           return;
         }
-        await rpc("SendUserCascadeMessage", payload, sendHeaders, rpcOpts);
+        await sendUserCascadeMessageWithCloudFallback(payload, cloudDraft, sendHeaders, rpcOpts);
+      }
+      if (!LocalQueueManager.isCancelled(queueClientMsgId)) {
+        LocalQueueManager.markDelivered(queueClientMsgId);
       }
     } catch (err) {
       clearPostSendStopGuard();
@@ -453,7 +518,9 @@ async function sendMessage(options = null) {
       console.warn("[Queue] SendUserCascadeMessage with WHEN_IDLE failed:", err);
       const msg = String(err?.message || err || "").toLowerCase();
       const timedOut = msg.includes("超时") || msg.includes("timeout") || msg.includes("timed out") || msg.includes("送达服务器");
-      if (!timedOut) {
+      if (timedOut) {
+        LocalQueueManager.markConfirming(queueClientMsgId);
+      } else {
         LocalQueueManager.discardOptimistic(queuedLocalId, targetCascadeId);
         if (!preserveDraft && (text?.trim() || imagesToSend.length > 0 || attachmentsToSend.length > 0)) {
           if (activeCascadeId === targetCascadeId) {
@@ -513,7 +580,29 @@ async function sendMessage(options = null) {
   }
 
   const streamEl = document.getElementById("messages-stream");
+  if (inputEl && typeof inputEl.blur === "function") {
+    inputEl.blur();
+  }
   const tempId = `temp-user-${Date.now()}`;
+  const clientMsgId = `web-msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const targetCascadeForOptimistic = activeCascadeId;
+  if (targetCascadeForOptimistic && typeof window.recordPendingOptimisticSend === "function") {
+    const cachedSteps = sessionStepsCache?.[targetCascadeForOptimistic]?.steps || [];
+    const preSendUserCount = Array.isArray(cachedSteps)
+      ? cachedSteps.filter((st) => st && st.type === "CORTEX_STEP_TYPE_USER_INPUT").length
+      : 0;
+    window.recordPendingOptimisticSend(targetCascadeForOptimistic, {
+      id: tempId,
+      clientMessageId: clientMsgId,
+      text: displayText || "",
+      images: imagesToSend.slice(),
+      attachments: attachmentsToSend.slice(),
+      slashes: sentSlashes.slice(),
+      preSendUserCount,
+      deliveryStatus: "sending",
+      sentAt: Date.now(),
+    });
+  }
   let imgHtml = "";
   if (imagesToSend.length > 0) {
     imgHtml = `<div class="user-message-images">` +
@@ -535,9 +624,15 @@ async function sendMessage(options = null) {
         : escapeHtml(displayText))
     : "";
   const textHtml = renderedDisplay ? `<div>${renderedDisplay}</div>` : "";
+  const sendingStatusHtml = typeof window.buildUserDeliveryStatusHtml === "function"
+    ? window.buildUserDeliveryStatusHtml("sending")
+    : "";
   streamEl.insertAdjacentHTML("beforeend", `
     <div id="${tempId}" class="message-row user">
-      <div class="bubble">${imgHtml}${attPreviewHtml}${textHtml}</div>
+      <div class="bubble-col">
+        <div class="bubble">${imgHtml}${attPreviewHtml}${textHtml}</div>
+        ${sendingStatusHtml}
+      </div>
     </div>
   `);
   autoFollowStream = true;
@@ -559,17 +654,34 @@ async function sendMessage(options = null) {
       model: activeModel,
       items: items
     };
+    if (!preserveDraft && targetConvScope) {
+      payload.draftScopeKey = targetConvScope;
+    }
     if (ctxItems.length > 0) {
       payload.contextItems = ctxItems;
     }
     if (mediaPayload.length > 0) {
       payload.media = mediaPayload;
     }
+    if (mediaAttachmentIds.length > 0) {
+      payload.mediaAttachmentIds = mediaAttachmentIds;
+    }
     if (attachmentRefs.length > 0) {
       payload.attachments = attachmentRefs;
     }
+    const cloudDraft = (!preserveDraft && sentSlashes.length === 0 && targetConvScope)
+      ? window.MgyDraftsSync?.getCloudDraftSendDescriptor?.(targetConvScope, {
+          text: effectiveText,
+          mediaAttachmentIds,
+          attachmentRefs,
+          hasInlineImages: mediaPayload.length > 0,
+        })
+      : null;
 
-    await rpc("SendUserCascadeMessage", payload);
+    await sendUserCascadeMessageWithCloudFallback(payload, cloudDraft, { "X-Client-Message-Id": clientMsgId });
+    if (targetCascadeForOptimistic && typeof window.updatePendingOptimisticDeliveryStatus === "function") {
+      window.updatePendingOptimisticDeliveryStatus(targetCascadeForOptimistic, tempId, "delivered");
+    }
 
     // Ensure WebSocket stream is actively connected
     if (!activeWs || activeWs.readyState !== WebSocket.OPEN) {
@@ -577,6 +689,20 @@ async function sendMessage(options = null) {
     }
   } catch (err) {
     clearPostSendStopGuard();
+    const errMsg = String(err?.message || err || "").toLowerCase();
+    const isTimeoutOrDispatched = errMsg.includes("超时") || errMsg.includes("逾時") || errMsg.includes("timeout") || errMsg.includes("timed out") || errMsg.includes("送达服务器") || errMsg.includes("送達伺服器") || errMsg.includes("タイムアウト");
+    if (isTimeoutOrDispatched) {
+      if (targetCascadeForOptimistic && typeof window.updatePendingOptimisticDeliveryStatus === "function") {
+        window.updatePendingOptimisticDeliveryStatus(targetCascadeForOptimistic, tempId, "confirming");
+      }
+      updateChatControls(false, null, false);
+      setTimeout(() => {
+        if (activeCascadeId === targetCascadeForOptimistic && typeof loadChat === "function") {
+          loadChat(targetCascadeForOptimistic, true);
+        }
+      }, 2000);
+      return;
+    }
     if (window.ErrorDiagnostics?.showChatErrorBanner) {
       window.ErrorDiagnostics.showChatErrorBanner(err, { action: "sendMessage" });
     } else if (window.MgyDialog?.alert) {
@@ -586,6 +712,9 @@ async function sendMessage(options = null) {
     }
     const tempEl = document.getElementById(tempId);
     if (tempEl) tempEl.remove();
+    if (targetCascadeForOptimistic && typeof window.clearPendingOptimisticSend === "function") {
+      window.clearPendingOptimisticSend(targetCascadeForOptimistic, tempId);
+    }
     if (!preserveDraft) {
       if (sentSlashes.length > 0) {
         slashState.selected = [...sentSlashes];

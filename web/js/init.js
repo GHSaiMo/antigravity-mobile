@@ -40,12 +40,20 @@ function initApp() {
       if (origUrl) {
         ImageViewerManager.open(origUrl, title, thumbUrl, fallbackUrl);
       }
+    } else if (action === "preview-video") {
+      const vidUrl = btn.dataset.url;
+      const vidName = btn.dataset.name || "视频";
+      if (vidUrl && typeof window.openVideoPreviewModal === "function") {
+        window.openVideoPreviewModal(vidUrl, vidName);
+      }
     } else if (action === "open-attachment-file") {
       const uri = btn.dataset.uri;
       const name = btn.dataset.name || "";
       if (uri) {
         if (typeof isWeChatChatArchiveName === "function" && isWeChatChatArchiveName(name) && typeof WeChatArchiveModal !== "undefined") {
           WeChatArchiveModal.open(uri, name);
+        } else if (/\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(name) && typeof resolveMediaRawUrl === "function" && typeof window.openVideoPreviewModal === "function") {
+          window.openVideoPreviewModal(resolveMediaRawUrl(uri), name);
         } else if (typeof resolveMediaRawUrl === "function") {
           window.open(resolveMediaRawUrl(uri), "_blank", "noopener");
         }
@@ -68,12 +76,135 @@ function initApp() {
       }
     } else if (action === "queue-send") {
       LocalQueueManager.sendNow(btn.dataset.id);
+    } else if (action === "queue-send-all-merged") {
+      LocalQueueManager.sendAllMergedNow();
     } else if (action === "queue-edit") {
       LocalQueueManager.edit(btn.dataset.id);
     } else if (action === "queue-remove") {
       LocalQueueManager.remove(btn.dataset.id);
+    } else if (action === "queue-preview") {
+      LocalQueueManager.openPreview(btn.dataset.id);
+    } else if (action === "queue-select-mode") {
+      LocalQueueManager.selectQueueMode(btn.dataset.mode);
+    } else if (action === "queue-toggle-mode") {
+      LocalQueueManager.toggleQueueMode();
     }
   });
+
+  window.openVideoPreviewModal = function openVideoPreviewModal(url, title = "视频") {
+    if (!url) return;
+    let overlay = document.getElementById("mgy-video-preview-modal");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = "mgy-video-preview-modal";
+      overlay.className = "mgy-video-preview-modal";
+      overlay.innerHTML = `
+        <div class="mgy-video-preview-header">
+          <span class="mgy-video-preview-title"></span>
+          <button type="button" class="mgy-video-preview-close" aria-label="关闭">✕</button>
+        </div>
+        <video class="mgy-video-preview-player" controls autoplay playsinline></video>
+      `;
+      document.body.appendChild(overlay);
+      const closeModal = () => {
+        const v = overlay.querySelector("video");
+        if (v) {
+          v.pause();
+          const objUrl = v.dataset.mgyBlobUrl;
+          if (objUrl) {
+            try { URL.revokeObjectURL(objUrl); } catch (_) {}
+            delete v.dataset.mgyBlobUrl;
+          }
+          v.removeAttribute("src");
+          v.load();
+        }
+        overlay.style.background = "";
+        if (v) v.style.transform = "";
+        overlay.classList.add("hidden");
+      };
+      overlay.querySelector(".mgy-video-preview-close")?.addEventListener("click", closeModal);
+      overlay.addEventListener("click", (ev) => {
+        if (ev.target === overlay) closeModal();
+      });
+      // Vertical swipe-down gesture to dismiss video preview
+      let touchStartY = 0;
+      let touchDragY = 0;
+      let isDraggingDown = false;
+      overlay.addEventListener("touchstart", (ev) => {
+        if (ev.touches.length !== 1) return;
+        touchStartY = ev.touches[0].clientY;
+        touchDragY = 0;
+        isDraggingDown = true;
+      }, { passive: true });
+      overlay.addEventListener("touchmove", (ev) => {
+        if (!isDraggingDown || ev.touches.length !== 1) return;
+        const dy = Math.max(0, ev.touches[0].clientY - touchStartY);
+        touchDragY = dy;
+        const v = overlay.querySelector("video");
+        const progress = Math.min(1, dy / 220);
+        if (v) {
+          v.style.transition = "none";
+          v.style.transform = `translateY(${dy}px) scale(${(1 - progress * 0.14).toFixed(3)})`;
+        }
+        overlay.style.background = `rgba(0, 0, 0, ${(0.95 - progress * 0.65).toFixed(3)})`;
+      }, { passive: true });
+      const finishSwipe = () => {
+        if (!isDraggingDown) return;
+        isDraggingDown = false;
+        const v = overlay.querySelector("video");
+        if (touchDragY >= 100) {
+          closeModal();
+        } else {
+          if (v) {
+            v.style.transition = "transform 0.2s ease";
+            v.style.transform = "";
+          }
+          overlay.style.background = "";
+        }
+        touchDragY = 0;
+      };
+      overlay.addEventListener("touchend", finishSwipe, { passive: true });
+      overlay.addEventListener("touchcancel", finishSwipe, { passive: true });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && !overlay.classList.contains("hidden")) closeModal();
+      });
+    }
+    const titleEl = overlay.querySelector(".mgy-video-preview-title");
+    const vidEl = overlay.querySelector("video");
+    if (titleEl) titleEl.textContent = title || "视频";
+    if (vidEl) {
+      const assignSrc = (srcUrl, isBlob = false) => {
+        if (vidEl.dataset.mgyBlobUrl) {
+          try { URL.revokeObjectURL(vidEl.dataset.mgyBlobUrl); } catch (_) {}
+          delete vidEl.dataset.mgyBlobUrl;
+        }
+        if (isBlob) vidEl.dataset.mgyBlobUrl = srcUrl;
+        vidEl.src = srcUrl;
+        vidEl.play?.().catch?.(() => {});
+      };
+      if (typeof caches !== "undefined" && !url.startsWith("blob:") && !url.startsWith("data:")) {
+        caches.open("mgy-media-cache-v1").then(async (cache) => {
+          const hit = await cache.match(url);
+          if (hit) {
+            const blob = await hit.blob();
+            assignSrc(URL.createObjectURL(blob), true);
+            return;
+          }
+          assignSrc(url, false);
+          fetch(url, { credentials: "same-origin" }).then(async (resp) => {
+            if (!resp.ok) return;
+            const blob = await resp.blob();
+            const headers = new Headers(resp.headers);
+            headers.set("x-mgy-cached-at", String(Date.now()));
+            await cache.put(url, new Response(blob, { status: 200, headers }));
+          }).catch(() => {});
+        }).catch(() => assignSrc(url, false));
+      } else {
+        assignSrc(url, false);
+      }
+    }
+    overlay.classList.remove("hidden");
+  };
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").then((reg) => {
@@ -465,6 +596,20 @@ function initApp() {
   });
   document.getElementById("btn-unpair-device")?.addEventListener("click", unpairDevice);
   document.getElementById("btn-clear-web-cache")?.addEventListener("click", clearWebCache);
+  const retSel = document.getElementById("settings-cache-retention-days");
+  if (retSel && typeof PersistentStepsCache !== "undefined") {
+    retSel.value = String(PersistentStepsCache.getRetentionDays());
+    retSel.addEventListener("change", () => {
+      PersistentStepsCache.setRetentionDays(Number(retSel.value));
+    });
+  }
+  const capSel = document.getElementById("settings-media-cache-max-mb");
+  if (capSel && typeof PersistentStepsCache !== "undefined") {
+    capSel.value = String(PersistentStepsCache.getMediaMaxMB());
+    capSel.addEventListener("change", () => {
+      PersistentStepsCache.setMediaMaxMB(Number(capSel.value));
+    });
+  }
   const sheetSettings = document.getElementById("sheet-settings");
   sheetSettings?.addEventListener("click", (e) => {
     if (e.target === sheetSettings) closeSettingsSheet();
@@ -594,19 +739,65 @@ function initApp() {
     });
   }
 
-  // File Preview & Streaming Download Size Limits (read-only silent sync from Desktop/gateway /gateway/file-limits)
+  // File Preview & Streaming Download Size Limits (synced with /gateway/file-limits, 64MB relay cap enforced server-side)
+  const maxPreviewSelect = document.getElementById("settings-max-preview-mb");
+  const maxDownloadSelect = document.getElementById("settings-max-download-mb");
+  const syncFileLimitsSelects = (prevMB, dlMB) => {
+    if (typeof prevMB === "number" && prevMB >= 5) {
+      try { localStorage.setItem("mgy_max_preview_mb", String(prevMB)); } catch (_) {}
+      if (maxPreviewSelect && Array.from(maxPreviewSelect.options).some((o) => Number(o.value) === prevMB)) {
+        maxPreviewSelect.value = String(prevMB);
+      }
+    }
+    if (typeof dlMB === "number" && dlMB >= 0) {
+      try { localStorage.setItem("mgy_max_download_mb", String(dlMB)); } catch (_) {}
+      if (maxDownloadSelect && Array.from(maxDownloadSelect.options).some((o) => Number(o.value) === dlMB)) {
+        maxDownloadSelect.value = String(dlMB);
+      }
+    }
+  };
+  try {
+    const savedPrev = Number(localStorage.getItem("mgy_max_preview_mb") || "20");
+    const savedDlRaw = localStorage.getItem("mgy_max_download_mb");
+    const savedDl = savedDlRaw === null ? 0 : Number(savedDlRaw);
+    syncFileLimitsSelects(savedPrev, savedDl);
+  } catch (_) {}
   fetch("/gateway/file-limits", { credentials: "same-origin" })
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => {
-      if (!d || typeof d !== "object") return;
-      if (typeof d.maxPreviewMB === "number" && d.maxPreviewMB >= 5) {
-        try { localStorage.setItem("mgy_max_preview_mb", String(d.maxPreviewMB)); } catch (_) {}
-      }
-      if (typeof d.maxDownloadMB === "number" && d.maxDownloadMB >= 0) {
-        try { localStorage.setItem("mgy_max_download_mb", String(d.maxDownloadMB)); } catch (_) {}
-      }
+      if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB);
     })
     .catch(() => {});
+  if (maxPreviewSelect) {
+    maxPreviewSelect.addEventListener("change", (e) => {
+      const v = Number(e.target.value) || 20;
+      syncFileLimitsSelects(v, undefined);
+      fetch("/gateway/file-limits", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ maxPreviewMB: v }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB); })
+        .catch(() => {});
+    });
+  }
+  if (maxDownloadSelect) {
+    maxDownloadSelect.addEventListener("change", (e) => {
+      const v = Number(e.target.value) || 0;
+      syncFileLimitsSelects(undefined, v);
+      fetch("/gateway/file-limits", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ maxDownloadMB: v }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB); })
+        .catch(() => {});
+    });
+  }
   // Interface Display Preferences (independent positive toggles + one-time migration from legacy compact mode)
   try {
     if (localStorage.getItem("mgy_display_options_migrated_v1") !== "1") {
@@ -2831,10 +3022,56 @@ function initApp() {
     RunningTasksManager.toggleExpand();
   });
 
-  // Expand / Collapse Queued Messages Card
-  document.getElementById("btn-queued-expand")?.addEventListener("click", () => {
+  // Expand / Collapse Queued Messages Card — entire bottom header bar is tappable
+  // except inline compact controls (mode toggle & compact send pill) when keyboard is active
+  document.getElementById("queued-header-bar")?.addEventListener("click", (e) => {
+    const modeBtn = e.target.closest?.('[data-action="queue-toggle-mode"]');
+    if (modeBtn) {
+      const card = document.getElementById("queued-messages-card");
+      if (card?.classList.contains("is-keyboard-compact") && LocalQueueManager.isExpanded) {
+        e.stopPropagation();
+        LocalQueueManager.selectQueueMode(LocalQueueManager.queueMode === "sequential" ? "merge" : "sequential");
+        return;
+      }
+    }
+    const sendBtn = e.target.closest?.('[data-action="queue-send-all-merged"]');
+    if (sendBtn) {
+      e.stopPropagation();
+      LocalQueueManager.sendAllMergedNow();
+      return;
+    }
     LocalQueueManager.toggleExpand();
   });
+
+  // Keep chat stream pinned to bottom synchronously whenever ANY bottom panel grows OR collapses
+  if (typeof ResizeObserver !== "undefined") {
+    const bottomStackEl = document.getElementById("chat-bottom-stack");
+    const streamEl = document.getElementById("messages-stream");
+    if (bottomStackEl && streamEl) {
+      let prevBottomH = bottomStackEl.getBoundingClientRect().height;
+      const bottomResizeObs = new ResizeObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        const nextH = entry.contentRect.height;
+        if (Math.abs(nextH - prevBottomH) < 0.5) return;
+        const grew = nextH > prevBottomH;
+        prevBottomH = nextH;
+        if (!isUserTouching) {
+          const maxScroll = Math.max(0, streamEl.scrollHeight - streamEl.clientHeight);
+          if (grew && (autoFollowStream || userIsNearBottom)) {
+            isProgrammaticScroll = true;
+            streamEl.scrollTop = maxScroll;
+            requestAnimationFrame(() => { isProgrammaticScroll = false; });
+          } else if (!grew && (streamEl.scrollTop > maxScroll + 1 || autoFollowStream || userIsNearBottom)) {
+            isProgrammaticScroll = true;
+            streamEl.scrollTop = maxScroll;
+            requestAnimationFrame(() => { isProgrammaticScroll = false; });
+          }
+        }
+      });
+      bottomResizeObs.observe(bottomStackEl);
+    }
+  }
 
   // Add Image (+) Chip & File Input
   const addImgBtn = document.getElementById("btn-add-image");
@@ -2928,6 +3165,9 @@ function initApp() {
       convSearchDebounceTimer = setTimeout(() => {
         renderConversationList(currentTrajectories);
       }, 120);
+      if (typeof window.scheduleArchivedSearchReload === "function") {
+        window.scheduleArchivedSearchReload();
+      }
       scheduleContentSearch();
     });
   }
@@ -2940,6 +3180,9 @@ function initApp() {
       }
       searchClearBtn.classList.add("hidden");
       renderConversationList(currentTrajectories);
+      if (typeof window.scheduleArchivedSearchReload === "function") {
+        window.scheduleArchivedSearchReload();
+      }
       scheduleContentSearch();
     });
   }
@@ -2992,7 +3235,10 @@ function initApp() {
       window.Phase3?.syncExpandInputButton?.();
     });
 
+    let queueCompactBlurTimer = null;
     chatInput.addEventListener("focus", () => {
+      clearTimeout(queueCompactBlurTimer);
+      document.getElementById("queued-messages-card")?.classList.add("is-keyboard-compact");
       // Keep messages pinned to bottom if already near bottom; avoid unconditional
       // window.scrollTo(0, 0) here so iOS Standalone WebClips that lift the scroll view
       // instead of shrinking visualViewport.height never yank the input back behind the keyboard.
@@ -3009,6 +3255,12 @@ function initApp() {
     });
 
     chatInput.addEventListener("blur", () => {
+      clearTimeout(queueCompactBlurTimer);
+      queueCompactBlurTimer = setTimeout(() => {
+        if (document.activeElement !== chatInput) {
+          document.getElementById("queued-messages-card")?.classList.remove("is-keyboard-compact");
+        }
+      }, 160);
       // Immediately flush roaming draft on composer blur
       const scopeKey = typeof getActiveDraftScopeKey === "function" ? getActiveDraftScopeKey() : "";
       if (scopeKey && typeof syncCurrentComposerToDraft === "function") {

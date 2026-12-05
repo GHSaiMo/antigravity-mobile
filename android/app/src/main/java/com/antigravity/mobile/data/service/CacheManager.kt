@@ -30,6 +30,7 @@ class CacheManager(context: Context) {
     private val json = JsonConfig.instance
 
     private val cacheDir = File(appContext.filesDir, "AntigravityCache").apply { mkdirs() }
+    private val mediaCacheDir = File(cacheDir, "media_cache").apply { mkdirs() }
     @Volatile
     private var storageNamespace: String = ""
     @Volatile
@@ -179,6 +180,142 @@ class CacheManager(context: Context) {
             nextOffset = adjustedOffset,
             messages = tail
         )
+    }
+
+    /** Persistent sent/viewed media cache keyed by attachmentId / URL / path (rolling TTL + LRU cap). */
+    private fun mediaKeyHash(key: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(key.trim().toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }.take(32)
+    }
+
+    fun getCachedMediaFile(key: String, extHint: String? = null): File? {
+        if (key.isBlank()) return null
+        val hash = mediaKeyHash(key)
+        val cleanExt = extHint?.trim()?.trimStart('.')?.lowercase().orEmpty()
+        if (cleanExt.isNotEmpty()) {
+            val exact = File(mediaCacheDir, "$hash.$cleanExt")
+            if (exact.isFile && exact.length() > 0L) {
+                exact.setLastModified(System.currentTimeMillis())
+                return exact
+            }
+        }
+        val match = mediaCacheDir.listFiles { f -> f.isFile && f.name.startsWith("$hash.") }?.firstOrNull()
+        if (match != null && match.length() > 0L) {
+            match.setLastModified(System.currentTimeMillis())
+            return match
+        }
+        return null
+    }
+
+    fun storeMediaFile(source: File, keys: List<String>, extHint: String? = null) {
+        if (!source.isFile || source.length() <= 0L) return
+        val validKeys = keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (validKeys.isEmpty()) return
+        val ext = (extHint?.trim()?.trimStart('.')?.takeIf { it.isNotEmpty() }
+            ?: source.extension.takeIf { it.isNotBlank() }
+            ?: "bin").lowercase()
+        ioScope.launch {
+            try {
+                if (!mediaCacheDir.exists()) mediaCacheDir.mkdirs()
+                val now = System.currentTimeMillis()
+                for (k in validKeys) {
+                    val dest = File(mediaCacheDir, "${mediaKeyHash(k)}.$ext")
+                    if (!dest.exists() || dest.length() != source.length()) {
+                        source.copyTo(dest, overwrite = true)
+                    }
+                    dest.setLastModified(now)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "storeMediaFile failed: ${e.message}")
+            }
+        }
+    }
+
+    fun storeMediaBytes(bytes: ByteArray, keys: List<String>, extHint: String = "bin") {
+        if (bytes.isEmpty()) return
+        val validKeys = keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (validKeys.isEmpty()) return
+        val ext = extHint.trim().trimStart('.').lowercase().ifEmpty { "bin" }
+        ioScope.launch {
+            try {
+                if (!mediaCacheDir.exists()) mediaCacheDir.mkdirs()
+                val now = System.currentTimeMillis()
+                for (k in validKeys) {
+                    val dest = File(mediaCacheDir, "${mediaKeyHash(k)}.$ext")
+                    dest.writeBytes(bytes)
+                    dest.setLastModified(now)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "storeMediaBytes failed: ${e.message}")
+            }
+        }
+    }
+
+    fun totalLocalCacheBytes(): Long {
+        var total = 0L
+        fun sumDir(dir: File?) {
+            if (dir == null || !dir.exists()) return
+            dir.listFiles()?.forEach { f ->
+                if (f.isDirectory) sumDir(f) else total += f.length()
+            }
+        }
+        sumDir(cacheDir)
+        return total
+    }
+
+    fun pruneRollingCaches(retentionDays: Int = 2, maxMediaMB: Int = 1024) {
+        val days = retentionDays.coerceIn(1, 30)
+        val maxBytes = maxMediaMB.coerceIn(100, 4096).toLong() * 1024L * 1024L
+        val cutoffMs = System.currentTimeMillis() - days.toLong() * 24L * 3600L * 1000L
+        ioScope.launch {
+            fileMutex.withLock {
+                try {
+                    // 1. Time-based rolling expiration for on-disk sessions across all namespaces
+                    val sessionFiles = mutableListOf<File>()
+                    fun collectSessions(dir: File) {
+                        dir.listFiles()?.forEach { f ->
+                            if (f.isDirectory) {
+                                if (f.name != "media_cache") collectSessions(f)
+                            } else if (f.name.endsWith(".json")) {
+                                sessionFiles.add(f)
+                            }
+                        }
+                    }
+                    collectSessions(cacheDir)
+                    for (f in sessionFiles) {
+                        if (f.lastModified() in 1 until cutoffMs) {
+                            f.delete()
+                        }
+                    }
+
+                    // 2. Time + LRU size cap for persistent sent/viewed media cache
+                    val mediaFiles = mediaCacheDir.listFiles { f -> f.isFile }?.toMutableList() ?: mutableListOf()
+                    var mediaBytes = 0L
+                    val remaining = mutableListOf<File>()
+                    for (f in mediaFiles) {
+                        if (f.lastModified() in 1 until cutoffMs) {
+                            f.delete()
+                        } else {
+                            remaining.add(f)
+                            mediaBytes += f.length()
+                        }
+                    }
+                    if (mediaBytes > maxBytes) {
+                        remaining.sortBy { it.lastModified() }
+                        for (f in remaining) {
+                            if (mediaBytes <= maxBytes) break
+                            val sz = f.length()
+                            if (f.delete()) {
+                                mediaBytes -= sz
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "pruneRollingCaches failed: ${e.message}")
+                }
+            }
+        }
     }
 
     private suspend fun writePendingSession(cascadeId: String) {
@@ -362,6 +499,7 @@ class CacheManager(context: Context) {
             fileMutex.withLock {
                 try {
                     sessionsDir.listFiles()?.forEach { it.delete() }
+                    mediaCacheDir.listFiles()?.forEach { it.delete() }
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to clear sessions directory: ${e.message}")
                 }
@@ -382,8 +520,8 @@ class CacheManager(context: Context) {
     companion object {
         private const val TAG = "CacheManager"
         private const val MAX_MEM_SESSIONS = 24
-        private const val MAX_CACHED_SESSIONS = 100
-        private const val MAX_DISK_CACHED_MESSAGES = 40
+        private const val MAX_CACHED_SESSIONS = 200
+        private const val MAX_DISK_CACHED_MESSAGES = 10_000
         private const val SESSION_WRITE_INTERVAL_MS = 1500L
         private val SAFE_CASCADE_ID_REGEX = Regex("^(?:local_draft_|draft_)?[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 

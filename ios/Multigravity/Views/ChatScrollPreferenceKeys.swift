@@ -80,6 +80,19 @@ final class ChatScrollHUDState {
     @ObservationIgnored var isBottomAnchorMaterialized: Bool = false
     @ObservationIgnored var materializedMessageIds: Set<String> = []
     @ObservationIgnored var isPacingActive: Bool = false
+    /// Active while older messages are being prepended so UIScrollView KVO atomically shifts contentOffset.y by +deltaH without jumping to top.
+    @ObservationIgnored var prependAnchorDeadline: Date = .distantPast
+    var isPrependAnchorActive: Bool {
+        Date() < prependAnchorDeadline
+    }
+    func beginPrependAnchorLock(duration: TimeInterval = 1.1) {
+        enterUserBrowsing()
+        bottomPinner?.stopAllAnimations()
+        prependAnchorDeadline = Date().addingTimeInterval(duration)
+    }
+    func endPrependAnchorLock() {
+        prependAnchorDeadline = .distantPast
+    }
 
     var isAutoFollowing: Bool {
         mode == .followingBottom
@@ -585,7 +598,8 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                   hasScrollableContent,
                   !preserveScrollOnReturn,
                   scrollHUD.isAutoFollowing,
-                  scrollHUD.entryPhase == .settlingBottom,
+                  scrollHUD.pendingAnchor == nil,
+                  (scrollHUD.entryPhase == .waitingData || scrollHUD.entryPhase == .settlingBottom),
                   !scrollHUD.isPacingActive,
                   !scrollHUD.hasUserManuallyScrolledThisVisit,
                   !scrollHUD.isUserDragging,
@@ -728,16 +742,21 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             let newMaxY = max(minY, contentH - newHeight + bottomInset)
             let currentY = scrollView.contentOffset.y
 
-            // 进场落底稳定期内：同帧原子贴底，不产生任何可见漂移（含 LazyVStack）。
+            // 进场落底稳定期内（含 waitingData 首帧）：同帧原子贴底，杜绝导航推入过程中看到顶部再向下滚动一次。
             if scrollHUD.isAutoFollowing
-                && scrollHUD.entryPhase == .settlingBottom
+                && scrollHUD.pendingAnchor == nil
+                && (scrollHUD.entryPhase == .waitingData || scrollHUD.entryPhase == .settlingBottom)
                 && !scrollHUD.isPacingActive
                 && !scrollHUD.hasUserManuallyScrolledThisVisit
                 && newHeight > 1 {
-                stopAllAnimations()
-                if newMaxY > minY + 1 {
-                    if abs(currentY - newMaxY) >= 0.5 {
-                        applyOffsetY(newMaxY, on: scrollView)
+                if !useLazyStack || isBottomReady(for: scrollView) || newMaxY > minY + 1 {
+                    stopAllAnimations()
+                    if newMaxY > minY + 1 {
+                        if abs(currentY - newMaxY) >= 0.5 {
+                            applyOffsetY(newMaxY, on: scrollView)
+                        }
+                    } else if contentH > 1 && currentY > minY + 0.5 {
+                        applyOffsetY(minY, on: scrollView)
                     }
                 } else if contentH > 1 && currentY > minY + 0.5 {
                     applyOffsetY(minY, on: scrollView)
@@ -751,34 +770,66 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             guard canPin, oldHeight > 1, newHeight > 1 else { return }
 
             let oldMaxY = max(minY, contentH - oldHeight + bottomInset)
+
             if newHeight < oldHeight - 0.5 {
-                // 视口收缩（键盘弹起/增高、多行输入撑高、浮卡出现或展开）
+                // 视口收缩（键盘弹起/增高、多行输入撑高、队列/浮卡/审批卡/附件条/建议回复出现或展开）：
+                // 只要用户在底部或紧贴底部，就在当前同一帧立刻同步推进 contentOffset 到 newMaxY，
+                // 彻底消除「浮卡先盖住消息，聊天内容再滞后慢慢顶上来」的脱节感。
                 guard newMaxY > minY + 1 else { return }
                 let distBeforeShrink = (oldMaxY <= minY + 1) ? 0 : (oldMaxY - currentY)
                 let wasNearBottomBeforeShrink = (oldMaxY <= minY + 1)
-                    || (isBottomReady(for: scrollView) && distBeforeShrink <= 72)
-                let isRecentKeyboardFrame = Date().timeIntervalSince(scrollHUD.lastKeyboardFrameEventAt) < 0.45
-                let isKeyboardOrComposerShrink = isKeyboardActive || scrollHUD.isKeyboardPinningBottom || isRecentKeyboardFrame
+                    || distBeforeShrink <= 96
 
                 let shouldPin = scrollHUD.isAutoFollowing
                     || scrollHUD.isKeyboardPinningBottom
-                    || (isKeyboardOrComposerShrink && wasNearBottomBeforeShrink)
+                    || wasNearBottomBeforeShrink
                 guard shouldPin else { return }
                 guard newMaxY > currentY + 0.5 else { return }
 
-                if isKeyboardOrComposerShrink {
-                    scrollHUD.enterFollowingBottom(clearEntrySettle: true)
-                    if !scrollHUD.isNearBottom {
-                        scrollHUD.isNearBottom = true
-                    }
+                scrollHUD.enterFollowingBottom(clearEntrySettle: true)
+                if !scrollHUD.isNearBottom {
+                    scrollHUD.isNearBottom = true
                 }
-
-                scheduleCoalescedBoundsPin(on: scrollView, allowDecrease: false)
+                stopAllAnimations()
+                let inheritedDur = UIView.inheritedAnimationDuration
+                if inheritedDur > 0.001 {
+                    // 处于 UIKit 原生键盘动画事务内：直接写入 contentOffset 继承精确弹簧曲线。
+                    isApplyingOffset = true
+                    scrollHUD.markProgrammaticScroll(duration: inheritedDur)
+                    scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x, y: newMaxY)
+                    isApplyingOffset = false
+                } else {
+                    // SwiftUI VStack 布局阶段 bounds.height 已在当前帧生效：同帧原子对齐 newMaxY，
+                    // 无论键盘弹起、浮卡展开、新增队列条目、添加附件还是多行输入撑高，消息底边都像素级紧贴浮卡顶边。
+                    applyOffsetY(newMaxY, on: scrollView)
+                }
+                if useLazyStack && !isBottomReady(for: scrollView) {
+                    onNeedLazyBottomSync()
+                }
+                return
             } else if newHeight > oldHeight + 0.5 {
-                // 视口扩张（键盘收起、浮卡折叠或消失）：仅在自动跟底且底部产生留白时平滑贴合
-                guard scrollHUD.isAutoFollowing else { return }
-                guard currentY > newMaxY + 0.5 else { return }
-                scheduleCoalescedBoundsPin(on: scrollView, allowDecrease: true)
+                // 视口扩张（键盘收起、队列/浮卡折叠或消失、附件移除）：
+                // 只要 currentY 超过 newMaxY（底部出现无效越界留白），无论是否处于自动跟底态，
+                // 都必须同帧收敛回 newMaxY，彻底消除「收起队列后消息悬在半空留下大片黑区」的脱节问题。
+                let isRecentCardToggle = Date().timeIntervalSince(scrollHUD.lastCardToggleEventAt) < 0.55
+                let isOverscrolledPastBottom = currentY > newMaxY + 0.5
+                guard isOverscrolledPastBottom || (scrollHUD.isAutoFollowing && abs(currentY - newMaxY) > 0.5) else { return }
+                let targetY = isOverscrolledPastBottom ? newMaxY : newMaxY
+                stopAllAnimations()
+                let inheritedDur = UIView.inheritedAnimationDuration
+                if inheritedDur > 0.001 {
+                    isApplyingOffset = true
+                    scrollHUD.markProgrammaticScroll(duration: inheritedDur)
+                    scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x, y: targetY)
+                    isApplyingOffset = false
+                } else {
+                    applyOffsetY(targetY, on: scrollView)
+                }
+                // 浮卡弹簧折叠可能跨多帧完成布局：补一次合并终态校准，确保动画结束时严格贴底无留白。
+                if isRecentCardToggle {
+                    scheduleCoalescedBoundsPin(on: scrollView, allowDecrease: true)
+                }
+                return
             }
         }
 
@@ -796,7 +847,6 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 guard self.canPin,
                       self.hasScrollableContent,
                       !self.preserveScrollOnReturn,
-                      self.scrollHUD.isAutoFollowing || self.scrollHUD.isKeyboardPinningBottom,
                       !self.scrollHUD.isUserDragging,
                       !sv.isTracking,
                       !sv.isDragging,
@@ -808,6 +858,10 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 let liveMinY = -sv.adjustedContentInset.top
                 let liveMaxY = max(liveMinY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
                 let currentY = sv.contentOffset.y
+                let isOverscrolledPastBottom = canDecrease && currentY > liveMaxY + 0.5
+                guard isOverscrolledPastBottom || self.scrollHUD.isAutoFollowing || self.scrollHUD.isKeyboardPinningBottom else {
+                    return
+                }
 
                 if !canDecrease {
                     guard liveMaxY > liveMinY + 1, liveMaxY > currentY + 0.5 else { return }
@@ -895,6 +949,20 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             guard !isApplyingOffset else { return }
             guard hasScrollableContent, !preserveScrollOnReturn else { return }
 
+            // Reverse infinite scroll prepend lock: atomically compensate contentOffset.y by +deltaH
+            // on the exact layout pass when older messages prepend, keeping the reading viewport rock-steady.
+            if scrollHUD.isPrependAnchorActive {
+                let deltaH = newSize.height - oldSize.height
+                if deltaH > 0.5 && newSize.height > 0 && scrollView.bounds.height > 1 {
+                    stopAllAnimations()
+                    let minY = -scrollView.adjustedContentInset.top
+                    let maxY = max(minY, newSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
+                    let compensatedY = min(maxY, max(minY, scrollView.contentOffset.y + deltaH))
+                    applyOffsetY(compensatedY, on: scrollView)
+                }
+                return
+            }
+
             if scrollView.isDragging {
                 let translationY = scrollView.panGestureRecognizer.translation(in: scrollView).y
                 if translationY > 4 {
@@ -938,14 +1006,19 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             let newMaxY = max(minY, newH - boundsH + bottomInset)
             let currentY = scrollView.contentOffset.y
 
-            // 1. 进场落底稳定期（且非逐字流式播放）：首帧与图片/表格异步测高统一同帧原子贴底，零闪动。
-            if scrollHUD.entryPhase == .settlingBottom
+            // 1. 进场落底稳定期（含 waitingData 首帧且非逐字流式播放）：首帧测高统一同帧原子贴底，零闪动。
+            if (scrollHUD.entryPhase == .waitingData || scrollHUD.entryPhase == .settlingBottom)
+                && scrollHUD.pendingAnchor == nil
                 && !scrollHUD.isPacingActive
                 && !scrollHUD.hasUserManuallyScrolledThisVisit {
-                stopAllAnimations()
-                if newMaxY > minY + 1 {
-                    if abs(currentY - newMaxY) >= 0.5 {
-                        applyOffsetY(newMaxY, on: scrollView)
+                if !useLazyStack || (canPin && isBottomReady(for: scrollView)) || newMaxY > minY + 1 {
+                    stopAllAnimations()
+                    if newMaxY > minY + 1 {
+                        if abs(currentY - newMaxY) >= 0.5 {
+                            applyOffsetY(newMaxY, on: scrollView)
+                        }
+                    } else if newH > 1 && currentY > minY + 0.5 {
+                        applyOffsetY(minY, on: scrollView)
                     }
                 } else if newH > 1 && currentY > minY + 0.5 {
                     applyOffsetY(minY, on: scrollView)
@@ -1044,12 +1117,12 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             }
             lastTickTimestamp = link.timestamp
 
-            // 帧率无关指数平滑阻尼（时间常数 90ms）：换行增长时丝滑上推而非 0ms 硬跳
+            // 帧率无关指数平滑阻尼（时间常数 115ms）：新步骤与新消息出现时丝滑上推而非终端式硬跳
             let nextY: CGFloat
             if remaining <= 0.8 {
                 nextY = liveMaxY
             } else {
-                let alpha = CGFloat(1.0 - exp(-dt / 0.09))
+                let alpha = CGFloat(1.0 - exp(-dt / 0.115))
                 let step = max(0.5, remaining * alpha)
                 nextY = min(liveMaxY, currentY + step)
             }
@@ -1124,4 +1197,199 @@ struct ChatScrollMetrics: Equatable {
     let viewportHeight: CGFloat
     let contentHeight: CGFloat
     let overshoot: CGFloat
+}
+
+// MARK: - Sticky Top Collapse Tracker for Expanded Tool / Thinking Blocks
+
+struct ChatStickyCollapseEntry: Equatable {
+    let id: String
+    let title: String
+    let scrollAnchorID: String?
+    let depth: Int
+    let minY: CGFloat
+    let maxY: CGFloat
+    let onCollapse: () -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.title == rhs.title && lhs.depth == rhs.depth
+    }
+}
+
+@Observable
+@MainActor
+final class ChatStickyCollapseTracker {
+    @ObservationIgnored private var entries: [String: ChatStickyCollapseEntry] = [:]
+    private(set) var activeEntry: ChatStickyCollapseEntry? = nil
+
+    func update(
+        id: String,
+        title: String,
+        scrollAnchorID: String?,
+        depth: Int,
+        rectInViewport: CGRect,
+        onCollapse: @escaping () -> Void
+    ) {
+        let shouldPin = rectInViewport.height > 72
+            && rectInViewport.minY < -8
+            && rectInViewport.maxY > 56
+        if shouldPin {
+            entries[id] = ChatStickyCollapseEntry(
+                id: id,
+                title: title,
+                scrollAnchorID: scrollAnchorID,
+                depth: depth,
+                minY: rectInViewport.minY,
+                maxY: rectInViewport.maxY,
+                onCollapse: onCollapse
+            )
+        } else if entries.removeValue(forKey: id) == nil {
+            return
+        }
+        recomputeActive()
+    }
+
+    func remove(id: String) {
+        guard entries.removeValue(forKey: id) != nil else { return }
+        recomputeActive()
+    }
+
+    func reset() {
+        guard !entries.isEmpty || activeEntry != nil else { return }
+        entries.removeAll()
+        activeEntry = nil
+    }
+
+    private func recomputeActive() {
+        let next = entries.values.max { lhs, rhs in
+            if lhs.depth != rhs.depth { return lhs.depth < rhs.depth }
+            return lhs.minY < rhs.minY
+        }
+        if activeEntry != next {
+            activeEntry = next
+        }
+    }
+}
+
+private struct ChatStickyCollapseTrackerKey: EnvironmentKey {
+    static let defaultValue: ChatStickyCollapseTracker? = nil
+}
+
+extension EnvironmentValues {
+    var chatStickyCollapseTracker: ChatStickyCollapseTracker? {
+        get { self[ChatStickyCollapseTrackerKey.self] }
+        set { self[ChatStickyCollapseTrackerKey.self] = newValue }
+    }
+}
+
+struct ChatStickyCollapsibleModifier: ViewModifier {
+    @Environment(\.chatStickyCollapseTracker) private var tracker
+    let id: String
+    let title: String
+    let scrollAnchorID: String?
+    let depth: Int
+    let isExpanded: Bool
+    let onCollapse: () -> Void
+
+    func body(content: Content) -> some View {
+        // Keep `content` in a single invariant structural identity so toggling `isExpanded`
+        // NEVER destroys/recreates child `@State` or cross-fades `AccordionRevealContainer`.
+        content
+            .background {
+                if isExpanded {
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .onGeometryChange(for: CGRect.self) { proxy in
+                            proxy.frame(in: .named("ChatScrollViewportSpace"))
+                        } action: { rect in
+                            tracker?.update(
+                                id: id,
+                                title: title,
+                                scrollAnchorID: scrollAnchorID,
+                                depth: depth,
+                                rectInViewport: rect,
+                                onCollapse: onCollapse
+                            )
+                        }
+                }
+            }
+            .onChange(of: isExpanded) { _, expanded in
+                if !expanded {
+                    tracker?.remove(id: id)
+                }
+            }
+            .onDisappear {
+                tracker?.remove(id: id)
+            }
+    }
+}
+
+extension View {
+    func chatStickyCollapsible(
+        id: String,
+        title: String,
+        scrollAnchorID: String? = nil,
+        depth: Int = 0,
+        isExpanded: Bool,
+        onCollapse: @escaping () -> Void
+    ) -> some View {
+        modifier(ChatStickyCollapsibleModifier(
+            id: id,
+            title: title,
+            scrollAnchorID: scrollAnchorID,
+            depth: depth,
+            isExpanded: isExpanded,
+            onCollapse: onCollapse
+        ))
+    }
+}
+
+/// 隔离观察 `ChatStickyCollapseTracker` 的顶部悬浮收起条：
+/// 当展开的工具批次或长终端输出顶部滚出视口时自动悬浮在顶部，点击一键折叠并平滑回到该块起点。
+struct ChatStickyCollapseBarView: View {
+    let tracker: ChatStickyCollapseTracker
+    var topOffset: CGFloat = 0
+    var isSuppressed: Bool = false
+    let onTapCollapse: (ChatStickyCollapseEntry) -> Void
+
+    var body: some View {
+        if !isSuppressed, let entry = tracker.activeEntry {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onTapCollapse(entry)
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(.secondary)
+                    Text(entry.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary.opacity(0.92))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    Text(String(localized: "收起"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.indigo)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.indigo.opacity(0.12), in: Capsule())
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.primary.opacity(0.10), lineWidth: 0.7)
+                )
+                .shadow(color: Color.black.opacity(0.14), radius: 8, x: 0, y: 3)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 14)
+            .padding(.top, 6 + topOffset)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .animation(.snappy(duration: 0.2), value: entry)
+            .animation(.snappy(duration: 0.2), value: topOffset)
+        }
+    }
 }
