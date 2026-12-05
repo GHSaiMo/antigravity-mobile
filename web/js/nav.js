@@ -44,10 +44,29 @@ window.selectCascadeConversation = function (cascadeId) {
 };
 
 let lastRenderedScopeKey = "";
+let lastReturnedCascadeId = "";
 
 function isDraftHash(hash) {
   return hash === "#draft" || hash.startsWith("#draft=");
 }
+
+function syncReturnedConversationCard(useFoldersOverride = null) {
+  document.querySelectorAll("#conversations-list .conv-card.is-returned").forEach((el) => {
+    el.classList.remove("is-returned");
+  });
+  if (!lastReturnedCascadeId || activeCascadeId || activeDraftSession) return;
+  if (typeof window !== "undefined" && window.innerWidth >= 900) return;
+  const inFolders = typeof useFoldersOverride === "boolean"
+    ? useFoldersOverride
+    : Boolean(document.querySelector("#conversations-list .conv-ws-folder"));
+  if (inFolders) return;
+  document.querySelectorAll("#conversations-list .conv-card[data-id]").forEach((el) => {
+    if (el.getAttribute("data-id") === lastReturnedCascadeId) {
+      el.classList.add("is-returned");
+    }
+  });
+}
+window.syncReturnedConversationCard = syncReturnedConversationCard;
 
 function syncSplitSelectedCard(cascadeId, draftScopeKey = "") {
   document.querySelectorAll("#conversations-list .conv-card.is-selected").forEach((el) => {
@@ -109,6 +128,7 @@ function renderRoute() {
   }
 
   // Persist & immediately flush current composer draft (text + attachments), capture reading bookmark & flush deferred steps cache before leaving the scope
+  const previousCascadeId = activeCascadeId;
   const chatInput = document.getElementById("chat-input");
   const leavingCascade = activeCascadeId && (!hash.startsWith("#c=") || hash.slice(3) !== activeCascadeId);
   if (leavingCascade && typeof saveCurrentChatScrollBookmark === "function") {
@@ -159,7 +179,9 @@ function renderRoute() {
     // View toggling with iOS NavigationStack slide
     convView.classList.add("pushed-left");
     chatView.classList.add("active");
+    lastReturnedCascadeId = "";
     syncSplitSelectedCard(activeCascadeId);
+    syncReturnedConversationCard();
 
     // Nav Bar configuration for Chat View
     if (settingsBtn) settingsBtn.classList.add("hidden");
@@ -304,7 +326,9 @@ function renderRoute() {
     closeActiveWs(true);
     SubagentManager.reset();
     window.MgyTurnOutline?.reset?.();
+    lastReturnedCascadeId = "";
     syncSplitSelectedCard(null, targetScopeKey);
+    syncReturnedConversationCard();
     RunningTasksManager.init(null);
     LocalQueueManager.init(null);
     currentCanProceed = false;
@@ -423,7 +447,10 @@ function renderRoute() {
     closeActiveWs(true);
     SubagentManager.reset();
     window.MgyTurnOutline?.reset?.();
+    const isInWorkspaceFolders = Boolean(document.querySelector("#conversations-list .conv-ws-folder"));
+    lastReturnedCascadeId = (previousCascadeId && !isSplitDesktop && !isInWorkspaceFolders) ? previousCascadeId : "";
     syncSplitSelectedCard(null);
+    syncReturnedConversationCard(isInWorkspaceFolders);
     RunningTasksManager.init(null);
     LocalQueueManager.init(null);
     currentCanProceed = false;
@@ -1215,6 +1242,7 @@ function getGroupByWorkspace() {
   }
 }
 function setGroupByWorkspace(enabled, opts = {}) {
+  if (enabled) lastReturnedCascadeId = "";
   try {
     localStorage.setItem(CONV_GROUP_STORAGE_KEY, enabled ? "1" : "0");
   } catch (_) {}
@@ -2961,7 +2989,9 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
     contentBusy: false,
   });
   if (!forceReorder && nextListSig === lastListRenderSig && listEl.childElementCount > 0) {
+    if (useFoldersPreview) lastReturnedCascadeId = "";
     syncSplitSelectedCard(activeCascadeId, !activeCascadeId && activeDraftSession?.draftScopeKey ? activeDraftSession.draftScopeKey : "");
+    syncReturnedConversationCard(useFoldersPreview);
     updateAppBadgeFromList(items);
     return;
   }
@@ -3128,7 +3158,9 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
   scheduleWebActiveTasksPrefetch(trajectories);
 
   attachConversationCardInteractions();
+  if (useFolders) lastReturnedCascadeId = "";
   syncSplitSelectedCard(activeCascadeId, !activeCascadeId && activeDraftSession?.draftScopeKey ? activeDraftSession.draftScopeKey : "");
+  syncReturnedConversationCard(useFolders);
   updateAppBadgeFromList(items);
 }
 
@@ -4125,6 +4157,10 @@ async function confirmArchiveConversation() {
 
 async function toggleArchiveConversation(id, archived) {
   if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
+  if (lastReturnedCascadeId === id) {
+    lastReturnedCascadeId = "";
+    syncReturnedConversationCard();
+  }
   closeOtherCards();
   const prev = currentTrajectories?.[id]?.annotations?.archived;
   if (serverArchivedCount !== null) {
@@ -4177,6 +4213,10 @@ async function confirmDeleteConversation() {
   const id = pendingDeleteCascadeId;
   closeDeleteActionSheet();
   if (!id) return;
+  if (lastReturnedCascadeId === id) {
+    lastReturnedCascadeId = "";
+    syncReturnedConversationCard();
+  }
 
   const safeIdSel = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : escapeHtml(id);
   const wrapper = document.querySelector(`.conv-card-wrapper[data-id="${safeIdSel}"]`);

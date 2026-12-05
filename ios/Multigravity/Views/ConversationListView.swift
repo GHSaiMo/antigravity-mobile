@@ -75,6 +75,8 @@ public struct ConversationListView: View {
     @State private var highlightedFolderID: String? = nil
     @State private var overflowCollapseBarState = OverflowCollapseBarState()
     @State private var reorderVisualSyncToken: Int = 0
+    @State private var lastReturnedConversationID: String? = nil
+    @State private var suppressNextReturnedHighlight: Bool = false
     
     public init() {
         _ = SwipeActionAdjuster.activateOnce
@@ -521,13 +523,26 @@ public struct ConversationListView: View {
                 }
             }
             if let viewingId, !viewingId.isEmpty {
+                suppressNextReturnedHighlight = false
+                lastReturnedConversationID = nil
                 dismissHomeDiscoveryTooltips()
                 PushNotificationManager.shared.clearDeliveredNotifications(for: viewingId)
-            } else if !oldPath.isEmpty && !hasBlockingModalPresented {
-                DiagnosticLogStore.shared.setCurrentScreen("ConversationList")
-                // 用户看完刚跑完的会话后心满意足返回列表页：顺势承接未过期的爽点窗口
-                AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
-                scheduleHomeDiscoveryTooltipIfNeeded()
+            } else if !oldPath.isEmpty {
+                if suppressNextReturnedHighlight {
+                    suppressNextReturnedHighlight = false
+                } else if !usesSplitLayout, !viewModel.isGroupedByWorkspace, let popped = oldPath.last {
+                    let promotedId = chatSessionStore.peek(sessionKey: popped.id)?.viewModel.cascadeId
+                    let candidate = (promotedId?.isEmpty == false ? promotedId : nil) ?? popped.id
+                    if !candidate.isEmpty {
+                        lastReturnedConversationID = candidate
+                    }
+                }
+                if !hasBlockingModalPresented {
+                    DiagnosticLogStore.shared.setCurrentScreen("ConversationList")
+                    // 用户看完刚跑完的会话后心满意足返回列表页：顺势承接未过期的爽点窗口
+                    AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
+                    scheduleHomeDiscoveryTooltipIfNeeded()
+                }
             }
         }
         .onChange(of: viewModel.conversations.count) { _, newCount in
@@ -565,6 +580,8 @@ public struct ConversationListView: View {
         .onReceive(NotificationCenter.default.publisher(for: .didSwitchGatewayProfile)) { _ in
             dismissAllModals()
             conversationDragState.reset()
+            if !navigationPath.isEmpty { suppressNextReturnedHighlight = true }
+            lastReturnedConversationID = nil
             navigationPath = []
             chatSessionStore.clearAll()
             AIAssistManager.shared.resetForGatewaySwitch()
@@ -656,8 +673,16 @@ public struct ConversationListView: View {
         }
         .onChange(of: settings.groupConversationsByWorkspace) { _, newValue in
             conversationDragState.reset()
+            if newValue {
+                lastReturnedConversationID = nil
+            }
             if !newValue && workspaceDrawer.isPresented {
                 workspaceDrawer.close(animated: false)
+            }
+        }
+        .onChange(of: usesSplitLayout) { _, isSplit in
+            if isSplit {
+                lastReturnedConversationID = nil
             }
         }
         .onChange(of: settings.showHomeStatusFilterBar) { _, newValue in
@@ -2589,10 +2614,15 @@ public struct ConversationListView: View {
             },
             onToggleArchive: { target in
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                if lastReturnedConversationID == target.id { lastReturnedConversationID = nil }
                 viewModel.toggleArchive(item: target)
             },
             onDelete: { target in
-                if navigationPath.last?.id == target.id { navigationPath = [] }
+                if lastReturnedConversationID == target.id { lastReturnedConversationID = nil }
+                if navigationPath.last?.id == target.id {
+                    suppressNextReturnedHighlight = true
+                    navigationPath = []
+                }
                 Task {
                     await viewModel.deleteConversation(item: target)
                 }
@@ -2761,6 +2791,8 @@ public struct ConversationListView: View {
         viewModel.errorMessage = nil
         viewModel.isLoading = false
         chatSessionStore.clearAll()
+        if !navigationPath.isEmpty { suppressNextReturnedHighlight = true }
+        lastReturnedConversationID = nil
         navigationPath = []
         showSettings = false
         CacheManager.shared.clearCache()
@@ -4092,6 +4124,7 @@ public struct ConversationListView: View {
                             item: child,
                             hasDraft: childHasDraft,
                             isSelected: usesSplitLayout && selectedConversationID == child.id,
+                            isRecentlyReturned: isRecentlyReturnedCard(child.id),
                             isSwipedOpen: swipedBranchChildId == child.id,
                             onSwipeStateChanged: { isOpen in
                                 if isOpen {
@@ -4180,6 +4213,10 @@ public struct ConversationListView: View {
         .clipShape(drawerShape)
     }
 
+    private func isRecentlyReturnedCard(_ id: String) -> Bool {
+        !usesSplitLayout && !viewModel.isGroupedByWorkspace && lastReturnedConversationID == id
+    }
+
     @ViewBuilder
     private func conversationCard(
         for item: ConversationItem,
@@ -4190,16 +4227,18 @@ public struct ConversationListView: View {
         let _ = draftsVersion
         let hasDraft = precomputedHasDraft ?? (item.isDraft || CacheManager.shared.hasDraft(for: item.id))
         let isRecording = audioRecorder.isRecording && audioRecorder.currentCascadeId == item.id
+        let isRecentlyReturned = !isInWorkspaceFolder && isRecentlyReturnedCard(item.id)
 
         if item.isSideQuestion {
-            sideQuestionStandaloneCard(item: item, hasDraft: hasDraft)
+            sideQuestionStandaloneCard(item: item, hasDraft: hasDraft, isRecentlyReturned: isRecentlyReturned)
         } else {
             standardConversationCard(
                 for: item,
                 hasDraft: hasDraft,
                 isRecording: isRecording,
                 isInWorkspaceFolder: isInWorkspaceFolder,
-                isTooltipAnchorCard: isTooltipAnchorCard
+                isTooltipAnchorCard: isTooltipAnchorCard,
+                isRecentlyReturned: isRecentlyReturned
             )
         }
     }
@@ -4300,7 +4339,8 @@ public struct ConversationListView: View {
 
     private func sideQuestionStandaloneCard(
         item: ConversationItem,
-        hasDraft: Bool
+        hasDraft: Bool,
+        isRecentlyReturned: Bool = false
     ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .center, spacing: 6) {
@@ -4381,12 +4421,25 @@ public struct ConversationListView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(Color(uiColor: .secondarySystemBackground).opacity(0.85))
+        .background {
+            ZStack {
+                Color(uiColor: .secondarySystemBackground).opacity(0.85)
+                if isRecentlyReturned {
+                    RecentlyReturnedCardStyle.surfaceOverlay(for: colorScheme)
+                }
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.indigo.opacity(0.20), lineWidth: 0.8)
+                .stroke(
+                    isRecentlyReturned
+                        ? RecentlyReturnedCardStyle.borderColor(for: colorScheme)
+                        : Color.indigo.opacity(0.20),
+                    lineWidth: 0.8
+                )
         )
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .animation(.easeOut(duration: 0.18), value: isRecentlyReturned)
         .overlay {
             if usesSplitLayout && selectedConversationID == item.id {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -4404,7 +4457,8 @@ public struct ConversationListView: View {
         hasDraft: Bool,
         isRecording: Bool,
         isInWorkspaceFolder: Bool = false,
-        isTooltipAnchorCard: Bool = false
+        isTooltipAnchorCard: Bool = false,
+        isRecentlyReturned: Bool = false
     ) -> some View {
         let indent = CGFloat(min(item.nestingDepth, 3) * 14)
         
@@ -4713,8 +4767,17 @@ public struct ConversationListView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemBackground))
-        .cornerRadius(14)
+        .background {
+            ZStack {
+                Color(uiColor: .secondarySystemBackground)
+                if isRecentlyReturned {
+                    RecentlyReturnedCardStyle.surfaceOverlay(for: colorScheme)
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .modifier(RecentlyReturnedCardBorder(isActive: isRecentlyReturned, cornerRadius: 14))
+        .animation(.easeOut(duration: 0.18), value: isRecentlyReturned)
         .padding(.leading, indent)
         .overlay {
             if usesSplitLayout && selectedConversationID == item.id {
@@ -6375,6 +6438,7 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
     let item: ConversationItem
     let hasDraft: Bool
     let isSelected: Bool
+    var isRecentlyReturned: Bool = false
     let isSwipedOpen: Bool
     let onSwipeStateChanged: (Bool) -> Void
     let onWillBeginSwipe: () -> Void
@@ -6440,9 +6504,21 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8.5)
-            .background(cardBackground)
+            .background {
+                ZStack {
+                    cardBackground
+                    if !isSelected && isRecentlyReturned {
+                        RecentlyReturnedCardStyle.surfaceOverlay(for: colorScheme)
+                    }
+                }
+            }
             .overlay(
-                cardShape.stroke(cardBorder, lineWidth: 0.5)
+                cardShape.strokeBorder(
+                    (!isSelected && isRecentlyReturned)
+                        ? RecentlyReturnedCardStyle.borderColor(for: colorScheme)
+                        : cardBorder,
+                    lineWidth: (!isSelected && isRecentlyReturned) ? 0.75 : 0.5
+                )
             )
             .overlay {
                 if isSelected {
@@ -6451,6 +6527,7 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
                 }
             }
             .clipShape(cardShape)
+            .animation(.easeOut(duration: 0.18), value: isRecentlyReturned)
             .shadow(
                 color: colorScheme == .dark ? .clear : Color.black.opacity(0.035),
                 radius: 1.5,
@@ -7725,6 +7802,36 @@ private struct OptionalGlobalRectReporter: ViewModifier {
                     } action: { newRect in
                         onChange(newRect)
                     }
+            }
+        }
+    }
+}
+
+private enum RecentlyReturnedCardStyle {
+    static func surfaceOverlay(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.075)
+            : Color.black.opacity(0.06)
+    }
+
+    static func borderColor(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.16)
+            : Color.black.opacity(0.13)
+    }
+}
+
+private struct RecentlyReturnedCardBorder: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    let isActive: Bool
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if isActive {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(RecentlyReturnedCardStyle.borderColor(for: colorScheme), lineWidth: 0.75)
+                    .allowsHitTesting(false)
             }
         }
     }

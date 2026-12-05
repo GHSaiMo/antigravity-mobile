@@ -16932,3 +16932,55 @@ summary:focus-visible,
   flex-wrap: wrap;
 }
 
+/* ==========================================================================
+   Recently Returned Conversation Card (Flat List Neutral Contrast Anchor)
+   ========================================================================== */
+@media (max-width: 899.98px) {
+  #conversations-list .conv-card.is-returned:not(:active) {
+    background-color: color-mix(in srgb, var(--ios-secondary-bg) 92.5%, #ffffff);
+    box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.16);
+  }
+  #conversations-list .conv-card-wrapper.is-side-question:not(.is-branch-embedded) .conv-card.is-returned:not(:active) {
+    border-color: rgba(255, 255, 255, 0.16);
+    box-shadow: none;
+  }
+  #conversations-list .conv-card-wrapper.is-branch-embedded .conv-card.conv-branch-embedded-card.is-returned:not(:active) {
+    background: color-mix(in srgb, var(--ios-tertiary-bg) 91%, #ffffff);
+    border-color: rgba(255, 255, 255, 0.18);
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 899.98px) and (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) #conversations-list .conv-card.is-returned:not(:active) {
+    background-color: color-mix(in srgb, var(--ios-secondary-bg) 92%, #000000);
+    box-shadow: inset 0 0 0 0.75px rgba(0, 0, 0, 0.14);
+  }
+  :root:not([data-theme="dark"]) #conversations-list .conv-card-wrapper.is-side-question:not(.is-branch-embedded) .conv-card.is-returned:not(:active) {
+    border-color: rgba(0, 0, 0, 0.14);
+    box-shadow: none;
+  }
+  :root:not([data-theme="dark"]) #conversations-list .conv-card-wrapper.is-branch-embedded .conv-card.conv-branch-embedded-card.is-returned:not(:active) {
+    background: color-mix(in srgb, #ffffff 92%, #000000);
+    border-color: rgba(0, 0, 0, 0.14);
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 899.98px) {
+  :root[data-theme="light"] #conversations-list .conv-card.is-returned:not(:active) {
+    background-color: color-mix(in srgb, var(--ios-secondary-bg) 92%, #000000);
+    box-shadow: inset 0 0 0 0.75px rgba(0, 0, 0, 0.14);
+  }
+  :root[data-theme="light"] #conversations-list .conv-card-wrapper.is-side-question:not(.is-branch-embedded) .conv-card.is-returned:not(:active) {
+    border-color: rgba(0, 0, 0, 0.14);
+    box-shadow: none;
+  }
+  :root[data-theme="light"] #conversations-list .conv-card-wrapper.is-branch-embedded .conv-card.conv-branch-embedded-card.is-returned:not(:active) {
+    background: color-mix(in srgb, #ffffff 92%, #000000);
+    border-color: rgba(0, 0, 0, 0.14);
+    box-shadow: none;
+  }
+}
+
+
