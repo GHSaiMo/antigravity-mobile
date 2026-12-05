@@ -1766,6 +1766,7 @@ public struct ConversationListView: View {
             conversation: item,
             isNewConversation: item.isDraft || item.stepCount == 0,
             sessionStore: chatSessionStore,
+            linkMonitor: viewModel.linkMonitor,
             initialLaunchAction: pendingChatLaunchActions[item.id],
             onConsumeLaunchAction: {
                 pendingChatLaunchActions.removeValue(forKey: item.id)

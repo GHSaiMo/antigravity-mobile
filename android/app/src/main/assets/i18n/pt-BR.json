@@ -2885,5 +2885,6 @@
   "在首页顶部显示全部、运行中、待处理、异常与已完成 5 标签筛选胶囊": "Exibe 5 pílulas de filtro no topo da tela inicial: Tudo, Executando, Pendente, Erro e Concluído.",
   "底部悬浮输入框": "Barra de entrada flutuante",
   "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "Cartão de entrada flutuante arredondado de 24pt com ação rápida Ignorar para pendências e erros.",
-  "视频加载失败": "Falha ao carregar o vídeo"
+  "视频加载失败": "Falha ao carregar o vídeo",
+  "在设置页可设置常用模型": "Defina modelos favoritos em Ajustes"
 }

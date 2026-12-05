@@ -238,6 +238,7 @@ fun ChatScreen(
     onCreateAutomationWithPrompt: () -> Unit = {},
     onOpenAccountQuota: (Int) -> Unit = {},
     onSwitchDraftWorkspace: () -> Unit = {},
+    onOpenSettings: (() -> Unit)? = null,
     onPrefetchTokenHistory: () -> Unit = {},
     dismissModalsTrigger: Int = 0
 ) {
@@ -3994,6 +3995,24 @@ fun ChatScreen(
                                 !isInputExpanded,
                             onLongPressTipShown = {
                                 shownModelTipThisVisit = true
+                            },
+                            allowFavoriteModelsTip = uiState.parentConversationId.isNullOrBlank() &&
+                                !voicePrefs.isDemoMode &&
+                                uiState.pendingInteraction == null &&
+                                !showAttachmentSheet &&
+                                !isOverviewHubExpanded &&
+                                !showPermissionMenu &&
+                                !showMcpSkillsSheet &&
+                                !isInputExpanded,
+                            shownModelTipThisVisit = shownModelTipThisVisit,
+                            onFavoriteModelsTipShown = {
+                                shownModelTipThisVisit = true
+                            },
+                            onOpenFavoriteModelSettings = onOpenSettings?.let { open ->
+                                {
+                                    dismissKeyboard()
+                                    open()
+                                }
                             },
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 val pos = coords.positionInRoot()

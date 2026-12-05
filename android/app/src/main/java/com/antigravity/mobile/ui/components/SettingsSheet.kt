@@ -2996,6 +2996,7 @@ private fun SettingsMenuPickerRow(
     selectedId: String,
     options: List<PickerMenuOption>,
     onSelect: (String) -> Unit,
+    onMenuOpened: (() -> Unit)? = null,
     subtitle: String? = null,
     selectedColor: Color? = null,
     enabled: Boolean = options.isNotEmpty()
@@ -3010,6 +3011,7 @@ private fun SettingsMenuPickerRow(
                 .fillMaxWidth()
                 .clickable(enabled = enabled) {
                     haptic.light()
+                    onMenuOpened?.invoke()
                     expanded = true
                 }
                 .padding(horizontal = 16.dp, vertical = if (subtitle != null) 12.dp else 14.dp),
@@ -3111,6 +3113,7 @@ private fun DefaultModelSection(
     onSaveFavoriteModels: ((String, String) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
+    val context = LocalContext.current
     val catalog by prefs.modelCatalogFlow.collectAsState()
     val favorite1 by prefs.favoriteModel1Flow.collectAsState()
     val favorite2 by prefs.favoriteModel2Flow.collectAsState()
@@ -3147,7 +3150,11 @@ private fun DefaultModelSection(
                 label = "首选模型".loc,
                 selectedId = favorite1,
                 options = allOptions,
+                onMenuOpened = {
+                    com.antigravity.mobile.data.service.DiscoveryTooltipManager.markFavoriteModelsTipSeen(context)
+                },
                 onSelect = { selected ->
+                    com.antigravity.mobile.data.service.DiscoveryTooltipManager.markFavoriteModelsTipSeen(context)
                     if (onSaveFavoriteModels != null) {
                         onSaveFavoriteModels(selected, favorite2)
                     } else {
@@ -3160,7 +3167,11 @@ private fun DefaultModelSection(
                 label = "次选模型".loc,
                 selectedId = favorite2,
                 options = allOptions,
+                onMenuOpened = {
+                    com.antigravity.mobile.data.service.DiscoveryTooltipManager.markFavoriteModelsTipSeen(context)
+                },
                 onSelect = { selected ->
+                    com.antigravity.mobile.data.service.DiscoveryTooltipManager.markFavoriteModelsTipSeen(context)
                     if (onSaveFavoriteModels != null) {
                         onSaveFavoriteModels(favorite1, selected)
                     } else {
@@ -3178,6 +3189,7 @@ private fun FavoriteModelPickerRow(
     subtitle: String? = null,
     selectedId: String,
     options: List<ModelOption>,
+    onMenuOpened: (() -> Unit)? = null,
     onSelect: (String) -> Unit
 ) {
     val colors = AntigravityTheme.colors
@@ -3217,6 +3229,7 @@ private fun FavoriteModelPickerRow(
         selectedId = selectedId,
         selectedColor = selectedColor,
         options = menuOptions,
+        onMenuOpened = onMenuOpened,
         onSelect = onSelect
     )
 }

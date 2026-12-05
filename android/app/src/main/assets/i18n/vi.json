@@ -2885,5 +2885,6 @@
   "在首页顶部显示全部、运行中、待处理、异常与已完成 5 标签筛选胶囊": "Hiển thị 5 thẻ lọc trạng thái ở đầu trang chủ: Tất cả, Đang chạy, Chờ xử lý, Lỗi và Hoàn tất.",
   "底部悬浮输入框": "Khung nhập nổi phía dưới",
   "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "Thẻ nhập liệu nổi bo tròn 24pt kèm thao tác Bỏ qua nhanh cho thông báo chờ và lỗi.",
-  "视频加载失败": "Không thể tải video"
+  "视频加载失败": "Không thể tải video",
+  "在设置页可设置常用模型": "Chọn mô hình thường dùng trong Cài đặt"
 }

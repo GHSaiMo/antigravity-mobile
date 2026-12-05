@@ -3264,6 +3264,7 @@ function initApp() {
     let modelStartY = 0;
     modelSwitchBtn.addEventListener("pointerdown", (e) => {
       if (e.button === 2) return;
+      window.MgyDiscoveryTips?.dismiss?.();
       suppressNextClick = false;
       modelStartX = e.clientX;
       modelStartY = e.clientY;
@@ -3293,6 +3294,7 @@ function initApp() {
       if (typeof openWebModelPicker === "function") openWebModelPicker(modelSwitchBtn);
     });
     modelSwitchBtn.addEventListener("click", () => {
+      window.MgyDiscoveryTips?.dismiss?.();
       if (suppressNextClick) {
         suppressNextClick = false;
         return;

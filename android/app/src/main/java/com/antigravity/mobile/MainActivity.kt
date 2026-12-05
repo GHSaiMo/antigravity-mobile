@@ -15,12 +15,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -334,6 +336,14 @@ class MainActivity : ComponentActivity() {
                 val startDestination = if (prefs.isPaired()) "conversations" else "pair"
                 var chatQuotaSheetTab by remember { mutableStateOf<Int?>(null) }
                 var showChatWorkspaceSwitcher by remember { mutableStateOf(false) }
+                var showChatSettingsSheet by remember { mutableStateOf(false) }
+                LaunchedEffect(dismissModalsTrigger) {
+                    if (dismissModalsTrigger > 0) {
+                        chatQuotaSheetTab = null
+                        showChatWorkspaceSwitcher = false
+                        showChatSettingsSheet = false
+                    }
+                }
                 var suppressRootBackAfterChatPop by remember { mutableStateOf(false) }
                 LaunchedEffect(suppressRootBackAfterChatPop) {
                     if (suppressRootBackAfterChatPop) {
@@ -618,6 +628,9 @@ class MainActivity : ComponentActivity() {
                                 showChatWorkspaceSwitcher = true
                                 conversationListViewModel.loadProjects()
                             },
+                            onOpenSettings = {
+                                showChatSettingsSheet = true
+                            },
                             onPrefetchTokenHistory = {
                                 conversationListViewModel.loadTokenHistory(false)
                             },
@@ -669,6 +682,63 @@ class MainActivity : ComponentActivity() {
                         },
                         onDismiss = { showChatWorkspaceSwitcher = false }
                     )
+                }
+
+                if (showChatSettingsSheet) {
+                    val chatLinkSnapshot by conversationListViewModel.linkSnapshot.collectAsState()
+                    androidx.compose.foundation.layout.Box(
+                        modifier = androidx.compose.ui.Modifier
+                            .fillMaxSize()
+                            .zIndex(900f)
+                    ) {
+                        com.antigravity.mobile.ui.components.SettingsSheet(
+                            prefs = conversationListViewModel.prefs,
+                            connectionManager = conversationListViewModel.connectionManager,
+                            linkSnapshot = chatLinkSnapshot,
+                            onReconnectEvents = { conversationListViewModel.reconnectEvents() },
+                            onRunLinkProbe = { conversationListViewModel.runLinkProbe() },
+                            onThemeModeChange = { prefs.themeMode = it },
+                            onCreateAutomationWithPrompt = {
+                                showChatSettingsSheet = false
+                                val automationCmd = com.antigravity.mobile.data.model.SlashCommandOption(
+                                    name = "automation",
+                                    title = "automation",
+                                    description = "交互式创建定时自动化任务".loc,
+                                    icon = "schedule",
+                                    kind = "skill"
+                                )
+                                val draft = conversationListViewModel.createLocalDraftSession(
+                                    project = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
+                                    draftText = "引导我创建一个定时自动化任务".loc,
+                                    draftSlashCommands = listOf(automationCmd)
+                                )
+                                val draftTitle = "新对话".loc
+                                chatViewModel.prepareSession(
+                                    cascadeId = draft.id,
+                                    initialTitle = draftTitle,
+                                    isNewConversation = true,
+                                    workspaceName = "Chat",
+                                    isUnread = false,
+                                    conversationStatus = ConversationStatus.IDLE,
+                                    draftProject = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
+                                    lastModifiedTime = null
+                                )
+                                val encodedDraftTitle = URLEncoder.encode(draftTitle, "UTF-8")
+                                navController.navigate("chat/${draft.id}/$encodedDraftTitle?isNew=true&isUnread=false&status=IDLE") {
+                                    popUpTo("conversations")
+                                }
+                            },
+                            onUnpair = {
+                                showChatSettingsSheet = false
+                                navController.navigate("pair") {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            },
+                            onDismiss = { showChatSettingsSheet = false },
+                            onLoadModels = { conversationListViewModel.loadModelCatalog(force = true) },
+                            onSaveFavoriteModels = { f1, f2 -> conversationListViewModel.saveFavoriteModels(f1, f2) }
+                        )
+                    }
                 }
 
                 if (showAddGatewayManualSheet) {

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -121,6 +122,10 @@ fun QuickActionChips(
     onDismissProceed: (() -> Unit)? = null,
     allowModelLongPressTip: Boolean = true,
     onLongPressTipShown: () -> Unit = {},
+    allowFavoriteModelsTip: Boolean = false,
+    shownModelTipThisVisit: Boolean = false,
+    onFavoriteModelsTipShown: () -> Unit = {},
+    onOpenFavoriteModelSettings: (() -> Unit)? = null,
     showPermissionChip: Boolean = false,
     effectivePermissionMode: String = "strict",
     isPermissionOverridden: Boolean = false,
@@ -147,6 +152,8 @@ fun QuickActionChips(
     var rowViewportWidthDp by remember { mutableStateOf(0.dp) }
     val latestWorkflowTemplates by rememberUpdatedState(workflowTemplates)
     val latestOnLongPressTipShown by rememberUpdatedState(onLongPressTipShown)
+    val latestOnFavoriteModelsTipShown by rememberUpdatedState(onFavoriteModelsTipShown)
+    val latestOnOpenFavoriteModelSettings by rememberUpdatedState(onOpenFavoriteModelSettings)
     val latestEffectivePermissionMode by rememberUpdatedState(effectivePermissionMode)
     val latestIsPermissionOverridden by rememberUpdatedState(isPermissionOverridden)
     val latestGlobalPermissionMode by rememberUpdatedState(globalPermissionMode)
@@ -160,11 +167,18 @@ fun QuickActionChips(
 
     val context = androidx.compose.ui.platform.LocalContext.current
     var showLongPressTip by remember { mutableStateOf(false) }
+    var showFavoriteModelsTip by remember { mutableStateOf(false) }
     val canShowModelLongPressTip = allowModelLongPressTip && suggestedResponses.isEmpty()
+    val canShowFavoriteModelsTip = allowFavoriteModelsTip &&
+        suggestedResponses.isEmpty() &&
+        onOpenFavoriteModelSettings != null
 
     val dismissTip: () -> Unit = {
         if (showLongPressTip) {
             showLongPressTip = false
+        }
+        if (showFavoriteModelsTip) {
+            showFavoriteModelsTip = false
         }
     }
 
@@ -185,6 +199,55 @@ fun QuickActionChips(
                 kotlinx.coroutines.delay(5000)
                 showLongPressTip = false
             }
+        }
+    }
+
+    LaunchedEffect(
+        canShowFavoriteModelsTip,
+        modelCatalog?.live,
+        modelCatalog?.modelPreferences?.customized,
+        shownModelTipThisVisit,
+        chipBoundsInRoot.width > 0f
+    ) {
+        val isCustomized = modelCatalog?.modelPreferences?.customized == true
+        if (isCustomized) {
+            com.antigravity.mobile.data.service.DiscoveryTooltipManager.markFavoriteModelsTipSeen(context)
+            showFavoriteModelsTip = false
+            return@LaunchedEffect
+        }
+        if (!canShowFavoriteModelsTip || chipBoundsInRoot.width <= 0f) {
+            showFavoriteModelsTip = false
+            return@LaunchedEffect
+        }
+        val hasLiveCatalog = modelCatalog?.live == true
+        if (!com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowFavoriteModelsTip(
+                context = context,
+                hasLiveCatalog = hasLiveCatalog,
+                isCustomized = false,
+                shownModelTipThisVisit = shownModelTipThisVisit
+            )
+        ) {
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(750)
+        if (!showLongPressTip &&
+            modelSlidePickerState?.isPresented != true &&
+            chipBoundsInRoot.width > 0f &&
+            com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowFavoriteModelsTip(
+                context = context,
+                hasLiveCatalog = modelCatalog?.live == true,
+                isCustomized = modelCatalog?.modelPreferences?.customized == true,
+                shownModelTipThisVisit = shownModelTipThisVisit
+            )
+        ) {
+            com.antigravity.mobile.data.service.DiscoveryTooltipManager.markFavoriteModelsTipSeen(
+                context = context,
+                markSessionShown = true
+            )
+            showFavoriteModelsTip = true
+            latestOnFavoriteModelsTipShown()
+            kotlinx.coroutines.delay(5500)
+            showFavoriteModelsTip = false
         }
     }
 
@@ -596,6 +659,24 @@ fun QuickActionChips(
                         }
                     }
                 }
+            } else if (showFavoriteModelsTip &&
+                canShowFavoriteModelsTip &&
+                modelSlidePickerState?.isPresented != true &&
+                chipBoundsInRoot.width > 0f
+            ) {
+                DiscoveryTooltipBubble(
+                    anchorBoundsInRoot = chipBoundsInRoot,
+                    icon = Icons.Default.Tune,
+                    text = "在设置页可设置常用模型".loc,
+                    arrowEdge = TooltipArrowEdge.BOTTOM,
+                    showTrailingChevron = true,
+                    onDismiss = {
+                        haptic.light()
+                        dismissTip()
+                        com.antigravity.mobile.data.service.DiscoveryTooltipManager.markFavoriteModelsTipSeen(context)
+                        latestOnOpenFavoriteModelSettings?.invoke()
+                    }
+                )
             }
         }
 

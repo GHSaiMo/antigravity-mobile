@@ -16,36 +16,44 @@ object DiscoveryTooltipManager {
     private const val PREFS_NAME = "antigravity_tips"
     private const val KEY_APP_FIRST_LAUNCH_AT_MS = "app_first_launch_at_ms"
     private const val KEY_MODEL_LONG_PRESS_TIP = "has_seen_model_long_press_tooltip"
+    private const val KEY_FAVORITE_MODELS_TIP = "has_seen_favorite_models_tooltip"
     private const val KEY_WORKSPACE_FILTER_TIP = "has_seen_workspace_filter_tooltip"
     private const val KEY_CHAT_TOOLS_PERMISSION_TIP = "has_seen_chat_tools_permission_tooltip"
 
-    private const val MATURITY_INTERVAL_MS = 24L * 60L * 60L * 1000L
+    internal const val MATURITY_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
     @Volatile
     private var hasShownHomeTipThisSession: Boolean = false
 
     @Volatile
-    private var hasShownChatToolsTipThisSession: Boolean = false
+    private var hasShownChatDiscoveryTipThisSession: Boolean = false
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun ensureFirstLaunchRecorded(context: Context): Long {
+    internal fun resetSessionStateForTest() {
+        hasShownHomeTipThisSession = false
+        hasShownChatDiscoveryTipThisSession = false
+    }
+
+    fun ensureFirstLaunchRecorded(context: Context, nowMs: Long = System.currentTimeMillis()): Long {
         val sp = prefs(context)
         val existing = sp.getLong(KEY_APP_FIRST_LAUNCH_AT_MS, 0L)
         if (existing > 0L) return existing
-        val now = System.currentTimeMillis()
-        sp.edit().putLong(KEY_APP_FIRST_LAUNCH_AT_MS, now).apply()
-        return now
+        sp.edit().putLong(KEY_APP_FIRST_LAUNCH_AT_MS, nowMs).apply()
+        return nowMs
     }
 
-    fun isMatureForDiscovery(context: Context): Boolean {
-        val first = ensureFirstLaunchRecorded(context)
-        return (System.currentTimeMillis() - first) >= MATURITY_INTERVAL_MS
+    fun isMatureForDiscovery(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val first = ensureFirstLaunchRecorded(context, nowMs)
+        return (nowMs - first) >= MATURITY_INTERVAL_MS
     }
 
     fun hasSeenModelLongPressTip(context: Context): Boolean =
         prefs(context).getBoolean(KEY_MODEL_LONG_PRESS_TIP, false)
+
+    fun hasSeenFavoriteModelsTip(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FAVORITE_MODELS_TIP, false)
 
     fun hasSeenWorkspaceFilterTip(context: Context): Boolean =
         prefs(context).getBoolean(KEY_WORKSPACE_FILTER_TIP, false)
@@ -58,18 +66,37 @@ object DiscoveryTooltipManager {
         hasShownHomeTipThisSession = true
     }
 
-    fun canShowWorkspaceFilterTip(context: Context): Boolean {
+    fun canShowWorkspaceFilterTip(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (hasShownHomeTipThisSession) return false
         if (hasSeenWorkspaceFilterTip(context)) return false
-        return isMatureForDiscovery(context)
+        return isMatureForDiscovery(context, nowMs)
     }
 
-    fun canShowChatToolsPermissionTip(context: Context, shownModelTipThisVisit: Boolean): Boolean {
+    fun canShowFavoriteModelsTip(
+        context: Context,
+        hasLiveCatalog: Boolean,
+        isCustomized: Boolean,
+        shownModelTipThisVisit: Boolean,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
         if (shownModelTipThisVisit) return false
-        if (hasShownChatToolsTipThisSession) return false
+        if (hasShownChatDiscoveryTipThisSession) return false
+        if (hasSeenFavoriteModelsTip(context)) return false
+        if (!hasSeenModelLongPressTip(context)) return false
+        if (!hasLiveCatalog || isCustomized) return false
+        return isMatureForDiscovery(context, nowMs)
+    }
+
+    fun canShowChatToolsPermissionTip(
+        context: Context,
+        shownModelTipThisVisit: Boolean,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (shownModelTipThisVisit) return false
+        if (hasShownChatDiscoveryTipThisSession) return false
         if (hasSeenChatToolsPermissionTip(context)) return false
         if (!hasSeenModelLongPressTip(context)) return false
-        return isMatureForDiscovery(context)
+        return isMatureForDiscovery(context, nowMs)
     }
 
     fun markWorkspaceFilterTipSeen(context: Context, markSessionShown: Boolean = false) {
@@ -79,10 +106,17 @@ object DiscoveryTooltipManager {
         }
     }
 
+    fun markFavoriteModelsTipSeen(context: Context, markSessionShown: Boolean = false) {
+        prefs(context).edit().putBoolean(KEY_FAVORITE_MODELS_TIP, true).apply()
+        if (markSessionShown) {
+            hasShownChatDiscoveryTipThisSession = true
+        }
+    }
+
     fun markChatToolsPermissionTipSeen(context: Context, markSessionShown: Boolean = false) {
         prefs(context).edit().putBoolean(KEY_CHAT_TOOLS_PERMISSION_TIP, true).apply()
         if (markSessionShown) {
-            hasShownChatToolsTipThisSession = true
+            hasShownChatDiscoveryTipThisSession = true
         }
     }
 

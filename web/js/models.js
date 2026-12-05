@@ -578,8 +578,15 @@ function applyModelCatalog(data, opts = {}) {
     if (typeof activeModel !== "undefined" && (!activeModel || activeModel === oldFav1)) {
       activeModel = f1;
     }
+    if (!fromCache && remote && remote.customized) {
+      window.MgyDiscoveryTips?.markFavoriteModelsSeen?.();
+    }
     if (!fromCache && shouldSeedWebModelPreferences(f1, f2, data)) {
+      window.MgyDiscoveryTips?.markFavoriteModelsSeen?.();
       saveFavoriteModelsToGateway(f1, f2, true);
+    }
+    if (!fromCache) {
+      window.MgyDiscoveryTips?.onModelCatalogUpdated?.(data);
     }
   }
   if (typeof updateModelSwitchUI === "function") updateModelSwitchUI();
@@ -649,7 +656,13 @@ function renderFavoriteModelSettings() {
 
 function initModelSettings() {
   for (const slot of [1, 2]) {
-    document.getElementById(`settings-favorite-${slot}`)?.addEventListener("change", (e) => {
+    const selEl = document.getElementById(`settings-favorite-${slot}`);
+    if (!selEl) continue;
+    const markTouched = () => window.MgyDiscoveryTips?.markFavoriteModelsSeen?.();
+    selEl.addEventListener("pointerdown", markTouched);
+    selEl.addEventListener("focus", markTouched);
+    selEl.addEventListener("change", (e) => {
+      markTouched();
       const prevFav1 = getFavoriteModel(1);
       modelPrefsMutationGen += 1;
       setFavoriteModel(slot, e.target.value);
@@ -778,6 +791,7 @@ function modelPickerQuotaPillHtml(row) {
 }
 
 function openWebModelPicker(anchorEl) {
+  window.MgyDiscoveryTips?.dismiss?.();
   if (typeof dismissWebWorkflowPicker === "function") dismissWebWorkflowPicker();
   const overlay = document.getElementById("model-picker-overlay");
   if (!overlay || !anchorEl) return;

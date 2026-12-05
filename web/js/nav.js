@@ -1433,8 +1433,11 @@ function getConversationCreatedMs(item) {
 window.MgyDiscoveryTips = (function () {
   const FIRST_LAUNCH_KEY = "mgy_app_first_launch_at";
   const CHAT_TOOLS_SEEN_KEY = "mgy_tip_chat_tools_perm_seen";
+  const FAVORITE_MODELS_SEEN_KEY = "mgy_tip_favorite_models_seen";
   const MATURITY_MS = 24 * 60 * 60 * 1000;
   let shownChatThisSession = false;
+  let activeIsChat = false;
+  let activeTipKind = null;
   let scheduleTimer = null;
   let autoHideTimer = null;
   let activeTipEl = null;
@@ -1482,32 +1485,108 @@ window.MgyDiscoveryTips = (function () {
       activeTipEl.remove();
       activeTipEl = null;
     }
+    activeTipKind = null;
   }
 
-  function showAnchored(anchorEl, text, iconSvg) {
+  function showAnchored(anchorEl, text, iconSvg, opts = {}) {
     dismiss();
     if (!anchorEl || anchorEl.classList.contains("hidden")) return false;
     const rect = anchorEl.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+    const placement = opts.placement === "above" ? "above" : "below";
     const tip = document.createElement("div");
-    tip.className = "mgy-discovery-tip";
+    tip.className = placement === "above" ? "mgy-discovery-tip tip-above" : "mgy-discovery-tip";
     const localized = typeof t === "function" ? t(text) : text;
-    tip.innerHTML = `${iconSvg}<span>${escapeHtml(localized)}</span>`;
-    tip.addEventListener("click", dismiss);
+    const chevronSvg = opts.showChevron
+      ? `<svg class="tip-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`
+      : "";
+    tip.innerHTML = `${iconSvg}<span>${escapeHtml(localized)}</span>${chevronSvg}`;
+    tip.addEventListener("click", (e) => {
+      e.stopPropagation();
+      dismiss();
+      if (typeof opts.onTap === "function") {
+        opts.onTap();
+      }
+    });
     document.body.appendChild(tip);
     const tipRect = tip.getBoundingClientRect();
     const edgePad = 12;
     const centerX = rect.left + rect.width / 2;
     const left = Math.max(edgePad, Math.min(centerX - tipRect.width / 2, window.innerWidth - tipRect.width - edgePad));
-    const top = Math.min(rect.bottom + 8, window.innerHeight - tipRect.height - edgePad);
+    const top = placement === "above"
+      ? Math.max(edgePad, rect.top - tipRect.height - 8)
+      : Math.min(rect.bottom + 8, window.innerHeight - tipRect.height - edgePad);
     const arrowLeft = Math.max(10, Math.min(centerX - left - 5, tipRect.width - 20));
     tip.style.left = `${left}px`;
     tip.style.top = `${top}px`;
     tip.style.setProperty("--tip-arrow-left", `${arrowLeft}px`);
     activeTipEl = tip;
+    activeTipKind = opts.kind || null;
     requestAnimationFrame(() => tip.classList.add("visible"));
     autoHideTimer = setTimeout(dismiss, 5500);
     return true;
+  }
+
+  function isFavoriteModelsBlockedByUI() {
+    if (typeof currentPendingInteraction !== "undefined" && currentPendingInteraction) return true;
+    const picker = document.getElementById("model-picker-overlay");
+    if (picker && !picker.classList.contains("hidden")) return true;
+    const settings = document.getElementById("sheet-settings");
+    if (settings && !settings.classList.contains("hidden")) return true;
+    const suggestBar = document.getElementById("suggested-responses-bar");
+    if (suggestBar && !suggestBar.classList.contains("hidden") && suggestBar.children.length > 0) return true;
+    return false;
+  }
+
+  function canShowFavoriteModelsTip() {
+    if (!isMature() || shownChatThisSession || isSeen(FAVORITE_MODELS_SEEN_KEY)) return false;
+    if (typeof modelCatalog === "undefined" || !modelCatalog || modelCatalog.live !== true) return false;
+    if (modelCatalog.modelPreferences?.customized) {
+      markSeen(FAVORITE_MODELS_SEEN_KEY);
+      return false;
+    }
+    return true;
+  }
+
+  function scheduleChatTip() {
+    if (!activeIsChat || !isMature() || shownChatThisSession) return;
+    if (canShowFavoriteModelsTip()) {
+      scheduleTimer = setTimeout(() => {
+        scheduleTimer = null;
+        if (!activeIsChat || !canShowFavoriteModelsTip() || isFavoriteModelsBlockedByUI()) return;
+        const btn = document.getElementById("btn-model-switch");
+        if (!btn || btn.classList.contains("hidden")) return;
+        const rect = btn.getBoundingClientRect();
+        if (!rect || rect.width <= 0 || rect.left < -4 || rect.right > window.innerWidth + 4) return;
+        const slidersSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>`;
+        if (showAnchored(btn, "在设置页可设置常用模型", slidersSvg, {
+          placement: "above",
+          showChevron: true,
+          kind: "favorite_models",
+          onTap: () => {
+            markSeen(FAVORITE_MODELS_SEEN_KEY);
+            if (typeof openSettingsSheet === "function") openSettingsSheet();
+          },
+        })) {
+          shownChatThisSession = true;
+          markSeen(FAVORITE_MODELS_SEEN_KEY);
+        }
+      }, 750);
+      return;
+    }
+
+    if (isSeen(CHAT_TOOLS_SEEN_KEY)) return;
+    scheduleTimer = setTimeout(() => {
+      scheduleTimer = null;
+      if (!activeIsChat || shownChatThisSession || isSeen(CHAT_TOOLS_SEEN_KEY)) return;
+      const btn = document.getElementById("btn-chat-tools");
+      if (!btn || btn.classList.contains("hidden")) return;
+      const shieldSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`;
+      if (showAnchored(btn, "长按可快切 Agent 权限", shieldSvg, { kind: "chat_tools_perm" })) {
+        shownChatThisSession = true;
+        markSeen(CHAT_TOOLS_SEEN_KEY);
+      }
+    }, 1100);
   }
 
   ensureFirstLaunch();
@@ -1518,20 +1597,28 @@ window.MgyDiscoveryTips = (function () {
       markSeen(CHAT_TOOLS_SEEN_KEY);
       dismiss();
     },
+    markFavoriteModelsSeen() {
+      markSeen(FAVORITE_MODELS_SEEN_KEY);
+      if (activeTipKind === "favorite_models") {
+        dismiss();
+      }
+    },
+    onModelCatalogUpdated(data) {
+      if (data?.modelPreferences?.customized) {
+        markSeen(FAVORITE_MODELS_SEEN_KEY);
+        if (activeTipKind === "favorite_models") dismiss();
+        return;
+      }
+      if (activeIsChat && !shownChatThisSession && !activeTipEl && !scheduleTimer && canShowFavoriteModelsTip()) {
+        scheduleChatTip();
+      }
+    },
     onRouteChanged(isChat) {
+      activeIsChat = Boolean(isChat);
       dismiss();
       if (!isMature()) return;
-      if (isChat) {
-        if (shownChatThisSession || isSeen(CHAT_TOOLS_SEEN_KEY)) return;
-        scheduleTimer = setTimeout(() => {
-          const btn = document.getElementById("btn-chat-tools");
-          if (!btn || btn.classList.contains("hidden")) return;
-          const shieldSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`;
-          if (showAnchored(btn, "长按可快切 Agent 权限", shieldSvg)) {
-            shownChatThisSession = true;
-            markSeen(CHAT_TOOLS_SEEN_KEY);
-          }
-        }, 1100);
+      if (activeIsChat) {
+        scheduleChatTip();
       }
     },
   };

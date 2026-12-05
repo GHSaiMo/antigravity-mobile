@@ -200,6 +200,7 @@ extension ChatView {
                         },
                         onChipInteracted: {
                             dismissModelLongPressTip()
+                            dismissFavoriteModelsTip()
                         },
                         onLongPressUsed: {
                             markModelLongPressTipSeen()
@@ -678,6 +679,7 @@ extension ChatView {
                                 },
                                 onChipInteracted: {
                                     dismissModelLongPressTip()
+                                    dismissFavoriteModelsTip()
                                 },
                                 onLongPressUsed: {
                                     markModelLongPressTipSeen()

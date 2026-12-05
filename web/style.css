@@ -15065,6 +15065,13 @@ dialog::backdrop {
   opacity: 1;
   transform: translateY(0) scale(1);
 }
+.mgy-discovery-tip.tip-above {
+  transform: translateY(3px) scale(0.96);
+}
+.mgy-discovery-tip.tip-above.visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
 .mgy-discovery-tip::before {
   content: "";
   position: absolute;
@@ -15076,8 +15083,18 @@ dialog::backdrop {
   border-right: 5px solid transparent;
   border-bottom: 5px solid rgba(34, 34, 34, 0.92);
 }
+.mgy-discovery-tip.tip-above::before {
+  top: auto;
+  bottom: -5px;
+  border-bottom: none;
+  border-top: 5px solid rgba(34, 34, 34, 0.92);
+}
 .mgy-discovery-tip svg {
   flex-shrink: 0;
+}
+.mgy-discovery-tip .tip-chevron {
+  opacity: 0.72;
+  margin-left: 1px;
 }
 
 /* Non-destructive Fullscreen Long-Text Composer Overlay */

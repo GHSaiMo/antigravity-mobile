@@ -1023,6 +1023,9 @@ class PreferencesManager(context: Context) {
         }
         if (!allowAdoptRemote) return
         val remote = catalog.modelPreferences
+        if (remote?.customized == true) {
+            DiscoveryTooltipManager.markFavoriteModelsTipSeen(appContext)
+        }
         val candidate1 = if (remote?.customized == true && remote.favoriteModel1.isNotBlank()) {
             remote.favoriteModel1.trim()
         } else {
@@ -1061,6 +1064,9 @@ class PreferencesManager(context: Context) {
             !cur1.equals(default1, ignoreCase = true)
         val isCustom2 = !cur2.equals(ModelDefaults.FALLBACK_CLAUDE, ignoreCase = true) &&
             !cur2.equals(default2, ignoreCase = true)
+        if (isCustom1 || isCustom2) {
+            DiscoveryTooltipManager.markFavoriteModelsTipSeen(appContext)
+        }
         return isCustom1 || isCustom2
     }
 

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +61,7 @@ fun DiscoveryTooltipBubble(
     icon: ImageVector,
     text: String,
     arrowEdge: TooltipArrowEdge,
+    showTrailingChevron: Boolean = false,
     onDismiss: () -> Unit
 ) {
     if (anchorBoundsInRoot.width <= 0f || anchorBoundsInRoot.height <= 0f) return
@@ -155,6 +158,14 @@ fun DiscoveryTooltipBubble(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (showTrailingChevron) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
             }
 

@@ -13,11 +13,13 @@ public final class DiscoveryTooltipStore {
     private static let workspaceFilterSeenKey = "has_seen_workspace_filter_tooltip"
     private static let chatToolsPermissionSeenKey = "has_seen_chat_tools_permission_tooltip"
     private static let modelLongPressSeenKey = "has_seen_model_long_press_tooltip"
+    private static let favoriteModelsSeenKey = "has_seen_favorite_models_tooltip"
 
     /// Wait 24 hours after first launch before surfacing hidden-gesture discovery tooltips.
     public static let maturityInterval: TimeInterval = 24 * 60 * 60
 
     public private(set) var hasShownHomeTipThisSession: Bool = false
+    public private(set) var hasShownChatTipThisSession: Bool = false
 
     private let defaults: UserDefaults
 
@@ -54,8 +56,16 @@ public final class DiscoveryTooltipStore {
         defaults.bool(forKey: Self.modelLongPressSeenKey)
     }
 
+    public var hasSeenFavoriteModelsTooltip: Bool {
+        defaults.bool(forKey: Self.favoriteModelsSeenKey)
+    }
+
     public func markHomeTipShownThisSession() {
         hasShownHomeTipThisSession = true
+    }
+
+    public func markChatTipShownThisSession() {
+        hasShownChatTipThisSession = true
     }
 
     public func markWorkspaceFilterUsed() {
@@ -68,6 +78,10 @@ public final class DiscoveryTooltipStore {
 
     public func markModelLongPressUsed() {
         defaults.set(true, forKey: Self.modelLongPressSeenKey)
+    }
+
+    public func markFavoriteModelsSettingUsed() {
+        defaults.set(true, forKey: Self.favoriteModelsSeenKey)
     }
 
     /// Eligible on Home after 24h when user has never clicked workspace filter and has multiple workspaces/sessions.
@@ -84,7 +98,27 @@ public final class DiscoveryTooltipStore {
         return distinctWorkspaceCount >= 2 || conversationCount >= 3
     }
 
-    /// Eligible in Chat after 24h, strictly staggered after the existing bottom model long-press tooltip.
+    /// Eligible in Chat after 24h when the user has never opened/customized favorite models in Settings.
+    /// Strictly staggered after the first-day model long-press tooltip and limited to one 24h chat tip per session.
+    public func canShowFavoriteModelsTip(
+        hasLiveCatalog: Bool,
+        isCustomized: Bool,
+        shownModelTipThisVisit: Bool,
+        now: Date = Date()
+    ) -> Bool {
+        guard isEligibleAfterOneDay(now: now),
+              hasSeenModelLongPressTooltip,
+              !shownModelTipThisVisit,
+              !hasShownChatTipThisSession,
+              !hasSeenFavoriteModelsTooltip,
+              hasLiveCatalog,
+              !isCustomized else {
+            return false
+        }
+        return true
+    }
+
+    /// Eligible in Chat after 24h, strictly staggered after the existing bottom model tooltips.
     public func canShowChatToolsPermissionTip(
         shownModelTipThisVisit: Bool,
         now: Date = Date()
@@ -92,6 +126,7 @@ public final class DiscoveryTooltipStore {
         guard isEligibleAfterOneDay(now: now),
               hasSeenModelLongPressTooltip,
               !shownModelTipThisVisit,
+              !hasShownChatTipThisSession,
               !hasSeenChatToolsPermissionTooltip else {
             return false
         }
@@ -112,6 +147,7 @@ public struct DiscoveryTooltipBubbleView: View {
     let arrowHorizontalAlignment: HorizontalAlignment
     let arrowHorizontalInset: CGFloat
     let maxWidth: CGFloat?
+    let showTrailingChevron: Bool
     let onDismiss: () -> Void
 
     public init(
@@ -121,6 +157,7 @@ public struct DiscoveryTooltipBubbleView: View {
         arrowHorizontalAlignment: HorizontalAlignment = .leading,
         arrowHorizontalInset: CGFloat = 14,
         maxWidth: CGFloat? = nil,
+        showTrailingChevron: Bool = false,
         onDismiss: @escaping () -> Void
     ) {
         self.icon = icon
@@ -129,6 +166,7 @@ public struct DiscoveryTooltipBubbleView: View {
         self.arrowHorizontalAlignment = arrowHorizontalAlignment
         self.arrowHorizontalInset = arrowHorizontalInset
         self.maxWidth = maxWidth
+        self.showTrailingChevron = showTrailingChevron
         self.onDismiss = onDismiss
     }
 
@@ -150,6 +188,11 @@ public struct DiscoveryTooltipBubbleView: View {
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.84)
+                if showTrailingChevron {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.72))
+                }
             }
             .foregroundColor(.white)
             .padding(.horizontal, 10)

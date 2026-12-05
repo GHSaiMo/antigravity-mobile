@@ -2231,6 +2231,7 @@ private struct FavoriteModelPickerRow: View, Equatable {
     let selectedDisplayLabel: String
     let snapshot: FavoriteModelMenuSnapshot
     let isDisabled: Bool
+    let onMenuWillDisplay: (() -> Void)?
     let onSelect: (String) -> Void
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -2262,6 +2263,7 @@ private struct FavoriteModelPickerRow: View, Equatable {
                 selectedDisplayLabel: selectedDisplayLabel,
                 snapshot: snapshot,
                 isDisabled: isDisabled,
+                onMenuWillDisplay: onMenuWillDisplay,
                 onSelect: onSelect
             )
         }
@@ -2274,6 +2276,7 @@ private final class StableMenuUIButton: UIButton {
     private var appliedTitle: String?
     private var appliedSnapshot: FavoriteModelMenuSnapshot?
     private var pendingSnapshot: FavoriteModelMenuSnapshot?
+    var onMenuWillDisplay: (() -> Void)?
     var onSelect: ((String) -> Void)?
 
     override init(frame: CGRect) {
@@ -2391,6 +2394,7 @@ private final class StableMenuUIButton: UIButton {
         super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
         presentationGeneration &+= 1
         isMenuPresented = true
+        onMenuWillDisplay?()
     }
 
     override func contextMenuInteraction(
@@ -2424,10 +2428,12 @@ private struct StableModelMenuButton: UIViewRepresentable {
     let selectedDisplayLabel: String
     let snapshot: FavoriteModelMenuSnapshot
     let isDisabled: Bool
+    let onMenuWillDisplay: (() -> Void)?
     let onSelect: (String) -> Void
 
     func makeUIView(context: Context) -> StableMenuUIButton {
         let button = StableMenuUIButton(frame: .zero)
+        button.onMenuWillDisplay = onMenuWillDisplay
         button.onSelect = onSelect
         button.applyTitle(selectedDisplayLabel, accessibilityRowTitle: accessibilityRowTitle, isDisabled: isDisabled)
         button.applyMenuSnapshot(snapshot)
@@ -2435,6 +2441,7 @@ private struct StableModelMenuButton: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: StableMenuUIButton, context: Context) {
+        uiView.onMenuWillDisplay = onMenuWillDisplay
         uiView.onSelect = onSelect
         uiView.applyTitle(selectedDisplayLabel, accessibilityRowTitle: accessibilityRowTitle, isDisabled: isDisabled)
         uiView.applyMenuSnapshot(snapshot)
@@ -2515,7 +2522,11 @@ extension SettingsSheet {
             selectedDisplayLabel: selectedDisplayLabel,
             snapshot: snapshot,
             isDisabled: all.isEmpty,
+            onMenuWillDisplay: {
+                DiscoveryTooltipStore.shared.markFavoriteModelsSettingUsed()
+            },
             onSelect: { chosenID in
+                DiscoveryTooltipStore.shared.markFavoriteModelsSettingUsed()
                 if let onSelect {
                     onSelect(chosenID)
                 } else {
