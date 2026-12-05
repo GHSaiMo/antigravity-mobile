@@ -118,7 +118,9 @@ public struct ConversationNavigatorSheet: View {
                         }
                     }
                 }
-                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.top, for: .alignment)
+                .defaultScrollAnchor(.top, for: .sizeChanges)
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("对话大纲与步骤导轨")
