@@ -20,7 +20,7 @@ function stripGatewayHexPrefix(fileName) {
   return fileName;
 }
 
-const WECHAT_DISPLAY_PREFIX_RE = /(?<![0-9a-fA-F])[0-9a-f]{16}-(聊天记录[^\s/`'"<>()\[\]，。；：、！？]*?\.zip)/gi;
+const WECHAT_DISPLAY_PREFIX_RE = /[0-9a-f]{17,}|[0-9a-f]{16}-(聊天记录[^\s/`'"<>()\[\]，。；：、！？]*?\.zip)/gi;
 
 function stripWeChatDisplayPrefix(text) {
   if (!text) return "";
@@ -38,7 +38,7 @@ function stripWeChatDisplayPrefix(text) {
       if (stripped !== s) return stripped;
     }
   }
-  return s.replace(WECHAT_DISPLAY_PREFIX_RE, "$1");
+  return s.replace(WECHAT_DISPLAY_PREFIX_RE, (m, name) => (name !== undefined ? name : m));
 }
 
 function isWeChatChatArchiveName(pathOrName) {

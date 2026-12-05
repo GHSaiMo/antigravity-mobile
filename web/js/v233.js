@@ -1104,7 +1104,8 @@
     });
 
     const linkSpans = [];
-    text = text.replace(/(?<!\!)\[([^\]]+)\]\(([^)]+)\)/g, (_, label) => {
+    text = text.replace(/!\[|\[([^\]]+)\]\(([^)]+)\)/g, (match, label) => {
+      if (label === undefined) return match;
       const idx = linkSpans.length;
       const stripped = String(label || "").replace(/^[`*_'"]+|[`*_'"]+$/g, "").trim() || label;
       const cleanLabel = typeof stripWeChatDisplayPrefix === "function" ? stripWeChatDisplayPrefix(stripped) : stripped;
@@ -1114,11 +1115,11 @@
 
     let html = escapeHtmlLocal(text);
     html = html.replace(/\*\*\*((?:[^*]|\*(?!\*\*))+?)\*\*\*/g, "<strong><em>$1</em></strong>");
-    html = html.replace(/(?<![A-Za-z0-9_{}])___((?:[^_]|_(?!__))+?)___(?![A-Za-z0-9_{}])/g, "<strong><em>$1</em></strong>");
+    html = html.replace(/(^|[^A-Za-z0-9_{}])___((?:[^_]|_(?!__))+?)___(?![A-Za-z0-9_{}])/g, "$1<strong><em>$2</em></strong>");
     html = html.replace(/\*\*((?:[^*]|\*(?!\*))+?)\*\*/g, "<strong>$1</strong>");
-    html = html.replace(/(?<![A-Za-z0-9_{}])__((?:[^_]|_(?!_))+?)__(?![A-Za-z0-9_{}])/g, "<strong>$1</strong>");
-    html = html.replace(/(?<!\*)\*([^*\n]+?)\*(?!\*)/g, "<em>$1</em>");
-    html = html.replace(/(?<![A-Za-z0-9_{}])_([^_\n]+?)_(?![A-Za-z0-9_{}])/g, "<em>$1</em>");
+    html = html.replace(/(^|[^A-Za-z0-9_{}])__((?:[^_]|_(?!_))+?)__(?![A-Za-z0-9_{}])/g, "$1<strong>$2</strong>");
+    html = html.replace(/\*{2,}|\*([^*\n]+?)\*(?!\*)/g, (m, inner) => (inner !== undefined ? `<em>${inner}</em>` : m));
+    html = html.replace(/(^|[^A-Za-z0-9_{}])_([^_\n]+?)_(?![A-Za-z0-9_{}])/g, "$1<em>$2</em>");
     html = html.replace(/~~((?:[^~]|~(?!~))+?)~~/g, "<del>$1</del>");
 
     html = html.replace(/\uE020LINK(\d+)\uE021/g, (_, idx) => linkSpans[Number(idx)] || "");

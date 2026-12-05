@@ -2228,7 +2228,8 @@ function renderInlineMarkdown(text) {
   });
 
   // 4. Markdown links with file icon support (only allow safe URL protocols)
-  html = html.replace(/(?<!\!)\[([^\]]+)\]\(([^)]+)\)/g, (_, linkText, url) => {
+  html = html.replace(/!\[|\[([^\]]+)\]\(([^)]+)\)/g, (match, linkText, url) => {
+    if (linkText === undefined) return match;
     const rawUrl = decodeFragmentToRaw(url);
     const rawLinkText = cleanWxText(decodeFragmentToRaw(linkText));
     const displayLinkText = cleanWxText(linkText);
@@ -2284,11 +2285,11 @@ function renderInlineMarkdown(text) {
 
   // Bold + Italic, Bold, Italic
   html = html.replace(/\*\*\*((?:[^*]|\*(?!\*\*))+?)\*\*\*/g, '<strong><em>$1</em></strong>');
-  html = html.replace(/(?<![A-Za-z0-9_{}])___((?:[^_]|_(?!__))+?)___(?![A-Za-z0-9_{}])/g, '<strong><em>$1</em></strong>');
+  html = html.replace(/(^|[^A-Za-z0-9_{}])___((?:[^_]|_(?!__))+?)___(?![A-Za-z0-9_{}])/g, '$1<strong><em>$2</em></strong>');
   html = html.replace(/\*\*((?:[^*]|\*(?!\*))+?)\*\*/g, '<strong>$1</strong>');
-  html = html.replace(/(?<![A-Za-z0-9_{}])__((?:[^_]|_(?!_))+?)__(?![A-Za-z0-9_{}])/g, '<strong>$1</strong>');
-  html = html.replace(/(?<!\*)\*([^*\n]+?)\*(?!\*)/g, '<em>$1</em>');
-  html = html.replace(/(?<![A-Za-z0-9_{}])_([^_\n]+?)_(?![A-Za-z0-9_{}])/g, '<em>$1</em>');
+  html = html.replace(/(^|[^A-Za-z0-9_{}])__((?:[^_]|_(?!_))+?)__(?![A-Za-z0-9_{}])/g, '$1<strong>$2</strong>');
+  html = html.replace(/\*{2,}|\*([^*\n]+?)\*(?!\*)/g, (m, inner) => (inner !== undefined ? `<em>${inner}</em>` : m));
+  html = html.replace(/(^|[^A-Za-z0-9_{}])_([^_\n]+?)_(?![A-Za-z0-9_{}])/g, '$1<em>$2</em>');
 
   // Strikethrough & Highlight
   html = html.replace(/~~((?:[^~]|~(?!~))+?)~~/g, '<del>$1</del>');
@@ -4135,8 +4136,16 @@ function findLastSafeMarkdownSplit(chunk, isDocStart) {
         }
         if (line.includes("$") || line.includes("\\")) {
           const noInline = line.replace(/`[^`]*`/g, "");
-          const dbl = noInline.match(/(?<!\\)\$\$/g);
-          if (dbl) dollarParity = (dollarParity + dbl.length) & 1;
+          let dblCount = 0;
+          for (let k = noInline.indexOf("$$"); k !== -1; ) {
+            if (k === 0 || noInline[k - 1] !== "\\") {
+              dblCount++;
+              k = noInline.indexOf("$$", k + 2);
+            } else {
+              k = noInline.indexOf("$$", k + 1);
+            }
+          }
+          if (dblCount) dollarParity = (dollarParity + dblCount) & 1;
           const bOpen = (noInline.match(/\\\[/g) || []).length;
           const bClose = (noInline.match(/\\\]/g) || []).length;
           mathBracketDepth = Math.max(0, mathBracketDepth + bOpen - bClose);

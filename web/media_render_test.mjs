@@ -785,3 +785,182 @@ test("resolveMediaRawUrl strips file:// without leaving a leading slash before W
   const relativeLocalhost = media.resolveMediaRawUrl("localhost/shot.png");
   assert.equal(new URL(relativeLocalhost, "https://example.invalid").searchParams.get("uri"), "localhost/shot.png");
 });
+
+test("first-party Web/PWA scripts and i18n rules avoid RegExp lookbehind for iOS <= 16.3 Safari compatibility", () => {
+  const lookbehindRe = /\(\?<[!=]/;
+  const scriptFiles = [path.join(__dirname, "sw.js")];
+  const collectJs = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === "vendor") continue;
+        collectJs(full);
+      } else if (entry.name.endsWith(".js")) {
+        scriptFiles.push(full);
+      }
+    }
+  };
+  collectJs(path.join(__dirname, "js"));
+
+  for (const file of scriptFiles) {
+    const src = fs.readFileSync(file, "utf8");
+    const rel = path.relative(__dirname, file);
+    assert.ok(
+      !lookbehindRe.test(src),
+      `${rel} must not use RegExp lookbehind (?<= or (?<!) which throws SyntaxError on iOS <= 16.3 Safari`
+    );
+  }
+
+  const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  for (const m of indexHtml.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)) {
+    const inline = m[1];
+    if (inline && inline.trim()) {
+      assert.ok(!lookbehindRe.test(inline), "inline <script> in index.html must not use RegExp lookbehind");
+    }
+  }
+
+  const i18nDir = path.join(__dirname, "i18n");
+  for (const entry of fs.readdirSync(i18nDir)) {
+    if (!entry.endsWith(".json")) continue;
+    const pack = JSON.parse(fs.readFileSync(path.join(i18nDir, entry), "utf8"));
+    for (const [pattern] of pack.rules || []) {
+      assert.ok(!lookbehindRe.test(pattern), `web/i18n/${entry} rule pattern must not use RegExp lookbehind: ${pattern}`);
+    }
+  }
+});
+
+test("lookbehind-free markdown links, emphasis, streaming $$ split, WeChat prefix, LaTeX trigger, and /btw preview stay equivalent", () => {
+  // 1. media.js: adjacent markdown links, image + link, emphasis boundaries, and streaming $$ parity
+  const adjLinks = media.renderMarkdown("[A](https://a.example)[B](https://b.example) ![图](/p.png)[C](https://c.example)");
+  assert.match(adjLinks, /href="https:\/\/a\.example"[^>]*><span>A<\/span><\/a><a href="https:\/\/b\.example"[^>]*><span>B<\/span><\/a>/);
+  assert.match(adjLinks, /<div class="image-thumb-card"[\s\S]*<\/div><a href="https:\/\/c\.example"[^>]*><span>C<\/span><\/a>/);
+
+  const emph = media.renderMarkdown(
+    "___bi___ __b__ *i* _u_ (___x___)___y___ (__p__)__q__ (_m_)_n_ foo_bar_baz {__keep__} ___a__b___"
+  );
+  assert.ok(emph.includes("<strong><em>bi</em></strong>"));
+  assert.ok(emph.includes("<strong>b</strong>"));
+  assert.ok(emph.includes("<em>i</em>"));
+  assert.ok(emph.includes("<em>u</em>"));
+  assert.ok(emph.includes("(<strong><em>x</em></strong>)<strong><em>y</em></strong>"));
+  assert.ok(emph.includes("(<strong>p</strong>)<strong>q</strong>"));
+  assert.ok(emph.includes("(<em>m</em>)<em>n</em>"));
+  assert.ok(emph.includes("foo_bar_baz"));
+  assert.ok(emph.includes("{__keep__}"));
+  assert.ok(emph.includes("<strong><em>a__b</em></strong>"));
+  assert.equal(media.renderMarkdown("**unclosed*"), "<p>**unclosed*</p>");
+  assert.equal(media.renderMarkdown("*a**b*c*"), "<p>*a**b<em>c</em></p>");
+
+  // findLastSafeMarkdownSplit $$ parity with escaped \$$, \\$$, adjacent $$$$, and \$$$
+  assert.equal(media.findLastSafeMarkdownSplit("$$\na + b\n\nc + d", true), -1, "unclosed $$ must block split");
+  assert.ok(media.findLastSafeMarkdownSplit("$$\na + b\n$$\n\nnext", true) > 0, "closed $$ must allow split");
+  assert.ok(media.findLastSafeMarkdownSplit("\\$$ not math\n\nnext", true) > 0, "escaped \\$$ must not open math block");
+  assert.ok(media.findLastSafeMarkdownSplit("\\\\$$ not math\n\nnext", true) > 0, "\\\\$$ keeps original (?<!\\\\) single-char semantics");
+  assert.ok(media.findLastSafeMarkdownSplit("$$$$ empty block\n\nnext", true) > 0, "adjacent $$$$ counts as 2 (even parity)");
+  assert.equal(media.findLastSafeMarkdownSplit("\\$$$ odd block\n\nnext", true), -1, "\\$$$ counts as 1 unescaped $$ (odd parity)");
+
+  // 2. wechat_archive.js: stripWeChatDisplayPrefix
+  const wechatSource = fs.readFileSync(path.join(__dirname, "js", "wechat_archive.js"), "utf8");
+  const wxCtx = { window: {}, document: {}, console, Object, Array, String, Number, Boolean, RegExp };
+  vm.runInNewContext(wechatSource, wxCtx, { filename: "web/js/wechat_archive.js" });
+  assert.equal(
+    wxCtx.stripWeChatDisplayPrefix("0123456789abcdef-聊天记录_20260101_120000.zip"),
+    "聊天记录_20260101_120000.zip"
+  );
+  assert.equal(
+    wxCtx.stripWeChatDisplayPrefix("a0123456789abcdef-聊天记录.zip"),
+    "a0123456789abcdef-聊天记录.zip"
+  );
+  assert.equal(
+    wxCtx.stripWeChatDisplayPrefix("A0123456789abcdef-聊天记录.zip"),
+    "A0123456789abcdef-聊天记录.zip"
+  );
+  assert.equal(
+    wxCtx.stripWeChatDisplayPrefix("附件：0123456789abcdef-聊天记录1.zip0123456789abcdef-聊天记录2.zip 已收到"),
+    "附件：聊天记录1.zip聊天记录2.zip 已收到"
+  );
+  assert.equal(
+    wxCtx.stripWeChatDisplayPrefix("a0123456789abcdef-聊天记录foo_0123456789abcdef-聊天记录bar.zip"),
+    "a0123456789abcdef-聊天记录foo_聊天记录bar.zip"
+  );
+  assert.equal(
+    wxCtx.stripWeChatDisplayPrefix("已上传 /tmp/0123456789ABCDEF-聊天记录_群.zip，请查收"),
+    "已上传 /tmp/聊天记录_群.zip，请查收"
+  );
+
+  // 3. chat.js: LATEX_TRIGGER_RE / textLikelyContainsLatex
+  const chatSource = fs.readFileSync(path.join(__dirname, "js", "chat.js"), "utf8");
+  const latexDeclMatch = chatSource.match(/const LATEX_TRIGGER_RE = [^\n]+;\n[\s\S]*?function textLikelyContainsLatex[\s\S]*?\n\}/);
+  assert.ok(latexDeclMatch, "chat.js must define LATEX_TRIGGER_RE and textLikelyContainsLatex");
+  const latexCtx = { RegExp, String };
+  vm.runInNewContext(latexDeclMatch[0], latexCtx, { filename: "web/js/chat.js#latex" });
+  assert.equal(latexCtx.textLikelyContainsLatex("$x$"), true);
+  assert.equal(latexCtx.textLikelyContainsLatex("公式 $x_1 + y_2 = z$ 成立"), true);
+  assert.equal(latexCtx.textLikelyContainsLatex("$" + "a".repeat(180) + "$"), true);
+  assert.equal(latexCtx.textLikelyContainsLatex("$" + "a".repeat(181) + "$"), false);
+  assert.equal(latexCtx.textLikelyContainsLatex("$x $"), false);
+  assert.equal(latexCtx.textLikelyContainsLatex("$x\t$"), false);
+  assert.equal(latexCtx.textLikelyContainsLatex("$ x$"), false);
+  assert.equal(latexCtx.textLikelyContainsLatex("价格从 $10 到 $20"), false);
+  assert.equal(latexCtx.textLikelyContainsLatex("$$E=mc^2$$"), true);
+  assert.equal(latexCtx.textLikelyContainsLatex("\\[x\\]"), true);
+  assert.equal(latexCtx.textLikelyContainsLatex("\\(x\\)"), true);
+
+  // 4. v233.js: renderBtwPreviewMarkdown via V233.openBtwModal
+  const v233Source = fs.readFileSync(path.join(__dirname, "js", "v233.js"), "utf8");
+  const makeEl = () => ({
+    innerHTML: "",
+    textContent: "",
+    value: "",
+    open: false,
+    classList: { add() {}, remove() {}, toggle() {} },
+    setAttribute() {},
+    removeAttribute() {},
+    addEventListener() {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+    focus() {},
+  });
+  const domById = new Map([
+    ["dialog-btw", makeEl()],
+    ["btw-quote-card", makeEl()],
+    ["btw-quote-text", makeEl()],
+    ["btw-quote-label", makeEl()],
+    ["btw-question-input", makeEl()],
+  ]);
+  const v233Ctx = {
+    window: { matchMedia: () => ({ matches: false }), addEventListener() {} },
+    document: {
+      readyState: "loading",
+      documentElement: { setAttribute() {}, removeAttribute() {}, getAttribute: () => null },
+      addEventListener() {},
+      getElementById: (id) => domById.get(id) ?? null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    fetch: () => Promise.resolve({ ok: false, json: () => Promise.resolve({}) }),
+    stripWeChatDisplayPrefix: wxCtx.stripWeChatDisplayPrefix,
+    setTimeout: () => 0,
+    clearTimeout() {},
+    Map, Set, Object, Array, String, Number, Boolean, RegExp, Math, Date, Promise, Error, console,
+    encodeURIComponent, decodeURIComponent,
+  };
+  vm.runInNewContext(v233Source, v233Ctx, { filename: "web/js/v233.js" });
+  v233Ctx.window.V233.openBtwModal({
+    parentCascadeId: "cid-1",
+    stepIndex: 2,
+    preview: "[A](https://a.example)[B](https://b.example) ___bi___ __b__ *i* _u_ (_m_)_n_ foo_bar_baz {__keep__}",
+  });
+  const btwHtml = domById.get("btw-quote-text").innerHTML;
+  assert.ok(btwHtml.includes('<span class="btw-md-link">A</span><span class="btw-md-link">B</span>'), `got: ${btwHtml}`);
+  assert.ok(btwHtml.includes("<strong><em>bi</em></strong>"), `got: ${btwHtml}`);
+  assert.ok(btwHtml.includes("<strong>b</strong>"), `got: ${btwHtml}`);
+  assert.ok(btwHtml.includes("<em>i</em>"), `got: ${btwHtml}`);
+  assert.ok(btwHtml.includes("<em>u</em>"), `got: ${btwHtml}`);
+  assert.ok(btwHtml.includes("(<em>m</em>)<em>n</em>"), `got: ${btwHtml}`);
+  assert.ok(btwHtml.includes("foo_bar_baz"), `got: ${btwHtml}`);
+  assert.ok(btwHtml.includes("{__keep__}"), `got: ${btwHtml}`);
+});

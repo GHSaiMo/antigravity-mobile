@@ -4545,7 +4545,7 @@ function scheduleRenderMessages(steps, isRunning = false) {
   }
 }
 
-const LATEX_TRIGGER_RE = /\$\$|\\\[|\\\(|(?:^|[^\\$])\$(?!\s)(?=[^$\n]*[\\^_{}=<>+\-*/a-zA-Z])(?![\d,.]+(?:\s|$))[^$\n]{1,180}(?<!\s)\$/;
+const LATEX_TRIGGER_RE = /\$\$|\\\[|\\\(|(?:^|[^\\$])\$(?!\s)(?=[^$\n]*[\\^_{}=<>+\-*/a-zA-Z])(?![\d,.]+(?:\s|$))[^$\n]{0,179}[^$\n\s]\$/;
 let katexLazyLoadPromise = null;
 
 function textLikelyContainsLatex(text) {
