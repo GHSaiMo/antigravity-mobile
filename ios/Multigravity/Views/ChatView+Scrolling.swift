@@ -338,7 +338,7 @@ extension ChatView {
             return
         }
         if liveDistanceFromBottom() > 2 {
-            scrollToBottom(proxy: proxy, animated: true)
+            scrollToBottom(proxy: proxy, animated: false)
         }
     }
 
@@ -394,7 +394,7 @@ extension ChatView {
                 return
             }
             if liveDistanceFromBottom() > 2 {
-                scrollToBottom(proxy: proxy, animated: true)
+                scrollToBottom(proxy: proxy, animated: false)
             }
         }
     }
@@ -478,9 +478,10 @@ extension ChatView {
     /// 底部浮卡（运行中任务、子代理、队列、审批卡）展开/折叠时，只通知单一 `boundsObservation` 控制器
     /// 匹配卡片动画节奏，不再叠加多阶段定时器重复抢滚。
     func handleFloatingCardToggle(isExpanded: Bool) {
-        guard scrollHUD.isAutoFollowing else { return }
         scrollHUD.lastCardToggleEventAt = Date()
-        scrollHUD.isNearBottom = true
+        if scrollHUD.isAutoFollowing || scrollHUD.isNearBottom {
+            scrollHUD.isNearBottom = true
+        }
     }
 
     /// 流式文本增长时的兜底跟随：正常情况下由 `ChatScrollBottomPinner` 的 `CADisplayLink` 平滑单向追底；

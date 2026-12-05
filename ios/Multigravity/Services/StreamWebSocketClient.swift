@@ -28,9 +28,20 @@ public struct StreamUpdatePayload: Decodable, Sendable {
     public let cascadeConfigRaw: String?
     public let canProceed: Bool?
     public let proceedDismissed: Bool?
+    public let errorDismissed: Bool?
+    public let interactionDismissed: Bool?
+    public let attentionDismissed: Bool?
     public let proceedArtifactUri: String?
+    public let progressStage: String?
+    public let progressPercent: Int?
+    public let progressDetail: String?
+    public let loadedSteps: Int?
+    public let expectedSteps: Int?
+    public let bytesLoaded: Int64?
     public let pendingInteraction: PendingInteraction?
     public let queuedMessages: [QueuedMessageItem]?
+    public let queueMode: String?
+    public let managedQueueEnabled: Bool?
     public let runningTasks: [RunningTaskItem]?
     public let subagents: [SubagentItem]?
     public let parentConversationId: String?
@@ -64,6 +75,7 @@ public final class StreamWebSocketClient {
     public var status: StreamConnectionStatus = .disconnected
 
     public var onUpdate: ((StreamUpdatePayload) -> Void)?
+    public var onProgress: ((StreamUpdatePayload) -> Void)?
     public var onStatusChange: ((StreamConnectionStatus) -> Void)?
 
     private var wsTask: GatewayWebSocketTask?
@@ -160,6 +172,7 @@ public final class StreamWebSocketClient {
             URLQueryItem(name: "client", value: "ios"),
             URLQueryItem(name: "format", value: "messages"),
             URLQueryItem(name: "delta", value: "1"),
+            URLQueryItem(name: "progress", value: "1"),
             URLQueryItem(name: "lang", value: DeviceTitleTargetLanguage.current().bcp47Tag)
         ]
         if lastStreamRev > 0 && revCascadeId == cascadeId {
@@ -313,6 +326,10 @@ public final class StreamWebSocketClient {
         do {
             var payload = try JSONDecoder().decode(StreamUpdatePayload.self, from: data)
             if payload.cascadeId == expectedCascadeId {
+                if payload.type == "progress" {
+                    self.onProgress?(payload)
+                    return
+                }
                 if payload.type == "noop" {
                     reconnectAttempt = 0
                     if let r = payload.rev, r > 0 {

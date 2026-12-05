@@ -9,6 +9,7 @@ public struct MessageBubbleView: View {
     public let isActivePlan: Bool
     public let isStreaming: Bool
     public let isScheduledTaskPrompt: Bool
+    public let deliveryStatus: MessageDeliveryStatus?
     public let onUndo: ((ChatMessage) -> Void)?
     let onExportMarkdown: (() -> Void)?
     let onCompact: (() -> Void)?
@@ -29,6 +30,7 @@ public struct MessageBubbleView: View {
     @State var showOriginalInlineThinking: Bool = false
     
     @State var previewGallery: ImageGalleryData? = nil
+    @State var previewVideoItem: DraftVideoPreviewItem? = nil
     @State var showTextSelectionSheet: Bool = false
     
     init(
@@ -37,6 +39,7 @@ public struct MessageBubbleView: View {
         isActivePlan: Bool = false,
         isStreaming: Bool = false,
         isScheduledTaskPrompt: Bool = false,
+        deliveryStatus: MessageDeliveryStatus? = nil,
         onUndo: ((ChatMessage) -> Void)? = nil,
         onExportMarkdown: (() -> Void)? = nil,
         onCompact: (() -> Void)? = nil,
@@ -54,6 +57,7 @@ public struct MessageBubbleView: View {
         self.isActivePlan = isActivePlan
         self.isStreaming = isStreaming
         self.isScheduledTaskPrompt = isScheduledTaskPrompt
+        self.deliveryStatus = deliveryStatus
         self.onUndo = onUndo
         self.onExportMarkdown = onExportMarkdown
         self.onCompact = onCompact
@@ -109,7 +113,8 @@ public struct MessageBubbleView: View {
                         thinking: message.thinking,
                         thinkingDuration: message.thinkingDuration,
                         thinkingBlocks: message.thinkingBlocks,
-                        toolDetails: message.toolDetails
+                        toolDetails: message.toolDetails,
+                        scrollAnchorID: message.id
                     )
                 }
             case .error:
@@ -134,8 +139,15 @@ public struct MessageBubbleView: View {
                 if let plan = message.stepPlan {
                     StepPlanCardView(
                         plan: plan,
-                        isActivePlan: isActivePlan
+                        isActivePlan: isActivePlan,
+                        scrollAnchorID: message.id
                     )
+                }
+            case .answeredQuestion:
+                if let qa = message.answeredQuestion, !qa.items.isEmpty {
+                    AnsweredQuestionCardView(card: qa)
+                } else if !message.content.isEmpty {
+                    agentBubble
                 }
             }
         }
@@ -156,6 +168,9 @@ public struct MessageBubbleView: View {
             )
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
+        }
+        .fullScreenCover(item: $previewVideoItem) { videoItem in
+            DraftVideoPreviewSheet(item: videoItem)
         }
         .sheet(isPresented: $showTextSelectionSheet) {
             TextSelectionSheet(

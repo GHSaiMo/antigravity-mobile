@@ -310,7 +310,7 @@ extension ChatViewModel {
         }
     }
 
-    /// 发起旁路快问分支（可选 stepIndex 精准继承至该条消息及之前上下文），支持附带图片、文件与 @ 上下文，创建后立即进入完整分支会话。
+    /// 发起旁路提问分支（可选 stepIndex 精准继承至该条消息及之前上下文），支持附带图片、文件与 @ 上下文，创建后立即进入完整分支会话。
     @MainActor
     public func startBtwAndOpen(
         question: String,
@@ -326,7 +326,7 @@ extension ChatViewModel {
         let hasExtras = !images.isEmpty || !attachmentIds.isEmpty || !contextItems.isEmpty
         guard !trimmedQ.isEmpty || !(trimmedQuote ?? "").isEmpty || hasExtras else { return false }
         guard let url = settings.gatewayURL, !isDraftConversation, !cascadeId.isEmpty else {
-            errorMessage = String(localized: "请先在主会话发送至少一条消息后再发起旁路快问")
+            errorMessage = String(localized: "请先在主会话发送至少一条消息后再发起旁路提问")
             return false
         }
         guard !isStartingBtw else { return false }
@@ -350,7 +350,7 @@ extension ChatViewModel {
                 if !trimmedQ.isEmpty { return trimmedQ }
                 if let q = trimmedQuote, !q.isEmpty { return q }
                 if let firstCtx = contextItems.first, !firstCtx.label.isEmpty { return "@\(firstCtx.label)" }
-                return String(localized: "旁路快问")
+                return String(localized: "旁路提问")
             }()
             let resolvedTitle = (res.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
                 ? res.title!
@@ -406,7 +406,7 @@ extension ChatViewModel {
             NotificationCenter.default.post(name: .openConversationById, object: res.cascadeId)
             return true
         } catch {
-            errorMessage = String(localized: "发起旁路快问失败: \(error.localizedDescription)")
+            errorMessage = String(localized: "发起旁路提问失败: \(error.localizedDescription)")
             return false
         }
     }

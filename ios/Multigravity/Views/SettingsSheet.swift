@@ -28,6 +28,9 @@ public struct SettingsSheet: View {
     @State private var showAutoPermissionConfirm: Bool = false
     @State private var permissionErrorMessage: String? = nil
     @State private var probeTask: Task<Void, Never>? = nil
+    @State private var maxPreviewMB: Int = 20
+    @State private var maxDownloadMB: Int = 0
+    @State private var localCacheBytes: Int64? = nil
     public let linkMonitor: ConversationEventsClient?
     
     public init(linkMonitor: ConversationEventsClient? = nil) {
@@ -458,11 +461,33 @@ public struct SettingsSheet: View {
                     }
                 }
 
-                // MARK: - 7. 存储 (整体下移一行，放在关于的上面)
+                // MARK: - 7. 文件与存储（一级页仅保留「文件与存储」二级入口与「清空本地缓存」）
                 Section(
-                    header: Text("存储"),
-                    footer: Text("清除本地缓存的会话与文档数据，下次访问时将从网关重新拉取。")
+                    header: Text("文件与存储"),
+                    footer: Text("管理附件预览/下载体积限额与本地滚动缓存策略。")
                 ) {
+                    NavigationLink {
+                        FilesAndStorageSettingsView(
+                            maxPreviewMB: $maxPreviewMB,
+                            maxDownloadMB: $maxDownloadMB,
+                            localCacheBytes: $localCacheBytes
+                        )
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("文件与存储")
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            if let bytes = localCacheBytes {
+                                Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+
                     Button(role: .destructive, action: {
                         showClearCacheAlert = true
                     }) {
@@ -681,8 +706,12 @@ public struct SettingsSheet: View {
             async let aiAssistRefresh: Void = aiAssist.fetchStatus()
             async let alertPrefsRefresh: Void = pushManager.fetchAlertPreferences()
             async let tipJarRefresh: Void = tipJar.loadProductsIfNeeded()
+            async let cacheBytesCalc: Int64 = Task.detached(priority: .utility) {
+                CacheManager.shared.totalLocalCacheBytes()
+            }.value
             _ = await connectionManager.probeEndpoints()
             _ = await (authRefresh, aiAssistRefresh, alertPrefsRefresh, tipJarRefresh)
+            localCacheBytes = await cacheBytesCalc
 
             guard !Task.isCancelled else { return }
             if let url = settings.serverURL {
@@ -703,12 +732,21 @@ public struct SettingsSheet: View {
                 if !settings.isDemoMode {
                     async let desktopUpd = try? APIClient.shared.fetchDesktopUpdateStatus(baseURL: gwUrl)
                     async let gwUpd = try? APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: gwUrl, refresh: false)
+                    async let fileLimits = try? APIClient.shared.fetchFileTransferLimits(baseURL: gwUrl)
+                    async let managedQueueOn = try? APIClient.shared.fetchManagedQueueEnabled(baseURL: gwUrl)
                     await settings.syncUIPreferencesFromGateway(baseURL: gwUrl)
                     if let upd = await desktopUpd, desktopUpdateStatus != upd {
                         desktopUpdateStatus = upd
                     }
                     if let gUpd = await gwUpd, gatewayUpdateStatus != gUpd {
                         gatewayUpdateStatus = gUpd
+                    }
+                    if let lim = await fileLimits {
+                        maxPreviewMB = lim.maxPreviewMB
+                        maxDownloadMB = lim.maxDownloadMB
+                    }
+                    if let enabled = await managedQueueOn, settings.managedQueueMergeEnabled != enabled {
+                        settings.managedQueueMergeEnabled = enabled
                     }
                 }
             }
@@ -777,6 +815,7 @@ public struct SettingsSheet: View {
             Button("清空", role: .destructive) {
                 CacheManager.shared.clearCache()
                 DocumentCacheManager.shared.clearCache()
+                localCacheBytes = 0
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             }
         } message: {
@@ -861,6 +900,8 @@ public struct SettingsSheet: View {
             || settings.showConversationBranchBadge
             || settings.useFloatingOverviewHub
             || settings.useGlassAttachmentPopover
+            || settings.useFloatingComposer
+            || settings.managedQueueMergeEnabled
         if workbenchCustomized {
             return String(localized: "自定义")
         }
@@ -874,7 +915,7 @@ public struct SettingsSheet: View {
         ]
         let count = states.filter { $0 }.count
         if count == states.count {
-            return String(localized: "全部开启")
+            return String(localized: "默认")
         } else if count == 0 {
             return String(localized: "全部关闭")
         }
@@ -1833,8 +1874,108 @@ private func settingsDisplayToggle(
     }
 }
 
+private struct FilesAndStorageSettingsView: View {
+    @State private var settings = AppSettings.shared
+    @Binding var maxPreviewMB: Int
+    @Binding var maxDownloadMB: Int
+    @Binding var localCacheBytes: Int64?
+
+    var body: some View {
+        Form {
+            if settings.isPaired && !settings.isDemoMode {
+                Section(
+                    header: Text("文件传输限额"),
+                    footer: Text("与桌面端和网页端共享同一套限额。超过在线预览上限的文件将提示直接下载；E2EE 中继链路单文件硬上限 64 MB，局域网直连可按需放宽。")
+                ) {
+                    Picker("在线预览上限", selection: $maxPreviewMB) {
+                        Text("20 MB").tag(20)
+                        Text("50 MB").tag(50)
+                        Text("100 MB (仅局域网)").tag(100)
+                        Text("200 MB (仅局域网)").tag(200)
+                        Text("500 MB (仅局域网)").tag(500)
+                    }
+                    .onChange(of: maxPreviewMB) { _, newValue in
+                        guard let gwUrl = settings.gatewayURL else { return }
+                        Task {
+                            if let updated = try? await APIClient.shared.updateFileTransferLimits(maxPreviewMB: newValue, baseURL: gwUrl) {
+                                await MainActor.run {
+                                    maxPreviewMB = updated.maxPreviewMB
+                                    maxDownloadMB = updated.maxDownloadMB
+                                }
+                            }
+                        }
+                    }
+
+                    Picker("单文件下载上限", selection: $maxDownloadMB) {
+                        Text("64 MB (Relay 上限)").tag(64)
+                        Text("200 MB (仅局域网)").tag(200)
+                        Text("500 MB (仅局域网)").tag(500)
+                        Text("1 GB (仅局域网)").tag(1024)
+                        Text("2 GB (仅局域网)").tag(2048)
+                        Text("不限制 (仅局域网)").tag(0)
+                    }
+                    .onChange(of: maxDownloadMB) { _, newValue in
+                        guard let gwUrl = settings.gatewayURL else { return }
+                        Task {
+                            if let updated = try? await APIClient.shared.updateFileTransferLimits(maxDownloadMB: newValue, baseURL: gwUrl) {
+                                await MainActor.run {
+                                    maxPreviewMB = updated.maxPreviewMB
+                                    maxDownloadMB = updated.maxDownloadMB
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section(
+                header: Text("本地滚动缓存"),
+                footer: Text("历史对话与发送/查看过的图片、视频将按设定天数与上限自动时间滚动清理，无需重复请求网关。")
+            ) {
+                Picker(String(localized: "缓存保留时长"), selection: $settings.cacheRetentionDays) {
+                    Text(String(localized: "1 天")).tag(1)
+                    Text(String(localized: "2 天（默认）")).tag(2)
+                    Text(String(localized: "3 天")).tag(3)
+                    Text(String(localized: "7 天")).tag(7)
+                    Text(String(localized: "14 天")).tag(14)
+                    Text(String(localized: "30 天")).tag(30)
+                }
+
+                Picker(String(localized: "媒体缓存上限"), selection: $settings.mediaCacheMaxMB) {
+                    Text("300 MB").tag(300)
+                    Text("512 MB").tag(512)
+                    Text(String(localized: "1 GB（默认）")).tag(1024)
+                    Text("2 GB").tag(2048)
+                }
+
+                HStack {
+                    Text(String(localized: "当前本地缓存"))
+                    Spacer()
+                    if let bytes = localCacheBytes {
+                        Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                            .foregroundColor(.secondary)
+                            .monospacedDigit()
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+            }
+        }
+        .navigationTitle("文件与存储")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            let bytes = await Task.detached(priority: .utility) {
+                CacheManager.shared.totalLocalCacheBytes()
+            }.value
+            localCacheBytes = bytes
+        }
+    }
+}
+
 private struct InterfaceDisplaySettingsView: View {
     @State private var settings = AppSettings.shared
+    @State private var isSyncingQueueMerge = false
 
     private var workbenchSummary: String {
         let states = [
@@ -1842,7 +1983,8 @@ private struct InterfaceDisplaySettingsView: View {
             settings.showHomeStatusFilterBar,
             settings.showConversationBranchBadge,
             settings.useFloatingOverviewHub,
-            settings.useGlassAttachmentPopover
+            settings.useGlassAttachmentPopover,
+            settings.useFloatingComposer
         ]
         let count = states.filter { $0 }.count
         if count == 0 {
@@ -1853,10 +1995,38 @@ private struct InterfaceDisplaySettingsView: View {
         return String(localized: "已开 \(count)/\(states.count)")
     }
 
+    private var managedQueueMergeBinding: Binding<Bool> {
+        Binding(
+            get: { settings.managedQueueMergeEnabled },
+            set: { newValue in
+                let previous = settings.managedQueueMergeEnabled
+                guard newValue != previous else { return }
+                settings.managedQueueMergeEnabled = newValue
+                guard settings.isPaired, !settings.isDemoMode, let gwUrl = settings.gatewayURL else { return }
+                isSyncingQueueMerge = true
+                Task {
+                    defer {
+                        Task { @MainActor in isSyncingQueueMerge = false }
+                    }
+                    do {
+                        let confirmed = try await APIClient.shared.setManagedQueueEnabled(newValue, baseURL: gwUrl)
+                        await MainActor.run {
+                            settings.managedQueueMergeEnabled = confirmed
+                        }
+                    } catch {
+                        await MainActor.run {
+                            settings.managedQueueMergeEnabled = previous
+                        }
+                    }
+                }
+            }
+        )
+    }
+
     var body: some View {
         Form {
             Section(
-                footer: Text("默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。")
+                footer: Text("默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层、气泡附件菜单与底部悬浮输入框。")
             ) {
                 NavigationLink {
                     WorkbenchModeSettingsView()
@@ -1899,6 +2069,12 @@ private struct InterfaceDisplaySettingsView: View {
                     subtitle: "展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘",
                     isOn: $settings.newChatLaunchpadEnabled
                 )
+                settingsDisplayToggle(
+                    title: "队列合并发送",
+                    subtitle: "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列",
+                    isOn: managedQueueMergeBinding
+                )
+                .disabled(isSyncingQueueMerge)
             }
 
             Section("额度显示") {
@@ -1935,6 +2111,13 @@ private struct InterfaceDisplaySettingsView: View {
         }
         .navigationTitle("界面显示")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard settings.isPaired, !settings.isDemoMode, let gwUrl = settings.gatewayURL else { return }
+            if let enabled = try? await APIClient.shared.fetchManagedQueueEnabled(baseURL: gwUrl),
+               settings.managedQueueMergeEnabled != enabled {
+                settings.managedQueueMergeEnabled = enabled
+            }
+        }
     }
 }
 
@@ -1951,6 +2134,7 @@ private struct WorkbenchModeSettingsView: View {
                     || settings.showConversationBranchBadge
                     || settings.useFloatingOverviewHub
                     || settings.useGlassAttachmentPopover
+                    || settings.useFloatingComposer
             },
             set: { enabled in
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -1960,6 +2144,9 @@ private struct WorkbenchModeSettingsView: View {
                     settings.showConversationBranchBadge = enabled
                     settings.useFloatingOverviewHub = enabled
                     settings.useGlassAttachmentPopover = enabled
+                    if !enabled {
+                        settings.useFloatingComposer = false
+                    }
                 }
             }
         )
@@ -1968,7 +2155,7 @@ private struct WorkbenchModeSettingsView: View {
     var body: some View {
         Form {
             Section(
-                footer: Text("仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。")
+                footer: Text("仅作用于当前设备，默认关闭以维持移动端极简布局；开启后启用基础工作台模块，底部悬浮输入框需单独按需开启。")
             ) {
                 Toggle("工作台模式", isOn: isWorkbenchEnabled)
             }
@@ -1981,7 +2168,7 @@ private struct WorkbenchModeSettingsView: View {
                 )
                 settingsDisplayToggle(
                     title: "状态快捷筛选条",
-                    subtitle: "在首页顶部显示全部、运行中、待处理与草稿快捷筛选胶囊",
+                    subtitle: "在首页顶部显示全部、运行中、待处理、异常与已完成快捷筛选胶囊",
                     isOn: $settings.showHomeStatusFilterBar
                 )
                 settingsDisplayToggle(
@@ -2001,6 +2188,11 @@ private struct WorkbenchModeSettingsView: View {
                     title: "轻量气泡附件菜单",
                     subtitle: "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限",
                     isOn: $settings.useGlassAttachmentPopover
+                )
+                settingsDisplayToggle(
+                    title: "底部悬浮输入框",
+                    subtitle: "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作",
+                    isOn: $settings.useFloatingComposer
                 )
             }
         }

@@ -845,6 +845,9 @@ nonisolated private struct TrajectoryWireSummary: Decodable, Sendable {
     let backgroundTaskCount: Int?
     let workspaceName: String?
     let isScheduledTask: Bool?
+    let resolvedStatus: String?
+    let isWorking: Bool?
+    let isUnread: Bool?
 
     var isSubagent: Bool {
         if let parent = parentConversationId?.trimmingCharacters(in: .whitespacesAndNewlines), !parent.isEmpty {
@@ -877,6 +880,7 @@ nonisolated private struct TrajectoryWireWorkspace: Decodable, Sendable {
 
 nonisolated private struct TrajectoryWireAnnotations: Decodable, Sendable {
     let title: String?
+    let lastUserViewTime: String?
     let markedAsUnread: Bool?
     let archived: Bool?
     let pinned: Bool?
@@ -1501,18 +1505,26 @@ nonisolated public final class QuotaWidgetStore: Sendable {
             }
 
             let hasRunningTasks = summary.hasRunningTasks == true
-                || (summary.runningTaskCount ?? 0) > 0
                 || (summary.backgroundTaskCount ?? 0) > 0
                 || summary.notFullyIdle == true
             let hasRunningSubagents = summary.hasRunningSubagents == true
+            let isWorkingSummary = summary.isWorking == true || hasRunningTasks || hasRunningSubagents
 
             let status: AgentWidgetConversationStatus
-            if summary.needsInput == true {
+            if let resolved = summary.resolvedStatus?.uppercased() {
+                switch resolved {
+                case "ACTION": status = .action
+                case "RUNNING": status = .running
+                case "ERROR": status = .error
+                case "IDLE", "CANCELLED": status = .idle
+                default: status = .unknown
+                }
+            } else if summary.needsInput == true {
                 status = .action
+            } else if summary.status == "CASCADE_RUN_STATUS_RUNNING" || isWorkingSummary {
+                status = .running
             } else if summary.hasError == true || summary.status == "CASCADE_RUN_STATUS_ERROR" {
                 status = .error
-            } else if summary.status == "CASCADE_RUN_STATUS_RUNNING" || hasRunningSubagents {
-                status = .running
             } else if summary.status == "CASCADE_RUN_STATUS_IDLE" {
                 status = .idle
             } else {
@@ -1531,7 +1543,17 @@ nonisolated public final class QuotaWidgetStore: Sendable {
                 workspaceName = wsParts.last.map(String.init) ?? "Chat"
             }
 
-            let isUnread = (status != .running && status != .action) && (summary.annotations?.markedAsUnread == true)
+            let modDate = parseResetDate(summary.lastModifiedTime)
+            let isUnread: Bool = {
+                if status == .running || status == .action || status == .error { return false }
+                if let serverUnread = summary.isUnread { return serverUnread }
+                if summary.annotations?.markedAsUnread == true { return true }
+                guard let modDate else { return false }
+                if let viewDate = parseResetDate(summary.annotations?.lastUserViewTime) {
+                    return modDate > viewDate
+                }
+                return (summary.stepCount ?? 0) > 0 && Date().timeIntervalSince(modDate) <= 14.0 * 86400.0
+            }()
 
             mapped.append(
                 AgentWidgetConversationItem(
@@ -1669,13 +1691,13 @@ nonisolated public final class QuotaWidgetStore: Sendable {
 
         let mapped: [AgentWidgetConversationItem] = items.compactMap { item in
             let isDraft = item.id.hasPrefix("local_draft_") || item.id.hasPrefix("draft_") || item.draftProject != nil
-            guard !item.isSubagent, !isDraft else { return nil }
+            guard !item.isSubagent, !item.isArchived, !isDraft else { return nil }
             let mappedStatus: AgentWidgetConversationStatus
             switch item.status {
             case .action: mappedStatus = .action
             case .running: mappedStatus = .running
             case .error: mappedStatus = .error
-            case .idle: mappedStatus = .idle
+            case .idle, .cancelled: mappedStatus = .idle
             case .unknown: mappedStatus = .unknown
             }
             return AgentWidgetConversationItem(

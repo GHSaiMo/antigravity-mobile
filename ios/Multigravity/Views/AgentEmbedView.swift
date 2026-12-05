@@ -368,10 +368,12 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.preferences.setValue(false, forKey: "allowFileAccessFromFileURLs")
         let controller = WKUserContentController()
-        
-        controller.add(context.coordinator, name: "agentEmbedSize")
-        controller.add(context.coordinator, name: "agentEmbedTitle")
-        controller.add(context.coordinator, name: "agentEmbedBridge")
+        controller.addUserScript(MGYWebViewClipboardBridge.makeUserScript())
+        let weakHandler = WeakWKScriptMessageHandler(delegate: context.coordinator)
+        controller.add(weakHandler, name: "agentEmbedSize")
+        controller.add(weakHandler, name: "agentEmbedTitle")
+        controller.add(weakHandler, name: "agentEmbedBridge")
+        controller.add(weakHandler, name: MGYWebViewClipboardBridge.handlerName)
         config.userContentController = controller
         
         let webView = WKWebView(frame: .zero, configuration: config)
@@ -389,11 +391,25 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false
         webView.scrollView.delegate = context.coordinator
         webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
+        MGYWebViewClipboardBridge.installUserInteractionTracker(on: webView)
         
         context.coordinator.webView = webView
         context.coordinator.disableZoomGestures()
         loadContent(into: webView)
         return webView
+    }
+
+    public static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        let controller = uiView.configuration.userContentController
+        controller.removeScriptMessageHandler(forName: "agentEmbedSize")
+        controller.removeScriptMessageHandler(forName: "agentEmbedTitle")
+        controller.removeScriptMessageHandler(forName: "agentEmbedBridge")
+        controller.removeScriptMessageHandler(forName: MGYWebViewClipboardBridge.handlerName)
+        MGYWebViewClipboardBridge.removeUserInteractionTracker(from: uiView)
+        uiView.scrollView.delegate = nil
+        uiView.navigationDelegate = nil
+        uiView.uiDelegate = nil
     }
     
     public func updateUIView(_ uiView: WKWebView, context: Context) {
@@ -420,7 +436,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         webView.loadHTMLString(enhancedHTML, baseURL: URL(string: "about:blank"))
     }
     
-    public final class Coordinator: NSObject, WKScriptMessageHandler, UIScrollViewDelegate, WKNavigationDelegate {
+    public final class Coordinator: NSObject, WKScriptMessageHandler, UIScrollViewDelegate, WKNavigationDelegate, WKUIDelegate {
         var parent: AgentEmbedWebView
         weak var webView: WKWebView?
         var lastHtml: String = ""
@@ -470,6 +486,42 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             disableZoomGestures()
         }
+
+        @MainActor
+        public func webView(
+            _ webView: WKWebView,
+            runJavaScriptAlertPanelWithMessage message: String,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping @MainActor () -> Void
+        ) {
+            MGYWebViewClipboardBridge.presentAlert(from: webView, message: message, completionHandler: completionHandler)
+        }
+
+        @MainActor
+        public func webView(
+            _ webView: WKWebView,
+            runJavaScriptConfirmPanelWithMessage message: String,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping @MainActor (Bool) -> Void
+        ) {
+            MGYWebViewClipboardBridge.presentConfirm(from: webView, message: message, completionHandler: completionHandler)
+        }
+
+        @MainActor
+        public func webView(
+            _ webView: WKWebView,
+            runJavaScriptTextInputPanelWithPrompt prompt: String,
+            defaultText: String?,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping @MainActor (String?) -> Void
+        ) {
+            MGYWebViewClipboardBridge.presentPrompt(
+                from: webView,
+                prompt: prompt,
+                defaultText: defaultText,
+                completionHandler: completionHandler
+            )
+        }
         
         public func disableZoomGestures() {
             guard let webView = self.webView else { return }
@@ -503,6 +555,10 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         }
         
         public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.name == MGYWebViewClipboardBridge.handlerName {
+                MGYWebViewClipboardBridge.handleScriptMessage(message)
+                return
+            }
             let isMainFrame = message.frameInfo.isMainFrame
             let frameScheme = message.frameInfo.request.url?.scheme?.lowercased() ?? "about"
             guard isMainFrame, frameScheme.isEmpty || frameScheme == "about" else { return }

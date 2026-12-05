@@ -56,6 +56,7 @@ extension APIClient {
                 subagent: item.subagent,
                 workflow: item.workflow,
                 stepPlan: item.stepPlan,
+                answeredQuestion: item.answeredQuestion,
                 focusText: item.focusText,
                 startedAt: item.startedAt,
                 timestamp: item.timestamp,
@@ -76,6 +77,22 @@ extension APIClient {
         let isErr = decoded.hasError ?? (decoded.status == "CASCADE_RUN_STATUS_ERROR" || latestTurnHasErr)
         let errMsg = decoded.errorMessage ?? latestTurnMessages.last(where: { $0.isError })?.content
 
+        let sanitizedQueuedMessages: [QueuedMessageItem] = (decoded.queuedMessages ?? []).map { qm in
+            let resolvedURLs: [String]? = qm.imageUrls.map { list in
+                list
+                    .filter { FileIconResolver.isImage(for: $0) }
+                    .map { self.resolveMediaURL($0, baseURL: baseURL) }
+            }
+            return QueuedMessageItem(
+                id: qm.id,
+                text: qm.text,
+                createdAt: qm.createdAt,
+                media: qm.media,
+                imageUrls: (resolvedURLs?.isEmpty == false) ? resolvedURLs : nil,
+                clientMessageId: qm.clientMessageId
+            )
+        }
+
         return FetchMessagesResult(
             status: isErr ? "CASCADE_RUN_STATUS_ERROR" : decoded.status,
             messages: chatMessages,
@@ -84,6 +101,10 @@ extension APIClient {
             duration: decoded.duration,
             hasMore: decoded.hasMore,
             nextOffset: decoded.nextOffset,
+            historyEpoch: decoded.historyEpoch,
+            incremental: decoded.incremental ?? false,
+            deltaFromOffset: decoded.deltaFromOffset ?? 0,
+            truncated: decoded.truncated ?? false,
             turnOutline: decoded.turnOutline,
             cascadeConfigRaw: decoded.cascadeConfigRaw,
             title: decoded.title,
@@ -91,7 +112,9 @@ extension APIClient {
             proceedDismissed: decoded.proceedDismissed ?? false,
             proceedArtifactUri: decoded.proceedArtifactUri,
             pendingInteraction: decoded.pendingInteraction,
-            queuedMessages: decoded.queuedMessages ?? [],
+            queuedMessages: sanitizedQueuedMessages,
+            queueMode: decoded.queueMode,
+            managedQueueEnabled: decoded.managedQueueEnabled,
             runningTasks: decoded.runningTasks ?? [],
             activeModel: decoded.activeModel,
             activeModelName: decoded.activeModelName,
@@ -117,12 +140,14 @@ extension APIClient {
         )
     }
 
-    // Fast lightweight paginated messages endpoint served by Go gateway
+    // Fast lightweight paginated / incremental messages endpoint served by Go gateway
     public func fetchMessages(
         cascadeId: String,
         limit: Int = 10,
         offset: Int? = nil,
         fromOffset: Int? = nil,
+        afterOffset: Int? = nil,
+        knownEpoch: String? = nil,
         baseURL: URL
     ) async throws -> FetchMessagesResult {
         var comps = URLComponents(url: baseURL.appendingPathComponent("gateway/cascade/messages"), resolvingAgainstBaseURL: true)
@@ -135,6 +160,12 @@ extension APIClient {
         }
         if let fo = fromOffset {
             queryItems.append(URLQueryItem(name: "fromOffset", value: "\(fo)"))
+        }
+        if let ao = afterOffset {
+            queryItems.append(URLQueryItem(name: "afterOffset", value: "\(ao)"))
+        }
+        if let ke = knownEpoch, !ke.isEmpty {
+            queryItems.append(URLQueryItem(name: "knownEpoch", value: ke))
         }
         comps?.queryItems = queryItems
         
@@ -167,21 +198,24 @@ extension APIClient {
                     }
                     return result
                 }
-                if let upstreamErr = APIError.upstreamUnavailableIfMatched(
-                    statusCode: httpResp.statusCode,
-                    headers: httpResp.allHeaderFields,
-                    data: data
-                ) {
-                    throw upstreamErr
+                if httpResp.statusCode == 404 || httpResp.statusCode == 501 {
+                    // Truly legacy gateway without /gateway/cascade/messages: allow fallback below
+                } else {
+                    if let upstreamErr = APIError.upstreamUnavailableIfMatched(
+                        statusCode: httpResp.statusCode,
+                        headers: httpResp.allHeaderFields,
+                        data: data
+                    ) {
+                        throw upstreamErr
+                    }
+                    throw APIError.serverError(statusCode: httpResp.statusCode, message: "HTTP \(httpResp.statusCode)")
                 }
             }
         } catch let apiErr as APIError {
-            if case .upstreamNotConnected = apiErr {
-                throw apiErr
-            }
-            // Fallback to full trajectory fetch if gateway custom endpoint fails
+            throw apiErr
         } catch {
-            // Fallback to full trajectory fetch if gateway custom endpoint fails
+            // Do NOT silently fall back to heavy full-history GetCascadeTrajectory RPC on timeouts/network drops.
+            throw error
         }
         
         let (status, msgs, steps, tools, dur, title, hasErr, errMsg) = try await fetchTrajectory(cascadeId: cascadeId, baseURL: baseURL)
@@ -193,6 +227,10 @@ extension APIClient {
             duration: dur,
             hasMore: false,
             nextOffset: 0,
+            historyEpoch: nil,
+            incremental: false,
+            deltaFromOffset: 0,
+            truncated: false,
             turnOutline: nil,
             cascadeConfigRaw: nil,
             title: title,
@@ -201,6 +239,8 @@ extension APIClient {
             proceedArtifactUri: nil,
             pendingInteraction: nil,
             queuedMessages: [],
+            queueMode: nil,
+            managedQueueEnabled: nil,
             runningTasks: [],
             activeModel: nil,
             activeModelName: nil,

@@ -231,6 +231,10 @@ public struct PaginatedMessagesResponse: Codable, Sendable {
     public let totalMessages: Int
     public let hasMore: Bool
     public let nextOffset: Int
+    public let historyEpoch: String?
+    public let incremental: Bool?
+    public let deltaFromOffset: Int?
+    public let truncated: Bool?
     public let messages: [GatewayMessageItem]?
     public let turnOutline: [TurnOutlineItem]?
     public let cascadeConfigRaw: String?
@@ -239,6 +243,8 @@ public struct PaginatedMessagesResponse: Codable, Sendable {
     public let proceedArtifactUri: String?
     public let pendingInteraction: PendingInteraction?
     public let queuedMessages: [QueuedMessageItem]?
+    public let queueMode: String?
+    public let managedQueueEnabled: Bool?
     public let runningTasks: [RunningTaskItem]?
     public let activeModel: String?
     public let activeModelName: String?
@@ -290,6 +296,8 @@ public struct PaginatedMessagesResponse: Codable, Sendable {
         public let workflow: WorkflowItem?
         /// type == "step_plan" 时的实时步骤清单卡片数据 (update_steps)。
         public let stepPlan: StepPlanItem?
+        /// type == "ask_question" 时的已完成问答卡片数据。
+        public let answeredQuestion: AnsweredQuestionItem?
         /// type == "user" 时引用的斜杠命令 / 技能列表。
         public let slashCommands: [SlashCommandMention]?
         /// 客户端发送时生成的幂等标识（Antigravity 2.30+）。
@@ -308,6 +316,10 @@ public struct FetchMessagesResult: Sendable {
     public let duration: String
     public let hasMore: Bool
     public let nextOffset: Int
+    public let historyEpoch: String?
+    public let incremental: Bool
+    public let deltaFromOffset: Int
+    public let truncated: Bool
     public let turnOutline: [TurnOutlineItem]?
     public let cascadeConfigRaw: String?
     public let title: String?
@@ -316,6 +328,8 @@ public struct FetchMessagesResult: Sendable {
     public let proceedArtifactUri: String?
     public let pendingInteraction: PendingInteraction?
     public let queuedMessages: [QueuedMessageItem]
+    public let queueMode: String?
+    public let managedQueueEnabled: Bool?
     public let runningTasks: [RunningTaskItem]
     public let activeModel: String?
     public let activeModelName: String?

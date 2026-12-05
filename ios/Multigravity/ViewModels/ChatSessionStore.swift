@@ -28,6 +28,11 @@ public final class ChatSessionStore {
 
     public init() {}
 
+    /// Currently mounted chat session keys (so background Top-10 active prefetch skips the live open chat).
+    public var activeMountedSessionKeys: Set<String> {
+        Set(entries.compactMap { $0.value.mountCount > 0 ? $0.key : nil })
+    }
+
     /// Read-only lookup safe to invoke from `ChatView.init`.
     func peek(sessionKey: String) -> RetainedSession? {
         guard !sessionKey.isEmpty, let entry = entries[sessionKey] else { return nil }
@@ -102,6 +107,92 @@ public final class ChatSessionStore {
         }
         entries.removeAll()
         ChatScrollBookmarkStore.shared.clearAll()
+        PendingOptimisticSendStore.shared.clearAll()
+    }
+}
+
+/// Delivery receipt state for a recently sent user message or queued follow-up item.
+public enum MessageDeliveryStatus: Equatable, Hashable, Sendable {
+    case sending
+    case delivered
+    case confirming
+}
+
+/// Short-lived in-memory bridge preserving just-sent optimistic user messages across rapid
+/// "send -> back to list -> re-enter conversation" navigation before upstream trajectory confirms.
+@MainActor
+public final class PendingOptimisticSendStore {
+    public static let shared = PendingOptimisticSendStore()
+
+    public struct Record {
+        public let cascadeId: String
+        public let message: ChatMessage
+        public let preSendMaxStepIndex: Int
+        public let knownServerMessageIds: Set<String>
+        public let sentAt: Date
+        public var isInFlight: Bool
+        public var deliveryStatus: MessageDeliveryStatus
+        public var deliveredAt: Date?
+    }
+
+    private static let recordTTL: TimeInterval = 35.0
+    private var recordsByCascade: [String: Record] = [:]
+
+    private init() {}
+
+    public func record(
+        cascadeId: String,
+        message: ChatMessage,
+        preSendMaxStepIndex: Int,
+        knownServerMessageIds: Set<String>
+    ) {
+        guard !cascadeId.isEmpty else { return }
+        recordsByCascade[cascadeId] = Record(
+            cascadeId: cascadeId,
+            message: message,
+            preSendMaxStepIndex: preSendMaxStepIndex,
+            knownServerMessageIds: knownServerMessageIds,
+            sentAt: Date(),
+            isInFlight: true,
+            deliveryStatus: .sending,
+            deliveredAt: nil
+        )
+    }
+
+    public func markDispatched(cascadeId: String, messageId: String) {
+        guard !cascadeId.isEmpty, var existing = recordsByCascade[cascadeId], existing.message.id == messageId else { return }
+        existing.isInFlight = false
+        existing.deliveryStatus = .delivered
+        existing.deliveredAt = existing.deliveredAt ?? Date()
+        recordsByCascade[cascadeId] = existing
+    }
+
+    public func markConfirming(cascadeId: String, messageId: String) {
+        guard !cascadeId.isEmpty, var existing = recordsByCascade[cascadeId], existing.message.id == messageId else { return }
+        existing.isInFlight = false
+        existing.deliveryStatus = .confirming
+        recordsByCascade[cascadeId] = existing
+    }
+
+    public func activeRecord(for cascadeId: String, now: Date = Date()) -> Record? {
+        guard !cascadeId.isEmpty, let rec = recordsByCascade[cascadeId] else { return nil }
+        if !rec.isInFlight && now.timeIntervalSince(rec.sentAt) > Self.recordTTL {
+            recordsByCascade.removeValue(forKey: cascadeId)
+            return nil
+        }
+        return rec
+    }
+
+    public func clear(cascadeId: String, messageId: String? = nil) {
+        guard !cascadeId.isEmpty else { return }
+        if let messageId, recordsByCascade[cascadeId]?.message.id != messageId {
+            return
+        }
+        recordsByCascade.removeValue(forKey: cascadeId)
+    }
+
+    public func clearAll() {
+        recordsByCascade.removeAll()
     }
 }
 

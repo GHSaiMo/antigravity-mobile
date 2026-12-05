@@ -121,11 +121,11 @@ extension ChatViewModel {
     
     /// 仅当服务端消息携带匹配的 clientMessageId，或出现发送前不存在且步骤号晚于发送前最大步骤的新用户消息时，
     /// 才认为本地乐观气泡已被服务端正式承接；禁止用历史旧轮次的同文案（如重复发送「继续」）误消乐观气泡。
-    private func serverHasConfirmedOptimisticMessage(
+    private func matchingConfirmedOptimisticMessage(
         _ optimisticMessage: ChatMessage?,
         in incoming: [ChatMessage]
-    ) -> Bool {
-        incoming.contains { msg in
+    ) -> ChatMessage? {
+        incoming.last { msg in
             guard msg.sender == .user else { return false }
             if let optClientId = optimisticMessage?.clientMessageId, !optClientId.isEmpty,
                msg.clientMessageId == optClientId {
@@ -141,10 +141,28 @@ extension ChatViewModel {
         }
     }
 
+    @MainActor
+    private func promoteDeliveryReceiptToConfirmedMessage(
+        optId: String,
+        optimisticMessage: ChatMessage?,
+        confirmedMessage: ChatMessage
+    ) {
+        let rec = PendingOptimisticSendStore.shared.activeRecord(for: self.cascadeId)
+        let elapsed = rec?.deliveredAt.map { Date().timeIntervalSince($0) } ?? 0
+        let hold = max(2.2, 3.5 - elapsed)
+        var oldKeys = [optId]
+        if let oldCid = optimisticMessage?.clientMessageId, !oldCid.isEmpty {
+            oldKeys.append("cid:\(oldCid)")
+        }
+        setMessageDeliveryStatus(nil, forKeys: oldKeys)
+        setMessageDeliveryStatus(.delivered, forKeys: deliveryKeys(for: confirmedMessage), autoClearAfter: hold)
+    }
+
     /// Applies a full trajectory snapshot directly without destructive slicing or reverse appends.
     @MainActor
     func applySnapshotMessages(_ incoming: [ChatMessage], hasMore: Bool = false, nextOffset: Int = 0) {
-        guard !incoming.isEmpty else {
+        let rawIncoming = filterActiveRevertFloor(incoming)
+        guard !rawIncoming.isEmpty else {
             if self.pendingOptimisticMessageId == nil {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     self.messages = []
@@ -163,18 +181,33 @@ extension ChatViewModel {
             return
         }
         
-        // 1. Check if server has incorporated the pending optimistic user message
-        let currentOptId = self.pendingOptimisticMessageId
+        // 1. Check if server has incorporated the pending optimistic user message (including cross-remount store)
+        var currentOptId = self.pendingOptimisticMessageId
         var optimisticMessage: ChatMessage? = nil
         if let optId = currentOptId {
             optimisticMessage = messages.first(where: { $0.id == optId })
-            if serverHasConfirmedOptimisticMessage(optimisticMessage, in: incoming) {
+                ?? PendingOptimisticSendStore.shared.activeRecord(for: self.cascadeId)?.message
+        } else if let pendingRec = PendingOptimisticSendStore.shared.activeRecord(for: self.cascadeId) {
+            currentOptId = pendingRec.message.id
+            self.pendingOptimisticMessageId = pendingRec.message.id
+            self.preSendMaxStepIndex = pendingRec.preSendMaxStepIndex
+            self.knownServerMessageIds = pendingRec.knownServerMessageIds
+            optimisticMessage = pendingRec.message
+        }
+        if let optId = currentOptId {
+            if let confirmedMsg = matchingConfirmedOptimisticMessage(optimisticMessage, in: rawIncoming) {
+                promoteDeliveryReceiptToConfirmedMessage(
+                    optId: optId,
+                    optimisticMessage: optimisticMessage,
+                    confirmedMessage: confirmedMsg
+                )
                 self.pendingOptimisticMessageId = nil
+                PendingOptimisticSendStore.shared.clear(cascadeId: self.cascadeId, messageId: optId)
                 optimisticMessage = nil
             }
         }
         
-        var fullList = sanitizeMessageOrder(incoming)
+        var fullList = sanitizeMessageOrder(rawIncoming)
         if let opt = optimisticMessage {
             fullList.append(opt)
         }
@@ -192,8 +225,14 @@ extension ChatViewModel {
         }
     }
     
-    func mergeIncomingMessages(_ incoming: [ChatMessage]) {
+    func mergeIncomingMessages(_ rawIncoming: [ChatMessage]) {
+        let incoming = filterActiveRevertFloor(rawIncoming)
         guard !incoming.isEmpty else {
+            // If incoming was non-empty before revert-floor filtering (e.g. a stale WS delta arriving
+            // during the 4s undo protection window), never wipe existing messages on screen.
+            if !rawIncoming.isEmpty {
+                return
+            }
             if self.pendingOptimisticMessageId == nil {
                 self.messages = []
                 self.turnOutline = []
@@ -204,14 +243,29 @@ extension ChatViewModel {
             return
         }
         
-        // 1. Check if server has incorporated the pending optimistic user message
-        let currentOptId = self.pendingOptimisticMessageId
+        // 1. Check if server has incorporated the pending optimistic user message (including cross-remount store)
+        var currentOptId = self.pendingOptimisticMessageId
         var optimisticMessage: ChatMessage? = nil
         if let optId = currentOptId {
             optimisticMessage = messages.first(where: { $0.id == optId })
-            if serverHasConfirmedOptimisticMessage(optimisticMessage, in: incoming) {
-                // Server now has incorporated the new turn; clear optimistic tracker
+                ?? PendingOptimisticSendStore.shared.activeRecord(for: self.cascadeId)?.message
+        } else if let pendingRec = PendingOptimisticSendStore.shared.activeRecord(for: self.cascadeId) {
+            currentOptId = pendingRec.message.id
+            self.pendingOptimisticMessageId = pendingRec.message.id
+            self.preSendMaxStepIndex = pendingRec.preSendMaxStepIndex
+            self.knownServerMessageIds = pendingRec.knownServerMessageIds
+            optimisticMessage = pendingRec.message
+        }
+        if let optId = currentOptId {
+            if let confirmedMsg = matchingConfirmedOptimisticMessage(optimisticMessage, in: incoming) {
+                // Server now has incorporated the new turn; preserve green delivered receipt on the confirmed bubble briefly
+                promoteDeliveryReceiptToConfirmedMessage(
+                    optId: optId,
+                    optimisticMessage: optimisticMessage,
+                    confirmedMessage: confirmedMsg
+                )
                 self.pendingOptimisticMessageId = nil
+                PendingOptimisticSendStore.shared.clear(cascadeId: self.cascadeId, messageId: optId)
                 optimisticMessage = nil
             }
         }

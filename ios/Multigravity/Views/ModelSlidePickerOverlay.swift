@@ -768,6 +768,7 @@ public struct ModelSwitchChipButton: View {
     let borderColor: Color
     let providerKind: ModelProviderKind
     let activeModelID: String
+    var isAnimating: Bool = false
     @Bindable var pickerState: ModelSlidePickerState
     let onToggle: () -> Void
     let onSelectModel: (String) -> Void
@@ -785,6 +786,7 @@ public struct ModelSwitchChipButton: View {
         borderColor: Color,
         providerKind: ModelProviderKind,
         activeModelID: String,
+        isAnimating: Bool = false,
         pickerState: ModelSlidePickerState,
         onToggle: @escaping () -> Void,
         onSelectModel: @escaping (String) -> Void,
@@ -797,6 +799,7 @@ public struct ModelSwitchChipButton: View {
         self.borderColor = borderColor
         self.providerKind = providerKind
         self.activeModelID = activeModelID
+        self.isAnimating = isAnimating
         self.pickerState = pickerState
         self.onToggle = onToggle
         self.onSelectModel = onSelectModel
@@ -837,7 +840,7 @@ public struct ModelSwitchChipButton: View {
                     xhighChipShimmerBorder(style: xhighStyle, isDark: isDark)
                 } else {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(borderColor, lineWidth: 1)
+                        .strokeBorder(borderColor, lineWidth: 1)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -903,9 +906,9 @@ public struct ModelSwitchChipButton: View {
 
     @ViewBuilder
     private func xhighChipShimmerBorder(style: XHighChipBorderStyle, isDark: Bool) -> some View {
-        if reduceMotion {
+        if reduceMotion || !isAnimating {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(
+                .strokeBorder(
                     LinearGradient(
                         colors: style.rimColors,
                         startPoint: .topLeading,
@@ -918,7 +921,8 @@ public struct ModelSwitchChipButton: View {
                 providerKind: providerKind,
                 rimColors: style.rimColors,
                 glowColor: style.glowColor,
-                isDark: isDark
+                isDark: isDark,
+                isAnimating: isAnimating
             )
             .allowsHitTesting(false)
         }
@@ -926,21 +930,22 @@ public struct ModelSwitchChipButton: View {
 }
 
 /// 零主线程刷新的 GPU 级锥形渐变流光边框（替代 24fps TimelineView + 离屏 shadow），
-/// 旋转完全由 CoreAnimation render server 的 CABasicAnimation 驱动。
+/// 仅在 Agent 运行/发送中以 15fps 旋转；空闲或切后台时停止动画，允许 ProMotion LTPO 回落至 1Hz。
 private struct XHighShimmerBorderView: UIViewRepresentable {
     let providerKind: ModelProviderKind
     let rimColors: [Color]
     let glowColor: Color
     let isDark: Bool
+    let isAnimating: Bool
 
     func makeUIView(context: Context) -> ShimmerUIView {
         let view = ShimmerUIView()
-        view.apply(providerKind: providerKind, rimColors: rimColors, glowColor: glowColor, isDark: isDark)
+        view.apply(providerKind: providerKind, rimColors: rimColors, glowColor: glowColor, isDark: isDark, isAnimating: isAnimating)
         return view
     }
 
     func updateUIView(_ uiView: ShimmerUIView, context: Context) {
-        uiView.apply(providerKind: providerKind, rimColors: rimColors, glowColor: glowColor, isDark: isDark)
+        uiView.apply(providerKind: providerKind, rimColors: rimColors, glowColor: glowColor, isDark: isDark, isAnimating: isAnimating)
     }
 
     final class ShimmerUIView: UIView {
@@ -951,6 +956,9 @@ private struct XHighShimmerBorderView: UIViewRepresentable {
         private var lastProviderKind: ModelProviderKind?
         private var lastIsDark: Bool?
         private var lastLaidOutBounds: CGRect = .zero
+        private var shouldAnimate: Bool = false
+        private var isAppActive: Bool = UIApplication.shared.applicationState == .active
+        private var lifecycleObservers: [NSObjectProtocol] = []
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -972,21 +980,47 @@ private struct XHighShimmerBorderView: UIViewRepresentable {
             rimMaskLayer.lineWidth = 1.35
             shimmerHostLayer.mask = rimMaskLayer
             layer.addSublayer(shimmerHostLayer)
+
+            let nc = NotificationCenter.default
+            lifecycleObservers.append(
+                nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                    self?.isAppActive = false
+                    self?.syncAnimationState()
+                }
+            )
+            lifecycleObservers.append(
+                nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                    self?.isAppActive = true
+                    self?.syncAnimationState()
+                }
+            )
+        }
+
+        deinit {
+            let nc = NotificationCenter.default
+            for obs in lifecycleObservers {
+                nc.removeObserver(obs)
+            }
         }
 
         required init?(coder: NSCoder) {
             fatalError("init(coder:) has not been implemented")
         }
 
-        func apply(providerKind: ModelProviderKind, rimColors: [Color], glowColor: Color, isDark: Bool) {
-            guard lastProviderKind != providerKind || lastIsDark != isDark else { return }
-            lastProviderKind = providerKind
-            lastIsDark = isDark
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            conicLayer.colors = rimColors.map { UIColor($0).cgColor }
-            haloLayer.strokeColor = UIColor(glowColor).withAlphaComponent(isDark ? 0.24 : 0.16).cgColor
-            CATransaction.commit()
+        func apply(providerKind: ModelProviderKind, rimColors: [Color], glowColor: Color, isDark: Bool, isAnimating: Bool) {
+            if lastProviderKind != providerKind || lastIsDark != isDark {
+                lastProviderKind = providerKind
+                lastIsDark = isDark
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                conicLayer.colors = rimColors.map { UIColor($0).cgColor }
+                haloLayer.strokeColor = UIColor(glowColor).withAlphaComponent(isDark ? 0.24 : 0.16).cgColor
+                CATransaction.commit()
+            }
+            if shouldAnimate != isAnimating {
+                shouldAnimate = isAnimating
+                syncAnimationState()
+            }
         }
 
         override func layoutSubviews() {
@@ -1013,7 +1047,11 @@ private struct XHighShimmerBorderView: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil {
+            syncAnimationState()
+        }
+
+        private func syncAnimationState() {
+            if shouldAnimate && window != nil && isAppActive {
                 startRotationIfNeeded()
             } else {
                 conicLayer.removeAnimation(forKey: "xhighRimSpin")
@@ -1028,6 +1066,7 @@ private struct XHighShimmerBorderView: UIViewRepresentable {
             spin.duration = 7.5
             spin.repeatCount = .infinity
             spin.isRemovedOnCompletion = false
+            spin.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 15, preferred: 15)
             conicLayer.add(spin, forKey: "xhighRimSpin")
         }
     }

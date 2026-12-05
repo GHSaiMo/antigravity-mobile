@@ -27,8 +27,14 @@ public struct QueuedMessageItem: Identifiable, Sendable, Codable, Hashable {
         self.clientMessageId = clientMessageId
     }
     
+    /// Filtered image-only URLs (never treating .mp4/.mov/.pdf/non-image URIs as photos).
+    public var filteredImageUrls: [String] {
+        guard let urls = imageUrls, !urls.isEmpty else { return [] }
+        return urls.filter { FileIconResolver.isImage(for: $0) }
+    }
+
     public var hasAttachments: Bool {
-        (media != nil && !media!.isEmpty) || (imageUrls != nil && !imageUrls!.isEmpty)
+        (media != nil && !media!.isEmpty) || !filteredImageUrls.isEmpty
     }
     
     public func decodedImages() -> [UIImage] {

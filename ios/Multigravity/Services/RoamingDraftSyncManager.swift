@@ -135,7 +135,13 @@ public final class RoamingDraftSyncManager: ObservableObject {
     private var inFlightImageUploads: [String: Task<RoamingDraftAttachment?, Never>] = [:]
     private var inFlightThumbDownloads: [String: Task<Data?, Never>] = [:]
     private var lastPushedSignatureByScope: [String: String] = [:]
+    private var serverSyncedTextHashByScope: [String: String] = [:]
+    private var serverSyncedAttIdsByScope: [String: Set<String>] = [:]
+    public private(set) var supportsCloudDraftSend: Bool = false
     private var isApplyingRemoteUpdateScopes: Set<String> = []
+    private var undoRestoreGraceUntilByScope: [String: Date] = [:]
+    private var sendStartedEditGenByScope: [String: UInt64] = [:]
+    private var postSendGuardUntilByScope: [String: Date] = [:]
     private var registeredViewModels: [WeakViewModelBox] = []
 
     private var pullTask: Task<Void, Never>? = nil
@@ -215,6 +221,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
         localComposerTouchedAtMsByScope.removeAll()
         shareProtectedScopes.removeAll()
         lastPushedSignatureByScope.removeAll()
+        serverSyncedTextHashByScope.removeAll()
+        serverSyncedAttIdsByScope.removeAll()
+        supportsCloudDraftSend = false
         isApplyingRemoteUpdateScopes.removeAll()
         pendingConflictByScope.removeAll()
         focusedScopeKey = nil
@@ -621,6 +630,33 @@ public final class RoamingDraftSyncManager: ObservableObject {
         clearLocalDirtyTracking(scopeKey: scopeKey)
         localComposerTouchedAtMsByScope.removeValue(forKey: scopeKey)
         pendingConflictByScope.removeValue(forKey: scopeKey)
+        sendStartedEditGenByScope[scopeKey] = localEditGenByScope[scopeKey] ?? 0
+        postSendGuardUntilByScope[scopeKey] = Date().addingTimeInterval(30.0)
+    }
+
+    private func hasNewLocalEditsSinceSend(scopeKey: String, localKey: String? = nil) -> Bool {
+        if let sendGen = sendStartedEditGenByScope[scopeKey] {
+            let currentGen = localEditGenByScope[scopeKey] ?? 0
+            if currentGen != sendGen {
+                let resolvedLocal = localKey ?? Self.localKey(forScopeKey: scopeKey)
+                if let lk = resolvedLocal {
+                    let snap = buildLocalSnapshot(scopeKey: scopeKey, localKey: lk)
+                    if !snap.isEmpty {
+                        return true
+                    }
+                }
+            }
+        }
+        if let until = postSendGuardUntilByScope[scopeKey], Date() < until {
+            let resolvedLocal = localKey ?? Self.localKey(forScopeKey: scopeKey)
+            if let lk = resolvedLocal {
+                let snap = buildLocalSnapshot(scopeKey: scopeKey, localKey: lk)
+                if !snap.isEmpty && (dirtyScopes.contains(scopeKey) || focusedScopeKey == scopeKey) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     /// Marks a draft as sent after `SendUserCascadeMessage` or `createCascade` succeeds.
@@ -628,6 +664,11 @@ public final class RoamingDraftSyncManager: ObservableObject {
     /// `DELETE /gateway/drafts?scopeKey=...&reason=sent` so all other devices clear the draft immediately.
     public func markDraftSent(scopeKey: String?, sendDeleteRequest: Bool) {
         guard let scopeKey = scopeKey?.trimmingCharacters(in: .whitespacesAndNewlines), !scopeKey.isEmpty else {
+            return
+        }
+        // If the user already started composing a brand-new follow-up message while this send was in-flight,
+        // DO NOT cancel their new draft sync or wipe their pending edits!
+        if hasNewLocalEditsSinceSend(scopeKey: scopeKey) {
             return
         }
         debounceTasksByScope[scopeKey]?.cancel()
@@ -715,30 +756,43 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
     // MARK: - Attachment Resolution for Sending
 
+    public nonisolated struct CloudDraftSendDescriptor: Sendable {
+        public let scopeKey: String
+        public let rev: UInt64
+    }
+
     public nonisolated struct ResolvedSendAttachments: Sendable {
         public let inlineImages: [Data]
+        public let mediaAttachmentIds: [String]
         public let attachmentIds: [String]
+        public let cloudDraft: CloudDraftSendDescriptor?
     }
 
     /// Resolves draft images & files for `SendUserCascadeMessage`:
-    /// - All uploaded `DraftFile`s go in `attachmentIds`.
-    /// - Remote-pulled draft images (`isThumbnailOnly == true`) go in `attachmentIds` (so Gateway attaches the full-res
-    ///   original image from Inbox without iOS sending a blurry thumbnail!). If total `attachmentIds` would exceed the
-    ///   Gateway's per-message cap (24), overflowing remote images are downloaded at full resolution into `inlineImages`.
-    /// - Locally-picked iOS images stay in `inlineImages` (already full 1600px JPEG).
+    /// - All uploaded `DraftFile`s (videos/docs) go in `attachmentIds`.
+    /// - ANY image already eagerly uploaded to the gateway (`imageRecordsByScope` / `uploadedImageByLocalHash`,
+    ///   or an in-flight eager upload that completes within 12s) goes in `mediaAttachmentIds` so the gateway
+    ///   hydrates bytes from local Inbox SSD in ~1ms — eliminating duplicate multi-MB base64 uploads on Send!
+    /// - When the draft text + attachments are already cleanly synced to a cloud-draft-capable gateway,
+    ///   populates `cloudDraft` so the caller can send a lightweight `useCloudDraft: true` trigger.
     public func resolveSendAttachments(
         localKey: String,
+        text: String = "",
         images: [Data],
         files: [DraftFile],
         baseURL: URL
     ) async -> ResolvedSendAttachments {
         var attachmentIds: [String] = []
         var seenAttIds = Set<String>()
+        var allFilesUploaded = true
         for f in files {
             if let attId = f.attachmentId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-               !attId.isEmpty,
-               seenAttIds.insert(attId).inserted {
-                attachmentIds.append(attId)
+               !attId.isEmpty {
+                if seenAttIds.insert(attId).inserted {
+                    attachmentIds.append(attId)
+                }
+            } else {
+                allFilesUploaded = false
             }
         }
 
@@ -746,35 +800,105 @@ public final class RoamingDraftSyncManager: ObservableObject {
         let scopeRecords = scopeKey.flatMap { imageRecordsByScope[$0] } ?? []
 
         var inlineImages: [Data] = []
+        var mediaAttachmentIds: [String] = []
+        var seenMediaIds = Set<String>()
+
+        let allowMediaAttachmentIds = supportsCloudDraftSend
         for imgData in images {
             let hash = Self.sha256Hex(imgData)
-            let record = scopeRecords.first(where: { $0.localHash == hash }) ?? imageRecordByLocalHash[hash]
-            if let record, record.isThumbnailOnly {
-                let attId = record.attachment.attachmentId.lowercased()
-                if seenAttIds.contains(attId) {
+            var record = scopeRecords.first(where: { $0.localHash == hash }) ?? imageRecordByLocalHash[hash]
+            var uploadedAttId = record?.attachment.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                ?? uploadedImageByLocalHash[hash]?.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+            // Only await in-flight eager upload or emit `mediaAttachmentIds` when the connected
+            // gateway supports cloud-draft / mediaAttachmentIds hydration (v1.3.3+). Older gateways
+            // ignore `mediaAttachmentIds`, so they MUST receive inline `media[]` to avoid dropping photos.
+            if allowMediaAttachmentIds,
+               (uploadedAttId == nil || uploadedAttId?.isEmpty == true),
+               let inflight = inFlightImageUploads[hash] {
+                // Non-blocking 12s race: Swift structured TaskGroup waits for cancelled child tasks to exit,
+                // which would still hang on a stalled network upload. A one-shot CheckedContinuation races
+                // the upload against a 12s deadline and returns immediately when the deadline fires.
+                let waited: RoamingDraftAttachment? = await withCheckedContinuation { continuation in
+                    let lock = NSLock()
+                    var resumed = false
+                    func finishOnce(_ value: RoamingDraftAttachment?) {
+                        lock.lock()
+                        guard !resumed else {
+                            lock.unlock()
+                            return
+                        }
+                        resumed = true
+                        lock.unlock()
+                        continuation.resume(returning: value)
+                    }
+                    let timeoutTask = Task {
+                        try? await Task.sleep(nanoseconds: 12_000_000_000)
+                        finishOnce(nil)
+                    }
+                    Task {
+                        let result = await inflight.value
+                        timeoutTask.cancel()
+                        finishOnce(result)
+                    }
+                }
+                if let waited {
+                    uploadedAttId = waited.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    record = scopeKey.flatMap { imageRecordsByScope[$0]?.first(where: { $0.localHash == hash }) } ?? imageRecordByLocalHash[hash]
+                }
+            }
+
+            if allowMediaAttachmentIds, let attId = uploadedAttId, !attId.isEmpty {
+                if seenMediaIds.contains(attId) || seenAttIds.contains(attId) {
                     continue
                 }
-                if attachmentIds.count < Self.maxGatewayAttachmentsPerMessage {
-                    seenAttIds.insert(attId)
-                    attachmentIds.append(attId)
+                if mediaAttachmentIds.count < Self.maxGatewayAttachmentsPerMessage {
+                    seenMediaIds.insert(attId)
+                    mediaAttachmentIds.append(attId)
+                    continue
+                }
+            }
+
+            if let record, record.isThumbnailOnly {
+                let attId = record.attachment.attachmentId.lowercased()
+                if let fullData = try? await APIClient.shared.fetchAttachmentData(
+                    id: attId,
+                    preview: nil,
+                    baseURL: baseURL
+                ), !fullData.isEmpty {
+                    inlineImages.append(fullData)
                 } else {
-                    // Overflow past gateway's 24-attachment limit: fetch full bytes for inline media[].
-                    if let fullData = try? await APIClient.shared.fetchAttachmentData(
-                        id: attId,
-                        preview: nil,
-                        baseURL: baseURL
-                    ), !fullData.isEmpty {
-                        inlineImages.append(fullData)
-                    } else {
-                        inlineImages.append(imgData)
-                    }
+                    inlineImages.append(imgData)
                 }
             } else {
                 inlineImages.append(imgData)
             }
         }
 
-        return ResolvedSendAttachments(inlineImages: inlineImages, attachmentIds: attachmentIds)
+        // Eligible for cloud-draft direct send when server supports it and synced server state matches 1:1.
+        var cloudDraft: CloudDraftSendDescriptor? = nil
+        if supportsCloudDraftSend,
+           inlineImages.isEmpty,
+           allFilesUploaded,
+           let sk = scopeKey,
+           !dirtyScopes.contains(sk),
+           !inFlightPushScopes.contains(sk),
+           debounceTasksByScope[sk] == nil,
+           pendingConflictByScope[sk] == nil,
+           let rev = revByScope[sk], rev > 0,
+           let syncedTextHash = serverSyncedTextHashByScope[sk],
+           syncedTextHash == Self.sha256Hex(Data(text.utf8)),
+           let syncedAttIds = serverSyncedAttIdsByScope[sk],
+           syncedAttIds == Set(mediaAttachmentIds).union(attachmentIds) {
+            cloudDraft = CloudDraftSendDescriptor(scopeKey: sk, rev: rev)
+        }
+
+        return ResolvedSendAttachments(
+            inlineImages: inlineImages,
+            mediaAttachmentIds: mediaAttachmentIds,
+            attachmentIds: attachmentIds,
+            cloudDraft: cloudDraft
+        )
     }
 
     // MARK: - Eager Image Upload
@@ -815,6 +939,14 @@ public final class RoamingDraftSyncManager: ObservableObject {
                     fileURL: tmpURL,
                     displayName: displayName,
                     baseURL: baseURL
+                )
+                let resolvedRawURL = APIClient.shared.resolveMediaURL(uploaded.path, baseURL: baseURL)
+                let attURL = baseURL.appendingPathComponent("api/v1/attachments/\(uploaded.id.lowercased())").absoluteString
+                let imgExt = (displayName as NSString).pathExtension
+                CacheManager.shared.storeMediaData(
+                    imageData,
+                    forKeys: [uploaded.id.lowercased(), uploaded.path, resolvedRawURL, attURL],
+                    preferredExtension: imgExt.isEmpty ? "jpg" : imgExt
                 )
                 return RoamingDraftAttachment(
                     attachmentId: uploaded.id.lowercased(),
@@ -1024,6 +1156,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 }
 
                 self.isEndpointUnsupportedForCurrentGateway = false
+                if resp.cloudDraftSend == true {
+                    self.supportsCloudDraftSend = true
+                }
                 self.lastIncrementalPullAt = Date()
                 self.updateServerClockOffset(resp.serverTimeMs)
                 self.advanceGlobalRev(resp.globalRev)
@@ -1096,6 +1231,34 @@ public final class RoamingDraftSyncManager: ObservableObject {
         var isEmpty: Bool {
             !hasSyncedContent && !hasLocalComposerTokens
         }
+    }
+
+    /// Protects a draft freshly restored by Undo/Revert against stale "sent" tombstones from the just-undone send,
+    /// and pushes it authoritatively with `force: true` so it never disappears ~1s later.
+    public func markRestoredFromUndo(localKey: String) {
+        guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return }
+        undoRestoreGraceUntilByScope[scopeKey] = Date().addingTimeInterval(6.0)
+        debounceTasksByScope.removeValue(forKey: scopeKey)?.cancel()
+        pendingConflictByScope.removeValue(forKey: scopeKey)
+        localEditGenByScope[scopeKey] = (localEditGenByScope[scopeKey] ?? 0) &+ 1
+        dirtyScopes.insert(scopeKey)
+    }
+
+    public func forcePushRestoredDraft(localKey: String) {
+        guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return }
+        undoRestoreGraceUntilByScope[scopeKey] = Date().addingTimeInterval(6.0)
+        debounceTasksByScope.removeValue(forKey: scopeKey)?.cancel()
+        dirtyScopes.insert(scopeKey)
+        Task { @MainActor [weak self] in
+            await self?.pushDraft(scopeKey: scopeKey, force: true)
+        }
+    }
+
+    private func isWithinUndoRestoreGrace(scopeKey: String) -> Bool {
+        guard let until = undoRestoreGraceUntilByScope[scopeKey] else { return false }
+        if Date() < until { return true }
+        undoRestoreGraceUntilByScope.removeValue(forKey: scopeKey)
+        return false
     }
 
     private func pushDraft(scopeKey: String, force: Bool, overrideBaseRev: UInt64? = nil, overrideText: String? = nil, overrideAttachments: [RoamingDraftAttachment]? = nil) async {
@@ -1201,15 +1364,19 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
             if resp.isSupersededBySent {
                 let serverRev = resp.draft?.rev ?? (baseRev + 1)
-                if let tomb = resp.draft,
-                   !isEmptyPayload,
-                   shouldPreserveLocalDraftOverStaleTombstone(tomb, scopeKey: scopeKey) {
-                    // A fresh post-send draft or share delivery pushed with a stale baseRev (e.g. 0)
+                let preserveForStaleTombstone = (resp.draft != nil && !isEmptyPayload && shouldPreserveLocalDraftOverStaleTombstone(resp.draft!, scopeKey: scopeKey))
+                let preserveForUndoOrNewEdits = isWithinUndoRestoreGrace(scopeKey: scopeKey) || hasNewLocalEditsSinceSend(scopeKey: scopeKey, localKey: localKey)
+                if preserveForStaleTombstone || preserveForUndoOrNewEdits {
+                    // A fresh post-send draft, share delivery, or undo-restored prompt pushed with a stale baseRev
                     // against an older sent tombstone: adopt its rev and rebase-push once instead of wiping.
                     revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, serverRev)
                     shareProtectedScopes.remove(scopeKey)
                     schedulePersistState()
-                    if serverRev > baseRev {
+                    if preserveForUndoOrNewEdits && !force {
+                        Task { @MainActor [weak self] in
+                            await self?.pushDraft(scopeKey: scopeKey, force: true)
+                        }
+                    } else if serverRev > baseRev {
                         pendingRepushScopes.insert(scopeKey)
                     }
                     return
@@ -1247,12 +1414,20 @@ public final class RoamingDraftSyncManager: ObservableObject {
             }
 
             // 200 OK ("ok" or "merged")
+            if resp.cloudDraftSend == true {
+                supportsCloudDraftSend = true
+            }
             if let saved = resp.draft {
                 revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, saved.rev)
                 if saved.deleted {
                     knownActiveServerScopes.remove(scopeKey)
+                    serverSyncedTextHashByScope.removeValue(forKey: scopeKey)
+                    serverSyncedAttIdsByScope.removeValue(forKey: scopeKey)
                 } else {
                     knownActiveServerScopes.insert(scopeKey)
+                    let trimmedSyncedText = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    serverSyncedTextHashByScope[scopeKey] = Self.sha256Hex(Data(trimmedSyncedText.utf8))
+                    serverSyncedAttIdsByScope[scopeKey] = Set(saved.attachments.map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
                 }
                 lastPushedSignatureByScope[scopeKey] = signature
                 if force {
@@ -1473,6 +1648,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
         pendingConflictByScope.removeValue(forKey: scopeKey)
         revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
         knownActiveServerScopes.insert(scopeKey)
+        let trimmedRemoteText = remote.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        serverSyncedTextHashByScope[scopeKey] = Self.sha256Hex(Data(trimmedRemoteText.utf8))
+        serverSyncedAttIdsByScope[scopeKey] = Set(remote.attachments.map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
         removedAttachmentIdsByScope[scopeKey] = remote.removedAttachmentIds
         imageRecordsByScope[scopeKey] = adoptedImageRecords
         richTextByScope[scopeKey] = remote.richText
@@ -1536,6 +1714,16 @@ public final class RoamingDraftSyncManager: ObservableObject {
     private func handleRemoteDeletedDraft(_ remote: RoamingDraft, scopeKey: String, localKey: String) {
         let currentSnap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
         let isSent = (remote.deletedReason == "sent")
+        if isWithinUndoRestoreGrace(scopeKey: scopeKey) || hasNewLocalEditsSinceSend(scopeKey: scopeKey, localKey: localKey) {
+            revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
+            if hasNewLocalEditsSinceSend(scopeKey: scopeKey, localKey: localKey) {
+                dirtyScopes.insert(scopeKey)
+                Task { @MainActor [weak self] in
+                    await self?.pushDraft(scopeKey: scopeKey, force: true)
+                }
+            }
+            return
+        }
         let isFocusedAndDirty = (focusedScopeKey == scopeKey && dirtyScopes.contains(scopeKey))
         let hasPendingConflict = pendingConflictByScope[scopeKey] != nil
 

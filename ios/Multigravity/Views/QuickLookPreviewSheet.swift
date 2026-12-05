@@ -1121,14 +1121,446 @@ public struct DocumentExporterRepresentable: UIViewControllerRepresentable {
 }
 
 
+// MARK: - Native Clipboard & JS Dialog Bridge for WKWebView HTML Previews / Embeds
+
+/// Weak proxy so `WKUserContentController.add(_:name:)` never retains a SwiftUI Coordinator.
+final class WeakWKScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var delegate: WKScriptMessageHandler?
+
+    init(delegate: WKScriptMessageHandler) {
+        self.delegate = delegate
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        delegate?.userContentController(userContentController, didReceive: message)
+    }
+}
+
+/// Bridges `navigator.clipboard.writeText`, `navigator.clipboard.write`, `document.execCommand('copy')`,
+/// and native `alert`/`confirm`/`prompt` dialogs inside sandboxed `about:blank` WKWebViews.
+/// Enforces userActivation + native recent-touch gating for clipboard writes, explicit dialog attribution,
+/// rate limiting, and guaranteed one-shot completionHandler delivery to prevent WebKit crashes.
+enum MGYWebViewClipboardBridge {
+    static let handlerName = "mgyClipboard"
+    private static let maxTextLength = 1_048_576
+    private static let maxWritesPerWindow = 8
+    private static let rateLimitWindowSeconds: CFAbsoluteTime = 2.0
+    private static let userTouchWindowSeconds: CFAbsoluteTime = 2.5
+    private static let maxDialogsPerWindow = 3
+    private static let dialogRateLimitWindowSeconds: CFAbsoluteTime = 5.0
+
+    @MainActor private static var recentWriteTimestamps: [CFAbsoluteTime] = []
+    @MainActor private static var recentDialogTimestamps: [CFAbsoluteTime] = []
+    @MainActor private static var lastUserTouchByWebView: [ObjectIdentifier: CFAbsoluteTime] = [:]
+    @MainActor private static var lastCopiedText: String?
+    @MainActor private static var lastCopiedAt: CFAbsoluteTime = 0
+
+    /// Non-interfering touch tracker that records the latest real user touch inside a WKWebView
+    /// so background timers / page-load scripts cannot silently overwrite UIPasteboard.
+    private final class TouchTrackerGestureRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
+        private weak var trackedWebView: WKWebView?
+
+        init(webView: WKWebView) {
+            self.trackedWebView = webView
+            super.init(target: nil, action: nil)
+            cancelsTouchesInView = false
+            delaysTouchesBegan = false
+            delaysTouchesEnded = false
+            delegate = self
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesBegan(touches, with: event)
+            if let wv = trackedWebView {
+                MGYWebViewClipboardBridge.recordUserTouch(on: wv)
+            }
+            state = .failed
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
+    }
+
+    @MainActor
+    static func installUserInteractionTracker(on webView: WKWebView) {
+        let alreadyInstalled = (webView.gestureRecognizers ?? []).contains { $0 is TouchTrackerGestureRecognizer }
+        if !alreadyInstalled {
+            webView.addGestureRecognizer(TouchTrackerGestureRecognizer(webView: webView))
+        }
+    }
+
+    @MainActor
+    static func removeUserInteractionTracker(from webView: WKWebView) {
+        lastUserTouchByWebView.removeValue(forKey: ObjectIdentifier(webView))
+    }
+
+    @MainActor
+    static func recordUserTouch(on webView: WKWebView) {
+        lastUserTouchByWebView[ObjectIdentifier(webView)] = CFAbsoluteTimeGetCurrent()
+    }
+
+    @MainActor
+    private static func hasRecentUserTouch(on webView: WKWebView?) -> Bool {
+        guard let webView else { return false }
+        guard let lastTouch = lastUserTouchByWebView[ObjectIdentifier(webView)] else { return false }
+        return (CFAbsoluteTimeGetCurrent() - lastTouch) <= userTouchWindowSeconds
+    }
+
+    /// Ensures WebKit's WKUIDelegate completionHandler is ALWAYS invoked exactly once even if
+    /// the presenting sheet dismisses while an alert is visible (preventing NSInternalInconsistencyException).
+    private final class OneShotCompletion<Value> {
+        private var handler: ((Value) -> Void)?
+        private let fallback: Value
+
+        init(_ handler: @escaping (Value) -> Void, fallback: Value) {
+            self.handler = handler
+            self.fallback = fallback
+        }
+
+        func resolve(_ value: Value) {
+            guard let cb = handler else { return }
+            handler = nil
+            cb(value)
+        }
+
+        deinit {
+            if let cb = handler {
+                handler = nil
+                cb(fallback)
+            }
+        }
+    }
+
+    static let bridgeJavaScript = """
+    (function() {
+      if (window.__MGY_NATIVE_CLIPBOARD_BRIDGE__) return;
+      window.__MGY_NATIVE_CLIPBOARD_BRIDGE__ = true;
+
+      function hasUserGesture() {
+        try {
+          if (window.navigator && window.navigator.userActivation) {
+            return !!window.navigator.userActivation.isActive;
+          }
+        } catch (_) {}
+        return true;
+      }
+
+      function postNativeCopy(rawText) {
+        var text = String(rawText == null ? '' : rawText);
+        if (!text) return false;
+        if (!hasUserGesture()) return false;
+        try {
+          var handlers = window.webkit && window.webkit.messageHandlers;
+          if (handlers && handlers.mgyClipboard && typeof handlers.mgyClipboard.postMessage === 'function') {
+            handlers.mgyClipboard.postMessage({ text: text });
+            return true;
+          }
+        } catch (_) {}
+        return false;
+      }
+
+      function bridgeWriteText(rawText) {
+        var text = String(rawText == null ? '' : rawText);
+        if (!text) {
+          return Promise.reject(new Error('Empty clipboard payload'));
+        }
+        if (postNativeCopy(text)) {
+          return Promise.resolve();
+        }
+        return Promise.reject(new Error('Native clipboard bridge unavailable'));
+      }
+
+      function bridgeWrite(items) {
+        if (Array.isArray(items) && items.length > 0 && items[0] && typeof items[0].getType === 'function') {
+          return items[0].getType('text/plain')
+            .then(function(blob) { return blob.text(); })
+            .then(function(txt) { return bridgeWriteText(txt); });
+        }
+        return Promise.reject(new Error('ClipboardItem write unavailable'));
+      }
+
+      try {
+        var nav = window.navigator;
+        if (nav) {
+          var origClipboard = null;
+          try { origClipboard = nav.clipboard || null; } catch (_) {}
+          var installed = false;
+          if (origClipboard) {
+            try {
+              Object.defineProperty(origClipboard, 'writeText', { configurable: true, writable: true, value: bridgeWriteText });
+              Object.defineProperty(origClipboard, 'write', { configurable: true, writable: true, value: bridgeWrite });
+              installed = true;
+            } catch (_) {}
+            if (!installed && typeof Clipboard !== 'undefined' && Clipboard.prototype) {
+              try {
+                Object.defineProperty(Clipboard.prototype, 'writeText', { configurable: true, writable: true, value: bridgeWriteText });
+                Object.defineProperty(Clipboard.prototype, 'write', { configurable: true, writable: true, value: bridgeWrite });
+                installed = true;
+              } catch (_) {}
+            }
+          }
+          if (!installed) {
+            var shim = { writeText: bridgeWriteText, write: bridgeWrite };
+            try {
+              Object.defineProperty(nav, 'clipboard', { configurable: true, get: function() { return shim; } });
+              installed = true;
+            } catch (_) {}
+            if (!installed && typeof Navigator !== 'undefined' && Navigator.prototype) {
+              try {
+                Object.defineProperty(Navigator.prototype, 'clipboard', { configurable: true, get: function() { return shim; } });
+              } catch (_) {}
+            }
+          }
+        }
+      } catch (_) {}
+
+      try {
+        var origExecCommand = typeof document.execCommand === 'function' ? document.execCommand.bind(document) : null;
+        if (origExecCommand) {
+          document.execCommand = function(commandId, showUI, value) {
+            if (String(commandId || '').toLowerCase() === 'copy') {
+              var selected = '';
+              try {
+                var el = document.activeElement;
+                if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && typeof el.value === 'string') {
+                  var start = typeof el.selectionStart === 'number' ? el.selectionStart : 0;
+                  var end = typeof el.selectionEnd === 'number' ? el.selectionEnd : el.value.length;
+                  selected = end > start ? el.value.slice(start, end) : el.value;
+                }
+                if (!selected && window.getSelection) {
+                  selected = String(window.getSelection() || '');
+                }
+              } catch (_) {}
+              if (selected && postNativeCopy(selected)) {
+                return true;
+              }
+            }
+            return origExecCommand(commandId, showUI, value);
+          };
+        }
+      } catch (_) {}
+    })();
+    """
+
+    static func makeUserScript() -> WKUserScript {
+        WKUserScript(
+            source: bridgeJavaScript,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        )
+    }
+
+    static func handleScriptMessage(_ message: WKScriptMessage) {
+        guard message.name == handlerName, message.frameInfo.isMainFrame else { return }
+        let scheme = message.frameInfo.request.url?.scheme?.lowercased() ?? ""
+        guard scheme.isEmpty || scheme == "about" || scheme == "file" else { return }
+        let text: String?
+        if let dict = message.body as? [String: Any], let value = dict["text"] as? String {
+            text = value
+        } else if let raw = message.body as? String {
+            text = raw
+        } else {
+            text = nil
+        }
+        guard let payload = text, !payload.isEmpty, payload.count <= maxTextLength else { return }
+        weak let sourceWebView = message.webView
+        Task { @MainActor in
+            guard hasRecentUserTouch(on: sourceWebView) else { return }
+            copyTextToPasteboard(payload)
+        }
+    }
+
+    @MainActor
+    static func copyTextToPasteboard(_ text: String) {
+        let now = CFAbsoluteTimeGetCurrent()
+        recentWriteTimestamps.removeAll { now - $0 > rateLimitWindowSeconds }
+        guard recentWriteTimestamps.count < maxWritesPerWindow else { return }
+        recentWriteTimestamps.append(now)
+
+        UIPasteboard.general.string = text
+        let isDuplicateFeedback = (lastCopiedText == text && (now - lastCopiedAt) < 0.4)
+        lastCopiedText = text
+        lastCopiedAt = now
+        if !isDuplicateFeedback {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            CopiedHUD.show(String(localized: "已复制"))
+        }
+    }
+
+    @MainActor
+    private static func topPresenter(for webView: WKWebView) -> UIViewController? {
+        let rootVC = webView.window?.rootViewController
+            ?? UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .flatMap({ $0.windows })
+                .first(where: { $0.isKeyWindow })?.rootViewController
+        guard var top = rootVC else { return nil }
+        while let presented = top.presentedViewController, !presented.isBeingDismissed {
+            top = presented
+        }
+        return top
+    }
+
+    @MainActor
+    private static func allowDialogPresentation() -> Bool {
+        let now = CFAbsoluteTimeGetCurrent()
+        recentDialogTimestamps.removeAll { now - $0 > dialogRateLimitWindowSeconds }
+        guard recentDialogTimestamps.count < maxDialogsPerWindow else { return false }
+        recentDialogTimestamps.append(now)
+        return true
+    }
+
+    @MainActor
+    private static func safePresenter(for webView: WKWebView) -> UIViewController? {
+        guard webView.window != nil else { return nil }
+        guard let presenter = topPresenter(for: webView) else { return nil }
+        guard presenter.presentedViewController == nil,
+              !presenter.isBeingPresented,
+              !presenter.isBeingDismissed else {
+            return nil
+        }
+        return presenter
+    }
+
+    @MainActor
+    static func presentAlert(from webView: WKWebView, message: String, completionHandler: @escaping () -> Void) {
+        let once = OneShotCompletion(completionHandler, fallback: ())
+        guard allowDialogPresentation(), let presenter = safePresenter(for: webView) else {
+            once.resolve(())
+            return
+        }
+        let alert = UIAlertController(title: String(localized: "网页内容提示"), message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "确定"), style: .default) { _ in
+            once.resolve(())
+        })
+        presenter.present(alert, animated: true)
+    }
+
+    @MainActor
+    static func presentConfirm(from webView: WKWebView, message: String, completionHandler: @escaping (Bool) -> Void) {
+        let once = OneShotCompletion(completionHandler, fallback: false)
+        guard allowDialogPresentation(), let presenter = safePresenter(for: webView) else {
+            once.resolve(false)
+            return
+        }
+        let alert = UIAlertController(title: String(localized: "网页内容提示"), message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "取消"), style: .cancel) { _ in
+            once.resolve(false)
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "确定"), style: .default) { _ in
+            once.resolve(true)
+        })
+        presenter.present(alert, animated: true)
+    }
+
+    @MainActor
+    static func presentPrompt(
+        from webView: WKWebView,
+        prompt: String,
+        defaultText: String?,
+        completionHandler: @escaping (String?) -> Void
+    ) {
+        let once = OneShotCompletion(completionHandler, fallback: nil)
+        guard allowDialogPresentation(), let presenter = safePresenter(for: webView) else {
+            once.resolve(nil)
+            return
+        }
+        let alert = UIAlertController(title: String(localized: "网页内容提示"), message: prompt, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.text = defaultText
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "取消"), style: .cancel) { _ in
+            once.resolve(nil)
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "确定"), style: .default) { _ in
+            once.resolve(alert.textFields?.first?.text ?? "")
+        })
+        presenter.present(alert, animated: true)
+    }
+}
+
 public struct HTMLWebViewRepresentable: UIViewRepresentable {
     public let url: URL
     public var isDark: Bool = false
 
-    public final class Coordinator {
+    public final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
         var lastURL: URL?
         var lastIsDark: Bool = false
         var isGenerativeUI: Bool = false
+
+        public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            MGYWebViewClipboardBridge.handleScriptMessage(message)
+        }
+
+        public func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction
+        ) async -> WKNavigationActionPolicy {
+            guard let targetURL = navigationAction.request.url else {
+                return .cancel
+            }
+            let scheme = targetURL.scheme?.lowercased() ?? ""
+            if targetURL.absoluteString == "about:blank" || scheme == "about" {
+                return .allow
+            }
+            if scheme == "file" || targetURL.isFileURL {
+                if let lastURL, targetURL.standardizedFileURL == lastURL.standardizedFileURL {
+                    return .allow
+                }
+                return .cancel
+            }
+            let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+            if isMainFrame {
+                if navigationAction.navigationType == .linkActivated && (scheme == "http" || scheme == "https") {
+                    await UIApplication.shared.open(targetURL)
+                }
+                return .cancel
+            }
+            if scheme == "http" || scheme == "https" || scheme == "data" || scheme == "blob" {
+                return .allow
+            }
+            return .cancel
+        }
+
+        @MainActor
+        public func webView(
+            _ webView: WKWebView,
+            runJavaScriptAlertPanelWithMessage message: String,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping @MainActor () -> Void
+        ) {
+            MGYWebViewClipboardBridge.presentAlert(from: webView, message: message, completionHandler: completionHandler)
+        }
+
+        @MainActor
+        public func webView(
+            _ webView: WKWebView,
+            runJavaScriptConfirmPanelWithMessage message: String,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping @MainActor (Bool) -> Void
+        ) {
+            MGYWebViewClipboardBridge.presentConfirm(from: webView, message: message, completionHandler: completionHandler)
+        }
+
+        @MainActor
+        public func webView(
+            _ webView: WKWebView,
+            runJavaScriptTextInputPanelWithPrompt prompt: String,
+            defaultText: String?,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping @MainActor (String?) -> Void
+        ) {
+            MGYWebViewClipboardBridge.presentPrompt(
+                from: webView,
+                prompt: prompt,
+                defaultText: defaultText,
+                completionHandler: completionHandler
+            )
+        }
     }
 
     public func makeCoordinator() -> Coordinator { Coordinator() }
@@ -1140,11 +1572,25 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
         let prefs = WKWebpagePreferences()
         prefs.allowsContentJavaScript = true
         config.defaultWebpagePreferences = prefs
+        let controller = WKUserContentController()
+        controller.addUserScript(MGYWebViewClipboardBridge.makeUserScript())
+        controller.add(WeakWKScriptMessageHandler(delegate: context.coordinator), name: MGYWebViewClipboardBridge.handlerName)
+        config.userContentController = controller
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.allowsBackForwardNavigationGestures = false
         webView.scrollView.contentInsetAdjustmentBehavior = .automatic
+        webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
+        MGYWebViewClipboardBridge.installUserInteractionTracker(on: webView)
         loadDocument(into: webView, coordinator: context.coordinator)
         return webView
+    }
+
+    public static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: MGYWebViewClipboardBridge.handlerName)
+        MGYWebViewClipboardBridge.removeUserInteractionTracker(from: uiView)
+        uiView.navigationDelegate = nil
+        uiView.uiDelegate = nil
     }
     
     public func updateUIView(_ uiView: WKWebView, context: Context) {

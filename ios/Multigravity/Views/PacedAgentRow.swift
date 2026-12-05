@@ -288,6 +288,7 @@ extension ChatMessage {
             subagent: subagent,
             workflow: workflow,
             stepPlan: stepPlan,
+            answeredQuestion: answeredQuestion,
             focusText: focusText,
             startedAt: startedAt,
             timestamp: timestamp,

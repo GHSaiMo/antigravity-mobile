@@ -10,7 +10,7 @@ public struct ConversationListView: View {
     @State private var showSidebar = true
     @State private var swipedBranchChildId: String? = nil
     @State private var layoutGeometry = AdaptiveLayoutGeometry()
-    @State private var chatSessionStore = ChatSessionStore()
+    @State private var chatSessionStore = ChatSessionStore.shared
     @State private var settings = AppSettings.shared
     @State private var viewModel = ConversationListViewModel()
     @State private var showSettings = false
@@ -24,6 +24,7 @@ public struct ConversationListView: View {
     @State private var showAccountQuota = false
     @State private var accountQuotaInitialTab = 0
     @State private var showBackgroundTasksSheet = false
+    @State private var showArchivedModalSheet = false
     @State private var navigationPath: [ConversationItem] = []
     @State private var shareInbox = ShareInbox.shared
     @State private var pendingShareItem: ConversationItem? = nil
@@ -55,6 +56,12 @@ public struct ConversationListView: View {
     @State private var gatewaySwitcher = GatewaySwitcher.shared
     @State private var navTitleState = NavTitleCollapseState()
     @State private var scrollToTopToken: Int = 0
+    @State private var scrollToTopAnimatedToken: Int = 0
+    @State private var scrollToBottomToken: Int = 0
+    @State private var listDistFromTop: CGFloat = 0
+    @State private var listDistFromBottom: CGFloat = 0
+    @State private var listMaxScroll: CGFloat = 0
+    @State private var listJumpToTopActive: Bool = false
     @State private var gatewayToRename: GatewayProfile? = nil
     @State private var gatewayRenameText = ""
     @State private var showGatewayRenameAlert = false
@@ -64,7 +71,10 @@ public struct ConversationListView: View {
     @State private var copyToastTask: Task<Void, Never>? = nil
     @State private var workspaceDrawer = WorkspaceDrawerController()
     @State private var pendingFolderScrollTargetID: String? = nil
+    @State private var pendingFolderScrollAnchor: UnitPoint = .top
     @State private var highlightedFolderID: String? = nil
+    @State private var overflowCollapseBarState = OverflowCollapseBarState()
+    @State private var reorderVisualSyncToken: Int = 0
     
     public init() {
         _ = SwipeActionAdjuster.activateOnce
@@ -377,6 +387,19 @@ public struct ConversationListView: View {
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showArchivedModalSheet) {
+            ArchivedConversationsModalSheet(
+                viewModel: viewModel,
+                onOpenConversation: { item in
+                    showArchivedModalSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                        openConversation(item)
+                    }
+                }
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
         .alert("重命名会话", isPresented: $showRenameAlert) {
             TextField("输入新标题", text: $renameText)
             Button("取消", role: .cancel) {}
@@ -487,6 +510,16 @@ public struct ConversationListView: View {
         .onChange(of: navigationPath) { oldPath, newPath in
             let viewingId = newPath.last?.id
             PushNotificationManager.shared.activeViewingCascadeId = viewingId
+            if !usesSplitLayout {
+                if !newPath.isEmpty {
+                    // Compact iPhone pushed into ChatView: pause the home list's /gateway/events WS & safety poll
+                    // so only the active conversation's /gateway/cascade/stream WS keeps the radio awake.
+                    viewModel.stopAutoRefresh()
+                } else if !oldPath.isEmpty && settings.isPaired {
+                    viewModel.startAutoRefresh()
+                    Task { await viewModel.fetchConversations(isBackgroundPoll: true) }
+                }
+            }
             if let viewingId, !viewingId.isEmpty {
                 dismissHomeDiscoveryTooltips()
                 PushNotificationManager.shared.clearDeliveredNotifications(for: viewingId)
@@ -623,7 +656,7 @@ public struct ConversationListView: View {
         }
         .onChange(of: settings.groupConversationsByWorkspace) { _, newValue in
             conversationDragState.reset()
-            if !newValue && (workspaceDrawer.isPresented || workspaceDrawer.isMounted) {
+            if !newValue && workspaceDrawer.isPresented {
                 workspaceDrawer.close(animated: false)
             }
         }
@@ -780,6 +813,16 @@ public struct ConversationListView: View {
                 onArchive: item.isSideQuestion ? nil : {
                     presentRowConfirmation(.archive(item))
                 },
+                onToggleUnread: (!item.isDraft && !item.isArchived && !item.status.needsAction && !item.status.isError && !item.isWorking) ? {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    let targetUnread = !item.isUnread
+                    Task { await viewModel.setConversationUnread(for: item, unread: targetUnread) }
+                } : nil,
+                onToggleIgnoreAttention: (settings.useFloatingComposer && (item.status.isError || item.status.needsAction || item.attentionDismissed)) ? {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    let shouldRestore = item.attentionDismissed && !item.status.isError && !item.status.needsAction
+                    Task { await viewModel.dismissAttention(for: item, restore: shouldRestore) }
+                } : nil,
                 onCopyId: {
                     copyConversationId(item.id)
                 },
@@ -860,7 +903,7 @@ public struct ConversationListView: View {
             hadModal = true
         }
         if showEasterEgg { showEasterEgg = false; hadModal = true }
-        if workspaceDrawer.isPresented || workspaceDrawer.isMounted {
+        if workspaceDrawer.isPresented {
             workspaceDrawer.close(animated: false)
             hadModal = true
         }
@@ -1200,6 +1243,11 @@ public struct ConversationListView: View {
     }
 
     private func selectWorkspaceFilter(_ filter: ConversationListViewModel.WorkspaceFilter) {
+        if filter.isArchived {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            showArchivedModalSheet = true
+            return
+        }
         guard viewModel.selectedWorkspaceFilter != filter else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
@@ -1562,6 +1610,8 @@ public struct ConversationListView: View {
             .background(
                 NavigationBarTapHelper(
                     scrollToTopToken: scrollToTopToken,
+                    scrollToTopAnimatedToken: scrollToTopAnimatedToken,
+                    scrollToBottomToken: scrollToBottomToken,
                     onTap: handleEasterEggTap,
                     canOpenCollapsedDropdown: {
                         AppSettings.shared.isPaired
@@ -1738,7 +1788,7 @@ public struct ConversationListView: View {
                 drawerWidth: workspaceDrawerWidth,
                 isGroupedByWorkspace: viewModel.isGroupedByWorkspace,
                 loadSections: {
-                    viewModel.makeWorkspaceSections(from: viewModel.conversations)
+                    viewModel.makeWorkspaceSections(from: viewModel.visibleConversations)
                 },
                 areAllCollapsed: { sections in
                     viewModel.areAllFoldersCollapsed(in: sections)
@@ -1846,13 +1896,10 @@ public struct ConversationListView: View {
             headerOverride: headerText,
             actionContext: "fetchConversations",
             onRetry: {
-                Task { await viewModel.fetchConversations() }
+                Task { await viewModel.retrySync() }
             },
             onSmartProbe: {
-                Task {
-                    await ConnectionManager.shared.probeEndpoints()
-                    await viewModel.fetchConversations()
-                }
+                Task { await viewModel.retrySync() }
             },
             onOpenSettings: {
                 showSettings = true
@@ -1911,6 +1958,10 @@ public struct ConversationListView: View {
             && !viewModel.conversations.isEmpty
     }
 
+    private var shouldKeepListAutoRefreshActive: Bool {
+        usesSplitLayout || navigationPath.isEmpty
+    }
+
     private func jumpToWorkspaceFolder(_ section: ConversationListViewModel.WorkspaceSection) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.7)
         if viewModel.selectedWorkspaceFilter != nil {
@@ -1921,13 +1972,17 @@ public struct ConversationListView: View {
         }
         viewModel.expandFolderIfCollapsed(section.id)
         workspaceDrawer.close(animated: true)
+        pendingFolderScrollAnchor = .top
         pendingFolderScrollTargetID = section.id
+        pulseHighlightedFolder(section.id)
+    }
+
+    private func pulseHighlightedFolder(_ folderID: String) {
         withAnimation(.easeInOut(duration: 0.2)) {
-            highlightedFolderID = section.id
+            highlightedFolderID = folderID
         }
-        let targetID = section.id
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.15) {
-            if highlightedFolderID == targetID {
+            if highlightedFolderID == folderID {
                 withAnimation(.easeOut(duration: 0.35)) {
                     highlightedFolderID = nil
                 }
@@ -1938,306 +1993,430 @@ public struct ConversationListView: View {
     private var listView: some View {
         let _ = draftsVersion
         let activeDraftIDs: Set<String> = {
-            var set = Set<String>()
-            for item in viewModel.conversations {
-                if item.isDraft || CacheManager.shared.hasDraft(for: item.id) {
-                    set.insert(item.id)
-                }
+            var set = CacheManager.shared.activeDraftKeys()
+            for item in viewModel.visibleConversations where item.isDraft {
+                set.insert(item.id)
             }
             return set
         }()
         let statusCounts = viewModel.computeStatusFilterCounts(activeDraftIDs: activeDraftIDs)
         let isQueryEmpty = viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let filtered = viewModel.filteredConversations
+        let allUnfilteredSections = (viewModel.isGroupedByWorkspace && viewModel.selectedStatusFilter != .all)
+            ? viewModel.makeWorkspaceSections(from: viewModel.workspaceFilteredConversations)
+            : []
+        let workspaceSections = viewModel.isGroupedByWorkspace
+            ? viewModel.makeWorkspaceSections(from: filtered)
+            : []
+        let headerSections = allUnfilteredSections.isEmpty ? workspaceSections : allUnfilteredSections
+        let displayRows = makeDisplayRows(sections: workspaceSections, filteredConversations: filtered, activeDraftIDs: activeDraftIDs)
+        let firstConversationId = displayRows.lazy.compactMap { row -> String? in
+            if case .conversation(let item, _, _, _, _, _) = row { return item.id }
+            return nil
+        }.first
+        let overflowExpandedFolderIDs = Set(workspaceSections.filter { !$0.isCollapsed && $0.isOverflowExpanded }.map(\.id))
 
         return ScrollViewReader { listScrollProxy in
         List {
-            if viewModel.quotaResponse?.currentAccount?.resolvedQuotaDisplay(preferred: AppSettings.shared.selectedQuotaBucket) != nil {
-                QuotaStatusBarView(account: viewModel.quotaResponse?.currentAccount, linkMonitor: viewModel.linkMonitor) {
-                    showAccountQuota = true
-                }
-                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            }
-
-            if let activeFilter = viewModel.selectedWorkspaceFilter {
-                workspaceFilterCapsule(for: activeFilter)
-                    .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 4, trailing: 16))
+            // Section 1: Scrolls away naturally (Quota bar, active workspace filter capsule, sync warnings)
+            Section {
+                if viewModel.quotaResponse?.currentAccount?.resolvedQuotaDisplay(preferred: AppSettings.shared.selectedQuotaBucket) != nil {
+                    QuotaStatusBarView(account: viewModel.quotaResponse?.currentAccount, linkMonitor: viewModel.linkMonitor) {
+                        showAccountQuota = true
+                    }
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)).combined(with: .move(edge: .top)))
+                }
 
-                if viewModel.hiddenPendingApprovalCount > 0 {
-                    hiddenPendingApprovalCapsule(count: viewModel.hiddenPendingApprovalCount)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
+                if let activeFilter = viewModel.selectedWorkspaceFilter {
+                    workspaceFilterCapsule(for: activeFilter)
+                        .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 4, trailing: 16))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)).combined(with: .move(edge: .top)))
+
+                    if viewModel.hiddenPendingApprovalCount > 0 {
+                        hiddenPendingApprovalCapsule(count: viewModel.hiddenPendingApprovalCount)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)).combined(with: .move(edge: .top)))
+                    }
+                }
+
+                if let syncWarn = viewModel.syncWarningMessage, !syncWarn.isEmpty {
+                    HStack(spacing: 8) {
+                        Image(systemName: "icloud.and.arrow.down")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text(syncWarn)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(2)
+                        Spacer(minLength: 4)
+                        Button {
+                            guard !viewModel.isRetryingSync else { return }
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Task { await viewModel.retrySync() }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if viewModel.isRetryingSync {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                }
+                                Text(viewModel.isRetryingSync ? String(localized: "更新中…") : String(localized: "刷新"))
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                        }
+                        .disabled(viewModel.isRetryingSync)
+                        .buttonStyle(.borderless)
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                viewModel.syncWarningMessage = nil
+                            }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color(uiColor: .secondarySystemBackground))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.8)
+                            )
+                    )
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
             }
+            .listSectionSeparator(.hidden)
 
-            let allUnfilteredSections = (viewModel.isGroupedByWorkspace && viewModel.selectedStatusFilter != .all)
-                ? viewModel.makeWorkspaceSections(from: viewModel.workspaceFilteredConversations)
-                : []
-            let workspaceSections = viewModel.isGroupedByWorkspace
-                ? viewModel.makeWorkspaceSections(from: filtered)
-                : []
-            let headerSections = allUnfilteredSections.isEmpty ? workspaceSections : allUnfilteredSections
-
-            if let syncWarn = viewModel.syncWarningMessage, !syncWarn.isEmpty {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.orange)
-                    Text(syncWarn)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                    Spacer(minLength: 4)
-                    Button(String(localized: "重试")) {
-                        Task { await viewModel.fetchConversations(isBackgroundPoll: false) }
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .buttonStyle(.borderless)
-                    Button {
-                        withAnimation(.snappy(duration: 0.2)) {
-                            viewModel.syncWarningMessage = nil
+            // Section 2: Sticky Workspace + Status Filter Header pinned at top while scrolling conversations
+            Section {
+                if let activeFilter = viewModel.selectedWorkspaceFilter,
+                   !viewModel.isAutoExitingArchive,
+                   filtered.isEmpty && unmatchedContentHits.isEmpty && !viewModel.isSearchingContent {
+                    if activeFilter.isArchived && viewModel.isLoadingArchivedPage {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text(String(localized: "正在加载归档会话…"))
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundColor(.secondary)
                         }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 44)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                    } else {
+                        VStack(spacing: 10) {
+                            Image(systemName: viewModel.searchQuery.isEmpty ? (activeFilter.isArchived ? "archivebox" : (activeFilter.isStarred ? "star" : (activeFilter.isPureChat ? "bubble.left" : "folder"))) : "magnifyingglass")
+                                .font(.system(size: 28))
+                                .foregroundColor(.secondary)
+                            Text(viewModel.searchQuery.isEmpty
+                                 ? (viewModel.selectedStatusFilter == .all
+                                    ? String(localized: "「\(activeFilter.displayName)」暂无会话")
+                                    : String(localized: "「\(activeFilter.displayName)」暂无\(viewModel.selectedStatusFilter.title)会话"))
+                                 : String(localized: "在「\(activeFilter.displayName)」中未找到匹配会话"))
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(.secondary)
+                            Button(viewModel.selectedStatusFilter != .all ? String(localized: "清除状态筛选") : String(localized: "查看全部会话")) {
+                                if viewModel.selectedStatusFilter != .all {
+                                    withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                                        viewModel.selectedStatusFilter = .all
+                                    }
+                                } else {
+                                    clearWorkspaceFilter()
+                                }
+                            }
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .buttonStyle(.bordered)
+                            .padding(.top, 2)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 44)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                    }
+                } else if viewModel.selectedWorkspaceFilter == nil,
+                          viewModel.selectedStatusFilter != .all,
+                          filtered.isEmpty && unmatchedContentHits.isEmpty && !viewModel.isSearchingContent {
+                    VStack(spacing: 10) {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                            .font(.system(size: 28))
+                            .foregroundColor(.secondary)
+                        Text(String(localized: "暂无「\(viewModel.selectedStatusFilter.title)」状态的会话"))
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.secondary)
+                        Button(String(localized: "查看全部会话")) {
+                            withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                                viewModel.selectedStatusFilter = .all
+                            }
+                        }
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .buttonStyle(.bordered)
+                        .padding(.top, 2)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 44)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                }
+
+                ForEach(displayRows) { row in
+                    switch row {
+                    case .workspaceHeader(let section, let isFirstSection):
+                        let canMoveFolder = viewModel.canDragReorderFolders
+                            && viewModel.reorderableFolderPeerCount(for: section.id, in: workspaceSections) >= 2
+                        workspaceFolderHeaderRow(section: section, allSections: workspaceSections, activeDraftIDs: activeDraftIDs)
+                            .moveDisabled(!canMoveFolder)
+                            .listRowInsets(EdgeInsets(
+                                top: isFirstSection ? 4 : 10,
+                                leading: 16,
+                                bottom: section.isCollapsed ? 2 : 2,
+                                trailing: 16
+                            ))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+
+                    case .workspaceOverflow(let section):
+                        workspaceOverflowRow(section: section, activeDraftIDs: activeDraftIDs)
+                            .moveDisabled(true)
+                            .modifier(OptionalOverflowVisibilityModifier(
+                                overflowFolderID: section.isOverflowExpanded ? section.id : nil,
+                                rowID: "ws-overflow-\(section.id)",
+                                tracker: overflowCollapseBarState
+                            ))
+                            .listRowInsets(EdgeInsets(
+                                top: section.isOverflowExpanded ? 4 : 0,
+                                leading: section.isOverflowExpanded ? 16 : 24,
+                                bottom: section.isOverflowExpanded ? 6 : 8,
+                                trailing: section.isOverflowExpanded ? 16 : 24
+                            ))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+
+                    case .branchDrawer(let parentId, let branches, let isExpanded, let aggregateStatus):
+                        branchGroupDrawer(
+                            parentId: parentId,
+                            branches: branches,
+                            isExpanded: isExpanded,
+                            aggregateStatus: aggregateStatus
+                        )
+                        .moveDisabled(true)
+                        .listRowInsets(EdgeInsets(
+                            top: 0,
+                            leading: 28,
+                            bottom: 6,
+                            trailing: 28
+                        ))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+
+                    case .conversation(let item, let hasAttachedBranches, let isInWorkspaceFolder, let overflowFolderID, let peerIndex, let peerCount):
+                        let canMoveConv = viewModel.canDragReorderConversations && !item.isDraft && peerCount >= 2
+                        reorderableConversationCard(
+                            item,
+                            peekOffset: item.id == firstConversationId ? firstCardPeekOffset : 0,
+                            isInWorkspaceFolder: isInWorkspaceFolder,
+                            hasDraft: activeDraftIDs.contains(item.id),
+                            peerIndex: peerIndex,
+                            peerCount: peerCount
+                        )
+                        .moveDisabled(!canMoveConv)
+                        .modifier(rowConfirmationModifier(for: item.id))
+                        .modifier(OptionalOverflowVisibilityModifier(
+                            overflowFolderID: overflowFolderID,
+                            rowID: item.id,
+                            tracker: overflowCollapseBarState
+                        ))
+                        .listRowInsets(EdgeInsets(
+                            top: isInWorkspaceFolder ? 4 : 6,
+                            leading: 16,
+                            bottom: hasAttachedBranches ? 0 : (isInWorkspaceFolder ? 4 : 6),
+                            trailing: 16
+                        ))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                            if !item.isSideQuestion {
+                                Button {
+                                    UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
+                                    presentRowConfirmation(.pin(item), delay: 0.12)
+                                } label: {
+                                    Image(uiImage: Self.pinActionImage(isPinned: item.isPinned))
+                                }
+                                .tint(.clear)
+                            }
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button {
+                                UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
+                                presentRowConfirmation(.delete(item), delay: 0.12)
+                            } label: {
+                                Image(uiImage: Self.trashActionImage)
+                            }
+                            .tint(.clear)
+
+                            if !item.isDraft && !item.isSideQuestion {
+                                Button {
+                                    UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
+                                    presentRowConfirmation(.archive(item), delay: 0.12)
+                                } label: {
+                                    Image(uiImage: Self.archiveActionImage(isArchived: item.isArchived))
+                                }
+                                .tint(.clear)
+                            }
+
+                            if settings.useFloatingComposer && (item.status.isError || item.status.needsAction || item.attentionDismissed) {
+                                let shouldRestore = item.attentionDismissed && !item.status.isError && !item.status.needsAction
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    Task { await viewModel.dismissAttention(for: item, restore: shouldRestore) }
+                                } label: {
+                                    Image(uiImage: Self.ignoreActionImage(isRestoring: shouldRestore))
+                                }
+                                .tint(.clear)
+                            }
+                        }
+                    }
+                }
+                .onMove { source, destination in
+                    let snapshotRows = displayRows
+                    let snapshotSections = workspaceSections
+                    DispatchQueue.main.async {
+                        handleDisplayRowMove(
+                            from: source,
+                            to: destination,
+                            rows: snapshotRows,
+                            sections: snapshotSections
+                        )
+                    }
+                }
+                .id(reorderVisualSyncToken)
+
+                if viewModel.selectedWorkspaceFilter == .archived,
+                   viewModel.serverArchivedCount != nil,
+                   (viewModel.archivedHasMore || viewModel.isLoadingArchivedPage),
+                   !filtered.isEmpty {
+                    Group {
+                        if viewModel.isLoadingArchivedPage {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text(String(localized: "正在加载归档会话…"))
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundColor(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                        } else {
+                            Button {
+                                Task { await viewModel.loadArchivedConversationsPage(reset: false) }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "arrow.down.circle")
+                                        .font(.system(size: 12.5, weight: .medium))
+                                    Text(String(localized: "加载更多已归档会话 (\(viewModel.archivedConversations.count)/\(viewModel.archivedTotalCount))"))
+                                        .font(.system(size: 12.5, weight: .medium))
+                                }
+                                .foregroundColor(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                            }
+                            .buttonStyle(.plain)
+                            .onAppear {
+                                Task { await viewModel.loadArchivedConversationsPage(reset: false) }
+                            }
+                        }
+                    }
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                }
+
+                if viewModel.selectedWorkspaceFilter == nil,
+                   viewModel.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty,
+                   viewModel.archivedCount > 0 {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        showArchivedModalSheet = true
                     } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Image(systemName: "archivebox")
+                                .font(.system(size: 12, weight: .medium))
+                            Text(String(localized: "已归档会话 (\(viewModel.archivedCount))"))
+                                .font(.system(size: 12.5, weight: .medium))
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
                     }
                     .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 10, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.orange.opacity(0.12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Color.orange.opacity(0.28), lineWidth: 0.8)
-                        )
-                )
-                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            }
-
-            let showWorkbenchToolbar = settings.groupConversationsByWorkspace && viewModel.selectedWorkspaceFilter == nil
-            let showStatusFilter = settings.showHomeStatusFilterBar
-
-            if isQueryEmpty && !viewModel.conversations.isEmpty && (showWorkbenchToolbar || showStatusFilter) {
-                VStack(alignment: .leading, spacing: 8) {
-                    if showWorkbenchToolbar {
-                        workspaceSectionsToolbar(sections: headerSections)
-                    } else if !viewModel.globalBackgroundTasks.isEmpty {
+            } header: {
+                let showWorkbenchToolbar = settings.groupConversationsByWorkspace && viewModel.selectedWorkspaceFilter == nil
+                let showStatusFilter = settings.showHomeStatusFilterBar
+                if isQueryEmpty && !viewModel.conversations.isEmpty && (showWorkbenchToolbar || showStatusFilter) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if showWorkbenchToolbar {
+                            workspaceSectionsToolbar(sections: headerSections)
+                        } else if !viewModel.globalBackgroundTasks.isEmpty {
+                            if settings.groupConversationsByWorkspace {
+                                compactBackgroundTasksPill
+                            } else {
+                                globalBackgroundTasksCapsule
+                            }
+                        }
+                        if showStatusFilter {
+                            statusQuickFilterBar(counts: statusCounts)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(uiColor: .systemBackground))
+                    .overlay(alignment: .bottom) {
+                        Rectangle()
+                            .fill(Color.primary.opacity(0.06))
+                            .frame(height: 0.5)
+                    }
+                    .textCase(nil)
+                    .listRowInsets(EdgeInsets())
+                } else if !viewModel.globalBackgroundTasks.isEmpty {
+                    Group {
                         if settings.groupConversationsByWorkspace {
                             compactBackgroundTasksPill
                         } else {
                             globalBackgroundTasksCapsule
                         }
                     }
-                    if showStatusFilter {
-                        statusQuickFilterBar(counts: statusCounts)
-                    }
-                }
-                .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 4, trailing: 16))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            } else if !viewModel.globalBackgroundTasks.isEmpty {
-                Group {
-                    if settings.groupConversationsByWorkspace {
-                        compactBackgroundTasksPill
-                    } else {
-                        globalBackgroundTasksCapsule
-                    }
-                }
-                .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 4, trailing: 16))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            }
-
-            if let activeFilter = viewModel.selectedWorkspaceFilter,
-               !viewModel.isAutoExitingArchive,
-               filtered.isEmpty && unmatchedContentHits.isEmpty && !viewModel.isSearchingContent {
-                VStack(spacing: 10) {
-                    Image(systemName: viewModel.searchQuery.isEmpty ? (activeFilter.isArchived ? "archivebox" : (activeFilter.isStarred ? "star" : (activeFilter.isPureChat ? "bubble.left" : "folder"))) : "magnifyingglass")
-                        .font(.system(size: 28))
-                        .foregroundColor(.secondary)
-                    Text(viewModel.searchQuery.isEmpty
-                         ? (viewModel.selectedStatusFilter == .all
-                            ? String(localized: "「\(activeFilter.displayName)」暂无会话")
-                            : String(localized: "「\(activeFilter.displayName)」暂无\(viewModel.selectedStatusFilter.title)会话"))
-                         : String(localized: "在「\(activeFilter.displayName)」中未找到匹配会话"))
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.secondary)
-                    Button(viewModel.selectedStatusFilter != .all ? String(localized: "清除状态筛选") : String(localized: "查看全部会话")) {
-                        if viewModel.selectedStatusFilter != .all {
-                            withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-                                viewModel.selectedStatusFilter = .all
-                            }
-                        } else {
-                            clearWorkspaceFilter()
-                        }
-                    }
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .buttonStyle(.bordered)
-                    .padding(.top, 2)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 44)
-                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            } else if viewModel.selectedWorkspaceFilter == nil,
-                      viewModel.selectedStatusFilter != .all,
-                      filtered.isEmpty && unmatchedContentHits.isEmpty && !viewModel.isSearchingContent {
-                VStack(spacing: 10) {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                        .font(.system(size: 28))
-                        .foregroundColor(.secondary)
-                    Text(String(localized: "暂无「\(viewModel.selectedStatusFilter.title)」状态的会话"))
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.secondary)
-                    Button(String(localized: "查看全部会话")) {
-                        withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-                            viewModel.selectedStatusFilter = .all
-                        }
-                    }
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .buttonStyle(.bordered)
-                    .padding(.top, 2)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 44)
-                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            }
-
-            let displayRows = makeDisplayRows(sections: workspaceSections, filteredConversations: filtered, activeDraftIDs: activeDraftIDs)
-            let firstConversationId = displayRows.lazy.compactMap { row -> String? in
-                if case .conversation(let item, _, _, _, _) = row { return item.id }
-                return nil
-            }.first
-            ForEach(displayRows) { row in
-                switch row {
-                case .workspaceHeader(let section, let isFirstSection):
-                    workspaceFolderHeaderRow(section: section, allSections: workspaceSections, activeDraftIDs: activeDraftIDs)
-                        .listRowInsets(EdgeInsets(
-                            top: isFirstSection ? 4 : 10,
-                            leading: 16,
-                            bottom: section.isCollapsed ? 2 : 2,
-                            trailing: 16
-                        ))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-
-                case .workspaceOverflow(let section):
-                    workspaceOverflowRow(section: section, activeDraftIDs: activeDraftIDs)
-                        .listRowInsets(EdgeInsets(
-                            top: 0,
-                            leading: 16,
-                            bottom: 4,
-                            trailing: 16
-                        ))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-
-                case .branchDrawer(let parentId, let branches, let isExpanded, let aggregateStatus):
-                    branchGroupDrawer(
-                        parentId: parentId,
-                        branches: branches,
-                        isExpanded: isExpanded,
-                        aggregateStatus: aggregateStatus
-                    )
-                    .listRowInsets(EdgeInsets(
-                        top: 0,
-                        leading: 28,
-                        bottom: 6,
-                        trailing: 28
-                    ))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-
-                case .conversation(let item, let hasAttachedBranches, let isInWorkspaceFolder, let peerIndex, let peerCount):
-                    reorderableConversationCard(
-                        item,
-                        peekOffset: item.id == firstConversationId ? firstCardPeekOffset : 0,
-                        isInWorkspaceFolder: isInWorkspaceFolder,
-                        hasDraft: activeDraftIDs.contains(item.id),
-                        peerIndex: peerIndex,
-                        peerCount: peerCount
-                    )
-                    .modifier(rowConfirmationModifier(for: item.id))
-                    .listRowInsets(EdgeInsets(
-                        top: isInWorkspaceFolder ? 4 : 6,
-                        leading: 16,
-                        bottom: hasAttachedBranches ? 0 : (isInWorkspaceFolder ? 4 : 6),
-                        trailing: 16
-                    ))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        if !item.isSideQuestion {
-                            Button {
-                                UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
-                                presentRowConfirmation(.pin(item), delay: 0.12)
-                            } label: {
-                                Image(uiImage: Self.pinActionImage(isPinned: item.isPinned))
-                            }
-                            .tint(.clear)
-                        }
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button {
-                            UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
-                            presentRowConfirmation(.delete(item), delay: 0.12)
-                        } label: {
-                            Image(uiImage: Self.trashActionImage)
-                        }
-                        .tint(.clear)
-
-                        if !item.isDraft && !item.isSideQuestion {
-                            Button {
-                                UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
-                                presentRowConfirmation(.archive(item), delay: 0.12)
-                            } label: {
-                                Image(uiImage: Self.archiveActionImage(isArchived: item.isArchived))
-                            }
-                            .tint(.clear)
-                        }
-                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(uiColor: .systemBackground))
+                    .textCase(nil)
+                    .listRowInsets(EdgeInsets())
                 }
             }
-
-            if viewModel.selectedWorkspaceFilter == nil,
-               viewModel.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty,
-               viewModel.archivedCount > 0 {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    selectWorkspaceFilter(.archived)
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "archivebox")
-                            .font(.system(size: 12, weight: .medium))
-                        Text(String(localized: "已归档会话 (\(viewModel.archivedCount))"))
-                            .font(.system(size: 12.5, weight: .medium))
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                    }
-                    .foregroundColor(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                }
-                .buttonStyle(.plain)
-                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 10, trailing: 16))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            }
+            .listSectionSeparator(.hidden)
 
             // 对话内容命中（language_server 全文搜索），与上面的标题/工作区匹配并列
             if !viewModel.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty,
@@ -2265,20 +2444,109 @@ public struct ConversationListView: View {
         }
         .listStyle(.plain)
         .listRowSpacing(0)
+        .listSectionSpacing(0)
         .environment(\.defaultMinListRowHeight, 0)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: viewModel.selectedWorkspaceFilter)
         .refreshable {
             await viewModel.pullToRefresh()
         }
+        .onScrollGeometryChange(for: ListScrollMetrics.self) { geo in
+            let minY = -geo.contentInsets.top
+            let visibleH = geo.visibleRect.height
+            let maxY = max(minY, geo.contentSize.height + geo.contentInsets.bottom - visibleH)
+            let rawY = geo.contentOffset.y
+            let distTop = max(0, ((rawY - minY) / 4).rounded() * 4)
+            let distBottom = max(0, ((maxY - rawY) / 4).rounded() * 4)
+            let maxS = max(0, ((maxY - minY) / 4).rounded() * 4)
+            return ListScrollMetrics(distFromTop: distTop, distFromBottom: distBottom, maxScroll: maxS)
+        } action: { oldMetrics, newMetrics in
+            listDistFromTop = newMetrics.distFromTop
+            listDistFromBottom = newMetrics.distFromBottom
+            listMaxScroll = newMetrics.maxScroll
+            if newMetrics.distFromTop <= 24 {
+                listJumpToTopActive = false
+            } else if newMetrics.distFromBottom <= 24 {
+                listJumpToTopActive = true
+            } else if newMetrics.distFromTop > oldMetrics.distFromTop + 4 {
+                listJumpToTopActive = false
+            } else if newMetrics.distFromTop < oldMetrics.distFromTop - 4 {
+                listJumpToTopActive = true
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ListBottomFloatingOverlayView(
+                tracker: overflowCollapseBarState,
+                viewModel: viewModel,
+                validOverflowFolderIDs: overflowExpandedFolderIDs,
+                onCollapseOverflow: { folderID in
+                    conversationDragState.reset()
+                    withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
+                        viewModel.toggleFolderOverflow(folderID)
+                    }
+                    overflowCollapseBarState.clear(folderID: folderID)
+                    pendingFolderScrollAnchor = .top
+                    pendingFolderScrollTargetID = folderID
+                }
+            )
+        }
+        .overlay(alignment: .bottomTrailing) {
+            listEdgeJumpFloatingButton
+        }
+        .onChange(of: viewModel.selectedStatusFilter) { _, _ in
+            overflowCollapseBarState.clearAll()
+        }
         .onChange(of: pendingFolderScrollTargetID) { _, targetID in
             guard let targetID else { return }
+            let anchor = pendingFolderScrollAnchor
             DispatchQueue.main.async {
                 withAnimation(.snappy(duration: 0.32, extraBounce: 0)) {
-                    listScrollProxy.scrollTo("ws-header-\(targetID)", anchor: .top)
+                    listScrollProxy.scrollTo("ws-header-\(targetID)", anchor: anchor)
                 }
                 pendingFolderScrollTargetID = nil
             }
         }
+        }
+    }
+
+    @ViewBuilder
+    private var listEdgeJumpFloatingButton: some View {
+        let isSearching = !viewModel.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
+        let canScroll = listMaxScroll >= 140 && !isSearching && !viewModel.isFolderReorderCollapseActive
+        let showingTop = listJumpToTopActive
+        let distanceToTarget: CGFloat = showingTop ? listDistFromTop : listDistFromBottom
+        let computedOpacity: Double = canScroll
+            ? min(1.0, max(0.0, Double(distanceToTarget - 24) / 260.0))
+            : 0.0
+
+        if computedOpacity > 0.02 {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                if showingTop {
+                    scrollToTopAnimatedToken += 1
+                } else {
+                    scrollToBottomToken += 1
+                }
+            } label: {
+                Image(systemName: showingTop ? "chevron.up.2" : "chevron.down.2")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(Color.accentColor)
+                    .frame(width: 40, height: 40)
+                    .background(.regularMaterial)
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(Color.accentColor.opacity(0.36), lineWidth: 0.85)
+                    )
+                    .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2.5)
+            }
+            .buttonStyle(.plain)
+            .opacity(computedOpacity)
+            .allowsHitTesting(computedOpacity > 0.12)
+            .padding(.trailing, 14)
+            .padding(.bottom, 12)
+            .accessibilityIdentifier(showingTop ? "mgy.listScrollToTopButton" : "mgy.listScrollToBottomButton")
+            .accessibilityLabel(showingTop ? String(localized: "回到顶部") : String(localized: "直达底部"))
+            .animation(.easeOut(duration: 0.14), value: showingTop)
         }
     }
 
@@ -2418,7 +2686,9 @@ public struct ConversationListView: View {
         }
         if settings.isPaired {
             ConnectionManager.shared.ensureStarted()
-            viewModel.startAutoRefresh()
+            if shouldKeepListAutoRefreshActive {
+                viewModel.startAutoRefresh()
+            }
             handleShareExtensionHandoff()
             Task {
                 await viewModel.resumeActive()
@@ -2438,9 +2708,13 @@ public struct ConversationListView: View {
         if newPhase == .active {
             if AppSettings.shared.isPaired {
                 ConnectionManager.shared.ensureStarted()
-                viewModel.startAutoRefresh()
+                if shouldKeepListAutoRefreshActive {
+                    viewModel.startAutoRefresh()
+                }
                 Task {
-                    await viewModel.resumeActive()
+                    if shouldKeepListAutoRefreshActive {
+                        await viewModel.resumeActive()
+                    }
                     await ProjectCacheManager.shared.fetchAndCacheProjects()
                 }
             }
@@ -2454,10 +2728,14 @@ public struct ConversationListView: View {
         handleShareExtensionHandoff()
         if AppSettings.shared.isPaired {
             ConnectionManager.shared.ensureStarted()
-            viewModel.startAutoRefresh()
+            if shouldKeepListAutoRefreshActive {
+                viewModel.startAutoRefresh()
+            }
             GatewayProfileStore.shared.refreshInactiveSummaries(force: false, minInterval: 45.0)
             Task {
-                await viewModel.resumeActive()
+                if shouldKeepListAutoRefreshActive {
+                    await viewModel.resumeActive()
+                }
                 PushNotificationManager.shared.syncAllTokensIfPaired()
                 await ProjectCacheManager.shared.fetchAndCacheProjects()
             }
@@ -2716,6 +2994,7 @@ public struct ConversationListView: View {
             ConversationItem,
             hasAttachedBranches: Bool,
             isInWorkspaceFolder: Bool,
+            overflowFolderID: String?,
             peerIndex: Int,
             peerCount: Int
         )
@@ -2732,7 +3011,7 @@ public struct ConversationListView: View {
                 return "ws-header-\(section.id)"
             case .workspaceOverflow(let section):
                 return "ws-overflow-\(section.id)"
-            case .conversation(let item, _, _, _, _):
+            case .conversation(let item, _, _, _, _, _):
                 return item.id
             case .branchDrawer(let parentId, _, _, _):
                 return "btw-drawer-\(parentId)"
@@ -2782,6 +3061,7 @@ public struct ConversationListView: View {
         _ groups: [ConversationListViewModel.BranchGroup],
         allFolderGroups: [ConversationListViewModel.BranchGroup],
         isInWorkspaceFolder: Bool,
+        overflowFolderID: String? = nil,
         activeDraftIDs: Set<String>,
         into rows: inout [ConversationListRow]
     ) {
@@ -2804,6 +3084,7 @@ public struct ConversationListView: View {
                 group.root,
                 hasAttachedBranches: hasBranches,
                 isInWorkspaceFolder: isInWorkspaceFolder,
+                overflowFolderID: overflowFolderID,
                 peerIndex: meta.index,
                 peerCount: meta.count
             ))
@@ -2823,6 +3104,91 @@ public struct ConversationListView: View {
         }
     }
 
+    private func handleDisplayRowMove(
+        from source: IndexSet,
+        to destination: Int,
+        rows: [ConversationListRow],
+        sections: [ConversationListViewModel.WorkspaceSection]
+    ) {
+        guard let fromIndex = source.first, rows.indices.contains(fromIndex) else { return }
+        let epoch = GatewayRuntimeState.shared.epoch
+        switch rows[fromIndex] {
+        case .workspaceHeader(let draggedSection, _):
+            guard viewModel.canDragReorderFolders else { return }
+            let peerHeaders: [(rowIdx: Int, section: ConversationListViewModel.WorkspaceSection)] = rows.enumerated().compactMap { idx, row in
+                if case .workspaceHeader(let sec, _) = row, sec.isPinned == draggedSection.isPinned {
+                    return (idx, sec)
+                }
+                return nil
+            }
+            let otherPeers = peerHeaders.filter { $0.section.id != draggedSection.id }
+            guard !otherPeers.isEmpty else { return }
+            let moved: Bool
+            if destination > fromIndex {
+                if let passed = otherPeers.last(where: { $0.rowIdx < destination }) {
+                    moved = viewModel.moveFolder(draggedSection.id, relativeTo: passed.section.id, after: true, in: sections, gatewayEpoch: epoch)
+                } else {
+                    moved = viewModel.moveFolder(draggedSection.id, relativeTo: otherPeers[0].section.id, after: false, in: sections, gatewayEpoch: epoch)
+                }
+            } else {
+                if let nextPeer = otherPeers.first(where: { $0.rowIdx >= destination }) {
+                    moved = viewModel.moveFolder(draggedSection.id, relativeTo: nextPeer.section.id, after: false, in: sections, gatewayEpoch: epoch)
+                } else if let lastPeer = otherPeers.last {
+                    moved = viewModel.moveFolder(draggedSection.id, relativeTo: lastPeer.section.id, after: true, in: sections, gatewayEpoch: epoch)
+                } else {
+                    moved = false
+                }
+            }
+            if moved {
+                UISelectionFeedbackGenerator().selectionChanged()
+                reorderVisualSyncToken &+= 1
+                let movedID = draggedSection.id
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    pendingFolderScrollAnchor = .center
+                    pendingFolderScrollTargetID = movedID
+                    pulseHighlightedFolder(movedID)
+                }
+            }
+
+        case .conversation(let draggedItem, _, _, _, _, _):
+            guard viewModel.canDragReorderConversations, !draggedItem.isDraft else { return }
+            let peerConvs: [(rowIdx: Int, item: ConversationItem)] = rows.enumerated().compactMap { idx, row in
+                if case .conversation(let item, _, _, _, _, _) = row,
+                   !item.isDraft,
+                   item.manualFolderID == draggedItem.manualFolderID,
+                   item.isPinned == draggedItem.isPinned {
+                    return (idx, item)
+                }
+                return nil
+            }
+            let otherPeers = peerConvs.filter { $0.item.id != draggedItem.id }
+            guard !otherPeers.isEmpty else { return }
+            let moved: Bool
+            if destination > fromIndex {
+                if let passed = otherPeers.last(where: { $0.rowIdx < destination }) {
+                    moved = viewModel.moveConversation(draggedItem.id, relativeTo: passed.item, after: true, gatewayEpoch: epoch, animated: false)
+                } else {
+                    moved = viewModel.moveConversation(draggedItem.id, relativeTo: otherPeers[0].item, after: false, gatewayEpoch: epoch, animated: false)
+                }
+            } else {
+                if let nextPeer = otherPeers.first(where: { $0.rowIdx >= destination }) {
+                    moved = viewModel.moveConversation(draggedItem.id, relativeTo: nextPeer.item, after: false, gatewayEpoch: epoch, animated: false)
+                } else if let lastPeer = otherPeers.last {
+                    moved = viewModel.moveConversation(draggedItem.id, relativeTo: lastPeer.item, after: true, gatewayEpoch: epoch, animated: false)
+                } else {
+                    moved = false
+                }
+            }
+            if moved {
+                reorderVisualSyncToken &+= 1
+                UISelectionFeedbackGenerator().selectionChanged()
+            }
+
+        case .workspaceOverflow, .branchDrawer:
+            break
+        }
+    }
+
     private func makeDisplayRows(
         sections: [ConversationListViewModel.WorkspaceSection],
         filteredConversations: [ConversationItem],
@@ -2838,10 +3204,22 @@ public struct ConversationListView: View {
                         section.visibleGroups,
                         allFolderGroups: section.groups,
                         isInWorkspaceFolder: true,
+                        overflowFolderID: section.isOverflowExpanded ? section.id : nil,
                         activeDraftIDs: activeDraftIDs,
                         into: &rows
                     )
                     if section.hiddenOverflowCount > 0 || section.isOverflowExpanded {
+                        if !section.isOverflowExpanded,
+                           case .conversation(let lastItem, false, let inFolder, let overflowID, let peerIdx, let peerCnt) = rows.last {
+                            rows[rows.count - 1] = .conversation(
+                                lastItem,
+                                hasAttachedBranches: true,
+                                isInWorkspaceFolder: inFolder,
+                                overflowFolderID: overflowID,
+                                peerIndex: peerIdx,
+                                peerCount: peerCnt
+                            )
+                        }
                         rows.append(.workspaceOverflow(section))
                     }
                 }
@@ -2873,6 +3251,7 @@ public struct ConversationListView: View {
                 group.root,
                 hasAttachedBranches: hasBranches,
                 isInWorkspaceFolder: false,
+                overflowFolderID: nil,
                 peerIndex: meta.index,
                 peerCount: meta.count
             ))
@@ -2921,12 +3300,7 @@ public struct ConversationListView: View {
     }
 
     private func statusQuickFilterBar(counts: ConversationListViewModel.StatusFilterCounts) -> some View {
-        let visibleFilters: [ConversationListViewModel.StatusQuickFilter] = ConversationListViewModel.StatusQuickFilter.allCases.filter { f in
-            if f == .needsAction {
-                return counts.needsAction > 0 || viewModel.selectedStatusFilter == .needsAction
-            }
-            return true
-        }
+        let visibleFilters = ConversationListViewModel.StatusQuickFilter.allCases
 
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
@@ -2948,6 +3322,10 @@ public struct ConversationListView: View {
                             } else if filter == .needsAction && count > 0 {
                                 Circle()
                                     .fill(isSelected ? Color.white : Color.blue)
+                                    .frame(width: 5.5, height: 5.5)
+                            } else if filter == .error && count > 0 {
+                                Circle()
+                                    .fill(isSelected ? Color.white : Color.red)
                                     .frame(width: 5.5, height: 5.5)
                             }
                             Text(filter.title)
@@ -3357,6 +3735,12 @@ public struct ConversationListView: View {
                     withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
                         viewModel.moveFolder(section.id, down: false, in: allSections)
                     }
+                    let movedID = section.id
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                        pendingFolderScrollAnchor = .center
+                        pendingFolderScrollTargetID = movedID
+                        pulseHighlightedFolder(movedID)
+                    }
                 } label: {
                     Label(String(localized: "上移工作区"), systemImage: "arrow.up")
                 }
@@ -3367,6 +3751,12 @@ public struct ConversationListView: View {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
                         viewModel.moveFolder(section.id, down: true, in: allSections)
+                    }
+                    let movedID = section.id
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                        pendingFolderScrollAnchor = .center
+                        pendingFolderScrollTargetID = movedID
+                        pulseHighlightedFolder(movedID)
                     }
                 } label: {
                     Label(String(localized: "下移工作区"), systemImage: "arrow.down")
@@ -3435,6 +3825,27 @@ public struct ConversationListView: View {
     ) -> some View {
         let hiddenAgg = aggregateFolderStatus(for: section.hiddenGroups, activeDraftIDs: activeDraftIDs)
         let isExpanded = section.isOverflowExpanded
+        let topLayerShape = UnevenRoundedRectangle(
+            topLeadingRadius: 0,
+            bottomLeadingRadius: 11,
+            bottomTrailingRadius: 11,
+            topTrailingRadius: 0,
+            style: .continuous
+        )
+        let secondLayerShape = UnevenRoundedRectangle(
+            topLeadingRadius: 0,
+            bottomLeadingRadius: 9,
+            bottomTrailingRadius: 9,
+            topTrailingRadius: 0,
+            style: .continuous
+        )
+        let drawerBg = colorScheme == .dark
+            ? Color(uiColor: .tertiarySystemBackground).opacity(0.92)
+            : Color(uiColor: .secondarySystemBackground).opacity(0.92)
+        let stackPeekBg = colorScheme == .dark
+            ? Color(uiColor: .tertiarySystemBackground).opacity(0.50)
+            : Color(uiColor: .secondarySystemBackground).opacity(0.55)
+        let hairline = Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08)
 
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -3442,44 +3853,77 @@ public struct ConversationListView: View {
                 viewModel.toggleFolderOverflow(section.id)
             }
         } label: {
-            HStack(spacing: 7) {
-                Image(systemName: isExpanded ? "chevron.up" : "plus.circle.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(isExpanded ? Color.secondary : Color.accentColor)
-                Text(isExpanded
-                     ? String(localized: "收起较早会话（默认显示前 5 条）")
-                     : String(localized: "展开其余 \(section.hiddenOverflowCount) 个会话"))
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(isExpanded ? Color.secondary : Color.accentColor)
-                    .lineLimit(1)
-
-                if !isExpanded && hiddenAgg.status != .none {
-                    folderAggregateBadge(
-                        status: hiddenAgg.status,
-                        unreadCount: hiddenAgg.unreadCount,
-                        workingCount: hiddenAgg.workingCount
-                    )
+            if isExpanded {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text(String(localized: "收起较早会话（默认显示前 5 条）"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
                 }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 8.5)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color(uiColor: .secondarySystemBackground).opacity(0.68))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(hairline, lineWidth: 0.7)
+                        )
+                )
+                .contentShape(Rectangle())
+            } else {
+                VStack(spacing: 0) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "rectangle.stack")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text(String(localized: "展开其余 \(section.hiddenOverflowCount) 个会话"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.primary.opacity(0.76))
+                            .lineLimit(1)
 
-                Spacer(minLength: 4)
+                        if hiddenAgg.status != .none {
+                            folderAggregateBadge(
+                                status: hiddenAgg.status,
+                                unreadCount: hiddenAgg.unreadCount,
+                                workingCount: hiddenAgg.workingCount
+                            )
+                        }
 
-                if !isExpanded {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.accentColor.opacity(0.8))
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isExpanded ? Color(uiColor: .secondarySystemBackground).opacity(0.6) : Color.accentColor.opacity(0.08))
+                        Spacer(minLength: 4)
+
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary.opacity(0.8))
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 8)
+                    .background(drawerBg, in: topLayerShape)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(isExpanded ? Color.clear : Color.accentColor.opacity(0.22), lineWidth: 0.8)
+                        topLayerShape.stroke(hairline, lineWidth: 0.75)
                     )
-            )
-            .contentShape(Rectangle())
+                    .overlay(alignment: .top) {
+                        Rectangle()
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08))
+                            .frame(height: 0.5)
+                    }
+
+                    if section.hiddenOverflowCount >= 2 {
+                        secondLayerShape
+                            .fill(stackPeekBg)
+                            .overlay(
+                                secondLayerShape.stroke(hairline.opacity(0.8), lineWidth: 0.65)
+                            )
+                            .frame(height: 5)
+                            .padding(.horizontal, 10)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
     }
@@ -3762,61 +4206,95 @@ public struct ConversationListView: View {
 
     @ViewBuilder
     private func sideQuestionStatusBadge(item: ConversationItem, hasDraft: Bool) -> some View {
-        if item.status.needsAction {
-            Text(ConversationStatusBadgeStrings.actionShort)
-                .font(.system(size: 10.5, weight: .bold))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundColor(.blue)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Color.blue.opacity(0.15))
-                .cornerRadius(5)
-        } else if item.status.isError {
-            Text(ConversationStatusBadgeStrings.error)
-                .font(.system(size: 10.5, weight: .bold))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundColor(.red)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Color.red.opacity(0.15))
-                .cornerRadius(5)
-        } else if item.isWorking {
-            HStack(spacing: 4) {
-                ProgressView()
-                    .controlSize(.mini)
-                    .tint(.green)
-                Text(ConversationStatusBadgeStrings.working)
+        let hasPrimary = item.status.needsAction || item.status.isError || item.isWorking || item.status == .cancelled || item.isUnread
+        HStack(spacing: 4) {
+            if hasDraft && hasPrimary {
+                Text(ConversationStatusBadgeStrings.draft)
+                    .font(.system(size: 10, weight: .bold))
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundColor(colorScheme == .dark ? .yellow : Color(red: 0.70, green: 0.43, blue: 0.0))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(colorScheme == .dark ? Color.yellow.opacity(0.15) : Color.orange.opacity(0.14))
+                    .cornerRadius(5)
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .font(.system(size: 10.5, weight: .bold))
-            .foregroundColor(.green)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Color.green.opacity(0.15))
-            .cornerRadius(5)
-        } else if hasDraft {
-            Text(ConversationStatusBadgeStrings.draft)
-                .font(.system(size: 10, weight: .bold))
-                .lineLimit(1)
+            if item.status.needsAction {
+                Text(ConversationStatusBadgeStrings.actionLabel(for: item.actionKind, short: true))
+                    .font(.system(size: 10.5, weight: .bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundColor(.blue)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.blue.opacity(0.15))
+                    .cornerRadius(5)
+            } else if item.status.isError {
+                Text(ConversationStatusBadgeStrings.error)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundColor(.red)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.red.opacity(0.15))
+                    .cornerRadius(5)
+            } else if item.isWorking {
+                HStack(spacing: 4) {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(.green)
+                    Text(ConversationStatusBadgeStrings.working)
+                        .lineLimit(1)
+                }
                 .fixedSize(horizontal: true, vertical: false)
-                .foregroundColor(.yellow)
-                .padding(.horizontal, 5)
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundColor(.green)
+                .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(Color.yellow.opacity(0.15))
+                .background(Color.green.opacity(0.15))
                 .cornerRadius(5)
-        } else if item.isUnread {
-            ZStack {
-                Circle()
-                    .fill(Color.blue.opacity(0.16))
-                    .frame(width: 12, height: 12)
-                Circle()
-                    .fill(Color.blue)
-                    .frame(width: 5.5, height: 5.5)
+            } else if item.status == .cancelled {
+                Text(ConversationStatusBadgeStrings.cancelled)
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.07))
+                    .cornerRadius(5)
+            } else if item.isUnread {
+                ZStack {
+                    Circle()
+                        .fill(Color.blue.opacity(0.16))
+                        .frame(width: 12, height: 12)
+                    Circle()
+                        .fill(Color.blue)
+                        .frame(width: 5.5, height: 5.5)
+                }
+                .frame(width: 14, height: 14)
+            } else if hasDraft {
+                Text(ConversationStatusBadgeStrings.draft)
+                    .font(.system(size: 10, weight: .bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundColor(colorScheme == .dark ? .yellow : Color(red: 0.70, green: 0.43, blue: 0.0))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(colorScheme == .dark ? Color.yellow.opacity(0.15) : Color.orange.opacity(0.14))
+                    .cornerRadius(5)
+            } else if item.attentionDismissed {
+                Text(ConversationStatusBadgeStrings.ignored)
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.07))
+                    .cornerRadius(5)
             }
-            .frame(width: 14, height: 14)
         }
     }
 
@@ -3853,10 +4331,27 @@ public struct ConversationListView: View {
 
             HStack(spacing: 6) {
                 if let parentTitle = item.branchParentTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !parentTitle.isEmpty {
-                    Text("来自「\(parentTitle)」")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
+                    if let pid = item.branchParentId?.trimmingCharacters(in: .whitespacesAndNewlines), !pid.isEmpty {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            NotificationCenter.default.post(name: .openConversationById, object: pid)
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "arrow.uturn.backward")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text("来自「\(parentTitle)」")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundColor(.indigo)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text("来自「\(parentTitle)」")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
                 } else {
                     HStack(spacing: 4) {
                         Text(item.isPureChat ? String(localized: "独立会话") : item.workspaceName)
@@ -3949,8 +4444,22 @@ public struct ConversationListView: View {
                 
                 Spacer(minLength: 4)
                 
+                let hasPrimaryBadge = item.status.needsAction || item.status.isError || item.isWorking || isRecording || item.status == .cancelled || item.isUnread
+                if hasDraft && hasPrimaryBadge {
+                    Text(ConversationStatusBadgeStrings.draft)
+                        .font(.system(size: 11, weight: .bold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                        .foregroundColor(colorScheme == .dark ? .yellow : Color(red: 0.70, green: 0.43, blue: 0.0))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(colorScheme == .dark ? Color.yellow.opacity(0.15) : Color.orange.opacity(0.14))
+                        .cornerRadius(6)
+                }
+
                 if item.status.needsAction {
-                    Text(ConversationStatusBadgeStrings.actionRequired)
+                    Text(ConversationStatusBadgeStrings.actionLabel(for: item.actionKind, short: false))
                         .font(.system(size: 11, weight: .bold))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
@@ -4009,16 +4518,16 @@ public struct ConversationListView: View {
                     .padding(.vertical, 3)
                     .background(Color.red.opacity(0.15))
                     .cornerRadius(6)
-                } else if hasDraft {
-                    Text(ConversationStatusBadgeStrings.draft)
-                        .font(.system(size: 11, weight: .bold))
+                } else if item.status == .cancelled {
+                    Text(ConversationStatusBadgeStrings.cancelled)
+                        .font(.system(size: 10.5, weight: .semibold))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .layoutPriority(1)
-                        .foregroundColor(colorScheme == .dark ? .yellow : Color(red: 0.70, green: 0.43, blue: 0.0))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(colorScheme == .dark ? Color.yellow.opacity(0.15) : Color.orange.opacity(0.14))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2.5)
+                        .background(Color.primary.opacity(0.07))
                         .cornerRadius(6)
                 } else if item.isUnread {
                     ZStack {
@@ -4031,6 +4540,28 @@ public struct ConversationListView: View {
                     }
                     .frame(width: 16, height: 16)
                     .padding(.top, 2)
+                } else if hasDraft {
+                    Text(ConversationStatusBadgeStrings.draft)
+                        .font(.system(size: 11, weight: .bold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                        .foregroundColor(colorScheme == .dark ? .yellow : Color(red: 0.70, green: 0.43, blue: 0.0))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(colorScheme == .dark ? Color.yellow.opacity(0.15) : Color.orange.opacity(0.14))
+                        .cornerRadius(6)
+                } else if item.attentionDismissed {
+                    Text(ConversationStatusBadgeStrings.ignored)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2.5)
+                        .background(Color.primary.opacity(0.07))
+                        .cornerRadius(6)
                 }
             }
             
@@ -4125,7 +4656,22 @@ public struct ConversationListView: View {
                 .foregroundColor(.secondary)
                 
                 Spacer(minLength: 6)
-                
+
+                if item.queuedCount > 0 {
+                    HStack(spacing: 3) {
+                        Image(systemName: "text.line.first.and.arrowtriangle.forward")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(ConversationStatusBadgeStrings.queued(item.queuedCount))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+
                 HStack(spacing: 4) {
                     if item.isMuted {
                         Image(systemName: "bell.slash.fill")
@@ -4235,6 +4781,8 @@ public struct ConversationListView: View {
     private static let pinInactiveImage: UIImage = makeSwipeCircleImage(fill: .systemOrange, symbolName: "pin.fill")
     private static let archiveActiveImage: UIImage = makeSwipeCircleImage(fill: .systemIndigo, symbolName: "tray.and.arrow.up.fill")
     private static let archiveInactiveImage: UIImage = makeSwipeCircleImage(fill: .systemSlateGrayCompatible, symbolName: "archivebox.fill")
+    private static let ignoreMuteImage: UIImage = makeSwipeCircleImage(fill: .systemGray, symbolName: "bell.slash.fill")
+    private static let ignoreRestoreImage: UIImage = makeSwipeCircleImage(fill: .systemTeal, symbolName: "bell.badge.fill")
 
     private static func pinActionImage(isPinned: Bool) -> UIImage {
         isPinned ? pinActiveImage : pinInactiveImage
@@ -4242,6 +4790,10 @@ public struct ConversationListView: View {
 
     private static func archiveActionImage(isArchived: Bool) -> UIImage {
         isArchived ? archiveActiveImage : archiveInactiveImage
+    }
+
+    private static func ignoreActionImage(isRestoring: Bool) -> UIImage {
+        isRestoring ? ignoreRestoreImage : ignoreMuteImage
     }
 }
 
@@ -4625,6 +5177,8 @@ private final class NavigationBarHookView: UIView {
     private var boundsObservation: NSKeyValueObservation?
     private var lastReportedCollapsed: Bool? = nil
     var lastHandledScrollToTopToken: Int = 0
+    var lastHandledScrollToTopAnimatedToken: Int = 0
+    var lastHandledScrollToBottomToken: Int = 0
     
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -4716,15 +5270,40 @@ private final class NavigationBarHookView: UIView {
         }
     }
 
-    func scrollListToTopIfNeeded(token: Int) {
-        guard token != lastHandledScrollToTopToken else { return }
-        lastHandledScrollToTopToken = token
+    func scrollListToTopIfNeeded(token: Int, animated: Bool = false) {
+        if animated {
+            guard token != lastHandledScrollToTopAnimatedToken else { return }
+            lastHandledScrollToTopAnimatedToken = token
+        } else {
+            guard token != lastHandledScrollToTopToken else { return }
+            lastHandledScrollToTopToken = token
+        }
         DispatchQueue.main.async { [weak self] in
             guard let self, let rootVC = self.nearestViewController else { return }
             guard let scrollView = Self.findPrimaryScrollView(in: rootVC.view) else { return }
             let targetY = -scrollView.adjustedContentInset.top
             if scrollView.contentOffset.y > targetY + 1 {
-                scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: targetY), animated: false)
+                scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: targetY), animated: animated)
+            }
+        }
+    }
+
+    func scrollListToBottomIfNeeded(token: Int) {
+        guard token != lastHandledScrollToBottomToken else { return }
+        lastHandledScrollToBottomToken = token
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let rootVC = self.nearestViewController else { return }
+            guard let scrollView = Self.findPrimaryScrollView(in: rootVC.view) else { return }
+            let performJump: (Bool) -> Void = { animated in
+                let minY = -scrollView.adjustedContentInset.top
+                let maxY = max(minY, scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height)
+                if scrollView.contentOffset.y < maxY - 1 {
+                    scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: maxY), animated: animated)
+                }
+            }
+            performJump(true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
+                performJump(false)
             }
         }
     }
@@ -4779,6 +5358,8 @@ private final class NavigationBarHookView: UIView {
 
 private struct NavigationBarTapHelper: UIViewRepresentable {
     let scrollToTopToken: Int
+    let scrollToTopAnimatedToken: Int
+    let scrollToBottomToken: Int
     let onTap: () -> Void
     let canOpenCollapsedDropdown: () -> Bool
     let onCollapsedTitleTap: (CGRect, CGSize, CGRect) -> Void
@@ -4813,6 +5394,8 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
         view.backgroundColor = .clear
         view.coordinator = context.coordinator
         view.lastHandledScrollToTopToken = scrollToTopToken
+        view.lastHandledScrollToTopAnimatedToken = scrollToTopAnimatedToken
+        view.lastHandledScrollToBottomToken = scrollToBottomToken
         return view
     }
     
@@ -4830,7 +5413,9 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
         context.coordinator.onTitleCollapsedChanged = onTitleCollapsedChanged
         uiView.coordinator = context.coordinator
         uiView.configure()
-        uiView.scrollListToTopIfNeeded(token: scrollToTopToken)
+        uiView.scrollListToTopIfNeeded(token: scrollToTopToken, animated: false)
+        uiView.scrollListToTopIfNeeded(token: scrollToTopAnimatedToken, animated: true)
+        uiView.scrollListToBottomIfNeeded(token: scrollToBottomToken)
     }
     
     class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -5395,6 +5980,8 @@ private struct RowActions: ViewModifier {
     var onMoveDown: (() -> Void)? = nil
     var onRename: (() -> Void)? = nil
     var onArchive: (() -> Void)? = nil
+    var onToggleUnread: (() -> Void)? = nil
+    var onToggleIgnoreAttention: (() -> Void)? = nil
     let onCopyId: () -> Void
     let onDelete: () -> Void
     
@@ -5454,6 +6041,27 @@ private struct RowActions: ViewModifier {
                         Label(
                             item.isArchived ? String(localized: "取消归档") : String(localized: "归档"),
                             systemImage: item.isArchived ? "tray.and.arrow.up" : "archivebox"
+                        )
+                    }
+                }
+                if let onToggleUnread {
+                    Button {
+                        onToggleUnread()
+                    } label: {
+                        Label(
+                            item.isUnread ? String(localized: "标为已读") : String(localized: "标为未读"),
+                            systemImage: item.isUnread ? "envelope.open" : "envelope.badge"
+                        )
+                    }
+                }
+                if let onToggleIgnoreAttention {
+                    let isRestoring = item.attentionDismissed && !item.status.isError && !item.status.needsAction
+                    Button {
+                        onToggleIgnoreAttention()
+                    } label: {
+                        Label(
+                            isRestoring ? String(localized: "恢复提醒") : String(localized: "忽略"),
+                            systemImage: isRestoring ? "bell.badge" : "bell.slash"
                         )
                     }
                 }
@@ -5567,7 +6175,7 @@ struct TerminalRunningIndicator: View {
     var color: Color = .green
     
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+        TimelineView(.periodic(from: .now, by: 0.6)) { timeline in
             let elapsed = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.05)
             let isCaretVisible = elapsed <= 0.5775 // 55% of 1.05s
             
@@ -6087,6 +6695,272 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .en: return "DRAFT"
         }
     }
+
+    static var ignored: String {
+        switch AppUILanguage.current {
+        case .zhHans, .zhHant: return "已忽略"
+        case .ja: return "無視済み"
+        case .tr: return "Yoksayıldı"
+        case .vi: return "Đã bỏ qua"
+        case .ko: return "무시됨"
+        case .ptBR: return "Ignorado"
+        case .en: return "Ignored"
+        }
+    }
+
+    static var cancelled: String {
+        switch AppUILanguage.current {
+        case .zhHans, .zhHant: return "已中止"
+        case .ja: return "中断"
+        case .tr: return "Durduruldu"
+        case .vi: return "Đã dừng"
+        case .ko: return "중단됨"
+        case .ptBR: return "Parado"
+        case .en: return "Stopped"
+        }
+    }
+
+    static func queued(_ count: Int) -> String {
+        switch AppUILanguage.current {
+        case .zhHans: return "队列 \(count)"
+        case .zhHant: return "佇列 \(count)"
+        case .ja: return "キュー \(count)"
+        case .tr: return "Sıra \(count)"
+        case .vi: return "Hàng đợi \(count)"
+        case .ko: return "대기열 \(count)"
+        case .ptBR: return "Fila \(count)"
+        case .en: return "Queue \(count)"
+        }
+    }
+
+    static func actionLabel(for kind: String?, short: Bool) -> String {
+        switch kind?.lowercased() {
+        case "approval":
+            switch AppUILanguage.current {
+            case .zhHans: return "待审批"
+            case .zhHant: return "待審批"
+            case .ja: return "承認待ち"
+            case .tr: return "Onay"
+            case .vi: return "Phê duyệt"
+            case .ko: return "승인"
+            case .ptBR: return "Aprovar"
+            case .en: return "Approve"
+            }
+        case "question":
+            switch AppUILanguage.current {
+            case .zhHans, .zhHant: return "待回答"
+            case .ja: return "回答待ち"
+            case .tr: return "Soru"
+            case .vi: return "Câu hỏi"
+            case .ko: return "질문"
+            case .ptBR: return "Pergunta"
+            case .en: return "Question"
+            }
+        case "proceed":
+            switch AppUILanguage.current {
+            case .zhHans: return short ? "待确认" : "待确认计划"
+            case .zhHant: return short ? "待確認" : "待確認計劃"
+            case .ja: return "計画確認"
+            case .tr: return "Plan"
+            case .vi: return "Xem kế hoạch"
+            case .ko: return "계획 확인"
+            case .ptBR: return "Revisar plano"
+            case .en: return "Review Plan"
+            }
+        default:
+            return short ? actionShort : actionRequired
+        }
+    }
+}
+
+/// 独立弹窗呈现已归档会话：避免在主列表页原地切换上下文造成体验割裂。
+private struct ArchivedConversationsModalSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let viewModel: ConversationListViewModel
+    let onOpenConversation: (ConversationItem) -> Void
+    @State private var searchText = ""
+    @State private var pendingDeleteItem: ConversationItem? = nil
+
+    private var filteredItems: [ConversationItem] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let all = viewModel.archivedConversations
+        guard !q.isEmpty else { return all }
+        return all.filter { item in
+            item.title.lowercased().contains(q)
+                || item.workspaceName.lowercased().contains(q)
+                || item.id.lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if viewModel.isLoadingArchivedPage && viewModel.archivedConversations.isEmpty {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text(String(localized: "正在加载归档会话…"))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let err = viewModel.archivedErrorMessage, filteredItems.isEmpty {
+                    ContentUnavailableView {
+                        Label(String(localized: "加载归档会话失败"), systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(err)
+                    } actions: {
+                        Button(String(localized: "重试")) {
+                            Task { await viewModel.loadArchivedConversationsPage(reset: true, queryOverride: searchText) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                } else if filteredItems.isEmpty {
+                    ContentUnavailableView(
+                        searchText.isEmpty ? String(localized: "暂无归档会话") : String(localized: "未找到匹配的归档会话"),
+                        systemImage: searchText.isEmpty ? "archivebox" : "magnifyingglass",
+                        description: Text(searchText.isEmpty
+                            ? String(localized: "归档后的会话会收纳在这里，随时可一键恢复到主列表。")
+                            : String(localized: "尝试更换关键词，或向下加载更多已归档会话。"))
+                    )
+                } else {
+                    List {
+                        if let err = viewModel.archivedErrorMessage {
+                            HStack(spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                Text(err)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                                Spacer(minLength: 4)
+                                Button(String(localized: "重试")) {
+                                    Task { await viewModel.loadArchivedConversationsPage(reset: false, queryOverride: searchText) }
+                                }
+                                .font(.caption.weight(.semibold))
+                            }
+                        }
+                        ForEach(filteredItems) { item in
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                onOpenConversation(item)
+                            } label: {
+                                HStack(alignment: .center, spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(item.title)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        HStack(spacing: 6) {
+                                            Text(item.isPureChat ? String(localized: "独立会话") : item.workspaceName)
+                                                .font(.system(size: 12, design: item.isPureChat ? .default : .monospaced))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                            if !item.relativeTimeString.isEmpty {
+                                                Text("· \(item.relativeTimeString)")
+                                                    .font(.system(size: 12))
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                    }
+                                    Spacer(minLength: 8)
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        viewModel.toggleArchive(item: item)
+                                    } label: {
+                                        Text(String(localized: "取消归档"))
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(.primary.opacity(0.82))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(Color(uiColor: .secondarySystemFill), in: Capsule())
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                                .padding(.vertical, 3)
+                            }
+                            .buttonStyle(.plain)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    pendingDeleteItem = item
+                                } label: {
+                                    Label(String(localized: "删除"), systemImage: "trash")
+                                }
+                                Button {
+                                    viewModel.toggleArchive(item: item)
+                                } label: {
+                                    Label(String(localized: "取消归档"), systemImage: "tray.and.arrow.up")
+                                }
+                                .tint(.indigo)
+                            }
+                        }
+
+                        if viewModel.archivedHasMore || viewModel.isLoadingArchivedPage {
+                            HStack {
+                                Spacer()
+                                if viewModel.isLoadingArchivedPage {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Button {
+                                        Task { await viewModel.loadArchivedConversationsPage(reset: false, queryOverride: searchText) }
+                                    } label: {
+                                        Text(String(localized: "加载更多已归档会话 (\(viewModel.archivedConversations.count)/\(viewModel.archivedTotalCount))"))
+                                            .font(.system(size: 12.5, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .onAppear {
+                                        Task { await viewModel.loadArchivedConversationsPage(reset: false, queryOverride: searchText) }
+                                    }
+                                }
+                                Spacer()
+                            }
+                            .listRowSeparator(.hidden)
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                }
+            }
+            .navigationTitle(String(localized: "已归档会话 (\(max(viewModel.archivedCount, viewModel.archivedConversations.count)))"))
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "搜索归档会话"))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(String(localized: "完成")) {
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .task(id: searchText) {
+                let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !q.isEmpty {
+                    try? await Task.sleep(nanoseconds: 220_000_000)
+                    guard !Task.isCancelled else { return }
+                }
+                if viewModel.archivedConversations.isEmpty || viewModel.serverArchivedCount != nil || !q.isEmpty {
+                    await viewModel.loadArchivedConversationsPage(reset: true, queryOverride: q)
+                }
+            }
+            .confirmationDialog(
+                String(localized: "确定永久删除此归档会话吗？"),
+                isPresented: Binding(
+                    get: { pendingDeleteItem != nil },
+                    set: { if !$0 { pendingDeleteItem = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: pendingDeleteItem
+            ) { item in
+                Button(String(localized: "删除"), role: .destructive) {
+                    pendingDeleteItem = nil
+                    Task { await viewModel.deleteConversation(item: item) }
+                }
+                Button(String(localized: "取消"), role: .cancel) {
+                    pendingDeleteItem = nil
+                }
+            }
+        }
+    }
 }
 
 private enum ConversationRowConfirmation: Equatable {
@@ -6190,6 +7064,160 @@ fileprivate enum BranchAggregateStatus: Equatable {
     case draft
     case unread
     case none
+}
+
+/// 隔离追踪「展开较早会话」行可见性：仅由底部悬浮条观察，绝不触发 `ConversationListView.body` 重绘，保持 120Hz 满帧滚动。
+@Observable
+@MainActor
+private final class OverflowCollapseBarState {
+    private var visibleOverflowRows: [String: Set<String>] = [:]
+    private(set) var activeFolderID: String? = nil
+
+    func rowAppeared(folderID: String, rowID: String) {
+        var set = visibleOverflowRows[folderID] ?? []
+        guard set.insert(rowID).inserted else { return }
+        visibleOverflowRows[folderID] = set
+        recomputeActive()
+    }
+
+    func rowDisappeared(folderID: String, rowID: String) {
+        guard var set = visibleOverflowRows[folderID] else { return }
+        guard set.remove(rowID) != nil else { return }
+        if set.isEmpty {
+            visibleOverflowRows.removeValue(forKey: folderID)
+        } else {
+            visibleOverflowRows[folderID] = set
+        }
+        recomputeActive()
+    }
+
+    func clear(folderID: String) {
+        guard visibleOverflowRows.removeValue(forKey: folderID) != nil else { return }
+        recomputeActive()
+    }
+
+    func clearAll() {
+        guard !visibleOverflowRows.isEmpty || activeFolderID != nil else { return }
+        visibleOverflowRows.removeAll()
+        activeFolderID = nil
+    }
+
+    private func recomputeActive() {
+        let next = visibleOverflowRows.first(where: { !$0.value.isEmpty })?.key
+        if activeFolderID != next {
+            activeFolderID = next
+        }
+    }
+}
+
+private struct OptionalOverflowVisibilityModifier: ViewModifier {
+    let overflowFolderID: String?
+    let rowID: String
+    let tracker: OverflowCollapseBarState
+
+    func body(content: Content) -> some View {
+        content.background {
+            if let folderID = overflowFolderID {
+                Color.clear
+                    .allowsHitTesting(false)
+                    .onAppear { tracker.rowAppeared(folderID: folderID, rowID: rowID) }
+                    .onDisappear { tracker.rowDisappeared(folderID: folderID, rowID: rowID) }
+            }
+        }
+    }
+}
+
+private struct ListScrollMetrics: Equatable {
+    let distFromTop: CGFloat
+    let distFromBottom: CGFloat
+    let maxScroll: CGFloat
+}
+
+/// 列表底部悬浮条（位于底部搜索栏正上方）：
+/// - 列表同步中时显示轻量「同步中」胶囊（不降低列表透明度）；
+/// - 仅当存在展开「较早会话」的文件夹在视口内时，显示「收起较早会话」胶囊。
+private struct ListBottomFloatingOverlayView: View {
+    let tracker: OverflowCollapseBarState
+    let viewModel: ConversationListViewModel
+    let validOverflowFolderIDs: Set<String>
+    let onCollapseOverflow: (String) -> Void
+
+    var body: some View {
+        let showSync = viewModel.isSyncingLive && viewModel.syncWarningMessage == nil
+        let showJustSynced = !showSync && viewModel.showJustSyncedPill && viewModel.syncWarningMessage == nil
+        let activeOverflowID: String? = {
+            guard viewModel.isGroupedByWorkspace,
+                  viewModel.selectedWorkspaceFilter == nil,
+                  let id = tracker.activeFolderID,
+                  validOverflowFolderIDs.contains(id) else {
+                return nil
+            }
+            return id
+        }()
+
+        ZStack {
+            if showSync || showJustSynced || activeOverflowID != nil {
+                HStack(spacing: 8) {
+                    if showSync || showJustSynced {
+                        ZStack {
+                            if showSync {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .scaleEffect(0.82)
+                                    .tint(.secondary)
+                            } else {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(Color.green)
+                            }
+                        }
+                        .frame(width: 26, height: 26)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay(
+                            Circle()
+                                .stroke(Color.primary.opacity(0.10), lineWidth: 0.7)
+                        )
+                        .shadow(color: Color.black.opacity(0.10), radius: 5, y: 2)
+                        .accessibilityLabel(showSync ? (viewModel.isRetryingSync ? String(localized: "更新中…") : String(localized: "同步中")) : String(localized: "已同步"))
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+
+                    if let folderID = activeOverflowID {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onCollapseOverflow(folderID)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "chevron.up")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text(String(localized: "收起较早会话"))
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
+                            )
+                            .shadow(color: Color.black.opacity(0.12), radius: 6, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.24), value: showSync)
+        .animation(.snappy(duration: 0.24), value: showJustSynced)
+        .animation(.snappy(duration: 0.24), value: activeOverflowID)
+    }
 }
 
 /// 隔离观察 WorkspaceDrawerController 的轻量毛玻璃抽屉宿主（对齐全局 Liquid Glass 暗色分层设计语言）：
@@ -6687,16 +7715,17 @@ private struct OptionalGlobalRectReporter: ViewModifier {
     let isEnabled: Bool
     let onChange: (CGRect) -> Void
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if isEnabled {
-            content.onGeometryChange(for: CGRect.self) { proxy in
-                proxy.frame(in: .global)
-            } action: { newRect in
-                onChange(newRect)
+        content.background {
+            if isEnabled {
+                Color.clear
+                    .allowsHitTesting(false)
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        proxy.frame(in: .global)
+                    } action: { newRect in
+                        onChange(newRect)
+                    }
             }
-        } else {
-            content
         }
     }
 }

@@ -9,9 +9,10 @@ extension ChatViewModel {
     @MainActor
     public func sendQueuedMessageNow(item: QueuedMessageItem) async {
         guard let url = settings.serverURL, !cascadeId.isEmpty else { return }
-        guard !isSending else { return }
-        isSending = true
-        defer { isSending = false }
+        // Guard per-item instead of blocking on global `isSending` so rapid sequential taps
+        // are never silently swallowed while an earlier upstream RPC is waiting for a turn to yield.
+        guard inFlightSendingQueueIds.insert(item.id).inserted else { return }
+        defer { inFlightSendingQueueIds.remove(item.id) }
         
         let targetCascadeId = self.cascadeId
         // Cancel any still-uploading/retrying WHEN_IDLE task for this item immediately so a slow
@@ -23,11 +24,13 @@ extension ChatViewModel {
         // Save original states for rollback on failure
         let originalQueued = self.queuedMessages
         let originalPending = self.pendingOptimisticQueueItems
+        let originalIsRunning = self.isRunning
+        let originalIsAwaiting = self.isAwaitingResponse
         let trimmedText = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
         self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: item.id, text: trimmedText, deletedAt: Date()))
         
         // Remove from optimistic queue list
-        self.pendingOptimisticQueueItems.removeAll(where: { $0.id == item.id || $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedText })
+        self.pendingOptimisticQueueItems.removeAll(where: { $0.id == item.id || (!trimmedText.isEmpty && $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedText) })
         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
             self.queuedMessages.removeAll(where: { $0.id == item.id })
         }
@@ -48,11 +51,21 @@ extension ChatViewModel {
             }
             return Data(base64Encoded: cleaned)
         }
+        let cleanImageUrls = item.filteredImageUrls
         
-        // Optimistic user chat bubble (insert without bouncy animation so previous turn stays steady)
+        // Optimistic user chat bubble (preserve per-item image URLs too; never leak another item's image!)
         let clientMessageId = UUID().uuidString
         let optId = "optimistic-\(clientMessageId)"
-        self.messages.append(ChatMessage(id: optId, sender: .user, content: item.text, imageDataList: imgDataList, clientMessageId: clientMessageId))
+        let optMsg = ChatMessage(
+            id: optId,
+            sender: .user,
+            content: item.text,
+            imageDataList: imgDataList,
+            imageUrls: cleanImageUrls,
+            clientMessageId: clientMessageId
+        )
+        self.messages.append(optMsg)
+        self.setMessageDeliveryStatus(.sending, forKeys: deliveryKeys(for: optMsg))
         triggerScrollToBottom()
         self.pendingOptimisticMessageId = optId
         self.isAwaitingResponse = true
@@ -89,11 +102,25 @@ extension ChatViewModel {
             startPollingFallback()
         }
         
-        // Dispatch with deliveryStrategy = 1 (NEXT_INVOCATION) + supersede headers so the gateway
-        // atomically drops late WHEN_IDLE uploads and deletes any already-queued upstream copy.
         let knownServerMsgId = item.id.hasPrefix("queue-") ? nil : item.id
         do {
-            // 队列里显示的是 "/cmd1 /cmd2 内容"：还原成「多命令 + 文本」再发，否则会变成普通文字
+            // Fast path: dispatch directly from gateway's managed queue when managed merge queue is enabled.
+            if self.effectiveManagedQueueEnabled,
+               let dispatchRes = try await apiClient.dispatchManagedQueue(
+                cascadeId: targetCascadeId,
+                scope: "item",
+                itemId: knownServerMsgId,
+                clientMessageId: item.clientMessageId,
+                dispatchClientMessageId: clientMessageId,
+                baseURL: url
+            ), dispatchRes.ok == true {
+                self.setMessageDeliveryStatus(.delivered, forKeys: deliveryKeys(for: optMsg), autoClearAfter: 3.0)
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                await self.loadMessages(isBackgroundPoll: true)
+                return
+            }
+
+            // Fallback for legacy / upstream-native queued items not stored in gateway managedQueues.
             let split = SlashCommandFilter.splitLeadingCommands(item.text, commands: slashCommands)
             try await apiClient.sendMessage(
                 cascadeId: targetCascadeId,
@@ -108,6 +135,7 @@ extension ChatViewModel {
                 slashCommands: split.commands.isEmpty ? nil : split.commands.map(\.name),
                 baseURL: url
             )
+            self.setMessageDeliveryStatus(.delivered, forKeys: deliveryKeys(for: optMsg), autoClearAfter: 3.0)
             
             // Backward-compatibility cleanup for older gateways that do not yet process
             // X-Supersedes-* headers (harmless no-op on updated gateways).
@@ -154,6 +182,212 @@ extension ChatViewModel {
             }
             self.lastLocalSendAt = .distantPast
             self.deletedQueueItemTombstones.removeAll(where: { $0.id == item.id || $0.text == trimmedText })
+            self.setMessageDeliveryStatus(nil, forKeys: deliveryKeys(for: optMsg))
+            self.isRunning = originalIsRunning
+            self.isAwaitingResponse = originalIsAwaiting
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                self.queuedMessages = originalQueued
+                self.pendingOptimisticQueueItems = originalPending
+                self.messages.removeAll(where: { $0.id == optId })
+                if self.pendingOptimisticMessageId == optId {
+                    self.pendingOptimisticMessageId = nil
+                }
+            }
+            self.errorMessage = String(localized: "发送失败: \(error.localizedDescription)")
+        }
+    }
+
+    /// Merges all queued messages into ONE combined message (with exact 1-based per-message image
+    /// correspondence `[1] ...（对应附图：图1）`) and dispatches immediately in Merge Mode.
+    @MainActor
+    public func sendAllQueuedMergedNow() async {
+        guard let url = settings.serverURL, !cascadeId.isEmpty else { return }
+        let itemsToMerge = self.queuedMessages
+        guard !itemsToMerge.isEmpty else { return }
+        if itemsToMerge.count == 1, let single = itemsToMerge.first {
+            await sendQueuedMessageNow(item: single)
+            return
+        }
+        guard !isDispatchingMergedQueue else { return }
+        isDispatchingMergedQueue = true
+        defer { isDispatchingMergedQueue = false }
+
+        let targetCascadeId = self.cascadeId
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+
+        let originalQueued = self.queuedMessages
+        let originalPending = self.pendingOptimisticQueueItems
+        let originalIsRunning = self.isRunning
+        let originalIsAwaiting = self.isAwaitingResponse
+        let now = Date()
+        for it in itemsToMerge {
+            cancelInFlightQueueUpload(clientMessageId: it.clientMessageId)
+            let trimmed = it.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: it.id, text: trimmed, deletedAt: now))
+        }
+        self.pendingOptimisticQueueItems.removeAll()
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            self.queuedMessages.removeAll()
+        }
+
+        // Build exact numbered preview matching gateway `buildMergedDispatchPayload`
+        // (inline per-item image/video/document attribution + ONE consolidated attachment block at the bottom).
+        var combinedImages: [Data] = []
+        var combinedImageUrls: [String] = []
+        var consolidatedFileLines: [String] = []
+        var seenFilePaths = Set<String>()
+        var nextImgIndex = 1
+        var nextVidIndex = 1
+        var nextAudIndex = 1
+        var nextDocIndex = 1
+        var lines: [String] = []
+
+        for (idx, it) in itemsToMerge.enumerated() {
+            let parsed = AttachmentRules.parseBlock(it.text)
+            let cleanBody = parsed.body.trimmingCharacters(in: .whitespacesAndNewlines)
+            let itemImgs: [Data] = (it.media ?? []).compactMap { raw in
+                let cleaned = raw.firstIndex(of: ",").map { String(raw[raw.index(after: $0)...]) } ?? raw
+                return Data(base64Encoded: cleaned)
+            }
+            let itemUrls = itemImgs.isEmpty ? it.filteredImageUrls : []
+            let imgCount = itemImgs.count + itemUrls.count
+            combinedImages.append(contentsOf: itemImgs)
+            combinedImageUrls.append(contentsOf: itemUrls)
+
+            var badgeParts: [String] = []
+            if imgCount > 0 {
+                let s = nextImgIndex
+                let e = nextImgIndex + imgCount - 1
+                nextImgIndex += imgCount
+                if imgCount == 1 {
+                    badgeParts.append("图片\(s)")
+                } else if imgCount == 2 {
+                    badgeParts.append("图片\(s)、图片\(e)")
+                } else {
+                    badgeParts.append("图片\(s)-\(e)")
+                }
+            }
+
+            for f in parsed.files {
+                let key = f.path.isEmpty ? f.name : f.path
+                if seenFilePaths.insert(key).inserted {
+                    consolidatedFileLines.append("- \(f.path) (\(f.ext), \(f.sizeLabel))")
+                }
+                let ext = (f.name as NSString).pathExtension.lowercased()
+                if AttachmentRules.isVideoName(f.name) {
+                    badgeParts.append("视频\(nextVidIndex): \(f.name)")
+                    nextVidIndex += 1
+                } else if ["mp3", "m4a", "wav", "aac", "flac", "ogg", "opus", "caf"].contains(ext) {
+                    badgeParts.append("音频\(nextAudIndex): \(f.name)")
+                    nextAudIndex += 1
+                } else {
+                    badgeParts.append("文档\(nextDocIndex): \(f.name)")
+                    nextDocIndex += 1
+                }
+            }
+
+            let assetTag = badgeParts.isEmpty ? "" : "(\(badgeParts.joined(separator: "、")))"
+            let line: String
+            if !assetTag.isEmpty && !cleanBody.isEmpty {
+                line = "[\(idx + 1)] \(assetTag) \(cleanBody)"
+            } else if !assetTag.isEmpty {
+                line = "[\(idx + 1)] \(assetTag)"
+            } else {
+                line = "[\(idx + 1)] \(cleanBody)"
+            }
+            lines.append(line.trimmingCharacters(in: .whitespaces))
+        }
+        let bodyJoined = lines.joined(separator: "\n\n")
+        let mergedPreviewText: String
+        if consolidatedFileLines.isEmpty {
+            mergedPreviewText = bodyJoined
+        } else {
+            let block = AttachmentRules.blockHeader + "\n" + consolidatedFileLines.joined(separator: "\n")
+            mergedPreviewText = bodyJoined.isEmpty ? block : bodyJoined + "\n\n" + block
+        }
+
+        let confirmedMessages = messages.filter { $0.id != pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }
+        self.knownServerMessageIds = Set(confirmedMessages.map(\.id))
+        self.preSendMaxStepIndex = confirmedMessages.compactMap { self.extractStepIndex(from: $0) }.max() ?? -1
+        self.lastLocalSendAt = Date()
+        apiClient.invalidateMessagesETagCache(for: targetCascadeId)
+
+        let clientMessageId = UUID().uuidString
+        let optId = "optimistic-\(clientMessageId)"
+        let optMsg = ChatMessage(
+            id: optId,
+            sender: .user,
+            content: mergedPreviewText,
+            imageDataList: combinedImages,
+            imageUrls: combinedImageUrls,
+            clientMessageId: clientMessageId
+        )
+        self.messages.append(optMsg)
+        self.setMessageDeliveryStatus(.sending, forKeys: deliveryKeys(for: optMsg))
+        triggerScrollToBottom()
+        self.pendingOptimisticMessageId = optId
+        self.isAwaitingResponse = true
+        self.awaitingResponseSince = Date()
+        self.isRunning = true
+        self.canProceed = false
+        self.hasError = false
+        self.trajectoryErrorMessage = nil
+        self.errorMessage = nil
+
+        connectStream()
+        if streamClient.status != .connected {
+            startPollingFallback()
+        }
+
+        do {
+            if self.effectiveManagedQueueEnabled,
+               let dispatchRes = try await apiClient.dispatchManagedQueue(
+                cascadeId: targetCascadeId,
+                scope: "all",
+                dispatchClientMessageId: clientMessageId,
+                baseURL: url
+            ), dispatchRes.ok == true {
+                self.setMessageDeliveryStatus(.delivered, forKeys: deliveryKeys(for: optMsg), autoClearAfter: 3.0)
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                await self.loadMessages(isBackgroundPoll: true)
+                return
+            }
+
+            // Fallback if queued items lived only in upstream native queue
+            try await apiClient.sendMessage(
+                cascadeId: targetCascadeId,
+                text: mergedPreviewText,
+                model: activeModel,
+                images: combinedImages.isEmpty ? nil : combinedImages,
+                deliveryStrategy: 1,
+                cascadeConfigRaw: cascadeConfigRaw,
+                clientMessageId: clientMessageId,
+                baseURL: url
+            )
+            self.setMessageDeliveryStatus(.delivered, forKeys: deliveryKeys(for: optMsg), autoClearAfter: 3.0)
+            // Clean up upstream-native copies best-effort
+            for it in itemsToMerge where !it.id.hasPrefix("queue-") {
+                _ = try? await apiClient.deleteAgentMessage(
+                    messageId: it.id,
+                    cascadeId: targetCascadeId,
+                    supersedesClientMessageId: it.clientMessageId,
+                    baseURL: url
+                )
+            }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            await self.loadMessages(isBackgroundPoll: true)
+        } catch {
+            self.lastLocalSendAt = .distantPast
+            for it in itemsToMerge {
+                if let cid = it.clientMessageId, !cid.isEmpty {
+                    self.cancelledQueueClientIds.remove(cid)
+                }
+                let trimmed = it.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.deletedQueueItemTombstones.removeAll(where: { $0.id == it.id || (!trimmed.isEmpty && $0.text == trimmed) })
+            }
+            self.setMessageDeliveryStatus(nil, forKeys: deliveryKeys(for: optMsg))
+            self.isRunning = originalIsRunning
+            self.isAwaitingResponse = originalIsAwaiting
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                 self.queuedMessages = originalQueued
                 self.pendingOptimisticQueueItems = originalPending

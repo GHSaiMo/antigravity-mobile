@@ -109,6 +109,22 @@ public final class ChatViewModel {
     @ObservationIgnored private var draftMutationGeneration: UInt64 = 0
     @ObservationIgnored var isApplyingRemoteOrRestoringDraft: Bool = false
     @ObservationIgnored var lastLocalSendAt: Date = .distantPast
+    @ObservationIgnored var revertedStepFloor: Int? = nil
+    @ObservationIgnored var revertedStepFloorUntil: Date = .distantPast
+
+    func filterActiveRevertFloor(_ incoming: [ChatMessage]) -> [ChatMessage] {
+        guard let floor = revertedStepFloor else { return incoming }
+        if Date() >= revertedStepFloorUntil {
+            revertedStepFloor = nil
+            return incoming
+        }
+        return incoming.filter { msg in
+            if let idx = msg.effectiveStepIndex ?? extractStepIndex(from: msg.id) {
+                return idx < floor
+            }
+            return true
+        }
+    }
     @ObservationIgnored var preSendMaxStepIndex: Int = -1
 
     /// 防止本地刚发送消息后，乱序到达的旧 HTTP/WebSocket 帧把已确认的新气泡（如 step-60）回退抹掉。
@@ -493,7 +509,42 @@ public final class ChatViewModel {
     public var pendingInteraction: PendingInteraction? = nil
     public var isSubmittingInteraction: Bool = false
     public var queuedMessages: [QueuedMessageItem] = []
+    public var queueDeliveryMode: String = "merge"
+    public var serverManagedQueueEnabled: Bool? = nil
+    public var effectiveManagedQueueEnabled: Bool {
+        serverManagedQueueEnabled ?? settings.managedQueueMergeEnabled
+    }
     public var runningTasks: [RunningTaskItem] = []
+
+    @MainActor
+    public func setQueueDeliveryMode(_ rawMode: String) {
+        let nextMode = (rawMode == "sequential") ? "sequential" : "merge"
+        let previousMode = queueDeliveryMode
+        guard nextMode != previousMode else { return }
+        queueDeliveryMode = nextMode
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        guard !cascadeId.isEmpty, let baseURL = settings.serverURL else { return }
+        let cid = cascadeId
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let confirmed = try await self.apiClient.setQueueMode(cascadeId: cid, mode: nextMode, baseURL: baseURL)
+                if self.cascadeId == cid {
+                    self.queueDeliveryMode = confirmed
+                }
+            } catch {
+                print("⚠️ Failed to persist queue mode: \(error)")
+                if self.cascadeId == cid && self.queueDeliveryMode == nextMode {
+                    self.queueDeliveryMode = previousMode
+                }
+            }
+        }
+    }
+
+    @MainActor
+    public func toggleQueueDeliveryMode() {
+        setQueueDeliveryMode(queueDeliveryMode == "sequential" ? "merge" : "sequential")
+    }
     public var globalBackgroundTasks: [GlobalBackgroundTaskItem] = []
     public var hasAnyBackgroundTasks: Bool { !runningTasks.isEmpty || !globalBackgroundTasks.isEmpty }
     /// 本会话派发的子代理（来自 stream，不入缓存）。
@@ -657,16 +708,103 @@ public final class ChatViewModel {
     
     public var isUnreadOnEntry: Bool = false
     public var initialConversationStatus: ConversationItem.ConversationStatus? = nil
+    /// True while showing cached messages before the first live server snapshot confirms freshness.
+    public var isShowingCachedMessages: Bool = false
+    /// True while fetching live updates on top of cached messages (drives subtle animated sync pill).
+    public var isSyncingLive: Bool = false
+    /// Non-nil when refreshing cached messages could not complete (drives calm cached refresh pill without wiping messages).
+    public var syncFailureWhileCached: Bool = false
+    public var isRetryingSync: Bool = false
+    /// Briefly true (~1.1s) after a visible syncing/cached pill transitions cleanly to synced (drives green "已同步" pill).
+    public var showJustSyncedPill: Bool = false
+    @ObservationIgnored private var justSyncedDismissTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var deferredCachedPillTask: Task<Void, Never>? = nil
+
+    static func isCancellationError(_ error: Error) -> Bool {
+        if Task.isCancelled || error is CancellationError { return true }
+        if let urlErr = error as? URLError, urlErr.code == .cancelled { return true }
+        let nsErr = error as NSError
+        if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled { return true }
+        let desc = error.localizedDescription.lowercased()
+        return desc.contains("cancelled") || desc.contains("canceled") || desc.contains("已取消")
+    }
+
+    @MainActor
+    func markLiveSyncCompleted(wasVisible: Bool) {
+        deferredCachedPillTask?.cancel()
+        deferredCachedPillTask = nil
+        self.isShowingCachedMessages = false
+        self.isSyncingLive = false
+        self.syncFailureWhileCached = false
+        self.isRetryingSync = false
+        self.errorMessage = nil
+        guard wasVisible, !messages.isEmpty, !isDraftConversation, !hasActiveSendDelivery else { return }
+        justSyncedDismissTask?.cancel()
+        showJustSyncedPill = true
+        justSyncedDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 550_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.showJustSyncedPill = false
+        }
+    }
+    /// Real-time staged entry loading progress (from WS `type == "progress"` frames).
+    public var loadingProgressPercent: Int = 8
+    public var loadingStageLabel: String = String(localized: "正在连接网关…")
+    public var loadingStepDetail: String? = nil
+    /// Attention dismissal flags synced from gateway.
+    public var errorDismissed: Bool = false
+    public var interactionDismissed: Bool = false
+
+    @MainActor
+    public func dismissCurrentAttention(kind: String) async {
+        guard !cascadeId.isEmpty, let url = settings.serverURL else { return }
+        if kind == "error" || kind == "all" {
+            self.errorDismissed = true
+        }
+        if kind == "interaction" || kind == "all" {
+            self.interactionDismissed = true
+            self.pendingInteraction = nil
+        }
+        if kind == "proceed" || kind == "all" {
+            self.proceedDismissed = true
+            self.canProceed = false
+        }
+        _ = await apiClient.dismissAttention(
+            cascadeId: cascadeId,
+            kind: kind,
+            totalSteps: stepCount,
+            restore: false,
+            baseURL: url
+        )
+    }
+
+    @MainActor
+    public func retryLiveSync() async {
+        guard !isRetryingSync else { return }
+        deferredCachedPillTask?.cancel()
+        deferredCachedPillTask = nil
+        justSyncedDismissTask?.cancel()
+        showJustSyncedPill = false
+        isRetryingSync = true
+        isSyncingLive = true
+        syncFailureWhileCached = false
+        errorMessage = nil
+        defer { isRetryingSync = false }
+        _ = await ConnectionManager.shared.probeEndpoints()
+        connectStream(force: true)
+        await loadMessages(isBackgroundPoll: false)
+    }
     
     /// Whether this conversation has an error (trajectory error, error status, or latest turn error)
     public var hasErrorState: Bool {
-        hasError || (initialConversationStatus?.isError == true) || (messages.last?.isError == true)
+        guard !errorDismissed else { return false }
+        return hasError || (initialConversationStatus?.isError == true) || (messages.last?.isError == true)
     }
     
     /// Whether the latest message from the Agent in this conversation is an unrecovered error message
     public var isLatestMessageError: Bool {
-        // Hide Continue button while actively running, sending, or awaiting response
-        guard !isActivelyRunning, !isSending else { return false }
+        // Hide Continue button while actively running, sending, awaiting response, or ignored
+        guard !isActivelyRunning, !isSending, !errorDismissed else { return false }
         
         // 1. Direct check: if the very last message in the chat is an error
         if let last = messages.last {
@@ -694,7 +832,17 @@ public final class ChatViewModel {
     
     /// Whether the conversation is currently actively running, executing tasks, or awaiting responses
     public var isActivelyRunning: Bool {
-        isRunning || isAwaitingResponse || runningTasks.hasBlockingTasks || (initialConversationStatus?.isRunning == true)
+        isRunning
+            || isAwaitingResponse
+            || runningTasks.hasBlockingTasks
+            || subagents.contains(where: \.isRunning)
+            || (initialConversationStatus?.isRunning == true)
+    }
+
+    /// Whether a newly submitted user prompt must enter the managed queue rather than jumping ahead
+    /// directly (true while running, awaiting background work, or whenever earlier items are already queued).
+    public var shouldQueueNewMessage: Bool {
+        isActivelyRunning || !queuedMessages.isEmpty
     }
     
     /// Whether this conversation on entry has unread messages, error messages, or action messages
@@ -811,6 +959,113 @@ public final class ChatViewModel {
     
     var awaitingResponseSince: Date? = nil
     var pendingOptimisticMessageId: String? = nil
+    /// Per-user-message server delivery receipt status keyed by message.id and/or "cid:<clientMessageId>".
+    public var messageDeliveryStatusByKey: [String: MessageDeliveryStatus] = [:]
+    /// Per-queued-item upload / delivery confirmation tracking keyed by clientMessageId.
+    public var inFlightQueueClientIds: Set<String> = []
+    public var recentlyDeliveredQueueClientIds: Set<String> = []
+    public var confirmingQueueClientIds: Set<String> = []
+    @ObservationIgnored private var deliveryClearTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var queueDeliveryClearTasks: [String: Task<Void, Never>] = [:]
+
+    public var hasPendingOrInFlightSend: Bool {
+        if pendingOptimisticMessageId != nil { return true }
+        if !cascadeId.isEmpty, PendingOptimisticSendStore.shared.activeRecord(for: cascadeId) != nil {
+            return true
+        }
+        return false
+    }
+
+    /// True while a newly sent message or queued follow-up is actively showing delivery status.
+    /// Suppresses generic "同步中" pills and cached-chat dimming so delivery feedback stays crystal clear.
+    public var hasActiveSendDelivery: Bool {
+        if hasPendingOrInFlightSend { return true }
+        if !inFlightQueueClientIds.isEmpty || !confirmingQueueClientIds.isEmpty || !recentlyDeliveredQueueClientIds.isEmpty {
+            return true
+        }
+        if !messageDeliveryStatusByKey.isEmpty { return true }
+        return false
+    }
+
+    func deliveryKeys(for message: ChatMessage) -> [String] {
+        var keys = [message.id]
+        if let cid = message.clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !cid.isEmpty {
+            keys.append("cid:\(cid)")
+        }
+        return keys
+    }
+
+    public func deliveryStatus(for message: ChatMessage) -> MessageDeliveryStatus? {
+        guard message.isUser else { return nil }
+        if let direct = messageDeliveryStatusByKey[message.id] {
+            return direct
+        }
+        if let cid = message.clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !cid.isEmpty,
+           let byCid = messageDeliveryStatusByKey["cid:\(cid)"] {
+            return byCid
+        }
+        if !cascadeId.isEmpty, let rec = PendingOptimisticSendStore.shared.activeRecord(for: cascadeId) {
+            if rec.message.id == message.id {
+                return rec.deliveryStatus
+            }
+            if let recCid = rec.message.clientMessageId, !recCid.isEmpty, recCid == message.clientMessageId {
+                return rec.deliveryStatus
+            }
+        }
+        return nil
+    }
+
+    public func queueDeliveryStatus(for item: QueuedMessageItem) -> MessageDeliveryStatus? {
+        guard let cid = item.clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !cid.isEmpty else {
+            return nil
+        }
+        if inFlightQueueClientIds.contains(cid) { return .sending }
+        if confirmingQueueClientIds.contains(cid) { return .confirming }
+        if recentlyDeliveredQueueClientIds.contains(cid) { return .delivered }
+        return nil
+    }
+
+    @MainActor
+    func setMessageDeliveryStatus(
+        _ status: MessageDeliveryStatus?,
+        forKeys keys: [String],
+        autoClearAfter seconds: TimeInterval? = nil
+    ) {
+        let cleanKeys = keys.filter { !$0.isEmpty }
+        for key in cleanKeys {
+            deliveryClearTasks.removeValue(forKey: key)?.cancel()
+            if let status {
+                messageDeliveryStatusByKey[key] = status
+                if let seconds, seconds > 0 {
+                    let nanos = UInt64(seconds * 1_000_000_000)
+                    deliveryClearTasks[key] = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: nanos)
+                        guard !Task.isCancelled, let self else { return }
+                        self.deliveryClearTasks.removeValue(forKey: key)
+                        self.messageDeliveryStatusByKey.removeValue(forKey: key)
+                    }
+                }
+            } else {
+                messageDeliveryStatusByKey.removeValue(forKey: key)
+            }
+        }
+    }
+
+    @MainActor
+    func markQueueItemDelivered(clientMessageId cid: String, holdSeconds: TimeInterval = 3.5) {
+        guard !cid.isEmpty else { return }
+        inFlightQueueClientIds.remove(cid)
+        confirmingQueueClientIds.remove(cid)
+        recentlyDeliveredQueueClientIds.insert(cid)
+        queueDeliveryClearTasks.removeValue(forKey: cid)?.cancel()
+        let nanos = UInt64(holdSeconds * 1_000_000_000)
+        queueDeliveryClearTasks[cid] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: nanos)
+            guard !Task.isCancelled, let self else { return }
+            self.queueDeliveryClearTasks.removeValue(forKey: cid)
+            self.recentlyDeliveredQueueClientIds.remove(cid)
+        }
+    }
     struct PendingOptimisticQueueItem {
         let id: String
         let text: String
@@ -830,6 +1085,8 @@ public final class ChatViewModel {
     }
     var deletedQueueItemTombstones: [QueuedMessageTombstone] = []
     var inFlightDeletingQueueIds: Set<String> = []
+    var inFlightSendingQueueIds: Set<String> = []
+    var isDispatchingMergedQueue: Bool = false
     @ObservationIgnored var inFlightQueueUploadTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var cancelledQueueClientIds: Set<String> = []
     var knownServerMessageIds: Set<String> = []
@@ -844,6 +1101,10 @@ public final class ChatViewModel {
         if let task = inFlightQueueUploadTasks.removeValue(forKey: cid) {
             task.cancel()
         }
+        inFlightQueueClientIds.remove(cid)
+        confirmingQueueClientIds.remove(cid)
+        recentlyDeliveredQueueClientIds.remove(cid)
+        queueDeliveryClearTasks.removeValue(forKey: cid)?.cancel()
     }
     var pollTask: Task<Void, Never>?
     var hasUserManuallySelectedModel: Bool = false
@@ -860,6 +1121,7 @@ public final class ChatViewModel {
     @ObservationIgnored var decodedStreamMediaCache: [String: (rawMedia: [String], decoded: [Data])] = [:]
     @ObservationIgnored var lastUserCancelledAt: Date = .distantPast
     @ObservationIgnored var currentTurnHadRemoteApproval: Bool = false
+    @ObservationIgnored public var historyEpoch: String? = nil
     
     public init(
         cascadeId: String,
@@ -976,13 +1238,59 @@ public final class ChatViewModel {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard let coldCached = await resolvedCacheManager.loadSessionAsync(for: cascadeId) else { return }
-                guard self.cascadeId == cascadeId, self.messages.isEmpty, self.knownServerMessageIds.isEmpty else { return }
+                guard self.cascadeId == cascadeId,
+                      self.messages.allSatisfy({ $0.id.hasPrefix("optimistic-") }) else { return }
                 self.applyCachedSessionSnapshot(coldCached, cascadeId: cascadeId, resolvedCacheManager: resolvedCacheManager)
                 if !self.hasUserManuallySelectedModel, !self.hasResolvedSessionModel, let cfg = coldCached.cascadeConfigRaw {
                     self.syncModel(from: ModelDefaultsLogic.extractModelEnum(fromConfig: cfg) ?? cfg)
                     self.hasResolvedSessionModel = true
                 }
             }
+        }
+        if !cascadeId.isEmpty && !isDraftCascade {
+            self.rehydratePendingOptimisticSendIfNeeded(for: cascadeId)
+        }
+    }
+
+    @MainActor
+    func rehydratePendingOptimisticSendIfNeeded(for targetCascadeId: String) {
+        guard !targetCascadeId.isEmpty,
+              let rec = PendingOptimisticSendStore.shared.activeRecord(for: targetCascadeId) else {
+            return
+        }
+        let nonOptimistic = self.messages.filter { !$0.id.hasPrefix("optimistic-") }
+        let confirmedMessage = nonOptimistic.last { msg in
+            guard msg.sender == .user else { return false }
+            if let optClientId = rec.message.clientMessageId, !optClientId.isEmpty,
+               msg.clientMessageId == optClientId {
+                return true
+            }
+            if !rec.knownServerMessageIds.contains(msg.id) {
+                if let stepIdx = extractStepIndex(from: msg), rec.preSendMaxStepIndex >= 0 {
+                    return stepIdx > rec.preSendMaxStepIndex
+                }
+                return true
+            }
+            return false
+        }
+        if let confirmedMessage {
+            let elapsed = rec.deliveredAt.map { Date().timeIntervalSince($0) } ?? Date().timeIntervalSince(rec.sentAt)
+            let hold = max(1.6, 3.5 - elapsed)
+            setMessageDeliveryStatus(nil, forKeys: [rec.message.id])
+            setMessageDeliveryStatus(.delivered, forKeys: deliveryKeys(for: confirmedMessage), autoClearAfter: hold)
+            PendingOptimisticSendStore.shared.clear(cascadeId: targetCascadeId, messageId: rec.message.id)
+            return
+        }
+        self.pendingOptimisticMessageId = rec.message.id
+        self.preSendMaxStepIndex = rec.preSendMaxStepIndex
+        self.knownServerMessageIds = rec.knownServerMessageIds
+        self.isAwaitingResponse = (rec.deliveryStatus != .confirming)
+        self.awaitingResponseSince = rec.sentAt
+        self.isRunning = (rec.deliveryStatus != .confirming)
+        self.lastLocalSendAt = rec.sentAt
+        self.setMessageDeliveryStatus(rec.deliveryStatus, forKeys: deliveryKeys(for: rec.message))
+        if !self.messages.contains(where: { $0.id == rec.message.id }) {
+            self.messages.append(rec.message)
         }
     }
 
@@ -1020,6 +1328,34 @@ public final class ChatViewModel {
         self.canProceed = cached.canProceed ?? false
         self.proceedArtifactUri = cached.proceedArtifactUri
         self.pendingInteraction = cached.pendingInteraction
+        self.runningTasks = cached.runningTasks ?? []
+        if let subs = cached.subagents {
+            self.subagents = subs
+        }
+        if let cm = cached.contextMeter {
+            self.contextMeter = cm
+        }
+        self.activeFocus = cached.activeFocus
+        self.activeFocusStartedAt = cached.activeFocusStartedAt
+        self.activePlan = cached.activePlan
+        if let swarm = cached.swarmBrief {
+            self.swarmBrief = swarm
+        }
+        if let hasGit = cached.hasGitChanges {
+            self.hasGitChanges = hasGit
+        }
+        if let hasUncommitted = cached.hasUncommittedFiles {
+            self.hasUncommittedFiles = hasUncommitted
+        }
+        if let chipLabel = cached.gitChipLabel, !chipLabel.isEmpty {
+            self.gitChipLabel = chipLabel
+        }
+        if let hasSess = cached.hasSessionChanges {
+            self.hasSessionChanges = hasSess
+        }
+        if let ep = cached.historyEpoch, !ep.isEmpty {
+            self.historyEpoch = ep
+        }
         if let origin = cached.branchOrigin {
             self.branchOrigin = origin
         }
@@ -1031,6 +1367,7 @@ public final class ChatViewModel {
             Self.isUserQueuedItem(qm) && !Self.isQueuedItemInMessages(qm, userMessages: userMsgs)
         }
         self.knownServerMessageIds = Set(healed.map(\.id))
+        self.rehydratePendingOptimisticSendIfNeeded(for: cascadeId)
         if let cachedTitle = cached.title?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines), !cachedTitle.isEmpty, cachedTitle != "未命名会话" {
             self.currentTitle = cachedTitle
             resolvedCacheManager.updateConversationTitle(cascadeId: cascadeId, newTitle: cachedTitle)
@@ -1231,6 +1568,7 @@ public final class ChatViewModel {
                 Self.isUserQueuedItem(qm) && !Self.isQueuedItemInMessages(qm, userMessages: userMsgs)
             }
             self.runningTasks = cached.runningTasks ?? []
+            self.historyEpoch = cached.historyEpoch
             self.knownServerMessageIds = Set(healed.map(\.id))
             if healed.count != cached.messages.count {
                 self.cacheManager.saveSession(CachedChatSession(
@@ -1265,16 +1603,37 @@ public final class ChatViewModel {
         
         if !isBackgroundPoll && messages.isEmpty && !isNewConversation {
             isLoading = true
+            loadingProgressPercent = max(loadingProgressPercent, 14)
+        } else if !messages.isEmpty && !isNewConversation && !hasActiveSendDelivery && (!isBackgroundPoll || isShowingCachedMessages || syncFailureWhileCached) {
+            isShowingCachedMessages = true
+            isSyncingLive = true
+        } else if hasActiveSendDelivery {
+            isShowingCachedMessages = false
+            isSyncingLive = false
         }
+        deferredCachedPillTask?.cancel()
+        deferredCachedPillTask = nil
         errorMessage = nil
+        syncFailureWhileCached = false
         
         do {
+            // Incremental tail catch-up: when full history prefix is already cached locally with a valid
+            // historyEpoch, request only the delta after our known message count to save bandwidth.
+            let nonOptimisticCount = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }.count
+            let useIncremental = !self.hasMore && nonOptimisticCount > 0 && self.historyEpoch != nil && self.pendingOptimisticMessageId == nil
             let result = try await apiClient.fetchMessages(
                 cascadeId: cascadeId,
                 limit: 15,
                 offset: nil,
+                afterOffset: useIncremental ? nonOptimisticCount : nil,
+                knownEpoch: useIncremental ? self.historyEpoch : nil,
                 baseURL: url
             )
+            if let ep = result.historyEpoch, !ep.isEmpty {
+                self.historyEpoch = ep
+            }
+            let wasSyncPillVisible = self.isSyncingLive || self.isShowingCachedMessages || self.syncFailureWhileCached || self.isRetryingSync
+            self.markLiveSyncCompleted(wasVisible: wasSyncPillVisible)
             let clientMaxStep = self.messages.compactMap { self.extractStepIndex(from: $0) }.max() ?? -1
             let serverMaxStep = result.messages.compactMap { self.extractStepIndex(from: $0) }.max() ?? -1
             if !self.messages.isEmpty && self.shouldIgnoreStaleStepRegression(
@@ -1385,9 +1744,15 @@ public final class ChatViewModel {
                     }
                 }
                 
-                let isTruncatedOrReverted = serverMaxStep < clientMaxStep
+                let isTruncatedOrReverted = result.truncated || (serverMaxStep < clientMaxStep && !result.incremental)
                 
-                if (isBackgroundPoll || self.pendingOptimisticMessageId != nil) && !self.messages.isEmpty && !isTruncatedOrReverted {
+                if result.incremental && !result.truncated && !self.messages.isEmpty {
+                    self.mergeIncomingMessages(result.messages)
+                    if self.messages.contains(where: { self.extractStepIndex(from: $0) == 0 }) {
+                        self.hasMore = false
+                        self.nextOffset = 0
+                    }
+                } else if (isBackgroundPoll || self.pendingOptimisticMessageId != nil) && !self.messages.isEmpty && !isTruncatedOrReverted {
                     self.mergeIncomingMessages(result.messages)
                     if self.messages.contains(where: { self.extractStepIndex(from: $0) == 0 }) {
                         self.hasMore = false
@@ -1467,6 +1832,15 @@ public final class ChatViewModel {
             }
             
             self.syncQueuedMessages(serverQueue: result.queuedMessages)
+            if let mqe = result.managedQueueEnabled {
+                self.serverManagedQueueEnabled = mqe
+                if settings.managedQueueMergeEnabled != mqe {
+                    settings.managedQueueMergeEnabled = mqe
+                }
+            }
+            if let qm = result.queueMode, !qm.isEmpty, self.queueDeliveryMode != qm {
+                self.queueDeliveryMode = qm
+            }
             
             self.runningTasks = result.runningTasks
             
@@ -1489,9 +1863,20 @@ public final class ChatViewModel {
                 pendingInteraction: self.pendingInteraction,
                 queuedMessages: self.queuedMessages,
                 runningTasks: self.runningTasks,
+                subagents: self.subagents,
+                contextMeter: self.contextMeter,
+                activeFocus: self.activeFocus,
+                activeFocusStartedAt: self.activeFocusStartedAt,
+                activePlan: self.activePlan,
+                swarmBrief: self.swarmBrief,
+                hasGitChanges: self.hasGitChanges,
+                hasUncommittedFiles: self.hasUncommittedFiles,
+                gitChipLabel: self.gitChipLabel,
+                hasSessionChanges: self.hasSessionChanges,
                 workspaceName: self.workspaceName,
                 branchOrigin: self.branchOrigin,
-                sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions
+                sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions,
+                historyEpoch: self.historyEpoch
             ))
             if self.pendingOptimisticMessageId == nil {
                 self.knownServerMessageIds = Set(toCache.map(\.id))
@@ -1580,8 +1965,30 @@ public final class ChatViewModel {
                 }
             }
         } catch {
-            if !isBackgroundPoll && messages.isEmpty {
-                errorMessage = error.localizedDescription
+            self.isSyncingLive = false
+            self.isRetryingSync = false
+            // 返回主页再快速重进对话时，旧请求被取消绝不应闪现缓存/重试提示
+            if Self.isCancellationError(error) {
+                isLoading = false
+                return
+            }
+            if messages.isEmpty {
+                if !isBackgroundPoll {
+                    errorMessage = error.localizedDescription
+                }
+            } else if !isBackgroundPoll || isShowingCachedMessages {
+                // 若实时 WebSocket 正在连接或已连上，延迟短暂宽限后再显示温和的缓存刷新胶囊，避免刚返回对话闪现后立刻消失
+                if streamClient.status == .connected {
+                    self.markLiveSyncCompleted(wasVisible: self.isShowingCachedMessages)
+                } else {
+                    deferredCachedPillTask?.cancel()
+                    deferredCachedPillTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 750_000_000)
+                        guard !Task.isCancelled, let self else { return }
+                        guard !self.isSyncingLive, self.streamClient.status != .connected, !self.messages.isEmpty else { return }
+                        self.syncFailureWhileCached = true
+                    }
+                }
             }
             isLoading = false
         }
@@ -1648,9 +2055,20 @@ public final class ChatViewModel {
                 pendingInteraction: self.pendingInteraction,
                 queuedMessages: self.queuedMessages,
                 runningTasks: self.runningTasks,
+                subagents: self.subagents,
+                contextMeter: self.contextMeter,
+                activeFocus: self.activeFocus,
+                activeFocusStartedAt: self.activeFocusStartedAt,
+                activePlan: self.activePlan,
+                swarmBrief: self.swarmBrief,
+                hasGitChanges: self.hasGitChanges,
+                hasUncommittedFiles: self.hasUncommittedFiles,
+                gitChipLabel: self.gitChipLabel,
+                hasSessionChanges: self.hasSessionChanges,
                 workspaceName: self.workspaceName,
                 branchOrigin: self.branchOrigin,
-                sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions
+                sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions,
+                historyEpoch: self.historyEpoch
             ))
             
             UIImpactFeedbackGenerator(style: .light).impactOccurred()

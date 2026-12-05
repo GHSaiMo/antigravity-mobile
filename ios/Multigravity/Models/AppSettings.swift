@@ -245,6 +245,10 @@ public final class AppSettings {
     private let showConversationBranchBadgeKey = "antigravity.show_conversation_branch_badge"
     private let useFloatingOverviewHubKey = "antigravity.use_floating_overview_hub"
     private let useGlassAttachmentPopoverKey = "antigravity.use_glass_attachment_popover"
+    private let useFloatingComposerKey = "antigravity.use_floating_composer"
+    private let managedQueueMergeEnabledKey = "antigravity.managed_queue_merge_enabled"
+    private let cacheRetentionDaysKey = "antigravity.cache_retention_days"
+    private let mediaCacheMaxMBKey = "antigravity.media_cache_max_mb"
 
     /// 首页工作区工作台模式（工作区折叠分组 + 顶部工具胶囊 + 左侧工作区抽屉 + 长按拖动排序；本机偏好，默认关闭以维持极简扁平列表）
     public var groupConversationsByWorkspace: Bool {
@@ -278,6 +282,44 @@ public final class AppSettings {
     public var useGlassAttachmentPopover: Bool {
         didSet {
             UserDefaults.standard.set(useGlassAttachmentPopover, forKey: useGlassAttachmentPopoverKey)
+        }
+    }
+
+    /// 工作台子选项：底部 24pt 圆角悬浮输入框（默认关闭，仅由用户手动开启，开启后在待确认/异常态提供「忽略」按钮）
+    public var useFloatingComposer: Bool {
+        didSet {
+            UserDefaults.standard.set(useFloatingComposer, forKey: useFloatingComposerKey)
+        }
+    }
+
+    /// 界面显示子选项：队列合并发送（默认关闭保持经典上游直通队列，开启后与网关 /gateway/queue-mode 同步）
+    public var managedQueueMergeEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(managedQueueMergeEnabled, forKey: managedQueueMergeEnabledKey)
+        }
+    }
+
+    /// 本地历史消息与发送媒体滚动缓存保留天数（默认 2 天，可设 1/2/3/7/14/30 天）
+    public var cacheRetentionDays: Int {
+        didSet {
+            let clamped = max(1, min(30, cacheRetentionDays))
+            if clamped != cacheRetentionDays {
+                cacheRetentionDays = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: cacheRetentionDaysKey)
+        }
+    }
+
+    /// 本地图片与视频缓存空间上限（MB，默认 1024 MB = 1 GB，按最久未访问滚动清理）
+    public var mediaCacheMaxMB: Int {
+        didSet {
+            let clamped = max(100, min(4096, mediaCacheMaxMB))
+            if clamped != mediaCacheMaxMB {
+                mediaCacheMaxMB = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: mediaCacheMaxMBKey)
         }
     }
 
@@ -1621,11 +1663,17 @@ public final class AppSettings {
         self.cachedPermissionPreset = UserDefaults.standard.string(forKey: cachedPermissionPresetKey) ?? "strict"
         self.showInputBarPermissionChip = UserDefaults.standard.bool(forKey: showInputBarPermissionChipKey)
         self.confirmBeforeStop = UserDefaults.standard.bool(forKey: confirmBeforeStopKey)
-        self.groupConversationsByWorkspace = UserDefaults.standard.bool(forKey: groupConversationsByWorkspaceKey)
-        self.showHomeStatusFilterBar = UserDefaults.standard.bool(forKey: showHomeStatusFilterBarKey)
-        self.showConversationBranchBadge = UserDefaults.standard.bool(forKey: showConversationBranchBadgeKey)
-        self.useFloatingOverviewHub = UserDefaults.standard.bool(forKey: useFloatingOverviewHubKey)
-        self.useGlassAttachmentPopover = UserDefaults.standard.bool(forKey: useGlassAttachmentPopoverKey)
+        self.groupConversationsByWorkspace = defaults.bool(forKey: groupConversationsByWorkspaceKey)
+        self.showHomeStatusFilterBar = defaults.bool(forKey: showHomeStatusFilterBarKey)
+        self.showConversationBranchBadge = defaults.bool(forKey: showConversationBranchBadgeKey)
+        self.useFloatingOverviewHub = defaults.bool(forKey: useFloatingOverviewHubKey)
+        self.useGlassAttachmentPopover = defaults.bool(forKey: useGlassAttachmentPopoverKey)
+        self.useFloatingComposer = defaults.bool(forKey: useFloatingComposerKey)
+        self.managedQueueMergeEnabled = defaults.bool(forKey: managedQueueMergeEnabledKey)
+        let savedRetention = defaults.integer(forKey: cacheRetentionDaysKey)
+        self.cacheRetentionDays = (savedRetention >= 1 && savedRetention <= 30) ? savedRetention : 2
+        let savedMediaCap = defaults.integer(forKey: mediaCacheMaxMBKey)
+        self.mediaCacheMaxMB = (savedMediaCap >= 100 && savedMediaCap <= 4096) ? savedMediaCap : 1024
         syncWidgetConfiguration(reloadWidget: false)
     }
 }

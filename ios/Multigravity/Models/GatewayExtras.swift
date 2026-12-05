@@ -201,7 +201,7 @@ public struct SideQuestionCardItem: Codable, Sendable, Identifiable, Hashable {
         if let q = question?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty {
             return q
         }
-        return String(localized: "旁路快问")
+        return String(localized: "旁路提问")
     }
 
     public init(

@@ -32,6 +32,11 @@ extension ChatView {
         performSendNow()
     }
 
+    func dismissKeyboardOnSend() {
+        isInputFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
     private func performSendNow() {
         guard !viewModel.isSending else { return }
         let text = viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -75,7 +80,7 @@ extension ChatView {
                     viewModel.selectedSlashCommands = []
                 }
                 if viewModel.isDraftConversation || viewModel.cascadeId.isEmpty {
-                    viewModel.errorMessage = String(localized: "请先在主会话发送至少一条消息后再发起旁路快问")
+                    viewModel.errorMessage = String(localized: "请先在主会话发送至少一条消息后再发起旁路提问")
                 } else {
                     btwSheetPresentation = BtwSheetPresentation()
                 }
@@ -87,6 +92,7 @@ extension ChatView {
         guard files.allSatisfy({ $0.isUploaded }) else { return }
         guard viewModel.settings.serverURL != nil else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        dismissKeyboardOnSend()
         if isInputExpanded {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                 isInputExpanded = false
@@ -382,7 +388,7 @@ extension ChatView {
     func handleContinue() {
         guard !viewModel.isSending && !viewModel.isActivelyRunning else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        isInputFocused = false
+        dismissKeyboardOnSend()
         if isInputExpanded {
             isInputExpanded = false
         }

@@ -20,9 +20,20 @@ public nonisolated struct CachedChatSession: Codable, Sendable {
     public let pendingInteraction: PendingInteraction?
     public let queuedMessages: [QueuedMessageItem]?
     public let runningTasks: [RunningTaskItem]?
+    public let subagents: [SubagentItem]?
+    public let contextMeter: ContextMeterItem?
+    public let activeFocus: String?
+    public let activeFocusStartedAt: String?
+    public let activePlan: StepPlanItem?
+    public let swarmBrief: SwarmBrief?
+    public let hasGitChanges: Bool?
+    public let hasUncommittedFiles: Bool?
+    public let gitChipLabel: String?
+    public let hasSessionChanges: Bool?
     public let workspaceName: String?
     public let branchOrigin: SideQuestionOrigin?
     public let sideQuestions: [SideQuestionCardItem]?
+    public let historyEpoch: String?
     public let savedAt: Date
     
     public init(
@@ -42,9 +53,20 @@ public nonisolated struct CachedChatSession: Codable, Sendable {
         pendingInteraction: PendingInteraction? = nil,
         queuedMessages: [QueuedMessageItem]? = nil,
         runningTasks: [RunningTaskItem]? = nil,
+        subagents: [SubagentItem]? = nil,
+        contextMeter: ContextMeterItem? = nil,
+        activeFocus: String? = nil,
+        activeFocusStartedAt: String? = nil,
+        activePlan: StepPlanItem? = nil,
+        swarmBrief: SwarmBrief? = nil,
+        hasGitChanges: Bool? = nil,
+        hasUncommittedFiles: Bool? = nil,
+        gitChipLabel: String? = nil,
+        hasSessionChanges: Bool? = nil,
         workspaceName: String? = nil,
         branchOrigin: SideQuestionOrigin? = nil,
         sideQuestions: [SideQuestionCardItem]? = nil,
+        historyEpoch: String? = nil,
         savedAt: Date = Date()
     ) {
         self.cascadeId = cascadeId
@@ -63,9 +85,20 @@ public nonisolated struct CachedChatSession: Codable, Sendable {
         self.pendingInteraction = pendingInteraction
         self.queuedMessages = queuedMessages
         self.runningTasks = runningTasks
+        self.subagents = subagents
+        self.contextMeter = contextMeter
+        self.activeFocus = activeFocus
+        self.activeFocusStartedAt = activeFocusStartedAt
+        self.activePlan = activePlan
+        self.swarmBrief = swarmBrief
+        self.hasGitChanges = hasGitChanges
+        self.hasUncommittedFiles = hasUncommittedFiles
+        self.gitChipLabel = gitChipLabel
+        self.hasSessionChanges = hasSessionChanges
         self.workspaceName = workspaceName
         self.branchOrigin = branchOrigin
         self.sideQuestions = sideQuestions
+        self.historyEpoch = historyEpoch
         self.savedAt = savedAt
     }
 
@@ -94,9 +127,20 @@ public nonisolated struct CachedChatSession: Codable, Sendable {
             pendingInteraction: pendingInteraction,
             queuedMessages: queuedMessages,
             runningTasks: runningTasks,
+            subagents: subagents,
+            contextMeter: contextMeter,
+            activeFocus: activeFocus,
+            activeFocusStartedAt: activeFocusStartedAt,
+            activePlan: activePlan,
+            swarmBrief: swarmBrief,
+            hasGitChanges: hasGitChanges,
+            hasUncommittedFiles: hasUncommittedFiles,
+            gitChipLabel: gitChipLabel,
+            hasSessionChanges: hasSessionChanges,
             workspaceName: workspaceName,
             branchOrigin: branchOrigin,
             sideQuestions: sideQuestions,
+            historyEpoch: historyEpoch,
             savedAt: savedAt
         )
     }
@@ -109,24 +153,24 @@ public extension Notification.Name {
 }
 
 public final class CacheManager: @unchecked Sendable {
-    public static let shared = CacheManager()
+    public nonisolated static let shared = CacheManager()
     
-    private let baseCacheDir: URL
-    private let lock = NSRecursiveLock()
-    private let ioQueue = DispatchQueue(label: "com.antigravity.mobile.cache.io", qos: .utility)
-    private static let decoder = JSONDecoder()
-    private static let encoder = JSONEncoder()
+    private nonisolated let baseCacheDir: URL
+    private nonisolated let lock = NSRecursiveLock()
+    private nonisolated let ioQueue = DispatchQueue(label: "com.antigravity.mobile.cache.io", qos: .utility)
+    private nonisolated static let decoder = JSONDecoder()
+    private nonisolated static let encoder = JSONEncoder()
 
-    private var storageNamespace: String = ""
+    private nonisolated(unsafe) var storageNamespace: String = ""
 
-    private func directory(forNamespace ns: String) -> URL {
+    private nonisolated func directory(forNamespace ns: String) -> URL {
         if ns.isEmpty {
             return baseCacheDir
         }
         return baseCacheDir.appendingPathComponent("profiles", isDirectory: true).appendingPathComponent(ns, isDirectory: true)
     }
 
-    private var cacheDir: URL {
+    private nonisolated var cacheDir: URL {
         lock.lock()
         let ns = storageNamespace
         lock.unlock()
@@ -153,6 +197,7 @@ public final class CacheManager: @unchecked Sendable {
         pendingSessionWrites.removeAll()
         memLastViewDates.removeAll()
         memDrafts.removeAll()
+        knownNonEmptyDraftKeys = nil
         memDraftImages.removeAll()
         draftImagesExistingDirs = nil
         memLocalDraftSessions = nil
@@ -161,6 +206,7 @@ public final class CacheManager: @unchecked Sendable {
         memDeletedConversations.removeAll()
         hasLoadedDeletedConversations = false
         memPinnedConversations = nil
+        memMediaAliases = nil
         let targetDir = directory(forNamespace: namespace)
         lock.unlock()
 
@@ -190,6 +236,7 @@ public final class CacheManager: @unchecked Sendable {
             memDeletedConversations.removeAll()
             hasLoadedDeletedConversations = false
             memPinnedConversations = nil
+            memMediaAliases = nil
         }
         lock.unlock()
 
@@ -244,7 +291,7 @@ public final class CacheManager: @unchecked Sendable {
     private var memSessionOrder: [String] = []
     private var memSessionTitles: [String: String] = [:]
     private static let maxMemSessions = 15
-    private static let maxDiskSessions = 100
+    private nonisolated static let maxDiskSessions = 100
     private static let safeCascadeIDRegex = try! NSRegularExpression(
         pattern: #"^(?:local_draft_|draft_)?[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"#
     )
@@ -331,8 +378,10 @@ public final class CacheManager: @unchecked Sendable {
 
     private var memLastViewDates: [String: CachedDateEntry] = [:]
     private var memDrafts: [String: String] = [:]
+    private var knownNonEmptyDraftKeys: Set<String>? = nil
     private var memDraftImages: [String: [Data]] = [:]
     private var draftImagesExistingDirs: Set<String>? = nil
+    private var pendingSaveConversationsWorkItem: DispatchWorkItem? = nil
     private var memLocalDraftSessions: [String: LocalDraftSession]?
     private var memTouchDates: [String: CachedDateEntry] = [:]
     private var memDraftDates: [String: CachedDateEntry] = [:]
@@ -340,6 +389,9 @@ public final class CacheManager: @unchecked Sendable {
     private var hasLoadedDeletedConversations: Bool = false
     private let deletedTombstoneTTL: TimeInterval = 600.0 // 10 minutes
     private var memPinnedConversations: Set<String>?
+    private nonisolated(unsafe) var memMediaAliases: [String: String]?
+    private nonisolated static let mediaAliasesFilename = "aliases.json"
+    private nonisolated static let maxSessionDiskBytes: Int64 = 128 * 1024 * 1024
 
     public func getPinnedConversationIDs() -> Set<String> {
         lock.lock()
@@ -373,6 +425,25 @@ public final class CacheManager: @unchecked Sendable {
         }
         memPinnedConversations = set
         UserDefaults.standard.set(Array(set), forKey: defaultsKey("ag_pinned_conversations"))
+        lock.unlock()
+    }
+
+    /// Reconciles local pinned ID cache in a single lock/write per conversation list fetch.
+    public func reconcilePinnedConversations(from items: [ConversationItem]) {
+        lock.lock()
+        var set = getPinnedConversationIDs()
+        let original = set
+        for item in items where !item.isSideQuestion && !item.isDraft {
+            if item.isPinned {
+                set.insert(item.id)
+            } else {
+                set.remove(item.id)
+            }
+        }
+        if set != original {
+            memPinnedConversations = set
+            UserDefaults.standard.set(Array(set), forKey: defaultsKey("ag_pinned_conversations"))
+        }
         lock.unlock()
     }
 
@@ -604,6 +675,17 @@ public final class CacheManager: @unchecked Sendable {
         return nil
     }
     
+    public func markConversationAsUnread(cascadeId: String) {
+        lock.lock()
+        memLastViewDates[cascadeId] = .missing
+        UserDefaults.standard.removeObject(forKey: defaultsKey("ag_last_view_\(cascadeId)"))
+        if var items = memConversations, let idx = items.firstIndex(where: { $0.id == cascadeId }) {
+            items[idx] = items[idx].withUnread(true)
+            memConversations = items
+        }
+        lock.unlock()
+    }
+
     public func markConversationAsRead(cascadeId: String) {
         lock.lock()
         let now = Date()
@@ -642,7 +724,14 @@ public final class CacheManager: @unchecked Sendable {
                 isSideQuestion: old.isSideQuestion,
                 branchParentId: old.branchParentId,
                 branchParentTitle: old.branchParentTitle,
-                forkStepIndex: old.forkStepIndex
+                forkStepIndex: old.forkStepIndex,
+                attentionDismissed: old.attentionDismissed,
+                errorDismissed: old.errorDismissed,
+                interactionDismissed: old.interactionDismissed,
+                proceedDismissed: old.proceedDismissed,
+                actionKind: old.actionKind,
+                queuedCount: old.queuedCount,
+                activeTier: old.activeTier
             )
             memConversations = items
         }
@@ -789,27 +878,44 @@ public final class CacheManager: @unchecked Sendable {
     }
     
     public func saveConversations(_ items: [ConversationItem]) {
-        let clean = items.filter { !$0.isSubagent && !$0.isDraft && !isDeletedConversation(cascadeId: $0.id) }
+        // Persist active non-archived conversations only so large 2,000+ archives never bloat disk writes.
+        let snapshot = items.filter { !$0.isSubagent && !$0.isDraft && !$0.isArchived && !isDeletedConversation(cascadeId: $0.id) }
         lock.lock()
         let existingMap = Dictionary((memConversations ?? []).map { ($0.id, $0.title) }, uniquingKeysWith: { _, new in new })
-        let protected = clean.map { item -> ConversationItem in
+        let protected = snapshot.map { item -> ConversationItem in
             let t = item.title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
             if t.isEmpty || t == "未命名会话" {
                 if let existingT = existingMap[item.id], !existingT.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty && existingT != "未命名会话" {
                     return item.withTitle(existingT)
                 }
-                return healConversationTitleIfNeeded(item)
             }
             return item
         }
         memConversations = protected
-        lock.unlock()
-        
         let fileURL = cacheDir.appendingPathComponent("conversations.json")
-        ioQueue.async {
-            guard let data = try? Self.encoder.encode(protected) else { return }
+        pendingSaveConversationsWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let healed = protected.map { item -> ConversationItem in
+                let t = item.title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+                if t.isEmpty || t == "未命名会话" {
+                    return self.healConversationTitleIfNeeded(item)
+                }
+                return item
+            }
+            self.lock.lock()
+            if self.memConversations?.count == healed.count {
+                self.memConversations = healed
+            }
+            self.lock.unlock()
+            guard let data = try? Self.encoder.encode(healed) else { return }
             try? data.write(to: fileURL, options: .atomic)
         }
+        pendingSaveConversationsWorkItem = workItem
+        lock.unlock()
+
+        // Coalesce bursty delta/poll updates into a single background disk write (1.5s trailing edge).
+        ioQueue.asyncAfter(deadline: .now() + 1.5, execute: workItem)
     }
     
     public func loadConversations() -> [ConversationItem] {
@@ -1070,12 +1176,13 @@ public final class CacheManager: @unchecked Sendable {
         }
     }
 
-    /// Maximum number of tail messages written to on-disk session cache to prevent multi-MB
-    /// JSON serialization spikes during streaming after a user has expanded full history.
-    private static let maxDiskCachedMessages = 40
+    /// Keep full loaded conversation history on disk (up to configurable retention days & 1 GB cap)
+    /// so jumping to previous turns hits local cache with 0 network latency; only strip huge inline
+    /// base64 blobs when remote image URLs are already available.
+    private static let maxDiskCachedMessages = 10_000
 
-    /// Returns a disk-safe copy capped to the latest tail window while preserving full `turnOutline`
-    /// and accurately shifting `hasMore`/`nextOffset` so the next cold open loads fast.
+    /// Returns a disk-safe copy preserving full loaded history (no 40-message truncation) while
+    /// keeping `turnOutline` and `historyEpoch` intact for incremental tail catch-up on reopen.
     private static func trimmedForDiskPersistence(_ session: CachedChatSession) -> CachedChatSession {
         guard session.messages.count > maxDiskCachedMessages else { return session }
         let dropped = session.messages.count - maxDiskCachedMessages
@@ -1098,9 +1205,34 @@ public final class CacheManager: @unchecked Sendable {
             pendingInteraction: session.pendingInteraction,
             queuedMessages: session.queuedMessages,
             runningTasks: session.runningTasks,
+            subagents: session.subagents,
+            contextMeter: session.contextMeter,
+            activeFocus: session.activeFocus,
+            activeFocusStartedAt: session.activeFocusStartedAt,
+            activePlan: session.activePlan,
+            swarmBrief: session.swarmBrief,
+            hasGitChanges: session.hasGitChanges,
+            hasUncommittedFiles: session.hasUncommittedFiles,
+            gitChipLabel: session.gitChipLabel,
+            hasSessionChanges: session.hasSessionChanges,
             workspaceName: session.workspaceName,
+            branchOrigin: session.branchOrigin,
+            sideQuestions: session.sideQuestions,
+            historyEpoch: session.historyEpoch,
             savedAt: session.savedAt
         )
+    }
+
+    private nonisolated func rollingRetentionSeconds() -> TimeInterval {
+        let days = UserDefaults.standard.integer(forKey: "antigravity.cache_retention_days")
+        let effectiveDays = (days >= 1 && days <= 30) ? days : 2
+        return TimeInterval(effectiveDays) * 86400.0
+    }
+
+    private nonisolated func rollingTotalBudgetBytes() -> Int64 {
+        let mb = UserDefaults.standard.integer(forKey: "antigravity.media_cache_max_mb")
+        let effectiveMB = (mb >= 100 && mb <= 4096) ? mb : 1024
+        return Int64(effectiveMB) * 1024 * 1024
     }
 
     /// Runs on `ioQueue`: encodes and writes the latest pending snapshot of one session.
@@ -1116,24 +1248,257 @@ public final class CacheManager: @unchecked Sendable {
         pruneSessionFiles(maxCount: Self.maxDiskSessions)
     }
 
-    private func pruneSessionFiles(maxCount: Int = 100) {
+    private nonisolated func pruneSessionFiles(maxCount: Int = 200) {
         let sessionsDir = cacheDir.appendingPathComponent("sessions", isDirectory: true)
         let fm = FileManager.default
         guard let urls = try? fm.contentsOfDirectory(
             at: sessionsDir,
-            includingPropertiesForKeys: [.contentModificationDateKey],
+            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
             options: [.skipsHiddenFiles]
         ) else { return }
         let jsonFiles = urls.filter { $0.pathExtension == "json" }
-        guard jsonFiles.count > maxCount else { return }
-        let sorted = jsonFiles.sorted { a, b in
-            let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return da < db
+        let now = Date()
+        let cutoff = now.addingTimeInterval(-rollingRetentionSeconds())
+        var alive: [(url: URL, date: Date, size: Int64)] = []
+        var totalBytes: Int64 = 0
+        for u in jsonFiles {
+            let rv = try? u.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            let d = rv?.contentModificationDate ?? .distantPast
+            let sz = Int64(rv?.fileSize ?? 0)
+            if d < cutoff {
+                try? fm.removeItem(at: u)
+            } else {
+                alive.append((u, d, sz))
+                totalBytes += sz
+            }
         }
-        for stale in sorted.prefix(jsonFiles.count - maxCount) {
-            try? fm.removeItem(at: stale)
+        guard alive.count > maxCount || totalBytes > Self.maxSessionDiskBytes else { return }
+        let sorted = alive.sorted { $0.date < $1.date }
+        var remainingCount = alive.count
+        for stale in sorted {
+            guard remainingCount > maxCount || totalBytes > Self.maxSessionDiskBytes else { break }
+            try? fm.removeItem(at: stale.url)
+            remainingCount -= 1
+            totalBytes -= stale.size
         }
+    }
+
+    // MARK: - Persistent Media Cache (1x Physical Dedupe via Alias Map, default 2d / 1GB rolling LRU)
+
+    public nonisolated var mediaCacheDirectory: URL {
+        let dir = cacheDir.appendingPathComponent("media_cache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private nonisolated func loadMediaAliasesLocked(in dir: URL) -> [String: String] {
+        if let cached = memMediaAliases {
+            return cached
+        }
+        let aliasFile = dir.appendingPathComponent(Self.mediaAliasesFilename)
+        if let data = try? Data(contentsOf: aliasFile),
+           let decoded = try? Self.decoder.decode([String: String].self, from: data) {
+            memMediaAliases = decoded
+            return decoded
+        }
+        memMediaAliases = [:]
+        return [:]
+    }
+
+    private nonisolated func persistMediaAliasesLocked(_ aliases: [String: String], in dir: URL) {
+        memMediaAliases = aliases
+        guard let data = try? Self.encoder.encode(aliases) else { return }
+        let aliasFile = dir.appendingPathComponent(Self.mediaAliasesFilename)
+        ioQueue.async {
+            try? data.write(to: aliasFile, options: .atomic)
+        }
+    }
+
+    private nonisolated static func stableMediaHash(_ key: String) -> String {
+        var hash: UInt64 = 14695981039346656037
+        for b in key.utf8 {
+            hash ^= UInt64(b)
+            hash = hash &* 1099511628211
+        }
+        return String(format: "%016llx", hash)
+    }
+
+    private nonisolated func validateCachedMediaURL(_ fileURL: URL) -> URL? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: fileURL.path) else { return nil }
+        let cutoff = Date().addingTimeInterval(-rollingRetentionSeconds())
+        if let mdate = (try? fileURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate), mdate < cutoff {
+            try? fm.removeItem(at: fileURL)
+            return nil
+        }
+        try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: fileURL.path)
+        return fileURL
+    }
+
+    public nonisolated func cachedMediaFileURL(forKey key: String, preferredExtension: String = "bin") -> URL? {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let stem = Self.stableMediaHash(trimmed)
+        let dir = mediaCacheDirectory
+        // 1. O(1) alias map lookup (deduped multi-key assets point to 1 canonical physical file)
+        lock.lock()
+        let aliases = loadMediaAliasesLocked(in: dir)
+        let aliasedFilename = aliases[stem]
+        lock.unlock()
+        if let filename = aliasedFilename, !filename.isEmpty, filename != Self.mediaAliasesFilename {
+            let candidate = dir.appendingPathComponent(filename)
+            if let valid = validateCachedMediaURL(candidate) {
+                return valid
+            }
+        }
+        // 2. Direct canonical file lookup
+        let ext = preferredExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let direct = dir.appendingPathComponent(ext.isEmpty ? stem : "\(stem).\(ext)")
+        if let valid = validateCachedMediaURL(direct) {
+            return valid
+        }
+        // 3. Fallback scan for legacy files saved with a different extension
+        if let matches = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil),
+           let hit = matches.first(where: { $0.lastPathComponent != Self.mediaAliasesFilename && $0.deletingPathExtension().lastPathComponent == stem }) {
+            return validateCachedMediaURL(hit)
+        }
+        return nil
+    }
+
+    @discardableResult
+    public nonisolated func storeMediaFile(from sourceURL: URL, forKeys keys: [String], preferredExtension: String) -> URL? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: sourceURL.path) else { return nil }
+        let cleanedKeys = keys
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard let canonicalKey = cleanedKeys.first else { return nil }
+        let ext = preferredExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let dir = mediaCacheDirectory
+        let canonicalStem = Self.stableMediaHash(canonicalKey)
+        let canonicalFilename = ext.isEmpty ? canonicalStem : "\(canonicalStem).\(ext)"
+        let dest = dir.appendingPathComponent(canonicalFilename)
+
+        // Write ONE physical file on disk; map all keys to this single canonical file via aliases.json.
+        if sourceURL.standardizedFileURL != dest.standardizedFileURL {
+            let tmpDest = dir.appendingPathComponent(".\(canonicalFilename).\(UUID().uuidString).tmp")
+            do {
+                try fm.copyItem(at: sourceURL, to: tmpDest)
+                if fm.fileExists(atPath: dest.path) {
+                    _ = try? fm.replaceItemAt(dest, withItemAt: tmpDest)
+                } else {
+                    try fm.moveItem(at: tmpDest, to: dest)
+                }
+            } catch {
+                try? fm.removeItem(at: tmpDest)
+                return nil
+            }
+        }
+
+        lock.lock()
+        var aliases = loadMediaAliasesLocked(in: dir)
+        for key in cleanedKeys {
+            aliases[Self.stableMediaHash(key)] = canonicalFilename
+        }
+        persistMediaAliasesLocked(aliases, in: dir)
+        lock.unlock()
+
+        ioQueue.async { [weak self] in
+            self?.pruneRollingCaches()
+        }
+        return dest
+    }
+
+    @discardableResult
+    public nonisolated func storeMediaData(_ data: Data, forKeys keys: [String], preferredExtension: String) -> URL? {
+        guard !data.isEmpty else { return nil }
+        let cleanedKeys = keys
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard let canonicalKey = cleanedKeys.first else { return nil }
+        let ext = preferredExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let dir = mediaCacheDirectory
+        let canonicalStem = Self.stableMediaHash(canonicalKey)
+        let canonicalFilename = ext.isEmpty ? canonicalStem : "\(canonicalStem).\(ext)"
+        let dest = dir.appendingPathComponent(canonicalFilename)
+
+        // Write ONE physical copy atomically and register all alias keys.
+        do {
+            try data.write(to: dest, options: .atomic)
+        } catch {
+            return nil
+        }
+
+        lock.lock()
+        var aliases = loadMediaAliasesLocked(in: dir)
+        for key in cleanedKeys {
+            aliases[Self.stableMediaHash(key)] = canonicalFilename
+        }
+        persistMediaAliasesLocked(aliases, in: dir)
+        lock.unlock()
+
+        ioQueue.async { [weak self] in
+            self?.pruneRollingCaches()
+        }
+        return dest
+    }
+
+    public nonisolated func pruneRollingCaches() {
+        pruneSessionFiles(maxCount: Self.maxDiskSessions)
+        let fm = FileManager.default
+        let dir = mediaCacheDirectory
+        guard let urls = try? fm.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        let cutoff = Date().addingTimeInterval(-rollingRetentionSeconds())
+        var alive: [(url: URL, date: Date, size: Int64)] = []
+        var totalBytes: Int64 = 0
+        for u in urls where u.lastPathComponent != Self.mediaAliasesFilename {
+            let rv = try? u.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            let d = rv?.contentModificationDate ?? .distantPast
+            let sz = Int64(rv?.fileSize ?? 0)
+            if d < cutoff {
+                try? fm.removeItem(at: u)
+            } else {
+                alive.append((u, d, sz))
+                totalBytes += sz
+            }
+        }
+        let budget = rollingTotalBudgetBytes()
+        var survivingNames = Set(alive.map { $0.url.lastPathComponent })
+        if totalBytes > budget {
+            let sorted = alive.sorted { $0.date < $1.date }
+            for item in sorted {
+                guard totalBytes > budget else { break }
+                try? fm.removeItem(at: item.url)
+                survivingNames.remove(item.url.lastPathComponent)
+                totalBytes -= item.size
+            }
+        }
+        // Clean dangling alias entries pointing to pruned files
+        lock.lock()
+        var aliases = loadMediaAliasesLocked(in: dir)
+        let beforeCount = aliases.count
+        aliases = aliases.filter { survivingNames.contains($0.value) }
+        if aliases.count != beforeCount {
+            persistMediaAliasesLocked(aliases, in: dir)
+        }
+        lock.unlock()
+    }
+
+    public nonisolated func totalLocalCacheBytes() -> Int64 {
+        let fm = FileManager.default
+        var total: Int64 = 0
+        for sub in [cacheDir.appendingPathComponent("sessions", isDirectory: true), mediaCacheDirectory] {
+            if let urls = try? fm.contentsOfDirectory(at: sub, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) {
+                for u in urls {
+                    total += Int64((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                }
+            }
+        }
+        return total
     }
 
     /// Writes every pending session now (e.g. when the app moves to the background).
@@ -1257,6 +1622,48 @@ public final class CacheManager: @unchecked Sendable {
         let isRecording = AudioRecorderManager.shared.isRecording && AudioRecorderManager.shared.currentCascadeId == key
         return hasText || hasImgs || hasFiles || isRecording
     }
+
+    /// O(|activeDrafts|) lookup of all conversation/draft keys that currently hold text, images, files,
+    /// or an active voice recording — avoids O(N) mutex scans across large conversation lists on Main Thread.
+    public func activeDraftKeys() -> Set<String> {
+        lock.lock()
+        if knownNonEmptyDraftKeys == nil {
+            let prefix = defaultsKey("ag_draft_")
+            let datePrefix = defaultsKey("ag_draft_date_")
+            var discovered = Set<String>()
+            for (k, v) in UserDefaults.standard.dictionaryRepresentation() {
+                guard k.hasPrefix(prefix), !k.hasPrefix(datePrefix) else { continue }
+                if let str = v as? String, !str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let rawKey = String(k.dropFirst(prefix.count))
+                    if !rawKey.isEmpty {
+                        discovered.insert(rawKey)
+                        memDrafts[rawKey] = str
+                    }
+                }
+            }
+            knownNonEmptyDraftKeys = discovered
+        }
+        var result = knownNonEmptyDraftKeys ?? []
+        for (k, imgs) in memDraftImages where !imgs.isEmpty {
+            result.insert(k)
+        }
+        let imgDirs = ensureDraftImagesDirIndexLoadedLocked()
+        for dirName in imgDirs {
+            result.insert(dirName)
+        }
+        lock.unlock()
+
+        for fileKey in DraftFileStore.shared.activeDraftKeys() {
+            result.insert(fileKey)
+        }
+        if AudioRecorderManager.shared.isRecording {
+            let recId = AudioRecorderManager.shared.currentCascadeId
+            if !recId.isEmpty {
+                result.insert(recId)
+            }
+        }
+        return result
+    }
     
     public func saveDraft(key: String, text: String) {
         guard !key.isEmpty else { return }
@@ -1269,6 +1676,7 @@ public final class CacheManager: @unchecked Sendable {
         lock.lock()
         let old = memDrafts[key]
         memDrafts[key] = text
+        knownNonEmptyDraftKeys?.insert(key)
         UserDefaults.standard.set(text, forKey: defaultsKey("ag_draft_\(key)"))
         let now = Date()
         memDraftDates[key] = .present(now)
@@ -1300,6 +1708,7 @@ public final class CacheManager: @unchecked Sendable {
         let dateK = defaultsKey("ag_draft_date_\(key)")
         let hadValue = (memDrafts[key] != nil) || (UserDefaults.standard.object(forKey: draftK) != nil)
         memDrafts.removeValue(forKey: key)
+        knownNonEmptyDraftKeys?.remove(key)
         UserDefaults.standard.removeObject(forKey: draftK)
         memDraftDates[key] = .missing
         UserDefaults.standard.removeObject(forKey: dateK)
@@ -1336,6 +1745,7 @@ public final class CacheManager: @unchecked Sendable {
             || hasDraftImages(for: key)
             || hadFiles
         memDrafts.removeValue(forKey: key)
+        knownNonEmptyDraftKeys?.remove(key)
         UserDefaults.standard.removeObject(forKey: draftK)
         memDraftDates[key] = .missing
         UserDefaults.standard.removeObject(forKey: dateK)

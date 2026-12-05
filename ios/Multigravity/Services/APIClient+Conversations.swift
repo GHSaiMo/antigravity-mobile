@@ -1,21 +1,34 @@
 import Foundation
 
 public enum ConversationsFetchResult: Sendable {
-    case notModified(etag: String?)
-    case loaded(items: [ConversationItem], etag: String?, partialNodes: [String])
+    case notModified(etag: String?, archivedCount: Int?)
+    case loaded(items: [ConversationItem], etag: String?, partialNodes: [String], archivedCount: Int?)
+}
+
+public struct ArchivedConversationsPage: Sendable {
+    public let items: [ConversationItem]
+    public let total: Int
+    public let offset: Int
+    public let limit: Int
+    public let hasMore: Bool
+    public let nextOffset: Int
 }
 
 extension APIClient {
-    // Conditional conversation-list fetch supporting ETag / 304 Not Modified and X-Hub-Partial-Nodes.
+    // Conditional conversation-list fetch supporting ETag / 304 Not Modified, X-Exclude-Archived, and X-Hub-Partial-Nodes.
     public func fetchConversationsConditional(
         baseURL: URL,
-        ifNoneMatch: String? = nil
+        ifNoneMatch: String? = nil,
+        excludeArchived: Bool = true
     ) async throws -> ConversationsFetchResult {
         let endpoint = baseURL.appendingPathComponent("api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
+        if excludeArchived {
+            request.setValue("1", forHTTPHeaderField: "X-Exclude-Archived")
+        }
         if let etag = ifNoneMatch?.trimmingCharacters(in: .whitespacesAndNewlines), !etag.isEmpty {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")
         }
@@ -37,8 +50,10 @@ extension APIClient {
         }
 
         let responseETag = httpResp.value(forHTTPHeaderField: "ETag")
+        let headerArchivedCount = httpResp.value(forHTTPHeaderField: "X-Archived-Count")
+            .flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         if httpResp.statusCode == 304 {
-            return .notModified(etag: responseETag ?? ifNoneMatch)
+            return .notModified(etag: responseETag ?? ifNoneMatch, archivedCount: headerArchivedCount)
         }
 
         guard (200...299).contains(httpResp.statusCode) else {
@@ -73,8 +88,10 @@ extension APIClient {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
 
+        let resolvedArchivedCount = resp.archivedCount ?? headerArchivedCount
+
         guard let summaries = resp.trajectorySummaries else {
-            return .loaded(items: [], etag: responseETag, partialNodes: partialNodes)
+            return .loaded(items: [], etag: responseETag, partialNodes: partialNodes, archivedCount: resolvedArchivedCount)
         }
 
         let items = summaries.compactMap { id, summary -> ConversationItem? in
@@ -89,13 +106,95 @@ extension APIClient {
         }.sorted { a, b in
             a.effectiveLastModified > b.effectiveLastModified
         }
-        return .loaded(items: items, etag: responseETag, partialNodes: partialNodes)
+        return .loaded(items: items, etag: responseETag, partialNodes: partialNodes, archivedCount: resolvedArchivedCount)
+    }
+
+    // Paginated on-demand archived conversations endpoint (GET /gateway/conversations/archived).
+    public func fetchArchivedConversations(
+        limit: Int = 50,
+        offset: Int = 0,
+        query: String = "",
+        sortOrder: AppSettings.ConversationListOrder = .recentActivity,
+        baseURL: URL
+    ) async throws -> ArchivedConversationsPage {
+        var components = URLComponents(url: baseURL.appendingPathComponent("gateway/conversations/archived"), resolvingAgainstBaseURL: true)
+        var queryItems = [
+            URLQueryItem(name: "limit", value: "\(max(1, min(limit, 200)))"),
+            URLQueryItem(name: "offset", value: "\(max(0, offset))"),
+            URLQueryItem(name: "sort", value: sortOrder == .creationTime ? "created" : "activity"),
+        ]
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedQuery.isEmpty {
+            queryItems.append(URLQueryItem(name: "q", value: trimmedQuery))
+        }
+        components?.queryItems = queryItems
+        guard let endpoint = components?.url else {
+            throw APIError.invalidURL
+        }
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 15.0
+
+        let reqEpoch = GatewayRuntimeState.shared.epoch
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await transport.send(request: request)
+        } catch {
+            DiagnosticLogStore.shared.recordError(tag: "RPC", message: "archived conversations transport failed", error: error)
+            throw APIError.networkError(error.localizedDescription)
+        }
+
+        guard let httpResp = response as? HTTPURLResponse else {
+            throw APIError.networkError("Invalid response type")
+        }
+        guard (200...299).contains(httpResp.statusCode) else {
+            if httpResp.statusCode == 401 {
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
+            }
+            let combinedMsg = Self.formattedServerErrorMessage(
+                data: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
+            throw APIError.serverError(statusCode: httpResp.statusCode, message: combinedMsg)
+        }
+
+        let pageResp: ArchivedConversationsPageResponse
+        do {
+            pageResp = try Self.sharedDecoder.decode(ArchivedConversationsPageResponse.self, from: data)
+        } catch {
+            throw APIError.decodingError(error.localizedDescription)
+        }
+
+        let summaries = pageResp.trajectorySummaries ?? [:]
+        let ordered = pageResp.orderedIds ?? Array(summaries.keys)
+        var items: [ConversationItem] = []
+        items.reserveCapacity(ordered.count)
+        for id in ordered {
+            guard let summary = summaries[id], !summary.isSubagent else { continue }
+            var item = ConversationItem(id: id, summary: summary)
+            if item.isSubagent { continue }
+            if !item.isArchived {
+                item = item.withArchived(true)
+            }
+            items.append(item)
+        }
+        return ArchivedConversationsPage(
+            items: items,
+            total: pageResp.total,
+            offset: pageResp.offset,
+            limit: pageResp.limit,
+            hasMore: pageResp.hasMore,
+            nextOffset: pageResp.nextOffset
+        )
     }
 
     // Fetch all conversations (excluding internal subagents)
     public func fetchConversations(baseURL: URL) async throws -> [ConversationItem] {
         switch try await fetchConversationsConditional(baseURL: baseURL, ifNoneMatch: nil) {
-        case .loaded(let items, _, _):
+        case .loaded(let items, _, _, _):
             return items
         case .notModified:
             return []
@@ -174,6 +273,34 @@ extension APIClient {
         
         struct EmptyResp: Decodable {}
         _ = try? await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResp
+    }
+
+    /// Manually mark a conversation as unread (or read) and sync to upstream annotations.
+    public func setConversationUnread(cascadeId: String, unread: Bool, baseURL: URL) async throws {
+        guard !cascadeId.isEmpty else { return }
+        if unread {
+            CacheManager.shared.markConversationAsUnread(cascadeId: cascadeId)
+            struct AnnotationsPayload: Encodable {
+                let markedAsUnread: Bool
+            }
+            struct UpdateReq: Encodable {
+                let cascadeIds: [String]
+                let annotations: AnnotationsPayload
+                let mergeAnnotations: Bool
+            }
+            struct EmptyResp: Decodable {}
+            _ = try await rpc(
+                method: "UpdateConversationAnnotations",
+                body: UpdateReq(
+                    cascadeIds: [cascadeId],
+                    annotations: AnnotationsPayload(markedAsUnread: true),
+                    mergeAnnotations: true
+                ),
+                baseURL: baseURL
+            ) as EmptyResp
+        } else {
+            await markConversationAsRead(cascadeId: cascadeId, baseURL: baseURL)
+        }
     }
     
     // Delete conversation from upstream language_server
@@ -312,6 +439,8 @@ extension APIClient {
         public let orderMode: String
         public let folderOrderAnchored: Bool?
         public let pinnedFolderIds: [String]?
+        public let expandedFolderIds: [String]?
+        public let collapsedFolderIds: [String]?
         public let customFolderOrder: [String]?
         public let customConversationOrder: [String: [String]]?
         public let pinnedConversationOrder: [String]?
@@ -322,6 +451,8 @@ extension APIClient {
         public var orderMode: String?
         public var folderOrderAnchored: Bool?
         public var pinnedFolderIds: [String]?
+        public var expandedFolderIds: [String]?
+        public var collapsedFolderIds: [String]?
         public var customFolderOrder: [String]?
         public var customConversationOrder: [String: [String]]?
         public var pinnedConversationOrder: [String]?
@@ -331,6 +462,8 @@ extension APIClient {
             orderMode: String? = nil,
             folderOrderAnchored: Bool? = nil,
             pinnedFolderIds: [String]? = nil,
+            expandedFolderIds: [String]? = nil,
+            collapsedFolderIds: [String]? = nil,
             customFolderOrder: [String]? = nil,
             customConversationOrder: [String: [String]]? = nil,
             pinnedConversationOrder: [String]? = nil,
@@ -339,6 +472,8 @@ extension APIClient {
             self.orderMode = orderMode
             self.folderOrderAnchored = folderOrderAnchored
             self.pinnedFolderIds = pinnedFolderIds
+            self.expandedFolderIds = expandedFolderIds
+            self.collapsedFolderIds = collapsedFolderIds
             self.customFolderOrder = customFolderOrder
             self.customConversationOrder = customConversationOrder
             self.pinnedConversationOrder = pinnedConversationOrder

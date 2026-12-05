@@ -19,7 +19,8 @@ extension MessageBubbleView {
             thinkingBlocks: message.thinkingBlocks,
             toolDetails: message.toolDetails,
             fallbackTools: resolvedFallbackTools,
-            isExpandable: true
+            isExpandable: true,
+            scrollAnchorID: message.id
         )
     }
     

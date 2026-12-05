@@ -603,7 +603,7 @@ public struct SideQuestionInlineCardsSection: View {
                                     Image(systemName: "questionmark.bubble")
                                         .font(.system(size: 10.5, weight: .semibold))
                                         .foregroundColor(.indigo)
-                                    Text("旁路快问")
+                                    Text("旁路提问")
                                         .font(.system(size: 10.5, weight: .semibold))
                                         .lineLimit(1)
                                         .fixedSize(horizontal: true, vertical: false)
@@ -985,7 +985,7 @@ public struct BtwSideQuestionSheet: View {
                 .padding(.vertical, 10)
                 .background(Color(uiColor: .systemBackground))
             }
-            .navigationTitle("/btw 旁路快问")
+            .navigationTitle("/btw 旁路提问")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

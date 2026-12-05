@@ -162,9 +162,18 @@ extension ChatView {
                 }
                 for task in effectiveTasks {
                     let sanitizedCmd = RunningTaskCommandSanitizer.extractDisplayCommand(task.commandLine)
+                    let localizedToolFallback: String? = {
+                        switch task.toolName?.lowercased() {
+                        case "run_command": return String(localized: "运行命令")
+                        case "browser": return String(localized: "浏览器任务")
+                        case "research": return String(localized: "代码检索")
+                        case "search_web": return String(localized: "网页搜索")
+                        default: return task.toolName
+                        }
+                    }()
                     let raw = (task.toolSummary?.isEmpty == false ? task.toolSummary : nil)
                         ?? sanitizedCmd
-                        ?? task.toolName
+                        ?? localizedToolFallback
                         ?? ""
                     let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !clean.isEmpty {
@@ -173,13 +182,39 @@ extension ChatView {
                 }
                 return names
             }()
+            let managedQueueOn = viewModel.effectiveManagedQueueEnabled
             QueuedMessagesCardView(
                 cascadeId: viewModel.cascadeId,
                 items: viewModel.queuedMessages,
                 hasActiveBackgroundWork: hasActiveBgWork,
                 blockingWorkNames: blockingNames,
+                inFlightClientIds: viewModel.inFlightQueueClientIds,
+                deliveredClientIds: viewModel.recentlyDeliveredQueueClientIds,
+                confirmingClientIds: viewModel.confirmingQueueClientIds,
+                queueMode: viewModel.queueDeliveryMode,
+                managedQueueEnabled: managedQueueOn,
+                maxAvailableHeight: chatAreaHeight > 0 ? chatAreaHeight : 460,
+                isInputFocused: isInputFocused,
+                onSelectQueueMode: managedQueueOn ? { mode in
+                    viewModel.setQueueDeliveryMode(mode)
+                } : nil,
+                onToggleQueueMode: managedQueueOn ? {
+                    viewModel.toggleQueueDeliveryMode()
+                } : nil,
+                onSendAllMergedNow: managedQueueOn ? {
+                    if hasActiveBgWork {
+                        queuedItemToSendNow = nil
+                        pendingSendAllMergedConfirm = true
+                        showSendQueuedNowConfirmAlert = true
+                    } else {
+                        Task {
+                            await viewModel.sendAllQueuedMergedNow()
+                        }
+                    }
+                } : nil,
                 onSendNow: { item in
                     if hasActiveBgWork {
+                        pendingSendAllMergedConfirm = false
                         queuedItemToSendNow = item
                         showSendQueuedNowConfirmAlert = true
                     } else {
@@ -283,6 +318,11 @@ extension ChatView {
                         await viewModel.skipInteraction(questionResponses: questionResponses)
                     }
                 },
+                onIgnore: AppSettings.shared.useFloatingComposer ? {
+                    Task {
+                        await viewModel.dismissCurrentAttention(kind: "interaction")
+                    }
+                } : nil,
                 onToggleExpand: { isExpanded in
                     handleFloatingCardToggle(isExpanded: isExpanded)
                 }

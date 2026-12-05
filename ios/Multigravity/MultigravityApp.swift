@@ -34,6 +34,9 @@ struct MultigravityApp: App {
             diskPath: "multigravity_url_cache"
         )
         ShareInbox.shared.cleanupStale()
+        DispatchQueue.global(qos: .utility).async {
+            CacheManager.shared.pruneRollingCaches()
+        }
     }
 
     var body: some Scene {

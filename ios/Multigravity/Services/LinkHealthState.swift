@@ -11,9 +11,9 @@ public enum LinkHealthState: Equatable, Sendable {
     /// No socket or no heartbeat for too long.
     case disconnected
 
-    /// Heartbeats arrive every 5s: 2 missed beats = unstable, 6 missed = disconnected.
-    static let attentionAfter: TimeInterval = 12
-    static let disconnectedAfter: TimeInterval = 30
+    /// Heartbeats arrive every 15s (or 5s on older gateways): ~2 missed 15s beats = unstable, ~4 missed = disconnected.
+    static let attentionAfter: TimeInterval = 34
+    static let disconnectedAfter: TimeInterval = 65
     /// How long a fresh (re)connect attempt shows as "reconnecting" before turning red.
     static let connectingGrace: TimeInterval = 10
 

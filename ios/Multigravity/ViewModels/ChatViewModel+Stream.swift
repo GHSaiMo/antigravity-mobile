@@ -14,6 +14,13 @@ extension ChatViewModel {
             }
         }
         
+        streamClient.onProgress = { [weak self] payload in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.handleStreamProgress(payload)
+            }
+        }
+        
         streamClient.onStatusChange = { [weak self] status in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -49,7 +56,42 @@ extension ChatViewModel {
         }
     }
     
+    func handleStreamProgress(_ payload: StreamUpdatePayload) {
+        if let pct = payload.progressPercent {
+            self.loadingProgressPercent = max(self.loadingProgressPercent, min(99, pct))
+        }
+        switch payload.progressStage {
+        case "connecting":
+            self.loadingStageLabel = String(localized: "正在连接网关…")
+        case "loading_trajectory":
+            self.loadingStageLabel = String(localized: "正在读取会话历史…")
+        case "paging_steps":
+            self.loadingStageLabel = String(localized: "正在加载会话步骤…")
+        case "parsing":
+            self.loadingStageLabel = String(localized: "正在解析对话内容…")
+        case "syncing_meta":
+            self.loadingStageLabel = String(localized: "正在同步上下文信息…")
+        default:
+            self.loadingStageLabel = String(localized: "正在同步会话历史与步骤...")
+        }
+        if let loaded = payload.loadedSteps, let expected = payload.expectedSteps, loaded > 0, expected > 0 {
+            self.loadingStepDetail = "\(loaded) / \(expected)"
+        } else if let bytes = payload.bytesLoaded, bytes >= 512 * 1024 {
+            let mb = Double(bytes) / (1024.0 * 1024.0)
+            self.loadingStepDetail = String(format: "%.1f MB", mb)
+        }
+    }
+
     func handleStreamPayload(_ payload: StreamUpdatePayload) {
+        // Live WS frame arrived: clear any stale cache / sync banner immediately and briefly show green "已同步".
+        let wasSyncPillVisible = self.isSyncingLive || self.isShowingCachedMessages || self.syncFailureWhileCached || self.isRetryingSync
+        self.markLiveSyncCompleted(wasVisible: wasSyncPillVisible)
+        if let ed = payload.errorDismissed {
+            self.errorDismissed = ed
+        }
+        if let id = payload.interactionDismissed {
+            self.interactionDismissed = id
+        }
         let existingClientMaxStep = self.messages.compactMap { self.extractStepIndex(from: $0) }.max() ?? -1
         if !self.messages.isEmpty {
             if let rawMessages = payload.messages {
@@ -214,6 +256,7 @@ extension ChatViewModel {
                     subagent: item.subagent,
                     workflow: item.workflow,
                     stepPlan: item.stepPlan,
+                    answeredQuestion: item.answeredQuestion,
                     focusText: item.focusText,
                     startedAt: item.startedAt,
                     timestamp: item.timestamp,
@@ -369,7 +412,7 @@ extension ChatViewModel {
         }
         
         
-        if self.isRunning {
+        if self.isRunning && !self.interactionDismissed {
             if let pi = payload.pendingInteraction, self.pendingInteraction != pi {
                 self.pendingInteraction = pi
             }
@@ -378,6 +421,15 @@ extension ChatViewModel {
         }
         
         self.syncQueuedMessages(serverQueue: payload.queuedMessages)
+        if let mqe = payload.managedQueueEnabled {
+            self.serverManagedQueueEnabled = mqe
+            if settings.managedQueueMergeEnabled != mqe {
+                settings.managedQueueMergeEnabled = mqe
+            }
+        }
+        if let qm = payload.queueMode, !qm.isEmpty, self.queueDeliveryMode != qm {
+            self.queueDeliveryMode = qm
+        }
         
         let newSubagents = payload.subagents ?? []
         if newSubagents != self.subagents { self.subagents = newSubagents }
@@ -426,9 +478,20 @@ extension ChatViewModel {
             pendingInteraction: self.pendingInteraction,
             queuedMessages: self.queuedMessages,
             runningTasks: self.runningTasks,
+            subagents: self.subagents,
+            contextMeter: self.contextMeter,
+            activeFocus: self.activeFocus,
+            activeFocusStartedAt: self.activeFocusStartedAt,
+            activePlan: self.activePlan,
+            swarmBrief: self.swarmBrief,
+            hasGitChanges: self.hasGitChanges,
+            hasUncommittedFiles: self.hasUncommittedFiles,
+            gitChipLabel: self.gitChipLabel,
+            hasSessionChanges: self.hasSessionChanges,
             workspaceName: self.workspaceName,
             branchOrigin: self.branchOrigin,
-            sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions
+            sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions,
+            historyEpoch: self.historyEpoch
         ))
         if self.pendingOptimisticMessageId == nil {
             self.knownServerMessageIds = Set(toCache.map(\.id))
@@ -618,8 +681,13 @@ extension ChatViewModel {
         // Avoid duplicate registration when both scenePhase and UIApplication notification fire together
         guard backgroundTaskId == .invalid else { return }
 
-        let shouldHoldLongGrace = isActivelyRunning || pendingInteraction != nil || canProceed
-        let graceSeconds: UInt64 = shouldHoldLongGrace ? 25 : 8
+        let shouldHoldGrace = isActivelyRunning || isAwaitingResponse || pendingInteraction != nil || canProceed
+        guard shouldHoldGrace else {
+            // Idle conversations disconnect immediately (0s background activity) and rely on APNs.
+            disconnectStream()
+            return
+        }
+        let graceSeconds: UInt64 = 3
 
         let taskId = UIApplication.shared.beginBackgroundTask(withName: "MultigravityStreamGrace") { [weak self] in
             Task { @MainActor [weak self] in
