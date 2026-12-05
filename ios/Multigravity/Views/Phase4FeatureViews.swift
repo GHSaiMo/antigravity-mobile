@@ -1848,6 +1848,7 @@ public struct WorkspaceSearchTabView: View {
 
 public struct ArtifactSnapshotsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     public let snapshots: [ArtifactSnapshotItem]
     public let onSelectSnapshot: (ArtifactSnapshotItem) -> Void
 
@@ -1893,20 +1894,39 @@ public struct ArtifactSnapshotsSheet: View {
                 Divider()
                 if snapshots.indices.contains(selectedIndex) {
                     let snap = snapshots[selectedIndex]
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 10) {
-                            if let summary = snap.summary, !summary.isEmpty {
-                                Text(summary)
-                                    .font(.system(size: 12.5))
-                                    .foregroundColor(.secondary)
-                                    .padding(10)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(Color(uiColor: .secondarySystemBackground))
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                            }
-                            MarkdownContentView(content: snap.content)
+                    GeometryReader { geometry in
+                        let viewportWidth = geometry.size.width
+                        let isWideLayout = horizontalSizeClass == .regular || viewportWidth >= 640
+                        let horizontalPadding: CGFloat = isWideLayout ? 24 : 16
+                        let resolvedContentWidth: CGFloat? = viewportWidth > 0
+                            ? (isWideLayout ? min(viewportWidth, chatReadableMaxWidth) : viewportWidth)
+                            : nil
+                        let availableMarkdownWidth: CGFloat? = resolvedContentWidth.map {
+                            max($0 - horizontalPadding * 2, 160)
                         }
-                        .padding(16)
+
+                        ScrollView(.vertical, showsIndicators: true) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                if let summary = snap.summary, !summary.isEmpty {
+                                    Text(summary)
+                                        .font(.system(size: 12.5))
+                                        .foregroundColor(.secondary)
+                                        .padding(10)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(Color(uiColor: .secondarySystemBackground))
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                }
+                                MarkdownContentView(content: snap.content)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(.horizontal, horizontalPadding)
+                            .padding(.vertical, 16)
+                            .environment(\.markdownAvailableWidth, availableMarkdownWidth)
+                            .frame(width: resolvedContentWidth, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }

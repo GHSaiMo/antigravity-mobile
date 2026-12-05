@@ -1106,6 +1106,7 @@ public struct ChatView: View {
             }) { (item: MarkdownFileViewerData) in
                 renderMarkdownViewer(data: item)
                     .presentationDragIndicator(.visible)
+                    .presentationSizing(.page)
             }
             .sheet(isPresented: isQuickLookPresented) {
                 if let qlURL = viewModel.quickLookURL {

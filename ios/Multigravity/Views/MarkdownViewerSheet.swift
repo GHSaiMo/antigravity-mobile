@@ -6,6 +6,7 @@ import CryptoKit
 // MARK: - Markdown Viewer Sheet (Implementation Plan & Markdown Artifacts)
 public struct MarkdownViewerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     public let data: MarkdownFileViewerData
     public let cascadeId: String?
     public let onDismiss: (() -> Void)?
@@ -84,111 +85,130 @@ public struct MarkdownViewerSheet: View {
     
     public var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottom) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        // Main Markdown Content Body
-                        if data.isLoading {
-                            VStack(spacing: 12) {
-                                ProgressView()
-                                    .scaleEffect(1.1)
-                                Text("正在从电脑端拉取文档...")
-                                    .font(.system(size: 13.5))
-                                    .foregroundColor(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 240)
-                        } else if let err = data.errorMessage {
-                            VStack(spacing: 12) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 32))
-                                    .foregroundColor(.orange)
-                                Text(err)
-                                    .font(.system(size: 14))
-                                    .foregroundColor(.secondary)
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal, 24)
-                                if let retry = onRetry {
-                                    Button("重新加载", action: retry)
-                                        .buttonStyle(.borderedProminent)
-                                        .padding(.top, 4)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 240)
-                        } else if data.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            VStack(spacing: 8) {
-                                Image(systemName: "doc.text")
-                                    .font(.system(size: 32))
-                                    .foregroundColor(.secondary)
-                                Text("文档内容为空")
-                                    .font(.system(size: 14))
-                                    .foregroundColor(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 200)
-                        } else {
-                            if let snap = selectedSnapshot {
-                                HStack(spacing: 8) {
-                                    Label("正在预览历史版本 v\(snap.index)", systemImage: "clock.arrow.circlepath")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(.indigo)
-                                    Spacer()
-                                    Button("返回最新") { selectedSnapshot = nil }
-                                        .font(.system(size: 12, weight: .semibold))
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(Color.indigo.opacity(0.1))
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                            }
-                            MarkdownContentView(content: displayedMarkdown, onImageTap: { url in
-                                previewImage = IdentifiableImage(url: url)
-                            })
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, data.canProceed ? 90 : 32)
+            GeometryReader { geometry in
+                let viewportWidth = geometry.size.width
+                let isWideLayout = horizontalSizeClass == .regular || viewportWidth >= 640
+                let horizontalPadding: CGFloat = isWideLayout ? 24 : 16
+                let resolvedContentWidth: CGFloat? = viewportWidth > 0
+                    ? (isWideLayout ? min(viewportWidth, chatReadableMaxWidth) : viewportWidth)
+                    : nil
+                let availableMarkdownWidth: CGFloat? = resolvedContentWidth.map {
+                    max($0 - horizontalPadding * 2, 160)
                 }
-                
-                // Bottom Fixed Proceed Bar (when planning mode artifact needs approval)
-                if data.canProceed {
-                    VStack(spacing: 0) {
-                        Divider()
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("方案查阅完毕")
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundColor(.secondary)
-                                Text("点击立即进入自动化执行")
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundColor(.primary)
-                            }
-                            
-                            Spacer()
-                            
-                            Button(action: {
-                                onProceed?()
-                            }) {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "play.fill")
-                                        .font(.system(size: 12, weight: .bold))
-                                    Text(AppUILanguage.current == .en ? "Proceed" : String(localized: "确认执行"))
-                                        .font(.system(size: 13.5, weight: .semibold))
+
+                ZStack(alignment: .bottom) {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            // Main Markdown Content Body
+                            if data.isLoading {
+                                VStack(spacing: 12) {
+                                    ProgressView()
+                                        .scaleEffect(1.1)
+                                    Text("正在从电脑端拉取文档...")
+                                        .font(.system(size: 13.5))
+                                        .foregroundColor(.secondary)
                                 }
-                                .foregroundColor(.white)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 9)
-                                .background(Color.blue)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .shadow(color: Color.blue.opacity(0.35), radius: 5, x: 0, y: 2.5)
+                                .frame(maxWidth: .infinity, minHeight: 240)
+                            } else if let err = data.errorMessage {
+                                VStack(spacing: 12) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.system(size: 32))
+                                        .foregroundColor(.orange)
+                                    Text(err)
+                                        .font(.system(size: 14))
+                                        .foregroundColor(.secondary)
+                                        .multilineTextAlignment(.center)
+                                        .padding(.horizontal, 24)
+                                    if let retry = onRetry {
+                                        Button("重新加载", action: retry)
+                                            .buttonStyle(.borderedProminent)
+                                            .padding(.top, 4)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 240)
+                            } else if data.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "doc.text")
+                                        .font(.system(size: 32))
+                                        .foregroundColor(.secondary)
+                                    Text("文档内容为空")
+                                        .font(.system(size: 14))
+                                        .foregroundColor(.secondary)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 200)
+                            } else {
+                                if let snap = selectedSnapshot {
+                                    HStack(spacing: 8) {
+                                        Label("正在预览历史版本 v\(snap.index)", systemImage: "clock.arrow.circlepath")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(.indigo)
+                                        Spacer()
+                                        Button("返回最新") { selectedSnapshot = nil }
+                                            .font(.system(size: 12, weight: .semibold))
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Color.indigo.opacity(0.1))
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                }
+                                MarkdownContentView(content: displayedMarkdown, onImageTap: { url in
+                                    previewImage = IdentifiableImage(url: url)
+                                })
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .buttonStyle(.plain)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(Color(uiColor: .systemBackground).opacity(0.95))
+                        .padding(.horizontal, horizontalPadding)
+                        .padding(.top, 14)
+                        .padding(.bottom, data.canProceed ? 90 : 32)
+                        .environment(\.markdownAvailableWidth, availableMarkdownWidth)
+                        .frame(width: resolvedContentWidth, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .center)
                     }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    
+                    // Bottom Fixed Proceed Bar (when planning mode artifact needs approval)
+                    if data.canProceed {
+                        VStack(spacing: 0) {
+                            Divider()
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("方案查阅完毕")
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundColor(.secondary)
+                                    Text("点击立即进入自动化执行")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundColor(.primary)
+                                }
+                                
+                                Spacer()
+                                
+                                Button(action: {
+                                    onProceed?()
+                                }) {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "play.fill")
+                                            .font(.system(size: 12, weight: .bold))
+                                        Text(AppUILanguage.current == .en ? "Proceed" : String(localized: "确认执行"))
+                                            .font(.system(size: 13.5, weight: .semibold))
+                                    }
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 9)
+                                    .background(Color.blue)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .shadow(color: Color.blue.opacity(0.35), radius: 5, x: 0, y: 2.5)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, horizontalPadding)
+                            .padding(.vertical, 10)
+                            .frame(width: resolvedContentWidth, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .background(Color(uiColor: .systemBackground).opacity(0.95))
+                        }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
             }
             .navigationTitle(data.title.isEmpty ? String(localized: "文档详情") : data.title)
@@ -273,6 +293,7 @@ public struct MarkdownViewerSheet: View {
                 ArtifactSnapshotsSheet(snapshots: artifactSnapshots) { snap in
                     selectedSnapshot = snap
                 }
+                .presentationSizing(.page)
             }
             .sheet(isPresented: $isShowingDocumentPicker) {
                 if let url = shareURL {
@@ -287,6 +308,7 @@ public struct MarkdownViewerSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
+        .presentationSizing(.page)
         .overlay(alignment: .center) {
             if let msg = toastSuccessMessage {
                 VStack(spacing: 12) {
