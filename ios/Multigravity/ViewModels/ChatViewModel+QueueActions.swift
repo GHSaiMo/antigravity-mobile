@@ -254,17 +254,32 @@ extension ChatViewModel {
             combinedImages.append(contentsOf: itemImgs)
             combinedImageUrls.append(contentsOf: itemUrls)
 
+            let lang = AppUILanguage.current
+            let tagLabels: (img: String, vid: String, aud: String, doc: String, joiner: String, spaceBeforeNum: Bool) = {
+                switch lang {
+                case .zhHans: return ("图片", "视频", "音频", "文档", "、", false)
+                case .zhHant: return ("圖片", "影片", "音訊", "文件", "、", false)
+                case .ja: return ("画像", "動画", "音声", "ドキュメント", "、", false)
+                case .vi: return ("Ảnh", "Video", "Âm thanh", "Tài liệu", ", ", true)
+                case .ko: return ("이미지", "동영상", "오디오", "문서", ", ", false)
+                case .ptBR: return ("Imagem", "Vídeo", "Áudio", "Documento", ", ", true)
+                case .tr: return ("Görsel", "Video", "Ses", "Belge", ", ", true)
+                case .en: return ("Image", "Video", "Audio", "Document", ", ", true)
+                }
+            }()
+            let sp = tagLabels.spaceBeforeNum ? " " : ""
+
             var badgeParts: [String] = []
             if imgCount > 0 {
                 let s = nextImgIndex
                 let e = nextImgIndex + imgCount - 1
                 nextImgIndex += imgCount
                 if imgCount == 1 {
-                    badgeParts.append("图片\(s)")
+                    badgeParts.append("\(tagLabels.img)\(sp)\(s)")
                 } else if imgCount == 2 {
-                    badgeParts.append("图片\(s)、图片\(e)")
+                    badgeParts.append("\(tagLabels.img)\(sp)\(s)\(tagLabels.joiner)\(tagLabels.img)\(sp)\(e)")
                 } else {
-                    badgeParts.append("图片\(s)-\(e)")
+                    badgeParts.append("\(tagLabels.img)\(sp)\(s)-\(e)")
                 }
             }
 
@@ -275,18 +290,18 @@ extension ChatViewModel {
                 }
                 let ext = (f.name as NSString).pathExtension.lowercased()
                 if AttachmentRules.isVideoName(f.name) {
-                    badgeParts.append("视频\(nextVidIndex): \(f.name)")
+                    badgeParts.append("\(tagLabels.vid)\(sp)\(nextVidIndex): \(f.name)")
                     nextVidIndex += 1
                 } else if ["mp3", "m4a", "wav", "aac", "flac", "ogg", "opus", "caf"].contains(ext) {
-                    badgeParts.append("音频\(nextAudIndex): \(f.name)")
+                    badgeParts.append("\(tagLabels.aud)\(sp)\(nextAudIndex): \(f.name)")
                     nextAudIndex += 1
                 } else {
-                    badgeParts.append("文档\(nextDocIndex): \(f.name)")
+                    badgeParts.append("\(tagLabels.doc)\(sp)\(nextDocIndex): \(f.name)")
                     nextDocIndex += 1
                 }
             }
 
-            let assetTag = badgeParts.isEmpty ? "" : "(\(badgeParts.joined(separator: "、")))"
+            let assetTag = badgeParts.isEmpty ? "" : "(\(badgeParts.joined(separator: tagLabels.joiner)))"
             let line: String
             if !assetTag.isEmpty && !cleanBody.isEmpty {
                 line = "[\(idx + 1)] \(assetTag) \(cleanBody)"

@@ -236,13 +236,15 @@ public struct AccountQuotaSheet: View {
                         } else {
                             if let current = currentAccount {
                                 VStack(alignment: .leading, spacing: 10) {
-                                    HStack {
+                                    HStack(spacing: 6) {
                                         Text("当前使用账号")
                                             .font(.system(size: 13, weight: .semibold))
                                             .foregroundColor(.secondary)
                                             .textCase(.uppercase)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.8)
                                         
-                                        Spacer()
+                                        Spacer(minLength: 4)
 
                                         let isAutoTightest = AppSettings.shared.selectedQuotaBucket == .auto
                                         Button(action: {
@@ -256,6 +258,8 @@ public struct AccountQuotaSheet: View {
                                                     .font(.system(size: 9.5, weight: .semibold))
                                                 Text(isAutoTightest ? String(localized: "顶栏：自动最紧") : String(localized: "顶栏：手动固定"))
                                                     .font(.system(size: 10.5, weight: .semibold))
+                                                    .lineLimit(1)
+                                                    .fixedSize(horizontal: true, vertical: false)
                                             }
                                             .foregroundColor(isAutoTightest ? .blue : .secondary)
                                             .padding(.horizontal, 7)
@@ -272,6 +276,8 @@ public struct AccountQuotaSheet: View {
                                             Text("使用中")
                                                 .font(.system(size: 11, weight: .semibold))
                                                 .foregroundColor(.blue)
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
                                         }
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 3)
@@ -994,7 +1000,7 @@ public struct AccountQuotaSheet: View {
         
         let displayTitle = Self.localizedMetricTitle(title)
         VStack(alignment: .leading, spacing: isSpecial ? 5 : 4) {
-            HStack(spacing: 5) {
+            HStack(spacing: 3) {
                 if isCarbon {
                     Text(displayTitle)
                         .font(.system(size: 11.5, weight: .semibold))
@@ -1006,17 +1012,23 @@ public struct AccountQuotaSheet: View {
                             )
                         )
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .allowsTightening(true)
                 } else {
                     Text(displayTitle)
                         .font(.system(size: isSpecial ? 11.5 : 11, weight: isSpecial ? .semibold : .medium))
                         .foregroundColor(isArgon ? argonAccent : .secondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .allowsTightening(true)
                 }
                 
-                Spacer()
+                Spacer(minLength: 2)
                 Text(AppUILanguage.formatPercent(percent, decimals: 1))
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .foregroundColor(color)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             
             // Mini progress bar with weekly pace cursor

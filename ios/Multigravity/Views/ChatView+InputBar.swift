@@ -2166,7 +2166,7 @@ private struct ChatExpandedComposerOverlay: View {
     private static func localizedVariantShortLabel(_ variant: ModelVariant) -> String {
         let lang = AppUILanguage.current
         if let rank = variant.effortRank {
-            if lang == .en {
+            if !lang.usesIdeographicComma {
                 return rank.shortLabel
             }
             switch rank {
@@ -2178,10 +2178,26 @@ private struct ChatExpandedComposerOverlay: View {
         }
         let raw = variant.label.trimmingCharacters(in: .whitespacesAndNewlines)
         if raw.isEmpty || raw.lowercased() == "default" {
-            return lang == .en ? "Select" : (lang == .ja ? "選択" : "选择")
+            switch lang {
+            case .zhHans: return "选择"
+            case .zhHant: return "選擇"
+            case .ja: return "選択"
+            case .vi: return "Chọn"
+            case .ko: return "선택"
+            case .ptBR: return "Escolher"
+            case .tr: return "Seç"
+            case .en: return "Select"
+            }
         }
         if raw.lowercased() == "thinking" || raw.lowercased() == "think" {
-            return lang == .en ? "Think" : "思考"
+            switch lang {
+            case .zhHans, .zhHant, .ja: return "思考"
+            case .vi: return "Suy luận"
+            case .ko: return "추론"
+            case .ptBR: return "Raciocínio"
+            case .tr: return "Düşün"
+            case .en: return "Think"
+            }
         }
         return raw
     }

@@ -454,6 +454,7 @@ public struct PermissionChipButton: View {
                 .font(.system(size: 13, weight: isOverridden ? .semibold : .medium))
                 .foregroundStyle(effectiveMode == "turbo" ? Color.orange : Color.primary)
                 .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
 
             if isOverridden {
                 Circle()
@@ -461,7 +462,7 @@ public struct PermissionChipButton: View {
                     .frame(width: 5, height: 5)
             }
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 9.5)
         .frame(height: 32)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)

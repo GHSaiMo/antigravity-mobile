@@ -91,10 +91,14 @@ public struct WorkflowStageCardView: View {
                                 Text(statusText)
                                     .font(.system(size: 11))
                                     .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.82)
                                 if let dur = workflow.duration, !dur.isEmpty {
                                     Text("• \(dur)")
                                         .font(.system(size: 11))
                                         .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
                                 }
                             }
                         }

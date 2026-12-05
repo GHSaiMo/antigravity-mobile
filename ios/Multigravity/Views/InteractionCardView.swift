@@ -370,7 +370,14 @@ public struct InteractionCardView: View {
         if isNumeric {
             return "\(index + 1)"
         }
-        return option.id
+        let trimmed = option.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty && trimmed.count <= 2 {
+            return trimmed
+        }
+        if index >= 0 && index < 26, let scalar = UnicodeScalar(65 + index) {
+            return String(scalar)
+        }
+        return "\(index + 1)"
     }
 
     private var isDenySelected: Bool {
@@ -511,6 +518,8 @@ public struct InteractionCardView: View {
                     .font(.system(size: 14.5, weight: .semibold))
                     .foregroundColor(.primary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .allowsTightening(true)
             } else if isLongSingleQuestion {
                 HStack(spacing: 6) {
                     Text(compactCategoryTitle)

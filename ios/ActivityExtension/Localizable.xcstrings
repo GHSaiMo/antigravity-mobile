@@ -814,7 +814,56 @@
       }
     },
     "Demo": {
-      "shouldTranslate": false
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デモ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "演示"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展示"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "데모"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo"
+          }
+        }
+      }
     },
     "Expected Step Index": {
       "shouldTranslate": false
@@ -2092,7 +2141,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tarefa em segundo plano"
+            "value": "Tarefa em 2º plano"
           }
         }
       }
@@ -3172,7 +3221,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mở ứng dụng để đồng bộ"
+            "value": "Mở app để đồng bộ"
           }
         },
         "ko": {
@@ -3184,7 +3233,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abra o app para sincronizar"
+            "value": "Abrir app p/ sincronizar"
           }
         }
       }
@@ -3536,7 +3585,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Không có tác vụ đang chạy"
+            "value": "Chưa có tác vụ"
           }
         },
         "ko": {
@@ -3900,7 +3949,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trò chuyện hoạt động"
+            "value": "Chat hoạt động"
           }
         },
         "ko": {
@@ -4484,7 +4533,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aguardando sincronização"
+            "value": "Aguardando sync"
           }
         }
       }
@@ -5564,7 +5613,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude · Hàng tuần"
+            "value": "Claude · Tuần"
           }
         },
         "ko": {
@@ -5668,7 +5717,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gemini · Hàng tuần"
+            "value": "Gemini · Tuần"
           }
         },
         "ko": {

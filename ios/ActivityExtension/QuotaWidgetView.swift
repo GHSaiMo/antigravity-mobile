@@ -1593,7 +1593,7 @@ func quotaTintColor(percent: Double) -> Color {
     }
 }
 
-/// Formats compact remaining duration (`6d 15h 23m`, `2h 49m`, `34m`, `<1m`; Turkish: `6g 15sa 23dk`, Korean: `6일 15시간 23분`, Vietnamese: `6 ngày 15g 23p`) matching `AccountQuotaSheet`.
+/// Formats compact remaining duration (`6d 15h 23m`, `2h 49m`, `34m`, `<1m`; Turkish: `6g 15sa 23dk`, Korean: `6일 15시간 23분`, Vietnamese: `6ng 15g 23p`) matching `AccountQuotaSheet`.
 func panelShortCountdownText(for bucket: QuotaWidgetBucketSnapshot?, now: Date = Date()) -> String {
     if let resetAt = bucket?.resetAt {
         let diff = resetAt.timeIntervalSince(now)
@@ -1613,7 +1613,7 @@ func panelShortCountdownText(for bucket: QuotaWidgetBucketSnapshot?, now: Date =
             if minutes > 0 { parts.append("\(minutes)dk") }
             return parts.isEmpty ? "<1dk" : parts.joined(separator: " ")
         case .vi:
-            if days > 0 { parts.append("\(days) ngày") }
+            if days > 0 { parts.append("\(days)ng") }
             if hours > 0 { parts.append("\(hours)g") }
             if minutes > 0 { parts.append("\(minutes)p") }
             return parts.isEmpty ? "<1p" : parts.joined(separator: " ")

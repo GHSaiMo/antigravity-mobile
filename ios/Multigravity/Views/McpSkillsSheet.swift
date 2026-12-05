@@ -1640,20 +1640,20 @@ public struct McpSkillsSheet: View {
                     }
 
                     if sidecar.nextRunAt?.isEmpty == false || sidecar.lastRunAt?.isEmpty == false {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 6) {
                             if sidecar.isRunning, let next = sidecar.nextRunAt, !next.isEmpty {
                                 Text("下次: \(AutomationCronHelper.formatTimestamp(next))")
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundColor(.secondary)
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
+                                    .minimumScaleFactor(0.75)
                             }
                             if let last = sidecar.lastRunAt, !last.isEmpty {
                                 Text("上次: \(AutomationCronHelper.formatTimestamp(last))")
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundColor(.secondary.opacity(0.8))
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
+                                    .minimumScaleFactor(0.75)
                             }
                         }
                     }

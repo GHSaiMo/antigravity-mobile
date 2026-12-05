@@ -1787,8 +1787,23 @@ enum AutomationCronHelper {
                     } else if dow == "1-5" {
                         base = String(localized: "工作日 \(hm)")
                     } else if let d = Int(dow), (0...7).contains(d) {
-                        let name = shortWeekdayName(d == 7 ? 0 : d)
-                        base = String(localized: "每\(name) \(hm)")
+                        let weekday = d == 7 ? 0 : d
+                        if AppUILanguage.current == .ptBR {
+                            let ptWeekday: String
+                            switch weekday {
+                            case 1: ptWeekday = "Toda segunda-feira"
+                            case 2: ptWeekday = "Toda terça-feira"
+                            case 3: ptWeekday = "Toda quarta-feira"
+                            case 4: ptWeekday = "Toda quinta-feira"
+                            case 5: ptWeekday = "Toda sexta-feira"
+                            case 6: ptWeekday = "Todo sábado"
+                            default: ptWeekday = "Todo domingo"
+                            }
+                            base = "\(ptWeekday) às \(hm)"
+                        } else {
+                            let name = shortWeekdayName(weekday)
+                            base = String(localized: "每\(name) \(hm)")
+                        }
                     } else if dow.contains(",") {
                         let days = dow.split(separator: ",").compactMap { Int($0) }.filter { (0...7).contains($0) }.map { shortWeekdayName($0 == 7 ? 0 : $0) }
                         if !days.isEmpty {

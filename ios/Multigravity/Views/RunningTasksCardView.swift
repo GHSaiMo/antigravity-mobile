@@ -822,7 +822,7 @@ public struct ChatActivityFloatingHubView: View {
             if taskCount > 0 {
                 return "Tác vụ \(taskCount)"
             }
-            return "Agent con \(activeSubCount)"
+            return "Subagent \(activeSubCount)"
         case .ko:
             if taskCount > 0 && activeSubCount > 0 {
                 return "작업 \(taskCount) · 에이전트 \(activeSubCount)"

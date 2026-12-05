@@ -625,7 +625,28 @@ public enum ErrorDiagnostics {
             lower.contains("超過中繼 64 mb") ||
             lower.contains("64mb relay") ||
             lower.contains("64 mb relay") ||
-            lower.contains("当前通过中继连接，单文件上限 64mb")
+            lower.contains("当前通过中继连接，单文件上限 64mb") ||
+            lower.contains("vượt giới hạn 64mb") ||
+            lower.contains("vượt quá giới hạn 64mb") ||
+            lower.contains("giới hạn relay 64mb") ||
+            lower.contains("giới hạn 64mb") ||
+            lower.contains("릴레이 64mb") ||
+            lower.contains("릴레이 64 mb") ||
+            lower.contains("64mb 제한") ||
+            lower.contains("64 mb 제한") ||
+            lower.contains("limite de 64mb") ||
+            lower.contains("limite de 64 mb") ||
+            lower.contains("64mb do relay") ||
+            lower.contains("64 mb do relay") ||
+            lower.contains("excede 64mb") ||
+            lower.contains("excede 64 mb") ||
+            lower.contains("リレー 64mb") ||
+            lower.contains("リレー64mb") ||
+            lower.contains("64mb 制限") ||
+            lower.contains("64mb上限") ||
+            lower.contains("64mb sınırı") ||
+            lower.contains("64 mb sınırı") ||
+            lower.contains("relay 64mb")
         if isRelay64Limit {
             return FriendlyErrorGuide(
                 category: .payloadTooLarge,

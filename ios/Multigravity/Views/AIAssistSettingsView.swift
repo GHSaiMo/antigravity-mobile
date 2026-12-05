@@ -40,7 +40,7 @@ struct AIAssistSettingsView: View {
         case .turkish:
             return "Sohbet Başlığı Çevirisi"
         case .vietnamese:
-            return "Dịch tiêu đề hội thoại"
+            return "Dịch tiêu đề trò chuyện"
         case .korean:
             return "대화 제목 번역"
         case .brazilianPortuguese:
@@ -61,9 +61,9 @@ struct AIAssistSettingsView: View {
         case .turkish:
             return "Yeni sohbetlerin İngilizce başlıklarını otomatik olarak Türkçeye çevirip günceller"
         case .vietnamese:
-            return "Tự động dịch tiêu đề tiếng Anh của hội thoại mới sang tiếng Việt và cập nhật"
+            return "Tự động dịch tiêu đề tiếng Anh của trò chuyện mới sang tiếng Việt và cập nhật"
         case .korean:
-            return "새 대화의 영어 제목을 한국어로 자동 번역하여 덮어씁니다"
+            return "새 대화의 영어 제목을 한국어로 자동 번역해 덮어써요"
         case .brazilianPortuguese:
             return "Traduz automaticamente títulos em inglês de novas conversas para português do Brasil"
         default:
@@ -103,9 +103,9 @@ struct AIAssistSettingsView: View {
         case .turkish:
             return "Sohbet anahattı açıldığında İngilizce bölüm başlıklarını Türkçeye çevirir"
         case .vietnamese:
-            return "Dịch tiêu đề chương tiếng Anh sang tiếng Việt khi mở mục lục hội thoại"
+            return "Dịch tiêu đề chương tiếng Anh sang tiếng Việt khi mở mục lục trò chuyện"
         case .korean:
-            return "대화 목차를 열 때 영어 섹션 제목을 한국어로 번역합니다"
+            return "대화 목차를 열 때 영어 섹션 제목을 한국어로 번역해요"
         case .brazilianPortuguese:
             return "Traduz os títulos dos capítulos em inglês para português ao abrir o sumário"
         default:
@@ -147,7 +147,7 @@ struct AIAssistSettingsView: View {
         case .vietnamese:
             return "Dịch tóm tắt trạng thái và danh sách bước đang chạy sang tiếng Việt (gồm Dynamic Island)"
         case .korean:
-            return "실행 중인 상태 요약과 단계 목록을 한국어로 번역합니다 (Dynamic Island 포함)"
+            return "실행 중인 상태 요약과 단계 목록을 한국어로 번역해요 (Dynamic Island 포함)"
         case .brazilianPortuguese:
             return "Traduz o status ao vivo e a lista de etapas para português (incl. Dynamic Island)"
         default:
@@ -189,7 +189,7 @@ struct AIAssistSettingsView: View {
         case .vietnamese:
             return "Dịch chi tiết tiếng Anh sang tiếng Việt khi mở rộng các bước và quá trình suy luận"
         case .korean:
-            return "실행 단계와 사고 과정을 펼칠 때 영어 세부 내용을 한국어로 번역합니다"
+            return "실행 단계와 사고 과정을 펼칠 때 영어 세부 내용을 한국어로 번역해요"
         case .brazilianPortuguese:
             return "Traduz os detalhes em inglês para português ao expandir etapas e pensamentos"
         default:
@@ -231,7 +231,7 @@ struct AIAssistSettingsView: View {
         case .vietnamese:
             return "Dịch tiêu đề, mục tiêu, luồng công việc, trạng thái và tin nhắn bảng Swarm sang tiếng Việt"
         case .korean:
-            return "Swarm 보드의 영어 제목, 목표, 스레드, 상태 및 보드 메시지를 한국어로 번역합니다"
+            return "Swarm 보드의 영어 제목, 목표, 스레드, 상태 및 보드 메시지를 한국어로 번역해요"
         case .brazilianPortuguese:
             return "Traduz títulos, metas, fluxos, status e mensagens do painel Swarm para português"
         default:
@@ -250,9 +250,9 @@ struct AIAssistSettingsView: View {
         case .turkish:
             return "Başlık çevirisi yalnızca açıldıktan sonraki yeni sohbetleri günceller, mevcut sohbetlere dokunmaz. Diğer çeviriler yalnızca bu cihazda ve Dynamic Island'da gösterilir, masaüstü kayıtlarını değiştirmez."
         case .vietnamese:
-            return "Dịch tiêu đề chỉ cập nhật các hội thoại mới sau khi bật và không sửa hội thoại cũ. Các bản dịch khác chỉ hiển thị trên thiết bị này và Dynamic Island, không thay đổi dữ liệu gốc trên máy tính."
+            return "Dịch tiêu đề chỉ cập nhật các cuộc trò chuyện mới sau khi bật và không sửa cuộc trò chuyện cũ. Các bản dịch khác chỉ hiển thị trên thiết bị này và Dynamic Island, không thay đổi dữ liệu gốc trên máy tính."
         case .korean:
-            return "제목 번역은 활성화 이후 새로 생성되는 대화에만 적용되며 기존 대화는 변경하지 않습니다. 나머지 번역은 이 기기와 Dynamic Island 표시용이며 데스크톱 원본 기록을 수정하지 않습니다."
+            return "제목 번역은 활성화 이후 새로 생성되는 대화에만 적용되며 기존 대화는 변경하지 않아요. 나머지 번역은 이 기기와 Dynamic Island 표시용이며 데스크톱 원본 기록을 수정하지 않아요."
         case .brazilianPortuguese:
             return "A tradução de títulos atualiza apenas novas conversas sem alterar as existentes. As demais traduções são apenas para exibição neste dispositivo e na Dynamic Island, preservando os registros do desktop."
         default:

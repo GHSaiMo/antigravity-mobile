@@ -30,17 +30,19 @@ public struct MermaidDiagramView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Header Bar
-            HStack(spacing: 8) {
-                HStack(spacing: 5) {
+            HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(.secondary)
                     Text("MERMAID")
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                         .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
                 
-                Spacer()
+                Spacer(minLength: 4)
                 
                 // Mode Switcher (Diagram / Code)
                 HStack(spacing: 2) {
@@ -53,7 +55,9 @@ public struct MermaidDiagramView: View {
                         }) {
                             Text(mode.localizedTitle)
                                 .font(.system(size: 11, weight: viewMode == mode ? .semibold : .regular))
-                                .padding(.horizontal, 7)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 6.5)
                                 .padding(.vertical, 3)
                                 .background(viewMode == mode ? Color(uiColor: .systemBackground) : Color.clear)
                                 .foregroundColor(viewMode == mode ? .primary : .secondary)
@@ -66,6 +70,8 @@ public struct MermaidDiagramView: View {
                 .padding(2)
                 .background(Color(uiColor: .quaternarySystemFill))
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
                 
                 // Fullscreen button (only in diagram mode)
                 if viewMode == .diagram && renderError == nil {
@@ -98,6 +104,8 @@ public struct MermaidDiagramView: View {
                         Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
                             .font(.system(size: 10))
                         Text(isCopied ? String(localized: "已复制") : String(localized: "复制"))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .font(.system(size: 11))
                     }
                     .foregroundColor(isCopied ? .green : .secondary)

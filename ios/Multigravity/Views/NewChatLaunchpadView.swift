@@ -276,7 +276,7 @@ enum LaunchpadCatalog {
             titleZh: "/teamwork 团队协作", titleZhHant: "/teamwork 團隊協作", titleEn: "/teamwork Team", titleJa: "/teamwork 連携", titleTr: "/teamwork Ekip",
             titleVi: "/teamwork Phối hợp", titleKo: "/teamwork 팀 협업", titlePtBR: "/teamwork Equipe",
             subZh: "多角色子 Agent 分工推进大任务", subZhHant: "多角色子 Agent 分工推進大任務", subEn: "Coordinate specialist subagents", subJa: "複数エージェントで分担推進", subTr: "Uzman Subagent'ları koordine et",
-            subVi: "Phối hợp nhiều Agent con chuyên trách", subKo: "전문화된 서브에이전트로 분업 추진", subPtBR: "Coordene subagentes especialistas",
+            subVi: "Phối hợp nhiều Subagent chuyên trách", subKo: "전문화된 서브에이전트로 분업 추진", subPtBR: "Coordene subagentes especialistas",
             fallbackIcon: "graph_2"
         ),
         CoreSlashSpec(
@@ -290,7 +290,7 @@ enum LaunchpadCatalog {
         CoreSlashSpec(
             name: "workflow", svgKey: "slash_workflow", tintName: "teal", tint: tintTeal,
             titleZh: "/workflow 编排流程", titleZhHant: "/workflow 編排流程", titleEn: "/workflow Flow", titleJa: "/workflow 編成", titleTr: "/workflow Akış",
-            titleVi: "/workflow Quy trình", titleKo: "/workflow 워크플로우", titlePtBR: "/workflow Fluxo",
+            titleVi: "/workflow Quy trình", titleKo: "/workflow 워크플로", titlePtBR: "/workflow Fluxo",
             subZh: "并行或流水线批量执行多阶段任务", subZhHant: "並行或管線批次執行多階段任務", subEn: "Orchestrate staged agent pipelines", subJa: "多段階ワークフローを一括編成", subTr: "Aşamalı Agent akışlarını orkestre et",
             subVi: "Điều phối luồng nhiều giai đoạn song song", subKo: "다단계 에이전트 파이프라인 일괄 조율", subPtBR: "Orquestre pipelines de agentes em etapas",
             fallbackIcon: "graph_2"

@@ -1249,7 +1249,7 @@ extension DemoGateway {
                             Self.t("Phase 1 完成（2/2 子代理通过），正在推进 Phase 2...", "Phase 1 完成（2/2 子代理通過），正在推進 Phase 2...", "Phase 1 completed (2/2 passed); running Phase 2...", "Phase 1 完了（2/2 サブエージェント通過）、Phase 2 を進行中...", "Aşama 1 tamamlandı (2/2 geçti); Aşama 2 çalışıyor...")
                         ],
                         "status": "running",
-                        "duration": Self.t("进行中 · 25秒", "進行中 · 25秒", "Running · 25s", "実行中 · 25秒", "Çalışıyor · 25 sn")
+                        "duration": Self.t("进行中 · 25秒", "進行中 · 25秒", "Running · 25s", "実行中 · 25秒", "Çalışıyor · 25 sn", vi: "25 giây", ko: "25초", ptBR: "25s")
                     ]
                 ),
                 Self.subagentMsg(

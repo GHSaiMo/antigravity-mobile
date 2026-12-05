@@ -38,7 +38,7 @@ public struct AgentActivityWidget: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 // Expanded UI
-                DynamicIslandExpandedRegion(.leading) {
+                DynamicIslandExpandedRegion(.leading, priority: 1) {
                     AgentExpandedLeadingView(context: context)
                 }
                 
@@ -121,6 +121,8 @@ public struct AgentActivityWidget: Widget {
         if context.state.hasPendingAction {
             Text("待审批")
                 .font(.system(size: 11.5, weight: .bold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundColor(.orange)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
@@ -129,6 +131,8 @@ public struct AgentActivityWidget: Widget {
         } else if context.state.runningTaskCount > 0 {
             Text("\(context.state.runningTaskCount) 任务运行中")
                 .font(.system(size: 11, weight: .bold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundColor(.cyan)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
@@ -138,6 +142,8 @@ public struct AgentActivityWidget: Widget {
             let isRunning = context.state.status == "RUNNING"
             Text(isRunning ? String(localized: "Agent 执行中") : String(localized: "已就绪"))
                 .font(.system(size: 11.5, weight: .bold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundColor(isRunning ? Color(red: 0.6, green: 0.72, blue: 1.0) : .green)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
@@ -182,6 +188,8 @@ private struct AgentExpandedLeadingView: View {
                 .font(.system(size: 15, weight: .bold))
                 .foregroundColor(.white)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .allowsTightening(true)
         }
         .padding(.leading, 4)
     }

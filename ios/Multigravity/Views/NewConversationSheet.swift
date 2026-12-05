@@ -204,6 +204,7 @@ public struct NewConversationSheet: View {
                             .font(.system(size: 15.5, weight: .semibold))
                             .foregroundColor(.primary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                         
                         if pureChatSessionCount > 0 {
                             Text("\(pureChatSessionCount) 会话")
@@ -271,6 +272,7 @@ public struct NewConversationSheet: View {
                             .font(.system(size: 15.5, weight: .semibold))
                             .foregroundColor(.primary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                             .truncationMode(.tail)
                         
                         if project.sessionCount > 0 {

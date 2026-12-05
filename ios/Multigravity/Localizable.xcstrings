@@ -1614,13 +1614,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld postagem"
+                  "value": "%lld post"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld postagens"
+                  "value": "%lld posts"
                 }
               }
             }
@@ -2855,7 +2855,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld cuộc trò chuyện"
+            "value": "%lld phiên"
           }
         },
         "ko": {
@@ -4494,7 +4494,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld em execução · %lld concluídas"
+            "value": "%lld em execução · %lld concluídos"
           }
         }
       }
@@ -6536,13 +6536,13 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 bee"
+            "value": "1 ong thợ"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "워커 1개"
+            "value": "꿀벌 1마리"
           }
         },
         "pt-BR": {
@@ -9100,7 +9100,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chế độ quyền của Agent"
+            "value": "Quyền của Agent"
           }
         },
         "ko": {
@@ -9112,7 +9112,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modo de permissão do agente"
+            "value": "Permissões do agente"
           }
         }
       }
@@ -9268,7 +9268,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O agente solicita aprovação para executar um script Python de fluxo multiagente"
+            "value": "O agente pede permissão para executar um script Python multiagente"
           }
         }
       }
@@ -9883,7 +9883,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cache Hit"
+            "value": "Trúng cache"
           }
         },
         "ko": {
@@ -10198,7 +10198,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude · Hàng tuần"
+            "value": "Claude · Tuần"
           }
         },
         "ko": {
@@ -11349,7 +11349,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gemini · Hàng tuần"
+            "value": "Gemini · Tuần"
           }
         },
         "ko": {
@@ -11773,7 +11773,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hive"
+            "value": "Tổ ong"
           }
         },
         "ko": {
@@ -12244,7 +12244,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live"
+            "value": "Trực tiếp"
           }
         },
         "ko": {
@@ -12308,13 +12308,13 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live · %lld tin nhắn"
+            "value": "Trực tiếp · %lld tin nhắn"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live · 메시지 %lld개"
+            "value": "실시간 · 메시지 %lld개"
           }
         },
         "pt-BR": {
@@ -13060,7 +13060,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mensagem recém-enviada"
+            "value": "Nova mensagem"
           }
         }
       }
@@ -13343,7 +13343,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Multigravity의 무료 릴레이 노드는 모든 사용자가 한정된 대역폭을 함께 사용합니다. 대용량 동영상이나 압축 파일이 릴레이 대역폭을 점유해 다른 사용자의 메시지 응답이 느려지는 것을 방지하기 위해 단일 파일 한도를 64 MB로 제한하고 있습니다. 양해 부탁드립니다."
+            "value": "Multigravity의 무료 릴레이 노드는 모든 사용자가 한정된 대역폭을 함께 사용해요. 대용량 동영상이나 압축 파일이 릴레이 대역폭을 점유해 다른 사용자의 메시지 응답이 느려지는 것을 방지하기 위해 단일 파일 한도를 64 MB로 제한하고 있어요. 양해 부탁드려요."
           }
         },
         "pt-BR": {
@@ -14246,19 +14246,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proceed"
+            "value": "Thực thi"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proceed"
+            "value": "진행"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proceed"
+            "value": "Prosseguir"
           }
         }
       }
@@ -15548,13 +15548,13 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đang suy nghĩ"
+            "value": "Suy luận"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "생각 중"
+            "value": "추론"
           }
         },
         "pt-BR": {
@@ -16277,7 +16277,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wi-Fi (Công cộng trực tiếp)"
+            "value": "Wi-Fi (IP công khai)"
           }
         },
         "ko": {
@@ -18242,7 +18242,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "hơn %@"
+            "value": "trong %@"
           }
         },
         "ko": {
@@ -18254,7 +18254,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "mais de %@"
+            "value": "em %@"
           }
         }
       }
@@ -19417,7 +19417,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "\"%1$@\"에 %2$@ 대화가 없습니다"
+            "value": "\"%1$@\"에 %2$@ 대화가 없어요"
           }
         },
         "pt-BR": {
@@ -20043,7 +20043,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compactar contexto (/compact)"
+            "value": "Compactar (/compact)"
           }
         }
       }
@@ -20304,7 +20304,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Executar diagnóstico de conexão"
+            "value": "Diagnosticar conexão"
           }
         }
       }
@@ -20930,7 +20930,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Última: %@"
+            "value": "Últ.: %@"
           }
         }
       }
@@ -21610,7 +21610,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Próxima: %@"
+            "value": "Próx.: %@"
           }
         }
       }
@@ -22118,7 +22118,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chưa gắn không gian làm việc"
+            "value": "Chưa gắn Workspace"
           }
         },
         "ko": {
@@ -22386,7 +22386,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "제한 없음 (LAN 전용)"
+            "value": "제한 없음 (LAN)"
           }
         },
         "pt-BR": {
@@ -22491,7 +22491,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "데스크톱 및 웹과 동일한 한도를 공유합니다. 미리보기 한도를 초과하는 파일은 직접 다운로드를 안내하며, E2EE 릴레이는 파일당 최대 64 MB로 제한되지만 LAN 직결에서는 완화할 수 있습니다."
+            "value": "데스크톱 및 웹과 동일한 한도를 공유해요. 미리보기 한도를 초과하는 파일은 직접 다운로드를 안내하며, E2EE 릴레이는 파일당 최대 64 MB로 제한되지만 LAN 직결에서는 완화할 수 있어요."
           }
         },
         "pt-BR": {
@@ -22653,7 +22653,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ambos os favoritos podem ser escolhidos entre todos os modelos e níveis de raciocínio disponíveis. O Favorito 1 é usado em novas conversas; toque na pílula do modelo para alternar entre os dois ou segure para escolher qualquer modelo."
+            "value": "Ambos os favoritos podem ser escolhidos entre todos os modelos e níveis de raciocínio disponíveis. O Favorito 1 é usado em novas conversas; toque no chip do modelo para alternar entre os dois ou segure para escolher qualquer modelo."
           }
         }
       }
@@ -22747,7 +22747,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Phê duyệt nghiêm ngặt"
+            "value": "Duyệt nghiêm ngặt"
           }
         },
         "ko": {
@@ -23324,7 +23324,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cloud Relay"
+            "value": "Chuyển tiếp đám mây"
           }
         },
         "ko": {
@@ -23430,7 +23430,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cloud Relay"
+            "value": "Chuyển tiếp đám mây"
           }
         },
         "ko": {
@@ -24004,7 +24004,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sản phẩm"
+            "value": "Artifact"
           }
         },
         "zh-Hans": {
@@ -24167,7 +24167,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 기기에만 적용되며 기본적으로 꺼져 있습니다. 켜면 기본 워크벤치 모듈이 활성화되며 하단 플로팅 입력창은 아래에서 별도로 켤 수 있습니다."
+            "value": "이 기기에만 적용되며 기본적으로 꺼져 있어요. 켜면 기본 워크벤치 모듈이 활성화되며 하단 플로팅 입력창은 아래에서 별도로 켤 수 있어요."
           }
         },
         "pt-BR": {
@@ -25204,7 +25204,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Repo: %@"
+            "value": "Kho: %@"
           }
         },
         "ko": {
@@ -29400,7 +29400,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chỉnh sửa"
+            "value": "Đã sửa"
           }
         },
         "ko": {
@@ -29412,7 +29412,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modificar"
+            "value": "Modificado"
           }
         }
       }
@@ -30183,7 +30183,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dừng đọc chính tả"
+            "value": "Dừng nhập giọng nói"
           }
         },
         "ko": {
@@ -32945,7 +32945,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hiển thị tất cả"
+            "value": "Hiện tất cả"
           }
         },
         "ko": {
@@ -33311,7 +33311,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trực tiếp công khai"
+            "value": "Trực tiếp qua Internet"
           }
         },
         "ko": {
@@ -34527,7 +34527,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld mục chờ phê duyệt ở không gian làm việc khác"
+            "value": "%lld mục chờ phê duyệt ở Workspace khác"
           }
         },
         "ko": {
@@ -40382,7 +40382,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "단일 파일 다운로드 제한"
+            "value": "파일 다운로드 제한"
           }
         },
         "pt-BR": {
@@ -40723,7 +40723,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "캐시된 대화 기록과 전송/조회한 이미지·동영상은 설정된 보관 기간과 용량 한도에 따라 게이트웨이 재요청 없이 자동으로 정리됩니다."
+            "value": "캐시된 대화 기록과 전송/조회한 이미지·동영상은 설정된 보관 기간과 용량 한도에 따라 게이트웨이 재요청 없이 자동으로 정리돼요."
           }
         },
         "pt-BR": {
@@ -41245,7 +41245,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "원본 로컬 파일이 만료되었습니다. 제거 후 다시 선택해 주세요"
+            "value": "원본 로컬 파일이 만료됐어요. 제거 후 다시 선택해 주세요"
           }
         },
         "pt-BR": {
@@ -42213,7 +42213,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enviar mensagem ao Agent..."
+            "value": "Enviar mensagem ao agente..."
           }
         }
       }
@@ -44060,7 +44060,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "병합 전송: 현재 응답이 끝나면 아래 메시지와 첨부 이미지를 번호순으로 묶어 한 번에 전송합니다."
+            "value": "병합 전송: 현재 응답이 끝나면 아래 메시지와 첨부 이미지를 번호순으로 묶어 한 번에 전송해요."
           }
         },
         "pt-BR": {
@@ -45238,7 +45238,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enfileirar um prompt de acompanhamento..."
+            "value": "Enfileirar próxima mensagem..."
           }
         }
       }
@@ -47235,7 +47235,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sau khi bật Trò chuyện thoại trực tiếp trong Cài đặt → Giọng nói, hãy nhấn nút thoại ở góc dưới bên phải khi đang rảnh để gọi thoại song công theo thời gian thực, hoặc nhấn giữ để đọc chính tả chuyển giọng nói thành văn bản (thả ra để dừng)."
+            "value": "Sau khi bật Trò chuyện thoại trực tiếp trong Cài đặt → Giọng nói, hãy nhấn nút thoại ở góc dưới bên phải khi đang rảnh để gọi thoại song công theo thời gian thực, hoặc nhấn giữ để nhập giọng nói chuyển thành văn bản (thả ra để dừng)."
           }
         },
         "ko": {
@@ -47716,7 +47716,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Configure as permissões globais padrão do seu computador e veja ferramentas MCP e skills. Mantenha pressionado o ícone de ferramentas em qualquer conversa para alternar essa predefinição global."
+            "value": "Configure as permissões globais padrão do seu computador e veja ferramentas MCP e skills. Mantenha pressionado o ícone de ferramentas em qualquer conversa para alternar esse padrão global."
           }
         }
       }
@@ -47924,7 +47924,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exibir progresso do agent e tarefas em segundo plano na Dynamic Island e na Tela Bloqueada."
+            "value": "Exibir progresso do agente e tarefas em segundo plano na Dynamic Island e na Tela Bloqueada."
           }
         }
       }
@@ -48449,7 +48449,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limite de pré-visualização online"
+            "value": "Limite de prévia online"
           }
         }
       }
@@ -48910,19 +48910,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hiển thị thanh lọc nhanh Tất cả, Đang chạy, Chờ xử lý, Lỗi và Hoàn tất ở đầu trang chủ"
+            "value": "Hiển thị thanh lọc nhanh Tất cả, Đang chạy, Cần xử lý, Lỗi và Hoàn tất ở đầu trang chủ"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "홈 상단에 전체, 실행 중, 대기 중, 오류, 완료 빠른 필터 알약을 표시합니다"
+            "value": "홈 상단에 전체, 실행 중, 처리 필요, 오류, 완료 빠른 필터 칩을 표시해요"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostra filtros rápidos (Tudo, Em execução, Pendente, Erro, Concluído) no topo da lista inicial"
+            "value": "Mostra filtros rápidos (Todos, Em execução, Atenção, Erro, Concluído) no topo da lista inicial"
           }
         }
       }
@@ -48974,7 +48974,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exibe pílulas de filtro rápido para Todas, Em execução, Atenção e Rascunho no topo da tela inicial"
+            "value": "Exibe chips de filtro rápido para Todos, Em execução, Atenção e Rascunho no topo da tela inicial"
           }
         }
       }
@@ -50892,13 +50892,13 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Thêm"
+            "value": "Nhiều"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "더보기"
+            "value": "많음"
           }
         },
         "pt-BR": {
@@ -51952,7 +51952,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ainda falhando? Deixar um agent diagnosticar automaticamente?"
+            "value": "Ainda falhando? Deixar um agente diagnosticar automaticamente?"
           }
         }
       }
@@ -52722,19 +52722,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tự động ẩn khi có thẻ phê duyệt, nút Proceed/Continue hoặc bản nháp trong ô nhập."
+            "value": "Tự động ẩn khi có thẻ phê duyệt, nút Thực thi/Tiếp tục hoặc bản nháp trong ô nhập."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "승인 요청, Proceed/Continue 버튼 또는 임시 저장 텍스트가 있으면 자동으로 숨겨져요."
+            "value": "승인 카드, 진행/계속 버튼 또는 입력창에 초안이 있으면 자동으로 숨겨져요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ocultado automaticamente quando houver aprovações, botões Proceed/Continue ou texto em rascunho."
+            "value": "Ocultado automaticamente quando houver aprovações, botões Prosseguir/Continuar ou texto em rascunho."
           }
         }
       }
@@ -53921,7 +53921,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chạm để gọi thoại trực tiếp, nhấn giữ để đọc chính tả liên tục"
+            "value": "Chạm để gọi thoại trực tiếp, nhấn giữ để nhập giọng nói liên tục"
           }
         },
         "ko": {
@@ -55383,7 +55383,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Khôi phục các tiêu đề từng được AI Assist dịch về nguyên bản (tiêu đề bạn tự đổi tên vẫn được giữ nguyên)."
+            "value": "Khôi phục các tiêu đề từng được Trợ lý AI dịch về nguyên bản (tiêu đề bạn tự đổi tên vẫn được giữ nguyên)."
           }
         },
         "ko": {
@@ -55739,13 +55739,13 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ít hơn"
+            "value": "Ít"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "적게"
+            "value": "적음"
           }
         },
         "pt-BR": {
@@ -57597,7 +57597,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "워크스페이스 그룹화 및 드로어"
+            "value": "워크스페이스 그룹화 및 서랍"
           }
         },
         "pt-BR": {
@@ -57968,7 +57968,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dias úteis %@"
+            "value": "Dias úteis às %@"
           }
         }
       }
@@ -58437,7 +58437,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deslizar cartão para a esquerda"
+            "value": "Deslize o cartão para a esquerda"
           }
         }
       }
@@ -61299,7 +61299,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "완료됨"
+            "value": "완료"
           }
         },
         "pt-BR": {
@@ -64880,7 +64880,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "로컬 PreInvocation Hook으로 등록되었습니다. 압축 후 사용자 목표, 최근 요약 및 활성 파일을 자격 증명이 마스킹된 상태로 자동 복원합니다."
+            "value": "로컬 PreInvocation Hook으로 등록됐어요. 압축 후 사용자 목표, 최근 요약 및 활성 파일을 자격 증명이 마스킹된 상태로 자동 복원해요."
           }
         },
         "pt-BR": {
@@ -65561,7 +65561,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pílula de Contexto Sempre Visível"
+            "value": "Indicador de Contexto Sempre Visível"
           }
         }
       }
@@ -65810,7 +65810,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agent song song"
+            "value": "Subagent song song"
           }
         },
         "ko": {
@@ -65822,7 +65822,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agents paralelos"
+            "value": "Subagentes paralelos"
           }
         }
       }
@@ -65938,7 +65938,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chạy song song các sub-agent bảo mật, hiệu năng và an toàn kiểu để kiểm tra chuyên sâu"
+            "value": "Chạy song song các Subagent bảo mật, hiệu năng và an toàn kiểu để kiểm tra chuyên sâu"
           }
         },
         "ko": {
@@ -65990,7 +65990,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chạy kiểm thử các module song song, xác định lỗi và tạo bản vá qua sub-agent"
+            "value": "Chạy kiểm thử các module song song, xác định lỗi và tạo bản vá qua Subagent"
           }
         },
         "ko": {
@@ -66830,7 +66830,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Agent sẽ tắt sandbox terminal và tự động chạy lệnh cũng như ghi tệp ngoài không gian làm việc trên mọi phiên máy tính. Khi treo máy, nên dùng \"Tự động thông minh (Sandbox)\"."
+            "value": "Agent sẽ tắt sandbox terminal và tự động chạy lệnh cũng như ghi tệp ngoài Workspace trên mọi phiên máy tính. Khi treo máy, nên dùng \"Tự động thông minh (Sandbox)\"."
           }
         },
         "ko": {
@@ -66842,7 +66842,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Agent desativará o sandbox do terminal e executará comandos e gravações fora do workspace automaticamente em todas as sessões no desktop. Para uso sem supervisão, recomenda-se \"Automático Inteligente (Sandbox)\"."
+            "value": "O agente desativará o sandbox do terminal e executará comandos e gravações fora do workspace automaticamente em todas as sessões no desktop. Para uso sem supervisão, recomenda-se \"Auto inteligente (Sandbox)\"."
           }
         }
       }
@@ -66999,7 +66999,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exibe uma pílula de permissão por conversa ao lado do seletor de modelo na barra de entrada. Toque para alternar entre os 4 modos ou pressione e deslize para cima para escolher diretamente. Mantenha desativado para uma barra mais limpa—você sempre pode pressionar e segurar o botão de ferramentas no canto superior direito."
+            "value": "Exibe uma tag de permissão por conversa ao lado do seletor de modelo na barra de entrada. Toque para alternar entre os 4 modos ou pressione e deslize para cima para escolher diretamente. Mantenha desativado para uma barra mais limpa—você sempre pode pressionar e segurar o botão de ferramentas no canto superior direito."
           }
         }
       }
@@ -67040,7 +67040,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Agent trong cuộc trò chuyện này sẽ tự động chạy lệnh terminal và truy cập tệp ngoài không gian làm việc (chỉ áp dụng cho cuộc trò chuyện này)."
+            "value": "Agent trong cuộc trò chuyện này sẽ tự động chạy lệnh terminal và truy cập tệp ngoài Workspace (chỉ áp dụng cho cuộc trò chuyện này)."
           }
         },
         "ko": {
@@ -67099,7 +67099,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "켜면 여러 대기 메시지를 병합 전송하거나 모드를 전환합니다. 끄면 기본 대기열을 유지합니다"
+            "value": "켜면 여러 대기 메시지를 병합 전송하거나 모드를 전환해요. 끄면 기본 대기열을 유지해요"
           }
         },
         "pt-BR": {
@@ -67353,7 +67353,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Khi bật, chạm nút bên phải khi rảnh để gọi thoại song công trực tiếp, hoặc nhấn giữ để đọc chính tả trực tuyến."
+            "value": "Khi bật, chạm nút bên phải khi rảnh để gọi thoại song công trực tiếp, hoặc nhấn giữ để nhập giọng nói trực tiếp."
           }
         },
         "ko": {
@@ -68430,7 +68430,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "보관된 대화가 여기에 표시되며 언제든 메인 목록으로 복원할 수 있습니다."
+            "value": "보관된 대화가 여기에 표시되며 언제든 메인 목록으로 복원할 수 있어요."
           }
         },
         "pt-BR": {
@@ -68799,7 +68799,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "병합 모드 활성: 현재 작업 완료 후 전송되며, 추가 대기 메시지는 자동으로 1개로 병합됩니다."
+            "value": "병합 모드 활성: 현재 작업 완료 후 전송되며, 추가 대기 메시지는 자동으로 1개로 병합돼요."
           }
         },
         "pt-BR": {
@@ -68851,7 +68851,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "병합 모드 활성: 현재 작업이 끝나면 이 %lld개의 메시지를 1개로 합쳐 전송합니다 (이미지도 항목별 자동 매핑)."
+            "value": "병합 모드 활성: 현재 작업이 끝나면 이 %lld개의 메시지를 1개로 합쳐 전송해요 (이미지도 항목별 자동 매핑)."
           }
         },
         "pt-BR": {
@@ -69495,7 +69495,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backend này chưa bật thoại thời gian thực (VD: chế độ agy CLI). Bạn vẫn có thể nhấn giữ nút micrô để đọc chính tả liên tục."
+            "value": "Backend này chưa bật thoại thời gian thực (VD: chế độ agy CLI). Bạn vẫn có thể nhấn giữ nút micrô để nhập giọng nói liên tục."
           }
         },
         "ko": {
@@ -69529,7 +69529,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "현재 셀룰러 네트워크에 연결되어 있으며 이 QR 코드에는 로컬 LAN 주소(%@)만 포함되어 있어 외부에서 직접 연결할 수 없습니다. 같은 Wi-Fi에 연결하거나 컴퓨터 게이트웨이에서 공용 터널 또는 -ddns를 설정한 뒤 다시 스캔하거나, \"수동 입력\"에서 사용자 지정 도메인을 입력해 주세요."
+            "value": "현재 셀룰러 네트워크에 연결되어 있으며 이 QR 코드에는 로컬 LAN 주소(%@)만 포함되어 있어 외부에서 직접 연결할 수 없어요. 같은 Wi-Fi에 연결하거나 컴퓨터 게이트웨이에서 공용 터널 또는 -ddns를 설정한 뒤 다시 스캔하거나, \"수동 입력\"에서 사용자 지정 도메인을 입력해 주세요."
           }
         },
         "pt-BR": {
@@ -70969,7 +70969,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "현재 데스크톱 게이트웨이 버전에서는 대화별 권한을 아직 지원하지 않습니다. mgy를 업그레이드해 주세요."
+            "value": "현재 데스크톱 게이트웨이 버전에서는 대화별 권한을 아직 지원하지 않아요. mgy를 업그레이드해 주세요."
           }
         },
         "pt-BR": {
@@ -71021,7 +71021,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 폴더에 하위 폴더가 없습니다"
+            "value": "이 폴더에 하위 폴더가 없어요"
           }
         },
         "pt-BR": {
@@ -72586,13 +72586,13 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cần chú ý"
+            "value": "Cần xử lý"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "확인 필요"
+            "value": "처리 필요"
           }
         },
         "pt-BR": {
@@ -73159,7 +73159,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bỏ qua"
+            "value": "Ẩn"
           }
         },
         "zh-Hans": {
@@ -77669,7 +77669,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "거절"
+            "value": "거부"
           }
         },
         "pt-BR": {
@@ -78351,7 +78351,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Segure a pílula do modelo por 0,2s e deslize para cima para abrir o seletor completo de modelos e raciocínio; solte para selecionar."
+            "value": "Segure o chip do modelo por 0,2s e deslize para cima para abrir o seletor completo de modelos e raciocínio; solte para selecionar."
           }
         }
       }
@@ -78495,19 +78495,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gom cuộc trò chuyện vào thư mục không gian làm việc thu gọn được, kèm thanh công cụ phía trên, ngăn kéo không gian làm việc bên trái và nhấn giữ để kéo sắp xếp"
+            "value": "Gom cuộc trò chuyện vào thư mục Workspace thu gọn được, kèm thanh công cụ phía trên, ngăn kéo Workspace bên trái và nhấn giữ để kéo sắp xếp"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "대화를 접을 수 있는 워크스페이스 폴더로 묶고, 상단 툴바 캡슐, 왼쪽 워크스페이스 드로어, 길게 눌러 드래그 정렬을 활성화해요"
+            "value": "대화를 접을 수 있는 워크스페이스 폴더로 묶고, 상단 툴바 칩, 왼쪽 워크스페이스 서랍, 길게 눌러 드래그 정렬을 활성화해요"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Agrupe conversas em pastas recolhíveis de workspace com pílulas na barra superior, gaveta lateral e reordenação ao segurar e arrastar"
+            "value": "Agrupe conversas em pastas recolhíveis de workspace com atalhos na barra superior, gaveta lateral e reordenação ao segurar e arrastar"
           }
         }
       }
@@ -79933,7 +79933,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git push"
+            "value": "Đẩy lên từ xa"
           }
         },
         "ko": {
@@ -80401,7 +80401,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Commit & Push"
+            "value": "Commit và Push"
           }
         },
         "ko": {
@@ -80517,7 +80517,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fazer Commit das Alterações"
+            "value": "Commitar alterações"
           }
         }
       }
@@ -80831,7 +80831,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pílula de sugestão de prompt"
+            "value": "Chip de sugestão de prompt"
           }
         }
       }
@@ -80877,7 +80877,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "다음 프롬프트 제안 엔진"
+            "value": "다음 프롬프트 추천 엔진"
           }
         },
         "pt-BR": {
@@ -81924,7 +81924,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buscar Arquivos"
+            "value": "Buscar arquivos"
           }
         }
       }
@@ -84884,7 +84884,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tệp & Lưu trữ"
+            "value": "Tệp & Bộ nhớ"
           }
         },
         "ko": {
@@ -85984,7 +85984,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "새 대화에 연결된 파일이 아직 없습니다"
+            "value": "새 대화에 연결된 파일이 아직 없어요"
           }
         },
         "pt-BR": {
@@ -87149,19 +87149,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kế hoạch đã sẵn sàng — chạm Proceed để tiếp tục"
+            "value": "Kế hoạch đã sẵn sàng — chạm Thực thi để tiếp tục"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "계획이 준비됐어요 — 계속하려면 Proceed를 탭하세요"
+            "value": "계획이 준비됐어요 — 계속하려면 진행을 탭하세요"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plano pronto — toque em Proceed para continuar"
+            "value": "Plano pronto — toque em Prosseguir para continuar"
           }
         }
       }
@@ -88275,7 +88275,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "동영상 미리보기를 불러올 수 없습니다"
+            "value": "동영상 미리보기를 불러올 수 없어요"
           }
         },
         "pt-BR": {
@@ -89868,7 +89868,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automático Inteligente"
+            "value": "Auto inteligente"
           }
         }
       }
@@ -89921,7 +89921,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automático Inteligente (Sandbox)"
+            "value": "Auto inteligente (Sandbox)"
           }
         }
       }
@@ -90672,7 +90672,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "보관된 대화가 없습니다"
+            "value": "보관된 대화가 없어요"
           }
         },
         "pt-BR": {
@@ -93276,7 +93276,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "일치하는 보관된 대화가 없습니다"
+            "value": "일치하는 보관된 대화가 없어요"
           }
         },
         "pt-BR": {
@@ -94349,7 +94349,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abaixo do Limite"
+            "value": "Abaixo mín."
           }
         }
       }
@@ -94527,7 +94527,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "게이트웨이에 연결되지 않았습니다. 연결을 확인하고 다시 시도하세요"
+            "value": "게이트웨이에 연결되지 않았어요. 연결을 확인하고 다시 시도하세요"
           }
         },
         "pt-BR": {
@@ -95065,7 +95065,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Thay đổi trong phiên"
+            "value": "Thay đổi"
           }
         },
         "ko": {
@@ -95077,7 +95077,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alterações da sessão"
+            "value": "Alterações"
           }
         }
       }
@@ -95409,7 +95409,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "로컬 AI Agent용 모바일 컴패니언\\n언제 어디서나 작업을 모니터링하고 명령을 전송하세요"
+            "value": "로컬 AI Agent용 모바일 컴패니언\n언제 어디서나 작업을 모니터링하고 명령을 전송하세요"
           }
         },
         "pt-BR": {
@@ -95507,19 +95507,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trợ lý di động cho AI Agent cục bộ\\nTheo dõi tác vụ và gửi lệnh mọi lúc mọi nơi"
+            "value": "Trợ lý di động cho AI Agent cục bộ\nTheo dõi tác vụ và gửi lệnh mọi lúc mọi nơi"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "로컬 AI 에이전트를 위한 모바일 컴패니언\\n언제 어디서나 작업 상태를 모니터링하고 명령을 전송하세요"
+            "value": "로컬 AI 에이전트를 위한 모바일 컴패니언\n언제 어디서나 작업 상태를 모니터링하고 명령을 전송하세요"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Companheiro móvel para agentes de IA locais\\nMonitore tarefas e envie comandos de qualquer lugar"
+            "value": "Companheiro móvel para agentes de IA locais\nMonitore tarefas e envie comandos de qualquer lugar"
           }
         }
       }
@@ -98903,7 +98903,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Checkpoint"
+            "value": "Điểm lưu"
           }
         },
         "ko": {
@@ -102401,7 +102401,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đang tìm trong không gian làm việc..."
+            "value": "Đang tìm trong Workspace..."
           }
         },
         "ko": {
@@ -102557,7 +102557,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đang đọc chính tả, thả ra để dừng"
+            "value": "Đang nhập giọng nói, thả ra để dừng"
           }
         },
         "ko": {
@@ -102609,7 +102609,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đang thêm không gian làm việc…"
+            "value": "Đang thêm Workspace…"
           }
         },
         "ko": {
@@ -104281,13 +104281,13 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@마다 %@"
+            "value": "매주 %@ %@"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todo(a) %@ às %@"
+            "value": "Semanal · %@ às %@"
           }
         }
       }
@@ -109132,7 +109132,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque para tentar novamente"
+            "value": "Tentar novamente"
           }
         }
       }
@@ -109550,7 +109550,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conversas independentes"
+            "value": "Conversas avulsas"
           }
         }
       }
@@ -111747,7 +111747,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Destino e Escopo"
+            "value": "Alvo e Escopo"
           }
         }
       }
@@ -112049,7 +112049,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nhập thẳng vào Không gian làm việc"
+            "value": "Nhập thẳng vào Workspace"
           }
         },
         "ko": {
@@ -112361,7 +112361,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Camera"
+            "value": "Máy ảnh"
           }
         },
         "ko": {
@@ -112622,7 +112622,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chạm để trò chuyện giọng nói trực tiếp, hoặc nhấn giữ để đọc chính tả liên tục"
+            "value": "Chạm để trò chuyện giọng nói trực tiếp, hoặc nhấn giữ để nhập giọng nói liên tục"
           }
         },
         "ko": {
@@ -113310,7 +113310,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 대화를 삭제할까요?\\n대화가 영구적으로 삭제되며 되돌릴 수 없어요."
+            "value": "이 대화를 삭제할까요?\n대화가 영구적으로 삭제되며 되돌릴 수 없어요."
           }
         },
         "pt-BR": {
@@ -113362,7 +113362,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 임시 저장 대화를 삭제할까요?\\n로컬 임시 저장이 삭제되며 되돌릴 수 없어요."
+            "value": "이 임시 저장 대화를 삭제할까요?\n로컬 임시 저장이 삭제되며 되돌릴 수 없어요."
           }
         },
         "pt-BR": {
@@ -113518,7 +113518,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 대화를 보관할까요?\\n보관된 대화는 보관함으로 이동하며 언제든 복원할 수 있어요."
+            "value": "이 대화를 보관할까요?\n보관된 대화는 보관함으로 이동하며 언제든 복원할 수 있어요."
           }
         },
         "pt-BR": {
@@ -113778,7 +113778,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 대화를 고정할까요?\\n고정된 대화는 목록 상단에 유지돼요."
+            "value": "이 대화를 고정할까요?\n고정된 대화는 목록 상단에 유지돼요."
           }
         },
         "pt-BR": {
@@ -114868,13 +114868,13 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proceed"
+            "value": "Thực thi"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proceed"
+            "value": "실행 확인"
           }
         },
         "pt-BR": {
@@ -114920,19 +114920,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proceed"
+            "value": "Thực thi"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proceed"
+            "value": "진행"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proceed"
+            "value": "Prosseguir"
           }
         }
       }
@@ -114972,7 +114972,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Commit & Push"
+            "value": "Commit và Push"
           }
         },
         "ko": {
@@ -115024,7 +115024,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Commit & Push?"
+            "value": "Commit và Push?"
           }
         },
         "ko": {
@@ -115128,7 +115128,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Không thể Proceed: %@"
+            "value": "Không thể thực thi: %@"
           }
         },
         "ko": {
@@ -118938,7 +118938,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "관리자 정책에 의해 이 MCP 서버가 비활성화되었습니다"
+            "value": "관리자 정책에 의해 이 MCP 서버가 비활성화됐어요"
           }
         },
         "pt-BR": {
@@ -119199,7 +119199,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "첨부 파일 미리보기/다운로드 용량 제한 및 로컬 롤링 캐시 정책을 관리합니다."
+            "value": "첨부 파일 미리보기/다운로드 용량 제한 및 로컬 롤링 캐시 정책을 관리해요."
           }
         },
         "pt-BR": {
@@ -119609,7 +119609,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nhấn biểu tượng thư mục hoặc trò chuyện ở góc dưới bên trái mỗi thẻ để lọc theo không gian làm việc. Khi đang lọc, dùng menu thả xuống để đổi thứ tự sắp xếp, hoặc nhấn Trò chuyện mới để bắt đầu ngay trong không gian làm việc đó."
+            "value": "Nhấn biểu tượng thư mục hoặc trò chuyện ở góc dưới bên trái mỗi thẻ để lọc theo Workspace. Khi đang lọc, dùng menu thả xuống để đổi thứ tự sắp xếp, hoặc nhấn Trò chuyện mới để bắt đầu ngay trong Workspace đó."
           }
         },
         "ko": {
@@ -119817,13 +119817,13 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Theo hệ thống"
+            "value": "Hệ thống"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "시스템 설정"
+            "value": "시스템"
           }
         },
         "pt-BR": {
@@ -120650,7 +120650,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shell Script"
+            "value": "Script terminal"
           }
         },
         "ko": {
@@ -121224,7 +121224,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proceed"
+            "value": "Thực thi"
           }
         },
         "ko": {
@@ -121485,7 +121485,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quy trình đang chạy"
+            "value": "Đang chạy"
           }
         },
         "ko": {
@@ -122274,7 +122274,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "게이트웨이가 유효한 복제 작업 ID를 반환하지 않았습니다"
+            "value": "게이트웨이가 유효한 복제 작업 ID를 반환하지 않았어요"
           }
         },
         "pt-BR": {
@@ -123785,7 +123785,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tự động nén chặt nhất"
+            "value": "Tự động (thấp nhất)"
           }
         },
         "ko": {
@@ -123797,7 +123797,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automático mais compacto"
+            "value": "Auto (menor cota)"
           }
         }
       }
@@ -129152,7 +129152,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 위치에 이미 같은 GitHub 저장소가 있습니다"
+            "value": "이 위치에 이미 같은 GitHub 저장소가 있어요"
           }
         },
         "pt-BR": {
@@ -129256,7 +129256,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 앨범에 사진이 없습니다"
+            "value": "이 앨범에 사진이 없어요"
           }
         },
         "pt-BR": {
@@ -129874,7 +129874,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kết nối đọc chính tả bị gián đoạn: %@"
+            "value": "Kết nối nhập giọng nói bị gián đoạn: %@"
           }
         },
         "ko": {
@@ -136256,7 +136256,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Em execução · Toque para inspecionar"
+            "value": "Em execução · Abrir"
           }
         }
       }
@@ -137340,7 +137340,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "복원에 실패했습니다. 게이트웨이 연결을 확인해 주세요."
+            "value": "복원에 실패했어요. 게이트웨이 연결을 확인해 주세요."
           }
         },
         "pt-BR": {
@@ -137647,7 +137647,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Điều hướng vào thư mục đích, sau đó nhấn nút bên dưới để thêm làm không gian làm việc."
+            "value": "Điều hướng vào thư mục đích, sau đó nhấn nút bên dưới để thêm làm Workspace."
           }
         },
         "ko": {
@@ -139354,7 +139354,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "순차 전송: 현재 응답이 끝나면 대기열 순서대로 한 건씩 차례대로 전송합니다."
+            "value": "순차 전송: 현재 응답이 끝나면 대기열 순서대로 한 건씩 차례대로 전송해요."
           }
         },
         "pt-BR": {
@@ -139771,7 +139771,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "일부 노드 응답이 지연되어(%@) 목록이 불완전할 수 있습니다"
+            "value": "일부 노드 응답이 지연되어(%@) 목록이 불완전할 수 있어요"
           }
         },
         "pt-BR": {
@@ -140467,19 +140467,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cấu hình chế độ quyền Agent, duyệt công cụ MCP & kỹ năng, và tùy chỉnh dịch AI Assist, gợi ý Prompt và nạp lại ngữ cảnh."
+            "value": "Cấu hình chế độ quyền Agent, duyệt công cụ MCP & kỹ năng, và tùy chỉnh dịch Trợ lý AI, gợi ý Prompt và nạp lại ngữ cảnh."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Agent 권한 모드를 설정하고 MCP 도구와 스킬을 살펴보며, AI 도우미 번역, 프롬프트 제안, 컨텍스트 복원을 원하는 대로 구성하세요."
+            "value": "에이전트 권한 모드를 설정하고 MCP 도구와 스킬을 살펴보며, AI 지원 번역, 프롬프트 추천, 컨텍스트 복원을 원하는 대로 구성하세요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Configure modos de permissão do Agent, navegue por ferramentas MCP e skills, e personalize tradução do AI Assist, sugestões de prompt e reidratação de contexto."
+            "value": "Configure modos de permissão do agente, navegue por ferramentas MCP e skills, e personalize tradução do Assistente de IA, sugestões de prompt e reidratação de contexto."
           }
         }
       }
@@ -141564,7 +141564,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đặt lại đếm ngược"
+            "value": "Đếm ngược đặt lại"
           }
         },
         "ko": {
@@ -141760,7 +141760,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tentando novamente…"
+            "value": "Tentando…"
           }
         },
         "tr": {
@@ -142399,19 +142399,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ẩn trên màn hình khóa"
+            "value": "Ẩn màn khóa"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "잠금 화면에서 숨기기"
+            "value": "잠금 시 숨김"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ocultar na tela bloqueada"
+            "value": "Ocultar bloq."
           }
         }
       }
@@ -144547,7 +144547,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "도구를 불러오려면 OAuth 인증을 완료해야 합니다"
+            "value": "도구를 불러오려면 OAuth 인증을 완료해야 해요"
           }
         },
         "pt-BR": {
@@ -144599,7 +144599,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "도구를 불러오려면 플러그인 계정으로 로그인해야 합니다"
+            "value": "도구를 불러오려면 플러그인 계정으로 로그인해야 해요"
           }
         },
         "pt-BR": {
@@ -144932,13 +144932,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Confirmação de especificação (%lld pergunta)"
+                  "value": "Confirmar spec (%lld pergunta)"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Confirmação de especificação (%lld perguntas)"
+                  "value": "Confirmar spec (%lld perguntas)"
                 }
               }
             }
@@ -145710,7 +145710,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Thanh trên: Đã ghim"
+            "value": "Thanh trên: Ghim"
           }
         },
         "ko": {
@@ -147180,7 +147180,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "간결한 모바일 레이아웃을 위해 기본 꺼짐 상태입니다. 들어가서 워크스페이스 접기, 상태 필터, 브랜치 배지, 개요 허브, 첨부 팝오버 및 플로팅 입력창을 설정할 수 있습니다."
+            "value": "간결한 모바일 레이아웃을 위해 기본 꺼짐 상태예요. 들어가서 워크스페이스 접기, 상태 필터, 브랜치 배지, 개요 허브, 첨부 팝오버 및 플로팅 입력창을 설정할 수 있어요."
           }
         },
         "pt-BR": {
@@ -147227,7 +147227,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mặc định tắt để giữ giao diện di động tối giản. Nhấn vào để bật cùng lúc hoặc tùy chọn từng mục: nhóm không gian làm việc, bộ lọc trạng thái, thẻ nhánh, trung tâm tổng quan và menu đính kèm nổi."
+            "value": "Mặc định tắt để giữ giao diện di động tối giản. Nhấn vào để bật cùng lúc hoặc tùy chọn từng mục: nhóm Workspace, bộ lọc trạng thái, thẻ nhánh, trung tâm tổng quan và menu đính kèm nổi."
           }
         },
         "ko": {

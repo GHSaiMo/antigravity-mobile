@@ -317,28 +317,30 @@ struct SwarmGraphTabView: View {
             }
 
             // Row 2: Post span summary + Hive/Mentions segmented control + Pacing & Speed menus
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 if let cur = currentReplayMessage {
                     let clock = SwarmHelpers.formatClock(cur.time)
                     Text("\(currentPos)/\(total) · #\(cur.seq) · \(clock)")
                         .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .foregroundColor(SwarmTheme.muted)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.82)
+                        .minimumScaleFactor(0.78)
                 } else {
                     let span = SwarmHelpers.formatSpanDuration(from: allMessages.first?.time, to: allMessages.last?.time)
-                    HStack(spacing: 3) {
-                        Text(total == 1 ? String(localized: "1 post") : String(localized: "\(total) posts"))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(SwarmTheme.ink)
+                    let postsLabel = total == 1 ? String(localized: "1 post") : String(localized: "\(total) posts")
+                    Group {
                         if let span {
-                            Text("over \(span)")
-                                .font(.system(size: 12))
-                                .foregroundColor(SwarmTheme.muted)
+                            let overLabel = String(localized: "over \(span)")
+                            Text("\(Text(postsLabel).font(.system(size: 12, weight: .semibold)).foregroundColor(SwarmTheme.ink)) \(Text(overLabel).font(.system(size: 12)).foregroundColor(SwarmTheme.muted))")
+                        } else {
+                            Text(postsLabel)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(SwarmTheme.ink)
                         }
                     }
                     .lineLimit(1)
-                    .minimumScaleFactor(0.82)
+                    .minimumScaleFactor(0.75)
+                    .allowsTightening(true)
                 }
 
                 Spacer(minLength: 4)
@@ -941,20 +943,20 @@ struct SwarmGraphTabView: View {
     }
 
     private var hiveLegendRow: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 6) {
+        HStack(spacing: 10) {
+            HStack(spacing: 5) {
                 Capsule()
                     .fill(SwarmTheme.liveGreen)
-                    .frame(width: 16, height: 2)
+                    .frame(width: 14, height: 2)
                 Text("Tasks done")
             }
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Capsule()
                     .fill(SwarmTheme.accent.opacity(0.75))
-                    .frame(width: 16, height: 2)
+                    .frame(width: 14, height: 2)
                 Text("Message just sent")
             }
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 HStack(spacing: 2) {
                     Rectangle().fill(SwarmTheme.warnAmber).frame(width: 4, height: 2)
                     Rectangle().fill(SwarmTheme.warnAmber).frame(width: 4, height: 2)
@@ -968,7 +970,7 @@ struct SwarmGraphTabView: View {
         .font(.system(size: 11.5))
         .foregroundColor(SwarmTheme.muted)
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .minimumScaleFactor(0.78)
     }
 
     private func selectedHiveCellCard(cell: SwarmHiveCell, hiveModel: SwarmHiveMapModel, synth: SwarmSynthesizedModel) -> some View {

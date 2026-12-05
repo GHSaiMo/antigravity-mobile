@@ -234,7 +234,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                     "wf:\(WorkflowTemplateStyle.normalizedIconKey(wf.icon))",
                     LaunchpadCatalog.workflowTint(wf.color),
                     wf.title,
-                    wf.subtitle.isEmpty ? t8("自定义 Workflow", "自訂 Workflow", "Custom Workflow", "カスタム Workflow", "Özel İş Akışı", "Workflow tùy chỉnh", "사용자 지정 워크플로우", "Workflow personalizado") : wf.subtitle
+                    wf.subtitle.isEmpty ? t8("自定义 Workflow", "自訂 Workflow", "Custom Workflow", "カスタム Workflow", "Özel İş Akışı", "Workflow tùy chỉnh", "사용자 지정 워크플로", "Workflow personalizado") : wf.subtitle
                 )
             }
             let fallbackKey = (item.svgKey ?? "").hasPrefix("wf:") ? (item.svgKey ?? "wf:workflow") : "wf:workflow"
@@ -242,7 +242,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                 fallbackKey,
                 LaunchpadCatalog.workflowTint(item.tint ?? "indigo"),
                 item.title ?? item.ref,
-                item.subtitle ?? t8("Workflow 模板", "Workflow 範本", "Workflow template", "Workflow テンプレート", "İş Akışı şablonu", "Mẫu Workflow", "워크플로우 템플릿", "Modelo de Workflow")
+                item.subtitle ?? t8("Workflow 模板", "Workflow 範本", "Workflow template", "Workflow テンプレート", "İş Akışı şablonu", "Mẫu Workflow", "워크플로 템플릿", "Modelo de Workflow")
             )
         case "slash", "skill":
             if let spec = LaunchpadCatalog.coreSlashPool.first(where: { $0.name == item.ref.lowercased() }) {
@@ -614,7 +614,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                     HStack(spacing: 6) {
                         Image(systemName: "slider.horizontal.3")
                             .font(.system(size: 13))
-                        Text(t8("新建或编辑 Workflow 模板", "新增或編輯 Workflow 範本", "Create or edit Workflow templates", "Workflow テンプレートを管理", "İş Akışı şablonu oluştur veya düzenle", "Tạo hoặc sửa mẫu Workflow", "워크플로우 템플릿 만들기·편집", "Criar ou editar modelos de Workflow"))
+                        Text(t8("新建或编辑 Workflow 模板", "新增或編輯 Workflow 範本", "Create or edit Workflow templates", "Workflow テンプレートを管理", "İş Akışı şablonu oluştur veya düzenle", "Tạo hoặc sửa mẫu Workflow", "워크플로 템플릿 만들기·편집", "Criar ou editar modelos de Workflow"))
                             .font(.system(size: 13, weight: .medium))
                     }
                     .foregroundColor(.indigo)
