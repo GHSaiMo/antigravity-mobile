@@ -196,6 +196,9 @@ type SubagentItem struct {
 	StepIndex    int    `json:"stepIndex"`
 	// Status: "running" | "done" | "gone" (no longer known to the language_server). "" when not yet resolved.
 	Status    string `json:"status,omitempty"`
+	// Waiting is true when the subagent has pending user-interaction steps (approval / ask_question).
+	// Kept separate from Status ("running") so existing Web/iOS/Android clients never misrender waiting subagents as done.
+	Waiting   bool   `json:"waiting,omitempty"`
 	StepCount int    `json:"stepCount,omitempty"`
 	Title     string `json:"title,omitempty"`
 }

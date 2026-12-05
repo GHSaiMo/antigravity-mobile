@@ -900,7 +900,7 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 
 		// Filter out internal subagent sessions completely while recording running/waiting subagents
 		// and propagating their latest modification timestamp up to the visible ancestor.
-		if isSubagentTrajectoryMap(s, id) {
+		if isSubagentTrajectoryMap(s, id) || subagentIDs[id] {
 			ancestor := resolveVisibleAncestor(id)
 			if ancestor != "" {
 				status, _ := s["status"].(string)

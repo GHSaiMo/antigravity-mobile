@@ -535,7 +535,7 @@ func (p *Proxy) ApplyConversationOrderPatch(patch ConversationOrderPatch) (Conve
 		s.mu.Unlock()
 		return resp, false, nil
 	}
-	if patch.BaseRev != nil && *patch.BaseRev > 0 && *patch.BaseRev < s.prefs.Rev {
+	if patch.BaseRev != nil && *patch.BaseRev >= 0 && *patch.BaseRev < s.prefs.Rev {
 		latest := buildConversationOrderStatusResponse(s.prefs)
 		curRev := s.prefs.Rev
 		s.mu.Unlock()
@@ -680,6 +680,10 @@ func (p *Proxy) ApplyConversationOrderPatch(patch ConversationOrderPatch) (Conve
 		s.prefs.Rev++
 		s.prefs.UpdatedAtMs = nowMs
 		if err := s.saveLocked(); err != nil {
+			var prev ConversationOrderPrefs
+			if json.Unmarshal(beforeJSON, &prev) == nil {
+				s.prefs = prev
+			}
 			s.mu.Unlock()
 			return ConversationOrderStatusResponse{}, false, err
 		}

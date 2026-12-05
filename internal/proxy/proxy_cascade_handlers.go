@@ -902,10 +902,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		annotateUpstreamErrorHeader(w.Header(), rw.statusCode, respBody)
 		w.WriteHeader(rw.statusCode)
 		w.Write(respBody)
-		safePreview := string(respBody)
-		if len(safePreview) > 256 {
-			safePreview = safePreview[:256] + "...(truncated)"
-		}
+		safePreview := truncateUTF8(string(respBody), 256)
 		safePreview = logx.SanitizeDiagnosticLine(strings.ReplaceAll(strings.ReplaceAll(safePreview, "\n", " "), "\r", " "))
 		slog.Warn("⚠️  [Proxy] SendUserCascadeMessage upstream error", "status", rw.statusCode, "bodyLen", len(respBody), "bodyPreview", safePreview)
 	}

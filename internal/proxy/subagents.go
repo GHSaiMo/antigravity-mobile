@@ -29,7 +29,6 @@ const (
 	stepTypeInvokeSubagent = "CORTEX_STEP_TYPE_INVOKE_SUBAGENT"
 
 	subagentStatusRunning = "running"
-	subagentStatusWaiting = "waiting"
 	subagentStatusDone    = "done"
 	subagentStatusGone    = "gone"
 
@@ -333,20 +332,26 @@ func (p *Proxy) enrichSubagents(items []SubagentItem) []SubagentItem {
 	return out
 }
 
-// applyLive fills Status / StepCount / Title from the list snapshot and RuntimeModel from local gen_metadata.
+// applyLive fills Status / Waiting / StepCount / Title from the list snapshot and RuntimeModel from local gen_metadata.
 func applyLive(it *SubagentItem, live map[string]subagentLive) {
 	if l, ok := live[it.ConversationID]; ok {
 		it.StepCount = l.StepCount
 		it.Title = l.Title
 		if l.WaitingSteps > 0 {
-			it.Status = subagentStatusWaiting
+			// Keep Status="running" for cross-client compatibility (Web/iOS/Android treat unknown statuses as done)
+			// while exposing Waiting=true for waiting-aware clients and diagnostics.
+			it.Status = subagentStatusRunning
+			it.Waiting = true
 		} else if l.Status == "CASCADE_RUN_STATUS_RUNNING" {
 			it.Status = subagentStatusRunning
+			it.Waiting = false
 		} else {
 			it.Status = subagentStatusDone
+			it.Waiting = false
 		}
 	} else {
 		it.Status = subagentStatusGone
+		it.Waiting = false
 	}
 	if it.RuntimeModel == "" && it.ConversationID != "" {
 		it.RuntimeModel = strings.TrimSpace(resolveSubagentRuntimeModel(it.ConversationID))

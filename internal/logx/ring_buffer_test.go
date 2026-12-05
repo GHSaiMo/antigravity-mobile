@@ -203,3 +203,20 @@ func TestMaskEmail(t *testing.T) {
 		}
 	}
 }
+
+func TestSanitizeDiagnosticLine_PreservesRetinaAndGitSSHWhileRedactingSingleDashToken(t *testing.T) {
+	in := "loaded icon@2x.png avatar@3x.webp remote git@github.com:org/repo.git user alice@example.com cmd -token my_secret_val_99"
+	got := SanitizeDiagnosticLine(in)
+	if !strings.Contains(got, "icon@2x.png") || !strings.Contains(got, "avatar@3x.webp") {
+		t.Fatalf("expected retina filenames preserved, got %q", got)
+	}
+	if !strings.Contains(got, "git@github.com") {
+		t.Fatalf("expected git@github.com preserved, got %q", got)
+	}
+	if !strings.Contains(got, "a***@example.com") {
+		t.Fatalf("expected real email masked, got %q", got)
+	}
+	if strings.Contains(got, "my_secret_val_99") {
+		t.Fatalf("expected single-dash -token redacted, got %q", got)
+	}
+}

@@ -662,6 +662,8 @@ type streamResumeEntry struct {
 	omitMessages   bool
 	fingerprint    string
 	deltaState     streamDeltaState
+	stepsOffset    int
+	hasStepsOffset bool
 	savedAt        time.Time
 }
 
@@ -754,4 +756,28 @@ func (s *streamResumeStore) lookup(
 	}
 	entry.savedAt = now
 	return entry.deltaState.clone(), entry.fingerprint, true
+}
+
+func (s *streamResumeStore) setStepsOffset(rev uint64, offset int) {
+	if rev == 0 {
+		return
+	}
+	s.mu.Lock()
+	if entry, ok := s.entries[rev]; ok {
+		entry.stepsOffset = offset
+		entry.hasStepsOffset = true
+	}
+	s.mu.Unlock()
+}
+
+func (s *streamResumeStore) lookupStepsOffset(rev uint64) (int, bool) {
+	if rev == 0 {
+		return 0, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entry, ok := s.entries[rev]; ok && entry.hasStepsOffset {
+		return entry.stepsOffset, true
+	}
+	return 0, false
 }

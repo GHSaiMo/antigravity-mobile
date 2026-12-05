@@ -682,7 +682,7 @@ func TestCascadeStream_FirstFetchTransientErrorEmitsRetryAndRecovers(t *testing.
 	gw := httptest.NewServer(http.HandlerFunc(p.ServeHTTP))
 	defer gw.Close()
 
-	wsURL := "ws" + strings.TrimPrefix(gw.URL, "http") + "/gateway/cascade/stream?cascadeId=" + cid + "&format=messages&sinceRev=42"
+	wsURL := "ws" + strings.TrimPrefix(gw.URL, "http") + "/gateway/cascade/stream?cascadeId=" + cid + "&format=messages&sinceRev=42&retry=1"
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	if err != nil {
 		t.Fatalf("WS dial failed: %v", err)
@@ -695,7 +695,10 @@ func TestCascadeStream_FirstFetchTransientErrorEmitsRetryAndRecovers(t *testing.
 		t.Fatalf("read first frame: %v", err)
 	}
 	if first.Type != "retry" || first.Error == "" {
-		t.Fatalf("expected non-destructive retry frame on first transient error, got type=%q err=%q", first.Type, first.Error)
+		t.Fatalf("expected non-destructive retry frame on first transient error with retry=1, got type=%q err=%q", first.Type, first.Error)
+	}
+	if strings.Contains(first.Error, "127.0.0.1:") {
+		t.Fatalf("expected loopback port redacted from stream error, got %q", first.Error)
 	}
 
 	var recovered StreamUpdatePayload
@@ -704,6 +707,71 @@ func TestCascadeStream_FirstFetchTransientErrorEmitsRetryAndRecovers(t *testing.
 	}
 	if recovered.Type != "init" || len(recovered.Messages) != 2 {
 		t.Fatalf("expected full init with 2 messages after retry recovery, got type=%q msgs=%d", recovered.Type, len(recovered.Messages))
+	}
+}
+
+func TestCascadeStream_LegacyClientWithoutRetryFlagPreservesCompat(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const cid = "cid-stream-legacy-compat"
+	defer ClearTrajectoryCache(cid)
+
+	var attempts atomic.Int32
+	trajJSON := `{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + cid + `","summary":"Legacy chat","steps":[{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"userResponse":"hi"}},{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"ok"}}]}}`
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+			if attempts.Add(1) == 1 {
+				w.WriteHeader(http.StatusBadGateway)
+				_, _ = w.Write([]byte(`{"error":"upstream hiccup"}`))
+				return
+			}
+			_, _ = w.Write([]byte(trajJSON))
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/LoadTrajectory") {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	// Seed a resume baseline so legacy ?delta=1&sinceRev=<rev> hits resumedFromRev=true without retry=1.
+	rev := p.streamResume.save(0, cid, true, false, "fp-1", &streamDeltaState{msgSigs: map[string]uint64{"m1": 1}})
+	gw := httptest.NewServer(http.HandlerFunc(p.ServeHTTP))
+	defer gw.Close()
+
+	wsURL := fmt.Sprintf("ws%s/gateway/cascade/stream?cascadeId=%s&format=messages&delta=1&sinceRev=%d", strings.TrimPrefix(gw.URL, "http"), cid, rev)
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("WS dial failed: %v", err)
+	}
+	defer conn.Close()
+
+	_ = conn.SetReadDeadline(time.Now().Add(4 * time.Second))
+	var first StreamUpdatePayload
+	if err := conn.ReadJSON(&first); err != nil {
+		t.Fatalf("read first legacy frame: %v", err)
+	}
+	if first.Type != "noop" {
+		t.Fatalf("expected legacy resumed client without retry=1 to receive noop (never retry/empty init), got type=%q", first.Type)
+	}
+}
+
+func TestSubagentApplyLive_WaitingKeepsRunningStatusAndSetsWaitingFlag(t *testing.T) {
+	orig := resolveSubagentRuntimeModel
+	resolveSubagentRuntimeModel = func(string) string { return "" }
+	defer func() { resolveSubagentRuntimeModel = orig }()
+
+	it := SubagentItem{ConversationID: "sub-wait-1"}
+	applyLive(&it, map[string]subagentLive{
+		"sub-wait-1": {Status: "CASCADE_RUN_STATUS_IDLE", WaitingSteps: 1, StepCount: 5, Title: "Waiter"},
+	})
+	if it.Status != subagentStatusRunning {
+		t.Fatalf("expected waiting subagent to keep Status=%q for cross-client compat, got %q", subagentStatusRunning, it.Status)
+	}
+	if !it.Waiting {
+		t.Fatalf("expected Waiting=true when WaitingSteps > 0")
 	}
 }
 
@@ -770,11 +838,21 @@ func TestBtw_IdempotencyDedupAndMediaAttachmentIDs(t *testing.T) {
 	req1Dup.Header.Set("X-Client-Message-Id", "btw-start-key-1")
 	rec1Dup := httptest.NewRecorder()
 	p.HandleBtw(rec1Dup, req1Dup)
-	if rec1Dup.Code != http.StatusOK || !strings.Contains(rec1Dup.Body.String(), `"deduped":true`) {
-		t.Fatalf("expected 200 deduped=true on retry, got %d body=%s", rec1Dup.Code, rec1Dup.Body.String())
+	if rec1Dup.Code != http.StatusOK || !strings.Contains(rec1Dup.Body.String(), `"deduped":true`) || !strings.Contains(rec1Dup.Body.String(), `"cascadeId":"side-btw-1"`) {
+		t.Fatalf("expected 200 deduped=true with cascadeId on retry, got %d body=%s", rec1Dup.Code, rec1Dup.Body.String())
 	}
 	if startCalls.Load() != 1 || sendCalls.Load() != 1 {
 		t.Fatalf("expected duplicate /btw/start not to call upstream twice (starts=%d sends=%d)", startCalls.Load(), sendCalls.Load())
+	}
+
+	// 1b. /gateway/btw/start also hydrates attachmentId embedded inside media[].
+	lastMediaCount.Store(0)
+	embeddedBody := `{"parentCascadeId":"parent-1","media":[{"attachmentId":"` + attID + `"}]}`
+	req1b := httptest.NewRequest(http.MethodPost, "/gateway/btw/start", strings.NewReader(embeddedBody))
+	rec1b := httptest.NewRecorder()
+	p.HandleBtw(rec1b, req1b)
+	if rec1b.Code != http.StatusOK || lastMediaCount.Load() != 1 {
+		t.Fatalf("expected embedded media[].attachmentId hydration on /btw/start, status=%d media=%d body=%s", rec1b.Code, lastMediaCount.Load(), rec1b.Body.String())
 	}
 
 	// 2. /gateway/btw/reply with mediaAttachmentIds hydrates image & deduplicates retries.
@@ -796,7 +874,7 @@ func TestBtw_IdempotencyDedupAndMediaAttachmentIDs(t *testing.T) {
 	if rec2Dup.Code != http.StatusOK || !strings.Contains(rec2Dup.Body.String(), `"deduped":true`) {
 		t.Fatalf("expected 200 deduped=true on /btw/reply retry, got %d body=%s", rec2Dup.Code, rec2Dup.Body.String())
 	}
-	if sendCalls.Load() != 2 {
+	if sendCalls.Load() != 3 {
 		t.Fatalf("expected duplicate /btw/reply not to hit upstream twice, sends=%d", sendCalls.Load())
 	}
 }

@@ -743,14 +743,19 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		clientMsgID = strings.TrimSpace(req.ClientMessageID)
 	}
 	sendCommitted := false
+	dedupKey := ""
 	if clientMsgID != "" {
-		dedupKey := "btw:start:" + clientMsgID
+		dedupKey = "btw:start:" + clientMsgID
 		dup, recordedAt := p.checkAndRecordMessageDedupAt(dedupKey, 90*time.Second)
 		if dup {
-			writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+			dupResp := map[string]interface{}{
 				"ok":      true,
 				"deduped": true,
-			})
+			}
+			if cachedSideID := lookupBtwStartDedupCascadeID(dedupKey); cachedSideID != "" {
+				dupResp["cascadeId"] = cachedSideID
+			}
+			writeJSONStatus(w, http.StatusOK, dupResp)
 			return
 		}
 		defer func() {
@@ -769,13 +774,20 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 	msgMap := map[string]interface{}{
 		"items": items,
 	}
-	var hydratedMediaIDs []string
+	if len(req.Media) > 0 {
+		mediaCopy := make([]interface{}, len(req.Media))
+		copy(mediaCopy, req.Media)
+		msgMap["media"] = mediaCopy
+	}
 	if len(req.MediaAttachmentIDs) > 0 {
 		rawIDs := make([]interface{}, 0, len(req.MediaAttachmentIDs))
 		for _, id := range req.MediaAttachmentIDs {
 			rawIDs = append(rawIDs, id)
 		}
 		msgMap["mediaAttachmentIds"] = rawIDs
+	}
+	var hydratedMediaIDs []string
+	if len(req.MediaAttachmentIDs) > 0 || len(req.Media) > 0 {
 		inbox, _ := AttachmentInboxDir()
 		_, hIDs, err := hydrateMediaAttachmentIDs(msgMap, inbox, false)
 		if err != nil {
@@ -791,13 +803,6 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(HeaderMgyError, ErrCodeInvalidAttachments)
 			writeRPCError(w, http.StatusBadRequest, err.Error())
 			return
-		}
-	}
-	if len(req.Media) > 0 {
-		if existing, ok := msgMap["media"].([]interface{}); ok {
-			msgMap["media"] = append(existing, req.Media...)
-		} else {
-			msgMap["media"] = req.Media
 		}
 	}
 	if _, hasMedia := msgMap["media"]; hasMedia {
@@ -938,6 +943,9 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sendCommitted = true
+	if dedupKey != "" {
+		recordBtwStartDedupCascadeID(dedupKey, sideID)
+	}
 
 	title := strings.TrimSpace(req.Question)
 	if title == "" {
@@ -1076,13 +1084,20 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 		"cascadeId": sideID,
 		"items":     replyItems,
 	}
-	var hydratedMediaIDs []string
+	if len(req.Media) > 0 {
+		mediaCopy := make([]interface{}, len(req.Media))
+		copy(mediaCopy, req.Media)
+		msgMap["media"] = mediaCopy
+	}
 	if len(req.MediaAttachmentIDs) > 0 {
 		rawIDs := make([]interface{}, 0, len(req.MediaAttachmentIDs))
 		for _, id := range req.MediaAttachmentIDs {
 			rawIDs = append(rawIDs, id)
 		}
 		msgMap["mediaAttachmentIds"] = rawIDs
+	}
+	var hydratedMediaIDs []string
+	if len(req.MediaAttachmentIDs) > 0 || len(req.Media) > 0 {
 		inbox, _ := AttachmentInboxDir()
 		_, hIDs, err := hydrateMediaAttachmentIDs(msgMap, inbox, false)
 		if err != nil {
@@ -1098,13 +1113,6 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(HeaderMgyError, ErrCodeInvalidAttachments)
 			writeRPCError(w, http.StatusBadRequest, err.Error())
 			return
-		}
-	}
-	if len(req.Media) > 0 {
-		if existing, ok := msgMap["media"].([]interface{}); ok {
-			msgMap["media"] = append(existing, req.Media...)
-		} else {
-			msgMap["media"] = req.Media
 		}
 	}
 	if _, hasMedia := msgMap["media"]; hasMedia {
@@ -1678,4 +1686,63 @@ func (p *Proxy) handleBtwStatus(w http.ResponseWriter, r *http.Request) {
 		"insertText":      insertText,
 		"totalSteps":      details.TotalSteps,
 	})
+}
+
+type btwStartDedupEntry struct {
+	cascadeID string
+	expiresAt time.Time
+}
+
+var (
+	btwStartDedupMu      sync.Mutex
+	btwStartDedupEntries = make(map[string]btwStartDedupEntry)
+)
+
+const (
+	btwStartDedupTTL        = 90 * time.Second
+	btwStartDedupMaxEntries = 512
+)
+
+func recordBtwStartDedupCascadeID(dedupKey, cascadeID string) {
+	if dedupKey == "" || cascadeID == "" {
+		return
+	}
+	now := time.Now()
+	btwStartDedupMu.Lock()
+	defer btwStartDedupMu.Unlock()
+	if len(btwStartDedupEntries) >= btwStartDedupMaxEntries {
+		for k, v := range btwStartDedupEntries {
+			if now.After(v.expiresAt) {
+				delete(btwStartDedupEntries, k)
+			}
+		}
+		if len(btwStartDedupEntries) >= btwStartDedupMaxEntries {
+			for k := range btwStartDedupEntries {
+				delete(btwStartDedupEntries, k)
+				break
+			}
+		}
+	}
+	btwStartDedupEntries[dedupKey] = btwStartDedupEntry{
+		cascadeID: cascadeID,
+		expiresAt: now.Add(btwStartDedupTTL),
+	}
+}
+
+func lookupBtwStartDedupCascadeID(dedupKey string) string {
+	if dedupKey == "" {
+		return ""
+	}
+	now := time.Now()
+	btwStartDedupMu.Lock()
+	defer btwStartDedupMu.Unlock()
+	e, ok := btwStartDedupEntries[dedupKey]
+	if !ok {
+		return ""
+	}
+	if now.After(e.expiresAt) {
+		delete(btwStartDedupEntries, dedupKey)
+		return ""
+	}
+	return e.cascadeID
 }

@@ -790,6 +790,9 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	_ = conn.SetCompressionLevel(flate.BestSpeed)
 	defer conn.Close()
 	defer p.trackWSConnForDevice(conn, deviceID)()
+	if deviceID != "" && !p.isDeviceValid(deviceID) {
+		return
+	}
 
 	sub, unsubscribe := p.events.subscribeWithOptions(p.runEventsDetector, wantDelta, excludeArchived)
 	defer unsubscribe()

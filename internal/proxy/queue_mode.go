@@ -153,6 +153,26 @@ func persistQueueModesLocked() {
 			excess--
 		}
 	}
+	if len(pausedByRevert) > maxQueueModeMapEntries {
+		// Evict entries without queued messages first, then arbitrary excess.
+		excess := len(pausedByRevert) - maxQueueModeMapEntries
+		for k := range pausedByRevert {
+			if excess <= 0 {
+				break
+			}
+			if len(managedQueues[k]) == 0 {
+				delete(pausedByRevert, k)
+				excess--
+			}
+		}
+		for k := range pausedByRevert {
+			if excess <= 0 {
+				break
+			}
+			delete(pausedByRevert, k)
+			excess--
+		}
+	}
 	path := queueModeFilePath()
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	snap := queueModeDiskSnapshot{
@@ -172,54 +192,30 @@ func persistQueueModesLocked() {
 
 // PurgeDeletedCascadeQueueState releases per-cascade queue state when a cascade is deleted.
 func PurgeDeletedCascadeQueueState(cascadeID string) {
-	cid := strings.TrimSpace(cascadeID)
-	if cid == "" {
-		return
-	}
-	queueCoordMu.Lock()
-	ensureQueueCoordLoadedLocked()
-	modeChanged := false
-	if _, ok := queueModesByCascade[cid]; ok {
-		delete(queueModesByCascade, cid)
-		modeChanged = true
-	}
-	if pausedByRevert[cid] {
-		delete(pausedByRevert, cid)
-		modeChanged = true
-	}
-	queueChanged := false
-	if _, ok := managedQueues[cid]; ok {
-		delete(managedQueues, cid)
-		queueChanged = true
-	}
-	delete(dispatchBackoff, cid)
-	delete(recentlyDispatchedMap, cid)
-	if modeChanged {
-		persistQueueModesLocked()
-	}
-	if queueChanged {
-		persistManagedQueuesLocked()
-	}
-	queueCoordMu.Unlock()
+	ClearManagedQueueStateForCascade(cascadeID)
 }
 
-// PauseManagedQueueForRevert pauses automatic managed-queue dispatch for cascadeID until the user
-// explicitly sends a new message or removes all queued items.
-func (p *Proxy) PauseManagedQueueForRevert(cascadeID string) {
+// PauseManagedQueueForRevert pauses automatic managed-queue dispatch for cascadeID when it has
+// queued managed items, until the user explicitly sends a new message or removes all queued items.
+// Returns true if this call newly transitioned cascadeID into the paused state.
+func (p *Proxy) PauseManagedQueueForRevert(cascadeID string) bool {
 	cid := strings.TrimSpace(cascadeID)
 	if cid == "" {
-		return
+		return false
 	}
+	newlyPaused := false
 	queueCoordMu.Lock()
 	ensureQueueCoordLoadedLocked()
-	if !pausedByRevert[cid] {
+	if len(managedQueues[cid]) > 0 && !pausedByRevert[cid] {
 		pausedByRevert[cid] = true
 		persistQueueModesLocked()
+		newlyPaused = true
 	}
 	queueCoordMu.Unlock()
-	if p != nil {
+	if newlyPaused && p != nil {
 		p.notifyStreamTouch(cid)
 	}
+	return newlyPaused
 }
 
 // ResumeManagedQueueForRevert clears a revert-induced managed-queue pause for cascadeID.
@@ -310,6 +306,10 @@ func ClearManagedQueueStateForCascade(cascadeID string) {
 	changedModes := false
 	if _, ok := queueModesByCascade[cid]; ok {
 		delete(queueModesByCascade, cid)
+		changedModes = true
+	}
+	if pausedByRevert[cid] {
+		delete(pausedByRevert, cid)
 		changedModes = true
 	}
 	changedQueues := false
@@ -1526,6 +1526,10 @@ func (p *Proxy) runManagedQueueDispatch(cascadeID string, verifyStatus bool) {
 	// so a crash or restart mid-RPC never loses queued user messages.
 	queueCoordMu.Lock()
 	ensureQueueCoordLoadedLocked()
+	if pausedByRevert[cascadeID] {
+		queueCoordMu.Unlock()
+		return
+	}
 	entries := managedQueues[cascadeID]
 	if len(entries) == 0 {
 		queueCoordMu.Unlock()

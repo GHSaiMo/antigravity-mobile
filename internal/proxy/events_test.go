@@ -445,6 +445,7 @@ func TestProxy_WSDeviceTrackingDisconnectDeviceAndAll(t *testing.T) {
 }
 
 func TestGatewayStatusSummary_WaitingSubagentDismissedErrorAndBtwExclusion(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
 	insp := inspector.NewInspector(10 * time.Second)
 	p := NewProxy(insp)

@@ -81,7 +81,7 @@ type Hub struct {
 	nodeWatchers map[string]nodeWatcherEntry
 
 	wsMu    sync.Mutex
-	wsConns map[*websocket.Conn]struct{}
+	wsConns map[*websocket.Conn]string
 }
 
 // NewHub creates a configured Hub instance. Call Start() to begin discovery, health probing, and event fan-in.
@@ -140,7 +140,7 @@ func NewHub(opts Options) (*Hub, error) {
 		taskIndex:      make(map[string]string),
 		attachments:    make(map[string]*localAttachmentEntry),
 		nodeWatchers:   make(map[string]nodeWatcherEntry),
-		wsConns:        make(map[*websocket.Conn]struct{}),
+		wsConns:        make(map[*websocket.Conn]string),
 	}
 
 	// Register CLI-supplied static nodes (idempotent upsert).
@@ -243,7 +243,7 @@ func (h *Hub) Stop() {
 	for c := range h.wsConns {
 		conns = append(conns, c)
 	}
-	h.wsConns = make(map[*websocket.Conn]struct{})
+	h.wsConns = make(map[*websocket.Conn]string)
 	h.wsMu.Unlock()
 	for _, c := range conns {
 		_ = c.Close()
@@ -254,15 +254,76 @@ func (h *Hub) Stop() {
 	}
 }
 
+func (h *Hub) resolveDeviceID(r *http.Request) string {
+	if h == nil || r == nil || h.opts.DeviceIDResolver == nil {
+		return ""
+	}
+	return strings.TrimSpace(h.opts.DeviceIDResolver(r))
+}
+
+func (h *Hub) isDeviceValid(deviceID string) bool {
+	if h == nil || h.opts.DeviceValidator == nil {
+		return true
+	}
+	return h.opts.DeviceValidator(strings.TrimSpace(deviceID))
+}
+
 func (h *Hub) trackWS(c *websocket.Conn) func() {
+	return h.trackWSForDevice(c, "")
+}
+
+func (h *Hub) trackWSForDevice(c *websocket.Conn, deviceID string) func() {
+	deviceID = strings.TrimSpace(deviceID)
 	h.wsMu.Lock()
-	h.wsConns[c] = struct{}{}
+	if h.wsConns == nil {
+		h.wsConns = make(map[*websocket.Conn]string)
+	}
+	h.wsConns[c] = deviceID
 	h.wsMu.Unlock()
 	return func() {
 		h.wsMu.Lock()
 		delete(h.wsConns, c)
 		h.wsMu.Unlock()
 	}
+}
+
+// DisconnectDevice immediately closes all Hub-hosted WebSocket connections belonging to deviceID.
+func (h *Hub) DisconnectDevice(deviceID string) int {
+	deviceID = strings.TrimSpace(deviceID)
+	if h == nil || deviceID == "" {
+		return 0
+	}
+	h.wsMu.Lock()
+	var targets []*websocket.Conn
+	for c, dev := range h.wsConns {
+		if dev == deviceID {
+			targets = append(targets, c)
+			delete(h.wsConns, c)
+		}
+	}
+	h.wsMu.Unlock()
+	for _, c := range targets {
+		_ = c.Close()
+	}
+	return len(targets)
+}
+
+// DisconnectAllWS immediately closes all Hub-hosted WebSocket connections (used on ClearAll devices).
+func (h *Hub) DisconnectAllWS() int {
+	if h == nil {
+		return 0
+	}
+	h.wsMu.Lock()
+	targets := make([]*websocket.Conn, 0, len(h.wsConns))
+	for c := range h.wsConns {
+		targets = append(targets, c)
+	}
+	h.wsConns = make(map[*websocket.Conn]string)
+	h.wsMu.Unlock()
+	for _, c := range targets {
+		_ = c.Close()
+	}
+	return len(targets)
 }
 
 func (h *Hub) localLSHealthy() bool {

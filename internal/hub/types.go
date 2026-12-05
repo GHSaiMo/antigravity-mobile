@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"net/http"
 	"time"
 
 	"antigravity-mobile/internal/inspector"
@@ -255,4 +256,6 @@ type Options struct {
 	Proxy            *proxy.Proxy
 	Inspector        inspector.UpstreamDiscoverer
 	Notifier         *notifier.Notifier
+	DeviceIDResolver func(*http.Request) string
+	DeviceValidator  func(deviceID string) bool
 }

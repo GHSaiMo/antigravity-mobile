@@ -344,6 +344,11 @@ func (p *Proxy) scheduleSummariesDelta(prevRev, newRev uint64, needFullDelta, ne
 
 func (p *Proxy) runSummariesDeltaWorker() {
 	c := &p.enrichedList
+	defer func() {
+		c.mu.Lock()
+		c.deltaWorkerRunning = false
+		c.mu.Unlock()
+	}()
 	for {
 		c.mu.Lock()
 		work := c.pendingDelta

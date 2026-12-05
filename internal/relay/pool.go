@@ -1100,8 +1100,13 @@ func (p *PoolProvider) runNodeEpoch(parentCtx context.Context, node NodeConfig) 
 				return
 			}
 			if sess == nil {
+				// Pick up in-place rotated token/URL for the same active node before re-dialing this slot.
+				dialNode := node
+				if cur := p.ActiveNode(); cur.ID != "" && cur.ID == node.ID && cur.Endpoint == node.Endpoint {
+					dialNode = cur
+				}
 				var dialErr error
-				wsc, sess, _, dialErr = p.dialSlot(epochCtx, node, gen, slot)
+				wsc, sess, _, dialErr = p.dialSlot(epochCtx, dialNode, gen, slot)
 				if dialErr != nil {
 					if epochCtx.Err() != nil {
 						return

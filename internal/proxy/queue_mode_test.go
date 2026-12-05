@@ -456,3 +456,38 @@ func TestMergedDispatchLocalizedAttachmentTags(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedQueue_PausedByRevertGuardsDispatchAndPurgesOnDelete(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	queueCoordMu.Lock()
+	queueCoordLoaded = false
+	queueCoordMu.Unlock()
+
+	const cid = "cid-revert-pause-guard"
+	p := &Proxy{}
+
+	// Without queued items, PauseManagedQueueForRevert must be a no-op (no stale disk bloat).
+	if p.PauseManagedQueueForRevert(cid) {
+		t.Fatal("expected PauseManagedQueueForRevert to return false when queue is empty")
+	}
+
+	// Enqueue one managed item and pause for revert.
+	queueCoordMu.Lock()
+	ensureQueueCoordLoadedLocked()
+	managedQueues[cid] = []managedQueueEntry{{ID: "q-pause-1", Text: "follow-up"}}
+	queueCoordMu.Unlock()
+
+	if !p.PauseManagedQueueForRevert(cid) {
+		t.Fatal("expected PauseManagedQueueForRevert to return true when queue is non-empty")
+	}
+	if sig := p.ManagedQueueSignature(cid); !strings.HasPrefix(sig, "P|") {
+		t.Fatalf("expected paused signature prefix P|, got %q", sig)
+	}
+
+	// Clearing deleted cascade state must remove pausedByRevert too.
+	ClearManagedQueueStateForCascade(cid)
+	if sig := p.ManagedQueueSignature(cid); sig != "" {
+		t.Fatalf("expected empty signature after ClearManagedQueueStateForCascade, got %q", sig)
+	}
+}

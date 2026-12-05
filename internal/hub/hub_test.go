@@ -1845,3 +1845,77 @@ func TestHubSplitBrain_QueueMode_AggregatedMute_CloudDraft_AndConvOrderEvent(t *
 		t.Fatalf("unexpected conversation_order_changed frame: %+v", gotOrder)
 	}
 }
+
+func TestHub_EventsHelloWatermarksAndDeviceRevocationDisconnect(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	dataDir := t.TempDir()
+	h, err := NewHub(Options{
+		HubName:          "TestHubWatermarks",
+		Headless:         true,
+		DataDir:          dataDir,
+		Secret:           "test-secret",
+		DisableDiscovery: true,
+		DeviceIDResolver: func(r *http.Request) string {
+			return r.Header.Get("X-Test-Device-ID")
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+
+	// Bump roaming order & draft watermarks before client connects.
+	h.BroadcastConversationOrderChanged(1800000000000)
+	h.BroadcastDraftEvent(proxy.DraftChangeEvent{ScopeKey: "conv:c1", GlobalRev: 5})
+
+	ts := httptest.NewServer(http.HandlerFunc(h.HandleEvents))
+	defer ts.Close()
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/gateway/events?sinceRev=0"
+
+	hdrA := http.Header{"X-Test-Device-ID": []string{"dev-a"}}
+	connA, _, err := websocket.DefaultDialer.Dial(wsURL, hdrA)
+	if err != nil {
+		t.Fatalf("dial dev-a: %v", err)
+	}
+	defer connA.Close()
+
+	_ = connA.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var hello hubEventsFrame
+	if err := connA.ReadJSON(&hello); err != nil {
+		t.Fatalf("read hello: %v", err)
+	}
+	if hello.Type != "hello" || !hello.Unchanged {
+		t.Fatalf("expected unchanged hello, got %+v", hello)
+	}
+	if hello.OrderRev < 1 || hello.DraftsRev != 5 {
+		t.Fatalf("expected hello watermarks orderRev>=1 draftsRev=5, got %+v", hello)
+	}
+
+	hdrB := http.Header{"X-Test-Device-ID": []string{"dev-b"}}
+	connB, _, err := websocket.DefaultDialer.Dial(wsURL, hdrB)
+	if err != nil {
+		t.Fatalf("dial dev-b: %v", err)
+	}
+	defer connB.Close()
+	_ = connB.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var helloB hubEventsFrame
+	if err := connB.ReadJSON(&helloB); err != nil {
+		t.Fatalf("read helloB: %v", err)
+	}
+
+	if closed := h.DisconnectDevice("dev-a"); closed != 1 {
+		t.Fatalf("expected DisconnectDevice(dev-a) to close 1 conn, got %d", closed)
+	}
+	_ = connA.SetReadDeadline(time.Now().Add(1 * time.Second))
+	if _, _, err := connA.ReadMessage(); err == nil {
+		t.Fatal("expected dev-a WS to be closed after revocation")
+	}
+
+	// dev-b must still receive live updates.
+	h.BumpEvents()
+	_ = connB.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var frameB hubEventsFrame
+	if err := connB.ReadJSON(&frameB); err != nil || frameB.Type != "changed" {
+		t.Fatalf("expected dev-b to remain connected and receive changed frame, err=%v frame=%+v", err, frameB)
+	}
+}

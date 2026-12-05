@@ -136,7 +136,7 @@ func applyJetskiOAuthAndRelaunch(accountID string) error {
 		return nil
 	}
 	if want != "" && !strings.EqualFold(strings.TrimSpace(live), want) {
-		return fmt.Errorf("Antigravity still signed in as %s, expected %s", live, want)
+		return fmt.Errorf("Antigravity still signed in as %s, expected %s", logx.MaskEmail(live), logx.MaskEmail(want))
 	}
 	slog.Info(fmt.Sprintf("[Cockpit] live Language Server is %s", logx.MaskEmail(live)))
 	return nil

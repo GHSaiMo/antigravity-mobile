@@ -74,3 +74,16 @@ func TestRunTokenCmd_ValidationErrors(t *testing.T) {
 		t.Fatal("expected error for invalid hostname")
 	}
 }
+
+func TestParseTrustedProxyCIDRs(t *testing.T) {
+	nets, err := parseTrustedProxyCIDRs("173.245.48.0/20, 10.0.0.5, 2400:cb00::/32")
+	if err != nil {
+		t.Fatalf("parseTrustedProxyCIDRs valid: %v", err)
+	}
+	if len(nets) != 3 {
+		t.Fatalf("expected 3 parsed CIDRs, got %d", len(nets))
+	}
+	if _, err := parseTrustedProxyCIDRs("not-a-cidr"); err == nil {
+		t.Fatal("expected error for invalid CIDR")
+	}
+}

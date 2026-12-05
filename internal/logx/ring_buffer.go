@@ -154,7 +154,7 @@ var (
 	reCookieHeader       = regexp.MustCompile(`(?i)(\b(?:set-)?cookie\s*:\s*)([^\r\n"'\\]+)`)
 	reQuerySecret        = regexp.MustCompile(`(?i)([?&](?:token|auth_token|access_token|refresh_token|id_token|device_token|relay_token|session_token|cf_tunnel_token|ticket|ws_ticket|code|invite_code|pk|secret|client_secret|hub_secret|key|api_key|apikey|auth|csrf|csrf_token|jwt|sig|signature|x-amz-signature|x-amz-credential|x-amz-security-token)=)([^&\s"'<>\\]+)`)
 	reSensitiveKV        = regexp.MustCompile(`(?i)(\b(?:token|access_token|refresh_token|auth_token|admin_token|csrf_token|device_token|relay_token|session_token|cf_tunnel_token|id_token|csrf|ticket|ws_ticket|pair_code|pairing_code|invite_code|secret|hub_secret|client_secret|password|passwd|api_key|apikey|device_key|private_key|x-auth-token|x-admin-token|x-codeium-csrf-token|x-mgy-hub-token|agy_dt|cookie|set-cookie|jwt|sig|signature|x-amz-signature|pk)(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)([^\s"&,;'\]{}\\]+)`)
-	reCLISecretFlag      = regexp.MustCompile(`(?i)((?:^|[\s"'(\[])--(?:csrf[-_]?token|api[-_]?key|access[-_]?token|refresh[-_]?token|auth[-_]?token|relay[-_]?token|token|secret)(?:\s*=\s*|\s+)(?:\\?["'])?)([^\s"'\r\n,;{}\\]+)`)
+	reCLISecretFlag      = regexp.MustCompile(`(?i)((?:^|[\s"'(\[])--?(?:csrf[-_]?token|api[-_]?key|access[-_]?token|refresh[-_]?token|auth[-_]?token|relay[-_]?token|token|secret)(?:\s*=\s*|\s+)(?:\\?["'])?)([^\s"'\r\n,;{}\\]+)`)
 	reMgyRelayToken      = regexp.MustCompile(`\bmgyr1\.[A-Za-z0-9._\-]+`)
 	reTokToken           = regexp.MustCompile(`\btok_[A-Za-z0-9_-]{8,}`)
 	reYa29Token          = regexp.MustCompile(`\bya29\.[A-Za-z0-9._\-]+`)
@@ -203,7 +203,22 @@ func SanitizeDiagnosticLine(line string) string {
 	s = reGoogleAPIKey.ReplaceAllString(s, "AIza<redacted>")
 	s = reGHToken.ReplaceAllString(s, "<redacted-gh-token>")
 	if strings.IndexByte(s, '@') >= 0 {
-		s = reEmailInLine.ReplaceAllStringFunc(s, MaskEmail)
+		s = reEmailInLine.ReplaceAllStringFunc(s, func(match string) string {
+			lower := strings.ToLower(match)
+			at := strings.IndexByte(lower, '@')
+			if at <= 0 {
+				return match
+			}
+			local, domain := lower[:at], lower[at+1:]
+			// Do not mangle Retina asset names (icon@2x.png / avatar@3x.webp) or git SSH remotes (git@github.com).
+			if strings.HasPrefix(domain, "2x.") || strings.HasPrefix(domain, "3x.") {
+				return match
+			}
+			if local == "git" && (domain == "github.com" || domain == "gitlab.com" || domain == "bitbucket.org") {
+				return match
+			}
+			return MaskEmail(match)
+		})
 	}
 	return s
 }

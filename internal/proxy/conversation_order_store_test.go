@@ -259,6 +259,17 @@ func TestConversationOrder_RestartRecoveryAndBaseRevCASAndHubSink(t *testing.T) 
 		t.Fatalf("expected 409 body to include currentRev=2 and latest prefs, got %+v", conflictBody)
 	}
 
+	// Stale baseRev=0 must also return 409 Conflict once Rev has advanced past 0.
+	staleZeroPatch, _ := json.Marshal(map[string]any{
+		"baseRev":   0,
+		"orderMode": "creation",
+	})
+	recZero := httptest.NewRecorder()
+	p.HandleConversationOrder(recZero, httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", bytes.NewReader(staleZeroPatch)))
+	if recZero.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict on stale baseRev=0, got %d body=%s", recZero.Code, recZero.Body.String())
+	}
+
 	// Simulate disk file with overlapping expanded/collapsed entries and gateway restart.
 	diskOverlap, _ := json.Marshal(ConversationOrderPrefs{
 		OrderMode:          ConversationOrderModeActivity,

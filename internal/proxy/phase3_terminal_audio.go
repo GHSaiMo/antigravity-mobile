@@ -155,6 +155,9 @@ func (p *Proxy) HandleTerminalStream(w http.ResponseWriter, r *http.Request) {
 	untrack := p.trackWSConnForDevice(conn, deviceID)
 	defer untrack()
 	defer conn.Close()
+	if deviceID != "" && !p.isDeviceValid(deviceID) {
+		return
+	}
 
 	conn.SetReadLimit(1 << 20)
 	_ = conn.SetReadDeadline(time.Now().Add(70 * time.Second))
@@ -485,6 +488,9 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 	untrack := p.trackWSConnForDevice(conn, deviceID)
 	defer untrack()
 	defer conn.Close()
+	if deviceID != "" && !p.isDeviceValid(deviceID) {
+		return
+	}
 	conn.SetReadLimit(1 << 20)
 	_ = conn.SetReadDeadline(time.Now().Add(70 * time.Second))
 	conn.SetPongHandler(func(string) error {

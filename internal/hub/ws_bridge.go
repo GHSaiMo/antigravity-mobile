@@ -108,6 +108,7 @@ func (h *Hub) bridgeWSToNode(w http.ResponseWriter, r *http.Request, node NodeCo
 		return
 	}
 
+	deviceID := h.resolveDeviceID(r)
 	clientConn, err := hubWSUpgrader.Upgrade(w, r, nil)
 	if err != nil {
 		_ = upstreamConn.Close()
@@ -116,10 +117,15 @@ func (h *Hub) bridgeWSToNode(w http.ResponseWriter, r *http.Request, node NodeCo
 	}
 	_ = clientConn.SetCompressionLevel(flate.BestSpeed)
 
-	untrackClient := h.trackWS(clientConn)
-	untrackUpstream := h.trackWS(upstreamConn)
+	untrackClient := h.trackWSForDevice(clientConn, deviceID)
+	untrackUpstream := h.trackWSForDevice(upstreamConn, deviceID)
 	defer untrackClient()
 	defer untrackUpstream()
+	if deviceID != "" && !h.isDeviceValid(deviceID) {
+		_ = clientConn.Close()
+		_ = upstreamConn.Close()
+		return
+	}
 
 	clientConn.SetReadLimit(hubWSMaxMessageBytes)
 	upstreamConn.SetReadLimit(hubWSMaxMessageBytes)

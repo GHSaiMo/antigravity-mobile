@@ -600,13 +600,11 @@ func (s *Server) allowRegisterIP(ip string) bool {
 		return b.count <= 30
 	}
 
-	if len(s.ipRates) >= maxIPRateEntries || (len(s.ipRates) > 4096 && now.Sub(s.lastRateSweep) >= ipRateSweepInterval) {
-		if now.Sub(s.lastRateSweep) >= ipRateSweepInterval {
-			s.lastRateSweep = now
-			for k, b := range s.ipRates {
-				if now.Sub(b.windowStart) > time.Minute {
-					delete(s.ipRates, k)
-				}
+	if len(s.ipRates) > 4096 && now.Sub(s.lastRateSweep) >= ipRateSweepInterval {
+		s.lastRateSweep = now
+		for k, b := range s.ipRates {
+			if now.Sub(b.windowStart) > time.Minute {
+				delete(s.ipRates, k)
 			}
 		}
 	}

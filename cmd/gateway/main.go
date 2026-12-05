@@ -853,6 +853,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		}
 	}
 	var e2eeHandlerRef atomic.Pointer[e2ee.Handler]
+	var hubMgrRef atomic.Pointer[hub.Hub]
 	authStore.SetOnDeviceRemoved(func(deviceID string) {
 		if pushStore != nil {
 			pushStore.RemoveDevice(deviceID)
@@ -860,6 +861,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		p.DisconnectDevice(deviceID)
 		if eh := e2eeHandlerRef.Load(); eh != nil {
 			eh.DisconnectDevice(deviceID)
+		}
+		if hm := hubMgrRef.Load(); hm != nil {
+			hm.DisconnectDevice(deviceID)
 		}
 	})
 	authStore.SetOnClearAll(func() {
@@ -869,6 +873,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		p.DisconnectAllWS()
 		if eh := e2eeHandlerRef.Load(); eh != nil {
 			eh.DisconnectAllWS()
+		}
+		if hm := hubMgrRef.Load(); hm != nil {
+			hm.DisconnectAllWS()
 		}
 	})
 
@@ -931,11 +938,22 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			Proxy:            p,
 			Inspector:        insp,
 			Notifier:         notif,
+			DeviceIDResolver: func(r *http.Request) string {
+				return resolvePairedStreamDeviceID(r, authStore)
+			},
+			DeviceValidator: func(deviceID string) bool {
+				deviceID = strings.TrimSpace(deviceID)
+				if deviceID == "" || deviceID == "admin-local" || strings.HasPrefix(deviceID, "lan-") {
+					return true
+				}
+				return authStore.HasDevice(deviceID)
+			},
 		})
 		if hErr != nil {
 			log.Fatalf("❌ Failed to initialize Hub manager: %v", hErr)
 		}
 		hubMgr = hm
+		hubMgrRef.Store(hubMgr)
 		proxy.SetHubDraftChangeSink(hubMgr.BroadcastDraftEvent)
 		proxy.SetHubConversationOrderChangeSink(hubMgr.BroadcastConversationOrderChanged)
 		defer hubMgr.Stop()

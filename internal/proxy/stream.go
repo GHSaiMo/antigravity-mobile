@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/logx"
 )
 
 const (
@@ -371,42 +373,6 @@ func rawTrajectorySignature(raw *upstreamTrajectoryResp) string {
 		raw.Status, n, last.Type, last.Status, allStepsHash, hasPI, title, pamCount, lastPamID, lastPamLen, contentHash)
 }
 
-var (
-	streamStepsOffsetMu    sync.Mutex
-	streamStepsOffsetByRev = make(map[uint64]int)
-)
-
-func saveStreamStepsOffset(rev uint64, offset int) {
-	if rev == 0 {
-		return
-	}
-	streamStepsOffsetMu.Lock()
-	if len(streamStepsOffsetByRev) >= maxStreamResumeEntries {
-		// Evict oldest revision key
-		var minRev uint64
-		for k := range streamStepsOffsetByRev {
-			if minRev == 0 || k < minRev {
-				minRev = k
-			}
-		}
-		if minRev != 0 {
-			delete(streamStepsOffsetByRev, minRev)
-		}
-	}
-	streamStepsOffsetByRev[rev] = offset
-	streamStepsOffsetMu.Unlock()
-}
-
-func lookupStreamStepsOffset(rev uint64) (int, bool) {
-	if rev == 0 {
-		return 0, false
-	}
-	streamStepsOffsetMu.Lock()
-	off, ok := streamStepsOffsetByRev[rev]
-	streamStepsOffsetMu.Unlock()
-	return off, ok
-}
-
 // HandleCascadeStream serves a WebSocket connection for continuous real-time trajectory updates.
 func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	cascadeID := r.URL.Query().Get("cascadeId")
@@ -439,6 +405,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	}
 	wantPagedSteps := stepWindow > 0
 	wantProgress := r.URL.Query().Get("progress") == "1"
+	wantRetryFrames := r.URL.Query().Get("retry") == "1"
 	sinceRev, _ := strconv.ParseUint(r.URL.Query().Get("sinceRev"), 10, 64)
 	// Step-rendering clients (the web app) never read the messages window; messages=0 drops it so
 	// every frame (and the large init frame) is not sent twice in two shapes.
@@ -458,6 +425,9 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	_ = clientConn.SetCompressionLevel(flate.BestSpeed)
 	defer clientConn.Close()
 	defer p.trackWSConnForDevice(clientConn, streamDeviceID)()
+	if streamDeviceID != "" && !p.isDeviceValid(streamDeviceID) {
+		return
+	}
 	defer p.trackDeviceStream(streamDeviceID, cascadeID)()
 
 	releaseReactive := p.agentStateHub.Acquire(p, cascadeID)
@@ -525,6 +495,9 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	lastFingerprint := ""
 	lastRawSig := ""
 	firstPush := true
+	firstFetchErrCount := 0
+	lastFirstFetchErrMsg := ""
+	lastFirstFetchEmitAt := time.Time{}
 	lastJSONWriteAt := time.Now()
 	var connStreamRev uint64
 	resumedFromRev := false
@@ -532,7 +505,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	stepsBaseOffsetSet := false
 	if wantDelta && sinceRev > 0 {
 		if savedDelta, savedFP, ok := p.streamResume.lookup(sinceRev, cascadeID, isMessagesOnly, omitMessages); ok {
-			savedOff, hasOff := lookupStreamStepsOffset(sinceRev)
+			savedOff, hasOff := p.streamResume.lookupStepsOffset(sinceRev)
 			// Only resume when pagination mode is compatible with the saved window offset.
 			if wantPagedSteps || !hasOff || savedOff == 0 {
 				deltaState = savedDelta
@@ -685,23 +658,72 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		}
 		desktopModel, desktopModelName := readDesktopSelectedModelCached(time.Second)
 		if err != nil {
+			safeErr := sanitizeStreamErrorForClient(err)
+			firstFetchErrCount++
 			if firstPush {
-				// Emit a non-destructive retry frame and keep firstPush=true so clients retain cached
-				// messages/steps and recover cleanly on the next tick instead of wiping UI with empty init.
-				_ = emitJSON(StreamUpdatePayload{
-					Type:                   "retry",
-					Rev:                    connStreamRev,
-					CascadeID:              cascadeID,
-					Title:                  streamTitle,
-					Status:                 "CASCADE_RUN_STATUS_IDLE",
-					Error:                  err.Error(),
-					DesktopActiveModel:     desktopModel,
-					DesktopActiveModelName: desktopModelName,
-				})
+				shouldEmit := firstFetchErrCount == 1 ||
+					safeErr != lastFirstFetchErrMsg ||
+					time.Since(lastFirstFetchEmitAt) >= 5*time.Second
+				if shouldEmit {
+					var emitErr error
+					switch {
+					case wantRetryFrames:
+						// Client explicitly opted in to non-destructive "retry" frames (e.g. ?retry=1).
+						emitErr = emitJSON(StreamUpdatePayload{
+							Type:                   "retry",
+							Rev:                    connStreamRev,
+							CascadeID:              cascadeID,
+							Title:                  streamTitle,
+							Status:                 "CASCADE_RUN_STATUS_IDLE",
+							Error:                  safeErr,
+							DesktopActiveModel:     desktopModel,
+							DesktopActiveModelName: desktopModelName,
+						})
+					case resumedFromRev:
+						// Legacy client resuming from sinceRev does not recognize "retry" and would
+						// wipe its delta baseline on an empty "init". Send a non-destructive "noop".
+						emitErr = emitJSON(StreamUpdatePayload{
+							Type:      "noop",
+							Rev:       connStreamRev,
+							CascadeID: cascadeID,
+							Status:    "CASCADE_RUN_STATUS_IDLE",
+						})
+					default:
+						// Legacy cold-start client: emit a single "init" error frame on the first
+						// failure so it exits loading state instead of spinning forever, without
+						// spamming every second on permanent failures.
+						if firstFetchErrCount == 1 {
+							emitErr = emitJSON(StreamUpdatePayload{
+								Type:                   "init",
+								Rev:                    connStreamRev,
+								CascadeID:              cascadeID,
+								Title:                  streamTitle,
+								Status:                 "CASCADE_RUN_STATUS_IDLE",
+								Error:                  safeErr,
+								DesktopActiveModel:     desktopModel,
+								DesktopActiveModelName: desktopModelName,
+							})
+						}
+					}
+					if emitErr != nil {
+						return false
+					}
+					lastFirstFetchErrMsg = safeErr
+					lastFirstFetchEmitAt = time.Now()
+				}
 			}
-			ticker.Reset(1000 * time.Millisecond)
+			// Progressive backoff on persistent initial fetch errors to avoid hammering upstream.
+			backoff := 1000 * time.Millisecond
+			if firstFetchErrCount >= 6 {
+				backoff = 5000 * time.Millisecond
+			} else if firstFetchErrCount >= 3 {
+				backoff = 2000 * time.Millisecond
+			}
+			ticker.Reset(backoff)
 			return true
 		}
+		firstFetchErrCount = 0
+		lastFirstFetchErrMsg = ""
 
 		cmSig := p.contextMeterCacheSignature(cascadeID)
 		rawSig := rawTrajectorySignature(rawResp) + "|" + p.subagentLiveSignature(rawResp) + "|" + p.sideQuestionLiveSignature(cascadeID) + "|" + GetSwarmSignature(cascadeID) + "|" + desktopModel + "|" + p.liveStreamAuxSignature(cascadeID) + "|" + p.proceedDismissedSignature(cascadeID, len(rawResp.Trajectory.Steps)) + "|" + p.nextPromptSignature(cascadeID) + "|" + p.liveTextTranslateSignature(cascadeID) + "|" + cmSig
@@ -982,7 +1004,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			if wantDelta {
 				deltaState.apply(&payload)
 				connStreamRev = p.streamResume.save(connStreamRev, cascadeID, isMessagesOnly, omitMessages, fp, &deltaState)
-				saveStreamStepsOffset(connStreamRev, stepsBaseOffset)
+				p.streamResume.setStepsOffset(connStreamRev, stepsBaseOffset)
 				payload.Rev = connStreamRev
 			}
 			firstPush = false
@@ -1159,4 +1181,28 @@ func (p *Proxy) HandleCascadeSteps(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(respBytes)))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(respBytes)
+}
+
+var reLocalLoopbackAddr = regexp.MustCompile(`(?:https?://)?(?:127\.0\.0\.1|localhost|\[::1\]):\d+`)
+
+// sanitizeStreamErrorForClient strips secrets and internal loopback host/port details before
+// sending an upstream error string over the client WebSocket stream.
+func sanitizeStreamErrorForClient(err error) string {
+	if err == nil {
+		return ""
+	}
+	s := logx.SanitizeDiagnosticLine(strings.TrimSpace(err.Error()))
+	s = reLocalLoopbackAddr.ReplaceAllString(s, "upstream")
+	return truncateUTF8(s, 256)
+}
+
+func truncateUTF8(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	return string(r[:maxRunes]) + "..."
 }
