@@ -485,9 +485,19 @@ public struct ChatView: View {
             }
 
             if showAttachmentSheet && AppSettings.shared.useGlassAttachmentPopover {
+                let attachmentPopoverBottomOffset: CGFloat = {
+                    if isInputExpanded {
+                        return max(chatBottomPadding + 56, 72)
+                    }
+                    if AppSettings.shared.useFloatingComposer {
+                        return max(chatBottomPadding + 58, 66)
+                    }
+                    let safeInset = isDockedKeyboardVisible ? 0 : outerBottomSafeArea
+                    return max((chatBottomPadding + 96) - safeInset + 4, 84)
+                }()
                 ChatAttachmentGlassPopover(
                     isPresented: $showAttachmentSheet,
-                    bottomOffset: isInputExpanded ? max(chatBottomPadding + 56, 72) : max(chatBottomPadding + 58, 66),
+                    bottomOffset: attachmentPopoverBottomOffset,
                     remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
                     remainingFileSlots: max(0, AttachmentRules.maxFilesPerMessage - viewModel.selectedFiles.count),
                     onPhotosPicked: { images in handlePickedImages(images) },
