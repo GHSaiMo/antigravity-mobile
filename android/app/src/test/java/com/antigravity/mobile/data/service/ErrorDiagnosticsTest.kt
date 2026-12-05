@@ -104,6 +104,26 @@ class ErrorDiagnosticsTest {
     fun `413 maps to PAYLOAD_TOO_LARGE`() {
         val guide = ErrorDiagnostics.diagnose(413, "payload_too_large", "request body too large")
         assertEquals(ErrorCategory.PAYLOAD_TOO_LARGE, guide.category)
+        assertEquals("文件或请求体积超出上限", guide.title)
+    }
+
+    @Test
+    fun `413 relay_response_too_large shows dedicated shared-bandwidth relay limit guide`() {
+        val resp = fakeResponse(
+            413,
+            """{"error":"relay_response_too_large","message":"File exceeds the 64 MB relay limit."}""",
+            "relay_response_too_large"
+        )
+        val formatted = ErrorDiagnostics.formatHttpResponseError(resp)
+        val guide = ErrorDiagnostics.diagnose("下载文档失败: $formatted")
+        assertEquals(ErrorCategory.PAYLOAD_TOO_LARGE, guide.category)
+        assertEquals(ErrorSeverity.WARNING, guide.severity)
+        assertEquals("文件超过中继 64MB 限制", guide.title)
+        assertTrue(guide.summary.contains("免费中继节点带宽资源有限"))
+        assertEquals(3, guide.checks.size)
+        assertTrue(guide.checks[0].contains("局域网直连"))
+        assertTrue(guide.checks[1].contains("Tailscale"))
+        assertFalse(guide.checks[0].contains("图片数量"))
     }
 
     @Test

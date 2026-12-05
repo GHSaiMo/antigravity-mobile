@@ -645,9 +645,35 @@ object ErrorDiagnostics {
         }
 
         // 10. Payload too large (413)
+        val isRelay64Limit = code == "relay_response_too_large" ||
+            lower.contains("relay_response_too_large") ||
+            lower.contains("超过中继 64mb") ||
+            lower.contains("超过中继 64 mb") ||
+            lower.contains("超過中繼 64mb") ||
+            lower.contains("超過中繼 64 mb") ||
+            lower.contains("64mb relay") ||
+            lower.contains("64 mb relay") ||
+            lower.contains("当前通过中继连接，单文件上限 64mb")
+        if (isRelay64Limit) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.PAYLOAD_TOO_LARGE,
+                severity = ErrorSeverity.WARNING,
+                title = "文件超过中继 64MB 限制".loc,
+                summary = "Multigravity 的免费中继节点带宽资源有限，由全体用户共同使用。为了避免大视频或大压缩包把中继通道打满、拖慢其他用户的消息响应，中继单文件上限设为 64 MB，感谢理解。".loc,
+                checks = listOf(
+                    "免费中继带宽由大家共享，超 64MB 文件请走局域网直连".loc,
+                    "外出需频繁传大文件时，可通过 Tailscale / ZeroTier 等方式直连电脑网关".loc,
+                    "也可直接在电脑端本地查看该文件，或让 Agent 压缩后再下载".loc
+                ),
+                primaryAction = ErrorSuggestedAction.DISMISS,
+                secondaryAction = null,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = false
+            )
+        }
+
         if (statusCode == 413 ||
             code == "payload_too_large" ||
-            code == "relay_response_too_large" ||
             code == "preview_limit_exceeded" ||
             code == "download_limit_exceeded" ||
             lower.contains("too large")

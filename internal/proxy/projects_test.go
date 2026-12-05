@@ -70,6 +70,11 @@ func TestURIHelpers(t *testing.T) {
 		t.Errorf("expected normalized 3-slash URI, got: %s", normTwoSlash)
 	}
 
+	// Test RFC 8089 file://localhost/ URI
+	if got := normalizeURI("file://localhost/Users/hal9000/Projects/foo/"); got != "file:///Users/hal9000/Projects/foo" {
+		t.Errorf("expected file://localhost/ normalized, got: %s", got)
+	}
+
 	// Test remote workspace URI
 	remoteURI := "vscode-remote://ssh-remote%2B7b22686f73744e616d65223a224e4153227d/home/jiuzai/projects"
 	normRemote := normalizeURI(remoteURI)

@@ -279,10 +279,8 @@ func resolveLocalFilePathExactWithWorkspaces(rawURI, cascadeID string, workspace
 		return p, nil
 	}
 
-	// 2. file:// protocol
-	if strings.HasPrefix(clean, "file://") {
-		clean = strings.TrimPrefix(clean, "file://")
-	}
+	// 2. file:// protocol (including optional RFC 8089 localhost authority)
+	clean = stripFileSchemePrefix(clean)
 	if strings.Contains(clean, "%") {
 		if unescaped, err := url.PathUnescape(clean); err == nil {
 			clean = unescaped
@@ -441,9 +439,7 @@ func shouldTryCascadeWorkspaceLookup(rawURI string, fastErr error) bool {
 	if strings.HasPrefix(clean, "/static/artifacts/") {
 		return false
 	}
-	if strings.HasPrefix(clean, "file://") {
-		clean = strings.TrimPrefix(clean, "file://")
-	}
+	clean = stripFileSchemePrefix(clean)
 	if strings.Contains(clean, "%") {
 		if unescaped, err := url.PathUnescape(clean); err == nil {
 			clean = unescaped
@@ -456,12 +452,23 @@ func shouldTryCascadeWorkspaceLookup(rawURI string, fastErr error) bool {
 		}
 	}
 	if strings.HasPrefix(clean, "~/") || strings.HasPrefix(clean, `~\`) {
-		return false
+		if !errors.Is(fastErr, errAccessRestricted) || hasSensitiveDirComponent(clean) {
+			return false
+		}
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			expanded := filepath.Join(home, clean[2:])
+			if hasSensitiveDirComponent(expanded) || hasSensitiveDirComponent(evalSymlinksExistingPrefix(expanded)) {
+				return false
+			}
+		}
+		return true
 	}
 	if !filepath.IsAbs(clean) {
 		return true
 	}
-	return errors.Is(fastErr, errAccessRestricted) && !hasSensitiveDirComponent(clean)
+	return errors.Is(fastErr, errAccessRestricted) &&
+		!hasSensitiveDirComponent(clean) &&
+		!hasSensitiveDirComponent(evalSymlinksExistingPrefix(clean))
 }
 
 func hasSlashPathPrefix(path, prefix string) bool {
@@ -607,27 +614,28 @@ func (p *Proxy) resolveCascadeWorkspaceDirs(ctx context.Context, cascadeID strin
 	dirs := make([]string, 0, len(rawURIs))
 	seenDirs := make(map[string]struct{}, len(rawURIs))
 	for _, raw := range rawURIs {
-		localDir := uriToPath(raw)
-		if localDir == "" || !filepath.IsAbs(localDir) || isDriveRoot(localDir) {
-			continue
+		for _, localDir := range expandWorkspaceRootCandidates(raw) {
+			if localDir == "" || !filepath.IsAbs(localDir) || isDriveRoot(localDir) {
+				continue
+			}
+			resolvedDir := evalSymlinksExistingPrefix(filepath.Clean(localDir))
+			if !IsSafeFilePath(resolvedDir) {
+				continue
+			}
+			fi, err := os.Stat(resolvedDir)
+			if err != nil || !fi.IsDir() {
+				continue
+			}
+			key := resolvedDir
+			if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+				key = strings.ToLower(key)
+			}
+			if _, dup := seenDirs[key]; dup {
+				continue
+			}
+			seenDirs[key] = struct{}{}
+			dirs = append(dirs, resolvedDir)
 		}
-		resolvedDir := evalSymlinksExistingPrefix(filepath.Clean(localDir))
-		if !IsSafeFilePath(resolvedDir) {
-			continue
-		}
-		fi, err := os.Stat(resolvedDir)
-		if err != nil || !fi.IsDir() {
-			continue
-		}
-		key := resolvedDir
-		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
-			key = strings.ToLower(key)
-		}
-		if _, dup := seenDirs[key]; dup {
-			continue
-		}
-		seenDirs[key] = struct{}{}
-		dirs = append(dirs, resolvedDir)
 	}
 	return dirs
 }
@@ -649,6 +657,25 @@ func (p *Proxy) resolveFilePathForRequest(ctx context.Context, rawURI, cascadeID
 
 func isWindowsDriveLetter(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+// stripFileSchemePrefix removes a leading "file://" scheme (case-insensitive) and, per RFC 8089,
+// strips an optional "localhost" authority when immediately followed by a path separator
+// (e.g. "file://localhost/Users/a/b.mp4" -> "/Users/a/b.mp4",
+// "file://localhost/D:/a.mp4" -> "/D:/a.mp4").
+func stripFileSchemePrefix(p string) string {
+	const scheme = "file://"
+	if len(p) < len(scheme) || !strings.EqualFold(p[:len(scheme)], scheme) {
+		return p
+	}
+	rest := p[len(scheme):]
+	const host = "localhost"
+	if len(rest) > len(host) &&
+		strings.EqualFold(rest[:len(host)], host) &&
+		(rest[len(host)] == '/' || rest[len(host)] == '\\') {
+		rest = rest[len(host):]
+	}
+	return rest
 }
 
 // stripWindowsLeadingSlashForOS removes a single leading "/" or "\" before a Windows drive
@@ -892,8 +919,10 @@ func syncDiscoveredWorkspaceRoots(rawPaths []string) {
 
 	var valid []string
 	for _, raw := range rawPaths {
-		if resolved := normalizeAutoWorkspaceRoot(raw); resolved != "" {
-			valid = append(valid, resolved)
+		for _, cand := range expandWorkspaceRootCandidates(raw) {
+			if resolved := normalizeAutoWorkspaceRoot(cand); resolved != "" {
+				valid = append(valid, resolved)
+			}
 		}
 	}
 	if len(valid) == 0 {
@@ -1795,14 +1824,14 @@ func writeRelayResponseTooLarge(w http.ResponseWriter, r *http.Request, fileSize
 		"relayMaxMB": int(e2ee.MaxRelayResponseBytes / (1024 * 1024)),
 		"message": i18n.T8For(
 			uiLang,
-			"文件超过中继 64MB 传输上限，请切换局域网直连后预览或下载。",
-			"檔案超過中繼 64MB 傳輸上限，請切換區域網路直連後預覽或下載。",
-			"File exceeds the 64MB relay transfer limit. Please switch to a direct LAN connection to preview or download.",
-			"ファイルがリレー転送上限（64MB）を超えています。LAN 直接接続に切り替えてプレビューまたはダウンロードしてください。",
-			"Dosya 64 MB aktarım sınırını aşıyor. Önizlemek veya indirmek için lütfen doğrudan LAN bağlantısına geçin.",
-			"Tệp vượt giới hạn truyền tải 64MB của relay. Vui lòng chuyển sang kết nối LAN trực tiếp để xem trước hoặc tải xuống.",
-			"파일이 릴레이 64MB 전송 한도를 초과합니다. 직접 LAN 연결로 전환하여 미리보기하거나 다운로드하세요.",
-			"O arquivo excede o limite de 64 MB do relay. Mude para uma conexão LAN direta para visualizar ou baixar.",
+			"文件超过中继 64MB 限制：免费中继带宽由大家共享，为避免大文件占满通道影响消息响应，请切换局域网或 VPN 直连后预览或下载，感谢理解。",
+			"檔案超過中繼 64MB 限制：免費中繼頻寬由大家共享，為避免大檔案佔滿通道影響訊息回應，請切換區域網路或 VPN 直連後預覽或下載，感謝理解。",
+			"File exceeds the 64 MB relay limit. Free relay bandwidth is shared across users—to keep chats responsive, please switch to direct LAN or a personal VPN (e.g. Tailscale) to preview or download. Thanks for understanding.",
+			"ファイルがリレー 64MB 制限を超えています。無料リレーは全ユーザーで帯域を共有しているため、応答速度を保つために LAN 直結または VPN 経由でプレビュー・ダウンロードしてください。ご理解ありがとうございます。",
+			"Dosya 64 MB aktarım sınırını aşıyor. Ücretsiz aktarım bant genişliği tüm kullanıcılarla paylaşıldığından, yanıt hızını korumak için lütfen doğrudan LAN veya kişisel VPN (örn. Tailscale) üzerinden önizleyin ya da indirin. Anlayışınız için teşekkürler.",
+			"Tệp vượt giới hạn 64 MB của Relay. Băng thông Relay miễn phí được chia sẻ chung cho mọi người dùng—để giữ phản hồi mượt mà, vui lòng chuyển sang LAN trực tiếp hoặc VPN cá nhân (như Tailscale) để xem trước hoặc tải xuống. Cảm ơn bạn đã thông cảm.",
+			"파일이 릴레이 64MB 제한을 초과합니다. 무료 릴레이 대역폭은 모든 사용자가 함께 사용하므로 쾌적한 응답을 위해 직접 LAN 또는 개인 VPN(예: Tailscale)으로 전환하여 미리보기하거나 다운로드해 주세요. 양해 부탁드립니다.",
+			"O arquivo excede o limite de 64 MB do Relay. A largura de banda do Relay gratuito é compartilhada entre todos os usuários—para manter as respostas rápidas, mude para LAN direta ou VPN pessoal (ex.: Tailscale) para visualizar ou baixar. Obrigado pela compreensão.",
 		),
 	})
 }

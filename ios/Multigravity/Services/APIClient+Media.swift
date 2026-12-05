@@ -432,8 +432,15 @@ extension APIClient {
     }
 
     private func stripFileSchemeForGateway(_ raw: String) -> String {
-        guard raw.hasPrefix("file://") else { return raw }
-        let dropped = String(raw.dropFirst(7))
+        guard raw.count >= 7, raw.prefix(7).lowercased() == "file://" else { return raw }
+        var dropped = String(raw.dropFirst(7))
+        // Per RFC 8089, strip optional "localhost" authority when followed by a path separator.
+        if dropped.count > 9, dropped.prefix(9).lowercased() == "localhost" {
+            let nextChar = dropped[dropped.index(dropped.startIndex, offsetBy: 9)]
+            if nextChar == "/" || nextChar == "\\" {
+                dropped = String(dropped.dropFirst(9))
+            }
+        }
         // Preserve Windows drive paths cleanly: "file:///D:/a.png" -> "D:/a.png" (avoid leading "/D:/a.png").
         let utf8 = Array(dropped.utf8)
         if utf8.count >= 3,

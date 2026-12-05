@@ -2773,5 +2773,10 @@
   "通用": "General",
   "静音通知": "Mute Notifications",
   "取消静音": "Unmute",
-  "已静音": "Muted"
+  "已静音": "Muted",
+  "文件超过中继 64MB 限制": "File exceeds 64 MB relay limit",
+  "Multigravity 的免费中继节点带宽资源有限，由全体用户共同使用。为了避免大视频或大压缩包把中继通道打满、拖慢其他用户的消息响应，中继单文件上限设为 64 MB，感谢理解。": "Multigravity's free relay nodes have limited shared bandwidth across all users. To prevent large videos or archives from saturating the relay and slowing down messages for others, single-file relay transfers are capped at 64 MB. Thanks for understanding.",
+  "免费中继带宽由大家共享，超 64MB 文件请走局域网直连": "Free relay bandwidth is shared; use direct LAN for files over 64 MB",
+  "外出需频繁传大文件时，可通过 Tailscale / ZeroTier 等方式直连电脑网关": "For frequent large transfers while away, connect directly to your computer via Tailscale or ZeroTier",
+  "也可直接在电脑端本地查看该文件，或让 Agent 压缩后再下载": "You can also view the file locally on your computer, or ask the Agent to compress it first"
 }

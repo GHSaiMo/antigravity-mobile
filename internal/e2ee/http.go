@@ -501,7 +501,7 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 			"Cache-Control": "no-store",
 			"X-Mgy-Error":   "relay_response_too_large",
 		}
-		respBody = []byte(`{"error":"relay_response_too_large","message":"文件超过中继 64MB 传输上限，请切换局域网直连后预览或下载"}`)
+		respBody = []byte(`{"error":"relay_response_too_large","message":"文件超过中继 64MB 限制：免费中继带宽由大家共享，为避免大文件占满通道影响消息响应，请切换局域网或 VPN 直连后预览或下载，感谢理解。"}`)
 	} else {
 		respStatus = rec.statusCode
 		respHeaders = make(map[string]string, len(rec.header))

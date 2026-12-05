@@ -36,8 +36,8 @@ func normalizeURI(uri string) string {
 		}
 	}
 
-	if strings.HasPrefix(uri, "file://") {
-		clean := strings.TrimPrefix(uri, "file://")
+	if len(uri) >= len("file://") && strings.EqualFold(uri[:len("file://")], "file://") {
+		clean := stripFileSchemePrefix(uri)
 		clean = filepath.ToSlash(clean)
 		if runtime.GOOS == "windows" {
 			if len(clean) > 2 && clean[0] == '/' && isWindowsDriveLetter(clean[1]) && clean[2] == ':' {

@@ -1838,8 +1838,15 @@ class ApiClient(
     }
 
     private fun stripFileSchemeForGateway(raw: String): String {
-        if (!raw.startsWith("file://")) return raw
-        val dropped = raw.removePrefix("file://")
+        if (!raw.startsWith("file://", ignoreCase = true)) return raw
+        var dropped = raw.substring(7)
+        // Per RFC 8089, strip optional "localhost" authority when followed by a path separator.
+        if (dropped.length > 9 &&
+            dropped.startsWith("localhost", ignoreCase = true) &&
+            (dropped[9] == '/' || dropped[9] == '\\')
+        ) {
+            dropped = dropped.substring(9)
+        }
         // Preserve Windows drive paths cleanly: "file:///D:/a.png" -> "D:/a.png" (avoid leading "/D:/a.png").
         if (dropped.length >= 3 &&
             (dropped[0] == '/' || dropped[0] == '\\') &&

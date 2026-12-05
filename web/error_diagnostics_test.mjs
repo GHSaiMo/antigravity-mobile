@@ -139,3 +139,29 @@ test("403 file access restricted maps to file_access_restricted instead of auth_
   assert.match(report, /do NOT re-pair/);
   assert.doesNotMatch(report, /mgy pair/);
 });
+
+test("413 relay_response_too_large shows dedicated shared-bandwidth relay limit guide", () => {
+  const ED = loadErrorDiagnostics();
+  const guide = ED.diagnose({
+    statusCode: 413,
+    mgyError: "relay_response_too_large",
+    rawMessage: "文件超过中继 64MB 限制",
+  });
+  assert.equal(guide.category, "payload_too_large");
+  assert.equal(guide.severity, "warning");
+  assert.equal(guide.title, "文件超过中继 64MB 限制");
+  assert.match(guide.summary, /免费中继节点带宽资源有限/);
+  assert.ok(Array.isArray(guide.checks) && guide.checks.length === 3);
+  assert.match(guide.checks[0], /局域网直连/);
+  assert.match(guide.checks[1], /Tailscale/);
+  assert.doesNotMatch(guide.checks[0], /图片数量/);
+
+  // Generic LAN 413 payload_too_large keeps standard upload hint.
+  const genericGuide = ED.diagnose({
+    statusCode: 413,
+    mgyError: "payload_too_large",
+    rawMessage: "request body too large",
+  });
+  assert.equal(genericGuide.category, "payload_too_large");
+  assert.equal(genericGuide.title, "文件或请求体积超出上限");
+});

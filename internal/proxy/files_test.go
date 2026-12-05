@@ -1539,3 +1539,296 @@ func TestRestrictedFileHandlersSetStructuredMgyErrorHeader(t *testing.T) {
 		t.Fatalf("HandleZipEntry X-Mgy-Error = %q, want %q", got, ErrCodeFileAccessRestricted)
 	}
 }
+
+func TestStripFileSchemePrefix(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"file:///Users/alice/a.mp4", "/Users/alice/a.mp4"},
+		{"file://localhost/Users/alice/a.mp4", "/Users/alice/a.mp4"},
+		{"FILE://LOCALHOST/Users/alice/a.mp4", "/Users/alice/a.mp4"},
+		{"file://localhost/D:/Projects/a.mp4", "/D:/Projects/a.mp4"},
+		{`file://localhost\D:\Projects\a.mp4`, `\D:\Projects\a.mp4`},
+		{"file://localhost-dir/a.mp4", "localhost-dir/a.mp4"},
+		{"localhost/a.mp4", "localhost/a.mp4"},
+		{"file://~/a.mp4", "~/a.mp4"},
+		{"file://server/share/a.mp4", "server/share/a.mp4"},
+	}
+	for _, tc := range cases {
+		if got := stripFileSchemePrefix(tc.in); got != tc.want {
+			t.Errorf("stripFileSchemePrefix(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestHandleFileRaw_FileLocalhostURI(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", "")
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
+	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
+	resetWorkspaceRootsForTest()
+	t.Cleanup(resetWorkspaceRootsForTest)
+
+	samplePath := filepath.Join(home, "clip.txt")
+	const wantBody = "localhost-uri-ok\n"
+	if err := os.WriteFile(samplePath, []byte(wantBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	slashPath := filepath.ToSlash(samplePath)
+	if !strings.HasPrefix(slashPath, "/") {
+		slashPath = "/" + slashPath
+	}
+	localhostURI := "file://localhost" + slashPath
+
+	p := &Proxy{}
+	rawRR := httptest.NewRecorder()
+	p.HandleFileRaw(rawRR, httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(localhostURI), nil))
+	if rawRR.Code != http.StatusOK {
+		t.Fatalf("HandleFileRaw(%q) status=%d body=%s", localhostURI, rawRR.Code, rawRR.Body.String())
+	}
+	if rawRR.Body.String() != wantBody {
+		t.Errorf("HandleFileRaw(%q) body=%q, want %q", localhostURI, rawRR.Body.String(), wantBody)
+	}
+
+	contentRR := httptest.NewRecorder()
+	p.HandleFileContent(contentRR, httptest.NewRequest(http.MethodGet, "/api/v1/files/content?uri="+url.QueryEscape(localhostURI), nil))
+	if contentRR.Code != http.StatusOK {
+		t.Fatalf("HandleFileContent(%q) status=%d body=%s", localhostURI, contentRR.Code, contentRR.Body.String())
+	}
+
+	if runtime.GOOS != "windows" {
+		badRR := httptest.NewRecorder()
+		p.HandleFileRaw(badRR, httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape("file://localhost/etc/passwd"), nil))
+		if badRR.Code != http.StatusForbidden {
+			t.Errorf("expected 403 for file://localhost/etc/passwd, got %d: %s", badRR.Code, badRR.Body.String())
+		}
+	}
+}
+
+func TestAutoWorkspaceRoots_CodeWorkspaceMultiRoot(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	extRoot, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", "")
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
+	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
+	t.Cleanup(resetWorkspaceRootsForTest)
+
+	wsDir := filepath.Join(extRoot, "workspaces")
+	repoRel := filepath.Join(extRoot, "repo-rel")
+	repoURI := filepath.Join(extRoot, "repo-uri")
+	unregistered := filepath.Join(extRoot, "unregistered")
+	for _, d := range []string{wsDir, repoRel, repoURI, unregistered} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	relFile := filepath.Join(repoRel, "clip.txt")
+	uriFile := filepath.Join(repoURI, "meta.json")
+	unregFile := filepath.Join(unregistered, "secret.txt")
+	if err := os.WriteFile(relFile, []byte("from-rel\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(uriFile, []byte(`{"ok":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unregFile, []byte("nope\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// JSONC .code-workspace containing comments, trailing commas, relative path, file:// URI, and blocked system dir.
+	codeWSFile := filepath.Join(wsDir, "studio.code-workspace")
+	codeWSJSONC := `{
+		// Multi-root studio workspace
+		"folders": [
+			{ "path": "../repo-rel", },
+			/* URI entry with file:// slashes inside string literal */
+			{ "uri": "` + filePathToURI(repoURI) + `" },
+			{ "path": "/etc" },
+		],
+	}`
+	if err := os.WriteFile(codeWSFile, []byte(codeWSJSONC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	wsStorageDir := filepath.Join(home, ".config", "Antigravity", "User", "workspaceStorage", "hash-multi-root")
+	if err := os.MkdirAll(wsStorageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wsStorageDir, "workspace.json"), []byte(`{"workspace":"`+filePathToURI(codeWSFile)+`"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	resetWorkspaceRootsForTest()
+
+	// Both relative and URI member folders of .code-workspace must be auto-registered as workspace roots
+	// (IsSafeFilePath / validateWorkspaceDir exclude /tmp & os.TempDir, so this strictly tests .code-workspace discovery).
+	for _, dir := range []string{repoRel, repoURI} {
+		if _, err := validateWorkspaceDir(dir, true); err != nil {
+			t.Fatalf("expected .code-workspace folder %q to pass validateWorkspaceDir, got: %v", dir, err)
+		}
+		if !IsSafeFilePath(dir) {
+			t.Fatalf("expected .code-workspace folder %q to pass IsSafeFilePath", dir)
+		}
+	}
+	if _, err := validateWorkspaceDir(unregistered, true); err == nil {
+		t.Errorf("expected unregistered sibling dir %q to be rejected by validateWorkspaceDir", unregistered)
+	}
+	if IsSafeFilePath(unregFile) {
+		t.Errorf("expected unregistered file %q to be rejected by IsSafeFilePath", unregFile)
+	}
+
+	p := &Proxy{}
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{relFile, "from-rel\n"},
+		{uriFile, `{"ok":true}`},
+	} {
+		rr := httptest.NewRecorder()
+		p.HandleFileRaw(rr, httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(tc.path), nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("HandleFileRaw(%q) status=%d body=%s", tc.path, rr.Code, rr.Body.String())
+		}
+		if rr.Body.String() != tc.want {
+			t.Errorf("HandleFileRaw(%q) body=%q, want %q", tc.path, rr.Body.String(), tc.want)
+		}
+	}
+
+	// Blocked /etc must remain rejected despite being listed in .code-workspace.
+	if runtime.GOOS != "windows" {
+		if IsSafeReadableFilePath("/etc/passwd") || IsSafeFilePath("/etc") {
+			t.Errorf("expected /etc to remain blocked despite .code-workspace entry")
+		}
+	}
+
+	// syncDiscoveredWorkspaceRoots must also expand a .code-workspace URI cleanly.
+	if err := os.RemoveAll(wsStorageDir); err != nil {
+		t.Fatal(err)
+	}
+	resetWorkspaceRootsForTest()
+	if IsSafeFilePath(relFile) {
+		t.Fatalf("expected %q to be outside workspace roots after removing workspaceStorage entry", relFile)
+	}
+	syncDiscoveredWorkspaceRoots([]string{filePathToURI(codeWSFile)})
+	if !IsSafeFilePath(relFile) || !IsSafeFilePath(uriFile) {
+		t.Fatalf("expected syncDiscoveredWorkspaceRoots(.code-workspace) to register member folders")
+	}
+
+	// Explicit ALLOWED_WORKSPACE_ROOTS still overrides .code-workspace roots.
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", filepath.Join(home, "OnlyHere"))
+	resetWorkspaceRootsForTest()
+	rrBlocked := httptest.NewRecorder()
+	p.HandleFileRaw(rrBlocked, httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(relFile), nil))
+	if rrBlocked.Code != http.StatusForbidden {
+		t.Errorf("expected 403 when ALLOWED_WORKSPACE_ROOTS overrides .code-workspace, got %d", rrBlocked.Code)
+	}
+}
+
+func TestHandleFileRaw_TildeSymlinkToExternalCascadeWorkspace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink test")
+	}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	extRoot, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", "")
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
+	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
+	resetWorkspaceRootsForTest()
+	t.Cleanup(resetWorkspaceRootsForTest)
+
+	extRepo := filepath.Join(extRoot, "ext-studio")
+	sshDir := filepath.Join(home, ".ssh")
+	for _, d := range []string{extRepo, sshDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const wantBody = "tilde-symlink-ok\n"
+	if err := os.WriteFile(filepath.Join(extRepo, "render.txt"), []byte(wantBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sshDir, "id_rsa"), []byte("PRIVATE"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(extRepo, filepath.Join(home, "studio-link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc", filepath.Join(home, "etc-link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(sshDir, filepath.Join(home, "ssh-link")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify lookup gate directly: ~/ symlink hitting errAccessRestricted retries cascade workspaces,
+	// while normal missing files (nil error) and symlinks targeting sensitive dirs do not.
+	if !shouldTryCascadeWorkspaceLookup("~/studio-link/render.txt", errAccessRestricted) {
+		t.Fatalf("expected ~/ symlink hitting errAccessRestricted to trigger cascade workspace lookup")
+	}
+	if !shouldTryCascadeWorkspaceLookup("file://~/studio-link/render.txt", errAccessRestricted) {
+		t.Fatalf("expected file://~/ symlink hitting errAccessRestricted to trigger cascade workspace lookup")
+	}
+	if shouldTryCascadeWorkspaceLookup("~/studio-link/missing.txt", nil) {
+		t.Fatalf("expected ~/ non-403 lookup to skip cascade workspace lookup")
+	}
+	if shouldTryCascadeWorkspaceLookup("~/.ssh/id_rsa", errAccessRestricted) {
+		t.Fatalf("expected ~/.ssh/id_rsa to skip cascade workspace lookup")
+	}
+	if shouldTryCascadeWorkspaceLookup("~/ssh-link/id_rsa", errAccessRestricted) {
+		t.Fatalf("expected ~/ symlink to ~/.ssh to skip cascade workspace lookup")
+	}
+
+	const cid = "88888888-9999-aaaa-bbbb-cccccccccccc"
+	p := fakeLSWithWorkspace(t, cid, filePathToURI(extRepo))
+
+	for _, uri := range []string{"~/studio-link/render.txt", "file://~/studio-link/render.txt"} {
+		resetWorkspaceRootsForTest()
+		rr := httptest.NewRecorder()
+		p.HandleFileRaw(rr, httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(uri)+"&cascade_id="+cid, nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("HandleFileRaw(%q) status=%d body=%s", uri, rr.Code, rr.Body.String())
+		}
+		if rr.Body.String() != wantBody {
+			t.Errorf("HandleFileRaw(%q) body=%q, want %q", uri, rr.Body.String(), wantBody)
+		}
+	}
+
+	// Symlinks escaping to /etc or sensitive ~/.ssh must remain 403.
+	for _, badURI := range []string{"~/etc-link/passwd", "~/ssh-link/id_rsa", "~/.ssh/id_rsa"} {
+		rr := httptest.NewRecorder()
+		p.HandleFileRaw(rr, httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(badURI)+"&cascade_id="+cid, nil))
+		if rr.Code != http.StatusForbidden {
+			t.Errorf("HandleFileRaw(%q) expected 403, got %d: %s", badURI, rr.Code, rr.Body.String())
+		}
+	}
+}

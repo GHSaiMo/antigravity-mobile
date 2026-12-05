@@ -775,4 +775,13 @@ test("resolveMediaRawUrl strips file:// without leaving a leading slash before W
 
   const unixUrl = media.resolveMediaRawUrl("file:///Users/alice/shot.png");
   assert.equal(new URL(unixUrl, "https://example.invalid").searchParams.get("uri"), "/Users/alice/shot.png");
+
+  const localhostUnix = media.resolveMediaRawUrl("file://localhost/Users/alice/shot.png");
+  assert.equal(new URL(localhostUnix, "https://example.invalid").searchParams.get("uri"), "/Users/alice/shot.png");
+
+  const localhostWin = media.resolveMediaRawUrl("FILE://LOCALHOST/D:/Projects/shot.png");
+  assert.equal(new URL(localhostWin, "https://example.invalid").searchParams.get("uri"), "D:/Projects/shot.png");
+
+  const relativeLocalhost = media.resolveMediaRawUrl("localhost/shot.png");
+  assert.equal(new URL(relativeLocalhost, "https://example.invalid").searchParams.get("uri"), "localhost/shot.png");
 });

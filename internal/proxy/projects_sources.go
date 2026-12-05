@@ -621,25 +621,32 @@ func fetchAutoWorkspaceRootsFromWorkspaceStorage() []string {
 				continue
 			}
 			var wsObj struct {
-				Folder string `json:"folder"`
+				Folder    string `json:"folder"`
+				Workspace string `json:"workspace"`
 			}
 			if err := json.Unmarshal(data, &wsObj); err != nil {
 				continue
 			}
-			rawURI := strings.TrimSpace(wsObj.Folder)
-			if rawURI == "" || isRemoteURI(rawURI) {
-				continue
+			addRoot := func(p string) {
+				if p == "" || seen[p] {
+					return
+				}
+				seen[p] = true
+				roots = append(roots, p)
 			}
-			norm := normalizeURI(rawURI)
-			if norm == "" || isRemoteURI(norm) {
-				continue
+			if rawFolder := strings.TrimSpace(wsObj.Folder); rawFolder != "" && !isRemoteURI(rawFolder) {
+				if norm := normalizeURI(rawFolder); norm != "" && !isRemoteURI(norm) {
+					addRoot(uriToPath(norm))
+				}
 			}
-			p := uriToPath(norm)
-			if p == "" || seen[p] {
-				continue
+			if rawWS := strings.TrimSpace(wsObj.Workspace); rawWS != "" && !isRemoteURI(rawWS) {
+				if norm := normalizeURI(rawWS); norm != "" && !isRemoteURI(norm) {
+					wsPath := uriToPath(norm)
+					for _, folderPath := range extractCodeWorkspaceFolderPaths(wsPath) {
+						addRoot(folderPath)
+					}
+				}
 			}
-			seen[p] = true
-			roots = append(roots, p)
 		}
 	}
 
@@ -650,6 +657,197 @@ func fetchAutoWorkspaceRootsFromWorkspaceStorage() []string {
 	copy(cachedWSStorageAutoRoots, roots)
 	geminiCfgCacheMu.Unlock()
 	return roots
+}
+
+const maxCodeWorkspaceFileBytes = 256 * 1024
+
+// expandWorkspaceRootCandidates resolves a local workspace URI/path into one or more
+// directory candidates, expanding multi-root ".code-workspace" descriptors into their member folders.
+func expandWorkspaceRootCandidates(raw string) []string {
+	p := strings.TrimSpace(raw)
+	if p == "" || strings.ContainsRune(p, 0) || isRemoteURI(p) {
+		return nil
+	}
+	if len(p) >= len("file://") && strings.EqualFold(p[:len("file://")], "file://") {
+		p = uriToPath(p)
+	}
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return nil
+	}
+	if strings.HasSuffix(strings.ToLower(p), ".code-workspace") {
+		return extractCodeWorkspaceFolderPaths(p)
+	}
+	return []string{p}
+}
+
+// extractCodeWorkspaceFolderPaths safely reads a VS Code / Antigravity multi-root
+// ".code-workspace" JSON/JSONC file and returns the absolute local paths of its folders.
+// Returned paths are still expected to be validated by normalizeAutoWorkspaceRoot.
+func extractCodeWorkspaceFolderPaths(wsFilePath string) []string {
+	p := strings.TrimSpace(wsFilePath)
+	if p == "" || strings.ContainsRune(p, 0) || !filepath.IsAbs(p) {
+		return nil
+	}
+	if !strings.HasSuffix(strings.ToLower(p), ".code-workspace") {
+		return nil
+	}
+	cleanWS := filepath.Clean(p)
+	resolvedWS := evalSymlinksExistingPrefix(cleanWS)
+	if hasSensitiveDirComponent(resolvedWS) {
+		return nil
+	}
+	lowerSlash := strings.ToLower(filepath.ToSlash(resolvedWS))
+	for _, sysPrefix := range []string{"/etc/", "/private/etc/", "/system/", "/proc/", "/sys/", "/dev/"} {
+		if strings.HasPrefix(lowerSlash, sysPrefix) {
+			return nil
+		}
+	}
+
+	data, err := readRegularFileLimitedNoFollow(resolvedWS, maxCodeWorkspaceFileBytes)
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	cleaned := stripJSONCCommentsAndTrailingCommas(data)
+	var ws struct {
+		Folders []struct {
+			Path string `json:"path"`
+			URI  string `json:"uri"`
+		} `json:"folders"`
+	}
+	if err := json.Unmarshal(cleaned, &ws); err != nil || len(ws.Folders) == 0 {
+		return nil
+	}
+
+	baseDir := filepath.Dir(cleanWS)
+	home, _ := os.UserHomeDir()
+	out := make([]string, 0, len(ws.Folders))
+	seen := make(map[string]struct{}, len(ws.Folders))
+	for _, f := range ws.Folders {
+		var candidate string
+		if rawURI := strings.TrimSpace(f.URI); rawURI != "" {
+			if isRemoteURI(rawURI) {
+				continue
+			}
+			if norm := normalizeURI(rawURI); norm != "" && !isRemoteURI(norm) {
+				candidate = uriToPath(norm)
+			}
+		} else if rawPath := strings.TrimSpace(f.Path); rawPath != "" {
+			if isRemoteURI(rawPath) {
+				continue
+			}
+			switch {
+			case len(rawPath) >= len("file://") && strings.EqualFold(rawPath[:len("file://")], "file://"):
+				candidate = uriToPath(rawPath)
+			case rawPath == "~":
+				candidate = home
+			case strings.HasPrefix(rawPath, "~/") || strings.HasPrefix(rawPath, `~\`):
+				if home != "" {
+					candidate = filepath.Join(home, rawPath[2:])
+				}
+			default:
+				fp := filepath.FromSlash(rawPath)
+				if !filepath.IsAbs(fp) {
+					fp = filepath.Join(baseDir, fp)
+				}
+				candidate = filepath.Clean(fp)
+			}
+		}
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "" {
+			continue
+		}
+		if _, dup := seen[candidate]; dup {
+			continue
+		}
+		seen[candidate] = struct{}{}
+		out = append(out, candidate)
+	}
+	return out
+}
+
+// stripJSONCCommentsAndTrailingCommas normalizes JSONC (// line comments, /* block comments */,
+// and trailing commas before } or ]) into strict JSON while preserving string literals intact.
+func stripJSONCCommentsAndTrailingCommas(src []byte) []byte {
+	// Pass 1: strip // and /* */ comments outside string literals.
+	noComments := make([]byte, 0, len(src))
+	inString := false
+	escaped := false
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		if inString {
+			noComments = append(noComments, c)
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inString = false
+			}
+			continue
+		}
+		if c == '"' {
+			inString = true
+			noComments = append(noComments, c)
+			continue
+		}
+		if c == '/' && i+1 < len(src) {
+			if src[i+1] == '/' {
+				i += 2
+				for i < len(src) && src[i] != '\n' {
+					i++
+				}
+				if i < len(src) {
+					noComments = append(noComments, '\n')
+				}
+				continue
+			}
+			if src[i+1] == '*' {
+				i += 2
+				for i+1 < len(src) && !(src[i] == '*' && src[i+1] == '/') {
+					i++
+				}
+				i++ // advance past '/'
+				continue
+			}
+		}
+		noComments = append(noComments, c)
+	}
+
+	// Pass 2: strip trailing commas immediately before } or ] outside string literals.
+	out := make([]byte, 0, len(noComments))
+	inString = false
+	escaped = false
+	for i := 0; i < len(noComments); i++ {
+		c := noComments[i]
+		if inString {
+			out = append(out, c)
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inString = false
+			}
+			continue
+		}
+		if c == '"' {
+			inString = true
+			out = append(out, c)
+			continue
+		}
+		if c == ',' {
+			j := i + 1
+			for j < len(noComments) && (noComments[j] == ' ' || noComments[j] == '\t' || noComments[j] == '\r' || noComments[j] == '\n') {
+				j++
+			}
+			if j < len(noComments) && (noComments[j] == '}' || noComments[j] == ']') {
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // syncDiscoveredWorkspaceRootsFromReadProjectsJSON extracts local project folder URIs

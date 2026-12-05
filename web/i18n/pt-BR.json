@@ -2825,7 +2825,12 @@
     "已静音": "Silenciada",
     "已静音通知": "Notificações silenciadas",
     "已取消静音": "Som das notificações ativado",
-    "静音操作失败": "Falha ao atualizar status de silenciamento"
+    "静音操作失败": "Falha ao atualizar status de silenciamento",
+    "文件超过中继 64MB 限制": "Arquivo excede o limite de 64 MB do Relay",
+    "Multigravity 的免费中继节点带宽资源有限，由全体用户共同使用。为了避免大视频或大压缩包把中继通道打满、拖慢其他用户的消息响应，中继单文件上限设为 64 MB，感谢理解。": "Os nós de Relay gratuitos do Multigravity compartilham largura de banda limitada entre todos os usuários. Para evitar que vídeos ou arquivos grandes congestionem o canal e deixem as respostas lentas para outros, o limite por arquivo via Relay é de 64 MB. Obrigado pela compreensão.",
+    "免费中继带宽由大家共享，超 64MB 文件请走局域网直连": "A banda do Relay gratuito é compartilhada; use LAN direta para arquivos acima de 64 MB",
+    "外出需频繁传大文件时，可通过 Tailscale / ZeroTier 等方式直连电脑网关": "Para transferir arquivos grandes fora de casa com frequência, conecte-se diretamente via Tailscale ou ZeroTier",
+    "也可直接在电脑端本地查看该文件，或让 Agent 压缩后再下载": "Você também pode abrir o arquivo localmente no computador ou pedir ao Agent para compactá-lo antes"
   },
   "rules": [
     [

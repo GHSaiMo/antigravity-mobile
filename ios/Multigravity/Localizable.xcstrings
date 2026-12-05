@@ -140922,6 +140922,271 @@
           }
         }
       }
+    },
+    "文件超过中继 64MB 限制": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File exceeds 64 MB relay limit"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルがリレー 64MB 上限を超えています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일이 릴레이 64MB 제한을 초과했어요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivo excede o limite de 64 MB do Relay"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosya 64 MB aktarım sınırını aşıyor"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp vượt giới hạn 64 MB của Relay"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件超过中继 64MB 限制"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檔案超過中繼 64MB 限制"
+          }
+        }
+      }
+    },
+    "Multigravity 的免费中继节点带宽资源有限，由全体用户共同使用。为了避免大视频或大压缩包把中继通道打满、拖慢其他用户的消息响应，中继单文件上限设为 64 MB，感谢理解。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity's free relay nodes have limited shared bandwidth across all users. To prevent large videos or archives from saturating the relay and slowing down messages for others, single-file relay transfers are capped at 64 MB. Thanks for understanding."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity の無料リレーノードは全ユーザーで帯域を共有しています。大きな動画やアーカイブで回線が埋まり、他のユーザーの応答が遅くなるのを防ぐため、リレー経由の単一ファイル上限は 64 MB となっています。ご理解ありがとうございます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity의 무료 릴레이 노드는 모든 사용자가 한정된 대역폭을 함께 사용합니다. 대용량 동영상이나 압축 파일이 릴레이 대역폭을 점유해 다른 사용자의 메시지 응답이 느려지는 것을 방지하기 위해 단일 파일 한도를 64 MB로 제한하고 있습니다. 양해 부탁드립니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os nós de Relay gratuitos do Multigravity compartilham largura de banda limitada entre todos os usuários. Para evitar que vídeos ou arquivos grandes congestionem o canal e deixem as respostas lentas para outros, o limite por arquivo via Relay é de 64 MB. Obrigado pela compreensão."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity'nin ücretsiz aktarım düğümleri tüm kullanıcılar arasında sınırlı bant genişliğini paylaşır. Büyük video veya arşivlerin kanalı doldurup diğer kullanıcıların yanıt süresini yavaşlatmaması için tek dosya sınırı 64 MB olarak belirlenmiştir. Anlayışınız için teşekkürler."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các nút Relay miễn phí của Multigravity có băng thông giới hạn và được chia sẻ chung cho mọi người dùng. Để tránh video hoặc tệp nén dung lượng lớn chiếm hết đường truyền và làm chậm phản hồi của người khác, giới hạn mỗi tệp qua Relay là 64 MB. Cảm ơn bạn đã thông cảm."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 的免费中继节点带宽资源有限，由全体用户共同使用。为了避免大视频或大压缩包把中继通道打满、拖慢其他用户的消息响应，中继单文件上限设为 64 MB，感谢理解。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 的免費中繼節點頻寬資源有限，由全體用戶共同使用。為了避免大影片或大壓縮檔把中繼通道打滿、拖慢其他用戶的訊息回應，中繼單檔上限設為 64 MB，感謝理解。"
+          }
+        }
+      }
+    },
+    "免费中继带宽由大家共享，超 64MB 文件请走局域网直连": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free relay bandwidth is shared; use direct LAN for files over 64 MB"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無料リレーは共有帯域のため、64MB超はLAN直結をご利用ください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무료 릴레이 대역폭은 공유되므로 64MB 초과 파일은 로컬 LAN 직결을 이용해 주세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A banda do Relay gratuito é compartilhada; use LAN direta para arquivos acima de 64 MB"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ücretsiz aktarım bant genişliği ortaktır; 64 MB üstü için LAN kullanın"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Băng thông Relay miễn phí được dùng chung; tệp trên 64 MB hãy dùng LAN trực tiếp"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "免费中继带宽由大家共享，超 64MB 文件请走局域网直连"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "免費中繼頻寬由大家共享，超 64MB 檔案請走區域網路直連"
+          }
+        }
+      }
+    },
+    "外出需频繁传大文件时，可通过 Tailscale / ZeroTier 等方式直连电脑网关": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For frequent large transfers while away, connect directly to your computer via Tailscale or ZeroTier"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外出先で大ファイルを頻繁に扱う場合は、Tailscale や ZeroTier での直接接続をご利用ください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "외출 중 대용량 파일을 자주 전송해야 한다면 Tailscale 또는 ZeroTier로 직접 연결해 보세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para transferir arquivos grandes fora de casa com frequência, conecte-se diretamente via Tailscale ou ZeroTier"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dışarıdayken sık sık büyük dosya aktarıyorsanız Tailscale veya ZeroTier ile doğrudan bağlanın"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nếu thường xuyên truyền tệp lớn khi ra ngoài, hãy kết nối trực tiếp qua Tailscale hoặc ZeroTier"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外出需频繁传大文件时，可通过 Tailscale / ZeroTier 等方式直连电脑网关"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外出需頻繁傳大檔案時，可透過 Tailscale / ZeroTier 等方式直連電腦閘道"
+          }
+        }
+      }
+    },
+    "也可直接在电脑端本地查看该文件，或让 Agent 压缩后再下载": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can also view the file locally on your computer, or ask the Agent to compress it first"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パソコン本体で直接確認するか、Agent に圧縮させてからダウンロードすることもできます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터에서 직접 파일을 확인하거나 Agent에게 압축을 요청한 뒤 다운로드할 수도 있어요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você também pode abrir o arquivo localmente no computador ou pedir ao Agent para compactá-lo antes"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosyayı doğrudan bilgisayarınızda açabilir veya indirmeden önce Agent'tan sıkıştırmasını isteyebilirsiniz"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn cũng có thể mở trực tiếp tệp trên máy tính hoặc nhờ Agent nén lại trước khi tải xuống"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可直接在电脑端本地查看该文件，或让 Agent 压缩后再下载"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可直接在電腦端本地檢視該檔案，或讓 Agent 壓縮後再下載"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

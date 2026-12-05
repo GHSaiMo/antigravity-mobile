@@ -864,8 +864,11 @@ function processMathSymbols(text) {
  * ("file:///D:/a.png" -> "D:/a.png") instead of leaving a leading slash ("/D:/a.png").
  */
 function stripFileSchemeForGateway(raw) {
-  if (!raw || !raw.startsWith("file://")) return raw || "";
-  const dropped = raw.slice(7);
+  if (!raw || !/^file:\/\//i.test(raw)) return raw || "";
+  let dropped = raw.slice(7);
+  if (/^localhost[/\\]/i.test(dropped)) {
+    dropped = dropped.slice(9);
+  }
   if (/^[/\\][A-Za-z](?::|%3[Aa])/.test(dropped)) {
     return dropped.slice(1);
   }

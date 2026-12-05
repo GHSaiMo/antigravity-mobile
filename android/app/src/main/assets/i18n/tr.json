@@ -2773,5 +2773,10 @@
   "通用": "Genel",
   "静音通知": "Bildirimleri Sessize Al",
   "取消静音": "Sesi Aç",
-  "已静音": "Sessize Alındı"
+  "已静音": "Sessize Alındı",
+  "文件超过中继 64MB 限制": "Dosya 64 MB aktarım sınırını aşıyor",
+  "Multigravity 的免费中继节点带宽资源有限，由全体用户共同使用。为了避免大视频或大压缩包把中继通道打满、拖慢其他用户的消息响应，中继单文件上限设为 64 MB，感谢理解。": "Multigravity'nin ücretsiz aktarım düğümleri tüm kullanıcılar arasında sınırlı bant genişliğini paylaşır. Büyük video veya arşivlerin kanalı doldurup diğer kullanıcıların yanıt süresini yavaşlatmaması için tek dosya sınırı 64 MB olarak belirlenmiştir. Anlayışınız için teşekkürler.",
+  "免费中继带宽由大家共享，超 64MB 文件请走局域网直连": "Ücretsiz aktarım bant genişliği ortaktır; 64 MB üstü için LAN kullanın",
+  "外出需频繁传大文件时，可通过 Tailscale / ZeroTier 等方式直连电脑网关": "Dışarıdayken sık sık büyük dosya aktarıyorsanız Tailscale veya ZeroTier ile doğrudan bağlanın",
+  "也可直接在电脑端本地查看该文件，或让 Agent 压缩后再下载": "Dosyayı doğrudan bilgisayarınızda açabilir veya indirmeden önce Agent'tan sıkıştırmasını isteyebilirsiniz"
 }

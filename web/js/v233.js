@@ -1429,6 +1429,13 @@
     bodyEl.innerHTML = `<div style="padding:28px;text-align:center;color:var(--ios-secondary-label);font-size:13px;">${escapeHtmlLocal(tr("正在检查文件大小…"))}</div>`;
     if (typeof dlg.showModal === "function") dlg.showModal();
 
+    const renderRelayLimitBlockedHtml = () =>
+      `<div style="padding:20px 16px;text-align:center;line-height:1.6;">` +
+      `<div style="font-size:14px;font-weight:600;color:var(--ios-label);margin-bottom:6px;">${escapeHtmlLocal(tr("文件超过中继 64MB 限制"))}</div>` +
+      `<div style="font-size:13px;color:var(--ios-secondary-label);margin-bottom:8px;">${escapeHtmlLocal(tr("Multigravity 的免费中继节点带宽资源有限，由全体用户共同使用。为了避免大视频或大压缩包把中继通道打满、拖慢其他用户的消息响应，中继单文件上限设为 64 MB，感谢理解。"))}</div>` +
+      `<div style="font-size:12.5px;color:var(--ios-secondary-label);">${escapeHtmlLocal(tr("免费中继带宽由大家共享，超 64MB 文件请走局域网直连"))}</div>` +
+      `</div>`;
+
     const mountInlineMedia = () => {
       bodyEl.innerHTML = renderInlineMediaHtml(ext, rawUrl);
       if (VIDEO_EXTS.has(ext) && isRelayUploadActive()) {
@@ -1439,7 +1446,7 @@
               const headRes = await fetch(rawUrl, { method: "HEAD", credentials: "same-origin" });
               const len = Number(headRes.headers?.get?.("X-File-Size") || headRes.headers?.get?.("Content-Length") || 0);
               if (headRes.status === 413 || len > MAX_RELAY_UPLOAD_BYTES) {
-                bodyEl.innerHTML = `<div style="padding:18px 14px;font-size:13px;line-height:1.55;color:var(--ios-secondary-label);text-align:center;">文件超过中继 64 MB 传输上限，请切换局域网直连后预览或下载。</div>`;
+                bodyEl.innerHTML = renderRelayLimitBlockedHtml();
               }
             } catch (_) {}
           }, { once: true });
@@ -1453,7 +1460,7 @@
         if (!dlg.open) return;
         const sizeHeader = Number(res.headers.get("X-File-Size") || res.headers.get("Content-Length") || "0");
         if (isRelayUploadActive() && (res.status === 413 || sizeHeader > MAX_RELAY_UPLOAD_BYTES)) {
-          bodyEl.innerHTML = `<div style="padding:18px 14px;font-size:13px;line-height:1.55;color:var(--ios-secondary-label);text-align:center;">文件超过中继 64 MB 传输上限，请切换局域网直连后预览或下载。</div>`;
+          bodyEl.innerHTML = renderRelayLimitBlockedHtml();
           return;
         }
         if (sizeHeader > maxPreviewBytes) {
