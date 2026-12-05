@@ -29,8 +29,8 @@ public struct ChatView: View {
     @State var showSendQueuedNowConfirmAlert = false
     @State var queuedItemToSendNow: QueuedMessageItem? = nil
     @State var pendingSendAllMergedConfirm = false
-    @ObservedObject var audioRecorder = AudioRecorderManager.shared
-    @ObservedObject var voiceCall = VoiceCallManager.shared
+    let audioRecorder = AudioRecorderManager.shared
+    let voiceCall = VoiceCallManager.shared
     @State var dictationManager = AudioDictationManager()
     @State var narrationPlayer = NarrationAudioPlayer()
     @State var showVoiceTroubleshootBubble = false

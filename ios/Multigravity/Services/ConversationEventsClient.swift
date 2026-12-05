@@ -58,6 +58,10 @@ public final class ConversationEventsClient {
     private var baseURLProvider: (() -> URL?)?
     private var lastRev: Int64 = 0
     private var lastRevHost: String?
+    private var lastOrderRev: Int64?
+    private var lastUIPrefsRev: Int64?
+    private var lastDraftsRev: Int64?
+    private var lastAccountEpoch: Int64?
     /// Resolves the in-flight `connectOnce` continuation; lets `stop()` end it without polling.
     private var finishCurrent: (@MainActor () -> Void)?
     private var currentTask: GatewayWebSocketTask?
@@ -202,6 +206,10 @@ public final class ConversationEventsClient {
         let hostStr = (components.host ?? "").lowercased()
         if lastRevHost != nil && lastRevHost != hostStr {
             lastRev = 0
+            lastOrderRev = nil
+            lastUIPrefsRev = nil
+            lastDraftsRev = nil
+            lastAccountEpoch = nil
         }
         lastRevHost = hostStr
 
@@ -361,20 +369,62 @@ public final class ConversationEventsClient {
                     if let data, !data.isEmpty, let frame = ConversationEventFrame.parse(data) {
                         self.noteFrame(frame)
                         if frame.type == "drafts_changed", let draftEvent = frame.draft {
+                            if let dRev = frame.draftsRev, dRev > (self.lastDraftsRev ?? 0) {
+                                self.lastDraftsRev = dRev
+                            }
                             RoamingDraftSyncManager.shared.handleWSEvent(draftEvent)
                             self.onDraftChange?(draftEvent)
                         } else if frame.type == "summaries_delta", let delta = frame.summariesDelta {
                             self.onSummariesDelta?(delta)
                         } else if frame.type == "account_switched", let acc = frame.account {
+                            if acc.epoch > (self.lastAccountEpoch ?? 0) {
+                                self.lastAccountEpoch = acc.epoch
+                            }
                             self.onAccountSwitched?(acc)
                         } else if frame.type == "quota_changed", let acc = frame.account {
                             self.onQuotaChanged?(acc)
                         } else if frame.type == "ui_preferences_changed" {
+                            if let uRev = frame.uiPrefsRev, uRev > (self.lastUIPrefsRev ?? 0) {
+                                self.lastUIPrefsRev = uRev
+                            }
                             self.onUIPreferencesChange?()
                         } else if frame.type == "conversation_order_changed" {
+                            if let oRev = frame.orderRev, oRev > (self.lastOrderRev ?? 0) {
+                                self.lastOrderRev = oRev
+                            }
                             self.onConversationOrderChange?()
                         } else if frame.type == "hello" {
-                            RoamingDraftSyncManager.shared.pullDraftsOnConnect()
+                            if let oRev = frame.orderRev {
+                                let prev = self.lastOrderRev
+                                self.lastOrderRev = oRev
+                                if let prev, oRev > prev {
+                                    self.onConversationOrderChange?()
+                                }
+                            }
+                            if let uRev = frame.uiPrefsRev {
+                                let prev = self.lastUIPrefsRev
+                                self.lastUIPrefsRev = uRev
+                                if let prev, uRev > prev {
+                                    self.onUIPreferencesChange?()
+                                }
+                            }
+                            let draftsAdvanced: Bool = {
+                                guard let dRev = frame.draftsRev else { return true }
+                                let prev = self.lastDraftsRev
+                                self.lastDraftsRev = dRev
+                                guard let prev else { return true }
+                                return dRev > prev
+                            }()
+                            if draftsAdvanced || !frame.unchanged {
+                                RoamingDraftSyncManager.shared.pullDraftsOnConnect()
+                            }
+                            if let epoch = frame.accountEpoch {
+                                let prev = self.lastAccountEpoch
+                                self.lastAccountEpoch = epoch
+                                if let prev, epoch > prev {
+                                    self.onAccountSwitched?(AccountSwitchEvent(email: nil, epoch: epoch, reason: "hello_watermark"))
+                                }
+                            }
                         }
                         if frame.requestsRefresh {
                             self.onChange?()

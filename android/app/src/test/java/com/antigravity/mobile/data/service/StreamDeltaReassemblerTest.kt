@@ -71,4 +71,17 @@ class StreamDeltaReassemblerTest {
         r.reset()
         assertNull(r.apply(delta(listOf("a"))))
     }
+
+    @Test
+    fun retryFramePreservesBaselineNonDestructively() {
+        val r = StreamDeltaReassembler()
+        r.apply(init(m("a", "1"), m("b", "2")))
+        val retryFrame = StreamUpdatePayload(type = "retry", messages = null)
+        assertEquals(retryFrame, r.apply(retryFrame))
+        // Baseline must remain intact so subsequent delta rebuilds cleanly.
+        val out = r.apply(delta(listOf("a", "b"), m("b", "2 updated")))
+        assertNotNull(out)
+        assertEquals(listOf("a", "b"), out!!.messages!!.map { it.id })
+        assertEquals("2 updated", out.messages!![1].text)
+    }
 }

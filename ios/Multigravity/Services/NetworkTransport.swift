@@ -1341,7 +1341,7 @@ public final class NetworkTransport: Sendable {
     
     // MARK: - Accelerated Connection Pool
     
-    private actor AcceleratedConnectionPool {
+    internal actor AcceleratedConnectionPool {
         static let shared = AcceleratedConnectionPool()
         
         struct Entry {
@@ -1401,6 +1401,15 @@ public final class NetworkTransport: Sendable {
                     }
                 }
             }
+        }
+
+        func evictAll() {
+            for (_, entries) in pool {
+                for entry in entries {
+                    entry.connection.cancel()
+                }
+            }
+            pool.removeAll()
         }
     }
     
@@ -1463,11 +1472,11 @@ public final class NetworkTransport: Sendable {
                 if isCancelled {
                     throw error
                 }
-                if isReused && attempt == 0 && !isTimedOut {
-                    continue
-                }
                 if requestDispatched {
                     throw AnycastDispatchError.failedAfterDispatch(error)
+                }
+                if isReused && attempt == 0 && !isTimedOut {
+                    continue
                 }
                 throw error
             }
@@ -2074,3 +2083,5 @@ private final class FileDownloadProgressDelegate: NSObject, URLSessionDownloadDe
         }
     }
 }
+
+typealias AcceleratedConnectionPool = NetworkTransport.AcceleratedConnectionPool

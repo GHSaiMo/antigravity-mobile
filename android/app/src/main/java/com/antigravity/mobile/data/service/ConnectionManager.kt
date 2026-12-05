@@ -204,8 +204,14 @@ class ConnectionManager(private val context: Context) {
         return endpointStatus(urlString)?.isReachable
     }
 
+    private fun evictAllConnectionPools() {
+        runCatching { httpConnectionPool.evictAll() }
+        ApiClient.defaultInstance?.evictConnectionPools()
+    }
+
     fun notifyRouteChanged(newUrl: String) {
         val clean = newUrl.trim().trimEnd('/')
+        evictAllConnectionPools()
         routeChangeListeners.forEach { it.invoke(clean) }
     }
 
@@ -419,6 +425,7 @@ class ConnectionManager(private val context: Context) {
                     lastHasVpn = vpn
                     lastFailedLanProbeAtMs = 0L
                     opportunisticLanConsecutiveMisses = 0
+                    evictAllConnectionPools()
                     if (!nowDirectWifi && (wasDirectWifi || vpnChanged || !vpn)) {
                         // Require fresh /healthz confirmation under the new non-Wi-Fi/VPN path
                         // so stale Wi-Fi LAN reachability never stalls cellular proxy/Clash users.
@@ -445,6 +452,7 @@ class ConnectionManager(private val context: Context) {
                 lastHasVpn = vpn
                 lastFailedLanProbeAtMs = 0L
                 opportunisticLanConsecutiveMisses = 0
+                evictAllConnectionPools()
                 if (!nowDirectWifi) {
                     clearVerifiedLanEndpoint()
                     if (!vpn) {
@@ -460,6 +468,7 @@ class ConnectionManager(private val context: Context) {
                 Log.d("ConnectionManager", "Network lost, waiting for new interface...")
                 lastFailedLanProbeAtMs = 0L
                 clearVerifiedLanEndpoint()
+                evictAllConnectionPools()
                 scope.launch {
                     delay(300)
                     probeEndpoints(prefs)
@@ -474,6 +483,7 @@ class ConnectionManager(private val context: Context) {
                     Log.d("ConnectionManager", "VPN network available (split-tunnel aware), probing...")
                     lastFailedLanProbeAtMs = 0L
                     opportunisticLanConsecutiveMisses = 0
+                    evictAllConnectionPools()
                     if (!isDirectWifi) {
                         clearVerifiedLanEndpoint()
                     }
@@ -490,6 +500,7 @@ class ConnectionManager(private val context: Context) {
                     Log.d("ConnectionManager", "VPN network lost, refreshing route...")
                     lastFailedLanProbeAtMs = 0L
                     opportunisticLanConsecutiveMisses = 0
+                    evictAllConnectionPools()
                     scope.launch {
                         refreshVpnStateIfChanged()
                         if (!isDirectWifi && !isVpnActive) {

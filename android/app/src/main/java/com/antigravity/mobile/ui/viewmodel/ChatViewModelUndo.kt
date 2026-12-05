@@ -9,7 +9,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-private fun isOptimisticMessageId(id: String): Boolean {
+internal fun isOptimisticMessageId(id: String): Boolean {
     return id.startsWith("opt_") || id.startsWith("optimistic-")
 }
 
@@ -300,7 +300,9 @@ internal fun ChatViewModel.confirmUndo() {
                     isNewConversation = true,
                     title = emptyTitle
                 )
-                cacheManager?.updateSessionTitle(activeCid, emptyTitle)
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    cacheManager?.updateSessionTitle(activeCid, emptyTitle)
+                }
             } else {
                 val filtered = _uiState.value.messages.filterNot { msg ->
                     if (msg.id == message.id || isOptimisticMessageId(msg.id)) {

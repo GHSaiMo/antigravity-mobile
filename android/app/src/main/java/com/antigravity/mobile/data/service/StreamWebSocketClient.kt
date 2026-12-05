@@ -236,6 +236,11 @@ class StreamWebSocketClient(
                         }
                         return
                     }
+                    if (raw.type == "retry") {
+                        // Non-destructive retry hint: keep deltaReassembler baseline, messages, and lastStreamRev intact.
+                        reconnectAttempt = 0
+                        return
+                    }
                     val payload = deltaReassembler.apply(raw)
                     if (payload == null) {
                         // Delta does not line up with what we hold: drop the socket and let the

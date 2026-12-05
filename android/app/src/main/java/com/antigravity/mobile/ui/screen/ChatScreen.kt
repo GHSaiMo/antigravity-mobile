@@ -1888,36 +1888,58 @@ fun ChatScreen(
         }
     }
 
-    // Phase 5: 键盘逐帧上推时实时锁定贴底，消除“键盘先盖住消息再慢一拍补滚”的割裂感
-    val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
-    var lastImeBottomPx by remember(cascadeId) { mutableIntStateOf(0) }
-    LaunchedEffect(imeBottomPx) {
-        val delta = imeBottomPx - lastImeBottomPx
-        lastImeBottomPx = imeBottomPx
-        if (delta > 0 && hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress) {
-            val total = listState.layoutInfo.totalItemsCount
-            if (total > 0) {
-                isProgrammaticScrolling = true
-                try {
-                    listState.scrollToItem(total - 1, Int.MAX_VALUE)
-                } finally {
-                    isProgrammaticScrolling = false
+    // Phase 5: 将 WindowInsets.ime.getBottom 移入 snapshotFlow，避免键盘动画期间每帧触发 ChatScreen 根重组；
+    // 同时对上推 (delta > 0) 与收起回落 (delta < 0) 均做对称贴底/校准，且不与 isInputFocused 强耦合。
+    val imeInsets = WindowInsets.ime
+    val imeDensity = LocalDensity.current
+    LaunchedEffect(cascadeId) {
+        var lastImeBottomPx = imeInsets.getBottom(imeDensity)
+        var shrinkSettleJob: Job? = null
+        snapshotFlow { imeInsets.getBottom(imeDensity) }.collect { imeBottomPx ->
+            val delta = imeBottomPx - lastImeBottomPx
+            lastImeBottomPx = imeBottomPx
+            if (delta == 0) return@collect
+            if (!hasInitiallyAligned || preserveScrollOnReturn || hasUserInteracted) return@collect
+            if (delta > 0) {
+                shrinkSettleJob?.cancel()
+                if (!listState.isScrollInProgress) {
+                    val total = listState.layoutInfo.totalItemsCount
+                    if (total > 0) {
+                        isProgrammaticScrolling = true
+                        try {
+                            listState.scrollToItem(total - 1, Int.MAX_VALUE)
+                        } finally {
+                            isProgrammaticScrolling = false
+                        }
+                    }
+                }
+            } else {
+                shrinkSettleJob?.cancel()
+                shrinkSettleJob = launch {
+                    delay(if (imeBottomPx == 0) 140L else 220L)
+                    if (hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress) {
+                        performAdaptiveCardScroll(resetUserInteraction = false)
+                    }
                 }
             }
         }
     }
 
-    // Phase 5: 对齐 iOS isInputFocused：输入框获焦或键盘弹出时，仅在未手动翻看历史时贴底校准
+    // Phase 5: 对齐 iOS isInputFocused：输入框获焦或键盘显隐切换时，仅在未手动翻看历史时贴底校准；
+    // 键盘收起校准与 isInputFocused 解耦，防止光标保留在输入框时收起键盘留白未校准。
+    var wasImeVisible by remember(cascadeId) { mutableStateOf(isImeVisible) }
     LaunchedEffect(isInputFocused, isImeVisible) {
+        val prevImeVisible = wasImeVisible
+        wasImeVisible = isImeVisible
         if (preserveScrollOnReturn) {
             // 从子页面返回时保持原位置，不做贴底
-        } else if (isInputFocused || isImeVisible) {
+        } else if (prevImeVisible && !isImeVisible && hasInitiallyAligned) {
+            // 键盘收起并恢复完整视口高度后，无论输入框是否仍保持焦点，都做底部对齐校准
+            delay(200)
             if (!hasUserInteracted) {
                 performAdaptiveCardScroll(resetUserInteraction = false)
             }
-        } else if (hasInitiallyAligned) {
-            // 键盘完全收起并恢复完整视口高度后，做底部对齐校准，消除悬空留白
-            delay(280)
+        } else if (isInputFocused || isImeVisible) {
             if (!hasUserInteracted) {
                 performAdaptiveCardScroll(resetUserInteraction = false)
             }

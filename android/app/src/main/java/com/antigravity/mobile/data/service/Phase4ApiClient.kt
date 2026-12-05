@@ -350,6 +350,7 @@ suspend fun ApiClient.updateConversationOrder(
     pinnedConversationOrder: List<String>? = null,
     expandedFolderIds: List<String>? = null,
     collapsedFolderIds: List<String>? = null,
+    baseRev: Long? = null,
     ifUnsetOnly: Boolean = false
 ): Result<ConversationOrderPrefs> =
     p3PostJson("/gateway/conversation-order", buildJsonObject {
@@ -377,6 +378,7 @@ suspend fun ApiClient.updateConversationOrder(
         if (collapsedFolderIds != null) {
             put("collapsedFolderIds", kotlinx.serialization.json.JsonArray(collapsedFolderIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
         }
+        if (baseRev != null && baseRev > 0L) put("baseRev", baseRev)
         if (ifUnsetOnly) put("ifUnsetOnly", true)
     }).mapCatching { json.decodeFromString(it) }
 

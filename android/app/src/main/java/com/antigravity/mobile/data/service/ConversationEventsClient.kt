@@ -66,7 +66,12 @@ internal data class ConversationEventFrame(
     /** Present when `type == "summaries_delta"` for incremental conversation list patches. */
     val summariesDelta: SummariesDeltaEvent? = null,
     /** Present when `type == "account_switched"` or `type == "quota_changed"`. */
-    val account: AccountSwitchEvent? = null
+    val account: AccountSwitchEvent? = null,
+    /** Roaming watermarks emitted on `hello` frames so reconnects never miss state drift when `unchanged == true`. */
+    val orderRev: Long? = null,
+    val uiPrefsRev: Long? = null,
+    val draftsRev: Long? = null,
+    val accountEpoch: Long? = null
 ) {
     /** True for every valid frame type that proves the gateway link is alive. */
     val isHeartbeat: Boolean
@@ -117,7 +122,11 @@ internal fun parseConversationEventFrame(text: String): ConversationEventFrame? 
             unchanged = (obj["unchanged"] as? JsonPrimitive)?.booleanOrNull ?: false,
             draft = draftEvent,
             summariesDelta = deltaEvent,
-            account = accountEvent
+            account = accountEvent,
+            orderRev = (obj["orderRev"] as? JsonPrimitive)?.longOrNull,
+            uiPrefsRev = (obj["uiPrefsRev"] as? JsonPrimitive)?.longOrNull,
+            draftsRev = (obj["draftsRev"] as? JsonPrimitive)?.longOrNull,
+            accountEpoch = (obj["accountEpoch"] as? JsonPrimitive)?.longOrNull
         )
     }
 } catch (_: Exception) {
@@ -161,6 +170,11 @@ class ConversationEventsClient(
     private var webSocket: WebSocket? = null
     @Volatile private var lastRev: Long = 0L
     @Volatile private var lastHost: String? = null
+    @Volatile private var hasSeenHello: Boolean = false
+    @Volatile private var lastOrderRev: Long = 0L
+    @Volatile private var lastUiPrefsRev: Long = 0L
+    @Volatile private var lastDraftsRev: Long = 0L
+    @Volatile private var lastAccountEpoch: Long = 0L
 
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
@@ -173,6 +187,12 @@ class ConversationEventsClient(
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
     )
     val draftChanges: SharedFlow<DraftChangeEvent> = _draftChanges.asSharedFlow()
+
+    private val _draftsRefreshNeeded = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
+    val draftsRefreshNeeded: SharedFlow<Unit> = _draftsRefreshNeeded.asSharedFlow()
 
     private val _uiPreferencesChanges = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
@@ -319,6 +339,11 @@ class ConversationEventsClient(
         val hostPart = base.substringAfter("://")
         if (lastHost != null && lastHost != hostPart) {
             lastRev = 0L
+            hasSeenHello = false
+            lastOrderRev = 0L
+            lastUiPrefsRev = 0L
+            lastDraftsRev = 0L
+            lastAccountEpoch = 0L
         }
         lastHost = hostPart
         val langTag = DeviceTitleTargetLanguage.current().bcp47Tag
@@ -369,6 +394,37 @@ class ConversationEventsClient(
                         )
                     }
                 }
+                if (frame.type == "hello") {
+                    val incomingOrderRev = frame.orderRev ?: 0L
+                    val incomingUiPrefsRev = frame.uiPrefsRev ?: 0L
+                    val incomingDraftsRev = frame.draftsRev ?: 0L
+                    val incomingAccountEpoch = frame.accountEpoch ?: 0L
+                    if (!hasSeenHello) {
+                        hasSeenHello = true
+                        if (incomingOrderRev > lastOrderRev) lastOrderRev = incomingOrderRev
+                        if (incomingUiPrefsRev > lastUiPrefsRev) lastUiPrefsRev = incomingUiPrefsRev
+                        if (incomingDraftsRev > lastDraftsRev) lastDraftsRev = incomingDraftsRev
+                        if (incomingAccountEpoch > lastAccountEpoch) lastAccountEpoch = incomingAccountEpoch
+                    } else {
+                        // Even when `unchanged == true`, any advanced roaming watermark triggers its refresh flow.
+                        if (incomingOrderRev > lastOrderRev) {
+                            lastOrderRev = incomingOrderRev
+                            _conversationOrderChanges.tryEmit(Unit)
+                        }
+                        if (incomingUiPrefsRev > lastUiPrefsRev) {
+                            lastUiPrefsRev = incomingUiPrefsRev
+                            _uiPreferencesChanges.tryEmit(Unit)
+                        }
+                        if (incomingDraftsRev > lastDraftsRev) {
+                            lastDraftsRev = incomingDraftsRev
+                            _draftsRefreshNeeded.tryEmit(Unit)
+                        }
+                        if (incomingAccountEpoch > lastAccountEpoch) {
+                            lastAccountEpoch = incomingAccountEpoch
+                            _accountSwitches.tryEmit(AccountSwitchEvent(epoch = incomingAccountEpoch, reason = "hello_watermark"))
+                        }
+                    }
+                }
                 if (frame.type == "changed" || (frame.type == "hello" && !frame.unchanged)) {
                     _changes.tryEmit(Unit)
                 }
@@ -376,18 +432,23 @@ class ConversationEventsClient(
                     _summariesDeltas.tryEmit(frame.summariesDelta)
                 }
                 if (frame.type == "account_switched") {
-                    _accountSwitches.tryEmit(frame.account ?: AccountSwitchEvent())
+                    val ev = frame.account ?: AccountSwitchEvent()
+                    if (ev.epoch > lastAccountEpoch) lastAccountEpoch = ev.epoch
+                    _accountSwitches.tryEmit(ev)
                 }
                 if (frame.type == "quota_changed") {
                     _quotaChanges.tryEmit(frame.account ?: AccountSwitchEvent())
                 }
                 if (frame.type == "drafts_changed" && frame.draft != null) {
+                    if (frame.draft.globalRev > lastDraftsRev) lastDraftsRev = frame.draft.globalRev
                     _draftChanges.tryEmit(frame.draft)
                 }
                 if (frame.type == "ui_preferences_changed") {
+                    frame.uiPrefsRev?.takeIf { it > lastUiPrefsRev }?.let { lastUiPrefsRev = it }
                     _uiPreferencesChanges.tryEmit(Unit)
                 }
                 if (frame.type == "conversation_order_changed") {
+                    frame.orderRev?.takeIf { it > lastOrderRev }?.let { lastOrderRev = it }
                     _conversationOrderChanges.tryEmit(Unit)
                 }
             }

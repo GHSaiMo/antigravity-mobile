@@ -237,6 +237,62 @@ class ConversationEventsClientTest {
     }
 
     @Test
+    fun helloWatermarksTriggerRefreshEvenWhenUnchanged() {
+        val prefs = PreferencesManager(FakeAppContext(tempFolder.newFolder("hello-watermarks")))
+        val nowMs = AtomicLong(800_000L)
+        val sockets = CopyOnWriteArrayList<FakeWebSocket>()
+        val orderHits = AtomicInteger(0)
+        val uiPrefsHits = AtomicInteger(0)
+        val draftsHits = AtomicInteger(0)
+        val accountHits = AtomicInteger(0)
+        val collectorScope = CoroutineScope(Dispatchers.Default)
+        var connectCount = 0
+        val client = ConversationEventsClient(
+            prefs = prefs,
+            baseUrlProvider = { "http://192.168.50.10:58900" },
+            handshakeTimeoutMs = 12_000L,
+            initialHelloTimeoutMs = 12_000L,
+            heartbeatSilenceTimeoutMs = 30_000L,
+            watchdogCheckIntervalMs = 15L,
+            healthyReconnectDelayMs = 20L,
+            failureReconnectBaseDelayMs = 20L,
+            clockMs = { nowMs.get() },
+            socketOpener = { _, request, _, listener ->
+                connectCount++
+                FakeWebSocket(request, listener).also { ws ->
+                    sockets.add(ws)
+                    ws.emitOpen()
+                    if (connectCount == 1) {
+                        ws.emitMessage("""{"type":"hello","rev":5,"ts":800000,"desktop":"ok","orderRev":1,"uiPrefsRev":1,"draftsRev":1,"accountEpoch":1}""")
+                    } else {
+                        ws.emitMessage("""{"type":"hello","rev":5,"unchanged":true,"ts":801000,"desktop":"ok","orderRev":2,"uiPrefsRev":3,"draftsRev":4,"accountEpoch":5}""")
+                    }
+                }
+            }
+        )
+        val subscribed = CountDownLatch(4)
+        collectorScope.launch { client.conversationOrderChanges.onSubscription { subscribed.countDown() }.collect { orderHits.incrementAndGet() } }
+        collectorScope.launch { client.uiPreferencesChanges.onSubscription { subscribed.countDown() }.collect { uiPrefsHits.incrementAndGet() } }
+        collectorScope.launch { client.draftsRefreshNeeded.onSubscription { subscribed.countDown() }.collect { draftsHits.incrementAndGet() } }
+        collectorScope.launch { client.accountSwitches.onSubscription { subscribed.countDown() }.collect { accountHits.incrementAndGet() } }
+        try {
+            assertTrue(subscribed.await(2, TimeUnit.SECONDS))
+            client.start()
+            assertTrue(waitUntil { sockets.size == 1 && client.connected.value })
+            // Simulate clean disconnect + reconnect where rev is unchanged=true but watermarks advanced
+            sockets[0].emitClosed(1000, "reconnect")
+            assertTrue(waitUntil { sockets.size >= 2 })
+            assertTrue("Expected order refresh on hello watermark", waitUntil { orderHits.get() >= 1 })
+            assertTrue("Expected uiPrefs refresh on hello watermark", waitUntil { uiPrefsHits.get() >= 1 })
+            assertTrue("Expected drafts refresh on hello watermark", waitUntil { draftsHits.get() >= 1 })
+            assertTrue("Expected account refresh on hello watermark", waitUntil { accountHits.get() >= 1 })
+        } finally {
+            collectorScope.cancel()
+            client.close()
+        }
+    }
+
+    @Test
     fun heartbeatSilenceWatchdogAbortsZombieSocketAndReconnects() {
         val prefs = PreferencesManager(FakeAppContext(tempFolder.newFolder("silence")))
         val nowMs = AtomicLong(100_000L)
@@ -576,6 +632,11 @@ class ConversationEventsClientTest {
 
         fun emitMessage(text: String) {
             listener.onMessage(this, text)
+        }
+
+        fun emitClosed(code: Int, reason: String) {
+            closed.set(true)
+            listener.onClosed(this, code, reason)
         }
 
         override fun request(): Request = req

@@ -83,6 +83,10 @@ extension ChatViewModel {
     }
 
     func handleStreamPayload(_ payload: StreamUpdatePayload) {
+        if payload.type == "retry" {
+            // Non-destructive transient retry frame: preserve existing messages, baseline, and disk cache.
+            return
+        }
         // Live WS frame arrived: clear any stale cache / sync banner immediately and briefly show green "已同步".
         let wasSyncPillVisible = self.isSyncingLive || self.isShowingCachedMessages || self.syncFailureWhileCached || self.isRetryingSync
         self.markLiveSyncCompleted(wasVisible: wasSyncPillVisible)
@@ -298,8 +302,16 @@ extension ChatViewModel {
             let isTruncatedOrReverted = serverMaxStep < clientMaxStep || mergedParsedMessages.isEmpty
             let hasExpandedHistory = self.messages.count > mergedParsedMessages.count && !isTruncatedOrReverted
             
+            let isTransientEmptyInit = payload.type == "init" && (
+                payload.hasError == true ||
+                !(payload.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ||
+                payload.status == "CASCADE_RUN_STATUS_ERROR" ||
+                !self.messages.isEmpty ||
+                self.stepCount > 0 ||
+                !self.knownServerMessageIds.isEmpty
+            )
             if mergedParsedMessages.isEmpty {
-                if self.pendingOptimisticMessageId == nil {
+                if self.pendingOptimisticMessageId == nil && !isTransientEmptyInit {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         self.messages = []
                         self.turnOutline = []

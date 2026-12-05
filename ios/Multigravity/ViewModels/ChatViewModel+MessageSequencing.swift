@@ -287,19 +287,20 @@ extension ChatViewModel {
             // Find overlap between incoming and base using multi-dimensional matching:
             // 1. Exact ID match
             // 2. Non-nil effectiveStepIndex match with identical sender
-            // 3. User message identical content match
+            // 3. User message identical content match ONLY when neither message has a step index
             var firstBaseMatchIdx: Int? = nil
             var incomingMatchIdxForFirstBaseMatch: Int? = nil
             
             for (baseIdx, baseMsg) in base.enumerated() {
                 if let incIdx = incoming.firstIndex(where: { inc in
                     if inc.id == baseMsg.id { return true }
-                    if let bs = self.extractStepIndex(from: baseMsg),
-                       let is_ = self.extractStepIndex(from: inc),
-                       bs == is_ && baseMsg.sender == inc.sender {
-                        return true
+                    let bs = self.extractStepIndex(from: baseMsg)
+                    let is_ = self.extractStepIndex(from: inc)
+                    if let bs, let is_ {
+                        return bs == is_ && baseMsg.sender == inc.sender
                     }
-                    if baseMsg.isUser && inc.isUser &&
+                    if bs == nil && is_ == nil &&
+                       baseMsg.isUser && inc.isUser &&
                        !baseMsg.content.isEmpty && baseMsg.content == inc.content {
                         return true
                     }

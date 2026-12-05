@@ -250,8 +250,25 @@ public final class ConversationListViewModel {
     private var lastCompatRefresh: Date = .distantPast
     private var lastResumeTime: Date = .distantPast
     private var lastNotifiedRouteURL: String? = nil
+    private struct OrderSyncField: OptionSet {
+        let rawValue: Int
+        static let orderMode               = OrderSyncField(rawValue: 1 << 0)
+        static let folderOrderAnchored     = OrderSyncField(rawValue: 1 << 1)
+        static let pinnedFolderIds         = OrderSyncField(rawValue: 1 << 2)
+        static let folderCollapse          = OrderSyncField(rawValue: 1 << 3)
+        static let customFolderOrder       = OrderSyncField(rawValue: 1 << 4)
+        static let customConversationOrder = OrderSyncField(rawValue: 1 << 5)
+        static let pinnedConversationOrder = OrderSyncField(rawValue: 1 << 6)
+        static let all: OrderSyncField = [
+            .orderMode, .folderOrderAnchored, .pinnedFolderIds,
+            .folderCollapse, .customFolderOrder, .customConversationOrder,
+            .pinnedConversationOrder
+        ]
+    }
     private var isApplyingRemoteOrderPrefs: Bool = false
     private var lastRemoteOrderUpdatedAtMs: Int64 = 0
+    private var conversationOrderRev: Int64 = 0
+    private var dirtyOrderSyncFields: OrderSyncField = []
     private var pendingOrderSyncTask: Task<Void, Never>? = nil
     @ObservationIgnored private var activePrefetchTasksById: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var activePrefetchQueue: [(item: ConversationItem, sig: String)] = []
@@ -811,6 +828,8 @@ public final class ConversationListViewModel {
         pinnedConversationOrder = defaults.stringArray(forKey: pinnedConversationOrderStorageKey) ?? []
         folderOrderAnchored = defaults.bool(forKey: folderOrderAnchoredStorageKey)
         lastRemoteOrderUpdatedAtMs = 0
+        conversationOrderRev = 0
+        dirtyOrderSyncFields = []
         searchCollapsedFolderIDs.removeAll()
         expandedOverflowFolderIDs = Set(defaults.stringArray(forKey: expandedOverflowFoldersStorageKey) ?? [])
     }
@@ -823,7 +842,7 @@ public final class ConversationListViewModel {
         UserDefaults.standard.set(Array(expandedFolderIDs).sorted(), forKey: expandedFoldersStorageKey)
         UserDefaults.standard.set(Array(collapsedFolderIDs).sorted(), forKey: collapsedFoldersStorageKey)
         if syncRemote {
-            schedulePushConversationOrderPrefsToGateway()
+            schedulePushConversationOrderPrefsToGateway(fields: [.folderCollapse])
         }
     }
 
@@ -843,14 +862,14 @@ public final class ConversationListViewModel {
     private func savePinnedFolders(syncRemote: Bool = true) {
         UserDefaults.standard.set(orderedPinnedFolderIDs(), forKey: pinnedFoldersStorageKey)
         if syncRemote {
-            schedulePushConversationOrderPrefsToGateway()
+            schedulePushConversationOrderPrefsToGateway(fields: [.pinnedFolderIds])
         }
     }
 
     private func savePinnedConversationOrder(syncRemote: Bool = true) {
         UserDefaults.standard.set(pinnedConversationOrder, forKey: pinnedConversationOrderStorageKey)
         if syncRemote {
-            schedulePushConversationOrderPrefsToGateway()
+            schedulePushConversationOrderPrefsToGateway(fields: [.pinnedConversationOrder])
         }
     }
 
@@ -858,46 +877,73 @@ public final class ConversationListViewModel {
         UserDefaults.standard.set(customFolderOrder, forKey: customFolderOrderStorageKey)
         UserDefaults.standard.set(folderOrderAnchored, forKey: folderOrderAnchoredStorageKey)
         if syncRemote {
-            schedulePushConversationOrderPrefsToGateway()
+            schedulePushConversationOrderPrefsToGateway(fields: [.customFolderOrder, .folderOrderAnchored])
         }
     }
 
     public func handleLocalOrderModeChanged() {
         guard !isApplyingRemoteOrderPrefs else { return }
-        schedulePushConversationOrderPrefsToGateway()
+        schedulePushConversationOrderPrefsToGateway(fields: [.orderMode])
     }
 
-    private func schedulePushConversationOrderPrefsToGateway(ifUnsetOnly: Bool = false) {
+    private func buildOrderSyncPatch(
+        for fields: OrderSyncField,
+        ifUnsetOnly: Bool,
+        baseRev: Int64?
+    ) -> APIClient.ConversationOrderSyncPatch {
+        var patch = APIClient.ConversationOrderSyncPatch(
+            baseRev: (!ifUnsetOnly && (baseRev ?? 0) > 0) ? baseRev : nil,
+            ifUnsetOnly: ifUnsetOnly ? true : nil
+        )
+        if fields.contains(.orderMode) {
+            patch.orderMode = settings.conversationListOrder == .creationTime ? "creation" : "activity"
+        }
+        if fields.contains(.folderOrderAnchored) {
+            patch.folderOrderAnchored = folderOrderAnchored
+        }
+        if fields.contains(.pinnedFolderIds) {
+            patch.pinnedFolderIds = orderedPinnedFolderIDs()
+        }
+        if fields.contains(.folderCollapse) {
+            patch.expandedFolderIds = Array(expandedFolderIDs).sorted()
+            patch.collapsedFolderIds = Array(collapsedFolderIDs).sorted()
+        }
+        if fields.contains(.customFolderOrder) {
+            patch.customFolderOrder = customFolderOrder
+        }
+        if fields.contains(.customConversationOrder) {
+            var convoRanks = manualOrder
+            convoRanks.removeValue(forKey: "__flat__")
+            patch.customConversationOrder = convoRanks
+        }
+        if fields.contains(.pinnedConversationOrder) {
+            patch.pinnedConversationOrder = pinnedConversationOrder
+        }
+        return patch
+    }
+
+    private func schedulePushConversationOrderPrefsToGateway(fields: OrderSyncField, ifUnsetOnly: Bool = false) {
         guard !isApplyingRemoteOrderPrefs, !settings.isDemoMode, settings.isPaired, let baseURL = settings.serverURL else {
             return
         }
+        dirtyOrderSyncFields.formUnion(fields)
         pendingOrderSyncTask?.cancel()
-        let modeStr = settings.conversationListOrder == .creationTime ? "creation" : "activity"
-        let pinned = orderedPinnedFolderIDs()
-        let expanded = Array(expandedFolderIDs).sorted()
-        let collapsed = Array(collapsedFolderIDs).sorted()
-        let folders = customFolderOrder
-        let pinnedConvos = pinnedConversationOrder
-        let anchored = folderOrderAnchored
-        var convoRanks = manualOrder
-        convoRanks.removeValue(forKey: "__flat__")
         let startEpoch = GatewayRuntimeState.shared.epoch
         pendingOrderSyncTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 120_000_000)
             guard !Task.isCancelled, let self, GatewayRuntimeState.shared.epoch == startEpoch else { return }
-            let patch = APIClient.ConversationOrderSyncPatch(
-                orderMode: modeStr,
-                folderOrderAnchored: anchored,
-                pinnedFolderIds: pinned,
-                expandedFolderIds: expanded,
-                collapsedFolderIds: collapsed,
-                customFolderOrder: folders,
-                customConversationOrder: convoRanks,
-                pinnedConversationOrder: pinnedConvos,
-                ifUnsetOnly: ifUnsetOnly ? true : nil
-            )
-            if let resp = try? await self.apiClient.updateConversationOrderPrefs(patch, baseURL: baseURL),
-               GatewayRuntimeState.shared.epoch == startEpoch {
+            let fieldsToSend = self.dirtyOrderSyncFields
+            guard !fieldsToSend.isEmpty else { return }
+            self.dirtyOrderSyncFields = []
+
+            let currentBaseRev: Int64? = (!ifUnsetOnly && self.conversationOrderRev > 0) ? self.conversationOrderRev : nil
+            let patch = self.buildOrderSyncPatch(for: fieldsToSend, ifUnsetOnly: ifUnsetOnly, baseRev: currentBaseRev)
+            do {
+                let resp = try await self.apiClient.updateConversationOrderPrefs(patch, baseURL: baseURL)
+                guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                if let rev = resp.rev, rev > self.conversationOrderRev {
+                    self.conversationOrderRev = rev
+                }
                 if let ts = resp.updatedAtMs, ts > self.lastRemoteOrderUpdatedAtMs {
                     self.lastRemoteOrderUpdatedAtMs = ts
                 }
@@ -906,6 +952,37 @@ public final class ConversationListViewModel {
                 if ifUnsetOnly {
                     self.applyRemoteConversationOrderPrefs(resp)
                 }
+            } catch let APIError.serverError(statusCode, _) where statusCode == 409 && !ifUnsetOnly {
+                guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                guard let latest = try? await self.apiClient.fetchConversationOrderPrefs(baseURL: baseURL),
+                      !Task.isCancelled,
+                      GatewayRuntimeState.shared.epoch == startEpoch else {
+                    self.dirtyOrderSyncFields.formUnion(fieldsToSend)
+                    return
+                }
+                if let rev = latest.rev, rev > self.conversationOrderRev {
+                    self.conversationOrderRev = rev
+                }
+                if let ts = latest.updatedAtMs, ts > self.lastRemoteOrderUpdatedAtMs {
+                    self.lastRemoteOrderUpdatedAtMs = ts
+                }
+                let combinedDirty = fieldsToSend.union(self.dirtyOrderSyncFields)
+                self.applyRemoteConversationOrderPrefs(latest, excluding: combinedDirty)
+                self.dirtyOrderSyncFields = []
+
+                let retryBaseRev: Int64? = self.conversationOrderRev > 0 ? self.conversationOrderRev : nil
+                let retryPatch = self.buildOrderSyncPatch(for: combinedDirty, ifUnsetOnly: false, baseRev: retryBaseRev)
+                if let retryResp = try? await self.apiClient.updateConversationOrderPrefs(retryPatch, baseURL: baseURL),
+                   GatewayRuntimeState.shared.epoch == startEpoch {
+                    if let rev = retryResp.rev, rev > self.conversationOrderRev {
+                        self.conversationOrderRev = rev
+                    }
+                    if let ts = retryResp.updatedAtMs, ts > self.lastRemoteOrderUpdatedAtMs {
+                        self.lastRemoteOrderUpdatedAtMs = ts
+                    }
+                }
+            } catch {
+                // Ignore transient errors; subsequent edits or events reconnect will reconcile.
             }
         }
     }
@@ -919,38 +996,54 @@ public final class ConversationListViewModel {
               GatewayRuntimeState.shared.epoch == startEpoch else {
             return
         }
+        let remoteRev = remote.rev ?? 0
         let remoteUpdated = remote.updatedAtMs ?? 0
-        if remoteUpdated == 0 {
+        if remoteRev == 0 && remoteUpdated == 0 {
             // Gateway has never persisted unified order yet; if iOS has custom preferences, seed gateway once
             let localRanks = manualOrder.filter { $0.key != "__flat__" && !$0.value.isEmpty }
             if settings.conversationListOrder == .creationTime || folderOrderAnchored || !pinnedFolderIDs.isEmpty || !customFolderOrder.isEmpty || !pinnedConversationOrder.isEmpty || !localRanks.isEmpty {
-                schedulePushConversationOrderPrefsToGateway(ifUnsetOnly: true)
+                schedulePushConversationOrderPrefsToGateway(fields: .all, ifUnsetOnly: true)
             }
             return
         }
-        guard remoteUpdated > lastRemoteOrderUpdatedAtMs else { return }
-        lastRemoteOrderUpdatedAtMs = remoteUpdated
-        applyRemoteConversationOrderPrefs(remote)
+        let revAdvanced = remoteRev > 0 && remoteRev > conversationOrderRev
+        let tsAdvanced = remoteUpdated > lastRemoteOrderUpdatedAtMs
+        guard revAdvanced || tsAdvanced else { return }
+        if remoteRev > conversationOrderRev {
+            conversationOrderRev = remoteRev
+        }
+        if remoteUpdated > lastRemoteOrderUpdatedAtMs {
+            lastRemoteOrderUpdatedAtMs = remoteUpdated
+        }
+        applyRemoteConversationOrderPrefs(remote, excluding: dirtyOrderSyncFields)
     }
 
     @MainActor
-    private func applyRemoteConversationOrderPrefs(_ remote: APIClient.ConversationOrderSyncStatus) {
+    private func applyRemoteConversationOrderPrefs(
+        _ remote: APIClient.ConversationOrderSyncStatus,
+        excluding: OrderSyncField = []
+    ) {
         isApplyingRemoteOrderPrefs = true
         defer { isApplyingRemoteOrderPrefs = false }
 
         var anyChanged = false
-        let targetOrder: AppSettings.ConversationListOrder = (remote.orderMode.lowercased() == "creation") ? .creationTime : .recentActivity
-        if settings.conversationListOrder != targetOrder {
-            settings.conversationListOrder = targetOrder
-            anyChanged = true
+        if !excluding.contains(.orderMode) {
+            let targetOrder: AppSettings.ConversationListOrder = (remote.orderMode.lowercased() == "creation") ? .creationTime : .recentActivity
+            if settings.conversationListOrder != targetOrder {
+                settings.conversationListOrder = targetOrder
+                anyChanged = true
+            }
         }
-        let remotePinned = Set(remote.pinnedFolderIds ?? [])
-        if pinnedFolderIDs != remotePinned {
-            pinnedFolderIDs = remotePinned
-            savePinnedFolders(syncRemote: false)
-            anyChanged = true
+        if !excluding.contains(.pinnedFolderIds) {
+            let remotePinned = Set(remote.pinnedFolderIds ?? [])
+            if pinnedFolderIDs != remotePinned {
+                pinnedFolderIDs = remotePinned
+                savePinnedFolders(syncRemote: false)
+                anyChanged = true
+            }
         }
-        if remote.expandedFolderIds != nil || remote.collapsedFolderIds != nil {
+        if !excluding.contains(.folderCollapse),
+           remote.expandedFolderIds != nil || remote.collapsedFolderIds != nil {
             let remoteExpanded = Set(remote.expandedFolderIds ?? [])
             let remoteCollapsed = Set(remote.collapsedFolderIds ?? [])
             if expandedFolderIDs != remoteExpanded || collapsedFolderIDs != remoteCollapsed {
@@ -960,24 +1053,32 @@ public final class ConversationListViewModel {
                 anyChanged = true
             }
         }
-        let remoteFolders = remote.customFolderOrder ?? []
-        let remoteAnchored = remote.folderOrderAnchored ?? false
-        if customFolderOrder != remoteFolders || folderOrderAnchored != remoteAnchored {
-            customFolderOrder = remoteFolders
-            folderOrderAnchored = remoteAnchored
-            saveCustomFolderOrder(syncRemote: false)
-            anyChanged = true
+        let applyFolderOrder = !excluding.contains(.customFolderOrder)
+        let applyFolderAnchored = !excluding.contains(.folderOrderAnchored)
+        if applyFolderOrder || applyFolderAnchored {
+            let remoteFolders = applyFolderOrder ? (remote.customFolderOrder ?? []) : customFolderOrder
+            let remoteAnchored = applyFolderAnchored ? (remote.folderOrderAnchored ?? false) : folderOrderAnchored
+            if customFolderOrder != remoteFolders || folderOrderAnchored != remoteAnchored {
+                customFolderOrder = remoteFolders
+                folderOrderAnchored = remoteAnchored
+                saveCustomFolderOrder(syncRemote: false)
+                anyChanged = true
+            }
         }
-        let remotePinnedConvos = remote.pinnedConversationOrder ?? []
-        if pinnedConversationOrder != remotePinnedConvos {
-            pinnedConversationOrder = remotePinnedConvos
-            savePinnedConversationOrder(syncRemote: false)
-            anyChanged = true
+        if !excluding.contains(.pinnedConversationOrder) {
+            let remotePinnedConvos = remote.pinnedConversationOrder ?? []
+            if pinnedConversationOrder != remotePinnedConvos {
+                pinnedConversationOrder = remotePinnedConvos
+                savePinnedConversationOrder(syncRemote: false)
+                anyChanged = true
+            }
         }
-        let remoteConvoRanks = remote.customConversationOrder ?? [:]
-        if manualOrder != remoteConvoRanks {
-            saveManualOrder(remoteConvoRanks)
-            anyChanged = true
+        if !excluding.contains(.customConversationOrder) {
+            let remoteConvoRanks = remote.customConversationOrder ?? [:]
+            if manualOrder != remoteConvoRanks {
+                saveManualOrder(remoteConvoRanks)
+                anyChanged = true
+            }
         }
         if anyChanged && !conversations.isEmpty {
             markReorderedNow()
@@ -1026,7 +1127,7 @@ public final class ConversationListViewModel {
         ConversationManualOrder.removingOrder(for: folderID, items: conversations, from: &ranks)
         ranks.removeValue(forKey: "__flat__")
         saveManualOrder(ranks)
-        schedulePushConversationOrderPrefsToGateway()
+        schedulePushConversationOrderPrefsToGateway(fields: [.customConversationOrder])
         withAnimation(.snappy) { refreshConversationOrder() }
     }
 
@@ -1039,24 +1140,28 @@ public final class ConversationListViewModel {
         order.move(fromOffsets: IndexSet(integer: from), toOffset: anchor + (after ? 1 : 0))
         guard order != original else { return false }
 
+        var changedFields: OrderSyncField = []
         if target.isPinned {
             pinnedConversationOrder = ConversationManualOrder.merging(order, into: pinnedConversationOrder)
             savePinnedConversationOrder(syncRemote: false)
+            changedFields.insert(.pinnedConversationOrder)
         } else {
             var ranks = manualOrder
             ranks[target.manualFolderID] = ConversationManualOrder.merging(
                 order, into: ConversationManualOrder.savedOrder(for: target, in: ranks)
             )
             saveManualOrder(ranks)
+            changedFields.insert(.customConversationOrder)
         }
         if settings.conversationListOrder != .creationTime {
             settings.conversationListOrder = .creationTime
+            changedFields.insert(.orderMode)
         } else if animated {
             withAnimation(.snappy) { refreshConversationOrder() }
         } else {
             refreshConversationOrder()
         }
-        schedulePushConversationOrderPrefsToGateway()
+        schedulePushConversationOrderPrefsToGateway(fields: changedFields)
         return true
     }
 
@@ -3205,6 +3310,11 @@ public final class ConversationListViewModel {
         pendingArchiveStates[item.id] = (archived: willArchive, token: token)
         recentlyArchivedStates.removeValue(forKey: item.id)
 
+        // Snapshot full state before optimistic mutations so rollback on remote failure restores cleanly.
+        let prevConversations = self.conversations
+        let prevArchivedPageItems = self.archivedPageItems
+        let prevServerArchivedCount = self.serverArchivedCount
+
         // Update paginated archived store + server count optimistically when active/archive separation is enabled.
         if let currentServerCount = serverArchivedCount {
             serverArchivedCount = max(0, currentServerCount + (willArchive ? 1 : -1))
@@ -3317,15 +3427,13 @@ public final class ConversationListViewModel {
                     self.pendingArchiveStates.removeValue(forKey: item.id)
                     self.recentlyArchivedStates.removeValue(forKey: item.id)
                     self.cancelArchiveAutoExit()
-                    if let idx = self.conversations.firstIndex(where: { $0.id == item.id }) {
-                        var reverted = self.conversations
-                        reverted[idx] = reverted[idx].withArchived(!willArchive)
-                        let sorted = self.sortItems(reverted)
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                            self.conversations = sorted
-                        }
-                        self.cacheManager.saveConversations(sorted.filter { !$0.isDraft && !$0.isSubagent })
+                    self.archivedPageItems = prevArchivedPageItems
+                    self.serverArchivedCount = prevServerArchivedCount
+                    self.markReorderedNow()
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                        self.conversations = prevConversations
                     }
+                    self.cacheManager.saveConversations(prevConversations.filter { !$0.isDraft && !$0.isSubagent })
                 }
             }
         }

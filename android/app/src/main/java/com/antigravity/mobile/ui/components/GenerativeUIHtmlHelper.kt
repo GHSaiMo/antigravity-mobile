@@ -72,10 +72,14 @@ internal object GenerativeUIHtmlHelper {
     const val CLIPBOARD_BRIDGE_NAME = "MgyAndroidClipboard"
     const val DARK_BG_HEX = "#0f1117"
     const val LIGHT_BG_HEX = "#ffffff"
+    const val ALLOWED_TAILWIND_CDN_URL = "https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"
+    const val STRICT_CSP_META_TAG =
+        """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">"""
 
     val CLIPBOARD_BRIDGE_SCRIPT_TAG: String = """
         <script id="mgy-android-clipboard-bridge">
           (function() {
+            if (window !== window.top) return;
             if (window.__MGY_NATIVE_CLIPBOARD_BRIDGE__) return;
             window.__MGY_NATIVE_CLIPBOARD_BRIDGE__ = true;
 
@@ -363,7 +367,7 @@ internal object GenerativeUIHtmlHelper {
             """<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">"""
         }
         var modified = if (isGenUi) applyHtmlRootThemeClass(html, isDark) else html
-        val injection = listOf(viewportTag, styleTag, CLIPBOARD_BRIDGE_SCRIPT_TAG).filter { it.isNotEmpty() }.joinToString("\n")
+        val injection = listOf(STRICT_CSP_META_TAG, viewportTag, styleTag, CLIPBOARD_BRIDGE_SCRIPT_TAG).filter { it.isNotEmpty() }.joinToString("\n")
         val rootClass = if (isGenUi) (if (isDark) "dark" else "light") else null
         modified = injectIntoHead(modified, injection, rootClass)
         return PreparedHtml(html = modified, isGenerativeUi = isGenUi)
@@ -379,7 +383,7 @@ internal object GenerativeUIHtmlHelper {
         val themeStyle = "<style id=\"$STYLE_ELEMENT_ID\">\n${themeCssBody(isDark, RenderMode.INLINE_EMBED, includeContainerTheme = true)}\n</style>"
         var modified = viewportMetaRegex.replace(html, "")
         modified = applyHtmlRootThemeClass(modified, isDark)
-        val injection = listOf(viewportMeta, themeStyle, CLIPBOARD_BRIDGE_SCRIPT_TAG, reporterScript).joinToString("\n")
+        val injection = listOf(STRICT_CSP_META_TAG, viewportMeta, themeStyle, CLIPBOARD_BRIDGE_SCRIPT_TAG, reporterScript).joinToString("\n")
         return injectIntoHead(modified, injection, darkClass)
     }
 

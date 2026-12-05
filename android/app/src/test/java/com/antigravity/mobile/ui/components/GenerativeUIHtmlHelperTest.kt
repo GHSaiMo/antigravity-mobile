@@ -111,5 +111,25 @@ class GenerativeUIHtmlHelperTest {
         assertFalse(built.contains("max-width: 100% !important"))
         assertFalse(built.contains("background: transparent !important"))
         assertTrue(built.contains("""<body class="bg-transparent text-[var(--foreground)]">"""))
+        assertTrue(built.contains(GenerativeUIHtmlHelper.STRICT_CSP_META_TAG))
+    }
+
+    @Test
+    fun strictCspMetaTagIsInjectedInStandaloneAndInlineHtml() {
+        val raw = "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"></head><body><p>ok</p></body></html>"
+        val standalone = GenerativeUIHtmlHelper.prepareStandaloneHtml(raw, isDark = false).html
+        assertTrue(standalone.contains("""http-equiv="Content-Security-Policy""""))
+        assertTrue(standalone.contains("connect-src 'none'"))
+        assertTrue(standalone.contains("frame-src 'none'"))
+        assertTrue(standalone.contains("script-src 'unsafe-inline'"))
+        assertTrue(standalone.contains("img-src data: blob:"))
+
+        val inline = GenerativeUIHtmlHelper.prepareInlineEmbedHtml(
+            html = raw,
+            isDark = true,
+            viewportMeta = """<meta name="viewport" content="width=device-width, initial-scale=1.0">""",
+            reporterScript = "<script></script>"
+        )
+        assertTrue(inline.contains(GenerativeUIHtmlHelper.STRICT_CSP_META_TAG))
     }
 }

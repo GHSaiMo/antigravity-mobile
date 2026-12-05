@@ -1,11 +1,12 @@
 import Foundation
 import AVFoundation
 import Network
-import Combine
+import Observation
 import UIKit
 
+@Observable
 @MainActor
-public final class VoiceCallManager: ObservableObject {
+public final class VoiceCallManager {
     public static let shared = VoiceCallManager()
 
     /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja / tr / vi / ko / pt-BR，三端保持一致）。
@@ -243,45 +244,45 @@ public final class VoiceCallManager: ObservableObject {
     /// 网关在检测到上游 /voice/ws 返回 HTTP 404（例如 agy CLI remote-control serve 模式）时下发的失败码。
     public static let failureReasonRelayDisabled: Int = 100
 
-    @Published public private(set) var isInCall: Bool = false
-    @Published public private(set) var callState: CallState = .idle
-    @Published public private(set) var lastFailureReasonCode: Int = 0
-    @Published public private(set) var activeCascadeId: String = ""
-    @Published public private(set) var duration: TimeInterval = 0
-    @Published public private(set) var isMicMuted: Bool = false
-    @Published public private(set) var isSpeakerMuted: Bool = false
-    @Published public private(set) var playbackSpeed: Double = 1.0
-    @Published public private(set) var isAgentSpeaking: Bool = false
-    @Published public private(set) var soundLevels: [CGFloat] = Array(repeating: 0.12, count: 18)
-    @Published public private(set) var liveTranscriptText: String = ""
-    @Published public private(set) var liveTranscriptRole: TranscriptRole = .user
+    public private(set) var isInCall: Bool = false
+    public private(set) var callState: CallState = .idle
+    public private(set) var lastFailureReasonCode: Int = 0
+    public private(set) var activeCascadeId: String = ""
+    public private(set) var duration: TimeInterval = 0
+    public private(set) var isMicMuted: Bool = false
+    public private(set) var isSpeakerMuted: Bool = false
+    public private(set) var playbackSpeed: Double = 1.0
+    public private(set) var isAgentSpeaking: Bool = false
+    public private(set) var soundLevels: [CGFloat] = Array(repeating: 0.12, count: 18)
+    public private(set) var liveTranscriptText: String = ""
+    public private(set) var liveTranscriptRole: TranscriptRole = .user
 
-    public var onCascadeBound: ((String) -> Void)?
+    @ObservationIgnored public var onCascadeBound: ((String) -> Void)?
 
-    private var webSocketTask: GatewayWebSocketTask?
-    private var isSocketReady: Bool = false
-    private var isIntentionallyClosed: Bool = false
+    @ObservationIgnored private var webSocketTask: GatewayWebSocketTask?
+    @ObservationIgnored private var isSocketReady: Bool = false
+    @ObservationIgnored private var isIntentionallyClosed: Bool = false
 
-    private var audioEngine: AVAudioEngine?
-    private var playerNode: AVAudioPlayerNode?
-    private var playbackFormat: AVAudioFormat?
-    private var pendingPlaybackBuffers: Int = 0
+    @ObservationIgnored private var audioEngine: AVAudioEngine?
+    @ObservationIgnored private var playerNode: AVAudioPlayerNode?
+    @ObservationIgnored private var playbackFormat: AVAudioFormat?
+    @ObservationIgnored private var pendingPlaybackBuffers: Int = 0
 
     // Jitter Buffer for smooth audio playback against network jitter
     private static let minJitterBytes: Int = 7200   // ~150ms @ 24kHz 16-bit mono
     private static let jitterTimeoutNs: UInt64 = 120_000_000 // 120ms timeout
-    private var jitterBuffer: [Data] = []
-    private var jitterBufferedBytes: Int = 0
-    private var isJitterBuffering: Bool = true
-    private var jitterFlushTask: Task<Void, Never>?
+    @ObservationIgnored private var jitterBuffer: [Data] = []
+    @ObservationIgnored private var jitterBufferedBytes: Int = 0
+    @ObservationIgnored private var isJitterBuffering: Bool = true
+    @ObservationIgnored private var jitterFlushTask: Task<Void, Never>?
 
-    private var durationTimer: Timer?
-    private var callStartedAt: Date?
-    private var transcriptClearTask: Task<Void, Never>?
-    private var agentSpeakingDecayTask: Task<Void, Never>?
-    private var connectionWatchdogTask: Task<Void, Never>?
+    @ObservationIgnored private var durationTimer: Timer?
+    @ObservationIgnored private var callStartedAt: Date?
+    @ObservationIgnored private var transcriptClearTask: Task<Void, Never>?
+    @ObservationIgnored private var agentSpeakingDecayTask: Task<Void, Never>?
+    @ObservationIgnored private var connectionWatchdogTask: Task<Void, Never>?
 
-    private let audioQueue = DispatchQueue(label: "com.antigravity.mobile.voice.audio", qos: .userInteractive)
+    @ObservationIgnored private let audioQueue = DispatchQueue(label: "com.antigravity.mobile.voice.audio", qos: .userInteractive)
 
     private init() {}
 
@@ -779,7 +780,9 @@ public final class VoiceCallManager: ObservableObject {
 
         let rms = sqrt(sumSquares / Float(max(1, sampleCount)))
         let visualLevel = min(1.0, max(0.16, CGFloat(rms * 4.5)))
-        isAgentSpeaking = true
+        if !isAgentSpeaking {
+            isAgentSpeaking = true
+        }
         pushSoundLevel(visualLevel)
 
         pendingPlaybackBuffers += 1
@@ -793,7 +796,7 @@ public final class VoiceCallManager: ObservableObject {
                     self.agentSpeakingDecayTask = Task { [weak self] in
                         try? await Task.sleep(nanoseconds: 250_000_000)
                         guard let self, !Task.isCancelled else { return }
-                        if self.pendingPlaybackBuffers == 0 {
+                        if self.pendingPlaybackBuffers == 0 && self.isAgentSpeaking {
                             self.isAgentSpeaking = false
                         }
                     }
@@ -812,7 +815,9 @@ public final class VoiceCallManager: ObservableObject {
         guard let player = playerNode else { return }
         player.stop()
         pendingPlaybackBuffers = 0
-        isAgentSpeaking = false
+        if isAgentSpeaking {
+            isAgentSpeaking = false
+        }
         if audioEngine?.isRunning == true {
             player.play()
         }

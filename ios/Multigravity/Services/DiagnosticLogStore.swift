@@ -83,6 +83,15 @@ public final class DiagnosticLogStore: @unchecked Sendable {
     private static let sensitiveKVRegex = try? NSRegularExpression(
         pattern: "(?i)([\"']?\\b(?:[a-z0-9_\\-]*_(?:token|secret|key)|token|csrf|secret|password|passwd|apikey|jwt|sig|signature|x-auth-token|x-admin-token|x-codeium-csrf-token|x-amz-signature|pk|pair_code|pairing_code)\\b[\"']?\\s*[:=]\\s*[\"']?)([^\\s\"&,;'\\]\\}]+)"
     )
+    private static let cliTokenFlagRegex = try? NSRegularExpression(
+        pattern: "(?i)(--[a-z0-9_\\-]*(?:token|secret|key|password|passwd|auth|csrf)[a-z0-9_\\-]*(?:\\s*=\\s*|\\s+)[\"']?)([^\\s\"'&;]+)"
+    )
+    private static let standaloneTokenRegex = try? NSRegularExpression(
+        pattern: "(?<![A-Za-z0-9_])(?:mgyr1\\.[A-Za-z0-9._\\-+/=]{8,}|tok_[A-Za-z0-9._\\-]{8,}|ya29\\.[A-Za-z0-9._\\-]{8,}|1//[A-Za-z0-9._\\-]{12,}|eyJ[A-Za-z0-9_\\-]{6,}\\.[A-Za-z0-9_\\-]{6,}\\.[A-Za-z0-9_\\-]{6,}|(?:sk|rk|pk)-[A-Za-z0-9_\\-]{16,}|(?:sk|rk|pk)_[A-Za-z0-9_\\-]{16,}|AIza[0-9A-Za-z_\\-]{20,}|gh[pousr]_[A-Za-z0-9]{16,})"
+    )
+    private static let emailMaskRegex = try? NSRegularExpression(
+        pattern: "(?<![A-Za-z0-9._%+\\-/])([A-Za-z0-9])[A-Za-z0-9._%+\\-]*(@(?!2x\\.|3x\\.)[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,})\\b"
+    )
 
     private init() {}
 
@@ -161,6 +170,15 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         }
         if let rx = sensitiveKVRegex {
             s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1<redacted>")
+        }
+        if let rx = cliTokenFlagRegex {
+            s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1<redacted>")
+        }
+        if let rx = standaloneTokenRegex {
+            s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "<redacted>")
+        }
+        if let rx = emailMaskRegex {
+            s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1***$2")
         }
         return s
     }

@@ -1,6 +1,48 @@
 import SwiftUI
 import PhotosUI
 import AVFoundation
+import CryptoKit
+import ImageIO
+
+private final class DraftImageThumbnailCache: @unchecked Sendable {
+    static let shared = DraftImageThumbnailCache()
+    private let cache = NSCache<NSString, UIImage>()
+
+    private init() {
+        cache.countLimit = 48
+        cache.totalCostLimit = 24 * 1024 * 1024
+    }
+
+    func thumbnail(for data: Data, maxPixelSize: Int) -> UIImage? {
+        let digest = SHA256.hash(data: data)
+        let prefix = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+        let key = "\(prefix):\(data.count):\(maxPixelSize)" as NSString
+        if let hit = cache.object(forKey: key) {
+            return hit
+        }
+        let decoded: UIImage?
+        if let src = CGImageSourceCreateWithData(data as CFData, nil) {
+            let options: [CFString: Any] = [
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true
+            ]
+            if let cgImg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) {
+                decoded = UIImage(cgImage: cgImg)
+            } else {
+                decoded = UIImage(data: data)
+            }
+        } else {
+            decoded = UIImage(data: data)
+        }
+        if let decoded {
+            let cost = Int(decoded.size.width * decoded.size.height * decoded.scale * decoded.scale * 4)
+            cache.setObject(decoded, forKey: key, cost: max(1, cost))
+        }
+        return decoded
+    }
+}
 
 extension ChatView {
     /// 悬浮在输入栏顶部横线上方、覆盖在会话界面底部的斜杠命令/技能选择气泡弹窗
@@ -344,7 +386,7 @@ extension ChatView {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(Array(viewModel.selectedImageData.enumerated()), id: \.offset) { index, data in
-                            if let uiImage = UIImage(data: data) {
+                            if let uiImage = DraftImageThumbnailCache.shared.thumbnail(for: data, maxPixelSize: 156) {
                                 ZStack(alignment: .topTrailing) {
                                     Button {
                                         isInputFocused = false
@@ -506,7 +548,7 @@ extension ChatView {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(Array(viewModel.selectedImageData.enumerated()), id: \.offset) { index, data in
-                                if let uiImage = UIImage(data: data) {
+                                if let uiImage = DraftImageThumbnailCache.shared.thumbnail(for: data, maxPixelSize: 204) {
                                     ZStack(alignment: .topTrailing) {
                                         Button {
                                             isInputFocused = false
@@ -972,7 +1014,7 @@ private struct ChatFloatingSlashPopupHost: View {
 
 private struct ChatComposerActionButton: View {
     @Bindable var viewModel: ChatViewModel
-    @ObservedObject var voiceCall: VoiceCallManager
+    var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
     let compact: Bool
     let hasSendableDraft: Bool
@@ -1283,7 +1325,7 @@ private struct ChatContextualTopStripHost: View {
 
 private struct ChatComposerBottomTrailingCluster: View {
     @Bindable var viewModel: ChatViewModel
-    @ObservedObject var voiceCall: VoiceCallManager
+    var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
     let onSend: () -> Void
     let onCancel: () -> Void
@@ -1416,7 +1458,7 @@ private enum ChatComposerTypingDetector {
 /// 独立为子 View 以隔离 viewModel.inputText 的 @Observable 订阅，避免打字时重绘整个 ChatView.body。
 private struct ChatClassicInputTextAndSendRow: View {
     @Bindable var viewModel: ChatViewModel
-    @ObservedObject var voiceCall: VoiceCallManager
+    var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
     @Binding var isInputFocused: Bool
     @Binding var isInputExpanded: Bool
@@ -1679,7 +1721,7 @@ private struct ChatExpandedAttachmentStrip: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(Array(viewModel.selectedImageData.enumerated()), id: \.offset) { index, data in
-                                if let uiImage = UIImage(data: data) {
+                                if let uiImage = DraftImageThumbnailCache.shared.thumbnail(for: data, maxPixelSize: 162) {
                                     ZStack(alignment: .topTrailing) {
                                         Button {
                                             onPreviewImageAt(index)
@@ -1766,7 +1808,7 @@ private struct ChatExpandedAttachmentStrip: View {
 private struct ChatExpandedComposerOverlay: View {
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var viewModel: ChatViewModel
-    @ObservedObject var voiceCall: VoiceCallManager
+    var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
     @Binding var isInputFocused: Bool
     @Binding var isInputExpanded: Bool

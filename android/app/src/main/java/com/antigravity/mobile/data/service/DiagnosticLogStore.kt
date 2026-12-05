@@ -67,6 +67,15 @@ object DiagnosticLogStore {
     private val querySecretRegex = Regex(
         """(?i)([?&](?:[a-z0-9_.\-]*(?:token|secret|key|ticket|signature|jwt)|(?:pair_|pairing_|invite_|auth_)?code|pk|auth|csrf|sig|x-amz-signature)=)([^&\s"']+)"""
     )
+    private val cliTokenArgRegex = Regex(
+        """(?i)(--[a-z0-9_\-]*(?:token|secret|password|passwd|api[_-]?key)[a-z0-9_\-]*\s+)(["']?)([^\s"']+)\2"""
+    )
+    private val standaloneTokenRegex = Regex(
+        """(?:\bmgyr1\.[A-Za-z0-9._\-+/=]{6,}|\btok_[A-Za-z0-9_\-]{8,}|\bya29\.[A-Za-z0-9._\-]{10,}|(?<![A-Za-z0-9._\-/])1//[A-Za-z0-9._\-]{10,}|\beyJ[A-Za-z0-9_\-]{6,}\.[A-Za-z0-9_\-]{6,}\.[A-Za-z0-9_\-]{6,}|\b(?:sk|rk|pk)[-_][A-Za-z0-9_\-]{12,}|\bAIza[0-9A-Za-z_\-]{20,}|\bgh[pousr]_[A-Za-z0-9]{20,})"""
+    )
+    private val emailRegex = Regex(
+        """\b([A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]*@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b"""
+    )
 
     fun setCurrentScreen(name: String) {
         val clean = name.trim().ifBlank { "Unknown" }
@@ -111,7 +120,10 @@ object DiagnosticLogStore {
         s = authHeaderRegex.replace(s, "$1<redacted>")
         s = cookieHeaderRegex.replace(s, "$1<redacted>")
         s = querySecretRegex.replace(s, "$1<redacted>")
+        s = cliTokenArgRegex.replace(s, "$1<redacted>")
         s = sensitiveKvRegex.replace(s, "$1<redacted>")
+        s = standaloneTokenRegex.replace(s, "<redacted>")
+        s = emailRegex.replace(s, "$1***@$2")
         return s
     }
 

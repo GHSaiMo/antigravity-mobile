@@ -311,7 +311,7 @@ public enum AttachmentRules {
             let ns = line as NSString
             guard let m = lineRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)), m.numberOfRanges == 4 else { continue }
             let path = ns.substring(with: m.range(at: 1))
-            var name = (path as NSString).lastPathComponent
+            var name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
             // strip the "<id16>-" prefix the gateway adds to avoid collisions
             if name.count > 17 {
                 let idx = name.index(name.startIndex, offsetBy: 16)
