@@ -974,7 +974,9 @@ extension ChatView {
                     if viewModel.hasMore && !viewModel.messages.contains(where: { $0.id == "step-0" || $0.effectiveStepIndex == 0 }) {
                         loadOlderMessagesButton(proxy: proxy)
                     }
+                    let sharedTSMap = timestampDecorations(in: sharedPrefixMessages)
                     ForEach(sharedPrefixMessages, id: \.stableRenderId) { message in
+                        let tsInfo = sharedTSMap[message.id]
                         messageRow(
                             message: message,
                             isLast: false,
@@ -986,6 +988,8 @@ extension ChatView {
                             canExport: canExport,
                             attachedSideQuestions: [],
                             canInsertToParent: false,
+                            timeDividerText: tsInfo?.divider,
+                            previousTimestamp: tsInfo?.prevTimestamp,
                             proxy: proxy
                         )
                         .opacity(0.82)
@@ -1002,7 +1006,9 @@ extension ChatView {
                     emptyStateView
                 }
 
+                let branchTSMap = timestampDecorations(in: branchOnlyMessages)
                 ForEach(branchOnlyMessages, id: \.stableRenderId) { message in
+                    let tsInfo = branchTSMap[message.id]
                     messageRow(
                         message: message,
                         isLast: message.id == lastId,
@@ -1014,6 +1020,8 @@ extension ChatView {
                         canExport: canExport,
                         attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
                         canInsertToParent: message.isAgent && !origin.parentCascadeId.isEmpty,
+                        timeDividerText: tsInfo?.divider,
+                        previousTimestamp: tsInfo?.prevTimestamp,
                         proxy: proxy
                     )
                 }
@@ -1047,6 +1055,7 @@ extension ChatView {
                 }
 
                 let subagentGrouping = consecutiveSubagentGrouping(in: viewModel.messages)
+                let messageTSMap = timestampDecorations(in: viewModel.messages)
                 ForEach(viewModel.messages, id: \.stableRenderId) { message in
                     if subagentGrouping.absorbedIds.contains(message.id) {
                         EmptyView()
@@ -1073,6 +1082,7 @@ extension ChatView {
                                 }
                             }
                     } else {
+                        let tsInfo = messageTSMap[message.id]
                         messageRow(
                             message: message,
                             isLast: message.id == lastId,
@@ -1084,6 +1094,8 @@ extension ChatView {
                             canExport: canExport,
                             attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
                             canInsertToParent: false,
+                            timeDividerText: tsInfo?.divider,
+                            previousTimestamp: tsInfo?.prevTimestamp,
                             proxy: proxy
                         )
                     }
@@ -1176,6 +1188,28 @@ extension ChatView {
         (viewModel.isAwaitingResponse || viewModel.isRunning) && (viewModel.messages.last?.isToolBatch != true)
     }
     
+    private struct MessageTimestampDecoration {
+        let divider: String?
+        let prevTimestamp: String?
+    }
+
+    private func timestampDecorations(in messages: [ChatMessage]) -> [String: MessageTimestampDecoration] {
+        var map: [String: MessageTimestampDecoration] = [:]
+        map.reserveCapacity(messages.count)
+        let now = Date()
+        var prevDate: Date? = nil
+        var prevISO: String? = nil
+        for msg in messages {
+            guard msg.isUser || msg.isAgent else { continue }
+            guard let date = MessageTimestampFormatter.parseDate(msg.timestamp) else { continue }
+            let divider = MessageTimestampFormatter.dividerLabel(for: date, previousDate: prevDate, now: now)
+            map[msg.id] = MessageTimestampDecoration(divider: divider, prevTimestamp: prevISO)
+            prevDate = date
+            prevISO = msg.timestamp
+        }
+        return map
+    }
+
     @ViewBuilder
     func messageRow(
         message: ChatMessage,
@@ -1188,6 +1222,8 @@ extension ChatView {
         canExport: Bool,
         attachedSideQuestions: [SideQuestionCardItem],
         canInsertToParent: Bool,
+        timeDividerText: String?,
+        previousTimestamp: String?,
         proxy: ScrollViewProxy
     ) -> some View {
         EquatableMessageRow(
@@ -1201,6 +1237,8 @@ extension ChatView {
             canExport: canExport,
             attachedSideQuestions: attachedSideQuestions,
             canInsertToParent: canInsertToParent,
+            timeDividerText: timeDividerText,
+            previousTimestamp: previousTimestamp,
             scrollHUD: scrollHUD,
             onFollowStreamGrowth: { followStreamGrowth(proxy: proxy) },
             onUndo: { msg in viewModel.requestUndo(for: msg) },
@@ -1918,6 +1956,8 @@ private struct EquatableMessageRow: View, Equatable {
     let canExport: Bool
     let attachedSideQuestions: [SideQuestionCardItem]
     let canInsertToParent: Bool
+    let timeDividerText: String?
+    let previousTimestamp: String?
     let scrollHUD: ChatScrollHUDState
     let onFollowStreamGrowth: () -> Void
     let onUndo: (ChatMessage) -> Void
@@ -1944,6 +1984,8 @@ private struct EquatableMessageRow: View, Equatable {
             && lhs.canExport == rhs.canExport
             && lhs.attachedSideQuestions == rhs.attachedSideQuestions
             && lhs.canInsertToParent == rhs.canInsertToParent
+            && lhs.timeDividerText == rhs.timeDividerText
+            && lhs.previousTimestamp == rhs.previousTimestamp
     }
 
     var body: some View {
@@ -1955,6 +1997,7 @@ private struct EquatableMessageRow: View, Equatable {
                 isStreaming: streaming,
                 isScheduledTaskPrompt: isScheduledTaskPrompt,
                 deliveryStatus: deliveryStatus,
+                previousTimestamp: previousTimestamp,
                 onUndo: canRevert ? onUndo : nil,
                 onExportMarkdown: canExport ? onExportMarkdown : nil,
                 onCompact: onCompact,
@@ -1968,9 +2011,53 @@ private struct EquatableMessageRow: View, Equatable {
                 makeShareContext: makeShareContext
             )
         }
+        let showSwipeRail = (message.isUser || message.isAgent) && message.timestamp != nil
+        let railTimeText = showSwipeRail ? MessageTimestampFormatter.railTimeLabel(for: message.timestamp) : nil
+        let railDurationText: String? = (showSwipeRail && message.isAgent && !isActive)
+            ? MessageTimestampFormatter.durationLabel(
+                durationMs: message.durationMs,
+                messageTimestamp: message.timestamp,
+                previousTimestamp: previousTimestamp
+            )
+            : nil
         VStack(alignment: .leading, spacing: 2) {
+            if let divider = timeDividerText, !divider.isEmpty {
+                HStack {
+                    Spacer(minLength: 0)
+                    Text(divider)
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundColor(.secondary.opacity(0.85))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 2.5)
+                        .background(Color.primary.opacity(0.055), in: Capsule())
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 8)
+                .padding(.bottom, 2)
+                .accessibilityAddTraits(.isHeader)
+            }
             Group {
-                if message.isAgent {
+                if let railTime = railTimeText {
+                    MessageTimestampSwipeRow(
+                        revealState: scrollHUD.timestampReveal,
+                        timeText: railTime,
+                        durationText: railDurationText
+                    ) {
+                        if message.isAgent {
+                            // 流式文本按稳定速度播放，并在播放过程中由底层 UIScrollView 同步贴底
+                            PacedAgentRow(
+                                message: message,
+                                isActive: isActive,
+                                scrollHUD: scrollHUD,
+                                onGrow: onFollowStreamGrowth
+                            ) { pacedMessage, isStreaming in
+                                bubble(pacedMessage, isStreaming)
+                            }
+                        } else {
+                            bubble(message, false)
+                        }
+                    }
+                } else if message.isAgent {
                     // 流式文本按稳定速度播放，并在播放过程中由底层 UIScrollView 同步贴底
                     PacedAgentRow(
                         message: message,
@@ -2002,5 +2089,42 @@ private struct EquatableMessageRow: View, Equatable {
                 }
             }
         )
+    }
+}
+
+/// Isolated leaf wrapper subscribing to `MessageTimestampRevealState.dragOffset` so left-swipe
+/// timestamp reveal animates smoothly at 120Hz without re-evaluating `ChatView` or `EquatableMessageRow`.
+private struct MessageTimestampSwipeRow<Content: View>: View {
+    let revealState: MessageTimestampRevealState
+    let timeText: String
+    let durationText: String?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let drag = revealState.dragOffset
+        let progress = min(1.0, max(0.0, (drag - 10.0) / 52.0))
+        ZStack(alignment: .trailing) {
+            content()
+                .offset(x: -drag)
+
+            if drag > 0.5 {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(timeText)
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundColor(.secondary)
+                    if let dur = durationText, !dur.isEmpty {
+                        Text(dur)
+                            .font(.system(size: 10).monospacedDigit())
+                            .foregroundColor(.secondary.opacity(0.8))
+                    }
+                }
+                .lineLimit(1)
+                .frame(width: 74, alignment: .trailing)
+                .padding(.trailing, 10)
+                .opacity(progress)
+                .offset(x: (1.0 - progress) * 16.0)
+                .allowsHitTesting(false)
+            }
+        }
     }
 }

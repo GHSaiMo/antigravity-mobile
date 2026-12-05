@@ -2185,5 +2185,60 @@ func TestBuildTrajectoryMessages_AnsweredAskQuestionParity(t *testing.T) {
 	}
 }
 
+func TestParseTrajectoryDetails_MessageTimestampsAndAgentDuration(t *testing.T) {
+	rawJSON := `{
+		"status": "CASCADE_RUN_STATUS_IDLE",
+		"trajectory": {
+			"cascadeId": "cid-ts-dur",
+			"steps": [
+				{
+					"type": "CORTEX_STEP_TYPE_USER_INPUT",
+					"status": "CORTEX_STEP_STATUS_DONE",
+					"metadata": {"createdAt": "2026-12-05T08:24:52Z"},
+					"userInput": {"userResponse": "analyze video"}
+				},
+				{
+					"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+					"status": "CORTEX_STEP_STATUS_DONE",
+					"metadata": {"createdAt": "2026-12-05T08:25:10Z", "completedAt": "2026-12-05T08:25:49Z"},
+					"plannerResponse": {"response": "done analyzing"}
+				},
+				{
+					"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+					"status": "CORTEX_STEP_STATUS_DONE",
+					"metadata": {"createdAt": "2026-12-05T08:25:50Z", "completedAt": "2026-12-05T08:26:01Z"},
+					"plannerResponse": {"response": "follow-up summary"}
+				}
+			]
+		}
+	}`
+
+	var rawResp upstreamTrajectoryResp
+	if err := json.Unmarshal([]byte(rawJSON), &rawResp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	p := &Proxy{}
+	details := p.ParseTrajectoryDetails(&rawResp)
+	if len(details.AllMessages) != 3 {
+		t.Fatalf("expected 3 messages, got %d", len(details.AllMessages))
+	}
+	u := details.AllMessages[0]
+	a1 := details.AllMessages[1]
+	a2 := details.AllMessages[2]
+
+	if u.Timestamp != "2026-12-05T08:24:52Z" || u.DurationMs != 0 {
+		t.Errorf("unexpected user timestamp/duration: ts=%q dur=%d", u.Timestamp, u.DurationMs)
+	}
+	if a1.Timestamp != "2026-12-05T08:25:49Z" || a1.CompletedAt != "2026-12-05T08:25:49Z" || a1.DurationMs != 57000 {
+		t.Errorf("unexpected first agent timestamp/duration: ts=%q completed=%q dur=%d", a1.Timestamp, a1.CompletedAt, a1.DurationMs)
+	}
+	if a2.Timestamp != "2026-12-05T08:26:01Z" || a2.DurationMs != 12000 {
+		t.Errorf("unexpected second agent timestamp/duration: ts=%q dur=%d", a2.Timestamp, a2.DurationMs)
+	}
+	if len(details.TurnOutline) != 1 || details.TurnOutline[0].Timestamp != "2026-12-05T08:24:52Z" {
+		t.Errorf("expected turnOutline timestamp populated, got %+v", details.TurnOutline)
+	}
+}
+
 
 

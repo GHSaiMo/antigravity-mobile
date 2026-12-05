@@ -766,3 +766,192 @@ public enum ConversationTurnBuilder {
         return chapters
     }
 }
+
+// MARK: - Message Timestamp Formatting (Scheme A: Smart Dividers, Left-Swipe Rail, Context Menu, Turn Outline)
+
+@MainActor
+public enum MessageTimestampFormatter {
+    private static let isoFractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    private static let isoStandard: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static let hmFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    private static let hmsFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    private static let mdHMFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MM-dd HH:mm"
+        return f
+    }()
+
+    private static let ymdHMFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f
+    }()
+
+    private static let ymdFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    private static let fullHMSFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f
+    }()
+
+    private static var dateCache: [String: Date] = [:]
+
+    public static func isoNow() -> String {
+        isoStandard.string(from: Date())
+    }
+
+    public static func parseDate(_ raw: String?) -> Date? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let hit = dateCache[trimmed] {
+            return hit
+        }
+        guard let parsed = isoFractional.date(from: trimmed) ?? isoStandard.date(from: trimmed) else {
+            return nil
+        }
+        if dateCache.count >= 512 {
+            dateCache.removeAll(keepingCapacity: true)
+        }
+        dateCache[trimmed] = parsed
+        return parsed
+    }
+
+    /// Returns a centered smart time divider label when `date` starts the list, crosses a local calendar day,
+    /// or has a gap >= 5 minutes (300s) from `previousDate`.
+    public static func dividerLabel(for date: Date, previousDate: Date?, now: Date = Date()) -> String? {
+        let cal = Calendar.current
+        let isCrossDay: Bool
+        if let prev = previousDate {
+            isCrossDay = !cal.isDate(date, inSameDayAs: prev)
+        } else {
+            isCrossDay = true
+        }
+        let gapSec = previousDate.map { abs(date.timeIntervalSince($0)) } ?? .infinity
+        guard isCrossDay || gapSec >= 300 else { return nil }
+
+        let hm = hmFormatter.string(from: date)
+        if cal.isDateInToday(date) {
+            if isCrossDay {
+                return "\(String(localized: "今天")) \(hm)"
+            }
+            return hm
+        }
+        if cal.isDateInYesterday(date) {
+            return "\(String(localized: "昨天")) \(hm)"
+        }
+        if cal.component(.year, from: date) == cal.component(.year, from: now) {
+            return mdHMFormatter.string(from: date)
+        }
+        return ymdHMFormatter.string(from: date)
+    }
+
+    /// Compact timestamp for Turn Outline rows (`HH:mm`, `昨天 HH:mm`, `MM-dd HH:mm`, or `yyyy-MM-dd`).
+    public static func outlineLabel(for raw: String?, now: Date = Date()) -> String? {
+        guard let date = parseDate(raw) else { return nil }
+        let cal = Calendar.current
+        let hm = hmFormatter.string(from: date)
+        if cal.isDateInToday(date) {
+            return hm
+        }
+        if cal.isDateInYesterday(date) {
+            return "\(String(localized: "昨天")) \(hm)"
+        }
+        if cal.component(.year, from: date) == cal.component(.year, from: now) {
+            return mdHMFormatter.string(from: date)
+        }
+        return ymdFormatter.string(from: date)
+    }
+
+    /// Exact second-precision time (`HH:mm:ss`) for the iMessage-style right-edge swipe rail.
+    public static func railTimeLabel(for raw: String?) -> String? {
+        guard let date = parseDate(raw) else { return nil }
+        return hmsFormatter.string(from: date)
+    }
+
+    /// Formats AI reply duration (`用时 57s` / `用时 1m12s`), using server `durationMs` or fallback `date - previousDate`.
+    public static func durationLabel(
+        durationMs: Int64?,
+        messageTimestamp: String?,
+        previousTimestamp: String?
+    ) -> String? {
+        let effectiveMs: Int64
+        if let ms = durationMs, ms > 0 {
+            effectiveMs = ms
+        } else if let cur = parseDate(messageTimestamp),
+                  let prev = parseDate(previousTimestamp) {
+            let delta = cur.timeIntervalSince(prev)
+            guard delta > 0 && delta <= 3600 else { return nil }
+            effectiveMs = Int64((delta * 1000.0).rounded())
+        } else {
+            return nil
+        }
+
+        let totalSec = Int((Double(effectiveMs) / 1000.0).rounded())
+        let formattedSpan: String
+        if totalSec < 1 {
+            let tenths = max(1, Int((Double(effectiveMs) / 100.0).rounded()))
+            formattedSpan = String(format: "0.%ds", tenths)
+        } else if totalSec < 60 {
+            formattedSpan = "\(totalSec)s"
+        } else {
+            let mins = totalSec / 60
+            let secs = totalSec % 60
+            if mins < 60 {
+                formattedSpan = secs > 0 ? "\(mins)m\(secs)s" : "\(mins)m"
+            } else {
+                let hrs = mins / 60
+                let remM = mins % 60
+                formattedSpan = remM > 0 ? "\(hrs)h\(remM)m" : "\(hrs)h"
+            }
+        }
+        return String(localized: "用时 \(formattedSpan)")
+    }
+
+    /// Full date-and-seconds header for long-press contextMenu (`2026-12-05 16:25:50 · 用时 57s`).
+    public static func fullMenuHeader(
+        for raw: String?,
+        isAgent: Bool,
+        durationMs: Int64?,
+        previousTimestamp: String?
+    ) -> String? {
+        guard let date = parseDate(raw) else { return nil }
+        let full = fullHMSFormatter.string(from: date)
+        if isAgent,
+           let dur = durationLabel(durationMs: durationMs, messageTimestamp: raw, previousTimestamp: previousTimestamp) {
+            return "\(full) · \(dur)"
+        }
+        return full
+    }
+}

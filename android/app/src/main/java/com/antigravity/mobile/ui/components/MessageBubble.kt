@@ -101,6 +101,7 @@ fun MessageBubble(
     isStreaming: Boolean = false,
     isScheduledTaskPrompt: Boolean = false,
     deliveryStatus: MessageDeliveryStatus? = null,
+    previousTimestamp: String? = null,
     onPlanClick: ((uri: String, title: String) -> Unit)? = null,
     urlResolver: ((String) -> String)? = null,
     onImageClick: ((url: String?, bitmap: Bitmap?) -> Unit)? = null,
@@ -775,6 +776,37 @@ fun MessageBubble(
                         onDismissRequest = { showContextMenu = false },
                         containerColor = colors.surface
                     ) {
+                        val voiceTsHeader = com.antigravity.mobile.data.model.MessageTimestampFormatter.fullMenuHeader(
+                            raw = message.timestamp,
+                            isAgent = false,
+                            durationMs = null,
+                            previousTimestamp = previousTimestamp
+                        )
+                        if (voiceTsHeader != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = voiceTsHeader,
+                                        fontSize = 12.sp,
+                                        color = colors.textSecondary,
+                                        maxLines = 1
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Schedule,
+                                        contentDescription = "复制时间".loc,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showContextMenu = false
+                                    copyAll(voiceTsHeader)
+                                }
+                            )
+                            HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
+                        }
                         if (cleanedVoiceText.isNotBlank()) {
                             DropdownMenuItem(
                                 text = { Text(if (isVoiceExpanded) "折叠语音".loc else "展开详情".loc) },
@@ -904,6 +936,37 @@ fun MessageBubble(
                         onDismissRequest = { showContextMenu = false },
                         containerColor = colors.surface
                     ) {
+                        val schedTsHeader = com.antigravity.mobile.data.model.MessageTimestampFormatter.fullMenuHeader(
+                            raw = message.timestamp,
+                            isAgent = false,
+                            durationMs = null,
+                            previousTimestamp = previousTimestamp
+                        )
+                        if (schedTsHeader != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = schedTsHeader,
+                                        fontSize = 12.sp,
+                                        color = colors.textSecondary,
+                                        maxLines = 1
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Schedule,
+                                        contentDescription = "复制时间".loc,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showContextMenu = false
+                                    copyAll(schedTsHeader)
+                                }
+                            )
+                            HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
+                        }
                         DropdownMenuItem(
                             text = { Text(if (isScheduledExpanded) "折叠提示词".loc else "展开提示词".loc) },
                             leadingIcon = {
@@ -1081,6 +1144,37 @@ fun MessageBubble(
                         onDismissRequest = { showContextMenu = false },
                         containerColor = colors.surface
                     ) {
+                        val userTsHeader = com.antigravity.mobile.data.model.MessageTimestampFormatter.fullMenuHeader(
+                            raw = message.timestamp,
+                            isAgent = false,
+                            durationMs = null,
+                            previousTimestamp = previousTimestamp
+                        )
+                        if (userTsHeader != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = userTsHeader,
+                                        fontSize = 12.sp,
+                                        color = colors.textSecondary,
+                                        maxLines = 1
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Schedule,
+                                        contentDescription = "复制时间".loc,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showContextMenu = false
+                                    copyAll(userTsHeader)
+                                }
+                            )
+                            HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
+                        }
                         DropdownMenuItem(
                             text = { Text("复制全文".loc) },
                             leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = "复制全文".loc) },
@@ -1295,6 +1389,37 @@ fun MessageBubble(
                         onDismissRequest = { showAgentMenu = false },
                         containerColor = colors.surface
                     ) {
+                        val agentTsHeader = com.antigravity.mobile.data.model.MessageTimestampFormatter.fullMenuHeader(
+                            raw = message.timestamp,
+                            isAgent = true,
+                            durationMs = message.durationMs,
+                            previousTimestamp = previousTimestamp
+                        )
+                        if (agentTsHeader != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = agentTsHeader,
+                                        fontSize = 12.sp,
+                                        color = colors.textSecondary,
+                                        maxLines = 1
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Schedule,
+                                        contentDescription = "复制时间".loc,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showAgentMenu = false
+                                    copyAll(agentTsHeader)
+                                }
+                            )
+                            HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
+                        }
                         if (displayText.isNotBlank()) {
                             if (hasTranslatedAgentContent) {
                                 DropdownMenuItem(

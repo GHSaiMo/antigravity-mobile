@@ -83,7 +83,8 @@
         font-size: 13.5px; line-height: 1.4;
         display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
       }
-      .mgy-outline-turn-meta { font-size: 11px; color: var(--ios-secondary-label, #8e8e93); margin-top: 3px; display: flex; gap: 8px; flex-wrap: wrap; }
+      .mgy-outline-turn-meta { font-size: 11px; color: var(--ios-secondary-label, #8e8e93); margin-top: 3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .mgy-outline-turn-time { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--ios-tertiary-label, rgba(142,142,147,0.85)); }
       .mgy-turn-landed-highlight {
         outline: 2px solid var(--ios-indigo, #5e5ce6);
         outline-offset: 4px;
@@ -106,6 +107,7 @@
       prompt: String(item.prompt || item.summary || item.title || item.userText || "").trim() || `Turn #${idx + 1}`,
       model: String(item.model || item.modelName || "").trim(),
       toolCount: Number(item.toolCount || item.tool_count || 0),
+      timestamp: String(item.timestamp || item.createdAt || item.created_at || "").trim(),
     }));
   }
 
@@ -327,10 +329,31 @@
     document.getElementById("sheet-turn-outline")?.classList.add("hidden");
   }
 
+  function formatTurnTimestamp(iso) {
+    if (!iso) return "";
+    if (window.MgyMessageTime && typeof window.MgyMessageTime.outlineLabel === "function") {
+      return window.MgyMessageTime.outlineLabel(iso);
+    }
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms) || ms <= 0) return "";
+    const d = new Date(ms);
+    const now = new Date();
+    const pad2 = (n) => String(n).padStart(2, "0");
+    const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    if (sameDay(d, now)) return hm;
+    const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (sameDay(d, y)) return `${_t("昨天")} ${hm}`;
+    const mmdd = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    return d.getFullYear() === now.getFullYear() ? `${mmdd} ${hm}` : `${d.getFullYear()}-${mmdd} ${hm}`;
+  }
+
   function renderTurnRowHtml(turn, isActive) {
     const meta = [];
     if (turn.model) meta.push(`<span>${_esc(turn.model)}</span>`);
     if (turn.toolCount > 0) meta.push(`<span>${turn.toolCount} ${_esc(_t("次工具"))}</span>`);
+    const timeLabel = formatTurnTimestamp(turn.timestamp);
+    if (timeLabel) meta.push(`<span class="mgy-outline-turn-time" data-i18n-skip="1">${_esc(timeLabel)}</span>`);
     return `
       <button type="button" class="mgy-outline-turn${isActive ? " active" : ""}" data-outline-turn="${turn.turnNumber}">
         <span class="mgy-outline-num">${turn.turnNumber}</span>

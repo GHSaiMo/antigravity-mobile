@@ -10,6 +10,7 @@ public struct MessageBubbleView: View {
     public let isStreaming: Bool
     public let isScheduledTaskPrompt: Bool
     public let deliveryStatus: MessageDeliveryStatus?
+    public let previousTimestamp: String?
     public let onUndo: ((ChatMessage) -> Void)?
     let onExportMarkdown: (() -> Void)?
     let onCompact: (() -> Void)?
@@ -40,6 +41,7 @@ public struct MessageBubbleView: View {
         isStreaming: Bool = false,
         isScheduledTaskPrompt: Bool = false,
         deliveryStatus: MessageDeliveryStatus? = nil,
+        previousTimestamp: String? = nil,
         onUndo: ((ChatMessage) -> Void)? = nil,
         onExportMarkdown: (() -> Void)? = nil,
         onCompact: (() -> Void)? = nil,
@@ -58,6 +60,7 @@ public struct MessageBubbleView: View {
         self.isStreaming = isStreaming
         self.isScheduledTaskPrompt = isScheduledTaskPrompt
         self.deliveryStatus = deliveryStatus
+        self.previousTimestamp = previousTimestamp
         self.onUndo = onUndo
         self.onExportMarkdown = onExportMarkdown
         self.onCompact = onCompact

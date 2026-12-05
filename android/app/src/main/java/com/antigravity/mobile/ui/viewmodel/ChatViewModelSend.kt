@@ -554,6 +554,7 @@ internal fun ChatViewModel.sendMessage(
         role = "user",
         text = displayText,
         content = displayText,
+        timestamp = com.antigravity.mobile.data.model.MessageTimestampFormatter.isoNow(),
         imageDataList = imageBytesList,
         slashCommands = optSlashMentions,
         clientMessageId = optId
