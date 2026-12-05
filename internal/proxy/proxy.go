@@ -1286,7 +1286,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/gateway/narration":
 		p.HandleNarration(w, r)
 		return
-	case r.URL.Path == "/gateway/mcp/toggle",
+	case r.URL.Path == "/gateway/mcp/states",
+		r.URL.Path == "/gateway/mcp/toggle",
 		r.URL.Path == "/gateway/mcp/refresh":
 		p.HandleMcpManage(w, r)
 		return

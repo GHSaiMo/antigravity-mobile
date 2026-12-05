@@ -922,5 +922,95 @@ func TestPerformanceHardening_FlightCoalesceAndReactiveDeltaAndZipQuota(t *testi
 	}
 }
 
+func TestHandleMcpManage_StatesAndPluginToggleError(t *testing.T) {
+	p := setupMockUpstreamProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetMcpServerStates"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"states": [
+					{
+						"spec": {
+							"serverName": "google-developer-knowledge",
+							"serverUrl": "https://developerknowledge.googleapis.com/mcp",
+							"pluginName": "google-developer-knowledge",
+							"pluginAuthProvider": "google-cloud"
+						},
+						"status": "MCP_SERVER_STATUS_ERROR",
+						"error": "missing Google Cloud ADC credentials",
+						"needsPluginSignIn": true,
+						"tools": []
+					},
+					{
+						"spec": {
+							"serverName": "github",
+							"command": "npx",
+							"disabled": true
+						},
+						"status": "MCP_SERVER_STATUS_READY",
+						"tools": [{"name": "search_code"}]
+					}
+				],
+				"isLoading": false
+			}`))
+		case strings.HasSuffix(r.URL.Path, "/ToggleMcpServer"):
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"code":"unknown","message":"server \"google-developer-knowledge\" not found in config"}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	// 1. GET /gateway/mcp/states returns raw states + flattened backward-compatible servers.
+	wGet := httptest.NewRecorder()
+	p.HandleMcpManage(wGet, httptest.NewRequest(http.MethodGet, "/gateway/mcp/states", nil))
+	if wGet.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /gateway/mcp/states, got %d: %s", wGet.Code, wGet.Body.String())
+	}
+	var resp struct {
+		States    []map[string]interface{} `json:"states"`
+		Servers   []map[string]interface{} `json:"servers"`
+		IsLoading bool                     `json:"isLoading"`
+	}
+	if err := json.Unmarshal(wGet.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode /gateway/mcp/states failed: %v", err)
+	}
+	if len(resp.States) != 2 || len(resp.Servers) != 2 {
+		t.Fatalf("expected 2 states and 2 servers, got %d / %d", len(resp.States), len(resp.Servers))
+	}
+	if resp.Servers[0]["pluginName"] != "google-developer-knowledge" || resp.Servers[0]["needsPluginSignIn"] != true || resp.Servers[0]["error"] != "missing Google Cloud ADC credentials" {
+		t.Fatalf("unexpected flattened server[0]: %+v", resp.Servers[0])
+	}
+	if resp.Servers[1]["enabled"] != false || resp.Servers[1]["disabled"] != true {
+		t.Fatalf("expected disabled server[1] to report enabled=false: %+v", resp.Servers[1])
+	}
+
+	// 2. Method enforcement on /gateway/mcp/states and /gateway/mcp/toggle.
+	wBadStates := httptest.NewRecorder()
+	p.HandleMcpManage(wBadStates, httptest.NewRequest(http.MethodPost, "/gateway/mcp/states", nil))
+	if wBadStates.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for POST /gateway/mcp/states, got %d", wBadStates.Code)
+	}
+	wBadToggle := httptest.NewRecorder()
+	p.HandleMcpManage(wBadToggle, httptest.NewRequest(http.MethodGet, "/gateway/mcp/toggle", nil))
+	if wBadToggle.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for GET /gateway/mcp/toggle, got %d", wBadToggle.Code)
+	}
+
+	// 3. Plugin-managed ToggleMcpServer error ("not found in config") is translated cleanly.
+	reqToggle := httptest.NewRequest(http.MethodPost, "/gateway/mcp/toggle", strings.NewReader(`{"serverName":"google-developer-knowledge","enabled":false}`))
+	reqToggle.Header.Set("X-Antigravity-Lang", "en")
+	wToggle := httptest.NewRecorder()
+	p.HandleMcpManage(wToggle, reqToggle)
+	if wToggle.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 for plugin toggle failure, got %d", wToggle.Code)
+	}
+	if !strings.Contains(wToggle.Body.String(), "managed by a plugin") {
+		t.Fatalf("expected clean plugin guidance error, got: %s", wToggle.Body.String())
+	}
+}
+
+
 
 

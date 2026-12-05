@@ -10,8 +10,39 @@ data class McpServerSpec(
     val command: String? = null,
     val args: List<String>? = null,
     val env: Map<String, String>? = null,
-    val disabled: Boolean = false
-)
+    val serverUrl: String? = null,
+    val disabled: Boolean = false,
+    val pluginName: String? = null,
+    val pluginAuthProvider: String? = null,
+    val originalServerName: String? = null
+) {
+    val isPluginManaged: Boolean
+        get() = !pluginName.isNullOrBlank()
+
+    val displayEndpoint: String?
+        get() {
+            val cmd = command?.trim().orEmpty()
+            if (cmd.isNotEmpty()) {
+                return cmd.substringAfterLast('/').ifEmpty { cmd }
+            }
+            val rawUrl = serverUrl?.trim().orEmpty()
+            if (rawUrl.isNotEmpty()) {
+                return try {
+                    val uri = java.net.URI(rawUrl)
+                    val host = uri.host.orEmpty()
+                    if (host.isNotEmpty()) {
+                        val path = uri.path.orEmpty().let { if (it == "/") "" else it }
+                        host + path
+                    } else {
+                        rawUrl.removePrefix("https://").removePrefix("http://")
+                    }
+                } catch (_: Exception) {
+                    rawUrl.removePrefix("https://").removePrefix("http://")
+                }
+            }
+            return null
+        }
+}
 
 @Serializable
 data class McpServerInfoDetail(
@@ -75,22 +106,77 @@ data class McpToolDefinition(
     }
 }
 
+enum class McpServerHealthKind {
+    READY,
+    PENDING,
+    NEEDS_AUTH,
+    DISABLED,
+    DISABLED_BY_ADMIN,
+    ERROR
+}
+
 @Serializable
 data class McpServerState(
     val spec: McpServerSpec = McpServerSpec(),
     val status: String = "",
+    val error: String? = null,
     val tools: List<McpToolDefinition>? = null,
     val serverInfo: McpServerInfoDetail? = null,
     val instructions: String? = null,
-    val toolErrors: List<String>? = null
+    val toolErrors: List<String>? = null,
+    val authUrl: String? = null,
+    val hasAuthToken: Boolean? = null,
+    val needsPluginSignIn: Boolean? = null
 ) {
-    val isReady: Boolean get() = status.contains("READY")
-    val statusTitle: String get() = when {
-        status.contains("READY") -> "就绪".loc
-        status.contains("STARTING") -> "启动中".loc
-        status.contains("ERROR") -> "异常".loc
-        status.contains("STOPPED") -> "已停止".loc
-        else -> status
+    val isDisabledByAdmin: Boolean
+        get() = status.uppercase().contains("DISABLED_BY_ADMIN")
+
+    val isDisabled: Boolean
+        get() {
+            val upper = status.uppercase()
+            return spec.disabled || upper.contains("STOPPED") || upper == "MCP_SERVER_STATUS_DISABLED"
+        }
+
+    val isPending: Boolean
+        get() {
+            val upper = status.uppercase()
+            return upper.contains("PENDING") || upper.contains("STARTING")
+        }
+
+    val needsAuthentication: Boolean
+        get() = needsPluginSignIn == true || !authUrl.isNullOrBlank()
+
+    val canToggle: Boolean
+        get() = !spec.isPluginManaged && !isDisabledByAdmin
+
+    val primaryErrorText: String?
+        get() {
+            val direct = error?.trim().orEmpty()
+            if (direct.isNotEmpty()) return direct
+            return toolErrors?.firstOrNull { it.isNotBlank() }?.trim()
+        }
+
+    val healthKind: McpServerHealthKind
+        get() {
+            if (isDisabledByAdmin) return McpServerHealthKind.DISABLED_BY_ADMIN
+            if (isDisabled) return McpServerHealthKind.DISABLED
+            val upper = status.uppercase()
+            if (upper.contains("READY") || upper.contains("CONNECTED")) return McpServerHealthKind.READY
+            if (isPending) return McpServerHealthKind.PENDING
+            if (needsAuthentication) return McpServerHealthKind.NEEDS_AUTH
+            if (upper.contains("ERROR") || primaryErrorText != null) return McpServerHealthKind.ERROR
+            return McpServerHealthKind.PENDING
+        }
+
+    val isReady: Boolean get() = healthKind == McpServerHealthKind.READY
+
+    val statusTitle: String get() = when (healthKind) {
+        McpServerHealthKind.READY -> "就绪".loc
+        McpServerHealthKind.PENDING -> "连接中".loc
+        McpServerHealthKind.NEEDS_AUTH -> "待登录".loc
+        McpServerHealthKind.DISABLED -> "已停用".loc
+        McpServerHealthKind.DISABLED_BY_ADMIN -> "管理员已禁用".loc
+        McpServerHealthKind.ERROR -> "异常".loc
     }
     val toolCount: Int get() = tools?.size ?: 0
 }

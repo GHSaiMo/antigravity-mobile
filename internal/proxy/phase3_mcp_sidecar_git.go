@@ -41,18 +41,93 @@ func invalidateSidecarUICache() {
 	sidecarUICacheMu.Unlock()
 }
 
-// HandleMcpManage handles toggling and refreshing MCP servers via ToggleMcpServer & RefreshMcpServers.
+// HandleMcpManage handles reading states, toggling, and refreshing MCP servers via
+// GetMcpServerStates, ToggleMcpServer & RefreshMcpServers.
 func (p *Proxy) HandleMcpManage(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
 	uiLang := resolveRequestUILang(r)
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
 	switch r.URL.Path {
+	case "/gateway/mcp/states":
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		body, status, err := p.callUpstreamRPC(ctx, "GetMcpServerStates", map[string]interface{}{})
+		if err != nil {
+			writeRPCError(w, status, err.Error())
+			return
+		}
+		if status != http.StatusOK {
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "获取 MCP 状态失败", "取得 MCP 狀態失敗", "Failed to fetch MCP server states", "MCP 状態の取得に失敗しました", "MCP sunucu durumları alınamadı", "Không thể lấy trạng thái máy chủ MCP", "MCP 서버 상태를 가져오지 못했습니다", "Falha ao obter estados dos servidores MCP")))
+			return
+		}
+		var up struct {
+			States    []json.RawMessage `json:"states"`
+			IsLoading bool              `json:"isLoading"`
+		}
+		if err := json.Unmarshal(body, &up); err != nil {
+			writeRPCError(w, http.StatusBadGateway, i18n.T8For(uiLang, "解析 MCP 状态响应失败", "解析 MCP 狀態回應失敗", "Failed to parse MCP server states", "MCP 状態レスポンスの解析に失敗しました", "MCP sunucu durumları ayrıştırılamadı", "Không thể phân tích phản hồi trạng thái MCP", "MCP 서버 상태 응답을 구문 분석하지 못했습니다", "Falha ao analisar os estados dos servidores MCP"))
+			return
+		}
+		if up.States == nil {
+			up.States = []json.RawMessage{}
+		}
+		// Build a lightweight flattened servers list alongside raw states for backward compatibility.
+		servers := make([]map[string]interface{}, 0, len(up.States))
+		for _, raw := range up.States {
+			var s struct {
+				Spec struct {
+					ServerName         string `json:"serverName"`
+					Command            string `json:"command"`
+					ServerURL          string `json:"serverUrl"`
+					Disabled           bool   `json:"disabled"`
+					PluginName         string `json:"pluginName"`
+					PluginAuthProvider string `json:"pluginAuthProvider"`
+				} `json:"spec"`
+				Status            string            `json:"status"`
+				Error             string            `json:"error"`
+				ToolErrors        []string          `json:"toolErrors"`
+				Tools             []json.RawMessage `json:"tools"`
+				Instructions      string            `json:"instructions"`
+				AuthURL           string            `json:"authUrl"`
+				HasAuthToken      bool              `json:"hasAuthToken"`
+				NeedsPluginSignIn bool              `json:"needsPluginSignIn"`
+			}
+			if err := json.Unmarshal(raw, &s); err != nil {
+				continue
+			}
+			disabledByAdmin := strings.Contains(strings.ToUpper(s.Status), "DISABLED_BY_ADMIN")
+			disabled := s.Spec.Disabled || disabledByAdmin || strings.Contains(strings.ToUpper(s.Status), "STOPPED") || strings.EqualFold(s.Status, "MCP_SERVER_STATUS_DISABLED")
+			servers = append(servers, map[string]interface{}{
+				"serverName":         s.Spec.ServerName,
+				"command":            s.Spec.Command,
+				"serverUrl":          s.Spec.ServerURL,
+				"pluginName":         s.Spec.PluginName,
+				"pluginAuthProvider": s.Spec.PluginAuthProvider,
+				"status":             s.Status,
+				"disabled":           disabled,
+				"enabled":            !disabled,
+				"error":              s.Error,
+				"toolErrors":         s.ToolErrors,
+				"instructions":       s.Instructions,
+				"authUrl":            s.AuthURL,
+				"hasAuthToken":       s.HasAuthToken,
+				"needsPluginSignIn":  s.NeedsPluginSignIn,
+				"toolCount":          len(s.Tools),
+			})
+		}
+		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+			"states":    up.States,
+			"servers":   servers,
+			"isLoading": up.IsLoading,
+		})
 	case "/gateway/mcp/toggle":
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		var req struct {
 			ServerName string `json:"serverName"`
 			Enabled    bool   `json:"enabled"`
@@ -74,18 +149,36 @@ func (p *Proxy) HandleMcpManage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, strings.TrimSpace(string(body)))
+			errMsg := extractConnectErrorMessage(body, i18n.T8For(uiLang, "切换 MCP 服务状态失败", "切換 MCP 服務狀態失敗", "Failed to toggle MCP server", "MCP サーバーの切り替えに失敗しました", "MCP sunucusu değiştirilemedi", "Không thể bật/tắt máy chủ MCP", "MCP 서버 전환에 실패했습니다", "Falha ao alternar servidor MCP"))
+			if strings.Contains(strings.ToLower(errMsg), "not found in config") {
+				errMsg = i18n.T8For(
+					uiLang,
+					"该 MCP 由插件托管，请前往「插件」标签页管理对应插件",
+					"此 MCP 由外掛託管，請前往「外掛」分頁管理對應外掛",
+					"This MCP server is managed by a plugin. Manage it in the Plugins tab.",
+					"この MCP はプラグイン管理対象です。「プラグイン」タブから管理してください。",
+					"Bu MCP sunucusu bir eklenti tarafından yönetiliyor. Eklentiler sekmesinden yönetin.",
+					"Máy chủ MCP này do plugin quản lý. Hãy quản lý tại thẻ Plugin.",
+					"이 MCP 서버는 플러그인에서 관리됩니다. 플러그인 탭에서 관리해 주세요.",
+					"Este servidor MCP é gerenciado por um plugin. Gerencie-o na aba Plugins.",
+				)
+			}
+			writeRPCError(w, status, errMsg)
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true, "serverName": req.ServerName, "enabled": req.Enabled})
 	case "/gateway/mcp/refresh":
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		body, status, err := p.callUpstreamRPC(ctx, "RefreshMcpServers", map[string]interface{}{})
 		if err != nil {
 			writeRPCError(w, status, err.Error())
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, strings.TrimSpace(string(body)))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "刷新 MCP 服务失败", "重新整理 MCP 服務失敗", "Failed to refresh MCP servers", "MCP サーバーの更新に失敗しました", "MCP sunucuları yenilenemedi", "Làm mới máy chủ MCP thất bại", "MCP 서버 새로고침에 실패했습니다", "Falha ao atualizar servidores MCP")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})

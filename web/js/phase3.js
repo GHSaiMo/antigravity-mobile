@@ -720,33 +720,113 @@
 
       try {
         if (this.toolsTab === "mcp") {
+          const tr = (s) => (typeof t === "function" ? t(s) : s);
           if (forceRefresh) {
             await fetch("/gateway/mcp/refresh", { method: "POST" }).catch(() => {});
           }
           const res = await fetch("/gateway/mcp/states");
-          const data = await res.json();
-          const servers = Array.isArray(data.servers) ? data.servers : (Array.isArray(data) ? data : []);
-          if (servers.length === 0) {
-            body.innerHTML = `<div class="sheet-state"><p>暂无已配置的 MCP 服务器</p></div>`;
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            body.innerHTML = `<div class="sheet-state"><p>${escapeHtml(data.error || tr("加载失败"))}</p></div>`;
             return;
           }
-          body.innerHTML = `<div class="p3-list">` + servers.map((sv) => {
-            const name = sv.serverName || sv.name || "";
-            const status = sv.status || "";
-            const enabled = sv.enabled !== false && status !== "MCP_SERVER_STATUS_DISABLED";
+          const rawList = Array.isArray(data.states) ? data.states : (Array.isArray(data.servers) ? data.servers : (Array.isArray(data) ? data : []));
+          if (rawList.length === 0) {
+            body.innerHTML = `<div class="sheet-state"><p>${escapeHtml(tr("暂无已配置的 MCP 服务器"))}</p></div>`;
+            return;
+          }
+          const formatEndpoint = (spec) => {
+            const cmd = (spec?.command || "").trim();
+            if (cmd) return cmd.split("/").pop() || cmd;
+            const rawUrl = (spec?.serverUrl || "").trim();
+            if (!rawUrl) return "";
+            try {
+              const u = new URL(rawUrl);
+              return `${u.host}${u.pathname === "/" ? "" : u.pathname}`;
+            } catch (_) {
+              return rawUrl.replace(/^https?:\/\//i, "");
+            }
+          };
+          const normalizeServer = (sv) => {
+            const spec = sv.spec && typeof sv.spec === "object" ? sv.spec : sv;
+            const name = spec.serverName || sv.serverName || sv.name || "";
+            const status = String(sv.status || "");
+            const upper = status.toUpperCase();
+            const pluginName = (spec.pluginName || sv.pluginName || "").trim();
+            const isDisabledByAdmin = upper.includes("DISABLED_BY_ADMIN");
+            const isDisabled = spec.disabled === true || sv.disabled === true || sv.enabled === false || upper.includes("STOPPED") || upper === "MCP_SERVER_STATUS_DISABLED";
+            const isReady = !isDisabledByAdmin && !isDisabled && (upper.includes("READY") || upper.includes("CONNECTED"));
+            const isPending = !isDisabledByAdmin && !isDisabled && (upper.includes("PENDING") || upper.includes("STARTING"));
+            const needsPluginSignIn = sv.needsPluginSignIn === true;
+            const authUrl = typeof sv.authUrl === "string" ? sv.authUrl.trim() : "";
+            const needsAuth = !isDisabledByAdmin && !isDisabled && !isReady && (needsPluginSignIn || !!authUrl);
+            const primaryError = (typeof sv.error === "string" && sv.error.trim())
+              || (Array.isArray(sv.toolErrors) ? (sv.toolErrors.find((e) => typeof e === "string" && e.trim()) || "").trim() : "");
+            const isError = !isDisabledByAdmin && !isDisabled && !isReady && !isPending && !needsAuth && (upper.includes("ERROR") || !!primaryError);
             const toolsCount = Array.isArray(sv.tools) ? sv.tools.length : (sv.toolCount || 0);
-            return `<div class="p3-row">
-              <div class="p3-row-main">
-                <div class="p3-row-title">${escapeHtml(name)}</div>
-                <div class="p3-row-sub">${escapeHtml(status || (enabled ? "已启用" : "已停用"))}${toolsCount ? ` · ${toolsCount} 个工具` : ""}</div>
-              </div>
-              <div class="p3-row-actions">
-                <button type="button" class="p3-mini-btn" data-mcp-oauth="${escapeHtml(name)}">OAuth</button>
-                <button type="button" class="p3-mini-btn danger" data-mcp-oauth-disconnect="${escapeHtml(name)}" title="断开 MCP OAuth 授权">断开</button>
-                <label class="wf-switch"><input type="checkbox" data-mcp-toggle="${escapeHtml(name)}" ${enabled ? "checked" : ""}><span class="wf-switch-slider"></span></label>
+            const canToggle = !pluginName && !isDisabledByAdmin;
+            let statusLabel = tr("连接中");
+            let badgeClass = "";
+            if (isDisabledByAdmin) { statusLabel = tr("管理员已禁用"); }
+            else if (isDisabled) { statusLabel = tr("已停用"); }
+            else if (isReady) { statusLabel = tr("就绪"); badgeClass = "ok"; }
+            else if (isPending) { statusLabel = tr("连接中"); }
+            else if (needsAuth) { statusLabel = tr("待登录"); badgeClass = "warn"; }
+            else if (isError) { statusLabel = tr("异常"); badgeClass = "warn"; }
+            return {
+              name,
+              pluginName,
+              endpoint: formatEndpoint(spec),
+              isDisabledByAdmin,
+              isDisabled,
+              isReady,
+              isPending,
+              needsPluginSignIn,
+              authUrl,
+              needsAuth,
+              primaryError,
+              toolsCount,
+              canToggle,
+              statusLabel,
+              badgeClass,
+            };
+          };
+          body.innerHTML = `<div class="p3-list">` + rawList.map((raw) => {
+            const sv = normalizeServer(raw);
+            const metaParts = [];
+            if (sv.toolsCount) metaParts.push(tr(`${sv.toolsCount} 个工具`));
+            if (sv.pluginName) metaParts.push(`${tr("插件")}: ${sv.pluginName}`);
+            else if (sv.endpoint) metaParts.push(sv.endpoint);
+            const metaLine = metaParts.join(" · ");
+            const errLine = (!sv.isDisabled && !sv.isDisabledByAdmin && (sv.primaryError || sv.needsAuth))
+              ? `<div class="p3-sub" style="color:#d97706;margin-top:4px;">${escapeHtml(sv.primaryError || (sv.needsPluginSignIn ? tr("需要插件账号登录后才能加载工具") : tr("需要完成 OAuth 授权后才能加载工具")))}</div>`
+              : "";
+            const authAction = sv.needsPluginSignIn
+              ? `<button type="button" class="p3-mini-btn primary" data-mcp-open-plugins="1">${escapeHtml(tr("前往插件登录"))}</button>`
+              : `<button type="button" class="p3-mini-btn${sv.authUrl ? " primary" : ""}" data-mcp-oauth="${escapeHtml(sv.name)}">${escapeHtml(sv.authUrl ? tr("OAuth 授权") : "OAuth")}</button>`;
+            return `<div class="p3-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+                <div class="p3-row-main" style="min-width:0;flex:1;">
+                  <div class="p3-row-title" style="word-break:break-word;display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
+                    <span>${escapeHtml(sv.name)}</span>
+                    <span class="p3-badge ${sv.badgeClass}">${escapeHtml(sv.statusLabel)}</span>
+                  </div>
+                  ${metaLine ? `<div class="p3-row-sub">${escapeHtml(metaLine)}</div>` : ""}
+                  ${errLine}
+                </div>
+                <div class="p3-row-actions" style="flex-shrink:0;display:flex;align-items:center;gap:6px;">
+                  ${authAction}
+                  ${!sv.needsPluginSignIn ? `<button type="button" class="p3-mini-btn danger" data-mcp-oauth-disconnect="${escapeHtml(sv.name)}" title="${escapeHtml(tr("断开 MCP OAuth 授权"))}">${escapeHtml(tr("断开"))}</button>` : ""}
+                  ${sv.canToggle ? `<label class="wf-switch"><input type="checkbox" data-mcp-toggle="${escapeHtml(sv.name)}" ${!sv.isDisabled ? "checked" : ""}><span class="wf-switch-slider"></span></label>` : ""}
+                </div>
               </div>
             </div>`;
           }).join("") + `</div>`;
+          body.querySelectorAll("[data-mcp-open-plugins]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              this.openToolsBoard("plugins");
+            });
+          });
           body.querySelectorAll("[data-mcp-oauth]").forEach((btn) => {
             btn.addEventListener("click", async () => {
               const serverName = btn.getAttribute("data-mcp-oauth");
@@ -766,13 +846,12 @@
                   onCompleted: () => this.renderToolsTab(true),
                 });
               } else {
-                showToast?.(d.error || "服务器未返回授权链接，请稍后重试", 2800);
+                showToast?.(d.error || tr("服务器未返回授权链接，请稍后重试"), 2800);
               }
             });
           });
           body.querySelectorAll("[data-mcp-oauth-disconnect]").forEach((btn) => {
             btn.addEventListener("click", async () => {
-              const tr = (s) => (typeof t === "function" ? t(s) : s);
               const serverName = btn.getAttribute("data-mcp-oauth-disconnect");
               if (!serverName) return;
               const ok = window.MgyDialog
@@ -807,11 +886,13 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ serverName, enabled }),
               });
-              if (!r.ok) {
+              const d = await r.json().catch(() => ({}));
+              if (!r.ok || d.ok === false) {
                 e.target.checked = !enabled;
-                showToast?.("切换 MCP 失败");
+                showToast?.(d.error || tr("切换 MCP 失败"), 2800);
               } else {
-                showToast?.(`MCP「${serverName}」已${enabled ? "启用" : "停用"}`);
+                showToast?.(tr(`MCP「${serverName}」已${enabled ? "启用" : "停用"}`));
+                this.renderToolsTab(false);
               }
             });
           });

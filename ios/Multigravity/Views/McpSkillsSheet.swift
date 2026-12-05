@@ -20,6 +20,7 @@ public struct McpSkillsSheet: View {
     @State private var backgroundTasks: [GlobalBackgroundTaskItem] = []
     
     @State private var expandedServerNames: Set<String> = []
+    @State private var expandedErrorServerNames: Set<String> = []
     @State private var expandedToolIds: Set<String> = []
     @State private var viewingSkill: SkillInfo? = nil
     @State private var installingPluginIds: Set<String> = []
@@ -152,6 +153,9 @@ public struct McpSkillsSheet: View {
                     .listStyle(.insetGrouped)
                     .searchable(text: $searchText, prompt: searchPrompt)
                     .refreshable {
+                        if selectedTab == .mcp, !settings.isDemoMode, let url = settings.gatewayURL {
+                            try? await APIClient.shared.refreshMcpServers(baseURL: url)
+                        }
                         await loadData()
                     }
                 }
@@ -358,6 +362,9 @@ public struct McpSkillsSheet: View {
         if q.isEmpty { return mcpServers }
         return mcpServers.filter { server in
             server.spec.serverName.lowercased().contains(q) ||
+            (server.spec.pluginName?.lowercased().contains(q) == true) ||
+            (server.spec.serverUrl?.lowercased().contains(q) == true) ||
+            (server.primaryErrorText?.lowercased().contains(q) == true) ||
             (server.serverInfo?.name?.lowercased().contains(q) == true) ||
             (server.instructions?.lowercased().contains(q) == true) ||
             (server.tools?.contains { tool in
@@ -365,7 +372,16 @@ public struct McpSkillsSheet: View {
             } == true)
         }
     }
-    
+
+    private func mcpBadgeColor(for kind: McpServerState.HealthKind) -> Color {
+        switch kind {
+        case .ready: return .green
+        case .pending: return .indigo
+        case .needsAuth, .error: return .orange
+        case .disabled, .disabledByAdmin: return .secondary
+        }
+    }
+
     @ViewBuilder
     private var mcpServersSection: some View {
         if filteredMcpServers.isEmpty {
@@ -383,6 +399,8 @@ public struct McpSkillsSheet: View {
             }
         } else {
             ForEach(filteredMcpServers) { server in
+                let badgeColor = mcpBadgeColor(for: server.healthKind)
+                let isErrExpanded = expandedErrorServerNames.contains(server.spec.serverName)
                 Section {
                     // Server summary row
                     VStack(alignment: .leading, spacing: 6) {
@@ -390,7 +408,8 @@ public struct McpSkillsSheet: View {
                             Text(server.spec.serverName)
                                 .font(.system(size: 16, weight: .bold))
                                 .foregroundColor(.primary)
-                                .lineLimit(1)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                             
                             if let ver = server.serverInfo?.version, !ver.isEmpty {
                                 Text("v\(ver)")
@@ -408,29 +427,31 @@ public struct McpSkillsSheet: View {
                             
                             HStack(spacing: 4) {
                                 Circle()
-                                    .fill(server.isReady ? Color.green : Color.orange)
+                                    .fill(badgeColor)
                                     .frame(width: 7, height: 7)
                                 Text(server.statusTitle)
                                     .font(.system(size: 11.5, weight: .medium))
                                     .lineLimit(1)
-                                    .foregroundColor(server.isReady ? .green : .orange)
+                                    .foregroundColor(badgeColor)
                             }
                             .fixedSize(horizontal: true, vertical: false)
                             .layoutPriority(1)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(server.isReady ? Color.green.opacity(0.1) : Color.orange.opacity(0.1))
+                            .background(badgeColor.opacity(0.12))
                             .clipShape(Capsule())
 
-                            Toggle("", isOn: Binding(
-                                get: { server.spec.disabled != true },
-                                set: { nextEnabled in
-                                    toggleMcp(server.spec.serverName, enabled: nextEnabled)
-                                }
-                            ))
-                            .labelsHidden()
-                            .scaleEffect(0.85)
-                            .disabled(togglingMcpNames.contains(server.spec.serverName))
+                            if server.canToggle {
+                                Toggle("", isOn: Binding(
+                                    get: { !server.isDisabled },
+                                    set: { nextEnabled in
+                                        toggleMcp(server.spec.serverName, enabled: nextEnabled)
+                                    }
+                                ))
+                                .labelsHidden()
+                                .scaleEffect(0.85)
+                                .disabled(togglingMcpNames.contains(server.spec.serverName))
+                            }
                         }
                         
                         if let instructions = server.instructions, !instructions.isEmpty {
@@ -439,17 +460,47 @@ public struct McpSkillsSheet: View {
                                 .foregroundColor(.secondary)
                                 .lineLimit(2)
                         }
-                        
-                        if let cmd = server.spec.command, !cmd.isEmpty {
-                            Text(cmd.split(separator: "/").last.map(String.init) ?? cmd)
+
+                        if let plugin = server.spec.pluginName?.trimmingCharacters(in: .whitespacesAndNewlines), !plugin.isEmpty {
+                            let endpointSuffix = server.spec.displayEndpoint.map { " · \($0)" } ?? ""
+                            Text("\(String(localized: "插件")) · \(plugin)\(endpointSuffix)")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(Color(.tertiaryLabel))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        } else if let endpoint = server.spec.displayEndpoint, !endpoint.isEmpty {
+                            Text(endpoint)
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundColor(Color(.tertiaryLabel))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
+
+                        if let tools = server.tools, !tools.isEmpty,
+                           !server.isDisabled, !server.isDisabledByAdmin,
+                           let err = server.primaryErrorText, !err.isEmpty {
+                            Text(err)
+                                .font(.system(size: 12))
+                                .foregroundColor(.orange)
+                                .lineLimit(isErrExpanded ? nil : 2)
+                                .onTapGesture {
+                                    if isErrExpanded {
+                                        expandedErrorServerNames.remove(server.spec.serverName)
+                                    } else {
+                                        expandedErrorServerNames.insert(server.spec.serverName)
+                                    }
+                                }
+                        }
                     }
                     .padding(.vertical, 4)
                     .contextMenu {
+                        if server.needsPluginSignIn == true || server.spec.isPluginManaged {
+                            Button {
+                                selectedTab = .plugins
+                            } label: {
+                                Label(server.needsPluginSignIn == true ? String(localized: "前往插件登录") : String(localized: "前往插件管理"), systemImage: "puzzlepiece.extension")
+                            }
+                        }
                         Button {
                             startMcpOAuthFlow(serverName: server.spec.serverName)
                         } label: {
@@ -462,7 +513,7 @@ public struct McpSkillsSheet: View {
                         }
                     }
                     
-                    // Tools list
+                    // Tools list or status / diagnostic row
                     if let tools = server.tools, !tools.isEmpty {
                         DisclosureGroup(
                             isExpanded: Binding(
@@ -490,6 +541,65 @@ public struct McpSkillsSheet: View {
                             }
                             .padding(.vertical, 2)
                         }
+                    } else if server.isDisabledByAdmin {
+                        Text("管理员策略已禁用此 MCP 服务")
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                    } else if server.isDisabled {
+                        Text("服务已停用")
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                    } else if server.healthKind == .pending {
+                        Text("正在连接服务并加载工具…")
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                    } else if server.healthKind == .needsAuth || server.primaryErrorText != nil {
+                        VStack(alignment: .leading, spacing: 8) {
+                            let detailText: String = {
+                                if let err = server.primaryErrorText, !err.isEmpty {
+                                    return err
+                                }
+                                if server.needsPluginSignIn == true {
+                                    return String(localized: "需要插件账号登录后才能加载工具")
+                                }
+                                return String(localized: "需要完成 OAuth 授权后才能加载工具")
+                            }()
+                            Text(detailText)
+                                .font(.system(size: 12.5))
+                                .foregroundColor(.orange)
+                                .lineLimit(isErrExpanded ? nil : 3)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .onTapGesture {
+                                    if isErrExpanded {
+                                        expandedErrorServerNames.remove(server.spec.serverName)
+                                    } else {
+                                        expandedErrorServerNames.insert(server.spec.serverName)
+                                    }
+                                }
+
+                            if server.needsPluginSignIn == true {
+                                Button {
+                                    selectedTab = .plugins
+                                } label: {
+                                    Label("前往插件登录", systemImage: "person.badge.key.fill")
+                                        .font(.system(size: 12.5, weight: .medium))
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .tint(.indigo)
+                            } else if let auth = server.authUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !auth.isEmpty {
+                                Button {
+                                    startMcpOAuthFlow(serverName: server.spec.serverName)
+                                } label: {
+                                    Label("OAuth 授权", systemImage: "key.fill")
+                                        .font(.system(size: 12.5, weight: .medium))
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .tint(.indigo)
+                            }
+                        }
+                        .padding(.vertical, 2)
                     } else {
                         Text("暂无注册工具")
                             .font(.system(size: 13))

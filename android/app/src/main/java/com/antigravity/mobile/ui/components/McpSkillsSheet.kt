@@ -499,6 +499,9 @@ fun McpSkillsSheet(
                     if (query.isEmpty()) mcpServers
                     else mcpServers.filter { s ->
                         s.spec.serverName.lowercase().contains(query) ||
+                        (s.spec.pluginName?.lowercase()?.contains(query) == true) ||
+                        (s.spec.serverUrl?.lowercase()?.contains(query) == true) ||
+                        (s.primaryErrorText?.lowercase()?.contains(query) == true) ||
                         (s.serverInfo?.name?.lowercase()?.contains(query) == true) ||
                         (s.instructions?.lowercase()?.contains(query) == true) ||
                         (s.tools?.any { t ->
@@ -592,8 +595,15 @@ fun McpSkillsSheet(
                                     haptic.light()
                                     scope.launch {
                                         apiClient.toggleMcpServer(server.spec.serverName, enabled)
+                                            .onFailure { err ->
+                                                Toast.makeText(context, err.message ?: "切换 MCP 失败".loc, Toast.LENGTH_SHORT).show()
+                                            }
                                         loadData()
                                     }
+                                },
+                                onOpenPluginsTab = {
+                                    haptic.light()
+                                    selectedTab = McpSkillsTab.PLUGINS
                                 },
                                 onStartOAuth = {
                                     scope.launch {
@@ -2154,11 +2164,21 @@ private fun McpServerCard(
     expandedTools: Set<String>,
     onToggleTool: (String) -> Unit,
     onToggleEnabled: ((Boolean) -> Unit)? = null,
+    onOpenPluginsTab: (() -> Unit)? = null,
     onStartOAuth: (() -> Unit)? = null,
     onDisconnectOAuth: (() -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     var showOverflow by remember { mutableStateOf(false) }
+    var isErrorExpanded by remember(server.spec.serverName) { mutableStateOf(false) }
+    val badgeColor = when (server.healthKind) {
+        McpServerHealthKind.READY -> colors.accentGreen
+        McpServerHealthKind.PENDING -> colors.accentIndigo
+        McpServerHealthKind.NEEDS_AUTH, McpServerHealthKind.ERROR -> colors.accentOrange
+        McpServerHealthKind.DISABLED, McpServerHealthKind.DISABLED_BY_ADMIN -> colors.textMuted
+    }
+    val hasTools = !server.tools.isNullOrEmpty()
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2171,61 +2191,74 @@ private fun McpServerCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onToggleExpand() },
+                .clickable(enabled = hasTools) { onToggleExpand() },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = server.spec.serverName,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary
-            )
-            server.serverInfo?.version?.let { ver ->
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "v$ver",
-                    fontSize = 10.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = colors.textSecondary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.surfaceVariant)
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = server.spec.serverName,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    server.serverInfo?.version?.takeIf { it.isNotBlank() }?.let { ver ->
+                        Text(
+                            text = "v$ver",
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surfaceVariant)
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
             }
-            Spacer(modifier = Modifier.weight(1f))
             // Status badge
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (server.isReady) colors.accentGreen.copy(alpha = 0.12f) else colors.accentOrange.copy(alpha = 0.12f))
+                    .background(badgeColor.copy(alpha = 0.12f))
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(if (server.isReady) colors.accentGreen else colors.accentOrange)
+                        .background(badgeColor)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = server.statusTitle,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (server.isReady) colors.accentGreen else colors.accentOrange
+                    maxLines = 1,
+                    color = badgeColor
                 )
             }
-            Spacer(modifier = Modifier.width(6.dp))
-            if (onToggleEnabled != null) {
-                val isEnabled = !server.spec.disabled && !server.status.contains("STOPPED")
+            if (onToggleEnabled != null && server.canToggle) {
+                Spacer(modifier = Modifier.width(6.dp))
                 Switch(
-                    checked = isEnabled,
+                    checked = !server.isDisabled,
                     onCheckedChange = { onToggleEnabled(it) },
                     modifier = Modifier.padding(end = 4.dp)
                 )
             }
-            if (onStartOAuth != null || onDisconnectOAuth != null) {
+            if (onStartOAuth != null || onDisconnectOAuth != null || (onOpenPluginsTab != null && (server.spec.isPluginManaged || server.needsPluginSignIn == true))) {
                 Box {
                     IconButton(onClick = { showOverflow = true }, modifier = Modifier.size(26.dp)) {
                         Icon(
@@ -2240,6 +2273,17 @@ private fun McpServerCard(
                         onDismissRequest = { showOverflow = false },
                         containerColor = colors.surface
                     ) {
+                        if (onOpenPluginsTab != null && (server.spec.isPluginManaged || server.needsPluginSignIn == true)) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (server.needsPluginSignIn == true) "前往插件登录".loc else "前往插件管理".loc,
+                                        fontSize = 13.5.sp
+                                    )
+                                },
+                                onClick = { showOverflow = false; onOpenPluginsTab() }
+                            )
+                        }
                         if (onStartOAuth != null) {
                             DropdownMenuItem(
                                 text = { Text("OAuth 登录认证".loc, fontSize = 13.5.sp) },
@@ -2255,12 +2299,14 @@ private fun McpServerCard(
                     }
                 }
             }
-            Icon(
-                imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(18.dp)
-            )
+            if (hasTools) {
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
 
         if (!server.instructions.isNullOrEmpty()) {
@@ -2274,8 +2320,75 @@ private fun McpServerCard(
             )
         }
 
+        val pluginLabel = server.spec.pluginName?.trim().orEmpty()
+        val endpointLabel = server.spec.displayEndpoint?.trim().orEmpty()
+        val subtitleLine = when {
+            pluginLabel.isNotEmpty() && endpointLabel.isNotEmpty() -> "${"插件".loc} · $pluginLabel · $endpointLabel"
+            pluginLabel.isNotEmpty() -> "${"插件".loc} · $pluginLabel"
+            endpointLabel.isNotEmpty() -> endpointLabel
+            else -> ""
+        }
+        if (subtitleLine.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = subtitleLine,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (!server.isDisabled && !server.isDisabledByAdmin && (server.healthKind == McpServerHealthKind.NEEDS_AUTH || server.primaryErrorText != null)) {
+            val detailText = server.primaryErrorText
+                ?: if (server.needsPluginSignIn == true) "需要插件账号登录后才能加载工具".loc
+                else "需要完成 OAuth 授权后才能加载工具".loc
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = detailText,
+                fontSize = 12.sp,
+                color = colors.accentOrange,
+                maxLines = if (isErrorExpanded) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { isErrorExpanded = !isErrorExpanded }
+            )
+            if (server.needsPluginSignIn == true && onOpenPluginsTab != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onOpenPluginsTab,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(30.dp)
+                ) {
+                    Text("前往插件登录".loc, fontSize = 12.sp, color = colors.accentIndigo)
+                }
+            } else if (!server.authUrl.isNullOrBlank() && onStartOAuth != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onStartOAuth,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(30.dp)
+                ) {
+                    Text("OAuth 授权".loc, fontSize = 12.sp, color = colors.accentIndigo)
+                }
+            }
+        } else if (!hasTools) {
+            val emptyHint = when {
+                server.isDisabledByAdmin -> "管理员策略已禁用此 MCP 服务".loc
+                server.isDisabled -> "服务已停用".loc
+                server.healthKind == McpServerHealthKind.PENDING -> "正在连接服务并加载工具…".loc
+                else -> "暂无注册工具".loc
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = emptyHint,
+                fontSize = 12.sp,
+                color = colors.textMuted
+            )
+        }
+
         // Tools list
-        AnimatedVisibility(visible = isExpanded) {
+        AnimatedVisibility(visible = hasTools && isExpanded) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

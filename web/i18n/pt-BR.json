@@ -2826,6 +2826,16 @@
     "已静音通知": "Notificações silenciadas",
     "已取消静音": "Som das notificações ativado",
     "静音操作失败": "Falha ao atualizar status de silenciamento",
+    "待登录": "Login pendente",
+    "管理员已禁用": "Desativado pelo admin",
+    "前往插件登录": "Entrar via Plugins",
+    "前往插件管理": "Gerenciar em Plugins",
+    "OAuth 授权": "Autorizar OAuth",
+    "管理员策略已禁用此 MCP 服务": "Desativado pela política do administrador",
+    "服务已停用": "Servidor desativado",
+    "正在连接服务并加载工具…": "Conectando e carregando ferramentas…",
+    "需要插件账号登录后才能加载工具": "Faça login na conta do plugin para carregar ferramentas",
+    "需要完成 OAuth 授权后才能加载工具": "Conclua a autorização OAuth para carregar ferramentas",
     "文件超过中继 64MB 限制": "Arquivo excede o limite de 64 MB do Relay",
     "Multigravity 的免费中继节点带宽资源有限，由全体用户共同使用。为了避免大视频或大压缩包把中继通道打满、拖慢其他用户的消息响应，中继单文件上限设为 64 MB，感谢理解。": "Os nós de Relay gratuitos do Multigravity compartilham largura de banda limitada entre todos os usuários. Para evitar que vídeos ou arquivos grandes congestionem o canal e deixem as respostas lentas para outros, o limite por arquivo via Relay é de 64 MB. Obrigado pela compreensão.",
     "免费中继带宽由大家共享，超 64MB 文件请走局域网直连": "A banda do Relay gratuito é compartilhada; use LAN direta para arquivos acima de 64 MB",
@@ -3240,6 +3250,10 @@
     [
       "^Agent\\s*执行权限预设（下轮生效）$",
       "Predefinições de permissão do Agent (aplicadas no próximo turno)"
+    ],
+    [
+      "^(\\d+)\\s*个工具$",
+      "$1 ferramentas"
     ],
     [
       "^·\\s*(\\d+)\\s*个工具$",

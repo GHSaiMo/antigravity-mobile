@@ -796,6 +796,14 @@
       "android": "supported",
       "note": "Desktop Web uses native MCP settings."
     },
+    "/gateway/mcp/states": {
+      "category": "mcp",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "native_upstream",
+      "android": "native_upstream",
+      "note": "Gateway wrapper over GetMcpServerStates for Web PWA; iOS and Android call GetMcpServerStates RPC directly."
+    },
     "/gateway/mcp/toggle": {
       "category": "mcp",
       "desktop_web": "native_upstream",
