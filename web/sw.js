@@ -15,7 +15,7 @@ const ASSETS = [
   "/js/shared/power_ux.js?v=2",
   "/js/shared/hub_devices.js?v=2",
   "/js/shared/ui_prefs_sync.js?v=6",
-  "/js/shared/drafts_sync.js?v=4",
+  "/js/shared/drafts_sync.js?v=5",
   "/js/e2ee.js?v=6",
   "/js/error_diagnostics.js?v=6",
   "/js/core.js?v=52",
@@ -364,7 +364,10 @@ self.addEventListener("fetch", (event) => {
   }
 
   // On relay origins (https://r-*, persisted BYO-Relay forceE2EE, or active E2EE), never serve cached HTML for navigations so Desktop shell & 503 auto-heal always hit network.
-  if ((isSwRelayOrigin(url) || Boolean(swCredsCache)) && (event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/desktop" || url.pathname === "/pwa")) {
+  if (url.pathname === "/desktop" || url.pathname === "/pwa") {
+    return;
+  }
+  if ((isSwRelayOrigin(url) || Boolean(swCredsCache)) && (event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html")) {
     return;
   }
 
@@ -386,16 +389,24 @@ self.addEventListener("fetch", (event) => {
 
   // Network-first with offline fallback for navigation requests
   if (event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html") {
+    const canCacheAsIndex = url.pathname === "/" || url.pathname === "/index.html";
     event.respondWith(
-      fetch(event.request)
-        .then(async (networkResponse) => {
-          if (networkResponse && networkResponse.ok) {
+      (async () => {
+        if (!swCredsLoaded && !isSwLocalHost(url.hostname) && url.protocol === "https:") {
+          await loadSwCreds();
+        }
+        const bypassHtmlCache = isSwRelayOrigin(url) || Boolean(swCredsCache);
+        try {
+          const networkResponse = await fetch(event.request);
+          if (!bypassHtmlCache && canCacheAsIndex && networkResponse && networkResponse.ok) {
             const cache = await caches.open(CACHE_NAME);
             await cache.put("/index.html", networkResponse.clone());
           }
           return networkResponse;
-        })
-        .catch(async () => {
+        } catch (err) {
+          if (bypassHtmlCache) {
+            throw err;
+          }
           const cache = await caches.open(CACHE_NAME);
           const cached = await cache.match("/index.html", { ignoreSearch: true });
           if (cached) return cached;
@@ -419,7 +430,8 @@ self.addEventListener("fetch", (event) => {
             status: 503,
             headers: { "Content-Type": "text/html; charset=utf-8" }
           });
-        })
+        }
+      })()
     );
     return;
   }

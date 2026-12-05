@@ -87,6 +87,20 @@ extension ChatViewModel {
             // Non-destructive transient retry frame: preserve existing messages, baseline, and disk cache.
             return
         }
+        let hasTransientErrorSignal = payload.hasError == true ||
+            !(payload.error?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ||
+            !(payload.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ||
+            payload.status == "CASCADE_RUN_STATUS_ERROR"
+        let isAuthoritativeEmptyPayload = !hasTransientErrorSignal &&
+            (payload.totalSteps ?? 0) == 0 &&
+            (payload.type != "init" || payload.isFullSnapshot == true)
+        if payload.type == "init",
+           (payload.messages?.isEmpty ?? true),
+           !isAuthoritativeEmptyPayload {
+            // Transient or incomplete empty init (e.g. legacy gateway fetch error without ?retry=1):
+            // return early before mutating stepCount/metadata/disk cache.
+            return
+        }
         // Live WS frame arrived: clear any stale cache / sync banner immediately and briefly show green "已同步".
         let wasSyncPillVisible = self.isSyncingLive || self.isShowingCachedMessages || self.syncFailureWhileCached || self.isRetryingSync
         self.markLiveSyncCompleted(wasVisible: wasSyncPillVisible)
@@ -302,16 +316,8 @@ extension ChatViewModel {
             let isTruncatedOrReverted = serverMaxStep < clientMaxStep || mergedParsedMessages.isEmpty
             let hasExpandedHistory = self.messages.count > mergedParsedMessages.count && !isTruncatedOrReverted
             
-            let isTransientEmptyInit = payload.type == "init" && (
-                payload.hasError == true ||
-                !(payload.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ||
-                payload.status == "CASCADE_RUN_STATUS_ERROR" ||
-                !self.messages.isEmpty ||
-                self.stepCount > 0 ||
-                !self.knownServerMessageIds.isEmpty
-            )
             if mergedParsedMessages.isEmpty {
-                if self.pendingOptimisticMessageId == nil && !isTransientEmptyInit {
+                if self.pendingOptimisticMessageId == nil && isAuthoritativeEmptyPayload {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         self.messages = []
                         self.turnOutline = []
@@ -321,10 +327,12 @@ extension ChatViewModel {
                         self.stepCount = 0
                         self.totalTools = 0
                         self.duration = String(localized: "0秒")
+                        self.hasError = false
+                        self.trajectoryErrorMessage = nil
                         self.isNewConversation = true
                         self.currentTitle = self.emptyConversationTitle
                     }
-                    self.saveEmptySessionToCache()
+                    self.saveEmptySessionToCache(force: true)
                 }
             } else if (payload.isFullSnapshot == true || isTruncatedOrReverted) && !hasExpandedHistory {
                 self.applySnapshotMessages(

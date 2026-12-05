@@ -69,6 +69,7 @@ object KaTeXRenderEngine {
     private var hostDecorRef: WeakReference<ViewGroup>? = null
     @Volatile
     private var pageReadyDeferred: CompletableDeferred<Boolean>? = null
+    private val rendererCrashGen = AtomicLong(0L)
 
     private data class MeasureResult(
         val ok: Boolean,
@@ -116,6 +117,7 @@ object KaTeXRenderEngine {
         val result = try {
             renderMutex.withLock {
                 cache.get(key)?.let { return@withLock it.formula }
+                val crashGenBefore = rendererCrashGen.get()
                 renderSingleFormula(
                     context = context,
                     latex = normalized,
@@ -124,7 +126,9 @@ object KaTeXRenderEngine {
                     density = density.coerceIn(1f, 4f),
                     isDark = isDark
                 ).also { rendered ->
-                    cache.put(key, CacheEntry(rendered))
+                    if (rendered != null || (webView != null && rendererCrashGen.get() == crashGenBefore)) {
+                        cache.put(key, CacheEntry(rendered))
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -248,6 +252,7 @@ object KaTeXRenderEngine {
 
     /** Cleanly tears down a crashed offscreen WebView so the app process survives and next render recreates it. */
     private fun handleRendererCrashLocked(crashedView: WebView?) {
+        rendererCrashGen.incrementAndGet()
         val current = webView
         val target = crashedView ?: current
         if (current == null || target === current) {

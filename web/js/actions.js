@@ -35,7 +35,7 @@ function clearPostSendStopGuard() {
 
 const MAX_ATTACHMENTS_PER_MESSAGE = 24;
 
-function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList) {
+function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList, opts = null) {
   const mediaPayload = [];
   const mediaAttachmentIds = [];
   const attachmentRefs = [];
@@ -47,7 +47,10 @@ function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList) {
     seenIds.add(clean);
     attachmentRefs.push({ id: clean });
   };
-  const canUseMediaAttachmentIds = Boolean(window.MgyDraftsSync?.supportsCloudDraftSend?.());
+  const forBtw = Boolean(opts && opts.forBtw);
+  const canUseMediaAttachmentIds = forBtw
+    ? Boolean(window.MgyDraftsSync?.supportsBtwMediaAttachmentIds?.())
+    : Boolean(window.MgyDraftsSync?.supportsCloudDraftSend?.());
   for (const img of (imagesList || [])) {
     if (!img || img.uploading) continue;
     if (img.attachmentId && canUseMediaAttachmentIds) {
@@ -206,7 +209,11 @@ async function sendMessage(options = null) {
       window.V233?.openBtwModal?.({ parentCascadeId: activeCascadeId });
       return;
     }
-    const { mediaPayload, mediaAttachmentIds, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
+    const { mediaPayload, mediaAttachmentIds, attachmentRefs } = partitionMediaAndAttachmentsForSend(
+      imagesToSend,
+      attachmentsToSend,
+      { forBtw: true }
+    );
     const btwClientMsgId = "web-btw-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
     window.Phase3?.closeExpandedComposer?.();
     pendingImages = [];

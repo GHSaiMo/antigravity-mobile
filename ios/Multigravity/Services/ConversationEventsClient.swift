@@ -369,7 +369,8 @@ public final class ConversationEventsClient {
                     if let data, !data.isEmpty, let frame = ConversationEventFrame.parse(data) {
                         self.noteFrame(frame)
                         if frame.type == "drafts_changed", let draftEvent = frame.draft {
-                            if let dRev = frame.draftsRev, dRev > (self.lastDraftsRev ?? 0) {
+                            let dRev = frame.draftsRev ?? (draftEvent.globalRev > 0 ? Int64(draftEvent.globalRev) : nil)
+                            if let dRev, dRev > (self.lastDraftsRev ?? 0) {
                                 self.lastDraftsRev = dRev
                             }
                             RoamingDraftSyncManager.shared.handleWSEvent(draftEvent)
@@ -377,7 +378,7 @@ public final class ConversationEventsClient {
                         } else if frame.type == "summaries_delta", let delta = frame.summariesDelta {
                             self.onSummariesDelta?(delta)
                         } else if frame.type == "account_switched", let acc = frame.account {
-                            if acc.epoch > (self.lastAccountEpoch ?? 0) {
+                            if acc.epoch > 0 {
                                 self.lastAccountEpoch = acc.epoch
                             }
                             self.onAccountSwitched?(acc)
@@ -418,10 +419,10 @@ public final class ConversationEventsClient {
                             if draftsAdvanced || !frame.unchanged {
                                 RoamingDraftSyncManager.shared.pullDraftsOnConnect()
                             }
-                            if let epoch = frame.accountEpoch {
+                            if let epoch = frame.accountEpoch, epoch > 0 {
                                 let prev = self.lastAccountEpoch
                                 self.lastAccountEpoch = epoch
-                                if let prev, epoch > prev {
+                                if let prev, epoch != prev {
                                     self.onAccountSwitched?(AccountSwitchEvent(email: nil, epoch: epoch, reason: "hello_watermark"))
                                 }
                             }

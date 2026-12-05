@@ -463,15 +463,16 @@ private fun MermaidWebViewContainer(
 
                 webViewClient = object : WebViewClient() {
                     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-                        isReleased.set(true)
-                        view?.let { wv ->
-                            runCatching {
-                                wv.stopLoading()
-                                wv.removeJavascriptInterface("AndroidBridge")
-                                wv.webChromeClient = null
-                                wv.webViewClient = WebViewClient()
-                                (wv.parent as? android.view.ViewGroup)?.removeView(wv)
-                                wv.destroy()
+                        if (isReleased.compareAndSet(false, true)) {
+                            view?.let { wv ->
+                                runCatching {
+                                    wv.stopLoading()
+                                    wv.removeJavascriptInterface("AndroidBridge")
+                                    wv.webChromeClient = null
+                                    wv.webViewClient = WebViewClient()
+                                    (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                                    wv.destroy()
+                                }
                             }
                         }
                         renderCrashed = true
@@ -526,7 +527,7 @@ private fun MermaidWebViewContainer(
             }
         },
         onRelease = { webView ->
-            isReleased.set(true)
+            if (!isReleased.compareAndSet(false, true)) return@AndroidView
             runCatching {
                 webView.stopLoading()
                 webView.removeJavascriptInterface("AndroidBridge")

@@ -404,7 +404,7 @@ class ConversationEventsClient(
                         if (incomingOrderRev > lastOrderRev) lastOrderRev = incomingOrderRev
                         if (incomingUiPrefsRev > lastUiPrefsRev) lastUiPrefsRev = incomingUiPrefsRev
                         if (incomingDraftsRev > lastDraftsRev) lastDraftsRev = incomingDraftsRev
-                        if (incomingAccountEpoch > lastAccountEpoch) lastAccountEpoch = incomingAccountEpoch
+                        if (incomingAccountEpoch > 0L) lastAccountEpoch = incomingAccountEpoch
                     } else {
                         // Even when `unchanged == true`, any advanced roaming watermark triggers its refresh flow.
                         if (incomingOrderRev > lastOrderRev) {
@@ -419,7 +419,7 @@ class ConversationEventsClient(
                             lastDraftsRev = incomingDraftsRev
                             _draftsRefreshNeeded.tryEmit(Unit)
                         }
-                        if (incomingAccountEpoch > lastAccountEpoch) {
+                        if (incomingAccountEpoch > 0L && incomingAccountEpoch != lastAccountEpoch) {
                             lastAccountEpoch = incomingAccountEpoch
                             _accountSwitches.tryEmit(AccountSwitchEvent(epoch = incomingAccountEpoch, reason = "hello_watermark"))
                         }
@@ -433,7 +433,7 @@ class ConversationEventsClient(
                 }
                 if (frame.type == "account_switched") {
                     val ev = frame.account ?: AccountSwitchEvent()
-                    if (ev.epoch > lastAccountEpoch) lastAccountEpoch = ev.epoch
+                    if (ev.epoch > 0L) lastAccountEpoch = ev.epoch
                     _accountSwitches.tryEmit(ev)
                 }
                 if (frame.type == "quota_changed") {

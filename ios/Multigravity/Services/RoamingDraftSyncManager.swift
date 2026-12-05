@@ -138,6 +138,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
     private var serverSyncedTextHashByScope: [String: String] = [:]
     private var serverSyncedAttIdsByScope: [String: Set<String>] = [:]
     public private(set) var supportsCloudDraftSend: Bool = false
+    public private(set) var supportsBtwMediaAttachmentIds: Bool = false
     private var isApplyingRemoteUpdateScopes: Set<String> = []
     private var undoRestoreGraceUntilByScope: [String: Date] = [:]
     private var sendStartedEditGenByScope: [String: UInt64] = [:]
@@ -224,6 +225,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         serverSyncedTextHashByScope.removeAll()
         serverSyncedAttIdsByScope.removeAll()
         supportsCloudDraftSend = false
+        supportsBtwMediaAttachmentIds = false
         isApplyingRemoteUpdateScopes.removeAll()
         pendingConflictByScope.removeAll()
         focusedScopeKey = nil
@@ -780,7 +782,8 @@ public final class RoamingDraftSyncManager: ObservableObject {
         text: String = "",
         images: [Data],
         files: [DraftFile],
-        baseURL: URL
+        baseURL: URL,
+        forBtw: Bool = false
     ) async -> ResolvedSendAttachments {
         var attachmentIds: [String] = []
         var seenAttIds = Set<String>()
@@ -803,7 +806,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         var mediaAttachmentIds: [String] = []
         var seenMediaIds = Set<String>()
 
-        let allowMediaAttachmentIds = supportsCloudDraftSend
+        let allowMediaAttachmentIds = forBtw ? supportsBtwMediaAttachmentIds : supportsCloudDraftSend
         for imgData in images {
             let hash = Self.sha256Hex(imgData)
             var record = scopeRecords.first(where: { $0.localHash == hash }) ?? imageRecordByLocalHash[hash]
@@ -1159,6 +1162,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 if resp.cloudDraftSend == true {
                     self.supportsCloudDraftSend = true
                 }
+                if resp.btwMediaAttachmentIds == true {
+                    self.supportsBtwMediaAttachmentIds = true
+                }
                 self.lastIncrementalPullAt = Date()
                 self.updateServerClockOffset(resp.serverTimeMs)
                 self.advanceGlobalRev(resp.globalRev)
@@ -1416,6 +1422,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
             // 200 OK ("ok" or "merged")
             if resp.cloudDraftSend == true {
                 supportsCloudDraftSend = true
+            }
+            if resp.btwMediaAttachmentIds == true {
+                supportsBtwMediaAttachmentIds = true
             }
             if let saved = resp.draft {
                 revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, saved.rev)

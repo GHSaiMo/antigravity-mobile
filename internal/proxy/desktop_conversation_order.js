@@ -22,7 +22,7 @@ const mgyDesktopConversationOrder = ((language) => {
   let pendingPatchFields = {};
   let pendingFullSnapshot = false;
   let pushTimer = null;
-  let pushing = false;
+  let pushingCount = 0;
   let pullInFlight = false;
   const rawSetItem = (typeof Storage !== "undefined" && Storage.prototype) ? Storage.prototype.setItem : null;
   const rawRemoveItem = (typeof Storage !== "undefined" && Storage.prototype) ? Storage.prototype.removeItem : null;
@@ -676,19 +676,19 @@ const mgyDesktopConversationOrder = ((language) => {
       pendingPatchFields = {};
       pendingFullSnapshot = false;
       if (Object.keys(fieldsToSend).length === 0) return;
-      pushing = true;
+      pushingCount++;
       try {
         await postOrderPatchOnce(fieldsToSend, false);
       } catch (_) {
       } finally {
-        pushing = false;
+        pushingCount = Math.max(0, pushingCount - 1);
       }
     }, 180);
   }
 
   async function pullFromGateway(initial = false) {
     if (typeof window === "undefined" || typeof fetch !== "function") return;
-    if (pullInFlight || (!initial && (pushTimer || pushing))) return;
+    if (pullInFlight || (!initial && (pushTimer || pushingCount > 0))) return;
     pullInFlight = true;
     try {
       const res = await fetch(endpoint, { credentials: "same-origin" });
@@ -706,7 +706,7 @@ const mgyDesktopConversationOrder = ((language) => {
         }
         return;
       }
-      if (!initial && (pushTimer || pushing)) return;
+      if (!initial && (pushTimer || pushingCount > 0)) return;
       const hasNewerRev = typeof data.rev === "number" && (lastServerRev === null || data.rev > lastServerRev);
       if (!initial && !hasNewerRev && typeof data.updatedAtMs === "number" && data.updatedAtMs <= lastKnownUpdatedAtMs) {
         return;

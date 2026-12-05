@@ -701,18 +701,20 @@ function handleListEventFrame(frame, { isLeader = true } = {}) {
     const hasFocusedPeer = Boolean(window.MgyEventsBus?.hasFocusedPeer?.());
     window.MgyBrowserAlerts?.handleAlertFrame?.(frame.alert, { isLeader, hasFocusedPeer });
   } else if (frame.type === "account_switched") {
-    if (typeof frame.account?.epoch === "number" && (lastHelloAccountEpoch === null || frame.account.epoch > lastHelloAccountEpoch)) {
+    if (typeof frame.account?.epoch === "number" && frame.account.epoch > 0) {
       lastHelloAccountEpoch = frame.account.epoch;
     }
     window.onGatewayAccountSwitched?.(frame.account, { isLeader });
   } else if (frame.type === "quota_changed") {
-    if (typeof frame.account?.epoch === "number" && (lastHelloAccountEpoch === null || frame.account.epoch > lastHelloAccountEpoch)) {
+    if (typeof frame.account?.epoch === "number" && frame.account.epoch > 0) {
       lastHelloAccountEpoch = frame.account.epoch;
     }
     window.onGatewayQuotaChanged?.(frame.account, { isLeader });
   } else if (frame.type === "drafts_changed" && frame.draft) {
-    if (typeof frame.draftsRev === "number" && (lastHelloDraftsRev === null || frame.draftsRev > lastHelloDraftsRev)) {
-      lastHelloDraftsRev = frame.draftsRev;
+    const dRev = typeof frame.draftsRev === "number" ? frame.draftsRev
+      : (typeof frame.draft?.globalRev === "number" ? frame.draft.globalRev : null);
+    if (dRev !== null && (lastHelloDraftsRev === null || dRev > lastHelloDraftsRev)) {
+      lastHelloDraftsRev = dRev;
     }
     window.MgyDraftsSync?.handleWSEvent?.(frame.draft);
   } else if (frame.type === "ui_preferences_changed") {
@@ -789,14 +791,17 @@ function handleListEventFrame(frame, { isLeader = true } = {}) {
     const accountEpoch = typeof frame.accountEpoch === "number" ? frame.accountEpoch
       : (typeof frame.account_epoch === "number" ? frame.account_epoch
         : (typeof frame.account?.epoch === "number" ? frame.account.epoch : null));
-    if (accountEpoch !== null) {
-      if (lastHelloAccountEpoch !== null && accountEpoch > lastHelloAccountEpoch) {
-        if (typeof fetchCockpitQuotas === "function") fetchCockpitQuotas(false);
-        else if (typeof window.fetchCockpitQuotas === "function") window.fetchCockpitQuotas(false);
+    if (accountEpoch !== null && accountEpoch > 0) {
+      if (lastHelloAccountEpoch !== null && accountEpoch !== lastHelloAccountEpoch) {
+        if (typeof window.onGatewayAccountSwitched === "function") {
+          window.onGatewayAccountSwitched({ epoch: accountEpoch, reason: "hello_watermark" }, { isLeader });
+        } else if (typeof fetchCockpitQuotas === "function") {
+          fetchCockpitQuotas(false);
+        } else if (typeof window.fetchCockpitQuotas === "function") {
+          window.fetchCockpitQuotas(false);
+        }
       }
-      if (lastHelloAccountEpoch === null || accountEpoch > lastHelloAccountEpoch) {
-        lastHelloAccountEpoch = accountEpoch;
-      }
+      lastHelloAccountEpoch = accountEpoch;
     }
 
     listEventsHadConnection = true;
@@ -1428,7 +1433,7 @@ function applyGatewayOrderSnapshot(d, skipKeys = null) {
     return ak.every((k) => Object.prototype.hasOwnProperty.call(b, k) && arrEq(a[k], b[k]));
   };
   if (typeof d.rev === "number" && Number.isFinite(d.rev)) {
-    conversationOrderRev = d.rev;
+    conversationOrderRev = conversationOrderRev === null ? d.rev : Math.max(conversationOrderRev, d.rev);
   }
   if (typeof d.updatedAtMs === "number" && d.updatedAtMs > 0) {
     lastKnownOrderUpdatedAtMs = Math.max(lastKnownOrderUpdatedAtMs, d.updatedAtMs);
@@ -1493,7 +1498,7 @@ async function pushGatewayOrderPatch(patch, isRetry = false) {
       const d = await r.json().catch(() => null);
       if (d && typeof d === "object") {
         if (typeof d.rev === "number" && Number.isFinite(d.rev)) {
-          conversationOrderRev = d.rev;
+          conversationOrderRev = conversationOrderRev === null ? d.rev : Math.max(conversationOrderRev, d.rev);
         }
         if (typeof d.updatedAtMs === "number" && d.updatedAtMs > lastKnownOrderUpdatedAtMs) {
           lastKnownOrderUpdatedAtMs = d.updatedAtMs;
@@ -1536,6 +1541,9 @@ function syncMobileWebOrderModeFromGateway() {
     .then((d) => {
       if (!d || typeof d !== "object") return;
       if (orderPushInFlight > 0 || dragPayload) return;
+      if (typeof d.rev === "number" && Number.isFinite(d.rev) && conversationOrderRev !== null && d.rev < conversationOrderRev) {
+        return;
+      }
       const hasNewerRev = typeof d.rev === "number" && (conversationOrderRev === null || d.rev > conversationOrderRev);
       if (!hasNewerRev && typeof d.updatedAtMs === "number" && d.updatedAtMs > 0) {
         if (d.updatedAtMs < lastKnownOrderUpdatedAtMs) return;

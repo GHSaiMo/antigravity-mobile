@@ -253,11 +253,16 @@ internal data class ResolvedSendImages(
  * gateway hydrates it from SSD in ~1ms instead of re-uploading megabytes of duplicate base64.
  */
 internal suspend fun ChatViewModel.resolveImagePayloadsForSend(
-    attachments: List<AttachmentImage>
+    attachments: List<AttachmentImage>,
+    forBtw: Boolean = false
 ): ResolvedSendImages = withContext(Dispatchers.IO) {
     val inline = mutableListOf<Pair<ByteArray, String>>()
     val mediaIds = mutableListOf<String>()
-    val canUseMediaIds = draftSyncManager?.supportsCloudDraftSend == true
+    val canUseMediaIds = if (forBtw) {
+        draftSyncManager?.supportsBtwMediaAttachmentIds == true
+    } else {
+        draftSyncManager?.supportsCloudDraftSend == true
+    }
     for (img in attachments) {
         var attId = img.attachmentId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         if (canUseMediaIds && attId == null && img.sha256.isNotBlank()) {

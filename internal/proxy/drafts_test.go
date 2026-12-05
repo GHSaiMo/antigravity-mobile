@@ -721,8 +721,8 @@ func TestCloudDraftDirectSend_HydratesTextImageFileAndMarksSent(t *testing.T) {
 		t.Fatalf("PUT draft failed: %d %s", putRec.Code, putRec.Body.String())
 	}
 	var putJSON map[string]any
-	if err := json.Unmarshal(putRec.Body.Bytes(), &putJSON); err != nil || putJSON["cloudDraftSend"] != true {
-		t.Fatalf("expected cloudDraftSend=true in PUT response, got %s", putRec.Body.String())
+	if err := json.Unmarshal(putRec.Body.Bytes(), &putJSON); err != nil || putJSON["cloudDraftSend"] != true || putJSON["btwMediaAttachmentIds"] != true {
+		t.Fatalf("expected cloudDraftSend=true and btwMediaAttachmentIds=true in PUT response, got %s", putRec.Body.String())
 	}
 
 	// 1. Mismatched draftRev must return 409 draft_stale so client safely falls back.

@@ -269,6 +269,7 @@ public final class ConversationListViewModel {
     private var lastRemoteOrderUpdatedAtMs: Int64 = 0
     private var conversationOrderRev: Int64 = 0
     private var dirtyOrderSyncFields: OrderSyncField = []
+    private var inFlightOrderSyncFields: OrderSyncField = []
     private var pendingOrderSyncTask: Task<Void, Never>? = nil
     @ObservationIgnored private var activePrefetchTasksById: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var activePrefetchQueue: [(item: ConversationItem, sig: String)] = []
@@ -830,6 +831,7 @@ public final class ConversationListViewModel {
         lastRemoteOrderUpdatedAtMs = 0
         conversationOrderRev = 0
         dirtyOrderSyncFields = []
+        inFlightOrderSyncFields = []
         searchCollapsedFolderIDs.removeAll()
         expandedOverflowFolderIDs = Set(defaults.stringArray(forKey: expandedOverflowFoldersStorageKey) ?? [])
     }
@@ -935,6 +937,10 @@ public final class ConversationListViewModel {
             let fieldsToSend = self.dirtyOrderSyncFields
             guard !fieldsToSend.isEmpty else { return }
             self.dirtyOrderSyncFields = []
+            self.inFlightOrderSyncFields.formUnion(fieldsToSend)
+            defer {
+                self.inFlightOrderSyncFields.subtract(fieldsToSend)
+            }
 
             let currentBaseRev: Int64? = (!ifUnsetOnly && self.conversationOrderRev > 0) ? self.conversationOrderRev : nil
             let patch = self.buildOrderSyncPatch(for: fieldsToSend, ifUnsetOnly: ifUnsetOnly, baseRev: currentBaseRev)
@@ -950,14 +956,20 @@ public final class ConversationListViewModel {
                 // Reconcile against returned server snapshot when seeding with ifUnsetOnly
                 // so losing a first-seed race converges immediately instead of dropping server state.
                 if ifUnsetOnly {
-                    self.applyRemoteConversationOrderPrefs(resp)
+                    self.applyRemoteConversationOrderPrefs(resp, excluding: self.dirtyOrderSyncFields)
                 }
             } catch let APIError.serverError(statusCode, _) where statusCode == 409 && !ifUnsetOnly {
-                guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                guard !Task.isCancelled else {
+                    self.dirtyOrderSyncFields.formUnion(fieldsToSend)
+                    return
+                }
                 guard let latest = try? await self.apiClient.fetchConversationOrderPrefs(baseURL: baseURL),
                       !Task.isCancelled,
                       GatewayRuntimeState.shared.epoch == startEpoch else {
-                    self.dirtyOrderSyncFields.formUnion(fieldsToSend)
+                    if GatewayRuntimeState.shared.epoch == startEpoch {
+                        self.dirtyOrderSyncFields.formUnion(fieldsToSend)
+                    }
                     return
                 }
                 if let rev = latest.rev, rev > self.conversationOrderRev {
@@ -969,20 +981,32 @@ public final class ConversationListViewModel {
                 let combinedDirty = fieldsToSend.union(self.dirtyOrderSyncFields)
                 self.applyRemoteConversationOrderPrefs(latest, excluding: combinedDirty)
                 self.dirtyOrderSyncFields = []
+                self.inFlightOrderSyncFields.formUnion(combinedDirty)
+                defer {
+                    self.inFlightOrderSyncFields.subtract(combinedDirty)
+                }
 
                 let retryBaseRev: Int64? = self.conversationOrderRev > 0 ? self.conversationOrderRev : nil
                 let retryPatch = self.buildOrderSyncPatch(for: combinedDirty, ifUnsetOnly: false, baseRev: retryBaseRev)
-                if let retryResp = try? await self.apiClient.updateConversationOrderPrefs(retryPatch, baseURL: baseURL),
-                   GatewayRuntimeState.shared.epoch == startEpoch {
+                do {
+                    let retryResp = try await self.apiClient.updateConversationOrderPrefs(retryPatch, baseURL: baseURL)
+                    guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
                     if let rev = retryResp.rev, rev > self.conversationOrderRev {
                         self.conversationOrderRev = rev
                     }
                     if let ts = retryResp.updatedAtMs, ts > self.lastRemoteOrderUpdatedAtMs {
                         self.lastRemoteOrderUpdatedAtMs = ts
                     }
+                } catch {
+                    if GatewayRuntimeState.shared.epoch == startEpoch {
+                        self.dirtyOrderSyncFields.formUnion(combinedDirty)
+                    }
                 }
             } catch {
-                // Ignore transient errors; subsequent edits or events reconnect will reconcile.
+                // Preserve dirty fields across cancellation or transient errors so subsequent edits/reconnects flush them.
+                if GatewayRuntimeState.shared.epoch == startEpoch {
+                    self.dirtyOrderSyncFields.formUnion(fieldsToSend)
+                }
             }
         }
     }
@@ -1015,7 +1039,7 @@ public final class ConversationListViewModel {
         if remoteUpdated > lastRemoteOrderUpdatedAtMs {
             lastRemoteOrderUpdatedAtMs = remoteUpdated
         }
-        applyRemoteConversationOrderPrefs(remote, excluding: dirtyOrderSyncFields)
+        applyRemoteConversationOrderPrefs(remote, excluding: dirtyOrderSyncFields.union(inFlightOrderSyncFields))
     }
 
     @MainActor

@@ -945,7 +945,7 @@
       .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[REDACTED]")
       .replace(/((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device)\s*:\s*)[^\r\n]+/gi, "$1[REDACTED]")
       .replace(/([?&]|\b)(token|t|pk|secret|key|auth|csrf|password|authorization)=([^&\s,;]+)/gi, "$1$2=[REDACTED]")
-      .replace(/(--[a-z0-9_-]*token[a-z0-9_-]*(?:\s*=\s*|\s+))["']?([^\s"',;\]\)\}]+)["']?/gi, "$1[REDACTED]")
+      .replace(/(--[a-z0-9_-]*(?:token|secret|password|passwd|api[_-]?key|csrf|auth)[a-z0-9_-]*(?:\s*=\s*|\s+))(?:"[^"]*"|'[^']*'|[^\s"',;\]\)\}]+)/gi, "$1[REDACTED]")
       .replace(/\bmgyr1\.[A-Za-z0-9._~+/=-]{6,}/g, "[REDACTED]")
       .replace(/\btok_[A-Za-z0-9._-]{6,}/g, "[REDACTED]")
       .replace(/\bya29\.[A-Za-z0-9._-]{6,}/g, "[REDACTED]")
@@ -954,7 +954,17 @@
       .replace(/\b(?:sk|rk|pk)[-_][A-Za-z0-9_-]{8,}/g, "[REDACTED]")
       .replace(/\bAIza[0-9A-Za-z_-]{12,}/g, "[REDACTED]")
       .replace(/\bgh[pousr]_[A-Za-z0-9_]{8,}/g, "[REDACTED]")
-      .replace(/\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, "$1***@$2")
+      .replace(/\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, (full, user, domain) => {
+        const lowerUser = user.toLowerCase();
+        const lowerDomain = domain.toLowerCase();
+        if (lowerUser === "git" && (lowerDomain === "github.com" || lowerDomain === "gitlab.com" || lowerDomain === "bitbucket.org")) {
+          return full;
+        }
+        if (/^[1-9]x\.(?:png|jpe?g|webp|gif|svg|avif|ico|heic)$/i.test(domain)) {
+          return full;
+        }
+        return `${user[0]}***@${domain}`;
+      })
       .replace(/\br-[a-f0-9]{6,}\./gi, "r-[REDACTED].");
   }
 

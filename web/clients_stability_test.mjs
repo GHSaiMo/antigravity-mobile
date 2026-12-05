@@ -246,6 +246,52 @@ test("#F5 e2ee.js auto-detects 426 on custom BYO-Relay origin, persists flag, no
   // Subsequent reload on same origin reads persisted LS_E2EE_REQUIRED immediately
   const win2 = bootE2EE(storage);
   assert.equal(win2.__MGY_E2EE__.isRelayOrigin(), true, "persisted origin flag must restore relay mode on reload");
+
+  // Generic non-E2EE 426 (e.g. reverse proxy Upgrade Required) must NOT persist forceE2EEOrigin
+  const plainStorage = createMemStorage();
+  const nonE2eeSandbox = {
+    console, Date, Math, JSON, URL, URLSearchParams, Headers, Request, Response, Uint8Array,
+    DataView, ArrayBuffer, TextEncoder, TextDecoder, EventTarget, Set, Map, Promise, Error,
+    setTimeout, clearTimeout,
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    crypto: webcrypto,
+    fetch: async (input) => {
+      const u = typeof input === "string" ? input : input.url;
+      if (u.endsWith("/healthz")) {
+        return new Response(JSON.stringify({ status: "ok", e2ee_required: false }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("Upgrade Required", { status: 426 });
+    },
+    WebSocket: class {},
+    localStorage: plainStorage,
+    sessionStorage: createMemStorage(),
+    location: {
+      protocol: "https:", hostname: "proxy.example.com", host: "proxy.example.com",
+      origin: "https://proxy.example.com", pathname: "/", search: "", hash: "",
+      href: "https://proxy.example.com/", replace: () => {},
+    },
+    history: { replaceState: () => {} },
+    navigator: {},
+    document: { querySelector: () => null, documentElement: { getAttribute: () => "" } },
+  };
+  nonE2eeSandbox.window = nonE2eeSandbox;
+  vm.createContext(nonE2eeSandbox);
+  vm.runInContext(e2eeSource, nonE2eeSandbox, { filename: "web/js/e2ee.js#non-e2ee-426" });
+  const r426 = await nonE2eeSandbox.fetch("/gateway/status");
+  assert.equal(r426.status, 426);
+  assert.equal(nonE2eeSandbox.__MGY_E2EE__.isRelayOrigin(), false, "generic 426 must not enable forceE2EEOrigin");
+  assert.equal(plainStorage.getItem("mgy_e2ee_required_origin"), null);
+
+  // Self-healing downgrade: persisted flag clears when /healthz explicitly reports e2ee_required: false without e2ee_pub
+  nonE2eeSandbox.__MGY_E2EE__.setForceE2EEOrigin(true);
+  assert.equal(nonE2eeSandbox.__MGY_E2EE__.isRelayOrigin(), true);
+  await nonE2eeSandbox.fetch("/healthz");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(nonE2eeSandbox.__MGY_E2EE__.isRelayOrigin(), false, "healthz e2ee_required=false must self-heal forceE2EEOrigin");
 });
 
 test("#F5 sw.js persists swForceE2EE in IDB and enables isSwRelayOrigin for custom HTTPS domains only", async () => {
@@ -364,11 +410,12 @@ test("#F3 chat.js applyStreamDelta preserves ws state on retry frame without wip
   assert.equal(ws.__messages.length, 1);
   assert.equal(ws.__serverStepsOffset, 10);
 
-  // Also verify ws.onmessage handles retry before applyStreamDelta and sets sync pill to "syncing"
+  // Also verify ws.onmessage handles retry before applyStreamDelta, sets sync pill to "syncing", and WS URL advertises retry=1
   const msgStart = chatSource.indexOf("ws.onmessage = (event) => {");
   const msgSlice = chatSource.slice(msgStart, msgStart + 900);
   assert.match(msgSlice, /if \(data\.type === "retry"\)/);
   assert.match(msgSlice, /setChatSyncPillState\("syncing"\)/);
+  assert.match(chatSource, /\/gateway\/cascade\/stream\?cascadeId=.*&retry=1/);
 });
 
 // =============================================================================
@@ -576,6 +623,20 @@ test("#F8 and #F15 nav.js tracks conversationOrderRev with 409 rebase retry and 
   assert.equal(uiPrefsPulls, 1);
   assert.equal(draftsPulls, 1);
   assert.equal(quotaFetches, 1);
+
+  // Gateway restart resetting accountEpoch 5 -> 1 must invoke onGatewayAccountSwitched (refreshing models + quotas)
+  let switchedCalls = 0;
+  sandbox.window.onGatewayAccountSwitched = () => { switchedCalls++; };
+  sandbox.window.handleListEventFrame({
+    type: "hello",
+    rev: 10,
+    unchanged: true,
+    orderRev: 2,
+    uiPrefsRev: 3,
+    draftsRev: 4,
+    accountEpoch: 1,
+  });
+  assert.equal(switchedCalls, 1, "gateway restart epoch reset must trigger onGatewayAccountSwitched");
 });
 
 // =============================================================================
@@ -767,7 +828,10 @@ test("#F4 and #F16 /btw waits for uploading images, partitions mediaAttachmentId
     renderImagePreviews: () => {},
     updateChatControls: () => {},
     DraftManager: { clear: () => {} },
-    MgyDraftsSync: { supportsCloudDraftSend: () => true },
+    MgyDraftsSync: {
+      supportsCloudDraftSend: () => true,
+      supportsBtwMediaAttachmentIds: () => false,
+    },
     showToast: (m) => toasts.push(m),
     V233: v233Sandbox.window.V233,
   };
@@ -780,7 +844,20 @@ test("#F4 and #F16 /btw waits for uploading images, partitions mediaAttachmentId
   assert.equal(btwFetchCalls.length, 0, "must not send /btw while image is uploading");
   assert.equal(toasts.length, 1);
 
-  // 2. Once uploaded, must partition attachmentId into mediaAttachmentIds and send X-Client-Message-Id
+  // 2. Legacy v1.3.x gateway (cloudDraftSend=true, btwMediaAttachmentIds=false): MUST keep inline media[] and not strip into mediaAttachmentIds
+  actionsSandbox.pendingImages = [
+    { uploading: false, attachmentId: "att_img_legacy", base64Data: "bGVnYWN5", mimeType: "image/png" },
+  ];
+  actionsSandbox.pendingAttachments = [];
+  await actionsSandbox.sendMessage();
+  assert.equal(btwFetchCalls.length, 1);
+  assert.equal(btwFetchCalls[0].body.mediaAttachmentIds, undefined, "legacy gateway must not receive stripped mediaAttachmentIds on /btw");
+  assert.equal(btwFetchCalls[0].body.media.length, 1);
+  assert.equal(btwFetchCalls[0].body.media[0].inlineData, "bGVnYWN5");
+
+  // 3. Modern gateway (btwMediaAttachmentIds=true): must partition attachmentId into mediaAttachmentIds and send X-Client-Message-Id
+  actionsSandbox.MgyDraftsSync.supportsBtwMediaAttachmentIds = () => true;
+  inputEl.value = "/btw inspect this screenshot";
   actionsSandbox.pendingImages = [
     { uploading: false, attachmentId: "att_img_1", mimeType: "image/png" },
     { uploading: false, base64Data: "aW5saW5l", mimeType: "image/jpeg" },
@@ -788,13 +865,13 @@ test("#F4 and #F16 /btw waits for uploading images, partitions mediaAttachmentId
   actionsSandbox.pendingAttachments = [{ uploading: false, id: "att_file_1" }];
   await actionsSandbox.sendMessage();
 
-  assert.equal(btwFetchCalls.length, 1);
-  assert.equal(btwFetchCalls[0].url, "/gateway/btw/start");
-  assert.match(btwFetchCalls[0].headers["X-Client-Message-Id"], /^web-btw-/);
-  assert.deepEqual(Array.from(btwFetchCalls[0].body.mediaAttachmentIds), ["att_img_1"]);
-  assert.equal(btwFetchCalls[0].body.media.length, 1);
-  assert.equal(btwFetchCalls[0].body.media[0].inlineData, "aW5saW5l");
-  assert.deepEqual(Array.from(btwFetchCalls[0].body.attachments, (a) => a.id), ["att_file_1"]);
+  assert.equal(btwFetchCalls.length, 2);
+  assert.equal(btwFetchCalls[1].url, "/gateway/btw/start");
+  assert.match(btwFetchCalls[1].headers["X-Client-Message-Id"], /^web-btw-/);
+  assert.deepEqual(Array.from(btwFetchCalls[1].body.mediaAttachmentIds), ["att_img_1"]);
+  assert.equal(btwFetchCalls[1].body.media.length, 1);
+  assert.equal(btwFetchCalls[1].body.media[0].inlineData, "aW5saW5l");
+  assert.deepEqual(Array.from(btwFetchCalls[1].body.attachments, (a) => a.id), ["att_file_1"]);
 });
 
 test("#F18 core.js rpc() attaches isTimeout/code on 502/504/524 and AbortError, and actions.js detects all 8 locales", async () => {
@@ -898,8 +975,9 @@ test("#F18 core.js rpc() attaches isTimeout/code on 502/504/524 and AbortError, 
 test("#F31 init.js sanitizeDiag masks relay/OAuth/JWT/API/GitHub tokens, CLI flags, and email local-parts", () => {
   const start = initSource.indexOf("const sanitizeDiag = (raw) =>");
   assert.ok(start > 0, "sanitizeDiag must exist in web/js/init.js");
-  const end = initSource.indexOf(";\n", start);
-  const snippet = initSource.slice(start, end + 1) + "\nthis.sanitizeDiag = sanitizeDiag;";
+  const end = initSource.indexOf("\n    const pushWebLog", start);
+  assert.ok(end > start, "pushWebLog marker must follow sanitizeDiag in web/js/init.js");
+  const snippet = initSource.slice(start, end) + "\nthis.sanitizeDiag = sanitizeDiag;";
 
   const sandbox = { String };
   vm.createContext(sandbox);
@@ -919,7 +997,11 @@ test("#F31 init.js sanitizeDiag masks relay/OAuth/JWT/API/GitHub tokens, CLI fla
     "ghr_githubRefreshToken12345",
     "--csrf_token myCsrfSecret999",
     "--auth-token=myEqSecret888",
+    "--api-key secretApiKey777",
+    "--password 'my quoted pass'",
+    "--csrf rawCsrfVal555",
     "user bob.jones@company.org signed in",
+    "asset icon@2x.png hero@3x.webp repo git@github.com:org/repo.git",
   ].join(" ");
 
   const out = sandbox.sanitizeDiag(input);
@@ -937,13 +1019,15 @@ test("#F31 init.js sanitizeDiag masks relay/OAuth/JWT/API/GitHub tokens, CLI fla
     "ghr_githubRefreshToken12345",
     "myCsrfSecret999",
     "myEqSecret888",
+    "secretApiKey777",
+    "my quoted pass",
+    "rawCsrfVal555",
     "bob.jones@company.org",
   ]) {
     assert.equal(out.includes(leaked), false, `sanitizeDiag leaked: ${leaked}\nOutput: ${out}`);
   }
   assert.match(out, /b\*\*\*@company\.org/);
+  assert.ok(out.includes("icon@2x.png"), "must not corrupt Retina @2x asset filenames");
+  assert.ok(out.includes("hero@3x.webp"), "must not corrupt Retina @3x asset filenames");
+  assert.ok(out.includes("git@github.com"), "must not corrupt git SSH remote URLs");
 });
-
-// =============================================================================
-// Live Typing Protection & Async Media Handoff (drafts_sync.js + actions.js)
-// =============================================================================

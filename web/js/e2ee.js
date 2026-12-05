@@ -334,12 +334,70 @@
 
   function setForceE2EEOrigin(val) {
     const next = Boolean(val);
+    if (next && (window.location.protocol !== "https:" || isLocalHost(window.location.hostname))) {
+      return;
+    }
     forceE2EEOrigin = next;
     try {
       if (next) localStorage.setItem(LS_E2EE_REQUIRED, "1");
       else localStorage.removeItem(LS_E2EE_REQUIRED);
     } catch (_) {}
     syncCredsToSW(true);
+  }
+
+  function applyHealthzE2EEPolicy(j) {
+    if (!j || typeof j !== "object") return;
+    if (j.e2ee_required === true) {
+      setForceE2EEOrigin(true);
+    } else if (j.e2ee_required === false && !j.e2ee_pub && forceE2EEOrigin && !window.__MGY_FORCE_E2EE__) {
+      setForceE2EEOrigin(false);
+    }
+  }
+
+  async function isE2EERequired426Response(resp) {
+    if (!resp || resp.status !== 426) return false;
+    if (window.location.protocol !== "https:" || isLocalHost(window.location.hostname)) {
+      return false;
+    }
+    try {
+      const hdrErr = (resp.headers && typeof resp.headers.get === "function")
+        ? String(resp.headers.get("X-Mgy-Error") || "").trim().toLowerCase()
+        : "";
+      if (hdrErr === "e2ee_required") return true;
+      const hdrReq = (resp.headers && typeof resp.headers.get === "function")
+        ? String(resp.headers.get("X-Mgy-E2EE-Required") || "").trim().toLowerCase()
+        : "";
+      if (hdrReq === "1" || hdrReq === "true") return true;
+      if (resp.headers && typeof resp.headers.get === "function" && resp.headers.get(HEADER_CAPS)) {
+        return true;
+      }
+    } catch (_) {}
+    try {
+      if (typeof resp.clone === "function") {
+        const rawText = await resp.clone().text();
+        if (rawText) {
+          try {
+            const parsed = JSON.parse(rawText);
+            const errCode = String(parsed?.error || parsed?.code || "").trim().toLowerCase();
+            if (errCode === "e2ee_required" || parsed?.e2ee_required === true) {
+              return true;
+            }
+          } catch (_) {
+            if (rawText.toLowerCase().includes("e2ee_required")) {
+              return true;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    try {
+      const hz = await nativeFetch("/healthz", { cache: "no-store" });
+      if (hz && hz.ok) {
+        const j = await hz.json().catch(() => null);
+        if (j && j.e2ee_required === true) return true;
+      }
+    } catch (_) {}
+    return false;
   }
 
   async function syncCredsToSW(forceSync = false) {
@@ -599,9 +657,7 @@
         if (j && Array.isArray(j.e2ee_caps)) {
           j.e2ee_caps.forEach((c) => observeCapsFromHeader(String(c)));
         }
-        if (j && j.e2ee_required === true) {
-          setForceE2EEOrigin(true);
-        }
+        applyHealthzE2EEPolicy(j);
         if (j && j.e2ee_pub) {
           cachedGatewayPub = String(j.e2ee_pub).trim();
           return cachedGatewayPub;
@@ -938,9 +994,9 @@
       const bypassResp = await nativeFetch(input, init);
       if (parsedUrl.origin === window.location.origin && parsedUrl.pathname === "/healthz") {
         observeCaps(bypassResp);
-        if (bypassResp && bypassResp.ok && !forceE2EEOrigin && typeof bypassResp.clone === "function") {
+        if (bypassResp && bypassResp.ok && typeof bypassResp.clone === "function") {
           bypassResp.clone().json().then((j) => {
-            if (j && j.e2ee_required === true) setForceE2EEOrigin(true);
+            applyHealthzE2EEPolicy(j);
           }).catch(() => {});
         }
       }
@@ -982,7 +1038,7 @@
     }
 
     const resp = await nativeFetch(input, init);
-    if (resp.status === 426) {
+    if (resp.status === 426 && await isE2EERequired426Response(resp)) {
       setForceE2EEOrigin(true);
       if (parsedUrl.pathname === "/api/v1/auth/pair") {
         const reqNorm = await normalizeFetchRequest(clonedReqFor426 || input, init);

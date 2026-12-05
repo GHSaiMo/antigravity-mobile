@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -716,6 +717,11 @@ class ConversationListViewModel(
     @Volatile
     private var gatewayOrderRev: Long = 0L
 
+    private val orderPushMutex = kotlinx.coroutines.sync.Mutex()
+
+    @Volatile
+    private var activeOrderPushFields: Set<String> = emptySet()
+
     @Volatile
     private var gatewayFolderOrderAnchored: Boolean = false
 
@@ -904,7 +910,7 @@ class ConversationListViewModel(
                 val isNewerByTime = remote.rev == 0L && remote.updatedAtMs > lastRemoteOrderUpdatedAtMs
                 if (!isNewerByRev && !isNewerByTime) return@onSuccess
                 recordOrderSnapshotMetadata(remote)
-                applyRemoteConversationOrder(remote)
+                applyRemoteConversationOrder(remote, excludingFields = activeOrderPushFields)
             }
         }
     }
@@ -932,37 +938,55 @@ class ConversationListViewModel(
     ) {
         if (!prefs.isPaired() || prefs.isDemoMode || com.antigravity.mobile.data.service.DemoGateway.isEnabled) return
         val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        val patchFields = buildSet {
+            if (orderMode != null) add("orderMode")
+            if (folderOrderAnchored != null) add("folderOrderAnchored")
+            if (customConversationOrder != null) add("customConversationOrder")
+            if (customFolderOrder != null) add("customFolderOrder")
+            if (pinnedFolderIds != null) add("pinnedFolderIds")
+            if (pinnedConversationOrder != null) add("pinnedConversationOrder")
+            if (expandedFolderIds != null) add("expandedFolderIds")
+            if (collapsedFolderIds != null) add("collapsedFolderIds")
+        }
         viewModelScope.launch {
-            suspend fun sendOnce(): Result<com.antigravity.mobile.data.model.ConversationOrderPrefs> =
-                apiClient.updateConversationOrder(
-                    orderMode = orderMode,
-                    folderOrderAnchored = folderOrderAnchored,
-                    customConversationOrder = customConversationOrder,
-                    customFolderOrder = customFolderOrder,
-                    pinnedFolderIds = pinnedFolderIds,
-                    pinnedConversationOrder = pinnedConversationOrder,
-                    expandedFolderIds = expandedFolderIds,
-                    collapsedFolderIds = collapsedFolderIds,
-                    baseRev = gatewayOrderRev.takeIf { it > 0L }
-                )
+            orderPushMutex.withLock {
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@withLock
+                activeOrderPushFields = patchFields
+                try {
+                    suspend fun sendOnce(): Result<com.antigravity.mobile.data.model.ConversationOrderPrefs> =
+                        apiClient.updateConversationOrder(
+                            orderMode = orderMode,
+                            folderOrderAnchored = folderOrderAnchored,
+                            customConversationOrder = customConversationOrder,
+                            customFolderOrder = customFolderOrder,
+                            pinnedFolderIds = pinnedFolderIds,
+                            pinnedConversationOrder = pinnedConversationOrder,
+                            expandedFolderIds = expandedFolderIds,
+                            collapsedFolderIds = collapsedFolderIds,
+                            baseRev = gatewayOrderRev.takeIf { it > 0L }
+                        )
 
-            val first = sendOnce()
-            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
-            first.onSuccess { updated ->
-                recordOrderSnapshotMetadata(updated)
-            }.onFailure { err ->
-                if (isOrderConflict(err)) {
-                    apiClient.fetchConversationOrder().onSuccess { latest ->
-                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
-                        recordOrderSnapshotMetadata(latest)
-                        applyRemoteConversationOrder(latest)
-                        onReapplyLocalDelta?.invoke()
-                        sendOnce().onSuccess { retried ->
-                            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
-                            recordOrderSnapshotMetadata(retried)
-                            applyRemoteConversationOrder(retried)
+                    val first = sendOnce()
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@withLock
+                    first.onSuccess { updated ->
+                        recordOrderSnapshotMetadata(updated)
+                    }.onFailure { err ->
+                        if (isOrderConflict(err)) {
+                            apiClient.fetchConversationOrder().onSuccess { latest ->
+                                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                                recordOrderSnapshotMetadata(latest)
+                                applyRemoteConversationOrder(latest, excludingFields = patchFields)
+                                onReapplyLocalDelta?.invoke()
+                                sendOnce().onSuccess { retried ->
+                                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                                    recordOrderSnapshotMetadata(retried)
+                                    applyRemoteConversationOrder(retried, excludingFields = patchFields)
+                                }
+                            }
                         }
                     }
+                } finally {
+                    activeOrderPushFields = emptySet()
                 }
             }
         }
@@ -993,27 +1017,45 @@ class ConversationListViewModel(
         )
     }
 
-    private fun applyRemoteConversationOrder(remote: com.antigravity.mobile.data.model.ConversationOrderPrefs) {
+    private fun applyRemoteConversationOrder(
+        remote: com.antigravity.mobile.data.model.ConversationOrderPrefs,
+        excludingFields: Set<String> = emptySet()
+    ) {
         recordOrderSnapshotMetadata(remote)
-        gatewayFolderOrderAnchored = remote.folderOrderAnchored
-        gatewayCustomConvOrder = remote.customConversationOrder
-        gatewayCustomFolderOrder = remote.customFolderOrder
-        gatewayPinnedFolderIds = remote.pinnedFolderIds
-        gatewayPinnedConvOrder = remote.pinnedConversationOrder
-        gatewayExpandedFolderIds = remote.expandedFolderIds
-        gatewayCollapsedFolderIds = remote.collapsedFolderIds
-        val remoteCollapsed = remote.collapsedFolderIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-        val remoteExpanded = remote.expandedFolderIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-        _collapsedFolderIds.value = remoteCollapsed - remoteExpanded
-        val mappedOrder = if (remote.orderMode == "creation") {
-            PreferencesManager.SORT_ORDER_CREATED
-        } else {
-            PreferencesManager.SORT_ORDER_RECENT
+        if ("folderOrderAnchored" !in excludingFields) {
+            gatewayFolderOrderAnchored = remote.folderOrderAnchored
         }
-        if (prefs.conversationSortOrder != mappedOrder) {
-            suppressOrderSyncPush = true
-            prefs.conversationSortOrder = mappedOrder
-            suppressOrderSyncPush = false
+        if ("customConversationOrder" !in excludingFields) {
+            gatewayCustomConvOrder = remote.customConversationOrder
+        }
+        if ("customFolderOrder" !in excludingFields) {
+            gatewayCustomFolderOrder = remote.customFolderOrder
+        }
+        if ("pinnedFolderIds" !in excludingFields) {
+            gatewayPinnedFolderIds = remote.pinnedFolderIds
+        }
+        if ("pinnedConversationOrder" !in excludingFields) {
+            gatewayPinnedConvOrder = remote.pinnedConversationOrder
+        }
+        val skipCollapse = "expandedFolderIds" in excludingFields || "collapsedFolderIds" in excludingFields
+        if (!skipCollapse) {
+            gatewayExpandedFolderIds = remote.expandedFolderIds
+            gatewayCollapsedFolderIds = remote.collapsedFolderIds
+            val remoteCollapsed = remote.collapsedFolderIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            val remoteExpanded = remote.expandedFolderIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            _collapsedFolderIds.value = remoteCollapsed - remoteExpanded
+        }
+        if ("orderMode" !in excludingFields) {
+            val mappedOrder = if (remote.orderMode == "creation") {
+                PreferencesManager.SORT_ORDER_CREATED
+            } else {
+                PreferencesManager.SORT_ORDER_RECENT
+            }
+            if (prefs.conversationSortOrder != mappedOrder) {
+                suppressOrderSyncPush = true
+                prefs.conversationSortOrder = mappedOrder
+                suppressOrderSyncPush = false
+            }
         }
         reapplyCurrentSortOrder()
     }
@@ -1316,6 +1358,11 @@ class ConversationListViewModel(
                 customConversationOrder = nextMap,
                 onReapplyLocalDelta = {
                     gatewayCustomConvOrder = nextMap
+                    if (prefs.conversationSortOrder != PreferencesManager.SORT_ORDER_CREATED) {
+                        suppressOrderSyncPush = true
+                        prefs.conversationSortOrder = PreferencesManager.SORT_ORDER_CREATED
+                        suppressOrderSyncPush = false
+                    }
                     reapplyCurrentSortOrder()
                 }
             )

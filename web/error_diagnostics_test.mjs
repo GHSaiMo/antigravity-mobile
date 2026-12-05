@@ -242,4 +242,15 @@ test("formatReport redacts relay tokens, OAuth tokens, JWTs, API keys, CLI token
     assert.equal(report.includes(secret), false, `formatReport leaked secret: ${secret}`);
   }
   assert.match(report, /a\*\*\*@example\.com/);
+
+  const safeGuide = ED.diagnoseError(
+    "load icon@2x.png git@github.com:org/repo --api-key secKey999 --password 'space pass' --csrf csrfVal888",
+    "check"
+  );
+  const safeReport = ED.formatReport(safeGuide, []);
+  assert.ok(safeReport.includes("icon@2x.png"), "Retina filename must remain intact");
+  assert.ok(safeReport.includes("git@github.com"), "git SSH address must remain intact");
+  assert.equal(safeReport.includes("secKey999"), false, "--api-key must be redacted");
+  assert.equal(safeReport.includes("space pass"), false, "quoted --password must be redacted");
+  assert.equal(safeReport.includes("csrfVal888"), false, "--csrf must be redacted");
 });

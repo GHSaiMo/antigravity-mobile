@@ -339,7 +339,8 @@ extension ChatViewModel {
                 text: trimmedQ,
                 images: images,
                 files: files,
-                baseURL: url
+                baseURL: url,
+                forBtw: true
             )
             let rpcImages = resolvedSend.inlineImages
             let mediaAttachmentIds = resolvedSend.mediaAttachmentIds

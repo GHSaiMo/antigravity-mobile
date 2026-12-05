@@ -345,7 +345,7 @@ class StreamWebSocketClient(
         val encodedCid = URLEncoder.encode(cascadeId, "UTF-8")
 
         val langParam = URLEncoder.encode(DeviceTitleTargetLanguage.current().bcp47Tag, "UTF-8")
-        var url = "$wsScheme://$hostAndPort/gateway/cascade/stream?cascadeId=$encodedCid&client=android&format=messages&delta=1&progress=1&lang=$langParam"
+        var url = "$wsScheme://$hostAndPort/gateway/cascade/stream?cascadeId=$encodedCid&client=android&format=messages&delta=1&progress=1&retry=1&lang=$langParam"
         if (lastStreamRev > 0L && revCascadeId == cascadeId) {
             url += "&sinceRev=$lastStreamRev"
         }

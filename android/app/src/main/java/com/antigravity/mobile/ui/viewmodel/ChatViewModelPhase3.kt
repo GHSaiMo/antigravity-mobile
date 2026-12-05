@@ -251,7 +251,7 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
     if (state.isStartingBtw) return false
     _uiState.value = state.copy(isStartingBtw = true)
     return try {
-        val resolvedImages = resolveImagePayloadsForSend(images)
+        val resolvedImages = resolveImagePayloadsForSend(images, forBtw = true)
         val res = apiClient.startBtwSideQuestion(
             parentCascadeId = parentId,
             question = trimmedQ,

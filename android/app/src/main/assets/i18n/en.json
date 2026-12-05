@@ -2886,5 +2886,6 @@
   "底部悬浮输入框": "Floating Bottom Composer",
   "24dp 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "24dp rounded floating composer card with quick Ignore actions for pending prompts and errors.",
   "视频加载失败": "Failed to load video",
-  "在设置页可设置常用模型": "Set favorite models in Settings"
+  "在设置页可设置常用模型": "Set favorite models in Settings",
+  "网页渲染已重置，点击重新加载": "Web view reset — tap to reload"
 }

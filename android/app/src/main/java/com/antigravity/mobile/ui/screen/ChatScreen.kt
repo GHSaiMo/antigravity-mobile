@@ -980,7 +980,7 @@ fun ChatScreen(
     val voicePrefs = remember { viewModel.prefs ?: com.antigravity.mobile.data.service.PreferencesManager(context.applicationContext) }
     val audioRecorder = remember { AudioRecorderManager(context.applicationContext) }
     val isRecordingAudio by audioRecorder.isRecording.collectAsState()
-    val voiceCall = remember { VoiceCallManager(context.applicationContext) }
+    val voiceCall = remember { VoiceCallManager.getInstance(context) }
     val isInVoiceCall by voiceCall.isInCall.collectAsState()
     var showVoiceTroubleshootBubble by remember { mutableStateOf(false) }
 
@@ -1294,6 +1294,7 @@ fun ChatScreen(
         onDispose {
             audioRecorder.cancelRecording()
             voiceCall.endCall()
+            voiceCall.onCascadeBound = null
             dictationManager.stop()
             narrationPlayer.stop()
         }

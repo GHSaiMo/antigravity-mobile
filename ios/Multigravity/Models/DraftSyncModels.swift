@@ -264,19 +264,22 @@ public nonisolated struct DraftListResponse: Codable, Equatable, Sendable {
     public let globalRev: UInt64
     public let serverTimeMs: Int64?
     public let cloudDraftSend: Bool?
+    public let btwMediaAttachmentIds: Bool?
     public let drafts: [String: RoamingDraft]
 
     enum CodingKeys: String, CodingKey {
         case globalRev
         case serverTimeMs
         case cloudDraftSend
+        case btwMediaAttachmentIds
         case drafts
     }
 
-    public init(globalRev: UInt64 = 0, serverTimeMs: Int64? = nil, cloudDraftSend: Bool? = nil, drafts: [String: RoamingDraft] = [:]) {
+    public init(globalRev: UInt64 = 0, serverTimeMs: Int64? = nil, cloudDraftSend: Bool? = nil, btwMediaAttachmentIds: Bool? = nil, drafts: [String: RoamingDraft] = [:]) {
         self.globalRev = globalRev
         self.serverTimeMs = serverTimeMs
         self.cloudDraftSend = cloudDraftSend
+        self.btwMediaAttachmentIds = btwMediaAttachmentIds
         self.drafts = drafts
     }
 
@@ -285,6 +288,7 @@ public nonisolated struct DraftListResponse: Codable, Equatable, Sendable {
         self.globalRev = try c.decodeIfPresent(UInt64.self, forKey: .globalRev) ?? 0
         self.serverTimeMs = try c.decodeIfPresent(Int64.self, forKey: .serverTimeMs)
         self.cloudDraftSend = try c.decodeIfPresent(Bool.self, forKey: .cloudDraftSend)
+        self.btwMediaAttachmentIds = try c.decodeIfPresent(Bool.self, forKey: .btwMediaAttachmentIds)
         self.drafts = try c.decodeIfPresent([String: RoamingDraft].self, forKey: .drafts) ?? [:]
     }
 }
@@ -294,19 +298,22 @@ public nonisolated struct DraftSingleResponse: Codable, Equatable, Sendable {
     public let globalRev: UInt64
     public let serverTimeMs: Int64?
     public let cloudDraftSend: Bool?
+    public let btwMediaAttachmentIds: Bool?
     public let draft: RoamingDraft?
 
     enum CodingKeys: String, CodingKey {
         case globalRev
         case serverTimeMs
         case cloudDraftSend
+        case btwMediaAttachmentIds
         case draft
     }
 
-    public init(globalRev: UInt64 = 0, serverTimeMs: Int64? = nil, cloudDraftSend: Bool? = nil, draft: RoamingDraft? = nil) {
+    public init(globalRev: UInt64 = 0, serverTimeMs: Int64? = nil, cloudDraftSend: Bool? = nil, btwMediaAttachmentIds: Bool? = nil, draft: RoamingDraft? = nil) {
         self.globalRev = globalRev
         self.serverTimeMs = serverTimeMs
         self.cloudDraftSend = cloudDraftSend
+        self.btwMediaAttachmentIds = btwMediaAttachmentIds
         self.draft = draft
     }
 
@@ -315,6 +322,7 @@ public nonisolated struct DraftSingleResponse: Codable, Equatable, Sendable {
         self.globalRev = try c.decodeIfPresent(UInt64.self, forKey: .globalRev) ?? 0
         self.serverTimeMs = try c.decodeIfPresent(Int64.self, forKey: .serverTimeMs)
         self.cloudDraftSend = try c.decodeIfPresent(Bool.self, forKey: .cloudDraftSend)
+        self.btwMediaAttachmentIds = try c.decodeIfPresent(Bool.self, forKey: .btwMediaAttachmentIds)
         self.draft = try c.decodeIfPresent(RoamingDraft.self, forKey: .draft)
     }
 }
@@ -376,6 +384,7 @@ public nonisolated struct DraftPutResponse: Codable, Equatable, Sendable {
     public let error: String?
     public let globalRev: UInt64
     public let cloudDraftSend: Bool?
+    public let btwMediaAttachmentIds: Bool?
     public let draft: RoamingDraft?
     public let serverDraft: RoamingDraft?
     public let mergedAttachments: [RoamingDraftAttachment]?
@@ -398,6 +407,7 @@ public nonisolated struct DraftPutResponse: Codable, Equatable, Sendable {
         case error
         case globalRev
         case cloudDraftSend
+        case btwMediaAttachmentIds
         case draft
         case serverDraft
         case mergedAttachments
@@ -408,6 +418,7 @@ public nonisolated struct DraftPutResponse: Codable, Equatable, Sendable {
         error: String? = nil,
         globalRev: UInt64 = 0,
         cloudDraftSend: Bool? = nil,
+        btwMediaAttachmentIds: Bool? = nil,
         draft: RoamingDraft? = nil,
         serverDraft: RoamingDraft? = nil,
         mergedAttachments: [RoamingDraftAttachment]? = nil,
@@ -417,6 +428,7 @@ public nonisolated struct DraftPutResponse: Codable, Equatable, Sendable {
         self.error = error
         self.globalRev = globalRev
         self.cloudDraftSend = cloudDraftSend
+        self.btwMediaAttachmentIds = btwMediaAttachmentIds
         self.draft = draft
         self.serverDraft = serverDraft
         self.mergedAttachments = mergedAttachments
@@ -429,6 +441,7 @@ public nonisolated struct DraftPutResponse: Codable, Equatable, Sendable {
         self.error = try c.decodeIfPresent(String.self, forKey: .error)
         self.globalRev = try c.decodeIfPresent(UInt64.self, forKey: .globalRev) ?? 0
         self.cloudDraftSend = try c.decodeIfPresent(Bool.self, forKey: .cloudDraftSend)
+        self.btwMediaAttachmentIds = try c.decodeIfPresent(Bool.self, forKey: .btwMediaAttachmentIds)
         self.draft = try c.decodeIfPresent(RoamingDraft.self, forKey: .draft)
         self.serverDraft = try c.decodeIfPresent(RoamingDraft.self, forKey: .serverDraft)
         self.mergedAttachments = try c.decodeIfPresent([RoamingDraftAttachment].self, forKey: .mergedAttachments)

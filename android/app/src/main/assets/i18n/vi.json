@@ -2886,5 +2886,6 @@
   "底部悬浮输入框": "Khung nhập nổi phía dưới",
   "24dp 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "Thẻ nhập liệu nổi bo tròn 24dp kèm thao tác Ẩn nhanh cho thông báo chờ và lỗi.",
   "视频加载失败": "Không thể tải video",
-  "在设置页可设置常用模型": "Chọn mô hình thường dùng trong Cài đặt"
+  "在设置页可设置常用模型": "Chọn mô hình thường dùng trong Cài đặt",
+  "网页渲染已重置，点击重新加载": "Trình hiển thị web đã đặt lại, chạm để tải lại"
 }

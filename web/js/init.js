@@ -324,7 +324,7 @@ function initApp() {
       .replace(/(\b(?:set-cookie|cookie)\s*[:=]\s*["']?)([^\r\n;"]+)/gi, "$1<redacted>")
       .replace(/([?&](?:token|auth_token|access_token|refresh_token|device_token|relay_token|session_token|id_token|code|pair_code|invite_code|pk|secret|client_secret|hub_secret|key|api_key|apikey|auth|csrf|csrf_token|ticket|ws_ticket|jwt|sig|signature|x-amz-signature|x-amz-security-token|x-amz-credential)=)([^&\s"']+)/gi, "$1<redacted>")
       .replace(/(\b(?:[a-z0-9_-]*_token|token|csrf|pair_code|pairing_code|invite_code|secret|hub_secret|client_secret|password|passwd|api_key|apikey|device_key|private_key|x-auth-token|x-admin-token|x-mgy-hub-token|x-codeium-csrf-token|x-amz-signature|x-amz-security-token|jwt|sig|signature|agy_dt|pk)["']?\s*[:=]\s*["']?)([^\s"&,;'\}\]]+)/gi, "$1<redacted>")
-      .replace(/(--[a-z0-9_-]*token[a-z0-9_-]*(?:\s*=\s*|\s+))["']?([^\s"',;\]\)\}]+)["']?/gi, "$1<redacted>")
+      .replace(/(--[a-z0-9_-]*(?:token|secret|password|passwd|api[_-]?key|csrf|auth)[a-z0-9_-]*(?:\s*=\s*|\s+))(?:"[^"]*"|'[^']*'|[^\s"',;\]\)\}]+)/gi, "$1<redacted>")
       .replace(/\bmgyr1\.[A-Za-z0-9._~+/=-]{6,}/g, "<redacted>")
       .replace(/\btok_[A-Za-z0-9._-]{6,}/g, "<redacted>")
       .replace(/\bya29\.[A-Za-z0-9._-]{6,}/g, "<redacted>")
@@ -333,7 +333,17 @@ function initApp() {
       .replace(/\b(?:sk|rk|pk)[-_][A-Za-z0-9_-]{8,}/g, "<redacted>")
       .replace(/\bAIza[0-9A-Za-z_-]{12,}/g, "<redacted>")
       .replace(/\bgh[pousr]_[A-Za-z0-9_]{8,}/g, "<redacted>")
-      .replace(/\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, "$1***@$2");
+      .replace(/\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, (full, user, domain) => {
+        const lowerUser = user.toLowerCase();
+        const lowerDomain = domain.toLowerCase();
+        if (lowerUser === "git" && (lowerDomain === "github.com" || lowerDomain === "gitlab.com" || lowerDomain === "bitbucket.org")) {
+          return full;
+        }
+        if (/^[1-9]x\.(?:png|jpe?g|webp|gif|svg|avif|ico|heic)$/i.test(domain)) {
+          return full;
+        }
+        return `${user[0]}***@${domain}`;
+      });
     const pushWebLog = (level, tag, msg) => {
       const d = new Date();
       const ts = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}.${String(d.getMilliseconds()).padStart(3, "0")}`;

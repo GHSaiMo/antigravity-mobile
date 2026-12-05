@@ -13,9 +13,25 @@ private final class DraftImageThumbnailCache: @unchecked Sendable {
         cache.totalCostLimit = 24 * 1024 * 1024
     }
 
+    private static func fastFingerprint(for data: Data) -> String {
+        let count = data.count
+        var hasher = SHA256()
+        var countLE = UInt64(count).littleEndian
+        withUnsafeBytes(of: &countLE) { hasher.update(bufferPointer: $0) }
+        if count <= 16_384 {
+            hasher.update(data: data)
+        } else {
+            let chunk = 4_096
+            let mid = max(0, (count - chunk) / 2)
+            hasher.update(data: data.prefix(chunk))
+            hasher.update(data: data.subdata(in: mid..<(mid + chunk)))
+            hasher.update(data: data.suffix(chunk))
+        }
+        return hasher.finalize().prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
     func thumbnail(for data: Data, maxPixelSize: Int) -> UIImage? {
-        let digest = SHA256.hash(data: data)
-        let prefix = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+        let prefix = Self.fastFingerprint(for: data)
         let key = "\(prefix):\(data.count):\(maxPixelSize)" as NSString
         if let hit = cache.object(forKey: key) {
             return hit

@@ -104,6 +104,7 @@ data class DraftListResponse(
     val globalRev: Long = 0L,
     val serverTimeMs: Long = 0L,
     val cloudDraftSend: Boolean = false,
+    val btwMediaAttachmentIds: Boolean = false,
     val drafts: Map<String, RoamingDraft> = emptyMap()
 )
 
@@ -113,6 +114,7 @@ data class DraftSingleResponse(
     val globalRev: Long = 0L,
     val serverTimeMs: Long = 0L,
     val cloudDraftSend: Boolean = false,
+    val btwMediaAttachmentIds: Boolean = false,
     val draft: RoamingDraft? = null
 )
 
@@ -145,6 +147,7 @@ data class DraftPutResponse(
     val error: String? = null,
     val globalRev: Long = 0L,
     val cloudDraftSend: Boolean = false,
+    val btwMediaAttachmentIds: Boolean = false,
     val draft: RoamingDraft? = null,
     val serverDraft: RoamingDraft? = null,
     val mergedAttachments: List<RoamingDraftAttachment> = emptyList()

@@ -115,6 +115,8 @@ class DraftSyncManager(
     private val serverSyncedAttIdsByScope = ConcurrentHashMap<String, Set<String>>()
     @Volatile var supportsCloudDraftSend: Boolean = false
         private set
+    @Volatile var supportsBtwMediaAttachmentIds: Boolean = false
+        private set
 
     data class CloudDraftSendDescriptor(val scopeKey: String, val rev: Long)
 
@@ -789,6 +791,12 @@ class DraftSyncManager(
                 }
                 apiClient.fetchDraft(sk).onSuccess { resp ->
                     if (GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                    if (resp.cloudDraftSend) {
+                        supportsCloudDraftSend = true
+                    }
+                    if (resp.btwMediaAttachmentIds) {
+                        supportsBtwMediaAttachmentIds = true
+                    }
                     updateServerClockOffset(resp.serverTimeMs)
                     resp.draft?.let { applyRemoteDraftLocked(it) }
                 }.onFailure { err ->
@@ -826,6 +834,9 @@ class DraftSyncManager(
                     if (GatewayRuntimeState.epoch != startEpoch) return@onSuccess
                     if (listResp.cloudDraftSend) {
                         supportsCloudDraftSend = true
+                    }
+                    if (listResp.btwMediaAttachmentIds) {
+                        supportsBtwMediaAttachmentIds = true
                     }
                     updateServerClockOffset(listResp.serverTimeMs)
                     var appliedAny = false
@@ -991,6 +1002,7 @@ class DraftSyncManager(
         serverSyncedTextHashByScope.clear()
         serverSyncedAttIdsByScope.clear()
         supportsCloudDraftSend = false
+        supportsBtwMediaAttachmentIds = false
         activeLocalId = null
         activeScopeKey = null
         isComposerFocused = false
@@ -1177,6 +1189,9 @@ class DraftSyncManager(
         result.onSuccess { resp ->
             if (resp.cloudDraftSend) {
                 supportsCloudDraftSend = true
+            }
+            if (resp.btwMediaAttachmentIds) {
+                supportsBtwMediaAttachmentIds = true
             }
             when {
                 resp.isSupersededBySent -> {

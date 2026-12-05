@@ -1210,10 +1210,11 @@ func (p *Proxy) handleDraftsGet(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"globalRev":      gRev,
-			"serverTimeMs":   time.Now().UnixMilli(),
-			"cloudDraftSend": true,
-			"draft":          d,
+			"globalRev":             gRev,
+			"serverTimeMs":          time.Now().UnixMilli(),
+			"cloudDraftSend":        true,
+			"btwMediaAttachmentIds": true,
+			"draft":                 d,
 		})
 		return
 	}
@@ -1241,10 +1242,11 @@ func (p *Proxy) handleDraftsGet(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"globalRev":      gRev,
-		"serverTimeMs":   time.Now().UnixMilli(),
-		"cloudDraftSend": true,
-		"drafts":         result,
+		"globalRev":             gRev,
+		"serverTimeMs":          time.Now().UnixMilli(),
+		"cloudDraftSend":        true,
+		"btwMediaAttachmentIds": true,
+		"drafts":                result,
 	})
 }
 
@@ -1428,10 +1430,11 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":         "merged",
-			"globalRev":      gRev,
-			"cloudDraftSend": true,
-			"draft":          snap,
+			"status":                "merged",
+			"globalRev":             gRev,
+			"cloudDraftSend":        true,
+			"btwMediaAttachmentIds": true,
+			"draft":                 snap,
 		})
 		return
 	}
@@ -1601,10 +1604,11 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"status":         "ok",
-		"globalRev":      gRev,
-		"cloudDraftSend": true,
-		"draft":          snap,
+		"status":                "ok",
+		"globalRev":             gRev,
+		"cloudDraftSend":        true,
+		"btwMediaAttachmentIds": true,
+		"draft":                 snap,
 	})
 }
 
@@ -1693,10 +1697,11 @@ func (p *Proxy) handleDraftsDelete(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"status":         "ok",
-		"globalRev":      gRev,
-		"cloudDraftSend": true,
-		"draft":          snap,
+		"status":                "ok",
+		"globalRev":             gRev,
+		"cloudDraftSend":        true,
+		"btwMediaAttachmentIds": true,
+		"draft":                 snap,
 	})
 }
 

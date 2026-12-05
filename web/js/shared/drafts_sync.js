@@ -302,6 +302,7 @@
   const inFlightPushes = new Set(); // scopeKey
   const repushNeeded = new Set(); // scopeKey
   let supportsCloudDraftSend = false;
+  let supportsBtwMediaAttachmentIds = false;
   const undoGraceByScope = new Map(); // scopeKey -> expiresAtMs
   const postSendGuardByScope = new Map(); // scopeKey -> { expiresAtMs, sendSeq }
   const listeners = new Set();
@@ -1050,6 +1051,9 @@
       if (data.cloudDraftSend === true) {
         supportsCloudDraftSend = true;
       }
+      if (data.btwMediaAttachmentIds === true) {
+        supportsBtwMediaAttachmentIds = true;
+      }
 
       // Case 1: 409 Conflict -> Rule 3 & 4 (non-destructive conflict banner, never overwrite text/cursor)
       if (res.status === 409 || data.status === "conflict") {
@@ -1180,6 +1184,12 @@
       if (!res.ok) return null;
       const data = await res.json().catch(() => null);
       if (!data || typeof data !== "object") return null;
+      if (data.cloudDraftSend === true) {
+        supportsCloudDraftSend = true;
+      }
+      if (data.btwMediaAttachmentIds === true) {
+        supportsBtwMediaAttachmentIds = true;
+      }
       if (data.draft) {
         reconcileRemoteDraft(data.draft, { fromWS: true });
       }
@@ -1206,6 +1216,9 @@
 
         if (data.cloudDraftSend === true) {
           supportsCloudDraftSend = true;
+        }
+        if (data.btwMediaAttachmentIds === true) {
+          supportsBtwMediaAttachmentIds = true;
         }
         const serverGlobalRev = Number(data.globalRev || 0);
         // Gateway restarted/reset store -> re-pull full snapshot
@@ -1482,6 +1495,8 @@
       localPersistTimer = 0;
     }
     conflicts.clear();
+    supportsCloudDraftSend = false;
+    supportsBtwMediaAttachmentIds = false;
     store = { globalRev: 0, drafts: {} };
     try {
       localStorage.removeItem(STORAGE_KEY);
@@ -1559,6 +1574,7 @@
     getDeviceId: () => deviceId,
     getDeviceLabel: () => DEVICE_LABEL,
     supportsCloudDraftSend: () => supportsCloudDraftSend,
+    supportsBtwMediaAttachmentIds: () => supportsBtwMediaAttachmentIds,
     getCloudDraftSendDescriptor,
     normalizeScopeKey,
     scopeForConversation,

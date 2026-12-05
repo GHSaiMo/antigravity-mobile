@@ -122,7 +122,7 @@ class GenerativeUIHtmlHelperTest {
         assertTrue(standalone.contains("connect-src 'none'"))
         assertTrue(standalone.contains("frame-src 'none'"))
         assertTrue(standalone.contains("script-src 'unsafe-inline'"))
-        assertTrue(standalone.contains("img-src data: blob:"))
+        assertTrue(standalone.contains("img-src data: blob: https:;"))
 
         val inline = GenerativeUIHtmlHelper.prepareInlineEmbedHtml(
             html = raw,
