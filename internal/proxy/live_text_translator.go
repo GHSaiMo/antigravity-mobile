@@ -37,6 +37,8 @@ const (
 	liveTextMaxChapterOutputRunes   = 160
 	liveTextMaxInputRunes           = 240
 	liveTextRecentPlansToSchedule   = 2
+	liveTextMaxCascadeVersions      = 2048
+	liveTextMaxFailBackoffs         = 2048
 )
 
 const (
@@ -188,12 +190,73 @@ func (p *Proxy) clearLiveTextTranslateBackoff() {
 	lt.mu.Unlock()
 }
 
+func (lt *liveTextTranslatorState) pruneFailBackoffLocked(now time.Time) {
+	if len(lt.failBackoff) == 0 {
+		return
+	}
+	for k, retryAt := range lt.failBackoff {
+		if !now.Before(retryAt) {
+			delete(lt.failBackoff, k)
+		}
+	}
+	if len(lt.failBackoff) > liveTextMaxFailBackoffs {
+		for k := range lt.failBackoff {
+			delete(lt.failBackoff, k)
+			if len(lt.failBackoff) <= liveTextMaxFailBackoffs/2 {
+				break
+			}
+		}
+	}
+}
+
+func (lt *liveTextTranslatorState) setFailBackoffLocked(key string, until time.Time) {
+	if key == "" {
+		return
+	}
+	if lt.failBackoff == nil {
+		lt.failBackoff = make(map[string]time.Time)
+	}
+	if len(lt.failBackoff) >= liveTextMaxFailBackoffs {
+		lt.pruneFailBackoffLocked(time.Now())
+	}
+	lt.failBackoff[key] = until
+}
+
+// PurgeCascade removes per-cascade version tracking when a conversation is deleted.
+func (lt *liveTextTranslatorState) PurgeCascade(cascadeID string) {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return
+	}
+	lt.mu.Lock()
+	delete(lt.cascadeVersion, cid)
+	lt.mu.Unlock()
+}
+
 func (lt *liveTextTranslatorState) bumpCascadeVersionLocked(cascadeID string) {
 	if cascadeID == "" {
 		return
 	}
 	if lt.cascadeVersion == nil {
 		lt.cascadeVersion = make(map[string]uint64)
+	}
+	if _, exists := lt.cascadeVersion[cascadeID]; !exists && len(lt.cascadeVersion) >= liveTextMaxCascadeVersions {
+		for cid := range lt.cascadeVersion {
+			if IsDeletedCascade(cid) {
+				delete(lt.cascadeVersion, cid)
+			}
+		}
+		if len(lt.cascadeVersion) >= liveTextMaxCascadeVersions {
+			for cid := range lt.cascadeVersion {
+				if cid == cascadeID {
+					continue
+				}
+				delete(lt.cascadeVersion, cid)
+				if len(lt.cascadeVersion) <= liveTextMaxCascadeVersions/2 {
+					break
+				}
+			}
+		}
 	}
 	lt.cascadeVersion[cascadeID]++
 }
@@ -913,7 +976,7 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 			lt.mu.Lock()
 			backoffUntil := time.Now().Add(liveTextFailBackoff)
 			for _, k := range toKeys {
-				lt.failBackoff[k] = backoffUntil
+				lt.setFailBackoffLocked(k, backoffUntil)
 			}
 			lt.mu.Unlock()
 			return
@@ -955,7 +1018,7 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 					samples = append(samples, TranslationLogSample{Source: toTranslate[i], Translated: cleaned})
 				}
 			} else {
-				lt.failBackoff[k] = backoffUntil
+				lt.setFailBackoffLocked(k, backoffUntil)
 				if len(samples) < translationLogMaxSamples {
 					samples = append(samples, TranslationLogSample{Source: toTranslate[i]})
 				}
@@ -1142,7 +1205,7 @@ func (p *Proxy) scheduleFocusTranslation(cascadeID, focus, targetLang, targetLan
 				Samples:    []TranslationLogSample{{Source: orig}},
 			})
 			lt.mu.Lock()
-			lt.failBackoff[key] = time.Now().Add(liveTextFailBackoff)
+			lt.setFailBackoffLocked(key, time.Now().Add(liveTextFailBackoff))
 			lt.mu.Unlock()
 			return
 		}
@@ -1168,7 +1231,7 @@ func (p *Proxy) scheduleFocusTranslation(cascadeID, focus, targetLang, targetLan
 			lt.putLocked(key, cleaned)
 			lt.bumpCascadeVersionLocked(cascadeID)
 		} else {
-			lt.failBackoff[key] = time.Now().Add(liveTextFailBackoff)
+			lt.setFailBackoffLocked(key, time.Now().Add(liveTextFailBackoff))
 		}
 		lt.mu.Unlock()
 
@@ -1508,7 +1571,7 @@ func (p *Proxy) TranslateChapterTitles(ctx context.Context, chapters []CascadeCh
 						out[chapIdx].Title = cleaned
 					}
 				} else {
-					lt.failBackoff[slot.key] = backoffUntil
+					lt.setFailBackoffLocked(slot.key, backoffUntil)
 					if len(samples) < translationLogMaxSamples {
 						samples = append(samples, TranslationLogSample{Source: slot.orig})
 					}

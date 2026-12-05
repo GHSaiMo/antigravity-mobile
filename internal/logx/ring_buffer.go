@@ -146,17 +146,44 @@ func (rb *RingBuffer) RecentSanitizedLines(limit int) ([]string, int) {
 }
 
 var (
-	rePairURI      = regexp.MustCompile(`(?i)\b(?:agy|multigravity)://pair\?[^\s"'\\]+`)
-	reURLUserinfo  = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s"'<>\\]+@)`)
-	reAuthHeader   = regexp.MustCompile(`(?i)(authorization(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?(?:bearer|basic)\s+)([^\s"'\r\n,;{}\\]+)`)
-	reBearerToken  = regexp.MustCompile(`(?i)(\bbearer\s+)([A-Za-z0-9._\-+/=]{8,})`)
-	reCookieQuoted = regexp.MustCompile(`(?i)(\b(?:set-)?cookie(?:\\?["'])?\s*[:=]\s*\\?")([^"\\\r\n]+)`)
-	reCookieHeader = regexp.MustCompile(`(?i)(\b(?:set-)?cookie\s*:\s*)([^\r\n"'\\]+)`)
-	reQuerySecret  = regexp.MustCompile(`(?i)([?&](?:token|auth_token|access_token|refresh_token|id_token|device_token|relay_token|session_token|cf_tunnel_token|ticket|ws_ticket|code|invite_code|pk|secret|client_secret|hub_secret|key|api_key|apikey|auth|csrf|csrf_token|jwt|sig|signature|x-amz-signature|x-amz-credential|x-amz-security-token)=)([^&\s"'<>\\]+)`)
-	reSensitiveKV  = regexp.MustCompile(`(?i)(\b(?:token|access_token|refresh_token|auth_token|admin_token|csrf_token|device_token|relay_token|session_token|cf_tunnel_token|id_token|csrf|ticket|ws_ticket|pair_code|pairing_code|invite_code|secret|hub_secret|client_secret|password|passwd|api_key|apikey|device_key|private_key|x-auth-token|x-admin-token|x-codeium-csrf-token|x-mgy-hub-token|agy_dt|cookie|set-cookie|jwt|sig|signature|x-amz-signature|pk)(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)([^\s"&,;'\]{}\\]+)`)
+	rePairURI            = regexp.MustCompile(`(?i)\b(?:agy|multigravity)://pair\?[^\s"'\\]+`)
+	reURLUserinfo        = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s"'<>\\]+@)`)
+	reAuthHeader         = regexp.MustCompile(`(?i)(authorization(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?(?:bearer|basic)\s+)([^\s"'\r\n,;{}\\]+)`)
+	reBearerToken        = regexp.MustCompile(`(?i)(\bbearer\s+)([A-Za-z0-9._\-+/=]{8,})`)
+	reCookieQuoted       = regexp.MustCompile(`(?i)(\b(?:set-)?cookie(?:\\?["'])?\s*[:=]\s*\\?")([^"\\\r\n]+)`)
+	reCookieHeader       = regexp.MustCompile(`(?i)(\b(?:set-)?cookie\s*:\s*)([^\r\n"'\\]+)`)
+	reQuerySecret        = regexp.MustCompile(`(?i)([?&](?:token|auth_token|access_token|refresh_token|id_token|device_token|relay_token|session_token|cf_tunnel_token|ticket|ws_ticket|code|invite_code|pk|secret|client_secret|hub_secret|key|api_key|apikey|auth|csrf|csrf_token|jwt|sig|signature|x-amz-signature|x-amz-credential|x-amz-security-token)=)([^&\s"'<>\\]+)`)
+	reSensitiveKV        = regexp.MustCompile(`(?i)(\b(?:token|access_token|refresh_token|auth_token|admin_token|csrf_token|device_token|relay_token|session_token|cf_tunnel_token|id_token|csrf|ticket|ws_ticket|pair_code|pairing_code|invite_code|secret|hub_secret|client_secret|password|passwd|api_key|apikey|device_key|private_key|x-auth-token|x-admin-token|x-codeium-csrf-token|x-mgy-hub-token|agy_dt|cookie|set-cookie|jwt|sig|signature|x-amz-signature|pk)(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)([^\s"&,;'\]{}\\]+)`)
+	reCLISecretFlag      = regexp.MustCompile(`(?i)((?:^|[\s"'(\[])--(?:csrf[-_]?token|api[-_]?key|access[-_]?token|refresh[-_]?token|auth[-_]?token|relay[-_]?token|token|secret)(?:\s*=\s*|\s+)(?:\\?["'])?)([^\s"'\r\n,;{}\\]+)`)
+	reMgyRelayToken      = regexp.MustCompile(`\bmgyr1\.[A-Za-z0-9._\-]+`)
+	reTokToken           = regexp.MustCompile(`\btok_[A-Za-z0-9_-]{8,}`)
+	reYa29Token          = regexp.MustCompile(`\bya29\.[A-Za-z0-9._\-]+`)
+	reGoogleRefreshToken = regexp.MustCompile(`\b1//[A-Za-z0-9._\-]{16,}`)
+	reJWTToken           = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`)
+	reSKToken            = regexp.MustCompile(`\b(?:sk|rk|pk)-[A-Za-z0-9_-]{16,}`)
+	reGoogleAPIKey       = regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{20,}`)
+	reGHToken            = regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9_]{20,}`)
+	reEmailInLine        = regexp.MustCompile(`\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b`)
 )
 
-// SanitizeDiagnosticLine redacts tokens, pairing links, cookies, keys, and credentials from a log line.
+// MaskEmail masks the local-part of an email address (e.g. "alice@gmail.com" -> "a***@gmail.com"),
+// preserving the domain for troubleshooting without exposing personal usernames in logs.
+func MaskEmail(email string) string {
+	trimmed := strings.TrimSpace(email)
+	at := strings.IndexByte(trimmed, '@')
+	if at <= 0 || at == len(trimmed)-1 {
+		return trimmed
+	}
+	local := trimmed[:at]
+	domain := trimmed[at+1:]
+	if strings.HasSuffix(local, "***") {
+		return trimmed
+	}
+	runes := []rune(local)
+	return string(runes[:1]) + "***@" + domain
+}
+
+// SanitizeDiagnosticLine redacts tokens, pairing links, cookies, keys, CLI secret flags, emails, and credentials from a log line.
 func SanitizeDiagnosticLine(line string) string {
 	s := rePairURI.ReplaceAllString(line, "<redacted-pair-uri>")
 	s = reURLUserinfo.ReplaceAllString(s, "${1}<redacted>@")
@@ -166,5 +193,17 @@ func SanitizeDiagnosticLine(line string) string {
 	s = reCookieHeader.ReplaceAllString(s, "${1}<redacted>")
 	s = reQuerySecret.ReplaceAllString(s, "${1}<redacted>")
 	s = reSensitiveKV.ReplaceAllString(s, "${1}<redacted>")
+	s = reCLISecretFlag.ReplaceAllString(s, "${1}<redacted>")
+	s = reMgyRelayToken.ReplaceAllString(s, "mgyr1.<redacted>")
+	s = reTokToken.ReplaceAllString(s, "tok_<redacted>")
+	s = reYa29Token.ReplaceAllString(s, "ya29.<redacted>")
+	s = reGoogleRefreshToken.ReplaceAllString(s, "1//<redacted>")
+	s = reJWTToken.ReplaceAllString(s, "eyJ<redacted>")
+	s = reSKToken.ReplaceAllString(s, "<redacted-key>")
+	s = reGoogleAPIKey.ReplaceAllString(s, "AIza<redacted>")
+	s = reGHToken.ReplaceAllString(s, "<redacted-gh-token>")
+	if strings.IndexByte(s, '@') >= 0 {
+		s = reEmailInLine.ReplaceAllStringFunc(s, MaskEmail)
+	}
 	return s
 }

@@ -671,7 +671,7 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 				"description":    strings.TrimSpace(req.Description),
 			}
 			raw, _ := json.MarshalIndent(sidecarCfg, "", "  ")
-			if err := os.WriteFile(filepath.Join(targetDir, "sidecar.json"), append(raw, '\n'), 0o644); err != nil {
+			if err := writeFileAtomic(filepath.Join(targetDir, "sidecar.json"), append(raw, '\n'), 0o644); err != nil {
 				writeRPCError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
@@ -740,7 +740,7 @@ func removeLocalSidecarFromConfig(sidecarID string) error {
 		delete(scMap, sidecarID)
 		doc["sidecars"] = scMap
 		if out, err := json.MarshalIndent(doc, "", "  "); err == nil {
-			_ = os.WriteFile(cfgPath, append(out, '\n'), 0o600)
+			_ = writeFileAtomic(cfgPath, append(out, '\n'), 0o600)
 		}
 	}
 	return nil

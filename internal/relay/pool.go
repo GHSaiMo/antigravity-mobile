@@ -592,6 +592,7 @@ func (p *PoolProvider) supervise(ctx context.Context) {
 	defer close(p.done)
 
 	consecutiveOnNode := 0
+	totalConsecutiveFailures := 0
 	allFailedNotified := false
 	backoffStep := 0
 
@@ -614,14 +615,21 @@ func (p *PoolProvider) supervise(ctx context.Context) {
 		}
 
 		if allDownOutage {
+			if time.Since(startedAt) >= 30*time.Second {
+				totalConsecutiveFailures = 0
+				allFailedNotified = false
+			}
 			consecutiveOnNode = 3
+			totalConsecutiveFailures += 3
 			backoffStep++
-		} else if time.Since(startedAt) >= 30*time.Second {
+		} else if time.Since(startedAt) >= 30*time.Second || err == nil {
 			consecutiveOnNode = 0
+			totalConsecutiveFailures = 0
 			backoffStep = 0
 			allFailedNotified = false
 		} else {
 			consecutiveOnNode++
+			totalConsecutiveFailures++
 			backoffStep++
 		}
 
@@ -630,6 +638,8 @@ func (p *PoolProvider) supervise(ctx context.Context) {
 			p.mu.RLock()
 			allNodes := append([]NodeConfig(nil), p.nodes...)
 			p.mu.RUnlock()
+
+			poolExhausted := len(allNodes) > 0 && totalConsecutiveFailures >= len(allNodes)*3
 
 			if len(allNodes) > 1 {
 				var alternatives []NodeConfig
@@ -644,12 +654,15 @@ func (p *PoolProvider) supervise(ctx context.Context) {
 						"from", node.ID, "to", nextNode.ID, "rtt_ms", nextRTT.Milliseconds())
 					p.setActiveNode(nextNode, nextRTT)
 					consecutiveOnNode = 0
-					backoffStep = 0
-					continue
+					if !poolExhausted {
+						backoffStep = 0
+						continue
+					}
 				}
 			}
 
-			// All pool nodes are currently down; notify fallback hook once so gateway can activate Cloudflare fallback
+			// All pool nodes are currently down or every node has failed a full cycle;
+			// notify fallback hook once so gateway can activate Cloudflare fallback.
 			if !allFailedNotified && p.cfg.OnAllFailed != nil {
 				allFailedNotified = true
 				go p.cfg.OnAllFailed()
@@ -739,17 +752,34 @@ func (p *PoolProvider) refreshLoop(ctx context.Context) {
 			if err != nil || len(fresh) == 0 {
 				continue
 			}
+			// Refresh cached pool nodes and update activeNode in place (preserving activeRTT)
+			// when still present so rotated relay tokens/URLs take effect immediately on reconnect.
 			p.mu.Lock()
 			p.nodes = fresh
 			curNode := p.activeNode
-			p.mu.Unlock()
-
-			// Check if current node was removed from pool
 			stillPresent := false
+			tokenRotated := false
+			urlChanged := false
+			var updatedNode NodeConfig
 			for _, n := range fresh {
 				if n.ID == curNode.ID && n.Endpoint == curNode.Endpoint {
 					stillPresent = true
+					tokenRotated = n.Token != curNode.Token
+					urlChanged = n.URL != curNode.URL
+					p.activeNode = n
+					curNode = n
+					updatedNode = n
 					break
+				}
+			}
+			p.mu.Unlock()
+
+			if stillPresent {
+				if tokenRotated {
+					p.logger.Info("🔑 [RelayPool] 检测到当前中继节点令牌已轮换，已更新活跃节点凭据", "node", updatedNode.ID)
+				}
+				if urlChanged && p.cfg.OnEndpointChanged != nil {
+					p.cfg.OnEndpointChanged(updatedNode)
 				}
 			}
 

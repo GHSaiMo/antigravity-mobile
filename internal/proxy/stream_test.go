@@ -2,12 +2,17 @@ package proxy
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -645,6 +650,154 @@ func TestCascadeStream_ProgressFramesGatedByQueryParam(t *testing.T) {
 	}
 	if !sawProgress || !sawInit {
 		t.Fatalf("expected both progress and init frames when progress=1 (sawProgress=%v, sawInit=%v)", sawProgress, sawInit)
+	}
+}
+
+func TestCascadeStream_FirstFetchTransientErrorEmitsRetryAndRecovers(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const cid = "cid-stream-retry-recover"
+	defer ClearTrajectoryCache(cid)
+
+	var attempts atomic.Int32
+	trajJSON := `{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + cid + `","summary":"Recovered chat","steps":[{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"userResponse":"hi"}},{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"recovered"}}]}}`
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+			if attempts.Add(1) == 1 {
+				w.WriteHeader(http.StatusBadGateway)
+				_, _ = w.Write([]byte(`{"error":"transient upstream hiccup"}`))
+				return
+			}
+			_, _ = w.Write([]byte(trajJSON))
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/LoadTrajectory") {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	gw := httptest.NewServer(http.HandlerFunc(p.ServeHTTP))
+	defer gw.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(gw.URL, "http") + "/gateway/cascade/stream?cascadeId=" + cid + "&format=messages&sinceRev=42"
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("WS dial failed: %v", err)
+	}
+	defer conn.Close()
+
+	_ = conn.SetReadDeadline(time.Now().Add(4 * time.Second))
+	var first StreamUpdatePayload
+	if err := conn.ReadJSON(&first); err != nil {
+		t.Fatalf("read first frame: %v", err)
+	}
+	if first.Type != "retry" || first.Error == "" {
+		t.Fatalf("expected non-destructive retry frame on first transient error, got type=%q err=%q", first.Type, first.Error)
+	}
+
+	var recovered StreamUpdatePayload
+	if err := conn.ReadJSON(&recovered); err != nil {
+		t.Fatalf("read recovered frame: %v", err)
+	}
+	if recovered.Type != "init" || len(recovered.Messages) != 2 {
+		t.Fatalf("expected full init with 2 messages after retry recovery, got type=%q msgs=%d", recovered.Type, len(recovered.Messages))
+	}
+}
+
+func TestBtw_IdempotencyDedupAndMediaAttachmentIDs(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+	t.Setenv("MGY_INBOX_DIR", filepath.Join(tmp, "Inbox"))
+
+	inbox, err := AttachmentInboxDir()
+	if err != nil {
+		t.Fatalf("AttachmentInboxDir: %v", err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.Set(0, 0, color.RGBA{R: 1, G: 2, B: 3, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("png encode: %v", err)
+	}
+	attID := "abcdef0123456789"
+	subDir := filepath.Join(inbox, "2026-12")
+	if err := os.MkdirAll(subDir, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, attID+"-shot.png"), pngBuf.Bytes(), 0o600); err != nil {
+		t.Fatalf("write png: %v", err)
+	}
+
+	var startCalls atomic.Int32
+	var sendCalls atomic.Int32
+	var lastMediaCount atomic.Int32
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/StartCascade"):
+			startCalls.Add(1)
+			_, _ = w.Write([]byte(`{"cascadeId":"side-btw-1"}`))
+		case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+			sendCalls.Add(1)
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if ml, ok := body["media"].([]interface{}); ok {
+				lastMediaCount.Store(int32(len(ml)))
+			}
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	// 1. /gateway/btw/start with mediaAttachmentIds only (no text) hydrates image & deduplicates retries.
+	startBody := `{"parentCascadeId":"parent-1","mediaAttachmentIds":["` + attID + `"]}`
+	req1 := httptest.NewRequest(http.MethodPost, "/gateway/btw/start", strings.NewReader(startBody))
+	req1.Header.Set("X-Client-Message-Id", "btw-start-key-1")
+	rec1 := httptest.NewRecorder()
+	p.HandleBtw(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("btw start status=%d body=%s", rec1.Code, rec1.Body.String())
+	}
+	if lastMediaCount.Load() != 1 {
+		t.Fatalf("expected 1 hydrated media item on /btw/start, got %d", lastMediaCount.Load())
+	}
+
+	req1Dup := httptest.NewRequest(http.MethodPost, "/gateway/btw/start", strings.NewReader(startBody))
+	req1Dup.Header.Set("X-Client-Message-Id", "btw-start-key-1")
+	rec1Dup := httptest.NewRecorder()
+	p.HandleBtw(rec1Dup, req1Dup)
+	if rec1Dup.Code != http.StatusOK || !strings.Contains(rec1Dup.Body.String(), `"deduped":true`) {
+		t.Fatalf("expected 200 deduped=true on retry, got %d body=%s", rec1Dup.Code, rec1Dup.Body.String())
+	}
+	if startCalls.Load() != 1 || sendCalls.Load() != 1 {
+		t.Fatalf("expected duplicate /btw/start not to call upstream twice (starts=%d sends=%d)", startCalls.Load(), sendCalls.Load())
+	}
+
+	// 2. /gateway/btw/reply with mediaAttachmentIds hydrates image & deduplicates retries.
+	lastMediaCount.Store(0)
+	replyBody := `{"cascadeId":"side-btw-1","mediaAttachmentIds":["` + attID + `"],"clientMessageId":"btw-reply-key-1"}`
+	req2 := httptest.NewRequest(http.MethodPost, "/gateway/btw/reply", strings.NewReader(replyBody))
+	rec2 := httptest.NewRecorder()
+	p.HandleBtw(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("btw reply status=%d body=%s", rec2.Code, rec2.Body.String())
+	}
+	if lastMediaCount.Load() != 1 {
+		t.Fatalf("expected 1 hydrated media item on /btw/reply, got %d", lastMediaCount.Load())
+	}
+
+	req2Dup := httptest.NewRequest(http.MethodPost, "/gateway/btw/reply", strings.NewReader(replyBody))
+	rec2Dup := httptest.NewRecorder()
+	p.HandleBtw(rec2Dup, req2Dup)
+	if rec2Dup.Code != http.StatusOK || !strings.Contains(rec2Dup.Body.String(), `"deduped":true`) {
+		t.Fatalf("expected 200 deduped=true on /btw/reply retry, got %d body=%s", rec2Dup.Code, rec2Dup.Body.String())
+	}
+	if sendCalls.Load() != 2 {
+		t.Fatalf("expected duplicate /btw/reply not to hit upstream twice, sends=%d", sendCalls.Load())
 	}
 }
 

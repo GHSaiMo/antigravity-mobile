@@ -21,6 +21,7 @@ import (
 
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/localtls"
+	"antigravity-mobile/internal/logx"
 )
 
 var (
@@ -114,7 +115,7 @@ func applyJetskiOAuthAndRelaunch(accountID string) error {
 		return fmt.Errorf("write gemini keychain oauth: %w", err)
 	}
 
-	slog.Info(fmt.Sprintf("[Cockpit] wrote language-server oauth for %s; relaunching Antigravity.app with proxy", want))
+	slog.Info(fmt.Sprintf("[Cockpit] wrote language-server oauth for %s; relaunching Antigravity.app with proxy", logx.MaskEmail(want)))
 	if err := quitBeforeRelaunchFn(); err != nil {
 		slog.Info("[Cockpit] quit before proxy relaunch", "err", err)
 	}
@@ -130,14 +131,14 @@ func applyJetskiOAuthAndRelaunch(accountID string) error {
 	invalidateLanguageServerCache()
 	live, err := waitLiveUserEmailFn(30 * time.Second)
 	if err != nil {
-		slog.Warn("[Cockpit] GetUserStatus timed out after keychain relaunch; live account verification pending", "want", want, "err", err)
+		slog.Warn("[Cockpit] GetUserStatus timed out after keychain relaunch; live account verification pending", "want", logx.MaskEmail(want), "err", err)
 		invalidateLanguageServerCache()
 		return nil
 	}
 	if want != "" && !strings.EqualFold(strings.TrimSpace(live), want) {
 		return fmt.Errorf("Antigravity still signed in as %s, expected %s", live, want)
 	}
-	slog.Info(fmt.Sprintf("[Cockpit] live Language Server is %s", live))
+	slog.Info(fmt.Sprintf("[Cockpit] live Language Server is %s", logx.MaskEmail(live)))
 	return nil
 }
 
@@ -161,7 +162,7 @@ func writeGeminiKeychainOAuth(tok *parsedOAuth) error {
 		if err := writeWindowsGenericCredential("gemini:antigravity", "antigravity", secret); err != nil {
 			return fmt.Errorf("windows credential write: %w", err)
 		}
-		slog.Info(fmt.Sprintf("[Cockpit] updated Windows Credential Manager gemini/antigravity for %s", tok.Email))
+		slog.Info(fmt.Sprintf("[Cockpit] updated Windows Credential Manager gemini/antigravity for %s", logx.MaskEmail(tok.Email)))
 		return nil
 	}
 
@@ -175,7 +176,7 @@ func writeGeminiKeychainOAuth(tok *parsedOAuth) error {
 			cleanOut := strings.ReplaceAll(strings.TrimSpace(string(out)), secret, "[REDACTED]")
 			return fmt.Errorf("%w: %s", err, cleanOut)
 		}
-		slog.Info(fmt.Sprintf("[Cockpit] updated keychain gemini/antigravity for %s", tok.Email))
+		slog.Info(fmt.Sprintf("[Cockpit] updated keychain gemini/antigravity for %s", logx.MaskEmail(tok.Email)))
 		return nil
 	}
 
@@ -184,7 +185,7 @@ func writeGeminiKeychainOAuth(tok *parsedOAuth) error {
 	// Primary credential store for language_server is jetski-standalone-oauth-token and google_accounts.json.
 	if _, err := exec.LookPath("secret-tool"); err == nil {
 		_, _ = runCmdStdinTimeout(5*time.Second, secret, "secret-tool", "store", "--label=antigravity", "service", "gemini", "account", "antigravity")
-		slog.Info(fmt.Sprintf("[Cockpit] updated secret-tool gemini/antigravity for %s", tok.Email))
+		slog.Info(fmt.Sprintf("[Cockpit] updated secret-tool gemini/antigravity for %s", logx.MaskEmail(tok.Email)))
 	}
 	return nil
 }
@@ -546,7 +547,7 @@ func writeJetskiOAuthFile(tok *parsedOAuth) error {
 	if err := writeFileAtomic0600(path, raw); err != nil {
 		return err
 	}
-	slog.Info(fmt.Sprintf("[Cockpit] wrote jetski-standalone-oauth-token for %s", email))
+	slog.Info(fmt.Sprintf("[Cockpit] wrote jetski-standalone-oauth-token for %s", logx.MaskEmail(email)))
 
 	var syncErr error
 	for _, target := range antigravityOAuthTargetPaths() {
@@ -557,7 +558,7 @@ func writeJetskiOAuthFile(tok *parsedOAuth) error {
 			}
 			continue
 		}
-		slog.Info(fmt.Sprintf("[Cockpit] synced antigravity-oauth-token to %s for %s", target, email))
+		slog.Info(fmt.Sprintf("[Cockpit] synced antigravity-oauth-token to %s for %s", target, logx.MaskEmail(email)))
 	}
 	return syncErr
 }

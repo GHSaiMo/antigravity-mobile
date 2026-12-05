@@ -394,10 +394,11 @@ func (p *Proxy) liveStreamAuxSignature(cascadeID string) string {
 		}
 	}
 	pendingCacheMu.RUnlock()
-	if used == 0 && maxTok == 0 && qCount == 0 {
+	mqSig := p.ManagedQueueSignature(cascadeID)
+	if used == 0 && maxTok == 0 && qCount == 0 && mqSig == "" {
 		return ""
 	}
-	return fmt.Sprintf("%d/%d:%d:%s:%s", used, maxTok, qCount, firstID, lastID)
+	return fmt.Sprintf("%d/%d:%d:%s:%s|%s", used, maxTok, qCount, firstID, lastID, mqSig)
 }
 
 func setLivePendingMessagesCache(cascadeID string, items []QueuedMessageItem) {

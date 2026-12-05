@@ -150,6 +150,15 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 2.5. Track authenticated E2EE WebSocket under deviceID for instant revocation teardown.
+	// Re-check LookupKey after registering so concurrent RemoveDevice/ClearAll cannot slip through.
+	unregisterWS := h.registerWS(deviceID, outerWS)
+	defer unregisterWS()
+	if curKey, ok := h.LookupKey(deviceID); !ok || len(curKey) != KeySize {
+		_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "device_revoked"))
+		return
+	}
+
 	// 3. Dial internal gateway WebSocket route on loopback
 	localAddr := strings.TrimSpace(h.LocalWSAddr())
 	if localAddr == "" {
@@ -179,6 +188,9 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
 		innerHeaders.Set("CF-Connecting-IP", cfIP)
+	}
+	if cfRay := strings.TrimSpace(r.Header.Get("CF-Ray")); cfRay != "" {
+		innerHeaders.Set("CF-Ray", cfRay)
 	}
 	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
 		innerHeaders.Set("X-Forwarded-For", xff)
@@ -320,6 +332,95 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	<-errCh
+}
+
+func (h *Handler) registerWS(deviceID string, conn *websocket.Conn) func() {
+	if h == nil || deviceID == "" || conn == nil {
+		return func() {}
+	}
+	h.wsMu.Lock()
+	if h.activeWS == nil {
+		h.activeWS = make(map[string]map[*websocket.Conn]struct{})
+	}
+	conns := h.activeWS[deviceID]
+	if conns == nil {
+		conns = make(map[*websocket.Conn]struct{})
+		h.activeWS[deviceID] = conns
+	}
+	conns[conn] = struct{}{}
+	h.wsMu.Unlock()
+
+	return func() {
+		h.wsMu.Lock()
+		if conns := h.activeWS[deviceID]; conns != nil {
+			delete(conns, conn)
+			if len(conns) == 0 {
+				delete(h.activeWS, deviceID)
+			}
+		}
+		h.wsMu.Unlock()
+	}
+}
+
+// DisconnectDevice forcefully closes all active E2EE WebSocket connections owned by deviceID.
+func (h *Handler) DisconnectDevice(deviceID string) {
+	if h == nil {
+		return
+	}
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" {
+		return
+	}
+	h.wsMu.Lock()
+	connsMap := h.activeWS[deviceID]
+	if len(connsMap) == 0 {
+		h.wsMu.Unlock()
+		return
+	}
+	conns := make([]*websocket.Conn, 0, len(connsMap))
+	for c := range connsMap {
+		conns = append(conns, c)
+	}
+	delete(h.activeWS, deviceID)
+	h.wsMu.Unlock()
+
+	closePayload := websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "device_revoked")
+	for _, c := range conns {
+		if c == nil {
+			continue
+		}
+		_ = c.WriteControl(websocket.CloseMessage, closePayload, time.Now().Add(time.Second))
+		_ = c.Close()
+	}
+}
+
+// DisconnectAllWS forcefully closes all active E2EE WebSocket connections across all devices.
+func (h *Handler) DisconnectAllWS() {
+	if h == nil {
+		return
+	}
+	h.wsMu.Lock()
+	if len(h.activeWS) == 0 {
+		h.wsMu.Unlock()
+		return
+	}
+	var conns []*websocket.Conn
+	for _, connsMap := range h.activeWS {
+		for c := range connsMap {
+			conns = append(conns, c)
+		}
+	}
+	h.activeWS = nil
+	h.wsMu.Unlock()
+
+	closePayload := websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "devices_cleared")
+	for _, c := range conns {
+		if c == nil {
+			continue
+		}
+		_ = c.WriteControl(websocket.CloseMessage, closePayload, time.Now().Add(time.Second))
+		_ = c.Close()
+	}
 }
 
 func extractBearer(headers map[string]string) string {

@@ -799,6 +799,9 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		case path == "/gateway/drafts":
 			local.ServeHTTP(w, r)
 			return
+		case path == "/gateway/conversation-order":
+			local.ServeHTTP(w, r)
+			return
 		case path == "/gateway/queue-mode":
 			h.handleHubQueueMode(w, r, local)
 			return
@@ -848,6 +851,10 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		}
 		if path == "/gateway/conversations/archived" && r.Method == http.MethodGet {
 			h.handleAggregatedArchivedConversations(w, r, local)
+			return
+		}
+		if path == "/gateway/cascade/mute" && r.Method == http.MethodGet {
+			h.handleAggregatedCascadeMute(w, r, local)
 			return
 		}
 
@@ -987,6 +994,92 @@ func (h *Hub) handleHubDiagnosticsLogs(w http.ResponseWriter, r *http.Request, l
 		return
 	}
 	local.ServeHTTP(w, r)
+}
+
+func (h *Hub) handleAggregatedCascadeMute(w http.ResponseWriter, r *http.Request, local http.Handler) {
+	if firstNonEmpty(r.URL.Query().Get("node"), r.URL.Query().Get("mgy_node")) != "" {
+		h.handleCascadeRoutedRequest(w, r, local)
+		return
+	}
+	if !h.isMultiNode() {
+		if local != nil {
+			local.ServeHTTP(w, r)
+		} else {
+			writeJSONError(w, http.StatusServiceUnavailable, "local proxy unavailable")
+		}
+		return
+	}
+
+	remoteNodes := h.filteredRemoteNodes()
+	includeLocal := h.includeLocalInAggregation()
+	mutedSet := make(map[string]struct{})
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+
+	addMuted := func(ids []string) {
+		if len(ids) == 0 {
+			return
+		}
+		mu.Lock()
+		for _, raw := range ids {
+			if cid := strings.TrimSpace(raw); cid != "" {
+				mutedSet[cid] = struct{}{}
+			}
+		}
+		mu.Unlock()
+	}
+
+	if includeLocal && local != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec := httptest.NewRecorder()
+			local.ServeHTTP(rec, cloneLocalRequest(r, nil))
+			if rec.Code != http.StatusOK {
+				return
+			}
+			var env struct {
+				MutedIDs []string `json:"mutedIds"`
+			}
+			if json.Unmarshal(rec.Body.Bytes(), &env) == nil {
+				addMuted(env.MutedIDs)
+			}
+		}()
+	}
+
+	for _, n := range remoteNodes {
+		wg.Add(1)
+		go func(node NodeConfig) {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(r.Context(), h.listTimeout)
+			defer cancel()
+			code, _, respBody, reqErr := h.doNodeRequest(
+				ctx, h.listClient, node, http.MethodGet,
+				"/gateway/cascade/mute", "", nil, "",
+			)
+			if reqErr != nil || code != http.StatusOK {
+				return
+			}
+			var env struct {
+				MutedIDs []string `json:"mutedIds"`
+			}
+			if json.Unmarshal(respBody, &env) == nil {
+				addMuted(env.MutedIDs)
+			}
+		}(n)
+	}
+
+	wg.Wait()
+
+	ids := make([]string, 0, len(mutedSet))
+	for cid := range mutedSet {
+		ids = append(ids, cid)
+	}
+	sort.Strings(ids)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"mutedIds": ids,
+	})
 }
 
 // =========================================================================

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"antigravity-mobile/internal/e2ee"
 )
 
 // NetworkAddresses holds detected network IPs suitable for pairing.
@@ -248,32 +250,41 @@ func IsListenAddrLoopback(host string) bool {
 // ExtractClientIP resolves the real client IP address from an incoming HTTP request.
 // It prioritizes CleanIP(r.RemoteAddr) (which carries the true client IP
 // when using AdaptiveListener with PROXY protocol or direct socket connections).
-// If r.RemoteAddr is a loopback address, it also checks trusted reverse-proxy
-// headers (CF-Connecting-IP, X-Real-IP, X-Forwarded-For) as a fallback.
+// If r.RemoteAddr is a loopback address or the request arrived over the in-process
+// relay_v1 transport, it honors trusted proxy headers (CF-Connecting-IP with CF-Ray,
+// rightmost X-Forwarded-For, and X-Real-IP on loopback).
 func ExtractClientIP(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
 	ip := CleanIP(r.RemoteAddr)
+	isRelay := e2ee.IsRelayTransport(r.Context())
 
 	// Forwarded-for headers are client-controlled unless a trusted hop wrote them, so they are only
-	// honoured when the socket peer is loopback (our own tunnel connector / local proxy).
-	if IsLoopbackAddr(ip) || ip == "localhost" || ip == "" {
+	// honoured when the socket peer is loopback (our own tunnel connector / local proxy) or arrived
+	// over the authenticated relay_v1 transport.
+	isTrustedHop := IsLoopbackAddr(ip) || ip == "localhost" || ip == "" || isRelay
+	if isTrustedHop {
 		cfIP := CleanIP(strings.TrimSpace(r.Header.Get("CF-Connecting-IP")))
 		hasCFRay := strings.TrimSpace(r.Header.Get("CF-Ray")) != ""
 		fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
 		realIP := strings.TrimSpace(r.Header.Get("X-Real-IP"))
 
-		// Authoritative Cloudflare Tunnel requests carry CF-Ray (or have no competing local proxy XFF/X-Real-IP).
-		// Behind a non-CF local reverse proxy (which appends X-Forwarded-For without CF-Ray), ignore client-forged CF-Connecting-IP.
+		// Authoritative Cloudflare Tunnel / CF-fronted relay requests carry CF-Ray (or on loopback have no competing XFF/X-Real-IP).
+		// Behind a non-CF local reverse proxy or direct VPS relay (which appends X-Forwarded-For without CF-Ray), ignore client-forged CF-Connecting-IP.
 		if hasCFRay {
 			if cfIP != "" && net.ParseIP(cfIP) != nil {
 				return cfIP
 			}
-			return ip
+			if !isRelay {
+				return ip
+			}
 		}
-		if cfIP != "" && net.ParseIP(cfIP) != nil && fwd == "" && realIP == "" {
+		if !isRelay && cfIP != "" && net.ParseIP(cfIP) != nil && fwd == "" && realIP == "" {
 			return cfIP
 		}
 
-		// Prefer the rightmost X-Forwarded-For entry (appended by our nearest local reverse proxy)
+		// Prefer the rightmost X-Forwarded-For entry (appended by our nearest trusted reverse proxy / relay)
 		// before X-Real-IP (which proxies such as Caddy/Traefik pass through untouched from clients).
 		if fwd != "" {
 			parts := strings.Split(fwd, ",")
@@ -284,7 +295,7 @@ func ExtractClientIP(r *http.Request) string {
 				}
 			}
 		}
-		if realIP != "" {
+		if !isRelay && realIP != "" {
 			c := CleanIP(realIP)
 			if net.ParseIP(c) != nil {
 				return c

@@ -150,6 +150,7 @@ func (w *muxResponseWriter) Flush() {}
 // HandleRPCMux serves GET /gateway/rpc-mux (WebSocket). Authentication is enforced by the
 // gateway auth middleware before the request reaches this handler.
 func (p *Proxy) HandleRPCMux(w http.ResponseWriter, r *http.Request) {
+	deviceID := p.resolveDeviceID(r)
 	sanitizeWebSocketHeaders(r)
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -157,7 +158,7 @@ func (p *Proxy) HandleRPCMux(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = conn.SetCompressionLevel(flate.BestSpeed)
-	defer p.trackWSConn(conn)()
+	defer p.trackWSConnForDevice(conn, deviceID)()
 	defer conn.Close()
 	conn.SetReadLimit(muxMaxFrame)
 
@@ -215,6 +216,22 @@ func (p *Proxy) HandleRPCMux(w http.ResponseWriter, r *http.Request) {
 			mu.Unlock()
 
 		case muxOpen:
+			if deviceID != "" && !p.isDeviceValid(deviceID) {
+				_ = mc.send(muxErr, id, []byte("device revoked"))
+				cancelAll()
+				mu.Lock()
+				for _, c := range cancels {
+					c.cancel()
+				}
+				mu.Unlock()
+				_ = conn.WriteControl(
+					websocket.CloseMessage,
+					websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "device revoked"),
+					time.Now().Add(500*time.Millisecond),
+				)
+				_ = conn.Close()
+				return
+			}
 			if len(payload) < 4 {
 				_ = mc.send(muxErr, id, []byte("bad open frame"))
 				continue

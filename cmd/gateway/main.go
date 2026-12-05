@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -821,7 +822,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	p.SetDeviceIDResolver(func(r *http.Request) string {
 		return resolvePairedStreamDeviceID(r, authStore)
 	})
-	if pushStore, storeErr := notifier.NewPushDeviceStore(notifCfg.PushStorePath); storeErr != nil {
+	p.SetDeviceValidator(func(deviceID string) bool {
+		deviceID = strings.TrimSpace(deviceID)
+		if deviceID == "" || deviceID == "admin-local" || strings.HasPrefix(deviceID, "lan-") {
+			return true
+		}
+		return authStore.HasDevice(deviceID)
+	})
+	var pushStore *notifier.PushDeviceStore
+	if ps, storeErr := notifier.NewPushDeviceStore(notifCfg.PushStorePath); storeErr != nil {
 		slog.Warn(i18n.T5(
 			"⚠️  初始化设备推送存储失败",
 			"⚠️  初始化裝置推播儲存失敗",
@@ -830,6 +839,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"⚠️  Cihaz bildirim deposu başlatılamadı",
 		), "err", storeErr)
 	} else {
+		pushStore = ps
 		notif.AttachPushStore(pushStore)
 		if notifCfg.APNSEnabled {
 			apnsClient := notifier.NewAPNsRelayClient(notifCfg.APNSRelayURL, pushStore)
@@ -841,13 +851,26 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				la.SetActiveStreamChecker(p.HasActiveDeviceStream)
 			}
 		}
-		authStore.SetOnDeviceRemoved(func(deviceID string) {
-			pushStore.RemoveDevice(deviceID)
-		})
-		authStore.SetOnClearAll(func() {
-			pushStore.ClearAll()
-		})
 	}
+	var e2eeHandlerRef atomic.Pointer[e2ee.Handler]
+	authStore.SetOnDeviceRemoved(func(deviceID string) {
+		if pushStore != nil {
+			pushStore.RemoveDevice(deviceID)
+		}
+		p.DisconnectDevice(deviceID)
+		if eh := e2eeHandlerRef.Load(); eh != nil {
+			eh.DisconnectDevice(deviceID)
+		}
+	})
+	authStore.SetOnClearAll(func() {
+		if pushStore != nil {
+			pushStore.ClearAll()
+		}
+		p.DisconnectAllWS()
+		if eh := e2eeHandlerRef.Load(); eh != nil {
+			eh.DisconnectAllWS()
+		}
+	})
 
 	var powerGuard *power.Guard
 	if *preventSleep {
@@ -914,6 +937,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		}
 		hubMgr = hm
 		proxy.SetHubDraftChangeSink(hubMgr.BroadcastDraftEvent)
+		proxy.SetHubConversationOrderChangeSink(hubMgr.BroadcastConversationOrderChanged)
 		defer hubMgr.Stop()
 	} else {
 		passiveStandalone := hubCfg.Mode == modeStandalone
@@ -1143,6 +1167,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		RelayDisableWeb: relayDisableWeb,
 		StrictReplay:    strictReplay,
 		QuotaAlerter:    quotaAlerter,
+		OnE2EEHandler: func(eh *e2ee.Handler) {
+			e2eeHandlerRef.Store(eh)
+		},
 	})
 
 	mainHandler := router
@@ -3213,6 +3240,7 @@ type routerOptions struct {
 	RelayDisableWeb bool
 	StrictReplay    bool
 	QuotaAlerter    *cockpit.QuotaAlerterHandle
+	OnE2EEHandler   func(*e2ee.Handler)
 }
 
 // fetchLiveQuota reads the active account and its quota buckets directly from the local
@@ -3364,6 +3392,9 @@ func buildRouterWithOptions(
 		LocalWSAddr:    localWSAddr,
 		PairDispatcher: authHandler.PairFromEncryptedPayload,
 		StrictReplay:   opts.StrictReplay,
+	}
+	if opts.OnE2EEHandler != nil {
+		opts.OnE2EEHandler(e2eeHandler)
 	}
 
 	// Auth & E2EE endpoints
@@ -3760,7 +3791,7 @@ func buildRouterWithOptions(
 			writeJSON(w, http.StatusConflict, map[string]string{"error": cockpit.CockpitInstallHint, "code": "COCKPIT_REQUIRED"})
 			return
 		}
-		slog.Info(fmt.Sprintf("[Cockpit] Switching account to: %s (quit Antigravity first, then Cockpit inject+relaunch)", targetID))
+		slog.Info(fmt.Sprintf("[Cockpit] Switching account to: %s (quit Antigravity first, then Cockpit inject+relaunch)", logx.MaskEmail(targetID)))
 		if err := cockpit.SwitchAccount(targetID); err != nil {
 			slog.Warn("[Cockpit] SwitchAccount failed", "err", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to switch account"})
@@ -3777,7 +3808,7 @@ func buildRouterWithOptions(
 			}
 		}
 		switchedEmail, epoch := p.FinalizeAccountSwitch(r.Context(), targetID, "manual_switch")
-		slog.Info(fmt.Sprintf("[Cockpit] Account switched successfully to: %s (epoch=%d)", switchedEmail, epoch))
+		slog.Info(fmt.Sprintf("[Cockpit] Account switched successfully to: %s (epoch=%d)", logx.MaskEmail(switchedEmail), epoch))
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":        "ok",
 			"message":       "account switched successfully",

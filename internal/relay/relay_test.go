@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1502,5 +1503,104 @@ func TestRelayTunnelGroupResponseHeaderTimeoutAllowsSlowMediaRPC(t *testing.T) {
 	}
 	if tr.ResponseHeaderTimeout < 90*time.Second || tr.ResponseHeaderTimeout >= 100*time.Second {
 		t.Fatalf("ResponseHeaderTimeout = %v, want in [90s, 100s) to support slow video/media RPCs below Cloudflare's 100s limit", tr.ResponseHeaderTimeout)
+	}
+}
+
+func TestRelayExtractClientIP_TrustedProxyBoundary(t *testing.T) {
+	_, trustedNet, err := net.ParseCIDR("203.0.113.0/24")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:     "ip-trust-secret",
+		ControlHosts:      []string{"ctl.tw2.multigravity.app"},
+		AllowedSuffixes:   []string{".tw2.multigravity.app"},
+		TrustedProxyCIDRs: []*net.IPNet{trustedNet},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+
+	mkReq := func(remote, cfIP string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, TunnelUpgradePath, nil)
+		r.RemoteAddr = remote
+		if cfIP != "" {
+			r.Header.Set("CF-Connecting-IP", cfIP)
+		}
+		return r
+	}
+
+	// Untrusted public peer cannot spoof CF-Connecting-IP.
+	if got := srv.extractClientIP(mkReq("198.51.100.55:4444", "1.2.3.4")); got != "198.51.100.55" {
+		t.Fatalf("untrusted public peer spoofed IP: got %q, want 198.51.100.55", got)
+	}
+	// Loopback reverse proxy peer honors valid CF-Connecting-IP.
+	if got := srv.extractClientIP(mkReq("127.0.0.1:4444", "198.51.100.9")); got != "198.51.100.9" {
+		t.Fatalf("loopback proxy peer expected 198.51.100.9, got %q", got)
+	}
+	// Private reverse proxy peer honors valid CF-Connecting-IP.
+	if got := srv.extractClientIP(mkReq("10.0.0.5:4444", "198.51.100.10")); got != "198.51.100.10" {
+		t.Fatalf("private proxy peer expected 198.51.100.10, got %q", got)
+	}
+	// Invalid CF-Connecting-IP from trusted peer falls back to RemoteAddr.
+	if got := srv.extractClientIP(mkReq("127.0.0.1:4444", "not-an-ip")); got != "127.0.0.1" {
+		t.Fatalf("invalid CF-Connecting-IP expected 127.0.0.1, got %q", got)
+	}
+	// Explicitly configured TrustedProxyCIDRs peer honors valid CF-Connecting-IP.
+	if got := srv.extractClientIP(mkReq("203.0.113.12:443", "198.51.100.42")); got != "198.51.100.42" {
+		t.Fatalf("trusted CIDR peer expected 198.51.100.42, got %q", got)
+	}
+}
+
+func TestRelayAllowRegisterIP_HardCapAndThrottledSweep(t *testing.T) {
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:   "rate-cap-secret",
+		ControlHosts:    []string{"ctl.tw2.multigravity.app"},
+		AllowedSuffixes: []string{".tw2.multigravity.app"},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+
+	now := time.Now()
+	srv.rateMu.Lock()
+	srv.lastRateSweep = now
+	for i := 0; i < maxIPRateEntries; i++ {
+		srv.ipRates[fmt.Sprintf("10.%d.%d.%d", (i>>16)&0xff, (i>>8)&0xff, i&0xff)] = &ipBucket{
+			windowStart: now,
+			count:       1,
+		}
+	}
+	srv.rateMu.Unlock()
+
+	// At hard cap within sweep interval, brand-new IPs are rejected and table stays bounded.
+	if srv.allowRegisterIP("198.51.100.250") {
+		t.Fatalf("expected new IP to be rejected when ipRates is at maxIPRateEntries")
+	}
+	srv.rateMu.Lock()
+	tableLen := len(srv.ipRates)
+	srv.rateMu.Unlock()
+	if tableLen != maxIPRateEntries {
+		t.Fatalf("expected ipRates capped at %d, got %d", maxIPRateEntries, tableLen)
+	}
+
+	// Existing tracked IP still allowed within its 30/min quota.
+	if !srv.allowRegisterIP("10.0.0.0") {
+		t.Fatalf("expected existing IP within window quota to remain allowed")
+	}
+
+	// Once entries expire and sweep interval elapses, sweep reclaims space and admits new IP.
+	old := time.Now().Add(-2 * time.Minute)
+	srv.rateMu.Lock()
+	srv.lastRateSweep = old
+	for _, b := range srv.ipRates {
+		b.windowStart = old
+	}
+	srv.rateMu.Unlock()
+
+	if !srv.allowRegisterIP("198.51.100.250") {
+		t.Fatalf("expected new IP to succeed after expired entries are swept")
 	}
 }

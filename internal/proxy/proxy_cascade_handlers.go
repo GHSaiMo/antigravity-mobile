@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/cockpit"
+	"antigravity-mobile/internal/logx"
 )
 
 func (p *Proxy) checkAndRecordMessageDedup(key string, ttl time.Duration) bool {
@@ -469,7 +470,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 
 		// Cloud-draft direct send: hydrate text + image/file attachment IDs directly from the gateway's
 		// stored RoamingDraft when client sends `useCloudDraft: true` (returns 409 draft_stale on mismatch).
-		cloudDraftHydrated, cloudDraftStripped, cloudDraftErr := hydrateCloudDraftForSend(rawMap, cascadeID, draftScopeKey)
+		cloudDraftHydrated, cloudDraftStripped, cloudDraftErr := HydrateCloudDraftForSend(rawMap, cascadeID, draftScopeKey)
 		if cloudDraftErr != nil {
 			slog.Warn("[Proxy] SendUserCascadeMessage cloud draft hydration failed", "cascadeId", shortCascadeID(cascadeID), "scope", draftScopeKey, "err", cloudDraftErr)
 			w.Header().Set(HeaderMgyError, ErrCodeDraftStale)
@@ -788,6 +789,11 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			}
 		}
 
+		// Explicit new user message clears any revert-induced managed queue pause.
+		if cascadeID != "" {
+			p.ResumeManagedQueueForRevert(cascadeID)
+		}
+
 		// Gateway Managed Queue (default "merge" mode, or preserving FIFO order when managed items exist):
 		// hold WHEN_IDLE messages in disk-backed managed queue so they can be merged (or sent sequentially)
 		// when the agent goes idle, and ACK immediately without blocking the client on slow upstream waits.
@@ -896,7 +902,12 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		annotateUpstreamErrorHeader(w.Header(), rw.statusCode, respBody)
 		w.WriteHeader(rw.statusCode)
 		w.Write(respBody)
-		slog.Warn("⚠️  [Proxy] SendUserCascadeMessage upstream error", "status", rw.statusCode, "body", string(respBody))
+		safePreview := string(respBody)
+		if len(safePreview) > 256 {
+			safePreview = safePreview[:256] + "...(truncated)"
+		}
+		safePreview = logx.SanitizeDiagnosticLine(strings.ReplaceAll(strings.ReplaceAll(safePreview, "\n", " "), "\r", " "))
+		slog.Warn("⚠️  [Proxy] SendUserCascadeMessage upstream error", "status", rw.statusCode, "bodyLen", len(respBody), "bodyPreview", safePreview)
 	}
 }
 
@@ -1140,6 +1151,7 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 	if rec.statusCode >= 200 && rec.statusCode < 300 {
 		if isSafeCascadeID {
 			RecordDeletedCascade(reqData.CascadeID)
+			p.liveTextTranslator.PurgeCascade(reqData.CascadeID)
 			ClearTrajectoryCache(reqData.CascadeID)
 			ClearCascadeMuted(reqData.CascadeID)
 			ClearCascadeRevertEpoch(reqData.CascadeID)

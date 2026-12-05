@@ -502,3 +502,157 @@ func TestShouldMigrateIdle_LossAndDegradedThresholds(t *testing.T) {
 		t.Fatalf("degraded watchdog should migrate for 45ms / 28%% delta")
 	}
 }
+
+func TestPoolProvider_RefreshUpdatesActiveNodeToken(t *testing.T) {
+	secret := "refresh-token-secret"
+	srv, _ := NewServer(ServerConfig{
+		SigningSecret:   secret,
+		ControlHosts:    []string{"n1.jiuge.space"},
+		AllowedSuffixes: []string{".jiuge.space"},
+	})
+	defer srv.Close()
+	httpSrv := httptest.NewServer(srv)
+	defer httpSrv.Close()
+
+	tokOld, _ := SignToken(secret, TokenClaims{
+		ShortID:   "abcd1234",
+		OwnerHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Domain:    "r-abcd1234.n1.jiuge.space",
+		IssuedAt:  time.Now().Add(-time.Hour).Unix(),
+	})
+	tokNew, _ := SignToken(secret, TokenClaims{
+		ShortID:   "abcd1234",
+		OwnerHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Domain:    "r-abcd1234.n1.jiuge.space",
+		IssuedAt:  time.Now().Unix(),
+	})
+	if tokOld == tokNew {
+		t.Fatalf("expected distinct old and new tokens")
+	}
+
+	baseNode := NodeConfig{
+		ID:        "n1",
+		Region:    "ap",
+		Priority:  10,
+		Endpoint:  "ws" + strings.TrimPrefix(httpSrv.URL, "http") + TunnelUpgradePath,
+		HealthURL: httpSrv.URL + "/healthz",
+		Subdomain: "r-abcd1234.n1.jiuge.space",
+		URL:       "https://r-abcd1234.n1.jiuge.space",
+		Token:     tokOld,
+	}
+
+	ln := NewStreamListener()
+	defer ln.Close()
+	pool, err := NewPoolProvider(PoolConfig{
+		Nodes:           []NodeConfig{baseNode},
+		Listener:        ln,
+		RefreshInterval: 40 * time.Millisecond,
+		RefreshFunc: func(ctx context.Context) ([]NodeConfig, error) {
+			rotated := baseNode
+			rotated.Token = tokNew
+			return []NodeConfig{rotated}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewPoolProvider: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := pool.Start(ctx); err != nil {
+		t.Fatalf("pool.Start: %v", err)
+	}
+	defer pool.Stop()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for pool.ActiveNode().Token != tokNew && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := pool.ActiveNode().Token; got != tokNew {
+		t.Fatalf("expected activeNode token to refresh to rotated token, still got old token")
+	}
+	pool.mu.RLock()
+	rtt := pool.activeRTT
+	pool.mu.RUnlock()
+	if rtt <= 0 {
+		t.Fatalf("expected activeRTT to be preserved across in-place token refresh, got %v", rtt)
+	}
+}
+
+func TestPoolProvider_SuperviseAllNodesFailTriggersOnAllFailedWithoutPingPong(t *testing.T) {
+	var tunnelAttempts atomic.Int32
+	mkRejectingNode := func() *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/healthz" {
+				w.WriteHeader(http.StatusOK)
+				_, _ = io.WriteString(w, `{"status":"ok"}`)
+				return
+			}
+			tunnelAttempts.Add(1)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		}))
+	}
+	srvA := mkRejectingNode()
+	defer srvA.Close()
+	srvB := mkRejectingNode()
+	defer srvB.Close()
+
+	allFailedCh := make(chan struct{}, 2)
+	ln := NewStreamListener()
+	defer ln.Close()
+
+	pool, err := NewPoolProvider(PoolConfig{
+		Nodes: []NodeConfig{
+			{
+				ID:        "node-a",
+				Region:    "ap",
+				Priority:  10,
+				Endpoint:  "ws" + strings.TrimPrefix(srvA.URL, "http") + TunnelUpgradePath,
+				HealthURL: srvA.URL + "/healthz",
+				Subdomain: "r-deadbeef.a.jiuge.space",
+				URL:       "https://r-deadbeef.a.jiuge.space",
+				Token:     "invalid-token-a",
+			},
+			{
+				ID:        "node-b",
+				Region:    "ap",
+				Priority:  20,
+				Endpoint:  "ws" + strings.TrimPrefix(srvB.URL, "http") + TunnelUpgradePath,
+				HealthURL: srvB.URL + "/healthz",
+				Subdomain: "r-deadbeef.b.jiuge.space",
+				URL:       "https://r-deadbeef.b.jiuge.space",
+				Token:     "invalid-token-b",
+			},
+		},
+		Listener: ln,
+		OnAllFailed: func() {
+			select {
+			case allFailedCh <- struct{}{}:
+			default:
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewPoolProvider: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := pool.Start(ctx); err != nil {
+		t.Fatalf("pool.Start: %v", err)
+	}
+	defer pool.Stop()
+
+	select {
+	case <-allFailedCh:
+	case <-time.After(15 * time.Second):
+		t.Fatalf("expected OnAllFailed to fire after all nodes failed a full cycle (attempts=%d)", tunnelAttempts.Load())
+	}
+
+	// Verify exponential backoff is preserved instead of immediate A<->B ping-pong.
+	attemptsAtFail := tunnelAttempts.Load()
+	time.Sleep(1200 * time.Millisecond)
+	if delta := tunnelAttempts.Load() - attemptsAtFail; delta > 0 {
+		t.Fatalf("expected backoff after pool exhaustion without immediate ping-pong, saw %d extra attempts in 1.2s", delta)
+	}
+}

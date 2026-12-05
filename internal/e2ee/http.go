@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"antigravity-mobile/internal/i18n"
+	"github.com/gorilla/websocket"
 )
 
 func resolveE2EERequestLang(r *http.Request) string {
@@ -318,6 +319,9 @@ type Handler struct {
 
 	replayInitOnce sync.Once
 	defaultReplay  *ReplayGuard
+
+	wsMu     sync.Mutex
+	activeWS map[string]map[*websocket.Conn]struct{}
 }
 
 func (h *Handler) replayGuard() *ReplayGuard {
@@ -527,6 +531,9 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 	innerReq.Header.Del("Accept-Encoding")
 	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
 		innerReq.Header.Set("CF-Connecting-IP", cfIP)
+	}
+	if cfRay := strings.TrimSpace(r.Header.Get("CF-Ray")); cfRay != "" {
+		innerReq.Header.Set("CF-Ray", cfRay)
 	}
 	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
 		innerReq.Header.Set("X-Forwarded-For", xff)

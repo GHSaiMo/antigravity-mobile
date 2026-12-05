@@ -1681,3 +1681,167 @@ func TestHubForwardSendUserCascadeMessageUsesStreamClient(t *testing.T) {
 		t.Fatalf("expected slow remote SendUserCascadeMessage to bypass 30s rpcClient cap, got HTTP %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestHubSplitBrain_QueueMode_AggregatedMute_CloudDraft_AndConvOrderEvent(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+
+	var remoteQueueMode atomic.Value
+	remoteQueueMode.Store("merge")
+	var remoteSendCalled atomic.Int32
+
+	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/gateway/queue-mode" && r.Method == http.MethodGet:
+			writeJSON(w, http.StatusOK, map[string]any{
+				"source":    "m1",
+				"cascadeId": r.URL.Query().Get("cascadeId"),
+				"mode":      remoteQueueMode.Load().(string),
+			})
+		case r.URL.Path == "/gateway/queue-mode" && (r.Method == http.MethodPut || r.Method == http.MethodPost):
+			var req struct {
+				CascadeID string `json:"cascadeId"`
+				Mode      string `json:"mode"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			remoteQueueMode.Store(req.Mode)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":        true,
+				"source":    "m1",
+				"cascadeId": req.CascadeID,
+				"mode":      req.Mode,
+			})
+		case r.URL.Path == "/gateway/cascade/mute" && r.Method == http.MethodGet:
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":       true,
+				"mutedIds": []string{"cid-remote-1", "cid-shared"},
+			})
+		case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+			remoteSendCalled.Add(1)
+			writeJSON(w, http.StatusOK, map[string]any{})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer m1.Close()
+
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/gateway/queue-mode", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"source":    "local",
+			"cascadeId": r.URL.Query().Get("cascadeId"),
+			"mode":      "merge",
+		})
+	})
+	localMux.HandleFunc("/gateway/cascade/mute", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"mutedIds": []string{"cid-local-1", "cid-shared"},
+		})
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-split-brain",
+		HubName:          "HubMac",
+		DataDir:          t.TempDir(),
+		StaticNodes:      []string{"m1=" + m1.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	h.indexCascade("cid-remote-1", "m1")
+
+	handler := h.WrapHandler(localMux)
+
+	// 1. Unscoped GET /gateway/queue-mode stays local on Hub.
+	recGlobal := httptest.NewRecorder()
+	handler.ServeHTTP(recGlobal, httptest.NewRequest(http.MethodGet, "/gateway/queue-mode", nil))
+	if recGlobal.Code != http.StatusOK || !strings.Contains(recGlobal.Body.String(), `"source":"local"`) {
+		t.Fatalf("expected unscoped queue-mode on local hub, got %d %s", recGlobal.Code, recGlobal.Body.String())
+	}
+
+	// 2. Cascade-scoped PUT & GET /gateway/queue-mode route to remote owner m1.
+	putReq := httptest.NewRequest(http.MethodPut, "/gateway/queue-mode", strings.NewReader(`{"cascadeId":"cid-remote-1","mode":"sequential"}`))
+	putReq.Header.Set("Content-Type", "application/json")
+	recPut := httptest.NewRecorder()
+	handler.ServeHTTP(recPut, putReq)
+	if recPut.Code != http.StatusOK || !strings.Contains(recPut.Body.String(), `"source":"m1"`) {
+		t.Fatalf("expected cascade-scoped PUT queue-mode on m1, got %d %s", recPut.Code, recPut.Body.String())
+	}
+
+	recGetRemote := httptest.NewRecorder()
+	handler.ServeHTTP(recGetRemote, httptest.NewRequest(http.MethodGet, "/gateway/queue-mode?cascadeId=cid-remote-1", nil))
+	if recGetRemote.Code != http.StatusOK || !strings.Contains(recGetRemote.Body.String(), `"sequential"`) || !strings.Contains(recGetRemote.Body.String(), `"source":"m1"`) {
+		t.Fatalf("expected cascade-scoped GET queue-mode from m1, got %d %s", recGetRemote.Code, recGetRemote.Body.String())
+	}
+
+	// 3. GET /gateway/cascade/mute aggregates & deduplicates across local + remote nodes.
+	recMute := httptest.NewRecorder()
+	handler.ServeHTTP(recMute, httptest.NewRequest(http.MethodGet, "/gateway/cascade/mute", nil))
+	if recMute.Code != http.StatusOK {
+		t.Fatalf("aggregated mute failed: %d %s", recMute.Code, recMute.Body.String())
+	}
+	var muteResp struct {
+		OK       bool     `json:"ok"`
+		MutedIDs []string `json:"mutedIds"`
+	}
+	if err := json.Unmarshal(recMute.Body.Bytes(), &muteResp); err != nil {
+		t.Fatalf("decode aggregated mute: %v", err)
+	}
+	if !muteResp.OK || strings.Join(muteResp.MutedIDs, ",") != "cid-local-1,cid-remote-1,cid-shared" {
+		t.Fatalf("unexpected aggregated mutedIds: %+v", muteResp)
+	}
+
+	// 4. Remote SendUserCascadeMessage with missing/stale useCloudDraft returns 409 draft_stale directly from Hub.
+	staleReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		strings.NewReader(`{"cascadeId":"cid-remote-1","useCloudDraft":true,"draftScopeKey":"conv:cid-remote-1"}`),
+	)
+	staleReq.Header.Set("Content-Type", "application/json")
+	recStale := httptest.NewRecorder()
+	handler.ServeHTTP(recStale, staleReq)
+	if recStale.Code != http.StatusConflict || !strings.Contains(recStale.Body.String(), `"draft_stale"`) {
+		t.Fatalf("expected 409 draft_stale on missing cloud draft, got %d %s", recStale.Code, recStale.Body.String())
+	}
+	if remoteSendCalled.Load() != 0 {
+		t.Fatalf("expected stale cloud draft not to forward to remote node")
+	}
+
+	// 5. BroadcastConversationOrderChanged delivers conversation_order_changed over Hub /gateway/events WS.
+	evSrv := httptest.NewServer(handler)
+	defer evSrv.Close()
+	wsURL := "ws" + strings.TrimPrefix(evSrv.URL, "http") + "/gateway/events"
+	wsConn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial hub events ws: %v", err)
+	}
+	defer wsConn.Close()
+
+	// Consume initial hello frame
+	_ = wsConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, _, err := wsConn.ReadMessage(); err != nil {
+		t.Fatalf("read hello frame: %v", err)
+	}
+
+	wantTS := int64(1799999999000)
+	h.BroadcastConversationOrderChanged(wantTS)
+
+	_ = wsConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var gotOrder hubEventsFrame
+	for {
+		_, msg, err := wsConn.ReadMessage()
+		if err != nil {
+			t.Fatalf("read conversation_order_changed frame: %v", err)
+		}
+		if json.Unmarshal(msg, &gotOrder) == nil && gotOrder.Type == "conversation_order_changed" {
+			break
+		}
+	}
+	if gotOrder.TS != wantTS || gotOrder.OrderRev == 0 {
+		t.Fatalf("unexpected conversation_order_changed frame: %+v", gotOrder)
+	}
+}

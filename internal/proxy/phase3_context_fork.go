@@ -1105,7 +1105,7 @@ func writeFallbackGeminiProjectFile(projectID, name string, resourceObj map[stri
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(projDir, projectID+".json"), append(raw, '\n'), 0o644)
+	return writeFileAtomic(filepath.Join(projDir, projectID+".json"), append(raw, '\n'), 0o644)
 }
 
 func newUUIDv4() string {

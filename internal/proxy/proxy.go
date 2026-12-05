@@ -182,6 +182,7 @@ type Proxy struct {
 	activeStreamTitle     string
 
 	deviceIDResolver func(r *http.Request) string
+	deviceValidator  func(deviceID string) bool
 	deviceStreamsMu  sync.RWMutex
 	deviceStreams    map[string]map[string]int // deviceID -> cascadeID -> active WS stream count
 
@@ -246,9 +247,10 @@ type Proxy struct {
 	cachedUserAt             time.Time
 	lastObservedAccountEmail string
 
-	// Active WebSocket connection tracking for graceful shutdown
-	wsConnsMu sync.Mutex
-	wsConns   map[*websocket.Conn]struct{}
+	// Active WebSocket connection tracking for graceful shutdown and device revocation
+	wsConnsMu     sync.Mutex
+	wsConns       map[*websocket.Conn]struct{}
+	wsConnDevices map[*websocket.Conn]string
 
 	// AI Assist (stateless GetModelResponse: conversation title, step-plan & focus translation, next-prompt suggestions)
 	aiAssistPrefs        aiAssistPrefsStore
@@ -650,9 +652,10 @@ func NewProxy(insp inspector.UpstreamDiscoverer) *Proxy {
 		insp:         insp,
 		transport:    tr,
 		startTime:    time.Now(),
-		msgDedup:     make(map[string]time.Time),
-		cascadeDedup: make(map[string]cascadeDedupEntry),
-		wsConns:      make(map[*websocket.Conn]struct{}),
+		msgDedup:      make(map[string]time.Time),
+		cascadeDedup:  make(map[string]cascadeDedupEntry),
+		wsConns:       make(map[*websocket.Conn]struct{}),
+		wsConnDevices: make(map[*websocket.Conn]string),
 		shortClient: &http.Client{
 			Timeout:   2 * time.Second,
 			Transport: tr,
@@ -689,17 +692,110 @@ func NewProxy(insp inspector.UpstreamDiscoverer) *Proxy {
 // trackWSConn registers a WebSocket connection for lifecycle tracking.
 // The returned cleanup function must be deferred by the caller.
 func (p *Proxy) trackWSConn(conn *websocket.Conn) func() {
+	return p.trackWSConnForDevice(conn, "")
+}
+
+// trackWSConnForDevice registers a WebSocket connection bound to deviceID for lifecycle
+// tracking and targeted revocation disconnects. The returned cleanup function must be deferred.
+func (p *Proxy) trackWSConnForDevice(conn *websocket.Conn, deviceID string) func() {
+	if p == nil || conn == nil {
+		return func() {}
+	}
+	deviceID = strings.TrimSpace(deviceID)
 	p.wsConnsMu.Lock()
 	if p.wsConns == nil {
 		p.wsConns = make(map[*websocket.Conn]struct{})
 	}
 	p.wsConns[conn] = struct{}{}
+	if deviceID != "" {
+		if p.wsConnDevices == nil {
+			p.wsConnDevices = make(map[*websocket.Conn]string)
+		}
+		p.wsConnDevices[conn] = deviceID
+	}
 	p.wsConnsMu.Unlock()
 	return func() {
 		p.wsConnsMu.Lock()
 		delete(p.wsConns, conn)
+		delete(p.wsConnDevices, conn)
 		p.wsConnsMu.Unlock()
 	}
+}
+
+func closeTrackedWSConns(conns []*websocket.Conn, code int, reason string) {
+	for _, c := range conns {
+		if c == nil {
+			continue
+		}
+		_ = c.WriteControl(
+			websocket.CloseMessage,
+			websocket.FormatCloseMessage(code, reason),
+			time.Now().Add(500*time.Millisecond),
+		)
+		_ = c.Close()
+	}
+}
+
+// SetDeviceValidator registers a callback that reports whether deviceID is still authorized
+// without introducing an import cycle with internal/auth.
+func (p *Proxy) SetDeviceValidator(fn func(deviceID string) bool) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	p.deviceValidator = fn
+	p.mu.Unlock()
+}
+
+func (p *Proxy) isDeviceValid(deviceID string) bool {
+	if p == nil {
+		return true
+	}
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" {
+		return true
+	}
+	p.mu.RLock()
+	fn := p.deviceValidator
+	p.mu.RUnlock()
+	if fn == nil {
+		return true
+	}
+	return fn(deviceID)
+}
+
+// DisconnectDevice immediately closes all tracked WebSocket connections bound to deviceID.
+func (p *Proxy) DisconnectDevice(deviceID string) {
+	if p == nil {
+		return
+	}
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" {
+		return
+	}
+	p.wsConnsMu.Lock()
+	var conns []*websocket.Conn
+	for c, dev := range p.wsConnDevices {
+		if dev == deviceID {
+			conns = append(conns, c)
+		}
+	}
+	p.wsConnsMu.Unlock()
+	closeTrackedWSConns(conns, websocket.ClosePolicyViolation, "device revoked")
+}
+
+// DisconnectAllWS immediately closes all tracked WebSocket connections.
+func (p *Proxy) DisconnectAllWS() {
+	if p == nil {
+		return
+	}
+	p.wsConnsMu.Lock()
+	conns := make([]*websocket.Conn, 0, len(p.wsConns))
+	for c := range p.wsConns {
+		conns = append(conns, c)
+	}
+	p.wsConnsMu.Unlock()
+	closeTrackedWSConns(conns, websocket.ClosePolicyViolation, "session invalidated")
 }
 
 // SetDeviceIDResolver registers a callback that extracts the authenticated device ID
@@ -841,14 +937,7 @@ func (p *Proxy) Shutdown() {
 	}
 	p.wsConnsMu.Unlock()
 
-	for _, c := range conns {
-		_ = c.WriteControl(
-			websocket.CloseMessage,
-			websocket.FormatCloseMessage(websocket.CloseGoingAway, "gateway shutting down"),
-			time.Now().Add(1*time.Second),
-		)
-		_ = c.Close()
-	}
+	closeTrackedWSConns(conns, websocket.CloseGoingAway, "gateway shutting down")
 
 	if p.transport != nil {
 		p.transport.CloseIdleConnections()

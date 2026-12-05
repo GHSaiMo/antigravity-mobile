@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"antigravity-mobile/internal/e2ee"
 )
 
 func TestExtractClientIP(t *testing.T) {
@@ -148,5 +150,53 @@ func TestIPv6AddressClassification(t *testing.T) {
 	}
 	if IsPrivateLANAddr("[2408:8207::1]:54321") || IsPrivateLANAddr("2408:8207::1") {
 		t.Fatalf("public global unicast IPv6 must NOT be classified as private LAN")
+	}
+}
+
+func TestExtractClientIP_RelayTransport(t *testing.T) {
+	mkRelay := func(remote string, h map[string]string, relay bool) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/e2ee/rpc", nil)
+		r.RemoteAddr = remote
+		for k, v := range h {
+			r.Header.Set(k, v)
+		}
+		if relay {
+			r = r.WithContext(e2ee.WithRelayTransport(r.Context()))
+		}
+		return r
+	}
+
+	// Non-relay non-loopback peer ignores all forwarded headers.
+	if got := ExtractClientIP(mkRelay("198.51.100.20:443", map[string]string{
+		"CF-Connecting-IP": "203.0.113.50",
+		"CF-Ray":           "abc123",
+		"X-Forwarded-For":  "203.0.113.77",
+	}, false)); got != "198.51.100.20" {
+		t.Fatalf("non-relay non-loopback must ignore forwarded headers, got %s", got)
+	}
+
+	// Relay transport with CF-Ray + valid CF-Connecting-IP honors CF-Connecting-IP.
+	if got := ExtractClientIP(mkRelay("198.51.100.20:443", map[string]string{
+		"CF-Connecting-IP": "203.0.113.50",
+		"CF-Ray":           "abc123",
+		"X-Forwarded-For":  "1.2.3.4, 198.51.100.99",
+	}, true)); got != "203.0.113.50" {
+		t.Fatalf("relay with CF-Ray expected 203.0.113.50, got %s", got)
+	}
+
+	// Relay transport without CF-Ray ignores forged CF-Connecting-IP/X-Real-IP and takes rightmost valid XFF.
+	if got := ExtractClientIP(mkRelay("198.51.100.20:443", map[string]string{
+		"CF-Connecting-IP": "9.9.9.9",
+		"X-Real-IP":        "8.8.8.8",
+		"X-Forwarded-For":  "1.2.3.4, 203.0.113.77",
+	}, true)); got != "203.0.113.77" {
+		t.Fatalf("relay without CF-Ray expected rightmost XFF 203.0.113.77, got %s", got)
+	}
+
+	// Relay transport with bare CF-Connecting-IP (no CF-Ray, no XFF) falls back to remote peer IP.
+	if got := ExtractClientIP(mkRelay("198.51.100.20:443", map[string]string{
+		"CF-Connecting-IP": "9.9.9.9",
+	}, true)); got != "198.51.100.20" {
+		t.Fatalf("relay with bare CF-Connecting-IP must not trust it, got %s", got)
 	}
 }

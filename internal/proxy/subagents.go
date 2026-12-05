@@ -29,6 +29,7 @@ const (
 	stepTypeInvokeSubagent = "CORTEX_STEP_TYPE_INVOKE_SUBAGENT"
 
 	subagentStatusRunning = "running"
+	subagentStatusWaiting = "waiting"
 	subagentStatusDone    = "done"
 	subagentStatusGone    = "gone"
 
@@ -337,7 +338,9 @@ func applyLive(it *SubagentItem, live map[string]subagentLive) {
 	if l, ok := live[it.ConversationID]; ok {
 		it.StepCount = l.StepCount
 		it.Title = l.Title
-		if l.Status == "CASCADE_RUN_STATUS_RUNNING" {
+		if l.WaitingSteps > 0 {
+			it.Status = subagentStatusWaiting
+		} else if l.Status == "CASCADE_RUN_STATUS_RUNNING" {
 			it.Status = subagentStatusRunning
 		} else {
 			it.Status = subagentStatusDone
@@ -375,7 +378,7 @@ func (p *Proxy) subagentLiveSignature(raw *upstreamTrajectoryResp) string {
 	for _, id := range ids {
 		l, ok := live[id]
 		rtModel := strings.TrimSpace(resolveSubagentRuntimeModel(id))
-		fmt.Fprintf(&b, "%s:%t:%s:%d:%d:%d:%s;", id, ok, l.Status, l.StepCount, l.RunningDescendants, l.DescendantSteps, rtModel)
+		fmt.Fprintf(&b, "%s:%t:%s:%d:%d:%d:%d:%s;", id, ok, l.Status, l.WaitingSteps, l.StepCount, l.RunningDescendants, l.DescendantSteps, rtModel)
 	}
 	return b.String()
 }

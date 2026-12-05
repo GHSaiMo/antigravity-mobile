@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/logx"
+
 	"github.com/gorilla/websocket"
 )
 
@@ -142,7 +144,7 @@ func switchAccountDirect(accountID string) (bool, error) {
 		return false, nil
 	}
 
-	slog.Info(fmt.Sprintf("[Cockpit] Found local encrypted account for %s (ID: %s). Executing direct native switch...", detail.Email, detail.ID))
+	slog.Info(fmt.Sprintf("[Cockpit] Found local encrypted account for %s (ID: %s). Executing direct native switch...", logx.MaskEmail(detail.Email), detail.ID))
 
 	// Ensure token is fresh before injection
 	freshTok, refreshed, rErr := EnsureFreshToken(&detail.Token)
@@ -181,7 +183,7 @@ func switchAccountDirect(accountID string) (bool, error) {
 	BumpAccountEpoch()
 	InvalidateQuotaCache()
 
-	slog.Info(fmt.Sprintf("[Cockpit] Direct native switch completed successfully for %s", detail.Email))
+	slog.Info(fmt.Sprintf("[Cockpit] Direct native switch completed successfully for %s", logx.MaskEmail(detail.Email)))
 	return true, nil
 }
 
