@@ -461,7 +461,7 @@ public struct SettingsSheet: View {
                     }
                 }
 
-                // MARK: - 7. 文件与存储（一级页仅保留「文件与存储」二级入口与「清空本地缓存」）
+                // MARK: - 7. 文件与存储（一级页仅保留「当前本地缓存」二级入口与「清空本地缓存」）
                 Section(
                     header: Text("文件与存储"),
                     footer: Text("管理附件预览/下载体积限额与本地滚动缓存策略。")
@@ -474,7 +474,7 @@ public struct SettingsSheet: View {
                         )
                     } label: {
                         HStack(spacing: 8) {
-                            Text("文件与存储")
+                            Text("当前本地缓存")
                                 .lineLimit(1)
                                 .layoutPriority(1)
                             Spacer(minLength: 8)
