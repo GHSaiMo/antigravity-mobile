@@ -70,7 +70,7 @@ const sessionStepsLRU = [];
 
 window.getActiveCascadeId = () => activeCascadeId;
 window.getCurrentTrajectories = () => currentTrajectories;
-window.getSessionStepsCache = () => sessionStepsCache;
+window.getSessionStepsCache = (cascadeId) => (cascadeId ? sessionStepsCache[cascadeId] : sessionStepsCache);
 try {
   Object.defineProperty(window, "activeCascadeId", {
     get: () => activeCascadeId,
@@ -113,8 +113,96 @@ const PersistentStepsCache = {
   pending: new Map(),
   flushTimer: null,
   WRITE_INTERVAL_MS: 1500,
-  MAX_SESSIONS: 50,
+  MAX_SESSIONS: 200,
   LRU_KEY: "agy_steps_cache_lru",
+  RETENTION_DAYS_KEY: "mgy_cache_retention_days",
+  MEDIA_MAX_MB_KEY: "mgy_media_cache_max_mb",
+  getRetentionDays() {
+    try {
+      const v = Number(localStorage.getItem(this.RETENTION_DAYS_KEY) || "2");
+      return Number.isFinite(v) && v >= 1 && v <= 30 ? Math.round(v) : 2;
+    } catch (_) { return 2; }
+  },
+  setRetentionDays(days) {
+    const clamped = Math.max(1, Math.min(30, Math.round(Number(days) || 2)));
+    try { localStorage.setItem(this.RETENTION_DAYS_KEY, String(clamped)); } catch (_) {}
+    this.pruneExpired().catch(() => {});
+    return clamped;
+  },
+  getMediaMaxMB() {
+    try {
+      const v = Number(localStorage.getItem(this.MEDIA_MAX_MB_KEY) || "1024");
+      return Number.isFinite(v) && v >= 100 && v <= 4096 ? Math.round(v) : 1024;
+    } catch (_) { return 1024; }
+  },
+  setMediaMaxMB(mb) {
+    const clamped = Math.max(100, Math.min(4096, Math.round(Number(mb) || 1024)));
+    try { localStorage.setItem(this.MEDIA_MAX_MB_KEY, String(clamped)); } catch (_) {}
+    this.pruneExpired().catch(() => {});
+    return clamped;
+  },
+  async pruneExpired() {
+    const cutoffMs = Date.now() - this.getRetentionDays() * 86400 * 1000;
+    const deletedIds = new Set();
+    const db = await this.getDB();
+    if (db) {
+      await new Promise((resolve) => {
+        try {
+          const tx = db.transaction("session_steps", "readwrite");
+          const store = tx.objectStore("session_steps");
+          const req = store.openCursor();
+          req.onsuccess = (ev) => {
+            const cursor = ev.target.result;
+            if (!cursor) { resolve(); return; }
+            const val = cursor.value;
+            if (val && typeof val.updatedAt === "number" && val.updatedAt > 0 && val.updatedAt < cutoffMs) {
+              if (val.cascadeId) deletedIds.add(val.cascadeId);
+              cursor.delete();
+            }
+            cursor.continue();
+          };
+          req.onerror = () => resolve();
+        } catch (_) { resolve(); }
+      });
+    }
+    if (deletedIds.size > 0) {
+      try {
+        const ids = JSON.parse(localStorage.getItem(this.LRU_KEY) || "[]");
+        if (Array.isArray(ids)) {
+          localStorage.setItem(this.LRU_KEY, JSON.stringify(ids.filter((id) => !deletedIds.has(id))));
+        }
+      } catch (_) {}
+    }
+    if (typeof caches !== "undefined") {
+      try {
+        const cache = await caches.open("mgy-media-cache-v1");
+        const reqs = await cache.keys();
+        const maxBytes = this.getMediaMaxMB() * 1024 * 1024;
+        const surviving = [];
+        let totalBytes = 0;
+        for (const req of reqs) {
+          const res = await cache.match(req);
+          const cachedAt = Number(res?.headers?.get("x-mgy-cached-at") || "0");
+          if (cachedAt > 0 && cachedAt < cutoffMs) {
+            await cache.delete(req);
+            continue;
+          }
+          const headerBytes = Number(res?.headers?.get("x-mgy-cached-bytes") || res?.headers?.get("content-length") || "0");
+          const sizeBytes = Number.isFinite(headerBytes) && headerBytes > 0 ? headerBytes : 0;
+          totalBytes += sizeBytes;
+          surviving.push({ req, cachedAt, sizeBytes });
+        }
+        if (totalBytes > maxBytes && surviving.length > 0) {
+          surviving.sort((a, b) => a.cachedAt - b.cachedAt);
+          for (const item of surviving) {
+            if (totalBytes <= maxBytes) break;
+            await cache.delete(item.req);
+            totalBytes -= item.sizeBytes;
+          }
+        }
+      } catch (_) {}
+    }
+  },
 
   schedule(cascadeId, data) {
     if (!cascadeId || !data) return;
@@ -239,6 +327,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") PersistentStepsCache.flush();
 });
 window.addEventListener("pagehide", () => PersistentStepsCache.flush());
+setTimeout(() => { PersistentStepsCache.pruneExpired().catch(() => {}); }, 2500);
 
 async function purgeAuthSessionData(clearDrafts = false) {
   if (pollTimer) {
@@ -752,6 +841,15 @@ function syncCurrentComposerToDraft(scopeKey, { immediate = false, keepalive = f
 }
 window.syncCurrentComposerToDraft = syncCurrentComposerToDraft;
 
+function isVideoAttachmentItem(att) {
+  if (!att) return false;
+  if (String(att.kind || "").toLowerCase() === "video") return true;
+  if (String(att.mimeType || att.mime || "").toLowerCase().startsWith("video/")) return true;
+  const name = String(att.name || att.filename || "").toLowerCase();
+  return /\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/.test(name);
+}
+window.isVideoAttachmentItem = isVideoAttachmentItem;
+
 function renderImagePreviews() {
   const bar = document.getElementById("image-previews-bar");
   if (!bar) return;
@@ -778,8 +876,28 @@ function renderImagePreviews() {
       </div>
     `;
   }).join("");
-  const filesHtml = pendingAttachments.map(att => {
-    const icon = att.kind === "audio" ? "🎵" : att.kind === "video" ? "🎬" : "📎";
+  const videoAtts = pendingAttachments.filter(isVideoAttachmentItem);
+  const docAtts = pendingAttachments.filter(att => !isVideoAttachmentItem(att));
+  const videosHtml = videoAtts.map(att => {
+    const vidSrc = att.previewUrl || (att.attachmentId ? `/api/v1/attachments/${encodeURIComponent(att.attachmentId)}` : "");
+    const ext = (String(att.name || "").split(".").pop() || "VIDEO").toUpperCase().slice(0, 4);
+    const uploadingOverlay = att.uploading
+      ? `<div class="image-preview-uploading" aria-label="上传中"><span class="ios-spinner-xs"></span></div>`
+      : `<div class="video-thumb-play" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg></div>`;
+    const mediaEl = vidSrc
+      ? `<video class="video-thumb-media" src="${escapeHtml(vidSrc)}#t=0.1" muted playsinline preload="metadata"></video>`
+      : `<div class="video-thumb-placeholder"></div>`;
+    return `
+      <div class="image-preview-item is-video${att.uploading ? " is-uploading" : ""}" data-id="${escapeHtml(att.id)}" data-action="preview-video" data-url="${escapeHtml(vidSrc)}" data-name="${escapeHtml(att.name || '视频')}">
+        ${mediaEl}
+        ${uploadingOverlay}
+        <div class="video-thumb-badge"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg><span>${escapeHtml(ext)}</span></div>
+        <button class="image-preview-remove" type="button" aria-label="移除视频" data-action="remove-pending-attachment" data-id="${escapeHtml(att.id)}">✕</button>
+      </div>
+    `;
+  }).join("");
+  const filesHtml = docAtts.map(att => {
+    const icon = att.kind === "audio" ? "🎵" : "📎";
     const estTok = Number(att.estimatedTokens) || 0;
     const tokSuffix = (!att.uploading && estTok >= 10000)
       ? ` · ~${typeof formatTokensCompact === "function" ? formatTokensCompact(estTok) : Math.round(estTok / 1000) + "k"} tok`
@@ -794,9 +912,21 @@ function renderImagePreviews() {
       </div>
     `;
   }).join("");
-  bar.innerHTML = imagesHtml + filesHtml;
+  bar.innerHTML = imagesHtml + videosHtml + filesHtml;
   updateChatControls(isCascadeRunning(activeCascadeId));
   window.Phase3?.renderSuggestedResponses?.();
+  // Sync --bottom-stack-h immediately and preserve bottom viewport alignment when images expand the composer
+  requestAnimationFrame(() => {
+    const stack = document.getElementById("chat-bottom-stack");
+    const stream = document.getElementById("messages-stream");
+    if (stack) {
+      const h = Math.ceil(stack.getBoundingClientRect().height);
+      if (h > 0) document.documentElement.style.setProperty("--bottom-stack-h", `${h}px`);
+    }
+    if (stream && typeof userIsNearBottom !== "undefined" && userIsNearBottom) {
+      stream.scrollTop = stream.scrollHeight;
+    }
+  });
 }
 
 function removePendingImage(id) {
@@ -1018,14 +1148,20 @@ function handleFilesSelected(files) {
     }
 
     const tempId = `att-up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const fallbackKind = isAV ? (String(file.type || "").startsWith("video/") ? "video" : "audio") : "file";
+    const isVid = String(file.type || "").startsWith("video/") || /\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(file.name || "");
+    const fallbackKind = isVid ? "video" : (isAV ? "audio" : "file");
+    const localPreviewUrl = isVid && typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+      ? URL.createObjectURL(file)
+      : "";
     pendingAttachments.push({
       id: tempId,
       attachmentId: "",
       name: file.name,
       size: file.size,
       sizeBytes: file.size,
+      mimeType: file.type || "",
       kind: fallbackKind,
+      previewUrl: localPreviewUrl,
       uploading: true
     });
     renderImagePreviews();
@@ -1071,6 +1207,7 @@ function handleFilesSelected(files) {
               sha256: descriptor.sha256,
               gatewayPath: descriptor.gatewayPath,
               kind: descriptor.kind,
+              previewUrl: pendingAttachments[idx]?.previewUrl || localPreviewUrl || "",
               estimatedTokens: descriptor.estimatedTokens,
               uploading: false
             };
@@ -1214,7 +1351,9 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
   const resp = await fetch(`/api/exa.language_server_pb.LanguageServerService/${method}`, fetchOpts);
 
   if (resp.status === 304 && options && options.allowNotModified) {
-    return { _notModified: true, _etag: resp.headers.get("ETag") || "" };
+    const archHeader = resp.headers.get("X-Archived-Count");
+    const parsedArch = archHeader !== null && archHeader !== "" && !Number.isNaN(Number(archHeader)) ? Number(archHeader) : null;
+    return { _notModified: true, _etag: resp.headers.get("ETag") || "", _archivedCount: parsedArch };
   }
 
   if (!resp.ok) {
@@ -1244,6 +1383,10 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
   const parsed = await resp.json();
   if (options && options.captureETag && parsed && typeof parsed === "object") {
     const etag = resp.headers.get("ETag") || "";
+    const archHeader = resp.headers.get("X-Archived-Count");
+    if (archHeader !== null && archHeader !== "" && !Number.isNaN(Number(archHeader))) {
+      parsed._archivedCount = Number(archHeader);
+    }
     if (etag) {
       Object.defineProperty(parsed, "_etag", { value: etag, enumerable: false, configurable: true });
     }

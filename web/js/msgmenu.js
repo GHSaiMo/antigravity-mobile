@@ -261,7 +261,7 @@ function buildMessageActionsHtml(kind) {
   };
   const tr = typeof t === "function" ? t : (s) => s;
   let html = `<button type="button" class="msg-action-btn" data-msg-action="copy">${icon.copy}<span>${tr("复制")}</span></button>`;
-  html += `<button type="button" class="msg-action-btn" data-msg-action="btw">${icon.btw}<span>${tr("旁路快问")}</span></button>`;
+  html += `<button type="button" class="msg-action-btn" data-msg-action="btw">${icon.btw}<span>${tr("旁路提问")}</span></button>`;
   if (kind === "user") {
     html += `<button type="button" class="msg-action-btn" data-msg-action="revert" data-feature="revert">${icon.revert}<span>${tr("撤回")}</span></button>`;
   }

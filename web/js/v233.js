@@ -83,6 +83,8 @@
     const prevSubpage = activeSettingsSubpage;
     activeSettingsSubpage =
       kind === "compact" ||
+      kind === "workbench" ||
+      kind === "filesStorage" ||
       kind === "alerts" ||
       kind === "aiAssist" ||
       kind === "aiAssistEngine" ||
@@ -96,6 +98,8 @@
     const mainBody = document.getElementById("settings-main-body");
     const subBody = document.getElementById("settings-sub-body");
     const subCompact = document.getElementById("settings-sub-compact");
+    const subWorkbench = document.getElementById("settings-sub-workbench");
+    const subFilesStorage = document.getElementById("settings-sub-files-storage");
     const subAlerts = document.getElementById("settings-sub-alerts");
     const subAiAssist = document.getElementById("settings-sub-ai-assist");
     const subAiAssistEngine = document.getElementById("settings-sub-ai-assist-engine");
@@ -132,6 +136,8 @@
     }
 
     subCompact?.classList.add("hidden");
+    subWorkbench?.classList.add("hidden");
+    subFilesStorage?.classList.add("hidden");
     subAlerts?.classList.add("hidden");
     subAiAssist?.classList.add("hidden");
     subAiAssistEngine?.classList.add("hidden");
@@ -148,11 +154,19 @@
     if (subBody) subBody.scrollTop = 0;
 
     if (subBackLabel) {
-      const backKey = activeSettingsSubpage === "aiAssistEngine" ? "智能辅助" : "设置";
+      const backKey = activeSettingsSubpage === "aiAssistEngine"
+        ? "智能辅助"
+        : (activeSettingsSubpage === "workbench" ? "界面显示" : "设置");
       subBackLabel.textContent = typeof t === "function" ? t(backKey) : backKey;
     }
 
-    if (activeSettingsSubpage === "alerts") {
+    if (activeSettingsSubpage === "workbench") {
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("工作台模式") : "工作台模式";
+      subWorkbench?.classList.remove("hidden");
+    } else if (activeSettingsSubpage === "filesStorage") {
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("文件与存储") : "文件与存储";
+      subFilesStorage?.classList.remove("hidden");
+    } else if (activeSettingsSubpage === "alerts") {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("提醒内容") : "提醒内容";
       subAlerts?.classList.remove("hidden");
       if (window.PushAlertPrefs?.refresh) window.PushAlertPrefs.refresh();
@@ -185,10 +199,15 @@
     const subBackLabel = document.getElementById("settings-sub-back-label");
     const trLocal = (s) => (typeof t === "function" ? t(s) : s);
     if (subBackLabel) {
-      subBackLabel.textContent = trLocal(activeSettingsSubpage === "aiAssistEngine" ? "智能辅助" : "设置");
+      const backKey = activeSettingsSubpage === "aiAssistEngine"
+        ? "智能辅助"
+        : (activeSettingsSubpage === "workbench" ? "界面显示" : "设置");
+      subBackLabel.textContent = trLocal(backKey);
     }
     if (subTitle) {
       const titleMap = {
+        workbench: "工作台模式",
+        filesStorage: "文件与存储",
         alerts: "提醒内容",
         aiAssist: "智能辅助",
         aiAssistEngine: "推理通道",
@@ -259,7 +278,10 @@
       mainBody.style.transition = "";
       subBody.style.transition = "";
       if (shouldPop) {
-        openSettingsSubpage(activeSettingsSubpage === "aiAssistEngine" ? "aiAssist" : null);
+        const parentPage = activeSettingsSubpage === "aiAssistEngine"
+          ? "aiAssist"
+          : (activeSettingsSubpage === "workbench" ? "compact" : null);
+        openSettingsSubpage(parentPage);
       } else {
         mainBody.style.transform = "";
         subBody.style.transform = "";
@@ -329,12 +351,17 @@
       });
     });
     document.getElementById("btn-open-compact-settings")?.addEventListener("click", () => openSettingsSubpage("compact"));
+    document.getElementById("btn-open-workbench-settings")?.addEventListener("click", () => openSettingsSubpage("workbench"));
+    document.getElementById("btn-open-files-storage-settings")?.addEventListener("click", () => openSettingsSubpage("filesStorage"));
     document.getElementById("btn-open-alerts-settings")?.addEventListener("click", () => openSettingsSubpage("alerts"));
     document.getElementById("btn-open-ai-assist-settings")?.addEventListener("click", () => openSettingsSubpage("aiAssist"));
     document.getElementById("btn-open-ai-assist-engine")?.addEventListener("click", () => openSettingsSubpage("aiAssistEngine"));
     document.getElementById("btn-open-permissions-settings")?.addEventListener("click", () => openSettingsSubpage("permissions"));
     document.getElementById("btn-settings-sub-back")?.addEventListener("click", () => {
-      openSettingsSubpage(activeSettingsSubpage === "aiAssistEngine" ? "aiAssist" : null);
+      const parentPage = activeSettingsSubpage === "aiAssistEngine"
+        ? "aiAssist"
+        : (activeSettingsSubpage === "workbench" ? "compact" : null);
+      openSettingsSubpage(parentPage);
     });
     document.getElementById("btn-settings-host-refresh")?.addEventListener("click", () => {
       window.Phase4?.refreshHostUpdatesSubpage?.();
@@ -921,7 +948,7 @@
       container.innerHTML = cards
         .map((c) => {
           const idEsc = escapeHtmlLocal(c.cascadeId || "");
-          const titleEsc = escapeHtmlLocal(c.title || c.question || "旁路快问");
+          const titleEsc = escapeHtmlLocal(c.title || c.question || "旁路提问");
           const isRunning = c.status === "running" || c.status === "CASCADE_RUN_STATUS_RUNNING";
           const isError = c.status === "error" || c.status === "CASCADE_RUN_STATUS_ERROR";
           const dotClass = isRunning ? "running" : isError ? "error" : "done";
@@ -934,7 +961,7 @@
           return `
             <button type="button" class="btw-inline-card" data-btw-branch-id="${idEsc}">
               <div class="btw-inline-card-head">
-                <span class="btw-inline-card-tag">${btwIconHtml(11)}<span>${escapeHtmlLocal(typeof t === "function" ? t("旁路快问") : "旁路快问")}</span></span>
+                <span class="btw-inline-card-tag">${btwIconHtml(11)}<span>${escapeHtmlLocal(typeof t === "function" ? t("旁路提问") : "旁路提问")}</span></span>
                 <span class="btw-inline-card-title">${titleEsc}</span>
                 <span class="btw-inline-card-dot ${dotClass}"></span>
                 <span class="btw-inline-card-arrow">›</span>

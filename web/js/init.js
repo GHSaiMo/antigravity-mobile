@@ -40,12 +40,20 @@ function initApp() {
       if (origUrl) {
         ImageViewerManager.open(origUrl, title, thumbUrl, fallbackUrl);
       }
+    } else if (action === "preview-video") {
+      const vidUrl = btn.dataset.url;
+      const vidName = btn.dataset.name || "视频";
+      if (vidUrl && typeof window.openVideoPreviewModal === "function") {
+        window.openVideoPreviewModal(vidUrl, vidName);
+      }
     } else if (action === "open-attachment-file") {
       const uri = btn.dataset.uri;
       const name = btn.dataset.name || "";
       if (uri) {
         if (typeof isWeChatChatArchiveName === "function" && isWeChatChatArchiveName(name) && typeof WeChatArchiveModal !== "undefined") {
           WeChatArchiveModal.open(uri, name);
+        } else if (/\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(name) && typeof resolveMediaRawUrl === "function" && typeof window.openVideoPreviewModal === "function") {
+          window.openVideoPreviewModal(resolveMediaRawUrl(uri), name);
         } else if (typeof resolveMediaRawUrl === "function") {
           window.open(resolveMediaRawUrl(uri), "_blank", "noopener");
         }
@@ -68,12 +76,149 @@ function initApp() {
       }
     } else if (action === "queue-send") {
       LocalQueueManager.sendNow(btn.dataset.id);
+    } else if (action === "queue-send-all-merged") {
+      LocalQueueManager.sendAllMergedNow();
     } else if (action === "queue-edit") {
       LocalQueueManager.edit(btn.dataset.id);
     } else if (action === "queue-remove") {
       LocalQueueManager.remove(btn.dataset.id);
+    } else if (action === "queue-preview") {
+      LocalQueueManager.openPreview(btn.dataset.id);
+    } else if (action === "queue-select-mode") {
+      LocalQueueManager.selectQueueMode(btn.dataset.mode);
+    } else if (action === "queue-toggle-mode") {
+      if (LocalQueueManager.isManagedQueueEnabled()) {
+        LocalQueueManager.toggleQueueMode();
+      }
     }
   });
+
+  window.openVideoPreviewModal = function openVideoPreviewModal(url, title = "视频") {
+    if (!url) return;
+    let overlay = document.getElementById("mgy-video-preview-modal");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = "mgy-video-preview-modal";
+      overlay.className = "mgy-video-preview-modal";
+      overlay.innerHTML = `
+        <div class="mgy-video-preview-header">
+          <span class="mgy-video-preview-title"></span>
+          <button type="button" class="mgy-video-preview-close" aria-label="关闭">✕</button>
+        </div>
+        <video class="mgy-video-preview-player" controls autoplay playsinline></video>
+      `;
+      document.body.appendChild(overlay);
+      const closeModal = () => {
+        const v = overlay.querySelector("video");
+        if (v) {
+          v.pause();
+          const objUrl = v.dataset.mgyBlobUrl;
+          if (objUrl) {
+            try { URL.revokeObjectURL(objUrl); } catch (_) {}
+            delete v.dataset.mgyBlobUrl;
+          }
+          v.removeAttribute("src");
+          v.load();
+        }
+        overlay.style.background = "";
+        if (v) v.style.transform = "";
+        overlay.classList.add("hidden");
+      };
+      overlay.querySelector(".mgy-video-preview-close")?.addEventListener("click", closeModal);
+      overlay.addEventListener("click", (ev) => {
+        if (ev.target === overlay) closeModal();
+      });
+      // Vertical swipe-down gesture to dismiss video preview
+      let touchStartY = 0;
+      let touchDragY = 0;
+      let isDraggingDown = false;
+      overlay.addEventListener("touchstart", (ev) => {
+        if (ev.touches.length !== 1) return;
+        touchStartY = ev.touches[0].clientY;
+        touchDragY = 0;
+        isDraggingDown = true;
+      }, { passive: true });
+      overlay.addEventListener("touchmove", (ev) => {
+        if (!isDraggingDown || ev.touches.length !== 1) return;
+        const dy = Math.max(0, ev.touches[0].clientY - touchStartY);
+        touchDragY = dy;
+        const v = overlay.querySelector("video");
+        const progress = Math.min(1, dy / 220);
+        if (v) {
+          v.style.transition = "none";
+          v.style.transform = `translateY(${dy}px) scale(${(1 - progress * 0.14).toFixed(3)})`;
+        }
+        overlay.style.background = `rgba(0, 0, 0, ${(0.95 - progress * 0.65).toFixed(3)})`;
+      }, { passive: true });
+      const finishSwipe = () => {
+        if (!isDraggingDown) return;
+        isDraggingDown = false;
+        const v = overlay.querySelector("video");
+        if (touchDragY >= 100) {
+          closeModal();
+        } else {
+          if (v) {
+            v.style.transition = "transform 0.2s ease";
+            v.style.transform = "";
+          }
+          overlay.style.background = "";
+        }
+        touchDragY = 0;
+      };
+      overlay.addEventListener("touchend", finishSwipe, { passive: true });
+      overlay.addEventListener("touchcancel", finishSwipe, { passive: true });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && !overlay.classList.contains("hidden")) closeModal();
+      });
+    }
+    const titleEl = overlay.querySelector(".mgy-video-preview-title");
+    const vidEl = overlay.querySelector("video");
+    if (titleEl) titleEl.textContent = title || "视频";
+    if (vidEl) {
+      const assignSrc = (srcUrl, isBlob = false) => {
+        if (vidEl.dataset.mgyBlobUrl) {
+          try { URL.revokeObjectURL(vidEl.dataset.mgyBlobUrl); } catch (_) {}
+          delete vidEl.dataset.mgyBlobUrl;
+        }
+        if (isBlob) vidEl.dataset.mgyBlobUrl = srcUrl;
+        vidEl.src = srcUrl;
+        vidEl.play?.().catch?.(() => {});
+      };
+      if (typeof caches !== "undefined" && !url.startsWith("blob:") && !url.startsWith("data:")) {
+        caches.open("mgy-media-cache-v1").then(async (cache) => {
+          const hit = await cache.match(url);
+          if (hit) {
+            const blob = await hit.blob();
+            assignSrc(URL.createObjectURL(blob), true);
+            return;
+          }
+          assignSrc(url, false);
+          // Avoid double-fetching huge videos into RAM; only background-cache modest clips (<= 25 MB).
+          const maxInlineCacheBytes = Math.min(25 * 1024 * 1024, (typeof PersistentStepsCache !== "undefined" ? PersistentStepsCache.getMediaMaxMB() : 1024) * 1024 * 1024);
+          fetch(url, { method: "HEAD", credentials: "same-origin" }).then((headResp) => {
+            if (!headResp.ok) return;
+            const len = Number(headResp.headers.get("content-length") || "0");
+            if (!Number.isFinite(len) || len <= 0 || len > maxInlineCacheBytes) return;
+            return fetch(url, { credentials: "same-origin" }).then(async (resp) => {
+              if (!resp.ok) return;
+              const blob = await resp.blob();
+              if (blob.size > maxInlineCacheBytes) return;
+              const headers = new Headers(resp.headers);
+              headers.set("x-mgy-cached-at", String(Date.now()));
+              headers.set("x-mgy-cached-bytes", String(blob.size));
+              await cache.put(url, new Response(blob, { status: 200, headers }));
+              if (typeof PersistentStepsCache !== "undefined") {
+                PersistentStepsCache.pruneExpired().catch(() => {});
+              }
+            });
+          }).catch(() => {});
+        }).catch(() => assignSrc(url, false));
+      } else {
+        assignSrc(url, false);
+      }
+    }
+    overlay.classList.remove("hidden");
+  };
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").then((reg) => {
@@ -465,6 +610,34 @@ function initApp() {
   });
   document.getElementById("btn-unpair-device")?.addEventListener("click", unpairDevice);
   document.getElementById("btn-clear-web-cache")?.addEventListener("click", clearWebCache);
+  const syncFilesStorageSummary = () => {
+    const el = document.getElementById("settings-files-storage-summary");
+    if (!el || typeof PersistentStepsCache === "undefined") return;
+    const days = PersistentStepsCache.getRetentionDays();
+    const mb = PersistentStepsCache.getMediaMaxMB();
+    const sizeLabel = mb >= 1024 ? `${(mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 1)} GB` : `${mb} MB`;
+    const dayUnit = window.I18n?.pick
+      ? window.I18n.pick(`${days} 天`, `${days} 天`, `${days}d`, `${days}日`, `${days} gün`, `${days} ngày`, `${days}일`, `${days}d`)
+      : `${days} 天`;
+    el.textContent = `${dayUnit} · ${sizeLabel}`;
+  };
+  const retSel = document.getElementById("settings-cache-retention-days");
+  if (retSel && typeof PersistentStepsCache !== "undefined") {
+    retSel.value = String(PersistentStepsCache.getRetentionDays());
+    retSel.addEventListener("change", () => {
+      PersistentStepsCache.setRetentionDays(Number(retSel.value));
+      syncFilesStorageSummary();
+    });
+  }
+  const capSel = document.getElementById("settings-media-cache-max-mb");
+  if (capSel && typeof PersistentStepsCache !== "undefined") {
+    capSel.value = String(PersistentStepsCache.getMediaMaxMB());
+    capSel.addEventListener("change", () => {
+      PersistentStepsCache.setMediaMaxMB(Number(capSel.value));
+      syncFilesStorageSummary();
+    });
+  }
+  syncFilesStorageSummary();
   const sheetSettings = document.getElementById("sheet-settings");
   sheetSettings?.addEventListener("click", (e) => {
     if (e.target === sheetSettings) closeSettingsSheet();
@@ -594,19 +767,65 @@ function initApp() {
     });
   }
 
-  // File Preview & Streaming Download Size Limits (read-only silent sync from Desktop/gateway /gateway/file-limits)
+  // File Preview & Streaming Download Size Limits (synced with /gateway/file-limits, 64MB relay cap enforced server-side)
+  const maxPreviewSelect = document.getElementById("settings-max-preview-mb");
+  const maxDownloadSelect = document.getElementById("settings-max-download-mb");
+  const syncFileLimitsSelects = (prevMB, dlMB) => {
+    if (typeof prevMB === "number" && prevMB >= 5) {
+      try { localStorage.setItem("mgy_max_preview_mb", String(prevMB)); } catch (_) {}
+      if (maxPreviewSelect && Array.from(maxPreviewSelect.options).some((o) => Number(o.value) === prevMB)) {
+        maxPreviewSelect.value = String(prevMB);
+      }
+    }
+    if (typeof dlMB === "number" && dlMB >= 0) {
+      try { localStorage.setItem("mgy_max_download_mb", String(dlMB)); } catch (_) {}
+      if (maxDownloadSelect && Array.from(maxDownloadSelect.options).some((o) => Number(o.value) === dlMB)) {
+        maxDownloadSelect.value = String(dlMB);
+      }
+    }
+  };
+  try {
+    const savedPrev = Number(localStorage.getItem("mgy_max_preview_mb") || "20");
+    const savedDlRaw = localStorage.getItem("mgy_max_download_mb");
+    const savedDl = savedDlRaw === null ? 0 : Number(savedDlRaw);
+    syncFileLimitsSelects(savedPrev, savedDl);
+  } catch (_) {}
   fetch("/gateway/file-limits", { credentials: "same-origin" })
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => {
-      if (!d || typeof d !== "object") return;
-      if (typeof d.maxPreviewMB === "number" && d.maxPreviewMB >= 5) {
-        try { localStorage.setItem("mgy_max_preview_mb", String(d.maxPreviewMB)); } catch (_) {}
-      }
-      if (typeof d.maxDownloadMB === "number" && d.maxDownloadMB >= 0) {
-        try { localStorage.setItem("mgy_max_download_mb", String(d.maxDownloadMB)); } catch (_) {}
-      }
+      if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB);
     })
     .catch(() => {});
+  if (maxPreviewSelect) {
+    maxPreviewSelect.addEventListener("change", (e) => {
+      const v = Number(e.target.value) || 20;
+      syncFileLimitsSelects(v, undefined);
+      fetch("/gateway/file-limits", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ maxPreviewMB: v }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB); })
+        .catch(() => {});
+    });
+  }
+  if (maxDownloadSelect) {
+    maxDownloadSelect.addEventListener("change", (e) => {
+      const v = Number(e.target.value) || 0;
+      syncFileLimitsSelects(undefined, v);
+      fetch("/gateway/file-limits", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ maxDownloadMB: v }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB); })
+        .catch(() => {});
+    });
+  }
   // Interface Display Preferences (independent positive toggles + one-time migration from legacy compact mode)
   try {
     if (localStorage.getItem("mgy_display_options_migrated_v1") !== "1") {
@@ -622,6 +841,24 @@ function initApp() {
       localStorage.setItem("mgy_display_options_migrated_v1", "1");
     }
   } catch (_) {}
+
+  window.WorkbenchPrefs = {
+    folderCollapse() {
+      try { return localStorage.getItem("mgy_wb_folder_collapse") === "1"; } catch (_) { return false; }
+    },
+    filterOverflow() {
+      try { return localStorage.getItem("mgy_wb_filter_overflow") === "1"; } catch (_) { return false; }
+    },
+    isFloatingComposerEnabled() {
+      try { return localStorage.getItem("mgy_wb_floating_composer") === "1"; } catch (_) { return false; }
+    },
+    isEnabled() {
+      return this.folderCollapse() || this.filterOverflow() || this.isFloatingComposerEnabled();
+    },
+    applyDOM() {
+      document.documentElement.classList.toggle("mgy-floating-composer", this.isFloatingComposerEnabled());
+    },
+  };
 
   window.CompactModePrefs = {
     showToolDetails() {
@@ -644,6 +881,14 @@ function initApp() {
     },
     isModelPickerQuotaWeekly() {
       try { return localStorage.getItem("mgy.modelPickerQuotaWeekly") === "1"; } catch (_) { return false; }
+    },
+    isManagedQueueEnabled() {
+      try { return localStorage.getItem("mgy_managed_queue_enabled") === "1"; } catch (_) { return false; }
+    },
+    setManagedQueueEnabledLocal(enabled) {
+      try { localStorage.setItem("mgy_managed_queue_enabled", enabled ? "1" : "0"); } catch (_) {}
+      const chk = document.getElementById("settings-display-managed-queue");
+      if (chk) chk.checked = Boolean(enabled);
     },
     shouldCollapseTools() {
       return !this.showToolDetails();
@@ -668,22 +913,65 @@ function initApp() {
   const runningTasksCheckbox = document.getElementById("settings-display-running-tasks");
   const alwaysCtxCheckbox = document.getElementById("settings-display-always-ctx");
   const launchpadCheckbox = document.getElementById("settings-display-launchpad");
+  const managedQueueCheckbox = document.getElementById("settings-display-managed-queue");
   const paceCursorCheckbox = document.getElementById("settings-display-pace-cursor");
   const pickerQuotaCheckbox = document.getElementById("settings-display-picker-quota");
   const pickerQuotaWindowRow = document.getElementById("settings-picker-quota-window-row");
   const pickerQuotaSeg = document.getElementById("settings-picker-quota-seg");
 
+  const wbMasterCheckbox = document.getElementById("settings-wb-master");
+  const wbFolderCollapseCheckbox = document.getElementById("settings-wb-folder-collapse");
+  const wbFilterOverflowCheckbox = document.getElementById("settings-wb-filter-overflow");
+  const wbFloatingComposerCheckbox = document.getElementById("settings-wb-floating-composer");
+  const wbSummaryEl = document.getElementById("settings-workbench-summary");
+
   const kmSummary = document.getElementById("settings-compact-summary");
+
+  const syncWorkbenchUI = () => {
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
+    const pick4 = (zhHans, zhHant, en, ja, trL, vi, ko, ptBR) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja, trL, vi, ko, ptBR)
+      : zhHans;
+    const fc = window.WorkbenchPrefs.folderCollapse();
+    const fo = window.WorkbenchPrefs.filterOverflow();
+    const fl = window.WorkbenchPrefs.isFloatingComposerEnabled();
+    const anyOn = fc || fo || fl;
+    if (wbMasterCheckbox) wbMasterCheckbox.checked = anyOn;
+    if (wbFolderCollapseCheckbox) wbFolderCollapseCheckbox.checked = fc;
+    if (wbFilterOverflowCheckbox) wbFilterOverflowCheckbox.checked = fo;
+    if (wbFloatingComposerCheckbox) wbFloatingComposerCheckbox.checked = fl;
+    window.WorkbenchPrefs.applyDOM();
+    if (wbSummaryEl) {
+      const cnt = [fc, fo, fl].filter(Boolean).length;
+      if (cnt === 0) wbSummaryEl.textContent = tr("已关闭");
+      else if (cnt === 3) wbSummaryEl.textContent = tr("已开启");
+      else wbSummaryEl.textContent = pick4(`已开 ${cnt}/3`, `已開 ${cnt}/3`, `${cnt}/3 On`, `${cnt}/3 オン`, `${cnt}/3 Açık`, `Bật ${cnt}/3`, `${cnt}/3 켜짐`, `${cnt}/3 ativos`);
+    }
+  };
+
+  const applyWorkbenchLiveEffects = () => {
+    window.WorkbenchPrefs.applyDOM();
+    if (typeof currentTrajectories !== "undefined" && currentTrajectories && typeof renderConversationList === "function") {
+      renderConversationList(currentTrajectories, { forceReorder: true });
+    }
+    if (typeof updateProceedButton === "function" && typeof currentCanProceed !== "undefined") {
+      updateProceedButton(Boolean(currentCanProceed));
+    }
+    if (typeof renderInteractionCard === "function" && typeof currentPendingInteraction !== "undefined" && currentPendingInteraction) {
+      renderInteractionCard(false);
+    }
+  };
 
   const syncCompactUI = () => {
     const tr = (s) => (typeof t === "function" ? t(s) : s);
-    const pick4 = (zhHans, zhHant, en, ja, tr, vi, ko, ptBR) => window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : en)))))));
+    const pick4 = (zhHans, zhHant, en, ja, trL, vi, ko, ptBR) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja, trL, vi, ko, ptBR)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (trL || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : en)))))));
     const showTools = window.CompactModePrefs.showToolDetails();
     const showTasks = window.CompactModePrefs.showRunningTasksExpanded();
     const showAlwaysCtx = window.CompactModePrefs.showAlwaysContextMeter();
     const showLaunchpad = window.CompactModePrefs.shouldShowNewChatLaunchpad();
+    const showManagedQueue = window.CompactModePrefs.isManagedQueueEnabled();
     const showPace = window.CompactModePrefs.shouldShowWeeklyPaceCursor();
     const showPickerQuota = window.CompactModePrefs.shouldShowModelPickerQuota();
     const weekly = window.CompactModePrefs.isModelPickerQuotaWeekly();
@@ -691,8 +979,10 @@ function initApp() {
     if (runningTasksCheckbox) runningTasksCheckbox.checked = showTasks;
     if (alwaysCtxCheckbox) alwaysCtxCheckbox.checked = showAlwaysCtx;
     if (launchpadCheckbox) launchpadCheckbox.checked = showLaunchpad;
+    if (managedQueueCheckbox) managedQueueCheckbox.checked = showManagedQueue;
     if (paceCursorCheckbox) paceCursorCheckbox.checked = showPace;
     if (pickerQuotaCheckbox) pickerQuotaCheckbox.checked = showPickerQuota;
+    syncWorkbenchUI();
     if (pickerQuotaWindowRow) {
       pickerQuotaWindowRow.classList.toggle("compact-subpanel-disabled", !showPickerQuota);
     }
@@ -705,13 +995,17 @@ function initApp() {
       });
     }
     if (kmSummary) {
-      const count = [showTools, showTasks, showAlwaysCtx, showLaunchpad, showPace, showPickerQuota].filter(Boolean).length;
-      if (count === 6) {
-        kmSummary.textContent = tr("全部开启");
-      } else if (count === 0) {
-        kmSummary.textContent = tr("全部关闭");
+      if (window.WorkbenchPrefs.isEnabled() || showManagedQueue) {
+        kmSummary.textContent = tr("自定义");
       } else {
-        kmSummary.textContent = pick4(`已开 ${count}/6`, `已開 ${count}/6`, `${count}/6 On`, `${count}/6 オン`, `${count}/6 Açık`, `Bật ${count}/6`, `${count}/6 켜짐`, `${count}/6 ativos`);
+        const count = [showTools, showTasks, showAlwaysCtx, showLaunchpad, showPace, showPickerQuota].filter(Boolean).length;
+        if (count === 6) {
+          kmSummary.textContent = tr("默认");
+        } else if (count === 0) {
+          kmSummary.textContent = tr("全部关闭");
+        } else {
+          kmSummary.textContent = pick4(`已开 ${count}/6`, `已開 ${count}/6`, `${count}/6 On`, `${count}/6 オン`, `${count}/6 Açık`, `Bật ${count}/6`, `${count}/6 켜짐`, `${count}/6 ativos`);
+        }
       }
     }
   };
@@ -730,6 +1024,7 @@ function initApp() {
 
   window.addEventListener("mgy:languagechange", () => {
     syncCompactUI();
+    syncFilesStorageSummary();
     syncCommunityFeedbackLink();
     if (langSelect && window.I18n?.getPreference) {
       langSelect.value = window.I18n.getPreference();
@@ -802,6 +1097,72 @@ function initApp() {
 
   syncCompactUI();
   syncCommunityFeedbackLink();
+  if (typeof LocalQueueManager !== "undefined" && typeof LocalQueueManager.setManagedQueueEnabled === "function") {
+    LocalQueueManager.setManagedQueueEnabled(window.CompactModePrefs.isManagedQueueEnabled());
+  }
+  fetch("/gateway/queue-mode", { credentials: "same-origin" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      if (d && typeof d.enabled === "boolean") {
+        window.CompactModePrefs.setManagedQueueEnabledLocal(d.enabled);
+        if (typeof LocalQueueManager !== "undefined" && typeof LocalQueueManager.setManagedQueueEnabled === "function") {
+          LocalQueueManager.setManagedQueueEnabled(d.enabled);
+        }
+        syncCompactUI();
+      }
+    })
+    .catch(() => {});
+
+  managedQueueCheckbox?.addEventListener("change", (e) => {
+    const enabled = Boolean(e.target.checked);
+    window.CompactModePrefs.setManagedQueueEnabledLocal(enabled);
+    if (typeof LocalQueueManager !== "undefined" && typeof LocalQueueManager.setManagedQueueEnabled === "function") {
+      LocalQueueManager.setManagedQueueEnabled(enabled);
+    }
+    syncCompactUI();
+    fetch("/gateway/queue-mode", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.enabled === "boolean") {
+          window.CompactModePrefs.setManagedQueueEnabledLocal(d.enabled);
+          LocalQueueManager?.setManagedQueueEnabled?.(d.enabled);
+          syncCompactUI();
+        }
+      })
+      .catch(() => {});
+  });
+
+  wbMasterCheckbox?.addEventListener("change", (e) => {
+    const on = Boolean(e.target.checked);
+    try {
+      localStorage.setItem("mgy_wb_folder_collapse", on ? "1" : "0");
+      localStorage.setItem("mgy_wb_filter_overflow", on ? "1" : "0");
+      // Floating composer is strictly manual opt-in; turning master OFF clears it too.
+      if (!on) localStorage.setItem("mgy_wb_floating_composer", "0");
+    } catch (_) {}
+    syncCompactUI();
+    applyWorkbenchLiveEffects();
+  });
+  wbFolderCollapseCheckbox?.addEventListener("change", (e) => {
+    try { localStorage.setItem("mgy_wb_folder_collapse", e.target.checked ? "1" : "0"); } catch (_) {}
+    syncCompactUI();
+    applyWorkbenchLiveEffects();
+  });
+  wbFilterOverflowCheckbox?.addEventListener("change", (e) => {
+    try { localStorage.setItem("mgy_wb_filter_overflow", e.target.checked ? "1" : "0"); } catch (_) {}
+    syncCompactUI();
+    applyWorkbenchLiveEffects();
+  });
+  wbFloatingComposerCheckbox?.addEventListener("change", (e) => {
+    try { localStorage.setItem("mgy_wb_floating_composer", e.target.checked ? "1" : "0"); } catch (_) {}
+    syncCompactUI();
+    applyWorkbenchLiveEffects();
+  });
   toolDetailsCheckbox?.addEventListener("change", (e) => {
     try { localStorage.setItem("mgy_show_tool_details", e.target.checked ? "1" : "0"); } catch (_) {}
     syncCompactUI();
@@ -2831,10 +3192,55 @@ function initApp() {
     RunningTasksManager.toggleExpand();
   });
 
-  // Expand / Collapse Queued Messages Card
-  document.getElementById("btn-queued-expand")?.addEventListener("click", () => {
+  // Expand / Collapse Queued Messages Card — entire bottom header bar is tappable
+  // except inline controls (mode toggle & compact send pill)
+  document.getElementById("queued-header-bar")?.addEventListener("click", (e) => {
+    const modeBtn = e.target.closest?.('[data-action="queue-toggle-mode"]');
+    if (modeBtn) {
+      e.stopPropagation();
+      if (LocalQueueManager.isManagedQueueEnabled()) {
+        LocalQueueManager.toggleQueueMode();
+      }
+      return;
+    }
+    const sendBtn = e.target.closest?.('[data-action="queue-send-all-merged"]');
+    if (sendBtn) {
+      e.stopPropagation();
+      LocalQueueManager.sendAllMergedNow();
+      return;
+    }
     LocalQueueManager.toggleExpand();
   });
+
+  // Keep chat stream pinned to bottom synchronously whenever ANY bottom panel grows OR collapses
+  if (typeof ResizeObserver !== "undefined") {
+    const bottomStackEl = document.getElementById("chat-bottom-stack");
+    const streamEl = document.getElementById("messages-stream");
+    if (bottomStackEl && streamEl) {
+      let prevBottomH = bottomStackEl.getBoundingClientRect().height;
+      const bottomResizeObs = new ResizeObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        const nextH = entry.contentRect.height;
+        if (Math.abs(nextH - prevBottomH) < 0.5) return;
+        const grew = nextH > prevBottomH;
+        prevBottomH = nextH;
+        if (!isUserTouching) {
+          const maxScroll = Math.max(0, streamEl.scrollHeight - streamEl.clientHeight);
+          if (grew && (autoFollowStream || userIsNearBottom)) {
+            isProgrammaticScroll = true;
+            streamEl.scrollTop = maxScroll;
+            requestAnimationFrame(() => { isProgrammaticScroll = false; });
+          } else if (!grew && (streamEl.scrollTop > maxScroll + 1 || autoFollowStream || userIsNearBottom)) {
+            isProgrammaticScroll = true;
+            streamEl.scrollTop = maxScroll;
+            requestAnimationFrame(() => { isProgrammaticScroll = false; });
+          }
+        }
+      });
+      bottomResizeObs.observe(bottomStackEl);
+    }
+  }
 
   // Add Image (+) Chip & File Input
   const addImgBtn = document.getElementById("btn-add-image");
@@ -2928,6 +3334,9 @@ function initApp() {
       convSearchDebounceTimer = setTimeout(() => {
         renderConversationList(currentTrajectories);
       }, 120);
+      if (typeof window.scheduleArchivedSearchReload === "function") {
+        window.scheduleArchivedSearchReload();
+      }
       scheduleContentSearch();
     });
   }
@@ -2940,6 +3349,9 @@ function initApp() {
       }
       searchClearBtn.classList.add("hidden");
       renderConversationList(currentTrajectories);
+      if (typeof window.scheduleArchivedSearchReload === "function") {
+        window.scheduleArchivedSearchReload();
+      }
       scheduleContentSearch();
     });
   }
@@ -2992,7 +3404,10 @@ function initApp() {
       window.Phase3?.syncExpandInputButton?.();
     });
 
+    let queueCompactBlurTimer = null;
     chatInput.addEventListener("focus", () => {
+      clearTimeout(queueCompactBlurTimer);
+      document.getElementById("queued-messages-card")?.classList.add("is-keyboard-compact");
       // Keep messages pinned to bottom if already near bottom; avoid unconditional
       // window.scrollTo(0, 0) here so iOS Standalone WebClips that lift the scroll view
       // instead of shrinking visualViewport.height never yank the input back behind the keyboard.
@@ -3009,6 +3424,12 @@ function initApp() {
     });
 
     chatInput.addEventListener("blur", () => {
+      clearTimeout(queueCompactBlurTimer);
+      queueCompactBlurTimer = setTimeout(() => {
+        if (document.activeElement !== chatInput) {
+          document.getElementById("queued-messages-card")?.classList.remove("is-keyboard-compact");
+        }
+      }, 160);
       // Immediately flush roaming draft on composer blur
       const scopeKey = typeof getActiveDraftScopeKey === "function" ? getActiveDraftScopeKey() : "";
       if (scopeKey && typeof syncCurrentComposerToDraft === "function") {

@@ -150,9 +150,16 @@
         window.showToast?.(_t("已撤回到该轮对话"));
         if (restoredPrompt) {
           const inp = document.getElementById("chat-input");
+          const scopeKey = window.MgyDraftsSync?.scopeForConversation?.(cascadeId);
+          if (scopeKey) {
+            window.MgyDraftsSync?.markRestoredFromUndo?.(scopeKey);
+          }
           if (inp && !inp.value.trim()) {
             inp.value = restoredPrompt;
             inp.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          if (scopeKey) {
+            window.MgyDraftsSync?.forcePushRestoredDraft?.(scopeKey);
           }
         }
         if (typeof window.connectStreamWs === "function") {

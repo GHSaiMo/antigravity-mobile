@@ -301,7 +301,60 @@
   const remoteTimers = new Map(); // scopeKey -> timerId
   const inFlightPushes = new Set(); // scopeKey
   const repushNeeded = new Set(); // scopeKey
+  let supportsCloudDraftSend = false;
+  const undoGraceByScope = new Map(); // scopeKey -> expiresAtMs
+  const postSendGuardByScope = new Map(); // scopeKey -> { expiresAtMs, sendSeq }
   const listeners = new Set();
+
+  function isInUndoGrace(scopeKey) {
+    const until = undoGraceByScope.get(scopeKey) || 0;
+    if (until > Date.now()) return true;
+    if (until) undoGraceByScope.delete(scopeKey);
+    return false;
+  }
+
+  function hasNewLocalEditsSinceSend(scopeKey) {
+    const guard = postSendGuardByScope.get(scopeKey);
+    if (!guard) return false;
+    if (Date.now() >= guard.expiresAtMs) {
+      postSendGuardByScope.delete(scopeKey);
+      return false;
+    }
+    const curSeq = localMutSeq.get(scopeKey) || 0;
+    if (curSeq <= guard.sendSeq) return false;
+    const local = store.drafts[scopeKey];
+    const activeInfo = getActiveComposerInfo();
+    const isActive = Boolean(activeInfo && activeInfo.scopeKey === scopeKey);
+    const liveText = isActive && typeof activeInfo.text === "string"
+      ? activeInfo.text
+      : (local && !local.deleted ? local.text : "");
+    const hasAtts = Boolean(local && !local.deleted && Array.isArray(local.attachments) && local.attachments.length > 0);
+    return Boolean(liveText.trim() || hasAtts);
+  }
+
+  function markRestoredFromUndo(scopeKeyRaw) {
+    const scopeKey = normalizeScopeKey(scopeKeyRaw);
+    if (!scopeKey) return;
+    undoGraceByScope.set(scopeKey, Date.now() + 6000);
+    cancelRemotePush(scopeKey);
+    conflicts.delete(scopeKey);
+  }
+
+  function forcePushRestoredDraft(scopeKeyRaw) {
+    const scopeKey = normalizeScopeKey(scopeKeyRaw);
+    if (!scopeKey) return null;
+    undoGraceByScope.set(scopeKey, Date.now() + 6000);
+    cancelRemotePush(scopeKey);
+    const entry = store.drafts[scopeKey];
+    if (entry) {
+      entry.deleted = false;
+      entry.deletedReason = "";
+      entry.dirty = true;
+      entry.clearPending = false;
+      persistLocalNow();
+    }
+    return pushScope(scopeKey, { force: true });
+  }
   let localPersistTimer = 0;
   let lastPullAt = 0;
   let pullingPromise = null;
@@ -675,9 +728,11 @@
   function markSentLocal(scopeKeyRaw) {
     const scopeKey = normalizeScopeKey(scopeKeyRaw);
     if (!scopeKey) return;
+    undoGraceByScope.delete(scopeKey);
     cancelRemotePush(scopeKey);
     conflicts.delete(scopeKey);
-    bumpSeq(scopeKey);
+    const seq = bumpSeq(scopeKey);
+    postSendGuardByScope.set(scopeKey, { expiresAtMs: Date.now() + 30000, sendSeq: seq });
     const existing = store.drafts[scopeKey];
     if (existing) {
       existing.text = "";
@@ -805,8 +860,21 @@
     const scopeKey = remote.scopeKey;
     const local = store.drafts[scopeKey];
 
-    // Rule 2: Authoritative Sent Tombstone — ALWAYS clears local draft immediately.
+    // Rule 2: Authoritative Sent Tombstone — clears local draft unless inside post-Undo grace or user already typed new follow-up.
     if (remote.deleted && remote.deletedReason === "sent") {
+      if (isInUndoGrace(scopeKey) || hasNewLocalEditsSinceSend(scopeKey)) {
+        if (local && remote.rev > (local.rev || 0)) {
+          local.rev = remote.rev;
+          local.deleted = false;
+          local.deletedReason = "";
+          local.dirty = true;
+          persistLocalNow();
+        }
+        if (hasNewLocalEditsSinceSend(scopeKey)) {
+          setTimeout(() => pushScope(scopeKey, { force: true }), 0);
+        }
+        return;
+      }
       cancelRemotePush(scopeKey);
       applyRemoteDraftSilently(remote, { fromSentTombstone: true });
       return;
@@ -843,6 +911,13 @@
 
     // If remote is a non-sent delete/clear tombstone
     if (remote.deleted) {
+      if (isInUndoGrace(scopeKey)) {
+        if (local && remote.rev > (local.rev || 0)) {
+          local.rev = remote.rev;
+          persistLocalNow();
+        }
+        return;
+      }
       const hasDirty = Boolean(local && (local.dirty || local.clearPending)) ||
         (focused && (liveText.trim().length > 0 || localAtts.length > 0));
       if (!hasDirty) {
@@ -972,6 +1047,10 @@
         return null;
       }
 
+      if (data.cloudDraftSend === true) {
+        supportsCloudDraftSend = true;
+      }
+
       // Case 1: 409 Conflict -> Rule 3 & 4 (non-destructive conflict banner, never overwrite text/cursor)
       if (res.status === 409 || data.status === "conflict") {
         if (data.serverDraft) {
@@ -989,6 +1068,18 @@
 
       // Case 2: superseded_by_sent -> Rule 2 authoritative tombstone
       if (data.status === "superseded_by_sent") {
+        if (isInUndoGrace(scopeKey) || hasNewLocalEditsSinceSend(scopeKey)) {
+          const tombRev = Number(data.draft?.rev || (entry.rev || 0) + 1);
+          entry.rev = Math.max(entry.rev || 0, tombRev);
+          entry.deleted = false;
+          entry.deletedReason = "";
+          entry.dirty = true;
+          persistLocalNow();
+          if (!force) {
+            setTimeout(() => pushScope(scopeKey, { force: true }), 0);
+          }
+          return data;
+        }
         const tomb = normalizeRemoteDraft(data.draft) || {
           scopeKey,
           rev: (entry.rev || 0) + 1,
@@ -1113,6 +1204,9 @@
         const data = await res.json().catch(() => null);
         if (!data || typeof data !== "object") return null;
 
+        if (data.cloudDraftSend === true) {
+          supportsCloudDraftSend = true;
+        }
         const serverGlobalRev = Number(data.globalRev || 0);
         // Gateway restarted/reset store -> re-pull full snapshot
         if (useSince && serverGlobalRev < store.globalRev) {
@@ -1429,9 +1523,43 @@
     initLifecycle();
   }
 
+  function getCloudDraftSendDescriptor(scopeKeyRaw, opts = {}) {
+    if (!supportsCloudDraftSend || opts.hasInlineImages) return null;
+    const sk = normalizeScopeKey(scopeKeyRaw);
+    if (!sk) return null;
+    if (inFlightPushes.has(sk) || remoteTimers.has(sk) || conflicts.has(sk)) return null;
+    const entry = store.drafts[sk];
+    if (!entry || entry.deleted || entry.dirty || entry.clearPending || !(entry.rev > 0)) return null;
+    const expectedText = String(opts.text || "").trim();
+    const syncedText = String(entry.text || "").trim();
+    if (expectedText !== syncedText) return null;
+    const syncedSet = new Set(
+      (entry.attachments || [])
+        .map((a) => String(a?.attachmentId || "").trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const sendingSet = new Set();
+    for (const id of (opts.mediaAttachmentIds || [])) {
+      const clean = String(id || "").trim().toLowerCase();
+      if (clean) sendingSet.add(clean);
+    }
+    for (const ref of (opts.attachmentRefs || [])) {
+      const rawId = typeof ref === "string" ? ref : ref?.id;
+      const clean = String(rawId || "").trim().toLowerCase();
+      if (clean) sendingSet.add(clean);
+    }
+    if (syncedSet.size !== sendingSet.size) return null;
+    for (const id of sendingSet) {
+      if (!syncedSet.has(id)) return null;
+    }
+    return { scopeKey: sk, rev: entry.rev };
+  }
+
   window.MgyDraftsSync = {
     getDeviceId: () => deviceId,
     getDeviceLabel: () => DEVICE_LABEL,
+    supportsCloudDraftSend: () => supportsCloudDraftSend,
+    getCloudDraftSendDescriptor,
     normalizeScopeKey,
     scopeForConversation,
     scopeForSession,
@@ -1457,6 +1585,8 @@
     removeAttachment,
     clearDraft,
     markSentLocal,
+    markRestoredFromUndo,
+    forcePushRestoredDraft,
     deleteDraft,
     flushScope,
     flushAll,

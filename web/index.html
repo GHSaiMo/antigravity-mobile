@@ -171,6 +171,9 @@
           </div>
         </div>
 
+        <!-- Subtle List Sync / Cache Status Pill (directly above search bar, no list dimming) -->
+        <div id="list-sync-pill" class="mgy-sync-pill hidden" role="status" aria-live="polite"></div>
+
         <!-- iOS .searchable Search Bar -->
         <div class="ios-search-bar">
           <div class="search-capsule">
@@ -189,52 +192,65 @@
           </div>
         </div>
 
-        <!-- Cockpit Gemini 5h Quota Status Bar -->
-        <div id="quota-status-bar" class="quota-status-bar" role="button" tabindex="0" aria-label="查看全账号额度" style="display: none;">
-          <div class="quota-status-capsule">
-            <div class="quota-capsule-left">
-              <svg id="quota-bolt-icon" class="quota-bolt-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-6.7z"></path></svg>
-              <span class="quota-metric-name">Gemini 5h</span>
-              <span id="quota-status-percent" class="quota-status-percent">--%</span>
-            </div>
-            <div class="quota-progress-track">
-              <div id="quota-status-fill" class="quota-progress-fill" style="width: 0%;"></div>
-            </div>
-            <div class="quota-capsule-right">
-              <span id="quota-status-desc" class="quota-status-desc">同步中...</span>
-              <span id="link-health-dot" class="link-health-dot link-unknown" role="img" aria-label="正在连接电脑"></span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Global Background Tasks Status Bar (Antigravity 2.30.0 ListBackgroundTasks) -->
-        <div id="global-tasks-bar" class="quota-status-bar" role="button" tabindex="0" aria-label="查看全局后台任务" style="display: none;">
-          <div class="quota-status-capsule global-tasks-capsule">
-            <div class="quota-capsule-left">
-              <span class="global-tasks-icon">&gt;_</span>
-              <span id="global-tasks-label" class="quota-metric-name">1 个后台任务运行中</span>
-            </div>
-            <div class="quota-capsule-right">
-              <span class="global-tasks-manage">管理 ›</span>
-            </div>
-          </div>
-        </div>
-
         <!-- iOS Pull to Refresh Bar -->
         <div id="pull-refresh-bar" class="pull-refresh-bar">
           <div class="pull-refresh-spinner ios-spinner"></div>
         </div>
 
-        <!-- Conversations List (iOS Inset Plain List) -->
-        <div id="conversations-list" class="conversations-list">
-          <div class="loading-state">
-            <div class="ios-spinner"></div>
-            <p>正在连接 Agent...</p>
+        <!-- Scrollable Conversations Area: Quota scrolls away; Workspace + Filter bar sticks to top -->
+        <div id="conversations-scroll-wrap" class="conversations-scroll-wrap">
+          <!-- Cockpit Gemini 5h Quota Status Bar -->
+          <div id="quota-status-bar" class="quota-status-bar" role="button" tabindex="0" aria-label="查看全账号额度" style="display: none;">
+            <div class="quota-status-capsule">
+              <div class="quota-capsule-left">
+                <svg id="quota-bolt-icon" class="quota-bolt-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-6.7z"></path></svg>
+                <span class="quota-metric-name">Gemini 5h</span>
+                <span id="quota-status-percent" class="quota-status-percent">--%</span>
+              </div>
+              <div class="quota-progress-track">
+                <div id="quota-status-fill" class="quota-progress-fill" style="width: 0%;"></div>
+              </div>
+              <div class="quota-capsule-right">
+                <span id="quota-status-desc" class="quota-status-desc">同步中...</span>
+                <span id="link-health-dot" class="link-health-dot link-unknown" role="img" aria-label="正在连接电脑"></span>
+              </div>
+            </div>
           </div>
+
+          <!-- Global Background Tasks Status Bar (Antigravity 2.30.0 ListBackgroundTasks) -->
+          <div id="global-tasks-bar" class="quota-status-bar" role="button" tabindex="0" aria-label="查看全局后台任务" style="display: none;">
+            <div class="quota-status-capsule global-tasks-capsule">
+              <div class="quota-capsule-left">
+                <span class="global-tasks-icon">&gt;_</span>
+                <span id="global-tasks-label" class="quota-metric-name">1 个后台任务运行中</span>
+              </div>
+              <div class="quota-capsule-right">
+                <span class="global-tasks-manage">管理 ›</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sticky Workspace Fold & Status Filter Bar -->
+          <div id="conversations-sticky-header" class="conv-sticky-header hidden"></div>
+
+          <!-- Conversations List (iOS Inset Plain List) -->
+          <div id="conversations-list" class="conversations-list">
+            <div class="loading-state">
+              <div class="ios-spinner"></div>
+              <p>正在连接 Agent...</p>
+            </div>
+          </div>
+
+          <!-- 对话内容全文搜索命中（language_server SearchConversations），见 nav.js -->
+          <div id="content-hits" class="content-hits hidden" data-feature="search"></div>
         </div>
 
-        <!-- 对话内容全文搜索命中（language_server SearchConversations），见 nav.js -->
-        <div id="content-hits" class="content-hits hidden" data-feature="search"></div>
+        <!-- Bottom-pinned sticky collapse bar while browsing an expanded workspace folder -->
+        <div id="ws-sticky-collapse-bar" class="ws-sticky-collapse-bar hidden"></div>
+        <!-- Mutually-exclusive distance-faded Scroll-to-Top / Scroll-to-Bottom floating button -->
+        <button id="list-edge-jump-btn" class="pjs-btn pjs-btn-bottom list-edge-jump-btn hidden" type="button" title="直达底部" aria-label="直达底部">
+          <svg id="list-edge-jump-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 6 12 11 17 6"></polyline><polyline points="7 13 12 18 17 13"></polyline></svg>
+        </button>
       </section>
 
       <!-- View 2: iOS Chat View -->
@@ -261,6 +277,7 @@
             <button id="btn-dismiss-trust" class="wtb-btn" type="button" aria-label="忽略">✕</button>
           </div>
         </div>
+        <!-- Top-Leading Pinned Active Step Plan Overlay -->
         <div id="messages-stream" class="messages-container">
           <div class="loading-state">
             <div class="ios-spinner"></div>
@@ -268,14 +285,16 @@
           </div>
         </div>
 
-        <!-- 浮动跳跃双钮导航条 (Prompt Jump Stepper) -->
+        <!-- 浮动快速定位导航条 (Prompt Jump Stepper) -->
         <div id="prompt-jump-stepper" class="prompt-jump-stepper hidden">
-          <button id="pjs-btn-up" class="pjs-btn" title="上一轮提问" aria-label="上一轮提问">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+          <button id="pjs-btn-up" class="pjs-btn" type="button" title="上一轮提问" aria-label="上一轮提问">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
           </button>
-          <button id="pjs-btn-down" class="pjs-btn" title="下一轮提问" aria-label="下一轮提问">
-            <svg id="pjs-icon-down" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            <svg id="pjs-icon-bottom" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 6 12 11 17 6"></polyline><polyline points="7 13 12 18 17 13"></polyline></svg>
+          <button id="pjs-btn-down" class="pjs-btn" type="button" title="下一轮提问" aria-label="下一轮提问">
+            <svg id="pjs-icon-down" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+          <button id="pjs-btn-bottom" class="pjs-btn pjs-btn-bottom" type="button" title="直达最新消息" aria-label="直达最新消息">
+            <svg id="pjs-icon-bottom" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 6 12 11 17 6"></polyline><polyline points="7 13 12 18 17 13"></polyline></svg>
           </button>
         </div>
 
@@ -312,24 +331,31 @@
         <!-- 运行中的子代理（js/subagents.js）：结束或关停后自动收起 -->
         <div id="subagents-card" class="subagents-card hidden"></div>
 
-        <!-- Floating Queued Messages Card (Desktop Parity) -->
+        <!-- Floating Queued Messages Card (Stationary Bottom Header — expands upward so toggle stays fixed) -->
         <div id="queued-messages-card" class="queued-messages-card hidden" data-testid="queued-messages-card">
-          <div class="queued-header">
+          <div id="queued-content-wrapper" class="queued-content-wrapper">
+            <div id="queued-top-status" class="queued-top-status"></div>
+            <div id="queued-mode-bar" class="queued-mode-bar"></div>
+            <div id="queued-items-list" class="queued-items-list"></div>
+            <div id="queued-merge-footer" class="queued-merge-footer hidden"></div>
+          </div>
+          <div class="queued-header" id="queued-header-bar">
             <div class="queued-header-left">
               <span class="queued-title">队列</span>
               <span id="queued-badge-count" class="queued-badge">0</span>
-              <span class="queued-subtitle">当前任务完成后自动发送</span>
+              <button type="button" id="queued-mode-badge" class="queued-mode-badge" data-action="queue-toggle-mode">合并模式</button>
+              <span id="queued-header-delivery" class="queued-header-delivery hidden"></span>
+              <span class="queued-subtitle hidden">当前任务完成后自动发送</span>
             </div>
             <div class="queued-header-right">
-              <button id="btn-queued-expand" class="queued-icon-btn" aria-label="折叠队列" title="折叠/展开队列" data-testid="queued-messages-expand-button">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 -960 960 960" fill="currentColor" class="expand-arrow">
+              <button id="btn-queued-compact-send" class="queued-compact-send-btn hidden" type="button" data-action="queue-send-all-merged">立即发送</button>
+              <button id="btn-queued-expand" class="queued-expand-pill" type="button" aria-label="折叠队列" title="折叠/展开队列" data-testid="queued-messages-expand-button">
+                <span id="queued-expand-label">收起</span>
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 -960 960 960" fill="currentColor" class="expand-arrow">
                   <path d="M480-345 240-585l43-43 197 197 197-197 43 43-240 240Z"></path>
                 </svg>
               </button>
             </div>
-          </div>
-          <div id="queued-content-wrapper" class="queued-content-wrapper">
-            <div id="queued-items-list" class="queued-items-list"></div>
           </div>
         </div>
 
@@ -391,6 +417,11 @@
 
         <!-- Roaming Draft Conflict Banner (Apple-HIG non-blocking) -->
         <div id="draft-conflict-banner" class="draft-conflict-banner hidden" role="status" aria-live="polite"></div>
+
+        <!-- Floating Chat Sync Pill Anchor (directly above composer input bar) -->
+        <div class="mgy-chat-sync-anchor">
+          <div id="chat-sync-pill" class="mgy-sync-pill mgy-chat-sync-pill hidden" role="status" aria-live="polite"></div>
+        </div>
 
         <!-- Sticky iOS Chat Input Bar -->
         <div class="ios-input-bar">
@@ -762,6 +793,22 @@
           </div>
           <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放与语言；点进「界面显示」可按需自定义对话详情、启动台与额度指示。</div>
 
+          <!-- 文件与存储 -->
+          <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="文件与存储">文件与存储</div>
+          <div class="ios-grouped-section">
+            <button id="btn-open-files-storage-settings" class="ios-cell-button between settings-nav-row" type="button">
+              <span class="cell-label" data-i18n="文件与存储">文件与存储</span>
+              <span class="settings-nav-trailing">
+                <span id="settings-files-storage-summary" class="cell-value">2 天 · 1 GB</span>
+                <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </span>
+            </button>
+            <button id="btn-clear-web-cache" class="ios-cell-button destructive" type="button">
+              <span data-i18n="清空本地缓存">清空本地缓存</span>
+            </button>
+          </div>
+          <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="管理附件预览/下载体积限额与本地滚动缓存策略。">管理附件预览/下载体积限额与本地滚动缓存策略。</div>
+
           <!-- 语音 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;">语音</div>
           <div class="ios-grouped-section">
@@ -771,13 +818,6 @@
             </label>
           </div>
           <div class="settings-note" style="margin: 6px 4px 12px;">开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。</div>
-
-          <!-- Section 3: 本地数据与缓存 -->
-          <div class="ios-grouped-section">
-            <button id="btn-clear-web-cache" class="ios-cell-button destructive" type="button">
-              <span data-i18n="清空本地对话与文档缓存">清空本地对话与文档缓存</span>
-            </button>
-          </div>
 
           <!-- Section 5: 关于 -->
           <div class="ios-grouped-section">
@@ -825,6 +865,17 @@
         </div>
         <div id="settings-sub-body" class="sheet-body settings-page settings-page-sub">
           <div id="settings-sub-compact" class="hidden">
+            <div class="ios-grouped-section" style="margin-top: 6px;">
+              <button id="btn-open-workbench-settings" class="ios-cell-button between settings-nav-row" type="button">
+                <span class="cell-label" data-i18n="工作台模式">工作台模式</span>
+                <span class="settings-nav-trailing">
+                  <span id="settings-workbench-summary" class="cell-value" data-i18n="已关闭">已关闭</span>
+                  <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </span>
+              </button>
+            </div>
+            <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="默认关闭以保持经典简洁布局；点进可按需开启工作区默认折叠、5 标签状态筛选、堆积抽屉与底部悬浮输入框。">默认关闭以保持经典简洁布局；点进可按需开启工作区默认折叠、5 标签状态筛选、堆积抽屉与底部悬浮输入框。</div>
+
             <div class="quota-section-header" style="margin: 6px 4px 6px;">对话界面</div>
             <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-display-running-tasks" style="cursor: pointer;">
@@ -855,6 +906,13 @@
                 </div>
                 <input type="checkbox" id="settings-display-launchpad" class="ios-switch-input" checked />
               </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-display-managed-queue" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="队列合并发送">队列合并发送</span>
+                  <span class="compact-subdesc" data-i18n="开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列">开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列</span>
+                </div>
+                <input type="checkbox" id="settings-display-managed-queue" class="ios-switch-input" />
+              </label>
             </div>
 
             <div class="quota-section-header" style="margin: 14px 4px 6px;">额度显示</div>
@@ -882,6 +940,99 @@
               </div>
             </div>
           </div>
+
+          <div id="settings-sub-workbench" class="hidden">
+            <div class="ios-grouped-section" style="margin-top: 6px;">
+              <label class="ios-cell between" for="settings-wb-master" style="cursor: pointer;">
+                <span class="cell-label" data-i18n="工作台模式">工作台模式</span>
+                <input type="checkbox" id="settings-wb-master" class="ios-switch-input" />
+              </label>
+            </div>
+            <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="仅作用于当前浏览器，默认关闭以维持简洁布局；开启后启用基础列表效率模块，底部悬浮输入框需下方手动单独开启。">仅作用于当前浏览器，默认关闭以维持简洁布局；开启后启用基础列表效率模块，底部悬浮输入框需下方手动单独开启。</div>
+
+            <div class="quota-section-header" style="margin: 10px 4px 6px;" data-i18n="首页列表">首页列表</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-wb-folder-collapse" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="工作区默认折叠">工作区默认折叠</span>
+                  <span class="compact-subdesc" data-i18n="非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起">非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起</span>
+                </div>
+                <input type="checkbox" id="settings-wb-folder-collapse" class="ios-switch-input" />
+              </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-wb-filter-overflow" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="状态筛选与堆积抽屉">状态筛选与堆积抽屉</span>
+                  <span class="compact-subdesc" data-i18n="顶部 5 标签状态筛选（运行中/待处理/异常/已完成）、工作区堆积抽屉与快跳按钮">顶部 5 标签状态筛选（运行中/待处理/异常/已完成）、工作区堆积抽屉与快跳按钮</span>
+                </div>
+                <input type="checkbox" id="settings-wb-filter-overflow" class="ios-switch-input" />
+              </label>
+            </div>
+
+            <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="对话界面">对话界面</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-wb-floating-composer" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="底部悬浮输入框">底部悬浮输入框</span>
+                  <span class="compact-subdesc" data-i18n="24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作">24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作</span>
+                </div>
+                <input type="checkbox" id="settings-wb-floating-composer" class="ios-switch-input" />
+              </label>
+            </div>
+          </div>
+
+          <div id="settings-sub-files-storage" class="hidden">
+            <div class="quota-section-header" style="margin: 6px 4px 6px;" data-i18n="文件传输限额">文件传输限额</div>
+            <div class="ios-grouped-section">
+              <div class="ios-cell between">
+                <span class="cell-label" data-i18n="在线预览上限">在线预览上限</span>
+                <select id="settings-max-preview-mb" class="settings-select-inline">
+                  <option value="20">20 MB</option>
+                  <option value="50">50 MB</option>
+                  <option value="100">100 MB (LAN)</option>
+                  <option value="200">200 MB (LAN)</option>
+                  <option value="500">500 MB (LAN)</option>
+                </select>
+              </div>
+              <div class="ios-cell between">
+                <span class="cell-label" data-i18n="单文件下载上限">单文件下载上限</span>
+                <select id="settings-max-download-mb" class="settings-select-inline">
+                  <option value="64">64 MB (Relay)</option>
+                  <option value="200">200 MB (LAN)</option>
+                  <option value="500">500 MB (LAN)</option>
+                  <option value="1024">1 GB (LAN)</option>
+                  <option value="2048">2 GB (LAN)</option>
+                  <option value="0" data-i18n="不限制">不限制</option>
+                </select>
+              </div>
+            </div>
+            <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。">控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。</div>
+
+            <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="本地滚动缓存">本地滚动缓存</div>
+            <div class="ios-grouped-section">
+              <div class="ios-cell between">
+                <span class="cell-label" data-i18n="缓存保留时长">缓存保留时长</span>
+                <select id="settings-cache-retention-days" class="settings-select-inline">
+                  <option value="1" data-i18n="1 天">1 天</option>
+                  <option value="2" selected data-i18n="2 天（默认）">2 天（默认）</option>
+                  <option value="3" data-i18n="3 天">3 天</option>
+                  <option value="7" data-i18n="7 天">7 天</option>
+                  <option value="14" data-i18n="14 天">14 天</option>
+                  <option value="30" data-i18n="30 天">30 天</option>
+                </select>
+              </div>
+              <div class="ios-cell between">
+                <span class="cell-label" data-i18n="媒体缓存上限">媒体缓存上限</span>
+                <select id="settings-media-cache-max-mb" class="settings-select-inline">
+                  <option value="300">300 MB</option>
+                  <option value="512">512 MB</option>
+                  <option value="1024" selected data-i18n="1 GB（默认）">1 GB（默认）</option>
+                  <option value="2048">2 GB</option>
+                </select>
+              </div>
+            </div>
+            <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="历史对话与发送/查看过的图片、视频将按设定天数与上限自动时间滚动清理，无需重复请求网关。">历史对话与发送/查看过的图片、视频将按设定天数与上限自动时间滚动清理，无需重复请求网关。</div>
+          </div>
+
           <div id="settings-sub-alerts" class="hidden">
             <div class="quota-section-header" style="margin: 6px 4px 6px;">浏览器实时通知（仅本浏览器）</div>
             <div class="ios-grouped-section compact-subpanel">
@@ -1693,7 +1844,7 @@
     <div class="v233-dialog-head">
       <div class="v233-dialog-title-wrap">
         <span class="v233-btw-badge">/btw</span>
-        <h2 id="btw-dialog-title" class="v233-dialog-title">旁路快问（独立分支）</h2>
+        <h2 id="btw-dialog-title" class="v233-dialog-title">旁路提问（独立分支）</h2>
       </div>
       <button type="button" id="btn-btw-dialog-close" class="v233-dialog-close" aria-label="关闭">✕</button>
     </div>

@@ -291,8 +291,14 @@
       overlay.querySelector("#btn-turn-outline-close")?.addEventListener("click", closeSheet);
       overlay.querySelector("#mgy-outline-filter")?.addEventListener("input", (e) => {
         state.filterText = String(e.target.value || "").trim().toLowerCase();
+        state.snapBottomOnRender = false;
         renderSheetList();
       });
+      const sheetBody = overlay.querySelector(".mgy-outline-sheet-body");
+      if (sheetBody) {
+        sheetBody.addEventListener("wheel", () => { state.snapBottomOnRender = false; }, { passive: true });
+        sheetBody.addEventListener("touchstart", () => { state.snapBottomOnRender = false; }, { passive: true });
+      }
       overlay.querySelector("#btn-outline-top")?.addEventListener("click", () => {
         const s = document.getElementById("messages-stream");
         if (s) s.scrollTo({ top: 0, behavior: "smooth" });
@@ -305,6 +311,7 @@
       });
     }
     state.filterText = "";
+    state.snapBottomOnRender = true;
     const inp = overlay.querySelector("#mgy-outline-filter");
     if (inp) inp.value = "";
     overlay.classList.remove("hidden");
@@ -372,6 +379,18 @@
         if (turn) jumpToTurn(turn);
       });
     });
+
+    if (state.snapBottomOnRender && !q) {
+      const sheetBody = document.querySelector("#sheet-turn-outline .mgy-outline-sheet-body");
+      if (sheetBody) {
+        sheetBody.scrollTop = sheetBody.scrollHeight;
+        requestAnimationFrame(() => {
+          if (state.snapBottomOnRender && !state.filterText) {
+            sheetBody.scrollTop = sheetBody.scrollHeight;
+          }
+        });
+      }
+    }
   }
 
   function init() {
