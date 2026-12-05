@@ -304,6 +304,8 @@
   let supportsCloudDraftSend = false;
   const undoGraceByScope = new Map(); // scopeKey -> expiresAtMs
   const postSendGuardByScope = new Map(); // scopeKey -> { expiresAtMs, sendSeq }
+  const lastLocalEditAtByScope = new Map(); // scopeKey -> epochMs
+  const lastSubmittedSnapshotByScope = new Map(); // scopeKey -> { text, attIds }
   const listeners = new Set();
 
   function isInUndoGrace(scopeKey) {
@@ -311,6 +313,46 @@
     if (until > Date.now()) return true;
     if (until) undoGraceByScope.delete(scopeKey);
     return false;
+  }
+
+  function currentLiveDraftSnapshot(scopeKey) {
+    const local = store.drafts[scopeKey];
+    const activeInfo = getActiveComposerInfo();
+    const isActive = Boolean(activeInfo && activeInfo.scopeKey === scopeKey);
+    const focused = Boolean(isActive && activeInfo.focused);
+    const text = isActive && typeof activeInfo.text === "string"
+      ? activeInfo.text
+      : (local && !local.deleted ? (local.text || "") : "");
+    const atts = local && !local.deleted && Array.isArray(local.attachments) ? local.attachments : [];
+    const attIds = atts
+      .map((a) => String(a?.attachmentId || "").trim().toLowerCase())
+      .filter(Boolean)
+      .sort()
+      .join(",");
+    return {
+      local,
+      isActive,
+      focused,
+      text,
+      trimmedText: String(text || "").trim(),
+      attIds,
+      hasContent: Boolean(String(text || "").trim() || atts.length > 0),
+    };
+  }
+
+  function matchesLastSubmittedSnapshot(scopeKey) {
+    const snap = lastSubmittedSnapshotByScope.get(scopeKey);
+    if (!snap) return false;
+    const cur = currentLiveDraftSnapshot(scopeKey);
+    return cur.trimmedText === snap.text && cur.attIds === snap.attIds;
+  }
+
+  function isActivelyComposingProtectedDraft(scopeKey) {
+    const cur = currentLiveDraftSnapshot(scopeKey);
+    if (!cur.hasContent) return false;
+    if (cur.focused && Boolean(cur.local && cur.local.dirty)) return true;
+    const lastEdit = lastLocalEditAtByScope.get(scopeKey) || 0;
+    return lastEdit > 0 && (Date.now() - lastEdit) < 12000;
   }
 
   function hasNewLocalEditsSinceSend(scopeKey) {
@@ -625,6 +667,7 @@
       entry.deletedReason = "";
       entry.clearPending = false;
       entry.dirty = true;
+      lastLocalEditAtByScope.set(scopeKey, Date.now());
     }
 
     bumpSeq(scopeKey);
@@ -731,8 +774,14 @@
     undoGraceByScope.delete(scopeKey);
     cancelRemotePush(scopeKey);
     conflicts.delete(scopeKey);
+    const snap = currentLiveDraftSnapshot(scopeKey);
+    if (snap.hasContent) {
+      lastSubmittedSnapshotByScope.set(scopeKey, { text: snap.trimmedText, attIds: snap.attIds });
+    } else {
+      lastSubmittedSnapshotByScope.delete(scopeKey);
+    }
     const seq = bumpSeq(scopeKey);
-    postSendGuardByScope.set(scopeKey, { expiresAtMs: Date.now() + 30000, sendSeq: seq });
+    postSendGuardByScope.set(scopeKey, { expiresAtMs: Date.now() + 180000, sendSeq: seq });
     const existing = store.drafts[scopeKey];
     if (existing) {
       existing.text = "";
@@ -860,9 +909,12 @@
     const scopeKey = remote.scopeKey;
     const local = store.drafts[scopeKey];
 
-    // Rule 2: Authoritative Sent Tombstone — clears local draft unless inside post-Undo grace or user already typed new follow-up.
+    // Rule 2: Authoritative Sent Tombstone — clears local draft unless inside post-Undo grace,
+    // post-send follow-up edits, or actively composing a brand-new diverged draft.
     if (remote.deleted && remote.deletedReason === "sent") {
-      if (isInUndoGrace(scopeKey) || hasNewLocalEditsSinceSend(scopeKey)) {
+      const preserveForActiveTyping =
+        isActivelyComposingProtectedDraft(scopeKey) && !matchesLastSubmittedSnapshot(scopeKey);
+      if (isInUndoGrace(scopeKey) || hasNewLocalEditsSinceSend(scopeKey) || preserveForActiveTyping) {
         if (local && remote.rev > (local.rev || 0)) {
           local.rev = remote.rev;
           local.deleted = false;
@@ -870,8 +922,8 @@
           local.dirty = true;
           persistLocalNow();
         }
-        if (hasNewLocalEditsSinceSend(scopeKey)) {
-          setTimeout(() => pushScope(scopeKey, { force: true }), 0);
+        if (hasNewLocalEditsSinceSend(scopeKey) || preserveForActiveTyping) {
+          setTimeout(() => pushScope(scopeKey, { force: true, allowSentRebase: false }), 0);
         }
         return;
       }
@@ -990,7 +1042,7 @@
     }
   }
 
-  async function pushScope(scopeKeyRaw, { force = false, clear = false, reason = "", keepalive = false } = {}) {
+  async function pushScope(scopeKeyRaw, { force = false, clear = false, reason = "", keepalive = false, allowSentRebase = true } = {}) {
     const scopeKey = normalizeScopeKey(scopeKeyRaw);
     if (!scopeKey) return null;
     const entry = store.drafts[scopeKey];
@@ -1068,7 +1120,12 @@
 
       // Case 2: superseded_by_sent -> Rule 2 authoritative tombstone
       if (data.status === "superseded_by_sent") {
-        if (isInUndoGrace(scopeKey) || hasNewLocalEditsSinceSend(scopeKey)) {
+        const preserveForActiveTyping =
+          allowSentRebase &&
+          !isClear &&
+          isActivelyComposingProtectedDraft(scopeKey) &&
+          !matchesLastSubmittedSnapshot(scopeKey);
+        if (isInUndoGrace(scopeKey) || hasNewLocalEditsSinceSend(scopeKey) || preserveForActiveTyping) {
           const tombRev = Number(data.draft?.rev || (entry.rev || 0) + 1);
           entry.rev = Math.max(entry.rev || 0, tombRev);
           entry.deleted = false;
@@ -1076,7 +1133,7 @@
           entry.dirty = true;
           persistLocalNow();
           if (!force) {
-            setTimeout(() => pushScope(scopeKey, { force: true }), 0);
+            setTimeout(() => pushScope(scopeKey, { force: true, allowSentRebase: false }), 0);
           }
           return data;
         }
@@ -1180,6 +1237,9 @@
       if (!res.ok) return null;
       const data = await res.json().catch(() => null);
       if (!data || typeof data !== "object") return null;
+      if (data.cloudDraftSend === true) {
+        supportsCloudDraftSend = true;
+      }
       if (data.draft) {
         reconcileRemoteDraft(data.draft, { fromWS: true });
       }
@@ -1591,6 +1651,7 @@
     flushScope,
     flushAll,
     pullAll,
+    pullNow: () => pullAll({ full: false, force: true }),
     pullScope,
     pushScope,
     handleWSEvent,

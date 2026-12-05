@@ -762,6 +762,9 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			details.Status = "CASCADE_RUN_STATUS_RUNNING"
 			details.HasRunningSubagents = true
 		}
+		if p.hasAsyncMediaSend(cascadeID) {
+			details.Status = "CASCADE_RUN_STATUS_RUNNING"
+		}
 		details.AllMessages = p.enrichSubagentMessages(details.AllMessages)
 		registerTrajectorySubagentLinks(cascadeID, details.ParentConversation, details.Subagents, details.AllMessages)
 		if details.BranchOrigin != nil && details.BranchOrigin.ParentCascadeID != "" && details.BranchOrigin.ParentTitle == "" {

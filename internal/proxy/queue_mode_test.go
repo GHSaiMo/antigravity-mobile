@@ -375,7 +375,8 @@ func TestHardeningMediaMimeAndCrossConvDraftAndDismissedWaiting(t *testing.T) {
 		"cascadeId":     "cid-target",
 		"useCloudDraft": true,
 	}
-	if _, _, err := HydrateCloudDraftForSend(raw, "cid-target", "conv:cid-other"); err == nil {
+	if _, _, release, err := HydrateCloudDraftForSend(raw, "cid-target", "conv:cid-other"); err == nil {
+		release()
 		t.Fatalf("expected cross-conversation draftScopeKey mismatch to fail")
 	}
 

@@ -257,7 +257,24 @@ internal suspend fun ChatViewModel.resolveImagePayloadsForSend(
     for (img in attachments) {
         var attId = img.attachmentId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         if (canUseMediaIds && attId == null && img.sha256.isNotBlank()) {
-            attId = draftSyncManager?.awaitInFlightImageUpload(img.sha256, timeoutMs = 12_000L)
+            attId = draftSyncManager?.awaitInFlightImageUpload(img.sha256, timeoutMs = 30_000L)
+        }
+        if (canUseMediaIds && attId == null && !img.isThumbOnly && img.byteArray.isNotEmpty()) {
+            val mime = img.mimeType.ifBlank { "image/jpeg" }
+            val ext = when {
+                mime.contains("png", ignoreCase = true) -> "png"
+                mime.contains("webp", ignoreCase = true) -> "webp"
+                mime.contains("gif", ignoreCase = true) -> "gif"
+                else -> "jpg"
+            }
+            val sha = img.sha256.ifBlank { DraftSyncHelpers.sha256Hex(img.byteArray) }
+            val fallbackName = "draft_${sha.take(8)}.$ext"
+            attId = draftSyncManager?.uploadImageBytesForSend(
+                bytes = img.byteArray,
+                sha256 = sha,
+                mimeType = mime,
+                filename = fallbackName
+            )
         }
         if (canUseMediaIds && attId != null && mediaIds.size < 12) {
             mediaIds.add(attId)

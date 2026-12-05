@@ -18,6 +18,8 @@ public final class RoamingDraftSyncManager: ObservableObject {
     @Published public private(set) var globalRev: UInt64 = 0
     /// Monotonic tick incremented whenever a remote draft state is applied or resolved.
     @Published public private(set) var syncTick: UInt64 = 0
+    /// SHA-256 hex hashes of draft images currently uploading eagerly to the gateway.
+    @Published public private(set) var uploadingImageHashes: Set<String> = []
 
     // MARK: - Device Identity
 
@@ -142,6 +144,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
     private var undoRestoreGraceUntilByScope: [String: Date] = [:]
     private var sendStartedEditGenByScope: [String: UInt64] = [:]
     private var postSendGuardUntilByScope: [String: Date] = [:]
+    private var lastLocalEditAtByScope: [String: Date] = [:]
+    private var lastSubmittedTextHashByScope: [String: String] = [:]
+    private var lastSubmittedAttIdsByScope: [String: Set<String>] = [:]
     private var registeredViewModels: [WeakViewModelBox] = []
 
     private var pullTask: Task<Void, Never>? = nil
@@ -210,6 +215,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         pullTask = nil
         for task in inFlightImageUploads.values { task.cancel() }
         inFlightImageUploads.removeAll()
+        uploadingImageHashes.removeAll()
         for task in inFlightThumbDownloads.values { task.cancel() }
         inFlightThumbDownloads.removeAll()
 
@@ -219,6 +225,11 @@ public final class RoamingDraftSyncManager: ObservableObject {
         localEditGenByScope.removeAll()
         localDirtyStartedAtMsByScope.removeAll()
         localComposerTouchedAtMsByScope.removeAll()
+        lastLocalEditAtByScope.removeAll()
+        lastSubmittedTextHashByScope.removeAll()
+        lastSubmittedAttIdsByScope.removeAll()
+        sendStartedEditGenByScope.removeAll()
+        postSendGuardUntilByScope.removeAll()
         shareProtectedScopes.removeAll()
         lastPushedSignatureByScope.removeAll()
         serverSyncedTextHashByScope.removeAll()
@@ -435,6 +446,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
             return
         }
         localComposerTouchedAtMsByScope[scopeKey] = Int64(Date().timeIntervalSince1970 * 1000)
+        lastLocalEditAtByScope[scopeKey] = Date()
     }
 
     /// Protects an explicit external share delivery (`ShareInbox`) against older server tombstones
@@ -448,6 +460,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         dirtyScopes.insert(scopeKey)
         shareProtectedScopes.insert(scopeKey)
         localEditGenByScope[scopeKey, default: 0] &+= 1
+        lastLocalEditAtByScope[scopeKey] = Date()
     }
 
     /// Marks a scope dirty immediately when local file uploads start (before `noteLocalFilesChanged` runs on completion),
@@ -460,6 +473,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         recordDirtyStartIfNeeded(scopeKey: scopeKey)
         dirtyScopes.insert(scopeKey)
         localEditGenByScope[scopeKey, default: 0] &+= 1
+        lastLocalEditAtByScope[scopeKey] = Date()
     }
 
     /// Called on every user text change in `ChatViewModel`. Schedules an 800ms debounced push.
@@ -471,6 +485,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         recordDirtyStartIfNeeded(scopeKey: scopeKey)
         dirtyScopes.insert(scopeKey)
         localEditGenByScope[scopeKey, default: 0] &+= 1
+        lastLocalEditAtByScope[scopeKey] = Date()
 
         debounceTasksByScope[scopeKey]?.cancel()
         debounceTasksByScope[scopeKey] = Task { @MainActor [weak self] in
@@ -530,6 +545,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         recordDirtyStartIfNeeded(scopeKey: scopeKey)
         dirtyScopes.insert(scopeKey)
         localEditGenByScope[scopeKey, default: 0] &+= 1
+        lastLocalEditAtByScope[scopeKey] = Date()
         schedulePersistState()
 
         // Eagerly upload any newly added images.
@@ -559,6 +575,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         recordDirtyStartIfNeeded(scopeKey: scopeKey)
         dirtyScopes.insert(scopeKey)
         localEditGenByScope[scopeKey, default: 0] &+= 1
+        lastLocalEditAtByScope[scopeKey] = Date()
         schedulePersistState()
         flushDraftNow(localKey: localKey)
     }
@@ -625,13 +642,55 @@ public final class RoamingDraftSyncManager: ObservableObject {
     /// Cancels any pending debounce for `localKey` right before submitting a message (without deleting remote draft yet).
     public func noteDraftSubmitting(localKey: String) {
         guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return }
+        let snap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
+        let trimmed = snap.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            lastSubmittedTextHashByScope[scopeKey] = Self.sha256Hex(Data(trimmed.utf8))
+        } else {
+            lastSubmittedTextHashByScope.removeValue(forKey: scopeKey)
+        }
+        let submittedAttIds = Set(
+            snap.attachments
+                .map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        if !submittedAttIds.isEmpty {
+            lastSubmittedAttIdsByScope[scopeKey] = submittedAttIds
+        } else {
+            lastSubmittedAttIdsByScope.removeValue(forKey: scopeKey)
+        }
         debounceTasksByScope[scopeKey]?.cancel()
         debounceTasksByScope[scopeKey] = nil
         clearLocalDirtyTracking(scopeKey: scopeKey)
         localComposerTouchedAtMsByScope.removeValue(forKey: scopeKey)
         pendingConflictByScope.removeValue(forKey: scopeKey)
         sendStartedEditGenByScope[scopeKey] = localEditGenByScope[scopeKey] ?? 0
-        postSendGuardUntilByScope[scopeKey] = Date().addingTimeInterval(30.0)
+        postSendGuardUntilByScope[scopeKey] = Date().addingTimeInterval(180.0)
+    }
+
+    private func matchesLastSubmittedSnapshot(scopeKey: String, snap: LocalDraftSnapshot) -> Bool {
+        let lastHash = lastSubmittedTextHashByScope[scopeKey]
+        let lastAtts = lastSubmittedAttIdsByScope[scopeKey]
+        guard lastHash != nil || lastAtts != nil else { return false }
+        let trimmed = snap.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let curHash = trimmed.isEmpty ? nil : Self.sha256Hex(Data(trimmed.utf8))
+        let curAtts = Set(
+            snap.attachments
+                .map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        return curHash == lastHash && curAtts == (lastAtts ?? [])
+    }
+
+    private func isActivelyComposingProtectedDraft(scopeKey: String, snap: LocalDraftSnapshot) -> Bool {
+        guard !snap.isEmpty else { return false }
+        if focusedScopeKey == scopeKey && dirtyScopes.contains(scopeKey) {
+            return true
+        }
+        if let lastEdit = lastLocalEditAtByScope[scopeKey], Date().timeIntervalSince(lastEdit) < 12.0 {
+            return true
+        }
+        return false
     }
 
     private func hasNewLocalEditsSinceSend(scopeKey: String, localKey: String? = nil) -> Bool {
@@ -833,7 +892,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
                         continuation.resume(returning: value)
                     }
                     let timeoutTask = Task {
-                        try? await Task.sleep(nanoseconds: 12_000_000_000)
+                        try? await Task.sleep(nanoseconds: 30_000_000_000)
                         finishOnce(nil)
                     }
                     Task {
@@ -845,6 +904,21 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 if let waited {
                     uploadedAttId = waited.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                     record = scopeKey.flatMap { imageRecordsByScope[$0]?.first(where: { $0.localHash == hash }) } ?? imageRecordByLocalHash[hash]
+                }
+            }
+
+            // If eager upload was never started or failed earlier (e.g. offline/reconnect), attempt a single
+            // content-addressed dedup upload via POST /api/v1/attachments before falling back to inline base64.
+            if allowMediaAttachmentIds,
+               (uploadedAttId == nil || uploadedAttId?.isEmpty == true),
+               record?.isThumbnailOnly != true,
+               canSyncWithGateway {
+                if let uploaded = try? await uploadImageBytesToGateway(imageData: imgData, localHash: hash, baseURL: baseURL) {
+                    uploadedImageByLocalHash[hash] = uploaded
+                    let newRec = DraftImageAttachmentRecord(localHash: hash, attachment: uploaded, isThumbnailOnly: false)
+                    imageRecordByLocalHash[hash] = newRec
+                    record = newRec
+                    uploadedAttId = uploaded.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 }
             }
 
@@ -876,6 +950,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         }
 
         // Eligible for cloud-draft direct send when server supports it and synced server state matches 1:1.
+        let trimmedTextForCloud = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var cloudDraft: CloudDraftSendDescriptor? = nil
         if supportsCloudDraftSend,
            inlineImages.isEmpty,
@@ -887,7 +962,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
            pendingConflictByScope[sk] == nil,
            let rev = revByScope[sk], rev > 0,
            let syncedTextHash = serverSyncedTextHashByScope[sk],
-           syncedTextHash == Self.sha256Hex(Data(text.utf8)),
+           syncedTextHash == Self.sha256Hex(Data(trimmedTextForCloud.utf8)),
            let syncedAttIds = serverSyncedAttIdsByScope[sk],
            syncedAttIds == Set(mediaAttachmentIds).union(attachmentIds) {
             cloudDraft = CloudDraftSendDescriptor(scopeKey: sk, rev: rev)
@@ -902,6 +977,45 @@ public final class RoamingDraftSyncManager: ObservableObject {
     }
 
     // MARK: - Eager Image Upload
+
+    private func uploadImageBytesToGateway(
+        imageData: Data,
+        localHash: String,
+        baseURL: URL
+    ) async throws -> RoamingDraftAttachment {
+        let devId = self.deviceId
+        let displayName = "draft_\(localHash.prefix(8)).jpg"
+        let tmpURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mgy_roam_img_\(UUID().uuidString).jpg")
+        try imageData.write(to: tmpURL, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: tmpURL) }
+
+        let uploaded = try await APIClient.shared.uploadAttachment(
+            fileURL: tmpURL,
+            displayName: displayName,
+            baseURL: baseURL
+        )
+        let resolvedRawURL = APIClient.shared.resolveMediaURL(uploaded.path, baseURL: baseURL)
+        let attURL = baseURL.appendingPathComponent("api/v1/attachments/\(uploaded.id.lowercased())").absoluteString
+        let imgExt = (displayName as NSString).pathExtension
+        _ = CacheManager.shared.storeMediaData(
+            imageData,
+            forKeys: [uploaded.id.lowercased(), uploaded.path, resolvedRawURL, attURL],
+            preferredExtension: imgExt.isEmpty ? "jpg" : imgExt
+        )
+        return RoamingDraftAttachment(
+            attachmentId: uploaded.id.lowercased(),
+            kind: "image",
+            filename: uploaded.name.isEmpty ? displayName : uploaded.name,
+            mimeType: uploaded.mime.isEmpty ? "image/jpeg" : uploaded.mime,
+            sizeBytes: uploaded.size,
+            sha256: uploaded.sha256.lowercased(),
+            gatewayPath: uploaded.path,
+            estimatedTokens: uploaded.estimatedTokens.map(Int.init),
+            addedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
+            addedByDeviceId: devId
+        )
+    }
 
     private func startEagerImageUpload(scopeKey: String, localKey: String, imageData: Data, localHash: String) {
         guard canSyncWithGateway, let baseURL = AppSettings.shared.serverURL else { return }
@@ -921,49 +1035,31 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
         let reqEpoch = GatewayRuntimeState.shared.epoch
         let ns = storageNamespace
-        let devId = self.deviceId
-        let displayName = "draft_\(localHash.prefix(8)).jpg"
+        uploadingImageHashes.insert(localHash)
 
-        let uploadTask = Task<RoamingDraftAttachment?, Never> {
-            let tmpURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("mgy_roam_img_\(UUID().uuidString).jpg")
-            do {
-                try imageData.write(to: tmpURL, options: .atomic)
-            } catch {
-                return nil
+        let uploadTask = Task<RoamingDraftAttachment?, Never> { @MainActor [weak self] in
+            guard let self else { return nil }
+            for attempt in 0..<2 {
+                if Task.isCancelled { return nil }
+                do {
+                    return try await self.uploadImageBytesToGateway(
+                        imageData: imageData,
+                        localHash: localHash,
+                        baseURL: baseURL
+                    )
+                } catch {
+                    if attempt == 0 && !Task.isCancelled {
+                        try? await Task.sleep(nanoseconds: 1_200_000_000)
+                        guard GatewayRuntimeState.shared.epoch == reqEpoch, self.storageNamespace == ns else {
+                            return nil
+                        }
+                        continue
+                    }
+                    print("⚠️ [RoamingDrafts] eager image upload failed: \(error.localizedDescription)")
+                    return nil
+                }
             }
-            defer { try? FileManager.default.removeItem(at: tmpURL) }
-
-            do {
-                let uploaded = try await APIClient.shared.uploadAttachment(
-                    fileURL: tmpURL,
-                    displayName: displayName,
-                    baseURL: baseURL
-                )
-                let resolvedRawURL = APIClient.shared.resolveMediaURL(uploaded.path, baseURL: baseURL)
-                let attURL = baseURL.appendingPathComponent("api/v1/attachments/\(uploaded.id.lowercased())").absoluteString
-                let imgExt = (displayName as NSString).pathExtension
-                CacheManager.shared.storeMediaData(
-                    imageData,
-                    forKeys: [uploaded.id.lowercased(), uploaded.path, resolvedRawURL, attURL],
-                    preferredExtension: imgExt.isEmpty ? "jpg" : imgExt
-                )
-                return RoamingDraftAttachment(
-                    attachmentId: uploaded.id.lowercased(),
-                    kind: "image",
-                    filename: uploaded.name.isEmpty ? displayName : uploaded.name,
-                    mimeType: uploaded.mime.isEmpty ? "image/jpeg" : uploaded.mime,
-                    sizeBytes: uploaded.size,
-                    sha256: uploaded.sha256.lowercased(),
-                    gatewayPath: uploaded.path,
-                    estimatedTokens: uploaded.estimatedTokens.map(Int.init),
-                    addedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
-                    addedByDeviceId: devId
-                )
-            } catch {
-                print("⚠️ [RoamingDrafts] eager image upload failed: \(error.localizedDescription)")
-                return nil
-            }
+            return nil
         }
 
         inFlightImageUploads[localHash] = uploadTask
@@ -971,6 +1067,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
             let uploaded = await uploadTask.value
             guard let self else { return }
             self.inFlightImageUploads.removeValue(forKey: localHash)
+            self.uploadingImageHashes.remove(localHash)
             guard let uploaded,
                   GatewayRuntimeState.shared.epoch == reqEpoch,
                   self.storageNamespace == ns else {
@@ -1044,6 +1141,18 @@ public final class RoamingDraftSyncManager: ObservableObject {
             return
         }
 
+        if !event.deleted && isOwnEcho {
+            let recentlyEdited = lastLocalEditAtByScope[scopeKey].map { Date().timeIntervalSince($0) < 8.0 } ?? false
+            if dirtyScopes.contains(scopeKey) || inFlightPushScopes.contains(scopeKey) || focusedScopeKey == scopeKey || recentlyEdited {
+                if event.rev > knownRev {
+                    revByScope[scopeKey] = event.rev
+                }
+                knownActiveServerScopes.insert(scopeKey)
+                schedulePersistState()
+                return
+            }
+        }
+
         if event.deleted {
             let tombstone = RoamingDraft(
                 scopeKey: scopeKey,
@@ -1068,6 +1177,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
             do {
                 let resp = try await APIClient.shared.fetchRoamingDraft(scopeKey: scopeKey, baseURL: baseURL)
                 guard GatewayRuntimeState.shared.epoch == reqEpoch, self.storageNamespace == ns else { return }
+                if resp.cloudDraftSend == true {
+                    self.supportsCloudDraftSend = true
+                }
                 self.updateServerClockOffset(resp.serverTimeMs)
                 if let draft = resp.draft {
                     await self.applyIncomingRemoteDraft(draft, baseURL: baseURL, reqEpoch: reqEpoch, namespace: ns)
@@ -1108,6 +1220,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
         do {
             let resp = try await APIClient.shared.fetchRoamingDraft(scopeKey: scopeKey, baseURL: baseURL)
             guard GatewayRuntimeState.shared.epoch == reqEpoch, storageNamespace == ns else { return }
+            if resp.cloudDraftSend == true {
+                supportsCloudDraftSend = true
+            }
             updateServerClockOffset(resp.serverTimeMs)
             if let draft = resp.draft {
                 await applyIncomingRemoteDraft(draft, baseURL: baseURL, reqEpoch: reqEpoch, namespace: ns)
@@ -1261,7 +1376,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         return false
     }
 
-    private func pushDraft(scopeKey: String, force: Bool, overrideBaseRev: UInt64? = nil, overrideText: String? = nil, overrideAttachments: [RoamingDraftAttachment]? = nil) async {
+    private func pushDraft(scopeKey: String, force: Bool, overrideBaseRev: UInt64? = nil, overrideText: String? = nil, overrideAttachments: [RoamingDraftAttachment]? = nil, allowSentRebase: Bool = true) async {
         guard canSyncWithGateway,
               let localKey = Self.localKey(forScopeKey: scopeKey),
               let baseURL = AppSettings.shared.serverURL else {
@@ -1366,15 +1481,18 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 let serverRev = resp.draft?.rev ?? (baseRev + 1)
                 let preserveForStaleTombstone = (resp.draft != nil && !isEmptyPayload && shouldPreserveLocalDraftOverStaleTombstone(resp.draft!, scopeKey: scopeKey))
                 let preserveForUndoOrNewEdits = isWithinUndoRestoreGrace(scopeKey: scopeKey) || hasNewLocalEditsSinceSend(scopeKey: scopeKey, localKey: localKey)
-                if preserveForStaleTombstone || preserveForUndoOrNewEdits {
-                    // A fresh post-send draft, share delivery, or undo-restored prompt pushed with a stale baseRev
-                    // against an older sent tombstone: adopt its rev and rebase-push once instead of wiping.
+                let preserveForActiveTyping = !isEmptyPayload && allowSentRebase
+                    && isActivelyComposingProtectedDraft(scopeKey: scopeKey, snap: snapshot)
+                    && !matchesLastSubmittedSnapshot(scopeKey: scopeKey, snap: snapshot)
+                if preserveForStaleTombstone || preserveForUndoOrNewEdits || preserveForActiveTyping {
+                    // A fresh post-send draft, active user typing, share delivery, or undo-restored prompt pushed with
+                    // a stale baseRev against a sent tombstone: adopt its rev and rebase-push once instead of wiping.
                     revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, serverRev)
                     shareProtectedScopes.remove(scopeKey)
                     schedulePersistState()
-                    if preserveForUndoOrNewEdits && !force {
+                    if (preserveForUndoOrNewEdits || preserveForActiveTyping) && !force {
                         Task { @MainActor [weak self] in
-                            await self?.pushDraft(scopeKey: scopeKey, force: true)
+                            await self?.pushDraft(scopeKey: scopeKey, force: true, overrideBaseRev: serverRev, allowSentRebase: false)
                         }
                     } else if serverRev > baseRev {
                         pendingRepushScopes.insert(scopeKey)
@@ -1498,11 +1616,17 @@ public final class RoamingDraftSyncManager: ObservableObject {
         if remote.updatedByDeviceId == deviceId {
             if remote.rev <= (revByScope[scopeKey] ?? 0) {
                 knownActiveServerScopes.insert(scopeKey)
+                if !dirtyScopes.contains(scopeKey) && !inFlightPushScopes.contains(scopeKey) {
+                    recordSyncedServerDraftState(remote, scopeKey: scopeKey)
+                }
                 return
             }
             if dirtyScopes.contains(scopeKey) || inFlightPushScopes.contains(scopeKey) || focusedScopeKey == scopeKey {
                 revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
                 knownActiveServerScopes.insert(scopeKey)
+                if !dirtyScopes.contains(scopeKey) && !inFlightPushScopes.contains(scopeKey) {
+                    recordSyncedServerDraftState(remote, scopeKey: scopeKey)
+                }
                 schedulePersistState()
                 return
             }
@@ -1515,6 +1639,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         if sameText && sameAtts {
             revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
             knownActiveServerScopes.insert(scopeKey)
+            recordSyncedServerDraftState(remote, scopeKey: scopeKey)
             pendingConflictByScope.removeValue(forKey: scopeKey)
             if !dirtyScopes.contains(scopeKey) {
                 removedAttachmentIdsByScope[scopeKey] = remote.removedAttachmentIds
@@ -1711,6 +1836,21 @@ public final class RoamingDraftSyncManager: ObservableObject {
         schedulePersistState()
     }
 
+    private func recordSyncedServerDraftState(_ remote: RoamingDraft, scopeKey: String) {
+        if remote.deleted {
+            serverSyncedTextHashByScope.removeValue(forKey: scopeKey)
+            serverSyncedAttIdsByScope.removeValue(forKey: scopeKey)
+            return
+        }
+        let trimmed = remote.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        serverSyncedTextHashByScope[scopeKey] = Self.sha256Hex(Data(trimmed.utf8))
+        serverSyncedAttIdsByScope[scopeKey] = Set(
+            remote.attachments
+                .map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+    }
+
     private func handleRemoteDeletedDraft(_ remote: RoamingDraft, scopeKey: String, localKey: String) {
         let currentSnap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
         let isSent = (remote.deletedReason == "sent")
@@ -1719,8 +1859,20 @@ public final class RoamingDraftSyncManager: ObservableObject {
             if hasNewLocalEditsSinceSend(scopeKey: scopeKey, localKey: localKey) {
                 dirtyScopes.insert(scopeKey)
                 Task { @MainActor [weak self] in
-                    await self?.pushDraft(scopeKey: scopeKey, force: true)
+                    await self?.pushDraft(scopeKey: scopeKey, force: true, overrideBaseRev: remote.rev, allowSentRebase: false)
                 }
+            }
+            return
+        }
+        if isSent && isActivelyComposingProtectedDraft(scopeKey: scopeKey, snap: currentSnap)
+            && !matchesLastSubmittedSnapshot(scopeKey: scopeKey, snap: currentSnap) {
+            // Never wipe a diverged draft that the user is actively composing when a sent tombstone arrives
+            // (e.g. after /compact or a slow background send completing); rebase on top of the tombstone rev.
+            revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
+            dirtyScopes.insert(scopeKey)
+            schedulePersistState()
+            Task { @MainActor [weak self] in
+                await self?.pushDraft(scopeKey: scopeKey, force: true, overrideBaseRev: remote.rev, allowSentRebase: false)
             }
             return
         }

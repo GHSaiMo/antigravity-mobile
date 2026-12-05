@@ -390,15 +390,16 @@ func shouldHoldInManagedQueue(p *Proxy, cascadeID string, rawMap map[string]inte
 	queueCoordMu.Unlock()
 
 	// When the global managed merge-queue switch is OFF (default) and no managed items are
-	// draining, always preserve classic upstream native queuing with zero gateway interception.
-	if !enabled && !hasExisting && !isDispatching {
+	// draining (nor an async media send is ingesting upstream), always preserve classic upstream native queuing.
+	hasAsyncMedia := p.hasAsyncMediaSend(cid)
+	if !enabled && !hasExisting && !isDispatching && !hasAsyncMedia {
 		return false
 	}
 
-	// Strict FIFO guardrail: if earlier messages are already waiting (or actively dispatching)
+	// Strict FIFO guardrail: if earlier messages are already waiting (or actively dispatching / ingesting)
 	// in this cascade's managed queue, NEVER let a newer normal (non-force-immediate) message
 	// jump ahead of them! Append it to the queue so it merges or runs strictly in FIFO order.
-	if !isForceImmediateStrategyValue(rawMap["deliveryStrategy"]) && (hasExisting || isDispatching) {
+	if !isForceImmediateStrategyValue(rawMap["deliveryStrategy"]) && (hasExisting || isDispatching || hasAsyncMedia) {
 		return true
 	}
 

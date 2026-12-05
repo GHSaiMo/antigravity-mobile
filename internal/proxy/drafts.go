@@ -29,7 +29,18 @@ const (
 	maxDraftAttachmentsPerDraft  = 24
 	maxDraftRemovedAttachmentIDs = 64
 	draftTombstoneTTL            = 7 * 24 * time.Hour
+	cloudDraftInFlightTTL        = 3 * time.Minute
 )
+
+type cloudDraftClaimKey struct {
+	scope string
+	rev   uint64
+}
+
+type cloudDraftSendClaim struct {
+	token     uint64
+	claimedAt time.Time
+}
 
 // DraftAttachment is a lightweight content-addressed reference to a file/image uploaded via POST /api/v1/attachments.
 type DraftAttachment struct {
@@ -70,6 +81,9 @@ type RoamingDraft struct {
 	UpdatedByDeviceLabel string            `json:"updatedByDeviceLabel,omitempty"`
 	Deleted              bool              `json:"deleted"`
 	DeletedReason        string            `json:"deletedReason,omitempty"` // "" | "cleared" | "sent" | "deleted"
+	SentTextHash         string            `json:"sentTextHash,omitempty"`
+	SentTextPreview      string            `json:"sentTextPreview,omitempty"`
+	SentAttachmentIDs    []string          `json:"sentAttachmentIds,omitempty"`
 }
 
 // DraftChangeEvent is broadcast over /gateway/events WebSocket whenever a draft changes.
@@ -108,13 +122,15 @@ type draftsDiskSnapshot struct {
 }
 
 var (
-	draftsMu        sync.Mutex
-	draftsLoaded    bool
-	draftsPath      string
-	draftsGlobalRev uint64
-	draftsStore     = make(map[string]*RoamingDraft)
-	draftsSinkMu    sync.RWMutex
-	hubDraftSink    func(DraftChangeEvent)
+	draftsMu            sync.Mutex
+	draftsLoaded        bool
+	draftsPath          string
+	draftsGlobalRev     uint64
+	draftsStore         = make(map[string]*RoamingDraft)
+	draftsInFlightSends = make(map[cloudDraftClaimKey]cloudDraftSendClaim)
+	draftsInFlightSeq   uint64
+	draftsSinkMu        sync.RWMutex
+	hubDraftSink        func(DraftChangeEvent)
 )
 
 // SetHubDraftChangeSink registers the Hub-level broadcaster notified on every draft mutation.
@@ -371,6 +387,9 @@ func cloneDraft(d *RoamingDraft) *RoamingDraft {
 	if len(d.RemovedAttachmentIDs) > 0 {
 		cp.RemovedAttachmentIDs = append([]string(nil), d.RemovedAttachmentIDs...)
 	}
+	if len(d.SentAttachmentIDs) > 0 {
+		cp.SentAttachmentIDs = append([]string(nil), d.SentAttachmentIDs...)
+	}
 	return &cp
 }
 
@@ -381,6 +400,7 @@ func ensureDraftsLoadedLocked() {
 	}
 	draftsPath = wantPath
 	draftsStore = make(map[string]*RoamingDraft)
+	draftsInFlightSends = make(map[cloudDraftClaimKey]cloudDraftSendClaim)
 	draftsGlobalRev = 0
 	draftsLoaded = true
 
@@ -823,9 +843,127 @@ func cachedFirstUserTextForCascade(cascadeID string) string {
 	return ""
 }
 
+func extractSentFingerprintFromJSONPayload(payload []byte) (text string, attIDs []string, ok bool) {
+	if len(payload) == 0 {
+		return "", nil, false
+	}
+	var raw map[string]interface{}
+	if err := json.Unmarshal(payload, &raw); err != nil || raw == nil {
+		return "", nil, false
+	}
+	target := raw
+	if inner, okInner := raw["request"].(map[string]interface{}); okInner && len(inner) > 0 {
+		target = inner
+	}
+	var textParts []string
+	if t, okT := target["text"].(string); okT && strings.TrimSpace(t) != "" {
+		textParts = append(textParts, strings.TrimSpace(t))
+	}
+	if items, okI := target["items"].([]interface{}); okI {
+		for _, it := range items {
+			if im, okM := it.(map[string]interface{}); okM {
+				if t, okT := im["text"].(string); okT && strings.TrimSpace(t) != "" {
+					trimmed := strings.TrimSpace(t)
+					if len(textParts) == 0 || textParts[0] != trimmed {
+						textParts = append(textParts, trimmed)
+					}
+				}
+			}
+		}
+	}
+	seenID := make(map[string]struct{})
+	addID := func(rawID string) {
+		clean := strings.ToLower(strings.TrimSpace(rawID))
+		if attachmentIDPattern.MatchString(clean) {
+			if _, dup := seenID[clean]; !dup {
+				seenID[clean] = struct{}{}
+				attIDs = append(attIDs, clean)
+			}
+		}
+	}
+	if atts, okA := target["attachments"].([]interface{}); okA {
+		for _, it := range atts {
+			switch v := it.(type) {
+			case string:
+				addID(v)
+			case map[string]interface{}:
+				if id, okID := v["id"].(string); okID {
+					addID(id)
+				}
+			}
+		}
+	}
+	if mids, okM := target["mediaAttachmentIds"].([]interface{}); okM {
+		for _, it := range mids {
+			if id, okID := it.(string); okID {
+				addID(id)
+			}
+		}
+	}
+	if media, okM := target["media"].([]interface{}); okM {
+		for _, it := range media {
+			if mm, okMM := it.(map[string]interface{}); okMM {
+				if id, okID := mm["attachmentId"].(string); okID {
+					addID(id)
+				}
+			}
+		}
+	}
+	joined := strings.TrimSpace(strings.Join(textParts, "\n"))
+	for _, id := range extractAttachmentIDsFromText(joined) {
+		addID(id)
+	}
+	if idx := strings.LastIndex(joined, attachmentHeader); idx >= 0 {
+		joined = strings.TrimSpace(joined[:idx])
+	}
+	return joined, attIDs, true
+}
+
+func putMatchesSentTombstone(tomb *RoamingDraft, text string, atts []DraftAttachment) bool {
+	if tomb == nil {
+		return false
+	}
+	normReq := strings.TrimSpace(text)
+	normSent := strings.TrimSpace(tomb.SentTextPreview)
+	if normReq != "" {
+		if tomb.SentTextHash != "" && (hashDraftText(text) == tomb.SentTextHash || hashDraftText(normReq) == tomb.SentTextHash) {
+			return true
+		}
+		if normSent != "" {
+			if normReq == normSent {
+				return true
+			}
+			if len([]rune(normSent)) >= 4 && strings.HasPrefix(normReq, normSent) {
+				return true
+			}
+			if len([]rune(normReq)) >= 4 && strings.HasPrefix(normSent, normReq) {
+				return true
+			}
+		}
+		return false
+	}
+	// Text is empty, check if all attachments were already sent in that tombstone.
+	if len(atts) > 0 && len(tomb.SentAttachmentIDs) > 0 {
+		sentSet := make(map[string]struct{}, len(tomb.SentAttachmentIDs))
+		for _, id := range tomb.SentAttachmentIDs {
+			sentSet[strings.ToLower(strings.TrimSpace(id))] = struct{}{}
+		}
+		allSent := true
+		for _, a := range atts {
+			if _, ok := sentSet[strings.ToLower(strings.TrimSpace(a.AttachmentID))]; !ok {
+				allSent = false
+				break
+			}
+		}
+		return allSent
+	}
+	return false
+}
+
 func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedMediaIDs []string, extraScopeKeys ...string) {
 	cid := strings.TrimSpace(cascadeID)
 	keySet := make(map[string]struct{})
+	explicitKeySet := make(map[string]struct{})
 	var keys []string
 	addKey := func(k string) {
 		if _, dup := keySet[k]; dup {
@@ -839,6 +977,7 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedM
 	}
 	for _, raw := range extraScopeKeys {
 		if norm, ok := normalizeDraftScopeKey(raw); ok {
+			explicitKeySet[norm] = struct{}{}
 			addKey(norm)
 		}
 	}
@@ -853,6 +992,8 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedM
 	if len(payload) == 0 && cid != "" {
 		cachedUserText = cachedFirstUserTextForCascade(cid)
 	}
+	payloadSummary, hasStructuredPayload := extractTextAndIDsFromJSONPayload(payload)
+	payloadSentText, payloadSentAttIDs, _ := extractSentFingerprintFromJSONPayload(payload)
 
 	draftsMu.Lock()
 	ensureDraftsLoadedLocked()
@@ -889,11 +1030,20 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedM
 		if existing != nil && existing.Deleted && existing.DeletedReason == "sent" {
 			continue
 		}
+		_, isExplicitScope := explicitKeySet[key]
+		// Do not manufacture a phantom "sent" tombstone on an empty or already-cleared conv:* scope
+		// when a non-draft command (e.g. /compact or Proceed with empty text & attachments) completes;
+		// otherwise a user typing a fresh message right after /compact gets wiped by superseded_by_sent.
+		if strings.HasPrefix(key, "conv:") && !isExplicitScope && (existing == nil || existing.Deleted) {
+			if hasStructuredPayload && strings.TrimSpace(payloadSummary) == "" && len(hydratedMediaIDs) == 0 {
+				continue
+			}
+		}
 		// Protect a brand-new composer draft that the user started typing while a prior slow send
 		// was still in flight: when the sent payload is structured JSON and the stored conv:<cid>
 		// draft has diverged non-empty content that does not match the just-sent payload, keep the
 		// user's new draft intact instead of wiping it.
-		if _, hasStructured := extractTextAndIDsFromJSONPayload(payload); hasStructured &&
+		if hasStructuredPayload &&
 			strings.HasPrefix(key, "conv:") && existing != nil && !existing.Deleted {
 			hasExistingContent := strings.TrimSpace(existing.Text) != "" || len(existing.Attachments) > 0
 			matchedHydratedMedia := draftMatchesAttachmentIDList(existing, hydratedMediaIDs)
@@ -902,8 +1052,27 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedM
 				continue
 			}
 		}
+		var tombSentText string
+		var tombSentAttIDs []string
 		if existing != nil && !existing.Deleted {
-			sentAttachmentIDs = append(sentAttachmentIDs, attachmentIDsFromDraft(existing)...)
+			tombSentText = strings.TrimSpace(existing.Text)
+			tombSentAttIDs = attachmentIDsFromDraft(existing)
+			sentAttachmentIDs = append(sentAttachmentIDs, tombSentAttIDs...)
+		}
+		if tombSentText == "" && payloadSentText != "" {
+			tombSentText = payloadSentText
+		}
+		if len(tombSentAttIDs) == 0 && len(payloadSentAttIDs) > 0 {
+			tombSentAttIDs = append([]string(nil), payloadSentAttIDs...)
+		}
+		if len(tombSentAttIDs) == 0 && len(hydratedMediaIDs) > 0 {
+			tombSentAttIDs = append([]string(nil), hydratedMediaIDs...)
+		}
+		var tombSentHash string
+		var tombSentPreview string
+		if tombSentText != "" {
+			tombSentHash = hashDraftText(tombSentText)
+			tombSentPreview = utf8Prefix(tombSentText, 256)
 		}
 		var nextRev uint64 = 1
 		if existing != nil {
@@ -921,8 +1090,16 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedM
 			UpdatedByDeviceLabel: "Gateway",
 			Deleted:              true,
 			DeletedReason:        "sent",
+			SentTextHash:         tombSentHash,
+			SentTextPreview:      tombSentPreview,
+			SentAttachmentIDs:    tombSentAttIDs,
 		}
 		draftsStore[key] = tomb
+		for ck := range draftsInFlightSends {
+			if ck.scope == key && (existing == nil || ck.rev <= existing.Rev) {
+				delete(draftsInFlightSends, ck)
+			}
+		}
 		changed = append(changed, cloneDraft(tomb))
 	}
 	if len(changed) > 0 {
@@ -961,8 +1138,10 @@ func draftMatchesAttachmentIDList(d *RoamingDraft, ids []string) bool {
 	return false
 }
 
-// HydrateCloudDraftForSend is exported for Hub remote-node forwarding before SendUserCascadeMessage.
-func HydrateCloudDraftForSend(rawMap map[string]interface{}, cascadeID, explicitScopeKey string) (hydrated bool, stripped bool, err error) {
+// HydrateCloudDraftForSend is exported for Hub remote-node forwarding before SendUserCascadeMessage
+// and claims a short-lived in-flight send lock for (scopeKey, rev) so concurrent duplicate sends
+// are rejected cleanly. Callers must always defer the returned release callback.
+func HydrateCloudDraftForSend(rawMap map[string]interface{}, cascadeID, explicitScopeKey string) (hydrated bool, stripped bool, release func(), err error) {
 	return hydrateCloudDraftForSend(rawMap, cascadeID, explicitScopeKey)
 }
 
@@ -970,7 +1149,8 @@ func HydrateCloudDraftForSend(rawMap map[string]interface{}, cascadeID, explicit
 // + optional `draftRev`) directly from the gateway's stored RoamingDraft so mobile/web clients do not
 // re-transmit already-synced draft text or attachments on Send. Gateway-only fields (`useCloudDraft`,
 // `draftRev`) are always stripped before upstream forwarding.
-func hydrateCloudDraftForSend(rawMap map[string]interface{}, cascadeID, explicitScopeKey string) (hydrated bool, stripped bool, err error) {
+func hydrateCloudDraftForSend(rawMap map[string]interface{}, cascadeID, explicitScopeKey string) (hydrated bool, stripped bool, release func(), err error) {
+	noopRelease := func() {}
 	rawUse, hasUse := rawMap["useCloudDraft"]
 	_, hasRev := rawMap["draftRev"]
 	if hasUse {
@@ -1005,7 +1185,7 @@ func hydrateCloudDraftForSend(rawMap map[string]interface{}, cascadeID, explicit
 
 	useCloud, _ := rawUse.(bool)
 	if !useCloud {
-		return false, stripped, nil
+		return false, stripped, noopRelease, nil
 	}
 
 	scopeCandidate := strings.TrimSpace(explicitScopeKey)
@@ -1014,26 +1194,52 @@ func hydrateCloudDraftForSend(rawMap map[string]interface{}, cascadeID, explicit
 	}
 	normScope, ok := normalizeDraftScopeKey(scopeCandidate)
 	if !ok {
-		return false, true, fmt.Errorf("invalid cloud draft scopeKey: %q", scopeCandidate)
+		return false, true, noopRelease, fmt.Errorf("invalid cloud draft scopeKey: %q", scopeCandidate)
 	}
 	// Prevent cross-conversation draft hydration if a stale conv:<other> scope key arrives on a different cascade.
 	if strings.HasPrefix(normScope, "conv:") && strings.TrimSpace(cascadeID) != "" {
 		wantScope := "conv:" + strings.TrimSpace(cascadeID)
 		if normScope != wantScope {
-			return false, true, fmt.Errorf("cloud draft scopeKey %q does not match target cascadeId %q", normScope, strings.TrimSpace(cascadeID))
+			return false, true, noopRelease, fmt.Errorf("cloud draft scopeKey %q does not match target cascadeId %q", normScope, strings.TrimSpace(cascadeID))
 		}
 	}
 
+	now := time.Now()
 	draftsMu.Lock()
 	ensureDraftsLoadedLocked()
+	for ck, cl := range draftsInFlightSends {
+		if now.Sub(cl.claimedAt) > cloudDraftInFlightTTL {
+			delete(draftsInFlightSends, ck)
+		}
+	}
 	d := cloneDraft(draftsStore[normScope])
-	draftsMu.Unlock()
-
 	if d == nil || d.Deleted {
-		return false, true, fmt.Errorf("cloud draft %q not found or already sent", normScope)
+		draftsMu.Unlock()
+		return false, true, noopRelease, fmt.Errorf("cloud draft %q not found or already sent", normScope)
 	}
 	if expectedRev > 0 && d.Rev != expectedRev {
-		return false, true, fmt.Errorf("cloud draft %q rev mismatch (server=%d, expected=%d)", normScope, d.Rev, expectedRev)
+		draftsMu.Unlock()
+		return false, true, noopRelease, fmt.Errorf("cloud draft %q rev mismatch (server=%d, expected=%d)", normScope, d.Rev, expectedRev)
+	}
+	claimKey := cloudDraftClaimKey{scope: normScope, rev: d.Rev}
+	if existingClaim, busy := draftsInFlightSends[claimKey]; busy && now.Sub(existingClaim.claimedAt) <= cloudDraftInFlightTTL {
+		draftsMu.Unlock()
+		return false, true, noopRelease, fmt.Errorf("cloud draft %q rev=%d send already in flight", normScope, d.Rev)
+	}
+	draftsInFlightSeq++
+	claimToken := draftsInFlightSeq
+	draftsInFlightSends[claimKey] = cloudDraftSendClaim{token: claimToken, claimedAt: now}
+	draftsMu.Unlock()
+
+	var releaseOnce sync.Once
+	release = func() {
+		releaseOnce.Do(func() {
+			draftsMu.Lock()
+			if cur, exists := draftsInFlightSends[claimKey]; exists && cur.token == claimToken {
+				delete(draftsInFlightSends, claimKey)
+			}
+			draftsMu.Unlock()
+		})
 	}
 
 	// Hydrate text into rawMap when the caller did not override text/items.
@@ -1160,9 +1366,10 @@ func hydrateCloudDraftForSend(rawMap map[string]interface{}, cascadeID, explicit
 		}
 	}
 	if !hasContent {
-		return false, true, fmt.Errorf("cloud draft %q is empty", normScope)
+		release()
+		return false, true, noopRelease, fmt.Errorf("cloud draft %q is empty", normScope)
 	}
-	return true, true, nil
+	return true, true, release, nil
 }
 
 // HandleDrafts serves GET, PUT, POST, and DELETE /gateway/drafts.
@@ -1281,25 +1488,30 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 	existing := draftsStore[scopeKey]
 
 	// Rule 2: Authoritative Sent Tombstone protection (Telegram pattern).
-	// Prevent offline clients with stale baseRev from resurrecting a draft after the message was sent.
+	// Prevent offline clients with stale baseRev from resurrecting an already-sent draft, while
+	// NEVER wiping a brand-new diverged draft typed after /compact or a prior send.
 	if existing != nil && existing.Deleted && existing.DeletedReason == "sent" && req.BaseRev < existing.Rev && !req.Force {
-		snap := cloneDraft(existing)
-		gRev := draftsGlobalRev
-		draftsMu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":    "superseded_by_sent",
-			"globalRev": gRev,
-			"draft":     snap,
-		})
-		return
+		if isEmpty || putMatchesSentTombstone(existing, req.Text, cleanAtts) {
+			snap := cloneDraft(existing)
+			gRev := draftsGlobalRev
+			draftsMu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":    "superseded_by_sent",
+				"globalRev": gRev,
+				"draft":     snap,
+			})
+			return
+		}
+		slog.Info("[Drafts] accepting diverged post-send draft over stale baseRev",
+			"scope", scopeKey, "baseRev", req.BaseRev, "tombRev", existing.Rev, "device", deviceLabel)
 	}
 
-	// Never allow a stale empty clear or stale simultaneous text+attachment drop to bypass OCC,
+	// Never allow a stale empty clear or stale text/attachment drop to bypass OCC,
 	// even if it claims the same deviceId (e.g. F5 reload hydration race or out-of-order keepalive).
-	dropsTextAndAtts := existing != nil && len(req.Text) < len(existing.Text) && len(cleanAtts) < len(existing.Attachments)
-	sameDevice := existing != nil && deviceID != "" && existing.UpdatedByDeviceID == deviceID && !existing.Deleted && !isEmpty && !dropsTextAndAtts
+	dropsContent := existing != nil && req.BaseRev < existing.Rev && (len(req.Text) < len(existing.Text) || len(cleanAtts) < len(existing.Attachments))
+	sameDevice := existing != nil && deviceID != "" && existing.UpdatedByDeviceID == deviceID && !existing.Deleted && !isEmpty && !dropsContent
 	isConcurrentCrossDevice := existing != nil && !existing.Deleted && !req.Force && req.BaseRev < existing.Rev && !sameDevice
 
 	if isConcurrentCrossDevice {
@@ -1498,9 +1710,10 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":    "ok",
-			"globalRev": gRev,
-			"draft":     snap,
+			"status":         "ok",
+			"globalRev":      gRev,
+			"cloudDraftSend": true,
+			"draft":          snap,
 		})
 		return
 	}
@@ -1525,9 +1738,10 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":    "ok",
-			"globalRev": gRev,
-			"draft":     snap,
+			"status":         "ok",
+			"globalRev":      gRev,
+			"cloudDraftSend": true,
+			"draft":          snap,
 		})
 		return
 	}

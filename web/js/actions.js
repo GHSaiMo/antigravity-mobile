@@ -73,6 +73,16 @@ function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList) {
 }
 
 async function sendUserCascadeMessageWithCloudFallback(fullPayload, cloudDraft, headers = {}, rpcOpts = {}) {
+  const hasMediaOrCloudDraft = Boolean(
+    (cloudDraft && cloudDraft.scopeKey && cloudDraft.rev > 0) ||
+    (Array.isArray(fullPayload?.mediaAttachmentIds) && fullPayload.mediaAttachmentIds.length > 0) ||
+    (Array.isArray(fullPayload?.attachments) && fullPayload.attachments.length > 0) ||
+    (Array.isArray(fullPayload?.media) && fullPayload.media.length > 0)
+  );
+  const effectiveHeaders = hasMediaOrCloudDraft
+    ? Object.assign({ "X-Mgy-Async-Media-Send": "1" }, headers || {})
+    : headers;
+
   if (cloudDraft && cloudDraft.scopeKey && cloudDraft.rev > 0) {
     const cloudPayload = {
       cascadeId: fullPayload.cascadeId,
@@ -86,7 +96,7 @@ async function sendUserCascadeMessageWithCloudFallback(fullPayload, cloudDraft, 
       cloudPayload.contextItems = fullPayload.contextItems;
     }
     try {
-      return await rpc("SendUserCascadeMessage", cloudPayload, headers, rpcOpts);
+      return await rpc("SendUserCascadeMessage", cloudPayload, effectiveHeaders, rpcOpts);
     } catch (err) {
       const st = Number(err?.status || err?.statusCode || 0);
       const code = String(err?.mgyError || err?.code || "").toLowerCase();
@@ -96,7 +106,7 @@ async function sendUserCascadeMessageWithCloudFallback(fullPayload, cloudDraft, 
       // 409 draft_stale: fall back transparently to full payload once.
     }
   }
-  return await rpc("SendUserCascadeMessage", fullPayload, headers, rpcOpts);
+  return await rpc("SendUserCascadeMessage", fullPayload, effectiveHeaders, rpcOpts);
 }
 
 function collectDescriptorsFromMediaLists(imagesList, attachmentsList) {
@@ -424,6 +434,22 @@ async function sendMessage(options = null) {
     if (typeof renderDraftConflictBanner === "function") renderDraftConflictBanner("");
   }
 
+  const sentSlashes = [...slashSelected];
+  const effectiveText = text || (attachmentsToSend.length > 0 && !imagesToSend.length ? "请查收附件" : "");
+  const items = buildSendItems(effectiveText, sentSlashes);
+  const ctxItems = preserveDraft ? [] : (window.Phase3?.consumeContextItems?.() || []);
+  const displayText = slashDisplayText(text, sentSlashes);
+  const { mediaPayload, mediaAttachmentIds, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
+  // Capture cloud-draft descriptor BEFORE markSentLocal() clears the synced local draft entry.
+  const cloudDraftDesc = (!preserveDraft && sentSlashes.length === 0 && targetConvScope)
+    ? window.MgyDraftsSync?.getCloudDraftSendDescriptor?.(targetConvScope, {
+        text: effectiveText,
+        mediaAttachmentIds,
+        attachmentRefs,
+        hasInlineImages: mediaPayload.length > 0,
+      })
+    : null;
+
   if (!preserveDraft && inputEl) {
     inputEl.value = "";
     inputEl.style.height = "auto";
@@ -439,14 +465,7 @@ async function sendMessage(options = null) {
   currentCanProceed = false;
   updateProceedButton(false);
   updateContinueButton(false);
-
-  const sentSlashes = [...slashSelected];
-  const effectiveText = text || (attachmentsToSend.length > 0 && !imagesToSend.length ? "请查收附件" : "");
-  const items = buildSendItems(effectiveText, sentSlashes);
-  const ctxItems = preserveDraft ? [] : (window.Phase3?.consumeContextItems?.() || []);
-  const displayText = slashDisplayText(text, sentSlashes);
   if (!preserveDraft) clearSelectedSlash();
-  const { mediaPayload, mediaAttachmentIds, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
 
   if (shouldQueue) {
     // Enqueue message while agent/background work is active or earlier messages are already queued
@@ -480,14 +499,6 @@ async function sendMessage(options = null) {
       if (attachmentRefs.length > 0) {
         payload.attachments = attachmentRefs;
       }
-      const cloudDraft = (!preserveDraft && sentSlashes.length === 0 && targetConvScope)
-        ? window.MgyDraftsSync?.getCloudDraftSendDescriptor?.(targetConvScope, {
-            text: effectiveText,
-            mediaAttachmentIds,
-            attachmentRefs,
-            hasInlineImages: mediaPayload.length > 0,
-          })
-        : null;
       const isTimeoutErr = (e) => {
         const m = String(e?.message || e || "").toLowerCase();
         return m.includes("超时") || m.includes("timeout") || m.includes("timed out") || m.includes("送达服务器");
@@ -501,7 +512,7 @@ async function sendMessage(options = null) {
         return;
       }
       try {
-        await sendUserCascadeMessageWithCloudFallback(payload, cloudDraft, sendHeaders, rpcOpts);
+        await sendUserCascadeMessageWithCloudFallback(payload, cloudDraftDesc, sendHeaders, rpcOpts);
       } catch (firstErr) {
         if (LocalQueueManager.isCancelled(queueClientMsgId) || firstErr?.name === "AbortError") {
           return;
@@ -511,7 +522,7 @@ async function sendMessage(options = null) {
         if (LocalQueueManager.isCancelled(queueClientMsgId)) {
           return;
         }
-        await sendUserCascadeMessageWithCloudFallback(payload, cloudDraft, sendHeaders, rpcOpts);
+        await sendUserCascadeMessageWithCloudFallback(payload, cloudDraftDesc, sendHeaders, rpcOpts);
       }
       if (!LocalQueueManager.isCancelled(queueClientMsgId)) {
         LocalQueueManager.markDelivered(queueClientMsgId);
@@ -675,16 +686,8 @@ async function sendMessage(options = null) {
     if (attachmentRefs.length > 0) {
       payload.attachments = attachmentRefs;
     }
-    const cloudDraft = (!preserveDraft && sentSlashes.length === 0 && targetConvScope)
-      ? window.MgyDraftsSync?.getCloudDraftSendDescriptor?.(targetConvScope, {
-          text: effectiveText,
-          mediaAttachmentIds,
-          attachmentRefs,
-          hasInlineImages: mediaPayload.length > 0,
-        })
-      : null;
 
-    await sendUserCascadeMessageWithCloudFallback(payload, cloudDraft, { "X-Client-Message-Id": clientMsgId });
+    await sendUserCascadeMessageWithCloudFallback(payload, cloudDraftDesc, { "X-Client-Message-Id": clientMsgId });
     if (targetCascadeForOptimistic && typeof window.updatePendingOptimisticDeliveryStatus === "function") {
       window.updatePendingOptimisticDeliveryStatus(targetCascadeForOptimistic, tempId, "delivered");
     }

@@ -2306,7 +2306,10 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 	// first hydrate any Hub-stored cloud draft (since /gateway/drafts lives on Hub local), then
 	// lazily replicate any Hub-staged file or media attachments onto that remote node!
 	if rawMap != nil && isRPCMethod(r.URL.Path, "SendUserCascadeMessage") {
-		hydrated, stripped, draftErr := proxy.HydrateCloudDraftForSend(rawMap, cascadeID, remoteDraftScopeKey)
+		hydrated, stripped, releaseCloudDraft, draftErr := proxy.HydrateCloudDraftForSend(rawMap, cascadeID, remoteDraftScopeKey)
+		if releaseCloudDraft != nil {
+			defer releaseCloudDraft()
+		}
 		if draftErr != nil {
 			w.Header().Set(proxy.HeaderMgyError, proxy.ErrCodeDraftStale)
 			writeJSON(w, http.StatusConflict, map[string]string{
