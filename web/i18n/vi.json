@@ -41,7 +41,7 @@
     "分支": "Nhánh",
     "报告": "Báo cáo",
     "等待输出…": "Đang chờ đầu ra…",
-    "关停这个子代理？\n它正在进行的工作会被中断，已完成的内容会保留。": "Dừng sub-agent này?\\nTác vụ đang chạy sẽ bị ngắt; phần đã hoàn thành vẫn được giữ lại.",
+    "关停这个子代理？\n它正在进行的工作会被中断，已完成的内容会保留。": "Dừng Subagent này?\nTác vụ đang chạy sẽ bị ngắt; phần đã hoàn thành vẫn được giữ lại.",
     "链接包含配对码。当前设备已配对，确认后才会替换现有凭据。": "URL chứa mã ghép nối. Thiết bị hiện tại đã ghép nối; xác nhận để thay thế thông tin xác thực hiện có.",
     "链接包含配对码，请确认后再配对。": "URL chứa mã ghép nối. Vui lòng xác nhận trước khi ghép nối.",
     "已扫描到配对码。当前设备已配对，点「确认配对」才会替换现有凭据。": "Đã quét mã ghép nối. Thiết bị hiện tại đã ghép nối; nhấn Xác nhận ghép nối để thay thế thông tin xác thực.",

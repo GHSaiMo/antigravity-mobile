@@ -290,9 +290,21 @@ test("all 7 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .j
 
     const pack = JSON.parse(raw);
     assert.deepEqual(Object.keys(pack.dict), enKeys, `${lang}.json dict keys must match en.json`);
+    for (const [k, v] of Object.entries(pack.dict)) {
+      assert.equal(
+        typeof v === "string" && /\\n/.test(v),
+        false,
+        `Literal double-escaped \\\\n found in web/i18n/${lang}.json[${k}]: ${v}`,
+      );
+    }
     assert.equal(pack.rules.length, enPack.rules.length, `${lang}.json rules length must match en.json`);
     for (let i = 0; i < enPack.rules.length; i++) {
       assert.equal(pack.rules[i][0], enPack.rules[i][0], `Regex mismatch at ${lang}.json rules[${i}]`);
+      assert.equal(
+        typeof pack.rules[i][1] === "string" && /\\n/.test(pack.rules[i][1]),
+        false,
+        `Literal double-escaped \\\\n found in web/i18n/${lang}.json rules[${i}]`,
+      );
     }
   }
 

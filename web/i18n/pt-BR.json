@@ -1814,7 +1814,7 @@
     "丢弃": "Descartar",
     "主题色": "Cor de destaque",
     "交互控制台": "Console interativo",
-    "从该步骤分叉新会话？\n点击「确定」将在独立 Git Worktree 创建分叉（失败可取消改普通分叉）；或请用 Worktree 参数。": "Criar um fork de nova conversa a partir desta etapa?\\nClique em OK para criar um fork em Git Worktree isolado (ou Cancelar para um fork padrão).",
+    "从该步骤分叉新会话？\n点击「确定」将在独立 Git Worktree 创建分叉（失败可取消改普通分叉）；或请用 Worktree 参数。": "Criar um fork de nova conversa a partir desta etapa?\nClique em OK para criar um fork em Git Worktree isolado (ou Cancelar para um fork padrão).",
     "任务已暂停": "Tarefa pausada",
     "会话 ID:": "ID da sessão:",
     "会话上下文超出模型上限": "O contexto da conversa excede o limite do modelo",
