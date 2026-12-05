@@ -193,6 +193,9 @@ jobs:
           if [ -d "$STAGE_DIR/Payload/Multigravity.app/PlugIns/ActivityExtension.appex" ]; then
             file "$STAGE_DIR/Payload/Multigravity.app/PlugIns/ActivityExtension.appex/ActivityExtension"
           fi
+          if [ -d "$STAGE_DIR/Payload/Multigravity.app/PlugIns/ShareExtension.appex" ]; then
+            file "$STAGE_DIR/Payload/Multigravity.app/PlugIns/ShareExtension.appex/ShareExtension"
+          fi
           echo "✅ 成功生成 iOS 未签名 IPA 资产: dist/Multigravity-${TAG_NAME}-unsigned.ipa"
 
       - name: Upload iOS IPA Artifact

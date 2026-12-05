@@ -1,20 +1,21 @@
 import SwiftUI
 
-/// "投递到…" sheet shown when files are shared into the app from outside.
-/// Files are never sent automatically: choosing a destination only drops them into that
-/// conversation's input bar as attachments, so the user can add an instruction first.
+/// "投递到…" sheet shown when files, links, or text are shared into the app from outside.
+/// Content is never sent automatically: choosing a destination only drops files into that
+/// conversation's attachment bar and text/links into its input field so the user can review
+/// or add an instruction first.
 struct ShareTargetSheet: View {
     @Bindable var inbox: ShareInbox
     let conversations: [ConversationItem]
     let currentConversationId: String?
     let onSelectProject: (ProjectItem) -> Void
     let onSelectConversation: (ConversationItem) -> Void
-    
+
     private enum Tab: Hashable { case new, existing }
     @State private var tab: Tab
     @State private var query = ""
     @State private var projects: [ProjectItem] = ProjectCacheManager.shared.loadProjects()
-    
+
     init(
         inbox: ShareInbox,
         conversations: [ConversationItem],
@@ -29,9 +30,21 @@ struct ShareTargetSheet: View {
         self.onSelectConversation = onSelectConversation
         _tab = State(initialValue: currentConversationId == nil ? .new : .existing)
     }
-    
+
     private var deliverableCount: Int { inbox.files.filter { $0.isDeliverable }.count }
-    
+    private var hasSharedText: Bool { !(inbox.sharedText?.isEmpty ?? true) }
+    private var hasDeliverable: Bool { deliverableCount > 0 || hasSharedText }
+
+    private var navigationTitleText: String {
+        if deliverableCount > 0 && hasSharedText {
+            return String(localized: "投递文本与 \(deliverableCount) 个文件到…")
+        }
+        if hasSharedText {
+            return String(localized: "投递分享文本到…")
+        }
+        return String(localized: "投递 \(deliverableCount) 个文件到…")
+    }
+
     private var filteredConversations: [ConversationItem] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return conversations
@@ -44,11 +57,16 @@ struct ShareTargetSheet: View {
             .prefix(50)
             .map { $0 }
     }
-    
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                fileList
+                if let text = inbox.sharedText, !text.isEmpty {
+                    sharedTextCard(text)
+                }
+                if !inbox.files.isEmpty {
+                    fileList
+                }
                 Picker("", selection: $tab) {
                     Text("新对话").tag(Tab.new)
                     Text("现有对话").tag(Tab.existing)
@@ -56,9 +74,9 @@ struct ShareTargetSheet: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                
-                if deliverableCount == 0 {
-                    Text("没有可投递的文件")
+
+                if !hasDeliverable {
+                    Text("没有可投递的内容")
                         .font(.system(size: 13))
                         .foregroundColor(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -68,7 +86,7 @@ struct ShareTargetSheet: View {
                     existingConversationList
                 }
             }
-            .navigationTitle("投递 \(deliverableCount) 个文件到…")
+            .navigationTitle(navigationTitleText)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -84,50 +102,84 @@ struct ShareTargetSheet: View {
             if !fetched.isEmpty { projects = fetched }
         }
     }
-    
+
+    private func sharedTextCard(_ text: String) -> some View {
+        let containsURL = text.localizedCaseInsensitiveContains("http://")
+            || text.localizedCaseInsensitiveContains("https://")
+        return HStack(spacing: 12) {
+            Image(systemName: containsURL ? "link" : "text.quote")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(.indigo)
+                .frame(width: 40, height: 40)
+                .background(Color.indigo.opacity(0.14))
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            Text(text)
+                .font(.system(size: 14))
+                .foregroundColor(.primary)
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                inbox.clearText()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.secondary)
+                    .frame(width: 32, height: 32)
+            }
+            .accessibilityLabel(Text("移除文本"))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Color(uiColor: .secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+    }
+
     /// Single file is the common case, so each row is a tall card with a large icon; with more
     /// files the list simply grows downward (scrolling only once it gets long).
     @ViewBuilder
     private var fileList: some View {
-        if inbox.files.count <= 3 {
+        let maxInlineCount = hasSharedText ? 2 : 3
+        if inbox.files.count <= maxInlineCount {
             fileRows
         } else {
             ScrollView { fileRows }
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight: 320)
+                .frame(maxHeight: hasSharedText ? 240 : 320)
         }
     }
-    
+
     private var fileRows: some View {
         VStack(spacing: 10) {
-                ForEach(inbox.files) { f in
-                    HStack(spacing: 14) {
-                        FileTypeBadge(fileName: f.name, size: 56)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(f.name).font(.system(size: 15, weight: .medium)).lineLimit(2)
-                            Text(f.rejectReason ?? (FileIconResolver.isWeChatChatArchive(f.name) ? String(localized: "微信聊天记录 · \(formatFileSize(f.size))") : formatFileSize(f.size)))
-                                .font(.system(size: 12))
-                                .foregroundColor(f.rejectReason == nil ? .secondary : .red)
-                                .lineLimit(2)
-                        }
-                        Spacer(minLength: 4)
-                        Button { inbox.remove(f.id) } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(.secondary)
-                                .frame(width: 32, height: 32)
-                        }
+            ForEach(inbox.files) { f in
+                HStack(spacing: 14) {
+                    FileTypeBadge(fileName: f.name, size: 56)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(f.name).font(.system(size: 15, weight: .medium)).lineLimit(2)
+                        Text(f.rejectReason ?? (FileIconResolver.isWeChatChatArchive(f.name) ? String(localized: "微信聊天记录 · \(formatFileSize(f.size))") : formatFileSize(f.size)))
+                            .font(.system(size: 12))
+                            .foregroundColor(f.rejectReason == nil ? .secondary : .red)
+                            .lineLimit(2)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 14)
-                    .background(Color(uiColor: .secondarySystemBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    Spacer(minLength: 4)
+                    Button { inbox.remove(f.id) } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .frame(width: 32, height: 32)
+                    }
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 14)
+                .background(Color(uiColor: .secondarySystemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
     }
-    
+
     private var newConversationList: some View {
         ScrollView {
             LazyVStack(spacing: 8) {
@@ -143,7 +195,7 @@ struct ShareTargetSheet: View {
             .padding(16)
         }
     }
-    
+
     private var existingConversationList: some View {
         VStack(spacing: 0) {
             HStack {
@@ -177,7 +229,7 @@ struct ShareTargetSheet: View {
             }
         }
     }
-    
+
     private func targetRow(icon: String, title: String, subtitle: String, tint: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {

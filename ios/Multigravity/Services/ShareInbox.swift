@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// A file received from another app (WeChat "用其他应用打开", Files, ...) that is waiting for a destination.
+/// A file received from another app (WeChat "用其他应用打开", Files, Share Extension, ...) that is waiting for a destination.
 public struct SharedFile: Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
@@ -10,43 +10,54 @@ public struct SharedFile: Identifiable, Equatable, Sendable {
     public let isImage: Bool
     /// Non-nil when the file cannot be attached; it stays visible in the sheet but is never delivered.
     public let rejectReason: String?
-    
+
     public var isDeliverable: Bool { rejectReason == nil }
 }
 
-/// Staging area for files handed to the app from outside.
+/// Staging area for files, links, and text handed to the app from outside.
 ///
-/// iOS delivers "open in" documents as copies in `Documents/Inbox`, which the system may clear, so
-/// they are moved into app caches right away. After the user picks a destination, the files are
-/// handed to that chat (`ChatView` consumes them) which runs the normal attach pipeline
-/// (validation, draft copy, background upload).
+/// iOS delivers "open in" documents as copies in `Documents/Inbox`, and `ShareExtension` writes
+/// complete batches into the shared App Group container (`ShareExtensionInbox`). Both are moved
+/// into app caches right away. After the user picks a destination, the staged items are handed to
+/// that chat (`ChatView` consumes them), which inserts shared text into the input bar and runs the
+/// normal attach pipeline for files/images without auto-sending anything.
 @Observable
 @MainActor
 public final class ShareInbox {
     public static let shared = ShareInbox()
-    
+
     public private(set) var files: [SharedFile] = []
-    /// Whether the destination sheet is open (it can be dismissed while files stay staged).
+    public private(set) var sharedText: String? = nil
+    /// Whether the destination sheet is open (it can be dismissed while items stay staged).
     public var showSheet = false
-    /// Bumped on every delivery so an already-open chat notices new files.
+    /// Bumped on every delivery so an already-open chat notices new files or text.
     public private(set) var deliveryTick = 0
     private var deliveries: [String: [SharedFile]] = [:]
+    private var textDeliveries: [String: [String]] = [:]
     private var hasCleanedSystemInboxAtLaunch = false
 
-    public var hasPendingDeliveries: Bool {
-        !deliveries.isEmpty
+    public var hasStagedContent: Bool {
+        !files.isEmpty || !(sharedText?.isEmpty ?? true)
     }
-    
+
+    public var hasDeliverableContent: Bool {
+        files.contains(where: \.isDeliverable) || !(sharedText?.isEmpty ?? true)
+    }
+
+    public var hasPendingDeliveries: Bool {
+        !deliveries.isEmpty || !textDeliveries.isEmpty
+    }
+
     private static let maxStaged = 20
-    private static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp", "tiff"]
-    
+    private static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp", "tiff", "tif"]
+
     private init() {}
-    
+
     private var root: URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         return base.appendingPathComponent("pending_share", isDirectory: true)
     }
-    
+
     /// Removes staging leftovers that no list or pending delivery refers to. Call at launch.
     public func cleanupStale() {
         let fm = FileManager.default
@@ -61,29 +72,260 @@ public final class ShareInbox {
             if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
                 try? fm.removeItem(at: docs.appendingPathComponent("Inbox", isDirectory: true))
             }
+            pruneExpiredAppGroupBatches(fm: fm)
         }
     }
-    
+
     /// Moves files delivered by "open in" into staging and opens the destination sheet.
     public func receive(_ urls: [URL]) {
+        let descriptors = urls.filter(\.isFileURL).map {
+            IncomingFileDescriptor(url: $0, displayName: nil, forceImage: nil, oversizedBytes: nil)
+        }
+        let added = stageFileDescriptors(descriptors)
+        guard !added.isEmpty else { return }
+        files.append(contentsOf: added)
+        showSheet = true
+    }
+
+    /// Stages shared plain text or URLs and opens the destination sheet.
+    public func receiveText(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let existing = sharedText, !existing.isEmpty {
+            if !existing.contains(trimmed) {
+                sharedText = existing + "\n\n" + trimmed
+            }
+        } else {
+            sharedText = trimmed
+        }
+        showSheet = true
+    }
+
+    /// Returns true when at least one completed batch manifest is waiting in the shared App Group inbox.
+    public func hasPendingAppGroupBatch() -> Bool {
+        let fm = FileManager.default
+        guard let inboxRoot = ShareExtensionHandoff.inboxRootURL(fileManager: fm),
+              let dirs = try? fm.contentsOfDirectory(at: inboxRoot, includingPropertiesForKeys: nil) else {
+            return false
+        }
+        return dirs.contains { dir in
+            fm.fileExists(atPath: dir.appendingPathComponent(ShareExtensionHandoff.manifestFileName).path)
+        }
+    }
+
+    /// Removes all waiting ShareExtension batches (used when the app is not yet paired).
+    public func discardAppGroupInbox() {
+        let fm = FileManager.default
+        guard let inboxRoot = ShareExtensionHandoff.inboxRootURL(fileManager: fm) else { return }
+        try? fm.removeItem(at: inboxRoot)
+    }
+
+    /// Ingests completed ShareExtension batches from the shared App Group container.
+    @discardableResult
+    public func receiveFromAppGroup(preferredBatchId: String? = nil) -> Bool {
+        let fm = FileManager.default
+        guard let inboxRoot = ShareExtensionHandoff.inboxRootURL(fileManager: fm),
+              let candidates = try? fm.contentsOfDirectory(
+                  at: inboxRoot,
+                  includingPropertiesForKeys: [.isDirectoryKey],
+                  options: [.skipsHiddenFiles]
+              ),
+              !candidates.isEmpty else {
+            return false
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let now = Date()
+
+        struct LoadedBatch {
+            let dir: URL
+            let manifest: ShareExtensionHandoff.Manifest
+        }
+
+        var loaded: [LoadedBatch] = []
+        for dir in candidates {
+            let manifestURL = dir.appendingPathComponent(ShareExtensionHandoff.manifestFileName)
+            guard fm.fileExists(atPath: manifestURL.path) else { continue }
+            guard let data = try? Data(contentsOf: manifestURL),
+                  let manifest = try? decoder.decode(ShareExtensionHandoff.Manifest.self, from: data) else {
+                try? fm.removeItem(at: dir)
+                continue
+            }
+            if now.timeIntervalSince(manifest.createdAt) > ShareExtensionHandoff.maxBatchAge {
+                try? fm.removeItem(at: dir)
+                continue
+            }
+            loaded.append(LoadedBatch(dir: dir, manifest: manifest))
+        }
+
+        guard !loaded.isEmpty else { return false }
+        loaded.sort { lhs, rhs in
+            if lhs.manifest.createdAt != rhs.manifest.createdAt {
+                return lhs.manifest.createdAt < rhs.manifest.createdAt
+            }
+            if let preferred = preferredBatchId {
+                if lhs.manifest.id == preferred { return false }
+                if rhs.manifest.id == preferred { return true }
+            }
+            return lhs.manifest.id < rhs.manifest.id
+        }
+
+        var ingestedAnything = false
+        for batch in loaded {
+            let filesDir = batch.dir.appendingPathComponent(ShareExtensionHandoff.filesDirectoryName, isDirectory: true)
+            let descriptors: [IncomingFileDescriptor] = batch.manifest.files.map { entry in
+                let sourceURL = filesDir.appendingPathComponent(entry.storedName)
+                return IncomingFileDescriptor(
+                    url: sourceURL,
+                    displayName: entry.originalName,
+                    forceImage: entry.isImage,
+                    oversizedBytes: entry.oversizedBytes
+                )
+            }
+            let addedFiles = stageFileDescriptors(descriptors)
+            if !addedFiles.isEmpty {
+                files.append(contentsOf: addedFiles)
+                ingestedAnything = true
+            }
+            if let text = batch.manifest.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                if let existing = sharedText, !existing.isEmpty {
+                    if !existing.contains(text) {
+                        sharedText = existing + "\n\n" + text
+                    }
+                } else {
+                    sharedText = text
+                }
+                ingestedAnything = true
+            }
+            // Remove batch immediately after staging so repeated foreground/openURL callbacks never double-ingest.
+            try? fm.removeItem(at: batch.dir)
+        }
+
+        if ingestedAnything {
+            showSheet = true
+        }
+        return ingestedAnything
+    }
+
+    public func remove(_ id: String) {
+        if let f = files.first(where: { $0.id == id }) {
+            try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent())
+        }
+        files.removeAll { $0.id == id }
+        if !hasStagedContent { showSheet = false }
+    }
+
+    public func clearText() {
+        sharedText = nil
+        if !hasStagedContent { showSheet = false }
+    }
+
+    public func discardAll() {
+        files = []
+        sharedText = nil
+        showSheet = false
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// Hands the deliverable files and/or shared text to a conversation; its `ChatView` picks them
+    /// up via `takeDelivery` and `takeTextDelivery`.
+    /// Pass `notifyImmediately: false` when navigating to a different conversation after sheet dismissal
+    /// so an outgoing/retiring `ChatView` behind the sheet cannot prematurely consume the delivery.
+    public func deliver(to conversationId: String, notifyImmediately: Bool = true) {
+        let okFiles = files.filter { $0.isDeliverable }
+        let okText = sharedText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasText = !(okText?.isEmpty ?? true)
+        guard !okFiles.isEmpty || hasText else { return }
+
+        if !okFiles.isEmpty {
+            deliveries[conversationId, default: []].append(contentsOf: okFiles)
+        }
+        if let okText, !okText.isEmpty {
+            textDeliveries[conversationId, default: []].append(okText)
+        }
+        files = []
+        sharedText = nil
+        showSheet = false
+        if notifyImmediately {
+            deliveryTick += 1
+        }
+    }
+
+    public func notifyDeliveryReady() {
+        deliveryTick += 1
+    }
+
+    public func takeDelivery(for conversationId: String) -> [SharedFile] {
+        deliveries.removeValue(forKey: conversationId) ?? []
+    }
+
+    public func takeTextDelivery(for conversationId: String) -> String? {
+        guard let chunks = textDeliveries.removeValue(forKey: conversationId), !chunks.isEmpty else {
+            return nil
+        }
+        let joined = chunks
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n\n")
+        return joined.isEmpty ? nil : joined
+    }
+
+    // MARK: - Internal staging helpers
+
+    private struct IncomingFileDescriptor {
+        let url: URL
+        let displayName: String?
+        let forceImage: Bool?
+        let oversizedBytes: Int64?
+    }
+
+    private func stageFileDescriptors(_ descriptors: [IncomingFileDescriptor]) -> [SharedFile] {
         let fm = FileManager.default
         var added: [SharedFile] = []
-        for url in urls where url.isFileURL {
+
+        for descriptor in descriptors {
             guard files.count + added.count < Self.maxStaged else { break }
+
+            let url = descriptor.url
+            let name = (descriptor.displayName?.isEmpty == false ? descriptor.displayName! : url.lastPathComponent)
+            let ext = (name as NSString).pathExtension.lowercased()
+            let isImage = descriptor.forceImage ?? Self.imageExtensions.contains(ext)
+            let preCap = isImage
+                ? AttachmentRules.maxFileBytes
+                : (AttachmentRules.isLargeMediaName(name) ? AttachmentRules.maxMediaFileBytes : AttachmentRules.maxFileBytes)
+
+            if let oversizedBytes = descriptor.oversizedBytes, oversizedBytes > preCap {
+                let mb = preCap / 1024 / 1024
+                added.append(SharedFile(
+                    id: UUID().uuidString,
+                    name: name,
+                    size: oversizedBytes,
+                    url: url,
+                    isImage: isImage,
+                    rejectReason: String(localized: "文件超过 \(mb)MB：\(name)")
+                ))
+                continue
+            }
+
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            
-            let name = url.lastPathComponent
-            let ext = (name as NSString).pathExtension.lowercased()
-            let isImage = Self.imageExtensions.contains(ext)
+
             let preSize = ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? -1
-            let preCap = AttachmentRules.isLargeMediaName(name) ? AttachmentRules.maxMediaFileBytes : AttachmentRules.maxFileBytes
             if preSize > preCap {
                 if url.path.contains("/Inbox/") { try? fm.removeItem(at: url) }
                 let mb = preCap / 1024 / 1024
-                added.append(SharedFile(id: UUID().uuidString, name: name, size: preSize, url: url, isImage: isImage, rejectReason: String(localized: "文件超过 \(mb)MB：\(name)")))
+                added.append(SharedFile(
+                    id: UUID().uuidString,
+                    name: name,
+                    size: preSize,
+                    url: url,
+                    isImage: isImage,
+                    rejectReason: String(localized: "文件超过 \(mb)MB：\(name)")
+                ))
                 continue
             }
+
             let dir = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let target = dir.appendingPathComponent(name)
@@ -91,12 +333,20 @@ public final class ShareInbox {
                 try fm.copyItem(at: url, to: target)
             } catch {
                 try? fm.removeItem(at: dir)
-                added.append(SharedFile(id: UUID().uuidString, name: name, size: 0, url: target, isImage: false, rejectReason: String(localized: "无法读取文件：\(name)")))
+                added.append(SharedFile(
+                    id: UUID().uuidString,
+                    name: name,
+                    size: 0,
+                    url: target,
+                    isImage: false,
+                    rejectReason: String(localized: "无法读取文件：\(name)")
+                ))
                 continue
             }
+
             // The Inbox copy is ours to delete; anything else (in-place access) must be left alone.
             if url.path.contains("/Inbox/") { try? fm.removeItem(at: url) }
-            
+
             let size = ((try? fm.attributesOfItem(atPath: target.path))?[.size] as? NSNumber)?.int64Value ?? 0
             let reason: String? = {
                 if size <= 0 { return String(localized: "文件为空：\(name)") }
@@ -108,46 +358,40 @@ public final class ShareInbox {
                 return AttachmentRules.validate(name: name, size: size, existing: [])
             }()
             if reason != nil { try? fm.removeItem(at: dir) }
-            added.append(SharedFile(id: UUID().uuidString, name: name, size: size, url: target, isImage: isImage, rejectReason: reason))
+            added.append(SharedFile(
+                id: UUID().uuidString,
+                name: name,
+                size: size,
+                url: target,
+                isImage: isImage,
+                rejectReason: reason
+            ))
         }
-        guard !added.isEmpty else { return }
-        files.append(contentsOf: added)
-        showSheet = true
-    }
-    
-    public func remove(_ id: String) {
-        if let f = files.first(where: { $0.id == id }) {
-            try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent())
-        }
-        files.removeAll { $0.id == id }
-        if files.isEmpty { showSheet = false }
-    }
-    
-    public func discardAll() {
-        files = []
-        showSheet = false
-        try? FileManager.default.removeItem(at: root)
-    }
-    
-    /// Hands the deliverable files to a conversation; its `ChatView` picks them up via `takeDelivery`.
-    /// Pass `notifyImmediately: false` when navigating to a different conversation after sheet dismissal
-    /// so an outgoing/retiring `ChatView` behind the sheet cannot prematurely consume the delivery.
-    public func deliver(to conversationId: String, notifyImmediately: Bool = true) {
-        let ok = files.filter { $0.isDeliverable }
-        guard !ok.isEmpty else { return }
-        deliveries[conversationId, default: []].append(contentsOf: ok)
-        files = []
-        showSheet = false
-        if notifyImmediately {
-            deliveryTick += 1
-        }
+
+        return added
     }
 
-    public func notifyDeliveryReady() {
-        deliveryTick += 1
-    }
-    
-    public func takeDelivery(for conversationId: String) -> [SharedFile] {
-        deliveries.removeValue(forKey: conversationId) ?? []
+    private func pruneExpiredAppGroupBatches(fm: FileManager) {
+        guard let inboxRoot = ShareExtensionHandoff.inboxRootURL(fileManager: fm),
+              let dirs = try? fm.contentsOfDirectory(
+                  at: inboxRoot,
+                  includingPropertiesForKeys: [.contentModificationDateKey],
+                  options: [.skipsHiddenFiles]
+              ) else {
+            return
+        }
+        let now = Date()
+        for dir in dirs {
+            let manifestURL = dir.appendingPathComponent(ShareExtensionHandoff.manifestFileName)
+            let modified = (try? dir.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            let age = now.timeIntervalSince(modified)
+            if fm.fileExists(atPath: manifestURL.path) {
+                if age > ShareExtensionHandoff.maxBatchAge {
+                    try? fm.removeItem(at: dir)
+                }
+            } else if age > ShareExtensionHandoff.maxOrphanAge {
+                try? fm.removeItem(at: dir)
+            }
+        }
     }
 }

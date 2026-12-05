@@ -665,11 +665,15 @@ public struct ConversationListView: View {
             )
         }
         .overlay(alignment: .bottom) {
-            if !shareInbox.files.isEmpty && !shareInbox.showSheet && navigationPath.isEmpty && settings.isPaired {
+            if shareInbox.hasStagedContent && !shareInbox.showSheet && navigationPath.isEmpty && settings.isPaired {
                 // Sits above the bottom search capsule (centered), drawn with the native glass effect.
                 // When iPhone Duo places the search button in the vertical side bar, or on iOS 18 iPhone
                 // where system search sits at the top navigation bar, sit closer to the bottom edge.
-                SharePendingDeliveryPill(count: shareInbox.files.count, usesSplitLayout: usesSplitLayout) {
+                SharePendingDeliveryPill(
+                    fileCount: shareInbox.files.count,
+                    hasSharedText: !(shareInbox.sharedText?.isEmpty ?? true),
+                    usesSplitLayout: usesSplitLayout
+                ) {
                     shareInbox.showSheet = true
                 }
             }
@@ -2415,6 +2419,7 @@ public struct ConversationListView: View {
         if settings.isPaired {
             ConnectionManager.shared.ensureStarted()
             viewModel.startAutoRefresh()
+            handleShareExtensionHandoff()
             Task {
                 await viewModel.resumeActive()
                 PushNotificationManager.shared.syncAllTokensIfPaired()
@@ -2446,6 +2451,7 @@ public struct ConversationListView: View {
     
     private func handleAppDidBecomeActive() {
         ActivityManager.shared.reconcileActiveActivities()
+        handleShareExtensionHandoff()
         if AppSettings.shared.isPaired {
             ConnectionManager.shared.ensureStarted()
             viewModel.startAutoRefresh()
@@ -2549,16 +2555,37 @@ public struct ConversationListView: View {
     private func handleSharedFile(_ url: URL) {
         guard settings.isPaired else {
             try? FileManager.default.removeItem(at: url)
-            pairingErrorMessage = String(localized: "请先完成配对，再分享文件到 Multigravity")
+            pairingErrorMessage = String(localized: "请先完成配对，再分享内容到 Multigravity")
             return
         }
         shareInbox.receive([url])
     }
-    
+
+    /// Consumes completed batches staged by `ShareExtension` in the shared App Group container.
+    private func handleShareExtensionHandoff(preferredBatchId: String? = nil) {
+        guard settings.isPaired else {
+            if shareInbox.hasPendingAppGroupBatch() {
+                shareInbox.discardAppGroupInbox()
+                pairingErrorMessage = String(localized: "请先完成配对，再分享内容到 Multigravity")
+            } else if preferredBatchId != nil {
+                pairingErrorMessage = String(localized: "请先完成配对，再分享内容到 Multigravity")
+            }
+            return
+        }
+        shareInbox.receiveFromAppGroup(preferredBatchId: preferredBatchId)
+    }
+
     private func handleDeepLink(_ url: URL) {
         guard url.scheme == "antigravity" || url.scheme == "agy" || url.scheme == "multigravity" else { return }
         let urlComponents = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let gwParam = urlComponents?.queryItems?.first(where: { $0.name == "gw" || $0.name == "gatewayId" })?.value
+
+        // Handle multigravity://share?batch=... handoff from ShareExtension
+        if url.host == ShareExtensionHandoff.deepLinkHost {
+            let batchId = urlComponents?.queryItems?.first(where: { $0.name == "batch" })?.value
+            handleShareExtensionHandoff(preferredBatchId: batchId)
+            return
+        }
         
         // Handle agy://pair pairing deep link
         if url.host == "pair" {
@@ -5286,9 +5313,20 @@ private struct DisableVerticalToolbarIfAvailable: ViewModifier {
 /// Adjusts bottom clearance when iPhone Duo moves search into the trailing vertical bar,
 /// or on iOS 18 iPhone where `.searchable` renders under the top navigation bar.
 private struct SharePendingDeliveryPill: View {
-    let count: Int
+    let fileCount: Int
+    let hasSharedText: Bool
     let usesSplitLayout: Bool
     let action: () -> Void
+
+    private var labelText: String {
+        if fileCount > 0 && hasSharedText {
+            return String(localized: "文本与 \(fileCount) 个文件待投递 · 选择去向")
+        }
+        if hasSharedText {
+            return String(localized: "分享文本待投递 · 选择去向")
+        }
+        return String(localized: "\(fileCount) 个文件待投递 · 选择去向")
+    }
 
     private var defaultBottomPadding: CGFloat {
         if #available(iOS 26.0, *) {
@@ -5300,7 +5338,7 @@ private struct SharePendingDeliveryPill: View {
     var body: some View {
         #if compiler(>=6.4.1)
         if #available(iOS 27.1, *) {
-            SharePendingDeliveryPillV27(count: count, action: action)
+            SharePendingDeliveryPillV27(labelText: labelText, action: action)
         } else {
             pillButton
                 .padding(.bottom, defaultBottomPadding)
@@ -5313,7 +5351,7 @@ private struct SharePendingDeliveryPill: View {
 
     private var pillButton: some View {
         Button(action: action) {
-            Text("\(count) 个文件待投递 · 选择去向")
+            Text(labelText)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 18)
@@ -5328,12 +5366,12 @@ private struct SharePendingDeliveryPill: View {
 @available(iOS 27.1, *)
 private struct SharePendingDeliveryPillV27: View {
     @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
-    let count: Int
+    let labelText: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text("\(count) 个文件待投递 · 选择去向")
+            Text(labelText)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 18)

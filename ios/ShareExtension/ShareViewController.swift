@@ -1,0 +1,848 @@
+import Foundation
+import UIKit
+import UniformTypeIdentifiers
+
+/// Lightweight Share Extension entry point.
+///
+/// Accepts web URLs, webpages, plain/rich text, images (single & multi-select),
+/// videos, audio/voice memos, PDFs, contacts/calendar items, and arbitrary files.
+/// Payloads are streamed directly into the shared App Group container (staying well
+/// below the ~120 MB extension Jetsam limit) and handed off to `Multigravity` via
+/// `multigravity://share?batch=<id>` with a graceful fallback if the host blocks launch.
+final class ShareViewController: UIViewController {
+    private var hasStarted = false
+
+    private let backdropView = UIView()
+    private let cardEffectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+    private let stackView = UIStackView()
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let iconView = UIImageView()
+    private let titleLabel = UILabel()
+    private let subtitleLabel = UILabel()
+    private let actionButton = UIButton(type: .system)
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        setupUI()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !hasStarted else { return }
+        hasStarted = true
+        Task { @MainActor in
+            await processExtensionItems()
+        }
+    }
+
+    // MARK: - UI
+
+    private func setupUI() {
+        view.backgroundColor = .clear
+
+        backdropView.backgroundColor = UIColor.black.withAlphaComponent(0.24)
+        backdropView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(backdropView)
+
+        cardEffectView.layer.cornerRadius = 22
+        cardEffectView.layer.cornerCurve = .continuous
+        cardEffectView.clipsToBounds = true
+        cardEffectView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(cardEffectView)
+
+        stackView.axis = .vertical
+        stackView.alignment = .center
+        stackView.spacing = 10
+        stackView.translatesAutoresizingMaskIntoConstraints = false
+        cardEffectView.contentView.addSubview(stackView)
+
+        spinner.color = .systemIndigo
+        spinner.startAnimating()
+
+        iconView.isHidden = true
+        iconView.contentMode = .scaleAspectFit
+        iconView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 30, weight: .semibold)
+
+        titleLabel.text = String(localized: "正在发送到 Multigravity…")
+        titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        titleLabel.textColor = .label
+        titleLabel.textAlignment = .center
+        titleLabel.numberOfLines = 2
+
+        subtitleLabel.font = .systemFont(ofSize: 13)
+        subtitleLabel.textColor = .secondaryLabel
+        subtitleLabel.textAlignment = .center
+        subtitleLabel.numberOfLines = 3
+        subtitleLabel.isHidden = true
+
+        var buttonConfig = UIButton.Configuration.filled()
+        buttonConfig.baseBackgroundColor = .systemIndigo
+        buttonConfig.baseForegroundColor = .white
+        buttonConfig.cornerStyle = .capsule
+        buttonConfig.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 28, bottom: 10, trailing: 28)
+        actionButton.configuration = buttonConfig
+        actionButton.isHidden = true
+        actionButton.addTarget(self, action: #selector(finishTapped), for: .touchUpInside)
+
+        stackView.addArrangedSubview(spinner)
+        stackView.addArrangedSubview(iconView)
+        stackView.addArrangedSubview(titleLabel)
+        stackView.addArrangedSubview(subtitleLabel)
+        stackView.addArrangedSubview(actionButton)
+        stackView.setCustomSpacing(16, after: subtitleLabel)
+
+        NSLayoutConstraint.activate([
+            backdropView.topAnchor.constraint(equalTo: view.topAnchor),
+            backdropView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            backdropView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            backdropView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            cardEffectView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            cardEffectView.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            cardEffectView.widthAnchor.constraint(lessThanOrEqualToConstant: 300),
+            cardEffectView.widthAnchor.constraint(greaterThanOrEqualToConstant: 220),
+            cardEffectView.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 28),
+            cardEffectView.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -28),
+
+            stackView.topAnchor.constraint(equalTo: cardEffectView.contentView.topAnchor, constant: 22),
+            stackView.bottomAnchor.constraint(equalTo: cardEffectView.contentView.bottomAnchor, constant: -22),
+            stackView.leadingAnchor.constraint(equalTo: cardEffectView.contentView.leadingAnchor, constant: 20),
+            stackView.trailingAnchor.constraint(equalTo: cardEffectView.contentView.trailingAnchor, constant: -20),
+        ])
+    }
+
+    private func showSavedFallback() {
+        spinner.stopAnimating()
+        spinner.isHidden = true
+        iconView.image = UIImage(systemName: "checkmark.circle.fill")
+        iconView.tintColor = .systemGreen
+        iconView.isHidden = false
+        titleLabel.text = String(localized: "已暂存到 Multigravity")
+        subtitleLabel.text = String(localized: "切换到 Multigravity 即可选择对话投递")
+        subtitleLabel.isHidden = false
+        actionButton.configuration?.title = String(localized: "完成")
+        actionButton.isHidden = false
+    }
+
+    private func showFailure(_ message: String) {
+        spinner.stopAnimating()
+        spinner.isHidden = true
+        iconView.image = UIImage(systemName: "exclamationmark.circle.fill")
+        iconView.tintColor = .systemRed
+        iconView.isHidden = false
+        titleLabel.text = message
+        subtitleLabel.isHidden = true
+        actionButton.configuration?.title = String(localized: "关闭")
+        actionButton.isHidden = false
+    }
+
+    @objc private func finishTapped() {
+        extensionContext?.completeRequest(returningItems: nil)
+    }
+
+    // MARK: - Extraction & Handoff
+
+    private func processExtensionItems() async {
+        let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
+        guard !items.isEmpty else {
+            showFailure(String(localized: "未识别到可分享的内容"))
+            return
+        }
+
+        guard let inboxRoot = ShareExtensionHandoff.inboxRootURL() else {
+            showFailure(String(localized: "无法访问共享存储空间"))
+            return
+        }
+
+        let batchId = UUID().uuidString
+        let fm = FileManager.default
+        let batchDir = inboxRoot.appendingPathComponent(batchId, isDirectory: true)
+        let filesDir = batchDir.appendingPathComponent(ShareExtensionHandoff.filesDirectoryName, isDirectory: true)
+
+        do {
+            try fm.createDirectory(at: filesDir, withIntermediateDirectories: true)
+        } catch {
+            showFailure(String(localized: "无法保存分享的内容"))
+            return
+        }
+
+        var collectedTexts: [String] = []
+        var collectedFiles: [ShareExtensionHandoff.FileEntry] = []
+        var fileIndex = 0
+
+        for item in items {
+            let itemTitle = item.attributedTitle?.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            let itemBody = item.attributedContentText?.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            var itemTexts: [String] = []
+            var itemURLs: [String] = []
+
+            for provider in item.attachments ?? [] {
+                let result = await extractProvider(
+                    provider,
+                    filesDir: filesDir,
+                    fileIndex: &fileIndex,
+                    canAddFile: collectedFiles.count < ShareExtensionHandoff.maxFilesPerBatch
+                )
+                switch result {
+                case .none:
+                    break
+                case .file(let entry):
+                    collectedFiles.append(entry)
+                case .text(let text, let url):
+                    if let t = text, !t.isEmpty {
+                        itemTexts.append(t)
+                    }
+                    if let u = url, !u.isEmpty {
+                        itemURLs.append(u)
+                    }
+                }
+            }
+
+            if !itemURLs.isEmpty, let title = itemTitle, !title.isEmpty {
+                let alreadyPresent = itemTexts.contains(where: { $0.contains(title) })
+                    || itemURLs.contains(where: { $0.contains(title) })
+                if !alreadyPresent {
+                    itemTexts.insert(title, at: 0)
+                }
+            }
+
+            if itemTexts.isEmpty && itemURLs.isEmpty, let body = itemBody, !body.isEmpty {
+                itemTexts.append(body)
+            }
+
+            collectedTexts.append(contentsOf: itemTexts)
+            for u in itemURLs {
+                if !collectedTexts.contains(where: { $0.contains(u) }) {
+                    collectedTexts.append(u)
+                }
+            }
+        }
+
+        let mergedText = Self.mergeTextSegments(collectedTexts)
+        guard mergedText != nil || !collectedFiles.isEmpty else {
+            try? fm.removeItem(at: batchDir)
+            showFailure(String(localized: "未识别到可分享的内容"))
+            return
+        }
+
+        let manifest = ShareExtensionHandoff.Manifest(
+            id: batchId,
+            createdAt: Date(),
+            text: mergedText,
+            files: collectedFiles
+        )
+        let manifestURL = batchDir.appendingPathComponent(ShareExtensionHandoff.manifestFileName)
+        do {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(manifest)
+            try data.write(to: manifestURL, options: .atomic)
+        } catch {
+            try? fm.removeItem(at: batchDir)
+            showFailure(String(localized: "无法保存分享的内容"))
+            return
+        }
+
+        await openHostApp(batchId: batchId)
+    }
+
+    private func openHostApp(batchId: String) async {
+        guard let deepLink = ShareExtensionHandoff.deepLinkURL(batchId: batchId) else {
+            showSavedFallback()
+            return
+        }
+
+        // Walk the responder chain to locate UIApplication and call the non-deprecated
+        // `open(_:options:completionHandler:)` API (iOS 18+ blocks legacy 1-arg `openURL(_:)`).
+        var responder: UIResponder? = self
+        while let current = responder {
+            if let application = current as? UIApplication {
+                let opened = await application.open(deepLink, options: [:])
+                if opened {
+                    extensionContext?.completeRequest(returningItems: nil)
+                    return
+                }
+                break
+            }
+            responder = current.next
+        }
+
+        if let context = extensionContext {
+            let opened = await withCheckedContinuation { continuation in
+                context.open(deepLink) { success in
+                    continuation.resume(returning: success)
+                }
+            }
+            if opened {
+                context.completeRequest(returningItems: nil)
+                return
+            }
+        }
+
+        showSavedFallback()
+    }
+
+    // MARK: - Provider Extraction
+
+    private enum ProviderResult: Sendable {
+        case none
+        case file(ShareExtensionHandoff.FileEntry)
+        case text(text: String?, url: String?)
+    }
+
+    private func extractProvider(
+        _ provider: NSItemProvider,
+        filesDir: URL,
+        fileIndex: inout Int,
+        canAddFile: Bool
+    ) async -> ProviderResult {
+        // 1. Video / Movie (stream file-to-file to avoid memory spikes)
+        if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
+            guard canAddFile else { return .none }
+            let typeId = Self.preferredConcreteType(in: provider, conformingTo: .movie) ?? UTType.movie.identifier
+            if let entry = await Self.copyFileRepresentation(
+                provider: provider,
+                typeIdentifier: typeId,
+                destDir: filesDir,
+                index: fileIndex,
+                defaultStem: "video",
+                defaultExt: "mp4",
+                isImage: false
+            ) {
+                fileIndex += 1
+                return .file(entry)
+            }
+            return .none
+        }
+
+        // 2. Audio / Voice Memos (stream file-to-file)
+        if provider.hasItemConformingToTypeIdentifier(UTType.audio.identifier) {
+            guard canAddFile else { return .none }
+            let typeId = Self.preferredConcreteType(in: provider, conformingTo: .audio) ?? UTType.audio.identifier
+            if let entry = await Self.copyFileRepresentation(
+                provider: provider,
+                typeIdentifier: typeId,
+                destDir: filesDir,
+                index: fileIndex,
+                defaultStem: "audio",
+                defaultExt: "m4a",
+                isImage: false
+            ) {
+                fileIndex += 1
+                return .file(entry)
+            }
+            return .none
+        }
+
+        // 3. Image (Photos multi-select, screenshots, web/app images)
+        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            guard canAddFile else { return .none }
+            let typeId = Self.preferredConcreteType(in: provider, conformingTo: .image) ?? UTType.image.identifier
+            if let entry = await Self.copyFileRepresentation(
+                provider: provider,
+                typeIdentifier: typeId,
+                destDir: filesDir,
+                index: fileIndex,
+                defaultStem: "image",
+                defaultExt: "jpg",
+                isImage: true
+            ) {
+                fileIndex += 1
+                return .file(entry)
+            }
+            if let entry = await Self.copyImageFallback(
+                provider: provider,
+                destDir: filesDir,
+                index: fileIndex
+            ) {
+                fileIndex += 1
+                return .file(entry)
+            }
+            return .none
+        }
+
+        // 4. Local file URL (Files, Mail, WeChat, etc.)
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            guard canAddFile else { return .none }
+            if let localURL = await Self.loadURL(provider: provider, typeIdentifier: UTType.fileURL.identifier),
+               localURL.isFileURL,
+               let entry = Self.copyLocalFileURL(localURL, suggestedName: provider.suggestedName, destDir: filesDir, index: fileIndex) {
+                fileIndex += 1
+                return .file(entry)
+            }
+            if let entry = await Self.copyFileRepresentation(
+                provider: provider,
+                typeIdentifier: UTType.fileURL.identifier,
+                destDir: filesDir,
+                index: fileIndex,
+                defaultStem: "file",
+                defaultExt: "",
+                isImage: false
+            ) {
+                fileIndex += 1
+                return .file(entry)
+            }
+        }
+
+        // 5. Structured document streams without fileURL (PDF, vCard, Calendar ICS)
+        if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
+            guard canAddFile else { return .none }
+            if let entry = await Self.copyFileRepresentation(
+                provider: provider,
+                typeIdentifier: UTType.pdf.identifier,
+                destDir: filesDir,
+                index: fileIndex,
+                defaultStem: "document",
+                defaultExt: "pdf",
+                isImage: false
+            ) {
+                fileIndex += 1
+                return .file(entry)
+            }
+        }
+
+        if provider.hasItemConformingToTypeIdentifier(UTType.vCard.identifier) {
+            guard canAddFile else { return .none }
+            if let entry = await Self.copyFileRepresentation(
+                provider: provider,
+                typeIdentifier: UTType.vCard.identifier,
+                destDir: filesDir,
+                index: fileIndex,
+                defaultStem: "contact",
+                defaultExt: "vcf",
+                isImage: false
+            ) {
+                fileIndex += 1
+                return .file(entry)
+            }
+        }
+
+        let icsIdentifier = "com.apple.ical.ics"
+        if provider.hasItemConformingToTypeIdentifier(icsIdentifier) {
+            guard canAddFile else { return .none }
+            if let entry = await Self.copyFileRepresentation(
+                provider: provider,
+                typeIdentifier: icsIdentifier,
+                destDir: filesDir,
+                index: fileIndex,
+                defaultStem: "event",
+                defaultExt: "ics",
+                isImage: false
+            ) {
+                fileIndex += 1
+                return .file(entry)
+            }
+        }
+
+        // 6. Web URL (TestFlight feedback links, Safari URLs, app links)
+        if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+            if let loadedURL = await Self.loadURL(provider: provider, typeIdentifier: UTType.url.identifier) {
+                if loadedURL.isFileURL {
+                    guard canAddFile else { return .none }
+                    if let entry = Self.copyLocalFileURL(loadedURL, suggestedName: provider.suggestedName, destDir: filesDir, index: fileIndex) {
+                        fileIndex += 1
+                        return .file(entry)
+                    }
+                    return .none
+                }
+
+                let urlString = loadedURL.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
+                var extraText: String? = nil
+                if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+                   let plain = await Self.loadPlainText(provider: provider),
+                   !plain.isEmpty {
+                    if plain.contains(urlString) {
+                        return .text(text: plain, url: nil)
+                    } else if plain != urlString {
+                        extraText = plain
+                    }
+                }
+                return .text(text: extraText, url: urlString.isEmpty ? nil : urlString)
+            }
+        }
+
+        // 7. Plain text / Source code / Rich text
+        if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+            if let plain = await Self.loadPlainText(provider: provider), !plain.isEmpty {
+                return .text(text: plain, url: nil)
+            }
+        }
+
+        if provider.hasItemConformingToTypeIdentifier(UTType.rtf.identifier) {
+            if let text = await Self.loadRichTextAsPlain(provider: provider, type: .rtf), !text.isEmpty {
+                return .text(text: text, url: nil)
+            }
+        }
+
+        if provider.hasItemConformingToTypeIdentifier(UTType.html.identifier) {
+            if let text = await Self.loadRichTextAsPlain(provider: provider, type: .html), !text.isEmpty {
+                return .text(text: text, url: nil)
+            }
+        }
+
+        if provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) {
+            if let text = await Self.loadTextFallback(provider: provider), !text.isEmpty {
+                return .text(text: text, url: nil)
+            }
+        }
+
+        // 8. Generic file / binary data fallback (Office docs, archives, WeChat archives, etc.)
+        if provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
+            guard canAddFile else { return .none }
+            let typeId = Self.preferredConcreteType(in: provider, conformingTo: .data) ?? UTType.data.identifier
+            let fallbackExt = UTType(typeId)?.preferredFilenameExtension ?? ""
+            if let entry = await Self.copyFileRepresentation(
+                provider: provider,
+                typeIdentifier: typeId,
+                destDir: filesDir,
+                index: fileIndex,
+                defaultStem: "attachment",
+                defaultExt: fallbackExt,
+                isImage: false
+            ) {
+                fileIndex += 1
+                return .file(entry)
+            }
+        }
+
+        return .none
+    }
+
+    // MARK: - Helpers (nonisolated for background provider callbacks)
+
+    nonisolated private static let imageExtensions: Set<String> = [
+        "jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp", "tiff", "tif"
+    ]
+
+    nonisolated private static func preferredConcreteType(
+        in provider: NSItemProvider,
+        conformingTo base: UTType
+    ) -> String? {
+        for identifier in provider.registeredTypeIdentifiers {
+            guard identifier != base.identifier,
+                  identifier != UTType.item.identifier,
+                  identifier != UTType.data.identifier,
+                  let ut = UTType(identifier),
+                  ut.conforms(to: base) else {
+                continue
+            }
+            return identifier
+        }
+        return nil
+    }
+
+    nonisolated private static func sanitizeFileName(
+        _ raw: String?,
+        defaultStem: String,
+        fallbackExtension: String
+    ) -> String {
+        let cleaned = (raw ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .filter { !$0.isNewline && $0 != "\0" }
+
+        var name = cleaned.isEmpty ? defaultStem : cleaned
+        if name.count > 100 {
+            let ext = (name as NSString).pathExtension
+            let stem = (name as NSString).deletingPathExtension
+            let maxStem = max(1, 100 - (ext.isEmpty ? 0 : ext.count + 1))
+            name = ext.isEmpty ? String(stem.prefix(maxStem)) : "\(stem.prefix(maxStem)).\(ext)"
+        }
+        let existingExt = (name as NSString).pathExtension
+        if existingExt.isEmpty && !fallbackExtension.isEmpty {
+            name += ".\(fallbackExtension)"
+        }
+        return name
+    }
+
+    nonisolated private static func isImageFileName(_ name: String, forced: Bool) -> Bool {
+        let ext = (name as NSString).pathExtension.lowercased()
+        if !ext.isEmpty {
+            return imageExtensions.contains(ext)
+        }
+        return forced
+    }
+
+    nonisolated private static func copyLocalFileURL(
+        _ sourceURL: URL,
+        suggestedName: String?,
+        destDir: URL,
+        index: Int
+    ) -> ShareExtensionHandoff.FileEntry? {
+        let scoped = sourceURL.startAccessingSecurityScopedResource()
+        defer { if scoped { sourceURL.stopAccessingSecurityScopedResource() } }
+
+        let rawName = sourceURL.lastPathComponent.isEmpty ? suggestedName : sourceURL.lastPathComponent
+        let fallbackExt = sourceURL.pathExtension
+        let displayName = sanitizeFileName(rawName, defaultStem: "file", fallbackExtension: fallbackExt)
+        let isImage = isImageFileName(displayName, forced: false)
+
+        let fm = FileManager.default
+        let fileSize = ((try? fm.attributesOfItem(atPath: sourceURL.path))?[.size] as? NSNumber)?.int64Value ?? -1
+        if fileSize > ShareExtensionHandoff.maxCopyBytes {
+            return ShareExtensionHandoff.FileEntry(
+                storedName: "",
+                originalName: displayName,
+                isImage: isImage,
+                oversizedBytes: fileSize
+            )
+        }
+
+        let storedName = "\(index)-\(displayName)"
+        let targetURL = destDir.appendingPathComponent(storedName)
+        var coordinationError: NSError?
+        var copied = false
+        NSFileCoordinator().coordinate(readingItemAt: sourceURL, options: [], error: &coordinationError) { readURL in
+            try? fm.removeItem(at: targetURL)
+            copied = (try? fm.copyItem(at: readURL, to: targetURL)) != nil
+        }
+        guard copied else { return nil }
+        let finalSize = ((try? fm.attributesOfItem(atPath: targetURL.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        guard finalSize > 0 else {
+            try? fm.removeItem(at: targetURL)
+            return nil
+        }
+        return ShareExtensionHandoff.FileEntry(
+            storedName: storedName,
+            originalName: displayName,
+            isImage: isImage
+        )
+    }
+
+    nonisolated private static func copyFileRepresentation(
+        provider: NSItemProvider,
+        typeIdentifier: String,
+        destDir: URL,
+        index: Int,
+        defaultStem: String,
+        defaultExt: String,
+        isImage: Bool
+    ) async -> ShareExtensionHandoff.FileEntry? {
+        let suggestedName = provider.suggestedName
+        let inferredExt = UTType(typeIdentifier)?.preferredFilenameExtension ?? defaultExt
+
+        return await withCheckedContinuation { continuation in
+            provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { tempURL, _ in
+                guard let tempURL else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let fm = FileManager.default
+                let rawName: String? = {
+                    let tempName = tempURL.lastPathComponent
+                    if let suggested = suggestedName, !suggested.isEmpty {
+                        let suggestedExt = (suggested as NSString).pathExtension
+                        let tempExt = tempURL.pathExtension
+                        if suggestedExt.isEmpty && !tempExt.isEmpty {
+                            return "\(suggested).\(tempExt)"
+                        }
+                        return suggested
+                    }
+                    return tempName.isEmpty ? nil : tempName
+                }()
+                let extToUse = tempURL.pathExtension.isEmpty ? inferredExt : tempURL.pathExtension
+                let displayName = sanitizeFileName(rawName, defaultStem: defaultStem, fallbackExtension: extToUse)
+                let resolvedIsImage = isImageFileName(displayName, forced: isImage)
+
+                let fileSize = ((try? fm.attributesOfItem(atPath: tempURL.path))?[.size] as? NSNumber)?.int64Value ?? -1
+                if fileSize > ShareExtensionHandoff.maxCopyBytes {
+                    continuation.resume(returning: ShareExtensionHandoff.FileEntry(
+                        storedName: "",
+                        originalName: displayName,
+                        isImage: resolvedIsImage,
+                        oversizedBytes: fileSize
+                    ))
+                    return
+                }
+                guard fileSize != 0 else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+
+                let storedName = "\(index)-\(displayName)"
+                let targetURL = destDir.appendingPathComponent(storedName)
+                do {
+                    if fm.fileExists(atPath: targetURL.path) {
+                        try fm.removeItem(at: targetURL)
+                    }
+                    // MUST copy synchronously before returning from loadFileRepresentation,
+                    // because iOS deletes `tempURL` as soon as this callback finishes.
+                    try fm.copyItem(at: tempURL, to: targetURL)
+                    continuation.resume(returning: ShareExtensionHandoff.FileEntry(
+                        storedName: storedName,
+                        originalName: displayName,
+                        isImage: resolvedIsImage
+                    ))
+                } catch {
+                    try? fm.removeItem(at: targetURL)
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    nonisolated private static func copyImageFallback(
+        provider: NSItemProvider,
+        destDir: URL,
+        index: Int
+    ) async -> ShareExtensionHandoff.FileEntry? {
+        let suggestedName = provider.suggestedName
+        let concreteExt = preferredConcreteType(in: provider, conformingTo: .image)
+            .flatMap { UTType($0)?.preferredFilenameExtension } ?? "jpg"
+
+        return await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil) { item, _ in
+                if let url = item as? URL, url.isFileURL {
+                    let entry = copyLocalFileURL(url, suggestedName: suggestedName, destDir: destDir, index: index)
+                    continuation.resume(returning: entry)
+                    return
+                }
+                if let data = item as? Data, !data.isEmpty {
+                    let displayName = sanitizeFileName(suggestedName, defaultStem: "image", fallbackExtension: concreteExt)
+                    let storedName = "\(index)-\(displayName)"
+                    let targetURL = destDir.appendingPathComponent(storedName)
+                    if (try? data.write(to: targetURL, options: .atomic)) != nil {
+                        continuation.resume(returning: ShareExtensionHandoff.FileEntry(
+                            storedName: storedName,
+                            originalName: displayName,
+                            isImage: true
+                        ))
+                        return
+                    }
+                }
+                if let image = item as? UIImage {
+                    let encoded: (data: Data, ext: String)? = {
+                        if let png = image.pngData(), png.count <= 12 * 1024 * 1024 {
+                            return (png, "png")
+                        }
+                        if let jpeg = image.jpegData(compressionQuality: 0.90) {
+                            return (jpeg, "jpg")
+                        }
+                        return nil
+                    }()
+                    if let encoded {
+                        let baseName = suggestedName.map { ($0 as NSString).deletingPathExtension }
+                        let displayName = sanitizeFileName(baseName, defaultStem: "image", fallbackExtension: encoded.ext)
+                        let storedName = "\(index)-\(displayName)"
+                        let targetURL = destDir.appendingPathComponent(storedName)
+                        if (try? encoded.data.write(to: targetURL, options: .atomic)) != nil {
+                            continuation.resume(returning: ShareExtensionHandoff.FileEntry(
+                                storedName: storedName,
+                                originalName: displayName,
+                                isImage: true
+                            ))
+                            return
+                        }
+                    }
+                }
+                continuation.resume(returning: nil)
+            }
+        }
+    }
+
+    nonisolated private static func loadURL(provider: NSItemProvider, typeIdentifier: String) async -> URL? {
+        await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, _ in
+                if let url = item as? URL {
+                    continuation.resume(returning: url)
+                } else if let str = item as? String,
+                          let url = URL(string: str.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                    continuation.resume(returning: url)
+                } else if let data = item as? Data {
+                    if let url = URL(dataRepresentation: data, relativeTo: nil) {
+                        continuation.resume(returning: url)
+                    } else if let str = String(data: data, encoding: .utf8)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines),
+                              let url = URL(string: str) {
+                        continuation.resume(returning: url)
+                    } else {
+                        continuation.resume(returning: nil)
+                    }
+                } else {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    nonisolated private static func loadPlainText(provider: NSItemProvider) async -> String? {
+        await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+                if let str = item as? String {
+                    continuation.resume(returning: str.trimmingCharacters(in: .whitespacesAndNewlines))
+                } else if let attr = item as? NSAttributedString {
+                    continuation.resume(returning: attr.string.trimmingCharacters(in: .whitespacesAndNewlines))
+                } else if let data = item as? Data, let str = String(data: data, encoding: .utf8) {
+                    continuation.resume(returning: str.trimmingCharacters(in: .whitespacesAndNewlines))
+                } else {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    nonisolated private static func loadTextFallback(provider: NSItemProvider) async -> String? {
+        await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: UTType.text.identifier, options: nil) { item, _ in
+                if let str = item as? String {
+                    continuation.resume(returning: str.trimmingCharacters(in: .whitespacesAndNewlines))
+                } else if let attr = item as? NSAttributedString {
+                    continuation.resume(returning: attr.string.trimmingCharacters(in: .whitespacesAndNewlines))
+                } else if let data = item as? Data, let str = String(data: data, encoding: .utf8) {
+                    continuation.resume(returning: str.trimmingCharacters(in: .whitespacesAndNewlines))
+                } else {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    // Kept on @MainActor because NSAttributedString HTML import uses WebKit and requires the main thread.
+    private static func loadRichTextAsPlain(provider: NSItemProvider, type: UTType) async -> String? {
+        let data: Data? = await withCheckedContinuation { continuation in
+            provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { raw, _ in
+                continuation.resume(returning: raw)
+            }
+        }
+        guard let data, !data.isEmpty, data.count <= 64 * 1024 else { return nil }
+        let docType: NSAttributedString.DocumentType = (type == .rtf) ? .rtf : .html
+        let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [
+            .documentType: docType,
+            .characterEncoding: String.Encoding.utf8.rawValue,
+        ]
+        if let attr = try? NSAttributedString(data: data, options: options, documentAttributes: nil) {
+            let trimmed = attr.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        return nil
+    }
+
+    nonisolated private static func mergeTextSegments(_ segments: [String]) -> String? {
+        var unique: [String] = []
+        for raw in segments {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if unique.contains(trimmed) { continue }
+            unique.append(trimmed)
+        }
+        guard !unique.isEmpty else { return nil }
+
+        // Remove standalone URL entries already embedded inside a richer text segment.
+        let filtered = unique.filter { candidate in
+            let lower = candidate.lowercased()
+            guard (lower.hasPrefix("http://") || lower.hasPrefix("https://")), !candidate.contains("\n") else {
+                return true
+            }
+            return !unique.contains(where: { $0 != candidate && $0.contains(candidate) })
+        }
+        let finalSegments = filtered.isEmpty ? unique : filtered
+        if finalSegments.count == 2,
+           !finalSegments[0].contains("\n"),
+           (finalSegments[1].lowercased().hasPrefix("http://") || finalSegments[1].lowercased().hasPrefix("https://")) {
+            return "\(finalSegments[0])\n\(finalSegments[1])"
+        }
+        return finalSegments.joined(separator: "\n\n")
+    }
+}
