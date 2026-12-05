@@ -164,6 +164,7 @@ func (t *CloudflareTunnel) launchProcessLocked(ctx context.Context, binPath stri
 	t.locations = map[string]string{}
 	t.locMu.Unlock()
 	args := buildTunnelArgs(cfg)
+	args = withEdgeBindAddr(ctx, cfg, args)
 
 	cmd := procutil.HideWindow(exec.CommandContext(ctx, binPath, args...))
 	// SEC-AUDIT H-3: Pass TUNNEL_TOKEN via environment variable instead of CLI argument
