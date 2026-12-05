@@ -220,7 +220,8 @@ object L10n {
         val num = if (decimals <= 0) {
             value.toInt().toString()
         } else {
-            String.format(Locale.US, "%.${decimals}f", value)
+            val locale = if (currentLang == AppLang.PT_BR) PORTUGUESE_BR_LOCALE else Locale.US
+            String.format(locale, "%.${decimals}f", value)
         }
         return if (isTurkish) "%$num" else "$num%"
     }
@@ -231,7 +232,7 @@ object L10n {
             AppLang.ZH_HANT -> "Gemini · 5小時"
             AppLang.JA -> "Gemini · 5時間"
             AppLang.TR -> "Gemini · 5 sa"
-            AppLang.VI -> "Gemini · 5g"
+            AppLang.VI -> "Gemini · 5 giờ"
             AppLang.KO -> "Gemini · 5시간"
             AppLang.PT_BR, AppLang.EN -> "Gemini · 5h"
         }
@@ -240,7 +241,7 @@ object L10n {
             AppLang.ZH_HANT -> "Claude · 5小時"
             AppLang.JA -> "Claude · 5時間"
             AppLang.TR -> "Claude · 5 sa"
-            AppLang.VI -> "Claude · 5g"
+            AppLang.VI -> "Claude · 5 giờ"
             AppLang.KO -> "Claude · 5시간"
             AppLang.PT_BR, AppLang.EN -> "Claude · 5h"
         }
@@ -269,7 +270,7 @@ object L10n {
             AppLang.ZH_HANT -> "5小時"
             AppLang.JA -> "5時間"
             AppLang.TR -> "5 sa"
-            AppLang.VI -> "5g"
+            AppLang.VI -> "5 giờ"
             AppLang.KO -> "5시간"
             AppLang.PT_BR, AppLang.EN -> "5h"
         }
@@ -297,7 +298,7 @@ object L10n {
                 AppLang.TR to "d" -> "g"
                 AppLang.TR to "h" -> "sa"
                 AppLang.TR to "m" -> "dk"
-                AppLang.VI to "d" -> "n"
+                AppLang.VI to "d" -> "ng"
                 AppLang.VI to "h" -> "g"
                 AppLang.VI to "m" -> "p"
                 AppLang.KO to "d" -> "일"
@@ -634,13 +635,13 @@ object L10n {
         // 数量与实体
         PatternRule(Regex("""^(\d+)\s*个文件待投递 · 选择去向$""")) { m -> "${m.groupValues[1]} tệp sẵn sàng · Chọn đích gửi" },
         PatternRule(Regex("""^(\d+)\s*个文件$""")) { m -> "${m.groupValues[1]} tệp" },
-        PatternRule(Regex("""^(\d+)\s*个工作区$""")) { m -> "${m.groupValues[1]} không gian làm việc" },
-        PatternRule(Regex("""^(\d+)\s*个子代理运行中$""")) { m -> "${m.groupValues[1]} tác nhân phụ đang chạy" },
-        PatternRule(Regex("""^(\d+)\s*个子代理$""")) { m -> "${m.groupValues[1]} tác nhân phụ" },
+        PatternRule(Regex("""^(\d+)\s*个工作区$""")) { m -> "${m.groupValues[1]} Workspace" },
+        PatternRule(Regex("""^(\d+)\s*个子代理运行中$""")) { m -> "${m.groupValues[1]} Subagent đang chạy" },
+        PatternRule(Regex("""^(\d+)\s*个子代理$""")) { m -> "${m.groupValues[1]} Subagent" },
         PatternRule(Regex("""^(\d+)\s*个后台任务运行中（(\d+) 个常驻）$""")) { m -> "${m.groupValues[1]} tác vụ nền đang chạy (${m.groupValues[2]} thường trú)" },
         PatternRule(Regex("""^(\d+)\s*个后台任务运行中$""")) { m -> "${m.groupValues[1]} tác vụ nền đang chạy" },
         PatternRule(Regex("""^(\d+)\s*个任务正在执行$""")) { m -> "${m.groupValues[1]} tác vụ đang chạy" },
-        PatternRule(Regex("""^(\d+)\s*个产物$""")) { m -> "${m.groupValues[1]} kết quả" },
+        PatternRule(Regex("""^(\d+)\s*个产物$""")) { m -> "${m.groupValues[1]} Artifact" },
         PatternRule(Regex("""^(\d+)\s*次工具调用$""")) { m -> "${m.groupValues[1]} lệnh gọi công cụ" },
         PatternRule(Regex("""^(\d+)\s*步骤 · (.*)$""")) { m -> "${m.groupValues[1]} bước · ${m.groupValues[2]}" },
         PatternRule(Regex("""^(\d+)\s*步骤$""")) { m -> "${m.groupValues[1]} bước" },
@@ -750,10 +751,10 @@ object L10n {
         PatternRule(Regex("""^(\d+) 行$""")) { m -> "${m.groupValues[1]}줄" },
         // 配额消耗节奏分析
         PatternRule(Regex("""^当前额度已消耗 (.+?)，低于或符合 (.+?)时间匀速基准线 \((.+?)\)。剩余额度充足，无需担心断粮。$""")) { m ->
-            "현재 ${m.groupValues[1]} 사용 중이며, ${m.groupValues[2]} 균등 기준선(${m.groupValues[3]}) 이하입니다. 잔여 할당량이 충분합니다."
+            "현재 ${m.groupValues[1]} 사용 중이며, ${m.groupValues[2]} 균등 기준선(${m.groupValues[3]}) 이하예요. 잔여 할당량이 충분해요."
         },
         PatternRule(Regex("""^当前额度已消耗 (.+?)，快于 (.+?)时间匀速基准线 \((.+?)\)。若保持此速率可能在周期结束前提前耗尽。$""")) { m ->
-            "현재 ${m.groupValues[1]} 사용 중이며, ${m.groupValues[2]} 균등 기준선(${m.groupValues[3]})보다 빠릅니다. 이 속도가 유지되면 초기화 전에 소진될 수 있습니다."
+            "현재 ${m.groupValues[1]} 사용 중이며, ${m.groupValues[2]} 균등 기준선(${m.groupValues[3]})보다 빨라요. 이 속도가 유지되면 초기화 전에 소진될 수 있어요."
         },
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "${m.groupValues[1]} 균등 잔여 기준" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "${m.groupValues[1]} 균등 사용 기준" },
@@ -964,15 +965,43 @@ object L10n {
         "正在运行的后台任务 (%d)" to "Running background task (%d)"
     )
 
+    private val ptBRSingularFormats: Map<String, String> = mapOf(
+        "工作区共有 %d 个后台任务运行中" to "%d tarefa em 2º plano em execução nos workspaces",
+        "共 %d 轮问答步骤" to "%d turno de conversa",
+        "%d 个工作区" to "%d workspace",
+        "展开其余 %d 个会话" to "Mostrar mais %d",
+        "%d 个会话" to "%d conversa",
+        "%d 个附件" to "%d anexo",
+        "%d 个话题进行中" to "%d tópico aberto",
+        "%d 只工蜂" to "%d abelha",
+        "%d 条消息" to "%d mensagem",
+        "共 %d 页 · 按需懒加载" to "%d página · carregamento sob demanda",
+        "需要确认规格 (%d 个问题)" to "Confirmação necessária (%d pergunta)",
+        "已配置 %d 个服务" to "%d servidor configurado",
+        "执行遇到错误 (已重试 %d 次)" to "Erro de execução (repetido %d vez)",
+        "已完成 %d 项检索与命令操作" to "%d busca ou comando concluído",
+        "投递文本与 %d 个文件到…" to "Enviar texto e %d arquivo para…",
+        "投递 %d 个文件到…" to "Enviar %d arquivo para…",
+        "文本与 %d 个文件待投递 · 选择去向" to "Texto e %d arquivo pronto · Escolha o destino",
+        "代码回退变更 (%d 个文件)" to "Alterações de reversão de código (%d arquivo)",
+        "代码块（%d 行），请在 App 中查看" to "Bloco de código (%d linha) — ver no app",
+        "图片轮播（%d 张），请在 App 中查看" to "Carrossel de imagens (%d item) — ver no app",
+        "YAML 配置 / 元数据 (%d 行)" to "Config YAML / Metadados (%d linha)",
+        "• %d 步" to "• %d etapa",
+        "并行启动 %d 个子代理" to "%d subagente iniciado em paralelo",
+        "⚡ 已思考并执行 %d 项操作" to "⚡ Pensou e executou %d ação",
+        "展开执行日志 (%d 行)" to "Exibir logs de execução (%d linha)",
+        "每 %d 小时" to "A cada %d hora",
+        "%d 字" to "%d caractere",
+        "正在运行的后台任务 (%d)" to "Tarefa em segundo plano em execução (%d)"
+    )
+
     fun format(chinese: String, vararg args: Any): String {
-        val translated = if (
-            currentLang == AppLang.EN &&
-            args.size == 1 &&
-            (args[0] as? Number)?.toLong() == 1L
-        ) {
-            enSingularFormats[chinese] ?: t(chinese)
-        } else {
-            t(chinese)
+        val isSingular = args.size == 1 && (args[0] as? Number)?.toLong() == 1L
+        val translated = when {
+            isSingular && currentLang == AppLang.EN -> enSingularFormats[chinese] ?: t(chinese)
+            isSingular && currentLang == AppLang.PT_BR -> ptBRSingularFormats[chinese] ?: t(chinese)
+            else -> t(chinese)
         }
         return if (args.isNotEmpty()) {
             val fmtLocale = when (currentLang) {

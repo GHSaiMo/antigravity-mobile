@@ -323,12 +323,26 @@ object ErrorDiagnostics {
             lower.contains("antigravity 尚未就緒") ||
             lower.contains("desktop antigravity not ready") ||
             lower.contains("antigravity が未起動") ||
+            lower.contains("antigravity chưa sẵn sàng") ||
+            lower.contains("antigravity가 준비되지") ||
+            lower.contains("antigravity não está pronto") ||
             lower.contains("权限隔离") ||
             lower.contains("權限隔離") ||
             lower.contains("privilege mismatch") ||
             lower.contains("権限不一致") ||
+            lower.contains("uac isolation") ||
+            lower.contains("uac yalıtımı") ||
+            lower.contains("cách ly uac") ||
+            lower.contains("uac 격리") ||
+            lower.contains("isolamento uac") ||
             lower.contains("等待服务就绪") ||
             lower.contains("等待服務就緒") ||
+            lower.contains("chờ dịch vụ cục bộ sẵn sàng") ||
+            lower.contains("chờ dịch vụ sẵn sàng") ||
+            lower.contains("로컬 서비스 준비를 기다리는") ||
+            lower.contains("서비스가 준비될 때까지") ||
+            lower.contains("aguardando o serviço local ficar pronto") ||
+            lower.contains("aguardando o serviço ficar pronto") ||
             lower.contains("antigravity upstream not connected") ||
             lower.contains("language_server is not connected") ||
             lower.contains("language_server not connected")
@@ -340,7 +354,12 @@ object ErrorDiagnostics {
                     lower.contains("权限隔离") ||
                     lower.contains("權限隔離") ||
                     lower.contains("privilege mismatch") ||
-                    lower.contains("権限不一致") -> {
+                    lower.contains("権限不一致") ||
+                    lower.contains("uac isolation") ||
+                    lower.contains("uac yalıtımı") ||
+                    lower.contains("cách ly uac") ||
+                    lower.contains("uac 격리") ||
+                    lower.contains("isolamento uac") -> {
                     resolvedReason = "ls_access_denied"
                     listOf(
                         "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）".loc,
@@ -351,7 +370,13 @@ object ErrorDiagnostics {
                 reason == "ls_not_ready" ||
                     lower.contains("ls_not_ready") ||
                     lower.contains("等待服务就绪") ||
-                    lower.contains("等待服務就緒") -> {
+                    lower.contains("等待服務就緒") ||
+                    lower.contains("chờ dịch vụ cục bộ sẵn sàng") ||
+                    lower.contains("chờ dịch vụ sẵn sàng") ||
+                    lower.contains("로컬 서비스 준비를 기다리는") ||
+                    lower.contains("서비스가 준비될 때까지") ||
+                    lower.contains("aguardando o serviço local ficar pronto") ||
+                    lower.contains("aguardando o serviço ficar pronto") -> {
                     resolvedReason = "ls_not_ready"
                     listOf(
                         "已检测到电脑端 Antigravity 进程，服务仍在初始化中".loc,
@@ -645,15 +670,17 @@ object ErrorDiagnostics {
         }
 
         // 10. Payload too large (413)
+        val mentions64MB = lower.contains("64mb") || lower.contains("64 mb")
+        val mentionsRelay = lower.contains("relay") ||
+            lower.contains("中继") ||
+            lower.contains("中繼") ||
+            lower.contains("リレー") ||
+            lower.contains("röle") ||
+            lower.contains("chuyển tiếp") ||
+            lower.contains("릴레이")
         val isRelay64Limit = code == "relay_response_too_large" ||
             lower.contains("relay_response_too_large") ||
-            lower.contains("超过中继 64mb") ||
-            lower.contains("超过中继 64 mb") ||
-            lower.contains("超過中繼 64mb") ||
-            lower.contains("超過中繼 64 mb") ||
-            lower.contains("64mb relay") ||
-            lower.contains("64 mb relay") ||
-            lower.contains("当前通过中继连接，单文件上限 64mb")
+            (mentions64MB && mentionsRelay)
         if (isRelay64Limit) {
             return FriendlyErrorGuide(
                 category = ErrorCategory.PAYLOAD_TOO_LARGE,
@@ -775,7 +802,17 @@ object ErrorDiagnostics {
             lower.contains("handshake") ||
             lower.contains("握手失败") ||
             lower.contains("交握失敗") ||
-            lower.contains("ハンドシェイク")
+            lower.contains("ハンドシェイク") ||
+            lower.contains("el sıkışma") ||
+            lower.contains("bắt tay") ||
+            lower.contains("핸드셰이크") ||
+            lower.contains("证书") ||
+            lower.contains("憑證") ||
+            lower.contains("証明書") ||
+            lower.contains("sertifika") ||
+            lower.contains("chứng chỉ") ||
+            lower.contains("인증서") ||
+            lower.contains("certificado")
         ) {
             return FriendlyErrorGuide(
                 category = ErrorCategory.NETWORK_UNAVAILABLE,
@@ -814,9 +851,32 @@ object ErrorDiagnostics {
             lower.contains("無法連線") ||
             lower.contains("超时") ||
             lower.contains("逾時") ||
+            lower.contains("離線") ||
             lower.contains("タイムアウト") ||
+            lower.contains("オフライン") ||
             lower.contains("接続に失敗") ||
-            lower.contains("ネットワーク接続が中断")
+            lower.contains("接続できません") ||
+            lower.contains("ネットワーク接続が中断") ||
+            lower.contains("zaman aşımı") ||
+            lower.contains("çevrimdışı") ||
+            lower.contains("bağlanılamadı") ||
+            lower.contains("hết thời gian") ||
+            lower.contains("quá thời gian") ||
+            lower.contains("ngoại tuyến") ||
+            lower.contains("không thể kết nối") ||
+            lower.contains("kết nối mạng") ||
+            lower.contains("시간 초과") ||
+            lower.contains("시간이 초과") ||
+            lower.contains("오프라인") ||
+            lower.contains("연결할 수 없") ||
+            lower.contains("연결 실패") ||
+            lower.contains("네트워크 연결") ||
+            lower.contains("tempo esgotado") ||
+            lower.contains("tempo limite") ||
+            lower.contains("sem conexão") ||
+            lower.contains("não foi possível conectar") ||
+            lower.contains("falha na conexão") ||
+            lower.contains("offline")
         ) {
             return FriendlyErrorGuide(
                 category = ErrorCategory.NETWORK_UNAVAILABLE,

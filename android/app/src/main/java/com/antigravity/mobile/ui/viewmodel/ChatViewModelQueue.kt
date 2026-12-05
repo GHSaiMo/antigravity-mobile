@@ -1,10 +1,32 @@
 package com.antigravity.mobile.ui.viewmodel
 
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+
+internal data class MergedQueueAttachmentLabels(
+    val image: String,
+    val video: String,
+    val audio: String,
+    val document: String,
+    val joiner: String,
+    val spaceBeforeIndex: Boolean
+)
+
+internal fun mergedQueueAttachmentLabels(lang: L10n.AppLang = L10n.currentLang): MergedQueueAttachmentLabels =
+    when (lang) {
+        L10n.AppLang.ZH -> MergedQueueAttachmentLabels("图片", "视频", "音频", "文档", "、", false)
+        L10n.AppLang.ZH_HANT -> MergedQueueAttachmentLabels("圖片", "影片", "音訊", "文件", "、", false)
+        L10n.AppLang.JA -> MergedQueueAttachmentLabels("画像", "動画", "音声", "ドキュメント", "、", false)
+        L10n.AppLang.TR -> MergedQueueAttachmentLabels("Görsel", "Video", "Ses", "Belge", ", ", true)
+        L10n.AppLang.VI -> MergedQueueAttachmentLabels("Ảnh", "Video", "Âm thanh", "Tài liệu", ", ", true)
+        L10n.AppLang.KO -> MergedQueueAttachmentLabels("이미지", "동영상", "오디오", "문서", ", ", true)
+        L10n.AppLang.PT_BR -> MergedQueueAttachmentLabels("Imagem", "Vídeo", "Áudio", "Documento", ", ", true)
+        L10n.AppLang.EN -> MergedQueueAttachmentLabels("Image", "Video", "Audio", "Document", ", ", true)
+    }
 
 internal fun ChatViewModel.isUserQueuedMessage(text: String): Boolean {
     val trimmed = text.trim()
@@ -443,15 +465,17 @@ internal fun ChatViewModel.sendAllQueuedMergedNow() {
         allImageUrls.addAll(urls)
         val imgCount = maxOf(decoded.size, urls.size)
 
+        val labels = mergedQueueAttachmentLabels()
         val badgeParts = mutableListOf<String>()
         if (imgCount > 0) {
             val start = imgCursor
             val end = imgCursor + imgCount - 1
             imgCursor += imgCount
+            val prefix = if (labels.spaceBeforeIndex) "${labels.image} " else labels.image
             when {
-                imgCount == 1 -> badgeParts.add("图片$start")
-                imgCount == 2 -> badgeParts.add("图片$start、图片$end")
-                else -> badgeParts.add("图片$start-$end")
+                imgCount == 1 -> badgeParts.add("$prefix$start")
+                imgCount == 2 -> badgeParts.add("$prefix$start${labels.joiner}$prefix$end")
+                else -> badgeParts.add("$prefix$start-$end")
             }
         }
         for (f in parsedFiles) {
@@ -460,23 +484,24 @@ internal fun ChatViewModel.sendAllQueuedMergedNow() {
                 consolidatedFileLines.add("- ${f.path} (${f.ext}, ${f.sizeLabel})")
             }
             val ext = f.name.substringAfterLast('.', "").lowercase()
+            val sep = if (labels.spaceBeforeIndex) " " else ""
             when {
                 com.antigravity.mobile.data.service.AttachmentRules.isVideoName(f.name) -> {
-                    badgeParts.add("视频$vidCursor: ${f.name}")
+                    badgeParts.add("${labels.video}$sep$vidCursor: ${f.name}")
                     vidCursor++
                 }
                 ext in setOf("mp3", "m4a", "wav", "aac", "flac", "ogg", "opus", "caf") -> {
-                    badgeParts.add("音频$audCursor: ${f.name}")
+                    badgeParts.add("${labels.audio}$sep$audCursor: ${f.name}")
                     audCursor++
                 }
                 else -> {
-                    badgeParts.add("文档$docCursor: ${f.name}")
+                    badgeParts.add("${labels.document}$sep$docCursor: ${f.name}")
                     docCursor++
                 }
             }
         }
 
-        val assetTag = if (badgeParts.isNotEmpty()) "(${badgeParts.joinToString("、")})" else ""
+        val assetTag = if (badgeParts.isNotEmpty()) "(${badgeParts.joinToString(labels.joiner)})" else ""
         when {
             assetTag.isNotEmpty() && body.isNotEmpty() -> "[$num] $assetTag $body"
             assetTag.isNotEmpty() -> "[$num] $assetTag"

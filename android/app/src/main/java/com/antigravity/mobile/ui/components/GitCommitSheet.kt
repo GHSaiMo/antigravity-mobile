@@ -1,5 +1,6 @@
 package com.antigravity.mobile.ui.components
 
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -470,7 +471,14 @@ private fun PullRequestsSection(prs: List<GitPullRequestItem>) {
     val uriHandler = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = "GitHub Pull Requests",
+            text = when (L10n.currentLang) {
+                L10n.AppLang.ZH, L10n.AppLang.ZH_HANT, L10n.AppLang.EN -> "GitHub Pull Requests"
+                L10n.AppLang.JA -> "GitHub プルリクエスト"
+                L10n.AppLang.TR -> "GitHub Pull Request'leri"
+                L10n.AppLang.VI -> "Pull Request GitHub"
+                L10n.AppLang.KO -> "GitHub Pull Request"
+                L10n.AppLang.PT_BR -> "Pull Requests do GitHub"
+            },
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textMuted

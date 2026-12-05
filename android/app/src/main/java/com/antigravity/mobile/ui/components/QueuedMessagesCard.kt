@@ -431,7 +431,8 @@ fun QueuedMessagesCard(
                                 color = if (isMergeMode) colors.accentIndigo else colors.textSecondary,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

@@ -2110,7 +2110,7 @@ private fun AutoSwitchCollapsibleCard() {
                                 L10n.AppLang.JA -> "タスク実行中の IDE 再起動を防止します"
                                 L10n.AppLang.TR -> "Görev çalışırken IDE'nin yeniden başlatılmasını önler"
                                 L10n.AppLang.VI -> "Tránh khởi động lại IDE khi tác vụ đang chạy"
-                                L10n.AppLang.KO -> "작업 실행 중 IDE 재시작을 방지합니다"
+                                L10n.AppLang.KO -> "작업 실행 중 IDE 재시작을 방지해요"
                                 L10n.AppLang.PT_BR -> "Evita reiniciar o IDE enquanto uma tarefa está em execução"
                                 L10n.AppLang.ZH_HANT -> "避免在任務執行中重新啟動 Antigravity"
                                 L10n.AppLang.ZH -> "避免在任务执行中重启 Antigravity"

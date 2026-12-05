@@ -7,7 +7,7 @@
     <string name="stop">Parar</string>
     <string name="proceed">Continuar</string>
     <string name="approve">Aprovar</string>
-    <string name="reject">Recusar</string>
+    <string name="reject">Negar</string>
     <string name="channel_task_status">Notificações de Tarefas Antigravity</string>
     <string name="channel_task_status_desc">Atualizações de status em tempo real, chamadas de ferramentas e conclusões de tarefas do Agente</string>
     <string name="channel_live_activity">Notificações de Atividade ao Vivo</string>

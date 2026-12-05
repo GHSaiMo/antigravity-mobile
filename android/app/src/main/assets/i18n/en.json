@@ -2884,7 +2884,7 @@
   "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选基础工作台模块，底部悬浮输入框需下方手动单独开启。": "Device-local and off by default for a clean mobile layout. Enabling turns on core workbench modules; the floating composer remains manual opt-in below.",
   "在首页顶部显示全部、运行中、待处理、异常与已完成 5 标签筛选胶囊": "Show 5 status filter pills at the top of Home: All, Running, Pending, Errors, and Done.",
   "底部悬浮输入框": "Floating Bottom Composer",
-  "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "24pt rounded floating composer card with quick Ignore actions for pending prompts and errors.",
+  "24dp 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作": "24dp rounded floating composer card with quick Ignore actions for pending prompts and errors.",
   "视频加载失败": "Failed to load video",
   "在设置页可设置常用模型": "Set favorite models in Settings"
 }

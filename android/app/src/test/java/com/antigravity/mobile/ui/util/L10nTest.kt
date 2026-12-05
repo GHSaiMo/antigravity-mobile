@@ -851,6 +851,25 @@ class L10nTest {
         val placeholderRe = Regex("(%\\d+\\$[@sdif]|%\\.\\d+f|%[sdif]|\\{[a-zA-Z0-9_]+\\})")
         val enDict = L10n.dictEnForTest()
 
+        val allPacks = listOf(
+            "en" to enDict,
+            "ja" to L10n.dictJaForTest(),
+            "zh-Hant" to L10n.dictZhHantForTest(),
+            "tr" to L10n.dictTrForTest(),
+            "vi" to L10n.dictViForTest(),
+            "ko" to L10n.dictKoForTest(),
+            "pt-BR" to L10n.dictPtBRForTest(),
+        )
+        for ((lang, dict) in allPacks) {
+            assertEquals("Key count parity for $lang", enDict.size, dict.size)
+            for ((k, v) in dict) {
+                assertFalse(
+                    "Literal \\\\n double-escape in $lang[$k]: $v",
+                    v.contains("\\n")
+                )
+            }
+        }
+
         val packs = listOf(
             "vi" to L10n.dictViForTest(),
             "ko" to L10n.dictKoForTest(),
@@ -882,18 +901,119 @@ class L10nTest {
             L10n.setLanguagePreference("vi")
             assertEquals("3 phút trước", "3 分钟前".loc)
             assertEquals("12 tệp", "12 个文件".loc)
+            assertEquals("Ẩn", "忽略".loc)
+            assertEquals("Bỏ qua", "跳过".loc)
+            assertNotEquals("VI Ignore and Skip must not collide", "忽略".loc, "跳过".loc)
+            assertEquals("Hệ thống", "系统".loc)
+            assertEquals("Theo hệ thống", "跟随系统".loc)
+            assertEquals("Tự động (thấp nhất)", "自动最紧".loc)
+            assertEquals("Đếm ngược đặt lại", "重置倒计时".loc)
+            assertEquals("Cần xử lý", "待处理".loc)
+            assertEquals("Artifact", "产物".loc)
+            assertEquals("4ng 16g", L10n.localizeResetFriendly("4d 16h"))
+            assertEquals("Gemini · 5 giờ", L10n.localizeQuotaTitle("Gemini · 5h"))
+            assertEquals("2 Workspace", "2 个工作区".loc)
+            assertEquals("3 Subagent đang chạy", "3 个子代理运行中".loc)
+            assertTrue("Welcome subtitle should contain real newline", "本地反重力 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令".loc.contains('\n'))
             assertFalse("No iOS mention in VI alert sound text", "跟随 iOS 系统提示音".loc.contains("iOS"))
 
             L10n.setLanguagePreference("ko")
             assertEquals("3분 전", "3 分钟前".loc)
             assertEquals("파일 12개", "12 个文件".loc)
+            assertEquals("시스템", "系统".loc)
+            assertEquals("시스템 설정", "跟随系统".loc)
+            assertEquals("처리 필요", "待处理".loc)
+            assertEquals("확인 필요", "待确认".loc)
+            assertEquals("추론", "思考".loc)
             assertEquals("4일 16시간", L10n.localizeResetFriendly("4d 16h"))
+            assertEquals(
+                "매주 일요일 18:30",
+                com.antigravity.mobile.ui.components.AutomationCronHelper.humanSummary("30 18 * * 0")
+            )
+            assertTrue("KO confirm dialog should contain real newline", "确定删除此会话吗？\n此操作将永久删除会话记录且无法撤销。".loc.contains('\n'))
             assertFalse("No iOS mention in KO alert sound text", "跟随 iOS 系统提示音".loc.contains("iOS"))
 
             L10n.setLanguagePreference("pt-BR")
             assertEquals("há 3 min", "3 分钟前".loc)
             assertEquals("12 arquivos", "12 个文件".loc)
+            assertEquals("Sistema", "系统".loc)
+            assertEquals("Auto (menor cota)", "自动最紧".loc)
+            assertEquals("Modificado", "修改".loc)
+            assertEquals("Raciocínio", "思考".loc)
+            assertEquals("Permissões do agente", "Agent 权限模式".loc)
+            assertEquals("2º plano · 1", "%d 后台".loc(1))
+            assertEquals("1 workspace", "%d 个工作区".loc(1))
+            assertEquals("3 workspaces", "%d 个工作区".loc(3))
+            assertEquals("1 conversa", "%d 个会话".loc(1))
+            assertEquals("4 conversas", "%d 个会话".loc(4))
+            assertEquals("1 anexo", "%d 个附件".loc(1))
+            assertEquals("A cada 1 hora", "每 %d 小时".loc(1))
+            assertEquals("A cada 3 horas", "每 %d 小时".loc(3))
+            assertEquals("1 subagente iniciado em paralelo", "并行启动 %d 个子代理".loc(1))
+            assertEquals("86,0%", L10n.formatPercent(86.0, decimals = 1))
+            assertTrue("pt-BR welcome subtitle should contain real newline", "本地反重力 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令".loc.contains('\n'))
             assertFalse("No iOS mention in pt-BR alert sound text", "跟随 iOS 系统提示音".loc.contains("iOS"))
+
+            // Merged queue attachment tag localization (P0-2)
+            val viQ = com.antigravity.mobile.ui.viewmodel.mergedQueueAttachmentLabels(L10n.AppLang.VI)
+            assertEquals("Ảnh", viQ.image)
+            assertEquals("Âm thanh", viQ.audio)
+            assertEquals("Tài liệu", viQ.document)
+            assertEquals(", ", viQ.joiner)
+            val koQ = com.antigravity.mobile.ui.viewmodel.mergedQueueAttachmentLabels(L10n.AppLang.KO)
+            assertEquals("이미지", koQ.image)
+            assertEquals("동영상", koQ.video)
+            assertEquals("오디오", koQ.audio)
+            assertEquals("문서", koQ.document)
+            val ptQ = com.antigravity.mobile.ui.viewmodel.mergedQueueAttachmentLabels(L10n.AppLang.PT_BR)
+            assertEquals("Imagem", ptQ.image)
+            assertEquals("Vídeo", ptQ.video)
+            assertEquals("Áudio", ptQ.audio)
+            assertEquals("Documento", ptQ.document)
+            val zhQ = com.antigravity.mobile.ui.viewmodel.mergedQueueAttachmentLabels(L10n.AppLang.ZH)
+            assertEquals("图片", zhQ.image)
+            assertEquals("、", zhQ.joiner)
+
+            // Localized timeout / network / 64MB / notification matching (P1-9)
+            assertTrue(com.antigravity.mobile.ui.viewmodel.isTimeoutOrDispatchedMessage("Hết thời gian kết nối"))
+            assertTrue(com.antigravity.mobile.ui.viewmodel.isTimeoutOrDispatchedMessage("연결 시간이 초과됐어요"))
+            assertTrue(com.antigravity.mobile.ui.viewmodel.isTimeoutOrDispatchedMessage("Tempo limite de conexão esgotado"))
+            assertEquals(
+                com.antigravity.mobile.data.service.ErrorCategory.NETWORK_UNAVAILABLE,
+                com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose("Hết thời gian kết nối").category
+            )
+            assertEquals(
+                com.antigravity.mobile.data.service.ErrorCategory.NETWORK_UNAVAILABLE,
+                com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose("연결할 수 없어요").category
+            )
+            assertEquals(
+                com.antigravity.mobile.data.service.ErrorCategory.NETWORK_UNAVAILABLE,
+                com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose("Sem conexão com a rede").category
+            )
+            assertEquals(
+                com.antigravity.mobile.data.service.ErrorCategory.PAYLOAD_TOO_LARGE,
+                com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose("파일이 릴레이 64MB 제한을 초과했어요").category
+            )
+            assertEquals(
+                com.antigravity.mobile.data.service.AlertSoundCategory.ERROR,
+                com.antigravity.mobile.data.service.NotificationSoundOption.classifyAlertCategory(null, null, "Lỗi thực thi")
+            )
+            assertEquals(
+                com.antigravity.mobile.data.service.AlertSoundCategory.ACTION,
+                com.antigravity.mobile.data.service.NotificationSoundOption.classifyAlertCategory(null, null, "승인 필요")
+            )
+            assertEquals(
+                com.antigravity.mobile.data.service.AlertSoundCategory.ACTION,
+                com.antigravity.mobile.data.service.NotificationSoundOption.classifyAlertCategory(null, null, "Aprovação pendente")
+            )
+
+            // Swarm duration & role localization (P2)
+            assertEquals("28p", com.antigravity.mobile.ui.components.SwarmHiveEngine.formatLocalizedDurationSec(28 * 60L, L10n.AppLang.VI))
+            assertEquals("28분", com.antigravity.mobile.ui.components.SwarmHiveEngine.formatLocalizedDurationSec(28 * 60L, L10n.AppLang.KO))
+            assertEquals("28 min", com.antigravity.mobile.ui.components.SwarmHiveEngine.formatLocalizedDurationSec(28 * 60L, L10n.AppLang.PT_BR))
+            assertEquals("Ong thợ", com.antigravity.mobile.ui.components.localizedSwarmRole("worker", L10n.AppLang.VI))
+            assertEquals("워커", com.antigravity.mobile.ui.components.localizedSwarmRole("worker", L10n.AppLang.KO))
+            assertEquals("Agente", com.antigravity.mobile.ui.components.localizedSwarmRole("worker", L10n.AppLang.PT_BR))
         } finally {
             Locale.setDefault(prevLocale)
             L10n.setLanguagePreference("system")

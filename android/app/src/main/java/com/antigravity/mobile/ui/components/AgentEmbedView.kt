@@ -1,5 +1,6 @@
 package com.antigravity.mobile.ui.components
 
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import android.annotation.SuppressLint
 import android.os.Handler
@@ -214,7 +215,16 @@ fun AgentEmbedView(
                         .padding(horizontal = 5.dp, vertical = 1.5.dp)
                 ) {
                     Text(
-                        text = "INTERACTIVE",
+                        text = when (L10n.currentLang) {
+                            L10n.AppLang.ZH -> "交互"
+                            L10n.AppLang.ZH_HANT -> "互動"
+                            L10n.AppLang.JA -> "対話"
+                            L10n.AppLang.TR -> "ETKİLEŞİMLİ"
+                            L10n.AppLang.VI -> "TƯƠNG TÁC"
+                            L10n.AppLang.KO -> "대화형"
+                            L10n.AppLang.PT_BR -> "INTERATIVO"
+                            L10n.AppLang.EN -> "INTERACTIVE"
+                        },
                         color = colors.accentIndigo,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,

@@ -1,5 +1,6 @@
 package com.antigravity.mobile.ui.components
 
+import com.antigravity.mobile.ui.util.L10n
 import android.graphics.Bitmap
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -638,6 +639,25 @@ data class SwarmHiveMapModel(
     val waitLinks: List<Pair<String, String>>
 )
 
+internal fun localizedSwarmRole(rawRole: String, lang: L10n.AppLang = L10n.currentLang): String {
+    val trimmed = rawRole.trim()
+    if (trimmed.isEmpty() || trimmed.equals("worker", ignoreCase = true)) {
+        return when (lang) {
+            L10n.AppLang.ZH, L10n.AppLang.ZH_HANT -> "工蜂"
+            L10n.AppLang.EN -> "Worker"
+            L10n.AppLang.JA -> "ワーカー"
+            L10n.AppLang.TR -> "Çalışan"
+            L10n.AppLang.VI -> "Ong thợ"
+            L10n.AppLang.KO -> "워커"
+            L10n.AppLang.PT_BR -> "Agente"
+        }
+    }
+    if (trimmed.equals("coordinator", ignoreCase = true)) {
+        return "协调者".loc
+    }
+    return trimmed
+}
+
 object SwarmHiveEngine {
     private val askQuestionRegex = Regex("""\?|could you|can you|please|ping me|waiting on|请|能否""", RegexOption.IGNORE_CASE)
     private val doneTagRegex = Regex("""^(?:@[A-Za-z0-9_\-]+[\s,:–—\-]*)*(?:\*\*|\*|`|_)?\[done\]""", RegexOption.IGNORE_CASE)
@@ -667,13 +687,56 @@ object SwarmHiveEngine {
         val t2 = parseSwarmTimeMs(endRaw) ?: return null
         val sec = ((t2 - t1) / 1000L).coerceAtLeast(0L)
         if (sec <= 0L) return null
-        if (sec < 60L) return "${sec}s"
+        return formatLocalizedDurationSec(sec)
+    }
+
+    internal fun formatLocalizedDurationSec(sec: Long, lang: L10n.AppLang = L10n.currentLang): String {
         val mins = sec / 60L
-        val rem = sec % 60L
-        if (mins < 60L) return if (rem > 0L) "${mins}m ${rem}s" else "${mins}m"
+        val remSec = sec % 60L
         val hrs = mins / 60L
         val remMins = mins % 60L
-        return if (remMins > 0L) "${hrs}h ${remMins}m" else "${hrs}h"
+        return when (lang) {
+            L10n.AppLang.ZH -> when {
+                sec < 60L -> "${sec}秒"
+                mins < 60L -> if (remSec > 0L) "${mins}分${remSec}秒" else "${mins}分"
+                else -> if (remMins > 0L) "${hrs}时${remMins}分" else "${hrs}时"
+            }
+            L10n.AppLang.ZH_HANT -> when {
+                sec < 60L -> "${sec}秒"
+                mins < 60L -> if (remSec > 0L) "${mins}分${remSec}秒" else "${mins}分"
+                else -> if (remMins > 0L) "${hrs}時${remMins}分" else "${hrs}時"
+            }
+            L10n.AppLang.JA -> when {
+                sec < 60L -> "${sec}秒"
+                mins < 60L -> if (remSec > 0L) "${mins}分${remSec}秒" else "${mins}分"
+                else -> if (remMins > 0L) "${hrs}時間${remMins}分" else "${hrs}時間"
+            }
+            L10n.AppLang.KO -> when {
+                sec < 60L -> "${sec}초"
+                mins < 60L -> if (remSec > 0L) "${mins}분 ${remSec}초" else "${mins}분"
+                else -> if (remMins > 0L) "${hrs}시간 ${remMins}분" else "${hrs}시간"
+            }
+            L10n.AppLang.TR -> when {
+                sec < 60L -> "${sec}sn"
+                mins < 60L -> if (remSec > 0L) "${mins}dk ${remSec}sn" else "${mins}dk"
+                else -> if (remMins > 0L) "${hrs}sa ${remMins}dk" else "${hrs}sa"
+            }
+            L10n.AppLang.VI -> when {
+                sec < 60L -> "${sec}s"
+                mins < 60L -> if (remSec > 0L) "${mins}p ${remSec}s" else "${mins}p"
+                else -> if (remMins > 0L) "${hrs}g ${remMins}p" else "${hrs}g"
+            }
+            L10n.AppLang.PT_BR -> when {
+                sec < 60L -> "${sec}s"
+                mins < 60L -> if (remSec > 0L) "${mins} min ${remSec}s" else "${mins} min"
+                else -> if (remMins > 0L) "${hrs}h ${remMins} min" else "${hrs}h"
+            }
+            L10n.AppLang.EN -> when {
+                sec < 60L -> "${sec}s"
+                mins < 60L -> if (remSec > 0L) "${mins}m ${remSec}s" else "${mins}m"
+                else -> if (remMins > 0L) "${hrs}h ${remMins}m" else "${hrs}h"
+            }
+        }
     }
 
     private fun isDonePost(text: String): Boolean = doneTagRegex.containsMatchIn(text.trim())
@@ -703,7 +766,7 @@ object SwarmHiveEngine {
             body = body.trim().trimEnd('.', ':')
             if (body.isNotEmpty()) return body
         }
-        return role.ifBlank { "worker" }
+        return localizedSwarmRole(role)
     }
 
     fun synthesize(snap: SwarmSnapshot, filterMember: String? = null): SwarmSynthesizedModel {

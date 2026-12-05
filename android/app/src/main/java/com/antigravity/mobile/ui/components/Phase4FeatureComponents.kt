@@ -45,6 +45,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.antigravity.mobile.data.model.*
 import com.antigravity.mobile.data.service.*
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -2036,7 +2037,19 @@ fun RemoteSshSection(
                                 activeJob = job.copy(status = "connecting", message = "正在校验...".loc)
                             }
                         }
-                    ) { Text("提交".loc) }
+                    ) {
+                        Text(
+                            when (L10n.currentLang) {
+                                L10n.AppLang.ZH, L10n.AppLang.ZH_HANT -> "提交"
+                                L10n.AppLang.JA -> "送信"
+                                L10n.AppLang.TR -> "Gönder"
+                                L10n.AppLang.VI -> "Gửi"
+                                L10n.AppLang.KO -> "제출"
+                                L10n.AppLang.PT_BR -> "Enviar"
+                                L10n.AppLang.EN -> "Submit"
+                            }
+                        )
+                    }
                 } else {
                     TextButton(onClick = { activeJob = null }) {
                         Text("关闭".loc, color = colors.accentIndigo)

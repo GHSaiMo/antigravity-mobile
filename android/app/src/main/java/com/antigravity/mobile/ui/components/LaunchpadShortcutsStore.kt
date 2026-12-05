@@ -371,7 +371,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                     LaunchpadPinResult.ALREADY_PINNED -> Unit
                     LaunchpadPinResult.FULL -> {
                         haptic.medium()
-                        Toast.makeText(context, t8("已选满 4 项，请先在上方移除一项", "已選滿 4 項，請先在上方移除一項", "4/4 slots full — remove one above first", "4枠が満枠です。上から1つ削除してください", "4/4 yuva dolu — önce yukarıdan birini kaldırın", "Đã đầy 4/4 ô — hãy gỡ bớt một mục phía trên trước", "4/4 슬롯이 가득 찼습니다. 위에서 하나를 먼저 제거하세요", "4/4 espaços cheios — remova um acima primeiro"), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, t8("已选满 4 项，请先在上方移除一项", "已選滿 4 項，請先在上方移除一項", "4/4 slots full — remove one above first", "4枠が満枠です。上から1つ削除してください", "4/4 yuva dolu — önce yukarıdan birini kaldırın", "Đã đầy 4/4 ô — hãy gỡ bớt một mục phía trên trước", "4/4 슬롯이 가득 찼어요. 위에서 하나를 먼저 제거해 주세요", "4/4 espaços cheios — remova um acima primeiro"), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -759,7 +759,7 @@ fun LaunchpadShortcutConfiguratorSheet(
             }
 
             Text(
-                text = t8("未填满的空位将自动用场景模板与随机斜杠补齐，配置跨端同步。", "未填滿的空位將自動以場景範本與隨機斜線補齊，設定跨端同步。", "Unfilled slots auto-fill with prompt templates & random slash commands, synced across devices.", "空き枠はテンプレートとランダムなコマンドで自動補完され、全端末に同期されます。", "Boş yuvalar istem şablonları ve rastgele slash komutlarıyla otomatik doldurulur ve cihazlar arasında senkronize edilir.", "Các ô trống sẽ tự động điền mẫu lệnh và lệnh gạch chéo ngẫu nhiên, đồng bộ trên mọi thiết bị.", "빈 슬롯은 프롬프트 템플릿과 랜덤 슬래시 명령으로 자동 채워지며 기기 간 동기화됩니다.", "Espaços vazios são preenchidos automaticamente com modelos e comandos slash, sincronizados entre dispositivos."),
+                text = t8("未填满的空位将自动用场景模板与随机斜杠补齐，配置跨端同步。", "未填滿的空位將自動以場景範本與隨機斜線補齊，設定跨端同步。", "Unfilled slots auto-fill with prompt templates & random slash commands, synced across devices.", "空き枠はテンプレートとランダムなコマンドで自動補完され、全端末に同期されます。", "Boş yuvalar istem şablonları ve rastgele slash komutlarıyla otomatik doldurulur ve cihazlar arasında senkronize edilir.", "Các ô trống sẽ tự động điền mẫu lệnh và lệnh gạch chéo ngẫu nhiên, đồng bộ trên mọi thiết bị.", "빈 슬롯은 프롬프트 템플릿과 랜덤 슬래시 명령으로 자동 채워지며 기기 간 동기화돼요.", "Espaços vazios são preenchidos automaticamente com modelos e comandos slash, sincronizados entre dispositivos."),
                 color = colors.textSecondary,
                 fontSize = 11.5.sp
             )

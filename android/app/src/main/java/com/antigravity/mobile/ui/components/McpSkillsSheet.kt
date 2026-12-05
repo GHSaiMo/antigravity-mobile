@@ -54,6 +54,7 @@ import com.antigravity.mobile.data.service.toggleMcpServer
 import com.antigravity.mobile.data.service.upsertMemory
 import kotlinx.coroutines.delay
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.async
@@ -2322,9 +2323,17 @@ private fun McpServerCard(
 
         val pluginLabel = server.spec.pluginName?.trim().orEmpty()
         val endpointLabel = server.spec.displayEndpoint?.trim().orEmpty()
+        val pluginSingular = when (L10n.currentLang) {
+            L10n.AppLang.ZH, L10n.AppLang.ZH_HANT -> "插件"
+            L10n.AppLang.JA -> "プラグイン"
+            L10n.AppLang.TR -> "Eklenti"
+            L10n.AppLang.VI -> "Plugin"
+            L10n.AppLang.KO -> "플러그인"
+            L10n.AppLang.PT_BR, L10n.AppLang.EN -> "Plugin"
+        }
         val subtitleLine = when {
-            pluginLabel.isNotEmpty() && endpointLabel.isNotEmpty() -> "${"插件".loc} · $pluginLabel · $endpointLabel"
-            pluginLabel.isNotEmpty() -> "${"插件".loc} · $pluginLabel"
+            pluginLabel.isNotEmpty() && endpointLabel.isNotEmpty() -> "$pluginSingular · $pluginLabel · $endpointLabel"
+            pluginLabel.isNotEmpty() -> "$pluginSingular · $pluginLabel"
             endpointLabel.isNotEmpty() -> endpointLabel
             else -> ""
         }

@@ -173,13 +173,25 @@ data class NotificationSoundOption(
             val title = rawTitle?.trim()?.lowercase(Locale.ROOT).orEmpty()
             if (title.isNotEmpty()) {
                 if (title.contains("失败") || title.contains("异常") || title.contains("错误") ||
-                    title.contains("卡顿") || title.contains("error") || title.contains("failed") ||
-                    title.contains("stalled")
+                    title.contains("卡顿") || title.contains("失敗") || title.contains("異常") ||
+                    title.contains("錯誤") || title.contains("卡頓") || title.contains("エラー") ||
+                    title.contains("停滞") || title.contains("error") || title.contains("failed") ||
+                    title.contains("stalled") || title.contains("hata") || title.contains("başarısız") ||
+                    title.contains("takıldı") || title.contains("thất bại") || title.contains("lỗi") ||
+                    title.contains("bất thường") || title.contains("실패") || title.contains("오류") ||
+                    title.contains("이상") || title.contains("falha") || title.contains("falhou") ||
+                    title.contains("erro") || title.contains("travado")
                 ) {
                     return AlertSoundCategory.ERROR
                 }
                 if (title.contains("审批") || title.contains("确认") || title.contains("高危") ||
-                    title.contains("approval") || title.contains("confirm") || title.contains("proceed")
+                    title.contains("審批") || title.contains("確認") || title.contains("承認") ||
+                    title.contains("高リスク") || title.contains("approval") || title.contains("confirm") ||
+                    title.contains("proceed") || title.contains("onay") || title.contains("doğrula") ||
+                    title.contains("phê duyệt") || title.contains("xác nhận") || title.contains("rủi ro cao") ||
+                    title.contains("승인") || title.contains("확인") || title.contains("고위험") ||
+                    title.contains("aprovação") || title.contains("aprovar") || title.contains("confirmar") ||
+                    title.contains("confirmação") || title.contains("alto risco") || title.contains("prosseguir")
                 ) {
                     return AlertSoundCategory.ACTION
                 }

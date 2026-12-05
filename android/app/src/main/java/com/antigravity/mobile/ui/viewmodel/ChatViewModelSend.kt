@@ -25,6 +25,31 @@ import java.util.TimeZone
 import java.util.UUID
 import kotlin.math.roundToInt
 
+internal fun isTimeoutOrDispatchedMessage(msg: String): Boolean {
+    val lower = msg.lowercase(Locale.ROOT)
+    return msg.contains("超时") ||
+        msg.contains("逾時") ||
+        msg.contains("送达服务器") ||
+        msg.contains("送達伺服器") ||
+        msg.contains("タイムアウト") ||
+        lower.contains("timed out") ||
+        lower.contains("timeout") ||
+        lower.contains("zaman aşımı") ||
+        lower.contains("zaman asimi") ||
+        lower.contains("sunucuya ulaştı") ||
+        lower.contains("hết thời gian") ||
+        lower.contains("quá thời gian") ||
+        lower.contains("đã gửi tới máy chủ") ||
+        lower.contains("đã đến máy chủ") ||
+        lower.contains("시간 초과") ||
+        lower.contains("시간이 초과") ||
+        lower.contains("서버에 전달") ||
+        lower.contains("tempo esgotado") ||
+        lower.contains("tempo limite") ||
+        lower.contains("enviada ao servidor") ||
+        lower.contains("chegou ao servidor")
+}
+
 internal fun ChatViewModel.decodeBase64ToAttachment(raw: String): AttachmentImage? {
     return try {
         val cleaned = if (raw.contains(",")) raw.substringAfter(",") else raw
@@ -425,16 +450,7 @@ internal fun ChatViewModel.sendMessage(
                 onFailure = { Result.failure(it) }
             )
 
-            fun isTimeoutOrDispatched(msg: String): Boolean {
-                val lower = msg.lowercase()
-                return msg.contains("超时") ||
-                    msg.contains("逾時") ||
-                    msg.contains("送达服务器") ||
-                    msg.contains("送達伺服器") ||
-                    msg.contains("タイムアウト") ||
-                    lower.contains("timed out") ||
-                    lower.contains("timeout")
-            }
+            fun isTimeoutOrDispatched(msg: String): Boolean = isTimeoutOrDispatchedMessage(msg)
 
             var result = attemptSend()
             if (isSupersededOrCancelled()) return@launch
@@ -728,8 +744,7 @@ internal fun ChatViewModel.sendMessage(
                         }
                     }.onFailure { err ->
                         val errMsg = err.message.orEmpty()
-                        val lower = errMsg.lowercase()
-                        val isTimeoutOrDispatched = errMsg.contains("超时") || errMsg.contains("逾時") || errMsg.contains("送达服务器") || errMsg.contains("送達伺服器") || errMsg.contains("タイムアウト") || lower.contains("timed out") || lower.contains("timeout")
+                        val isTimeoutOrDispatched = isTimeoutOrDispatchedMessage(errMsg)
                         if (isTimeoutOrDispatched) {
                             PendingOptimisticSendStore.markConfirming(newCascadeId, optId)
                             setMessageDeliveryStatus(MessageDeliveryStatus.CONFIRMING, deliveryKeysFor(optimisticUserMsg))
@@ -892,8 +907,7 @@ internal fun ChatViewModel.sendMessage(
             }
         }.onFailure { err ->
             val errMsg = err.message.orEmpty()
-            val lower = errMsg.lowercase()
-            val isTimeoutOrDispatched = errMsg.contains("超时") || errMsg.contains("逾時") || errMsg.contains("送达服务器") || errMsg.contains("送達伺服器") || errMsg.contains("タイムアウト") || lower.contains("timed out") || lower.contains("timeout")
+            val isTimeoutOrDispatched = isTimeoutOrDispatchedMessage(errMsg)
             clearPostSendStopGuard()
             if (isTimeoutOrDispatched) {
                 PendingOptimisticSendStore.markConfirming(cascadeId, optId)

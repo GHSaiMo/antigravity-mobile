@@ -197,8 +197,8 @@ class VoiceCallManager(private val context: Context) {
                 |   - Kiểm tra nhật ký xem có lỗi quá thời gian chờ hoặc ngắt luồng như `context canceled while waiting for connections` không.
                 |3. Micro hệ thống:
                 |   - Xác nhận quyền truy cập micro đã được cấp cho ứng dụng máy tính và thiết bị thu âm mặc định đang hoạt động, không bị ứng dụng khác chiếm độc quyền.
-                |4. Liên kết cổng cục bộ:
-                |   - Kiểm tra đường truyền WebSocket `/voice/ws` của cổng cục bộ và nhật ký `mgy` xem có lỗi từ thượng nguồn không.
+                |4. Liên kết Gateway cục bộ:
+                |   - Kiểm tra đường truyền WebSocket `/voice/ws` của Gateway cục bộ và nhật ký `mgy` xem có lỗi từ thượng nguồn không.
                 |   - Nếu `/voice/ws` thượng nguồn trả về HTTP 404, tính năng chuyển tiếp thoại thời gian thực đang tắt ở backend này (ví dụ: `agy remote-control serve`).
                 |
                 |[Yêu cầu đầu ra]
@@ -215,17 +215,17 @@ class VoiceCallManager(private val context: Context) {
                 |
                 |[순서대로 점검할 항목]
                 |1. 로그인 및 OAuth 권한(Scope):
-                |   - 현재 OAuth 토큰에 음성 기능에 필요한 모든 스코프가 포함되어 있는지 확인하세요. 이전 로그인 세션에는 음성 권한이 누락되어 있을 수 있습니다.
-                |   - 재인증이 필요하면 Antigravity를 완전히 종료하고 `jetski-standalone-oauth-token` 파일의 이름을 바꾸거나 이동한 뒤 다시 실행하고 로그인하여 스코프를 갱신하세요.
+                |   - 현재 OAuth 토큰에 음성 기능에 필요한 모든 스코프가 포함되어 있는지 확인해 주세요. 이전 로그인 세션에는 음성 권한이 누락되어 있을 수 있어요.
+                |   - 재인증이 필요하면 Antigravity를 완전히 종료하고 `jetski-standalone-oauth-token` 파일의 이름을 바꾸거나 이동한 뒤 다시 실행하고 로그인하여 스코프를 갱신해 주세요.
                 |2. 네트워크, 방화벽, VPN 및 gRPC 스트리밍:
-                |   - 실시간 음성은 `*.googleapis.com`으로의 지속적인 양방향 HTTP/2 / gRPC 스트리밍 연결이 필요합니다.
-                |   - 네트워크, VPN, 사내 방화벽 또는 프록시가 HTTP/2 / gRPC 연결을 차단하거나 끊고 있는지 확인하세요.
-                |   - 로그에 `context canceled while waiting for connections` 같은 시간 초과나 스트림 오류가 있는지 확인하세요.
+                |   - 실시간 음성은 `*.googleapis.com`으로의 지속적인 양방향 HTTP/2 / gRPC 스트리밍 연결이 필요해요.
+                |   - 네트워크, VPN, 사내 방화벽 또는 프록시가 HTTP/2 / gRPC 연결을 차단하거나 끊고 있는지 확인해 주세요.
+                |   - 로그에 `context canceled while waiting for connections` 같은 시간 초과나 스트림 오류가 있는지 확인해 주세요.
                 |3. 시스템 마이크:
-                |   - 데스크톱 클라이언트에 마이크 접근 권한이 허용되어 있는지, 기본 입력 장치가 정상 작동하며 다른 앱이 독점하고 있지 않은지 확인하세요.
+                |   - 데스크톱 클라이언트에 마이크 접근 권한이 허용되어 있는지, 기본 입력 장치가 정상 작동하며 다른 앱이 독점하고 있지 않은지 확인해 주세요.
                 |4. 로컬 게이트웨이 연결:
-                |   - 로컬 게이트웨이 `/voice/ws` WebSocket 릴레이와 `mgy` 로그에서 업스트림 오류를 확인하세요.
-                |   - 업스트림 `/voice/ws`가 HTTP 404를 반환하면 현재 백엔드(예: `agy remote-control serve`)에서 실시간 음성 릴레이가 비활성화된 상태입니다.
+                |   - 로컬 게이트웨이 `/voice/ws` WebSocket 릴레이와 `mgy` 로그에서 업스트림 오류를 확인해 주세요.
+                |   - 업스트림 `/voice/ws`가 HTTP 404를 반환하면 현재 백엔드(예: `agy remote-control serve`)에서 실시간 음성 릴레이가 비활성화된 상태예요.
                 |
                 |[출력 요구사항]
                 |- 먼저 구체적인 근거(로그 또는 명령 출력)와 함께 근본 원인을 보고하고, 이어서 해결 단계를 제시하세요.

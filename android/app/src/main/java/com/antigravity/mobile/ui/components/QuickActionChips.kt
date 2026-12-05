@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -310,14 +311,24 @@ fun QuickActionChips(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val continueLabel = when (L10n.currentLang) {
+                    L10n.AppLang.ZH -> "继续"
+                    L10n.AppLang.ZH_HANT -> "繼續"
+                    L10n.AppLang.JA -> "続ける"
+                    L10n.AppLang.TR -> "Devam"
+                    L10n.AppLang.VI -> "Tiếp tục"
+                    L10n.AppLang.KO -> "계속"
+                    L10n.AppLang.PT_BR -> "Continuar"
+                    L10n.AppLang.EN -> "Continue"
+                }
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Continue",
+                    contentDescription = continueLabel,
                     tint = Color.White,
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = "Continue",
+                    text = continueLabel,
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
@@ -361,14 +372,15 @@ fun QuickActionChips(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val proceedLabel = "继续执行".loc
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Proceed",
+                    contentDescription = proceedLabel,
                     tint = Color.White,
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = "Proceed",
+                    text = proceedLabel,
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
@@ -879,7 +891,16 @@ fun QuickActionChips(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Changes",
+                    text = when (L10n.currentLang) {
+                        L10n.AppLang.ZH -> "改动"
+                        L10n.AppLang.ZH_HANT -> "變更"
+                        L10n.AppLang.JA -> "変更"
+                        L10n.AppLang.TR -> "Değişiklikler"
+                        L10n.AppLang.VI -> "Thay đổi"
+                        L10n.AppLang.KO -> "변경 사항"
+                        L10n.AppLang.PT_BR -> "Alterações"
+                        L10n.AppLang.EN -> "Changes"
+                    },
                     color = colors.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
