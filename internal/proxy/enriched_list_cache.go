@@ -36,6 +36,13 @@ type enrichedListCacheEntry struct {
 	cachedAt      time.Time
 }
 
+type pendingDeltaWork struct {
+	prevRev         uint64
+	newRev          uint64
+	needFullDelta   bool
+	needActiveDelta bool
+}
+
 // enrichedListCache memoizes the enriched GetAllCascadeTrajectories response per client variant
 // ("api", "api-active", "desktop", "widget") and maintains the per-cascade JSON baselines used to
 // compute lightweight incremental summaries_delta frames for /gateway/events?delta=1 subscribers.
@@ -49,6 +56,8 @@ type enrichedListCache struct {
 	lastActiveDeltaItems   map[string]json.RawMessage
 	lastActiveArchivedCnt  int
 	hasActiveArchivedCount bool
+	deltaWorkerRunning     bool
+	pendingDelta           *pendingDeltaWork
 }
 
 func (c *enrichedListCache) currentGen() uint64 {
@@ -281,7 +290,7 @@ func (p *Proxy) observeListSignature(ctx context.Context, sig uint64) {
 	if !changed || (!needFullDelta && !needActiveDelta) {
 		return
 	}
-	go p.computeAndPublishSummariesDelta(context.Background(), prevRev, newRev, needFullDelta, needActiveDelta)
+	p.scheduleSummariesDelta(prevRev, newRev, needFullDelta, needActiveDelta)
 }
 
 // notifyEnrichedListChanged invalidates the enriched list cache, advances rev, and either pushes
@@ -295,7 +304,59 @@ func (p *Proxy) notifyEnrichedListChanged() {
 	if !needFullDelta && !needActiveDelta {
 		return
 	}
-	go p.computeAndPublishSummariesDelta(context.Background(), prevRev, newRev, needFullDelta, needActiveDelta)
+	p.scheduleSummariesDelta(prevRev, newRev, needFullDelta, needActiveDelta)
+}
+
+// scheduleSummariesDelta serializes delta computation behind a single-slot coalescing worker
+// (at most 1 running + 1 pending coalesced latest rev) so rapid bursts never race out-of-order.
+func (p *Proxy) scheduleSummariesDelta(prevRev, newRev uint64, needFullDelta, needActiveDelta bool) {
+	if p == nil || (!needFullDelta && !needActiveDelta) {
+		return
+	}
+	c := &p.enrichedList
+	c.mu.Lock()
+	if c.pendingDelta == nil {
+		c.pendingDelta = &pendingDeltaWork{
+			prevRev:         prevRev,
+			newRev:          newRev,
+			needFullDelta:   needFullDelta,
+			needActiveDelta: needActiveDelta,
+		}
+	} else {
+		if prevRev < c.pendingDelta.prevRev {
+			c.pendingDelta.prevRev = prevRev
+		}
+		if newRev > c.pendingDelta.newRev {
+			c.pendingDelta.newRev = newRev
+		}
+		c.pendingDelta.needFullDelta = c.pendingDelta.needFullDelta || needFullDelta
+		c.pendingDelta.needActiveDelta = c.pendingDelta.needActiveDelta || needActiveDelta
+	}
+	if c.deltaWorkerRunning {
+		c.mu.Unlock()
+		return
+	}
+	c.deltaWorkerRunning = true
+	c.mu.Unlock()
+
+	go p.runSummariesDeltaWorker()
+}
+
+func (p *Proxy) runSummariesDeltaWorker() {
+	c := &p.enrichedList
+	for {
+		c.mu.Lock()
+		work := c.pendingDelta
+		c.pendingDelta = nil
+		if work == nil {
+			c.deltaWorkerRunning = false
+			c.mu.Unlock()
+			return
+		}
+		c.mu.Unlock()
+
+		p.computeAndPublishSummariesDelta(context.Background(), work.prevRev, work.newRev, work.needFullDelta, work.needActiveDelta)
+	}
 }
 
 func (p *Proxy) computeAndPublishSummariesDelta(ctx context.Context, prevRev, newRev uint64, needFullDelta, needActiveDelta bool) {

@@ -29,12 +29,13 @@ var streamRunningKeepaliveInterval = 25 * time.Second
 
 // StreamUpdatePayload represents a real-time event pushed over WebSocket.
 type StreamUpdatePayload struct {
-	Type                    string                 `json:"type"` // "init", "update", "noop", "progress", "error"
+	Type                    string                 `json:"type"` // "init", "update", "noop", "progress", "retry", "error"
 	Rev                     uint64                 `json:"rev,omitempty"`
 	CascadeID               string                 `json:"cascadeId"`
 	Title                   string                 `json:"title,omitempty"`
 	Status                  string                 `json:"status"`
 	HasError                bool                   `json:"hasError"`
+	Error                   string                 `json:"error,omitempty"`
 	ErrorMessage            string                 `json:"errorMessage,omitempty"`
 	ProgressStage           string                 `json:"progressStage,omitempty"`   // "connecting" | "loading_trajectory" | "paging_steps" | "parsing" | "syncing_meta"
 	ProgressPercent         int                    `json:"progressPercent,omitempty"` // 0..100
@@ -456,7 +457,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = clientConn.SetCompressionLevel(flate.BestSpeed)
 	defer clientConn.Close()
-	defer p.trackWSConn(clientConn)()
+	defer p.trackWSConnForDevice(clientConn, streamDeviceID)()
 	defer p.trackDeviceStream(streamDeviceID, cascadeID)()
 
 	releaseReactive := p.agentStateHub.Acquire(p, cascadeID)
@@ -685,19 +686,18 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		desktopModel, desktopModelName := readDesktopSelectedModelCached(time.Second)
 		if err != nil {
 			if firstPush {
-				// Send empty init payload immediately so client never hangs spinning on load
+				// Emit a non-destructive retry frame and keep firstPush=true so clients retain cached
+				// messages/steps and recover cleanly on the next tick instead of wiping UI with empty init.
 				_ = emitJSON(StreamUpdatePayload{
-					Type:                   "init",
+					Type:                   "retry",
+					Rev:                    connStreamRev,
 					CascadeID:              cascadeID,
 					Title:                  streamTitle,
 					Status:                 "CASCADE_RUN_STATUS_IDLE",
-					TotalSteps:             0,
-					Steps:                  []TrajectoryStep{},
-					Messages:               []CascadeMessageItem{},
+					Error:                  err.Error(),
 					DesktopActiveModel:     desktopModel,
 					DesktopActiveModelName: desktopModelName,
 				})
-				firstPush = false
 			}
 			ticker.Reset(1000 * time.Millisecond)
 			return true

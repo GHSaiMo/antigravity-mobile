@@ -109,8 +109,45 @@ func TestSanitizeDiagnosticLine(t *testing.T) {
 		{
 			name:     "url_userinfo_credentials",
 			in:       "proxy=http://alice:s3cr3t@127.0.0.1:7890 socks5://bob:p@ss@10.0.0.2:1080 https://example.com/@handle user@example.com",
-			mustNot:  []string{"alice:s3cr3t", "s3cr3t", "bob:p@ss"},
-			mustKeep: []string{"http://<redacted>@127.0.0.1:7890", "socks5://<redacted>@10.0.0.2:1080", "https://example.com/@handle", "user@example.com"},
+			mustNot:  []string{"alice:s3cr3t", "s3cr3t", "bob:p@ss", "user@example.com"},
+			mustKeep: []string{"http://<redacted>@127.0.0.1:7890", "socks5://<redacted>@10.0.0.2:1080", "https://example.com/@handle", "u***@example.com"},
+		},
+		{
+			name: "standalone_tokens_and_oauth_secrets",
+			in: strings.Join([]string{
+				"relay=" + "mgyr1." + "eyJ2IjoxfQ.sig_unit_test_value",
+				"dev=" + "tok_" + "0123456789abcdef",
+				"oauth=" + "ya29." + "a0ARrdaM_unit_test_secret",
+				"refresh=" + "1//" + "0gUnitTestRefreshToken99",
+				"bearerless=" + "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxMjM0NTY3OCJ9." + "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+				"openai=" + "sk-" + "unittestsecretkey1234567890",
+				"gapi=" + "AIza" + "SyUnitTestApiKey1234567890abcd",
+				"gh=" + "ghp_" + "UnitTestGitHubToken1234567890",
+				"safe=ok",
+			}, " "),
+			mustNot: []string{
+				"sig_unit_test_value",
+				"0123456789abcdef",
+				"a0ARrdaM_unit_test_secret",
+				"0gUnitTestRefreshToken99",
+				"SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+				"unittestsecretkey1234567890",
+				"SyUnitTestApiKey1234567890abcd",
+				"UnitTestGitHubToken1234567890",
+			},
+			mustKeep: []string{"safe=ok"},
+		},
+		{
+			name:     "cli_secret_flags_space_and_equals",
+			in:       `language_server --port 58900 --csrf_token my-super-secret-csrf --api-key "my-api-secret-99" --relay-token rel-sec-val --secret topsecret123`,
+			mustNot:  []string{"my-super-secret-csrf", "my-api-secret-99", "rel-sec-val", "topsecret123"},
+			mustKeep: []string{"--port 58900", "--csrf_token <redacted>", `--api-key "<redacted>"`, "--relay-token <redacted>", "--secret <redacted>"},
+		},
+		{
+			name:     "standalone_email_masking",
+			in:       "switched from alice@gmail.com to bob.smith+work@corp.example.org (already c***@domain.io)",
+			mustNot:  []string{"alice@gmail.com", "bob.smith+work@corp.example.org"},
+			mustKeep: []string{"a***@gmail.com", "b***@corp.example.org", "c***@domain.io"},
 		},
 	}
 	for _, tc := range cases {
@@ -146,5 +183,23 @@ func TestInitFeedsDefaultRingBuffer(t *testing.T) {
 	}
 	if strings.Contains(last, "secret_xyz_123") {
 		t.Fatalf("expected token to be redacted in sanitized line: %q", last)
+	}
+}
+
+func TestMaskEmail(t *testing.T) {
+	cases := map[string]string{
+		"alice@gmail.com":   "a***@gmail.com",
+		"x@y.io":            "x***@y.io",
+		"a***@gmail.com":    "a***@gmail.com",
+		"  bob@test.org  ":  "b***@test.org",
+		"not-an-email":      "not-an-email",
+		"@missing-local.io": "@missing-local.io",
+		"missing-domain@":   "missing-domain@",
+		"":                  "",
+	}
+	for in, want := range cases {
+		if got := MaskEmail(in); got != want {
+			t.Errorf("MaskEmail(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"antigravity-mobile/internal/logx"
 )
 
 var antigravityIdentityKeys = []string{
@@ -400,7 +402,7 @@ func InjectAccountToAntigravityStateDB(acc *CockpitAccountDetail) error {
 		} else {
 			enforceSQLiteDBPermissions(dbPath)
 		}
-		slog.Info(fmt.Sprintf("[Cockpit] Injected account %s tokens into %s", acc.Email, dbPath))
+		slog.Info(fmt.Sprintf("[Cockpit] Injected account %s tokens into %s", logx.MaskEmail(acc.Email), dbPath))
 	}
 	return nil
 }

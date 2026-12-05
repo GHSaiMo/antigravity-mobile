@@ -729,6 +729,21 @@ func (s *AuthStore) ClearAll() (int, error) {
 	return count, nil
 }
 
+// HasDevice reports whether deviceID is currently registered as a paired device.
+func (s *AuthStore) HasDevice(deviceID string) bool {
+	if s == nil {
+		return false
+	}
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" {
+		return false
+	}
+	s.mu.RLock()
+	_, ok := s.devices[deviceID]
+	s.mu.RUnlock()
+	return ok
+}
+
 // HasDevices returns whether any devices are currently paired.
 func (s *AuthStore) HasDevices() bool {
 	s.mu.RLock()

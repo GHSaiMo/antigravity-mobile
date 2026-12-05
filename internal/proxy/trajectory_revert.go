@@ -218,6 +218,10 @@ func (p *Proxy) ExecuteRevert(cascadeID string, messageStepIndex int, targetInde
 		}
 	}
 
+	// Pause managed-queue auto-dispatch before canceling so queued items do not fire
+	// automatically right after revert makes the cascade idle; stays paused until explicit resume.
+	p.PauseManagedQueueForRevert(cascadeID)
+
 	// Stop any active invocation first so reverting a just-sent / RUNNING turn is not rejected upstream.
 	p.cancelBeforeRevert(client, cascadeID, port, token)
 

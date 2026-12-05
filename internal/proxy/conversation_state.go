@@ -237,10 +237,11 @@ func ComputeCanonicalSummaryState(s map[string]interface{}, queuedCount int, now
 		swarmWorkingCount > 0
 
 	explicitNeedsInput := summaryBool(s, "needsInput")
-	needsInput := explicitNeedsInput || strings.Contains(st, "WAITING")
+	hasWaitingSubagents := summaryBool(s, "hasWaitingSubagents")
+	needsInput := explicitNeedsInput || strings.Contains(st, "WAITING") || (hasWaitingSubagents && !interDismissed)
 	if isArchived {
 		needsInput = false
-	} else if !explicitNeedsInput && (interDismissed || procDismissed) {
+	} else if !explicitNeedsInput && !hasWaitingSubagents && (interDismissed || procDismissed) {
 		// summary_enrichment already evaluated active PendingInteraction / CanProceed against
 		// dismissal watermarks and left needsInput=false when dismissed; do not let stale
 		// upstream WAITING status resurrect ACTION.
@@ -280,6 +281,8 @@ func ComputeCanonicalSummaryState(s map[string]interface{}, queuedCount int, now
 	actionKind, _ := s["actionKind"].(string)
 	if resolvedStatus != ResolvedStatusAction {
 		actionKind = ""
+	} else if actionKind == "" && hasWaitingSubagents {
+		actionKind = ActionKindApproval
 	}
 
 	// Canonical unread rule:

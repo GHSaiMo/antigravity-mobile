@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 )
 
@@ -185,6 +186,100 @@ func TestConversationOrderPinnedFolderCanonicalOrderAndAnnotationSync(t *testing
 	_ = json.Unmarshal(recExp2.Body.Bytes(), &stExp2)
 	if len(stExp2.CollapsedFolderIDs) != 0 {
 		t.Fatalf("expected project:ccc-rec removed from CollapsedFolderIDs after web expand, got %v", stExp2.CollapsedFolderIDs)
+	}
+}
+
+func TestConversationOrder_RestartRecoveryAndBaseRevCASAndHubSink(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+
+	var sinkUpdatedAt int64
+	SetHubConversationOrderChangeSink(func(updatedAtMs int64) {
+		sinkUpdatedAt = updatedAtMs
+	})
+	defer SetHubConversationOrderChangeSink(nil)
+
+	p := &Proxy{}
+	patch1, _ := json.Marshal(map[string]any{
+		"orderMode":          "creation",
+		"expandedFolderIds":  []string{"project:p1", "chat"},
+		"collapsedFolderIds": []string{"project:p2"},
+	})
+	rec1 := httptest.NewRecorder()
+	p.HandleConversationOrder(rec1, httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", bytes.NewReader(patch1)))
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("patch1 status=%d body=%s", rec1.Code, rec1.Body.String())
+	}
+	var st1 ConversationOrderStatusResponse
+	if err := json.Unmarshal(rec1.Body.Bytes(), &st1); err != nil {
+		t.Fatalf("unmarshal st1: %v", err)
+	}
+	if st1.Rev != 1 {
+		t.Fatalf("expected Rev=1 after first change, got %d", st1.Rev)
+	}
+	if sinkUpdatedAt != st1.UpdatedAtMs || sinkUpdatedAt <= 0 {
+		t.Fatalf("expected Hub conversation-order sink called with %d, got %d", st1.UpdatedAtMs, sinkUpdatedAt)
+	}
+
+	// Second change advances Rev to 2.
+	patch2, _ := json.Marshal(map[string]any{
+		"baseRev":   st1.Rev,
+		"orderMode": "activity",
+	})
+	rec2 := httptest.NewRecorder()
+	p.HandleConversationOrder(rec2, httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", bytes.NewReader(patch2)))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("patch2 status=%d body=%s", rec2.Code, rec2.Body.String())
+	}
+	var st2 ConversationOrderStatusResponse
+	_ = json.Unmarshal(rec2.Body.Bytes(), &st2)
+	if st2.Rev != 2 {
+		t.Fatalf("expected Rev=2, got %d", st2.Rev)
+	}
+
+	// Stale baseRev=1 must return 409 Conflict with latest prefs and currentRev=2.
+	stalePatch, _ := json.Marshal(map[string]any{
+		"baseRev":   1,
+		"orderMode": "creation",
+	})
+	recStale := httptest.NewRecorder()
+	p.HandleConversationOrder(recStale, httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", bytes.NewReader(stalePatch)))
+	if recStale.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict on stale baseRev, got %d body=%s", recStale.Code, recStale.Body.String())
+	}
+	var conflictBody struct {
+		Error      string                          `json:"error"`
+		CurrentRev int64                           `json:"currentRev"`
+		Prefs      ConversationOrderStatusResponse `json:"prefs"`
+	}
+	if err := json.Unmarshal(recStale.Body.Bytes(), &conflictBody); err != nil {
+		t.Fatalf("unmarshal 409 body: %v", err)
+	}
+	if conflictBody.CurrentRev != 2 || conflictBody.Prefs.Rev != 2 {
+		t.Fatalf("expected 409 body to include currentRev=2 and latest prefs, got %+v", conflictBody)
+	}
+
+	// Simulate disk file with overlapping expanded/collapsed entries and gateway restart.
+	diskOverlap, _ := json.Marshal(ConversationOrderPrefs{
+		OrderMode:          ConversationOrderModeActivity,
+		ExpandedFolderIDs:  []string{"p1", "project:p1", "chat"},
+		CollapsedFolderIDs: []string{"project:p1", "project:p2"},
+		Rev:                7,
+		UpdatedAtMs:        st2.UpdatedAtMs + 10,
+	})
+	if err := os.WriteFile(conversationOrderPrefsFilePath(), diskOverlap, 0o600); err != nil {
+		t.Fatalf("write disk fixture: %v", err)
+	}
+	pRestart := &Proxy{}
+	reloaded := pRestart.GetConversationOrderStatus()
+	if reloaded.Rev != 7 {
+		t.Fatalf("expected reloaded Rev=7, got %d", reloaded.Rev)
+	}
+	if len(reloaded.ExpandedFolderIDs) != 2 || reloaded.ExpandedFolderIDs[0] != "project:p1" || reloaded.ExpandedFolderIDs[1] != "chat" {
+		t.Fatalf("expected canonicalized ExpandedFolderIDs after restart, got %v", reloaded.ExpandedFolderIDs)
+	}
+	if len(reloaded.CollapsedFolderIDs) != 1 || reloaded.CollapsedFolderIDs[0] != "project:p2" {
+		t.Fatalf("expected mutually reconciled CollapsedFolderIDs [project:p2] after restart, got %v", reloaded.CollapsedFolderIDs)
 	}
 }
 

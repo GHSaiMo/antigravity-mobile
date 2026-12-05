@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/i18n"
 )
 
@@ -1461,7 +1462,11 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 		effectiveToken = "headless-csrf-token"
 	}
 
+	isRelay := e2ee.IsRelayTransport(r.Context())
 	cacheKey := lang + "|" + pref
+	if isRelay {
+		cacheKey += "|relay"
+	}
 
 	// Fast path: serve cached transformed HTML if upstream port, token, lang, and pref are unchanged
 	desktopIndexCacheMu.RLock()
@@ -1590,6 +1595,10 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 		themePresetFix = desktopThemePresetFixJS
 	}
 	bundleVer := getDesktopBundle().version
+	forceE2EEScript := ""
+	if isRelay {
+		forceE2EEScript = "    <script>window.__MGY_FORCE_E2EE__ = true;</script>\n"
+	}
 	multigravityIconsMeta := `    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=4" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
@@ -1601,7 +1610,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
     <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#131313" media="(prefers-color-scheme: dark)" />
     <style id="mgy-system-fonts-css">:root,body{--font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;--font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;}</style>
-    <script src="/js/e2ee.js?v=3"></script>
+` + forceE2EEScript + `    <script src="/js/e2ee.js?v=6"></script>
     <script>
       window.__MGY_DESKTOP_LANG__ = ` + strconv.Quote(lang) + `;
       // Sync remote browser clock offset against this gateway host so live elapsed timers (0s / Thinking for Ns) never freeze when client/server clocks differ.
@@ -1618,7 +1627,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
           if (tok) {
             document.cookie = "csrfToken=" + encodeURIComponent(tok) + "; Path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
           }
-          if ("serviceWorker" in navigator && location.protocol === "https:" && location.hostname.toLowerCase().startsWith("r-")) {
+          if ("serviceWorker" in navigator && location.protocol === "https:" && window.__MGY_E2EE__ && window.__MGY_E2EE__.isRelayOrigin && window.__MGY_E2EE__.isRelayOrigin()) {
             navigator.serviceWorker.register("/sw.js").then(() => {
               if (window.__MGY_E2EE__ && window.__MGY_E2EE__.syncSW) window.__MGY_E2EE__.syncSW();
             }).catch(() => {});

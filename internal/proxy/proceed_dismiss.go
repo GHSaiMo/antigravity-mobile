@@ -496,6 +496,7 @@ func (p *Proxy) HandleDismissProceed(w http.ResponseWriter, r *http.Request) {
 	MarkProceedDismissed(cascadeID, stepCount)
 	ClearTrajectoryCache(cascadeID)
 	p.invalidateAllTrajectories()
+	p.notifyEnrichedListChanged()
 	p.notifyStreamTouch(cascadeID)
 	p.notifyCascadeAlertCleared(cascadeID, fmt.Sprintf("proceed:%d", stepCount), "COMPLETED")
 
@@ -550,6 +551,7 @@ func (p *Proxy) HandleDismissAttention(w http.ResponseWriter, r *http.Request) {
 
 	ClearTrajectoryCache(cascadeID)
 	p.invalidateAllTrajectories()
+	p.notifyEnrichedListChanged()
 	p.notifyStreamTouch(cascadeID)
 	if !req.Restore {
 		p.notifyCascadeAlertCleared(cascadeID, fmt.Sprintf("attention:%s:%d", kind, stepCount), "COMPLETED")

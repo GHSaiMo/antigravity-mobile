@@ -43,19 +43,22 @@ type hubEventsFrame struct {
 	Unchanged bool                    `json:"unchanged,omitempty"`
 	Alert     *hubAlertPayload        `json:"alert,omitempty"`
 	Draft     *proxy.DraftChangeEvent `json:"draft,omitempty"`
+	OrderRev  uint64                  `json:"orderRev,omitempty"`
 }
 
 type hubEventSub struct {
-	wake   chan struct{}
-	alerts chan hubAlertPayload
-	drafts chan proxy.DraftChangeEvent
+	wake      chan struct{}
+	alerts    chan hubAlertPayload
+	drafts    chan proxy.DraftChangeEvent
+	convOrder chan int64
 }
 
 // hubEventsBroadcaster fans out unified cluster revision updates to Hub /gateway/events clients.
 type hubEventsBroadcaster struct {
-	mu   sync.Mutex
-	rev  uint64
-	subs map[*hubEventSub]struct{}
+	mu       sync.Mutex
+	rev      uint64
+	orderRev uint64
+	subs     map[*hubEventSub]struct{}
 }
 
 func (b *hubEventsBroadcaster) currentRev() uint64 {
@@ -80,9 +83,10 @@ func (b *hubEventsBroadcaster) bump() uint64 {
 
 func (b *hubEventsBroadcaster) subscribe() (*hubEventSub, func()) {
 	s := &hubEventSub{
-		wake:   make(chan struct{}, 1),
-		alerts: make(chan hubAlertPayload, 16),
-		drafts: make(chan proxy.DraftChangeEvent, 32),
+		wake:      make(chan struct{}, 1),
+		alerts:    make(chan hubAlertPayload, 16),
+		drafts:    make(chan proxy.DraftChangeEvent, 32),
+		convOrder: make(chan int64, 1),
 	}
 	b.mu.Lock()
 	if b.subs == nil {
@@ -137,6 +141,34 @@ func (h *Hub) BroadcastDraftEvent(ev proxy.DraftChangeEvent) {
 		select {
 		case s.drafts <- ev:
 		default:
+		}
+	}
+	h.events.mu.Unlock()
+}
+
+// BroadcastConversationOrderChanged fans a roaming conversation-order update out to all
+// connected Hub /gateway/events WebSocket clients (coalesced to the newest timestamp).
+func (h *Hub) BroadcastConversationOrderChanged(updatedAtMs int64) {
+	if h == nil {
+		return
+	}
+	if updatedAtMs <= 0 {
+		updatedAtMs = time.Now().UnixMilli()
+	}
+	h.events.mu.Lock()
+	h.events.orderRev++
+	for s := range h.events.subs {
+		select {
+		case s.convOrder <- updatedAtMs:
+		default:
+			select {
+			case <-s.convOrder:
+			default:
+			}
+			select {
+			case s.convOrder <- updatedAtMs:
+			default:
+			}
 		}
 	}
 	h.events.mu.Unlock()
@@ -255,6 +287,14 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		case ev := <-sub.drafts:
 			evCopy := ev
 			if err := writeFrame(hubEventsFrame{Type: "drafts_changed", Rev: h.events.currentRev(), TS: time.Now().UnixMilli(), Draft: &evCopy}); err != nil {
+				return
+			}
+		case ts := <-sub.convOrder:
+			h.events.mu.Lock()
+			rev := h.events.rev
+			orderRev := h.events.orderRev
+			h.events.mu.Unlock()
+			if err := writeFrame(hubEventsFrame{Type: "conversation_order_changed", Rev: rev, TS: ts, OrderRev: orderRev}); err != nil {
 				return
 			}
 		case <-beatTick.C:
@@ -392,6 +432,8 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 				lastRev = frame.Rev
 				hasRev = true
 				h.BumpEvents()
+			case "conversation_order_changed":
+				h.BroadcastConversationOrderChanged(frame.TS)
 			case "beat":
 				if hasRev && frame.Rev != lastRev {
 					lastRev = frame.Rev

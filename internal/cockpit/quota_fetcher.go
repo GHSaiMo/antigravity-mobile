@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/logx"
 )
 
 const (
@@ -186,7 +188,7 @@ func FetchRemoteQuotaForAccount(detail *CockpitAccountDetail) error {
 		return fmt.Errorf("write cache file: %w", err)
 	}
 
-	slog.Info(fmt.Sprintf("[Cockpit] Direct remote quota updated for %s", detail.Email))
+	slog.Info(fmt.Sprintf("[Cockpit] Direct remote quota updated for %s", logx.MaskEmail(detail.Email)))
 	return nil
 }
 
@@ -209,7 +211,7 @@ func FetchAllRemoteQuotas() error {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			if err := FetchRemoteQuotaForAccount(a); err != nil {
-				slog.Warn(fmt.Sprintf("[Cockpit] Direct remote quota error for %s", a.Email), "err", err)
+				slog.Warn(fmt.Sprintf("[Cockpit] Direct remote quota error for %s", logx.MaskEmail(a.Email)), "err", err)
 			}
 		}(acc)
 	}

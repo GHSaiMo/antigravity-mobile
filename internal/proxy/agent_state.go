@@ -1158,7 +1158,7 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 		}
 
 		if isEntered {
-			slog.Info(fmt.Sprintf("[Proxy] Queued message %s (%q) has already entered conversation as %s; dropping from queue", qm.ID, qm.Text, matchedID))
+			slog.Info("[Proxy] Queued message has already entered conversation; dropping from queue", "queuedId", qm.ID, "textLen", len(qm.Text), "matchedId", matchedID)
 			RecordDeletedMessage(cascadeID, qm.ID)
 			RemovePendingMessageFromCache(cascadeID, qm.ID)
 			EvictMatchingPendingMessagesFromCache(cascadeID, qm.ID, qm.Text)

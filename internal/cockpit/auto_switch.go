@@ -15,6 +15,7 @@ import (
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/logx"
 )
 
 const (
@@ -598,7 +599,7 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 	defaultAutoSwitch.debounceSince = time.Time{}
 
 	if err != nil {
-		slog.Warn("[AutoSwitch] account switch failed", "from", fromEmail, "to", toEmail, "err", err)
+		slog.Warn("[AutoSwitch] account switch failed", "from", logx.MaskEmail(fromEmail), "to", logx.MaskEmail(toEmail), "err", err)
 		defaultAutoSwitch.status.State = "error"
 		defaultAutoSwitch.status.Reason = err.Error()
 		defaultAutoSwitch.saveStateLocked()
@@ -626,8 +627,8 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 
 	slog.Info("[AutoSwitch] switched account automatically",
 		"bucket", cfg.TargetBucket,
-		"from", fromEmail,
-		"to", toEmail,
+		"from", logx.MaskEmail(fromEmail),
+		"to", logx.MaskEmail(toEmail),
 		"to_remaining_pct", targetRem,
 	)
 

@@ -808,6 +808,7 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 	}
 
 	runningSubagentParents := make(map[string]bool)
+	waitingSubagentParents := make(map[string]bool)
 	subagentLatestModTime := make(map[string]time.Time)
 	sidecarProjectIDs := fetchSidecarProjectIDs()
 	resolveWorkspace := p.BuildWorkspaceResolver()
@@ -897,14 +898,17 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 			continue
 		}
 
-		// Filter out internal subagent sessions completely while recording running subagents
+		// Filter out internal subagent sessions completely while recording running/waiting subagents
 		// and propagating their latest modification timestamp up to the visible ancestor.
 		if isSubagentTrajectoryMap(s, id) {
 			ancestor := resolveVisibleAncestor(id)
 			if ancestor != "" {
 				status, _ := s["status"].(string)
 				waitingSteps, _ := s["waitingSteps"].([]interface{})
-				if status == "CASCADE_RUN_STATUS_RUNNING" || len(waitingSteps) > 0 {
+				if len(waitingSteps) > 0 {
+					waitingSubagentParents[ancestor] = true
+				}
+				if status == "CASCADE_RUN_STATUS_RUNNING" {
 					runningSubagentParents[ancestor] = true
 				}
 				if modT, ok := rawModTimes[id]; ok && !modT.IsZero() {
@@ -1236,11 +1240,22 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 		}
 	}
 
-	// Propagate running status from subagents up to parent conversations
+	// Propagate running and waiting status from subagents up to parent conversations
 	for parentID := range runningSubagentParents {
 		if parent, ok := summaries[parentID]; ok {
 			parent["status"] = "CASCADE_RUN_STATUS_RUNNING"
 			parent["hasRunningSubagents"] = true
+		}
+	}
+	for parentID := range waitingSubagentParents {
+		if parent, ok := summaries[parentID]; ok {
+			parent["hasWaitingSubagents"] = true
+			if !IsInteractionDismissed(parentID, summaryStepCount(parent["stepCount"])) {
+				parent["needsInput"] = true
+				if ak, _ := parent["actionKind"].(string); ak == "" {
+					parent["actionKind"] = ActionKindApproval
+				}
+			}
 		}
 	}
 

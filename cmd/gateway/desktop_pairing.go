@@ -312,7 +312,8 @@ func renderDesktopRelayShellHTML(lang string) string {
 <meta name="color-scheme" content="light dark">
 <title>%s</title>
 <link rel="icon" type="image/x-icon" href="/favicon.ico?v=4" />
-<script src="/js/e2ee.js?v=3"></script>
+<script>window.__MGY_FORCE_E2EE__ = true;</script>
+<script src="/js/e2ee.js?v=6"></script>
 <style>
   :root { color-scheme: light dark; --bg:#f5f6f8; --card:#fff; --fg:#18181b; --sub:#64748b; --line:#e2e8f0; --accent:#4f46e5; --err:#dc2626; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#171a21; --fg:#f1f5f9; --sub:#94a3b8; --line:#272c38; --accent:#6366f1; --err:#f87171; } }

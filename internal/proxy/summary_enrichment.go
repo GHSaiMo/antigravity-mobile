@@ -317,7 +317,7 @@ func buildSummaryEnrichment(
 		}
 	}
 	hasRunningTasks := len(details.RunningTasks) > 0 && HasActiveNonDaemonTasks(details.RunningTasks)
-	needsInput := details.PendingInteraction != nil || (details.CanProceed && !details.ProceedDismissed)
+	needsInput := (details.PendingInteraction != nil && !details.InteractionDismissed) || (details.CanProceed && !details.ProceedDismissed)
 	now := time.Now()
 	var originCopy *SideQuestionOrigin
 	if details.BranchOrigin != nil {

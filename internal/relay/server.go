@@ -32,6 +32,8 @@ const (
 	relayWSReadBufferSize    = 16 << 10 // TLS records cap at 16 KiB; avoids 64 KiB idle per-conn bloat
 	relayWSWriteBufferSize   = 32 << 10 // pooled via WriteBufferPool so idle conns hold 0 B write buffer
 	relayProxyCopyBufferSize = 32 << 10 // shared across ReverseProxy instances via httputil.BufferPool
+	maxIPRateEntries         = 8192     // hard cap on per-IP register rate table entries
+	ipRateSweepInterval      = 15 * time.Second
 )
 
 // relayBufferPool implements httputil.BufferPool using a sync.Pool of fixed-size byte slices.
@@ -71,6 +73,7 @@ type ServerConfig struct {
 	MaxStreamsPerTunnel int           // concurrent HTTP/WS streams per tunnel (default 64)
 	MaxConnsPerTunnel   int           // max parallel yamux connections per gateway domain (default 4)
 	TokenMaxAge         time.Duration // 0 = no expiry (tokens are long-lived until rotated)
+	TrustedProxyCIDRs   []*net.IPNet  // optional additional proxy/CDN CIDRs trusted to set CF-Connecting-IP
 	Logger              *slog.Logger
 
 	// Per-SID anti-abuse guards (0 = safe default; < 0 = disabled).
@@ -306,8 +309,9 @@ type Server struct {
 	activeStreams atomic.Int64
 	totalStreams  atomic.Int64
 
-	rateMu  sync.Mutex
-	ipRates map[string]*ipBucket
+	rateMu        sync.Mutex
+	ipRates       map[string]*ipBucket
+	lastRateSweep time.Time
 
 	quotaCfg   sidQuotaConfig
 	sidStatsMu sync.Mutex
@@ -586,21 +590,33 @@ func (s *Server) allowRegisterIP(ip string) bool {
 	s.rateMu.Lock()
 	defer s.rateMu.Unlock()
 
-	if len(s.ipRates) > 4096 {
-		for k, b := range s.ipRates {
-			if now.Sub(b.windowStart) > time.Minute {
-				delete(s.ipRates, k)
+	if b, ok := s.ipRates[ip]; ok {
+		if now.Sub(b.windowStart) > time.Minute {
+			b.windowStart = now
+			b.count = 1
+			return true
+		}
+		b.count++
+		return b.count <= 30
+	}
+
+	if len(s.ipRates) >= maxIPRateEntries || (len(s.ipRates) > 4096 && now.Sub(s.lastRateSweep) >= ipRateSweepInterval) {
+		if now.Sub(s.lastRateSweep) >= ipRateSweepInterval {
+			s.lastRateSweep = now
+			for k, b := range s.ipRates {
+				if now.Sub(b.windowStart) > time.Minute {
+					delete(s.ipRates, k)
+				}
 			}
 		}
 	}
 
-	b, ok := s.ipRates[ip]
-	if !ok || now.Sub(b.windowStart) > time.Minute {
-		s.ipRates[ip] = &ipBucket{windowStart: now, count: 1}
-		return true
+	if len(s.ipRates) >= maxIPRateEntries {
+		return false
 	}
-	b.count++
-	return b.count <= 30
+
+	s.ipRates[ip] = &ipBucket{windowStart: now, count: 1}
+	return true
 }
 
 // LegacyCFTunnels returns the number of active tunnels registered on legacy orange-cloud fallback domains.
@@ -669,7 +685,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
-	clientIP := extractClientIP(r)
+	clientIP := s.extractClientIP(r)
 	if !s.allowRegisterIP(clientIP) {
 		writeRelayJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate_limited"})
 		return
@@ -860,8 +876,17 @@ func (s *Server) newTunnelGroup(claims *TokenClaims) *tunnelGroup {
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
 			pr.Out.Header.Set("X-Mgy-Relay", "1")
-			if cfIP := strings.TrimSpace(pr.In.Header.Get("CF-Connecting-IP")); cfIP != "" {
-				pr.Out.Header.Set("CF-Connecting-IP", cfIP)
+			pr.Out.Header.Del("CF-Connecting-IP")
+			pr.Out.Header.Del("CF-Ray")
+			if s.isTrustedProxyPeer(pr.In.RemoteAddr) {
+				if cfIP := strings.TrimSpace(pr.In.Header.Get("CF-Connecting-IP")); cfIP != "" {
+					if parsed := net.ParseIP(strings.Trim(cfIP, "[]")); parsed != nil {
+						pr.Out.Header.Set("CF-Connecting-IP", parsed.String())
+					}
+				}
+				if cfRay := strings.TrimSpace(pr.In.Header.Get("CF-Ray")); cfRay != "" {
+					pr.Out.Header.Set("CF-Ray", cfRay)
+				}
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
@@ -1049,15 +1074,42 @@ func extractBearerToken(r *http.Request) string {
 	return ""
 }
 
-func extractClientIP(r *http.Request) string {
-	if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
-		return cf
+func (s *Server) isTrustedProxyPeer(remoteAddr string) bool {
+	host := strings.TrimSpace(remoteAddr)
+	if h, _, err := net.SplitHostPort(host); err == nil && h != "" {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() || ip.IsPrivate() {
+		return true
+	}
+	if s != nil {
+		for _, cidr := range s.cfg.TrustedProxyCIDRs {
+			if cidr != nil && cidr.Contains(ip) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Server) extractClientIP(r *http.Request) string {
+	if s.isTrustedProxyPeer(r.RemoteAddr) {
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+			if parsed := net.ParseIP(strings.Trim(cf, "[]")); parsed != nil {
+				return parsed.String()
+			}
+		}
 	}
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
 	if err == nil && host != "" {
-		return host
+		return strings.Trim(host, "[]")
 	}
-	return strings.TrimSpace(r.RemoteAddr)
+	return strings.Trim(strings.TrimSpace(r.RemoteAddr), "[]")
 }
 
 func writeRelayJSON(w http.ResponseWriter, status int, payload any) {

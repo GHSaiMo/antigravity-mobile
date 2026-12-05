@@ -42,8 +42,9 @@ type managedQueueEntry struct {
 }
 
 type queueModeDiskSnapshot struct {
-	Enabled bool              `json:"enabled"`
-	Modes   map[string]string `json:"modes"`
+	Enabled        bool              `json:"enabled"`
+	Modes          map[string]string `json:"modes"`
+	PausedByRevert map[string]bool   `json:"pausedByRevert,omitempty"`
 }
 
 type managedQueueDiskSnapshot struct {
@@ -65,6 +66,7 @@ var (
 	queueCoordDir         string
 	managedQueueEnabled   bool // Global feature switch; defaults to false (classic upstream passthrough)
 	queueModesByCascade   = make(map[string]string)
+	pausedByRevert        = make(map[string]bool)
 	managedQueues         = make(map[string][]managedQueueEntry)
 	dispatchingCascades   = make(map[string]bool)
 	dispatchBackoff       = make(map[string]time.Time)
@@ -99,6 +101,7 @@ func ensureQueueCoordLoadedLocked() {
 	queueCoordLoaded = true
 	managedQueueEnabled = false
 	queueModesByCascade = make(map[string]string)
+	pausedByRevert = make(map[string]bool)
 	managedQueues = make(map[string][]managedQueueEntry)
 
 	if raw, err := os.ReadFile(queueModeFilePath()); err == nil && len(raw) > 0 {
@@ -110,6 +113,11 @@ func ensureQueueCoordLoadedLocked() {
 					if norm, ok := normalizeQueueMode(mode); ok && strings.TrimSpace(cid) != "" {
 						queueModesByCascade[strings.TrimSpace(cid)] = norm
 					}
+				}
+			}
+			for cid, paused := range snap.PausedByRevert {
+				if paused && strings.TrimSpace(cid) != "" {
+					pausedByRevert[strings.TrimSpace(cid)] = true
 				}
 			}
 		}
@@ -146,8 +154,9 @@ func persistQueueModesLocked() {
 	path := queueModeFilePath()
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	snap := queueModeDiskSnapshot{
-		Enabled: managedQueueEnabled,
-		Modes:   queueModesByCascade,
+		Enabled:        managedQueueEnabled,
+		Modes:          queueModesByCascade,
+		PausedByRevert: pausedByRevert,
 	}
 	raw, err := json.Marshal(snap)
 	if err != nil {
@@ -157,6 +166,109 @@ func persistQueueModesLocked() {
 	if err := os.WriteFile(tmp, raw, 0o600); err == nil {
 		_ = os.Rename(tmp, path)
 	}
+}
+
+// PurgeDeletedCascadeQueueState releases per-cascade queue state when a cascade is deleted.
+func PurgeDeletedCascadeQueueState(cascadeID string) {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return
+	}
+	queueCoordMu.Lock()
+	ensureQueueCoordLoadedLocked()
+	modeChanged := false
+	if _, ok := queueModesByCascade[cid]; ok {
+		delete(queueModesByCascade, cid)
+		modeChanged = true
+	}
+	if pausedByRevert[cid] {
+		delete(pausedByRevert, cid)
+		modeChanged = true
+	}
+	queueChanged := false
+	if _, ok := managedQueues[cid]; ok {
+		delete(managedQueues, cid)
+		queueChanged = true
+	}
+	delete(dispatchBackoff, cid)
+	delete(recentlyDispatchedMap, cid)
+	if modeChanged {
+		persistQueueModesLocked()
+	}
+	if queueChanged {
+		persistManagedQueuesLocked()
+	}
+	queueCoordMu.Unlock()
+}
+
+// PauseManagedQueueForRevert pauses automatic managed-queue dispatch for cascadeID until the user
+// explicitly sends a new message or removes all queued items.
+func (p *Proxy) PauseManagedQueueForRevert(cascadeID string) {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return
+	}
+	queueCoordMu.Lock()
+	ensureQueueCoordLoadedLocked()
+	if !pausedByRevert[cid] {
+		pausedByRevert[cid] = true
+		persistQueueModesLocked()
+	}
+	queueCoordMu.Unlock()
+	if p != nil {
+		p.notifyStreamTouch(cid)
+	}
+}
+
+// ResumeManagedQueueForRevert clears a revert-induced managed-queue pause for cascadeID.
+func (p *Proxy) ResumeManagedQueueForRevert(cascadeID string) {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return
+	}
+	changed := false
+	queueCoordMu.Lock()
+	ensureQueueCoordLoadedLocked()
+	if pausedByRevert[cid] {
+		delete(pausedByRevert, cid)
+		persistQueueModesLocked()
+		changed = true
+	}
+	queueCoordMu.Unlock()
+	if changed && p != nil {
+		p.notifyStreamTouch(cid)
+	}
+}
+
+// ManagedQueueSignature returns a compact state signature for reactive stream change detection.
+func (p *Proxy) ManagedQueueSignature(cascadeID string) string {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return ""
+	}
+	queueCoordMu.Lock()
+	ensureQueueCoordLoadedLocked()
+	entries := managedQueues[cid]
+	paused := pausedByRevert[cid]
+	if len(entries) == 0 && !paused {
+		queueCoordMu.Unlock()
+		return ""
+	}
+	var b strings.Builder
+	if paused {
+		b.WriteString("P|")
+	}
+	for i, e := range entries {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(e.ID)
+		if e.InFlight {
+			b.WriteString(":F")
+		}
+	}
+	queueCoordMu.Unlock()
+	return b.String()
 }
 
 // GetManagedQueueEnabled reports whether the global managed merge-queue feature is enabled.
@@ -776,6 +888,10 @@ func (p *Proxy) RemoveManagedQueueItem(cascadeID, messageID, clientMsgID string)
 	if removed {
 		if len(kept) == 0 {
 			delete(managedQueues, cid)
+			if pausedByRevert[cid] {
+				delete(pausedByRevert, cid)
+				persistQueueModesLocked()
+			}
 		} else {
 			managedQueues[cid] = kept
 		}
@@ -1322,7 +1438,7 @@ func (p *Proxy) TryDispatchManagedQueueAsync(cascadeID string, knownDetails *Tra
 	}
 	queueCoordMu.Lock()
 	ensureQueueCoordLoadedLocked()
-	if len(managedQueues[cid]) == 0 || dispatchingCascades[cid] {
+	if len(managedQueues[cid]) == 0 || dispatchingCascades[cid] || pausedByRevert[cid] {
 		queueCoordMu.Unlock()
 		return
 	}

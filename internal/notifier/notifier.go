@@ -1388,8 +1388,8 @@ func (n *Notifier) OnTrajectoryUpdate(details *proxy.TrajectoryDetails) {
 		return
 	}
 
-	// 1. Check for Pending Interaction (only while the cascade is actively RUNNING)
-	if details.Status == "CASCADE_RUN_STATUS_RUNNING" && details.PendingInteraction != nil {
+	// 1. Check for Pending Interaction (only while the cascade is actively RUNNING and not dismissed)
+	if details.Status == "CASCADE_RUN_STATUS_RUNNING" && hasActiveInteraction(details) {
 		dedupKey := fmt.Sprintf("action:%s:%d:%s", details.CascadeID, details.PendingInteraction.StepIndex, details.PendingInteraction.Type)
 		if !n.dedup.IsNotified(dedupKey, 2*time.Hour) {
 			cascadeID := details.CascadeID

@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -32,7 +34,40 @@ type ConversationOrderPrefs struct {
 	CustomFolderOrder       []string            `json:"customFolderOrder,omitempty"`
 	CustomConversationOrder map[string][]string `json:"customConversationOrder,omitempty"`
 	PinnedConversationOrder []string            `json:"pinnedConversationOrder,omitempty"`
+	Rev                     int64               `json:"rev"`
 	UpdatedAtMs             int64               `json:"updatedAtMs"`
+}
+
+// ConversationOrderConflictError indicates a CAS failure where baseRev is older than current rev.
+type ConversationOrderConflictError struct {
+	BaseRev    int64
+	CurrentRev int64
+	Latest     ConversationOrderStatusResponse
+}
+
+func (e *ConversationOrderConflictError) Error() string {
+	return fmt.Sprintf("conversation order conflict: baseRev=%d < currentRev=%d", e.BaseRev, e.CurrentRev)
+}
+
+var (
+	convOrderSinkMu  sync.RWMutex
+	hubConvOrderSink func(updatedAtMs int64)
+)
+
+// SetHubConversationOrderChangeSink registers the Hub-level broadcaster notified on every conversation-order mutation.
+func SetHubConversationOrderChangeSink(fn func(updatedAtMs int64)) {
+	convOrderSinkMu.Lock()
+	hubConvOrderSink = fn
+	convOrderSinkMu.Unlock()
+}
+
+func emitConversationOrderHubChange(updatedAtMs int64) {
+	convOrderSinkMu.RLock()
+	sink := hubConvOrderSink
+	convOrderSinkMu.RUnlock()
+	if sink != nil {
+		sink(updatedAtMs)
+	}
 }
 
 // ConversationOrderPatch accepts partial updates from either iOS (canonical folder IDs)
@@ -52,6 +87,7 @@ type ConversationOrderPatch struct {
 	WebProjectsOrder             *[]string            `json:"webProjectsOrder,omitempty"`
 	WebProjectsFolderSortBy      *string              `json:"webProjectsFolderSortBy,omitempty"`
 	WebProjectsConversationOrder *[]string            `json:"webProjectsConversationOrder,omitempty"`
+	BaseRev                      *int64               `json:"baseRev,omitempty"`
 	IfUnsetOnly                  bool                 `json:"ifUnsetOnly,omitempty"`
 }
 
@@ -71,6 +107,7 @@ type ConversationOrderStatusResponse struct {
 	WebProjectsOrder             []string            `json:"webProjectsOrder"`
 	WebProjectsFolderSortBy      string              `json:"webProjectsFolderSortBy"`
 	WebProjectsConversationOrder []string            `json:"webProjectsConversationOrder"`
+	Rev                          int64               `json:"rev"`
 	UpdatedAtMs                  int64               `json:"updatedAtMs"`
 }
 
@@ -300,6 +337,8 @@ func (s *conversationOrderPrefsStore) ensureLoadedLocked() {
 	s.prefs = ConversationOrderPrefs{
 		OrderMode:               ConversationOrderModeActivity,
 		PinnedFolderIDs:         []string{},
+		ExpandedFolderIDs:       []string{},
+		CollapsedFolderIDs:      []string{},
 		CustomFolderOrder:       []string{},
 		CustomConversationOrder: map[string][]string{},
 		PinnedConversationOrder: []string{},
@@ -318,6 +357,21 @@ func (s *conversationOrderPrefsStore) ensureLoadedLocked() {
 	s.prefs.OrderMode = normalizeConversationOrderMode(disk.OrderMode)
 	s.prefs.FolderOrderAnchored = disk.FolderOrderAnchored
 	s.prefs.PinnedFolderIDs = dedupeNonEmptyStrings(disk.PinnedFolderIDs, canonicalizeFolderID)
+	s.prefs.ExpandedFolderIDs = dedupeNonEmptyStrings(disk.ExpandedFolderIDs, canonicalizeFolderID)
+	s.prefs.CollapsedFolderIDs = dedupeNonEmptyStrings(disk.CollapsedFolderIDs, canonicalizeFolderID)
+	if len(s.prefs.ExpandedFolderIDs) > 0 && len(s.prefs.CollapsedFolderIDs) > 0 {
+		expSet := make(map[string]struct{}, len(s.prefs.ExpandedFolderIDs))
+		for _, id := range s.prefs.ExpandedFolderIDs {
+			expSet[id] = struct{}{}
+		}
+		filteredCollapsed := make([]string, 0, len(s.prefs.CollapsedFolderIDs))
+		for _, id := range s.prefs.CollapsedFolderIDs {
+			if _, overlap := expSet[id]; !overlap {
+				filteredCollapsed = append(filteredCollapsed, id)
+			}
+		}
+		s.prefs.CollapsedFolderIDs = filteredCollapsed
+	}
 	s.prefs.CustomFolderOrder = dedupeNonEmptyStrings(disk.CustomFolderOrder, canonicalizeFolderID)
 	s.prefs.PinnedConversationOrder = dedupeNonEmptyStrings(disk.PinnedConversationOrder, nil)
 	s.prefs.CustomConversationOrder = make(map[string][]string, len(disk.CustomConversationOrder))
@@ -337,6 +391,7 @@ func (s *conversationOrderPrefsStore) ensureLoadedLocked() {
 	if flat := buildFlatConversationOrder(s.prefs.CustomConversationOrder); len(flat) > 0 {
 		s.prefs.CustomConversationOrder[conversationOrderFlatKey] = flat
 	}
+	s.prefs.Rev = disk.Rev
 	s.prefs.UpdatedAtMs = disk.UpdatedAtMs
 }
 
@@ -457,6 +512,7 @@ func buildConversationOrderStatusResponse(prefs ConversationOrderPrefs) Conversa
 		WebProjectsOrder:             extractWebProjectIDs(customFolders),
 		WebProjectsFolderSortBy:      webFolderSortBy,
 		WebProjectsConversationOrder: flatConvos,
+		Rev:                          prefs.Rev,
 		UpdatedAtMs:                  prefs.UpdatedAtMs,
 	}
 }
@@ -478,6 +534,16 @@ func (p *Proxy) ApplyConversationOrderPatch(patch ConversationOrderPatch) (Conve
 		resp := buildConversationOrderStatusResponse(s.prefs)
 		s.mu.Unlock()
 		return resp, false, nil
+	}
+	if patch.BaseRev != nil && *patch.BaseRev > 0 && *patch.BaseRev < s.prefs.Rev {
+		latest := buildConversationOrderStatusResponse(s.prefs)
+		curRev := s.prefs.Rev
+		s.mu.Unlock()
+		return latest, false, &ConversationOrderConflictError{
+			BaseRev:    *patch.BaseRev,
+			CurrentRev: curRev,
+			Latest:     latest,
+		}
 	}
 
 	beforeJSON, _ := json.Marshal(s.prefs)
@@ -611,6 +677,7 @@ func (p *Proxy) ApplyConversationOrderPatch(patch ConversationOrderPatch) (Conve
 		if nowMs <= s.prefs.UpdatedAtMs {
 			nowMs = s.prefs.UpdatedAtMs + 1
 		}
+		s.prefs.Rev++
 		s.prefs.UpdatedAtMs = nowMs
 		if err := s.saveLocked(); err != nil {
 			s.mu.Unlock()
@@ -624,6 +691,7 @@ func (p *Proxy) ApplyConversationOrderPatch(patch ConversationOrderPatch) (Conve
 	if changed {
 		p.events.NotifyConversationOrderChanged()
 		p.events.requestCheck()
+		emitConversationOrderHubChange(resp.UpdatedAtMs)
 	}
 	return resp, changed, nil
 }
@@ -677,19 +745,23 @@ func (p *Proxy) SyncPinnedConversationFromAnnotation(cascadeIDs []string, pinned
 			}
 		}
 	}
+	var updatedAtMs int64
 	if changed {
 		s.prefs.PinnedConversationOrder = next
 		nowMs := time.Now().UnixMilli()
 		if nowMs <= s.prefs.UpdatedAtMs {
 			nowMs = s.prefs.UpdatedAtMs + 1
 		}
+		s.prefs.Rev++
 		s.prefs.UpdatedAtMs = nowMs
+		updatedAtMs = nowMs
 		_ = s.saveLocked()
 	}
 	s.mu.Unlock()
 	if changed {
 		p.events.NotifyConversationOrderChanged()
 		p.events.requestCheck()
+		emitConversationOrderHubChange(updatedAtMs)
 	}
 }
 
@@ -706,6 +778,18 @@ func (p *Proxy) HandleConversationOrder(w http.ResponseWriter, r *http.Request) 
 		}
 		resp, _, err := p.ApplyConversationOrderPatch(patch)
 		if err != nil {
+			var conflictErr *ConversationOrderConflictError
+			if errors.As(err, &conflictErr) {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"error":      "conversation_order_conflict",
+					"baseRev":    conflictErr.BaseRev,
+					"currentRev": conflictErr.CurrentRev,
+					"prefs":      conflictErr.Latest,
+				})
+				return
+			}
 			writeJSONError(w, "failed to persist conversation order: "+err.Error(), http.StatusInternalServerError)
 			return
 		}

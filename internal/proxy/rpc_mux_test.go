@@ -10,6 +10,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -129,5 +130,40 @@ func TestHandleRPCMuxRejectsForeignPath(t *testing.T) {
 		if msg[0] != muxErr {
 			t.Errorf("expected error frame for %q, got type %d", badPath, msg[0])
 		}
+	}
+}
+
+func TestHandleRPCMux_RevokedDeviceRejectedOnOpen(t *testing.T) {
+	var valid atomic.Bool
+	valid.Store(true)
+
+	p := &Proxy{wsConns: make(map[*websocket.Conn]struct{})}
+	p.SetDeviceIDResolver(func(r *http.Request) string { return "dev-revoked-1" })
+	p.SetDeviceValidator(func(deviceID string) bool { return valid.Load() })
+
+	gw := httptest.NewServer(http.HandlerFunc(p.HandleRPCMux))
+	defer gw.Close()
+
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gw.URL, "http")+"/gateway/rpc-mux", nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+
+	// Revoke device while WS stays open, then send muxOpen -> must receive muxErr and connection close.
+	valid.Store(false)
+	if err := conn.WriteMessage(websocket.BinaryMessage, muxOpenFrame(t, 1, "/exa.language_server_pb.LanguageServerService/SubscribeToPlugins", nil)); err != nil {
+		t.Fatalf("write muxOpen: %v", err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	_, msg, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("read muxErr: %v", err)
+	}
+	if len(msg) < 5 || msg[0] != muxErr {
+		t.Fatalf("expected muxErr frame for revoked device, got %x", msg)
+	}
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Fatal("expected WS connection to close after revoked device muxOpen")
 	}
 }

@@ -299,6 +299,7 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	deviceID := p.resolveDeviceID(r)
 	sanitizeWebSocketHeaders(r)
 
 	// Upgrade client connection
@@ -309,7 +310,7 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = clientConn.SetCompressionLevel(flate.BestSpeed)
 	defer clientConn.Close()
-	defer p.trackWSConn(clientConn)()
+	defer p.trackWSConnForDevice(clientConn, deviceID)()
 
 	// Dial upstream language_server
 	upstreamURL := fmt.Sprintf("wss://127.0.0.1:%d/connect-websocket", cur.Port)
@@ -339,7 +340,7 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer upstreamConn.Close()
-	defer p.trackWSConn(upstreamConn)()
+	defer p.trackWSConnForDevice(upstreamConn, deviceID)()
 
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -847,6 +848,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	deviceID := p.resolveDeviceID(r)
 	sanitizeWebSocketHeaders(r)
 
 	clientConn, err := voiceUpgrader.Upgrade(w, r, nil)
@@ -855,7 +857,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer clientConn.Close()
-	defer p.trackWSConn(clientConn)()
+	defer p.trackWSConnForDevice(clientConn, deviceID)()
 
 	upstreamURL := fmt.Sprintf("wss://127.0.0.1:%d/voice/ws", port)
 	if cleanQuery := stripGatewayAuthQuery(r.URL.RawQuery); cleanQuery != "" {
@@ -905,7 +907,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	p.markVoiceRelayEnabled()
 	defer upstreamConn.Close()
-	defer p.trackWSConn(upstreamConn)()
+	defer p.trackWSConnForDevice(upstreamConn, deviceID)()
 
 	var wg sync.WaitGroup
 	wg.Add(2)

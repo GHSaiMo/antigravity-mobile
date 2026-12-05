@@ -362,3 +362,127 @@ func TestHandleEvents_UIPreferencesAndConversationOrderBroadcasts(t *testing.T) 
 	}
 }
 
+func TestHandleEvents_ZeroSubRevBumpAndHelloWatermarks(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	p := &Proxy{wsConns: map[*websocket.Conn]struct{}{}}
+	p.events.rev = 10
+
+	// Even with 0 subscribers, notifyEnrichedListChanged must bump rev so reconnecting sinceRev clients refetch.
+	p.notifyEnrichedListChanged()
+	if got := p.events.currentRev(); got != 11 {
+		t.Fatalf("expected rev=11 with 0 subscribers, got %d", got)
+	}
+
+	// Watermarks advance even with 0 subscribers and are surfaced on hello frames.
+	p.events.NotifyConversationOrderChanged()
+	p.events.NotifyUIPreferencesChanged()
+	p.BroadcastDraftEvent(DraftChangeEvent{ScopeKey: "conv:c1", Rev: 1})
+	p.BroadcastAccountSwitched("user@example.com", 5, "manual")
+
+	gw := httptest.NewServer(http.HandlerFunc(p.HandleEvents))
+	defer gw.Close()
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gw.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var hello eventsFrame
+	if err := conn.ReadJSON(&hello); err != nil {
+		t.Fatalf("read hello: %v", err)
+	}
+	if hello.Type != "hello" || hello.OrderRev == 0 || hello.UIPrefsRev == 0 || hello.DraftsRev == 0 || hello.AccountEpoch != 5 {
+		t.Fatalf("expected hello frame with non-zero watermarks (accountEpoch=5), got %+v", hello)
+	}
+}
+
+func TestProxy_WSDeviceTrackingDisconnectDeviceAndAll(t *testing.T) {
+	p := &Proxy{wsConns: map[*websocket.Conn]struct{}{}}
+	p.SetDeviceIDResolver(func(r *http.Request) string {
+		return r.URL.Query().Get("dev")
+	})
+	gw := httptest.NewServer(http.HandlerFunc(p.HandleEvents))
+	defer gw.Close()
+
+	dial := func(dev string) *websocket.Conn {
+		c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gw.URL, "http")+"?dev="+dev, nil)
+		if err != nil {
+			t.Fatalf("dial %s: %v", dev, err)
+		}
+		_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+		var hello eventsFrame
+		if err := c.ReadJSON(&hello); err != nil {
+			t.Fatalf("hello %s: %v", dev, err)
+		}
+		return c
+	}
+
+	connA := dial("dev-a")
+	defer connA.Close()
+	connB := dial("dev-b")
+	defer connB.Close()
+
+	// DisconnectDevice("dev-a") closes connA while leaving connB intact.
+	p.DisconnectDevice("dev-a")
+	_ = connA.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, _, err := connA.ReadMessage(); err == nil {
+		t.Fatal("expected dev-a WS connection to be closed after DisconnectDevice")
+	}
+
+	// connB must still receive events before DisconnectAllWS.
+	p.events.NotifyConversationOrderChanged()
+	_ = connB.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var frameB eventsFrame
+	if err := connB.ReadJSON(&frameB); err != nil || frameB.Type != "conversation_order_changed" {
+		t.Fatalf("expected dev-b to remain open and receive event, got frame=%+v err=%v", frameB, err)
+	}
+
+	p.DisconnectAllWS()
+	_ = connB.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, _, err := connB.ReadMessage(); err == nil {
+		t.Fatal("expected dev-b WS connection to close after DisconnectAllWS")
+	}
+}
+
+func TestGatewayStatusSummary_WaitingSubagentDismissedErrorAndBtwExclusion(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	insp := inspector.NewInspector(10 * time.Second)
+	p := NewProxy(insp)
+	p.mu.Lock()
+	p.activePort = 12346
+	p.activeToken = "tok"
+	p.mu.Unlock()
+
+	MarkAttentionDismissed("c-err-dismissed", "error", 5)
+	defer ClearAttentionDismissed("c-err-dismissed", "all")
+
+	raw := []byte(`{
+		"trajectorySummaries": {
+			"c-parent": {"status":"CASCADE_RUN_STATUS_IDLE","stepCount":4,"summary":"Parent"},
+			"c-sub-wait": {"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"trajectoryMetadata":{"parentConversationId":"c-parent"},"waitingSteps":[{"stepIndex":1}]},
+			"c-err-dismissed": {"status":"CASCADE_RUN_STATUS_ERROR","stepCount":5,"summary":"Dismissed Err"},
+			"c-btw-side": {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":1,"summary":"Side Q","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION"}
+		}
+	}`)
+	p.allTrajectories.mu.Lock()
+	p.allTrajectories.port = 12346
+	p.allTrajectories.token = "tok"
+	p.allTrajectories.body = raw
+	p.allTrajectories.fetchedAt = time.Now()
+	p.allTrajectories.mu.Unlock()
+
+	sum := p.computeGatewaySummary(context.Background(), false)
+	if sum == nil {
+		t.Fatal("expected non-nil GatewaySummary")
+	}
+	if sum.TotalActive != 2 {
+		t.Fatalf("expected TotalActive=2 (excluding subagent and /btw), got %d", sum.TotalActive)
+	}
+	if sum.ActionCount != 1 {
+		t.Fatalf("expected ActionCount=1 from waiting subagent propagation, got %d", sum.ActionCount)
+	}
+	if sum.ErrorCount != 0 {
+		t.Fatalf("expected ErrorCount=0 because c-err-dismissed was dismissed, got %d", sum.ErrorCount)
+	}
+}
+
