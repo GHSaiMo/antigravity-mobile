@@ -895,8 +895,11 @@ document.addEventListener("visibilitychange", () => {
 const REORDER_COOLDOWN_MS = 8000;
 let lastConvReorderAt = 0;
 let lastConvOrderIds = [];
+let lastConvRootOrderIds = [];
 let lastConvActionIds = new Set();
 let lastConvRunningIds = new Set();
+let lastConvActionRootIds = new Set();
+let lastConvRunningRootIds = new Set();
 let pendingConvReorderTimer = null;
 
 function isConversationNeedsAction(item) {
@@ -910,7 +913,152 @@ function isConversationRunning(item) {
   if (!item) return false;
   if (item.hasError || item.status === "CASCADE_RUN_STATUS_ERROR") return false;
   if (isConversationNeedsAction(item)) return false;
-  return item.status === "CASCADE_RUN_STATUS_RUNNING" || Boolean(item.hasRunningSubagents) || Number(item.swarmWorkingCount || 0) > 0;
+  return (
+    item.status === "CASCADE_RUN_STATUS_RUNNING" ||
+    Boolean(item.hasRunningTasks) ||
+    Boolean(item.hasRunningSubagents) ||
+    Number(item.swarmWorkingCount || 0) > 0
+  );
+}
+
+function getConversationLastModifiedMs(item) {
+  const raw = item?.lastModifiedTime || 0;
+  const ms = raw ? new Date(raw).getTime() : 0;
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function groupConversationsForSorting(items) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const byId = new Map();
+  const uniqueItems = [];
+  for (const item of items) {
+    if (item && item.id && !byId.has(item.id)) {
+      byId.set(item.id, item);
+      uniqueItems.push(item);
+    }
+  }
+  const branchesByRoot = new Map();
+  const roots = [];
+
+  const isArchivedItem = (it) => !it.isSideQuestion && Boolean(it.annotations?.archived);
+
+  const resolveSortingRootId = (item) => {
+    if (!item || !item.isSideQuestion) return null;
+    let currentParentId = typeof item.branchParentId === "string" ? item.branchParentId.trim() : "";
+    let highestVisibleAncestor = null;
+    const visited = new Set([item.id]);
+    const itemArchived = isArchivedItem(item);
+    while (currentParentId && !visited.has(currentParentId)) {
+      visited.add(currentParentId);
+      const parent = byId.get(currentParentId);
+      if (!parent) break;
+      if (!itemArchived && isArchivedItem(parent)) break;
+      highestVisibleAncestor = parent.id;
+      if (!parent.isSideQuestion) break;
+      currentParentId = typeof parent.branchParentId === "string" ? parent.branchParentId.trim() : "";
+    }
+    return highestVisibleAncestor;
+  };
+
+  for (const item of uniqueItems) {
+    const rootId = resolveSortingRootId(item);
+    if (rootId) {
+      if (!branchesByRoot.has(rootId)) branchesByRoot.set(rootId, []);
+      branchesByRoot.get(rootId).push(item);
+    } else {
+      roots.push(item);
+    }
+  }
+  const groups = roots.map((root) => ({
+    root,
+    branches: branchesByRoot.get(root.id) || [],
+  }));
+  const emitted = new Set();
+  for (const g of groups) {
+    emitted.add(g.root.id);
+    for (const b of g.branches) emitted.add(b.id);
+  }
+  if (emitted.size < uniqueItems.length) {
+    for (const item of uniqueItems) {
+      if (!emitted.has(item.id)) {
+        emitted.add(item.id);
+        groups.push({ root: item, branches: [] });
+      }
+    }
+  }
+  return groups;
+}
+
+function sortConversationsWithBranches(items, { sortOrder = "recent", pinnedConvRank = new Map() } = {}) {
+  if (!Array.isArray(items) || items.length <= 1) return Array.isArray(items) ? items.slice() : [];
+  const groups = groupConversationsForSorting(items);
+  const isCreated = sortOrder === "created";
+  const isPinnedRoot = (it) => !it.isSideQuestion && Boolean(it.annotations?.pinned);
+
+  const compareBranches = (a, b) => {
+    if (isCreated) {
+      const diffCreated = getConversationCreatedMs(b) - getConversationCreatedMs(a);
+      if (diffCreated !== 0) return diffCreated;
+    } else {
+      const aAction = isConversationNeedsAction(a);
+      const bAction = isConversationNeedsAction(b);
+      if (aAction !== bAction) return aAction ? -1 : 1;
+      const aRunning = isConversationRunning(a);
+      const bRunning = isConversationRunning(b);
+      if (aRunning !== bRunning) return aRunning ? -1 : 1;
+    }
+    const diffMod = getConversationLastModifiedMs(b) - getConversationLastModifiedMs(a);
+    if (diffMod !== 0) return diffMod;
+    return String(a.id).localeCompare(String(b.id));
+  };
+
+  const sortableGroups = groups.map((g) => {
+    const sortedBranches = g.branches.length > 1 ? g.branches.slice().sort(compareBranches) : g.branches.slice();
+    const hasAction = isConversationNeedsAction(g.root) || sortedBranches.some(isConversationNeedsAction);
+    const isWorking = isConversationRunning(g.root) || sortedBranches.some(isConversationRunning);
+    let latestActivityMs = getConversationLastModifiedMs(g.root);
+    for (const b of sortedBranches) {
+      const bms = getConversationLastModifiedMs(b);
+      if (bms > latestActivityMs) latestActivityMs = bms;
+    }
+    return {
+      root: g.root,
+      branches: sortedBranches,
+      hasAction,
+      isWorking,
+      latestActivityMs,
+    };
+  });
+
+  sortableGroups.sort((a, b) => {
+    const aPinned = isPinnedRoot(a.root);
+    const bPinned = isPinnedRoot(b.root);
+    if (aPinned !== bPinned) return aPinned ? -1 : 1;
+    if (aPinned && bPinned && pinnedConvRank.size > 0) {
+      const ra = pinnedConvRank.has(a.root.id) ? pinnedConvRank.get(a.root.id) : -1;
+      const rb = pinnedConvRank.has(b.root.id) ? pinnedConvRank.get(b.root.id) : -1;
+      if (ra !== rb) return ra - rb;
+    }
+    if (isCreated) {
+      const diffCreated = getConversationCreatedMs(b.root) - getConversationCreatedMs(a.root);
+      if (diffCreated !== 0) return diffCreated;
+      const diffMod = getConversationLastModifiedMs(b.root) - getConversationLastModifiedMs(a.root);
+      if (diffMod !== 0) return diffMod;
+    } else {
+      if (a.hasAction !== b.hasAction) return a.hasAction ? -1 : 1;
+      if (a.isWorking !== b.isWorking) return a.isWorking ? -1 : 1;
+      const diffMod = b.latestActivityMs - a.latestActivityMs;
+      if (diffMod !== 0) return diffMod;
+    }
+    return String(a.root.id).localeCompare(String(b.root.id));
+  });
+
+  const flattened = [];
+  for (const g of sortableGroups) {
+    flattened.push(g.root);
+    for (const b of g.branches) flattened.push(b);
+  }
+  return flattened;
 }
 
 const CONV_SORT_STORAGE_KEY = "mgy_conversation_sort_order";
@@ -1250,8 +1398,17 @@ window.MgyDiscoveryTips = (function () {
 function applyConversationReorderBuffer(sortedItems, forceReorder = false) {
   const now = Date.now();
   const isCreatedSort = getConversationSortOrder() === "created";
+  const sortedGroups = groupConversationsForSorting(sortedItems);
+  const groupHasAction = (g) => isConversationNeedsAction(g.root) || g.branches.some(isConversationNeedsAction);
+  const groupIsWorking = (g) => !groupHasAction(g) && (isConversationRunning(g.root) || g.branches.some(isConversationRunning));
+
   const currentActionIds = new Set(sortedItems.filter(isConversationNeedsAction).map((item) => item.id));
   const currentRunningIds = isCreatedSort ? new Set() : new Set(sortedItems.filter(isConversationRunning).map((item) => item.id));
+  const currentActionRootIds = new Set(sortedGroups.filter(groupHasAction).map((g) => g.root.id));
+  const currentRunningRootIds = isCreatedSort
+    ? new Set()
+    : new Set(sortedGroups.filter((g) => isConversationRunning(g.root) || g.branches.some(isConversationRunning)).map((g) => g.root.id));
+
   let hasNewPendingAction = false;
   for (const id of currentActionIds) {
     if (!lastConvActionIds.has(id)) {
@@ -1259,6 +1416,15 @@ function applyConversationReorderBuffer(sortedItems, forceReorder = false) {
       break;
     }
   }
+  if (!hasNewPendingAction) {
+    for (const rid of currentActionRootIds) {
+      if (!lastConvActionRootIds.has(rid)) {
+        hasNewPendingAction = true;
+        break;
+      }
+    }
+  }
+
   let hasNewRunning = false;
   if (!isCreatedSort) {
     for (const id of currentRunningIds) {
@@ -1267,8 +1433,18 @@ function applyConversationReorderBuffer(sortedItems, forceReorder = false) {
         break;
       }
     }
+    if (!hasNewRunning) {
+      for (const rid of currentRunningRootIds) {
+        if (!lastConvRunningRootIds.has(rid)) {
+          hasNewRunning = true;
+          break;
+        }
+      }
+    }
   }
+
   if (
+    isCreatedSort ||
     forceReorder ||
     hasNewPendingAction ||
     hasNewRunning ||
@@ -1278,8 +1454,11 @@ function applyConversationReorderBuffer(sortedItems, forceReorder = false) {
   ) {
     lastConvReorderAt = now;
     lastConvOrderIds = sortedItems.map((item) => item.id);
+    lastConvRootOrderIds = sortedGroups.map((g) => g.root.id);
     lastConvActionIds = currentActionIds;
     lastConvRunningIds = currentRunningIds;
+    lastConvActionRootIds = currentActionRootIds;
+    lastConvRunningRootIds = currentRunningRootIds;
     if (pendingConvReorderTimer) {
       clearTimeout(pendingConvReorderTimer);
       pendingConvReorderTimer = null;
@@ -1287,38 +1466,40 @@ function applyConversationReorderBuffer(sortedItems, forceReorder = false) {
     return sortedItems;
   }
 
-  const newById = new Map(sortedItems.map((item) => [item.id, item]));
-  const prevIdSet = new Set(lastConvOrderIds);
-  const preserved = [];
-  for (const id of lastConvOrderIds) {
-    const item = newById.get(id);
-    if (item) preserved.push(item);
+  const sortedByRootId = new Map(sortedGroups.map((g) => [g.root.id, g]));
+  const prevRootIds = lastConvRootOrderIds.length > 0 ? lastConvRootOrderIds : lastConvOrderIds;
+  const prevRootIdSet = new Set(prevRootIds);
+  const preservedGroups = [];
+  for (const rid of prevRootIds) {
+    const g = sortedByRootId.get(rid);
+    if (g) preservedGroups.push(g);
   }
-  const added = sortedItems.filter((item) => !prevIdSet.has(item.id));
-  const isPinned = (item) => !item.isSideQuestion && Boolean(item.annotations?.pinned);
-  const buffered = isCreatedSort
-    ? [
-        ...added.filter(isConversationNeedsAction),
-        ...preserved.filter(isConversationNeedsAction),
-        ...added.filter((item) => !isConversationNeedsAction(item) && isPinned(item)),
-        ...preserved.filter((item) => !isConversationNeedsAction(item) && isPinned(item)),
-        ...added.filter((item) => !isConversationNeedsAction(item) && !isPinned(item)),
-        ...preserved.filter((item) => !isConversationNeedsAction(item) && !isPinned(item)),
-      ]
-    : [
-        ...added.filter(isConversationNeedsAction),
-        ...preserved.filter(isConversationNeedsAction),
-        ...added.filter((item) => !isConversationNeedsAction(item) && isPinned(item)),
-        ...preserved.filter((item) => !isConversationNeedsAction(item) && isPinned(item)),
-        ...added.filter((item) => !isConversationNeedsAction(item) && !isPinned(item) && isConversationRunning(item)),
-        ...preserved.filter((item) => !isConversationNeedsAction(item) && !isPinned(item) && isConversationRunning(item)),
-        ...added.filter((item) => !isConversationNeedsAction(item) && !isPinned(item) && !isConversationRunning(item)),
-        ...preserved.filter((item) => !isConversationNeedsAction(item) && !isPinned(item) && !isConversationRunning(item)),
-      ];
+  const addedGroups = sortedGroups.filter((g) => !prevRootIdSet.has(g.root.id));
+  const isPinnedGroup = (g) => !g.root.isSideQuestion && Boolean(g.root.annotations?.pinned);
+
+  const bufferedGroups = [
+    ...addedGroups.filter(isPinnedGroup),
+    ...preservedGroups.filter(isPinnedGroup),
+    ...addedGroups.filter((g) => !isPinnedGroup(g) && groupHasAction(g)),
+    ...preservedGroups.filter((g) => !isPinnedGroup(g) && groupHasAction(g)),
+    ...addedGroups.filter((g) => !isPinnedGroup(g) && groupIsWorking(g)),
+    ...preservedGroups.filter((g) => !isPinnedGroup(g) && groupIsWorking(g)),
+    ...addedGroups.filter((g) => !isPinnedGroup(g) && !groupHasAction(g) && !groupIsWorking(g)),
+    ...preservedGroups.filter((g) => !isPinnedGroup(g) && !groupHasAction(g) && !groupIsWorking(g)),
+  ];
+
+  const buffered = [];
+  for (const g of bufferedGroups) {
+    buffered.push(g.root);
+    for (const b of g.branches) buffered.push(b);
+  }
 
   lastConvOrderIds = buffered.map((item) => item.id);
+  lastConvRootOrderIds = bufferedGroups.map((g) => g.root.id);
   lastConvActionIds = currentActionIds;
   lastConvRunningIds = currentRunningIds;
+  lastConvActionRootIds = currentActionRootIds;
+  lastConvRunningRootIds = currentRunningRootIds;
 
   const orderChanged =
     buffered.length === sortedItems.length &&
@@ -2095,37 +2276,13 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
 
   const sortOrder = getConversationSortOrder();
   const pinnedConvRank = new Map((gatewayOrderState.pinnedConversationOrder || []).map((id, idx) => [id, idx]));
-  const sortedAll = allNonSubagents
-    .filter((it) => {
-      if (showArchivedOnly) return !it.isSideQuestion && Boolean(it.annotations?.archived);
-      if (showStarredOnly) return !it.isSideQuestion && !it.annotations?.archived && Boolean(it.annotations?.starred);
-      if (showDraftsOnly) return !it.annotations?.archived && DraftManager.has(it.id);
-      return Boolean(it.isSideQuestion) || !it.annotations?.archived;
-    })
-    .sort((a, b) => {
-      const aPinned = !a.isSideQuestion && Boolean(a.annotations?.pinned);
-      const bPinned = !b.isSideQuestion && Boolean(b.annotations?.pinned);
-      if (aPinned !== bPinned) return aPinned ? -1 : 1;
-      if (aPinned && bPinned && pinnedConvRank.size > 0) {
-        const ra = pinnedConvRank.has(a.id) ? pinnedConvRank.get(a.id) : -1;
-        const rb = pinnedConvRank.has(b.id) ? pinnedConvRank.get(b.id) : -1;
-        if (ra !== rb) return ra - rb;
-      }
-      if (sortOrder === "created") {
-        const diffCreated = getConversationCreatedMs(b) - getConversationCreatedMs(a);
-        if (diffCreated !== 0) return diffCreated;
-      } else {
-        const aAction = isConversationNeedsAction(a);
-        const bAction = isConversationNeedsAction(b);
-        if (aAction !== bAction) return aAction ? -1 : 1;
-        const aRunning = isConversationRunning(a);
-        const bRunning = isConversationRunning(b);
-        if (aRunning !== bRunning) return aRunning ? -1 : 1;
-      }
-      const diffMod = new Date(b.lastModifiedTime || 0) - new Date(a.lastModifiedTime || 0);
-      if (diffMod !== 0) return diffMod;
-      return String(a.id).localeCompare(String(b.id));
-    });
+  const scopedAll = allNonSubagents.filter((it) => {
+    if (showArchivedOnly) return !it.isSideQuestion && Boolean(it.annotations?.archived);
+    if (showStarredOnly) return !it.isSideQuestion && !it.annotations?.archived && Boolean(it.annotations?.starred);
+    if (showDraftsOnly) return !it.annotations?.archived && DraftManager.has(it.id);
+    return Boolean(it.isSideQuestion) || !it.annotations?.archived;
+  });
+  const sortedAll = sortConversationsWithBranches(scopedAll, { sortOrder, pinnedConvRank });
 
   const items = arrangeConversationBranchTree(
     applyConversationReorderBuffer(sortedAll, forceReorder)
@@ -2303,7 +2460,11 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
       const f = folderMap.get(key);
       f.groups.push(g);
       if (isConversationNeedsAction(g.root) || g.branches.some(isConversationNeedsAction)) f.hasAction = true;
-      const ms = new Date(g.root.lastModifiedTime || 0).getTime() || 0;
+      let ms = getConversationLastModifiedMs(g.root);
+      for (const b of g.branches) {
+        const bms = getConversationLastModifiedMs(b);
+        if (bms > ms) ms = bms;
+      }
       if (ms > f.latestMs) f.latestMs = ms;
       const createdMs = getConversationCreatedMs(g.root);
       if (createdMs > 0 && createdMs < f.earliestCreatedMs) f.earliestCreatedMs = createdMs;

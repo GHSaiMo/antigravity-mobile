@@ -898,31 +898,169 @@ public final class ConversationListViewModel {
         sortItems(items, order: sortOrder == .created ? .creationTime : .recentActivity, manualRanks: [:], pinnedOrder: [])
     }
 
+    private static func isActivelyWorking(_ item: ConversationItem) -> Bool {
+        !item.status.needsAction && !item.status.isError && item.isWorking
+    }
+
+    private static func groupForSorting(_ items: [ConversationItem]) -> [BranchGroup] {
+        guard !items.isEmpty else { return [] }
+        var byId: [String: ConversationItem] = [:]
+        byId.reserveCapacity(items.count)
+        var uniqueItems: [ConversationItem] = []
+        uniqueItems.reserveCapacity(items.count)
+        for item in items where !item.id.isEmpty {
+            if byId[item.id] == nil {
+                byId[item.id] = item
+                uniqueItems.append(item)
+            }
+        }
+        guard !uniqueItems.isEmpty else { return [] }
+
+        var branchesByRoot: [String: [ConversationItem]] = [:]
+        var roots: [ConversationItem] = []
+        roots.reserveCapacity(uniqueItems.count)
+
+        func resolveSortingRootId(for item: ConversationItem) -> String? {
+            guard item.isSideQuestion else { return nil }
+            var currentParentId = item.branchParentId?.trimmingCharacters(in: .whitespacesAndNewlines)
+            var highestVisibleAncestor: String? = nil
+            var visited: Set<String> = [item.id]
+            while let pid = currentParentId, !pid.isEmpty, visited.insert(pid).inserted {
+                guard let parent = byId[pid] else { break }
+                // Do not attach a non-archived side branch onto an archived parent during global sort.
+                if !item.isArchived && parent.isArchived { break }
+                highestVisibleAncestor = parent.id
+                if !parent.isSideQuestion {
+                    break
+                }
+                currentParentId = parent.branchParentId?.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return highestVisibleAncestor
+        }
+
+        for item in uniqueItems {
+            if let rootId = resolveSortingRootId(for: item) {
+                branchesByRoot[rootId, default: []].append(item)
+            } else {
+                roots.append(item)
+            }
+        }
+
+        var groups = roots.map { root in
+            BranchGroup(root: root, branches: branchesByRoot[root.id] ?? [])
+        }
+        var emitted = Set<String>()
+        emitted.reserveCapacity(uniqueItems.count)
+        for group in groups {
+            emitted.insert(group.root.id)
+            for b in group.branches { emitted.insert(b.id) }
+        }
+        if emitted.count < uniqueItems.count {
+            for item in uniqueItems where emitted.insert(item.id).inserted {
+                groups.append(BranchGroup(root: item, branches: []))
+            }
+        }
+        return groups
+    }
+
     public static func sortItems(
         _ items: [ConversationItem],
         order: AppSettings.ConversationListOrder = .recentActivity,
         manualRanks: [String: [String]] = [:],
         pinnedOrder: [String] = []
     ) -> [ConversationItem] {
+        guard items.count > 1 else { return items }
+        let groups = groupForSorting(items)
         let pinnedRank = Dictionary(pinnedOrder.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
-        let flat = items.sorted { a, b in
-            if a.isPinned != b.isPinned { return a.isPinned }
-            if a.isPinned && b.isPinned && !pinnedRank.isEmpty {
-                let ra = pinnedRank[a.id] ?? -1
-                let rb = pinnedRank[b.id] ?? -1
-                if ra != rb { return ra < rb }
-            }
-            if a.isDraft != b.isDraft { return a.isDraft }
-            if order != .recentActivity {
-                let aCreated = a.serverCreatedAt
-                let bCreated = b.serverCreatedAt
-                return aCreated == bCreated ? a.id < b.id : aCreated > bCreated
-            }
-            let aModified = a.serverLastModified
-            let bModified = b.serverLastModified
-            return aModified == bModified ? a.id < b.id : aModified > bModified
+        let isCreation = order != .recentActivity
+
+        struct SortableGroup {
+            let root: ConversationItem
+            let branches: [ConversationItem]
+            let hasAction: Bool
+            let isWorking: Bool
+            let latestActivityAt: Date
         }
-        return arrangeBranchTree(order == .creationTime ? ConversationManualOrder.applying(manualRanks, to: flat) : flat)
+
+        let sortableGroups: [SortableGroup] = groups.map { group in
+            let sortedBranches: [ConversationItem]
+            if group.branches.count > 1 {
+                sortedBranches = group.branches.sorted { a, b in
+                    if isCreation {
+                        let aCreated = a.serverCreatedAt
+                        let bCreated = b.serverCreatedAt
+                        if aCreated != bCreated { return aCreated > bCreated }
+                        let aMod = a.serverLastModified
+                        let bMod = b.serverLastModified
+                        return aMod == bMod ? a.id < b.id : aMod > bMod
+                    }
+                    if a.status.needsAction != b.status.needsAction { return a.status.needsAction }
+                    let aWorking = isActivelyWorking(a)
+                    let bWorking = isActivelyWorking(b)
+                    if aWorking != bWorking { return aWorking }
+                    let aMod = a.serverLastModified
+                    let bMod = b.serverLastModified
+                    return aMod == bMod ? a.id < b.id : aMod > bMod
+                }
+            } else {
+                sortedBranches = group.branches
+            }
+
+            let hasAction = group.root.status.needsAction || sortedBranches.contains(where: { $0.status.needsAction })
+            let isWorking = isActivelyWorking(group.root) || sortedBranches.contains(where: { isActivelyWorking($0) })
+            let latestActivityAt = sortedBranches.reduce(group.root.serverLastModified) { max($0, $1.serverLastModified) }
+            return SortableGroup(
+                root: group.root,
+                branches: sortedBranches,
+                hasAction: hasAction,
+                isWorking: isWorking,
+                latestActivityAt: latestActivityAt
+            )
+        }
+
+        let orderedGroups: [SortableGroup]
+        if isCreation {
+            let base = sortableGroups.sorted { a, b in
+                if a.root.isPinned != b.root.isPinned { return a.root.isPinned }
+                if a.root.isPinned && b.root.isPinned && !pinnedRank.isEmpty {
+                    let ra = pinnedRank[a.root.id] ?? -1
+                    let rb = pinnedRank[b.root.id] ?? -1
+                    if ra != rb { return ra < rb }
+                }
+                if a.root.isDraft != b.root.isDraft { return a.root.isDraft }
+                let aCreated = a.root.serverCreatedAt
+                let bCreated = b.root.serverCreatedAt
+                return aCreated == bCreated ? a.root.id < b.root.id : aCreated > bCreated
+            }
+            if !manualRanks.isEmpty {
+                let byRootId = Dictionary(base.map { ($0.root.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let orderedRoots = ConversationManualOrder.applying(manualRanks, to: base.map(\.root))
+                orderedGroups = orderedRoots.compactMap { byRootId[$0.id] }
+            } else {
+                orderedGroups = base
+            }
+        } else {
+            orderedGroups = sortableGroups.sorted { a, b in
+                if a.root.isPinned != b.root.isPinned { return a.root.isPinned }
+                if a.root.isPinned && b.root.isPinned && !pinnedRank.isEmpty {
+                    let ra = pinnedRank[a.root.id] ?? -1
+                    let rb = pinnedRank[b.root.id] ?? -1
+                    if ra != rb { return ra < rb }
+                }
+                if a.hasAction != b.hasAction { return a.hasAction }
+                if a.isWorking != b.isWorking { return a.isWorking }
+                if a.root.isDraft != b.root.isDraft { return a.root.isDraft }
+                return a.latestActivityAt == b.latestActivityAt ? a.root.id < b.root.id : a.latestActivityAt > b.latestActivityAt
+            }
+        }
+
+        var result: [ConversationItem] = []
+        result.reserveCapacity(items.count)
+        for group in orderedGroups {
+            result.append(group.root)
+            result.append(contentsOf: group.branches)
+        }
+        return result
     }
 
     /// 将旁路快问分支稳定挂载到其父会话正下方（保持父子视觉层级与树状缩进），
@@ -1351,7 +1489,7 @@ public final class ConversationListViewModel {
                 : (root.workspaceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     ? String(localized: "工作区")
                     : root.workspaceName)
-            let activity = root.serverLastModified
+            let activity = group.branches.reduce(root.serverLastModified) { max($0, $1.serverLastModified) }
             let created = root.serverCreatedAt
             let groupNeedsAction = root.status.needsAction || group.branches.contains(where: { $0.status.needsAction })
 
@@ -2222,39 +2360,86 @@ public final class ConversationListViewModel {
         pendingReorderTask = nil
     }
 
+    private static func hasNewUrgentConversationOrGroup(
+        previous: [ConversationItem],
+        sorted: [ConversationItem]
+    ) -> Bool {
+        let prevActionIDs = Set(previous.filter { $0.status.needsAction }.map(\.id))
+        if sorted.contains(where: { $0.status.needsAction && !prevActionIDs.contains($0.id) }) {
+            return true
+        }
+        let prevWorkingIDs = Set(previous.filter { isActivelyWorking($0) }.map(\.id))
+        if sorted.contains(where: { isActivelyWorking($0) && !prevWorkingIDs.contains($0.id) }) {
+            return true
+        }
+        let prevGroups = groupForSorting(previous)
+        let prevActionRoots = Set(
+            prevGroups
+                .filter { $0.root.status.needsAction || $0.branches.contains(where: { $0.status.needsAction }) }
+                .map(\.root.id)
+        )
+        let prevWorkingRoots = Set(
+            prevGroups
+                .filter { isActivelyWorking($0.root) || $0.branches.contains(where: { isActivelyWorking($0) }) }
+                .map(\.root.id)
+        )
+        let sortedGroups = groupForSorting(sorted)
+        return sortedGroups.contains { g in
+            let hasAction = g.root.status.needsAction || g.branches.contains(where: { $0.status.needsAction })
+            let isWorking = isActivelyWorking(g.root) || g.branches.contains(where: { isActivelyWorking($0) })
+            return (hasAction && !prevActionRoots.contains(g.root.id))
+                || (isWorking && !prevWorkingRoots.contains(g.root.id))
+        }
+    }
+
+    private static func bufferGroupReorderDuringCooldown(
+        previous: [ConversationItem],
+        sorted: [ConversationItem]
+    ) -> [ConversationItem] {
+        let sortedGroups = groupForSorting(sorted)
+        let sortedByRootID = Dictionary(sortedGroups.map { ($0.root.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let prevRootIDs = groupForSorting(previous).map(\.root.id)
+        let prevRootIDSet = Set(prevRootIDs)
+        let preserved = prevRootIDs.compactMap { sortedByRootID[$0] }
+        let added = sortedGroups.filter { !prevRootIDSet.contains($0.root.id) }
+
+        func groupHasAction(_ g: BranchGroup) -> Bool {
+            g.root.status.needsAction || g.branches.contains(where: { $0.status.needsAction })
+        }
+
+        func groupIsWorking(_ g: BranchGroup) -> Bool {
+            !groupHasAction(g) && (isActivelyWorking(g.root) || g.branches.contains(where: { isActivelyWorking($0) }))
+        }
+
+        let orderedGroups =
+            (added.filter { $0.root.isPinned } + preserved.filter { $0.root.isPinned }) +
+            (added.filter { !$0.root.isPinned && groupHasAction($0) } + preserved.filter { !$0.root.isPinned && groupHasAction($0) }) +
+            (added.filter { !$0.root.isPinned && groupIsWorking($0) } + preserved.filter { !$0.root.isPinned && groupIsWorking($0) }) +
+            (added.filter { !$0.root.isPinned && !groupHasAction($0) && !groupIsWorking($0) } +
+                preserved.filter { !$0.root.isPinned && !groupHasAction($0) && !groupIsWorking($0) })
+
+        var result: [ConversationItem] = []
+        result.reserveCapacity(sorted.count)
+        for group in orderedGroups {
+            result.append(group.root)
+            result.append(contentsOf: group.branches)
+        }
+        return result
+    }
+
     private func applyReorderBuffer(sorted: [ConversationItem], forceReorder: Bool) -> [ConversationItem] {
         if settings.conversationListOrder != .recentActivity {
             markReorderedNow()
             return sorted
         }
         let now = ProcessInfo.processInfo.systemUptime
-        let sortOrder = settings.conversationSortOrder
-        let prevActionIDs = Set(conversations.filter { $0.status.needsAction }.map(\.id))
-        let hasNewPendingAction = sorted.contains { $0.status.needsAction && !prevActionIDs.contains($0.id) }
-        let prevRunningIDs = Set(conversations.filter { $0.status.isRunning }.map(\.id))
-        let hasNewRunning = sortOrder == .recent && sorted.contains { $0.status.isRunning && !prevRunningIDs.contains($0.id) }
-        if forceReorder || hasNewPendingAction || hasNewRunning || conversations.isEmpty || lastReorderUptime == 0 || (now - lastReorderUptime) >= Self.reorderCooldownSeconds {
+        let hasNewUrgent = Self.hasNewUrgentConversationOrGroup(previous: conversations, sorted: sorted)
+        if forceReorder || hasNewUrgent || conversations.isEmpty || lastReorderUptime == 0 || (now - lastReorderUptime) >= Self.reorderCooldownSeconds {
             markReorderedNow()
             return sorted
         }
 
-        let newById = Dictionary(uniqueKeysWithValues: sorted.map { ($0.id, $0) })
-        let prevIDs = conversations.map(\.id)
-        let prevIDSet = Set(prevIDs)
-        let preserved = prevIDs.compactMap { newById[$0] }
-        let added = sorted.filter { !prevIDSet.contains($0.id) }
-
-        let buffered: [ConversationItem]
-        if sortOrder == .created {
-            buffered = (added.filter { $0.status.needsAction } + preserved.filter { $0.status.needsAction }) +
-                (added.filter { !$0.status.needsAction && $0.isPinned } + preserved.filter { !$0.status.needsAction && $0.isPinned }) +
-                (added.filter { !$0.status.needsAction && !$0.isPinned } + preserved.filter { !$0.status.needsAction && !$0.isPinned })
-        } else {
-            buffered = (added.filter { $0.status.needsAction } + preserved.filter { $0.status.needsAction }) +
-                (added.filter { !$0.status.needsAction && $0.isPinned } + preserved.filter { !$0.status.needsAction && $0.isPinned }) +
-                (added.filter { !$0.status.needsAction && !$0.isPinned && $0.status.isRunning } + preserved.filter { !$0.status.needsAction && !$0.isPinned && $0.status.isRunning }) +
-                (added.filter { !$0.status.needsAction && !$0.isPinned && !$0.status.isRunning } + preserved.filter { !$0.status.needsAction && !$0.isPinned && !$0.status.isRunning })
-        }
+        let buffered = Self.bufferGroupReorderDuringCooldown(previous: conversations, sorted: sorted)
 
         let orderChanged = buffered.map(\.id) != sorted.map(\.id)
         if orderChanged {
