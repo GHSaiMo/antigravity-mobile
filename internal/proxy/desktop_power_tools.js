@@ -5097,7 +5097,7 @@
       showToolDetails: true,
       showRunningTasksExpanded: true,
       showAlwaysContextMeter: true,
-      newChatLaunchpadEnabled: true,
+      newChatLaunchpadEnabled: false,
       weeklyPaceCursor: true,
       modelPickerQuotaEnabled: true,
       modelPickerQuotaWindow: "5h",

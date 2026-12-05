@@ -426,7 +426,7 @@ data class RoamingUIPreferences(
     val showToolDetails: Boolean = true,
     val showRunningTasksExpanded: Boolean = true,
     val showAlwaysContextMeter: Boolean = true,
-    val newChatLaunchpadEnabled: Boolean = true,
+    val newChatLaunchpadEnabled: Boolean = false,
     val weeklyPaceCursor: Boolean = true,
     val modelPickerQuotaEnabled: Boolean = true,
     val modelPickerQuotaWindow: String = "5h",

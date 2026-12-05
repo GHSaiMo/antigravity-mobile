@@ -164,6 +164,8 @@ class StartupInitializationTest {
         assertFalse(prefs.useGlassAttachmentPopoverFlow.value)
         assertFalse(prefs.useFloatingComposerFlow.value)
         assertFalse(prefs.managedQueueMergeEnabledFlow.value)
+        assertFalse(prefs.newChatLaunchpadEnabled)
+        assertFalse(prefs.newChatLaunchpadEnabledFlow.value)
         assertFalse(prefs.confirmBeforeStop)
         assertFalse(prefs.confirmBeforeStopFlow.value)
         assertFalse(prefs.showInputBarPermissionChipFlow.value)
@@ -180,7 +182,7 @@ class StartupInitializationTest {
         prefs.showToolDetails = false
         prefs.showRunningTasksExpanded = false
         prefs.showAlwaysContextMeter = false
-        prefs.newChatLaunchpadEnabled = false
+        prefs.newChatLaunchpadEnabled = true
         prefs.weeklyPaceCursorEnabled = false
         prefs.modelPickerQuotaEnabled = false
         prefs.cockpitEmailMasked = true
@@ -216,7 +218,8 @@ class StartupInitializationTest {
         assertTrue(prefs.showToolDetailsFlow.value)
         assertTrue(prefs.showRunningTasksExpandedFlow.value)
         assertTrue(prefs.showAlwaysContextMeterFlow.value)
-        assertTrue(prefs.newChatLaunchpadEnabledFlow.value)
+        assertFalse(prefs.newChatLaunchpadEnabled)
+        assertFalse(prefs.newChatLaunchpadEnabledFlow.value)
         assertTrue(prefs.weeklyPaceCursorFlow.value)
         assertTrue(prefs.modelPickerQuotaEnabledFlow.value)
         assertFalse(prefs.cockpitEmailMaskedFlow.value)

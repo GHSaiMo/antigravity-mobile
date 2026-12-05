@@ -392,9 +392,9 @@ class PreferencesManager(context: Context) {
     private val _selectedQuotaBucketFlow = MutableStateFlow(selectedQuotaBucket)
     val selectedQuotaBucketFlow: StateFlow<QuotaBucketKind> = _selectedQuotaBucketFlow.asStateFlow()
 
-    /** 新建对话页是否展示快捷启动台（默认开启；关闭后切回纯空白态并自动拉起键盘） */
+    /** 新建对话页是否展示快捷启动台（默认关闭；开启后展示快捷指令与常用模板，关闭后切回纯空白态并自动拉起键盘） */
     var newChatLaunchpadEnabled: Boolean
-        get() = prefs.getBoolean(KEY_NEW_CHAT_LAUNCHPAD_ENABLED, true)
+        get() = prefs.getBoolean(KEY_NEW_CHAT_LAUNCHPAD_ENABLED, false)
         set(value) {
             prefs.edit().putBoolean(KEY_NEW_CHAT_LAUNCHPAD_ENABLED, value).apply()
             _newChatLaunchpadEnabledFlow.value = value
@@ -1953,7 +1953,7 @@ class PreferencesManager(context: Context) {
         _showToolDetailsFlow.value = true
         _showRunningTasksExpandedFlow.value = true
         _showAlwaysContextMeterFlow.value = true
-        _newChatLaunchpadEnabledFlow.value = true
+        _newChatLaunchpadEnabledFlow.value = false
         _weeklyPaceCursorFlow.value = true
         _modelPickerQuotaEnabledFlow.value = true
         ModelPickerQuotaCache.enabled.value = true

@@ -1998,7 +1998,8 @@ private fun MainSettingsContent(
                 useFloatingOverviewHub ||
                 useGlassAttachmentPopover ||
                 useFloatingComposer ||
-                managedQueueMergeEnabled
+                managedQueueMergeEnabled ||
+                newChatLaunchpadEnabled
             if (workbenchCustomized) {
                 "自定义".loc
             } else {
@@ -2006,14 +2007,13 @@ private fun MainSettingsContent(
                     showToolDetails,
                     showRunningTasksExpanded,
                     showAlwaysContextMeter,
-                    newChatLaunchpadEnabled,
                     weeklyPaceCursor,
                     pickerQuotaEnabled
                 ).count { it }
                 when (activeCount) {
-                    6 -> "默认".loc
+                    5 -> "默认".loc
                     0 -> "全部关闭".loc
-                    else -> "已开 %d/6".loc(activeCount)
+                    else -> "已开 %d/5".loc(activeCount)
                 }
             }
         }

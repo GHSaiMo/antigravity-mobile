@@ -25,12 +25,12 @@ func TestHandleUIPreferences_PartialPatchAndPersistence(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &initPrefs); err != nil {
 		t.Fatalf("unmarshal GET: %v", err)
 	}
-	if !initPrefs.ShowToolDetails || !initPrefs.GroupByWorkspace || initPrefs.ConfirmBeforeStop || initPrefs.ModelPickerQuotaWindow != "5h" || initPrefs.AppLanguage != "system" || initPrefs.UpdatedAtMs != 0 {
+	if !initPrefs.ShowToolDetails || !initPrefs.GroupByWorkspace || initPrefs.NewChatLaunchpadEnabled || initPrefs.ConfirmBeforeStop || initPrefs.ModelPickerQuotaWindow != "5h" || initPrefs.AppLanguage != "system" || initPrefs.UpdatedAtMs != 0 {
 		t.Fatalf("unexpected default prefs: %+v", initPrefs)
 	}
 
 	// 2. Partial POST updates only supplied fields & normalizes enum strings
-	body := []byte(`{"showToolDetails":false,"confirmBeforeStop":true,"modelPickerQuotaWindow":"weekly","selectedQuotaBucket":"claude_5h","cockpitEmailMasked":true,"shareCardSkinId":"nord","appLanguage":"zh_TW"}`)
+	body := []byte(`{"showToolDetails":false,"newChatLaunchpadEnabled":true,"confirmBeforeStop":true,"modelPickerQuotaWindow":"weekly","selectedQuotaBucket":"claude_5h","cockpitEmailMasked":true,"shareCardSkinId":"nord","appLanguage":"zh_TW"}`)
 	rec2 := httptest.NewRecorder()
 	p.HandleUIPreferences(rec2, httptest.NewRequest(http.MethodPost, "/gateway/ui-preferences", bytes.NewReader(body)))
 	if rec2.Code != http.StatusOK {
@@ -40,7 +40,7 @@ func TestHandleUIPreferences_PartialPatchAndPersistence(t *testing.T) {
 	if err := json.Unmarshal(rec2.Body.Bytes(), &updated); err != nil {
 		t.Fatalf("unmarshal POST: %v", err)
 	}
-	if updated.ShowToolDetails != false || !updated.ConfirmBeforeStop || updated.ShowRunningTasksExpanded != true || updated.ModelPickerQuotaWindow != "weekly" || updated.SelectedQuotaBucket != "claude_5h" || !updated.CockpitEmailMasked || updated.ShareCardSkinID != "nord" || updated.AppLanguage != "zh-Hant" || updated.UpdatedAtMs <= 0 {
+	if updated.ShowToolDetails != false || !updated.NewChatLaunchpadEnabled || !updated.ConfirmBeforeStop || updated.ShowRunningTasksExpanded != true || updated.ModelPickerQuotaWindow != "weekly" || updated.SelectedQuotaBucket != "claude_5h" || !updated.CockpitEmailMasked || updated.ShareCardSkinID != "nord" || updated.AppLanguage != "zh-Hant" || updated.UpdatedAtMs <= 0 {
 		t.Fatalf("unexpected updated prefs: %+v", updated)
 	}
 

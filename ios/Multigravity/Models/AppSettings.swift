@@ -552,7 +552,7 @@ public final class AppSettings {
         }
     }
 
-    /// 新建对话页是否展示快捷启动台（默认开启；关闭后切回纯空白态并自动拉起键盘）
+    /// 新建对话页是否展示快捷启动台（默认关闭；开启后展示快捷指令与常用模板，关闭后切回纯空白态并自动拉起键盘）
     public var newChatLaunchpadEnabled: Bool {
         didSet {
             UserDefaults.standard.set(newChatLaunchpadEnabled, forKey: newChatLaunchpadEnabledKey)
@@ -814,7 +814,7 @@ public final class AppSettings {
         !showRunningTasksExpanded
     }
 
-    /// 是否展示新建对话启动台（默认开启）
+    /// 是否展示新建对话启动台（默认关闭）
     public var shouldShowNewChatLaunchpad: Bool {
         newChatLaunchpadEnabled
     }
@@ -1606,11 +1606,7 @@ public final class AppSettings {
             self.modelPickerQuotaEnabled = UserDefaults.standard.bool(forKey: modelPickerQuotaEnabledKey)
         }
         self.modelPickerQuotaWeekly = UserDefaults.standard.bool(forKey: modelPickerQuotaWeeklyKey)
-        if UserDefaults.standard.object(forKey: newChatLaunchpadEnabledKey) == nil {
-            self.newChatLaunchpadEnabled = true
-        } else {
-            self.newChatLaunchpadEnabled = UserDefaults.standard.bool(forKey: newChatLaunchpadEnabledKey)
-        }
+        self.newChatLaunchpadEnabled = UserDefaults.standard.bool(forKey: newChatLaunchpadEnabledKey)
         let savedQuotaBucket = UserDefaults.standard.string(forKey: selectedQuotaBucketKey) ?? QuotaBucketKind.gemini5h.rawValue
         self.selectedQuotaBucket = QuotaBucketKind(rawValue: savedQuotaBucket) ?? .gemini5h
         let rawThemeMode = UserDefaults.standard.string(forKey: themeModeKey) ?? "system"

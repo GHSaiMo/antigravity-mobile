@@ -871,7 +871,7 @@ function initApp() {
       try { return localStorage.getItem("mgy_show_always_context_meter") !== "0"; } catch (_) { return true; }
     },
     shouldShowNewChatLaunchpad() {
-      try { return localStorage.getItem("agy_new_chat_launchpad") !== "false"; } catch (_) { return true; }
+      try { return localStorage.getItem("agy_new_chat_launchpad") === "true"; } catch (_) { return false; }
     },
     shouldShowWeeklyPaceCursor() {
       try { return localStorage.getItem("mgy.weeklyPaceCursorEnabled") !== "0"; } catch (_) { return true; }
@@ -995,16 +995,16 @@ function initApp() {
       });
     }
     if (kmSummary) {
-      if (window.WorkbenchPrefs.isEnabled() || showManagedQueue) {
+      if (window.WorkbenchPrefs.isEnabled() || showManagedQueue || showLaunchpad) {
         kmSummary.textContent = tr("自定义");
       } else {
-        const count = [showTools, showTasks, showAlwaysCtx, showLaunchpad, showPace, showPickerQuota].filter(Boolean).length;
-        if (count === 6) {
+        const count = [showTools, showTasks, showAlwaysCtx, showPace, showPickerQuota].filter(Boolean).length;
+        if (count === 5) {
           kmSummary.textContent = tr("默认");
         } else if (count === 0) {
           kmSummary.textContent = tr("全部关闭");
         } else {
-          kmSummary.textContent = pick4(`已开 ${count}/6`, `已開 ${count}/6`, `${count}/6 On`, `${count}/6 オン`, `${count}/6 Açık`, `Bật ${count}/6`, `${count}/6 켜짐`, `${count}/6 ativos`);
+          kmSummary.textContent = pick4(`已开 ${count}/5`, `已開 ${count}/5`, `${count}/5 On`, `${count}/5 オン`, `${count}/5 Açık`, `Bật ${count}/5`, `${count}/5 켜짐`, `${count}/5 ativos`);
         }
       }
     }

@@ -902,6 +902,7 @@ public struct SettingsSheet: View {
             || settings.useGlassAttachmentPopover
             || settings.useFloatingComposer
             || settings.managedQueueMergeEnabled
+            || settings.newChatLaunchpadEnabled
         if workbenchCustomized {
             return String(localized: "自定义")
         }
@@ -909,7 +910,6 @@ public struct SettingsSheet: View {
             settings.showToolExecutionDetails,
             settings.showRunningTasksExpanded,
             settings.showAlwaysContextMeter,
-            settings.newChatLaunchpadEnabled,
             settings.weeklyPaceCursorEnabled,
             settings.modelPickerQuotaEnabled
         ]

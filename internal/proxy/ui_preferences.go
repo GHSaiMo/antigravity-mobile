@@ -63,7 +63,7 @@ func defaultUIPreferences() UIPreferences {
 		ShowToolDetails:            true,
 		ShowRunningTasksExpanded:   true,
 		ShowAlwaysContextMeter:     true,
-		NewChatLaunchpadEnabled:    true,
+		NewChatLaunchpadEnabled:    false,
 		WeeklyPaceCursor:           true,
 		ModelPickerQuotaEnabled:    true,
 		ModelPickerQuotaWindow:     "5h",
