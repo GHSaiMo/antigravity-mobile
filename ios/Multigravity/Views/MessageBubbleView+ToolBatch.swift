@@ -1275,7 +1275,7 @@ private struct DesktopToolStepRowView: View {
                                 return anyTr ? mapped.joined(separator: "\n\n") : md
                             }()
 
-                            Text(resolvedMd)
+                            Text(MarkdownContentView.attributedPlainTextWithWebLinks(resolvedMd))
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -1584,7 +1584,7 @@ private struct DesktopTerminalCardView: View {
                                 .foregroundColor(.secondary)
                         }
                         if let out = output, !out.isEmpty {
-                            Text(out)
+                            Text(MarkdownContentView.attributedPlainTextWithWebLinks(out))
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundColor(.primary.opacity(0.85))
                                 .fixedSize(horizontal: false, vertical: true)

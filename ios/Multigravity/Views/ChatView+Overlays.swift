@@ -412,17 +412,31 @@ extension ChatView {
             }
         }
         
-        // 0.5 External Web URLs: route BEFORE local file/markdown extension checks so public URLs
+        // 0.5 External Web URLs: route BEFORE local file/markdown extension checks so web URLs
         // ending in .html / .md / .json / .zip / .png open in browser instead of local file downloader.
         let isExternalWeb = MarkdownContentView.isExternalWebURL(url)
         if isExternalWeb {
-            if GitHubPRLinkExtractor.parse(url: url) != nil {
+            let webURL = MarkdownContentView.canonicalWebURL(url)
+            if GitHubPRLinkExtractor.parse(url: webURL) != nil {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                selectedGitHubPRItem = IdentifiableURL(url: url)
+                selectedGitHubPRItem = IdentifiableURL(url: webURL)
+                return .handled
+            }
+            // Local/LAN/private/loopback/Tailscale addresses (e.g. http://10.0.0.152) link out directly
+            // to the device's default browser so they aren't trapped in out-of-process SFSafariViewController.
+            if MarkdownContentView.isLocalNetworkWebURL(webURL) {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                UIApplication.shared.open(webURL, options: [:]) { opened in
+                    if !opened {
+                        Task { @MainActor in
+                            viewModel.openInAppBrowser(url: webURL)
+                        }
+                    }
+                }
                 return .handled
             }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            viewModel.openInAppBrowser(url: url)
+            viewModel.openInAppBrowser(url: webURL)
             return .handled
         }
 
@@ -500,17 +514,18 @@ extension ChatView {
         }
         
         // 3. GitHub Pull Request links (live status + details before opening Safari)
-        if (url.scheme == "http" || url.scheme == "https"),
+        if let scheme = url.scheme?.lowercased(), (scheme == "http" || scheme == "https"),
            GitHubPRLinkExtractor.parse(url: url) != nil {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            selectedGitHubPRItem = IdentifiableURL(url: url)
+            selectedGitHubPRItem = IdentifiableURL(url: MarkdownContentView.canonicalWebURL(url))
             return .handled
         }
 
         // 4. External Web links (Open in immersive in-app Safari)
-        if url.scheme == "http" || url.scheme == "https" {
+        if let scheme = url.scheme?.lowercased(), (scheme == "http" || scheme == "https") {
+            let webURL = MarkdownContentView.canonicalWebURL(url)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            viewModel.openInAppBrowser(url: url)
+            viewModel.openInAppBrowser(url: webURL)
             return .handled
         }
         

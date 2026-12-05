@@ -95,7 +95,7 @@ public enum SlashCommandTextRenderer {
     }
 
     private static func renderPlainTextWithLinks(_ str: String) -> Text {
-        guard str.contains("http://") || str.contains("https://") else {
+        guard MarkdownContentView.containsWebURLScheme(str) else {
             return Text(verbatim: str)
         }
         let matches = MarkdownContentView.findBareWebURLRanges(in: str)

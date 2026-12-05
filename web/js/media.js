@@ -1795,23 +1795,51 @@ function autoLinkBareLocalPathsInHtml(html, stashHtmlBlock, cleanWxText) {
     return { url: raw.slice(0, end), trailing: raw.slice(end) };
   };
 
+  const canonicalWebHref = (url) => {
+    const lowerPrefix = url.slice(0, 8).toLowerCase();
+    if (lowerPrefix.startsWith("https://")) return "https://" + url.slice(8);
+    if (lowerPrefix.startsWith("http://")) return "http://" + url.slice(7);
+    return url;
+  };
+
   const hasValidWebHost = (url) => {
-    const schemeLen = url.startsWith("https://") ? 8 : (url.startsWith("http://") ? 7 : 0);
+    const lowerPrefix = url.slice(0, 8).toLowerCase();
+    const schemeLen = lowerPrefix.startsWith("https://") ? 8 : (lowerPrefix.startsWith("http://") ? 7 : 0);
     if (!schemeLen || url.length <= schemeLen) return false;
     const rest = url.slice(schemeLen);
     const slashIdx = rest.search(/[/?#]/);
     const authority = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
     const hostPort = authority.includes("@") ? authority.slice(authority.lastIndexOf("@") + 1) : authority;
     if (!hostPort) return false;
-    const host = hostPort.startsWith("[")
-      ? hostPort.slice(1, hostPort.indexOf("]") >= 0 ? hostPort.indexOf("]") : hostPort.length)
-      : hostPort.split(":")[0];
-    return Boolean(host) && !host.startsWith(".") && !host.endsWith(".");
+    if (hostPort.startsWith("[")) {
+      const closeIdx = hostPort.indexOf("]");
+      if (closeIdx <= 1) return false;
+      const afterClose = hostPort.slice(closeIdx + 1);
+      if (afterClose) {
+        if (!afterClose.startsWith(":")) return false;
+        const portStr = afterClose.slice(1);
+        if (!/^\d+$/.test(portStr)) return false;
+        const portNum = Number(portStr);
+        if (portNum < 1 || portNum > 65535) return false;
+      }
+      return true;
+    }
+    const colonIdx = hostPort.indexOf(":");
+    const host = colonIdx >= 0 ? hostPort.slice(0, colonIdx) : hostPort;
+    if (!host || host.startsWith(".") || host.endsWith(".") || host.includes("..")) return false;
+    if (colonIdx >= 0) {
+      const portStr = hostPort.slice(colonIdx + 1);
+      if (!/^\d+$/.test(portStr)) return false;
+      const portNum = Number(portStr);
+      if (portNum < 1 || portNum > 65535) return false;
+    }
+    return true;
   };
 
   const scanAngleWebUrlEnd = (str, idx) => {
     if (str[idx] !== "<") return 0;
-    if (!str.startsWith("https://", idx + 1) && !str.startsWith("http://", idx + 1)) return 0;
+    const prefix = str.slice(idx + 1, idx + 9).toLowerCase();
+    if (!prefix.startsWith("https://") && !prefix.startsWith("http://")) return 0;
     let j = idx + 1;
     while (j < str.length) {
       const c = str[j];
@@ -1824,12 +1852,14 @@ function autoLinkBareLocalPathsInHtml(html, stashHtmlBlock, cleanWxText) {
 
   const scanBareUrlEnd = (str, idx) => {
     if (idx > 0 && /[A-Za-z0-9_]/.test(str[idx - 1])) return 0;
+    const prefix = str.slice(idx, idx + 10).toLowerCase();
     let schemeLen = 0;
-    if (str.startsWith("sidecar://", idx)) schemeLen = 10;
-    else if (str.startsWith("https://", idx)) schemeLen = 8;
-    else if (str.startsWith("http://", idx) || str.startsWith("file://", idx)) schemeLen = 7;
+    let isWeb = false;
+    if (prefix.startsWith("sidecar://")) schemeLen = 10;
+    else if (prefix.startsWith("https://")) { schemeLen = 8; isWeb = true; }
+    else if (prefix.startsWith("http://")) { schemeLen = 7; isWeb = true; }
+    else if (prefix.startsWith("file://")) schemeLen = 7;
     if (!schemeLen) return 0;
-    const isWeb = schemeLen === 8 || str.startsWith("http://", idx);
     let j = idx + schemeLen;
     let parenDepth = 0;
     let bracketDepth = 0;
@@ -1879,12 +1909,14 @@ function autoLinkBareLocalPathsInHtml(html, stashHtmlBlock, cleanWxText) {
       const angleEnd = scanAngleWebUrlEnd(raw, i);
       if (angleEnd > i) {
         const innerUrl = raw.slice(i + 1, angleEnd - 1);
-        if (hasValidWebHost(innerUrl) && isSafeURL(innerUrl)) {
+        const hrefUrl = canonicalWebHref(innerUrl);
+        if (hasValidWebHost(innerUrl) && isSafeURL(hrefUrl)) {
           if (i > plainStart) {
             out += escapeHtml(raw.slice(plainStart, i));
           }
-          const escUrl = escapeHtml(innerUrl);
-          const anchorHtml = `<a href="${escUrl}" class="text-link" target="_blank" rel="noopener noreferrer"><span>${escUrl}</span></a>`;
+          const escHref = escapeHtml(hrefUrl);
+          const escDisplay = escapeHtml(innerUrl);
+          const anchorHtml = `<a href="${escHref}" class="text-link" target="_blank" rel="noopener noreferrer"><span>${escDisplay}</span></a>`;
           out += stashHtmlBlock(anchorHtml, innerUrl);
           i = angleEnd;
           plainStart = angleEnd;
@@ -1896,14 +1928,17 @@ function autoLinkBareLocalPathsInHtml(html, stashHtmlBlock, cleanWxText) {
       const bareUrlEnd = scanBareUrlEnd(raw, i);
       if (bareUrlEnd > i) {
         const rawUrlSpan = raw.slice(i, bareUrlEnd);
-        if (rawUrlSpan.startsWith("http://") || rawUrlSpan.startsWith("https://")) {
+        const lowerSpanPrefix = rawUrlSpan.slice(0, 8).toLowerCase();
+        if (lowerSpanPrefix.startsWith("http://") || lowerSpanPrefix.startsWith("https://")) {
           const { url: urlPart, trailing } = trimBareWebUrl(rawUrlSpan);
-          if (hasValidWebHost(urlPart) && isSafeURL(urlPart)) {
+          const hrefUrl = canonicalWebHref(urlPart);
+          if (hasValidWebHost(urlPart) && isSafeURL(hrefUrl)) {
             if (i > plainStart) {
               out += escapeHtml(raw.slice(plainStart, i));
             }
-            const escUrl = escapeHtml(urlPart);
-            const anchorHtml = `<a href="${escUrl}" class="text-link" target="_blank" rel="noopener noreferrer"><span>${escUrl}</span></a>`;
+            const escHref = escapeHtml(hrefUrl);
+            const escDisplay = escapeHtml(urlPart);
+            const anchorHtml = `<a href="${escHref}" class="text-link" target="_blank" rel="noopener noreferrer"><span>${escDisplay}</span></a>`;
             out += stashHtmlBlock(anchorHtml, urlPart);
             if (trailing) {
               out += escapeHtml(trailing);
@@ -2144,7 +2179,15 @@ function renderInlineMarkdown(text) {
     const displayLinkText = cleanWxText(linkText);
     if (!isSafeURL(rawUrl)) return `${displayLinkText}`;
     const lower = rawUrl.toLowerCase();
-    const isExternalOrigin = typeof location === "undefined" || !location?.host || !lower.includes(location.host.toLowerCase());
+    let isExternalOrigin = true;
+    if (typeof location !== "undefined" && location?.host) {
+      try {
+        const parsedLinkUrl = new URL(rawUrl, location.href);
+        isExternalOrigin = parsedLinkUrl.host.toLowerCase() !== location.host.toLowerCase();
+      } catch {
+        isExternalOrigin = !lower.includes(location.host.toLowerCase());
+      }
+    }
     const isExternalWeb = /^https?:\/\//i.test(rawUrl) && !lower.includes("/api/v1/files/raw") && !lower.includes("/static/artifacts/") && isExternalOrigin;
     if (isImageResource(rawUrl)) {
       return stashHtmlBlock(buildImageThumbnailCard(rawUrl, null, rawLinkText), rawLinkText);
@@ -2204,10 +2247,77 @@ function renderInlineMarkdown(text) {
     });
   }
   if (renderedCodeSpans.length > 0) {
-    html = html.replace(/\uE010CODE(\d+)\uE011/g, (_, idx) => {
-      const entry = renderedCodeSpans[Number(idx)];
-      return entry ? entry.html : "";
-    });
+    const extractStandaloneClickableCodeUrl = (rawCode) => {
+      const trimmed = String(rawCode || "").trim();
+      if (!trimmed || !/^https?:\/\//i.test(trimmed)) return null;
+      if (/[\s{}<>"'`$*\\|;,]/.test(trimmed)) return null;
+      let parenDepth = 0;
+      let bracketDepth = 0;
+      for (let ci = 0; ci < trimmed.length; ci++) {
+        const ch = trimmed[ci];
+        if (ch === "(") parenDepth++;
+        else if (ch === ")") { if (parenDepth === 0) return null; parenDepth--; }
+        else if (ch === "[") bracketDepth++;
+        else if (ch === "]") { if (bracketDepth === 0) return null; bracketDepth--; }
+      }
+      if (parenDepth !== 0 || bracketDepth !== 0) return null;
+      const lower = trimmed.toLowerCase();
+      if (lower.includes("/api/v1/files/raw") || lower.includes("/static/artifacts/")) return null;
+      const schemeLen = lower.startsWith("https://") ? 8 : 7;
+      if (trimmed.length <= schemeLen) return null;
+      const rest = trimmed.slice(schemeLen);
+      const slashIdx = rest.search(/[/?#]/);
+      const authority = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
+      const hostPort = authority.includes("@") ? authority.slice(authority.lastIndexOf("@") + 1) : authority;
+      if (!hostPort) return null;
+      if (hostPort.startsWith("[")) {
+        const closeIdx = hostPort.indexOf("]");
+        if (closeIdx <= 1) return null;
+        const afterClose = hostPort.slice(closeIdx + 1);
+        if (afterClose) {
+          if (!afterClose.startsWith(":")) return null;
+          const portStr = afterClose.slice(1);
+          if (!/^\d+$/.test(portStr)) return null;
+          const portNum = Number(portStr);
+          if (portNum < 1 || portNum > 65535) return null;
+        }
+      } else {
+        const colonIdx = hostPort.indexOf(":");
+        const host = colonIdx >= 0 ? hostPort.slice(0, colonIdx) : hostPort;
+        if (!host || host.startsWith(".") || host.endsWith(".") || host.includes("..")) return null;
+        if (colonIdx >= 0) {
+          const portStr = hostPort.slice(colonIdx + 1);
+          if (!/^\d+$/.test(portStr)) return null;
+          const portNum = Number(portStr);
+          if (portNum < 1 || portNum > 65535) return null;
+        }
+      }
+      const href = (schemeLen === 8 ? "https://" : "http://") + trimmed.slice(schemeLen);
+      if (!isSafeURL(href)) return null;
+      return { display: trimmed, href };
+    };
+    let insideAnchor = 0;
+    html = html.split(/(<[^>]+>)/g).map((part, partIdx) => {
+      if (partIdx % 2 === 1) {
+        if (/^<a\b/i.test(part)) insideAnchor++;
+        else if (/^<\/a>/i.test(part) && insideAnchor > 0) insideAnchor--;
+        return part;
+      }
+      if (!part || !part.includes("\uE010CODE")) return part;
+      return part.replace(/\uE010CODE(\d+)\uE011/g, (_, idx) => {
+        const entry = renderedCodeSpans[Number(idx)];
+        if (!entry) return "";
+        if (insideAnchor === 0) {
+          const standalone = extractStandaloneClickableCodeUrl(entry.raw);
+          if (standalone) {
+            const escHref = escapeHtml(standalone.href);
+            const escDisplay = escapeHtml(standalone.display);
+            return `<a href="${escHref}" class="text-link" target="_blank" rel="noopener noreferrer"><span>${escDisplay}</span></a>`;
+          }
+        }
+        return entry.html;
+      });
+    }).join("");
   }
 
   return html;

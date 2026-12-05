@@ -28,18 +28,34 @@ class MarkdownWebLinkTest {
     }
 
     @Test
-    fun `autoLinkBareWebUrls preserves balanced parens and skips inline code or existing links`() {
-        val input = "See https://en.wikipedia.org/wiki/Swift_(programming_language) and `https://code.example.com` and [docs](https://multigravity.app) and <https://already.example.com>."
+    fun `autoLinkBareWebUrls preserves balanced parens, links standalone URL code spans, and keeps code commands or templates literal`() {
+        val input = "See https://en.wikipedia.org/wiki/Swift_(programming_language) and `http://10.0.0.152` and `http://10.0.0.152:3000/app` and `curl http://10.0.0.152` and `http://10.0.0.152:PORT` and `https://api.example.com/{id}` and [`http://10.0.0.152`](http://10.0.0.152) and [docs](https://multigravity.app) and <https://already.example.com>."
         val out = autoLinkBareWebUrls(input)
         assertEquals(
-            "See <https://en.wikipedia.org/wiki/Swift_(programming_language)> and `https://code.example.com` and [docs](https://multigravity.app) and <https://already.example.com>.",
+            "See <https://en.wikipedia.org/wiki/Swift_(programming_language)> and <http://10.0.0.152> and <http://10.0.0.152:3000/app> and `curl http://10.0.0.152` and `http://10.0.0.152:PORT` and `https://api.example.com/{id}` and [`http://10.0.0.152`](http://10.0.0.152) and [docs](https://multigravity.app) and <https://already.example.com>.",
             out
         )
     }
 
     @Test
-    fun `isExternalWebUrl distinguishes public URLs from gateway file endpoints and local paths`() {
+    fun `autoLinkBareWebUrls handles local IPv4, IPv6, localhost, and uppercase scheme`() {
+        val input = "Try http://10.0.0.152, Http://10.0.0.152:8080, http://localhost:3000, and http://[::1]."
+        val out = autoLinkBareWebUrls(input)
+        assertEquals(
+            "Try <http://10.0.0.152>, <Http://10.0.0.152:8080>, <http://localhost:3000>, and <http://[::1]>.",
+            out
+        )
+        val ranges = findBareWebUrlRanges("Open Http://10.0.0.152 now")
+        assertEquals(1, ranges.size)
+        assertEquals("http://10.0.0.152", ranges[0].second)
+    }
+
+    @Test
+    fun `isExternalWebUrl distinguishes public and LAN URLs from gateway file endpoints and local paths`() {
         assertTrue(isExternalWebUrl("https://multigravity.app/guide-mobile.html"))
+        assertTrue(isExternalWebUrl("http://10.0.0.152"))
+        assertTrue(isExternalWebUrl("http://10.0.0.152:3000/dashboard"))
+        assertTrue(isExternalWebUrl("HTTP://10.0.0.152"))
         assertTrue(isExternalWebUrl("https://github.com/GHSaiMo/antigravity-mobile/blob/main/README.md"))
         assertTrue(isExternalWebUrl("https://github.com/GHSaiMo/antigravity-mobile/blob/main/main.go"))
         assertFalse(isExternalWebUrl("file:///Users/demo/README.md"))

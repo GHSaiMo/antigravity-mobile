@@ -317,6 +317,10 @@ public struct MarkdownViewerSheet: View {
                 .ignoresSafeArea()
         }
         .environment(\.openURL, OpenURLAction { url in
+            if MarkdownContentView.isExternalWebURL(url) {
+                let webURL = MarkdownContentView.canonicalWebURL(url)
+                return .systemAction(webURL)
+            }
             let clean = url.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
             let unescaped = clean.removingPercentEncoding ?? clean
             let lower = unescaped.lowercased()
