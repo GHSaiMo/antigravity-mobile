@@ -27,6 +27,8 @@ type ConversationOrderPrefs struct {
 	OrderMode               string              `json:"orderMode"`
 	FolderOrderAnchored     bool                `json:"folderOrderAnchored,omitempty"`
 	PinnedFolderIDs         []string            `json:"pinnedFolderIds,omitempty"`
+	ExpandedFolderIDs       []string            `json:"expandedFolderIds,omitempty"`
+	CollapsedFolderIDs      []string            `json:"collapsedFolderIds,omitempty"`
 	CustomFolderOrder       []string            `json:"customFolderOrder,omitempty"`
 	CustomConversationOrder map[string][]string `json:"customConversationOrder,omitempty"`
 	PinnedConversationOrder []string            `json:"pinnedConversationOrder,omitempty"`
@@ -39,10 +41,14 @@ type ConversationOrderPatch struct {
 	OrderMode                    *string              `json:"orderMode,omitempty"`
 	FolderOrderAnchored          *bool                `json:"folderOrderAnchored,omitempty"`
 	PinnedFolderIDs              *[]string            `json:"pinnedFolderIds,omitempty"`
+	ExpandedFolderIDs            *[]string            `json:"expandedFolderIds,omitempty"`
+	CollapsedFolderIDs           *[]string            `json:"collapsedFolderIds,omitempty"`
 	CustomFolderOrder            *[]string            `json:"customFolderOrder,omitempty"`
 	CustomConversationOrder      *map[string][]string `json:"customConversationOrder,omitempty"`
 	PinnedConversationOrder      *[]string            `json:"pinnedConversationOrder,omitempty"`
 	WebPinnedProjectIDs          *[]string            `json:"webPinnedProjectIds,omitempty"`
+	WebExpandedProjectIDs        *[]string            `json:"webExpandedProjectIds,omitempty"`
+	WebCollapsedProjectIDs       *[]string            `json:"webCollapsedProjectIds,omitempty"`
 	WebProjectsOrder             *[]string            `json:"webProjectsOrder,omitempty"`
 	WebProjectsFolderSortBy      *string              `json:"webProjectsFolderSortBy,omitempty"`
 	WebProjectsConversationOrder *[]string            `json:"webProjectsConversationOrder,omitempty"`
@@ -54,10 +60,14 @@ type ConversationOrderStatusResponse struct {
 	OrderMode                    string              `json:"orderMode"`
 	FolderOrderAnchored          bool                `json:"folderOrderAnchored"`
 	PinnedFolderIDs              []string            `json:"pinnedFolderIds"`
+	ExpandedFolderIDs            []string            `json:"expandedFolderIds"`
+	CollapsedFolderIDs           []string            `json:"collapsedFolderIds"`
 	CustomFolderOrder            []string            `json:"customFolderOrder"`
 	CustomConversationOrder      map[string][]string `json:"customConversationOrder"`
 	PinnedConversationOrder      []string            `json:"pinnedConversationOrder"`
 	WebPinnedProjectIDs          []string            `json:"webPinnedProjectIds"`
+	WebExpandedProjectIDs        []string            `json:"webExpandedProjectIds"`
+	WebCollapsedProjectIDs       []string            `json:"webCollapsedProjectIds"`
 	WebProjectsOrder             []string            `json:"webProjectsOrder"`
 	WebProjectsFolderSortBy      string              `json:"webProjectsFolderSortBy"`
 	WebProjectsConversationOrder []string            `json:"webProjectsConversationOrder"`
@@ -411,6 +421,8 @@ func mergeRelativeOrderIntoCustomOrder(customOrder []string, orderedSubset []str
 func buildConversationOrderStatusResponse(prefs ConversationOrderPrefs) ConversationOrderStatusResponse {
 	customFolders := dedupeNonEmptyStrings(prefs.CustomFolderOrder, canonicalizeFolderID)
 	pinnedFolders := orderPinnedFoldersByCustomOrder(prefs.PinnedFolderIDs, customFolders)
+	expandedFolders := dedupeNonEmptyStrings(prefs.ExpandedFolderIDs, canonicalizeFolderID)
+	collapsedFolders := dedupeNonEmptyStrings(prefs.CollapsedFolderIDs, canonicalizeFolderID)
 	pinnedConvos := dedupeNonEmptyStrings(prefs.PinnedConversationOrder, nil)
 
 	convoMap := make(map[string][]string, len(prefs.CustomConversationOrder))
@@ -434,10 +446,14 @@ func buildConversationOrderStatusResponse(prefs ConversationOrderPrefs) Conversa
 		OrderMode:                    normalizeConversationOrderMode(prefs.OrderMode),
 		FolderOrderAnchored:          prefs.FolderOrderAnchored,
 		PinnedFolderIDs:              pinnedFolders,
+		ExpandedFolderIDs:            expandedFolders,
+		CollapsedFolderIDs:           collapsedFolders,
 		CustomFolderOrder:            customFolders,
 		CustomConversationOrder:      convoMap,
 		PinnedConversationOrder:      pinnedConvos,
 		WebPinnedProjectIDs:          extractWebProjectIDs(pinnedFolders),
+		WebExpandedProjectIDs:        extractWebProjectIDs(expandedFolders),
+		WebCollapsedProjectIDs:       extractWebProjectIDs(collapsedFolders),
 		WebProjectsOrder:             extractWebProjectIDs(customFolders),
 		WebProjectsFolderSortBy:      webFolderSortBy,
 		WebProjectsConversationOrder: flatConvos,
@@ -476,6 +492,48 @@ func (p *Proxy) ApplyConversationOrderPatch(patch ConversationOrderPatch) (Conve
 		s.prefs.PinnedFolderIDs = dedupeNonEmptyStrings(*patch.PinnedFolderIDs, canonicalizeFolderID)
 	} else if patch.WebPinnedProjectIDs != nil {
 		s.prefs.PinnedFolderIDs = mergeWebProjectIDsIntoCanonical(s.prefs.PinnedFolderIDs, *patch.WebPinnedProjectIDs)
+	}
+
+	if patch.ExpandedFolderIDs != nil {
+		s.prefs.ExpandedFolderIDs = dedupeNonEmptyStrings(*patch.ExpandedFolderIDs, canonicalizeFolderID)
+	} else if patch.WebExpandedProjectIDs != nil {
+		s.prefs.ExpandedFolderIDs = mergeWebProjectIDsIntoCanonical(s.prefs.ExpandedFolderIDs, *patch.WebExpandedProjectIDs)
+	}
+	if patch.CollapsedFolderIDs != nil {
+		s.prefs.CollapsedFolderIDs = dedupeNonEmptyStrings(*patch.CollapsedFolderIDs, canonicalizeFolderID)
+	} else if patch.WebCollapsedProjectIDs != nil {
+		s.prefs.CollapsedFolderIDs = mergeWebProjectIDsIntoCanonical(s.prefs.CollapsedFolderIDs, *patch.WebCollapsedProjectIDs)
+	}
+	// Keep expanded/collapsed sets strictly disjoint when either side is updated.
+	if patch.ExpandedFolderIDs != nil || patch.WebExpandedProjectIDs != nil {
+		expSet := make(map[string]struct{}, len(s.prefs.ExpandedFolderIDs))
+		for _, id := range s.prefs.ExpandedFolderIDs {
+			expSet[id] = struct{}{}
+		}
+		if len(expSet) > 0 && len(s.prefs.CollapsedFolderIDs) > 0 {
+			filtered := make([]string, 0, len(s.prefs.CollapsedFolderIDs))
+			for _, id := range s.prefs.CollapsedFolderIDs {
+				if _, ok := expSet[id]; !ok {
+					filtered = append(filtered, id)
+				}
+			}
+			s.prefs.CollapsedFolderIDs = filtered
+		}
+	}
+	if patch.CollapsedFolderIDs != nil || patch.WebCollapsedProjectIDs != nil {
+		colSet := make(map[string]struct{}, len(s.prefs.CollapsedFolderIDs))
+		for _, id := range s.prefs.CollapsedFolderIDs {
+			colSet[id] = struct{}{}
+		}
+		if len(colSet) > 0 && len(s.prefs.ExpandedFolderIDs) > 0 {
+			filtered := make([]string, 0, len(s.prefs.ExpandedFolderIDs))
+			for _, id := range s.prefs.ExpandedFolderIDs {
+				if _, ok := colSet[id]; !ok {
+					filtered = append(filtered, id)
+				}
+			}
+			s.prefs.ExpandedFolderIDs = filtered
+		}
 	}
 
 	if patch.CustomFolderOrder != nil {

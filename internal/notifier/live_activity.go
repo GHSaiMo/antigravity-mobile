@@ -245,7 +245,7 @@ func (d *LiveActivityDispatcher) EnqueueLatest(details *proxy.TrajectoryDetails)
 	if len(details.RunningTasks) > 0 {
 		snap.RunningTasks = append([]proxy.RunningTaskItem(nil), details.RunningTasks...)
 	}
-	if details.PendingInteraction != nil {
+	if hasActiveInteraction(details) {
 		pi := *details.PendingInteraction
 		snap.PendingInteraction = &pi
 	}
@@ -363,6 +363,17 @@ func hasActiveProceed(details *proxy.TrajectoryDetails) bool {
 	return details != nil && details.CanProceed && !details.ProceedDismissed
 }
 
+func hasActiveInteraction(details *proxy.TrajectoryDetails) bool {
+	return details != nil && details.PendingInteraction != nil && !details.InteractionDismissed
+}
+
+func hasActiveError(details *proxy.TrajectoryDetails) bool {
+	if details == nil || details.ErrorDismissed {
+		return false
+	}
+	return details.Status == "CASCADE_RUN_STATUS_FAILED" || details.Status == "CASCADE_RUN_STATUS_ERROR" || details.HasError
+}
+
 // BuildContentStateForLang builds a compact (< 1.5 KB) LiveActivityContentState localized for lang ("zh"/"zh-Hant"/"en"/"ja"/"tr").
 func BuildContentStateForLang(details *proxy.TrajectoryDetails, now time.Time, lang string) LiveActivityContentState {
 	resolvedLang := i18n.ResolveLang(lang)
@@ -379,7 +390,7 @@ func BuildContentStateForLang(details *proxy.TrajectoryDetails, now time.Time, l
 		}
 	}
 
-	hasPending := hasActiveProceed(details) || details.PendingInteraction != nil
+	hasPending := hasActiveProceed(details) || hasActiveInteraction(details)
 	isRunning := details.Status == "CASCADE_RUN_STATUS_RUNNING"
 
 	status := "RUNNING"
@@ -387,7 +398,7 @@ func BuildContentStateForLang(details *proxy.TrajectoryDetails, now time.Time, l
 		status = "WAITING_APPROVAL"
 	} else if len(blockingTasks) > 0 && !isRunning {
 		status = "TASK_RUNNING"
-	} else if details.Status == "CASCADE_RUN_STATUS_FAILED" || details.Status == "CASCADE_RUN_STATUS_ERROR" || details.HasError {
+	} else if hasActiveError(details) {
 		status = "FAILED"
 	} else if !isRunning {
 		status = "COMPLETED"
@@ -395,7 +406,7 @@ func BuildContentStateForLang(details *proxy.TrajectoryDetails, now time.Time, l
 
 	var pendingStep *int
 	var pendingKind string
-	if details.PendingInteraction != nil {
+	if hasActiveInteraction(details) {
 		idx := details.PendingInteraction.StepIndex
 		pendingStep = &idx
 		pendingKind = details.PendingInteraction.Type
@@ -470,7 +481,7 @@ func BuildRedactedContentStateForLang(details *proxy.TrajectoryDetails, now time
 		}
 	}
 
-	hasPending := hasActiveProceed(details) || details.PendingInteraction != nil
+	hasPending := hasActiveProceed(details) || hasActiveInteraction(details)
 	isRunning := details.Status == "CASCADE_RUN_STATUS_RUNNING"
 
 	status := "RUNNING"
@@ -478,7 +489,7 @@ func BuildRedactedContentStateForLang(details *proxy.TrajectoryDetails, now time
 		status = "WAITING_APPROVAL"
 	} else if blockingCount > 0 && !isRunning {
 		status = "TASK_RUNNING"
-	} else if details.Status == "CASCADE_RUN_STATUS_FAILED" || details.Status == "CASCADE_RUN_STATUS_ERROR" || details.HasError {
+	} else if hasActiveError(details) {
 		status = "FAILED"
 	} else if !isRunning {
 		status = "COMPLETED"
@@ -486,7 +497,7 @@ func BuildRedactedContentStateForLang(details *proxy.TrajectoryDetails, now time
 
 	var pendingStep *int
 	var pendingKind string
-	if details.PendingInteraction != nil {
+	if hasActiveInteraction(details) {
 		idx := details.PendingInteraction.StepIndex
 		pendingStep = &idx
 		pendingKind = details.PendingInteraction.Type
@@ -518,7 +529,8 @@ func BuildRedactedContentStateForLang(details *proxy.TrajectoryDetails, now time
 
 func buildRedactedLatestActionForLang(details *proxy.TrajectoryDetails, blockingCount int, lang string) string {
 	resolvedLang := i18n.ResolveLang(lang)
-	if pi := details.PendingInteraction; pi != nil {
+	if hasActiveInteraction(details) {
+		pi := details.PendingInteraction
 		if pi.ApprovalPreview != nil && pi.ApprovalPreview.RiskLevel == "high" && pi.Type != "ask_question" {
 			return msgRedactedLiveActivityHighRiskFor(resolvedLang)
 		}
@@ -541,7 +553,8 @@ func buildRedactedLatestActionForLang(details *proxy.TrajectoryDetails, blocking
 
 func buildLatestActionSummaryForLang(details *proxy.TrajectoryDetails, activeTaskTitle, lang string) string {
 	resolvedLang := i18n.ResolveLang(lang)
-	if pi := details.PendingInteraction; pi != nil {
+	if hasActiveInteraction(details) {
+		pi := details.PendingInteraction
 		target := strings.TrimSpace(SanitizePushText(pi.Target))
 		summary := target
 		if summary == "" {

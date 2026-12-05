@@ -377,10 +377,10 @@ func approvalKeyForDetails(details *proxy.TrajectoryDetails) string {
 	if details == nil {
 		return ""
 	}
-	if details.PendingInteraction != nil {
+	if hasActiveInteraction(details) {
 		return fmt.Sprintf("pi:%d:%s", details.PendingInteraction.StepIndex, details.PendingInteraction.Type)
 	}
-	if details.CanProceed && !details.ProceedDismissed {
+	if hasActiveProceed(details) {
 		return fmt.Sprintf("proceed:%d", details.TotalSteps)
 	}
 	return ""
@@ -463,7 +463,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						deferred = append(deferred, func() {
 							details, err := w.proxy.FetchTrajectoryDetails(cid, 250*time.Millisecond)
 							if err == nil && details != nil {
-								if details.PendingInteraction != nil || (details.CanProceed && !details.ProceedDismissed) {
+								if hasActiveInteraction(details) || hasActiveProceed(details) {
 									la.SyncFromDetails(context.Background(), details)
 									return
 								}
@@ -472,7 +472,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 									return
 								}
 								finalStatus := "COMPLETED"
-								if details.Status == "CASCADE_RUN_STATUS_FAILED" || details.Status == "CASCADE_RUN_STATUS_ERROR" || details.HasError {
+								if hasActiveError(details) {
 									finalStatus = "FAILED"
 								} else if isCanceledRunStatus(details.Status) || isCanceledRunStatus(summaryStatus) {
 									finalStatus = "CANCELLED"
@@ -775,7 +775,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					w.dispatchLiveUpdate(details)
 				}
 				if hasAlert && now.After(job.cooldownUntil) {
-					if details.PendingInteraction != nil {
+					if hasActiveInteraction(details) {
 						cid, dTitle, pi := id, details.Title, details.PendingInteraction
 						pState := prev
 						_ = w.dispatchAlert(func() {
@@ -829,7 +829,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 				if strings.TrimSpace(details.ParentConversation) == "" {
 					curSig := progressSignatureForDetails(steps, details)
 					resumedFromApproval := curPendingKey == "" && job.prevPendingApprovalKey != ""
-					if details.PendingInteraction != nil || (details.CanProceed && !details.ProceedDismissed) || resumedFromApproval || nextProgressAt.IsZero() || curSig != nextProgressSig {
+					if hasActiveInteraction(details) || hasActiveProceed(details) || resumedFromApproval || nextProgressAt.IsZero() || curSig != nextProgressSig {
 						nextProgressAt = now
 						nextProgressSig = curSig
 					} else if hasAlert && w.notifier.AlertPreferences().TaskStall {
@@ -958,7 +958,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 							enqueued = false
 						}
 					}
-				} else if details.PendingInteraction != nil {
+				} else if hasActiveInteraction(details) {
 					setPending(approvalKeyForDetails(details))
 					cid, dTitle, pi := id, details.Title, details.PendingInteraction
 					if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyAction(cid, dTitle, pi) }) {
@@ -967,7 +967,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					if hasLive {
 						w.dispatchLiveUpdate(details)
 					}
-				} else if details.CanProceed && !details.ProceedDismissed {
+				} else if hasActiveProceed(details) {
 					setPending(approvalKeyForDetails(details))
 					cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
 					if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyProceed(cid, dTitle, totalSteps) }) {
@@ -976,7 +976,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					if hasLive {
 						w.dispatchLiveUpdate(details)
 					}
-				} else if (details.Status == "CASCADE_RUN_STATUS_FAILED" || details.Status == "CASCADE_RUN_STATUS_ERROR" || details.HasError) && details.TotalSteps > 0 {
+				} else if hasActiveError(details) && details.TotalSteps > 0 {
 					setPending("")
 					nextWaitingBg = false
 					nextWasWaitingSwarm = false
@@ -1061,7 +1061,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								enqueued = false
 							}
 						}
-					} else if details.PendingInteraction != nil {
+					} else if hasActiveInteraction(details) {
 						setPending(approvalKeyForDetails(details))
 						cid, dTitle, pi := id, details.Title, details.PendingInteraction
 						if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyAction(cid, dTitle, pi) }) {
@@ -1070,7 +1070,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						if hasLive {
 							w.dispatchLiveUpdate(details)
 						}
-					} else if details.CanProceed && !details.ProceedDismissed {
+					} else if hasActiveProceed(details) {
 						setPending(approvalKeyForDetails(details))
 						cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
 						if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyProceed(cid, dTitle, totalSteps) }) {
@@ -1079,7 +1079,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						if hasLive {
 							w.dispatchLiveUpdate(details)
 						}
-					} else if (details.Status == "CASCADE_RUN_STATUS_FAILED" || details.Status == "CASCADE_RUN_STATUS_ERROR" || details.HasError) && details.TotalSteps > 0 {
+					} else if hasActiveError(details) && details.TotalSteps > 0 {
 						setPending("")
 						if !isChild {
 							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
@@ -1141,7 +1141,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 							w.dispatchLiveUpdate(details)
 						} else if la := w.notifier.LiveActivity(); la != nil && la.HasStateForCascade(id) {
 							finalStatus := "COMPLETED"
-							if details.Status == "CASCADE_RUN_STATUS_FAILED" || details.Status == "CASCADE_RUN_STATUS_ERROR" || details.HasError {
+							if hasActiveError(details) {
 								finalStatus = "FAILED"
 							} else if isCanceledRunStatus(status) || isCanceledRunStatus(details.Status) {
 								finalStatus = "CANCELLED"
@@ -1157,10 +1157,10 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						w.dispatchLiveUpdate(details)
 					}
 					if hasAlert && now.After(job.cooldownUntil) {
-						if details.PendingInteraction != nil {
+						if hasActiveInteraction(details) {
 							cid, dTitle, pi := id, details.Title, details.PendingInteraction
 							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyAction(cid, dTitle, pi) })
-						} else if details.CanProceed && !details.ProceedDismissed {
+						} else if hasActiveProceed(details) {
 							cid, dTitle, st := id, details.Title, details.TotalSteps
 							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyProceed(cid, dTitle, st) })
 						}

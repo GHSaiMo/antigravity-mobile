@@ -689,6 +689,29 @@ func collectAttachmentIDsFromMessageMap(rawMap map[string]any) []string {
 			}
 		}
 	}
+	if rawMediaIDs, ok := rawMap["mediaAttachmentIds"].([]any); ok {
+		for _, item := range rawMediaIDs {
+			switch v := item.(type) {
+			case string:
+				add(v)
+			case map[string]any:
+				if id, ok := v["id"].(string); ok {
+					add(id)
+				} else if id, ok := v["attachmentId"].(string); ok {
+					add(id)
+				}
+			}
+		}
+	}
+	if rawMedia, ok := rawMap["media"].([]any); ok {
+		for _, item := range rawMedia {
+			if m, ok := item.(map[string]any); ok {
+				if id, ok := m["attachmentId"].(string); ok {
+					add(id)
+				}
+			}
+		}
+	}
 	for _, field := range []string{"text", "question", "message", "quote"} {
 		if t, ok := rawMap[field].(string); ok {
 			for _, id := range proxy.ExtractAttachmentIDsFromText(t) {

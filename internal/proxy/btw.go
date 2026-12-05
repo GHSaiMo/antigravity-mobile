@@ -1327,16 +1327,43 @@ func (p *Proxy) buildSideQuestionCards(ctx context.Context, parentID string, all
 }
 
 func (p *Proxy) buildSideQuestionCardsForLang(ctx context.Context, parentID string, allMessages []CascadeMessageItem, port int, token string, lang string) []SideQuestionCardItem {
+	return p.buildSideQuestionCardsForLangWithHydrate(ctx, parentID, allMessages, port, token, lang, true)
+}
+
+func (p *Proxy) buildSideQuestionCardsForLangFast(parentID string, allMessages []CascadeMessageItem, lang string) ([]SideQuestionCardItem, bool) {
+	if parentID == "" {
+		return nil, false
+	}
+	tracked := defaultBtwTracker.listForParent(parentID)
+	if len(tracked) == 0 {
+		return nil, true
+	}
+	return formatSideQuestionCards(parentID, tracked, allMessages, lang), true
+}
+
+func (p *Proxy) buildSideQuestionCardsForLangWithHydrate(ctx context.Context, parentID string, allMessages []CascadeMessageItem, port int, token string, lang string, hydrate bool) []SideQuestionCardItem {
 	if parentID == "" {
 		return nil
 	}
-	entries := p.collectSideQuestionEntries(ctx, parentID, port, token)
+	var entries []BtwSideQuestionEntry
+	if hydrate {
+		entries = p.collectSideQuestionEntries(ctx, parentID, port, token)
+	} else {
+		entries = defaultBtwTracker.listForParent(parentID)
+	}
+	return formatSideQuestionCards(parentID, entries, allMessages, lang)
+}
+
+func formatSideQuestionCards(parentID string, entries []BtwSideQuestionEntry, allMessages []CascadeMessageItem, lang string) []SideQuestionCardItem {
 	if len(entries) == 0 {
 		return nil
 	}
 	defaultTitle := defaultSideQuestionTitleForLang(lang)
 	out := make([]SideQuestionCardItem, 0, len(entries))
 	for _, e := range entries {
+		if IsDeletedCascade(e.CascadeID) {
+			continue
+		}
 		forkIdx := -1
 		if e.ForkStepIndex != nil {
 			forkIdx = *e.ForkStepIndex
@@ -1373,11 +1400,11 @@ func (p *Proxy) buildSideQuestionCardsForLang(ctx context.Context, parentID stri
 
 func isDefaultSideQuestionTitle(title string) bool {
 	t := strings.TrimSpace(title)
-	return t == "" || t == "旁路快问" || t == "旁路快問" || t == "サイド質問" || t == "Yan soru" || t == "Yan Soru" || strings.EqualFold(t, "Side question")
+	return t == "" || t == "旁路提问" || t == "旁路提問" || t == "旁路快问" || t == "旁路快問" || t == "サイド質問" || t == "Yan soru" || t == "Yan Soru" || t == "Hỏi nhanh nhánh phụ" || t == "사이드 질문" || t == "Pergunta paralela" || strings.EqualFold(t, "Side question")
 }
 
 func defaultSideQuestionTitleForLang(lang string) string {
-	return i18n.T8For(i18n.ResolveLang(lang), "旁路快问", "旁路快問", "Side question", "サイド質問", "Yan soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta paralela")
+	return i18n.T8For(i18n.ResolveLang(lang), "旁路提问", "旁路提問", "Side question", "サイド質問", "Yan soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta paralela")
 }
 func resolveSideQuestionAnchorMessageID(allMessages []CascadeMessageItem, forkStepIndex int) string {
 	if len(allMessages) == 0 {

@@ -636,6 +636,7 @@ func extractQueuedMessageMedia(pam upstreamAgentMessage) ([]string, []string) {
 						Thumbnail  string `json:"thumbnail"`
 						InlineData string `json:"inlineData"`
 						URI        string `json:"uri"`
+						MimeType   string `json:"mimeType"`
 					} `json:"media"`
 					Images []struct {
 						Base64Data string `json:"base64Data"`
@@ -647,6 +648,7 @@ func extractQueuedMessageMedia(pam upstreamAgentMessage) ([]string, []string) {
 					Thumbnail  string `json:"thumbnail"`
 					InlineData string `json:"inlineData"`
 					URI        string `json:"uri"`
+					MimeType   string `json:"mimeType"`
 				} `json:"media"`
 				Images []struct {
 					Base64Data string `json:"base64Data"`
@@ -656,6 +658,7 @@ func extractQueuedMessageMedia(pam upstreamAgentMessage) ([]string, []string) {
 				Thumbnail  string `json:"thumbnail"`
 				InlineData string `json:"inlineData"`
 				URI        string `json:"uri"`
+				MimeType   string `json:"mimeType"`
 			} `json:"media"`
 			Images []struct {
 				Base64Data string `json:"base64Data"`
@@ -667,10 +670,10 @@ func extractQueuedMessageMedia(pam upstreamAgentMessage) ([]string, []string) {
 			for _, m := range structured.Step.Value.Media {
 				if m.Thumbnail != "" {
 					addMedia(m.Thumbnail)
-				} else if m.InlineData != "" {
+				} else if m.InlineData != "" && (m.MimeType == "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(m.MimeType)), "image/")) {
 					addMedia(m.InlineData)
 				}
-				if m.URI != "" && (strings.HasPrefix(m.URI, "http://") || strings.HasPrefix(m.URI, "https://")) {
+				if m.URI != "" && isQueuedImageMedia(m.MimeType, m.URI) && (strings.HasPrefix(m.URI, "http://") || strings.HasPrefix(m.URI, "https://")) {
 					addImageURL(m.URI)
 				}
 			}
@@ -683,10 +686,10 @@ func extractQueuedMessageMedia(pam upstreamAgentMessage) ([]string, []string) {
 			for _, m := range structured.UserInput.Media {
 				if m.Thumbnail != "" {
 					addMedia(m.Thumbnail)
-				} else if m.InlineData != "" {
+				} else if m.InlineData != "" && (m.MimeType == "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(m.MimeType)), "image/")) {
 					addMedia(m.InlineData)
 				}
-				if m.URI != "" && (strings.HasPrefix(m.URI, "http://") || strings.HasPrefix(m.URI, "https://")) {
+				if m.URI != "" && isQueuedImageMedia(m.MimeType, m.URI) && (strings.HasPrefix(m.URI, "http://") || strings.HasPrefix(m.URI, "https://")) {
 					addImageURL(m.URI)
 				}
 			}
@@ -699,10 +702,10 @@ func extractQueuedMessageMedia(pam upstreamAgentMessage) ([]string, []string) {
 			for _, m := range structured.Media {
 				if m.Thumbnail != "" {
 					addMedia(m.Thumbnail)
-				} else if m.InlineData != "" {
+				} else if m.InlineData != "" && (m.MimeType == "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(m.MimeType)), "image/")) {
 					addMedia(m.InlineData)
 				}
-				if m.URI != "" && (strings.HasPrefix(m.URI, "http://") || strings.HasPrefix(m.URI, "https://")) {
+				if m.URI != "" && isQueuedImageMedia(m.MimeType, m.URI) && (strings.HasPrefix(m.URI, "http://") || strings.HasPrefix(m.URI, "https://")) {
 					addImageURL(m.URI)
 				}
 			}
@@ -729,14 +732,17 @@ func findMediaInGenericMap(m map[string]interface{}, mediaList *[]string, imageU
 	if mediaArr, ok := m["media"].([]interface{}); ok {
 		for _, item := range mediaArr {
 			if itemMap, ok := item.(map[string]interface{}); ok {
+				mt, _ := itemMap["mimeType"].(string)
 				if thumb, ok := itemMap["thumbnail"].(string); ok && thumb != "" && !seenMedia[thumb] {
 					seenMedia[thumb] = true
 					*mediaList = append(*mediaList, thumb)
 				} else if inline, ok := itemMap["inlineData"].(string); ok && inline != "" && !seenMedia[inline] {
-					seenMedia[inline] = true
-					*mediaList = append(*mediaList, inline)
+					if mt == "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(mt)), "image/") {
+						seenMedia[inline] = true
+						*mediaList = append(*mediaList, inline)
+					}
 				}
-				if uri, ok := itemMap["uri"].(string); ok && uri != "" && !seenURL[uri] {
+				if uri, ok := itemMap["uri"].(string); ok && uri != "" && isQueuedImageMedia(mt, uri) && !seenURL[uri] {
 					seenURL[uri] = true
 					*imageURLs = append(*imageURLs, uri)
 				}
@@ -871,6 +877,38 @@ func (p *Proxy) fetchUpstreamPendingMessages(cascadeID string, port int, token s
 
 	items := parseAgentStateQueuedMessages(&state)
 	return items, nil
+}
+
+// PeekCachedPendingMessages returns cached queued messages immediately without blocking on upstream RPC.
+func (p *Proxy) PeekCachedPendingMessages(cascadeID string) ([]QueuedMessageItem, bool) {
+	if cascadeID == "" {
+		return nil, false
+	}
+	pendingCacheMu.RLock()
+	entry, ok := pendingCache[cascadeID]
+	if ok && entry != nil {
+		cached := filterTombstonedMessages(cascadeID, entry.messages)
+		pendingCacheMu.RUnlock()
+		return cached, true
+	}
+	pendingCacheMu.RUnlock()
+	return nil, false
+}
+
+// peekCachedPendingMessages returns currently cached queued messages for cascadeID without triggering network I/O.
+func (p *Proxy) peekCachedPendingMessages(cascadeID string) ([]QueuedMessageItem, bool) {
+	if cascadeID == "" {
+		return nil, false
+	}
+	pendingCacheMu.RLock()
+	entry, ok := pendingCache[cascadeID]
+	if ok && entry != nil && (time.Since(entry.fetchedAt) < 2*time.Minute || (p != nil && p.agentStateHub.IsLive(cascadeID))) {
+		cached := filterTombstonedMessages(cascadeID, entry.messages)
+		pendingCacheMu.RUnlock()
+		return cached, true
+	}
+	pendingCacheMu.RUnlock()
+	return nil, false
 }
 
 // GetCachedOrFetchPendingMessages returns cached queued messages if fresh, or queries upstream language_server.
@@ -1048,7 +1086,11 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 
 	filtered := make([]QueuedMessageItem, 0, len(queued))
 	for _, qm := range queued {
-		normQm := normalizeTextForComparison(qm.Text)
+		qmBody, _ := splitAttachmentBlockFromText(qm.Text)
+		normQm := normalizeTextForComparison(qmBody)
+		if normQm == "" {
+			normQm = normalizeTextForComparison(qm.Text)
+		}
 		qmCID := strings.TrimSpace(qm.ClientMessageID)
 		qmHasMedia := len(qm.Media) > 0 || len(qm.ImageURLs) > 0
 		var qmTime time.Time
@@ -1062,6 +1104,8 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 		// Iterate backwards from the latest user turn
 		for i := len(userTurns) - 1; i >= 0; i-- {
 			u := userTurns[i]
+			uTrim := strings.TrimSpace(u.Text)
+			isMergedTurn := strings.HasPrefix(uTrim, "[1] ") && strings.Contains(uTrim, "\n\n[2] ")
 
 			if qmCID != "" && u.ClientMessageID != "" {
 				if qmCID == u.ClientMessageID {
@@ -1069,10 +1113,11 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 					matchedID = u.ID
 					break
 				}
-				// Both messages carry distinct client IDs (e.g. a Send-Now immediate message vs
-				// an un-deleted WHEN_IDLE queued copy, or two separate identical follow-ups):
-				// never hide the live queued item by text matching against a different message.
-				continue
+				// Merged dispatches receive a brand-new dispatch clientMessageId; do NOT skip them
+				// when checking whether a constituent queued item has already entered the conversation.
+				if !isMergedTurn {
+					continue
+				}
 			}
 
 			// If both timestamps are available, ensure user step was not created significantly before qm
@@ -1082,6 +1127,11 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 
 			if normQm != "" {
 				if normQm == u.NormText {
+					isEntered = true
+					matchedID = u.ID
+					break
+				}
+				if isMergedTurn && utf8.RuneCountInString(normQm) >= 4 && strings.Contains(u.NormText, normQm) {
 					isEntered = true
 					matchedID = u.ID
 					break

@@ -12,6 +12,10 @@ const mgyDesktopConversationOrder = ((language) => {
   let lastSeenReactProjectsOrderSig = "";
   let unindexedFolderIdsCache = [];
   let customConversationOrderCache = {};
+  let knownProjectIds = new Set();
+  let knownProjectNameById = new Map();
+  let remoteExpandedProjectIds = [];
+  let remoteCollapsedProjectIds = [];
   let applyingRemote = false;
   let lastKnownUpdatedAtMs = 0;
   let pushTimer = null;
@@ -443,12 +447,100 @@ const mgyDesktopConversationOrder = ((language) => {
       if (Array.isArray(status.pinnedConversationOrder)) {
         setStorageWithNotify("pinned_conversations_order", JSON.stringify(status.pinnedConversationOrder));
       }
+      if (Array.isArray(status.webExpandedProjectIds) || Array.isArray(status.webCollapsedProjectIds)) {
+        remoteExpandedProjectIds = dedupeStrings(status.webExpandedProjectIds || []);
+        remoteCollapsedProjectIds = dedupeStrings(status.webCollapsedProjectIds || []);
+        for (const id of remotePinnedProjects) knownProjectIds.add(id);
+        for (const id of remoteProjectsOrder) knownProjectIds.add(id);
+        for (const id of remoteExpandedProjectIds) knownProjectIds.add(id);
+        for (const id of remoteCollapsedProjectIds) knownProjectIds.add(id);
+        applyCollapsedSectionsToStorage(remotePinnedProjects);
+      }
       if (modeChanged) {
         forceSidebarRefresh();
       }
     } finally {
       applyingRemote = false;
     }
+  }
+
+  function computeEffectiveCollapsedProjects(pinnedProjects) {
+    const pinnedSet = new Set(pinnedProjects || []);
+    const expandedSet = new Set(remoteExpandedProjectIds || []);
+    const collapsedSet = new Set(remoteCollapsedProjectIds || []);
+    const collapsed = new Set(collapsedSet);
+    // Desktop IDE keeps folders expanded by default unless explicitly collapsed by the user
+    // (mobile Workbench handles its own opt-in collapsed-folder default independently).
+    for (const pid of knownProjectIds) {
+      if (!pid || pid === "outside-of-project" || pid === "standalone") continue;
+      if (collapsedSet.has(pid)) {
+        collapsed.add(pid);
+      } else if (expandedSet.has(pid) || pinnedSet.has(pid)) {
+        collapsed.delete(pid);
+      }
+    }
+    return Array.from(collapsed);
+  }
+
+  function applyCollapsedSectionsToStorage(pinnedProjects) {
+    if (typeof window === "undefined") return;
+    const prevApplying = applyingRemote;
+    applyingRemote = true;
+    try {
+      const nextCollapsed = computeEffectiveCollapsedProjects(
+        pinnedProjects || safeParseArray(window.localStorage.getItem("pinnedProjectIds"))
+      );
+      setStorageWithNotify("sidebar_collapsed_sections", JSON.stringify(nextCollapsed));
+    } finally {
+      applyingRemote = prevApplying;
+    }
+  }
+
+  async function refreshKnownProjectsCatalog() {
+    if (typeof fetch !== "function") return;
+    try {
+      const res = await fetch("/gateway/projects", { credentials: "same-origin" });
+      if (!res.ok) return;
+      const arr = await res.json();
+      if (!Array.isArray(arr)) return;
+      let added = false;
+      for (const item of arr) {
+        const pid = item && typeof item.id === "string" ? item.id.trim() : "";
+        if (!pid) continue;
+        if (!knownProjectIds.has(pid)) {
+          knownProjectIds.add(pid);
+          added = true;
+        }
+        if (item.name && typeof item.name === "string") {
+          knownProjectNameById.set(pid, item.name.trim());
+        }
+      }
+      if (added) {
+        applyCollapsedSectionsToStorage();
+      }
+    } catch (_) {}
+  }
+
+  if (typeof window !== "undefined") {
+    window.__MGY_GET_EXPANDED_PROJECTS__ = function () {
+      const collapsedSet = new Set(safeParseArray(window.localStorage.getItem("sidebar_collapsed_sections")));
+      const out = [];
+      for (const pid of knownProjectIds) {
+        if (!collapsedSet.has(pid)) {
+          out.push({ id: pid, name: knownProjectNameById.get(pid) || pid });
+        }
+      }
+      return out;
+    };
+    window.__MGY_COLLAPSE_PROJECT__ = function (pid) {
+      if (!pid) return;
+      const cur = safeParseArray(window.localStorage.getItem("sidebar_collapsed_sections"));
+      if (!cur.includes(pid)) cur.push(pid);
+      setStorageWithNotify("sidebar_collapsed_sections", JSON.stringify(cur));
+      remoteExpandedProjectIds = remoteExpandedProjectIds.filter((id) => id !== pid);
+      if (!remoteCollapsedProjectIds.includes(pid)) remoteCollapsedProjectIds.push(pid);
+      schedulePushToGateway();
+    };
   }
 
   function schedulePushToGateway(extraPatch = null) {
@@ -475,10 +567,23 @@ const mgyDesktopConversationOrder = ((language) => {
           }
         }
         const flatConvos = safeParseArray(window.localStorage.getItem("projectsConversationOrder"));
+        const localCollapsed = safeParseArray(window.localStorage.getItem("sidebar_collapsed_sections"));
+        const localCollapsedSet = new Set(localCollapsed);
+        for (const id of pinnedProjects) knownProjectIds.add(id);
+        for (const id of projectsOrder) knownProjectIds.add(id);
+        for (const id of localCollapsed) knownProjectIds.add(id);
+        const webExpanded = [];
+        for (const id of knownProjectIds) {
+          if (id && !localCollapsedSet.has(id)) webExpanded.push(id);
+        }
+        remoteExpandedProjectIds = webExpanded;
+        remoteCollapsedProjectIds = localCollapsed;
         const payload = {
           orderMode: mode,
           folderOrderAnchored: folderOrderAnchored,
           webPinnedProjectIds: pinnedProjects,
+          webExpandedProjectIds: webExpanded,
+          webCollapsedProjectIds: localCollapsed,
           webProjectsFolderSortBy: projectsOrder.length > 0 ? "custom" : "last_updated",
           webProjectsOrder: projectsOrder,
           webProjectsConversationOrder: flatConvos,
@@ -543,14 +648,85 @@ const mgyDesktopConversationOrder = ((language) => {
         "projectsConversationOrder",
         "pinned_conversations_order",
         "pinned_workspace_row_order",
+        "sidebar_collapsed_sections",
       ]);
+      function detectSingleMovedId(prevIds, nextIds) {
+        if (!Array.isArray(prevIds) || !Array.isArray(nextIds) || prevIds.length !== nextIds.length || prevIds.length < 2) {
+          return null;
+        }
+        const nextIdxById = new Map(nextIds.map((id, i) => [id, i]));
+        if (prevIds.some((id) => !nextIdxById.has(id))) return null;
+        let firstDiff = -1;
+        let lastDiff = -1;
+        for (let i = 0; i < prevIds.length; i++) {
+          if (prevIds[i] !== nextIds[i]) {
+            if (firstDiff < 0) firstDiff = i;
+            lastDiff = i;
+          }
+        }
+        if (firstDiff < 0 || firstDiff === lastDiff) return null;
+        // If moved down: prevIds[firstDiff] now sits at nextIds[lastDiff]
+        if (prevIds[firstDiff] === nextIds[lastDiff]) return prevIds[firstDiff];
+        // If moved up: prevIds[lastDiff] now sits at nextIds[firstDiff]
+        if (prevIds[lastDiff] === nextIds[firstDiff]) return prevIds[lastDiff];
+        // General fallback: largest index displacement
+        let bestId = null;
+        let bestDist = 0;
+        prevIds.forEach((id, i) => {
+          const d = Math.abs((nextIdxById.get(id) ?? i) - i);
+          if (d > bestDist) {
+            bestDist = d;
+            bestId = id;
+          }
+        });
+        return bestId;
+      }
+
+      let pendingMovedFolderScrollTimer = null;
+      function scrollMovedFolderIntoViewSoon(movedId) {
+        if (!movedId || typeof document === "undefined") return;
+        if (pendingMovedFolderScrollTimer) clearTimeout(pendingMovedFolderScrollTimer);
+        const tryScroll = () => {
+          const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(movedId) : movedId.replace(/"/g, '\\"');
+          let target = document.querySelector(`[data-project-id="${escaped}"]`) || document.querySelector(`[data-folder-id="${escaped}"]`);
+          if (!target) {
+            const name = knownProjectNameById.get(movedId);
+            if (name) {
+              const candidates = document.querySelectorAll("aside button, nav button, [role='treeitem'], [data-testid*='project'], [data-testid*='workspace']");
+              for (const el of candidates) {
+                const txt = (el.textContent || "").trim();
+                if (txt === name || txt.startsWith(name + " ")) {
+                  target = el;
+                  break;
+                }
+              }
+            }
+          }
+          if (target && typeof target.scrollIntoView === "function") {
+            target.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        };
+        pendingMovedFolderScrollTimer = setTimeout(() => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(tryScroll);
+          });
+        }, 160);
+      }
+
       const origSetItem = Storage.prototype.setItem;
       const origRemoveItem = Storage.prototype.removeItem;
       Storage.prototype.setItem = function (k, v) {
+        let prevTrackedOrder = null;
+        if (this === window.localStorage && !applyingRemote && (k === "projectsOrder" || k === "pinnedProjectIds")) {
+          try {
+            prevTrackedOrder = safeParseArray(window.localStorage.getItem(k));
+          } catch (_) {}
+        }
         origSetItem.call(this, k, v);
         if (this === window.localStorage && !applyingRemote && watchedKeys.has(k)) {
           if (k === "pinnedProjectIds") {
             const pinnedIds = safeParseArray(String(v));
+            const movedPinnedId = detectSingleMovedId(prevTrackedOrder, pinnedIds);
             if (pinnedIds.length > 1 && customFolderIdsCache.length > 0) {
               const merged = mergeRelativeOrder(customFolderIdsCache, pinnedIds);
               customFolderIdsCache = merged;
@@ -562,6 +738,7 @@ const mgyDesktopConversationOrder = ((language) => {
               origSetItem.call(this, "projectsFolderSortBy", "custom");
               notifyReactProjectsOrderSoon(merged);
             }
+            if (movedPinnedId) scrollMovedFolderIntoViewSoon(movedPinnedId);
           } else if (k === "pinned_workspace_row_order") {
             const parsedMap = safeParseOrderMap(String(v));
             for (const [pid, ids] of Object.entries(parsedMap)) {
@@ -571,6 +748,7 @@ const mgyDesktopConversationOrder = ((language) => {
             }
           } else if (k === "projectsOrder") {
             const parsed = safeParseArray(String(v));
+            const movedFolderId = detectSingleMovedId(prevTrackedOrder, parsed);
             explicitFolderOrder = parsed.length > 0;
             if (parsed.length > 0) {
               folderOrderAnchored = true;
@@ -588,6 +766,7 @@ const mgyDesktopConversationOrder = ((language) => {
             if (explicitFolderOrder && window.localStorage.getItem("projectsFolderSortBy") !== "custom") {
               origSetItem.call(this, "projectsFolderSortBy", "custom");
             }
+            if (movedFolderId) scrollMovedFolderIntoViewSoon(movedFolderId);
           } else if (k === "projectsFolderSortBy" && v !== "custom") {
             if (mode !== "creation") {
               explicitFolderOrder = false;
@@ -737,7 +916,7 @@ const mgyDesktopConversationOrder = ((language) => {
         });
       }
 
-      setTimeout(() => pullFromGateway(true), 60);
+      setTimeout(() => { pullFromGateway(true).then(() => refreshKnownProjectsCatalog()); }, 60);
       window.addEventListener("focus", pullOnResume);
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") pullOnResume();

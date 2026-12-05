@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"compress/flate"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -28,13 +29,19 @@ var streamRunningKeepaliveInterval = 25 * time.Second
 
 // StreamUpdatePayload represents a real-time event pushed over WebSocket.
 type StreamUpdatePayload struct {
-	Type                    string                 `json:"type"` // "init", "update", "noop", "error"
+	Type                    string                 `json:"type"` // "init", "update", "noop", "progress", "error"
 	Rev                     uint64                 `json:"rev,omitempty"`
 	CascadeID               string                 `json:"cascadeId"`
 	Title                   string                 `json:"title,omitempty"`
 	Status                  string                 `json:"status"`
 	HasError                bool                   `json:"hasError"`
 	ErrorMessage            string                 `json:"errorMessage,omitempty"`
+	ProgressStage           string                 `json:"progressStage,omitempty"`   // "connecting" | "loading_trajectory" | "paging_steps" | "parsing" | "syncing_meta"
+	ProgressPercent         int                    `json:"progressPercent,omitempty"` // 0..100
+	ProgressDetail          string                 `json:"progressDetail,omitempty"`
+	LoadedSteps             int                    `json:"loadedSteps,omitempty"`
+	ExpectedSteps           int                    `json:"expectedSteps,omitempty"`
+	BytesLoaded             int64                  `json:"bytesLoaded,omitempty"`
 	Duration                string                 `json:"duration"`
 	TotalSteps              int                    `json:"totalSteps"`
 	StepsOffset             int                    `json:"stepsOffset,omitempty"`
@@ -48,6 +55,8 @@ type StreamUpdatePayload struct {
 	Messages                []CascadeMessageItem   `json:"messages,omitempty"`
 	TurnOutline             []TurnOutlineItem      `json:"turnOutline,omitempty"`
 	QueuedMessages          []QueuedMessageItem    `json:"queuedMessages"`
+	QueueMode               string                 `json:"queueMode,omitempty"`
+	ManagedQueueEnabled     bool                   `json:"managedQueueEnabled"`
 	RunningTasks            []RunningTaskItem      `json:"runningTasks,omitempty"`
 	Subagents               []SubagentItem         `json:"subagents,omitempty"`
 	HasRunningSubagents     bool                   `json:"hasRunningSubagents,omitempty"`
@@ -59,6 +68,9 @@ type StreamUpdatePayload struct {
 	CascadeConfigRaw        string                 `json:"cascadeConfigRaw,omitempty"`
 	CanProceed              bool                   `json:"canProceed"`
 	ProceedDismissed        bool                   `json:"proceedDismissed,omitempty"`
+	ErrorDismissed          bool                   `json:"errorDismissed,omitempty"`
+	InteractionDismissed    bool                   `json:"interactionDismissed,omitempty"`
+	AttentionDismissed      bool                   `json:"attentionDismissed,omitempty"`
 	ProceedArtifactURI      string                 `json:"proceedArtifactUri,omitempty"`
 	PendingInteraction      *PendingInteraction    `json:"pendingInteraction,omitempty"`
 	ActiveModel             string                 `json:"activeModel,omitempty"`
@@ -90,7 +102,7 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 	if p.PendingInteraction != nil {
 		piKey = fmt.Sprintf("%s:%d:%s", p.PendingInteraction.Type, p.PendingInteraction.StepIndex, p.PendingInteraction.DefaultOptionID)
 	}
-	queuedKey := fmt.Sprintf("%d", len(p.QueuedMessages))
+	queuedKey := fmt.Sprintf("%t:%s:%d", p.ManagedQueueEnabled, p.QueueMode, len(p.QueuedMessages))
 	if len(p.QueuedMessages) > 0 {
 		var qb strings.Builder
 		qb.WriteString(queuedKey)
@@ -104,14 +116,18 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 	}
 	tasksKey := fmt.Sprintf("%d", len(p.RunningTasks))
 	if len(p.RunningTasks) > 0 {
-		lastTask := p.RunningTasks[len(p.RunningTasks)-1]
-		tasksKey = fmt.Sprintf("%d:%s:%d", len(p.RunningTasks), lastTask.ID, lastTask.StepIndex)
+		var tb strings.Builder
+		fmt.Fprintf(&tb, "%d", len(p.RunningTasks))
+		for _, rt := range p.RunningTasks {
+			fmt.Fprintf(&tb, ";%s:%d:%s", rt.ID, rt.StepIndex, rt.ToolSummary)
+		}
+		tasksKey = tb.String()
 	}
 	if len(p.Subagents) > 0 {
 		var sb strings.Builder
 		sb.WriteString(tasksKey)
 		for _, sa := range p.Subagents {
-			fmt.Fprintf(&sb, ";%s:%s:%d", sa.ConversationID, sa.Status, sa.StepCount)
+			fmt.Fprintf(&sb, ";%s:%s:%d:%s", sa.ConversationID, sa.Status, sa.StepCount, sa.Role)
 		}
 		tasksKey = sb.String()
 	}
@@ -201,7 +217,7 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 		tpKey += fmt.Sprintf("|%x", uint64(ph))
 	}
 	if len(p.Steps) == 0 {
-		return fmt.Sprintf("%s:%t:%s:%t:%t:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s", p.Status, p.HasError, msgsKey, p.CanProceed, p.ProceedDismissed, piKey, queuedKey, tasksKey, p.ActiveModel, p.DesktopActiveModel, p.Title, swarmKey, cmKey, sugKey, tpKey)
+		return fmt.Sprintf("%s:%t:%s:%t:%t:%t:%t:%t:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s", p.Status, p.HasError, msgsKey, p.CanProceed, p.ProceedDismissed, p.ErrorDismissed, p.InteractionDismissed, p.AttentionDismissed, piKey, queuedKey, tasksKey, p.ActiveModel, p.DesktopActiveModel, p.Title, swarmKey, cmKey, sugKey, tpKey)
 	}
 	last := p.Steps[len(p.Steps)-1]
 	lastLen := 0
@@ -225,7 +241,7 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 		contentHash = hashStrings(last.Content)
 	}
 	stepsHash := hashStepsLightSummary(p.Steps)
-	return fmt.Sprintf("%s:%t:%d:%d:%t:%d:%s:%s:%d:%s:%t:%t:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%x:%x", p.Status, p.HasError, p.TotalSteps, p.StepsOffset, p.HasMoreSteps, p.TotalTools, last.Type, last.Status, lastLen, msgsKey, p.CanProceed, p.ProceedDismissed, piKey, queuedKey, tasksKey, p.ActiveModel, p.DesktopActiveModel, p.Title, swarmKey, cmKey, sugKey, tpKey, contentHash, stepsHash)
+	return fmt.Sprintf("%s:%t:%d:%d:%t:%d:%s:%s:%d:%s:%t:%t:%t:%t:%t:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%x:%x", p.Status, p.HasError, p.TotalSteps, p.StepsOffset, p.HasMoreSteps, p.TotalTools, last.Type, last.Status, lastLen, msgsKey, p.CanProceed, p.ProceedDismissed, p.ErrorDismissed, p.InteractionDismissed, p.AttentionDismissed, piKey, queuedKey, tasksKey, p.ActiveModel, p.DesktopActiveModel, p.Title, swarmKey, cmKey, sugKey, tpKey, contentHash, stepsHash)
 }
 
 // hashStepsLightSummary computes a fast, allocation-free FNV-64 fingerprint across ALL steps
@@ -421,6 +437,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	wantPagedSteps := stepWindow > 0
+	wantProgress := r.URL.Query().Get("progress") == "1"
 	sinceRev, _ := strconv.ParseUint(r.URL.Query().Get("sinceRev"), 10, 64)
 	// Step-rendering clients (the web app) never read the messages window; messages=0 drops it so
 	// every frame (and the large init frame) is not sent twice in two shapes.
@@ -537,9 +554,42 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	forceFreshNext := false
 	const streamTouchCoalesceWindow = 65 * time.Millisecond
 
+	var lastWriteMu sync.Mutex
 	emitJSON := func(v interface{}) error {
+		lastWriteMu.Lock()
 		lastJSONWriteAt = time.Now()
+		lastWriteMu.Unlock()
 		return writeJSON(v)
+	}
+	getLastJSONWriteAt := func() time.Time {
+		lastWriteMu.Lock()
+		defer lastWriteMu.Unlock()
+		return lastJSONWriteAt
+	}
+	emitProgress := func(stage string, percent int, detail string, loadedSteps, expectedSteps int, bytesLoaded int64) {
+		if !wantProgress || !firstPush || resumedFromRev {
+			return
+		}
+		if percent < 0 {
+			percent = 0
+		} else if percent > 99 {
+			percent = 99
+		}
+		_ = emitJSON(StreamUpdatePayload{
+			Type:            "progress",
+			CascadeID:       cascadeID,
+			Title:           cachedStreamTitle,
+			Status:          "CASCADE_RUN_STATUS_IDLE",
+			ProgressStage:   stage,
+			ProgressPercent: percent,
+			ProgressDetail:  detail,
+			LoadedSteps:     loadedSteps,
+			ExpectedSteps:   expectedSteps,
+			BytesLoaded:     bytesLoaded,
+		})
+	}
+	if wantProgress && !resumedFromRev {
+		emitProgress("connecting", 12, "", 0, 0, 0)
 	}
 
 	// fetchAndSend does one poll + send cycle. Returns false if the connection should close.
@@ -578,8 +628,57 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 				lastSummarySig, haveSummarySig = sig, true
 			}
 		}
+
+		var stopProgressRelay func()
+		if firstPush && wantProgress && !resumedFromRev {
+			emitProgress("loading_trajectory", 18, "", 0, 0, 0)
+			progCh, unsub := defaultTrajectoryProgressHub.subscribe(cascadeID)
+			doneRelay := make(chan struct{})
+			relayExited := make(chan struct{})
+			var relayOnce sync.Once
+			go func() {
+				defer close(relayExited)
+				for {
+					select {
+					case pg := <-progCh:
+						emitProgress(pg.Stage, pg.Percent, "", pg.LoadedSteps, pg.ExpectedSteps, pg.BytesLoaded)
+					case <-doneRelay:
+						return
+					case <-closeCh:
+						return
+					}
+				}
+			}()
+			stopProgressRelay = func() {
+				relayOnce.Do(func() {
+					close(doneRelay)
+					unsub()
+					<-relayExited
+				})
+			}
+		}
+
 		t1 := time.Now()
 		rawResp, err := p.fetchUpstreamTrajectoryWithMaxAge(cascadeID, port, token, maxAge)
+		// Fallback on initial stream load: if an unloaded/historical trajectory is not yet in
+		// upstream memory (returns error or 0 steps), invoke LoadTrajectory and retry once so the
+		// stream never stalls in a 1000ms empty-init retry loop.
+		if firstPush && (err != nil || (rawResp != nil && len(rawResp.Trajectory.Steps) == 0)) && port > 0 && !strings.Contains(fmt.Sprint(err), errUpstreamTrajectoryTooLarge.Error()) {
+			emitProgress("loading_trajectory", 32, "disk_restore", 0, 0, 0)
+			if loadErr := p.LoadTrajectory(cascadeID, port, token); loadErr == nil {
+				defaultTrajCache.trajCacheMu.Lock()
+				delete(defaultTrajCache.trajCache, cascadeID)
+				defaultTrajCache.trajCacheMu.Unlock()
+				trajFlights.forget(cascadeID)
+				if retryResp, retryErr := p.fetchUpstreamTrajectoryWithMaxAge(cascadeID, port, token, 0); retryErr == nil && retryResp != nil {
+					rawResp = retryResp
+					err = nil
+				}
+			}
+		}
+		if stopProgressRelay != nil {
+			stopProgressRelay()
+		}
 		if time.Since(t1) > 100*time.Millisecond {
 			slog.Debug("stream perf: slow fetchUpstream", "cascade_id", cascadeID, "took", time.Since(t1))
 		}
@@ -604,11 +703,12 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			return true
 		}
 
-		rawSig := rawTrajectorySignature(rawResp) + "|" + p.subagentLiveSignature(rawResp) + "|" + p.sideQuestionLiveSignature(cascadeID) + "|" + GetSwarmSignature(cascadeID) + "|" + desktopModel + "|" + p.liveStreamAuxSignature(cascadeID) + "|" + p.proceedDismissedSignature(cascadeID, len(rawResp.Trajectory.Steps)) + "|" + p.nextPromptSignature(cascadeID) + "|" + p.liveTextTranslateSignature(cascadeID)
+		cmSig := p.contextMeterCacheSignature(cascadeID)
+		rawSig := rawTrajectorySignature(rawResp) + "|" + p.subagentLiveSignature(rawResp) + "|" + p.sideQuestionLiveSignature(cascadeID) + "|" + GetSwarmSignature(cascadeID) + "|" + desktopModel + "|" + p.liveStreamAuxSignature(cascadeID) + "|" + p.proceedDismissedSignature(cascadeID, len(rawResp.Trajectory.Steps)) + "|" + p.nextPromptSignature(cascadeID) + "|" + p.liveTextTranslateSignature(cascadeID) + "|" + cmSig
 		if !firstPush && rawSig == lastRawSig && (time.Since(lastTitleLookupTime) < 2*time.Second || cachedStreamTitle != "") {
 			// Fast path: Upstream trajectory has not changed at all.
 			// Keep L7 stream alive across >5 minute silent thinking via lightweight JSON noop every 25s.
-			if lastDetails.Status == "CASCADE_RUN_STATUS_RUNNING" && time.Since(lastJSONWriteAt) >= streamRunningKeepaliveInterval {
+			if lastDetails.Status == "CASCADE_RUN_STATUS_RUNNING" && time.Since(getLastJSONWriteAt()) >= streamRunningKeepaliveInterval {
 				if errKeepalive := emitJSON(StreamUpdatePayload{
 					Type:      "noop",
 					CascadeID: cascadeID,
@@ -634,6 +734,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		}
 		lastRawSig = rawSig
 
+		emitProgress("parsing", 80, "", len(rawResp.Trajectory.Steps), rawResp.NumTotalSteps, 0)
 		t2 := time.Now()
 		prevQueuedCount := len(lastDetails.QueuedMessages)
 		details := p.ParseTrajectoryDetailsCached(rawResp)
@@ -657,6 +758,10 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
+		if !details.HasRunningSubagents && p.hasRunningSubagentDescendant(cascadeID) {
+			details.Status = "CASCADE_RUN_STATUS_RUNNING"
+			details.HasRunningSubagents = true
+		}
 		details.AllMessages = p.enrichSubagentMessages(details.AllMessages)
 		registerTrajectorySubagentLinks(cascadeID, details.ParentConversation, details.Subagents, details.AllMessages)
 		if details.BranchOrigin != nil && details.BranchOrigin.ParentCascadeID != "" && details.BranchOrigin.ParentTitle == "" {
@@ -667,7 +772,16 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			details.BranchOrigin = &originCopy
 		}
 		if details.BranchOrigin == nil || !details.BranchOrigin.IsSideQuestion {
-			details.SideQuestions = p.buildSideQuestionCardsForLang(r.Context(), cascadeID, details.AllMessages, port, token, streamUILang)
+			if firstPush {
+				cards, _ := p.buildSideQuestionCardsForLangFast(cascadeID, details.AllMessages, streamUILang)
+				details.SideQuestions = cards
+				go func(cid string, pPort int, pTok string) {
+					p.collectSideQuestionEntries(context.Background(), cid, pPort, pTok)
+					p.notifyStreamTouch(cid)
+				}(cascadeID, port, token)
+			} else {
+				details.SideQuestions = p.buildSideQuestionCardsForLang(r.Context(), cascadeID, details.AllMessages, port, token, streamUILang)
+			}
 		}
 		if details.Title != "" && !isUntitledPlaceholderTitle(details.Title) {
 			cachedStreamTitle = details.Title
@@ -681,7 +795,18 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		fetchedLivePending := false
-		if firstPush || details.Status == "CASCADE_RUN_STATUS_RUNNING" || len(details.QueuedMessages) > 0 || prevQueuedCount > 0 {
+		if firstPush && details.Status != "CASCADE_RUN_STATUS_RUNNING" && len(details.QueuedMessages) == 0 {
+			if qm, ok := p.PeekCachedPendingMessages(cascadeID); ok {
+				details.QueuedMessages = qm
+				fetchedLivePending = true
+			} else {
+				go func(cid string, pPort int, pTok string) {
+					if qm := p.GetCachedOrFetchPendingMessages(cid, pPort, pTok); len(qm) > 0 {
+						p.notifyStreamTouch(cid)
+					}
+				}(cascadeID, port, token)
+			}
+		} else if firstPush || details.Status == "CASCADE_RUN_STATUS_RUNNING" || len(details.QueuedMessages) > 0 || prevQueuedCount > 0 {
 			if qm := p.GetCachedOrFetchPendingMessages(cascadeID, port, token); qm != nil {
 				details.QueuedMessages = qm
 				fetchedLivePending = true
@@ -689,18 +814,39 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		}
 		if details.QueuedMessages == nil {
 			details.QueuedMessages = []QueuedMessageItem{}
-		} else if fetchedLivePending && len(details.QueuedMessages) > 0 {
+		}
+		details.QueuedMessages = p.MergeWithManagedQueuedMessages(cascadeID, details.QueuedMessages)
+		if len(details.QueuedMessages) > 0 && (fetchedLivePending || len(details.AllMessages) > 0) {
 			details.QueuedMessages = p.FilterQueuedMessagesAgainstTrajectory(cascadeID, details.QueuedMessages, rawResp.Trajectory.Steps, details.AllMessages)
 		}
-		details.ContextMeter = applyTrajectoryContextEnrichmentForLang(
-			withLastActivityAt(
-				p.fetchUpstreamGeneratorMetadata(cascadeID, port, token),
-				extractLastActivityAt(rawResp.Trajectory.Steps),
-			),
-			rawResp.Trajectory.Steps,
-			details.AllMessages,
-			streamUILang,
-		)
+		p.TryDispatchManagedQueueAsync(cascadeID, &details)
+		emitProgress("syncing_meta", 92, "", len(rawResp.Trajectory.Steps), rawResp.NumTotalSteps, 0)
+		var baseMeta *ContextMeterItem
+		if firstPush {
+			if cachedMeta, ok := p.peekCachedUpstreamGeneratorMetadata(cascadeID); ok {
+				baseMeta = cachedMeta
+			} else {
+				// Defer cold upstream generator metadata + subagent BFS so the first chat frame paints immediately.
+				go func(cid string, pPort int, pTok string) {
+					if m := p.fetchUpstreamGeneratorMetadata(cid, pPort, pTok); m != nil {
+						p.notifyStreamTouch(cid)
+					}
+				}(cascadeID, port, token)
+			}
+		} else {
+			baseMeta = p.fetchUpstreamGeneratorMetadata(cascadeID, port, token)
+		}
+		if baseMeta != nil || !firstPush {
+			details.ContextMeter = applyTrajectoryContextEnrichmentForLang(
+				withLastActivityAt(
+					baseMeta,
+					extractLastActivityAt(rawResp.Trajectory.Steps),
+				),
+				rawResp.Trajectory.Steps,
+				details.AllMessages,
+				streamUILang,
+			)
+		}
 		if sink := p.NotificationSink(); sink != nil {
 			// Deliver clean untranslated details so LiveActivityDispatcher translates per-device using each device's locale.
 			sink.OnTrajectoryUpdate(&details)
@@ -734,6 +880,8 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			Messages:                slicedMessages,
 			TurnOutline:             details.TurnOutline,
 			QueuedMessages:          details.QueuedMessages,
+			QueueMode:               p.GetQueueMode(cascadeID),
+			ManagedQueueEnabled:     p.GetManagedQueueEnabled(),
 			RunningTasks:            details.RunningTasks,
 			Subagents:               details.Subagents,
 			HasRunningSubagents:     details.HasRunningSubagents,
@@ -745,6 +893,9 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			CascadeConfigRaw:        details.CascadeConfigRaw,
 			CanProceed:              details.CanProceed,
 			ProceedDismissed:        details.ProceedDismissed,
+			ErrorDismissed:          details.ErrorDismissed,
+			InteractionDismissed:    details.InteractionDismissed,
+			AttentionDismissed:      details.AttentionDismissed,
 			ProceedArtifactURI:      details.ProceedArtifactURI,
 			PendingInteraction:      details.PendingInteraction,
 			ActiveModel:             details.ActiveModel,

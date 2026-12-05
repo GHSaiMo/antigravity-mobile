@@ -621,21 +621,63 @@ func ActiveDraftAttachmentIDs() map[string]struct{} {
 	return activeDraftAttachmentIDsLocked()
 }
 
+// ClearSentDraftTombstoneForCascade unlocks a "sent" tombstone right after cascade revert/undo
+// succeeds so a restored prompt pushed into the composer is never rejected with "superseded_by_sent".
+func (p *Proxy) ClearSentDraftTombstoneForCascade(cascadeID string) {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return
+	}
+	scopeKey := "conv:" + cid
+	nowMs := time.Now().UnixMilli()
+
+	draftsMu.Lock()
+	ensureDraftsLoadedLocked()
+	existing := draftsStore[scopeKey]
+	if existing == nil || !existing.Deleted || existing.DeletedReason != "sent" {
+		draftsMu.Unlock()
+		return
+	}
+	draftsGlobalRev++
+	updated := &RoamingDraft{
+		ScopeKey:             scopeKey,
+		Rev:                  existing.Rev + 1,
+		GlobalRev:            draftsGlobalRev,
+		Text:                 "",
+		TextHash:             hashDraftText(""),
+		UpdatedAtMs:          nowMs,
+		UpdatedByDeviceID:    "gateway",
+		UpdatedByDeviceLabel: "Gateway",
+		Deleted:              true,
+		DeletedReason:        "reverted",
+	}
+	draftsStore[scopeKey] = updated
+	if err := persistDraftsLocked(); err != nil {
+		slog.Warn("[Drafts] failed to persist reverted tombstone unlock", "err", err)
+	}
+	draftsMu.Unlock()
+	slog.Info("[Drafts] unlocked sent tombstone after revert", "scope", scopeKey, "rev", updated.Rev)
+}
+
 // MarkDraftSent authoritatively marks a conversation (and optional source session draft) as sent,
 // creating a high-revision tombstone so offline devices cannot resurrect pre-send drafts.
 func (p *Proxy) MarkDraftSent(cascadeID string, extraScopeKeys ...string) {
-	markDraftSentInternal(p, cascadeID, nil, extraScopeKeys...)
+	markDraftSentInternal(p, cascadeID, nil, nil, extraScopeKeys...)
 }
 
 // MarkDraftSentFromPayload marks a conversation draft as sent using a captured binary/WS payload
 // prefix (up to 64 KB) to also identify and tombstone any matching new:home / new:project:* composer draft.
 func (p *Proxy) MarkDraftSentFromPayload(cascadeID string, payload []byte, extraScopeKeys ...string) {
-	markDraftSentInternal(p, cascadeID, payload, extraScopeKeys...)
+	p.MarkDraftSentFromPayloadWithMediaIDs(cascadeID, payload, nil, extraScopeKeys...)
+}
+
+func (p *Proxy) MarkDraftSentFromPayloadWithMediaIDs(cascadeID string, payload []byte, hydratedMediaIDs []string, extraScopeKeys ...string) {
+	markDraftSentInternal(p, cascadeID, payload, hydratedMediaIDs, extraScopeKeys...)
 }
 
 // MarkDraftSent marks a conversation draft as sent from package-level callers (e.g. Hub forwarding).
 func MarkDraftSent(cascadeID string, extraScopeKeys ...string) {
-	markDraftSentInternal(nil, cascadeID, nil, extraScopeKeys...)
+	markDraftSentInternal(nil, cascadeID, nil, nil, extraScopeKeys...)
 }
 
 func utf8Prefix(s string, maxBytes int) string {
@@ -649,23 +691,107 @@ func utf8Prefix(s string, maxBytes int) string {
 	return s[:cut]
 }
 
+func extractTextAndIDsFromJSONPayload(payload []byte) (string, bool) {
+	trimmed := bytes.TrimSpace(payload)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return "", false
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(trimmed, &m); err != nil {
+		return "", false
+	}
+	// Support both direct ConnectRPC JSON body and Desktop /connect-websocket JSON envelope {"payload": {...}}.
+	target := m
+	if nested, ok := m["payload"].(map[string]interface{}); ok {
+		target = nested
+	}
+	hasStructured := false
+	for _, k := range []string{"text", "items", "attachments", "mediaAttachmentIds", "media"} {
+		if _, exists := target[k]; exists {
+			hasStructured = true
+			break
+		}
+	}
+	if !hasStructured {
+		return "", false
+	}
+	var b strings.Builder
+	if t, ok := target["text"].(string); ok && t != "" {
+		b.WriteString(t)
+		b.WriteByte('\n')
+	}
+	if items, ok := target["items"].([]interface{}); ok {
+		for _, it := range items {
+			if im, ok := it.(map[string]interface{}); ok {
+				if t, ok := im["text"].(string); ok && t != "" {
+					b.WriteString(t)
+					b.WriteByte('\n')
+				}
+			}
+		}
+	}
+	if atts, ok := target["attachments"].([]interface{}); ok {
+		for _, it := range atts {
+			switch v := it.(type) {
+			case string:
+				b.WriteString(v)
+				b.WriteByte('\n')
+			case map[string]interface{}:
+				if id, ok := v["id"].(string); ok {
+					b.WriteString(id)
+					b.WriteByte('\n')
+				}
+			}
+		}
+	}
+	if mids, ok := target["mediaAttachmentIds"].([]interface{}); ok {
+		for _, it := range mids {
+			if id, ok := it.(string); ok {
+				b.WriteString(id)
+				b.WriteByte('\n')
+			}
+		}
+	}
+	if media, ok := target["media"].([]interface{}); ok {
+		for _, it := range media {
+			if mm, ok := it.(map[string]interface{}); ok {
+				if id, ok := mm["attachmentId"].(string); ok && id != "" {
+					b.WriteString(id)
+					b.WriteByte('\n')
+				}
+			}
+		}
+	}
+	return b.String(), true
+}
+
 func draftMatchesBinaryPayload(d *RoamingDraft, payload []byte) bool {
 	if d == nil || d.Deleted || len(payload) == 0 {
 		return false
 	}
+	jsonText, isJSON := extractTextAndIDsFromJSONPayload(payload)
 	trimmed := strings.TrimSpace(d.Text)
 	if trimmed != "" {
 		needle := utf8Prefix(trimmed, 128)
-		if len(needle) > 0 && bytes.Contains(payload, []byte(needle)) {
-			return true
+		if len(needle) > 0 {
+			if bytes.Contains(payload, []byte(needle)) {
+				return true
+			}
+			if isJSON && strings.Contains(jsonText, needle) {
+				return true
+			}
 		}
 	}
 	for _, a := range d.Attachments {
-		if id := strings.TrimSpace(a.AttachmentID); id != "" && bytes.Contains(payload, []byte(id)) {
-			return true
+		if id := strings.TrimSpace(a.AttachmentID); id != "" {
+			if bytes.Contains(payload, []byte(id)) || (isJSON && strings.Contains(jsonText, id)) {
+				return true
+			}
 		}
-		if fn := strings.TrimSpace(a.Filename); len(fn) >= 4 && bytes.Contains(payload, []byte(fn)) {
-			return true
+		if fn := strings.TrimSpace(a.Filename); len(fn) >= 4 {
+			if bytes.Contains(payload, []byte(fn)) || (isJSON && strings.Contains(jsonText, fn)) {
+				return true
+			}
 		}
 	}
 	return false
@@ -697,7 +823,7 @@ func cachedFirstUserTextForCascade(cascadeID string) string {
 	return ""
 }
 
-func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, extraScopeKeys ...string) {
+func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedMediaIDs []string, extraScopeKeys ...string) {
 	cid := strings.TrimSpace(cascadeID)
 	keySet := make(map[string]struct{})
 	var keys []string
@@ -763,6 +889,19 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, extraScop
 		if existing != nil && existing.Deleted && existing.DeletedReason == "sent" {
 			continue
 		}
+		// Protect a brand-new composer draft that the user started typing while a prior slow send
+		// was still in flight: when the sent payload is structured JSON and the stored conv:<cid>
+		// draft has diverged non-empty content that does not match the just-sent payload, keep the
+		// user's new draft intact instead of wiping it.
+		if _, hasStructured := extractTextAndIDsFromJSONPayload(payload); hasStructured &&
+			strings.HasPrefix(key, "conv:") && existing != nil && !existing.Deleted {
+			hasExistingContent := strings.TrimSpace(existing.Text) != "" || len(existing.Attachments) > 0
+			matchedHydratedMedia := draftMatchesAttachmentIDList(existing, hydratedMediaIDs)
+			if hasExistingContent && !matchedHydratedMedia && !draftMatchesBinaryPayload(existing, payload) {
+				slog.Info("[Drafts] preserving newer diverged draft on slow send completion", "scope", key, "rev", existing.Rev)
+				continue
+			}
+		}
 		if existing != nil && !existing.Deleted {
 			sentAttachmentIDs = append(sentAttachmentIDs, attachmentIDsFromDraft(existing)...)
 		}
@@ -800,6 +939,230 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, extraScop
 		slog.Info("[Drafts] sent tombstone", "scope", d.ScopeKey, "rev", d.Rev, "globalRev", d.GlobalRev)
 		emitDraftChange(p, d)
 	}
+}
+
+func draftMatchesAttachmentIDList(d *RoamingDraft, ids []string) bool {
+	if d == nil || d.Deleted || len(ids) == 0 || len(d.Attachments) == 0 {
+		return false
+	}
+	idSet := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if clean := strings.ToLower(strings.TrimSpace(id)); clean != "" {
+			idSet[clean] = struct{}{}
+		}
+	}
+	for _, a := range d.Attachments {
+		if clean := strings.ToLower(strings.TrimSpace(a.AttachmentID)); clean != "" {
+			if _, ok := idSet[clean]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// HydrateCloudDraftForSend is exported for Hub remote-node forwarding before SendUserCascadeMessage.
+func HydrateCloudDraftForSend(rawMap map[string]interface{}, cascadeID, explicitScopeKey string) (hydrated bool, stripped bool, err error) {
+	return hydrateCloudDraftForSend(rawMap, cascadeID, explicitScopeKey)
+}
+
+// hydrateCloudDraftForSend resolves a lightweight client send (`useCloudDraft: true` + `draftScopeKey`
+// + optional `draftRev`) directly from the gateway's stored RoamingDraft so mobile/web clients do not
+// re-transmit already-synced draft text or attachments on Send. Gateway-only fields (`useCloudDraft`,
+// `draftRev`) are always stripped before upstream forwarding.
+func hydrateCloudDraftForSend(rawMap map[string]interface{}, cascadeID, explicitScopeKey string) (hydrated bool, stripped bool, err error) {
+	rawUse, hasUse := rawMap["useCloudDraft"]
+	_, hasRev := rawMap["draftRev"]
+	if hasUse {
+		delete(rawMap, "useCloudDraft")
+		stripped = true
+	}
+	var expectedRev uint64
+	if hasRev {
+		switch v := rawMap["draftRev"].(type) {
+		case float64:
+			if v > 0 {
+				expectedRev = uint64(v)
+			}
+		case int:
+			if v > 0 {
+				expectedRev = uint64(v)
+			}
+		case int64:
+			if v > 0 {
+				expectedRev = uint64(v)
+			}
+		case uint64:
+			expectedRev = v
+		case string:
+			if parsed, perr := strconv.ParseUint(strings.TrimSpace(v), 10, 64); perr == nil {
+				expectedRev = parsed
+			}
+		}
+		delete(rawMap, "draftRev")
+		stripped = true
+	}
+
+	useCloud, _ := rawUse.(bool)
+	if !useCloud {
+		return false, stripped, nil
+	}
+
+	scopeCandidate := strings.TrimSpace(explicitScopeKey)
+	if scopeCandidate == "" && strings.TrimSpace(cascadeID) != "" {
+		scopeCandidate = "conv:" + strings.TrimSpace(cascadeID)
+	}
+	normScope, ok := normalizeDraftScopeKey(scopeCandidate)
+	if !ok {
+		return false, true, fmt.Errorf("invalid cloud draft scopeKey: %q", scopeCandidate)
+	}
+	// Prevent cross-conversation draft hydration if a stale conv:<other> scope key arrives on a different cascade.
+	if strings.HasPrefix(normScope, "conv:") && strings.TrimSpace(cascadeID) != "" {
+		wantScope := "conv:" + strings.TrimSpace(cascadeID)
+		if normScope != wantScope {
+			return false, true, fmt.Errorf("cloud draft scopeKey %q does not match target cascadeId %q", normScope, strings.TrimSpace(cascadeID))
+		}
+	}
+
+	draftsMu.Lock()
+	ensureDraftsLoadedLocked()
+	d := cloneDraft(draftsStore[normScope])
+	draftsMu.Unlock()
+
+	if d == nil || d.Deleted {
+		return false, true, fmt.Errorf("cloud draft %q not found or already sent", normScope)
+	}
+	if expectedRev > 0 && d.Rev != expectedRev {
+		return false, true, fmt.Errorf("cloud draft %q rev mismatch (server=%d, expected=%d)", normScope, d.Rev, expectedRev)
+	}
+
+	// Hydrate text into rawMap when the caller did not override text/items.
+	existingText, _ := rawMap["text"].(string)
+	hasExistingText := strings.TrimSpace(existingText) != ""
+	hasExistingItems := false
+	if items, ok := rawMap["items"].([]interface{}); ok && len(items) > 0 {
+		for _, it := range items {
+			if im, ok := it.(map[string]interface{}); ok {
+				if t, _ := im["text"].(string); strings.TrimSpace(t) != "" {
+					hasExistingItems = true
+					break
+				}
+			}
+		}
+	}
+	if !hasExistingText && !hasExistingItems && strings.TrimSpace(d.Text) != "" {
+		rawMap["text"] = d.Text
+		if existingItems, ok := rawMap["items"].([]interface{}); ok && len(existingItems) > 0 {
+			// Prepend text before any slash/context items supplied by the client.
+			rawMap["items"] = append([]interface{}{map[string]interface{}{"text": d.Text}}, existingItems...)
+		} else {
+			rawMap["items"] = []interface{}{map[string]interface{}{"text": d.Text}}
+		}
+	}
+
+	// Hydrate synced draft attachments into mediaAttachmentIds (images) and attachments (files/videos/audio).
+	removedSet := make(map[string]struct{}, len(d.RemovedAttachmentIDs))
+	for _, rid := range d.RemovedAttachmentIDs {
+		if clean := strings.ToLower(strings.TrimSpace(rid)); clean != "" {
+			removedSet[clean] = struct{}{}
+		}
+	}
+
+	var mediaIDs []interface{}
+	seenMedia := make(map[string]struct{})
+	if existing, ok := rawMap["mediaAttachmentIds"].([]interface{}); ok {
+		for _, it := range existing {
+			id := ""
+			switch v := it.(type) {
+			case string:
+				id = v
+			case map[string]interface{}:
+				id, _ = v["id"].(string)
+				if id == "" {
+					id, _ = v["attachmentId"].(string)
+				}
+			}
+			clean := strings.ToLower(strings.TrimSpace(id))
+			if clean != "" {
+				seenMedia[clean] = struct{}{}
+				mediaIDs = append(mediaIDs, clean)
+			}
+		}
+	}
+
+	var fileRefs []interface{}
+	seenFiles := make(map[string]struct{})
+	if existing, ok := rawMap["attachments"].([]interface{}); ok {
+		for _, it := range existing {
+			id := ""
+			switch v := it.(type) {
+			case string:
+				id = v
+			case map[string]interface{}:
+				id, _ = v["id"].(string)
+			}
+			clean := strings.ToLower(strings.TrimSpace(id))
+			if clean != "" {
+				seenFiles[clean] = struct{}{}
+				fileRefs = append(fileRefs, it)
+			}
+		}
+	}
+
+	for _, a := range d.Attachments {
+		id := strings.ToLower(strings.TrimSpace(a.AttachmentID))
+		if id == "" {
+			continue
+		}
+		if _, removed := removedSet[id]; removed {
+			continue
+		}
+		isImage := strings.EqualFold(a.Kind, "image") || strings.HasPrefix(strings.ToLower(strings.TrimSpace(a.MimeType)), "image/")
+		if isImage {
+			if _, dup := seenMedia[id]; dup {
+				continue
+			}
+			if len(mediaIDs) < maxAttachmentsPerMsg {
+				seenMedia[id] = struct{}{}
+				mediaIDs = append(mediaIDs, id)
+			}
+		} else {
+			if _, dup := seenFiles[id]; dup {
+				continue
+			}
+			if len(fileRefs) < maxAttachmentsPerMsg {
+				seenFiles[id] = struct{}{}
+				fileRefs = append(fileRefs, map[string]interface{}{"id": id})
+			}
+		}
+	}
+	if len(mediaIDs) > 0 {
+		rawMap["mediaAttachmentIds"] = mediaIDs
+	}
+	if len(fileRefs) > 0 {
+		rawMap["attachments"] = fileRefs
+	}
+
+	// Ensure hydrated payload is non-empty (has text, attachments, media, slash commands, or context items).
+	hasContent := strings.TrimSpace(d.Text) != "" || len(mediaIDs) > 0 || len(fileRefs) > 0 || hasExistingText || hasExistingItems
+	if !hasContent {
+		if m, ok := rawMap["media"].([]interface{}); ok && len(m) > 0 {
+			hasContent = true
+		}
+		if sc, ok := rawMap["slashCommands"].([]interface{}); ok && len(sc) > 0 {
+			hasContent = true
+		}
+		if ci, ok := rawMap["contextItems"].([]interface{}); ok && len(ci) > 0 {
+			hasContent = true
+		}
+		if items, ok := rawMap["items"].([]interface{}); ok && len(items) > 0 {
+			hasContent = true
+		}
+	}
+	if !hasContent {
+		return false, true, fmt.Errorf("cloud draft %q is empty", normScope)
+	}
+	return true, true, nil
 }
 
 // HandleDrafts serves GET, PUT, POST, and DELETE /gateway/drafts.
@@ -847,9 +1210,10 @@ func (p *Proxy) handleDraftsGet(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"globalRev":    gRev,
-			"serverTimeMs": time.Now().UnixMilli(),
-			"draft":        d,
+			"globalRev":      gRev,
+			"serverTimeMs":   time.Now().UnixMilli(),
+			"cloudDraftSend": true,
+			"draft":          d,
 		})
 		return
 	}
@@ -877,9 +1241,10 @@ func (p *Proxy) handleDraftsGet(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"globalRev":    gRev,
-		"serverTimeMs": time.Now().UnixMilli(),
-		"drafts":       result,
+		"globalRev":      gRev,
+		"serverTimeMs":   time.Now().UnixMilli(),
+		"cloudDraftSend": true,
+		"drafts":         result,
 	})
 }
 
@@ -1063,9 +1428,10 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":    "merged",
-			"globalRev": gRev,
-			"draft":     snap,
+			"status":         "merged",
+			"globalRev":      gRev,
+			"cloudDraftSend": true,
+			"draft":          snap,
 		})
 		return
 	}
@@ -1235,9 +1601,10 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"status":    "ok",
-		"globalRev": gRev,
-		"draft":     snap,
+		"status":         "ok",
+		"globalRev":      gRev,
+		"cloudDraftSend": true,
+		"draft":          snap,
 	})
 }
 
@@ -1326,9 +1693,10 @@ func (p *Proxy) handleDraftsDelete(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"status":    "ok",
-		"globalRev": gRev,
-		"draft":     snap,
+		"status":         "ok",
+		"globalRev":      gRev,
+		"cloudDraftSend": true,
+		"draft":          snap,
 	})
 }
 
@@ -1425,7 +1793,7 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 		previewETag := buildFileRawETag(att.Path, fi, previewMode)
 		if ifNoneMatchMatches(r.Header.Get("If-None-Match"), previewETag) {
 			w.Header().Set("ETag", previewETag)
-			w.Header().Set("Cache-Control", "private, max-age=3600")
+			w.Header().Set("Cache-Control", "private, max-age=172800, immutable")
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
@@ -1435,7 +1803,7 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q; filename*=UTF-8''%s", previewName, url.PathEscape(previewName)))
 			w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'none'; script-src 'none'; sandbox")
 			w.Header().Set("ETag", previewETag)
-			w.Header().Set("Cache-Control", "private, max-age=3600")
+			w.Header().Set("Cache-Control", "private, max-age=172800, immutable")
 			w.Header().Set("X-Attachment-Id", id)
 			http.ServeContent(w, r, previewName, fi.ModTime(), bytes.NewReader(previewBytes))
 			return
@@ -1452,7 +1820,7 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 	etag := fmt.Sprintf(`"att-%s-%d"`, id, fi.Size())
 	if ifNoneMatchMatches(r.Header.Get("If-None-Match"), etag) {
 		w.Header().Set("ETag", etag)
-		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.Header().Set("Cache-Control", "private, max-age=172800, immutable")
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -1471,7 +1839,7 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", disposition, att.Name, url.PathEscape(att.Name)))
 	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.Header().Set("Cache-Control", "private, max-age=172800, immutable")
 	w.Header().Set("X-Attachment-Id", id)
 	http.ServeContent(w, r, att.Name, fi.ModTime(), f)
 }

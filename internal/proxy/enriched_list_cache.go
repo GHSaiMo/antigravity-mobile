@@ -29,21 +29,26 @@ type enrichedListCacheKey struct {
 }
 
 type enrichedListCacheEntry struct {
-	key       enrichedListCacheKey
-	respBytes []byte
-	etag      string
-	cachedAt  time.Time
+	key           enrichedListCacheKey
+	respBytes     []byte
+	etag          string
+	archivedCount int
+	cachedAt      time.Time
 }
 
 // enrichedListCache memoizes the enriched GetAllCascadeTrajectories response per client variant
-// ("api", "desktop", "widget") and maintains the per-cascade JSON baseline used to compute
-// lightweight incremental summaries_delta frames for /gateway/events?delta=1 subscribers.
+// ("api", "api-active", "desktop", "widget") and maintains the per-cascade JSON baselines used to
+// compute lightweight incremental summaries_delta frames for /gateway/events?delta=1 subscribers.
 type enrichedListCache struct {
-	mu              sync.Mutex
-	invalidationGen uint64
-	variants        map[string]*enrichedListCacheEntry
-	lastDeltaRev    uint64
-	lastDeltaItems  map[string]json.RawMessage
+	mu                     sync.Mutex
+	invalidationGen        uint64
+	variants               map[string]*enrichedListCacheEntry
+	lastDeltaRev           uint64
+	lastDeltaItems         map[string]json.RawMessage
+	lastActiveDeltaRev     uint64
+	lastActiveDeltaItems   map[string]json.RawMessage
+	lastActiveArchivedCnt  int
+	hasActiveArchivedCount bool
 }
 
 func (c *enrichedListCache) currentGen() uint64 {
@@ -61,36 +66,37 @@ func (c *enrichedListCache) invalidate() {
 	c.mu.Unlock()
 }
 
-func (c *enrichedListCache) get(key enrichedListCacheKey) ([]byte, string, bool) {
+func (c *enrichedListCache) get(key enrichedListCacheKey) ([]byte, string, int, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.variants == nil {
-		return nil, "", false
+		return nil, "", 0, false
 	}
 	entry, ok := c.variants[key.variant]
 	if !ok || entry == nil {
-		return nil, "", false
+		return nil, "", 0, false
 	}
 	if entry.key != key || time.Since(entry.cachedAt) >= enrichedListCacheTTL {
-		return nil, "", false
+		return nil, "", 0, false
 	}
-	return entry.respBytes, entry.etag, true
+	return entry.respBytes, entry.etag, entry.archivedCount, true
 }
 
-func (c *enrichedListCache) put(key enrichedListCacheKey, respBytes []byte, etag string) {
+func (c *enrichedListCache) put(key enrichedListCacheKey, respBytes []byte, etag string, archivedCount int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if key.invalidationGen != c.invalidationGen {
 		return
 	}
 	if c.variants == nil {
-		c.variants = make(map[string]*enrichedListCacheEntry, 3)
+		c.variants = make(map[string]*enrichedListCacheEntry, 4)
 	}
 	c.variants[key.variant] = &enrichedListCacheEntry{
-		key:       key,
-		respBytes: respBytes,
-		etag:      etag,
-		cachedAt:  time.Now(),
+		key:           key,
+		respBytes:     respBytes,
+		etag:          etag,
+		archivedCount: archivedCount,
+		cachedAt:      time.Now(),
 	}
 }
 
@@ -106,22 +112,21 @@ func (c *enrichedListCache) seedDeltaBaseline(rev uint64, items map[string]json.
 	}
 }
 
-func (c *enrichedListCache) computeDelta(prevRev, newRev uint64, nextItems map[string]json.RawMessage) *SummariesDeltaPayload {
-	if nextItems == nil {
-		return nil
+func (c *enrichedListCache) seedActiveDeltaBaseline(rev uint64, items map[string]json.RawMessage, archivedCount int) {
+	if items == nil {
+		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-
-	prevItems := c.lastDeltaItems
-	baseRev := c.lastDeltaRev
-	c.lastDeltaItems = nextItems
-	c.lastDeltaRev = newRev
-
-	if prevItems == nil || baseRev != prevRev {
-		return nil
+	if c.lastActiveDeltaItems == nil || rev >= c.lastActiveDeltaRev {
+		c.lastActiveDeltaItems = items
+		c.lastActiveDeltaRev = rev
+		c.lastActiveArchivedCnt = archivedCount
+		c.hasActiveArchivedCount = true
 	}
+}
 
+func diffSummaryItemMaps(prevRev uint64, prevItems, nextItems map[string]json.RawMessage, archivedCount *int) *SummariesDeltaPayload {
 	upserted := make(map[string]json.RawMessage)
 	var removed []string
 	totalBytes := 0
@@ -148,10 +153,50 @@ func (c *enrichedListCache) computeDelta(prevRev, newRev uint64, nextItems map[s
 		sort.Strings(removed)
 	}
 	return &SummariesDeltaPayload{
-		BaseRev:  prevRev,
-		Upserted: upserted,
-		Removed:  removed,
+		BaseRev:       prevRev,
+		Upserted:      upserted,
+		Removed:       removed,
+		ArchivedCount: archivedCount,
 	}
+}
+
+func (c *enrichedListCache) computeDelta(prevRev, newRev uint64, nextItems map[string]json.RawMessage) *SummariesDeltaPayload {
+	if nextItems == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	prevItems := c.lastDeltaItems
+	baseRev := c.lastDeltaRev
+	c.lastDeltaItems = nextItems
+	c.lastDeltaRev = newRev
+
+	if prevItems == nil || baseRev != prevRev {
+		return nil
+	}
+	return diffSummaryItemMaps(prevRev, prevItems, nextItems, nil)
+}
+
+func (c *enrichedListCache) computeActiveDelta(prevRev, newRev uint64, nextItems map[string]json.RawMessage, archivedCount int) *SummariesDeltaPayload {
+	if nextItems == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	prevItems := c.lastActiveDeltaItems
+	baseRev := c.lastActiveDeltaRev
+	c.lastActiveDeltaItems = nextItems
+	c.lastActiveDeltaRev = newRev
+	c.lastActiveArchivedCnt = archivedCount
+	c.hasActiveArchivedCount = true
+
+	if prevItems == nil || baseRev != prevRev {
+		return nil
+	}
+	ac := archivedCount
+	return diffSummaryItemMaps(prevRev, prevItems, nextItems, &ac)
 }
 
 func computeWeakETag(body []byte) string {
@@ -232,11 +277,11 @@ func (p *Proxy) observeListSignature(ctx context.Context, sig uint64) {
 	if p == nil {
 		return
 	}
-	changed, prevRev, newRev, needDelta := p.events.observeWithDelta(sig)
-	if !changed || !needDelta {
+	changed, prevRev, newRev, needFullDelta, needActiveDelta := p.events.observeWithDelta(sig)
+	if !changed || (!needFullDelta && !needActiveDelta) {
 		return
 	}
-	go p.computeAndPublishSummariesDelta(context.Background(), prevRev, newRev)
+	go p.computeAndPublishSummariesDelta(context.Background(), prevRev, newRev, needFullDelta, needActiveDelta)
 }
 
 // notifyEnrichedListChanged invalidates the enriched list cache, advances rev, and either pushes
@@ -246,14 +291,14 @@ func (p *Proxy) notifyEnrichedListChanged() {
 		return
 	}
 	p.invalidateEnrichedListCache()
-	prevRev, newRev, needDelta := p.events.notifyEnrichedChangeWithDelta()
-	if !needDelta {
+	prevRev, newRev, needFullDelta, needActiveDelta := p.events.notifyEnrichedChangeWithDelta()
+	if !needFullDelta && !needActiveDelta {
 		return
 	}
-	go p.computeAndPublishSummariesDelta(context.Background(), prevRev, newRev)
+	go p.computeAndPublishSummariesDelta(context.Background(), prevRev, newRev, needFullDelta, needActiveDelta)
 }
 
-func (p *Proxy) computeAndPublishSummariesDelta(ctx context.Context, prevRev, newRev uint64) {
+func (p *Proxy) computeAndPublishSummariesDelta(ctx context.Context, prevRev, newRev uint64, needFullDelta, needActiveDelta bool) {
 	port, token := p.ActiveUpstream()
 	if port == 0 {
 		p.events.wakeDeltaSubs()
@@ -267,20 +312,45 @@ func (p *Proxy) computeAndPublishSummariesDelta(ctx context.Context, prevRev, ne
 		p.events.wakeDeltaSubs()
 		return
 	}
+
+	var fullDelta, activeDelta *SummariesDeltaPayload
+	var prewarmSource map[string]json.RawMessage
 	var rawMap map[string]json.RawMessage
-	if err := json.Unmarshal(snap, &rawMap); err != nil {
-		p.events.wakeDeltaSubs()
-		return
+	if err := json.Unmarshal(snap, &rawMap); err == nil {
+		if needFullDelta {
+			_, fullPerID, archivedCount, err := p.enrichRawTrajectoriesMap(cctx, rawMap, port, token, true, false, false, false)
+			if err == nil && fullPerID != nil {
+				fullDelta = p.enrichedList.computeDelta(prevRev, newRev, fullPerID)
+				if needActiveDelta {
+					activePerID := make(map[string]json.RawMessage, len(fullPerID))
+					for id, rawEntry := range fullPerID {
+						var probe struct {
+							Archived    bool `json:"archived"`
+							Annotations *struct {
+								Archived bool `json:"archived"`
+							} `json:"annotations"`
+						}
+						if json.Unmarshal(rawEntry, &probe) == nil && (probe.Archived || (probe.Annotations != nil && probe.Annotations.Archived)) {
+							continue
+						}
+						activePerID[id] = rawEntry
+					}
+					activeDelta = p.enrichedList.computeActiveDelta(prevRev, newRev, activePerID, archivedCount)
+					prewarmSource = activePerID
+				} else {
+					prewarmSource = fullPerID
+				}
+			}
+		} else if needActiveDelta {
+			_, activePerID, archivedCount, err := p.enrichRawTrajectoriesMap(cctx, rawMap, port, token, true, false, true, false)
+			if err == nil && activePerID != nil {
+				activeDelta = p.enrichedList.computeActiveDelta(prevRev, newRev, activePerID, archivedCount)
+				prewarmSource = activePerID
+			}
+		}
 	}
-	_, perID, err := p.enrichRawTrajectoriesMap(cctx, rawMap, port, token, true, false, false)
-	if err != nil || perID == nil {
-		p.events.wakeDeltaSubs()
-		return
+	p.events.publishSummariesDeltas(newRev, fullDelta, activeDelta)
+	if len(prewarmSource) > 0 {
+		p.ScheduleActiveTasksPrewarm(prewarmSource)
 	}
-	delta := p.enrichedList.computeDelta(prevRev, newRev, perID)
-	if delta == nil {
-		p.events.wakeDeltaSubs()
-		return
-	}
-	p.events.publishSummariesDelta(newRev, delta)
 }

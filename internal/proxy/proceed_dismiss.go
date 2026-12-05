@@ -20,15 +20,261 @@ type dismissedProceedStore struct {
 	Steps   map[string]int `json:"steps"`
 }
 
+// AttentionDismissEntry tracks step-watermarked user dismissals for a conversation's
+// error, pending interaction (waiting/asking), and plan-proceed reminders.
+// Any dismissal auto-expires as soon as the conversation advances past the recorded stepCount.
+type AttentionDismissEntry struct {
+	ErrorAtStep       *int  `json:"errorAtStep,omitempty"`
+	InteractionAtStep *int  `json:"interactionAtStep,omitempty"`
+	ProceedAtStep     *int  `json:"proceedAtStep,omitempty"`
+	UpdatedAtMs       int64 `json:"updatedAtMs,omitempty"`
+}
+
+type dismissedAttentionStore struct {
+	Version int                              `json:"version"`
+	Entries map[string]AttentionDismissEntry `json:"entries"`
+}
+
 var (
 	dismissedProceedMu       sync.RWMutex
 	dismissedProceedLoaded   bool
 	dismissedProceedFilePath string
 	dismissedProceedSteps    map[string]int
+
+	dismissedAttentionMu       sync.RWMutex
+	dismissedAttentionLoaded   bool
+	dismissedAttentionFilePath string
+	dismissedAttentionEntries  map[string]AttentionDismissEntry
 )
 
 func getDismissedProceedFilePath() string {
 	return filepath.Join(config.GetDataDir(), "dismissed_proceed.json")
+}
+
+func getDismissedAttentionFilePath() string {
+	return filepath.Join(config.GetDataDir(), "dismissed_attention.json")
+}
+
+func ensureDismissedAttentionLoadedLocked() {
+	path := getDismissedAttentionFilePath()
+	if dismissedAttentionLoaded && dismissedAttentionFilePath == path {
+		return
+	}
+	dismissedAttentionFilePath = path
+	dismissedAttentionEntries = make(map[string]AttentionDismissEntry)
+	dismissedAttentionLoaded = true
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var store dismissedAttentionStore
+	if err := json.Unmarshal(data, &store); err != nil || store.Entries == nil {
+		return
+	}
+	for cid, entry := range store.Entries {
+		if cid = strings.TrimSpace(cid); cid != "" {
+			if entry.ErrorAtStep != nil || entry.InteractionAtStep != nil || entry.ProceedAtStep != nil {
+				dismissedAttentionEntries[cid] = entry
+			}
+		}
+	}
+}
+
+func saveDismissedAttentionLocked() {
+	path := dismissedAttentionFilePath
+	if path == "" {
+		path = getDismissedAttentionFilePath()
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		slog.Warn("[Proxy] Failed to create data dir for dismissed_attention.json", "err", err)
+		return
+	}
+	store := dismissedAttentionStore{
+		Version: 1,
+		Entries: dismissedAttentionEntries,
+	}
+	data, err := json.MarshalIndent(store, "", "  ")
+	if err != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0600); err != nil {
+		slog.Warn("[Proxy] Failed to write dismissed_attention.json temp file", "err", err)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		slog.Warn("[Proxy] Failed to atomically replace dismissed_attention.json", "err", err)
+	}
+}
+
+func stepWatermarkActive(dismissedAt *int, currentTotalSteps int) bool {
+	if dismissedAt == nil {
+		return false
+	}
+	if *dismissedAt <= 0 {
+		return true
+	}
+	return currentTotalSteps <= *dismissedAt
+}
+
+// MarkAttentionDismissed records a cross-device step-watermarked dismissal for error, interaction
+// (waiting/asking), proceed, or all attention states of cascadeID.
+func MarkAttentionDismissed(cascadeID string, kind string, stepCount int) {
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
+		return
+	}
+	if stepCount < 0 {
+		stepCount = 0
+	}
+	normKind := strings.ToLower(strings.TrimSpace(kind))
+	if normKind == "" {
+		normKind = "all"
+	}
+	stepVal := stepCount
+
+	dismissedAttentionMu.Lock()
+	ensureDismissedAttentionLoadedLocked()
+	entry := dismissedAttentionEntries[cascadeID]
+	changed := false
+	setPtr := func(dst **int) {
+		if *dst == nil || **dst != stepVal {
+			v := stepVal
+			*dst = &v
+			changed = true
+		}
+	}
+	switch normKind {
+	case "error":
+		setPtr(&entry.ErrorAtStep)
+	case "interaction", "waiting", "ask":
+		setPtr(&entry.InteractionAtStep)
+	case "proceed":
+		setPtr(&entry.ProceedAtStep)
+	default:
+		setPtr(&entry.ErrorAtStep)
+		setPtr(&entry.InteractionAtStep)
+		setPtr(&entry.ProceedAtStep)
+	}
+	if changed {
+		entry.UpdatedAtMs = time.Now().UnixMilli()
+		dismissedAttentionEntries[cascadeID] = entry
+		saveDismissedAttentionLocked()
+	}
+	dismissedAttentionMu.Unlock()
+
+	if normKind == "proceed" || normKind == "all" {
+		MarkProceedDismissed(cascadeID, stepCount)
+	}
+}
+
+// ClearAttentionDismissed removes persisted dismissals for cascadeID (kind: "error", "interaction", "proceed", or "all"/"").
+func ClearAttentionDismissed(cascadeID string, kind string) {
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
+		return
+	}
+	normKind := strings.ToLower(strings.TrimSpace(kind))
+	if normKind == "" {
+		normKind = "all"
+	}
+
+	dismissedAttentionMu.Lock()
+	ensureDismissedAttentionLoadedLocked()
+	if entry, ok := dismissedAttentionEntries[cascadeID]; ok {
+		changed := false
+		switch normKind {
+		case "error":
+			if entry.ErrorAtStep != nil {
+				entry.ErrorAtStep = nil
+				changed = true
+			}
+		case "interaction", "waiting", "ask":
+			if entry.InteractionAtStep != nil {
+				entry.InteractionAtStep = nil
+				changed = true
+			}
+		case "proceed":
+			if entry.ProceedAtStep != nil {
+				entry.ProceedAtStep = nil
+				changed = true
+			}
+		default:
+			delete(dismissedAttentionEntries, cascadeID)
+			changed = true
+		}
+		if changed {
+			if normKind != "all" {
+				if entry.ErrorAtStep == nil && entry.InteractionAtStep == nil && entry.ProceedAtStep == nil {
+					delete(dismissedAttentionEntries, cascadeID)
+				} else {
+					entry.UpdatedAtMs = time.Now().UnixMilli()
+					dismissedAttentionEntries[cascadeID] = entry
+				}
+			}
+			saveDismissedAttentionLocked()
+		}
+	}
+	dismissedAttentionMu.Unlock()
+
+	if normKind == "proceed" || normKind == "all" {
+		ClearProceedDismissed(cascadeID)
+	}
+}
+
+func getAttentionDismissEntry(cascadeID string) (AttentionDismissEntry, bool) {
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
+		return AttentionDismissEntry{}, false
+	}
+	dismissedAttentionMu.RLock()
+	path := getDismissedAttentionFilePath()
+	if dismissedAttentionLoaded && dismissedAttentionFilePath == path {
+		entry, ok := dismissedAttentionEntries[cascadeID]
+		dismissedAttentionMu.RUnlock()
+		return entry, ok
+	}
+	dismissedAttentionMu.RUnlock()
+
+	dismissedAttentionMu.Lock()
+	ensureDismissedAttentionLoadedLocked()
+	entry, ok := dismissedAttentionEntries[cascadeID]
+	dismissedAttentionMu.Unlock()
+	return entry, ok
+}
+
+// IsErrorDismissed reports whether an error state at currentTotalSteps was explicitly ignored by the user.
+func IsErrorDismissed(cascadeID string, currentTotalSteps int) bool {
+	entry, ok := getAttentionDismissEntry(cascadeID)
+	if !ok {
+		return false
+	}
+	return stepWatermarkActive(entry.ErrorAtStep, currentTotalSteps)
+}
+
+// IsInteractionDismissed reports whether a waiting/asking interaction at currentTotalSteps was ignored by the user.
+func IsInteractionDismissed(cascadeID string, currentTotalSteps int) bool {
+	entry, ok := getAttentionDismissEntry(cascadeID)
+	if !ok {
+		return false
+	}
+	return stepWatermarkActive(entry.InteractionAtStep, currentTotalSteps)
+}
+
+// IsAnyAttentionDismissed reports whether any dismissal (error, interaction, or proceed) is active for cascadeID at currentTotalSteps.
+func IsAnyAttentionDismissed(cascadeID string, currentTotalSteps int) bool {
+	if IsProceedDismissed(cascadeID, currentTotalSteps) {
+		return true
+	}
+	entry, ok := getAttentionDismissEntry(cascadeID)
+	if !ok {
+		return false
+	}
+	return stepWatermarkActive(entry.ErrorAtStep, currentTotalSteps) ||
+		stepWatermarkActive(entry.InteractionAtStep, currentTotalSteps) ||
+		stepWatermarkActive(entry.ProceedAtStep, currentTotalSteps)
 }
 
 func ensureDismissedProceedLoadedLocked() {
@@ -161,12 +407,21 @@ func (p *Proxy) IsProceedDismissed(cascadeID string, currentTotalSteps int) bool
 }
 
 // proceedDismissedSignature returns a compact state token for HandleCascadeStream's rawSig
-// so dismissing or clearing Proceed immediately breaks the rawSig short-circuit and pushes an update.
+// so dismissing or restoring Proceed/Error/Interaction immediately breaks rawSig short-circuit and pushes an update.
 func (p *Proxy) proceedDismissedSignature(cascadeID string, currentTotalSteps int) string {
+	pd := 0
 	if IsProceedDismissed(cascadeID, currentTotalSteps) {
-		return "pd:1"
+		pd = 1
 	}
-	return "pd:0"
+	ed := 0
+	if IsErrorDismissed(cascadeID, currentTotalSteps) {
+		ed = 1
+	}
+	id := 0
+	if IsInteractionDismissed(cascadeID, currentTotalSteps) {
+		id = 1
+	}
+	return fmt.Sprintf("ad:%d%d%d", pd, ed, id)
 }
 
 // isSummaryArchived reports whether a trajectory summary map is archived either via
@@ -248,6 +503,65 @@ func (p *Proxy) HandleDismissProceed(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"ok":              true,
 		"cascadeId":       cascadeID,
+		"dismissedAtStep": stepCount,
+	})
+}
+
+// HandleDismissAttention serves POST /gateway/cascade/attention/dismiss.
+// It allows any client (iOS, Android, Web PWA, Desktop Web) to ignore (or restore)
+// error, waiting/asking interaction, and plan-proceed reminders with step-watermarked auto-revival.
+func (p *Proxy) HandleDismissAttention(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		CascadeID  string `json:"cascadeId"`
+		Kind       string `json:"kind"` // "error" | "interaction" | "waiting" | "proceed" | "all"
+		TotalSteps int    `json:"totalSteps"`
+		Restore    bool   `json:"restore"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
+		writeJSONError(w, "invalid request: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	cascadeID := strings.TrimSpace(req.CascadeID)
+	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
+		writeJSONError(w, "invalid cascadeId", http.StatusBadRequest)
+		return
+	}
+	kind := strings.ToLower(strings.TrimSpace(req.Kind))
+	if kind == "" {
+		kind = "all"
+	}
+
+	stepCount := req.TotalSteps
+	if !req.Restore && stepCount <= 0 {
+		if details, err := p.FetchTrajectoryDetails(cascadeID, 500*time.Millisecond); err == nil && details != nil && details.TotalSteps > 0 {
+			stepCount = details.TotalSteps
+		}
+	}
+
+	if req.Restore {
+		ClearAttentionDismissed(cascadeID, kind)
+	} else {
+		MarkAttentionDismissed(cascadeID, kind, stepCount)
+	}
+
+	ClearTrajectoryCache(cascadeID)
+	p.invalidateAllTrajectories()
+	p.notifyStreamTouch(cascadeID)
+	if !req.Restore {
+		p.notifyCascadeAlertCleared(cascadeID, fmt.Sprintf("attention:%s:%d", kind, stepCount), "COMPLETED")
+	}
+	p.events.requestCheck()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"ok":              true,
+		"cascadeId":       cascadeID,
+		"kind":            kind,
+		"restored":        req.Restore,
 		"dismissedAtStep": stepCount,
 	})
 }

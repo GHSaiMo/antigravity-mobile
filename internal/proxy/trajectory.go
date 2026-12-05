@@ -142,8 +142,16 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	afterOffset := -1
+	if ao := r.URL.Query().Get("afterOffset"); ao != "" {
+		if val, err := strconv.Atoi(ao); err == nil && val >= 0 {
+			afterOffset = val
+		}
+	}
+	knownEpoch := strings.TrimSpace(r.URL.Query().Get("knownEpoch"))
+
 	if verboseRPC {
-		slog.Info("[Proxy] CascadeMessages", "cascadeId", cascadeID, "limit", limit, "offset", offset, "fromOffset", fromOffset)
+		slog.Info("[Proxy] CascadeMessages", "cascadeId", cascadeID, "limit", limit, "offset", offset, "fromOffset", fromOffset, "afterOffset", afterOffset)
 	}
 
 	port, token, _ := p.ensureActiveUpstream(r.Context())
@@ -190,6 +198,10 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	if !details.HasRunningSubagents && p.hasRunningSubagentDescendant(cascadeID) {
+		details.Status = "CASCADE_RUN_STATUS_RUNNING"
+		details.HasRunningSubagents = true
+	}
 	if !isMetaOnly {
 		details.AllMessages = p.enrichSubagentMessages(details.AllMessages)
 		registerTrajectorySubagentLinks(cascadeID, details.ParentConversation, details.Subagents, details.AllMessages)
@@ -216,7 +228,9 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		} else if details.QueuedMessages == nil {
 			details.QueuedMessages = []QueuedMessageItem{}
 		}
+		details.QueuedMessages = p.MergeWithManagedQueuedMessages(cascadeID, details.QueuedMessages)
 		details.QueuedMessages = p.FilterQueuedMessagesAgainstTrajectory(cascadeID, details.QueuedMessages, rawResp.Trajectory.Steps, details.AllMessages)
+		p.TryDispatchManagedQueueAsync(cascadeID, &details)
 	}
 	details.ContextMeter = applyTrajectoryContextEnrichmentForLang(
 		withLastActivityAt(
@@ -267,12 +281,55 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	liveTranslations := p.ApplyLiveTextTranslations(cascadeID, &details, extractRequestLangHint(r), true)
 
 	totalMsgs := len(details.AllMessages)
+	historyEpoch := ComputeCascadeHistoryEpoch(cascadeID, details.AllMessages)
 	sliced := make([]CascadeMessageItem, 0)
 	hasMore := false
 	nextOffset := 0
+	isIncremental := false
+	deltaFromOffset := 0
+	isTruncated := false
 
 	const maxRangeMessages = 500
-	if fromOffset >= 0 {
+	if afterOffset >= 0 {
+		// Incremental tail catch-up: client already holds [0 .. afterOffset) cached on disk.
+		// Verify epoch & message count so reverts cleanly trigger a fresh tail reset.
+		if (knownEpoch != "" && knownEpoch != historyEpoch) || afterOffset > totalMsgs {
+			isTruncated = true
+			start := totalMsgs - limit
+			if start < 0 {
+				start = 0
+			}
+			sliced = details.AllMessages[start:totalMsgs]
+			hasMore = (start > 0)
+			nextOffset = start
+		} else {
+			// Include up to 2 overlap tail messages so any in-progress last assistant/tool bubble
+			// that settled after the user left gets seamlessly refreshed without re-fetching history.
+			deltaStart := afterOffset - 2
+			if deltaStart < 0 {
+				deltaStart = 0
+			}
+			if totalMsgs-deltaStart > maxRangeMessages {
+				// Gap exceeds max incremental window: signal truncation with a clean tail reset
+				// instead of silently dropping mid-history messages [afterOffset .. deltaStart).
+				isTruncated = true
+				isIncremental = false
+				start := totalMsgs - limit
+				if start < 0 {
+					start = 0
+				}
+				sliced = details.AllMessages[start:totalMsgs]
+				hasMore = (start > 0)
+				nextOffset = start
+			} else {
+				isIncremental = true
+				deltaFromOffset = deltaStart
+				sliced = details.AllMessages[deltaStart:totalMsgs]
+				hasMore = (deltaStart > 0)
+				nextOffset = deltaStart
+			}
+		}
+	} else if fromOffset >= 0 {
 		// Range catch-up fetch for jumping directly to an earlier turn in the outline:
 		// returns [targetStart : targetEnd), capped at maxRangeMessages per request.
 		targetEnd := offset
@@ -317,7 +374,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sugResponses, sugSource := p.ResolveOrScheduleNextPrompt(cascadeID, &details, rawResp, false)
-	desktopModel, desktopModelName := readDesktopSelectedModel()
+	desktopModel, desktopModelName := readDesktopSelectedModelCached(time.Second)
 	respBytes, err := json.Marshal(CascadeMessagesResponse{
 		CascadeID:               cascadeID,
 		Title:                   details.Title,
@@ -330,9 +387,15 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		TotalMessages:           totalMsgs,
 		HasMore:                 hasMore,
 		NextOffset:              nextOffset,
+		HistoryEpoch:            historyEpoch,
+		Incremental:             isIncremental,
+		DeltaFromOffset:         deltaFromOffset,
+		Truncated:               isTruncated,
 		Messages:                sliced,
 		TurnOutline:             details.TurnOutline,
 		QueuedMessages:          details.QueuedMessages,
+		QueueMode:               p.GetQueueMode(cascadeID),
+		ManagedQueueEnabled:     p.GetManagedQueueEnabled(),
 		RunningTasks:            details.RunningTasks,
 		Subagents:               details.Subagents,
 		ParentConversation:      details.ParentConversation,
@@ -349,6 +412,9 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		CascadeConfigRaw:        details.CascadeConfigRaw,
 		CanProceed:              details.CanProceed,
 		ProceedDismissed:        details.ProceedDismissed,
+		ErrorDismissed:          details.ErrorDismissed,
+		InteractionDismissed:    details.InteractionDismissed,
+		AttentionDismissed:      details.AttentionDismissed,
 		ProceedArtifactURI:      details.ProceedArtifactURI,
 		PendingInteraction:      details.PendingInteraction,
 		Swarm:                   p.ApplySwarmBriefTranslation(cascadeID, GetSwarmBrief(cascadeID), extractRequestLangHint(r), true),

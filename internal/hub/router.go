@@ -799,6 +799,9 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		case path == "/gateway/drafts":
 			local.ServeHTTP(w, r)
 			return
+		case path == "/gateway/queue-mode":
+			h.handleHubQueueMode(w, r, local)
+			return
 		case path == "/gateway/desktop-bundle.js":
 			local.ServeHTTP(w, r)
 			return
@@ -838,9 +841,13 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			return
 		}
 
-		// 5. Aggregated GetAllCascadeTrajectories
+		// 5. Aggregated GetAllCascadeTrajectories & paginated archived conversations
 		if isRPCMethod(path, "GetAllCascadeTrajectories") && r.Method == http.MethodPost {
 			h.handleAggregatedTrajectories(w, r, local)
+			return
+		}
+		if path == "/gateway/conversations/archived" && r.Method == http.MethodGet {
+			h.handleAggregatedArchivedConversations(w, r, local)
 			return
 		}
 
@@ -1630,12 +1637,16 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 	multiNode := h.isMultiNode()
 	remoteNodes := h.filteredRemoteNodes()
 	includeLocal := h.includeLocalInAggregation()
+	excludeArchived := r.Header.Get("X-Exclude-Archived") == "1" ||
+		r.URL.Query().Get("excludeArchived") == "1" ||
+		r.URL.Query().Get("includeArchived") == "0"
 
 	type trajSourceResult struct {
-		nodeID    string
-		nodeName  string
-		summaries map[string]map[string]any
-		ok        bool
+		nodeID        string
+		nodeName      string
+		summaries     map[string]map[string]any
+		archivedCount *int
+		ok            bool
 	}
 
 	totalSources := len(remoteNodes)
@@ -1664,18 +1675,25 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 			}
 			var env struct {
 				TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
+				ArchivedCount       *int                      `json:"archivedCount"`
 			}
 			if json.Unmarshal(rec.Body.Bytes(), &env) == nil && env.TrajectorySummaries != nil {
 				mu.Lock()
 				results = append(results, trajSourceResult{
-					nodeID:    LocalNodeID,
-					nodeName:  h.localNodeDisplayName(),
-					summaries: env.TrajectorySummaries,
-					ok:        true,
+					nodeID:        LocalNodeID,
+					nodeName:      h.localNodeDisplayName(),
+					summaries:     env.TrajectorySummaries,
+					archivedCount: env.ArchivedCount,
+					ok:            true,
 				})
 				mu.Unlock()
 			}
 		}()
+	}
+
+	remoteQuery := ""
+	if excludeArchived {
+		remoteQuery = "excludeArchived=1"
 	}
 
 	// Remote nodes (concurrent, bounded LAN timeout so offline/sleeping nodes NEVER block!)
@@ -1688,7 +1706,7 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 			code, _, respBody, reqErr := h.doNodeRequest(
 				ctx, h.listClient, node, http.MethodPost,
 				"/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories",
-				"", bodyBytes, "application/json",
+				remoteQuery, bodyBytes, "application/json",
 			)
 			if reqErr != nil {
 				h.markNodeError(node.ID, reqErr)
@@ -1705,6 +1723,7 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 			}
 			var env struct {
 				TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
+				ArchivedCount       *int                      `json:"archivedCount"`
 			}
 			if json.Unmarshal(respBody, &env) != nil || env.TrajectorySummaries == nil {
 				mu.Lock()
@@ -1727,10 +1746,11 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 
 			mu.Lock()
 			results = append(results, trajSourceResult{
-				nodeID:    node.ID,
-				nodeName:  node.Name,
-				summaries: env.TrajectorySummaries,
-				ok:        true,
+				nodeID:        node.ID,
+				nodeName:      node.Name,
+				summaries:     env.TrajectorySummaries,
+				archivedCount: env.ArchivedCount,
+				ok:            true,
 			})
 			mu.Unlock()
 		}(n)
@@ -1739,9 +1759,13 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 	wg.Wait()
 
 	merged := make(map[string]map[string]any)
+	totalArchivedCount := 0
 	for _, res := range results {
 		if !res.ok {
 			continue
+		}
+		if res.archivedCount != nil {
+			totalArchivedCount += *res.archivedCount
 		}
 		for cid, summary := range res.summaries {
 			if summary == nil {
@@ -1789,6 +1813,19 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 				}
 			}
 
+			// Handle legacy remote nodes that did not honor excludeArchived=1.
+			isArch := isHubSummaryArchived(summary)
+			if isArch {
+				if res.archivedCount == nil {
+					if isSQ, _ := summary["isSideQuestion"].(bool); !isSQ {
+						totalArchivedCount++
+					}
+				}
+				if excludeArchived {
+					continue
+				}
+			}
+
 			if multiNode {
 				curWS, _ := summary["workspaceName"].(string)
 				summary["workspaceName"] = prefixWorkspaceWithNode(res.nodeName, curWS)
@@ -1799,6 +1836,7 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 
 	respBytes, err := json.Marshal(map[string]any{
 		"trajectorySummaries": merged,
+		"archivedCount":       totalArchivedCount,
 	})
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
@@ -1808,8 +1846,236 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 		sort.Strings(failedNodes)
 		w.Header().Set(HeaderHubPartialNodes, strings.Join(failedNodes, ","))
 	}
+	w.Header().Set("X-Archived-Count", strconv.Itoa(totalArchivedCount))
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Connect-Protocol-Version", "1")
+	w.Header().Set("Content-Length", strconv.Itoa(len(respBytes)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(respBytes)
+}
+
+func isHubSummaryArchived(summary map[string]any) bool {
+	if summary == nil {
+		return false
+	}
+	if ann, ok := summary["annotations"].(map[string]any); ok && ann != nil {
+		if archived, ok := ann["archived"].(bool); ok {
+			return archived
+		}
+	}
+	return false
+}
+
+func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *http.Request, local http.Handler) {
+	if !h.isMultiNode() {
+		if local != nil {
+			local.ServeHTTP(w, r)
+		} else {
+			writeJSONError(w, http.StatusServiceUnavailable, "local proxy unavailable")
+		}
+		return
+	}
+
+	q := r.URL.Query()
+	limit := 50
+	if raw := strings.TrimSpace(q.Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil {
+			limit = n
+		}
+	}
+	if limit < 1 {
+		limit = 1
+	} else if limit > 200 {
+		limit = 200
+	}
+	offset := 0
+	if raw := strings.TrimSpace(q.Get("offset")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+			offset = n
+		}
+	}
+	sortMode := strings.ToLower(strings.TrimSpace(q.Get("sort")))
+	sortByCreated := sortMode == "created" || sortMode == "createdtime" || sortMode == "created_at"
+
+	// Request enough top entries from each node to satisfy merged pagination [offset:offset+limit].
+	perNodeLimit := offset + limit
+	if perNodeLimit > 2000 {
+		perNodeLimit = 2000
+	}
+	rawWSFilter := strings.TrimSpace(q.Get("workspace"))
+	targetNodeFilter := ""
+	unprefixedWSFilter := rawWSFilter
+	if strings.HasPrefix(rawWSFilter, "[") {
+		if closeIdx := strings.Index(rawWSFilter, "] "); closeIdx > 1 {
+			targetNodeFilter = strings.TrimSpace(rawWSFilter[1:closeIdx])
+			unprefixedWSFilter = strings.TrimSpace(rawWSFilter[closeIdx+2:])
+		}
+	}
+	fanQuery := url.Values{}
+	fanQuery.Set("limit", strconv.Itoa(perNodeLimit))
+	fanQuery.Set("offset", "0")
+	if sv := strings.TrimSpace(q.Get("q")); sv != "" {
+		fanQuery.Set("q", sv)
+	}
+	if unprefixedWSFilter != "" {
+		fanQuery.Set("workspace", unprefixedWSFilter)
+	}
+	if sortMode != "" {
+		fanQuery.Set("sort", sortMode)
+	}
+	encodedFanQuery := fanQuery.Encode()
+
+	type archivedSourceResult struct {
+		nodeID    string
+		nodeName  string
+		summaries map[string]map[string]any
+		total     int
+	}
+
+	remoteNodes := h.filteredRemoteNodes()
+	includeLocal := h.includeLocalInAggregation()
+	if targetNodeFilter != "" && !strings.EqualFold(targetNodeFilter, h.localNodeDisplayName()) {
+		includeLocal = false
+	}
+	results := make([]archivedSourceResult, 0, len(remoteNodes)+1)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+
+	if includeLocal && local != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := r.Clone(r.Context())
+			u := *r.URL
+			u.RawQuery = encodedFanQuery
+			req.URL = &u
+			rec := httptest.NewRecorder()
+			local.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				return
+			}
+			var env struct {
+				TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
+				Total               int                       `json:"total"`
+			}
+			if json.Unmarshal(rec.Body.Bytes(), &env) == nil {
+				mu.Lock()
+				results = append(results, archivedSourceResult{
+					nodeID:    LocalNodeID,
+					nodeName:  h.localNodeDisplayName(),
+					summaries: env.TrajectorySummaries,
+					total:     env.Total,
+				})
+				mu.Unlock()
+			}
+		}()
+	}
+
+	for _, n := range remoteNodes {
+		if targetNodeFilter != "" && !strings.EqualFold(targetNodeFilter, strings.TrimSpace(n.Name)) {
+			continue
+		}
+		wg.Add(1)
+		go func(node NodeConfig) {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(r.Context(), h.listTimeout)
+			defer cancel()
+			code, _, respBody, reqErr := h.doNodeRequest(
+				ctx, h.listClient, node, http.MethodGet,
+				"/gateway/conversations/archived", encodedFanQuery, nil, "",
+			)
+			if reqErr != nil || code != http.StatusOK {
+				return
+			}
+			var env struct {
+				TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
+				Total               int                       `json:"total"`
+			}
+			if json.Unmarshal(respBody, &env) == nil {
+				mu.Lock()
+				results = append(results, archivedSourceResult{
+					nodeID:    node.ID,
+					nodeName:  node.Name,
+					summaries: env.TrajectorySummaries,
+					total:     env.Total,
+				})
+				mu.Unlock()
+			}
+		}(n)
+	}
+
+	wg.Wait()
+
+	type mergedArchivedItem struct {
+		id      string
+		summary map[string]any
+		sortTS  string
+	}
+	items := make([]mergedArchivedItem, 0, perNodeLimit)
+	totalAcrossNodes := 0
+	seen := make(map[string]bool)
+	for _, res := range results {
+		totalAcrossNodes += res.total
+		for cid, summary := range res.summaries {
+			if summary == nil || seen[cid] {
+				continue
+			}
+			seen[cid] = true
+			h.indexCascade(cid, res.nodeID)
+			curWS, _ := summary["workspaceName"].(string)
+			summary["workspaceName"] = prefixWorkspaceWithNode(res.nodeName, curWS)
+			var ts string
+			if sortByCreated {
+				ts, _ = summary["createdTime"].(string)
+				if ts == "" {
+					ts, _ = summary["lastModifiedTime"].(string)
+				}
+			} else {
+				ts, _ = summary["lastModifiedTime"].(string)
+				if ts == "" {
+					ts, _ = summary["createdTime"].(string)
+				}
+			}
+			items = append(items, mergedArchivedItem{id: cid, summary: summary, sortTS: ts})
+		}
+	}
+
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].sortTS != items[j].sortTS {
+			return items[i].sortTS > items[j].sortTS
+		}
+		return items[i].id < items[j].id
+	})
+
+	start := offset
+	if start > len(items) {
+		start = len(items)
+	}
+	end := start + limit
+	if end > len(items) {
+		end = len(items)
+	}
+	pageSummaries := make(map[string]map[string]any, end-start)
+	orderedIDs := make([]string, 0, end-start)
+	for _, item := range items[start:end] {
+		pageSummaries[item.id] = item.summary
+		orderedIDs = append(orderedIDs, item.id)
+	}
+
+	respBytes, err := json.Marshal(map[string]any{
+		"trajectorySummaries": pageSummaries,
+		"orderedIds":          orderedIDs,
+		"total":               totalAcrossNodes,
+		"offset":              offset,
+		"limit":               limit,
+		"hasMore":             end < totalAcrossNodes && len(orderedIDs) > 0,
+		"nextOffset":          offset + len(orderedIDs),
+	})
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Length", strconv.Itoa(len(respBytes)))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(respBytes)
@@ -2037,7 +2303,24 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 	}
 
 	// Phase 2: Before forwarding SendUserCascadeMessage or /gateway/btw/{start,reply} to a remote node,
-	// lazily replicate any Hub-staged file attachments onto that remote node!
+	// first hydrate any Hub-stored cloud draft (since /gateway/drafts lives on Hub local), then
+	// lazily replicate any Hub-staged file or media attachments onto that remote node!
+	if rawMap != nil && isRPCMethod(r.URL.Path, "SendUserCascadeMessage") {
+		hydrated, stripped, draftErr := proxy.HydrateCloudDraftForSend(rawMap, cascadeID, remoteDraftScopeKey)
+		if draftErr != nil {
+			w.Header().Set(proxy.HeaderMgyError, proxy.ErrCodeDraftStale)
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"code":  proxy.ErrCodeDraftStale,
+				"error": draftErr.Error(),
+			})
+			return
+		}
+		if hydrated || stripped {
+			if updated, merr := json.Marshal(rawMap); merr == nil {
+				bodyBytes = updated
+			}
+		}
+	}
 	if rawMap != nil && (isRPCMethod(r.URL.Path, "SendUserCascadeMessage") ||
 		r.URL.Path == "/gateway/btw/start" ||
 		r.URL.Path == "/gateway/btw/reply") {
@@ -2051,6 +2334,70 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 	}
 
 	h.forwardHTTPToNode(w, r, remoteNode, "", nil, bodyBytes, hooks)
+}
+
+// handleHubQueueMode routes per-cascade /gateway/queue-mode requests to the owning remote node
+// and fans out global `enabled` toggle changes across Hub local + all remote nodes.
+func (h *Hub) handleHubQueueMode(w http.ResponseWriter, r *http.Request, local http.Handler) {
+	if r.Method == http.MethodGet {
+		cid := strings.TrimSpace(r.URL.Query().Get("cascadeId"))
+		if cid != "" {
+			if nodeID, ok := h.lookupCascadeNode(cid); ok && nodeID != LocalNodeID {
+				if remoteNode, found := h.store.GetNode(nodeID); found && remoteNode.Enabled {
+					h.forwardHTTPToNode(w, r, remoteNode, "", nil, nil, nil)
+					return
+				}
+			}
+		}
+		local.ServeHTTP(w, r)
+		return
+	}
+	if r.Method != http.MethodPut && r.Method != http.MethodPost {
+		local.ServeHTTP(w, r)
+		return
+	}
+	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 16*1024))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "failed reading body")
+		return
+	}
+	var req struct {
+		Enabled   *bool  `json:"enabled,omitempty"`
+		CascadeID string `json:"cascadeId"`
+		Mode      string `json:"mode"`
+	}
+	_ = json.Unmarshal(bodyBytes, &req)
+	cid := strings.TrimSpace(req.CascadeID)
+	if cid == "" {
+		cid = strings.TrimSpace(r.URL.Query().Get("cascadeId"))
+	}
+
+	// Fan-out global enabled flag to all remote nodes when toggled.
+	if req.Enabled != nil {
+		if togglePayload, merr := json.Marshal(map[string]any{"enabled": *req.Enabled}); merr == nil {
+			for _, node := range h.filteredRemoteNodes() {
+				go func(n NodeConfig) {
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					_, _, _, _ = h.doNodeRequest(ctx, h.listClient, n, http.MethodPut, "/gateway/queue-mode", "", togglePayload, "application/json")
+				}(node)
+			}
+		}
+	}
+
+	if cid != "" {
+		if nodeID, ok := h.lookupCascadeNode(cid); ok && nodeID != LocalNodeID {
+			if remoteNode, found := h.store.GetNode(nodeID); found && remoteNode.Enabled {
+				if req.Enabled != nil {
+					rec := httptest.NewRecorder()
+					local.ServeHTTP(rec, cloneLocalRequest(r, bodyBytes))
+				}
+				h.forwardHTTPToNode(w, r, remoteNode, "", nil, bodyBytes, nil)
+				return
+			}
+		}
+	}
+	local.ServeHTTP(w, cloneLocalRequest(r, bodyBytes))
 }
 
 type statusCaptureResponseWriter struct {

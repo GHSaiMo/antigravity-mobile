@@ -155,3 +155,79 @@ func TestIsCascadeArchivedChecksSummaryAndDisk(t *testing.T) {
 		t.Fatalf("expected unarchived disk annotation to return false")
 	}
 }
+
+func TestHandleDismissAttentionErrorAndInteractionWithAutoRevive(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cid := "44444444-4444-4444-4444-444444444444"
+
+	p := &Proxy{}
+	sink := &recordingAlertClearSink{done: make(chan struct{}, 4)}
+	p.SetNotificationSink(sink)
+
+	// 1. Dismiss error at step 50
+	body, _ := json.Marshal(map[string]interface{}{
+		"cascadeId":  cid,
+		"kind":       "error",
+		"totalSteps": 50,
+	})
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/gateway/cascade/attention/dismiss", bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !IsErrorDismissed(cid, 50) {
+		t.Fatalf("expected error dismissed at step 50")
+	}
+	if IsErrorDismissed(cid, 51) {
+		t.Fatalf("expected error dismissal to auto-revive at step 51")
+	}
+	if IsInteractionDismissed(cid, 50) {
+		t.Fatalf("expected interaction NOT dismissed when only kind=error")
+	}
+
+	// 2. Dismiss interaction at step 50
+	body2, _ := json.Marshal(map[string]interface{}{
+		"cascadeId":  cid,
+		"kind":       "interaction",
+		"totalSteps": 50,
+	})
+	rec2 := httptest.NewRecorder()
+	p.ServeHTTP(rec2, httptest.NewRequest(http.MethodPost, "/gateway/cascade/attention/dismiss", bytes.NewReader(body2)))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", rec2.Code)
+	}
+	if !IsInteractionDismissed(cid, 50) || !IsAnyAttentionDismissed(cid, 50) {
+		t.Fatalf("expected interaction dismissed at step 50")
+	}
+
+	// 3. ApplySummaryEnrichmentToMap suppresses active error & needsInput while marking dismissed flags
+	s := map[string]interface{}{"status": "CASCADE_RUN_STATUS_ERROR"}
+	ApplySummaryEnrichmentToMap(s, SummaryEnrichment{
+		CascadeID:          cid,
+		StepCount:          50,
+		HasError:           true,
+		HasPendingInteract: true,
+		ErrorMessage:       "upstream failed",
+	}, map[string]bool{})
+	if s["hasError"] != false || s["errorDismissed"] != true || s["interactionDismissed"] != true || s["attentionDismissed"] != true {
+		t.Fatalf("expected dismissed flags & suppressed error, got %+v", s)
+	}
+	if s["needsInput"] != false {
+		t.Fatalf("expected needsInput=false when interaction dismissed, got %+v", s["needsInput"])
+	}
+
+	// 4. Restore clears dismissal
+	body3, _ := json.Marshal(map[string]interface{}{
+		"cascadeId": cid,
+		"kind":      "all",
+		"restore":   true,
+	})
+	rec3 := httptest.NewRecorder()
+	p.ServeHTTP(rec3, httptest.NewRequest(http.MethodPost, "/gateway/cascade/attention/dismiss", bytes.NewReader(body3)))
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on restore, got %d", rec3.Code)
+	}
+	if IsErrorDismissed(cid, 50) || IsInteractionDismissed(cid, 50) {
+		t.Fatalf("expected restore=true to clear all attention dismissals")
+	}
+}

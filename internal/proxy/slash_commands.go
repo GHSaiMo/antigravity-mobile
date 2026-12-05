@@ -135,7 +135,7 @@ func buildSlashCommandTablesFull(raw []upstreamSlashCommand) ([]SlashCommandOpti
 		})
 	}
 
-	// 注入移动端首选动态多智能体工作流 (/workflow) 与旁路快问 (/btw) 快捷入口
+	// 注入移动端首选动态多智能体工作流 (/workflow) 与旁路提问 (/btw) 快捷入口
 	hasWorkflow := false
 	hasBtw := false
 	for _, opt := range options {
@@ -281,7 +281,7 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 					"Orquestre um fluxo multiagente em Python para tarefas paralelas em etapas",
 				)
 			case "btw":
-				out[i].Title = i18n.T8For(l, "旁路快问", "旁路快問", "Side Question", "サイド質問", "Yan Soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta Paralela")
+				out[i].Title = i18n.T8For(l, "旁路提问", "旁路提問", "Side Question", "サイド質問", "Yan Soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta Paralela")
 				out[i].Description = i18n.T8For(l,
 					"基于当前上下文分支快问，不打断主对话",
 					"基於目前上下文分支快問，不中斷主對話",
@@ -435,8 +435,8 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 			switch lowerName {
 			case "btw":
 				return false, fmt.Errorf("invalid_argument: %s", i18n.T8(
-					"/btw 为旁路快问命令，不能通过主对话发送，请单独使用旁路快问",
-					"/btw 為旁路快問指令，無法透過主對話傳送，請單獨使用旁路快問",
+					"/btw 为旁路提问命令，不能通过主对话发送，请单独使用旁路提问",
+					"/btw 為旁路提問指令，無法透過主對話傳送，請單獨使用旁路提問",
 					"/btw is a side-question command and must be sent via /gateway/btw/start instead of the main chat",
 					"/btw はサイド質問コマンドのためメイン会話からは送信できません",
 					"/btw bir yan soru komutudur ve ana sohbet yerine /gateway/btw/start üzerinden gönderilmelidir",
@@ -460,8 +460,8 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 				if syntheticNames[name] || syntheticNames[lowerName] {
 					if lowerName == "btw" {
 						return false, fmt.Errorf("invalid_argument: %s", i18n.T8(
-							"/btw 为旁路快问命令，不能通过主对话发送，请单独使用旁路快问",
-							"/btw 為旁路快問指令，無法透過主對話傳送，請單獨使用旁路快問",
+							"/btw 为旁路提问命令，不能通过主对话发送，请单独使用旁路提问",
+							"/btw 為旁路提問指令，無法透過主對話傳送，請單獨使用旁路提問",
 							"/btw is a side-question command and must be sent via /gateway/btw/start instead of the main chat",
 							"/btw はサイド質問コマンドのためメイン会話からは送信できません",
 							"/btw bir yan soru komutudur ve ana sohbet yerine /gateway/btw/start üzerinden gönderilmelidir",

@@ -1,0 +1,370 @@
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type archivedCandidate struct {
+	id           string
+	raw          json.RawMessage
+	sortTime     time.Time
+	title        string
+	workspace    string
+	projectID    string
+	workspaceURI string
+}
+
+type archivedSummaryProbe struct {
+	Summary        string `json:"summary"`
+	Status         string `json:"status"`
+	StepCount      int    `json:"stepCount"`
+	CreatedTime    string `json:"createdTime"`
+	LastModified   string `json:"lastModifiedTime"`
+	TrajectoryType string `json:"trajectoryType"`
+	Annotations    *struct {
+		Title    string `json:"title"`
+		Archived *bool  `json:"archived"`
+	} `json:"annotations"`
+	Workspaces []struct {
+		WorkspaceFolderAbsoluteURI string `json:"workspaceFolderAbsoluteUri"`
+	} `json:"workspaces"`
+	TrajectoryMetadata *struct {
+		ParentConversationID string                 `json:"parentConversationId"`
+		IsBattleModeFork     bool                   `json:"isBattleModeFork"`
+		SubagentSpec         json.RawMessage        `json:"subagentSpec"`
+		AgentScript          json.RawMessage        `json:"agentScript"`
+		NestingDepth         int                    `json:"nestingDepth"`
+		TrajectoryType       string                 `json:"trajectoryType"`
+		ProjectID            string                 `json:"projectId"`
+		WorkspaceURIs        []string               `json:"workspaceUris"`
+		SourceMetadata       map[string]interface{} `json:"sourceMetadata"`
+	} `json:"trajectoryMetadata"`
+}
+
+func (p *archivedSummaryProbe) isSubagent() bool {
+	m := p.TrajectoryMetadata
+	if m == nil {
+		return false
+	}
+	if strings.TrimSpace(m.ParentConversationID) != "" || m.IsBattleModeFork || m.NestingDepth > 0 {
+		return true
+	}
+	if len(m.SubagentSpec) > 0 && string(bytes.TrimSpace(m.SubagentSpec)) != "null" {
+		return true
+	}
+	if len(m.AgentScript) > 0 && string(bytes.TrimSpace(m.AgentScript)) != "null" {
+		return true
+	}
+	return false
+}
+
+func (p *archivedSummaryProbe) isSideQuestion(id string) bool {
+	if defaultBtwTracker.isSideQuestion(id) {
+		return true
+	}
+	if p.TrajectoryType == "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION" {
+		return true
+	}
+	if p.TrajectoryMetadata != nil && p.TrajectoryMetadata.TrajectoryType == "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION" {
+		return true
+	}
+	return false
+}
+
+func (p *archivedSummaryProbe) workspaceURIs() []string {
+	var uris []string
+	if p.TrajectoryMetadata != nil {
+		for _, u := range p.TrajectoryMetadata.WorkspaceURIs {
+			if strings.TrimSpace(u) != "" {
+				uris = append(uris, u)
+			}
+		}
+	}
+	if len(uris) == 0 {
+		for _, w := range p.Workspaces {
+			if strings.TrimSpace(w.WorkspaceFolderAbsoluteURI) != "" {
+				uris = append(uris, w.WorkspaceFolderAbsoluteURI)
+			}
+		}
+	}
+	return uris
+}
+
+// HandleGetArchivedConversations serves GET /gateway/conversations/archived with on-demand
+// filtering, sorting, and pagination so clients with thousands of archived sessions never
+// download or enrich the full archive during normal active-list syncing.
+//
+// Query parameters:
+//   - limit: page size (default 50, clamped to 1..200)
+//   - offset: pagination offset (default 0, >= 0)
+//   - q: optional case-insensitive substring search (title, summary, workspace, projectId, id)
+//   - workspace: optional workspaceName or projectId filter
+//   - sort: "created" or "activity" (default "activity")
+func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	q := r.URL.Query()
+	limit := 50
+	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
+		if n, err := strconv.Atoi(rawLimit); err == nil {
+			limit = n
+		}
+	}
+	if limit < 1 {
+		limit = 1
+	} else if limit > 200 {
+		limit = 200
+	}
+
+	offset := 0
+	if rawOffset := strings.TrimSpace(q.Get("offset")); rawOffset != "" {
+		if n, err := strconv.Atoi(rawOffset); err == nil && n >= 0 {
+			offset = n
+		}
+	}
+
+	searchQuery := strings.ToLower(strings.TrimSpace(q.Get("q")))
+	workspaceFilter := strings.ToLower(strings.TrimSpace(q.Get("workspace")))
+	sortMode := strings.ToLower(strings.TrimSpace(q.Get("sort")))
+	sortByCreated := sortMode == "created" || sortMode == "createdtime" || sortMode == "created_at"
+
+	listCtx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+
+	var (
+		entries      map[string]json.RawMessage
+		port         int
+		token        string
+		usedFallback bool
+	)
+
+	if info := p.insp.Current(); info != nil && info.Port > 0 {
+		port, token = info.Port, info.CSRFToken
+		if snapEntries, _, err := p.fetchAllTrajectoriesEntriesMaxAge(listCtx, port, token, 10*time.Second); err == nil && snapEntries != nil {
+			entries = snapEntries
+		}
+	}
+
+	if entries == nil {
+		if localSummaries, lerr := FetchLocalConversationSummaries(listCtx); lerr == nil && len(localSummaries) > 0 {
+			entries = make(map[string]json.RawMessage, len(localSummaries))
+			for id, s := range localSummaries {
+				if b, merr := json.Marshal(s); merr == nil {
+					entries[id] = b
+				}
+			}
+			w.Header().Set("X-Gateway-Fallback", "sqlite")
+			usedFallback = true
+		} else {
+			writeJSONOK(w, map[string]interface{}{
+				"trajectorySummaries": map[string]json.RawMessage{},
+				"orderedIds":          []string{},
+				"total":               0,
+				"offset":              offset,
+				"limit":               limit,
+				"hasMore":             false,
+				"nextOffset":          offset,
+			})
+			return
+		}
+	}
+
+	// Pre-check disk conversation IDs once if available so zombie filtering stays O(1) per entry.
+	var diskConvIDs map[string]struct{}
+	if convDir := resolveAntigravitySubPath("conversations"); convDir != "" {
+		if ids, ok := loadCachedDiskConvIDs(convDir); ok && len(ids) > 0 {
+			for id := range entries {
+				if _, exists := ids[id]; exists {
+					diskConvIDs = ids
+					break
+				}
+			}
+		}
+	}
+
+	needWorkspaceResolve := searchQuery != "" || workspaceFilter != ""
+	var resolveWorkspace func(string, []string, map[string]interface{}) resolvedWorkspaceInfo
+	if needWorkspaceResolve {
+		resolveWorkspace = p.BuildWorkspaceResolver()
+	}
+	candidates := make([]archivedCandidate, 0, 128)
+	now := time.Now()
+
+	for id, raw := range entries {
+		if len(raw) == 0 || IsDeletedCascade(id) {
+			continue
+		}
+		var probe archivedSummaryProbe
+		if err := json.Unmarshal(raw, &probe); err != nil {
+			continue
+		}
+		if probe.isSubagent() || probe.isSideQuestion(id) {
+			continue
+		}
+
+		// Determine archived flag (upstream annotations first, disk .pbtxt fallback when omitted).
+		isArchived := false
+		if probe.Annotations != nil && probe.Annotations.Archived != nil {
+			isArchived = *probe.Annotations.Archived
+		} else if diskArchived, found := readAnnotationArchived(id); found && diskArchived {
+			isArchived = true
+		}
+		if !isArchived {
+			continue
+		}
+
+		// Skip half-deleted zombies matching filterDeletedZombieSummaries invariants.
+		if diskConvIDs != nil {
+			if _, onDisk := diskConvIDs[id]; !onDisk && cascadeIDRe.MatchString(id) && probe.StepCount > 0 && probe.Status != "CASCADE_RUN_STATUS_RUNNING" {
+				tsStr := firstNonEmpty(probe.LastModified, probe.CreatedTime)
+				if tsStr != "" {
+					if modT, perr := parseTime(tsStr); perr == nil && now.Sub(modT) > deletedZombieGracePeriod {
+						continue
+					}
+				}
+			}
+		}
+
+		var title string
+		if probe.Annotations != nil && strings.TrimSpace(probe.Annotations.Title) != "" {
+			title = strings.TrimSpace(probe.Annotations.Title)
+		} else {
+			title = strings.TrimSpace(probe.Summary)
+		}
+
+		var wsName, projectID, wsURI string
+		if needWorkspaceResolve {
+			uris := probe.workspaceURIs()
+			if len(uris) > 0 {
+				wsURI = uris[0]
+			}
+			var sourceMeta map[string]interface{}
+			if probe.TrajectoryMetadata != nil {
+				projectID = strings.TrimSpace(probe.TrajectoryMetadata.ProjectID)
+				sourceMeta = probe.TrajectoryMetadata.SourceMetadata
+			}
+			wsRes := resolveWorkspace(projectID, uris, sourceMeta)
+			wsName = strings.TrimSpace(wsRes.WorkspaceName)
+			if projectID == "" {
+				projectID = strings.TrimSpace(wsRes.ProjectID)
+			}
+		}
+
+		if workspaceFilter != "" {
+			if strings.ToLower(wsName) != workspaceFilter && strings.ToLower(projectID) != workspaceFilter {
+				continue
+			}
+		}
+
+		if searchQuery != "" {
+			haystack := strings.ToLower(title + "\n" + probe.Summary + "\n" + wsName + "\n" + projectID + "\n" + wsURI + "\n" + id)
+			if !strings.Contains(haystack, searchQuery) {
+				// Fallback to cached translated/sanitized title if present.
+				if cachedTitle := getCachedCascadeTitleAny(id); cachedTitle == "" || !strings.Contains(strings.ToLower(cachedTitle), searchQuery) {
+					continue
+				}
+			}
+		}
+
+		var sortTime time.Time
+		if sortByCreated {
+			if probe.CreatedTime != "" {
+				sortTime, _ = parseTime(probe.CreatedTime)
+			}
+			if sortTime.IsZero() && probe.LastModified != "" {
+				sortTime, _ = parseTime(probe.LastModified)
+			}
+		} else {
+			if probe.LastModified != "" {
+				sortTime, _ = parseTime(probe.LastModified)
+			}
+			if sortTime.IsZero() && probe.CreatedTime != "" {
+				sortTime, _ = parseTime(probe.CreatedTime)
+			}
+		}
+
+		candidates = append(candidates, archivedCandidate{
+			id:           id,
+			raw:          raw,
+			sortTime:     sortTime,
+			title:        title,
+			workspace:    wsName,
+			projectID:    projectID,
+			workspaceURI: wsURI,
+		})
+	}
+
+	sort.Slice(candidates, func(i, j int) bool {
+		if !candidates[i].sortTime.Equal(candidates[j].sortTime) {
+			return candidates[i].sortTime.After(candidates[j].sortTime)
+		}
+		return candidates[i].id < candidates[j].id
+	})
+
+	total := len(candidates)
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	page := candidates[offset:end]
+
+	orderedIDs := make([]string, 0, len(page))
+	pageSummaries := make(map[string]json.RawMessage, len(page))
+
+	if len(page) > 0 {
+		subsetRaw := make(map[string]json.RawMessage, len(page))
+		for _, c := range page {
+			subsetRaw[c.id] = c.raw
+		}
+		subsetBytes, merr := json.Marshal(subsetRaw)
+		if merr == nil {
+			rawMap := map[string]json.RawMessage{
+				"trajectorySummaries": subsetBytes,
+			}
+			if !usedFallback {
+				_, perID, _, err := p.enrichRawTrajectoriesMap(listCtx, rawMap, port, token, true, false, false, false)
+				if err == nil && perID != nil {
+					for _, c := range page {
+						if enriched, ok := perID[c.id]; ok {
+							pageSummaries[c.id] = enriched
+							orderedIDs = append(orderedIDs, c.id)
+						}
+					}
+				}
+			}
+		}
+		// Fallback to raw entries if enrichment skipped or sqlite fallback was used.
+		if len(orderedIDs) == 0 {
+			for _, c := range page {
+				pageSummaries[c.id] = c.raw
+				orderedIDs = append(orderedIDs, c.id)
+			}
+		}
+	}
+
+	hasMore := end < total
+	nextOffset := end
+
+	writeJSONOK(w, map[string]interface{}{
+		"trajectorySummaries": pageSummaries,
+		"orderedIds":          orderedIDs,
+		"total":               total,
+		"offset":              offset,
+		"limit":               limit,
+		"hasMore":             hasMore,
+		"nextOffset":          nextOffset,
+	})
+}

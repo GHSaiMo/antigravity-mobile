@@ -527,6 +527,73 @@ func (p *Proxy) fetchTrajectoriesSummaryWithTitles(port int, token string) (map[
 	return result, nil
 }
 
+// TrajectoryFetchProgress reports incremental progress while a cold or multi-page trajectory
+// is being fetched from the upstream language_server.
+type TrajectoryFetchProgress struct {
+	Stage         string
+	Percent       int
+	LoadedSteps   int
+	ExpectedSteps int
+	BytesLoaded   int64
+}
+
+type trajectoryProgressHub struct {
+	mu   sync.RWMutex
+	subs map[string]map[chan TrajectoryFetchProgress]struct{}
+}
+
+var defaultTrajectoryProgressHub = &trajectoryProgressHub{
+	subs: make(map[string]map[chan TrajectoryFetchProgress]struct{}),
+}
+
+func (h *trajectoryProgressHub) subscribe(cascadeID string) (<-chan TrajectoryFetchProgress, func()) {
+	ch := make(chan TrajectoryFetchProgress, 16)
+	h.mu.Lock()
+	if h.subs[cascadeID] == nil {
+		h.subs[cascadeID] = make(map[chan TrajectoryFetchProgress]struct{})
+	}
+	h.subs[cascadeID][ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		if m := h.subs[cascadeID]; m != nil {
+			delete(m, ch)
+			if len(m) == 0 {
+				delete(h.subs, cascadeID)
+			}
+		}
+		h.mu.Unlock()
+	}
+}
+
+func (h *trajectoryProgressHub) publish(cascadeID string, p TrajectoryFetchProgress) {
+	if cascadeID == "" {
+		return
+	}
+	h.mu.RLock()
+	m := h.subs[cascadeID]
+	if len(m) == 0 {
+		h.mu.RUnlock()
+		return
+	}
+	for ch := range m {
+		select {
+		case ch <- p:
+		default:
+			// Drop oldest if subscriber is slow so we never block upstream I/O.
+			select {
+			case <-ch:
+			default:
+			}
+			select {
+			case ch <- p:
+			default:
+			}
+		}
+	}
+	h.mu.RUnlock()
+}
+
 func (p *Proxy) fetchUpstreamTrajectoryWithMaxAge(cascadeID string, port int, token string, maxAge time.Duration) (*upstreamTrajectoryResp, error) {
 	return p.fetchUpstreamTrajectoryWithMaxAgeContext(context.Background(), cascadeID, port, token, maxAge)
 }
@@ -919,6 +986,11 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 		req.Header.Set("x-codeium-csrf-token", token)
 	}
 
+	defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{
+		Stage:   "loading_trajectory",
+		Percent: 22,
+	})
+
 	resp, err := p.trajectoryHTTPClient().Do(req)
 	if err != nil {
 		return nil, err
@@ -959,6 +1031,12 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 		return nil, fmt.Errorf("%w (%s)", errUpstreamTrajectoryTooLarge, formatByteLimit(maxBytes))
 	}
 
+	defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{
+		Stage:       "loading_trajectory",
+		Percent:     42,
+		BytesLoaded: int64(rawBuf.Len()),
+	})
+
 	if int64(rawBuf.Len()) <= rawCacheLimit {
 		if err := json.Unmarshal(rawBuf.Bytes(), &data); err != nil {
 			return nil, fmt.Errorf("failed to decode upstream response: %w", err)
@@ -982,6 +1060,14 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 		// Drain trailing whitespace/newline so the keep-alive connection stays reusable.
 		_, _ = io.Copy(io.Discard, io.LimitReader(reader, 4096))
 	}
+
+	defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{
+		Stage:         "loading_trajectory",
+		Percent:       56,
+		LoadedSteps:   len(data.Trajectory.Steps),
+		ExpectedSteps: data.NumTotalSteps,
+		BytesLoaded:   int64(rawBuf.Len()),
+	})
 
 	cacheComplete := true
 	if data.NumTotalSteps > len(data.Trajectory.Steps) {
@@ -1198,6 +1284,20 @@ func (p *Proxy) fetchRemainingTrajectorySteps(
 		}
 		data.Trajectory.Steps = append(data.Trajectory.Steps, pageSteps...)
 		fetched = true
+		pct := 56
+		if data.NumTotalSteps > 0 {
+			frac := float64(len(data.Trajectory.Steps)) / float64(data.NumTotalSteps)
+			if frac > 1 {
+				frac = 1
+			}
+			pct = 56 + int(frac*18)
+		}
+		defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{
+			Stage:         "paging_steps",
+			Percent:       pct,
+			LoadedSteps:   len(data.Trajectory.Steps),
+			ExpectedSteps: data.NumTotalSteps,
+		})
 	}
 	if len(data.Trajectory.Steps) > data.NumTotalSteps {
 		data.NumTotalSteps = len(data.Trajectory.Steps)
@@ -1220,6 +1320,9 @@ func (p *Proxy) ParseTrajectoryDetailsCached(rawResp *upstreamTrajectoryResp) Tr
 			cp := *cached.parsed
 			defaultTrajCache.trajCacheMu.RUnlock()
 			cp.ProceedDismissed = cp.CanProceed && IsProceedDismissed(cp.CascadeID, cp.TotalSteps)
+			cp.ErrorDismissed = cp.HasError && IsErrorDismissed(cp.CascadeID, cp.TotalSteps)
+			cp.InteractionDismissed = cp.PendingInteraction != nil && IsInteractionDismissed(cp.CascadeID, cp.TotalSteps)
+			cp.AttentionDismissed = cp.ProceedDismissed || cp.ErrorDismissed || cp.InteractionDismissed
 			return cp
 		}
 		defaultTrajCache.trajCacheMu.RUnlock()
@@ -1713,6 +1816,45 @@ func sanitizeContextMeterForClient(cm *ContextMeterItem) *ContextMeterItem {
 		cp.CacheStatus = "healthy"
 	}
 	return &cp
+}
+
+// contextMeterCacheSignature returns a lightweight cache-version token so HandleCascadeStream
+// pushes an update immediately after an async cold-open generator metadata fetch finishes.
+func (p *Proxy) contextMeterCacheSignature(cascadeID string) string {
+	if cascadeID == "" {
+		return "cm:0"
+	}
+	contextMeterCacheMu.Lock()
+	entry, ok := contextMeterCache[cascadeID]
+	var ts int64
+	if ok {
+		ts = entry.at.UnixNano()
+	}
+	contextMeterCacheMu.Unlock()
+	if ts == 0 {
+		return "cm:0"
+	}
+	return fmt.Sprintf("cm:%d", ts)
+}
+
+// peekCachedUpstreamGeneratorMetadata returns an already-cached ContextMeterItem without
+// triggering blocking upstream generator metadata or subagent BFS RPCs.
+func (p *Proxy) peekCachedUpstreamGeneratorMetadata(cascadeID string) (*ContextMeterItem, bool) {
+	if cascadeID == "" {
+		return nil, false
+	}
+	contextMeterCacheMu.Lock()
+	entry, ok := contextMeterCache[cascadeID]
+	var item *ContextMeterItem
+	if ok && entry.item != nil {
+		cp := *entry.item
+		item = &cp
+	}
+	contextMeterCacheMu.Unlock()
+	if !ok || item == nil {
+		return nil, false
+	}
+	return item, true
 }
 
 // fetchUpstreamGeneratorMetadata queries GetCascadeTrajectoryGeneratorMetadata from LanguageServer

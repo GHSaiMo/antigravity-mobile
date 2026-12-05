@@ -32,6 +32,9 @@ type GatewaySummary struct {
 	RunningCount int `json:"running_count"`
 	ActionCount  int `json:"action_count"`
 	UnreadCount  int `json:"unread_count"`
+	PendingCount int `json:"pending_count"`
+	ErrorCount   int `json:"error_count"`
+	QueuedCount  int `json:"queued_count"`
 	TotalActive  int `json:"total_active"`
 }
 
@@ -184,6 +187,10 @@ type Proxy struct {
 
 	streamListenersMu sync.Mutex
 	streamListeners   map[string][]chan struct{}
+
+	queueWatcherOnce sync.Once
+	queueStopCh      chan struct{}
+	queueStopOnce    sync.Once
 
 	msgDedupMu            sync.Mutex
 	msgDedup              map[string]time.Time
@@ -663,8 +670,10 @@ func NewProxy(insp inspector.UpstreamDiscoverer) *Proxy {
 			Transport: tr,
 		},
 		mobileStickyDuration: DefaultMobileStickyDuration,
+		queueStopCh:          make(chan struct{}),
 	}
 	p.events.rev = uint64(time.Now().UnixNano()&0xfffffff) + 1
+	p.resumePersistedManagedQueues()
 
 	insp.OnUpdate(func(info inspector.InstanceInfo) {
 		p.updateUpstream(info)
@@ -818,6 +827,7 @@ func (p *Proxy) Shutdown() {
 	if warmCancel != nil {
 		warmCancel()
 	}
+	p.stopManagedQueueWatcher()
 	p.stopUpstreamLaunchProbes()
 	p.agentStateHub.StopAll()
 	p.summariesHub.StopAll()
@@ -1194,8 +1204,16 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.HandleArchiveCascade(w, r)
 		return
 	}
+	if r.URL.Path == "/gateway/conversations/archived" {
+		p.HandleGetArchivedConversations(w, r)
+		return
+	}
 	if r.URL.Path == "/gateway/cascade/proceed/dismiss" {
 		p.HandleDismissProceed(w, r)
+		return
+	}
+	if r.URL.Path == "/gateway/cascade/attention/dismiss" {
+		p.HandleDismissAttention(w, r)
 		return
 	}
 
@@ -1345,6 +1363,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case r.URL.Path == "/gateway/drafts":
 		p.HandleDrafts(w, r)
+		return
+	case r.URL.Path == "/gateway/queue-mode":
+		p.HandleQueueMode(w, r)
+		return
+	case r.URL.Path == "/gateway/queue-mode/dispatch":
+		p.HandleQueueModeDispatch(w, r)
 		return
 	case strings.HasPrefix(r.URL.Path, "/api/v1/attachments/"):
 		p.HandleAttachmentRead(w, r)

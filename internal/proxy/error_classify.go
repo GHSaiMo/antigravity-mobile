@@ -23,6 +23,7 @@ const (
 	ErrCodeInvalidCascadeID        = "invalid_cascade_id"
 	ErrCodePayloadTooLarge         = "payload_too_large"
 	ErrCodeFileAccessRestricted    = "file_access_restricted"
+	ErrCodeDraftStale              = "draft_stale"
 )
 
 type compositeReadCloser struct {
@@ -70,7 +71,8 @@ func classifyUpstreamErrorHeader(statusCode int, body []byte) string {
 		ErrCodeInvalidSlashCommand,
 		ErrCodeInvalidCascadeID,
 		ErrCodePayloadTooLarge,
-		ErrCodeFileAccessRestricted:
+		ErrCodeFileAccessRestricted,
+		ErrCodeDraftStale:
 		return codeField
 	}
 

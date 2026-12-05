@@ -83,9 +83,22 @@ type StepPlanItem struct {
 	FailedCount     int                 `json:"failedCount,omitempty"`
 }
 
+// AnsweredQuestionEntry represents one answered question inside a completed ask_question step.
+type AnsweredQuestionEntry struct {
+	Question string   `json:"question"`
+	Answers  []string `json:"answers,omitempty"`
+	WriteIn  string   `json:"writeIn,omitempty"`
+}
+
+// AnsweredQuestionItem represents a completed CORTEX_STEP_TYPE_ASK_QUESTION Q&A summary card.
+type AnsweredQuestionItem struct {
+	StepIndex int                     `json:"stepIndex"`
+	Items     []AnsweredQuestionEntry `json:"items"`
+}
+
 type CascadeMessageItem struct {
 	ID               string                `json:"id"`
-	Type             string                `json:"type"` // "user", "agent", "tools", "error", "subagent", "workflow", "step_plan"
+	Type             string                `json:"type"` // "user", "agent", "tools", "error", "subagent", "workflow", "step_plan", "ask_question"
 	Role             string                `json:"role"`
 	Text             string                `json:"text"`
 	Content          string                `json:"content"`
@@ -117,6 +130,8 @@ type CascadeMessageItem struct {
 	Workflow *WorkflowItem `json:"workflow,omitempty"`
 	// StepPlan is set for Type "step_plan": live checklist card emitted by update_steps.
 	StepPlan *StepPlanItem `json:"stepPlan,omitempty"`
+	// AnsweredQuestion is set for Type "ask_question": completed Q&A card matching Desktop Antigravity.
+	AnsweredQuestion *AnsweredQuestionItem `json:"answeredQuestion,omitempty"`
 	// Timestamp is the RFC3339 timestamp when this step or turn was created.
 	Timestamp string `json:"timestamp,omitempty"`
 	// ClientMessageID is the client-supplied UUID (Antigravity 2.30+ native field or mgy-client tag) for user messages.
@@ -419,9 +434,15 @@ type CascadeMessagesResponse struct {
 	TotalMessages      int                    `json:"totalMessages"`
 	HasMore            bool                   `json:"hasMore"`
 	NextOffset         int                    `json:"nextOffset"`
+	HistoryEpoch       string                 `json:"historyEpoch,omitempty"`
+	Incremental        bool                   `json:"incremental,omitempty"`
+	DeltaFromOffset    int                    `json:"deltaFromOffset,omitempty"`
+	Truncated          bool                   `json:"truncated,omitempty"`
 	Messages           []CascadeMessageItem   `json:"messages"`
 	TurnOutline        []TurnOutlineItem      `json:"turnOutline,omitempty"`
-	QueuedMessages     []QueuedMessageItem    `json:"queuedMessages"`
+	QueuedMessages      []QueuedMessageItem    `json:"queuedMessages"`
+	QueueMode           string                 `json:"queueMode,omitempty"`
+	ManagedQueueEnabled bool                   `json:"managedQueueEnabled"`
 	RunningTasks       []RunningTaskItem      `json:"runningTasks,omitempty"`
 	Subagents          []SubagentItem         `json:"subagents,omitempty"`
 	HasRunningSubagents bool                  `json:"hasRunningSubagents,omitempty"`
@@ -437,9 +458,12 @@ type CascadeMessagesResponse struct {
 	StartedAt          string                 `json:"startedAt,omitempty"` // when the conversation started (first step)
 	CascadeConfig      json.RawMessage        `json:"cascadeConfig,omitempty"`
 	CascadeConfigRaw   string                 `json:"cascadeConfigRaw,omitempty"`
-	CanProceed         bool                   `json:"canProceed"`
-	ProceedDismissed   bool                   `json:"proceedDismissed,omitempty"`
-	ProceedArtifactURI string                 `json:"proceedArtifactUri,omitempty"`
+	CanProceed           bool                `json:"canProceed"`
+	ProceedDismissed     bool                `json:"proceedDismissed,omitempty"`
+	ErrorDismissed       bool                `json:"errorDismissed,omitempty"`
+	InteractionDismissed bool                `json:"interactionDismissed,omitempty"`
+	AttentionDismissed   bool                `json:"attentionDismissed,omitempty"`
+	ProceedArtifactURI   string              `json:"proceedArtifactUri,omitempty"`
 	PendingInteraction *PendingInteraction    `json:"pendingInteraction,omitempty"`
 	Swarm              *SwarmBrief            `json:"swarm,omitempty"`
 	ContextMeter            *ContextMeterItem `json:"contextMeter,omitempty"`
@@ -886,6 +910,41 @@ type TrajectoryStep struct {
 			URL                 string `json:"url,omitempty"`
 		} `json:"elicitation,omitempty"`
 	} `json:"requestedInteraction"`
+	AskQuestion *struct {
+		Questions []struct {
+			Question          string `json:"question"`
+			IsMultiSelect     bool   `json:"isMultiSelect,omitempty"`
+			Options           []struct {
+				ID   string `json:"id"`
+				Text string `json:"text"`
+			} `json:"options,omitempty"`
+			SelectedOptionIDs []string `json:"selectedOptionIds,omitempty"`
+			WriteInResponse   string   `json:"writeInResponse,omitempty"`
+		} `json:"questions,omitempty"`
+	} `json:"askQuestion,omitempty"`
+	CompletedInteractions []struct {
+		Request *struct {
+			AskQuestion *struct {
+				Questions []struct {
+					Question      string `json:"question"`
+					IsMultiSelect bool   `json:"isMultiSelect,omitempty"`
+					Options       []struct {
+						ID   string `json:"id"`
+						Text string `json:"text"`
+					} `json:"options,omitempty"`
+				} `json:"questions,omitempty"`
+			} `json:"askQuestion,omitempty"`
+		} `json:"request,omitempty"`
+		Response *struct {
+			StepIndex   int `json:"stepIndex,omitempty"`
+			AskQuestion *struct {
+				Responses []struct {
+					SelectedOptionIDs []string `json:"selectedOptionIds,omitempty"`
+					WriteInResponse   string   `json:"writeInResponse,omitempty"`
+				} `json:"responses,omitempty"`
+			} `json:"askQuestion,omitempty"`
+		} `json:"response,omitempty"`
+	} `json:"completedInteractions,omitempty"`
 	McpTool *struct {
 		ServerName    string `json:"serverName,omitempty"`
 		ToolName      string `json:"toolName,omitempty"`
@@ -1071,9 +1130,12 @@ type TrajectoryDetails struct {
 	StartedAt          string               `json:"startedAt,omitempty"`
 	CascadeConfig      json.RawMessage      `json:"cascadeConfig,omitempty"`
 	CascadeConfigRaw   string               `json:"cascadeConfigRaw,omitempty"`
-	CanProceed         bool                 `json:"canProceed"`
-	ProceedDismissed   bool                 `json:"proceedDismissed,omitempty"`
-	ProceedArtifactURI string               `json:"proceedArtifactUri,omitempty"`
+	CanProceed           bool                `json:"canProceed"`
+	ProceedDismissed     bool                `json:"proceedDismissed,omitempty"`
+	ErrorDismissed       bool                `json:"errorDismissed,omitempty"`
+	InteractionDismissed bool                `json:"interactionDismissed,omitempty"`
+	AttentionDismissed   bool                `json:"attentionDismissed,omitempty"`
+	ProceedArtifactURI   string              `json:"proceedArtifactUri,omitempty"`
 	PendingInteraction *PendingInteraction  `json:"pendingInteraction,omitempty"`
 	ContextMeter            *ContextMeterItem   `json:"contextMeter,omitempty"`
 	SuggestedResponses      []string            `json:"suggestedResponses,omitempty"`

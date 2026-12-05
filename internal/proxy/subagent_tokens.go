@@ -135,6 +135,26 @@ func registerTrajectorySubagentLinks(cascadeID, parentID string, subagents []Sub
 	}
 }
 
+func snapshotSubagentLinks() map[string][]string {
+	subagentLinksMu.RLock()
+	defer subagentLinksMu.RUnlock()
+	if len(subagentLinksByParent) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(subagentLinksByParent))
+	for pid, set := range subagentLinksByParent {
+		if len(set) == 0 {
+			continue
+		}
+		list := make([]string, 0, len(set))
+		for cid := range set {
+			list = append(list, cid)
+		}
+		out[pid] = list
+	}
+	return out
+}
+
 func registeredDirectSubagentChildren(parentID string) []string {
 	subagentLinksMu.RLock()
 	children := subagentLinksByParent[parentID]

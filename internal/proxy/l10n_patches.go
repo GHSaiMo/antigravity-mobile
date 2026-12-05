@@ -265,8 +265,8 @@ var l10nPatches = []l10nPatch{
 	rx(`browser steps`, "`\\$\\{(\\w+)\\} browser steps`", "`$${${1}} 个浏览器步骤`"),
 	rx(` enabled`+"`", "`\\$\\{([^}]+)\\} tool\\$\\{[^}]+\\} enabled`", "`已启用 $${${1}} 个工具`"),
 	rx(` disabled`+"`", "`\\$\\{([^}]+)\\} tool\\$\\{[^}]+\\} disabled`", "`已禁用 $${${1}} 个工具`"),
-	rx(`Side Question`, "`\\$\\{(\\w+)\\} Side Question\\$\\{\\w+===1\\?\"\":\"s\"\\}`", "`$${${1}} 个旁路快问`"),
-	rx(`Help \u00b7`, "`\\$\\{(\\w+)\\} Help \\\\u00b7 \\$\\{(\\w+)\\} Side Question\\$\\{\\w+===1\\?\"\":\"s\"\\}`", "`$${${1}} 项帮助 · $${${2}} 个旁路快问`"),
+	rx(`Side Question`, "`\\$\\{(\\w+)\\} Side Question\\$\\{\\w+===1\\?\"\":\"s\"\\}`", "`$${${1}} 个旁路提问`"),
+	rx(`Help \u00b7`, "`\\$\\{(\\w+)\\} Help \\\\u00b7 \\$\\{(\\w+)\\} Side Question\\$\\{\\w+===1\\?\"\":\"s\"\\}`", "`$${${1}} 项帮助 · $${${2}} 个旁路提问`"),
 	// "Thinking for 5s" (JSX children) & v2.36 live status templates
 	rx(`"Thinking for "`, `"Thinking for ",(Math\.max\(1,\w+\)),"s"`, `"思考 ",${1},"秒"`),
 	tpl("Thinking ({}s)\\u2026", "思考中 ({1}秒)…"),
@@ -419,7 +419,7 @@ var l10nPatches = []l10nPatch{
 	// Exhaustive 2.36 dynamic template UI strings
 	tpl("Go to turn {} of {}", "跳转到第 {1} / {2} 轮"),
 	tpl("View {} full screen", "全屏查看 {1}"),
-	tpl("Delete side question: {}", "删除旁路快问：{1}"),
+	tpl("Delete side question: {}", "删除旁路提问：{1}"),
 	tpl("Open URL in system browser: {}", "在系统浏览器中打开链接：{1}"),
 	tpl(`Search Google for "{}"`, `使用 Google 搜索“{1}”`),
 	tpl("Playback speed {}x", "播放倍速 {1}x"),
