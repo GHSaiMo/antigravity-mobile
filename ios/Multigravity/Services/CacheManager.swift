@@ -20,6 +20,16 @@ public nonisolated struct CachedChatSession: Codable, Sendable {
     public let pendingInteraction: PendingInteraction?
     public let queuedMessages: [QueuedMessageItem]?
     public let runningTasks: [RunningTaskItem]?
+    public let subagents: [SubagentItem]?
+    public let contextMeter: ContextMeterItem?
+    public let activeFocus: String?
+    public let activeFocusStartedAt: String?
+    public let activePlan: StepPlanItem?
+    public let swarmBrief: SwarmBrief?
+    public let hasGitChanges: Bool?
+    public let hasUncommittedFiles: Bool?
+    public let gitChipLabel: String?
+    public let hasSessionChanges: Bool?
     public let workspaceName: String?
     public let branchOrigin: SideQuestionOrigin?
     public let sideQuestions: [SideQuestionCardItem]?
@@ -43,6 +53,16 @@ public nonisolated struct CachedChatSession: Codable, Sendable {
         pendingInteraction: PendingInteraction? = nil,
         queuedMessages: [QueuedMessageItem]? = nil,
         runningTasks: [RunningTaskItem]? = nil,
+        subagents: [SubagentItem]? = nil,
+        contextMeter: ContextMeterItem? = nil,
+        activeFocus: String? = nil,
+        activeFocusStartedAt: String? = nil,
+        activePlan: StepPlanItem? = nil,
+        swarmBrief: SwarmBrief? = nil,
+        hasGitChanges: Bool? = nil,
+        hasUncommittedFiles: Bool? = nil,
+        gitChipLabel: String? = nil,
+        hasSessionChanges: Bool? = nil,
         workspaceName: String? = nil,
         branchOrigin: SideQuestionOrigin? = nil,
         sideQuestions: [SideQuestionCardItem]? = nil,
@@ -65,6 +85,16 @@ public nonisolated struct CachedChatSession: Codable, Sendable {
         self.pendingInteraction = pendingInteraction
         self.queuedMessages = queuedMessages
         self.runningTasks = runningTasks
+        self.subagents = subagents
+        self.contextMeter = contextMeter
+        self.activeFocus = activeFocus
+        self.activeFocusStartedAt = activeFocusStartedAt
+        self.activePlan = activePlan
+        self.swarmBrief = swarmBrief
+        self.hasGitChanges = hasGitChanges
+        self.hasUncommittedFiles = hasUncommittedFiles
+        self.gitChipLabel = gitChipLabel
+        self.hasSessionChanges = hasSessionChanges
         self.workspaceName = workspaceName
         self.branchOrigin = branchOrigin
         self.sideQuestions = sideQuestions
@@ -97,9 +127,20 @@ public nonisolated struct CachedChatSession: Codable, Sendable {
             pendingInteraction: pendingInteraction,
             queuedMessages: queuedMessages,
             runningTasks: runningTasks,
+            subagents: subagents,
+            contextMeter: contextMeter,
+            activeFocus: activeFocus,
+            activeFocusStartedAt: activeFocusStartedAt,
+            activePlan: activePlan,
+            swarmBrief: swarmBrief,
+            hasGitChanges: hasGitChanges,
+            hasUncommittedFiles: hasUncommittedFiles,
+            gitChipLabel: gitChipLabel,
+            hasSessionChanges: hasSessionChanges,
             workspaceName: workspaceName,
             branchOrigin: branchOrigin,
             sideQuestions: sideQuestions,
+            historyEpoch: historyEpoch,
             savedAt: savedAt
         )
     }

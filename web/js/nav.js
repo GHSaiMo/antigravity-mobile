@@ -1580,9 +1580,73 @@ function applyConversationSummariesDelta(delta) {
   return true;
 }
 
-// Event-driven rate-limited Top-10 active conversation prewarm into sessionStepsCache
+// Event-driven rate-limited Top-10 active conversation prewarm into sessionStepsCache.
+// Uses per-cascade deduplicated tasks + 2-slot concurrency so high-frequency events on one
+// running chat never cancel in-flight prefetches of the other Top-10 active conversations.
 const webActivePrefetchMeta = new Map();
-let webActivePrefetchGen = 0;
+const webActivePrefetchInFlight = new Set();
+let webActivePrefetchQueue = [];
+const WEB_ACTIVE_PREFETCH_MAX_CONCURRENCY = 2;
+
+function pumpWebActiveTasksPrefetch() {
+  if (document.visibilityState !== "visible") return;
+  while (webActivePrefetchInFlight.size < WEB_ACTIVE_PREFETCH_MAX_CONCURRENCY && webActivePrefetchQueue.length > 0) {
+    const c = webActivePrefetchQueue.shift();
+    if (!c || !c.cid || webActivePrefetchInFlight.has(c.cid)) continue;
+    if (typeof activeCascadeId === "string" && activeCascadeId === c.cid) continue;
+    webActivePrefetchInFlight.add(c.cid);
+    webActivePrefetchMeta.set(c.cid, { at: Date.now(), sig: c.sig });
+    (async () => {
+      try {
+        const existing = (typeof getSessionStepsCache === "function" ? getSessionStepsCache(c.cid) : (typeof sessionStepsCache === "object" && sessionStepsCache ? sessionStepsCache[c.cid] : null)) || null;
+        const existingMsgs = Array.isArray(existing?.messages) ? existing.messages : null;
+        const useInc = Boolean(existing && !existing.hasMore && existingMsgs && existingMsgs.length > 0 && existing.historyEpoch);
+        let url = `/gateway/cascade/messages?cascadeId=${encodeURIComponent(c.cid)}&limit=15`;
+        if (useInc) {
+          url += `&afterOffset=${encodeURIComponent(String(existingMsgs.length))}&knownEpoch=${encodeURIComponent(String(existing.historyEpoch))}`;
+        }
+        const res = await fetch(url, { credentials: "same-origin" });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (!data || typeof data !== "object") return;
+        let mergedData = data;
+        if (existing && existingMsgs && existingMsgs.length > 0 && !data.truncated && Array.isArray(data.messages)) {
+          if (data.incremental || existingMsgs.length > data.messages.length) {
+            const combined = existingMsgs.slice();
+            const idxMap = new Map();
+            combined.forEach((m, i) => { if (m && m.id) idxMap.set(m.id, i); });
+            for (const m of data.messages) {
+              if (m && m.id && idxMap.has(m.id)) {
+                combined[idxMap.get(m.id)] = m;
+              } else {
+                if (m && m.id) idxMap.set(m.id, combined.length);
+                combined.push(m);
+              }
+            }
+            mergedData = {
+              ...existing,
+              ...data,
+              messages: combined,
+              hasMore: existing.hasMore,
+              nextOffset: existing.nextOffset,
+              historyEpoch: data.historyEpoch || existing.historyEpoch,
+            };
+          }
+        }
+        if (typeof setSessionStepsCache === "function") {
+          setSessionStepsCache(c.cid, mergedData);
+        } else if (typeof sessionStepsCache === "object" && sessionStepsCache) {
+          sessionStepsCache[c.cid] = mergedData;
+        }
+      } catch (_) {
+      } finally {
+        webActivePrefetchInFlight.delete(c.cid);
+        pumpWebActiveTasksPrefetch();
+      }
+    })();
+  }
+}
+
 function scheduleWebActiveTasksPrefetch(trajectories) {
   if (!trajectories || typeof trajectories !== "object" || document.visibilityState !== "visible") return;
   const openCid = typeof activeCascadeId === "string" ? activeCascadeId : "";
@@ -1600,40 +1664,33 @@ function scheduleWebActiveTasksPrefetch(trajectories) {
   }
   candidates.sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : b.modMs - a.modMs));
   const now = Date.now();
-  const toFetch = candidates.slice(0, 10).filter((c) => {
+  const top10 = candidates.slice(0, 10);
+  const rankMap = new Map(top10.map((c, idx) => [c.cid, idx]));
+  const toFetch = top10.filter((c) => {
+    if (webActivePrefetchInFlight.has(c.cid)) return false;
     const prev = webActivePrefetchMeta.get(c.cid);
-    const cooldown = c.isHot ? 8000 : 15000;
+    const cooldown = c.isHot ? 3500 : 5000;
     if (prev && prev.sig === c.sig) {
       if (!c.isHot) return false;
-      if (now - prev.at < 45000) return false;
+      if (now - prev.at < 25000) return false;
     }
     return !prev || (now - prev.at) >= cooldown;
   });
   if (toFetch.length === 0) return;
 
-  const myGen = ++webActivePrefetchGen;
-  (async () => {
-    for (let i = 0; i < toFetch.length; i++) {
-      if (myGen !== webActivePrefetchGen || document.visibilityState !== "visible") return;
-      const c = toFetch[i];
-      if (typeof activeCascadeId === "string" && activeCascadeId === c.cid) continue;
-      if (i > 0) await new Promise((r) => setTimeout(r, 180));
-      if (myGen !== webActivePrefetchGen) return;
-      webActivePrefetchMeta.set(c.cid, { at: Date.now(), sig: c.sig });
-      try {
-        const res = await fetch(`/gateway/cascade/messages?cascadeId=${encodeURIComponent(c.cid)}&limit=15`, {
-          credentials: "same-origin",
-        });
-        if (!res.ok) continue;
-        const data = await res.json().catch(() => null);
-        if (data && typeof setSessionStepsCache === "function") {
-          setSessionStepsCache(c.cid, data);
-        } else if (data && typeof sessionStepsCache === "object" && sessionStepsCache) {
-          sessionStepsCache[c.cid] = data;
-        }
-      } catch (_) {}
+  for (const c of toFetch) {
+    const idx = webActivePrefetchQueue.findIndex((q) => q.cid === c.cid);
+    if (idx >= 0) {
+      webActivePrefetchQueue[idx] = c;
+    } else {
+      webActivePrefetchQueue.push(c);
     }
-  })();
+  }
+  webActivePrefetchQueue.sort((a, b) => (rankMap.get(a.cid) ?? 99) - (rankMap.get(b.cid) ?? 99));
+  if (webActivePrefetchQueue.length > 10) {
+    webActivePrefetchQueue = webActivePrefetchQueue.slice(0, 10);
+  }
+  pumpWebActiveTasksPrefetch();
 }
 
 let listSyncState = "live"; // "live" | "syncing" | "error" | "retrying"

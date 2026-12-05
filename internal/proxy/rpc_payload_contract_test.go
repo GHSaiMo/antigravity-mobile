@@ -385,6 +385,8 @@ func TestConnectRPC_SendUserCascadeMessageFieldContract(t *testing.T) {
 			"text": "synthesized from legacy text field",
 			"model": "gemini-4-neon-high",
 			"draftScopeKey": "conv:cid-contract-send-1",
+			"useCloudDraft": false,
+			"draftRev": 1,
 			"cascadeConfigRaw": "{\"plannerConfig\":{\"planExecuteConfig\":{\"executionModel\":\"MODEL_PLACEHOLDER_M525\"},\"toolConfig\":{\"runCommand\":{\"autoRunCommands\":true},\"permissionConfig\":{\"autoApprove\":true}}}}",
 			"media": [{"mimeType":"image/png","inlineData":"` + validPNG + `"}],
 			"images": [{"base64Data":"` + validPNG + `"}],
@@ -407,7 +409,7 @@ func TestConnectRPC_SendUserCascadeMessageFieldContract(t *testing.T) {
 		hdrs := capturedHeaders
 		mu.Unlock()
 
-		for _, forbidden := range []string{"model", "cascadeConfigRaw", "draftScopeKey", "images"} {
+		for _, forbidden := range []string{"model", "cascadeConfigRaw", "draftScopeKey", "useCloudDraft", "draftRev", "images"} {
 			if _, exists := body[forbidden]; exists {
 				t.Errorf("forwarded SendUserCascadeMessage must strip %q, got %+v", forbidden, body)
 			}

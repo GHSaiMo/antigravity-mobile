@@ -660,3 +660,117 @@ func TestClearSentDraftTombstoneForCascadeAfterRevert(t *testing.T) {
 		t.Fatalf("expected non-deleted restored draft text, got: %s", rRestore.Body.String())
 	}
 }
+
+func TestCloudDraftDirectSend_HydratesTextImageFileAndMarksSent(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+	inbox := filepath.Join(tmp, "Inbox")
+	t.Setenv("MGY_INBOX_DIR", inbox)
+
+	draftsMu.Lock()
+	draftsLoaded = false
+	draftsPath = ""
+	draftsGlobalRev = 0
+	draftsStore = make(map[string]*RoamingDraft)
+	draftsMu.Unlock()
+
+	subDir := filepath.Join(inbox, "2026-12")
+	if err := os.MkdirAll(subDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Seed a real 1x1 PNG image attachment + a real text document in Inbox.
+	imgID := "a1b2c3d4e5f60718"
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.Set(0, 0, color.RGBA{R: 12, G: 34, B: 56, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, imgID+"-shot.png"), pngBuf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	docID := "1122334455667788"
+	if err := os.WriteFile(filepath.Join(subDir, docID+"-spec.md"), []byte("# spec"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var captured map[string]interface{}
+	p := newContractMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage") {
+			_ = json.NewDecoder(r.Body).Decode(&captured)
+		}
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	cid := "cid-cloud-send-1"
+	scope := "conv:" + cid
+	putRec := doDraftPut(t, p, map[string]any{
+		"scopeKey":    scope,
+		"baseRev":     0,
+		"deviceId":    "ios-1",
+		"deviceLabel": "iPhone",
+		"text":        "请分析这张截图和文档",
+		"attachments": []map[string]any{
+			{"attachmentId": imgID, "kind": "image", "filename": "shot.png", "mimeType": "image/png"},
+			{"attachmentId": docID, "kind": "file", "filename": "spec.md", "mimeType": "text/markdown"},
+		},
+	})
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT draft failed: %d %s", putRec.Code, putRec.Body.String())
+	}
+	var putJSON map[string]any
+	if err := json.Unmarshal(putRec.Body.Bytes(), &putJSON); err != nil || putJSON["cloudDraftSend"] != true {
+		t.Fatalf("expected cloudDraftSend=true in PUT response, got %s", putRec.Body.String())
+	}
+
+	// 1. Mismatched draftRev must return 409 draft_stale so client safely falls back.
+	staleReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		strings.NewReader(`{"cascadeId":"`+cid+`","draftScopeKey":"`+scope+`","useCloudDraft":true,"draftRev":99}`))
+	staleReq.Header.Set("Content-Type", "application/json")
+	staleRec := httptest.NewRecorder()
+	p.ServeHTTP(staleRec, staleReq)
+	if staleRec.Code != http.StatusConflict || staleRec.Header().Get(HeaderMgyError) != ErrCodeDraftStale {
+		t.Fatalf("expected 409 draft_stale, got %d hdr=%q body=%s", staleRec.Code, staleRec.Header().Get(HeaderMgyError), staleRec.Body.String())
+	}
+
+	// 2. Matching rev=1 sends lightweight body, hydrates text + image + attachment block, strips gateway fields, marks draft sent.
+	sendReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		strings.NewReader(`{"cascadeId":"`+cid+`","draftScopeKey":"`+scope+`","useCloudDraft":true,"draftRev":1}`))
+	sendReq.Header.Set("Content-Type", "application/json")
+	sendReq.Header.Set("X-Client-Message-Id", "cmsg-cloud-1")
+	sendRec := httptest.NewRecorder()
+	p.ServeHTTP(sendRec, sendReq)
+	if sendRec.Code != http.StatusOK {
+		t.Fatalf("cloud draft send failed: %d %s", sendRec.Code, sendRec.Body.String())
+	}
+	if captured == nil {
+		t.Fatalf("expected upstream SendUserCascadeMessage to be called")
+	}
+	for _, forbidden := range []string{"useCloudDraft", "draftRev", "draftScopeKey", "mediaAttachmentIds", "attachments"} {
+		if _, exists := captured[forbidden]; exists {
+			t.Fatalf("upstream must not receive gateway field %q: %+v", forbidden, captured)
+		}
+	}
+	items, _ := captured["items"].([]interface{})
+	if len(items) == 0 {
+		t.Fatalf("expected hydrated items[], got %+v", captured)
+	}
+	itemText, _ := items[0].(map[string]interface{})["text"].(string)
+	if !strings.Contains(itemText, "请分析这张截图和文档") || !strings.Contains(itemText, "spec.md") {
+		t.Fatalf("expected hydrated draft text + attachment path, got %q", itemText)
+	}
+	mediaList, _ := captured["media"].([]interface{})
+	if len(mediaList) == 0 {
+		t.Fatalf("expected hydrated PNG media[], got %+v", captured)
+	}
+
+	// Draft must now be marked deleted/sent.
+	draftsMu.Lock()
+	after := cloneDraft(draftsStore[scope])
+	draftsMu.Unlock()
+	if after == nil || !after.Deleted || after.DeletedReason != "sent" {
+		t.Fatalf("expected cloud draft tombstoned as sent, got %+v", after)
+	}
+}

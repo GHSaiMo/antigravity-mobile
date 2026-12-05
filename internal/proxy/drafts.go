@@ -936,6 +936,198 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, extraScop
 	}
 }
 
+// hydrateCloudDraftForSend resolves a lightweight client send (`useCloudDraft: true` + `draftScopeKey`
+// + optional `draftRev`) directly from the gateway's stored RoamingDraft so mobile/web clients do not
+// re-transmit already-synced draft text or attachments on Send. Gateway-only fields (`useCloudDraft`,
+// `draftRev`) are always stripped before upstream forwarding.
+func hydrateCloudDraftForSend(rawMap map[string]interface{}, cascadeID, explicitScopeKey string) (hydrated bool, stripped bool, err error) {
+	rawUse, hasUse := rawMap["useCloudDraft"]
+	_, hasRev := rawMap["draftRev"]
+	if hasUse {
+		delete(rawMap, "useCloudDraft")
+		stripped = true
+	}
+	var expectedRev uint64
+	if hasRev {
+		switch v := rawMap["draftRev"].(type) {
+		case float64:
+			if v > 0 {
+				expectedRev = uint64(v)
+			}
+		case int:
+			if v > 0 {
+				expectedRev = uint64(v)
+			}
+		case int64:
+			if v > 0 {
+				expectedRev = uint64(v)
+			}
+		case uint64:
+			expectedRev = v
+		case string:
+			if parsed, perr := strconv.ParseUint(strings.TrimSpace(v), 10, 64); perr == nil {
+				expectedRev = parsed
+			}
+		}
+		delete(rawMap, "draftRev")
+		stripped = true
+	}
+
+	useCloud, _ := rawUse.(bool)
+	if !useCloud {
+		return false, stripped, nil
+	}
+
+	scopeCandidate := strings.TrimSpace(explicitScopeKey)
+	if scopeCandidate == "" && strings.TrimSpace(cascadeID) != "" {
+		scopeCandidate = "conv:" + strings.TrimSpace(cascadeID)
+	}
+	normScope, ok := normalizeDraftScopeKey(scopeCandidate)
+	if !ok {
+		return false, true, fmt.Errorf("invalid cloud draft scopeKey: %q", scopeCandidate)
+	}
+
+	draftsMu.Lock()
+	ensureDraftsLoadedLocked()
+	d := cloneDraft(draftsStore[normScope])
+	draftsMu.Unlock()
+
+	if d == nil || d.Deleted {
+		return false, true, fmt.Errorf("cloud draft %q not found or already sent", normScope)
+	}
+	if expectedRev > 0 && d.Rev != expectedRev {
+		return false, true, fmt.Errorf("cloud draft %q rev mismatch (server=%d, expected=%d)", normScope, d.Rev, expectedRev)
+	}
+
+	// Hydrate text into rawMap when the caller did not override text/items.
+	existingText, _ := rawMap["text"].(string)
+	hasExistingText := strings.TrimSpace(existingText) != ""
+	hasExistingItems := false
+	if items, ok := rawMap["items"].([]interface{}); ok && len(items) > 0 {
+		for _, it := range items {
+			if im, ok := it.(map[string]interface{}); ok {
+				if t, _ := im["text"].(string); strings.TrimSpace(t) != "" {
+					hasExistingItems = true
+					break
+				}
+			}
+		}
+	}
+	if !hasExistingText && !hasExistingItems && strings.TrimSpace(d.Text) != "" {
+		rawMap["text"] = d.Text
+		if existingItems, ok := rawMap["items"].([]interface{}); ok && len(existingItems) > 0 {
+			// Prepend text before any slash/context items supplied by the client.
+			rawMap["items"] = append([]interface{}{map[string]interface{}{"text": d.Text}}, existingItems...)
+		} else {
+			rawMap["items"] = []interface{}{map[string]interface{}{"text": d.Text}}
+		}
+	}
+
+	// Hydrate synced draft attachments into mediaAttachmentIds (images) and attachments (files/videos/audio).
+	removedSet := make(map[string]struct{}, len(d.RemovedAttachmentIDs))
+	for _, rid := range d.RemovedAttachmentIDs {
+		if clean := strings.ToLower(strings.TrimSpace(rid)); clean != "" {
+			removedSet[clean] = struct{}{}
+		}
+	}
+
+	var mediaIDs []interface{}
+	seenMedia := make(map[string]struct{})
+	if existing, ok := rawMap["mediaAttachmentIds"].([]interface{}); ok {
+		for _, it := range existing {
+			id := ""
+			switch v := it.(type) {
+			case string:
+				id = v
+			case map[string]interface{}:
+				id, _ = v["id"].(string)
+				if id == "" {
+					id, _ = v["attachmentId"].(string)
+				}
+			}
+			clean := strings.ToLower(strings.TrimSpace(id))
+			if clean != "" {
+				seenMedia[clean] = struct{}{}
+				mediaIDs = append(mediaIDs, clean)
+			}
+		}
+	}
+
+	var fileRefs []interface{}
+	seenFiles := make(map[string]struct{})
+	if existing, ok := rawMap["attachments"].([]interface{}); ok {
+		for _, it := range existing {
+			id := ""
+			switch v := it.(type) {
+			case string:
+				id = v
+			case map[string]interface{}:
+				id, _ = v["id"].(string)
+			}
+			clean := strings.ToLower(strings.TrimSpace(id))
+			if clean != "" {
+				seenFiles[clean] = struct{}{}
+				fileRefs = append(fileRefs, it)
+			}
+		}
+	}
+
+	for _, a := range d.Attachments {
+		id := strings.ToLower(strings.TrimSpace(a.AttachmentID))
+		if id == "" {
+			continue
+		}
+		if _, removed := removedSet[id]; removed {
+			continue
+		}
+		isImage := strings.EqualFold(a.Kind, "image") || strings.HasPrefix(strings.ToLower(strings.TrimSpace(a.MimeType)), "image/")
+		if isImage {
+			if _, dup := seenMedia[id]; dup {
+				continue
+			}
+			if len(mediaIDs) < maxAttachmentsPerMsg {
+				seenMedia[id] = struct{}{}
+				mediaIDs = append(mediaIDs, id)
+			}
+		} else {
+			if _, dup := seenFiles[id]; dup {
+				continue
+			}
+			if len(fileRefs) < maxAttachmentsPerMsg {
+				seenFiles[id] = struct{}{}
+				fileRefs = append(fileRefs, map[string]interface{}{"id": id})
+			}
+		}
+	}
+	if len(mediaIDs) > 0 {
+		rawMap["mediaAttachmentIds"] = mediaIDs
+	}
+	if len(fileRefs) > 0 {
+		rawMap["attachments"] = fileRefs
+	}
+
+	// Ensure hydrated payload is non-empty (has text, attachments, media, slash commands, or context items).
+	hasContent := strings.TrimSpace(d.Text) != "" || len(mediaIDs) > 0 || len(fileRefs) > 0 || hasExistingText || hasExistingItems
+	if !hasContent {
+		if m, ok := rawMap["media"].([]interface{}); ok && len(m) > 0 {
+			hasContent = true
+		}
+		if sc, ok := rawMap["slashCommands"].([]interface{}); ok && len(sc) > 0 {
+			hasContent = true
+		}
+		if ci, ok := rawMap["contextItems"].([]interface{}); ok && len(ci) > 0 {
+			hasContent = true
+		}
+		if items, ok := rawMap["items"].([]interface{}); ok && len(items) > 0 {
+			hasContent = true
+		}
+	}
+	if !hasContent {
+		return false, true, fmt.Errorf("cloud draft %q is empty", normScope)
+	}
+	return true, true, nil
+}
+
 // HandleDrafts serves GET, PUT, POST, and DELETE /gateway/drafts.
 func (p *Proxy) HandleDrafts(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -981,9 +1173,10 @@ func (p *Proxy) handleDraftsGet(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"globalRev":    gRev,
-			"serverTimeMs": time.Now().UnixMilli(),
-			"draft":        d,
+			"globalRev":      gRev,
+			"serverTimeMs":   time.Now().UnixMilli(),
+			"cloudDraftSend": true,
+			"draft":          d,
 		})
 		return
 	}
@@ -1011,9 +1204,10 @@ func (p *Proxy) handleDraftsGet(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"globalRev":    gRev,
-		"serverTimeMs": time.Now().UnixMilli(),
-		"drafts":       result,
+		"globalRev":      gRev,
+		"serverTimeMs":   time.Now().UnixMilli(),
+		"cloudDraftSend": true,
+		"drafts":         result,
 	})
 }
 
@@ -1197,9 +1391,10 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":    "merged",
-			"globalRev": gRev,
-			"draft":     snap,
+			"status":         "merged",
+			"globalRev":      gRev,
+			"cloudDraftSend": true,
+			"draft":          snap,
 		})
 		return
 	}
@@ -1369,9 +1564,10 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"status":    "ok",
-		"globalRev": gRev,
-		"draft":     snap,
+		"status":         "ok",
+		"globalRev":      gRev,
+		"cloudDraftSend": true,
+		"draft":          snap,
 	})
 }
 
@@ -1460,9 +1656,10 @@ func (p *Proxy) handleDraftsDelete(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"status":    "ok",
-		"globalRev": gRev,
-		"draft":     snap,
+		"status":         "ok",
+		"globalRev":      gRev,
+		"cloudDraftSend": true,
+		"draft":          snap,
 	})
 }
 

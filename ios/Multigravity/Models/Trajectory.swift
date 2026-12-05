@@ -482,8 +482,10 @@ public struct SendUserCascadeMessageRequest: Codable, Sendable {
     public let mediaAttachmentIds: [String]?
     public let contextItems: [ContextMentionItem]?
     public let draftScopeKey: String?
+    public let useCloudDraft: Bool?
+    public let draftRev: UInt64?
     
-    public init(cascadeId: String, text: String, model: String? = nil, images: [ImageDataPayload]? = nil, media: [MediaDataPayload]? = nil, deliveryStrategy: Int? = nil, cascadeConfigRaw: String? = nil, attachments: [AttachmentRef]? = nil, mediaAttachmentIds: [String]? = nil, slashCommands: [String]? = nil, contextItems: [ContextMentionItem]? = nil, draftScopeKey: String? = nil) {
+    public init(cascadeId: String, text: String, model: String? = nil, images: [ImageDataPayload]? = nil, media: [MediaDataPayload]? = nil, deliveryStrategy: Int? = nil, cascadeConfigRaw: String? = nil, attachments: [AttachmentRef]? = nil, mediaAttachmentIds: [String]? = nil, slashCommands: [String]? = nil, contextItems: [ContextMentionItem]? = nil, draftScopeKey: String? = nil, useCloudDraft: Bool? = nil, draftRev: UInt64? = nil) {
         self.cascadeId = cascadeId
         self.model = model
         let cleanSlashes = (slashCommands ?? [])
@@ -516,9 +518,11 @@ public struct SendUserCascadeMessageRequest: Codable, Sendable {
         self.contextItems = (contextItems?.isEmpty == false) ? contextItems : nil
         let trimmedScope = draftScopeKey?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.draftScopeKey = (trimmedScope?.isEmpty == false) ? trimmedScope : nil
+        self.useCloudDraft = (useCloudDraft == true) ? true : nil
+        self.draftRev = (useCloudDraft == true && (draftRev ?? 0) > 0) ? draftRev : nil
     }
     
-    public init(cascadeId: String, items: [SendItem] = [], model: String? = nil, images: [ImageDataPayload]? = nil, media: [MediaDataPayload]? = nil, deliveryStrategy: Int? = nil, cascadeConfigRaw: String? = nil, artifactComments: [ArtifactCommentPayload]? = nil, contextItems: [ContextMentionItem]? = nil, draftScopeKey: String? = nil) {
+    public init(cascadeId: String, items: [SendItem] = [], model: String? = nil, images: [ImageDataPayload]? = nil, media: [MediaDataPayload]? = nil, deliveryStrategy: Int? = nil, cascadeConfigRaw: String? = nil, artifactComments: [ArtifactCommentPayload]? = nil, contextItems: [ContextMentionItem]? = nil, draftScopeKey: String? = nil, useCloudDraft: Bool? = nil, draftRev: UInt64? = nil) {
         self.cascadeId = cascadeId
         self.model = model
         self.items = items
@@ -532,6 +536,8 @@ public struct SendUserCascadeMessageRequest: Codable, Sendable {
         self.contextItems = (contextItems?.isEmpty == false) ? contextItems : nil
         let trimmedScope = draftScopeKey?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.draftScopeKey = (trimmedScope?.isEmpty == false) ? trimmedScope : nil
+        self.useCloudDraft = (useCloudDraft == true) ? true : nil
+        self.draftRev = (useCloudDraft == true && (draftRev ?? 0) > 0) ? draftRev : nil
     }
 }
 

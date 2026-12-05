@@ -673,9 +673,10 @@ class ConversationListViewModel(
     private var pollJob: kotlinx.coroutines.Job? = null
     private var eventsJob: kotlinx.coroutines.Job? = null
     private var summariesDeltaJob: kotlinx.coroutines.Job? = null
-    private var activeTasksPrefetchJob: kotlinx.coroutines.Job? = null
-    private val lastActivePrefetchAtMs = HashMap<String, Long>()
-    private val lastActivePrefetchSig = HashMap<String, String>()
+    private val activeTasksPrefetchJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    private val activeTasksPrefetchSem = kotlinx.coroutines.sync.Semaphore(permits = 2)
+    private val lastActivePrefetchAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val lastActivePrefetchSig = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var accountSwitchJob: kotlinx.coroutines.Job? = null
     private var quotaChangedJob: kotlinx.coroutines.Job? = null
     private var draftEventsJob: kotlinx.coroutines.Job? = null
@@ -1668,64 +1669,128 @@ class ConversationListViewModel(
 
         val now = System.currentTimeMillis()
         val toFetch = candidates.filter { item ->
+            if (activeTasksPrefetchJobs.containsKey(item.id)) return@filter false
             val isHot = item.status.needsAction || item.isWorking
             val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}|${item.queuedCount}"
             val lastAt = lastActivePrefetchAtMs[item.id] ?: 0L
             val lastSig = lastActivePrefetchSig[item.id]
-            val cooldownMs = if (isHot) 8_000L else 15_000L
+            val cooldownMs = if (isHot) 3_500L else 5_000L
             // Only re-fetch when unchanged if actively running/waiting; never loop-fetch unchanged idle/unread chats.
             if (lastSig == sig) {
                 if (!isHot) return@filter false
-                if ((now - lastAt) < 45_000L) return@filter false
+                if ((now - lastAt) < 25_000L) return@filter false
             }
             (now - lastAt) >= cooldownMs
         }
         if (toFetch.isEmpty()) return
 
-        activeTasksPrefetchJob?.cancel()
+        // Launch per-cascade independent prefetch jobs guarded by a 2-slot semaphore so high-frequency
+        // events on one running chat NEVER cancel in-flight prefetches of the other Top-10 active chats.
         val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
-        activeTasksPrefetchJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            for ((idx, item) in toFetch.withIndex()) {
-                if (!kotlinx.coroutines.currentCoroutineContext().isActive) break
-                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) break
-                if (ChatViewModel.activeOpenCascadeId == item.id) continue
-                if (idx > 0) kotlinx.coroutines.delay(180L)
-                val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}|${item.queuedCount}"
-                lastActivePrefetchAtMs[item.id] = System.currentTimeMillis()
-                lastActivePrefetchSig[item.id] = sig
-                apiClient.fetchMessages(item.id, limit = 15).onSuccess { payload ->
-                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
-                    val msgs = payload.messages.orEmpty()
-                    if (msgs.isEmpty()) return@onSuccess
-                    cacheManager.saveSession(
-                        com.antigravity.mobile.data.model.CachedChatSession(
+        for (item in toFetch) {
+            if (activeTasksPrefetchJobs.containsKey(item.id)) continue
+            val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}|${item.queuedCount}"
+            val job = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    activeTasksPrefetchSem.acquire()
+                    try {
+                        if (!kotlinx.coroutines.currentCoroutineContext().isActive) return@launch
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+                        if (ChatViewModel.activeOpenCascadeId == item.id) return@launch
+
+                        val existingCached = cacheManager.getMemoryCachedSession(item.id)
+                        val useIncremental = existingCached != null &&
+                            !existingCached.hasMore &&
+                            existingCached.messages.isNotEmpty() &&
+                            !existingCached.historyEpoch.isNullOrBlank()
+
+                        lastActivePrefetchAtMs[item.id] = System.currentTimeMillis()
+                        lastActivePrefetchSig[item.id] = sig
+                        apiClient.fetchMessages(
                             cascadeId = item.id,
-                            status = payload.status.ifBlank { item.status.name },
-                            duration = payload.duration.orEmpty(),
-                            stepCount = payload.totalSteps.takeIf { it > 0 } ?: item.stepCount,
-                            totalTools = payload.totalTools,
-                            hasMore = payload.hasMore,
-                            nextOffset = payload.nextOffset,
-                            messages = msgs,
-                            turnOutline = payload.turnOutline,
-                            title = item.title,
-                            workspaceName = item.workspaceName,
-                            cascadeConfigRaw = payload.cascadeConfigRaw,
-                            canProceed = payload.canProceed,
-                            proceedArtifactUri = payload.proceedArtifactUri,
-                            pendingInteraction = payload.pendingInteraction,
-                            queuedMessages = payload.queuedMessages,
-                            runningTasks = payload.runningTasks,
-                            activeModel = payload.activeModel,
-                            activeModelName = payload.activeModelName,
-                            startedAt = payload.startedAt,
-                            branchOrigin = payload.branchOrigin,
-                            sideQuestions = payload.sideQuestions,
-                            historyEpoch = payload.historyEpoch
-                        )
-                    )
+                            limit = 15,
+                            afterOffset = if (useIncremental) existingCached?.messages?.size else null,
+                            knownEpoch = if (useIncremental) existingCached?.historyEpoch else null
+                        ).onSuccess { payload ->
+                            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                            val incoming = payload.messages.orEmpty()
+                            val mergedMsgs = when {
+                                payload.incremental && !payload.truncated && existingCached != null && existingCached.messages.isNotEmpty() -> {
+                                    val combined = existingCached.messages.toMutableList()
+                                    val idxById = HashMap<String, Int>(combined.size)
+                                    combined.forEachIndexed { idx, m -> idxById[m.id] = idx }
+                                    for (m in incoming) {
+                                        val existingIdx = idxById[m.id]
+                                        if (existingIdx != null) combined[existingIdx] = m else {
+                                            idxById[m.id] = combined.size
+                                            combined.add(m)
+                                        }
+                                    }
+                                    combined
+                                }
+                                existingCached != null && !payload.truncated && existingCached.messages.size > incoming.size && incoming.isNotEmpty() -> {
+                                    val combined = existingCached.messages.toMutableList()
+                                    val idxById = HashMap<String, Int>(combined.size)
+                                    combined.forEachIndexed { idx, m -> idxById[m.id] = idx }
+                                    for (m in incoming) {
+                                        val existingIdx = idxById[m.id]
+                                        if (existingIdx != null) combined[existingIdx] = m else {
+                                            idxById[m.id] = combined.size
+                                            combined.add(m)
+                                        }
+                                    }
+                                    combined
+                                }
+                                else -> incoming
+                            }
+                            if (mergedMsgs.isEmpty()) return@onSuccess
+                            val keepPrefixMeta = existingCached != null && !payload.truncated && mergedMsgs.size > incoming.size
+                            cacheManager.saveSession(
+                                com.antigravity.mobile.data.model.CachedChatSession(
+                                    cascadeId = item.id,
+                                    status = payload.status.ifBlank { item.status.name },
+                                    duration = payload.duration.orEmpty(),
+                                    stepCount = payload.totalSteps.takeIf { it > 0 } ?: item.stepCount,
+                                    totalTools = payload.totalTools,
+                                    hasMore = if (keepPrefixMeta) existingCached!!.hasMore else payload.hasMore,
+                                    nextOffset = if (keepPrefixMeta) existingCached!!.nextOffset else payload.nextOffset,
+                                    messages = mergedMsgs,
+                                    turnOutline = payload.turnOutline ?: existingCached?.turnOutline,
+                                    title = item.title,
+                                    workspaceName = item.workspaceName,
+                                    cascadeConfigRaw = payload.cascadeConfigRaw ?: existingCached?.cascadeConfigRaw,
+                                    canProceed = payload.canProceed,
+                                    proceedArtifactUri = payload.proceedArtifactUri,
+                                    pendingInteraction = payload.pendingInteraction,
+                                    queuedMessages = payload.queuedMessages,
+                                    runningTasks = payload.runningTasks,
+                                    subagents = payload.subagents ?: existingCached?.subagents,
+                                    contextMeter = payload.contextMeter ?: existingCached?.contextMeter,
+                                    activeFocus = payload.activeFocus,
+                                    activeFocusStartedAt = payload.activeFocusStartedAt,
+                                    activePlan = payload.activePlan,
+                                    swarmBrief = payload.swarm,
+                                    hasGitChanges = existingCached?.hasGitChanges,
+                                    hasUncommittedFiles = existingCached?.hasUncommittedFiles,
+                                    gitChipLabel = existingCached?.gitChipLabel,
+                                    hasSessionChanges = existingCached?.hasSessionChanges,
+                                    activeModel = payload.activeModel ?: existingCached?.activeModel,
+                                    activeModelName = payload.activeModelName ?: existingCached?.activeModelName,
+                                    startedAt = payload.startedAt ?: existingCached?.startedAt,
+                                    branchOrigin = payload.branchOrigin ?: existingCached?.branchOrigin,
+                                    sideQuestions = payload.sideQuestions ?: existingCached?.sideQuestions,
+                                    historyEpoch = payload.historyEpoch ?: existingCached?.historyEpoch
+                                )
+                            )
+                        }
+                    } finally {
+                        activeTasksPrefetchSem.release()
+                    }
+                } finally {
+                    activeTasksPrefetchJobs.remove(item.id)
                 }
             }
+            activeTasksPrefetchJobs[item.id] = job
         }
     }
 
@@ -1790,6 +1855,10 @@ class ConversationListViewModel(
         contentSearchSeq++
         contentSearchJob?.cancel()
         contentSearchJob = null
+        activeTasksPrefetchJobs.values.forEach { it.cancel() }
+        activeTasksPrefetchJobs.clear()
+        lastActivePrefetchAtMs.clear()
+        lastActivePrefetchSig.clear()
 
         deletedCascadeIds.clear()
         rawConversations = emptyList()

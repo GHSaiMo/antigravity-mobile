@@ -1320,6 +1320,34 @@ public final class ChatViewModel {
         self.canProceed = cached.canProceed ?? false
         self.proceedArtifactUri = cached.proceedArtifactUri
         self.pendingInteraction = cached.pendingInteraction
+        self.runningTasks = cached.runningTasks ?? []
+        if let subs = cached.subagents {
+            self.subagents = subs
+        }
+        if let cm = cached.contextMeter {
+            self.contextMeter = cm
+        }
+        self.activeFocus = cached.activeFocus
+        self.activeFocusStartedAt = cached.activeFocusStartedAt
+        self.activePlan = cached.activePlan
+        if let swarm = cached.swarmBrief {
+            self.swarmBrief = swarm
+        }
+        if let hasGit = cached.hasGitChanges {
+            self.hasGitChanges = hasGit
+        }
+        if let hasUncommitted = cached.hasUncommittedFiles {
+            self.hasUncommittedFiles = hasUncommitted
+        }
+        if let chipLabel = cached.gitChipLabel, !chipLabel.isEmpty {
+            self.gitChipLabel = chipLabel
+        }
+        if let hasSess = cached.hasSessionChanges {
+            self.hasSessionChanges = hasSess
+        }
+        if let ep = cached.historyEpoch, !ep.isEmpty {
+            self.historyEpoch = ep
+        }
         if let origin = cached.branchOrigin {
             self.branchOrigin = origin
         }
@@ -1821,6 +1849,16 @@ public final class ChatViewModel {
                 pendingInteraction: self.pendingInteraction,
                 queuedMessages: self.queuedMessages,
                 runningTasks: self.runningTasks,
+                subagents: self.subagents,
+                contextMeter: self.contextMeter,
+                activeFocus: self.activeFocus,
+                activeFocusStartedAt: self.activeFocusStartedAt,
+                activePlan: self.activePlan,
+                swarmBrief: self.swarmBrief,
+                hasGitChanges: self.hasGitChanges,
+                hasUncommittedFiles: self.hasUncommittedFiles,
+                gitChipLabel: self.gitChipLabel,
+                hasSessionChanges: self.hasSessionChanges,
                 workspaceName: self.workspaceName,
                 branchOrigin: self.branchOrigin,
                 sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions,
@@ -2003,6 +2041,16 @@ public final class ChatViewModel {
                 pendingInteraction: self.pendingInteraction,
                 queuedMessages: self.queuedMessages,
                 runningTasks: self.runningTasks,
+                subagents: self.subagents,
+                contextMeter: self.contextMeter,
+                activeFocus: self.activeFocus,
+                activeFocusStartedAt: self.activeFocusStartedAt,
+                activePlan: self.activePlan,
+                swarmBrief: self.swarmBrief,
+                hasGitChanges: self.hasGitChanges,
+                hasUncommittedFiles: self.hasUncommittedFiles,
+                gitChipLabel: self.gitChipLabel,
+                hasSessionChanges: self.hasSessionChanges,
                 workspaceName: self.workspaceName,
                 branchOrigin: self.branchOrigin,
                 sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions,

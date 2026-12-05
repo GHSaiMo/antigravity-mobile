@@ -395,6 +395,8 @@ func (p *Proxy) EnqueueManagedQueueItem(cascadeID, clientMsgID, targetModel stri
 	payloadCopy := cloneRawPayloadMap(rawMap)
 	delete(payloadCopy, "deliveryStrategy")
 	delete(payloadCopy, "draftScopeKey")
+	delete(payloadCopy, "useCloudDraft")
+	delete(payloadCopy, "draftRev")
 
 	entry := managedQueueEntry{
 		ID:              generateManagedQueueID(),
@@ -794,6 +796,8 @@ func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interfa
 		p := cloneRawPayloadMap(entries[0].Payload)
 		delete(p, "deliveryStrategy")
 		delete(p, "draftScopeKey")
+		delete(p, "useCloudDraft")
+		delete(p, "draftRev")
 		return p, entries[0].TargetModel
 	}
 
@@ -802,6 +806,8 @@ func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interfa
 	merged := cloneRawPayloadMap(latest.Payload)
 	delete(merged, "deliveryStrategy")
 	delete(merged, "draftScopeKey")
+	delete(merged, "useCloudDraft")
+	delete(merged, "draftRev")
 	delete(merged, "tags")
 	delete(merged, "clientMessageId")
 

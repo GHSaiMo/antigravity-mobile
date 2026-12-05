@@ -533,6 +533,7 @@ extension ChatViewModel {
         let originScopeKey = RoamingDraftSyncManager.scopeKey(forLocalKey: originDraftKey)
         let resolvedSend = await RoamingDraftSyncManager.shared.resolveSendAttachments(
             localKey: originDraftKey,
+            text: text,
             images: sendImages,
             files: sendFiles,
             baseURL: url
@@ -543,6 +544,7 @@ extension ChatViewModel {
         let hasRPCMediaAttachments = !mediaAttachmentIds.isEmpty
         let attachmentIds = resolvedSend.attachmentIds
         let hasRPCAttachments = !attachmentIds.isEmpty
+        let cloudDraftDesc = (isDraftSend && !hasSlash) ? resolvedSend.cloudDraft : nil
         
         hasUserManuallySelectedModel = true
         updateCascadeConfigRawModel(activeModelEnum, modelName: activeModel)
@@ -683,6 +685,8 @@ extension ChatViewModel {
                         slashCommands: hasSlash ? cleanSlashes : nil,
                         contextItems: hasContextItems ? currentContextItems : nil,
                         draftScopeKey: isDraftSend ? originScopeKey : nil,
+                        useCloudDraft: cloudDraftDesc != nil,
+                        draftRev: cloudDraftDesc?.rev,
                         baseURL: url
                     )
                 }
@@ -928,6 +932,8 @@ extension ChatViewModel {
                         slashCommands: hasSlash ? cleanSlashes : nil,
                         contextItems: hasContextItems ? currentContextItems : nil,
                         draftScopeKey: originScopeKey,
+                        useCloudDraft: cloudDraftDesc != nil,
+                        draftRev: cloudDraftDesc?.rev,
                         baseURL: url
                     )
                 }
@@ -954,6 +960,8 @@ extension ChatViewModel {
                     slashCommands: hasSlash ? cleanSlashes : nil,
                     contextItems: hasContextItems ? currentContextItems : nil,
                     draftScopeKey: isDraftSend ? originScopeKey : nil,
+                    useCloudDraft: cloudDraftDesc != nil,
+                    draftRev: cloudDraftDesc?.rev,
                     baseURL: url
                 )
                 if isDraftSend {

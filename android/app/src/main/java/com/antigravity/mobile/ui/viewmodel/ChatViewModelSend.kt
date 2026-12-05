@@ -255,7 +255,10 @@ internal suspend fun ChatViewModel.resolveImagePayloadsForSend(
     val mediaIds = mutableListOf<String>()
     val seenIds = HashSet<String>()
     for (img in attachments) {
-        val attId = img.attachmentId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        var attId = img.attachmentId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (attId == null && img.sha256.isNotBlank()) {
+            attId = draftSyncManager?.awaitInFlightImageUpload(img.sha256, timeoutMs = 12_000L)
+        }
         if (attId != null && seenIds.add(attId)) {
             mediaIds.add(attId)
             continue
@@ -383,6 +386,18 @@ internal fun ChatViewModel.sendMessage(
             if (isSupersededOrCancelled()) return@launch
             val resolvedImages = resolveImagePayloadsForSend(attachments)
             if (isSupersededOrCancelled()) return@launch
+            val cloudDraft = if (cleanSlashes.isEmpty()) {
+                draftSyncManager?.resolveCloudDraftSend(
+                    scopeKey = draftScopeKey,
+                    text = text,
+                    mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
+                    attachmentIds = attachmentIds,
+                    hasInlineImages = resolvedImages.inlineImages.isNotEmpty(),
+                    allFilesUploaded = files.all { !it.attachmentId.isNullOrBlank() }
+                )
+            } else {
+                null
+            }
 
             suspend fun attemptSend(): Result<Unit> = runCatching {
                 apiClient.sendMessage(
@@ -396,7 +411,9 @@ internal fun ChatViewModel.sendMessage(
                     mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
                     slashCommands = cleanSlashes,
                     contextItems = ctxItems,
-                    draftScopeKey = draftScopeKey
+                    draftScopeKey = draftScopeKey,
+                    useCloudDraft = cloudDraft != null,
+                    draftRev = cloudDraft?.rev
                 )
             }.fold(
                 onSuccess = { it },
@@ -671,6 +688,18 @@ internal fun ChatViewModel.sendMessage(
 
                 if (needsSeparateSend) {
                     val resolvedImages = resolveImagePayloadsForSend(attachments)
+                    val cloudDraft = if (cleanSlashes.isEmpty()) {
+                        draftSyncManager?.resolveCloudDraftSend(
+                            scopeKey = effectiveDraftScopeKey,
+                            text = text,
+                            mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
+                            attachmentIds = attachmentIds,
+                            hasInlineImages = resolvedImages.inlineImages.isNotEmpty(),
+                            allFilesUploaded = files.all { !it.attachmentId.isNullOrBlank() }
+                        )
+                    } else {
+                        null
+                    }
                     val sendResult = apiClient.sendMessage(
                         newCascadeId, text, model, resolvedImages.inlineImages,
                         clientMessageId = optId,
@@ -678,7 +707,9 @@ internal fun ChatViewModel.sendMessage(
                         mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
                         slashCommands = cleanSlashes,
                         contextItems = ctxItems,
-                        draftScopeKey = effectiveDraftScopeKey
+                        draftScopeKey = effectiveDraftScopeKey,
+                        useCloudDraft = cloudDraft != null,
+                        draftRev = cloudDraft?.rev
                     )
                     draftSyncManager?.onLocalDraftSent(
                         scopeKey = effectiveDraftScopeKey,
@@ -820,6 +851,18 @@ internal fun ChatViewModel.sendMessage(
 
     viewModelScope.launch {
         val resolvedImages = resolveImagePayloadsForSend(attachments)
+        val cloudDraft = if (cleanSlashes.isEmpty()) {
+            draftSyncManager?.resolveCloudDraftSend(
+                scopeKey = draftScopeKey,
+                text = text,
+                mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
+                attachmentIds = attachmentIds,
+                hasInlineImages = resolvedImages.inlineImages.isNotEmpty(),
+                allFilesUploaded = files.all { !it.attachmentId.isNullOrBlank() }
+            )
+        } else {
+            null
+        }
         val result = apiClient.sendMessage(
             cascadeId = cascadeId,
             text = text,
@@ -833,7 +876,9 @@ internal fun ChatViewModel.sendMessage(
             mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
             slashCommands = cleanSlashes,
             contextItems = ctxItems,
-            draftScopeKey = draftScopeKey
+            draftScopeKey = draftScopeKey,
+            useCloudDraft = cloudDraft != null,
+            draftRev = cloudDraft?.rev
         )
         result.onSuccess {
             PendingOptimisticSendStore.markDispatched(cascadeId, optId)

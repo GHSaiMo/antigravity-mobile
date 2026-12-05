@@ -253,12 +253,14 @@ public final class ConversationListViewModel {
     private var isApplyingRemoteOrderPrefs: Bool = false
     private var lastRemoteOrderUpdatedAtMs: Int64 = 0
     private var pendingOrderSyncTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var activePrefetchTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var activePrefetchTasksById: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var activePrefetchQueue: [(item: ConversationItem, sig: String)] = []
     @ObservationIgnored private var activePrefetchLastAt: [String: Date] = [:]
     @ObservationIgnored private var activePrefetchLastSig: [String: String] = [:]
     private static let activePrefetchTopN = 10
-    private static let activePrefetchCooldownRunning: TimeInterval = 10.0
-    private static let activePrefetchCooldownIdle: TimeInterval = 8.0
+    private static let activePrefetchMaxConcurrency = 2
+    private static let activePrefetchCooldownRunning: TimeInterval = 3.5
+    private static let activePrefetchCooldownIdle: TimeInterval = 5.0
 
     private func normalizedCurrentRouteURL() -> String? {
         settings.serverURL?.absoluteString
@@ -2107,67 +2109,155 @@ public final class ConversationListViewModel {
 
         guard !candidates.isEmpty else { return }
 
-        let startEpoch = GatewayRuntimeState.shared.epoch
-        activePrefetchTask?.cancel()
-        activePrefetchTask = Task(priority: .utility) { [weak self] in
-            guard let self else { return }
-            // Staggered bounded fetch (serial with short gap keeps gateway & battery flat)
-            for (idx, entry) in candidates.enumerated() {
-                if Task.isCancelled { return }
-                let stillSameEpoch = await MainActor.run { GatewayRuntimeState.shared.epoch == startEpoch }
-                if !stillSameEpoch { return }
-                let isNowOpen = await MainActor.run { ChatSessionStore.shared.activeMountedSessionKeys.contains(entry.item.id) }
-                if isNowOpen { continue }
+        // Enqueue without cancelling other cascades' in-flight prefetches so high-frequency events on
+        // one running chat never starve or kill background pre-warming of the other Top-10 active chats.
+        for entry in candidates {
+            if activePrefetchTasksById[entry.item.id] != nil { continue }
+            if let existingIdx = activePrefetchQueue.firstIndex(where: { $0.item.id == entry.item.id }) {
+                activePrefetchQueue[existingIdx] = entry
+            } else {
+                activePrefetchQueue.append(entry)
+            }
+        }
+        // Keep queue bounded to current Top-10 priority order
+        let candidateRank = Dictionary(uniqueKeysWithValues: candidates.enumerated().map { ($0.element.item.id, $0.offset) })
+        activePrefetchQueue.sort { a, b in
+            (candidateRank[a.item.id] ?? Int.max) < (candidateRank[b.item.id] ?? Int.max)
+        }
+        if activePrefetchQueue.count > Self.activePrefetchTopN {
+            activePrefetchQueue = Array(activePrefetchQueue.prefix(Self.activePrefetchTopN))
+        }
 
-                if idx > 0 {
-                    try? await Task.sleep(nanoseconds: 180_000_000)
-                    if Task.isCancelled { return }
+        pumpActivePrefetchQueue(baseURL: baseURL, startEpoch: GatewayRuntimeState.shared.epoch)
+    }
+
+    @MainActor
+    private func pumpActivePrefetchQueue(baseURL: URL, startEpoch: UInt64) {
+        guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
+        while activePrefetchTasksById.count < Self.activePrefetchMaxConcurrency,
+              !activePrefetchQueue.isEmpty {
+            let entry = activePrefetchQueue.removeFirst()
+            let cid = entry.item.id
+            if activePrefetchTasksById[cid] != nil { continue }
+            if ChatSessionStore.shared.activeMountedSessionKeys.contains(cid) { continue }
+
+            let task = Task(priority: .utility) { [weak self] in
+                guard let self else { return }
+                defer {
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.activePrefetchTasksById.removeValue(forKey: cid)
+                        if let nextURL = self.settings.serverURL,
+                           GatewayRuntimeState.shared.epoch == startEpoch {
+                            self.pumpActivePrefetchQueue(baseURL: nextURL, startEpoch: startEpoch)
+                        }
+                    }
                 }
+                if Task.isCancelled { return }
+                let stillOpen = await MainActor.run { ChatSessionStore.shared.activeMountedSessionKeys.contains(cid) }
+                if stillOpen { return }
+
+                let existingCached = self.cacheManager.loadMemoryCachedSession(for: cid)
+                let useIncremental = existingCached.map {
+                    !$0.hasMore && !$0.messages.isEmpty && ($0.historyEpoch?.isEmpty == false)
+                } ?? false
 
                 do {
                     let result = try await self.apiClient.fetchMessages(
-                        cascadeId: entry.item.id,
+                        cascadeId: cid,
                         limit: 15,
                         offset: nil,
+                        afterOffset: useIncremental ? existingCached?.messages.count : nil,
+                        knownEpoch: useIncremental ? existingCached?.historyEpoch : nil,
                         baseURL: baseURL
                     )
                     guard !Task.isCancelled else { return }
                     let validEpoch = await MainActor.run { GatewayRuntimeState.shared.epoch == startEpoch }
                     guard validEpoch else { return }
 
+                    var mergedMessages = result.messages
+                    var mergedHasMore = result.hasMore
+                    var mergedNextOffset = result.nextOffset
+                    if result.incremental, !result.truncated, let existing = existingCached, !existing.messages.isEmpty {
+                        var combined = existing.messages
+                        var indexById: [String: Int] = [:]
+                        for (i, m) in combined.enumerated() { indexById[m.id] = i }
+                        for incoming in result.messages {
+                            if let idx = indexById[incoming.id] {
+                                combined[idx] = incoming
+                            } else {
+                                indexById[incoming.id] = combined.count
+                                combined.append(incoming)
+                            }
+                        }
+                        mergedMessages = combined
+                        mergedHasMore = existing.hasMore
+                        mergedNextOffset = existing.nextOffset
+                    } else if let existing = existingCached,
+                              !result.truncated,
+                              existing.messages.count > result.messages.count,
+                              !result.messages.isEmpty {
+                        var combined = existing.messages
+                        var indexById: [String: Int] = [:]
+                        for (i, m) in combined.enumerated() { indexById[m.id] = i }
+                        for incoming in result.messages {
+                            if let idx = indexById[incoming.id] {
+                                combined[idx] = incoming
+                            } else {
+                                indexById[incoming.id] = combined.count
+                                combined.append(incoming)
+                            }
+                        }
+                        mergedMessages = combined
+                        mergedHasMore = existing.hasMore
+                        mergedNextOffset = existing.nextOffset
+                    }
+
                     let session = CachedChatSession(
-                        cascadeId: entry.item.id,
+                        cascadeId: cid,
                         status: result.status,
                         duration: result.duration,
                         stepCount: result.totalSteps,
                         totalTools: result.totalTools,
-                        hasMore: result.hasMore,
-                        nextOffset: result.nextOffset,
-                        messages: result.messages,
-                        turnOutline: result.turnOutline,
+                        hasMore: mergedHasMore,
+                        nextOffset: mergedNextOffset,
+                        messages: mergedMessages,
+                        turnOutline: result.turnOutline ?? existingCached?.turnOutline,
                         title: result.title ?? entry.item.title,
-                        cascadeConfigRaw: result.cascadeConfigRaw,
+                        cascadeConfigRaw: result.cascadeConfigRaw ?? existingCached?.cascadeConfigRaw,
                         canProceed: result.canProceed,
                         proceedArtifactUri: result.proceedArtifactUri,
                         pendingInteraction: result.pendingInteraction,
                         queuedMessages: result.queuedMessages,
                         runningTasks: result.runningTasks,
+                        subagents: result.subagents ?? existingCached?.subagents,
+                        contextMeter: result.contextMeter ?? existingCached?.contextMeter,
+                        activeFocus: result.activeFocus,
+                        activeFocusStartedAt: result.activeFocusStartedAt,
+                        activePlan: result.activePlan,
+                        swarmBrief: result.swarm,
+                        hasGitChanges: existingCached?.hasGitChanges,
+                        hasUncommittedFiles: existingCached?.hasUncommittedFiles,
+                        gitChipLabel: existingCached?.gitChipLabel,
+                        hasSessionChanges: existingCached?.hasSessionChanges,
                         workspaceName: entry.item.workspaceName,
-                        branchOrigin: result.branchOrigin,
-                        sideQuestions: result.sideQuestions,
+                        branchOrigin: result.branchOrigin ?? existingCached?.branchOrigin,
+                        sideQuestions: result.sideQuestions ?? existingCached?.sideQuestions,
+                        historyEpoch: result.historyEpoch ?? existingCached?.historyEpoch,
                         savedAt: Date()
                     )
                     self.cacheManager.saveSession(session)
                     await MainActor.run {
-                        self.activePrefetchLastAt[entry.item.id] = Date()
-                        self.activePrefetchLastSig[entry.item.id] = entry.sig
+                        self.activePrefetchLastAt[cid] = Date()
+                        self.activePrefetchLastSig[cid] = entry.sig
                     }
                 } catch {
                     await MainActor.run {
-                        self.activePrefetchLastAt[entry.item.id] = Date()
+                        self.activePrefetchLastAt[cid] = Date()
                     }
                 }
             }
+            activePrefetchTasksById[cid] = task
         }
     }
 
@@ -2186,8 +2276,9 @@ public final class ConversationListViewModel {
     @MainActor
     public func resetForGatewaySwitch() {
         stopAutoRefresh()
-        activePrefetchTask?.cancel()
-        activePrefetchTask = nil
+        for task in activePrefetchTasksById.values { task.cancel() }
+        activePrefetchTasksById.removeAll()
+        activePrefetchQueue.removeAll()
         activePrefetchLastAt.removeAll()
         activePrefetchLastSig.removeAll()
         contentSearchTask?.cancel()

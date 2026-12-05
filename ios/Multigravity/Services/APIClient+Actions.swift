@@ -17,8 +17,64 @@ extension APIClient {
         slashCommands: [String]? = nil,
         contextItems: [ContextMentionItem]? = nil,
         draftScopeKey: String? = nil,
+        useCloudDraft: Bool = false,
+        draftRev: UInt64? = nil,
         baseURL: URL
     ) async throws {
+        var headers: [String: String] = [:]
+        if let cmid = clientMessageId, !cmid.isEmpty {
+            headers["X-Client-Message-Id"] = cmid
+        }
+        if let scid = supersedesClientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !scid.isEmpty {
+            headers["X-Supersedes-Client-Message-Id"] = scid
+        }
+        if let smid = supersedesMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !smid.isEmpty, !smid.hasPrefix("queue-") {
+            headers["X-Supersedes-Message-Id"] = smid
+        }
+        if let m = model, !m.isEmpty {
+            headers["X-Antigravity-Model"] = m
+        }
+        if deliveryStrategy == 2 {
+            headers["X-Mgy-Queue-Aware"] = "1"
+        }
+
+        // Cloud-draft direct send fast path: when the draft text + attachments are already synced on
+        // the gateway, send a ~200-byte trigger (`useCloudDraft: true` + `draftScopeKey` + `draftRev`)
+        // and let the gateway hydrate text & attachments directly from host SSD. On 409 draft_stale
+        // (e.g. concurrent edit), transparently fall back once to the standard full payload.
+        if useCloudDraft,
+           let scope = draftScopeKey?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !scope.isEmpty,
+           (slashCommands?.isEmpty ?? true) {
+            let cloudReq = SendUserCascadeMessageRequest(
+                cascadeId: cascadeId,
+                text: "",
+                model: model,
+                images: nil,
+                media: nil,
+                deliveryStrategy: deliveryStrategy,
+                cascadeConfigRaw: cascadeConfigRaw,
+                attachments: nil,
+                mediaAttachmentIds: nil,
+                slashCommands: nil,
+                contextItems: contextItems,
+                draftScopeKey: scope,
+                useCloudDraft: true,
+                draftRev: draftRev
+            )
+            do {
+                let _: EmptyResponse = try await rpc(
+                    method: "SendUserCascadeMessage",
+                    body: cloudReq,
+                    baseURL: baseURL,
+                    additionalHeaders: headers.isEmpty ? nil : headers
+                )
+                return
+            } catch APIError.serverError(let statusCode, _) where statusCode == 409 {
+                // Cloud draft rev changed or already cleared: fall through to standard payload seamlessly.
+            }
+        }
+
         // Only media[] is stored by language_server (and read by the model); sending the legacy
         // images[] copy as well would double the upload. Already-uploaded draft photos travel as
         // lightweight mediaAttachmentIds[] and are hydrated on the gateway host from Inbox SSD.
@@ -37,22 +93,6 @@ extension APIClient {
             contextItems: contextItems,
             draftScopeKey: draftScopeKey
         )
-        var headers: [String: String] = [:]
-        if let cmid = clientMessageId, !cmid.isEmpty {
-            headers["X-Client-Message-Id"] = cmid
-        }
-        if let scid = supersedesClientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !scid.isEmpty {
-            headers["X-Supersedes-Client-Message-Id"] = scid
-        }
-        if let smid = supersedesMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !smid.isEmpty, !smid.hasPrefix("queue-") {
-            headers["X-Supersedes-Message-Id"] = smid
-        }
-        if let m = model, !m.isEmpty {
-            headers["X-Antigravity-Model"] = m
-        }
-        if deliveryStrategy == 2 {
-            headers["X-Mgy-Queue-Aware"] = "1"
-        }
         let _: EmptyResponse = try await rpc(
             method: "SendUserCascadeMessage",
             body: req,

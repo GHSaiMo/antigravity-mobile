@@ -301,6 +301,7 @@
   const remoteTimers = new Map(); // scopeKey -> timerId
   const inFlightPushes = new Set(); // scopeKey
   const repushNeeded = new Set(); // scopeKey
+  let supportsCloudDraftSend = false;
   const undoGraceByScope = new Map(); // scopeKey -> expiresAtMs
   const postSendGuardByScope = new Map(); // scopeKey -> { expiresAtMs, sendSeq }
   const listeners = new Set();
@@ -1046,6 +1047,10 @@
         return null;
       }
 
+      if (data.cloudDraftSend === true) {
+        supportsCloudDraftSend = true;
+      }
+
       // Case 1: 409 Conflict -> Rule 3 & 4 (non-destructive conflict banner, never overwrite text/cursor)
       if (res.status === 409 || data.status === "conflict") {
         if (data.serverDraft) {
@@ -1199,6 +1204,9 @@
         const data = await res.json().catch(() => null);
         if (!data || typeof data !== "object") return null;
 
+        if (data.cloudDraftSend === true) {
+          supportsCloudDraftSend = true;
+        }
         const serverGlobalRev = Number(data.globalRev || 0);
         // Gateway restarted/reset store -> re-pull full snapshot
         if (useSince && serverGlobalRev < store.globalRev) {
@@ -1515,9 +1523,43 @@
     initLifecycle();
   }
 
+  function getCloudDraftSendDescriptor(scopeKeyRaw, opts = {}) {
+    if (!supportsCloudDraftSend || opts.hasInlineImages) return null;
+    const sk = normalizeScopeKey(scopeKeyRaw);
+    if (!sk) return null;
+    if (inFlightPushes.has(sk) || remoteTimers.has(sk) || conflicts.has(sk)) return null;
+    const entry = store.drafts[sk];
+    if (!entry || entry.deleted || entry.dirty || entry.clearPending || !(entry.rev > 0)) return null;
+    const expectedText = String(opts.text || "").trim();
+    const syncedText = String(entry.text || "").trim();
+    if (expectedText !== syncedText) return null;
+    const syncedSet = new Set(
+      (entry.attachments || [])
+        .map((a) => String(a?.attachmentId || "").trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const sendingSet = new Set();
+    for (const id of (opts.mediaAttachmentIds || [])) {
+      const clean = String(id || "").trim().toLowerCase();
+      if (clean) sendingSet.add(clean);
+    }
+    for (const ref of (opts.attachmentRefs || [])) {
+      const rawId = typeof ref === "string" ? ref : ref?.id;
+      const clean = String(rawId || "").trim().toLowerCase();
+      if (clean) sendingSet.add(clean);
+    }
+    if (syncedSet.size !== sendingSet.size) return null;
+    for (const id of sendingSet) {
+      if (!syncedSet.has(id)) return null;
+    }
+    return { scopeKey: sk, rev: entry.rev };
+  }
+
   window.MgyDraftsSync = {
     getDeviceId: () => deviceId,
     getDeviceLabel: () => DEVICE_LABEL,
+    supportsCloudDraftSend: () => supportsCloudDraftSend,
+    getCloudDraftSendDescriptor,
     normalizeScopeKey,
     scopeForConversation,
     scopeForSession,

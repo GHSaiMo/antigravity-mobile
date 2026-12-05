@@ -69,6 +69,33 @@ function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList) {
   return { mediaPayload, mediaAttachmentIds, attachmentRefs };
 }
 
+async function sendUserCascadeMessageWithCloudFallback(fullPayload, cloudDraft, headers = {}, rpcOpts = {}) {
+  if (cloudDraft && cloudDraft.scopeKey && cloudDraft.rev > 0) {
+    const cloudPayload = {
+      cascadeId: fullPayload.cascadeId,
+      draftScopeKey: cloudDraft.scopeKey,
+      useCloudDraft: true,
+      draftRev: cloudDraft.rev,
+    };
+    if (fullPayload.model !== undefined) cloudPayload.model = fullPayload.model;
+    if (fullPayload.deliveryStrategy !== undefined) cloudPayload.deliveryStrategy = fullPayload.deliveryStrategy;
+    if (Array.isArray(fullPayload.contextItems) && fullPayload.contextItems.length > 0) {
+      cloudPayload.contextItems = fullPayload.contextItems;
+    }
+    try {
+      return await rpc("SendUserCascadeMessage", cloudPayload, headers, rpcOpts);
+    } catch (err) {
+      const st = Number(err?.status || err?.statusCode || 0);
+      const code = String(err?.mgyError || err?.code || "").toLowerCase();
+      const msg = String(err?.message || "").toLowerCase();
+      const isDraftStale = st === 409 || code === "draft_stale" || msg.includes("draft_stale");
+      if (!isDraftStale) throw err;
+      // 409 draft_stale: fall back transparently to full payload once.
+    }
+  }
+  return await rpc("SendUserCascadeMessage", fullPayload, headers, rpcOpts);
+}
+
 function collectDescriptorsFromMediaLists(imagesList, attachmentsList) {
   if (!window.MgyDraftsSync) return [];
   const raw = [];
@@ -273,7 +300,15 @@ async function sendMessage(options = null) {
         if (attachmentRefs.length > 0) {
           sendPayload.attachments = attachmentRefs;
         }
-        await rpc("SendUserCascadeMessage", sendPayload);
+        const cloudDraft = (sentSlashes.length === 0 && draftScopeKey)
+          ? window.MgyDraftsSync?.getCloudDraftSendDescriptor?.(draftScopeKey, {
+              text: effectiveText,
+              mediaAttachmentIds,
+              attachmentRefs,
+              hasInlineImages: mediaPayload.length > 0,
+            })
+          : null;
+        await sendUserCascadeMessageWithCloudFallback(sendPayload, cloudDraft);
         if (draftScopeKey) {
           window.MgyDraftsSync?.markSentLocal?.(draftScopeKey);
         }
@@ -427,6 +462,9 @@ async function sendMessage(options = null) {
         items: items,
         deliveryStrategy: 2 // WHEN_IDLE
       };
+      if (!preserveDraft && targetConvScope) {
+        payload.draftScopeKey = targetConvScope;
+      }
       if (ctxItems.length > 0) {
         payload.contextItems = ctxItems;
       }
@@ -439,6 +477,14 @@ async function sendMessage(options = null) {
       if (attachmentRefs.length > 0) {
         payload.attachments = attachmentRefs;
       }
+      const cloudDraft = (!preserveDraft && sentSlashes.length === 0 && targetConvScope)
+        ? window.MgyDraftsSync?.getCloudDraftSendDescriptor?.(targetConvScope, {
+            text: effectiveText,
+            mediaAttachmentIds,
+            attachmentRefs,
+            hasInlineImages: mediaPayload.length > 0,
+          })
+        : null;
       const isTimeoutErr = (e) => {
         const m = String(e?.message || e || "").toLowerCase();
         return m.includes("超时") || m.includes("timeout") || m.includes("timed out") || m.includes("送达服务器");
@@ -449,7 +495,7 @@ async function sendMessage(options = null) {
         return;
       }
       try {
-        await rpc("SendUserCascadeMessage", payload, sendHeaders, rpcOpts);
+        await sendUserCascadeMessageWithCloudFallback(payload, cloudDraft, sendHeaders, rpcOpts);
       } catch (firstErr) {
         if (LocalQueueManager.isCancelled(queueClientMsgId) || firstErr?.name === "AbortError") {
           return;
@@ -459,7 +505,7 @@ async function sendMessage(options = null) {
         if (LocalQueueManager.isCancelled(queueClientMsgId)) {
           return;
         }
-        await rpc("SendUserCascadeMessage", payload, sendHeaders, rpcOpts);
+        await sendUserCascadeMessageWithCloudFallback(payload, cloudDraft, sendHeaders, rpcOpts);
       }
       if (!LocalQueueManager.isCancelled(queueClientMsgId)) {
         LocalQueueManager.markDelivered(queueClientMsgId);
@@ -608,6 +654,9 @@ async function sendMessage(options = null) {
       model: activeModel,
       items: items
     };
+    if (!preserveDraft && targetConvScope) {
+      payload.draftScopeKey = targetConvScope;
+    }
     if (ctxItems.length > 0) {
       payload.contextItems = ctxItems;
     }
@@ -620,8 +669,16 @@ async function sendMessage(options = null) {
     if (attachmentRefs.length > 0) {
       payload.attachments = attachmentRefs;
     }
+    const cloudDraft = (!preserveDraft && sentSlashes.length === 0 && targetConvScope)
+      ? window.MgyDraftsSync?.getCloudDraftSendDescriptor?.(targetConvScope, {
+          text: effectiveText,
+          mediaAttachmentIds,
+          attachmentRefs,
+          hasInlineImages: mediaPayload.length > 0,
+        })
+      : null;
 
-    await rpc("SendUserCascadeMessage", payload, { "X-Client-Message-Id": clientMsgId });
+    await sendUserCascadeMessageWithCloudFallback(payload, cloudDraft, { "X-Client-Message-Id": clientMsgId });
     if (targetCascadeForOptimistic && typeof window.updatePendingOptimisticDeliveryStatus === "function") {
       window.updatePendingOptimisticDeliveryStatus(targetCascadeForOptimistic, tempId, "delivered");
     }

@@ -10,7 +10,7 @@ public struct ConversationListView: View {
     @State private var showSidebar = true
     @State private var swipedBranchChildId: String? = nil
     @State private var layoutGeometry = AdaptiveLayoutGeometry()
-    @State private var chatSessionStore = ChatSessionStore()
+    @State private var chatSessionStore = ChatSessionStore.shared
     @State private var settings = AppSettings.shared
     @State private var viewModel = ConversationListViewModel()
     @State private var showSettings = false

@@ -1533,15 +1533,72 @@ class ApiClient(
         /** 有序斜杠命令名列表（如 ["teamwork", "goal"]）。网关会补全权威定义；命令条目按序排在文本条目之前。 */
         slashCommands: List<String> = emptyList(),
         contextItems: List<ContextMentionItem> = emptyList(),
-        draftScopeKey: String? = null
+        draftScopeKey: String? = null,
+        useCloudDraft: Boolean = false,
+        draftRev: Long? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage"
 
         val cleanSlashes = slashCommands.map { it.trim() }.filter { it.isNotEmpty() }
+        val cleanScope = draftScopeKey?.trim()?.takeIf { it.isNotEmpty() }
+
+        fun applyCommonHeaders(builder: okhttp3.Request.Builder): okhttp3.Request.Builder {
+            if (!clientMessageId.isNullOrBlank()) {
+                builder.header("X-Client-Message-Id", clientMessageId)
+            }
+            val cleanSupersedesCid = supersedesClientMessageId?.trim().orEmpty()
+            if (cleanSupersedesCid.isNotEmpty()) {
+                builder.header("X-Supersedes-Client-Message-Id", cleanSupersedesCid)
+            }
+            val cleanSupersedesMid = supersedesMessageId?.trim().orEmpty()
+            if (cleanSupersedesMid.isNotEmpty() && !cleanSupersedesMid.startsWith("queue-")) {
+                builder.header("X-Supersedes-Message-Id", cleanSupersedesMid)
+            }
+            if (!model.isNullOrBlank()) {
+                builder.header("X-Antigravity-Model", model)
+            }
+            if (deliveryStrategy == 2) {
+                builder.header("X-Mgy-Queue-Aware", "1")
+            }
+            return builder
+        }
+
+        // Cloud-draft direct send fast path: send ~200-byte trigger when the draft text & attachments
+        // are already cleanly synced on the gateway; transparently fall back to full payload on 409 draft_stale.
+        if (useCloudDraft && cleanScope != null && cleanSlashes.isEmpty()) {
+            val cloudPayload = buildJsonObject {
+                put("cascadeId", cascadeId)
+                put("draftScopeKey", cleanScope)
+                put("useCloudDraft", true)
+                draftRev?.takeIf { it > 0L }?.let { put("draftRev", it) }
+                if (contextItems.isNotEmpty()) {
+                    put("contextItems", json.encodeToJsonElement(contextItems))
+                }
+                deliveryStrategy?.let { put("deliveryStrategy", it) }
+                model?.let { put("model", it) }
+            }
+            try {
+                val cloudReq = applyCommonHeaders(
+                    buildAuthorizedRequest(url).post(cloudPayload.toString().toRequestBody(jsonMediaType))
+                ).build()
+                client.newCall(cloudReq).await().use { response ->
+                    if (response.isSuccessful) {
+                        return@withContext Result.success(Unit)
+                    }
+                    if (response.code != 409) {
+                        return@withContext Result.failure(RuntimeException(formatHttpError(response, "发送失败".loc)))
+                    }
+                    // 409 draft_stale: fall through cleanly to standard full payload.
+                }
+            } catch (_: Exception) {
+                // Fall through to full payload if cloud fast path fails transiently.
+            }
+        }
+
         val payload = buildJsonObject {
             put("cascadeId", cascadeId)
-            draftScopeKey?.trim()?.takeIf { it.isNotEmpty() }?.let { put("draftScopeKey", it) }
+            cleanScope?.let { put("draftScopeKey", it) }
             putJsonArray("items") {
                 cleanSlashes.forEachIndexed { idx, cmd ->
                     if (idx > 0) {
@@ -1595,28 +1652,9 @@ class ApiClient(
         }
 
         try {
-            val reqBuilder = buildAuthorizedRequest(url)
-                .post(payload.toString().toRequestBody(jsonMediaType))
-
-            if (!clientMessageId.isNullOrBlank()) {
-                reqBuilder.header("X-Client-Message-Id", clientMessageId)
-            }
-            val cleanSupersedesCid = supersedesClientMessageId?.trim().orEmpty()
-            if (cleanSupersedesCid.isNotEmpty()) {
-                reqBuilder.header("X-Supersedes-Client-Message-Id", cleanSupersedesCid)
-            }
-            val cleanSupersedesMid = supersedesMessageId?.trim().orEmpty()
-            if (cleanSupersedesMid.isNotEmpty() && !cleanSupersedesMid.startsWith("queue-")) {
-                reqBuilder.header("X-Supersedes-Message-Id", cleanSupersedesMid)
-            }
-            if (!model.isNullOrBlank()) {
-                reqBuilder.header("X-Antigravity-Model", model)
-            }
-            if (deliveryStrategy == 2) {
-                reqBuilder.header("X-Mgy-Queue-Aware", "1")
-            }
-
-            val req = reqBuilder.build()
+            val req = applyCommonHeaders(
+                buildAuthorizedRequest(url).post(payload.toString().toRequestBody(jsonMediaType))
+            ).build()
 
             client.newCall(req).await().use { response ->
                 if (response.isSuccessful) {

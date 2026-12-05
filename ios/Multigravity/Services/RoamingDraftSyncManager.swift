@@ -135,6 +135,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
     private var inFlightImageUploads: [String: Task<RoamingDraftAttachment?, Never>] = [:]
     private var inFlightThumbDownloads: [String: Task<Data?, Never>] = [:]
     private var lastPushedSignatureByScope: [String: String] = [:]
+    private var serverSyncedTextHashByScope: [String: String] = [:]
+    private var serverSyncedAttIdsByScope: [String: Set<String>] = [:]
+    public private(set) var supportsCloudDraftSend: Bool = false
     private var isApplyingRemoteUpdateScopes: Set<String> = []
     private var undoRestoreGraceUntilByScope: [String: Date] = [:]
     private var sendStartedEditGenByScope: [String: UInt64] = [:]
@@ -218,6 +221,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
         localComposerTouchedAtMsByScope.removeAll()
         shareProtectedScopes.removeAll()
         lastPushedSignatureByScope.removeAll()
+        serverSyncedTextHashByScope.removeAll()
+        serverSyncedAttIdsByScope.removeAll()
+        supportsCloudDraftSend = false
         isApplyingRemoteUpdateScopes.removeAll()
         pendingConflictByScope.removeAll()
         focusedScopeKey = nil
@@ -750,31 +756,43 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
     // MARK: - Attachment Resolution for Sending
 
+    public nonisolated struct CloudDraftSendDescriptor: Sendable {
+        public let scopeKey: String
+        public let rev: UInt64
+    }
+
     public nonisolated struct ResolvedSendAttachments: Sendable {
         public let inlineImages: [Data]
         public let mediaAttachmentIds: [String]
         public let attachmentIds: [String]
+        public let cloudDraft: CloudDraftSendDescriptor?
     }
 
     /// Resolves draft images & files for `SendUserCascadeMessage`:
     /// - All uploaded `DraftFile`s (videos/docs) go in `attachmentIds`.
     /// - ANY image already eagerly uploaded to the gateway (`imageRecordsByScope` / `uploadedImageByLocalHash`,
-    ///   or an in-flight eager upload that completes within 2.5s) goes in `mediaAttachmentIds` so the gateway
+    ///   or an in-flight eager upload that completes within 12s) goes in `mediaAttachmentIds` so the gateway
     ///   hydrates bytes from local Inbox SSD in ~1ms — eliminating duplicate multi-MB base64 uploads on Send!
-    /// - Only images without an uploaded `attachmentId` fall back to `inlineImages`.
+    /// - When the draft text + attachments are already cleanly synced to a cloud-draft-capable gateway,
+    ///   populates `cloudDraft` so the caller can send a lightweight `useCloudDraft: true` trigger.
     public func resolveSendAttachments(
         localKey: String,
+        text: String = "",
         images: [Data],
         files: [DraftFile],
         baseURL: URL
     ) async -> ResolvedSendAttachments {
         var attachmentIds: [String] = []
         var seenAttIds = Set<String>()
+        var allFilesUploaded = true
         for f in files {
             if let attId = f.attachmentId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-               !attId.isEmpty,
-               seenAttIds.insert(attId).inserted {
-                attachmentIds.append(attId)
+               !attId.isEmpty {
+                if seenAttIds.insert(attId).inserted {
+                    attachmentIds.append(attId)
+                }
+            } else {
+                allFilesUploaded = false
             }
         }
 
@@ -791,14 +809,14 @@ public final class RoamingDraftSyncManager: ObservableObject {
             var uploadedAttId = record?.attachment.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 ?? uploadedImageByLocalHash[hash]?.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
-            // If eager upload is already in-flight for this exact photo, wait briefly (up to 2.5s) so we send
-            // a 16-byte ID instead of re-uploading megabytes of duplicate base64 over cellular/relay!
+            // If eager upload is already in-flight for this exact photo, wait up to 12s (returns immediately
+            // when done) so 5G/VPN uploads finish cleanly as a 16-byte ID instead of double-uploading base64!
             if (uploadedAttId == nil || uploadedAttId?.isEmpty == true),
                let inflight = inFlightImageUploads[hash] {
                 let waited: RoamingDraftAttachment? = await withTaskGroup(of: RoamingDraftAttachment?.self) { group in
                     group.addTask { await inflight.value }
                     group.addTask {
-                        try? await Task.sleep(nanoseconds: 2_500_000_000)
+                        try? await Task.sleep(nanoseconds: 12_000_000_000)
                         return nil
                     }
                     let first = await group.next() ?? nil
@@ -838,10 +856,29 @@ public final class RoamingDraftSyncManager: ObservableObject {
             }
         }
 
+        // Eligible for cloud-draft direct send when server supports it and synced server state matches 1:1.
+        var cloudDraft: CloudDraftSendDescriptor? = nil
+        if supportsCloudDraftSend,
+           inlineImages.isEmpty,
+           allFilesUploaded,
+           let sk = scopeKey,
+           !dirtyScopes.contains(sk),
+           !inFlightPushScopes.contains(sk),
+           debounceTasksByScope[sk] == nil,
+           pendingConflictByScope[sk] == nil,
+           let rev = revByScope[sk], rev > 0,
+           let syncedTextHash = serverSyncedTextHashByScope[sk],
+           syncedTextHash == Self.sha256Hex(Data(text.utf8)),
+           let syncedAttIds = serverSyncedAttIdsByScope[sk],
+           syncedAttIds == Set(mediaAttachmentIds).union(attachmentIds) {
+            cloudDraft = CloudDraftSendDescriptor(scopeKey: sk, rev: rev)
+        }
+
         return ResolvedSendAttachments(
             inlineImages: inlineImages,
             mediaAttachmentIds: mediaAttachmentIds,
-            attachmentIds: attachmentIds
+            attachmentIds: attachmentIds,
+            cloudDraft: cloudDraft
         )
     }
 
@@ -1100,6 +1137,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 }
 
                 self.isEndpointUnsupportedForCurrentGateway = false
+                if resp.cloudDraftSend == true {
+                    self.supportsCloudDraftSend = true
+                }
                 self.lastIncrementalPullAt = Date()
                 self.updateServerClockOffset(resp.serverTimeMs)
                 self.advanceGlobalRev(resp.globalRev)
@@ -1355,12 +1395,20 @@ public final class RoamingDraftSyncManager: ObservableObject {
             }
 
             // 200 OK ("ok" or "merged")
+            if resp.cloudDraftSend == true {
+                supportsCloudDraftSend = true
+            }
             if let saved = resp.draft {
                 revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, saved.rev)
                 if saved.deleted {
                     knownActiveServerScopes.remove(scopeKey)
+                    serverSyncedTextHashByScope.removeValue(forKey: scopeKey)
+                    serverSyncedAttIdsByScope.removeValue(forKey: scopeKey)
                 } else {
                     knownActiveServerScopes.insert(scopeKey)
+                    let trimmedSyncedText = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    serverSyncedTextHashByScope[scopeKey] = Self.sha256Hex(Data(trimmedSyncedText.utf8))
+                    serverSyncedAttIdsByScope[scopeKey] = Set(saved.attachments.map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
                 }
                 lastPushedSignatureByScope[scopeKey] = signature
                 if force {
@@ -1581,6 +1629,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
         pendingConflictByScope.removeValue(forKey: scopeKey)
         revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
         knownActiveServerScopes.insert(scopeKey)
+        let trimmedRemoteText = remote.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        serverSyncedTextHashByScope[scopeKey] = Self.sha256Hex(Data(trimmedRemoteText.utf8))
+        serverSyncedAttIdsByScope[scopeKey] = Set(remote.attachments.map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
         removedAttachmentIdsByScope[scopeKey] = remote.removedAttachmentIds
         imageRecordsByScope[scopeKey] = adoptedImageRecords
         richTextByScope[scopeKey] = remote.richText

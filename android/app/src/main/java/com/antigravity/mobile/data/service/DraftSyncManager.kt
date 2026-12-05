@@ -111,6 +111,63 @@ class DraftSyncManager(
     private val richTextByScope = HashMap<String, RoamingDraftRichText>()
     private val undoRestoreGraceUntilByScope = ConcurrentHashMap<String, Long>()
     private val postSendGuardUntilByScope = ConcurrentHashMap<String, Long>()
+    private val serverSyncedTextHashByScope = ConcurrentHashMap<String, String>()
+    private val serverSyncedAttIdsByScope = ConcurrentHashMap<String, Set<String>>()
+    @Volatile var supportsCloudDraftSend: Boolean = false
+        private set
+
+    data class CloudDraftSendDescriptor(val scopeKey: String, val rev: Long)
+
+    suspend fun awaitInFlightImageUpload(sha256: String, timeoutMs: Long = 12_000L): String? {
+        val clean = sha256.trim().lowercase()
+        if (clean.isEmpty()) return null
+        val key = "${GatewayRuntimeState.epoch}:$clean"
+        val deferred = inFlightImageUploads[key] ?: return null
+        return try {
+            kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { deferred.await() }
+                ?.id?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun resolveCloudDraftSend(
+        scopeKey: String?,
+        text: String,
+        mediaAttachmentIds: List<String>,
+        attachmentIds: List<String>,
+        hasInlineImages: Boolean,
+        allFilesUploaded: Boolean
+    ): CloudDraftSendDescriptor? {
+        if (!supportsCloudDraftSend || hasInlineImages || !allFilesUploaded) return null
+        val sk = scopeKey?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (dirtyScopes.contains(sk) || debounceJobs.containsKey(sk) || _conflicts.value.containsKey(sk)) return null
+        val rev = synchronized(stateLock) { scopeRevs[sk] ?: 0L }
+        if (rev <= 0L) return null
+        val syncedHash = serverSyncedTextHashByScope[sk] ?: return null
+        val expectedHash = DraftSyncHelpers.textHash(text.trim())
+        if (!syncedHash.equals(expectedHash, ignoreCase = true)) return null
+        val syncedAtts = serverSyncedAttIdsByScope[sk] ?: return null
+        val sendingAtts = buildSet {
+            mediaAttachmentIds.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.forEach { add(it) }
+            attachmentIds.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.forEach { add(it) }
+        }
+        if (syncedAtts != sendingAtts) return null
+        return CloudDraftSendDescriptor(scopeKey = sk, rev = rev)
+    }
+
+    private fun recordSyncedServerDraftState(draft: RoamingDraft) {
+        if (draft.deleted) {
+            serverSyncedTextHashByScope.remove(draft.scopeKey)
+            serverSyncedAttIdsByScope.remove(draft.scopeKey)
+        } else {
+            serverSyncedTextHashByScope[draft.scopeKey] = DraftSyncHelpers.textHash(draft.text.trim())
+            serverSyncedAttIdsByScope[draft.scopeKey] = draft.attachments
+                .map { it.attachmentId.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }
+    }
 
     @Volatile private var activeLocalId: String? = null
     @Volatile private var activeScopeKey: String? = null
@@ -767,6 +824,9 @@ class DraftSyncManager(
                 }
                 res.onSuccess { listResp ->
                     if (GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                    if (listResp.cloudDraftSend) {
+                        supportsCloudDraftSend = true
+                    }
                     updateServerClockOffset(listResp.serverTimeMs)
                     var appliedAny = false
                     val ordered = listResp.drafts.values.sortedBy { it.updatedAtMs }
@@ -928,6 +988,9 @@ class DraftSyncManager(
         dirtyScopes.clear()
         localDirtyStartedAtMs.clear()
         shareProtectedScopes.clear()
+        serverSyncedTextHashByScope.clear()
+        serverSyncedAttIdsByScope.clear()
+        supportsCloudDraftSend = false
         activeLocalId = null
         activeScopeKey = null
         isComposerFocused = false
@@ -1112,6 +1175,9 @@ class DraftSyncManager(
         if (GatewayRuntimeState.epoch != startEpoch) return
 
         result.onSuccess { resp ->
+            if (resp.cloudDraftSend) {
+                supportsCloudDraftSend = true
+            }
             when {
                 resp.isSupersededBySent -> {
                     if (isInUndoRestoreGrace(scopeKey) || hasNewLocalEditsSinceSend(scopeKey, localId)) {
@@ -1168,6 +1234,7 @@ class DraftSyncManager(
                 resp.isMerged -> {
                     val mergedDraft = resp.draft ?: return@onSuccess
                     setScopeRev(scopeKey, mergedDraft.rev)
+                    recordSyncedServerDraftState(mergedDraft)
                     if (mergedDraft.deleted) {
                         unmarkScopeKnownActive(scopeKey)
                         setScopeRichText(scopeKey, null)
@@ -1206,6 +1273,7 @@ class DraftSyncManager(
                 else -> {
                     resp.draft?.let { saved ->
                         setScopeRev(scopeKey, saved.rev)
+                        recordSyncedServerDraftState(saved)
                         if (saved.deleted) {
                             unmarkScopeKnownActive(scopeKey)
                             setScopeRichText(scopeKey, null)
@@ -1492,6 +1560,7 @@ class DraftSyncManager(
             workspaceName = remote.workspaceName,
             updatedAtMs = remote.updatedAtMs
         )
+        recordSyncedServerDraftState(remote)
 
         bumpDraftRevision()
         _draftListChanges.tryEmit(Unit)

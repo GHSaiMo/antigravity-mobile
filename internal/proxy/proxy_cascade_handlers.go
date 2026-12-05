@@ -429,6 +429,21 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			return
 		}
 
+		// Cloud-draft direct send: hydrate text + image/file attachment IDs directly from the gateway's
+		// stored RoamingDraft when client sends `useCloudDraft: true` (returns 409 draft_stale on mismatch).
+		cloudDraftHydrated, cloudDraftStripped, cloudDraftErr := hydrateCloudDraftForSend(rawMap, cascadeID, draftScopeKey)
+		if cloudDraftErr != nil {
+			slog.Warn("[Proxy] SendUserCascadeMessage cloud draft hydration failed", "cascadeId", shortCascadeID(cascadeID), "scope", draftScopeKey, "err", cloudDraftErr)
+			w.Header().Set(HeaderMgyError, ErrCodeDraftStale)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"code":  ErrCodeDraftStale,
+				"error": cloudDraftErr.Error(),
+			})
+			return
+		}
+
 		// Uploaded file attachments: replace the "attachments" id list with a path block in the text.
 		attachmentsApplied, attErr := applyAttachmentsToMessage(rawMap)
 		if attErr != nil {
@@ -575,7 +590,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		_, hasCfgRaw := rawMap["cascadeConfigRaw"]
 		_, hasCascadeCfg := rawMap["cascadeConfig"]
 		_, hasText := rawMap["text"]
-		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasCascadeCfg || hasText || attachmentsApplied || slashApplied || clientIDApplied || tagApplied || imagesDropped || contextItemsApplied
+		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasCascadeCfg || hasText || attachmentsApplied || slashApplied || clientIDApplied || tagApplied || imagesDropped || contextItemsApplied || cloudDraftHydrated || cloudDraftStripped
 
 		if !needsModification {
 			// No changes required — forward original bytes as-is.

@@ -472,9 +472,20 @@ extension ChatViewModel {
             pendingInteraction: self.pendingInteraction,
             queuedMessages: self.queuedMessages,
             runningTasks: self.runningTasks,
+            subagents: self.subagents,
+            contextMeter: self.contextMeter,
+            activeFocus: self.activeFocus,
+            activeFocusStartedAt: self.activeFocusStartedAt,
+            activePlan: self.activePlan,
+            swarmBrief: self.swarmBrief,
+            hasGitChanges: self.hasGitChanges,
+            hasUncommittedFiles: self.hasUncommittedFiles,
+            gitChipLabel: self.gitChipLabel,
+            hasSessionChanges: self.hasSessionChanges,
             workspaceName: self.workspaceName,
             branchOrigin: self.branchOrigin,
-            sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions
+            sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions,
+            historyEpoch: self.historyEpoch
         ))
         if self.pendingOptimisticMessageId == nil {
             self.knownServerMessageIds = Set(toCache.map(\.id))
