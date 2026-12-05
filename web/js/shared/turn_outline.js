@@ -14,6 +14,7 @@
   const state = {
     cascadeId: "",
     turns: [],
+    turnIdxByStep: new Map(), // stepIndex -> turnIdx (O(1) lookup)
     currentTurnIndex: 0, // 0-based
     chaptersByCascade: new Map(), // cascadeId -> { sig, chapters: [...] }
     chaptersLoading: false,
@@ -124,34 +125,71 @@
     btn.classList.remove("hidden");
   }
 
+  function rebuildStepIndexMap() {
+    state.turnIdxByStep.clear();
+    for (let i = 0; i < state.turns.length; i++) {
+      const si = state.turns[i].stepIndex;
+      if (Number.isFinite(si) && si >= 0) {
+        state.turnIdxByStep.set(si, i);
+      }
+    }
+  }
+
+  function syncFromVisibleUserRow(rowEl, fallbackIdx = 0) {
+    if (state.turns.length < 2) return;
+    let turnIdx = fallbackIdx;
+    const rawStep = rowEl?.getAttribute?.("data-step-index");
+    if (rawStep !== null && rawStep !== undefined && rawStep !== "") {
+      const matchedStep = Number(rawStep);
+      if (Number.isFinite(matchedStep) && matchedStep >= 0 && state.turnIdxByStep.has(matchedStep)) {
+        turnIdx = state.turnIdxByStep.get(matchedStep);
+      }
+    }
+    const clamped = Math.max(0, Math.min(state.turns.length - 1, turnIdx));
+    if (clamped !== state.currentTurnIndex) {
+      state.currentTurnIndex = clamped;
+      updatePill();
+    }
+  }
+
+  function findVisibleRowIndexBinary(rows, viewTop) {
+    let lo = 0;
+    let hi = rows.length - 1;
+    let activeIdx = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (rows[mid].offsetTop <= viewTop) {
+        activeIdx = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return activeIdx;
+  }
+
   function bindScrollTracking() {
     if (state.scrollBound) return;
     const streamEl = document.getElementById("messages-stream");
     if (!streamEl) return;
+    // When chat.js owns the unified #messages-stream scroll rAF loop, skip attaching a duplicate listener.
+    if (streamEl.dataset.turnOutlineDrivenByChat === "1") {
+      state.scrollBound = true;
+      return;
+    }
     state.scrollBound = true;
     let rafId = 0;
     streamEl.addEventListener("scroll", () => {
+      if (streamEl.dataset.turnOutlineDrivenByChat === "1") return;
       if (rafId || state.turns.length < 2) return;
       rafId = requestAnimationFrame(() => {
         rafId = 0;
-        const rows = Array.from(streamEl.querySelectorAll(".message-row.user"));
+        if (streamEl.dataset.turnOutlineDrivenByChat === "1") return;
+        const rows = streamEl.querySelectorAll(".message-row.user");
         if (!rows.length) return;
         const viewTop = streamEl.scrollTop + 96;
-        let activeIdx = 0;
-        for (let i = 0; i < rows.length; i++) {
-          if (rows[i].offsetTop <= viewTop) activeIdx = i;
-          else break;
-        }
-        const matchedStep = Number(rows[activeIdx]?.getAttribute("data-step-index"));
-        let turnIdx = activeIdx;
-        if (Number.isFinite(matchedStep) && matchedStep >= 0) {
-          const found = state.turns.findIndex((t) => t.stepIndex === matchedStep);
-          if (found >= 0) turnIdx = found;
-        }
-        if (turnIdx !== state.currentTurnIndex) {
-          state.currentTurnIndex = Math.max(0, Math.min(state.turns.length - 1, turnIdx));
-          updatePill();
-        }
+        const activeIdx = findVisibleRowIndexBinary(rows, viewTop);
+        syncFromVisibleUserRow(rows[activeIdx], activeIdx);
       });
     }, { passive: true });
   }
@@ -166,6 +204,7 @@
     state.cascadeId = cascadeId;
     if (turns.length > 0 || switched) {
       state.turns = turns;
+      rebuildStepIndexMap();
       if (switched) {
         state.currentTurnIndex = Math.max(0, turns.length - 1);
       }
@@ -177,6 +216,7 @@
   function reset() {
     state.cascadeId = "";
     state.turns = [];
+    state.turnIdxByStep.clear();
     state.currentTurnIndex = 0;
     updatePill();
   }
@@ -400,7 +440,7 @@
     });
   }
 
-  window.MgyTurnOutline = { init, update, reset, open: openSheet, openSheet, closeSheet };
+  window.MgyTurnOutline = { init, update, reset, syncFromVisibleUserRow, open: openSheet, openSheet, closeSheet };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
   } else {

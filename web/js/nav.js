@@ -3254,7 +3254,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
 let listEdgeJumpMode = "bottom"; // "top" | "bottom" (strictly mutually exclusive)
 let listEdgePrevScrollTop = 0;
 let listEdgeJumpClickBound = false;
-function updateListEdgeJumpButton() {
+function updateListEdgeJumpButton(preRead = null) {
   const btn = document.getElementById("list-edge-jump-btn");
   const icon = document.getElementById("list-edge-jump-icon");
   const scrollWrap = document.getElementById("conversations-scroll-wrap");
@@ -3270,15 +3270,25 @@ function updateListEdgeJumpButton() {
     });
   }
 
+  const hideBtn = () => {
+    if (btn.dataset.edgeHidden !== "1") {
+      btn.classList.add("hidden");
+      btn.style.opacity = "0";
+      btn.dataset.edgeHidden = "1";
+      btn.dataset.edgeAlpha = "0";
+    }
+  };
+
   const searchVal = (document.getElementById("conv-search")?.value || "").trim();
-  const maxScroll = Math.max(0, scrollWrap.scrollHeight - scrollWrap.clientHeight);
+  const scrollHeight = preRead ? preRead.scrollHeight : scrollWrap.scrollHeight;
+  const clientHeight = preRead ? preRead.clientHeight : scrollWrap.clientHeight;
+  const maxScroll = Math.max(0, scrollHeight - clientHeight);
   if (!window.WorkbenchPrefs?.filterOverflow?.() || maxScroll < 140 || searchVal.length > 0) {
-    btn.classList.add("hidden");
-    btn.style.opacity = "0";
+    hideBtn();
     return;
   }
 
-  const st = Math.max(0, scrollWrap.scrollTop);
+  const st = Math.max(0, preRead ? preRead.scrollTop : scrollWrap.scrollTop);
   const distTop = st;
   const distBottom = Math.max(0, maxScroll - st);
   if (distTop <= 24) {
@@ -3295,32 +3305,79 @@ function updateListEdgeJumpButton() {
   const distToTarget = listEdgeJumpMode === "top" ? distTop : distBottom;
   const alpha = Math.max(0, Math.min(1, (distToTarget - 24) / 260));
   if (alpha <= 0.02) {
-    btn.classList.add("hidden");
-    btn.style.opacity = "0";
+    hideBtn();
     return;
   }
-  const _tr = (s) => (typeof t === "function" ? t(s) : s);
-  const label = _tr(listEdgeJumpMode === "top" ? "回到顶部" : "直达底部");
-  btn.classList.remove("hidden");
-  btn.style.opacity = alpha.toFixed(3);
-  btn.style.pointerEvents = alpha > 0.12 ? "auto" : "none";
-  btn.title = label;
-  btn.setAttribute("aria-label", label);
-  icon.innerHTML = listEdgeJumpMode === "top"
-    ? `<polyline points="17 18 12 13 7 18"></polyline><polyline points="17 11 12 6 7 11"></polyline>`
-    : `<polyline points="7 6 12 11 17 6"></polyline><polyline points="7 13 12 18 17 13"></polyline>`;
+  const alphaStr = alpha.toFixed(2);
+  const pointerEvents = alpha > 0.12 ? "auto" : "none";
+  if (btn.dataset.edgeHidden !== "0") {
+    btn.classList.remove("hidden");
+    btn.dataset.edgeHidden = "0";
+  }
+  if (btn.dataset.edgeAlpha !== alphaStr) {
+    btn.style.opacity = alphaStr;
+    btn.dataset.edgeAlpha = alphaStr;
+  }
+  if (btn.dataset.edgePe !== pointerEvents) {
+    btn.style.pointerEvents = pointerEvents;
+    btn.dataset.edgePe = pointerEvents;
+  }
+  if (icon.dataset.edgeMode !== listEdgeJumpMode) {
+    icon.dataset.edgeMode = listEdgeJumpMode;
+    icon.innerHTML = listEdgeJumpMode === "top"
+      ? `<polyline points="17 18 12 13 7 18"></polyline><polyline points="17 11 12 6 7 11"></polyline>`
+      : `<polyline points="7 6 12 11 17 6"></polyline><polyline points="7 13 12 18 17 13"></polyline>`;
+    const _tr = (s) => (typeof t === "function" ? t(s) : s);
+    const label = _tr(listEdgeJumpMode === "top" ? "回到顶部" : "直达底部");
+    if (btn.dataset.edgeLabel !== label) {
+      btn.dataset.edgeLabel = label;
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+    }
+  }
 }
 
 let wsStickyCollapseBound = false;
-function updateWsStickyCollapseBar() {
+function findActiveExpandedWsSection(scrollWrap) {
+  if (expandedOverflowWsFolders.size === 0 || activeStatusFilter !== "all" || showArchivedOnly) {
+    return null;
+  }
+  const expandedSections = document.querySelectorAll('#conversations-list .conv-ws-folder:not(.is-collapsed)[data-ws-overflow-expanded="1"]');
+  if (!expandedSections.length) return null;
+  const wrapRect = scrollWrap.getBoundingClientRect();
+  for (let i = 0; i < expandedSections.length; i++) {
+    const sec = expandedSections[i];
+    const r = sec.getBoundingClientRect();
+    if (r.top < wrapRect.bottom - 20 && r.bottom > wrapRect.top + 60) {
+      return sec;
+    }
+  }
+  return null;
+}
+
+function updateWsStickyCollapseBar(preRead = null) {
   const bar = document.getElementById("ws-sticky-collapse-bar");
   const scrollWrap = document.getElementById("conversations-scroll-wrap");
   if (!bar || !scrollWrap) return;
   if (!wsStickyCollapseBound) {
     wsStickyCollapseBound = true;
+    let convScrollRafPending = false;
     scrollWrap.addEventListener("scroll", () => {
-      updateWsStickyCollapseBar();
-      updateListEdgeJumpButton();
+      if (convScrollRafPending) return;
+      convScrollRafPending = true;
+      requestAnimationFrame(() => {
+        convScrollRafPending = false;
+        // Phase 1: Batch all layout reads together (zero interleaved DOM writes)
+        const scrollMetrics = {
+          scrollHeight: scrollWrap.scrollHeight,
+          clientHeight: scrollWrap.clientHeight,
+          scrollTop: scrollWrap.scrollTop,
+        };
+        const activeSec = findActiveExpandedWsSection(scrollWrap);
+        // Phase 2: Apply diff-guarded DOM updates
+        updateWsStickyCollapseBar({ activeSecResolved: true, activeSec });
+        updateListEdgeJumpButton(scrollMetrics);
+      });
     }, { passive: true });
     document.getElementById("conversations-sticky-header")?.addEventListener("click", (e) => {
       const foldBtn = e.target.closest("[data-ws-fold-all]");
@@ -3343,26 +3400,15 @@ function updateWsStickyCollapseBar() {
       }
     });
   }
-  const expandedSections = Array.from(document.querySelectorAll('#conversations-list .conv-ws-folder:not(.is-collapsed)[data-ws-overflow-expanded="1"]'));
-  if (!expandedSections.length || activeStatusFilter !== "all" || showArchivedOnly) {
-    bar.classList.add("hidden");
-    bar.innerHTML = "";
-    bar.dataset.stickySig = "";
-    return;
-  }
-  const wrapRect = scrollWrap.getBoundingClientRect();
-  let activeSec = null;
-  for (const sec of expandedSections) {
-    const r = sec.getBoundingClientRect();
-    if (r.top < wrapRect.bottom - 20 && r.bottom > wrapRect.top + 60) {
-      activeSec = sec;
-      break;
-    }
-  }
+  const activeSec = preRead && preRead.activeSecResolved
+    ? preRead.activeSec
+    : findActiveExpandedWsSection(scrollWrap);
   if (!activeSec) {
-    bar.classList.add("hidden");
-    bar.innerHTML = "";
-    bar.dataset.stickySig = "";
+    if (bar.dataset.stickySig !== "" || !bar.classList.contains("hidden")) {
+      bar.classList.add("hidden");
+      bar.innerHTML = "";
+      bar.dataset.stickySig = "";
+    }
     return;
   }
   const key = activeSec.getAttribute("data-ws-folder-key") || "";
@@ -3380,7 +3426,9 @@ function updateWsStickyCollapseBar() {
       hdr?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
   }
-  bar.classList.remove("hidden");
+  if (bar.classList.contains("hidden")) {
+    bar.classList.remove("hidden");
+  }
 }
 
 // --- iOS Conversation List Card Interactions (Swipe-to-Delete & Long-Press Rename via Event Delegation) ---

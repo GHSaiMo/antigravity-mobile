@@ -100,6 +100,8 @@ function saveCurrentChatScrollBookmark(cascadeId) {
   }
 }
 
+let pendingScrollEndBookmarkCascadeId = null;
+
 function scheduleLiveChatBookmarkCapture(cascadeId) {
   if (chatBookmarkSaveDebounceTimer) {
     clearTimeout(chatBookmarkSaveDebounceTimer);
@@ -117,6 +119,7 @@ function prepareChatEntryScrollContext(cascadeId, summary) {
     clearTimeout(chatBookmarkSaveDebounceTimer);
     chatBookmarkSaveDebounceTimer = null;
   }
+  pendingScrollEndBookmarkCascadeId = null;
   if (!cascadeId) {
     chatEntryScrollContext = null;
     return;
@@ -1380,17 +1383,47 @@ function initPromptJumpStepper() {
   }
 }
 
+function getCachedStreamUserRows(streamEl) {
+  if (!streamEl) return [];
+  const epoch = streamEl.__mgyRenderEpoch || 0;
+  const count = streamEl.childElementCount;
+  if (
+    streamEl.__mgyUserRowsCache &&
+    streamEl.__mgyUserRowsCacheEpoch === epoch &&
+    streamEl.__mgyUserRowsChildCount === count
+  ) {
+    return streamEl.__mgyUserRowsCache;
+  }
+  const rows = Array.from(streamEl.querySelectorAll(".message-row.user"));
+  streamEl.__mgyUserRowsCache = rows;
+  streamEl.__mgyUserRowsCacheEpoch = epoch;
+  streamEl.__mgyUserRowsChildCount = count;
+  return rows;
+}
+
+function invalidateStreamUserRowsCache(streamEl) {
+  if (!streamEl) return;
+  streamEl.__mgyRenderEpoch = (streamEl.__mgyRenderEpoch || 0) + 1;
+  streamEl.__mgyUserRowsCache = null;
+}
+
 function getVisibleTurnIndex(userRows, streamEl, preReadScrollTop, preReadStreamOffsetTop) {
   if (!userRows || userRows.length === 0) return 0;
+  if (userRows.length === 1) return 0;
   const scrollTop = preReadScrollTop !== undefined ? preReadScrollTop : streamEl.scrollTop;
   const streamOffsetTop = preReadStreamOffsetTop !== undefined ? preReadStreamOffsetTop : streamEl.offsetTop;
+  const threshold = scrollTop + 60;
+  let lo = 0;
+  let hi = userRows.length - 1;
   let bestIdx = 0;
-  for (let i = 0; i < userRows.length; i++) {
-    const rowTop = userRows[i].offsetTop - streamOffsetTop;
-    if (rowTop <= scrollTop + 60) {
-      bestIdx = i;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const rowTop = userRows[mid].offsetTop - streamOffsetTop;
+    if (rowTop <= threshold) {
+      bestIdx = mid;
+      lo = mid + 1;
     } else {
-      break;
+      hi = mid - 1;
     }
   }
   return bestIdx;
@@ -1402,13 +1435,18 @@ function applyPromptJumpStepperButtons(currentIdx, totalTurns, compactBottomOnly
   const isAtLastTurn = isSingleTurn || currentIdx >= totalTurns - 1;
 
   const stepperEl = document.getElementById("prompt-jump-stepper");
+  const sig = `${isSingleTurn ? 1 : 0}|${isAtTop ? 1 : 0}|${isAtLastTurn ? 1 : 0}|${compactBottomOnly ? 1 : 0}`;
+  if (stepperEl && stepperEl.dataset.pjsSig === sig) {
+    return;
+  }
+  if (stepperEl) {
+    stepperEl.dataset.pjsSig = sig;
+    stepperEl.classList.toggle("is-compact-bottom", Boolean(compactBottomOnly));
+  }
+
   const btnUp = document.getElementById("pjs-btn-up");
   const btnDown = document.getElementById("pjs-btn-down");
   const btnBottom = document.getElementById("pjs-btn-bottom");
-
-  if (stepperEl) {
-    stepperEl.classList.toggle("is-compact-bottom", Boolean(compactBottomOnly));
-  }
 
   if (btnUp) {
     btnUp.classList.toggle("hidden", compactBottomOnly || isSingleTurn);
@@ -1432,10 +1470,13 @@ function updatePromptJumpStepperStateOnly() {
   if (!stepperEl || !streamEl) return;
 
   const isInputFocused = Boolean(chatInput && document.activeElement === chatInput);
-  const userRows = streamEl.querySelectorAll(".message-row.user");
+  const userRows = getCachedStreamUserRows(streamEl);
   const totalTurns = userRows.length;
   const currentIdx = totalTurns >= 2 ? getVisibleTurnIndex(userRows, streamEl) : 0;
   applyPromptJumpStepperButtons(currentIdx, totalTurns, isInputFocused);
+  if (totalTurns >= 2) {
+    window.MgyTurnOutline?.syncFromVisibleUserRow?.(userRows[currentIdx], currentIdx);
+  }
 }
 
 function updatePromptJumpStepper() {
@@ -1447,9 +1488,9 @@ function updatePromptJumpStepper() {
   initPromptJumpStepper();
 
   // Read all layout metrics before mutating DOM classes
-  const userRows = streamEl.querySelectorAll(".message-row.user");
+  const userRows = getCachedStreamUserRows(streamEl);
   const totalTurns = userRows.length;
-  const hasAnyMessages = streamEl.querySelector(".message-row") !== null;
+  const hasAnyMessages = totalTurns > 0 || (streamEl.childElementCount > 0 && streamEl.querySelector(".message-row") !== null);
   const isInputFocused = Boolean(chatInput && document.activeElement === chatInput);
   const scrollTop = streamEl.scrollTop;
   const dist = streamEl.scrollHeight - scrollTop - streamEl.clientHeight;
@@ -1457,11 +1498,17 @@ function updatePromptJumpStepper() {
 
   if (!hasAnyMessages || isAtBottom) {
     hidePromptJumpStepperImmediately();
+    if (isAtBottom && totalTurns >= 2) {
+      window.MgyTurnOutline?.syncFromVisibleUserRow?.(userRows[totalTurns - 1], totalTurns - 1);
+    }
     return;
   }
 
   const currentIdx = totalTurns >= 2 ? getVisibleTurnIndex(userRows, streamEl, scrollTop, streamEl.offsetTop) : 0;
   applyPromptJumpStepperButtons(currentIdx, totalTurns, isInputFocused);
+  if (totalTurns >= 2) {
+    window.MgyTurnOutline?.syncFromVisibleUserRow?.(userRows[currentIdx], currentIdx);
+  }
   if (isInputFocused) {
     wakePromptJumpStepper();
   }
@@ -1471,6 +1518,7 @@ function initScrollListener() {
   const streamEl = document.getElementById("messages-stream");
   if (!streamEl || streamEl.dataset.hasScrollListener) return;
   streamEl.dataset.hasScrollListener = "true";
+  streamEl.dataset.turnOutlineDrivenByChat = "1";
 
   initPromptJumpStepper();
 
@@ -1484,6 +1532,7 @@ function initScrollListener() {
     if (isAtBottom) {
       if (ctx?.hasUserManuallyScrolled) {
         autoFollowStream = true;
+        pendingScrollEndBookmarkCascadeId = null;
         markChatScrollBookmarkAtBottom(activeCascadeId);
       }
       hidePromptJumpStepperImmediately();
@@ -1493,8 +1542,33 @@ function initScrollListener() {
     }
   };
 
+  // Defer expensive bookmark getBoundingClientRect() scans until scrolling actually rests
+  // via native `scrollend` (with debounced CustomEvent fallback for Safari < 26.2).
+  const onStreamScrollEnd = () => {
+    if (isUserTouching || isProgrammaticScroll) return;
+    const cid = pendingScrollEndBookmarkCascadeId;
+    pendingScrollEndBookmarkCascadeId = null;
+    if (cid && cid === activeCascadeId && hasInitiallyAligned) {
+      saveCurrentChatScrollBookmark(cid);
+    }
+  };
+  streamEl.addEventListener("scrollend", onStreamScrollEnd, { passive: true });
+  const supportsNativeScrollEnd = typeof window !== "undefined" && "onscrollend" in window;
+  let scrollEndFallbackTimer = null;
+
   let scrollRafPending = false;
   streamEl.addEventListener("scroll", () => {
+    if (chatBookmarkSaveDebounceTimer) {
+      clearTimeout(chatBookmarkSaveDebounceTimer);
+      chatBookmarkSaveDebounceTimer = null;
+    }
+    if (!supportsNativeScrollEnd) {
+      if (scrollEndFallbackTimer) clearTimeout(scrollEndFallbackTimer);
+      scrollEndFallbackTimer = setTimeout(() => {
+        scrollEndFallbackTimer = null;
+        streamEl.dispatchEvent(new CustomEvent("scrollend"));
+      }, 140);
+    }
     if (scrollRafPending) return;
     scrollRafPending = true;
     requestAnimationFrame(() => {
@@ -1504,13 +1578,13 @@ function initScrollListener() {
       const currentScrollHeight = streamEl.scrollHeight;
       const dist = currentScrollHeight - currentScrollTop - streamEl.clientHeight;
       const streamOffsetTop = streamEl.offsetTop;
-      const userRows = streamEl.querySelectorAll(".message-row.user");
+      const userRows = getCachedStreamUserRows(streamEl);
       const totalTurns = userRows.length;
-      const hasAnyMessages = streamEl.querySelector(".message-row") !== null;
+      const hasAnyMessages = totalTurns > 0 || (streamEl.childElementCount > 0 && streamEl.querySelector(".message-row") !== null);
       const isAtBottom = dist <= 24;
       const currentIdx = (!isAtBottom && totalTurns >= 2)
         ? getVisibleTurnIndex(userRows, streamEl, currentScrollTop, streamOffsetTop)
-        : 0;
+        : (totalTurns >= 2 ? totalTurns - 1 : 0);
 
       const deltaY = currentScrollTop - pjsLastScrollTop;
       const deltaH = currentScrollHeight - pjsLastScrollHeight;
@@ -1529,10 +1603,11 @@ function initScrollListener() {
           } else if (deltaY > 3 && isAtBottom) {
             // 用户主动下滑回到真正底部边缘：恢复自动跟底并清除历史阅读锚点
             autoFollowStream = true;
+            pendingScrollEndBookmarkCascadeId = null;
             markChatScrollBookmarkAtBottom(activeCascadeId);
           }
-          if (hasInitiallyAligned && activeCascadeId) {
-            scheduleLiveChatBookmarkCapture(activeCascadeId);
+          if (hasInitiallyAligned && activeCascadeId && !isAtBottom) {
+            pendingScrollEndBookmarkCascadeId = activeCascadeId;
           }
         } else if (autoFollowStream && !isUserTouching && !ctx?.hasUserManuallyScrolled && deltaH > 2 && dist > 2) {
           // 异步图片/Mermaid/KaTeX 渲染增高内容但用户从未手动滚动：保持贴底而非误判离底
@@ -1554,6 +1629,9 @@ function initScrollListener() {
       }
 
       // Phase 2: Perform all DOM class/attribute writes after reads complete
+      if (totalTurns >= 2) {
+        window.MgyTurnOutline?.syncFromVisibleUserRow?.(userRows[currentIdx], currentIdx);
+      }
       if (!hasAnyMessages || isAtBottom) {
         hidePromptJumpStepperImmediately();
         return;
@@ -4748,6 +4826,7 @@ function renderMessages(steps, isRunning = false, options = null) {
 
   if (!steps || steps.length === 0) {
     streamEl.innerHTML = '<div class="loading-state"><p>暂无消息</p></div>';
+    invalidateStreamUserRowsCache(streamEl);
     updateContinueButton(false);
     return;
   }
@@ -5076,6 +5155,9 @@ function renderMessages(steps, isRunning = false, options = null) {
   syncFocusElapsedTimers();
 
   // Hydrate Mermaid, <agent-embed> & PR pills only within changed nodes (not the whole streamEl)
+  if (hasDOMChanges || isSessionSwitch) {
+    invalidateStreamUserRowsCache(streamEl);
+  }
   if (hasDOMChanges) {
     maybeTriggerKatexLazyLoad(items, streamEl);
     window.AIAssist?.hydrateOpenStepDetails?.(streamEl, false);

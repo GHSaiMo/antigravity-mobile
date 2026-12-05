@@ -869,6 +869,7 @@ html, body {
 .message-row {
   display: flex;
   width: 100%;
+  contain: layout style;
 }
 
 .message-row.message-entering {
@@ -5751,9 +5752,7 @@ html[data-unavail~="models"] [data-feature="models"] {
   padding: 6px 12px;
   border: 0.5px solid var(--ios-separator-subtle);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ios-secondary-bg) 72%, transparent);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  background: var(--ios-secondary-bg);
   color: var(--ios-label);
   font-size: 12.5px;
   font-weight: 500;
@@ -6641,17 +6640,19 @@ html[data-unavail~="models"] [data-feature="models"] {
   pointer-events: none;
 }
 
-/* 顶部渐隐模糊：内容滚到顶栏下面时被柔和地虚化 */
+/* 顶部渐隐遮罩：纯渐变收口避免与上方 .nav-btn 形成双重嵌套 backdrop-filter 掉帧 */
 .ios-navbar::before {
   content: "";
   position: absolute;
   inset: 0 0 -18px 0;
   z-index: -1;
-  background: linear-gradient(to bottom, var(--ios-bg) 0%, color-mix(in srgb, var(--ios-bg) 78%, transparent) 55%, transparent 100%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 62%, transparent 100%);
+  background: linear-gradient(
+    to bottom,
+    var(--ios-bg) 0%,
+    color-mix(in srgb, var(--ios-bg) 92%, transparent) 48%,
+    color-mix(in srgb, var(--ios-bg) 52%, transparent) 78%,
+    transparent 100%
+  );
 }
 
 .ios-navbar .nav-left,
@@ -6766,17 +6767,19 @@ html[data-unavail~="models"] [data-feature="models"] {
   pointer-events: auto;
 }
 
-/* 栈背后的渐隐模糊，输入栏区域的文字不会和消息糊在一起 */
+/* 栈背后的渐隐遮罩：纯渐变收口避免与输入栏/浮层卡片形成双重嵌套 backdrop-filter 掉帧 */
 .chat-bottom-stack::before {
   content: "";
   position: absolute;
   inset: -22px 0 0 0;
   z-index: -1;
-  background: linear-gradient(to top, var(--ios-bg) 0%, color-mix(in srgb, var(--ios-bg) 80%, transparent) 55%, transparent 100%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  -webkit-mask-image: linear-gradient(to top, #000 62%, transparent 100%);
-  mask-image: linear-gradient(to top, #000 62%, transparent 100%);
+  background: linear-gradient(
+    to top,
+    var(--ios-bg) 0%,
+    color-mix(in srgb, var(--ios-bg) 92%, transparent) 48%,
+    color-mix(in srgb, var(--ios-bg) 52%, transparent) 78%,
+    transparent 100%
+  );
   pointer-events: none;
 }
 
@@ -6892,8 +6895,6 @@ html[data-unavail~="models"] [data-feature="models"] {
   padding: 7px 14px;
   border-radius: 999px;
   background: var(--glass-bg);
-  backdrop-filter: var(--glass-filter);
-  -webkit-backdrop-filter: var(--glass-filter);
   border: 0.5px solid var(--glass-border);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.10), inset 0 1px 0 var(--glass-highlight);
 }
@@ -7646,6 +7647,8 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   padding: 0 14px;
   border-radius: 10px;
   background: var(--ios-secondary-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   border: 1px solid color-mix(in srgb, var(--ios-secondary-label) 25%, transparent);
   box-shadow: none;
 }
@@ -16080,6 +16083,23 @@ html[data-theme="light"] .ai-engine-builtin-notice {
   background: rgba(10, 132, 255, 0.12);
   padding: 2px 8px;
   border-radius: 999px;
+}
+
+/* Touch / Mobile PWA glass kernel budget: ~60% smaller GPU blur area per pixel while preserving Liquid Glass look */
+@media (pointer: coarse) {
+  :root,
+  :root:not([data-theme="dark"]),
+  :root[data-theme="dark"],
+  :root[data-theme="light"],
+  :root:has(> head > meta[name="color-scheme"][content="dark"]),
+  :root:has(> head > meta[name="color-scheme"][content="light"]) {
+    --glass-filter: blur(14px) saturate(150%);
+  }
+
+  .ios-sheet-card {
+    backdrop-filter: blur(20px) saturate(165%);
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
+  }
 }
 
 /* ==========================================================================
