@@ -414,6 +414,7 @@ class MainActivity : ComponentActivity() {
                         ConversationListScreen(
                             viewModel = conversationListViewModel,
                             onSelectConversation = { cascadeId, title, isNew, isUnread, status, lastModifiedTime ->
+                                conversationListViewModel.clearReturnedConversation()
                                 conversationListViewModel.notifySessionFocus(cascadeId)
                                 val wsName = conversationListViewModel.getWorkspaceName(cascadeId)
                                 val draftProject = conversationListViewModel.getDraftProject(cascadeId)
@@ -447,6 +448,7 @@ class MainActivity : ComponentActivity() {
                             openQuotaRequested = openQuotaRequested,
                             onConsumeOpenQuota = { openQuotaRequestedFlow.value = false },
                             onSelectSideQuestionFromSearch = { parentId, sideId, sideTitle, lastModifiedTime ->
+                                conversationListViewModel.clearReturnedConversation()
                                 val parentConv = conversationListViewModel.getConversation(parentId)
                                 val parentTitle = parentConv?.displayTitle ?: "会话详情".loc
                                 val parentStatus = parentConv?.status ?: ConversationStatus.IDLE
@@ -513,6 +515,10 @@ class MainActivity : ComponentActivity() {
                             viewModel = chatViewModel,
                             onNavigateBack = {
                                 if (navController.currentDestination?.route?.startsWith("chat/") == true) {
+                                    if (navController.previousBackStackEntry?.destination?.route == "conversations") {
+                                        val exitedId = chatViewModel.uiState.value.cascadeId.ifBlank { cascadeId }
+                                        conversationListViewModel.markReturnedFromConversation(exitedId)
+                                    }
                                     suppressRootBackAfterChatPop = true
                                     navController.popBackStack()
                                 }

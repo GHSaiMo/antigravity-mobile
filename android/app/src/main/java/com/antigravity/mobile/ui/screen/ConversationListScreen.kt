@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -152,6 +153,7 @@ fun ConversationListScreen(
     val selectedStatusFilter by viewModel.selectedStatusFilter.collectAsStateWithLifecycle()
     val statusFilterCounts by viewModel.statusFilterCounts.collectAsStateWithLifecycle()
     val isGroupedByWorkspace by viewModel.isGroupedByWorkspace.collectAsStateWithLifecycle()
+    val lastReturnedConversationId by viewModel.lastReturnedConversationId.collectAsStateWithLifecycle()
     val workspaceSections by viewModel.workspaceSections.collectAsStateWithLifecycle()
     val allWorkspaceSections by viewModel.allWorkspaceSections.collectAsStateWithLifecycle()
     val syncWarningMessage by viewModel.syncWarningMessage.collectAsStateWithLifecycle()
@@ -734,6 +736,7 @@ fun ConversationListScreen(
                                 viewModel.clearStatusFilter()
                             },
                             isGroupedByWorkspace = isGroupedByWorkspace,
+                            lastReturnedConversationId = lastReturnedConversationId,
                             workspaceSections = workspaceSections,
                             allWorkspaceSections = allWorkspaceSections,
                             highlightedFolderId = highlightedFolderId,
@@ -2500,6 +2503,7 @@ private fun ConversationListContent(
     onSelectStatusFilter: (StatusQuickFilter) -> Unit = {},
     onClearStatusFilter: () -> Unit = {},
     isGroupedByWorkspace: Boolean = false,
+    lastReturnedConversationId: String? = null,
     workspaceSections: List<WorkspaceSection> = emptyList(),
     allWorkspaceSections: List<WorkspaceSection> = emptyList(),
     highlightedFolderId: String? = null,
@@ -3222,6 +3226,7 @@ private fun ConversationListContent(
                         hasDraft = hasDraft,
                         isEmbeddedBranchChild = false,
                         isInWorkspaceFolder = false,
+                        isRecentlyReturned = (lastReturnedConversationId == conversation.id),
                         showConversationBranchBadge = showConversationBranchBadge,
                         conversationSortOrder = conversationSortOrder,
                         isSwiped = (swipedConversationId == conversation.id),
@@ -3297,6 +3302,7 @@ private fun ConversationListContent(
                             isExpanded = isExpanded,
                             aggregateStatus = aggStatus,
                             hasDraftFor = hasDraftFor,
+                            lastReturnedConversationId = lastReturnedConversationId,
                             swipedConversationId = swipedConversationId,
                             onSwipedConversationIdChange = { id ->
                                 if (id != null) {
@@ -3742,6 +3748,7 @@ private fun BranchGroupDrawer(
     isExpanded: Boolean,
     aggregateStatus: BranchAggregateStatus,
     hasDraftFor: (String) -> Boolean,
+    lastReturnedConversationId: String? = null,
     swipedConversationId: String?,
     onSwipedConversationIdChange: (String?) -> Unit,
     onToggle: () -> Unit,
@@ -4027,6 +4034,7 @@ private fun BranchGroupDrawer(
                                 conversation = child,
                                 hasDraft = childHasDraft,
                                 isEmbeddedBranchChild = true,
+                                isRecentlyReturned = (lastReturnedConversationId == child.id),
                                 isSwiped = (swipedConversationId == child.id),
                                 onSwipeOpened = { onSwipedConversationIdChange(child.id) },
                                 onSwipeClosed = {
@@ -4138,6 +4146,7 @@ private fun SwipeableConversationCard(
     hasDraft: Boolean,
     isEmbeddedBranchChild: Boolean = false,
     isInWorkspaceFolder: Boolean = false,
+    isRecentlyReturned: Boolean = false,
     showConversationBranchBadge: Boolean = false,
     conversationSortOrder: String = PreferencesManager.SORT_ORDER_RECENT,
     isSwiped: Boolean,
@@ -4331,6 +4340,7 @@ private fun SwipeableConversationCard(
                 hasDraft = hasDraft,
                 isEmbeddedBranchChild = isEmbeddedBranchChild,
                 isInWorkspaceFolder = isInWorkspaceFolder,
+                isRecentlyReturned = isRecentlyReturned,
                 showConversationBranchBadge = showConversationBranchBadge,
                 conversationSortOrder = conversationSortOrder,
                 onClick = {
@@ -4374,6 +4384,12 @@ private val ConversationCardCompactTextStyle = TextStyle(
     platformStyle = PlatformTextStyle(includeFontPadding = false)
 )
 
+private fun recentlyReturnedCardSurface(base: Color, isDark: Boolean): Color =
+    if (isDark) lerp(base, Color.White, 0.075f) else lerp(base, Color.Black, 0.075f)
+
+private fun recentlyReturnedCardBorder(isDark: Boolean): Color =
+    if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.14f)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ConversationCard(
@@ -4381,6 +4397,7 @@ fun ConversationCard(
     hasDraft: Boolean = false,
     isEmbeddedBranchChild: Boolean = false,
     isInWorkspaceFolder: Boolean = false,
+    isRecentlyReturned: Boolean = false,
     showConversationBranchBadge: Boolean = false,
     conversationSortOrder: String = PreferencesManager.SORT_ORDER_RECENT,
     onClick: () -> Unit,
@@ -4393,17 +4410,21 @@ fun ConversationCard(
 
     if (conversation.isSideQuestion) {
         if (isEmbeddedBranchChild) {
-            val innerCardBg = if (colors.isDark) colors.surfaceVariant else colors.surface
-            val innerCardBorder = if (colors.isDark) {
+            val baseBg = if (colors.isDark) colors.surfaceVariant else colors.surface
+            val innerCardBg = if (isRecentlyReturned) recentlyReturnedCardSurface(baseBg, colors.isDark) else baseBg
+            val innerCardBorder = if (isRecentlyReturned) {
+                recentlyReturnedCardBorder(colors.isDark)
+            } else if (colors.isDark) {
                 Color.White.copy(alpha = 0.08f)
             } else {
                 colors.border.copy(alpha = 0.45f)
             }
+            val innerBorderWidth = if (isRecentlyReturned) 0.8.dp else 0.5.dp
             Card(
                 modifier = modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .border(0.5.dp, innerCardBorder, RoundedCornerShape(10.dp))
+                    .border(innerBorderWidth, innerCardBorder, RoundedCornerShape(10.dp))
                     .combinedClickable(
                         onClick = onClick,
                         onLongClick = onLongClick
@@ -4468,17 +4489,19 @@ fun ConversationCard(
             return
         }
 
+        val standaloneBg = if (isRecentlyReturned) recentlyReturnedCardSurface(colors.surface, colors.isDark) else colors.surface
+        val standaloneBorder = if (isRecentlyReturned) recentlyReturnedCardBorder(colors.isDark) else colors.accentIndigo.copy(alpha = 0.24f)
         Card(
             modifier = modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .border(0.8.dp, colors.accentIndigo.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
+                .border(0.8.dp, standaloneBorder, RoundedCornerShape(12.dp))
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick
                 ),
             shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.surface)
+            colors = CardDefaults.cardColors(containerColor = standaloneBg)
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.5.dp),
@@ -4601,6 +4624,9 @@ fun ConversationCard(
     }
 
     val indentPadding = (conversation.nestingDepth.coerceAtMost(3) * 14).dp
+    val cardContainerColor = if (isRecentlyReturned) recentlyReturnedCardSurface(colors.surface, colors.isDark) else colors.surface
+    val cardBorderColor = if (isRecentlyReturned) recentlyReturnedCardBorder(colors.isDark) else colors.border
+    val cardBorderWidth = if (isRecentlyReturned) 0.85.dp else 0.5.dp
 
     Card(
         modifier = modifier
@@ -4613,13 +4639,13 @@ fun ConversationCard(
                 spotColor = Color.Black.copy(alpha = 0.08f)
             )
             .clip(RoundedCornerShape(14.dp))
-            .border(0.5.dp, colors.border, RoundedCornerShape(14.dp))
+            .border(cardBorderWidth, cardBorderColor, RoundedCornerShape(14.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surface)
+        colors = CardDefaults.cardColors(containerColor = cardContainerColor)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),

@@ -572,6 +572,20 @@ class ConversationListViewModel(
     private val _isGroupedByWorkspace = MutableStateFlow(false)
     val isGroupedByWorkspace: StateFlow<Boolean> = _isGroupedByWorkspace.asStateFlow()
 
+    private val _lastReturnedConversationId = MutableStateFlow<String?>(null)
+    val lastReturnedConversationId: StateFlow<String?> = _lastReturnedConversationId.asStateFlow()
+
+    fun markReturnedFromConversation(cascadeId: String?) {
+        val trimmed = cascadeId?.trim().orEmpty()
+        _lastReturnedConversationId.value = if (trimmed.isNotEmpty() && !_isGroupedByWorkspace.value) trimmed else null
+    }
+
+    fun clearReturnedConversation(matchingId: String? = null) {
+        if (matchingId == null || _lastReturnedConversationId.value == matchingId) {
+            _lastReturnedConversationId.value = null
+        }
+    }
+
     private val _workspaceSections = MutableStateFlow<List<WorkspaceSection>>(emptyList())
     val workspaceSections: StateFlow<List<WorkspaceSection>> = _workspaceSections.asStateFlow()
 
@@ -1855,6 +1869,7 @@ class ConversationListViewModel(
         _selectedStatusFilter.value = StatusQuickFilter.ALL
         _statusFilterCounts.value = StatusFilterCounts()
         _isGroupedByWorkspace.value = false
+        _lastReturnedConversationId.value = null
         _workspaceSections.value = emptyList()
         _allWorkspaceSections.value = emptyList()
         _collapsedFolderIds.value = emptySet()
@@ -2435,6 +2450,7 @@ class ConversationListViewModel(
     }
 
     fun deleteConversation(cascadeId: String) {
+        clearReturnedConversation(cascadeId)
         liveActivityManager?.cancelActivity(cascadeId)
         deletedCascadeIds.add(cascadeId)
         prefs.recordDeletedConversation(cascadeId)
@@ -2534,6 +2550,7 @@ class ConversationListViewModel(
         val inArchived = if (inRaw == null) archivedPageItems.find { it.id == cascadeId } else null
         val current = inRaw ?: inArchived ?: return
         if (current.isDraft || current.isSideQuestion) return
+        clearReturnedConversation(cascadeId)
         val willArchive = !current.isArchived
         val prevRaw = rawConversations
         val prevArchivedPage = archivedPageItems
@@ -3297,6 +3314,9 @@ class ConversationListViewModel(
 
         val grouped = activeFilter == null && prefs.groupConversationsByWorkspace && query.isEmpty()
         _isGroupedByWorkspace.value = grouped
+        if (grouped) {
+            _lastReturnedConversationId.value = null
+        }
 
         val isArchivedScope = activeFilter == WorkspaceFilter.Archived
         val statusFilterActive = _selectedStatusFilter.value != StatusQuickFilter.ALL
@@ -3545,6 +3565,7 @@ class ConversationListViewModel(
         _selectedStatusFilter.value = StatusQuickFilter.ALL
         _statusFilterCounts.value = StatusFilterCounts()
         _isGroupedByWorkspace.value = false
+        _lastReturnedConversationId.value = null
         _workspaceSections.value = emptyList()
         _allWorkspaceSections.value = emptyList()
         _collapsedFolderIds.value = emptySet()
