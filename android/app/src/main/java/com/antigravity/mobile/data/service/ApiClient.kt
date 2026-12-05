@@ -227,6 +227,11 @@ class ApiClient(
     fun openWebSocket(request: Request, listener: okhttp3.WebSocketListener): okhttp3.WebSocket =
         E2eeWebSocketHelper.openWebSocket(client, request, prefs, listener)
 
+    /** Evicts idle pooled HTTP/2 & keep-alive sockets after network/VPN/endpoint transitions. */
+    fun evictConnectionPools() {
+        runCatching { connectionPool.evictAll() }
+    }
+
     private val connectionPool = ConnectionPool()
 
     private val client = OkHttpClient.Builder()
@@ -1189,6 +1194,16 @@ class ApiClient(
             ?: ErrorDiagnostics.formatHttpResponseError(response, actionLabel)
     }
 
+    internal fun buildHttpFailureException(response: okhttp3.Response, actionLabel: String? = null): RuntimeException {
+        val (mgyCode, _) = ErrorDiagnostics.extractResponseSummary(response)
+        val formatted = formatHttpError(response, actionLabel)
+        return if (ErrorDiagnostics.isTimeoutStatusCode(response.code)) {
+            GatewayTimeoutException(statusCode = response.code, message = formatted)
+        } else {
+            HttpStatusException(statusCode = response.code, message = formatted, mgyErrorCode = mgyCode)
+        }
+    }
+
     /**
      * Runs a fast 4-hop live diagnostic probe: Device Network -> /healthz -> /gateway/status -> Antigravity Upstream.
      */
@@ -1662,10 +1677,16 @@ class ApiClient(
                     if (response.isSuccessful) {
                         return@withContext Result.success(Unit)
                     }
-                    if (response.code != 409) {
-                        return@withContext Result.failure(RuntimeException(formatHttpError(response, "发送失败".loc)))
+                    if (response.code == 409) {
+                        val (mgyCode, detail) = ErrorDiagnostics.extractResponseSummary(response)
+                        if (mgyCode == "draft_stale" || detail.contains("draft_stale", ignoreCase = true)) {
+                            // 409 draft_stale: fall through cleanly to standard full payload.
+                        } else {
+                            return@withContext Result.failure(buildHttpFailureException(response, "发送失败".loc))
+                        }
+                    } else {
+                        return@withContext Result.failure(buildHttpFailureException(response, "发送失败".loc))
                     }
-                    // 409 draft_stale: fall through cleanly to standard full payload.
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1746,9 +1767,11 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(RuntimeException(formatHttpError(response, "发送失败".loc)))
+                    Result.failure(buildHttpFailureException(response, "发送失败".loc))
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

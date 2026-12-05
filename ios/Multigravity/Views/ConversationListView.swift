@@ -35,7 +35,7 @@ public struct ConversationListView: View {
     @State private var renameText = ""
     @State private var showRenameAlert = false
     @State private var draftsVersion: Int = 0
-    @ObservedObject private var audioRecorder = AudioRecorderManager.shared
+    private let audioRecorder = AudioRecorderManager.shared
     @State private var pendingPairing: PairingInfo?
     @State private var showPairingConfirm = false
     @State private var pairingErrorMessage: String?

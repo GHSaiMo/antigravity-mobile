@@ -29,6 +29,11 @@ struct ConversationEventFrame: Equatable {
     var summariesDelta: SummariesDeltaEvent? = nil
     /// Present when `type == "account_switched"` or `type == "quota_changed"`.
     var account: AccountSwitchEvent? = nil
+    /// Optional roaming state watermarks emitted on `hello` frames.
+    var orderRev: Int64? = nil
+    var uiPrefsRev: Int64? = nil
+    var draftsRev: Int64? = nil
+    var accountEpoch: Int64? = nil
 
     /// True for frames that prove the gateway is alive (every frame type does).
     var isHeartbeat: Bool {
@@ -76,6 +81,10 @@ struct ConversationEventFrame: Equatable {
             let reason = accDict["reason"] as? String
             accountEvent = AccountSwitchEvent(email: email, epoch: epoch, reason: reason)
         }
+        let orderRev = (obj["orderRev"] as? NSNumber)?.int64Value
+        let uiPrefsRev = (obj["uiPrefsRev"] as? NSNumber)?.int64Value
+        let draftsRev = (obj["draftsRev"] as? NSNumber)?.int64Value
+        let accountEpoch = (obj["accountEpoch"] as? NSNumber)?.int64Value
         return ConversationEventFrame(
             type: type,
             rev: rev,
@@ -84,7 +93,11 @@ struct ConversationEventFrame: Equatable {
             unchanged: unchanged,
             draft: draftEvent,
             summariesDelta: deltaEvent,
-            account: accountEvent
+            account: accountEvent,
+            orderRev: orderRev,
+            uiPrefsRev: uiPrefsRev,
+            draftsRev: draftsRev,
+            accountEpoch: accountEpoch
         )
     }
 }

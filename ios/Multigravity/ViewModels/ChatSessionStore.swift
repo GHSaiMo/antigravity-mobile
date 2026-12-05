@@ -135,7 +135,7 @@ public final class PendingOptimisticSendStore {
         public var deliveredAt: Date?
     }
 
-    private static let recordTTL: TimeInterval = 35.0
+    private static let recordTTL: TimeInterval = 180.0
     private var recordsByCascade: [String: Record] = [:]
 
     private init() {}

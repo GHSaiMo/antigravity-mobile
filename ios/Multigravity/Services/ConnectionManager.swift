@@ -405,6 +405,9 @@ public final class ConnectionManager {
         self.lastVpnSignature = vpnState.signature
         if changed {
             self.lastFailedLanProbeDate = nil
+            Task {
+                await AcceleratedConnectionPool.shared.evictAll()
+            }
             if !self.isDirectWifi {
                 clearVerifiedLanEndpointState()
                 if !vpnState.active {
@@ -501,6 +504,7 @@ public final class ConnectionManager {
                             self.failoverActiveLanRouteIfNeeded()
                         }
                         Task {
+                            await AcceleratedConnectionPool.shared.evictAll()
                             await self.probeEndpoints()
                         }
                     }
@@ -835,6 +839,7 @@ public final class ConnectionManager {
             let prev = settings.activeServerURL
             settings.activeServerURL = best
             if Self.normalizedEndpointKey(prev) != Self.normalizedEndpointKey(best) {
+                await AcceleratedConnectionPool.shared.evictAll()
                 DiagnosticLogStore.shared.record(tag: "Route", message: "Elected endpoint: \(NetworkTransport.extractHost(from: best)) (reachable=\(reachable.count)/\(endpointsToTest.count))")
             }
             return best

@@ -133,6 +133,41 @@ function collectDescriptorsFromMediaLists(imagesList, attachmentsList) {
   return raw;
 }
 
+function isSendTimeoutOrDispatchedError(e) {
+  if (!e) return false;
+  if (e.isTimeout === true || e.code === "gateway_timeout" || e.mgyError === "gateway_timeout") {
+    return true;
+  }
+  if (window.ErrorDiagnostics && typeof window.ErrorDiagnostics.isTimeoutError === "function" && window.ErrorDiagnostics.isTimeoutError(e)) {
+    return true;
+  }
+  const m = String(e?.rawMessage || e?.message || e || "").toLowerCase();
+  return (
+    m.includes("timeout") ||
+    m.includes("timed out") ||
+    m.includes("deadline exceeded") ||
+    m.includes("reached the server") ||
+    m.includes("超时") ||
+    m.includes("送达服务器") ||
+    m.includes("逾時") ||
+    m.includes("送達伺服器") ||
+    m.includes("タイムアウト") ||
+    m.includes("サーバーに届き") ||
+    m.includes("시간 초과") ||
+    m.includes("시간이 초과") ||
+    m.includes("서버에 도달") ||
+    m.includes("tempo limite") ||
+    m.includes("tempo esgotado") ||
+    m.includes("expirou") ||
+    m.includes("chegou ao servidor") ||
+    m.includes("zaman aşım") ||
+    m.includes("sunucuya ulaştı") ||
+    m.includes("quá thời gian") ||
+    m.includes("hết thời gian") ||
+    m.includes("đã tới máy chủ")
+  );
+}
+
 async function sendMessage(options = null) {
   if ((!activeCascadeId && !activeDraftSession) || isSendingMessage) return;
 
@@ -143,7 +178,13 @@ async function sendMessage(options = null) {
     ? opts.overrideText.trim()
     : (inputEl ? inputEl.value.trim() : "");
 
-  if (!preserveDraft && typeof pendingAttachments !== "undefined" && pendingAttachments.some(a => a.uploading)) {
+  if (
+    !preserveDraft &&
+    (
+      (typeof pendingImages !== "undefined" && pendingImages.some(i => i.uploading)) ||
+      (typeof pendingAttachments !== "undefined" && pendingAttachments.some(a => a.uploading))
+    )
+  ) {
     if (typeof showToast === "function") showToast(typeof t === "function" ? t("附件正在上传，请稍候…") : "附件正在上传，请稍候…");
     return;
   }
@@ -165,11 +206,8 @@ async function sendMessage(options = null) {
       window.V233?.openBtwModal?.({ parentCascadeId: activeCascadeId });
       return;
     }
-    const mediaPayload = imagesToSend.map(img => ({
-      inlineData: img.base64Data,
-      mimeType: img.mimeType || "image/jpeg"
-    }));
-    const attachmentPayload = attachmentsToSend.map(a => ({ id: a.id }));
+    const { mediaPayload, mediaAttachmentIds, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
+    const btwClientMsgId = "web-btw-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
     window.Phase3?.closeExpandedComposer?.();
     pendingImages = [];
     if (typeof pendingAttachments !== "undefined") pendingAttachments = [];
@@ -183,8 +221,10 @@ async function sendMessage(options = null) {
       parentCascadeId: activeCascadeId,
       question: q,
       media: mediaPayload,
-      attachments: attachmentPayload,
+      mediaAttachmentIds,
+      attachments: attachmentRefs,
       contextItems: ctxItems,
+      clientMessageId: btwClientMsgId,
     });
     if (!ok) {
       inputEl.value = text;
@@ -488,24 +528,6 @@ async function sendMessage(options = null) {
             hasInlineImages: mediaPayload.length > 0,
           })
         : null;
-      const isTimeoutErr = (e) => {
-        const m = String(e?.message || e || "").toLowerCase();
-        return (
-          m.includes("超时") ||
-          m.includes("逾時") ||
-          m.includes("timeout") ||
-          m.includes("timed out") ||
-          m.includes("送达服务器") ||
-          m.includes("送達伺服器") ||
-          m.includes("タイムアウト") ||
-          m.includes("zaman aşımı") ||
-          m.includes("hết thời gian") ||
-          m.includes("quá thời gian") ||
-          m.includes("시간 초과") ||
-          m.includes("tempo esgotado") ||
-          m.includes("tempo limite")
-        );
-      };
       const sendHeaders = { "X-Client-Message-Id": queueClientMsgId };
       if (typeof LocalQueueManager !== "undefined" && typeof LocalQueueManager.isManagedQueueEnabled === "function" && LocalQueueManager.isManagedQueueEnabled()) {
         sendHeaders["X-Mgy-Queue-Aware"] = "1";
@@ -520,7 +542,7 @@ async function sendMessage(options = null) {
         if (LocalQueueManager.isCancelled(queueClientMsgId) || firstErr?.name === "AbortError") {
           return;
         }
-        if (isTimeoutErr(firstErr)) throw firstErr;
+        if (isSendTimeoutOrDispatchedError(firstErr)) throw firstErr;
         await new Promise(resolve => setTimeout(resolve, 800));
         if (LocalQueueManager.isCancelled(queueClientMsgId)) {
           return;
@@ -536,21 +558,7 @@ async function sendMessage(options = null) {
         return;
       }
       console.warn("[Queue] SendUserCascadeMessage with WHEN_IDLE failed:", err);
-      const msg = String(err?.message || err || "").toLowerCase();
-      const timedOut =
-        msg.includes("超时") ||
-        msg.includes("逾時") ||
-        msg.includes("timeout") ||
-        msg.includes("timed out") ||
-        msg.includes("送达服务器") ||
-        msg.includes("送達伺服器") ||
-        msg.includes("タイムアウト") ||
-        msg.includes("zaman aşımı") ||
-        msg.includes("hết thời gian") ||
-        msg.includes("quá thời gian") ||
-        msg.includes("시간 초과") ||
-        msg.includes("tempo esgotado") ||
-        msg.includes("tempo limite");
+      const timedOut = isSendTimeoutOrDispatchedError(err);
       if (timedOut) {
         LocalQueueManager.markConfirming(queueClientMsgId);
       } else {
@@ -722,21 +730,7 @@ async function sendMessage(options = null) {
     }
   } catch (err) {
     clearPostSendStopGuard();
-    const errMsg = String(err?.message || err || "").toLowerCase();
-    const isTimeoutOrDispatched =
-      errMsg.includes("超时") ||
-      errMsg.includes("逾時") ||
-      errMsg.includes("timeout") ||
-      errMsg.includes("timed out") ||
-      errMsg.includes("送达服务器") ||
-      errMsg.includes("送達伺服器") ||
-      errMsg.includes("タイムアウト") ||
-      errMsg.includes("zaman aşımı") ||
-      errMsg.includes("hết thời gian") ||
-      errMsg.includes("quá thời gian") ||
-      errMsg.includes("시간 초과") ||
-      errMsg.includes("tempo esgotado") ||
-      errMsg.includes("tempo limite");
+    const isTimeoutOrDispatched = isSendTimeoutOrDispatchedError(err);
     if (isTimeoutOrDispatched) {
       if (targetCascadeForOptimistic && typeof window.updatePendingOptimisticDeliveryStatus === "function") {
         window.updatePendingOptimisticDeliveryStatus(targetCascadeForOptimistic, tempId, "confirming");

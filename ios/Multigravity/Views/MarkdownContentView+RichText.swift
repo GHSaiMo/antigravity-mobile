@@ -482,10 +482,6 @@ extension MarkdownContentView {
                 }
                 let tickLen = i - tickStart
                 
-                if tickStart > lastIdx {
-                    segments.append((String(chars[lastIdx..<tickStart]), false))
-                }
-                
                 var closeFound = false
                 var j = i
                 while j < chars.count {
@@ -496,6 +492,9 @@ extension MarkdownContentView {
                         }
                         if (j - cStart) == tickLen {
                             closeFound = true
+                            if tickStart > lastIdx {
+                                segments.append((String(chars[lastIdx..<tickStart]), false))
+                            }
                             segments.append((String(chars[tickStart..<j]), true))
                             i = j
                             lastIdx = j
@@ -506,7 +505,7 @@ extension MarkdownContentView {
                     }
                 }
                 if !closeFound {
-                    i = tickStart + 1
+                    i = tickStart + tickLen
                 }
             } else {
                 i += 1

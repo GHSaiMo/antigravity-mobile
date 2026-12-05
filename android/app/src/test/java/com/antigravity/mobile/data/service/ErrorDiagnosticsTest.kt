@@ -365,4 +365,25 @@ class ErrorDiagnosticsTest {
         assertTrue(report.contains("pk=[REDACTED]"))
         assertTrue(report.contains("mgy pair"))
     }
+
+    @Test
+    fun `isTimeoutOrDispatchedError recognizes typed exceptions and 8-locale fallback phrases`() {
+        assertTrue(ErrorDiagnostics.isTimeoutOrDispatchedError(GatewayTimeoutException(504, "HTTP 504")))
+        assertTrue(ErrorDiagnostics.isTimeoutOrDispatchedError(java.net.SocketTimeoutException("read timed out")))
+        assertFalse(ErrorDiagnostics.isTimeoutOrDispatchedError(HttpStatusException(400, "invalid argument")))
+
+        val eightLocaleMessages = listOf(
+            "网关响应超时或链路波动",
+            "閘道回應逾時或連線波動",
+            "Gateway timeout or unstable link",
+            "ゲートウェイ応答タイムアウト・回線不安定",
+            "게이트웨이 시간 초과 또는 불안정한 연결",
+            "Tempo limite do gateway ou conexão instável",
+            "Ağ geçidi zaman aşımı veya kararsız bağlantı",
+            "Gateway quá thời gian chờ hoặc kết nối không ổn định"
+        )
+        for (msg in eightLocaleMessages) {
+            assertTrue("Expected timeout recognition for: $msg", ErrorDiagnostics.isTimeoutOrDispatchedError(RuntimeException(msg)))
+        }
+    }
 }

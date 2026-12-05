@@ -39,6 +39,50 @@
     "unknown_host"
   ];
 
+  const TIMEOUT_HTTP_STATUSES = new Set([502, 504, 522, 524]);
+  const TIMEOUT_PHRASES = [
+    // en
+    "timeout", "timed out", "deadline exceeded", "context deadline", "reached the server",
+    // zh-Hans
+    "超时", "送达服务器",
+    // zh-Hant
+    "逾時", "送達伺服器",
+    // ja
+    "タイムアウト", "サーバーに届き",
+    // ko
+    "시간 초과", "시간이 초과", "서버에 도달",
+    // pt-BR
+    "tempo limite", "tempo esgotado", "expirou", "chegou ao servidor",
+    // tr
+    "zaman aşım", "sunucuya ulaştı",
+    // vi
+    "quá thời gian", "hết thời gian", "đã tới máy chủ"
+  ];
+
+  function isTimeoutMessage(raw) {
+    const lower = String(raw || "").toLowerCase();
+    if (!lower) return false;
+    for (const phrase of TIMEOUT_PHRASES) {
+      if (lower.includes(phrase)) return true;
+    }
+    return false;
+  }
+
+  function isTimeoutError(errOrMsg) {
+    if (!errOrMsg) return false;
+    if (typeof errOrMsg === "object") {
+      if (errOrMsg.isTimeout === true) return true;
+      const code = String(errOrMsg.code || errOrMsg.mgyError || "").trim().toLowerCase();
+      if (code === "gateway_timeout" || code === "timeout") return true;
+      const sc = Number(errOrMsg.statusCode || errOrMsg.status || 0);
+      if (TIMEOUT_HTTP_STATUSES.has(sc)) return true;
+      const name = String(errOrMsg.name || "");
+      if (name === "TimeoutError" || name === "AbortError") return true;
+      return isTimeoutMessage(errOrMsg.rawMessage || errOrMsg.message || "");
+    }
+    return isTimeoutMessage(errOrMsg);
+  }
+
   function tr(key) {
     return typeof window.t === "function" ? window.t(key) : key;
   }
@@ -544,24 +588,17 @@
       lower.includes("无法连接") ||
       lower.includes("網路連線失敗") ||
       lower.includes("無法連線") ||
-      lower.includes("逾時") ||
-      lower.includes("タイムアウト") ||
       lower.includes("オフライン") ||
       lower.includes("接続できません") ||
-      lower.includes("zaman aşımı") ||
       lower.includes("çevrimdışı") ||
       lower.includes("bağlanılamadı") ||
-      lower.includes("hết thời gian") ||
-      lower.includes("quá thời gian") ||
       lower.includes("ngoại tuyến") ||
       lower.includes("không thể kết nối") ||
-      lower.includes("시간 초과") ||
       lower.includes("오프라인") ||
       lower.includes("연결할 수 없") ||
-      lower.includes("tempo esgotado") ||
-      lower.includes("tempo limite") ||
       lower.includes("sem conexão") ||
-      lower.includes("não foi possível conectar")
+      lower.includes("não foi possível conectar") ||
+      isTimeoutMessage(lower)
     ) {
       return {
         category: "network_unavailable",
@@ -650,6 +687,16 @@
     err.rawMessage = rawMsg;
     err.action = action;
     err.guide = guide;
+    if (
+      TIMEOUT_HTTP_STATUSES.has(statusCode) ||
+      mgyError === "gateway_timeout" ||
+      isTimeoutMessage(rawMsg)
+    ) {
+      err.isTimeout = true;
+      err.code = "gateway_timeout";
+    } else if (mgyError) {
+      err.code = mgyError;
+    }
     return err;
   }
 
@@ -898,6 +945,16 @@
       .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[REDACTED]")
       .replace(/((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device)\s*:\s*)[^\r\n]+/gi, "$1[REDACTED]")
       .replace(/([?&]|\b)(token|t|pk|secret|key|auth|csrf|password|authorization)=([^&\s,;]+)/gi, "$1$2=[REDACTED]")
+      .replace(/(--[a-z0-9_-]*token[a-z0-9_-]*(?:\s*=\s*|\s+))["']?([^\s"',;\]\)\}]+)["']?/gi, "$1[REDACTED]")
+      .replace(/\bmgyr1\.[A-Za-z0-9._~+/=-]{6,}/g, "[REDACTED]")
+      .replace(/\btok_[A-Za-z0-9._-]{6,}/g, "[REDACTED]")
+      .replace(/\bya29\.[A-Za-z0-9._-]{6,}/g, "[REDACTED]")
+      .replace(/\b1\/\/[A-Za-z0-9._-]{6,}/g, "[REDACTED]")
+      .replace(/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9._-]{4,}/g, "[REDACTED]")
+      .replace(/\b(?:sk|rk|pk)[-_][A-Za-z0-9_-]{8,}/g, "[REDACTED]")
+      .replace(/\bAIza[0-9A-Za-z_-]{12,}/g, "[REDACTED]")
+      .replace(/\bgh[pousr]_[A-Za-z0-9_]{8,}/g, "[REDACTED]")
+      .replace(/\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, "$1***@$2")
       .replace(/\br-[a-f0-9]{6,}\./gi, "r-[REDACTED].");
   }
 
@@ -1458,6 +1515,7 @@
     diagnose,
     diagnoseError,
     buildHttpError,
+    isTimeoutError,
     diagnoseChatBubbleError,
     runLinkDiagnosticProbe,
     formatReport,

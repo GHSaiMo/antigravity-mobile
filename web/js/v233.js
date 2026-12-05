@@ -1283,13 +1283,14 @@
     }
   }
 
-  async function startBtwAndOpen({ parentCascadeId, question, stepIndex = null, quote = "", media = null, attachments = null, contextItems = null } = {}) {
+  async function startBtwAndOpen({ parentCascadeId, question, stepIndex = null, quote = "", media = null, mediaAttachmentIds = null, attachments = null, contextItems = null, clientMessageId = "" } = {}) {
     const pid = parentCascadeId || (typeof activeCascadeId !== "undefined" ? activeCascadeId : "");
     const q = String(question || "").trim();
     const hasMedia = Array.isArray(media) && media.length > 0;
+    const hasMediaAttachmentIds = Array.isArray(mediaAttachmentIds) && mediaAttachmentIds.length > 0;
     const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
     const hasContextItems = Array.isArray(contextItems) && contextItems.length > 0;
-    if ((!q && !hasMedia && !hasAttachments && !hasContextItems) || !pid) return false;
+    if ((!q && !hasMedia && !hasMediaAttachmentIds && !hasAttachments && !hasContextItems) || !pid) return false;
     const sendBtn = document.getElementById("btn-btw-send");
     const input = document.getElementById("btw-question-input");
     if (sendBtn) sendBtn.disabled = true;
@@ -1305,11 +1306,16 @@
         payload.quote = String(quote).trim();
       }
       if (hasMedia) payload.media = media;
+      if (hasMediaAttachmentIds) payload.mediaAttachmentIds = mediaAttachmentIds;
       if (hasAttachments) payload.attachments = attachments;
       if (hasContextItems) payload.contextItems = contextItems;
+      const btwClientMsgId = String(clientMessageId || "").trim() || ("web-btw-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8));
       const res = await fetch("/gateway/btw/start", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Client-Message-Id": btwClientMsgId,
+        },
         body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));

@@ -220,7 +220,7 @@ object FileIconResolver {
         if (str.startsWith("file://")) str = str.removePrefix("file://")
         if (str.contains('#')) str = str.substringBefore('#')
         if (str.contains('?')) str = str.substringBefore('?')
-        val base = stripHexCollisionPrefix(str.substringAfterLast('/'))
+        val base = stripHexCollisionPrefix(str.substringAfterLast('/').substringAfterLast('\\'))
         val lower = base.lowercase()
         if (!lower.endsWith(".zip")) return false
         if (weChatTimestampZipRegex.matches(base)) return true
@@ -234,7 +234,7 @@ object FileIconResolver {
     fun strippingWeChatDisplayPrefix(text: String): String {
         if (!text.contains("聊天记录") || !text.contains('-')) return text
         if (isWeChatChatArchive(text)) {
-            val slashIdx = text.lastIndexOf('/')
+            val slashIdx = maxOf(text.lastIndexOf('/'), text.lastIndexOf('\\'))
             if (slashIdx >= 0) {
                 val dir = text.substring(0, slashIdx + 1)
                 val base = text.substring(slashIdx + 1)
@@ -289,7 +289,7 @@ object FileIconResolver {
         str = str.trim().trim('`', '\'', '"', ' ', '\t', '\n', '\r')
         if (str.isEmpty()) return null
 
-        val fileName = str.substringAfterLast('/').lowercase()
+        val fileName = str.substringAfterLast('/').substringAfterLast('\\').lowercase()
         fileNames[fileName]?.let { return it }
 
         val ext = if (fileName.contains('.')) fileName.substringAfterLast('.') else ""
@@ -312,7 +312,7 @@ object FileIconResolver {
         if (str.contains('?')) str = str.substringBefore('?')
         str = str.replace(lineSuffixRegex, "").trim()
 
-        val fileName = str.substringAfterLast('/').lowercase()
+        val fileName = str.substringAfterLast('/').substringAfterLast('\\').lowercase()
         val ext = if (fileName.contains('.')) fileName.substringAfterLast('.') else ""
         return ext.isNotEmpty() && scriptExtensions.contains(ext)
     }
@@ -356,7 +356,7 @@ object FileIconResolver {
         str = str.replace(lineSuffixRegex, "").trim()
 
         val lower = str.lowercase()
-        val filename = lower.substringAfterLast('/')
+        val filename = lower.substringAfterLast('/').substringAfterLast('\\')
 
         specialCodeBlockNames[filename]?.let { return it }
 

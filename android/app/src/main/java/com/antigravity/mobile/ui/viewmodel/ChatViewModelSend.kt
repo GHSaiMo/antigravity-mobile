@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.*
 import com.antigravity.mobile.data.service.AttachmentRules
+import com.antigravity.mobile.data.service.ErrorDiagnostics
 import com.antigravity.mobile.data.service.updateCascadePermissionPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
@@ -25,30 +26,8 @@ import java.util.TimeZone
 import java.util.UUID
 import kotlin.math.roundToInt
 
-internal fun isTimeoutOrDispatchedMessage(msg: String): Boolean {
-    val lower = msg.lowercase(Locale.ROOT)
-    return msg.contains("超时") ||
-        msg.contains("逾時") ||
-        msg.contains("送达服务器") ||
-        msg.contains("送達伺服器") ||
-        msg.contains("タイムアウト") ||
-        lower.contains("timed out") ||
-        lower.contains("timeout") ||
-        lower.contains("zaman aşımı") ||
-        lower.contains("zaman asimi") ||
-        lower.contains("sunucuya ulaştı") ||
-        lower.contains("hết thời gian") ||
-        lower.contains("quá thời gian") ||
-        lower.contains("đã gửi tới máy chủ") ||
-        lower.contains("đã đến máy chủ") ||
-        lower.contains("시간 초과") ||
-        lower.contains("시간이 초과") ||
-        lower.contains("서버에 전달") ||
-        lower.contains("tempo esgotado") ||
-        lower.contains("tempo limite") ||
-        lower.contains("enviada ao servidor") ||
-        lower.contains("chegou ao servidor")
-}
+internal fun isTimeoutOrDispatchedMessage(msg: String): Boolean =
+    ErrorDiagnostics.isTimeoutOrDispatchedMessage(msg)
 
 internal fun ChatViewModel.decodeBase64ToAttachment(raw: String): AttachmentImage? {
     return try {
@@ -450,13 +429,10 @@ internal fun ChatViewModel.sendMessage(
                 onFailure = { Result.failure(it) }
             )
 
-            fun isTimeoutOrDispatched(msg: String): Boolean = isTimeoutOrDispatchedMessage(msg)
-
             var result = attemptSend()
             if (isSupersededOrCancelled()) return@launch
             if (result.isFailure) {
-                val errMsg = result.exceptionOrNull()?.message.orEmpty()
-                if (!isTimeoutOrDispatched(errMsg)) {
+                if (!ErrorDiagnostics.isTimeoutOrDispatchedError(result.exceptionOrNull())) {
                     delay(800L)
                     if (isSupersededOrCancelled()) return@launch
                     result = attemptSend()
@@ -471,7 +447,7 @@ internal fun ChatViewModel.sendMessage(
                 if (isSupersededOrCancelled()) return@onFailure
                 val errMsg = err.message.orEmpty()
                 Log.w("ChatViewModel", "Failed to deliver queued message upstream: $errMsg", err)
-                if (isTimeoutOrDispatched(errMsg)) {
+                if (ErrorDiagnostics.isTimeoutOrDispatchedError(err)) {
                     markQueueItemConfirming(queueClientMsgId)
                     // Server may have received the queued message; reconcile after a short delay without duplicating draft.
                     delay(2000L)
@@ -744,7 +720,7 @@ internal fun ChatViewModel.sendMessage(
                         }
                     }.onFailure { err ->
                         val errMsg = err.message.orEmpty()
-                        val isTimeoutOrDispatched = isTimeoutOrDispatchedMessage(errMsg)
+                        val isTimeoutOrDispatched = ErrorDiagnostics.isTimeoutOrDispatchedError(err)
                         if (isTimeoutOrDispatched) {
                             PendingOptimisticSendStore.markConfirming(newCascadeId, optId)
                             setMessageDeliveryStatus(MessageDeliveryStatus.CONFIRMING, deliveryKeysFor(optimisticUserMsg))
@@ -907,7 +883,7 @@ internal fun ChatViewModel.sendMessage(
             }
         }.onFailure { err ->
             val errMsg = err.message.orEmpty()
-            val isTimeoutOrDispatched = isTimeoutOrDispatchedMessage(errMsg)
+            val isTimeoutOrDispatched = ErrorDiagnostics.isTimeoutOrDispatchedError(err)
             clearPostSendStopGuard()
             if (isTimeoutOrDispatched) {
                 PendingOptimisticSendStore.markConfirming(cascadeId, optId)

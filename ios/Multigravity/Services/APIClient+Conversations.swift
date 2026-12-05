@@ -444,6 +444,7 @@ extension APIClient {
         public let customFolderOrder: [String]?
         public let customConversationOrder: [String: [String]]?
         public let pinnedConversationOrder: [String]?
+        public let rev: Int64?
         public let updatedAtMs: Int64?
     }
 
@@ -456,6 +457,7 @@ extension APIClient {
         public var customFolderOrder: [String]?
         public var customConversationOrder: [String: [String]]?
         public var pinnedConversationOrder: [String]?
+        public var baseRev: Int64?
         public var ifUnsetOnly: Bool?
 
         public init(
@@ -467,6 +469,7 @@ extension APIClient {
             customFolderOrder: [String]? = nil,
             customConversationOrder: [String: [String]]? = nil,
             pinnedConversationOrder: [String]? = nil,
+            baseRev: Int64? = nil,
             ifUnsetOnly: Bool? = nil
         ) {
             self.orderMode = orderMode
@@ -477,6 +480,7 @@ extension APIClient {
             self.customFolderOrder = customFolderOrder
             self.customConversationOrder = customConversationOrder
             self.pinnedConversationOrder = pinnedConversationOrder
+            self.baseRev = baseRev
             self.ifUnsetOnly = ifUnsetOnly
         }
     }

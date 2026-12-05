@@ -5,8 +5,10 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -403,13 +405,52 @@ private fun MermaidWebViewContainer(
     onError: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val colors = AntigravityTheme.colors
     val htmlContent = remember(code, isDark, isFullscreen) {
         buildMermaidHtml(code = code, isDark = isDark, isFullscreen = isFullscreen)
     }
     val latestOnHeightMeasured by rememberUpdatedState(onHeightMeasured)
     val latestOnError by rememberUpdatedState(onError)
     val isReleased = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var renderCrashed by remember(code, isDark, isFullscreen) { mutableStateOf(false) }
+    var reloadGeneration by remember(code, isDark, isFullscreen) { mutableIntStateOf(0) }
 
+    if (renderCrashed) {
+        Box(
+            modifier = modifier.padding(12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surface)
+                    .border(0.7.dp, colors.border, RoundedCornerShape(10.dp))
+                    .clickable {
+                        renderCrashed = false
+                        reloadGeneration++
+                    }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    tint = colors.accentIndigo,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "网页渲染已重置，点击重新加载".loc,
+                    color = colors.textPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        return
+    }
+
+    key(reloadGeneration) {
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -419,6 +460,24 @@ private fun MermaidWebViewContainer(
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = true
+
+                webViewClient = object : WebViewClient() {
+                    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                        isReleased.set(true)
+                        view?.let { wv ->
+                            runCatching {
+                                wv.stopLoading()
+                                wv.removeJavascriptInterface("AndroidBridge")
+                                wv.webChromeClient = null
+                                wv.webViewClient = WebViewClient()
+                                (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                                wv.destroy()
+                            }
+                        }
+                        renderCrashed = true
+                        return true
+                    }
+                }
 
                 settings.apply {
                     javaScriptEnabled = true
@@ -481,6 +540,7 @@ private fun MermaidWebViewContainer(
             }
         }
     )
+    }
 }
 
 /**

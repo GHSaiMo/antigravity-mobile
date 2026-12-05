@@ -673,6 +673,11 @@ function applySharedLinkHealth(remote) {
   renderLinkHealth();
 }
 
+let lastHelloOrderRev = null;
+let lastHelloUiPrefsRev = null;
+let lastHelloDraftsRev = null;
+let lastHelloAccountEpoch = null;
+
 function handleListEventFrame(frame, { isLeader = true } = {}) {
   if (!frame || typeof frame !== "object") return;
   if (frame.type === "hello" || frame.type === "beat" || frame.type === "changed" || frame.type === "summaries_delta") {
@@ -696,14 +701,29 @@ function handleListEventFrame(frame, { isLeader = true } = {}) {
     const hasFocusedPeer = Boolean(window.MgyEventsBus?.hasFocusedPeer?.());
     window.MgyBrowserAlerts?.handleAlertFrame?.(frame.alert, { isLeader, hasFocusedPeer });
   } else if (frame.type === "account_switched") {
+    if (typeof frame.account?.epoch === "number" && (lastHelloAccountEpoch === null || frame.account.epoch > lastHelloAccountEpoch)) {
+      lastHelloAccountEpoch = frame.account.epoch;
+    }
     window.onGatewayAccountSwitched?.(frame.account, { isLeader });
   } else if (frame.type === "quota_changed") {
+    if (typeof frame.account?.epoch === "number" && (lastHelloAccountEpoch === null || frame.account.epoch > lastHelloAccountEpoch)) {
+      lastHelloAccountEpoch = frame.account.epoch;
+    }
     window.onGatewayQuotaChanged?.(frame.account, { isLeader });
   } else if (frame.type === "drafts_changed" && frame.draft) {
+    if (typeof frame.draftsRev === "number" && (lastHelloDraftsRev === null || frame.draftsRev > lastHelloDraftsRev)) {
+      lastHelloDraftsRev = frame.draftsRev;
+    }
     window.MgyDraftsSync?.handleWSEvent?.(frame.draft);
   } else if (frame.type === "ui_preferences_changed") {
+    if (typeof frame.uiPrefsRev === "number" && (lastHelloUiPrefsRev === null || frame.uiPrefsRev > lastHelloUiPrefsRev)) {
+      lastHelloUiPrefsRev = frame.uiPrefsRev;
+    }
     window.MgyUIPrefsSync?.handleWSEvent?.(frame);
   } else if (frame.type === "conversation_order_changed") {
+    if (typeof frame.orderRev === "number" && (lastHelloOrderRev === null || frame.orderRev > lastHelloOrderRev)) {
+      lastHelloOrderRev = frame.orderRev;
+    }
     if (typeof syncMobileWebOrderModeFromGateway === "function") syncMobileWebOrderModeFromGateway();
   } else if (frame.type === "summaries_delta" && frame.summariesDelta) {
     if (!applyConversationSummariesDelta(frame.summariesDelta)) {
@@ -722,9 +742,67 @@ function handleListEventFrame(frame, { isLeader = true } = {}) {
   } else if (frame.type === "hello") {
     // Skip full HTTP list refetch when gateway confirms revision did not change while disconnected.
     if (listEventsHadConnection && !frame.unchanged && isConversationListActive()) scheduleListRefresh();
+
+    // Roaming watermarks: even when frame.unchanged === true, refresh any roaming domain
+    // whose revision/epoch increased while this client was disconnected.
+    const orderRev = typeof frame.orderRev === "number" ? frame.orderRev
+      : (typeof frame.conversationOrderRev === "number" ? frame.conversationOrderRev
+        : (typeof frame.order_rev === "number" ? frame.order_rev : null));
+    if (orderRev !== null) {
+      if (lastHelloOrderRev !== null && orderRev > lastHelloOrderRev) {
+        if (typeof window.loadConversationOrder === "function") window.loadConversationOrder();
+        else if (typeof syncMobileWebOrderModeFromGateway === "function") syncMobileWebOrderModeFromGateway();
+      }
+      if (lastHelloOrderRev === null || orderRev > lastHelloOrderRev) {
+        lastHelloOrderRev = orderRev;
+      }
+    }
+
+    const uiPrefsRev = typeof frame.uiPrefsRev === "number" ? frame.uiPrefsRev
+      : (typeof frame.uiPreferencesRev === "number" ? frame.uiPreferencesRev
+        : (typeof frame.ui_prefs_rev === "number" ? frame.ui_prefs_rev : null));
+    if (uiPrefsRev !== null) {
+      if (lastHelloUiPrefsRev !== null && uiPrefsRev > lastHelloUiPrefsRev) {
+        if (typeof window.loadUIPreferences === "function") window.loadUIPreferences();
+        else window.MgyUIPrefsSync?.pull?.(true);
+      }
+      if (lastHelloUiPrefsRev === null || uiPrefsRev > lastHelloUiPrefsRev) {
+        lastHelloUiPrefsRev = uiPrefsRev;
+      }
+    }
+
+    const draftsRev = typeof frame.draftsRev === "number" ? frame.draftsRev
+      : (typeof frame.drafts_rev === "number" ? frame.drafts_rev : null);
+    if (draftsRev !== null) {
+      if (lastHelloDraftsRev !== null && draftsRev > lastHelloDraftsRev) {
+        if (typeof window.MgyDraftsSync?.pullNow === "function") {
+          window.MgyDraftsSync.pullNow();
+        } else {
+          window.MgyDraftsSync?.pullAll?.({ full: false, force: true });
+        }
+      }
+      if (lastHelloDraftsRev === null || draftsRev > lastHelloDraftsRev) {
+        lastHelloDraftsRev = draftsRev;
+      }
+    }
+
+    const accountEpoch = typeof frame.accountEpoch === "number" ? frame.accountEpoch
+      : (typeof frame.account_epoch === "number" ? frame.account_epoch
+        : (typeof frame.account?.epoch === "number" ? frame.account.epoch : null));
+    if (accountEpoch !== null) {
+      if (lastHelloAccountEpoch !== null && accountEpoch > lastHelloAccountEpoch) {
+        if (typeof fetchCockpitQuotas === "function") fetchCockpitQuotas(false);
+        else if (typeof window.fetchCockpitQuotas === "function") window.fetchCockpitQuotas(false);
+      }
+      if (lastHelloAccountEpoch === null || accountEpoch > lastHelloAccountEpoch) {
+        lastHelloAccountEpoch = accountEpoch;
+      }
+    }
+
     listEventsHadConnection = true;
   }
 }
+window.handleListEventFrame = handleListEventFrame;
 
 function ensureListEventsBus() {
   const bus = window.MgyEventsBus;
@@ -1166,12 +1244,7 @@ function setConversationSortOrder(order, skipGatewaySync = false) {
     renderConversationList(currentTrajectories, { forceReorder: true });
   }
   if (!skipGatewaySync && typeof fetch === "function") {
-    fetch("/gateway/conversation-order", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderMode: normalized === "created" ? "creation" : "activity" }),
-    }).catch(() => {});
+    pushGatewayOrderPatch({ orderMode: normalized === "created" ? "creation" : "activity" });
   }
 }
 window.getConversationSortOrder = getConversationSortOrder;
@@ -1331,6 +1404,7 @@ function persistCollapsedWsFolders() {
 
 let orderPushInFlight = 0;
 let lastKnownOrderUpdatedAtMs = 0;
+let conversationOrderRev = null;
 let dragPayload = null;
 let pendingListRenderAfterDrag = null;
 
@@ -1342,31 +1416,9 @@ function flushPendingListRenderAfterDrag() {
   renderConversationList(pending.summaries, pending.opts);
 }
 
-function pushGatewayOrderPatch(patch) {
-  if (typeof fetch !== "function") return;
-  orderPushInFlight += 1;
-  fetch("/gateway/conversation-order", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(patch),
-  })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((d) => {
-      if (d && typeof d.updatedAtMs === "number" && d.updatedAtMs > lastKnownOrderUpdatedAtMs) {
-        lastKnownOrderUpdatedAtMs = d.updatedAtMs;
-      }
-    })
-    .catch(() => {})
-    .finally(() => {
-      orderPushInFlight = Math.max(0, orderPushInFlight - 1);
-    });
-}
-window.pushGatewayOrderPatch = pushGatewayOrderPatch;
-
-function syncMobileWebOrderModeFromGateway() {
-  if (typeof fetch !== "function") return;
-  if (orderPushInFlight > 0 || dragPayload) return;
+function applyGatewayOrderSnapshot(d, skipKeys = null) {
+  if (!d || typeof d !== "object") return false;
+  const skip = (k) => Boolean(skipKeys && skipKeys.has(k));
   const arrEq = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
   const mapEq = (a, b) => {
     if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
@@ -1375,57 +1427,124 @@ function syncMobileWebOrderModeFromGateway() {
     if (ak.length !== bk.length) return false;
     return ak.every((k) => Object.prototype.hasOwnProperty.call(b, k) && arrEq(a[k], b[k]));
   };
+  if (typeof d.rev === "number" && Number.isFinite(d.rev)) {
+    conversationOrderRev = d.rev;
+  }
+  if (typeof d.updatedAtMs === "number" && d.updatedAtMs > 0) {
+    lastKnownOrderUpdatedAtMs = Math.max(lastKnownOrderUpdatedAtMs, d.updatedAtMs);
+  }
+  let changed = false;
+  if (!skip("folderOrderAnchored") && typeof d.folderOrderAnchored === "boolean" && gatewayOrderState.folderOrderAnchored !== d.folderOrderAnchored) {
+    gatewayOrderState.folderOrderAnchored = d.folderOrderAnchored;
+    changed = true;
+  }
+  if (!skip("pinnedFolderIds") && Array.isArray(d.pinnedFolderIds) && !arrEq(gatewayOrderState.pinnedFolderIds, d.pinnedFolderIds)) {
+    gatewayOrderState.pinnedFolderIds = d.pinnedFolderIds;
+    changed = true;
+  }
+  if (!skip("expandedFolderIds") && Array.isArray(d.expandedFolderIds) && !arrEq(gatewayOrderState.expandedFolderIds, d.expandedFolderIds)) {
+    gatewayOrderState.expandedFolderIds = d.expandedFolderIds;
+    changed = true;
+  }
+  if (!skip("collapsedFolderIds") && Array.isArray(d.collapsedFolderIds) && !arrEq(gatewayOrderState.collapsedFolderIds, d.collapsedFolderIds)) {
+    gatewayOrderState.collapsedFolderIds = d.collapsedFolderIds;
+    changed = true;
+  }
+  if (!skip("customFolderOrder") && Array.isArray(d.customFolderOrder) && !arrEq(gatewayOrderState.customFolderOrder, d.customFolderOrder)) {
+    gatewayOrderState.customFolderOrder = d.customFolderOrder;
+    changed = true;
+  }
+  if (!skip("customConversationOrder") && d.customConversationOrder && typeof d.customConversationOrder === "object" && !mapEq(gatewayOrderState.customConversationOrder, d.customConversationOrder)) {
+    gatewayOrderState.customConversationOrder = d.customConversationOrder;
+    changed = true;
+  }
+  if (!skip("pinnedConversationOrder") && Array.isArray(d.pinnedConversationOrder) && !arrEq(gatewayOrderState.pinnedConversationOrder, d.pinnedConversationOrder)) {
+    gatewayOrderState.pinnedConversationOrder = d.pinnedConversationOrder;
+    changed = true;
+  }
+  if (!skip("orderMode") && typeof d.orderMode === "string") {
+    const remoteOrder = d.orderMode === "creation" ? "created" : "recent";
+    if (getConversationSortOrder() !== remoteOrder) {
+      setConversationSortOrder(remoteOrder, true);
+      return true;
+    }
+  }
+  if (changed && typeof currentTrajectories !== "undefined" && currentTrajectories) {
+    renderConversationList(currentTrajectories, { forceReorder: true });
+  }
+  return changed;
+}
+
+async function pushGatewayOrderPatch(patch, isRetry = false) {
+  if (typeof fetch !== "function" || !patch || typeof patch !== "object") return null;
+  const payload = { ...patch };
+  if (typeof conversationOrderRev === "number" && conversationOrderRev >= 0 && !payload.ifUnsetOnly) {
+    payload.baseRev = conversationOrderRev;
+  }
+  orderPushInFlight += 1;
+  try {
+    const r = await fetch("/gateway/conversation-order", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (r.ok) {
+      const d = await r.json().catch(() => null);
+      if (d && typeof d === "object") {
+        if (typeof d.rev === "number" && Number.isFinite(d.rev)) {
+          conversationOrderRev = d.rev;
+        }
+        if (typeof d.updatedAtMs === "number" && d.updatedAtMs > lastKnownOrderUpdatedAtMs) {
+          lastKnownOrderUpdatedAtMs = d.updatedAtMs;
+        }
+      }
+      return d;
+    }
+    if (r.status === 409 && !isRetry && !payload.ifUnsetOnly) {
+      const conflictBody = await r.json().catch(() => null);
+      let latest = (conflictBody && typeof conflictBody.prefs === "object" && conflictBody.prefs)
+        ? conflictBody.prefs
+        : ((conflictBody && typeof conflictBody.current === "object" && conflictBody.current) ? conflictBody.current : conflictBody);
+      if (!latest || typeof latest !== "object" || typeof latest.rev !== "number") {
+        const latestRes = await fetch("/gateway/conversation-order", { credentials: "same-origin" }).catch(() => null);
+        if (latestRes && latestRes.ok) {
+          latest = await latestRes.json().catch(() => latest);
+        }
+      }
+      if (latest && typeof latest === "object") {
+        if (typeof latest.rev !== "number" && typeof conflictBody?.rev === "number") {
+          latest = { ...latest, rev: conflictBody.rev };
+        }
+        applyGatewayOrderSnapshot(latest, new Set(Object.keys(patch)));
+      }
+      return await pushGatewayOrderPatch(patch, true);
+    }
+  } catch (_) {
+  } finally {
+    orderPushInFlight = Math.max(0, orderPushInFlight - 1);
+  }
+  return null;
+}
+window.pushGatewayOrderPatch = pushGatewayOrderPatch;
+
+function syncMobileWebOrderModeFromGateway() {
+  if (typeof fetch !== "function") return;
+  if (orderPushInFlight > 0 || dragPayload) return;
   fetch("/gateway/conversation-order", { credentials: "same-origin" })
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => {
       if (!d || typeof d !== "object") return;
       if (orderPushInFlight > 0 || dragPayload) return;
-      if (typeof d.updatedAtMs === "number" && d.updatedAtMs > 0) {
+      const hasNewerRev = typeof d.rev === "number" && (conversationOrderRev === null || d.rev > conversationOrderRev);
+      if (!hasNewerRev && typeof d.updatedAtMs === "number" && d.updatedAtMs > 0) {
         if (d.updatedAtMs < lastKnownOrderUpdatedAtMs) return;
-        lastKnownOrderUpdatedAtMs = d.updatedAtMs;
       }
-      let changed = false;
-      if (typeof d.folderOrderAnchored === "boolean" && gatewayOrderState.folderOrderAnchored !== d.folderOrderAnchored) {
-        gatewayOrderState.folderOrderAnchored = d.folderOrderAnchored;
-        changed = true;
-      }
-      if (Array.isArray(d.pinnedFolderIds) && !arrEq(gatewayOrderState.pinnedFolderIds, d.pinnedFolderIds)) {
-        gatewayOrderState.pinnedFolderIds = d.pinnedFolderIds;
-        changed = true;
-      }
-      if (Array.isArray(d.expandedFolderIds) && !arrEq(gatewayOrderState.expandedFolderIds, d.expandedFolderIds)) {
-        gatewayOrderState.expandedFolderIds = d.expandedFolderIds;
-        changed = true;
-      }
-      if (Array.isArray(d.collapsedFolderIds) && !arrEq(gatewayOrderState.collapsedFolderIds, d.collapsedFolderIds)) {
-        gatewayOrderState.collapsedFolderIds = d.collapsedFolderIds;
-        changed = true;
-      }
-      if (Array.isArray(d.customFolderOrder) && !arrEq(gatewayOrderState.customFolderOrder, d.customFolderOrder)) {
-        gatewayOrderState.customFolderOrder = d.customFolderOrder;
-        changed = true;
-      }
-      if (d.customConversationOrder && typeof d.customConversationOrder === "object" && !mapEq(gatewayOrderState.customConversationOrder, d.customConversationOrder)) {
-        gatewayOrderState.customConversationOrder = d.customConversationOrder;
-        changed = true;
-      }
-      if (Array.isArray(d.pinnedConversationOrder) && !arrEq(gatewayOrderState.pinnedConversationOrder, d.pinnedConversationOrder)) {
-        gatewayOrderState.pinnedConversationOrder = d.pinnedConversationOrder;
-        changed = true;
-      }
-      if (typeof d.orderMode === "string") {
-        const remoteOrder = d.orderMode === "creation" ? "created" : "recent";
-        if (getConversationSortOrder() !== remoteOrder) {
-          setConversationSortOrder(remoteOrder, true);
-          return;
-        }
-      }
-      if (changed && typeof currentTrajectories !== "undefined" && currentTrajectories) {
-        renderConversationList(currentTrajectories, { forceReorder: true });
-      }
+      applyGatewayOrderSnapshot(d);
     })
     .catch(() => {});
 }
+window.loadConversationOrder = syncMobileWebOrderModeFromGateway;
 setTimeout(syncMobileWebOrderModeFromGateway, 80);
 window.addEventListener("focus", syncMobileWebOrderModeFromGateway);
 document.addEventListener("DOMContentLoaded", () => {

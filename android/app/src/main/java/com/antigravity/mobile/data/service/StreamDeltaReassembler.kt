@@ -25,6 +25,9 @@ class StreamDeltaReassembler {
 
     /** Returns the complete payload, or null when the delta does not line up with the baseline (caller should resync). */
     fun apply(payload: StreamUpdatePayload): StreamUpdatePayload? {
+        if (payload.type == "retry" || payload.type == "noop" || payload.type == "progress") {
+            return payload
+        }
         if (!payload.delta) {
             baseline = payload.messages ?: emptyList()
             return payload

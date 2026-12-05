@@ -334,6 +334,16 @@ extension ChatViewModel {
         defer { isStartingBtw = false }
 
         do {
+            let resolvedSend = await RoamingDraftSyncManager.shared.resolveSendAttachments(
+                localKey: self.draftKey,
+                text: trimmedQ,
+                images: images,
+                files: files,
+                baseURL: url
+            )
+            let rpcImages = resolvedSend.inlineImages
+            let mediaAttachmentIds = resolvedSend.mediaAttachmentIds
+            let resolvedAttachmentIds = resolvedSend.attachmentIds.isEmpty ? attachmentIds : resolvedSend.attachmentIds
             let requestedModel = activeModel.isEmpty ? activeModelEnum : activeModel
             let res = try await apiClient.startBtwSideQuestion(
                 parentCascadeId: cascadeId,
@@ -341,8 +351,9 @@ extension ChatViewModel {
                 quote: (trimmedQuote?.isEmpty == false) ? trimmedQuote : nil,
                 stepIndex: stepIndex,
                 model: requestedModel,
-                images: images.isEmpty ? nil : images,
-                attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds,
+                images: rpcImages.isEmpty ? nil : rpcImages,
+                attachmentIds: resolvedAttachmentIds.isEmpty ? nil : resolvedAttachmentIds,
+                mediaAttachmentIds: mediaAttachmentIds.isEmpty ? nil : mediaAttachmentIds,
                 contextItems: contextItems.isEmpty ? nil : contextItems,
                 baseURL: url
             )

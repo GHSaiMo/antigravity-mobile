@@ -87,7 +87,73 @@ data class DiagnosticHopResult(
     val latencyMs: Int? = null
 )
 
+/**
+ * Typed exception raised when an HTTP gateway request times out or hits a transient 502/504/524 edge timeout.
+ */
+class GatewayTimeoutException(
+    val statusCode: Int? = null,
+    message: String,
+    cause: Throwable? = null
+) : RuntimeException(message, cause)
+
+/**
+ * Typed exception preserving the HTTP status code (e.g., 409 conflict) alongside the user-facing error message.
+ */
+class HttpStatusException(
+    val statusCode: Int,
+    message: String,
+    val mgyErrorCode: String? = null
+) : RuntimeException(message)
+
 object ErrorDiagnostics {
+    fun isTimeoutStatusCode(statusCode: Int): Boolean =
+        statusCode == 502 || statusCode == 504 || statusCode == 524
+
+    fun isTimeoutOrDispatchedError(err: Throwable?): Boolean {
+        if (err == null) return false
+        var cur: Throwable? = err
+        var depth = 0
+        while (cur != null && depth < 6) {
+            if (cur is GatewayTimeoutException || cur is java.net.SocketTimeoutException) {
+                return true
+            }
+            cur = cur.cause
+            depth++
+        }
+        return isTimeoutOrDispatchedMessage(err.message.orEmpty())
+    }
+
+    fun isTimeoutOrDispatchedMessage(msg: String): Boolean {
+        if (msg.isBlank()) return false
+        val lower = msg.lowercase()
+        return msg.contains("超时") ||
+            msg.contains("逾時") ||
+            msg.contains("送达服务器") ||
+            msg.contains("送達伺服器") ||
+            msg.contains("タイムアウト") ||
+            msg.contains("サーバーに届きました") ||
+            msg.contains("시간 초과") ||
+            msg.contains("시간이 초과") ||
+            msg.contains("서버에 도달") ||
+            lower.contains("timed out") ||
+            lower.contains("timeout") ||
+            lower.contains("reached the server") ||
+            lower.contains("tempo limite") ||
+            lower.contains("tempo esgotado") ||
+            lower.contains("resposta expirou") ||
+            lower.contains("chegou ao servidor") ||
+            lower.contains("enviada ao servidor") ||
+            lower.contains("서버에 전달") ||
+            lower.contains("zaman aşımı") ||
+            lower.contains("zaman aşımına") ||
+            lower.contains("zaman asimi") ||
+            lower.contains("sunucuya ulaştı") ||
+            lower.contains("quá thời gian") ||
+            lower.contains("hết thời gian") ||
+            lower.contains("đã gửi tới máy chủ") ||
+            lower.contains("đã đến máy chủ") ||
+            lower.contains("đã tới máy chủ")
+    }
     private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private data class UpstreamLaunchHint(
@@ -858,8 +924,10 @@ object ErrorDiagnostics {
             lower.contains("接続できません") ||
             lower.contains("ネットワーク接続が中断") ||
             lower.contains("zaman aşımı") ||
+            lower.contains("zaman aşımına") ||
             lower.contains("çevrimdışı") ||
             lower.contains("bağlanılamadı") ||
+            lower.contains("ağ bağlantısı kesildi") ||
             lower.contains("hết thời gian") ||
             lower.contains("quá thời gian") ||
             lower.contains("ngoại tuyến") ||
@@ -876,6 +944,7 @@ object ErrorDiagnostics {
             lower.contains("sem conexão") ||
             lower.contains("não foi possível conectar") ||
             lower.contains("falha na conexão") ||
+            lower.contains("conexão de rede interrompida") ||
             lower.contains("offline")
         ) {
             return FriendlyErrorGuide(

@@ -531,11 +531,13 @@ extension ChatViewModel {
                 let resolvedRawURL = APIClient.shared.resolveMediaURL(uploaded.path, baseURL: baseURL)
                 let attURL = baseURL.appendingPathComponent("api/v1/attachments/\(uploaded.id)").absoluteString
                 let fileExt = (file.name as NSString).pathExtension
-                CacheManager.shared.storeMediaFile(
-                    from: localURL,
-                    forKeys: [uploaded.id, uploaded.path, resolvedRawURL, attURL],
-                    preferredExtension: fileExt.isEmpty ? "bin" : fileExt
-                )
+                _ = await Task.detached(priority: .utility) {
+                    CacheManager.shared.storeMediaFile(
+                        from: localURL,
+                        forKeys: [uploaded.id, uploaded.path, resolvedRawURL, attURL],
+                        preferredExtension: fileExt.isEmpty ? "bin" : fileExt
+                    )
+                }.value
                 await MainActor.run {
                     DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
                     DraftFileStore.shared.updateFile(key: key, fileId: fileId) {
@@ -648,11 +650,13 @@ extension ChatViewModel {
                 let resolvedRawURL = APIClient.shared.resolveMediaURL(uploaded.path, baseURL: baseURL)
                 let attURL = baseURL.appendingPathComponent("api/v1/attachments/\(uploaded.id)").absoluteString
                 let fileExt = (file.name as NSString).pathExtension
-                CacheManager.shared.storeMediaFile(
-                    from: localURL,
-                    forKeys: [uploaded.id, uploaded.path, resolvedRawURL, attURL],
-                    preferredExtension: fileExt.isEmpty ? "bin" : fileExt
-                )
+                _ = await Task.detached(priority: .utility) {
+                    CacheManager.shared.storeMediaFile(
+                        from: localURL,
+                        forKeys: [uploaded.id, uploaded.path, resolvedRawURL, attURL],
+                        preferredExtension: fileExt.isEmpty ? "bin" : fileExt
+                    )
+                }.value
                 await MainActor.run {
                     DraftFileUploadManager.shared.finishTask(draftKey: key, fileId: fileId)
                     if let self {

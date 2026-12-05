@@ -1852,6 +1852,7 @@ function setStepsWindowState(cascadeId, patch) {
 // new connection starts clean from a complete "init" frame. Returns false when the baseline
 // does not line up, in which case the caller reconnects to resync.
 function applyStreamDelta(ws, data) {
+  if (!data || data.type === "retry") return true;
   if (!data.delta) {
     const serverOff = typeof data.stepsOffset === "number" && data.stepsOffset > 0 ? data.stepsOffset : 0;
     const hasMore = Boolean(data.hasMoreSteps) || serverOff > 0;
@@ -2306,6 +2307,11 @@ async function connectStreamWs(cascadeId, opts = {}) {
       if (activeCascadeId !== cascadeId) return;
       try {
         const data = JSON.parse(event.data);
+        if (data.type === "retry") {
+          if (data.cascadeId && data.cascadeId !== cascadeId) return;
+          if (typeof setChatSyncPillState === "function") setChatSyncPillState("syncing");
+          return;
+        }
         if (data.cascadeId !== cascadeId) return;
 
         if (data.type === "progress") {

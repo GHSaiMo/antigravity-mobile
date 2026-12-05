@@ -1348,7 +1348,26 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
   if (options && options.signal) {
     fetchOpts.signal = options.signal;
   }
-  const resp = await fetch(`/api/exa.language_server_pb.LanguageServerService/${method}`, fetchOpts);
+  let resp;
+  try {
+    resp = await fetch(`/api/exa.language_server_pb.LanguageServerService/${method}`, fetchOpts);
+  } catch (fetchErr) {
+    const isAbortOrTimeout = Boolean(
+      fetchErr && (
+        fetchErr.name === "AbortError" ||
+        fetchErr.name === "TimeoutError" ||
+        window.ErrorDiagnostics?.isTimeoutError?.(fetchErr) ||
+        /timeout|timed out|deadline|超时|逾時|タイムアウト|시간 초과|시간이 초과|tempo limite|tempo esgotado|expirou|zaman aşım|quá thời gian|hết thời gian/i.test(String(fetchErr.message || fetchErr || ""))
+      )
+    );
+    if (isAbortOrTimeout && fetchErr && typeof fetchErr === "object") {
+      try {
+        fetchErr.isTimeout = true;
+        if (!fetchErr.code) fetchErr.code = "gateway_timeout";
+      } catch (_) {}
+    }
+    throw fetchErr;
+  }
 
   if (resp.status === 304 && options && options.allowNotModified) {
     const archHeader = resp.headers.get("X-Archived-Count");
@@ -1378,7 +1397,13 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
     if (window.ErrorDiagnostics && typeof window.ErrorDiagnostics.buildHttpError === "function") {
       throw window.ErrorDiagnostics.buildHttpError(resp, errObj, method);
     }
-    throw new Error(errMsg || `HTTP ${resp.status}`);
+    const fallbackErr = new Error(errMsg || `HTTP ${resp.status}`);
+    fallbackErr.statusCode = resp.status;
+    if (resp.status === 502 || resp.status === 504 || resp.status === 522 || resp.status === 524) {
+      fallbackErr.isTimeout = true;
+      fallbackErr.code = "gateway_timeout";
+    }
+    throw fallbackErr;
   }
   const parsed = await resp.json();
   if (options && options.captureETag && parsed && typeof parsed === "object") {

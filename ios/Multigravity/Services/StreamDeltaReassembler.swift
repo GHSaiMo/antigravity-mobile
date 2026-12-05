@@ -26,7 +26,16 @@ struct StreamDeltaReassembler<Item> {
         baseline = []
     }
 
-    mutating func apply(isDelta: Bool, messageIds: [String]?, messages: [Item]?) -> Outcome {
+    mutating func apply(
+        frameType: String = "",
+        isDelta: Bool,
+        messageIds: [String]?,
+        messages: [Item]?
+    ) -> Outcome {
+        if frameType == "retry" {
+            // Non-destructive transient retry frame: preserve existing baseline untouched.
+            return .messages(nil)
+        }
         guard isDelta, let ids = messageIds else {
             baseline = messages ?? []
             return .messages(messages)

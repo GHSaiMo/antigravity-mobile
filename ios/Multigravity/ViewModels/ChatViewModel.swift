@@ -1495,7 +1495,22 @@ public final class ChatViewModel {
     }
     
     @MainActor
-    func saveEmptySessionToCache() {
+    func saveEmptySessionToCache(force: Bool = false) {
+        guard !self.cascadeId.isEmpty else { return }
+        if !force {
+            // Guard against transient empty init/error/reconnect wiping previously loaded messages from disk cache.
+            if self.hasError || self.trajectoryErrorMessage != nil || self.isSyncingLive || self.isRetryingSync {
+                return
+            }
+            if !self.messages.isEmpty || self.stepCount > 0 {
+                return
+            }
+            if let existing = self.cacheManager.loadMemoryCachedSession(for: self.cascadeId),
+               !existing.messages.isEmpty,
+               !self.isNewConversation {
+                return
+            }
+        }
         let emptyTitle = self.emptyConversationTitle
         self.cacheManager.recordConversationTouch(cascadeId: self.cascadeId)
         self.cacheManager.updateConversationTitle(cascadeId: self.cascadeId, newTitle: emptyTitle)
@@ -1536,8 +1551,10 @@ public final class ChatViewModel {
                 self.workspaceName = conv.workspaceName
             }
         }
-        // Fallback to cache if messages empty
-        if messages.isEmpty, let cached = cacheManager.loadSession(for: cascadeId) {
+        // Fallback to cache if messages empty (loaded off MainActor via ioQueue)
+        if messages.isEmpty,
+           let cached = await cacheManager.loadSessionAsync(for: cascadeId),
+           messages.isEmpty {
             if let ws = cached.workspaceName, !ws.isEmpty, ws != "Chat" {
                 self.workspaceName = ws
             }
