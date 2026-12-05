@@ -35,6 +35,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.ui.res.painterResource
 import com.antigravity.mobile.R
 import com.antigravity.mobile.data.service.ApiClient
@@ -1282,12 +1283,22 @@ fun ConversationListScreen(
         ) {
             var edgeDragAccumPx by remember { mutableFloatStateOf(0f) }
             val edgeTriggerPx = with(density) { 28.dp.toPx() }
+            val maxExclusionHeightPx = with(density) { 200.dp.toPx() }
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()
                     .padding(top = topBarHeight, bottom = 84.dp)
                     .width(20.dp)
+                    .systemGestureExclusion { coords ->
+                        // Bounded <=200dp vertical band centered on the thumb zone per Android 10+ gesture policy.
+                        val w = coords.size.width.toFloat()
+                        val h = coords.size.height.toFloat()
+                        val bandH = minOf(h, maxExclusionHeightPx)
+                        val centerY = h * 0.58f
+                        val top = (centerY - bandH / 2f).coerceIn(0f, (h - bandH).coerceAtLeast(0f))
+                        Rect(0f, top, w, top + bandH)
+                    }
                     .zIndex(500f)
                     .draggable(
                         orientation = Orientation.Horizontal,

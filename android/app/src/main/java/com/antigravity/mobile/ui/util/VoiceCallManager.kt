@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +73,16 @@ class VoiceCallManager(private val context: Context) {
     private val prefs by lazy { PreferencesManager(context) }
 
     companion object {
+        @Volatile
+        private var sharedInstance: VoiceCallManager? = null
+
+        /** Shared app-scoped singleton (matching iOS `VoiceCallManager.shared`) to avoid leaking OkHttpClients/scopes per chat mount. */
+        fun getInstance(context: Context): VoiceCallManager {
+            return sharedInstance ?: synchronized(this) {
+                sharedInstance ?: VoiceCallManager(context.applicationContext).also { sharedInstance = it }
+            }
+        }
+
         /** 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前语言选择 zh / en / ja，三端保持一致）。 */
         val TROUBLESHOOT_PROMPT: String
             get() = troubleshootPrompt(L10n.currentLang)
@@ -587,6 +598,16 @@ class VoiceCallManager(private val context: Context) {
         }
         _callState.value = VoiceCallState.IDLE
         activeCascadeId = ""
+    }
+
+    /** Releases owned coroutines and OkHttp resources for non-singleton instances. */
+    fun release() {
+        endCall()
+        onCascadeBound = null
+        scope.cancel()
+        ioScope.cancel()
+        runCatching { client.connectionPool.evictAll() }
+        runCatching { client.dispatcher.executorService.shutdown() }
     }
 
     fun toggleMicMute() {

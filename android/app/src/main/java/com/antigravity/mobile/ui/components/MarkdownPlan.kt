@@ -43,9 +43,6 @@ fun splitCodeSpans(text: String): List<Pair<String, Boolean>> {
                 i++
             }
             val tickLen = i - tickStart
-            if (tickStart > lastIdx) {
-                segments.add(text.substring(lastIdx, tickStart) to false)
-            }
             var closeFound = false
             var j = i
             while (j < chars.size) {
@@ -56,6 +53,9 @@ fun splitCodeSpans(text: String): List<Pair<String, Boolean>> {
                     }
                     if (j - cStart == tickLen) {
                         closeFound = true
+                        if (tickStart > lastIdx) {
+                            segments.add(text.substring(lastIdx, tickStart) to false)
+                        }
                         segments.add(text.substring(tickStart, j) to true)
                         i = j
                         lastIdx = j
@@ -66,7 +66,7 @@ fun splitCodeSpans(text: String): List<Pair<String, Boolean>> {
                 }
             }
             if (!closeFound) {
-                i = tickStart + 1
+                i = tickStart + tickLen
             }
         } else {
             i++

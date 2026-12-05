@@ -3,6 +3,7 @@ package com.antigravity.mobile.data.service
 import android.util.Base64
 import com.antigravity.mobile.data.model.*
 import com.antigravity.mobile.ui.util.loc
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -53,9 +54,17 @@ internal suspend fun ApiClient.p3Get(path: String): Result<String> = withContext
             if (resp.isSuccessful) Result.success(body)
             else {
                 val friendly = ApiClient.formatCloudflareTunnelOfflineError(resp.code, body)
-                Result.failure(RuntimeException(friendly ?: "HTTP ${resp.code}: ${body.take(180)}"))
+                val msg = friendly ?: "HTTP ${resp.code}: ${body.take(180)}"
+                val err = if (ErrorDiagnostics.isTimeoutStatusCode(resp.code)) {
+                    GatewayTimeoutException(statusCode = resp.code, message = msg)
+                } else {
+                    HttpStatusException(statusCode = resp.code, message = msg)
+                }
+                Result.failure(err)
             }
         }
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         Result.failure(e)
     }
@@ -64,7 +73,8 @@ internal suspend fun ApiClient.p3Get(path: String): Result<String> = withContext
 internal suspend fun ApiClient.p3PostJson(
     path: String,
     payload: JsonObject,
-    timeoutSeconds: Long? = null
+    timeoutSeconds: Long? = null,
+    extraHeaders: Map<String, String> = emptyMap()
 ): Result<String> = withContext(Dispatchers.IO) {
     val base = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
     try {
@@ -74,17 +84,30 @@ internal suspend fun ApiClient.p3PostJson(
         } else {
             ApiClient.SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS
         }
-        val req = buildAuthorizedRequest("$base$path")
+        val reqBuilder = buildAuthorizedRequest("$base$path")
             .post(bodyBytes.toRequestBody(p3JsonMediaType))
-            .build()
+        extraHeaders.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) {
+                reqBuilder.header(k, v)
+            }
+        }
+        val req = reqBuilder.build()
         clientWithTimeoutSeconds(effectiveTimeout).newCall(req).awaitP3().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (resp.isSuccessful) Result.success(body)
             else {
                 val friendly = ApiClient.formatCloudflareTunnelOfflineError(resp.code, body)
-                Result.failure(RuntimeException(friendly ?: "HTTP ${resp.code}: ${body.take(180)}"))
+                val msg = friendly ?: "HTTP ${resp.code}: ${body.take(180)}"
+                val err = if (ErrorDiagnostics.isTimeoutStatusCode(resp.code)) {
+                    GatewayTimeoutException(statusCode = resp.code, message = msg)
+                } else {
+                    HttpStatusException(statusCode = resp.code, message = msg)
+                }
+                Result.failure(err)
             }
         }
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         Result.failure(e)
     }
@@ -660,8 +683,10 @@ suspend fun ApiClient.startBtwSideQuestion(
     stepIndex: Int? = null,
     model: String? = null,
     images: List<Pair<ByteArray, String>> = emptyList(),
+    mediaAttachmentIds: List<String> = emptyList(),
     attachmentIds: List<String> = emptyList(),
-    contextItems: List<ContextMentionItem> = emptyList()
+    contextItems: List<ContextMentionItem> = emptyList(),
+    clientMessageId: String = java.util.UUID.randomUUID().toString()
 ): Result<BtwStartResponse> {
     val payload = buildJsonObject {
         put("parentCascadeId", parentCascadeId)
@@ -679,6 +704,11 @@ suspend fun ApiClient.startBtwSideQuestion(
                 }
             }
         }
+        if (mediaAttachmentIds.isNotEmpty()) {
+            putJsonArray("mediaAttachmentIds") {
+                mediaAttachmentIds.forEach { id -> add(JsonPrimitive(id)) }
+            }
+        }
         if (attachmentIds.isNotEmpty()) {
             putJsonArray("attachments") {
                 attachmentIds.forEach { id -> addJsonObject { put("id", id) } }
@@ -690,12 +720,68 @@ suspend fun ApiClient.startBtwSideQuestion(
     }
     val timeoutSeconds = ApiClient.resolveSendMessageTimeoutSeconds(
         text = question,
-        hasImages = images.isNotEmpty(),
+        hasImages = images.isNotEmpty() || mediaAttachmentIds.isNotEmpty(),
         hasAttachments = attachmentIds.isNotEmpty()
     )
-    return p3PostJson("/gateway/btw/start", payload, timeoutSeconds = timeoutSeconds).mapCatching { body ->
+    return p3PostJson(
+        path = "/gateway/btw/start",
+        payload = payload,
+        timeoutSeconds = timeoutSeconds,
+        extraHeaders = mapOf("X-Client-Message-Id" to clientMessageId)
+    ).mapCatching { body ->
         json.decodeFromString<BtwStartResponse>(body)
     }
+}
+
+suspend fun ApiClient.replyBtwSideQuestion(
+    cascadeId: String,
+    message: String,
+    model: String? = null,
+    images: List<Pair<ByteArray, String>> = emptyList(),
+    mediaAttachmentIds: List<String> = emptyList(),
+    attachmentIds: List<String> = emptyList(),
+    contextItems: List<ContextMentionItem> = emptyList(),
+    clientMessageId: String = java.util.UUID.randomUUID().toString()
+): Result<Unit> {
+    val payload = buildJsonObject {
+        put("cascadeId", cascadeId)
+        put("message", message)
+        if (!model.isNullOrBlank()) put("model", model)
+        if (images.isNotEmpty()) {
+            putJsonArray("media") {
+                images.forEach { (bytes, mime) ->
+                    addJsonObject {
+                        put("inlineData", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                        put("mimeType", mime)
+                    }
+                }
+            }
+        }
+        if (mediaAttachmentIds.isNotEmpty()) {
+            putJsonArray("mediaAttachmentIds") {
+                mediaAttachmentIds.forEach { id -> add(JsonPrimitive(id)) }
+            }
+        }
+        if (attachmentIds.isNotEmpty()) {
+            putJsonArray("attachments") {
+                attachmentIds.forEach { id -> addJsonObject { put("id", id) } }
+            }
+        }
+        if (contextItems.isNotEmpty()) {
+            put("contextItems", json.encodeToJsonElement(contextItems))
+        }
+    }
+    val timeoutSeconds = ApiClient.resolveSendMessageTimeoutSeconds(
+        text = message,
+        hasImages = images.isNotEmpty() || mediaAttachmentIds.isNotEmpty(),
+        hasAttachments = attachmentIds.isNotEmpty()
+    )
+    return p3PostJson(
+        path = "/gateway/btw/reply",
+        payload = payload,
+        timeoutSeconds = timeoutSeconds,
+        extraHeaders = mapOf("X-Client-Message-Id" to clientMessageId)
+    ).map { }
 }
 
 suspend fun ApiClient.listBtwSideQuestions(cascadeId: String): Result<List<BtwSideQuestionEntry>> {

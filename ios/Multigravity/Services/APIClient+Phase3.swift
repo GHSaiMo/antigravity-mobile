@@ -62,12 +62,16 @@ extension APIClient {
         path: String,
         body: Req,
         baseURL: URL,
-        timeout: TimeInterval = 25
+        timeout: TimeInterval = 25,
+        extraHeaders: [String: String] = [:]
     ) async throws -> Resp {
         let endpoint = baseURL.appendingPathComponent(path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (header, value) in extraHeaders {
+            request.setValue(value, forHTTPHeaderField: header)
+        }
         request.httpBody = try Self.sharedEncoder.encode(body)
         request.timeoutInterval = timeout
 
@@ -639,6 +643,17 @@ extension APIClient {
         let model: String?
         let media: [MediaDataPayload]?
         let attachments: [AttachmentRef]?
+        let mediaAttachmentIds: [String]?
+        let contextItems: [ContextMentionItem]?
+    }
+
+    private struct BtwReplyRequest: Encodable {
+        let cascadeId: String
+        let message: String
+        let model: String?
+        let media: [MediaDataPayload]?
+        let attachments: [AttachmentRef]?
+        let mediaAttachmentIds: [String]?
         let contextItems: [ContextMentionItem]?
     }
 
@@ -650,7 +665,9 @@ extension APIClient {
         model: String? = nil,
         images: [Data]? = nil,
         attachmentIds: [String]? = nil,
+        mediaAttachmentIds: [String]? = nil,
         contextItems: [ContextMentionItem]? = nil,
+        clientMessageId: String = UUID().uuidString,
         baseURL: URL
     ) async throws -> BtwStartResponse {
         let mediaPayloads = (images?.isEmpty == false)
@@ -659,6 +676,7 @@ extension APIClient {
         let attRefs = (attachmentIds?.isEmpty == false)
             ? attachmentIds?.map { AttachmentRef(id: $0) }
             : nil
+        let cleanMediaIds = (mediaAttachmentIds?.isEmpty == false) ? mediaAttachmentIds : nil
         let ctxPayloads = (contextItems?.isEmpty == false) ? contextItems : nil
         let req = BtwStartRequest(
             parentCascadeId: parentCascadeId,
@@ -668,12 +686,59 @@ extension APIClient {
             model: (model?.isEmpty == false) ? model : nil,
             media: mediaPayloads,
             attachments: attRefs,
+            mediaAttachmentIds: cleanMediaIds,
             contextItems: ctxPayloads
         )
-        let btwTimeout: TimeInterval = (mediaPayloads != nil || attRefs != nil)
+        let btwTimeout: TimeInterval = (mediaPayloads != nil || attRefs != nil || cleanMediaIds != nil)
             ? Self.sendMessageMediaTimeout
             : 30
-        return try await p3PostEncodable(path: "gateway/btw/start", body: req, baseURL: baseURL, timeout: btwTimeout)
+        return try await p3PostEncodable(
+            path: "gateway/btw/start",
+            body: req,
+            baseURL: baseURL,
+            timeout: btwTimeout,
+            extraHeaders: ["X-Client-Message-Id": clientMessageId]
+        )
+    }
+
+    public func replyBtwSideQuestion(
+        cascadeId: String,
+        message: String,
+        model: String? = nil,
+        images: [Data]? = nil,
+        attachmentIds: [String]? = nil,
+        mediaAttachmentIds: [String]? = nil,
+        contextItems: [ContextMentionItem]? = nil,
+        clientMessageId: String = UUID().uuidString,
+        baseURL: URL
+    ) async throws {
+        let mediaPayloads = (images?.isEmpty == false)
+            ? images?.map { MediaDataPayload(inlineData: $0.base64EncodedString(), mimeType: "image/jpeg") }
+            : nil
+        let attRefs = (attachmentIds?.isEmpty == false)
+            ? attachmentIds?.map { AttachmentRef(id: $0) }
+            : nil
+        let cleanMediaIds = (mediaAttachmentIds?.isEmpty == false) ? mediaAttachmentIds : nil
+        let ctxPayloads = (contextItems?.isEmpty == false) ? contextItems : nil
+        let req = BtwReplyRequest(
+            cascadeId: cascadeId,
+            message: message,
+            model: (model?.isEmpty == false) ? model : nil,
+            media: mediaPayloads,
+            attachments: attRefs,
+            mediaAttachmentIds: cleanMediaIds,
+            contextItems: ctxPayloads
+        )
+        let btwTimeout: TimeInterval = (mediaPayloads != nil || attRefs != nil || cleanMediaIds != nil)
+            ? Self.sendMessageMediaTimeout
+            : 30
+        let _: P3OkResponse = try await p3PostEncodable(
+            path: "gateway/btw/reply",
+            body: req,
+            baseURL: baseURL,
+            timeout: btwTimeout,
+            extraHeaders: ["X-Client-Message-Id": clientMessageId]
+        )
     }
 
     public func listBtwSideQuestions(cascadeId: String, baseURL: URL) async throws -> [BtwSideQuestionEntry] {

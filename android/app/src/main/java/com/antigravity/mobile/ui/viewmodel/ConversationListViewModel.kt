@@ -697,6 +697,7 @@ class ConversationListViewModel(
     private var accountSwitchJob: kotlinx.coroutines.Job? = null
     private var quotaChangedJob: kotlinx.coroutines.Job? = null
     private var draftEventsJob: kotlinx.coroutines.Job? = null
+    private var draftsRefreshJob: kotlinx.coroutines.Job? = null
     private var draftConnectJob: kotlinx.coroutines.Job? = null
     private var uiPrefsEventsJob: kotlinx.coroutines.Job? = null
     private var orderEventsJob: kotlinx.coroutines.Job? = null
@@ -713,6 +714,9 @@ class ConversationListViewModel(
     private var lastRemoteOrderUpdatedAtMs: Long = 0L
 
     @Volatile
+    private var gatewayOrderRev: Long = 0L
+
+    @Volatile
     private var gatewayFolderOrderAnchored: Boolean = false
 
     @Volatile
@@ -726,6 +730,12 @@ class ConversationListViewModel(
 
     @Volatile
     private var gatewayPinnedConvOrder: List<String> = emptyList()
+
+    @Volatile
+    private var gatewayExpandedFolderIds: List<String> = emptyList()
+
+    @Volatile
+    private var gatewayCollapsedFolderIds: List<String> = emptyList()
 
     @Volatile
     private var isLazyRefreshingQuota = false
@@ -789,9 +799,17 @@ class ConversationListViewModel(
                     reapplyCurrentSortOrder()
                     if (prefs.isPaired() && !suppressOrderSyncPush) {
                         val gatewayMode = if (newOrder == PreferencesManager.SORT_ORDER_CREATED) "creation" else "activity"
-                        viewModelScope.launch {
-                            apiClient.updateConversationOrder(orderMode = gatewayMode)
-                        }
+                        pushConversationOrderPatch(
+                            orderMode = gatewayMode,
+                            onReapplyLocalDelta = {
+                                if (prefs.conversationSortOrder != newOrder) {
+                                    suppressOrderSyncPush = true
+                                    prefs.conversationSortOrder = newOrder
+                                    suppressOrderSyncPush = false
+                                }
+                                reapplyCurrentSortOrder()
+                            }
+                        )
                     }
                 } else {
                     initialized = true
@@ -844,16 +862,22 @@ class ConversationListViewModel(
             if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
             apiClient.fetchConversationOrder().onSuccess { remote ->
                 if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
-                if (remote.updatedAtMs == 0L) {
+                if (remote.updatedAtMs == 0L && remote.rev == 0L) {
                     val hasLocalCustomOrder =
                         prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED ||
                             gatewayFolderOrderAnchored ||
                             gatewayPinnedFolderIds.isNotEmpty() ||
                             gatewayCustomFolderOrder.isNotEmpty() ||
                             gatewayPinnedConvOrder.isNotEmpty() ||
+                            _collapsedFolderIds.value.isNotEmpty() ||
                             gatewayCustomConvOrder.any { it.key != "__flat__" && it.value.isNotEmpty() }
                     if (hasLocalCustomOrder) {
                         val gatewayMode = if (prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED) "creation" else "activity"
+                        val collapsedNow = _collapsedFolderIds.value.sorted()
+                        val expandedNow = (_allWorkspaceSections.value.map { it.folderId } + _workspaceSections.value.map { it.folderId })
+                            .distinct()
+                            .filterNot { it in _collapsedFolderIds.value }
+                            .sorted()
                         apiClient.updateConversationOrder(
                             orderMode = gatewayMode,
                             folderOrderAnchored = gatewayFolderOrderAnchored,
@@ -861,31 +885,126 @@ class ConversationListViewModel(
                             customFolderOrder = gatewayCustomFolderOrder.takeIf { it.isNotEmpty() },
                             pinnedFolderIds = gatewayPinnedFolderIds.takeIf { it.isNotEmpty() },
                             pinnedConversationOrder = gatewayPinnedConvOrder.takeIf { it.isNotEmpty() },
+                            expandedFolderIds = expandedNow.takeIf { it.isNotEmpty() },
+                            collapsedFolderIds = collapsedNow.takeIf { it.isNotEmpty() },
                             ifUnsetOnly = true
                         ).onSuccess { seeded ->
                             if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
-                            if (seeded.updatedAtMs > lastRemoteOrderUpdatedAtMs) {
-                                lastRemoteOrderUpdatedAtMs = seeded.updatedAtMs
-                            }
+                            recordOrderSnapshotMetadata(seeded)
                             // Reconcile against returned server snapshot so losing a first-seed race converges immediately.
                             applyRemoteConversationOrder(seeded)
                         }
                     }
                     return@onSuccess
                 }
-                if (remote.updatedAtMs <= lastRemoteOrderUpdatedAtMs) return@onSuccess
-                lastRemoteOrderUpdatedAtMs = remote.updatedAtMs
+                val isNewerByRev = remote.rev > 0L && (
+                    remote.rev > gatewayOrderRev ||
+                        (remote.rev == gatewayOrderRev && remote.updatedAtMs > lastRemoteOrderUpdatedAtMs)
+                    )
+                val isNewerByTime = remote.rev == 0L && remote.updatedAtMs > lastRemoteOrderUpdatedAtMs
+                if (!isNewerByRev && !isNewerByTime) return@onSuccess
+                recordOrderSnapshotMetadata(remote)
                 applyRemoteConversationOrder(remote)
             }
         }
     }
 
+    private fun isOrderConflict(err: Throwable): Boolean {
+        val status = (err as? com.antigravity.mobile.data.service.HttpStatusException)?.statusCode
+        return status == 409 || err.message?.contains("HTTP 409") == true
+    }
+
+    private fun recordOrderSnapshotMetadata(remote: com.antigravity.mobile.data.model.ConversationOrderPrefs) {
+        if (remote.rev > gatewayOrderRev) gatewayOrderRev = remote.rev
+        if (remote.updatedAtMs > lastRemoteOrderUpdatedAtMs) lastRemoteOrderUpdatedAtMs = remote.updatedAtMs
+    }
+
+    private fun pushConversationOrderPatch(
+        orderMode: String? = null,
+        folderOrderAnchored: Boolean? = null,
+        customConversationOrder: Map<String, List<String>>? = null,
+        customFolderOrder: List<String>? = null,
+        pinnedFolderIds: List<String>? = null,
+        pinnedConversationOrder: List<String>? = null,
+        expandedFolderIds: List<String>? = null,
+        collapsedFolderIds: List<String>? = null,
+        onReapplyLocalDelta: (() -> Unit)? = null
+    ) {
+        if (!prefs.isPaired() || prefs.isDemoMode || com.antigravity.mobile.data.service.DemoGateway.isEnabled) return
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        viewModelScope.launch {
+            suspend fun sendOnce(): Result<com.antigravity.mobile.data.model.ConversationOrderPrefs> =
+                apiClient.updateConversationOrder(
+                    orderMode = orderMode,
+                    folderOrderAnchored = folderOrderAnchored,
+                    customConversationOrder = customConversationOrder,
+                    customFolderOrder = customFolderOrder,
+                    pinnedFolderIds = pinnedFolderIds,
+                    pinnedConversationOrder = pinnedConversationOrder,
+                    expandedFolderIds = expandedFolderIds,
+                    collapsedFolderIds = collapsedFolderIds,
+                    baseRev = gatewayOrderRev.takeIf { it > 0L }
+                )
+
+            val first = sendOnce()
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+            first.onSuccess { updated ->
+                recordOrderSnapshotMetadata(updated)
+            }.onFailure { err ->
+                if (isOrderConflict(err)) {
+                    apiClient.fetchConversationOrder().onSuccess { latest ->
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                        recordOrderSnapshotMetadata(latest)
+                        applyRemoteConversationOrder(latest)
+                        onReapplyLocalDelta?.invoke()
+                        sendOnce().onSuccess { retried ->
+                            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                            recordOrderSnapshotMetadata(retried)
+                            applyRemoteConversationOrder(retried)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun pushFolderCollapseState(knownFolderIds: Set<String> = emptySet()) {
+        val collapsed = _collapsedFolderIds.value
+        val allKnown = LinkedHashSet<String>()
+        _allWorkspaceSections.value.forEach { allKnown.add(it.folderId) }
+        _workspaceSections.value.forEach { allKnown.add(it.folderId) }
+        allKnown.addAll(gatewayExpandedFolderIds)
+        allKnown.addAll(gatewayCollapsedFolderIds)
+        allKnown.addAll(knownFolderIds)
+        allKnown.addAll(collapsed)
+        val collapsedList = collapsed.sorted()
+        val expandedList = allKnown.filterNot { it in collapsed }.sorted()
+        gatewayCollapsedFolderIds = collapsedList
+        gatewayExpandedFolderIds = expandedList
+        pushConversationOrderPatch(
+            expandedFolderIds = expandedList,
+            collapsedFolderIds = collapsedList,
+            onReapplyLocalDelta = {
+                _collapsedFolderIds.value = collapsed
+                gatewayCollapsedFolderIds = collapsedList
+                gatewayExpandedFolderIds = expandedList
+                applyFilter()
+            }
+        )
+    }
+
     private fun applyRemoteConversationOrder(remote: com.antigravity.mobile.data.model.ConversationOrderPrefs) {
+        recordOrderSnapshotMetadata(remote)
         gatewayFolderOrderAnchored = remote.folderOrderAnchored
         gatewayCustomConvOrder = remote.customConversationOrder
         gatewayCustomFolderOrder = remote.customFolderOrder
         gatewayPinnedFolderIds = remote.pinnedFolderIds
         gatewayPinnedConvOrder = remote.pinnedConversationOrder
+        gatewayExpandedFolderIds = remote.expandedFolderIds
+        gatewayCollapsedFolderIds = remote.collapsedFolderIds
+        val remoteCollapsed = remote.collapsedFolderIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val remoteExpanded = remote.expandedFolderIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        _collapsedFolderIds.value = remoteCollapsed - remoteExpanded
         val mappedOrder = if (remote.orderMode == "creation") {
             PreferencesManager.SORT_ORDER_CREATED
         } else {
@@ -913,11 +1032,13 @@ class ConversationListViewModel(
         currentMap[key] = baseIds
         gatewayCustomConvOrder = currentMap
         reapplyCurrentSortOrder()
-        if (prefs.isPaired()) {
-            viewModelScope.launch {
-                apiClient.updateConversationOrder(customConversationOrder = currentMap)
+        pushConversationOrderPatch(
+            customConversationOrder = currentMap,
+            onReapplyLocalDelta = {
+                gatewayCustomConvOrder = currentMap
+                reapplyCurrentSortOrder()
             }
-        }
+        )
     }
 
     // region Workbench Mode (G2 / G3) — Status filter, workspace folders, overflow cap & reorder
@@ -938,12 +1059,14 @@ class ConversationListViewModel(
         val cur = _collapsedFolderIds.value
         _collapsedFolderIds.value = if (folderId in cur) cur - folderId else cur + folderId
         applyFilter()
+        pushFolderCollapseState(setOf(folderId))
     }
 
     fun expandFolderIfCollapsed(folderId: String) {
         if (_collapsedFolderIds.value.contains(folderId)) {
             _collapsedFolderIds.value = _collapsedFolderIds.value - folderId
             applyFilter()
+            pushFolderCollapseState(setOf(folderId))
         }
     }
 
@@ -962,6 +1085,7 @@ class ConversationListViewModel(
             _collapsedFolderIds.value + ids
         }
         applyFilter()
+        pushFolderCollapseState(ids)
     }
 
     fun toggleFolderOverflow(
@@ -983,11 +1107,13 @@ class ConversationListViewModel(
         }
         gatewayPinnedFolderIds = updated
         applyFilter()
-        if (prefs.isPaired()) {
-            viewModelScope.launch {
-                apiClient.updateConversationOrder(pinnedFolderIds = updated)
+        pushConversationOrderPatch(
+            pinnedFolderIds = updated,
+            onReapplyLocalDelta = {
+                gatewayPinnedFolderIds = updated
+                applyFilter()
             }
-        }
+        )
     }
 
     val hasCustomFolderOrder: Boolean
@@ -1014,15 +1140,16 @@ class ConversationListViewModel(
         gatewayCustomFolderOrder = WorkbenchGroupingEngine.merging(reordered, gatewayCustomFolderOrder)
         gatewayFolderOrderAnchored = true
         applyFilter()
-        if (prefs.isPaired()) {
-            val orderToPush = gatewayCustomFolderOrder
-            viewModelScope.launch {
-                apiClient.updateConversationOrder(
-                    folderOrderAnchored = true,
-                    customFolderOrder = orderToPush
-                )
+        val orderToPush = gatewayCustomFolderOrder
+        pushConversationOrderPatch(
+            folderOrderAnchored = true,
+            customFolderOrder = orderToPush,
+            onReapplyLocalDelta = {
+                gatewayCustomFolderOrder = orderToPush
+                gatewayFolderOrderAnchored = true
+                applyFilter()
             }
-        }
+        )
     }
 
     fun moveFolderRelative(
@@ -1044,15 +1171,16 @@ class ConversationListViewModel(
         gatewayCustomFolderOrder = WorkbenchGroupingEngine.merging(reordered, gatewayCustomFolderOrder)
         gatewayFolderOrderAnchored = true
         applyFilter()
-        if (prefs.isPaired()) {
-            val orderToPush = gatewayCustomFolderOrder
-            viewModelScope.launch {
-                apiClient.updateConversationOrder(
-                    folderOrderAnchored = true,
-                    customFolderOrder = orderToPush
-                )
+        val orderToPush = gatewayCustomFolderOrder
+        pushConversationOrderPatch(
+            folderOrderAnchored = true,
+            customFolderOrder = orderToPush,
+            onReapplyLocalDelta = {
+                gatewayCustomFolderOrder = orderToPush
+                gatewayFolderOrderAnchored = true
+                applyFilter()
             }
-        }
+        )
         return true
     }
 
@@ -1081,15 +1209,16 @@ class ConversationListViewModel(
         }
         gatewayFolderOrderAnchored = true
         applyFilter()
-        if (prefs.isPaired()) {
-            val orderToPush = gatewayCustomFolderOrder
-            viewModelScope.launch {
-                apiClient.updateConversationOrder(
-                    folderOrderAnchored = true,
-                    customFolderOrder = orderToPush
-                )
+        val orderToPush = gatewayCustomFolderOrder
+        pushConversationOrderPatch(
+            folderOrderAnchored = true,
+            customFolderOrder = orderToPush,
+            onReapplyLocalDelta = {
+                gatewayCustomFolderOrder = orderToPush
+                gatewayFolderOrderAnchored = true
+                applyFilter()
             }
-        }
+        )
     }
 
     private fun anchorAndRegisterVisibleFolders(items: List<ConversationItem>) {
@@ -1163,11 +1292,13 @@ class ConversationListViewModel(
             val nextPinned = WorkbenchGroupingEngine.merging(reordered, gatewayPinnedConvOrder)
             gatewayPinnedConvOrder = nextPinned
             reapplyCurrentSortOrder()
-            if (prefs.isPaired()) {
-                viewModelScope.launch {
-                    apiClient.updateConversationOrder(pinnedConversationOrder = nextPinned)
+            pushConversationOrderPatch(
+                pinnedConversationOrder = nextPinned,
+                onReapplyLocalDelta = {
+                    gatewayPinnedConvOrder = nextPinned
+                    reapplyCurrentSortOrder()
                 }
-            }
+            )
         } else {
             val folderKey = target.manualFolderId
             val nextMap = gatewayCustomConvOrder.toMutableMap()
@@ -1180,14 +1311,14 @@ class ConversationListViewModel(
                 suppressOrderSyncPush = false
             }
             reapplyCurrentSortOrder()
-            if (prefs.isPaired()) {
-                viewModelScope.launch {
-                    apiClient.updateConversationOrder(
-                        orderMode = "creation",
-                        customConversationOrder = nextMap
-                    )
+            pushConversationOrderPatch(
+                orderMode = "creation",
+                customConversationOrder = nextMap,
+                onReapplyLocalDelta = {
+                    gatewayCustomConvOrder = nextMap
+                    reapplyCurrentSortOrder()
                 }
-            }
+            )
         }
         return true
     }
@@ -1197,11 +1328,13 @@ class ConversationListViewModel(
             .filterKeys { it != "__flat__" }
         gatewayCustomConvOrder = next
         reapplyCurrentSortOrder()
-        if (prefs.isPaired()) {
-            viewModelScope.launch {
-                apiClient.updateConversationOrder(customConversationOrder = next)
+        pushConversationOrderPatch(
+            customConversationOrder = next,
+            onReapplyLocalDelta = {
+                gatewayCustomConvOrder = next
+                reapplyCurrentSortOrder()
             }
-        }
+        )
     }
 
     fun resolveProjectForSection(section: WorkspaceSection): ProjectItem {
@@ -1465,6 +1598,11 @@ class ConversationListViewModel(
         draftEventsJob = viewModelScope.launch {
             eventsClient.draftChanges.collect { ev ->
                 draftSyncManager?.onWSEvent(ev)
+            }
+        }
+        draftsRefreshJob = viewModelScope.launch {
+            eventsClient.draftsRefreshNeeded.collect {
+                draftSyncManager?.pullAllOrIncremental()
             }
         }
         draftConnectJob = viewModelScope.launch {
@@ -1825,6 +1963,8 @@ class ConversationListViewModel(
         quotaChangedJob = null
         draftEventsJob?.cancel()
         draftEventsJob = null
+        draftsRefreshJob?.cancel()
+        draftsRefreshJob = null
         draftConnectJob?.cancel()
         draftConnectJob = null
         uiPrefsEventsJob?.cancel()
@@ -1896,11 +2036,14 @@ class ConversationListViewModel(
         lastReorderAtMs = 0L
         lastNotifiedRouteUrl = apiClient.currentBaseUrl
         lastRemoteOrderUpdatedAtMs = 0L
+        gatewayOrderRev = 0L
         gatewayFolderOrderAnchored = false
         gatewayCustomConvOrder = emptyMap()
         gatewayCustomFolderOrder = emptyList()
         gatewayPinnedFolderIds = emptyList()
         gatewayPinnedConvOrder = emptyList()
+        gatewayExpandedFolderIds = emptyList()
+        gatewayCollapsedFolderIds = emptyList()
 
         val restored = loadInitialConversations()
         if (restored.isEmpty()) {
@@ -2493,10 +2636,14 @@ class ConversationListViewModel(
 
         viewModelScope.launch {
             apiClient.setConversationPinned(cascadeId, willPin)
-            if (prefs.isPaired()) {
-                apiClient.updateConversationOrder(pinnedConversationOrder = nextPinnedOrder)
-            }
         }
+        pushConversationOrderPatch(
+            pinnedConversationOrder = nextPinnedOrder,
+            onReapplyLocalDelta = {
+                gatewayPinnedConvOrder = nextPinnedOrder
+                reapplyCurrentSortOrder()
+            }
+        )
     }
 
     fun toggleMuteConversation(cascadeId: String) {
@@ -2610,8 +2757,10 @@ class ConversationListViewModel(
         val originalTitle = originalItem?.title ?: ""
         if (trimmed == originalTitle) return
 
-        // 1. Optimistic UI and local cache update
-        cacheManager?.updateSessionTitle(cascadeId, trimmed)
+        // 1. Optimistic UI and local cache update (off Main thread)
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            cacheManager?.updateSessionTitle(cascadeId, trimmed)
+        }
         rawConversations = rawConversations.map { item ->
             if (item.id == cascadeId) item.copy(title = trimmed) else item
         }
@@ -2626,7 +2775,9 @@ class ConversationListViewModel(
             }.onFailure { err ->
                 Log.e("ConvListVM", "Failed to rename conversation $cascadeId: ${err.message}")
                 if (originalItem != null) {
-                    cacheManager?.updateSessionTitle(cascadeId, originalTitle)
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        cacheManager?.updateSessionTitle(cascadeId, originalTitle)
+                    }
                     rawConversations = rawConversations.map { item ->
                         if (item.id == cascadeId) item.copy(title = originalTitle) else item
                     }

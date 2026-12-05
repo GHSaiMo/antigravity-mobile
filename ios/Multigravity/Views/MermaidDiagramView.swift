@@ -19,6 +19,8 @@ public struct MermaidDiagramView: View {
     @State private var viewMode: ViewMode = .diagram
     @State private var diagramHeight: CGFloat = 200
     @State private var renderError: String? = nil
+    @State private var rendererCrashed: Bool = false
+    @State private var reloadKey: Int = 0
     @State private var isFullscreen: Bool = false
     @State private var isCopied: Bool = false
     @Environment(\.colorScheme) private var colorScheme
@@ -137,12 +139,42 @@ public struct MermaidDiagramView: View {
                     }
                     .padding(12)
                     .background(Color(uiColor: .secondarySystemBackground).opacity(0.5))
+                } else if rendererCrashed {
+                    VStack(alignment: .center, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 13))
+                                .foregroundColor(.orange)
+                            Text("页面渲染进程已中断")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(.primary)
+                        }
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            rendererCrashed = false
+                            renderError = nil
+                            reloadKey += 1
+                        } label: {
+                            Text("重新加载")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 5)
+                                .background(Color.indigo.opacity(0.12))
+                                .foregroundColor(.indigo)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 120)
+                    .background(Color(uiColor: .secondarySystemBackground).opacity(0.5))
                 } else {
                     // Rendered Diagram
                     ZStack(alignment: .bottomTrailing) {
                         MermaidWebView(
                             code: code,
                             isDark: colorScheme == .dark,
+                            reloadKey: reloadKey,
                             onHeightChange: { height in
                                 // Clamp between 120 and 520 for inline display
                                 let target = max(120, min(height, 520))
@@ -153,6 +185,11 @@ public struct MermaidDiagramView: View {
                             onError: { err in
                                 withAnimation {
                                     self.renderError = err
+                                }
+                            },
+                            onProcessTerminated: {
+                                withAnimation {
+                                    self.rendererCrashed = true
                                 }
                             }
                         )
@@ -202,19 +239,25 @@ public struct MermaidDiagramView: View {
 public struct MermaidWebView: UIViewRepresentable {
     public let code: String
     public let isDark: Bool
+    public var reloadKey: Int = 0
     public var onHeightChange: ((CGFloat) -> Void)? = nil
     public var onError: ((String) -> Void)? = nil
+    public var onProcessTerminated: (() -> Void)? = nil
     
     public init(
         code: String,
         isDark: Bool,
+        reloadKey: Int = 0,
         onHeightChange: ((CGFloat) -> Void)? = nil,
-        onError: ((String) -> Void)? = nil
+        onError: ((String) -> Void)? = nil,
+        onProcessTerminated: (() -> Void)? = nil
     ) {
         self.code = code
         self.isDark = isDark
+        self.reloadKey = reloadKey
         self.onHeightChange = onHeightChange
         self.onError = onError
+        self.onProcessTerminated = onProcessTerminated
     }
     
     public func makeCoordinator() -> Coordinator {
@@ -227,9 +270,9 @@ public struct MermaidWebView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.processPool = Self.sharedProcessPool
         let controller = WKUserContentController()
-        
-        controller.add(context.coordinator, name: "sizeNotifier")
-        controller.add(context.coordinator, name: "errorNotifier")
+        let weakHandler = WeakWKScriptMessageHandler(delegate: context.coordinator)
+        controller.add(weakHandler, name: "sizeNotifier")
+        controller.add(weakHandler, name: "errorNotifier")
         config.userContentController = controller
         
         let webView = WKWebView(frame: .zero, configuration: config)
@@ -239,17 +282,26 @@ public struct MermaidWebView: UIViewRepresentable {
         webView.scrollView.showsVerticalScrollIndicator = false
         webView.scrollView.showsHorizontalScrollIndicator = true
         webView.scrollView.bounces = false
+        webView.navigationDelegate = context.coordinator
         
         context.coordinator.webView = webView
         loadContent(into: webView)
         return webView
     }
+
+    public static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        let controller = uiView.configuration.userContentController
+        controller.removeScriptMessageHandler(forName: "sizeNotifier")
+        controller.removeScriptMessageHandler(forName: "errorNotifier")
+        uiView.navigationDelegate = nil
+    }
     
     public func updateUIView(_ uiView: WKWebView, context: Context) {
         context.coordinator.parent = self
-        if context.coordinator.lastCode != code || context.coordinator.lastIsDark != isDark {
+        if context.coordinator.lastCode != code || context.coordinator.lastIsDark != isDark || context.coordinator.lastReloadKey != reloadKey {
             context.coordinator.lastCode = code
             context.coordinator.lastIsDark = isDark
+            context.coordinator.lastReloadKey = reloadKey
             loadContent(into: uiView)
         }
     }
@@ -261,16 +313,25 @@ public struct MermaidWebView: UIViewRepresentable {
         webView.loadHTMLString(html, baseURL: baseURL)
     }
     
-    public final class Coordinator: NSObject, WKScriptMessageHandler {
+    public final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         var parent: MermaidWebView
         weak var webView: WKWebView?
         var lastCode: String = ""
         var lastIsDark: Bool = false
+        var lastReloadKey: Int = 0
         
         init(_ parent: MermaidWebView) {
             self.parent = parent
             self.lastCode = parent.code
             self.lastIsDark = parent.isDark
+            self.lastReloadKey = parent.reloadKey
+        }
+
+        public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            DiagnosticLogStore.shared.record(tag: "WebView", message: "Mermaid web content process terminated", level: "WARN")
+            DispatchQueue.main.async { [weak self] in
+                self?.parent.onProcessTerminated?()
+            }
         }
         
         public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -296,6 +357,8 @@ public struct MermaidFullscreenViewer: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var isCopied: Bool = false
+    @State private var rendererCrashed: Bool = false
+    @State private var reloadKey: Int = 0
     
     public init(code: String) {
         self.code = code
@@ -303,15 +366,53 @@ public struct MermaidFullscreenViewer: View {
     
     public var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                MermaidWebView(
-                    code: code,
-                    isDark: colorScheme == .dark,
-                    onHeightChange: nil,
-                    onError: nil
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(uiColor: .systemBackground))
+            ZStack {
+                VStack(spacing: 0) {
+                    MermaidWebView(
+                        code: code,
+                        isDark: colorScheme == .dark,
+                        reloadKey: reloadKey,
+                        onHeightChange: nil,
+                        onError: nil,
+                        onProcessTerminated: {
+                            rendererCrashed = true
+                        }
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(uiColor: .systemBackground))
+                }
+
+                if rendererCrashed {
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 28))
+                            .foregroundColor(.orange)
+                        Text("页面渲染进程已中断")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.primary)
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            rendererCrashed = false
+                            reloadKey += 1
+                        } label: {
+                            Text("重新加载")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 8)
+                                .background(Color.indigo.opacity(0.14))
+                                .foregroundColor(.indigo)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(24)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.primary.opacity(0.1), lineWidth: 0.8)
+                    )
+                    .padding()
+                }
             }
             .navigationTitle("Mermaid 架构图")
             .navigationBarTitleDisplayMode(.inline)

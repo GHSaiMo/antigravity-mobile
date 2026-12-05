@@ -162,7 +162,7 @@ object AttachmentRules {
             val path = m.groupValues[1]
             ParsedFile(
                 path = path,
-                name = path.substringAfterLast('/').let { n ->
+                name = path.substringAfterLast('/').substringAfterLast('\\').let { n ->
                     // strip "<id16>-" prefix the gateway adds to avoid collisions
                     if (n.length > 17 && n[16] == '-' && n.take(16).all { it in '0'..'9' || it in 'a'..'f' }) n.substring(17) else n
                 },

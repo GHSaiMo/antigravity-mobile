@@ -98,7 +98,7 @@ internal fun ChatViewModel.rehydratePendingOptimisticSendIfNeeded(cascadeId: Str
     if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")) return
     val rec = PendingOptimisticSendStore.activeRecord(cascadeId) ?: return
     val state = _uiState.value
-    val nonOpt = state.messages.filterNot { it.id.startsWith("opt_") || it.id.startsWith("optimistic-") }
+    val nonOpt = state.messages.filterNot { isOptimisticMessageId(it.id) }
     val confirmedMsg = nonOpt.lastOrNull { msg ->
         if (!msg.isUser) return@lastOrNull false
         val optClientId = rec.message.clientMessageId
@@ -149,7 +149,7 @@ internal fun ChatViewModel.saveSessionToCache() {
     if (cid.isBlank() || cid.startsWith("local_draft_")) return
     val cm = cacheManager ?: return
 
-    val toCache = state.messages.filter { !it.id.startsWith("opt_") }
+    val toCache = state.messages.filterNot { isOptimisticMessageId(it.id) }
     val statusString = when {
         state.isLatestMessageError -> "CASCADE_RUN_STATUS_ERROR"
         state.isRunning -> "CASCADE_RUN_STATUS_RUNNING"
@@ -743,7 +743,7 @@ internal fun ChatViewModel.initSession(
         } else if (hasPendingSendForLoad) {
             _uiState.value = _uiState.value.copy(isSyncingLive = false, isShowingCachedMessages = false, syncFailureWhileCached = null)
         }
-        val existingMsgs = _uiState.value.messages.filter { !it.id.startsWith("opt_") && !it.id.startsWith("optimistic-") }
+        val existingMsgs = _uiState.value.messages.filterNot { isOptimisticMessageId(it.id) }
         val knownEpoch = _uiState.value.historyEpoch?.takeIf { it.isNotBlank() }
         val deltaAfterOffset: Int? = if (existingMsgs.isNotEmpty() && knownEpoch != null) {
             maxOf(0, _uiState.value.nextOffset) + existingMsgs.size
@@ -1215,6 +1215,7 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
         launch {
             wsClient.streamUpdates.collect { payload ->
                 if (payload == null) return@collect
+                if (payload.type == "retry") return@collect
                 if (payload.cascadeId != _uiState.value.cascadeId) return@collect
                 val currentClientMaxStep = maxStepIndexOf(_uiState.value.messages)
                 if (_uiState.value.messages.isNotEmpty()) {

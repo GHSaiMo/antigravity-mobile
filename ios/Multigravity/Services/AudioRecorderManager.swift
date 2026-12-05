@@ -1,19 +1,20 @@
 import Foundation
-import Combine
+import Observation
 import AVFoundation
 
 extension Notification.Name {
     public static let audioRecordingDidFinishFromLiveActivity = Notification.Name("audioRecordingDidFinishFromLiveActivity")
 }
 
+@Observable
 @MainActor
-public final class AudioRecorderManager: NSObject, ObservableObject, AVAudioRecorderDelegate {
+public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
     public static let shared = AudioRecorderManager()
     
-    @Published public var isRecording: Bool = false
-    @Published public var isPaused: Bool = false
-    @Published public var duration: TimeInterval = 0
-    @Published public var soundLevels: [CGFloat] = Array(repeating: 0.12, count: 16)
+    public var isRecording: Bool = false
+    public var isPaused: Bool = false
+    public var duration: TimeInterval = 0
+    public var soundLevels: [CGFloat] = Array(repeating: 0.12, count: 16)
     
     public var currentCascadeId: String = ""
     public var currentConversationTitle: String = ""
@@ -24,11 +25,11 @@ public final class AudioRecorderManager: NSObject, ObservableObject, AVAudioReco
         public let sendImmediately: Bool
         public let cascadeId: String
     }
-    @Published public var pendingLiveRecording: PendingLiveRecording?
+    public var pendingLiveRecording: PendingLiveRecording?
     
-    private var audioRecorder: AVAudioRecorder?
-    private var timer: Timer?
-    private var currentFileURL: URL?
+    @ObservationIgnored private var audioRecorder: AVAudioRecorder?
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var currentFileURL: URL?
     
     public override init() {
         super.init()

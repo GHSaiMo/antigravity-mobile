@@ -1,4 +1,4 @@
-const CACHE_NAME = "antigravity-mobile-v137";
+const CACHE_NAME = "antigravity-mobile-v138";
 const ASSETS = [
   "/",
   "/index.html",
@@ -16,13 +16,13 @@ const ASSETS = [
   "/js/shared/hub_devices.js?v=2",
   "/js/shared/ui_prefs_sync.js?v=5",
   "/js/shared/drafts_sync.js?v=4",
-  "/js/e2ee.js?v=5",
-  "/js/error_diagnostics.js?v=5",
-  "/js/core.js?v=51",
-  "/js/nav.js?v=70",
+  "/js/e2ee.js?v=6",
+  "/js/error_diagnostics.js?v=6",
+  "/js/core.js?v=52",
+  "/js/nav.js?v=71",
   "/js/wechat_archive.js?v=2",
-  "/js/chat.js?v=61",
-  "/js/actions.js?v=50",
+  "/js/chat.js?v=62",
+  "/js/actions.js?v=51",
   "/js/media.js?v=47",
   "/js/cockpit.js?v=51",
   "/js/scan.js?v=2",
@@ -36,9 +36,9 @@ const ASSETS = [
   "/js/swarm.js?v=10",
   "/js/egg.js?v=2",
   "/js/phase3.js?v=23",
-  "/js/v233.js?v=19",
+  "/js/v233.js?v=20",
   "/js/phase4.js?v=7",
-  "/js/init.js?v=71",
+  "/js/init.js?v=72",
   "/manifest.json",
   "/manifest-zh-hant.json",
   "/manifest-en.json",
@@ -55,7 +55,29 @@ const ASSETS = [
   "/icons/icon-512.png"
 ];
 
-const SW_IS_RELAY_HOST = self.location.protocol === "https:" && self.location.hostname.toLowerCase().startsWith("r-");
+function isSwLocalHost(host) {
+  const h = String(host || "").toLowerCase();
+  if (!h) return true;
+  if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h.endsWith(".local")) return true;
+  if (h.startsWith("192.168.") || h.startsWith("10.") || h.startsWith("127.")) return true;
+  if (h.startsWith("172.")) {
+    const parts = h.split(".");
+    const second = parseInt(parts[1] || "0", 10);
+    if (second >= 16 && second <= 31) return true;
+  }
+  if (h.endsWith(".ts.net")) return true;
+  return false;
+}
+
+let swForceE2EE = false;
+
+function isSwRelayOrigin(url) {
+  const loc = url || self.location;
+  if (!loc || loc.protocol !== "https:") return false;
+  const h = String(loc.hostname || "").toLowerCase();
+  if (isSwLocalHost(h)) return false;
+  return swForceE2EE || h.startsWith("r-");
+}
 const SW_IDB_NAME = "mgy-e2ee-sw";
 const SW_IDB_STORE = "kv";
 const SW_ENC = new TextEncoder();
@@ -89,13 +111,13 @@ function openSwIDB() {
   });
 }
 
-async function idbGetCreds() {
+async function idbGetKey(key) {
   try {
     const db = await openSwIDB();
     return await new Promise((resolve) => {
       const tx = db.transaction(SW_IDB_STORE, "readonly");
-      const req = tx.objectStore(SW_IDB_STORE).get("creds");
-      req.onsuccess = () => resolve(req.result || null);
+      const req = tx.objectStore(SW_IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result !== undefined ? req.result : null);
       req.onerror = () => resolve(null);
     });
   } catch (_) {
@@ -103,26 +125,41 @@ async function idbGetCreds() {
   }
 }
 
-async function idbSetCreds(creds) {
+async function idbSetKey(key, value) {
   try {
     const db = await openSwIDB();
     await new Promise((resolve) => {
       const tx = db.transaction(SW_IDB_STORE, "readwrite");
       const store = tx.objectStore(SW_IDB_STORE);
-      if (creds) store.put(creds, "creds");
-      else store.delete("creds");
+      if (value !== null && value !== undefined && value !== false) store.put(value, key);
+      else store.delete(key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
   } catch (_) {}
 }
 
+async function idbGetCreds() {
+  return await idbGetKey("creds");
+}
+
+async function idbSetCreds(creds) {
+  return await idbSetKey("creds", creds);
+}
+
+async function idbSetForceE2EE(flag) {
+  return await idbSetKey("forceE2EE", Boolean(flag) ? true : null);
+}
+
 async function loadSwCreds() {
   if (swCredsLoaded) return swCredsCache;
-  swCredsCache = await idbGetCreds();
+  const [creds, forceFlag] = await Promise.all([idbGetCreds(), idbGetKey("forceE2EE")]);
+  swCredsCache = creds;
+  if (forceFlag === true) swForceE2EE = true;
   swCredsLoaded = true;
   return swCredsCache;
 }
+loadSwCreds().catch(() => {});
 
 function swB64Decode(str) {
   let s = String(str || "").trim().replace(/-/g, "+").replace(/_/g, "/");
@@ -288,13 +325,18 @@ self.addEventListener("message", (event) => {
   swCredsLoaded = true;
   swAesKey = null;
   swAesKeyB64 = null;
-  event.waitUntil(idbSetCreds(swCredsCache));
+  const tasks = [idbSetCreds(swCredsCache)];
+  if (typeof data.forceE2EE === "boolean") {
+    swForceE2EE = data.forceE2EE;
+    tasks.push(idbSetForceE2EE(swForceE2EE));
+  }
+  event.waitUntil(Promise.all(tasks));
 });
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => Promise.allSettled(ASSETS.map((u) => cache.add(u))))
+      .then((cache) => Promise.allSettled(ASSETS.map((u) => cache.add(new Request(u, { cache: "reload" })))))
       .catch(() => {})
   );
   self.skipWaiting();
@@ -315,14 +357,14 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
   if (url.origin === self.location.origin && shouldBridgeRelayE2EEPath(url.pathname, event.request.method)) {
-    if (SW_IS_RELAY_HOST || swCredsCache || !swCredsLoaded) {
+    if (isSwRelayOrigin(url) || swCredsCache || !swCredsLoaded) {
       event.respondWith(fetchViaRelayE2EE(event.request, url));
       return;
     }
   }
 
-  // On relay origins (https://r-* or active E2EE), never serve cached HTML for navigations so Desktop shell & 503 auto-heal always hit network.
-  if ((SW_IS_RELAY_HOST || Boolean(swCredsCache)) && (event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/desktop" || url.pathname === "/pwa")) {
+  // On relay origins (https://r-*, persisted BYO-Relay forceE2EE, or active E2EE), never serve cached HTML for navigations so Desktop shell & 503 auto-heal always hit network.
+  if ((isSwRelayOrigin(url) || Boolean(swCredsCache)) && (event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/desktop" || url.pathname === "/pwa")) {
     return;
   }
 

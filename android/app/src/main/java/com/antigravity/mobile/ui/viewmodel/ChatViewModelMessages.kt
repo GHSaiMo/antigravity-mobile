@@ -165,7 +165,7 @@ internal fun ChatViewModel.mergeIncomingMessages(incoming: List<GatewayMessageIt
     if (currentMessages.isEmpty()) {
         val healed = sanitizeMessageOrder(filteredIncoming)
         if (pendingOptimisticMessageId == null) {
-            knownServerMessageIds = healed.filterNot { it.id.startsWith("opt_") || it.id.startsWith("optimistic-") }.map { it.id }.toSet()
+            knownServerMessageIds = healed.filterNot { isOptimisticMessageId(it.id) }.map { it.id }.toSet()
         }
         return healed
     }
@@ -226,7 +226,7 @@ internal fun ChatViewModel.mergeIncomingMessages(incoming: List<GatewayMessageIt
 
     var base = currentMessages.filter { msg ->
         if (currentOptId != null && msg.id == currentOptId) return@filter false
-        if (msg.id.startsWith("opt_")) return@filter false
+        if (isOptimisticMessageId(msg.id)) return@filter false
         true
     }
 
@@ -271,7 +271,7 @@ internal fun ChatViewModel.mergeIncomingMessages(incoming: List<GatewayMessageIt
 
     val sanitized = sanitizeMessageOrder(base)
     if (pendingOptimisticMessageId == null) {
-        knownServerMessageIds = sanitized.filterNot { it.id.startsWith("opt_") || it.id.startsWith("optimistic-") }.map { it.id }.toSet()
+        knownServerMessageIds = sanitized.filterNot { isOptimisticMessageId(it.id) }.map { it.id }.toSet()
     }
     return sanitized
 }
@@ -307,14 +307,16 @@ internal fun ChatViewModel.refreshMessages() {
                         isNewConversation = true,
                         title = emptyTitle
                     )
-                    cacheManager?.updateSessionTitle(cascadeId, emptyTitle)
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        cacheManager?.updateSessionTitle(cascadeId, emptyTitle)
+                    }
                 } else {
                     val merged = if (_uiState.value.messages.isNotEmpty() && incomingMaxStep >= clientMaxStep) {
                         mergeIncomingMessages(incoming)
                     } else {
                         val healed = sanitizeMessageOrder(incoming)
                         if (pendingOptimisticMessageId == null) {
-                            knownServerMessageIds = healed.filterNot { it.id.startsWith("opt_") || it.id.startsWith("optimistic-") }.map { it.id }.toSet()
+                            knownServerMessageIds = healed.filterNot { isOptimisticMessageId(it.id) }.map { it.id }.toSet()
                         }
                         healed
                     }

@@ -243,6 +243,7 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
     val originalQueued = _uiState.value.queuedMessages
     val prevIsRunning = _uiState.value.isRunning
     val prevIsAwaiting = _uiState.value.isAwaitingResponse
+    val prevAwaitingStartedAtMs = awaitingStartedAtMs
     val tombstone = QueuedMessageTombstone(id = item.id, text = trimmedText, deletedAt = now)
     deletedQueueTombstones.add(tombstone)
     pendingOptimisticQueueItems.removeAll { it.id == item.id || (trimmedText.isNotEmpty() && normalizeForComparison(it.text) == normalizeForComparison(trimmedText)) }
@@ -290,7 +291,7 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
 
     val dispatchClientMessageId = java.util.UUID.randomUUID().toString()
     val optId = "optimistic-$dispatchClientMessageId"
-    val confirmedMessages = _uiState.value.messages.filter { it.id != pendingOptimisticMessageId && !it.id.startsWith("optimistic-") }
+    val confirmedMessages = _uiState.value.messages.filter { it.id != pendingOptimisticMessageId && !isOptimisticMessageId(it.id) }
     knownServerMessageIds = confirmedMessages.mapTo(HashSet()) { it.id }
     preSendMaxStepIndex = confirmedMessages.mapNotNull { extractStepIndex(it.id) }.maxOrNull() ?: -1
     lastLocalSendAtMs = now
@@ -339,6 +340,7 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
                 // Roll back optimistic bubble, tombstones, delivery status, and running state on failure
                 deletedQueueTombstones.remove(tombstone)
                 if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
+                awaitingStartedAtMs = prevAwaitingStartedAtMs
                 val keys = deliveryKeysFor(optMsg).toSet()
                 _uiState.value = _uiState.value.copy(
                     messages = _uiState.value.messages.filterNot { it.id == optId },
@@ -348,10 +350,12 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
                     isAwaitingResponse = prevIsAwaiting,
                     errorMessage = "发送队列消息失败: %s".loc(fastRes.exceptionOrNull()?.message.orEmpty())
                 )
+                saveSessionToCache()
                 return@launch
             }
             // HTTP 404: item is upstream-native (not in gateway managed queue) -> fall back to legacy send + delete
             if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
+            setMessageDeliveryStatus(null, deliveryKeysFor(optMsg))
             _uiState.value = _uiState.value.copy(
                 messages = _uiState.value.messages.filterNot { it.id == optId }
             )
@@ -410,6 +414,7 @@ internal fun ChatViewModel.sendAllQueuedMergedNow() {
     val originalQueued = items
     val prevIsRunning = _uiState.value.isRunning
     val prevIsAwaiting = _uiState.value.isAwaitingResponse
+    val prevAwaitingStartedAtMs = awaitingStartedAtMs
     val addedTombstones = mutableListOf<QueuedMessageTombstone>()
 
     items.forEach { it ->
@@ -494,7 +499,7 @@ internal fun ChatViewModel.sendAllQueuedMergedNow() {
 
     val dispatchClientMessageId = java.util.UUID.randomUUID().toString()
     val optId = "optimistic-$dispatchClientMessageId"
-    val confirmedMessages = _uiState.value.messages.filter { it.id != pendingOptimisticMessageId && !it.id.startsWith("optimistic-") }
+    val confirmedMessages = _uiState.value.messages.filter { it.id != pendingOptimisticMessageId && !isOptimisticMessageId(it.id) }
     knownServerMessageIds = confirmedMessages.mapTo(HashSet()) { it.id }
     preSendMaxStepIndex = confirmedMessages.mapNotNull { extractStepIndex(it.id) }.maxOrNull() ?: -1
     lastLocalSendAtMs = now
@@ -540,6 +545,7 @@ internal fun ChatViewModel.sendAllQueuedMergedNow() {
             if (fastRes.isFailure) {
                 deletedQueueTombstones.removeAll(addedTombstones.toSet())
                 if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
+                awaitingStartedAtMs = prevAwaitingStartedAtMs
                 val keys = deliveryKeysFor(optMsg).toSet()
                 _uiState.value = _uiState.value.copy(
                     messages = _uiState.value.messages.filterNot { it.id == optId },
@@ -549,10 +555,12 @@ internal fun ChatViewModel.sendAllQueuedMergedNow() {
                     isAwaitingResponse = prevIsAwaiting,
                     errorMessage = "合并发送队列失败: %s".loc(fastRes.exceptionOrNull()?.message.orEmpty())
                 )
+                saveSessionToCache()
                 return@launch
             }
             // HTTP 404 fallback: send merged text + delete legacy upstream queue entries
             if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
+            setMessageDeliveryStatus(null, deliveryKeysFor(optMsg))
             _uiState.value = _uiState.value.copy(
                 messages = _uiState.value.messages.filterNot { it.id == optId }
             )

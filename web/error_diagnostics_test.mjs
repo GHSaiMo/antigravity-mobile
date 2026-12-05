@@ -165,3 +165,81 @@ test("413 relay_response_too_large shows dedicated shared-bandwidth relay limit 
   assert.equal(genericGuide.category, "payload_too_large");
   assert.equal(genericGuide.title, "文件或请求体积超出上限");
 });
+
+test("buildHttpError sets structured isTimeout/code on 502/504/524 and isTimeoutError covers all 8 locales", () => {
+  const ED = loadErrorDiagnostics();
+
+  for (const status of [502, 504, 522, 524]) {
+    const err = ED.buildHttpError({ status, statusText: "Timeout", headers: new Map() }, { error: "upstream wait" }, "SendUserCascadeMessage");
+    assert.equal(err.isTimeout, true, `HTTP ${status} must set err.isTimeout = true`);
+    assert.equal(err.code, "gateway_timeout", `HTTP ${status} must set err.code = gateway_timeout`);
+    assert.equal(ED.isTimeoutError(err), true);
+  }
+
+  const err500 = ED.buildHttpError({ status: 500, statusText: "Internal Server Error", headers: new Map() }, { error: "db failure" }, "SendUserCascadeMessage");
+  assert.notEqual(err500.isTimeout, true);
+  assert.equal(ED.isTimeoutError(err500), false);
+
+  const abortErr = new Error("The operation was aborted");
+  abortErr.name = "AbortError";
+  assert.equal(ED.isTimeoutError(abortErr), true);
+
+  const localizedSamples = [
+    "Command reached the server, but response timed out",
+    "网关响应超时或链路波动",
+    "閘道回應逾時或連線波動",
+    "ゲートウェイ応答タイムアウト・回線不安定",
+    "게이트웨이 시간 초과 또는 불안정한 연결",
+    "Tempo limite do gateway ou conexão instável",
+    "Ağ geçidi zaman aşımı veya kararsız bağlantı",
+    "Gateway quá thời gian chờ hoặc kết nối không ổn định",
+  ];
+  for (const sample of localizedSamples) {
+    assert.equal(ED.isTimeoutError(sample), true, `Expected timeout match for: ${sample}`);
+    const g = ED.diagnose({ rawMessage: sample });
+    assert.equal(g.category, "network_unavailable", `Expected network_unavailable for localized timeout: ${sample}`);
+  }
+});
+
+test("formatReport redacts relay tokens, OAuth tokens, JWTs, API keys, CLI token flags, and email local-parts", () => {
+  const ED = loadErrorDiagnostics();
+  const guide = ED.diagnose({
+    statusCode: 401,
+    mgyError: "auth_expired",
+    rawMessage: "relay=mgyr1.abcdef123456.sig999 tok_live_secret987654 ya29.a0AfH6SM_REAL_ACCESS_TOKEN 1//04abcDEF_REAL_REFRESH_TOKEN",
+  });
+  const report = ED.formatReport(guide, [
+    {
+      id: "h1",
+      title: "1. JWT & API Keys",
+      status: "failed",
+      detail: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV sk-proj-secret123456789 rk-live-secret123456789 pk-live-secret123456789 AIzaSyDummyKey1234567890abcd",
+    },
+    {
+      id: "h2",
+      title: "2. GitHub, CLI & Email",
+      status: "failed",
+      detail: "ghp_secretGitHubToken123456 gho_oauthGitHubToken123456 --csrf_token cliSecretVal123 --relay-token=cliEqSecret456 account alice.smith@example.com failed",
+    },
+  ]);
+
+  for (const secret of [
+    "mgyr1.abcdef123456",
+    "tok_live_secret987654",
+    "ya29.a0AfH6SM_REAL_ACCESS_TOKEN",
+    "1//04abcDEF_REAL_REFRESH_TOKEN",
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+    "sk-proj-secret123456789",
+    "rk-live-secret123456789",
+    "pk-live-secret123456789",
+    "AIzaSyDummyKey1234567890abcd",
+    "ghp_secretGitHubToken123456",
+    "gho_oauthGitHubToken123456",
+    "cliSecretVal123",
+    "cliEqSecret456",
+    "alice.smith@example.com",
+  ]) {
+    assert.equal(report.includes(secret), false, `formatReport leaked secret: ${secret}`);
+  }
+  assert.match(report, /a\*\*\*@example\.com/);
+});
