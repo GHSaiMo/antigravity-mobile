@@ -232,13 +232,14 @@ internal fun RichTextRenderer(
 
                                 val isExternalWeb = isExternalWebUrl(url)
                                 if (isExternalWeb) {
+                                    val canonicalUrl = canonicalWebUrlString(url)
                                     try {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(canonicalUrl)).apply {
                                             flags = Intent.FLAG_ACTIVITY_NEW_TASK
                                         }
                                         context.startActivity(intent)
                                     } catch (_: Exception) {
-                                        onPlanClick?.invoke(url, decodedTitle)
+                                        onPlanClick?.invoke(canonicalUrl, decodedTitle)
                                     }
                                     return@let
                                 }
@@ -341,7 +342,7 @@ internal fun normalizeBoldSpaces(text: String): String {
 }
 
 internal val INLINE_TOKEN_REGEX = Regex(
-    """(?<!\!)\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`|\*\*\*([^\n]+?)\*\*\*|(?<![A-Za-z0-9_])___([^\n]+?)___(?![A-Za-z0-9_])|\*\*([^\n]+?)\*\*|(?<![A-Za-z0-9_])__([^\n]+?)__(?![A-Za-z0-9_])|(?<!\*)\*([^*\n]+?)\*(?!\*)|(?<![A-Za-z0-9_\\\{\}])_([^_\n\{\}]+?)_(?![A-Za-z0-9_\{])|~~([^\n]+?)~~|<(https?://[^<>\s]+)>"""
+    """(?<!\!)\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`|\*\*\*([^\n]+?)\*\*\*|(?<![A-Za-z0-9_])___([^\n]+?)___(?![A-Za-z0-9_])|\*\*([^\n]+?)\*\*|(?<![A-Za-z0-9_])__([^\n]+?)__(?![A-Za-z0-9_])|(?<!\*)\*([^*\n]+?)\*(?!\*)|(?<![A-Za-z0-9_\\\{\}])_([^_\n\{\}]+?)_(?![A-Za-z0-9_\{])|~~([^\n]+?)~~|<([Hh][Tt][Tt][Pp][Ss]?://[^<>\s]+)>"""
 )
 
 private val INLINE_MATH_TOKEN_REGEX = Regex("""\uE020M(\d+)\uE021""")
@@ -456,8 +457,8 @@ internal fun buildRichTextRenderData(
         }
     }
 
-    // Auto-link bare http(s):// URLs outside code spans & existing links
-    if (processed.contains("http://") || processed.contains("https://")) {
+    // Auto-link bare http(s):// URLs (and standalone URL code spans) outside existing links
+    if (containsWebUrlScheme(processed)) {
         processed = autoLinkBareWebUrls(processed)
     }
 
@@ -612,7 +613,7 @@ internal fun buildRichTextRenderData(
                         )
                         addStringAnnotation(
                             tag = "URL",
-                            annotation = angleUrl,
+                            annotation = canonicalWebUrlString(angleUrl),
                             start = start,
                             end = length
                         )
@@ -921,10 +922,10 @@ private fun scanMarkdownLinkEnd(text: String, start: Int): Int? {
 
 private fun scanAngleUrlEnd(text: String, start: Int): Int? {
     if (start >= text.length || text[start] != '<') return null
-    val hasScheme = text.startsWith("https://", start + 1) ||
-        text.startsWith("http://", start + 1) ||
-        text.startsWith("file://", start + 1) ||
-        text.startsWith("sidecar://", start + 1)
+    val hasScheme = text.startsWith("https://", start + 1, ignoreCase = true) ||
+        text.startsWith("http://", start + 1, ignoreCase = true) ||
+        text.startsWith("file://", start + 1, ignoreCase = true) ||
+        text.startsWith("sidecar://", start + 1, ignoreCase = true)
     if (!hasScheme) return null
     var i = start + 1
     while (i < text.length) {
@@ -934,6 +935,18 @@ private fun scanAngleUrlEnd(text: String, start: Int): Int? {
         i++
     }
     return null
+}
+
+internal fun containsWebUrlScheme(text: String): Boolean {
+    return text.contains("http://", ignoreCase = true) || text.contains("https://", ignoreCase = true)
+}
+
+internal fun canonicalWebUrlString(url: String): String {
+    return when {
+        url.startsWith("https://", ignoreCase = true) -> "https://" + url.substring(8)
+        url.startsWith("http://", ignoreCase = true) -> "http://" + url.substring(7)
+        else -> url
+    }
 }
 
 internal fun isExternalWebUrl(url: String): Boolean {
@@ -956,14 +969,18 @@ private val BARE_WEB_URL_TRAILING_PUNCT = setOf(
     '）', '】', '」', '』', '》'
 )
 
+private val CODE_URL_DISALLOWED_CHARS = setOf(
+    '{', '}', '<', '>', '"', '\'', '`', '$', '*', '\\', '|', ';', ','
+)
+
 private fun scanBareWebUrlEnd(text: String, start: Int): Int? {
     if (start > 0) {
         val prev = text[start - 1]
         if (prev.code < 128 && (prev.isLetterOrDigit() || prev == '_')) return null
     }
     val schemeLen = when {
-        text.startsWith("https://", start) -> 8
-        text.startsWith("http://", start) -> 7
+        text.startsWith("https://", start, ignoreCase = true) -> 8
+        text.startsWith("http://", start, ignoreCase = true) -> 7
         else -> return null
     }
     var i = start + schemeLen
@@ -1028,8 +1045,8 @@ internal fun trimBareWebUrl(raw: String): Pair<String, String> {
 
 private fun hasValidWebUrlHost(url: String): Boolean {
     val schemeLen = when {
-        url.startsWith("https://") -> 8
-        url.startsWith("http://") -> 7
+        url.startsWith("https://", ignoreCase = true) -> 8
+        url.startsWith("http://", ignoreCase = true) -> 7
         else -> return false
     }
     if (url.length <= schemeLen) return false
@@ -1038,16 +1055,57 @@ private fun hasValidWebUrlHost(url: String): Boolean {
     val authority = rest.substring(0, hostEnd)
     val hostPort = authority.substringAfterLast('@')
     if (hostPort.isEmpty()) return false
-    val host = if (hostPort.startsWith("[")) {
-        hostPort.substringAfter('[').substringBefore(']')
-    } else {
-        hostPort.substringBefore(':')
+    if (hostPort.startsWith("[")) {
+        val closeIdx = hostPort.indexOf(']')
+        if (closeIdx <= 1) return false
+        val afterClose = hostPort.substring(closeIdx + 1)
+        if (afterClose.isNotEmpty()) {
+            if (!afterClose.startsWith(":")) return false
+            val port = afterClose.substring(1).toIntOrNull() ?: return false
+            if (port !in 1..65535) return false
+        }
+        return true
     }
-    return host.isNotEmpty() && !host.startsWith(".") && !host.endsWith(".")
+    val colonIdx = hostPort.indexOf(':')
+    val host = if (colonIdx >= 0) hostPort.substring(0, colonIdx) else hostPort
+    if (host.isEmpty() || host.startsWith(".") || host.endsWith(".") || host.contains("..")) return false
+    if (colonIdx >= 0) {
+        val portStr = hostPort.substring(colonIdx + 1)
+        if (portStr.isEmpty() || !portStr.all { it in '0'..'9' }) return false
+        val port = portStr.toIntOrNull() ?: return false
+        if (port !in 1..65535) return false
+    }
+    return true
+}
+
+private fun standaloneClickableCodeUrl(rawCode: String): String? {
+    val trimmed = rawCode.trim()
+    if (trimmed.isEmpty() || !containsWebUrlScheme(trimmed)) return null
+    if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) return null
+    var parenDepth = 0
+    var bracketDepth = 0
+    for (ch in trimmed) {
+        if (ch.isWhitespace() || ch in CODE_URL_DISALLOWED_CHARS) return null
+        when (ch) {
+            '(' -> parenDepth++
+            ')' -> {
+                if (parenDepth == 0) return null
+                parenDepth--
+            }
+            '[' -> bracketDepth++
+            ']' -> {
+                if (bracketDepth == 0) return null
+                bracketDepth--
+            }
+        }
+    }
+    if (parenDepth != 0 || bracketDepth != 0) return null
+    if (!hasValidWebUrlHost(trimmed) || !isExternalWebUrl(trimmed)) return null
+    return trimmed
 }
 
 internal fun findBareWebUrlRanges(text: String): List<Pair<IntRange, String>> {
-    if (!text.contains("http://") && !text.contains("https://")) return emptyList()
+    if (!containsWebUrlScheme(text)) return emptyList()
     val results = mutableListOf<Pair<IntRange, String>>()
     var i = 0
     while (i < text.length) {
@@ -1056,7 +1114,7 @@ internal fun findBareWebUrlRanges(text: String): List<Pair<IntRange, String>> {
             val rawSpan = text.substring(i, bareEnd)
             val (urlPart, _) = trimBareWebUrl(rawSpan)
             if (hasValidWebUrlHost(urlPart)) {
-                results.add((i until (i + urlPart.length)) to urlPart)
+                results.add((i until (i + urlPart.length)) to canonicalWebUrlString(urlPart))
             }
             i = bareEnd
             continue
@@ -1067,58 +1125,90 @@ internal fun findBareWebUrlRanges(text: String): List<Pair<IntRange, String>> {
 }
 
 internal fun autoLinkBareWebUrls(text: String): String {
-    if (!text.contains("http://") && !text.contains("https://")) return text
-
-    fun processNonCodeSegment(segment: String): String {
-        if (!segment.contains("http://") && !segment.contains("https://")) return segment
-        val out = StringBuilder(segment.length + 16)
-        var i = 0
-        while (i < segment.length) {
-            if (segment[i] == '\\' && i + 1 < segment.length) {
-                out.append(segment[i]).append(segment[i + 1])
-                i += 2
-                continue
-            }
-            if (segment[i] == '[') {
-                val linkEnd = scanMarkdownLinkEnd(segment, i)
-                if (linkEnd != null) {
-                    out.append(segment, i, linkEnd)
-                    i = linkEnd
-                    continue
-                }
-            }
-            if (segment[i] == '<') {
-                val autoEnd = scanAngleUrlEnd(segment, i)
-                if (autoEnd != null) {
-                    out.append(segment, i, autoEnd)
-                    i = autoEnd
-                    continue
-                }
-            }
-            val bareEnd = scanBareWebUrlEnd(segment, i)
-            if (bareEnd != null) {
-                val rawSpan = segment.substring(i, bareEnd)
-                val (urlPart, trailing) = trimBareWebUrl(rawSpan)
-                if (hasValidWebUrlHost(urlPart)) {
-                    out.append('<').append(urlPart).append('>').append(trailing)
-                } else {
-                    out.append(rawSpan)
-                }
-                i = bareEnd
-                continue
-            }
-            out.append(segment[i])
-            i++
+    if (!containsWebUrlScheme(text)) return text
+    val out = StringBuilder(text.length + 16)
+    var i = 0
+    while (i < text.length) {
+        if (text[i] == '\\' && i + 1 < text.length) {
+            out.append(text[i]).append(text[i + 1])
+            i += 2
+            continue
         }
-        return out.toString()
+        if (text[i] == '!' && i + 1 < text.length && text[i + 1] == '[') {
+            val imgEnd = scanMarkdownLinkEnd(text, i + 1)
+            if (imgEnd != null) {
+                out.append(text, i, imgEnd)
+                i = imgEnd
+                continue
+            }
+        }
+        if (text[i] == '[') {
+            val linkEnd = scanMarkdownLinkEnd(text, i)
+            if (linkEnd != null) {
+                out.append(text, i, linkEnd)
+                i = linkEnd
+                continue
+            }
+        }
+        if (text[i] == '`') {
+            val tickStart = i
+            var tickEnd = i
+            while (tickEnd < text.length && text[tickEnd] == '`') tickEnd++
+            val tickLen = tickEnd - tickStart
+            var j = tickEnd
+            var closeEnd: Int? = null
+            while (j < text.length) {
+                if (text[j] == '`') {
+                    val cStart = j
+                    while (j < text.length && text[j] == '`') j++
+                    if (j - cStart == tickLen) {
+                        closeEnd = j
+                        break
+                    }
+                } else {
+                    j++
+                }
+            }
+            if (closeEnd != null) {
+                val inner = text.substring(tickEnd, closeEnd - tickLen)
+                val standalone = standaloneClickableCodeUrl(inner)
+                if (standalone != null) {
+                    out.append('<').append(standalone).append('>')
+                } else {
+                    out.append(text, tickStart, closeEnd)
+                }
+                i = closeEnd
+                continue
+            } else {
+                out.append(text, tickStart, tickEnd)
+                i = tickEnd
+                continue
+            }
+        }
+        if (text[i] == '<') {
+            val autoEnd = scanAngleUrlEnd(text, i)
+            if (autoEnd != null) {
+                out.append(text, i, autoEnd)
+                i = autoEnd
+                continue
+            }
+        }
+        val bareEnd = scanBareWebUrlEnd(text, i)
+        if (bareEnd != null) {
+            val rawSpan = text.substring(i, bareEnd)
+            val (urlPart, trailing) = trimBareWebUrl(rawSpan)
+            if (hasValidWebUrlHost(urlPart)) {
+                out.append('<').append(urlPart).append('>').append(trailing)
+            } else {
+                out.append(rawSpan)
+            }
+            i = bareEnd
+            continue
+        }
+        out.append(text[i])
+        i++
     }
-
-    if (!text.contains('`')) return processNonCodeSegment(text)
-    val sb = StringBuilder(text.length + 16)
-    for ((seg, isCode) in splitCodeSpans(text)) {
-        sb.append(if (isCode) seg else processNonCodeSegment(seg))
-    }
-    return sb.toString()
+    return out.toString()
 }
 
 private fun scanBareUrlEnd(text: String, start: Int): Int? {
@@ -1127,9 +1217,9 @@ private fun scanBareUrlEnd(text: String, start: Int): Int? {
         if (prev.isLetterOrDigit() || prev == '_') return null
     }
     val schemeLen = when {
-        text.startsWith("sidecar://", start) -> 10
-        text.startsWith("https://", start) -> 8
-        text.startsWith("http://", start) || text.startsWith("file://", start) -> 7
+        text.startsWith("sidecar://", start, ignoreCase = true) -> 10
+        text.startsWith("https://", start, ignoreCase = true) -> 8
+        text.startsWith("http://", start, ignoreCase = true) || text.startsWith("file://", start, ignoreCase = true) -> 7
         else -> return null
     }
     var i = start + schemeLen

@@ -1480,3 +1480,27 @@ func TestRelayServer_LegacyCFTunnelMetricsAndRolling24h(t *testing.T) {
 		t.Fatalf("unexpected healthz counts: active=%v legacy_cf=%v", hz["active_tunnels"], hz["legacy_cf_tunnels"])
 	}
 }
+
+func TestRelayTunnelGroupResponseHeaderTimeoutAllowsSlowMediaRPC(t *testing.T) {
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:   "timeout-check-secret",
+		ControlHosts:    []string{"ctl.tw2.multigravity.app"},
+		AllowedSuffixes: []string{".tw2.multigravity.app"},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+
+	g := srv.newTunnelGroup(&TokenClaims{
+		ShortID: "abcd1234",
+		Domain:  "r-abcd1234.tw2.multigravity.app",
+	})
+	tr, ok := g.proxy.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("expected *http.Transport, got %T", g.proxy.Transport)
+	}
+	if tr.ResponseHeaderTimeout < 90*time.Second || tr.ResponseHeaderTimeout >= 100*time.Second {
+		t.Fatalf("ResponseHeaderTimeout = %v, want in [90s, 100s) to support slow video/media RPCs below Cloudflare's 100s limit", tr.ResponseHeaderTimeout)
+	}
+}

@@ -61,13 +61,23 @@ internal suspend fun ApiClient.p3Get(path: String): Result<String> = withContext
     }
 }
 
-internal suspend fun ApiClient.p3PostJson(path: String, payload: JsonObject): Result<String> = withContext(Dispatchers.IO) {
+internal suspend fun ApiClient.p3PostJson(
+    path: String,
+    payload: JsonObject,
+    timeoutSeconds: Long? = null
+): Result<String> = withContext(Dispatchers.IO) {
     val base = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
     try {
+        val bodyBytes = payload.toString().toByteArray(Charsets.UTF_8)
+        val effectiveTimeout = timeoutSeconds ?: if (bodyBytes.size >= ApiClient.LARGE_PAYLOAD_TIMEOUT_BYTE_THRESHOLD) {
+            ApiClient.SEND_MESSAGE_MEDIA_TIMEOUT_SECONDS
+        } else {
+            ApiClient.SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS
+        }
         val req = buildAuthorizedRequest("$base$path")
-            .post(payload.toString().toRequestBody(p3JsonMediaType))
+            .post(bodyBytes.toRequestBody(p3JsonMediaType))
             .build()
-        okHttpClient.newCall(req).awaitP3().use { resp ->
+        clientWithTimeoutSeconds(effectiveTimeout).newCall(req).awaitP3().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (resp.isSuccessful) Result.success(body)
             else {
@@ -678,7 +688,12 @@ suspend fun ApiClient.startBtwSideQuestion(
             put("contextItems", json.encodeToJsonElement(contextItems))
         }
     }
-    return p3PostJson("/gateway/btw/start", payload).mapCatching { body ->
+    val timeoutSeconds = ApiClient.resolveSendMessageTimeoutSeconds(
+        text = question,
+        hasImages = images.isNotEmpty(),
+        hasAttachments = attachmentIds.isNotEmpty()
+    )
+    return p3PostJson("/gateway/btw/start", payload, timeoutSeconds = timeoutSeconds).mapCatching { body ->
         json.decodeFromString<BtwStartResponse>(body)
     }
 }

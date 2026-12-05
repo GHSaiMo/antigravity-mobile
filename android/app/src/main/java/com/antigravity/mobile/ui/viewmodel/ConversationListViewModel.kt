@@ -390,7 +390,10 @@ object WorkbenchGroupingEngine {
             } else {
                 root.workspaceName.trim().ifEmpty { "工作区".loc }
             }
-            val activityMs = root.lastModifiedEpochMs
+            val activityMs = maxOf(
+                root.lastModifiedEpochMs,
+                group.branches.maxOfOrNull { it.lastModifiedEpochMs } ?: 0L
+            )
             val createdMs = root.createdAtEpochMs
             val existing = buckets[folderId]
             if (existing != null) {
@@ -1244,29 +1247,12 @@ class ConversationListViewModel(
         items: List<ConversationItem>,
         sortOrder: String = prefs.conversationSortOrder
     ): List<ConversationItem> {
-        val pinnedRankMap = gatewayPinnedConvOrder.withIndex().associate { (i, id) -> id to i }
-        val comparator = if (sortOrder == PreferencesManager.SORT_ORDER_CREATED) {
-            compareByDescending<ConversationItem> { it.isPinned }
-                .thenBy { if (it.isPinned) (pinnedRankMap[it.id] ?: -1) else 0 }
-                .thenByDescending { it.isDraft }
-                .thenByDescending { it.createdAtEpochMs }
-                .thenByDescending { it.lastModifiedEpochMs }
-                .thenBy { it.id }
-        } else {
-            compareByDescending<ConversationItem> { it.isPinned }
-                .thenBy { if (it.isPinned) (pinnedRankMap[it.id] ?: -1) else 0 }
-                .thenByDescending { it.status == ConversationStatus.ACTION }
-                .thenByDescending { it.status == ConversationStatus.RUNNING }
-                .thenByDescending { it.lastModifiedEpochMs }
-                .thenBy { it.id }
-        }
-        val flat = items.sortedWith(comparator)
-        val ordered = if (sortOrder == PreferencesManager.SORT_ORDER_CREATED && gatewayCustomConvOrder.isNotEmpty()) {
-            WorkbenchGroupingEngine.applyingManualConversationOrder(gatewayCustomConvOrder, flat)
-        } else {
-            flat
-        }
-        return arrangeBranchTree(ordered)
+        return sortConversationsWithBranches(
+            items = items,
+            sortOrder = sortOrder,
+            pinnedOrder = gatewayPinnedConvOrder,
+            manualRanks = if (sortOrder == PreferencesManager.SORT_ORDER_CREATED) gatewayCustomConvOrder else emptyMap()
+        )
     }
 
     /** 将旁路快问分支稳定挂载到父会话正下方，若父会话不在当前筛选集合内仍作为独立行保留。 */
@@ -1308,33 +1294,19 @@ class ConversationListViewModel(
         sorted: List<ConversationItem>,
         forceReorder: Boolean
     ): List<ConversationItem> {
-        val now = android.os.SystemClock.elapsedRealtime()
         val isCreatedSort = prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED
-        val prevActionIds = rawConversations.filter { it.status == ConversationStatus.ACTION }.mapTo(HashSet()) { it.id }
-        val hasNewPendingAction = sorted.any { it.status == ConversationStatus.ACTION && !prevActionIds.contains(it.id) }
-        val prevRunningIds = if (isCreatedSort) emptySet() else rawConversations.filter { it.status == ConversationStatus.RUNNING }.mapTo(HashSet()) { it.id }
-        val hasNewRunning = !isCreatedSort && sorted.any { it.status == ConversationStatus.RUNNING && !prevRunningIds.contains(it.id) }
-        if (forceReorder || hasNewPendingAction || hasNewRunning || rawConversations.isEmpty() || lastReorderAtMs == 0L || (now - lastReorderAtMs) >= REORDER_COOLDOWN_MS) {
+        if (isCreatedSort) {
+            markReorderedNow()
+            return sorted
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        val hasNewUrgent = hasNewUrgentConversationOrGroup(rawConversations, sorted)
+        if (forceReorder || hasNewUrgent || rawConversations.isEmpty() || lastReorderAtMs == 0L || (now - lastReorderAtMs) >= REORDER_COOLDOWN_MS) {
             markReorderedNow()
             return sorted
         }
 
-        val newById = sorted.associateBy { it.id }
-        val prevIds = rawConversations.map { it.id }
-        val prevIdSet = prevIds.toHashSet()
-        val preserved = prevIds.mapNotNull { newById[it] }
-        val added = sorted.filter { !prevIdSet.contains(it.id) }
-
-        val buffered = if (isCreatedSort) {
-            (added.filter { it.status == ConversationStatus.ACTION } + preserved.filter { it.status == ConversationStatus.ACTION }) +
-                (added.filter { it.status != ConversationStatus.ACTION && it.isPinned } + preserved.filter { it.status != ConversationStatus.ACTION && it.isPinned }) +
-                (added.filter { it.status != ConversationStatus.ACTION && !it.isPinned } + preserved.filter { it.status != ConversationStatus.ACTION && !it.isPinned })
-        } else {
-            (added.filter { it.status == ConversationStatus.ACTION } + preserved.filter { it.status == ConversationStatus.ACTION }) +
-                (added.filter { it.status != ConversationStatus.ACTION && it.isPinned } + preserved.filter { it.status != ConversationStatus.ACTION && it.isPinned }) +
-                (added.filter { it.status != ConversationStatus.ACTION && !it.isPinned && it.status == ConversationStatus.RUNNING } + preserved.filter { it.status != ConversationStatus.ACTION && !it.isPinned && it.status == ConversationStatus.RUNNING }) +
-                (added.filter { it.status != ConversationStatus.ACTION && !it.isPinned && it.status != ConversationStatus.RUNNING } + preserved.filter { it.status != ConversationStatus.ACTION && !it.isPinned && it.status != ConversationStatus.RUNNING })
-        }
+        val buffered = bufferGroupReorderDuringCooldown(rawConversations, sorted)
 
         val orderChanged = buffered.size == sorted.size &&
             buffered.indices.any { buffered[it].id != sorted[it].id }
@@ -2386,7 +2358,11 @@ class ConversationListViewModel(
                 isUnread = item.isUnread,
                 hasSwarm = item.hasSwarm || old.hasSwarm,
                 swarmWorkingCount = if (item.hasSwarm) item.swarmWorkingCount else old.swarmWorkingCount,
-                swarmTotalMembers = if (item.hasSwarm) item.swarmTotalMembers else old.swarmTotalMembers
+                swarmTotalMembers = if (item.hasSwarm) item.swarmTotalMembers else old.swarmTotalMembers,
+                isSideQuestion = old.isSideQuestion || item.isSideQuestion,
+                branchParentId = old.branchParentId?.takeIf { it.isNotBlank() } ?: item.branchParentId,
+                branchParentTitle = old.branchParentTitle?.takeIf { it.isNotBlank() } ?: item.branchParentTitle,
+                forkStepIndex = old.forkStepIndex ?: item.forkStepIndex
             )
             val list = rawConversations.toMutableList()
             list[existingIndex] = merged
@@ -2394,8 +2370,10 @@ class ConversationListViewModel(
         } else {
             listOf(item) + rawConversations
         }
-        rawConversations = updatedList
-        persistConversationsToCache(updatedList)
+        val sorted = sortConversations(updatedList)
+        rawConversations = sorted
+        markReorderedNow()
+        persistConversationsToCache(sorted)
         applyFilter()
     }
 
@@ -2758,6 +2736,225 @@ class ConversationListViewModel(
     }
 
     companion object {
+        internal fun isActivelyWorking(item: ConversationItem): Boolean =
+            !item.status.needsAction && !item.status.isError && item.isWorking
+
+        private fun groupForSorting(items: List<ConversationItem>): List<BranchGroup> {
+            if (items.isEmpty()) return emptyList()
+            val byId = HashMap<String, ConversationItem>(items.size)
+            val uniqueItems = ArrayList<ConversationItem>(items.size)
+            for (item in items) {
+                if (item.id.isBlank()) continue
+                if (!byId.containsKey(item.id)) {
+                    byId[item.id] = item
+                    uniqueItems.add(item)
+                }
+            }
+            if (uniqueItems.isEmpty()) return emptyList()
+            val branchesByRoot = LinkedHashMap<String, MutableList<ConversationItem>>()
+            val roots = ArrayList<ConversationItem>(uniqueItems.size)
+
+            fun resolveSortingRootId(item: ConversationItem): String? {
+                if (!item.isSideQuestion) return null
+                var currentParentId = item.branchParentId?.trim()
+                var highestVisibleAncestor: String? = null
+                val visited = HashSet<String>()
+                visited.add(item.id)
+                while (!currentParentId.isNullOrEmpty() && visited.add(currentParentId)) {
+                    val parent = byId[currentParentId] ?: break
+                    // Do not attach a non-archived side branch onto an archived parent during global sort.
+                    if (!item.isArchived && parent.isArchived) break
+                    highestVisibleAncestor = parent.id
+                    if (!parent.isSideQuestion) break
+                    currentParentId = parent.branchParentId?.trim()
+                }
+                return highestVisibleAncestor
+            }
+
+            for (item in uniqueItems) {
+                val rootId = resolveSortingRootId(item)
+                if (rootId != null) {
+                    branchesByRoot.getOrPut(rootId) { mutableListOf() }.add(item)
+                } else {
+                    roots.add(item)
+                }
+            }
+            val groups = roots.mapTo(ArrayList(roots.size)) { root ->
+                BranchGroup(root = root, branches = branchesByRoot[root.id].orEmpty())
+            }
+            val emitted = HashSet<String>(uniqueItems.size)
+            for (group in groups) {
+                emitted.add(group.root.id)
+                for (b in group.branches) emitted.add(b.id)
+            }
+            if (emitted.size < uniqueItems.size) {
+                for (item in uniqueItems) {
+                    if (emitted.add(item.id)) {
+                        groups.add(BranchGroup(root = item, branches = emptyList()))
+                    }
+                }
+            }
+            return groups
+        }
+
+        /**
+         * Group-aware conversation sorting:
+         * - In Recent Activity mode, a parent conversation inherits pending-action (`ACTION`),
+         *   actively-working (`RUNNING` / `hasRunningTasks`), and latest activity timestamp
+         *   from its attached `/btw` side-question branches (including nested branches) so active
+         *   side branches bubble their parent group to the top instead of staying buried below.
+         * - Within each parent group, attached branches are ordered with ACTION/working first so
+         *   the collapsed drawer preview highlights the active branch.
+         * - In Creation Time mode, preserves stable creation + manual ordering without status bubbling.
+         */
+        internal fun sortConversationsWithBranches(
+            items: List<ConversationItem>,
+            sortOrder: String,
+            pinnedOrder: List<String> = emptyList(),
+            manualRanks: Map<String, List<String>> = emptyMap()
+        ): List<ConversationItem> {
+            if (items.size <= 1) return items
+            val groups = groupForSorting(items)
+            val isCreatedSort = sortOrder == PreferencesManager.SORT_ORDER_CREATED
+            val pinnedRankMap = pinnedOrder.withIndex().associate { (i, id) -> id to i }
+
+            val branchComparator = if (isCreatedSort) {
+                compareByDescending<ConversationItem> { it.createdAtEpochMs }
+                    .thenByDescending { it.lastModifiedEpochMs }
+                    .thenBy { it.id }
+            } else {
+                compareByDescending<ConversationItem> { it.status.needsAction }
+                    .thenByDescending { isActivelyWorking(it) }
+                    .thenByDescending { it.lastModifiedEpochMs }
+                    .thenBy { it.id }
+            }
+
+            class SortableGroup(
+                val root: ConversationItem,
+                val branches: List<ConversationItem>,
+                val hasAction: Boolean,
+                val isWorking: Boolean,
+                val latestActivityMs: Long
+            )
+
+            val sortableGroups = groups.map { g ->
+                val sortedBranches = if (g.branches.size > 1) {
+                    g.branches.sortedWith(branchComparator)
+                } else {
+                    g.branches
+                }
+                val hasAction = g.root.status.needsAction || sortedBranches.any { it.status.needsAction }
+                val isWorking = isActivelyWorking(g.root) || sortedBranches.any { isActivelyWorking(it) }
+                var latestMs = g.root.lastModifiedEpochMs
+                for (b in sortedBranches) {
+                    if (b.lastModifiedEpochMs > latestMs) latestMs = b.lastModifiedEpochMs
+                }
+                SortableGroup(
+                    root = g.root,
+                    branches = sortedBranches,
+                    hasAction = hasAction,
+                    isWorking = isWorking,
+                    latestActivityMs = latestMs
+                )
+            }
+
+            val orderedGroups = if (isCreatedSort) {
+                val base = sortableGroups.sortedWith(
+                    compareByDescending<SortableGroup> { it.root.isPinned }
+                        .thenBy { if (it.root.isPinned) (pinnedRankMap[it.root.id] ?: -1) else 0 }
+                        .thenByDescending { it.root.isDraft }
+                        .thenByDescending { it.root.createdAtEpochMs }
+                        .thenByDescending { it.root.lastModifiedEpochMs }
+                        .thenBy { it.root.id }
+                )
+                if (manualRanks.isNotEmpty()) {
+                    val byRootId = base.associateBy { it.root.id }
+                    val orderedRoots = WorkbenchGroupingEngine.applyingManualConversationOrder(
+                        manualRanks,
+                        base.map { it.root }
+                    )
+                    orderedRoots.mapNotNull { byRootId[it.id] }
+                } else {
+                    base
+                }
+            } else {
+                sortableGroups.sortedWith(
+                    compareByDescending<SortableGroup> { it.root.isPinned }
+                        .thenBy { if (it.root.isPinned) (pinnedRankMap[it.root.id] ?: -1) else 0 }
+                        .thenByDescending { it.hasAction }
+                        .thenByDescending { it.isWorking }
+                        .thenByDescending { it.latestActivityMs }
+                        .thenBy { it.root.id }
+                )
+            }
+
+            val result = ArrayList<ConversationItem>(items.size)
+            for (g in orderedGroups) {
+                result.add(g.root)
+                result.addAll(g.branches)
+            }
+            return result
+        }
+
+        internal fun hasNewUrgentConversationOrGroup(
+            previous: List<ConversationItem>,
+            sorted: List<ConversationItem>
+        ): Boolean {
+            val prevActionIds = previous.filter { it.status.needsAction }.mapTo(HashSet()) { it.id }
+            if (sorted.any { it.status.needsAction && !prevActionIds.contains(it.id) }) return true
+
+            val prevWorkingIds = previous.filter { isActivelyWorking(it) }.mapTo(HashSet()) { it.id }
+            if (sorted.any { isActivelyWorking(it) && !prevWorkingIds.contains(it.id) }) return true
+
+            val prevGroups = groupForSorting(previous)
+            val prevActionRoots = prevGroups
+                .filter { g -> g.root.status.needsAction || g.branches.any { it.status.needsAction } }
+                .mapTo(HashSet()) { it.root.id }
+            val prevWorkingRoots = prevGroups
+                .filter { g -> isActivelyWorking(g.root) || g.branches.any { isActivelyWorking(it) } }
+                .mapTo(HashSet()) { it.root.id }
+
+            val sortedGroups = groupForSorting(sorted)
+            return sortedGroups.any { g ->
+                val hasAction = g.root.status.needsAction || g.branches.any { it.status.needsAction }
+                val isWorking = isActivelyWorking(g.root) || g.branches.any { isActivelyWorking(it) }
+                (hasAction && !prevActionRoots.contains(g.root.id)) ||
+                    (isWorking && !prevWorkingRoots.contains(g.root.id))
+            }
+        }
+
+        internal fun bufferGroupReorderDuringCooldown(
+            previous: List<ConversationItem>,
+            sorted: List<ConversationItem>
+        ): List<ConversationItem> {
+            val sortedGroups = groupForSorting(sorted)
+            val sortedByRootId = sortedGroups.associateBy { it.root.id }
+            val prevRootIds = groupForSorting(previous).map { it.root.id }
+            val prevRootIdSet = prevRootIds.toHashSet()
+            val preserved = prevRootIds.mapNotNull { sortedByRootId[it] }
+            val added = sortedGroups.filter { !prevRootIdSet.contains(it.root.id) }
+
+            fun groupHasAction(g: BranchGroup): Boolean =
+                g.root.status.needsAction || g.branches.any { it.status.needsAction }
+
+            fun groupIsWorking(g: BranchGroup): Boolean =
+                !groupHasAction(g) && (isActivelyWorking(g.root) || g.branches.any { isActivelyWorking(it) })
+
+            val orderedGroups =
+                (added.filter { it.root.isPinned } + preserved.filter { it.root.isPinned }) +
+                (added.filter { !it.root.isPinned && groupHasAction(it) } + preserved.filter { !it.root.isPinned && groupHasAction(it) }) +
+                (added.filter { !it.root.isPinned && groupIsWorking(it) } + preserved.filter { !it.root.isPinned && groupIsWorking(it) }) +
+                (added.filter { !it.root.isPinned && !groupHasAction(it) && !groupIsWorking(it) } +
+                    preserved.filter { !it.root.isPinned && !groupHasAction(it) && !groupIsWorking(it) })
+
+            val result = ArrayList<ConversationItem>(sorted.size)
+            for (g in orderedGroups) {
+                result.add(g.root)
+                result.addAll(g.branches)
+            }
+            return result
+        }
+
         /** 将有序会话列表归组为顶层节点及其拍平后的附属旁路列表（支持多层旁路拍平，避免套娃折叠）。 */
         fun groupConversationsWithBranches(items: List<ConversationItem>): List<BranchGroup> {
             if (items.isEmpty()) return emptyList()

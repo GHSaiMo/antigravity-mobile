@@ -20,6 +20,11 @@ import (
 )
 
 func (p *Proxy) checkAndRecordMessageDedup(key string, ttl time.Duration) bool {
+	dup, _ := p.checkAndRecordMessageDedupAt(key, ttl)
+	return dup
+}
+
+func (p *Proxy) checkAndRecordMessageDedupAt(key string, ttl time.Duration) (bool, time.Time) {
 	p.msgDedupMu.Lock()
 	defer p.msgDedupMu.Unlock()
 	if p.msgDedup == nil {
@@ -28,15 +33,19 @@ func (p *Proxy) checkAndRecordMessageDedup(key string, ttl time.Duration) bool {
 	now := time.Now()
 	if lastTime, exists := p.msgDedup[key]; exists {
 		if now.Sub(lastTime) < ttl {
-			return true // is duplicate within TTL
+			return true, lastTime // is duplicate within TTL
 		}
 		// Lazy expiry: remove stale key immediately
 		delete(p.msgDedup, key)
 	}
 	// Periodic cleanup of stale entries if map expands (with hard cap to prevent O(N^2) scans)
 	if len(p.msgDedup) > 128 {
+		staleAge := clientMsgDedupTTL
+		if ttl > staleAge {
+			staleAge = ttl
+		}
 		for k, t := range p.msgDedup {
-			if now.Sub(t) > 120*time.Second {
+			if now.Sub(t) > staleAge {
 				delete(p.msgDedup, k)
 			}
 		}
@@ -52,7 +61,18 @@ func (p *Proxy) checkAndRecordMessageDedup(key string, ttl time.Duration) bool {
 		}
 	}
 	p.msgDedup[key] = now
-	return false
+	return false, now
+}
+
+func (p *Proxy) releaseMessageDedup(key string, recordedAt time.Time) {
+	if key == "" || recordedAt.IsZero() {
+		return
+	}
+	p.msgDedupMu.Lock()
+	defer p.msgDedupMu.Unlock()
+	if cur, exists := p.msgDedup[key]; exists && cur.Equal(recordedAt) {
+		delete(p.msgDedup, key)
+	}
 }
 
 func (p *Proxy) getCascadeDedup(key string, ttl time.Duration) string {
@@ -106,7 +126,13 @@ const (
 	headerSupersedesClientMsgID = "X-Supersedes-Client-Message-Id"
 	headerSupersedesMsgID       = "X-Supersedes-Message-Id"
 	supersededClientMsgTTL      = 2 * time.Minute
+	clientMsgDedupTTL           = 180 * time.Second
 )
+
+// sendUserCascadeUpstreamTimeout bounds upstream SendUserCascadeMessage forwarding after
+// detaching from transient client disconnects (e.g. large video/audio ingestion in language_server).
+// Overridable in tests.
+var sendUserCascadeUpstreamTimeout = 180 * time.Second
 
 // supersedeProbeDelays controls the bounded background re-probe intervals when a promoted/deleted
 // queued message was still mid-flight to upstream during the immediate probe. Overridable in tests.
@@ -360,7 +386,8 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 
 	if clientMsgID != "" {
 		dedupKey := "client_msg:" + clientMsgID
-		if p.checkAndRecordMessageDedup(dedupKey, 60*time.Second) {
+		dup, recordedAt := p.checkAndRecordMessageDedupAt(dedupKey, clientMsgDedupTTL)
+		if dup {
 			upstreamSucceeded = true
 			slog.Info(fmt.Sprintf("[Proxy] Deduplicated repeat SendUserCascadeMessage via clientMsgID: %s", clientMsgID))
 			w.Header().Set("Content-Type", "application/json")
@@ -369,6 +396,11 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			w.Write([]byte("{}"))
 			return
 		}
+		defer func() {
+			if !upstreamSucceeded {
+				p.releaseMessageDedup(dedupKey, recordedAt)
+			}
+		}()
 	}
 
 	// P6: fast-reject oversized requests using Content-Length before reading any bytes.
@@ -455,6 +487,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		// Antigravity 2.36.0 parity: reject corrupt or truncated inline images before forwarding
 		// upstream so a bad image cannot poison subsequent turns in the conversation.
 		if imgErr := validateInlineMediaImages(rawMap); imgErr != nil {
+			cleanupStagedMediaPaths(rawMap)
 			slog.Warn("[Proxy] SendUserCascadeMessage rejected invalid inline image", "cascadeId", shortCascadeID(cascadeID), "err", imgErr)
 			w.Header().Set(HeaderMgyError, ErrCodeInvalidImage)
 			writeJSONError(w, imgErr.Error(), http.StatusBadRequest)
@@ -473,6 +506,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		// and upgrade leading plain-text system commands (e.g. "/compact", "/plan ...").
 		slashApplied, slashErr := p.expandSlashCommands(r.Context(), rawMap)
 		if slashErr != nil {
+			cleanupStagedMediaPaths(rawMap)
 			slog.Warn("[Proxy] SendUserCascadeMessage slash command rejected", "err", slashErr)
 			w.Header().Set(HeaderMgyError, ErrCodeInvalidSlashCommand)
 			writeJSONError(w, slashErr.Error(), http.StatusBadRequest)
@@ -542,8 +576,9 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 						contentLen += len(imgTag)
 						hashedImages++
 					} else if uri, ok := imgMap["uri"].(string); ok && len(uri) > 0 {
-						contentHasher.Write([]byte(":uri:" + uri))
-						contentLen += len(uri)
+						dedupURI := canonicalMediaURIForDedup(uri)
+						contentHasher.Write([]byte(":uri:" + dedupURI))
+						contentLen += len(dedupURI)
 						hashedImages++
 					}
 				}
@@ -563,7 +598,10 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		if clientMsgID == "" && cascadeID != "" && contentLen > 0 {
 			strategyKey := fmt.Sprintf("%v", rawMap["deliveryStrategy"])
 			dedupKey := fmt.Sprintf("%s:%s:%x", cascadeID, strategyKey, contentHasher.Sum(nil))
-			if p.checkAndRecordMessageDedup(dedupKey, 15*time.Second) {
+			dup, recordedAt := p.checkAndRecordMessageDedupAt(dedupKey, 15*time.Second)
+			if dup {
+				cleanupStagedMediaPaths(rawMap)
+				upstreamSucceeded = true
 				slog.Info(fmt.Sprintf("[Proxy] Deduplicated repeat SendUserCascadeMessage for cascade %s (textLen=%d, hashDedup)", shortCascadeID(cascadeID), contentLen))
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("Content-Length", "2")
@@ -571,6 +609,11 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 				w.Write([]byte("{}"))
 				return
 			}
+			defer func() {
+				if !upstreamSucceeded {
+					p.releaseMessageDedup(dedupKey, recordedAt)
+				}
+			}()
 		}
 
 		targetModel := strings.TrimSpace(r.Header.Get("X-Antigravity-Model"))
@@ -757,30 +800,36 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		slog.Info(fmt.Sprintf("[Proxy] 💬 发送消息 -> 会话 %s", shortCascadeID(cascadeID)))
 	}
 
-	r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
-	r.GetBody = func() (io.ReadCloser, error) {
+	if r.Context().Err() != nil {
+		cleanupStagedMediaPaths(rawMap)
+		slog.Warn("[Proxy] SendUserCascadeMessage canceled before upstream dispatch",
+			"cascadeId", shortCascadeID(cascadeID), "err", r.Context().Err())
+		return
+	}
+
+	// Once validated and ready to dispatch, detach upstream forwarding from transient client
+	// disconnects (e.g. older 15s client timeouts, screen lock, Wi-Fi/5G switch) while bounding
+	// execution with sendUserCascadeUpstreamTimeout so large video/media ingestion completes cleanly.
+	upstreamCtx, upstreamCancel := context.WithTimeout(context.WithoutCancel(r.Context()), sendUserCascadeUpstreamTimeout)
+	defer upstreamCancel()
+	upstreamReq := r.Clone(upstreamCtx)
+	upstreamReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+	upstreamReq.GetBody = func() (io.ReadCloser, error) {
 		return io.NopCloser(bytes.NewReader(bodyBytes)), nil
 	}
-	r.ContentLength = int64(len(bodyBytes))
-	r.Header.Set("Content-Length", strconv.Itoa(len(bodyBytes)))
-	r.URL.Path = reqPath
+	upstreamReq.ContentLength = int64(len(bodyBytes))
+	upstreamReq.Header.Set("Content-Length", strconv.Itoa(len(bodyBytes)))
+	upstreamReq.URL.Path = reqPath
 
 	rw := newBufferedResponseWriter()
 	defer rw.release()
-	rp.ServeHTTP(rw, r)
-
-	// Copy headers from upstream
-	for k, vv := range rw.header {
-		for _, v := range vv {
-			w.Header().Add(k, v)
-		}
-	}
+	rp.ServeHTTP(rw, upstreamReq)
 
 	respBody := rw.body.Bytes()
-	if rw.statusCode >= 200 && rw.statusCode < 300 {
+	if rw.wroteHeader && rw.statusCode >= 200 && rw.statusCode < 300 {
 		upstreamSucceeded = true
 	}
-	if rw.statusCode >= 200 && rw.statusCode < 300 && cascadeID != "" {
+	if upstreamSucceeded && cascadeID != "" {
 		// The pre-send invalidation above can race with a stream poll that reads the old state while
 		// upstream is still processing the send; drop that again, keep a short fast-poll window, and
 		// wake the stream so the user message and run start show up immediately instead of on an idle tick.
@@ -795,7 +844,25 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		p.MarkDraftSentFromPayload(cascadeID, bodyBytes, draftScopeKey)
 		p.notifyStreamTouch(cascadeID)
 	}
-	if rw.statusCode >= 200 && rw.statusCode < 300 {
+	if r.Context().Err() != nil {
+		if upstreamSucceeded {
+			slog.Info("[Proxy] SendUserCascadeMessage completed upstream after client disconnected",
+				"cascadeId", shortCascadeID(cascadeID), "status", rw.statusCode)
+		} else {
+			slog.Warn("⚠️  [Proxy] SendUserCascadeMessage upstream failed after client disconnected",
+				"cascadeId", shortCascadeID(cascadeID), "wroteHeader", rw.wroteHeader, "status", rw.statusCode)
+		}
+		return
+	}
+
+	// Copy headers from upstream
+	for k, vv := range rw.header {
+		for _, v := range vv {
+			w.Header().Add(k, v)
+		}
+	}
+
+	if upstreamSucceeded {
 		// Ensure ConnectRPC empty responses always return valid JSON "{}"
 		// to prevent any client JSONDecoder from crashing on 0-byte data
 		if isSpaceOnly(respBody) {
@@ -808,6 +875,10 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		if verboseRPC {
 			slog.Info("[Proxy] SendUserCascadeMessage upstream success", "status", rw.statusCode, "bodyLen", len(respBody))
 		}
+	} else if !rw.wroteHeader {
+		w.Header().Set(HeaderMgyError, ErrCodeUpstreamProxyError)
+		w.WriteHeader(http.StatusBadGateway)
+		slog.Warn("⚠️  [Proxy] SendUserCascadeMessage upstream produced no response", "cascadeId", shortCascadeID(cascadeID))
 	} else {
 		annotateUpstreamErrorHeader(w.Header(), rw.statusCode, respBody)
 		w.WriteHeader(rw.statusCode)

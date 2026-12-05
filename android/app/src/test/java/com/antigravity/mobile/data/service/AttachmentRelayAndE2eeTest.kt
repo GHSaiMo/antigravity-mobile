@@ -89,4 +89,59 @@ class AttachmentRelayAndE2eeTest {
             tmpFile.delete()
         }
     }
+
+    @Test
+    fun resolveSendMessageTimeoutSeconds_promotesMediaAndLargePayloadsTo90s() {
+        assertEquals(
+            ApiClient.SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS,
+            ApiClient.resolveSendMessageTimeoutSeconds(
+                text = "hello",
+                hasImages = false,
+                hasAttachments = false,
+                payloadByteCount = 128
+            )
+        )
+        assertEquals(
+            ApiClient.SEND_MESSAGE_MEDIA_TIMEOUT_SECONDS,
+            ApiClient.resolveSendMessageTimeoutSeconds(
+                text = "",
+                hasImages = true,
+                hasAttachments = false
+            )
+        )
+        assertEquals(
+            ApiClient.SEND_MESSAGE_MEDIA_TIMEOUT_SECONDS,
+            ApiClient.resolveSendMessageTimeoutSeconds(
+                text = "看下这个视频",
+                hasImages = false,
+                hasAttachments = true
+            )
+        )
+        assertEquals(
+            ApiClient.SEND_MESSAGE_MEDIA_TIMEOUT_SECONDS,
+            ApiClient.resolveSendMessageTimeoutSeconds(
+                text = "请分析\n${AttachmentRules.BLOCK_HEADER}\n- /tmp/clip.mp4",
+                hasImages = false,
+                hasAttachments = false
+            )
+        )
+        assertEquals(
+            ApiClient.SEND_MESSAGE_MEDIA_TIMEOUT_SECONDS,
+            ApiClient.resolveSendMessageTimeoutSeconds(
+                text = "plain text",
+                hasImages = false,
+                hasAttachments = false,
+                payloadByteCount = ApiClient.LARGE_PAYLOAD_TIMEOUT_BYTE_THRESHOLD
+            )
+        )
+        assertEquals(
+            ApiClient.SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS,
+            ApiClient.resolveSendMessageTimeoutSeconds(
+                text = "plain text",
+                hasImages = false,
+                hasAttachments = false,
+                payloadByteCount = ApiClient.LARGE_PAYLOAD_TIMEOUT_BYTE_THRESHOLD - 1
+            )
+        )
+    }
 }

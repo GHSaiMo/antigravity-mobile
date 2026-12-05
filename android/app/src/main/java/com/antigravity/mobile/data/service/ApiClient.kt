@@ -74,6 +74,34 @@ class ApiClient(
     companion object {
         const val IMAGE_PREVIEW_THUMB = "thumb"
         const val IMAGE_PREVIEW_FULL = "1"
+        const val SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS = 30L
+        const val SEND_MESSAGE_MEDIA_TIMEOUT_SECONDS = 90L
+        const val LARGE_PAYLOAD_TIMEOUT_BYTE_THRESHOLD = 256 * 1024
+
+        /**
+         * Resolves the OkHttp read/write timeout for message-dispatch endpoints
+         * (`SendUserCascadeMessage`, `/gateway/btw/start`), aligned 1:1 with iOS
+         * (`APIClient.sendMessageRPCTimeout` / `resolvedRPCTimeout`) so large video/media
+         * ingestion on `language_server` does not trip the default 30s OkHttp socket cap.
+         */
+        internal fun resolveSendMessageTimeoutSeconds(
+            text: String,
+            hasImages: Boolean,
+            hasAttachments: Boolean,
+            payloadByteCount: Int = 0
+        ): Long {
+            val hasEmbeddedAttachmentBlock = text.contains(AttachmentRules.BLOCK_HEADER)
+            return if (
+                hasImages ||
+                hasAttachments ||
+                hasEmbeddedAttachmentBlock ||
+                payloadByteCount >= LARGE_PAYLOAD_TIMEOUT_BYTE_THRESHOLD
+            ) {
+                SEND_MESSAGE_MEDIA_TIMEOUT_SECONDS
+            } else {
+                SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS
+            }
+        }
 
         /**
          * Appends or replaces `?preview=<mode>` on gateway `/api/v1/files/raw` URLs.
@@ -185,6 +213,16 @@ class ApiClient(
 
     val okHttpClient: OkHttpClient
         get() = client
+
+    internal fun clientWithTimeoutSeconds(timeoutSeconds: Long): OkHttpClient {
+        if (timeoutSeconds <= SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS) {
+            return client
+        }
+        return client.newBuilder()
+            .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .build()
+    }
 
     fun openWebSocket(request: Request, listener: okhttp3.WebSocketListener): okhttp3.WebSocket =
         E2eeWebSocketHelper.openWebSocket(client, request, prefs, listener)
@@ -1579,10 +1617,17 @@ class ApiClient(
                 model?.let { put("model", it) }
             }
             try {
+                val cloudBytes = cloudPayload.toString().toByteArray(Charsets.UTF_8)
                 val cloudReq = applyCommonHeaders(
-                    buildAuthorizedRequest(url).post(cloudPayload.toString().toRequestBody(jsonMediaType))
+                    buildAuthorizedRequest(url).post(cloudBytes.toRequestBody(jsonMediaType))
                 ).build()
-                client.newCall(cloudReq).await().use { response ->
+                val cloudTimeoutSeconds = resolveSendMessageTimeoutSeconds(
+                    text = text,
+                    hasImages = images.isNotEmpty() || mediaAttachmentIds.isNotEmpty(),
+                    hasAttachments = attachmentIds.isNotEmpty(),
+                    payloadByteCount = cloudBytes.size
+                )
+                clientWithTimeoutSeconds(cloudTimeoutSeconds).newCall(cloudReq).await().use { response ->
                     if (response.isSuccessful) {
                         return@withContext Result.success(Unit)
                     }
@@ -1652,11 +1697,19 @@ class ApiClient(
         }
 
         try {
+            val payloadBytes = payload.toString().toByteArray(Charsets.UTF_8)
             val req = applyCommonHeaders(
-                buildAuthorizedRequest(url).post(payload.toString().toRequestBody(jsonMediaType))
+                buildAuthorizedRequest(url).post(payloadBytes.toRequestBody(jsonMediaType))
             ).build()
+            val timeoutSeconds = resolveSendMessageTimeoutSeconds(
+                text = text,
+                hasImages = images.isNotEmpty() || mediaAttachmentIds.isNotEmpty(),
+                hasAttachments = attachmentIds.isNotEmpty(),
+                payloadByteCount = payloadBytes.size
+            )
+            val callClient = clientWithTimeoutSeconds(timeoutSeconds)
 
-            client.newCall(req).await().use { response ->
+            callClient.newCall(req).await().use { response ->
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {

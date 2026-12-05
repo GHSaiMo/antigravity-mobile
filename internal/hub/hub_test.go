@@ -1638,3 +1638,46 @@ func TestHubDiagnosticsLogsPinnedLocallyWithOptionalNodeOverride(t *testing.T) {
 		t.Fatalf("expected 503 for unknown ?node=, got %d %s", recMissing.Code, recMissing.Body.String())
 	}
 }
+
+func TestHubForwardSendUserCascadeMessageUsesStreamClient(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage") {
+			// Exceeds the tightened rpcClient timeout below to prove Hub uses streamClient.
+			time.Sleep(80 * time.Millisecond)
+			writeJSON(w, http.StatusOK, map[string]any{})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer m1.Close()
+
+	h, err := NewHub(Options{
+		HubID:            "hub-slow-send",
+		HubName:          "HubMac",
+		DataDir:          t.TempDir(),
+		StaticNodes:      []string{"m1=" + m1.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	h.rpcClient.Timeout = 30 * time.Millisecond
+	h.indexCascade("cid-remote-slow-video", "m1")
+
+	handler := h.WrapHandler(http.NewServeMux())
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		strings.NewReader(`{"cascadeId":"cid-remote-slow-video","items":[{"text":"slow video"}]}`),
+	)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected slow remote SendUserCascadeMessage to bypass 30s rpcClient cap, got HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+}

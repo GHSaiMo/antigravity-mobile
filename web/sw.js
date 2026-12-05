@@ -1,4 +1,4 @@
-const CACHE_NAME = "antigravity-mobile-v134";
+const CACHE_NAME = "antigravity-mobile-v136";
 const ASSETS = [
   "/",
   "/index.html",
@@ -19,15 +19,15 @@ const ASSETS = [
   "/js/e2ee.js?v=5",
   "/js/error_diagnostics.js?v=5",
   "/js/core.js?v=51",
-  "/js/nav.js?v=69",
+  "/js/nav.js?v=70",
   "/js/wechat_archive.js?v=2",
   "/js/chat.js?v=61",
   "/js/actions.js?v=50",
-  "/js/media.js?v=46",
+  "/js/media.js?v=47",
   "/js/cockpit.js?v=51",
   "/js/scan.js?v=2",
   "/js/msgmenu.js?v=8",
-  "/js/slash.js?v=8",
+  "/js/slash.js?v=9",
   "/js/workflows.js?v=4",
   "/js/changes.js?v=3",
   "/js/git.js?v=11",

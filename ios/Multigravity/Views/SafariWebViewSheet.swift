@@ -17,6 +17,13 @@ public struct SafariWebViewSheet: View {
 
     private var displayHost: String {
         if let host = currentURL.host, !host.isEmpty {
+            if let port = currentURL.port {
+                let isDefaultPort = (currentURL.scheme?.lowercased() == "https" && port == 443)
+                    || (currentURL.scheme?.lowercased() == "http" && port == 80)
+                if !isDefaultPort {
+                    return "\(host):\(port)"
+                }
+            }
             return host
         }
         return currentURL.absoluteString
@@ -87,7 +94,8 @@ private struct SafariViewControllerRepresentable: UIViewControllerRepresentable 
         configuration.entersReaderIfAvailable = false
         configuration.barCollapsingEnabled = true
 
-        let controller = SFSafariViewController(url: url, configuration: configuration)
+        let safeURL = MarkdownContentView.canonicalWebURL(url)
+        let controller = SFSafariViewController(url: safeURL, configuration: configuration)
         controller.preferredControlTintColor = UIColor.systemIndigo
         controller.dismissButtonStyle = .done
         controller.delegate = context.coordinator

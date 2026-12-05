@@ -106,7 +106,7 @@ function extractUserInputTextAndSlashCommands(userInput) {
 
 // 将用户消息中的 /<command> 渲染为桌面端同款 [图标] command 内联样式（不误伤 /Users/... 等路径）
 function linkifyUserPlainText(str) {
-  if (!str || (!str.includes("http://") && !str.includes("https://"))) {
+  if (!str || !/https?:\/\//i.test(str)) {
     return escapeHtml(str);
   }
   const stopChars = new Set([
@@ -125,8 +125,9 @@ function linkifyUserPlainText(str) {
   while (i < str.length) {
     let schemeLen = 0;
     if (!(i > 0 && /[A-Za-z0-9_]/.test(str[i - 1]))) {
-      if (str.startsWith("https://", i)) schemeLen = 8;
-      else if (str.startsWith("http://", i)) schemeLen = 7;
+      const prefix = str.slice(i, i + 8).toLowerCase();
+      if (prefix.startsWith("https://")) schemeLen = 8;
+      else if (prefix.startsWith("http://")) schemeLen = 7;
     }
     if (schemeLen > 0) {
       let j = i + schemeLen;
@@ -161,13 +162,22 @@ function linkifyUserPlainText(str) {
               continue;
             }
           }
+          if (ch === "]") {
+            const sub = str.slice(i, end);
+            if ((sub.match(/\]/g) || []).length > (sub.match(/\[/g) || []).length) {
+              end--;
+              continue;
+            }
+          }
           break;
         }
         const urlPart = str.slice(i, end);
         if (urlPart.length > schemeLen) {
           if (i > plainStart) out += escapeHtml(str.slice(plainStart, i));
-          const escUrl = escapeHtml(urlPart);
-          out += `<a href="${escUrl}" class="user-inline-link" target="_blank" rel="noopener noreferrer">${escUrl}</a>`;
+          const hrefPart = (schemeLen === 8 ? "https://" : "http://") + urlPart.slice(schemeLen);
+          const escHref = escapeHtml(hrefPart);
+          const escDisplay = escapeHtml(urlPart);
+          out += `<a href="${escHref}" class="user-inline-link" target="_blank" rel="noopener noreferrer">${escDisplay}</a>`;
           plainStart = end;
           i = end;
           continue;

@@ -233,8 +233,8 @@ extension MarkdownContentView {
             }
         }
 
-        // Auto-link bare http(s):// URLs outside code spans & existing links
-        if text.contains("http://") || text.contains("https://") {
+        // Auto-link bare http(s):// URLs (and standalone URL code spans) outside existing links
+        if Self.containsWebURLScheme(text) {
             text = autoLinkBareWebURLs(in: text)
         }
 
@@ -315,7 +315,7 @@ extension MarkdownContentView {
         }
         
         // File link icon insertions
-        if (text.contains("[") && text.contains("](")) || text.contains("http://") || text.contains("https://") || text.contains("file://") {
+        if (text.contains("[") && text.contains("](")) || Self.containsWebURLScheme(text) || text.range(of: "file://", options: .caseInsensitive) != nil {
             var currentLinkUrl: URL? = nil
             var currentLinkRunsText = ""
             var currentLinkStartIndex: AttributedString.Index? = nil
@@ -904,7 +904,7 @@ extension MarkdownContentView {
 
     private static func scanAngleURL(in chars: [Character], from start: Int) -> Int? {
         guard start < chars.count, chars[start] == "<" else { return nil }
-        let rest = String(chars[(start + 1)..<min(chars.count, start + 10)])
+        let rest = String(chars[(start + 1)..<min(chars.count, start + 10)]).lowercased()
         guard rest.hasPrefix("https://") || rest.hasPrefix("http://") || rest.hasPrefix("file://") else {
             return nil
         }
@@ -1130,6 +1130,32 @@ extension MarkdownContentView {
         }.joined()
     }
 
+    static func containsWebURLScheme(_ text: String) -> Bool {
+        text.range(of: "http://", options: .caseInsensitive) != nil
+            || text.range(of: "https://", options: .caseInsensitive) != nil
+    }
+
+    static func canonicalWebURL(_ url: URL) -> URL {
+        guard let scheme = url.scheme,
+              scheme != scheme.lowercased(),
+              var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url
+        }
+        comps.scheme = scheme.lowercased()
+        return comps.url ?? url
+    }
+
+    static func canonicalWebURLString(_ raw: String) -> String {
+        let lowerPrefix = raw.prefix(8).lowercased()
+        if lowerPrefix.hasPrefix("https://") {
+            return "https://" + raw.dropFirst(8)
+        }
+        if lowerPrefix.hasPrefix("http://") {
+            return "http://" + raw.dropFirst(7)
+        }
+        return raw
+    }
+
     static func isExternalWebURL(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
             return false
@@ -1139,6 +1165,39 @@ extension MarkdownContentView {
             return false
         }
         return true
+    }
+
+    /// Identifies local/LAN/private/loopback/Tailscale web URLs (e.g. `http://10.0.0.152`,
+    /// `http://192.168.1.10:3000`, `http://localhost:8080`, `http://mybox.local`, `http://[::1]`).
+    /// On iOS these open directly in the device's default browser rather than in-app SFSafariViewController,
+    /// avoiding out-of-process local-network / cleartext-HTTP / self-signed-TLS friction.
+    static func isLocalNetworkWebURL(_ url: URL) -> Bool {
+        guard isExternalWebURL(url),
+              let rawHost = url.host?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawHost.isEmpty else {
+            return false
+        }
+        let lowerHost = rawHost.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if lowerHost.isEmpty { return false }
+        if NetworkTransport.isLocalOrPrivateHost(lowerHost) {
+            return true
+        }
+        if lowerHost == "0.0.0.0" || lowerHost == "::" {
+            return true
+        }
+        if lowerHost.hasSuffix(".localhost")
+            || lowerHost.hasSuffix(".local")
+            || lowerHost.hasSuffix(".lan")
+            || lowerHost.hasSuffix(".home.arpa")
+            || lowerHost.hasSuffix(".internal")
+            || lowerHost.hasSuffix(".localdomain") {
+            return true
+        }
+        // Single-label intranet/mDNS hostname without dots (e.g. http://nas:8080, http://router)
+        if !lowerHost.contains(".") && !lowerHost.contains(":") {
+            return true
+        }
+        return false
     }
 
     private static let bareWebURLTrailingPunct: Set<Character> = [
@@ -1152,7 +1211,7 @@ extension MarkdownContentView {
         var end = chars.count
         while end > 0 {
             let ch = chars[end - 1]
-            if bareWebURLTrailingPunct.contains(ch) || bareLocalPathStopChars.contains(ch) {
+            if bareWebURLTrailingPunct.contains(ch) || bareWebURLStopChars.contains(ch) {
                 end -= 1
                 continue
             }
@@ -1194,6 +1253,120 @@ extension MarkdownContentView {
         "，", "。", "；", "：", "、", "！", "？", "“", "”", "‘", "’"
     ]
 
+    private static let codeURLDisallowedChars: Set<Character> = [
+        "{", "}", "<", ">", "\"", "'", "`", "$", "*", "\\", "|", ";", ","
+    ]
+
+    private static func webURLSchemeLength(in chars: [Character], at start: Int) -> Int? {
+        guard start + 7 < chars.count else { return nil }
+        let maxPrefix = min(chars.count, start + 8)
+        let prefix = String(chars[start..<maxPrefix]).lowercased()
+        if prefix.hasPrefix("https://") {
+            return 8
+        }
+        if prefix.hasPrefix("http://") {
+            return 7
+        }
+        return nil
+    }
+
+    private static func hasValidWebAuthority(_ urlString: String) -> Bool {
+        let lowerPrefix = urlString.prefix(8).lowercased()
+        let schemeLen: Int
+        if lowerPrefix.hasPrefix("https://") {
+            schemeLen = 8
+        } else if lowerPrefix.hasPrefix("http://") {
+            schemeLen = 7
+        } else {
+            return false
+        }
+        guard urlString.count > schemeLen else { return false }
+        let rest = urlString.dropFirst(schemeLen)
+        let authorityEnd = rest.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) ?? rest.endIndex
+        let authority = rest[..<authorityEnd]
+        guard !authority.isEmpty else { return false }
+        let hostPort: Substring
+        if let atIdx = authority.lastIndex(of: "@") {
+            hostPort = authority[authority.index(after: atIdx)...]
+        } else {
+            hostPort = authority
+        }
+        guard !hostPort.isEmpty else { return false }
+        if hostPort.hasPrefix("[") {
+            guard let closeIdx = hostPort.firstIndex(of: "]") else { return false }
+            let ipv6Host = hostPort[hostPort.index(after: hostPort.startIndex)..<closeIdx]
+            guard !ipv6Host.isEmpty else { return false }
+            let afterClose = hostPort[hostPort.index(after: closeIdx)...]
+            if !afterClose.isEmpty {
+                guard afterClose.hasPrefix(":") else { return false }
+                let portStr = afterClose.dropFirst()
+                guard !portStr.isEmpty,
+                      portStr.allSatisfy({ $0.isASCII && $0.isNumber }),
+                      let portNum = Int(portStr),
+                      (1...65535).contains(portNum) else {
+                    return false
+                }
+            }
+            return true
+        }
+        if let colonIdx = hostPort.firstIndex(of: ":") {
+            let host = hostPort[..<colonIdx]
+            let portStr = hostPort[hostPort.index(after: colonIdx)...]
+            guard !host.isEmpty, !host.hasPrefix("."), !host.hasSuffix("."), !host.contains("..") else {
+                return false
+            }
+            guard !portStr.isEmpty,
+                  portStr.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let portNum = Int(portStr),
+                  (1...65535).contains(portNum) else {
+                return false
+            }
+            return true
+        }
+        guard !hostPort.hasPrefix("."), !hostPort.hasSuffix("."), !hostPort.contains("..") else {
+            return false
+        }
+        return true
+    }
+
+    /// Promotes a standalone inline code span such as `` `http://10.0.0.152` `` or `` `http://10.0.0.152:3000/app` ``
+    /// into a clickable URL while keeping commands (`curl http://...`), assignments (`URL=http://...`),
+    /// and URL templates (`http://10.0.0.152/{id}`, `http://localhost:PORT`) literal.
+    private static func standaloneClickableCodeURL(from rawCode: String) -> String? {
+        let trimmed = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, containsWebURLScheme(trimmed) else { return nil }
+        let lowerPrefix = trimmed.prefix(8).lowercased()
+        guard lowerPrefix.hasPrefix("http://") || lowerPrefix.hasPrefix("https://") else { return nil }
+        var parenDepth = 0
+        var bracketDepth = 0
+        for ch in trimmed {
+            if ch.isWhitespace || codeURLDisallowedChars.contains(ch) {
+                return nil
+            }
+            if ch == "(" {
+                parenDepth += 1
+            } else if ch == ")" {
+                if parenDepth == 0 { return nil }
+                parenDepth -= 1
+            } else if ch == "[" {
+                bracketDepth += 1
+            } else if ch == "]" {
+                if bracketDepth == 0 { return nil }
+                bracketDepth -= 1
+            }
+        }
+        guard parenDepth == 0, bracketDepth == 0 else { return nil }
+        guard hasValidWebAuthority(trimmed) else { return nil }
+        let canonical = canonicalWebURLString(trimmed)
+        guard let parsed = URL(string: canonical),
+              let host = parsed.host,
+              !host.isEmpty,
+              isExternalWebURL(parsed) else {
+            return nil
+        }
+        return trimmed
+    }
+
     private static func scanBareWebURL(in chars: [Character], from start: Int) -> Int? {
         if start > 0 {
             let prev = chars[start - 1]
@@ -1201,14 +1374,7 @@ extension MarkdownContentView {
                 return nil
             }
         }
-        let maxPrefix = min(chars.count, start + 8)
-        let prefix = String(chars[start..<maxPrefix])
-        let schemeLen: Int
-        if prefix.hasPrefix("https://") {
-            schemeLen = 8
-        } else if prefix.hasPrefix("http://") {
-            schemeLen = 7
-        } else {
+        guard let schemeLen = webURLSchemeLength(in: chars, at: start) else {
             return nil
         }
         var i = start + schemeLen
@@ -1236,7 +1402,7 @@ extension MarkdownContentView {
     }
 
     static func findBareWebURLRanges(in text: String) -> [(range: Range<String.Index>, url: URL)] {
-        guard text.contains("http://") || text.contains("https://") else { return [] }
+        guard containsWebURLScheme(text) else { return [] }
         let chars = Array(text)
         let indices = Array(text.indices)
         var results: [(Range<String.Index>, URL)] = []
@@ -1245,9 +1411,9 @@ extension MarkdownContentView {
             if let bareEnd = scanBareWebURL(in: chars, from: i) {
                 let rawSpan = String(chars[i..<bareEnd])
                 let (urlPart, _) = trimBareWebURL(rawSpan)
-                let minSchemeLen = urlPart.hasPrefix("https://") ? 8 : 7
-                if urlPart.count > minSchemeLen,
-                   let parsed = URL(string: urlPart),
+                let canonical = canonicalWebURLString(urlPart)
+                if hasValidWebAuthority(urlPart),
+                   let parsed = URL(string: canonical),
                    let host = parsed.host,
                    !host.isEmpty {
                     let trimmedCharCount = urlPart.count
@@ -1264,62 +1430,130 @@ extension MarkdownContentView {
         return results
     }
 
-    static func autoLinkBareWebURLs(in text: String) -> String {
-        guard text.contains("http://") || text.contains("https://") else { return text }
-
-        func processNonCodeSegment(_ segment: String) -> String {
-            guard segment.contains("http://") || segment.contains("https://") else { return segment }
-            let chars = Array(segment)
-            var out = ""
-            out.reserveCapacity(segment.count + 16)
-            var i = 0
-            while i < chars.count {
-                if chars[i] == "\\", i + 1 < chars.count {
-                    out.append(chars[i])
-                    out.append(chars[i + 1])
-                    i += 2
-                    continue
-                }
-                if chars[i] == "[", let linkMatch = scanMarkdownLink(in: chars, from: i) {
-                    out.append(contentsOf: chars[i..<linkMatch.nextIndex])
-                    i = linkMatch.nextIndex
-                    continue
-                }
-                if chars[i] == "<", let autoEnd = scanAngleURL(in: chars, from: i) {
-                    out.append(contentsOf: chars[i..<autoEnd])
-                    i = autoEnd
-                    continue
-                }
-                if let bareEnd = scanBareWebURL(in: chars, from: i) {
-                    let rawSpan = String(chars[i..<bareEnd])
-                    let (urlPart, trailing) = trimBareWebURL(rawSpan)
-                    let minSchemeLen = urlPart.hasPrefix("https://") ? 8 : 7
-                    if urlPart.count > minSchemeLen,
-                       let parsed = URL(string: urlPart),
-                       let host = parsed.host,
-                       !host.isEmpty {
-                        out.append("<")
-                        out.append(urlPart)
-                        out.append(">")
-                        out.append(trailing)
-                    } else {
-                        out.append(rawSpan)
-                    }
-                    i = bareEnd
-                    continue
-                }
-                out.append(chars[i])
-                i += 1
+    /// Linkifies bare http(s):// URLs inside plain-text surfaces such as terminal output and tool details.
+    static func attributedPlainTextWithWebLinks(
+        _ text: String,
+        linkColor: Color = .blue,
+        maxScanLength: Int = 32_768
+    ) -> AttributedString {
+        guard text.count <= maxScanLength, containsWebURLScheme(text) else {
+            return AttributedString(text)
+        }
+        let matches = findBareWebURLRanges(in: text)
+        guard !matches.isEmpty else {
+            return AttributedString(text)
+        }
+        var attr = AttributedString()
+        var cursor = text.startIndex
+        for item in matches {
+            if item.range.lowerBound > cursor {
+                attr.append(AttributedString(text[cursor..<item.range.lowerBound]))
             }
-            return out
+            var linkAttr = AttributedString(text[item.range])
+            linkAttr.link = item.url
+            linkAttr.foregroundColor = linkColor
+            linkAttr.underlineStyle = .single
+            attr.append(linkAttr)
+            cursor = item.range.upperBound
         }
+        if cursor < text.endIndex {
+            attr.append(AttributedString(text[cursor..<text.endIndex]))
+        }
+        return attr
+    }
 
-        if !text.contains("`") {
-            return processNonCodeSegment(text)
+    static func autoLinkBareWebURLs(in text: String) -> String {
+        guard containsWebURLScheme(text) else { return text }
+
+        let chars = Array(text)
+        var out = ""
+        out.reserveCapacity(text.count + 16)
+        var i = 0
+        while i < chars.count {
+            if chars[i] == "\\", i + 1 < chars.count {
+                out.append(chars[i])
+                out.append(chars[i + 1])
+                i += 2
+                continue
+            }
+            if chars[i] == "!", i + 1 < chars.count, chars[i + 1] == "[",
+               let imgMatch = scanMarkdownLink(in: chars, from: i + 1) {
+                out.append(contentsOf: chars[i..<imgMatch.nextIndex])
+                i = imgMatch.nextIndex
+                continue
+            }
+            if chars[i] == "[", let linkMatch = scanMarkdownLink(in: chars, from: i) {
+                out.append(contentsOf: chars[i..<linkMatch.nextIndex])
+                i = linkMatch.nextIndex
+                continue
+            }
+            if chars[i] == "`" {
+                let tickStart = i
+                var tickEnd = i
+                while tickEnd < chars.count && chars[tickEnd] == "`" {
+                    tickEnd += 1
+                }
+                let tickLen = tickEnd - tickStart
+                var j = tickEnd
+                var closeEnd: Int? = nil
+                while j < chars.count {
+                    if chars[j] == "`" {
+                        let cStart = j
+                        while j < chars.count && chars[j] == "`" {
+                            j += 1
+                        }
+                        if (j - cStart) == tickLen {
+                            closeEnd = j
+                            break
+                        }
+                    } else {
+                        j += 1
+                    }
+                }
+                if let end = closeEnd {
+                    let inner = String(chars[tickEnd..<(end - tickLen)])
+                    if let standalone = standaloneClickableCodeURL(from: inner) {
+                        out.append("<")
+                        out.append(standalone)
+                        out.append(">")
+                    } else {
+                        out.append(contentsOf: chars[tickStart..<end])
+                    }
+                    i = end
+                    continue
+                } else {
+                    out.append(contentsOf: chars[tickStart..<tickEnd])
+                    i = tickEnd
+                    continue
+                }
+            }
+            if chars[i] == "<", let autoEnd = scanAngleURL(in: chars, from: i) {
+                out.append(contentsOf: chars[i..<autoEnd])
+                i = autoEnd
+                continue
+            }
+            if let bareEnd = scanBareWebURL(in: chars, from: i) {
+                let rawSpan = String(chars[i..<bareEnd])
+                let (urlPart, trailing) = trimBareWebURL(rawSpan)
+                let canonical = canonicalWebURLString(urlPart)
+                if hasValidWebAuthority(urlPart),
+                   let parsed = URL(string: canonical),
+                   let host = parsed.host,
+                   !host.isEmpty {
+                    out.append("<")
+                    out.append(urlPart)
+                    out.append(">")
+                    out.append(trailing)
+                } else {
+                    out.append(rawSpan)
+                }
+                i = bareEnd
+                continue
+            }
+            out.append(chars[i])
+            i += 1
         }
-        return splitCodeSpans(in: text).map { seg in
-            seg.isCode ? seg.content : processNonCodeSegment(seg.content)
-        }.joined()
+        return out
     }
 
     private static func scanBareURL(in chars: [Character], from start: Int) -> Int? {
@@ -1330,7 +1564,7 @@ extension MarkdownContentView {
             }
         }
         let maxPrefix = min(chars.count, start + 10)
-        let prefix = String(chars[start..<maxPrefix])
+        let prefix = String(chars[start..<maxPrefix]).lowercased()
         let schemeLen: Int
         if prefix.hasPrefix("sidecar://") {
             schemeLen = 10
@@ -1593,16 +1827,16 @@ extension MarkdownContentView {
             let isBold = (run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true) || weight == .bold
             let runWeight: Font.Weight = isBold ? .bold : .medium
             
-            if let intent = run.inlinePresentationIntent, intent.contains(.code) {
-                attr[run.range].foregroundColor = codeFgColor
-                attr[run.range].font = .system(size: size * 0.9, weight: runWeight, design: .monospaced)
-            } else if run.link != nil {
+            if run.link != nil {
                 attr[run.range].font = .system(size: size * 0.9, weight: runWeight, design: .monospaced)
                 attr[run.range].foregroundColor = Color.blue
                 let linkStr = (run.link?.absoluteString ?? "").lowercased()
                 if linkStr.contains("implementation_plan") || linkStr.contains("walkthrough") {
                     attr[run.range].backgroundColor = Color.blue.opacity(0.12)
                 }
+            } else if let intent = run.inlinePresentationIntent, intent.contains(.code) {
+                attr[run.range].foregroundColor = codeFgColor
+                attr[run.range].font = .system(size: size * 0.9, weight: runWeight, design: .monospaced)
             }
         }
         InlineMarkdownCache.shared.set(cacheKey, value: attr)

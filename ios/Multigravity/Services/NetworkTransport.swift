@@ -21,7 +21,20 @@ public enum NetworkTransportError: Error, LocalizedError, Sendable {
 public final class NetworkTransport: Sendable {
     public static let shared = NetworkTransport()
     
+    private enum AnycastDispatchError: Error {
+        case failedAfterDispatch(any Error)
+    }
+
+    /// Routes requests with an explicit timeout > 15s (e.g. 20s/25s/30s/90s/120s) to
+    /// `extendedTimeoutSession` so `fallbackSession`'s 15s `timeoutIntervalForRequest` cap
+    /// never truncates them, while preserving `fallbackSession`'s 15s default for callers
+    /// that leave `URLRequest.timeoutInterval` at Foundation's unset default of 60s.
+    internal static func shouldUseExtendedTimeoutSession(timeoutInterval: TimeInterval) -> Bool {
+        timeoutInterval > 15 && timeoutInterval != 60
+    }
+
     private let fallbackSession: URLSession
+    private let extendedTimeoutSession: URLSession
     
     public var isCellular: Bool {
         NetworkStatus.shared.isCellular
@@ -44,6 +57,15 @@ public final class NetworkTransport: Sendable {
         config.httpCookieStorage = nil
         config.protocolClasses = [DemoURLProtocol.self] + (config.protocolClasses ?? [])
         self.fallbackSession = URLSession(configuration: config, delegate: nil, delegateQueue: nil)
+
+        let longConfig = URLSessionConfiguration.default
+        longConfig.timeoutIntervalForRequest = 120
+        longConfig.timeoutIntervalForResource = 300
+        longConfig.httpShouldSetCookies = false
+        longConfig.httpCookieAcceptPolicy = .never
+        longConfig.httpCookieStorage = nil
+        longConfig.protocolClasses = [DemoURLProtocol.self] + (longConfig.protocolClasses ?? [])
+        self.extendedTimeoutSession = URLSession(configuration: longConfig, delegate: nil, delegateQueue: nil)
     }
     
     /// Decorates HTTPURLResponse with X-Antigravity-Interface header to indicate actual interface used
@@ -214,6 +236,8 @@ public final class NetworkTransport: Sendable {
         }
         if path.contains("SendUserCascadeMessage") ||
            path.contains("gateway/cascade/new") ||
+           path.contains("gateway/btw/start") ||
+           path.contains("gateway/btw/reply") ||
            path.contains("gateway/interaction/submit") {
             return true
         }
@@ -346,12 +370,29 @@ public final class NetworkTransport: Sendable {
                     } else {
                         return (data, response, false)
                     }
+                } catch AnycastDispatchError.failedAfterDispatch(let underlying) {
+                    // Request bytes were already transmitted to the Anycast edge. Never silently replay
+                    // after a full response timeout (avoids doubling wait to 180s and duplicate non-idempotent
+                    // writes such as /gateway/btw/start) or replay non-idempotent requests.
+                    let isTimedOut = (underlying as? URLError)?.code == .timedOut
+                    if isTimedOut || !Self.isIdempotentForTransientRetry(req) {
+                        throw underlying
+                    }
+                    // Safe read / explicitly idempotent request that hit a mid-flight transport reset:
+                    // fall back to system URLSession.
                 } catch {
-                    // If Anycast acceleration fails, smoothly fall back to system URLSession
+                    if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                        throw error
+                    }
+                    // Pre-dispatch failure (TCP/TLS handshake or write failure before dispatch):
+                    // smoothly fall back to system URLSession.
                 }
             }
         }
-        let (data, response) = try await fallbackSession.data(for: req)
+        let session = Self.shouldUseExtendedTimeoutSession(timeoutInterval: req.timeoutInterval)
+            ? extendedTimeoutSession
+            : fallbackSession
+        let (data, response) = try await session.data(for: req)
         return (data, response, false)
     }
 
@@ -1394,8 +1435,10 @@ public final class NetworkTransport: Sendable {
             
             let payload = HTTP11Codec.buildRequest(request, url: url, bareHost: bareHost, keepAlive: true)
             var canReuse = false
+            var requestDispatched = false
             do {
                 try await Self.sendAll(connection, payload)
+                requestDispatched = true
                 let (raw, isUntilClose) = try await Self.receiveHTTPMessage(connection, timeout: request.timeoutInterval > 0 ? max(request.timeoutInterval, 30) : 30)
                 let (data, response) = try HTTP11Codec.parseResponse(raw, url: url)
                 
@@ -1415,8 +1458,16 @@ public final class NetworkTransport: Sendable {
                 return (data, response)
             } catch {
                 connection.cancel()
-                if isReused && attempt == 0 {
+                let isTimedOut = (error as? URLError)?.code == .timedOut
+                let isCancelled = (error is CancellationError) || (error as? URLError)?.code == .cancelled
+                if isCancelled {
+                    throw error
+                }
+                if isReused && attempt == 0 && !isTimedOut {
                     continue
+                }
+                if requestDispatched {
+                    throw AnycastDispatchError.failedAfterDispatch(error)
                 }
                 throw error
             }
@@ -1754,7 +1805,7 @@ public final class NetworkTransport: Sendable {
         }
         
         let connection = NWConnection(host: NWEndpoint.Host(bareHost), port: port, using: .tcp)
-        try await Self.waitUntilReady(connection, timeout: request.timeoutInterval > 0 ? request.timeoutInterval : 8)
+        try await Self.waitUntilReady(connection, timeout: request.timeoutInterval > 0 ? min(request.timeoutInterval, 15) : 8)
         defer { connection.cancel() }
         
         let payload = HTTP11Codec.buildRequest(request, url: url, bareHost: bareHost, keepAlive: false)
@@ -1874,7 +1925,11 @@ public final class NetworkTransport: Sendable {
                 connection.cancel()
                 throw URLError(.timedOut)
             }
-            let chunk = try await receiveChunk(connection, timeout: min(remaining, 30))
+            // Before the first response byte arrives, allow waiting up to the full remaining request
+            // deadline (e.g. 90s for video/media SendUserCascadeMessage). Once response bytes start
+            // arriving, enforce a 30s per-chunk idle timeout to detect stalled sockets promptly.
+            let chunkTimeout = accumulator.buffer.isEmpty ? remaining : min(remaining, 30)
+            let chunk = try await receiveChunk(connection, timeout: chunkTimeout)
             if accumulator.buffer.count + chunk.count > maxRawResponseBytes {
                 connection.cancel()
                 throw URLError(.dataLengthExceedsMaximum)

@@ -670,7 +670,10 @@ extension APIClient {
             attachments: attRefs,
             contextItems: ctxPayloads
         )
-        return try await p3PostEncodable(path: "gateway/btw/start", body: req, baseURL: baseURL, timeout: 30)
+        let btwTimeout: TimeInterval = (mediaPayloads != nil || attRefs != nil)
+            ? Self.sendMessageMediaTimeout
+            : 30
+        return try await p3PostEncodable(path: "gateway/btw/start", body: req, baseURL: baseURL, timeout: btwTimeout)
     }
 
     public func listBtwSideQuestions(cascadeId: String, baseURL: URL) async throws -> [BtwSideQuestionEntry] {

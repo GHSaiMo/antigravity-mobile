@@ -843,8 +843,11 @@ func (s *Server) newTunnelGroup(claims *TokenClaims) *tunnelGroup {
 		},
 		// Opening a fresh yamux stream is 0-RTT over the persistent WSS tunnel; disabling HTTP/1.1
 		// idle keep-alive pooling eliminates stale-stream EOF 502 errors on non-idempotent POSTs.
+		// Allow up to 95s before response headers so slow E2EE RPCs (e.g. SendUserCascadeMessage
+		// ingesting large video/media attachments or account switching) do not trip premature 502s
+		// while still staying below Cloudflare's 100s edge origin timeout.
 		DisableKeepAlives:     true,
-		ResponseHeaderTimeout: 30 * time.Second,
+		ResponseHeaderTimeout: 95 * time.Second,
 		DisableCompression:    true, // preserve upstream gzip/br/ETag transparently
 	}
 
