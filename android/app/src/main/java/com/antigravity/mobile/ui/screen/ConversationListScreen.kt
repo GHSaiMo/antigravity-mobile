@@ -878,90 +878,7 @@ fun ConversationListScreen(
 
             // Mutually-exclusive distance-faded Scroll-to-Top / Scroll-to-Bottom floating button (PromptJumpStepper language)
             if (uiState is ConversationListUiState.Success && searchQuery.isBlank() && !hasBlockingHomeOverlay) {
-                var listJumpToTopActive by remember { mutableStateOf(false) }
-                var prevScrollKey by remember { mutableStateOf(0 to 0) }
-                LaunchedEffect(listState) {
-                    snapshotFlow {
-                        Triple(
-                            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
-                            listState.canScrollBackward,
-                            listState.canScrollForward
-                        )
-                    }.collect { (pos, canBack, canFwd) ->
-                        when {
-                            !canBack -> listJumpToTopActive = false
-                            !canFwd -> listJumpToTopActive = true
-                            pos.first > prevScrollKey.first || (pos.first == prevScrollKey.first && pos.second > prevScrollKey.second + 12) -> {
-                                listJumpToTopActive = false
-                            }
-                            pos.first < prevScrollKey.first || (pos.first == prevScrollKey.first && pos.second < prevScrollKey.second - 12) -> {
-                                listJumpToTopActive = true
-                            }
-                        }
-                        prevScrollKey = pos
-                    }
-                }
-                val edgeJumpAlpha by remember(listState, listJumpToTopActive) {
-                    derivedStateOf {
-                        val info = listState.layoutInfo
-                        val total = info.totalItemsCount
-                        val visible = info.visibleItemsInfo
-                        if (total <= 3 || visible.isEmpty() || (!listState.canScrollBackward && !listState.canScrollForward)) {
-                            0f
-                        } else if (listJumpToTopActive) {
-                            if (!listState.canScrollBackward) 0f
-                            else {
-                                val avgH = visible.map { it.size }.average().toFloat().coerceAtLeast(120f)
-                                val distPx = listState.firstVisibleItemIndex * avgH + listState.firstVisibleItemScrollOffset
-                                ((distPx - 60f) / 680f).coerceIn(0f, 1f)
-                            }
-                        } else {
-                            if (!listState.canScrollForward) 0f
-                            else {
-                                val lastVis = visible.last()
-                                val avgH = visible.map { it.size }.average().toFloat().coerceAtLeast(120f)
-                                val remainingItems = (total - 1 - lastVis.index).coerceAtLeast(0)
-                                val tailOverflow = (lastVis.offset + lastVis.size - info.viewportEndOffset).coerceAtLeast(0)
-                                val distPx = remainingItems * avgH + tailOverflow
-                                ((distPx - 60f) / 680f).coerceIn(0f, 1f)
-                            }
-                        }
-                    }
-                }
-                if (edgeJumpAlpha > 0.02f) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                            .padding(end = 16.dp, bottom = 82.dp)
-                            .zIndex(220f)
-                            .graphicsLayer { alpha = edgeJumpAlpha }
-                            .size(40.dp)
-                            .shadow(elevation = 4.dp, shape = CircleShape)
-                            .clip(CircleShape)
-                            .background(colors.surfaceVariant.copy(alpha = 0.90f))
-                            .border(width = 0.7.dp, color = colors.accentIndigo.copy(alpha = 0.28f), shape = CircleShape)
-                            .clickable(enabled = edgeJumpAlpha > 0.12f) {
-                                haptic.light()
-                                coroutineScope.launch {
-                                    if (listJumpToTopActive) {
-                                        listState.animateScrollToItem(0)
-                                    } else {
-                                        val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-                                        listState.animateScrollToItem(lastIdx)
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (listJumpToTopActive) Icons.Default.KeyboardDoubleArrowUp else Icons.Default.KeyboardDoubleArrowDown,
-                            contentDescription = if (listJumpToTopActive) "回到顶部".loc else "直达底部".loc,
-                            modifier = Modifier.size(19.dp),
-                            tint = colors.accentIndigo
-                        )
-                    }
-                }
+                ListEdgeJumpFloatingButton(listState = listState)
             }
 
             // iOS-Style Floating Bottom Search Bar (as specified in session_list.jpg)
@@ -4927,6 +4844,121 @@ fun ConversationCard(
                     )
                 }
             }
+        }
+    }
+}
+
+private fun computeEdgeJumpAlpha(
+    listState: LazyListState,
+    jumpToTopActive: Boolean
+): Float {
+    val info = listState.layoutInfo
+    val total = info.totalItemsCount
+    val visible = info.visibleItemsInfo
+    if (total <= 3 || visible.isEmpty() || (!listState.canScrollBackward && !listState.canScrollForward)) {
+        return 0f
+    }
+    var sumHeight = 0
+    for (i in visible.indices) {
+        sumHeight += visible[i].size
+    }
+    val avgH = (sumHeight.toFloat() / visible.size).coerceAtLeast(120f)
+    return if (jumpToTopActive) {
+        if (!listState.canScrollBackward) {
+            0f
+        } else {
+            val distPx = listState.firstVisibleItemIndex * avgH + listState.firstVisibleItemScrollOffset
+            ((distPx - 60f) / 680f).coerceIn(0f, 1f)
+        }
+    } else {
+        if (!listState.canScrollForward) {
+            0f
+        } else {
+            val lastVis = visible.last()
+            val remainingItems = (total - 1 - lastVis.index).coerceAtLeast(0)
+            val tailOverflow = (lastVis.offset + lastVis.size - info.viewportEndOffset).coerceAtLeast(0)
+            val distPx = remainingItems * avgH + tailOverflow
+            ((distPx - 60f) / 680f).coerceIn(0f, 1f)
+        }
+    }
+}
+
+/**
+ * Isolated recompose scope for the home list Scroll-to-Top / Scroll-to-Bottom floating button:
+ * continuous fade alpha is read inside [graphicsLayer] (draw phase) so scrolling never triggers
+ * parent [ConversationListScreen] recompositions.
+ */
+@Composable
+private fun BoxScope.ListEdgeJumpFloatingButton(listState: LazyListState) {
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    val coroutineScope = rememberCoroutineScope()
+    var listJumpToTopActive by remember { mutableStateOf(false) }
+
+    LaunchedEffect(listState) {
+        var prevFirst = 0
+        var prevOffset = 0
+        snapshotFlow {
+            Triple(
+                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
+                listState.canScrollBackward,
+                listState.canScrollForward
+            )
+        }.collect { (pos, canBack, canFwd) ->
+            when {
+                !canBack -> listJumpToTopActive = false
+                !canFwd -> listJumpToTopActive = true
+                pos.first > prevFirst || (pos.first == prevFirst && pos.second > prevOffset + 12) -> {
+                    listJumpToTopActive = false
+                }
+                pos.first < prevFirst || (pos.first == prevFirst && pos.second < prevOffset - 12) -> {
+                    listJumpToTopActive = true
+                }
+            }
+            prevFirst = pos.first
+            prevOffset = pos.second
+        }
+    }
+
+    val isVisible by remember(listState, listJumpToTopActive) {
+        derivedStateOf { computeEdgeJumpAlpha(listState, listJumpToTopActive) > 0.02f }
+    }
+    val isClickable by remember(listState, listJumpToTopActive) {
+        derivedStateOf { computeEdgeJumpAlpha(listState, listJumpToTopActive) > 0.12f }
+    }
+
+    if (isVisible) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .padding(end = 16.dp, bottom = 82.dp)
+                .zIndex(220f)
+                .graphicsLayer { alpha = computeEdgeJumpAlpha(listState, listJumpToTopActive) }
+                .size(40.dp)
+                .shadow(elevation = 4.dp, shape = CircleShape)
+                .clip(CircleShape)
+                .background(colors.surfaceVariant.copy(alpha = 0.90f))
+                .border(width = 0.7.dp, color = colors.accentIndigo.copy(alpha = 0.28f), shape = CircleShape)
+                .clickable(enabled = isClickable) {
+                    haptic.light()
+                    coroutineScope.launch {
+                        if (listJumpToTopActive) {
+                            listState.animateScrollToItem(0)
+                        } else {
+                            val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                            listState.animateScrollToItem(lastIdx)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (listJumpToTopActive) Icons.Default.KeyboardDoubleArrowUp else Icons.Default.KeyboardDoubleArrowDown,
+                contentDescription = if (listJumpToTopActive) "回到顶部".loc else "直达底部".loc,
+                modifier = Modifier.size(19.dp),
+                tint = colors.accentIndigo
+            )
         }
     }
 }

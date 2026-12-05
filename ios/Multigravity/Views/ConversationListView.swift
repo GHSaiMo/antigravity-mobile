@@ -58,10 +58,7 @@ public struct ConversationListView: View {
     @State private var scrollToTopToken: Int = 0
     @State private var scrollToTopAnimatedToken: Int = 0
     @State private var scrollToBottomToken: Int = 0
-    @State private var listDistFromTop: CGFloat = 0
-    @State private var listDistFromBottom: CGFloat = 0
-    @State private var listMaxScroll: CGFloat = 0
-    @State private var listJumpToTopActive: Bool = false
+    @State private var listEdgeJumpState = ListEdgeJumpState()
     @State private var gatewayToRename: GatewayProfile? = nil
     @State private var gatewayRenameText = ""
     @State private var showGatewayRenameAlert = false
@@ -2485,18 +2482,7 @@ public struct ConversationListView: View {
             let maxS = max(0, ((maxY - minY) / 4).rounded() * 4)
             return ListScrollMetrics(distFromTop: distTop, distFromBottom: distBottom, maxScroll: maxS)
         } action: { oldMetrics, newMetrics in
-            listDistFromTop = newMetrics.distFromTop
-            listDistFromBottom = newMetrics.distFromBottom
-            listMaxScroll = newMetrics.maxScroll
-            if newMetrics.distFromTop <= 24 {
-                listJumpToTopActive = false
-            } else if newMetrics.distFromBottom <= 24 {
-                listJumpToTopActive = true
-            } else if newMetrics.distFromTop > oldMetrics.distFromTop + 4 {
-                listJumpToTopActive = false
-            } else if newMetrics.distFromTop < oldMetrics.distFromTop - 4 {
-                listJumpToTopActive = true
-            }
+            listEdgeJumpState.update(oldMetrics: oldMetrics, newMetrics: newMetrics)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ListBottomFloatingOverlayView(
@@ -2515,7 +2501,17 @@ public struct ConversationListView: View {
             )
         }
         .overlay(alignment: .bottomTrailing) {
-            listEdgeJumpFloatingButton
+            ListEdgeJumpFloatingButtonView(
+                state: listEdgeJumpState,
+                isSuppressed: !viewModel.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
+                    || viewModel.isFolderReorderCollapseActive,
+                onJumpToTop: {
+                    scrollToTopAnimatedToken += 1
+                },
+                onJumpToBottom: {
+                    scrollToBottomToken += 1
+                }
+            )
         }
         .onChange(of: viewModel.selectedStatusFilter) { _, _ in
             overflowCollapseBarState.clearAll()
@@ -2530,48 +2526,6 @@ public struct ConversationListView: View {
                 pendingFolderScrollTargetID = nil
             }
         }
-        }
-    }
-
-    @ViewBuilder
-    private var listEdgeJumpFloatingButton: some View {
-        let isSearching = !viewModel.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
-        let canScroll = listMaxScroll >= 140 && !isSearching && !viewModel.isFolderReorderCollapseActive
-        let showingTop = listJumpToTopActive
-        let distanceToTarget: CGFloat = showingTop ? listDistFromTop : listDistFromBottom
-        let computedOpacity: Double = canScroll
-            ? min(1.0, max(0.0, Double(distanceToTarget - 24) / 260.0))
-            : 0.0
-
-        if computedOpacity > 0.02 {
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                if showingTop {
-                    scrollToTopAnimatedToken += 1
-                } else {
-                    scrollToBottomToken += 1
-                }
-            } label: {
-                Image(systemName: showingTop ? "chevron.up.2" : "chevron.down.2")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(Color.accentColor)
-                    .frame(width: 40, height: 40)
-                    .background(.regularMaterial)
-                    .clipShape(Circle())
-                    .overlay(
-                        Circle()
-                            .stroke(Color.accentColor.opacity(0.36), lineWidth: 0.85)
-                    )
-                    .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2.5)
-            }
-            .buttonStyle(.plain)
-            .opacity(computedOpacity)
-            .allowsHitTesting(computedOpacity > 0.12)
-            .padding(.trailing, 14)
-            .padding(.bottom, 12)
-            .accessibilityIdentifier(showingTop ? "mgy.listScrollToTopButton" : "mgy.listScrollToBottomButton")
-            .accessibilityLabel(showingTop ? String(localized: "回到顶部") : String(localized: "直达底部"))
-            .animation(.easeOut(duration: 0.14), value: showingTop)
         }
     }
 
@@ -7208,6 +7162,87 @@ private struct ListScrollMetrics: Equatable {
     let distFromTop: CGFloat
     let distFromBottom: CGFloat
     let maxScroll: CGFloat
+}
+
+/// 隔离追踪首页列表滚动距离与方向：仅由右下角「回到顶部/直达底部」悬浮按钮观察，
+/// 绝不触发 `ConversationListView.body` 重绘，保持 120Hz 满帧滚动。
+@Observable
+@MainActor
+private final class ListEdgeJumpState {
+    private(set) var jumpToTopActive: Bool = false
+    private(set) var opacity: Double = 0.0
+
+    func update(oldMetrics: ListScrollMetrics, newMetrics: ListScrollMetrics) {
+        let canScroll = newMetrics.maxScroll >= 140
+        var nextJumpToTop = jumpToTopActive
+        if newMetrics.distFromTop <= 24 {
+            nextJumpToTop = false
+        } else if newMetrics.distFromBottom <= 24 {
+            nextJumpToTop = true
+        } else if newMetrics.distFromTop > oldMetrics.distFromTop + 4 {
+            nextJumpToTop = false
+        } else if newMetrics.distFromTop < oldMetrics.distFromTop - 4 {
+            nextJumpToTop = true
+        }
+
+        let distanceToTarget: CGFloat = nextJumpToTop ? newMetrics.distFromTop : newMetrics.distFromBottom
+        let rawOpacity: Double = canScroll
+            ? min(1.0, max(0.0, Double(distanceToTarget - 24) / 260.0))
+            : 0.0
+        let nextOpacity: Double = rawOpacity <= 0.02
+            ? 0.0
+            : (rawOpacity >= 0.99 ? 1.0 : (rawOpacity * 50).rounded() / 50)
+
+        if jumpToTopActive != nextJumpToTop {
+            jumpToTopActive = nextJumpToTop
+        }
+        if opacity != nextOpacity {
+            opacity = nextOpacity
+        }
+    }
+}
+
+private struct ListEdgeJumpFloatingButtonView: View {
+    let state: ListEdgeJumpState
+    let isSuppressed: Bool
+    let onJumpToTop: () -> Void
+    let onJumpToBottom: () -> Void
+
+    var body: some View {
+        let computedOpacity: Double = isSuppressed ? 0.0 : state.opacity
+        let showingTop = state.jumpToTopActive
+
+        if computedOpacity > 0.02 {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                if showingTop {
+                    onJumpToTop()
+                } else {
+                    onJumpToBottom()
+                }
+            } label: {
+                Image(systemName: showingTop ? "chevron.up.2" : "chevron.down.2")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(Color.accentColor)
+                    .frame(width: 40, height: 40)
+                    .background(.regularMaterial)
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(Color.accentColor.opacity(0.36), lineWidth: 0.85)
+                    )
+                    .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2.5)
+            }
+            .buttonStyle(.plain)
+            .opacity(computedOpacity)
+            .allowsHitTesting(computedOpacity > 0.12)
+            .padding(.trailing, 14)
+            .padding(.bottom, 12)
+            .accessibilityIdentifier(showingTop ? "mgy.listScrollToTopButton" : "mgy.listScrollToBottomButton")
+            .accessibilityLabel(showingTop ? String(localized: "回到顶部") : String(localized: "直达底部"))
+            .animation(.easeOut(duration: 0.14), value: showingTop)
+        }
+    }
 }
 
 /// 列表底部悬浮条（位于底部搜索栏正上方）：
