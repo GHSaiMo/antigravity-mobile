@@ -29,7 +29,7 @@
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
 <p align="center">
-  <img src="images/zh/hero.jpg" alt="Multigravity —— Google Antigravity 的原生行動伴侶" width="760" />
+  <img src="images/zh_hant/hero.jpg" alt="Multigravity —— Google Antigravity 的原生行動伴侶" width="760" />
 </p>
 
 <p align="center">
@@ -101,22 +101,22 @@ mgy
 
 <table>
   <tr>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_01_home_apns.jpg" alt="全域視野與原生 APNs 推播" /><br/><b>全域視野與推播</b><br/><sub>原生 APNs 審批推播、狀態徽章、背景任務與 5h 額度條</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_02_island_widget.jpg" alt="動態島與主畫面 4x4 小工具" /><br/><b>動態島與主畫面小工具</b><br/><sub>精簡動態島進度提醒 + 主畫面 4×4 額度與活躍對話小工具</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_03_island_approval.jpg" alt="動態島展開一鍵審批" /><br/><b>動態島一鍵審批</b><br/><sub>長按展開動態島，離席無須開 App 直接允許或拒絕高風險指令</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_04_lockscreen_live.jpg" alt="鎖定螢幕即時活動與推播" /><br/><b>鎖定螢幕即時活動</b><br/><sub>鎖定螢幕卡片即時追蹤步驟與互動審批，與原生 APNs 推播連動</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_01_home_apns.jpg" alt="全域視野與原生 APNs 推播" /><br/><b>全域視野與推播</b><br/><sub>原生 APNs 審批推播、狀態徽章、背景任務與 5h 額度條</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_02_island_widget.jpg" alt="動態島與主畫面 4x4 小工具" /><br/><b>動態島與主畫面小工具</b><br/><sub>精簡動態島進度提醒 + 主畫面 4×4 額度與活躍對話小工具</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_03_island_approval.jpg" alt="動態島展開一鍵審批" /><br/><b>動態島一鍵審批</b><br/><sub>長按展開動態島，離席無須開 App 直接允許或拒絕高風險指令</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_04_lockscreen_live.jpg" alt="鎖定螢幕即時活動與推播" /><br/><b>鎖定螢幕即時活動</b><br/><sub>鎖定螢幕卡片即時追蹤步驟與互動審批，與原生 APNs 推播連動</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_05_quota_accounts.jpg" alt="即時額度與多帳號熱切" /><br/><b>帳戶與額度看板</b><br/><sub>5h / 每週額度均速刻度、Ultra / Pro / Free 多帳號熱切換</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_06_token_history.jpg" alt="Token 歷史 20 週熱力圖" /><br/><b>Token 歷史熱力圖</b><br/><sub>20 週活躍密度、快取命中率與 Gemini 4 Neon 等各模型消耗明細</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_07_model_picker.jpg" alt="Gemini 4 Neon 雙欄選檔" /><br/><b>雙欄模型選檔</b><br/><sub>滑動直選 Gemini 4 Neon (Extra/High)、Orchestrator 與 Opus 5.5</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_08_cmd_approval.jpg" alt="高風險生產指令安全審批" /><br/><b>高風險指令安全門禁</b><br/><sub>唯讀預檢摘要 + 完整指令預覽，細粒度授權或拒絕執行</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_05_quota_accounts.jpg" alt="即時額度與多帳號熱切" /><br/><b>帳戶與額度看板</b><br/><sub>5h / 每週額度均速刻度、Ultra / Pro / Free 多帳號熱切換</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_06_token_history.jpg" alt="Token 歷史 20 週熱力圖" /><br/><b>Token 歷史熱力圖</b><br/><sub>20 週活躍密度、快取命中率與 Gemini 4 Neon 等各模型消耗明細</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_07_model_picker.jpg" alt="Gemini 4 Neon 雙欄選檔" /><br/><b>雙欄模型選檔</b><br/><sub>滑動直選 Gemini 4 Neon (Extra/High)、Orchestrator 與 Opus 5.5</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_08_cmd_approval.jpg" alt="高風險生產指令安全審批" /><br/><b>高風險指令安全門禁</b><br/><sub>唯讀預檢摘要 + 完整指令預覽，細粒度授權或拒絕執行</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_09_swarm_hive.jpg" alt="Swarm 多代理像素蜂巢拓撲" /><br/><b>Swarm 蜂群拓撲</b><br/><sub>桌面級 `/teamwork` 蜂巢視圖、像素蜜蜂分工與協作板回放</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_10_plan_mermaid.jpg" alt="方案預覽、Mermaid 與一鍵 Proceed" /><br/><b>方案與架構放行</b><br/><sub>離線 Mermaid 架構圖與實施計畫同屏預覽，一鍵 Proceed</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_11_workflow_subagents.jpg" alt="動態多代理工作流" /><br/><b>並行子代理工作流</b><br/><sub>並發 Sub-Agents 狀態網格、進度追蹤與獨立對話穿透查看</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_12_changes_diff.jpg" alt="對話改動 Diff 審查" /><br/><b>程式碼改動審查</b><br/><sub>精簡檔案改動清單、增刪行數統計與行級程式碼 Diff 直覽</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_09_swarm_hive.jpg" alt="Swarm 多代理像素蜂巢拓撲" /><br/><b>Swarm 蜂群拓撲</b><br/><sub>桌面級 `/teamwork` 蜂巢視圖、像素蜜蜂分工與協作板回放</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_10_plan_mermaid.jpg" alt="方案預覽、Mermaid 與一鍵 Proceed" /><br/><b>方案與架構放行</b><br/><sub>離線 Mermaid 架構圖與實施計畫同屏預覽，一鍵 Proceed</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_11_workflow_subagents.jpg" alt="動態多代理工作流" /><br/><b>並行子代理工作流</b><br/><sub>並發 Sub-Agents 狀態網格、進度追蹤與獨立對話穿透查看</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_12_changes_diff.jpg" alt="對話改動 Diff 審查" /><br/><b>程式碼改動審查</b><br/><sub>精簡檔案改動清單、增刪行數統計與行級程式碼 Diff 直覽</sub></td>
   </tr>
 </table>
 
@@ -127,14 +127,14 @@ mgy
 針對 **iPhone Duo** 摺疊形態與 iOS 27.1+ 特性進行全端原生適配：闔蓋外螢幕自動啟用側邊縱向工具列與置中對話標題；展開 180° 切換 342pt 比例雙欄工作台並統一頂部導覽列；**Book 90° 半折姿態**透過 `ReservedRegion (.division)` 將分欄邊界精準對齊實體摺痕，同時由 `ChatSessionStore` 在摺疊／展開／旋轉全過程中零中斷保留活躍串流與草稿狀態。
 
 <p align="center">
-  <img src="images/zh/duo_showcase.jpg" alt="Multigravity for iPhone Duo —— 闔蓋縱軌與 Book 姿態實體摺痕對齊雙欄協同" width="760" />
+  <img src="images/zh_hant/duo_showcase.jpg" alt="Multigravity for iPhone Duo —— 闔蓋縱軌與 Book 姿態實體摺痕對齊雙欄協同" width="760" />
 </p>
 
 <table>
   <tr>
-    <td align="center" valign="top" width="33%"><img src="images/zh/duo_01_inner_workflow.jpg" alt="iPhone Duo 展開雙欄並發子代理工作流" /><br/><b>展開雙欄 · 並行子代理</b><br/><sub>342pt 比例側欄 + 統一頂欄，左覽全域對話與 5h 額度、右控並行 Sub-Agents</sub></td>
-    <td align="center" valign="top" width="33%"><img src="images/zh/duo_02_inner_mermaid.jpg" alt="iPhone Duo 展開雙欄離線 Mermaid 架構圖與一鍵 Proceed" /><br/><b>展開雙欄 · Mermaid 方案放行</b><br/><sub>寬幅內螢幕原生算繪離線暗黑 Mermaid 拓撲與指標表，審定後一鍵 Proceed</sub></td>
-    <td align="center" valign="top" width="33%"><img src="images/zh/duo_03_inner_step_plan.jpg" alt="iPhone Duo 展開雙欄步驟清單卡與即時聚焦計時器" /><br/><b>展開雙欄 · 步驟清單與計時</b><br/><sub>桌面 1:1 即時步驟清單、聚焦耗時計時與背景常駐任務雙欄同屏盡覽</sub></td>
+    <td align="center" valign="top" width="33%"><img src="images/zh_hant/duo_01_inner_workflow.jpg" alt="iPhone Duo 展開雙欄並發子代理工作流" /><br/><b>展開雙欄 · 並行子代理</b><br/><sub>342pt 比例側欄 + 統一頂欄，左覽全域對話與 5h 額度、右控並行 Sub-Agents</sub></td>
+    <td align="center" valign="top" width="33%"><img src="images/zh_hant/duo_02_inner_mermaid.jpg" alt="iPhone Duo 展開雙欄離線 Mermaid 架構圖與一鍵 Proceed" /><br/><b>展開雙欄 · Mermaid 方案放行</b><br/><sub>寬幅內螢幕原生算繪離線暗黑 Mermaid 拓撲與指標表，審定後一鍵 Proceed</sub></td>
+    <td align="center" valign="top" width="33%"><img src="images/zh_hant/duo_03_inner_step_plan.jpg" alt="iPhone Duo 展開雙欄步驟清單卡與即時聚焦計時器" /><br/><b>展開雙欄 · 步驟清單與計時</b><br/><sub>桌面 1:1 即時步驟清單、聚焦耗時計時與背景常駐任務雙欄同屏盡覽</sub></td>
   </tr>
 </table>
 

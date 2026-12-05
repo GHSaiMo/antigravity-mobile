@@ -29,7 +29,7 @@
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
 <p align="center">
-  <img src="images/en/hero.jpg" alt="Multigravity — Google Antigravity için Yerel Mobil Yardımcı" width="760" />
+  <img src="images/tr/hero.jpg" alt="Multigravity — Google Antigravity için Yerel Mobil Yardımcı" width="760" />
 </p>
 
 <p align="center">
@@ -101,22 +101,22 @@ mgy
 
 <table>
   <tr>
-    <td align="center" valign="top" width="25%"><img src="images/en/screen_01_home_apns.jpg" alt="Birleşik Genel Bakış ve Yerel APNs Bildirimleri" /><br/><b>Genel Bakış ve APNs Bildirimleri</b><br/><sub>Yerel APNs onay uyarıları, durum rozetleri, arka plan görevleri ve 5 saatlik kota çubuğu</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/en/screen_02_island_widget.jpg" alt="Dynamic Island ve Ana Ekran Araç Takımları" /><br/><b>Dynamic Island ve Widget'lar</b><br/><sub>Kompakt Dynamic Island durumu + 4×4 Kota ve Aktif Sohbetler Ana Ekran Widget'ı</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/en/screen_03_island_approval.jpg" alt="Dynamic Island Tek Dokunuşla Onay" /><br/><b>Dynamic Island Onayı</b><br/><sub>Uzun basarak genişletin ve masa dışındayken yüksek riskli komutları Onayla / Reddet ile yönetin</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/en/screen_04_lockscreen_live.jpg" alt="Kilit Ekranı Live Activity ve APNs" /><br/><b>Kilit Ekranı Live Activity</b><br/><sub>Yerel APNs ile eşleşen canlı adım takibi ve etkileşimli Onayla/Reddet kontrolleri</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/tr/screen_01_home_apns.jpg" alt="Birleşik Genel Bakış ve Yerel APNs Bildirimleri" /><br/><b>Genel Bakış ve APNs Bildirimleri</b><br/><sub>Yerel APNs onay uyarıları, durum rozetleri, arka plan görevleri ve 5 saatlik kota çubuğu</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/tr/screen_02_island_widget.jpg" alt="Dynamic Island ve Ana Ekran Araç Takımları" /><br/><b>Dynamic Island ve Widget'lar</b><br/><sub>Kompakt Dynamic Island durumu + 4×4 Kota ve Aktif Sohbetler Ana Ekran Widget'ı</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/tr/screen_03_island_approval.jpg" alt="Dynamic Island Tek Dokunuşla Onay" /><br/><b>Dynamic Island Onayı</b><br/><sub>Uzun basarak genişletin ve masa dışındayken yüksek riskli komutları Onayla / Reddet ile yönetin</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/tr/screen_04_lockscreen_live.jpg" alt="Kilit Ekranı Live Activity ve APNs" /><br/><b>Kilit Ekranı Live Activity</b><br/><sub>Yerel APNs ile eşleşen canlı adım takibi ve etkileşimli Onayla/Reddet kontrolleri</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top" width="25%"><img src="images/en/screen_05_quota_accounts.jpg" alt="Canlı Kotalar ve Çoklu Hesap Değiştirici" /><br/><b>Hesap ve Kotalar</b><br/><sub>5 saatlik / haftalık tüketim göstergeleri ve tek dokunuşla Ultra / Pro / Free hesap geçişi</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/en/screen_06_token_history.jpg" alt="Token Geçmişi 20 Haftalık Isı Haritası" /><br/><b>Token Geçmişi ve Kullanım</b><br/><sub>20 haftalık ısı haritası, önbellek isabet oranı ve Gemini 4 Neon / Opus 5.5 dağılımı</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/en/screen_07_model_picker.jpg" alt="Çift Sütunlu Gemini 4 Neon Model Seçici" /><br/><b>Çift Sütunlu Model Seçici</b><br/><sub>Gemini 4 Neon (Extra/High), Orchestrator ve Claude Opus 5.5 arasında kaydırarak seçim</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/en/screen_08_cmd_approval.jpg" alt="Yüksek Riskli Üretim Komutu Onayı" /><br/><b>Güvenlik Onay Kapısı</b><br/><sub>Salt okunur ön kontrol özeti + Onayla/Reddet ile tam komut önizlemesi</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/tr/screen_05_quota_accounts.jpg" alt="Canlı Kotalar ve Çoklu Hesap Değiştirici" /><br/><b>Hesap ve Kotalar</b><br/><sub>5 saatlik / haftalık tüketim göstergeleri ve tek dokunuşla Ultra / Pro / Free hesap geçişi</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/tr/screen_06_token_history.jpg" alt="Token Geçmişi 20 Haftalık Isı Haritası" /><br/><b>Token Geçmişi ve Kullanım</b><br/><sub>20 haftalık ısı haritası, önbellek isabet oranı ve Gemini 4 Neon / Opus 5.5 dağılımı</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/tr/screen_07_model_picker.jpg" alt="Çift Sütunlu Gemini 4 Neon Model Seçici" /><br/><b>Çift Sütunlu Model Seçici</b><br/><sub>Gemini 4 Neon (Extra/High), Orchestrator ve Claude Opus 5.5 arasında kaydırarak seçim</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/tr/screen_08_cmd_approval.jpg" alt="Yüksek Riskli Üretim Komutu Onayı" /><br/><b>Güvenlik Onay Kapısı</b><br/><sub>Salt okunur ön kontrol özeti + Onayla/Reddet ile tam komut önizlemesi</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top" width="25%"><img src="images/en/screen_09_swarm_hive.jpg" alt="Yerel Swarm Hive Piksel Grafiği" /><br/><b>Yerel Swarm Hive</b><br/><sub>Masaüstü kalitesinde `/teamwork` Hive topolojisi, piksel arılar ve canlı ortak pano</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/en/screen_10_plan_mermaid.jpg" alt="Plan İnceleme, Mermaid ve Proceed" /><br/><b>Plan İnceleme ve Proceed</b><br/><sub>Çevrimdışı Mermaid akış şemaları + tek dokunuşla Proceed içeren uygulama planı</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/en/screen_11_workflow_subagents.jpg" alt="Paralel Çoklu Ajan Alt Ajanları" /><br/><b>Çoklu Ajan İş Akışları</b><br/><sub>Paralel alt ajan durum kartları, canlı adım sayıları ve anında detaya inme</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/en/screen_12_changes_diff.jpg" alt="Oturum Değişiklikleri ve Kod Diff İncelemesi" /><br/><b>Oturum Değişiklikleri ve Diff</b><br/><sub>Satır farkı istatistikleri ve satır içi kod diff'leriyle kompakt değişen dosyalar çekmecesi</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/tr/screen_09_swarm_hive.jpg" alt="Yerel Swarm Hive Piksel Grafiği" /><br/><b>Yerel Swarm Hive</b><br/><sub>Masaüstü kalitesinde `/teamwork` Hive topolojisi, piksel arılar ve canlı ortak pano</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/tr/screen_10_plan_mermaid.jpg" alt="Plan İnceleme, Mermaid ve Proceed" /><br/><b>Plan İnceleme ve Proceed</b><br/><sub>Çevrimdışı Mermaid akış şemaları + tek dokunuşla Proceed içeren uygulama planı</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/tr/screen_11_workflow_subagents.jpg" alt="Paralel Çoklu Ajan Alt Ajanları" /><br/><b>Çoklu Ajan İş Akışları</b><br/><sub>Paralel alt ajan durum kartları, canlı adım sayıları ve anında detaya inme</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/tr/screen_12_changes_diff.jpg" alt="Oturum Değişiklikleri ve Kod Diff İncelemesi" /><br/><b>Oturum Değişiklikleri ve Diff</b><br/><sub>Satır farkı istatistikleri ve satır içi kod diff'leriyle kompakt değişen dosyalar çekmecesi</sub></td>
   </tr>
 </table>
 
@@ -127,14 +127,14 @@ mgy
 **iPhone Duo** ve iOS 27.1+ için özel olarak tasarlandı: kompakt kapak ekranı yerel sağ dikey rayı ve ortalanmış sohbet gezinme başlığını benimser; tamamen açıldığında birleşik yatay üst çubukla orantılı 342pt çift bölmeli çalışma alanına geçer; **90° Kitap duruşunda** bölme çizgisi `ReservedRegion (.division)` aracılığıyla doğrudan fiziksel menteşe kat izine hizalanır; `ChatSessionStore` ise katlama, açma ve döndürme geçişlerinde aktif akışları, taslakları ve kaydırma konumunu kesintisiz korur.
 
 <p align="center">
-  <img src="images/en/duo_showcase.jpg" alt="iPhone Duo için Multigravity — Kompakt Kapak Rayı ve Kitap Duruşunda Kat İzine Hizalı Bölünmüş Çalışma Alanı" width="760" />
+  <img src="images/tr/duo_showcase.jpg" alt="iPhone Duo için Multigravity — Kompakt Kapak Rayı ve Kitap Duruşunda Kat İzine Hizalı Bölünmüş Çalışma Alanı" width="760" />
 </p>
 
 <table>
   <tr>
-    <td align="center" valign="top" width="33%"><img src="images/en/duo_01_inner_workflow.jpg" alt="iPhone Duo Açık Çift Bölmeli Paralel Alt Ajan İş Akışı" /><br/><b>Açık Bölünmüş Ekran · Alt Ajanlar</b><br/><sub>342pt kenar çubuğu + birleşik üst çubuk: paralel ajanlarla birlikte genel oturumları ve 5 saatlik kotayı izleyin</sub></td>
-    <td align="center" valign="top" width="33%"><img src="images/en/duo_02_inner_mermaid.jpg" alt="iPhone Duo Açık Çevrimdışı Mermaid Planı ve Tek Dokunuşla Proceed" /><br/><b>Açık Bölünmüş Ekran · Mermaid Planı</b><br/><sub>Geniş tuvalde çevrimdışı koyu Mermaid mimari diyagramlarını ve metrikleri inceleyip Proceed ile devam edin</sub></td>
-    <td align="center" valign="top" width="33%"><img src="images/en/duo_03_inner_step_plan.jpg" alt="iPhone Duo Açık Adım Planı Kartı ve Canlı Odak Zamanlayıcısı" /><br/><b>Açık Bölünmüş Ekran · Adım Planı</b><br/><sub>Masaüstüyle birebir canlı adım kontrol listeleri, geçen odak süresi ve arka plan görevleri yan yana</sub></td>
+    <td align="center" valign="top" width="33%"><img src="images/tr/duo_01_inner_workflow.jpg" alt="iPhone Duo Açık Çift Bölmeli Paralel Alt Ajan İş Akışı" /><br/><b>Açık Bölünmüş Ekran · Alt Ajanlar</b><br/><sub>342pt kenar çubuğu + birleşik üst çubuk: paralel ajanlarla birlikte genel oturumları ve 5 saatlik kotayı izleyin</sub></td>
+    <td align="center" valign="top" width="33%"><img src="images/tr/duo_02_inner_mermaid.jpg" alt="iPhone Duo Açık Çevrimdışı Mermaid Planı ve Tek Dokunuşla Proceed" /><br/><b>Açık Bölünmüş Ekran · Mermaid Planı</b><br/><sub>Geniş tuvalde çevrimdışı koyu Mermaid mimari diyagramlarını ve metrikleri inceleyip Proceed ile devam edin</sub></td>
+    <td align="center" valign="top" width="33%"><img src="images/tr/duo_03_inner_step_plan.jpg" alt="iPhone Duo Açık Adım Planı Kartı ve Canlı Odak Zamanlayıcısı" /><br/><b>Açık Bölünmüş Ekran · Adım Planı</b><br/><sub>Masaüstüyle birebir canlı adım kontrol listeleri, geçen odak süresi ve arka plan görevleri yan yana</sub></td>
   </tr>
 </table>
 
