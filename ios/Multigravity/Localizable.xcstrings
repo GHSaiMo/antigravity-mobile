@@ -20918,7 +20918,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lần trước: %@"
+            "value": "Trước: %@"
           }
         },
         "ko": {
@@ -21598,7 +21598,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tiếp theo: %@"
+            "value": "Tiếp: %@"
           }
         },
         "ko": {
@@ -143603,7 +143603,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trình soạn thảo văn bản dài"
+            "value": "Trình soạn dài"
           }
         },
         "ko": {
