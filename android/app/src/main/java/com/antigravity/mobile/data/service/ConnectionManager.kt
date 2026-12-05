@@ -1544,10 +1544,10 @@ class ConnectionManager(private val context: Context) {
             }
 
             val allowed = mutableSetOf<String>()
-            allowed.add(info.host.trim('[', ']').lowercase())
-            info.lanHost?.takeIf { it.isNotBlank() }?.let { allowed.add(it.trim('[', ']').lowercase()) }
-            info.ddnsHost?.takeIf { it.isNotBlank() }?.let { allowed.add(it.trim('[', ']').lowercase()) }
-            info.relayHost?.takeIf { it.isNotBlank() }?.let { allowed.add(it.trim('[', ']').lowercase()) }
+            allowed.add(extractHost(info.host))
+            info.lanHost?.takeIf { it.isNotBlank() }?.let { allowed.add(extractHost(it)) }
+            info.ddnsHost?.takeIf { it.isNotBlank() }?.let { allowed.add(extractHost(it)) }
+            info.relayHost?.takeIf { it.isNotBlank() }?.let { allowed.add(extractHost(it)) }
 
             val usedHost = extractHost(usedBase).trim('[', ']').lowercase()
             if (usedHost.isNotBlank()) allowed.add(usedHost)

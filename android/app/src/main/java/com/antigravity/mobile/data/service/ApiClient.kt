@@ -280,13 +280,29 @@ class ApiClient(
         if (rawCandidates.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("无可用候选网关地址".loc))
         }
-        val candidates = if (connectionManager?.isCellular == true) {
-            val privateLan = rawCandidates.filter { ConnectionManager.isPrivateOrTailscaleHost(ConnectionManager.extractHost(it)) }
-            val publicPaths = rawCandidates.filterNot { it in privateLan }
-            publicPaths + privateLan
-        } else {
-            rawCandidates
+        val plan = PairingInfo.selectPairingCandidates(
+            rawCandidates = rawCandidates,
+            strictlyAvoidLan = connectionManager?.strictlyAvoidLan == true,
+            isCellular = connectionManager?.isCellular == true
+        )
+        if (plan.lanOnlyOnCellular) {
+            val lanLabel = plan.skippedLanDisplay
+                ?.removePrefix("http://")
+                ?.removePrefix("https://")
+                ?.takeIf { it.isNotBlank() }
+                ?: info.host
+            return@withContext Result.failure(
+                RuntimeException(
+                    "当前处于蜂窝网络，二维码仅包含局域网地址 (%s)，无法在外网直连。请连接同一 Wi-Fi，或在电脑网关配置公网隧道 / -ddns 后重新扫码，也可点击「手动输入」填写自定义公网域名。".loc(lanLabel)
+                )
+            )
         }
+        val candidates = plan.candidates
+        val lanPairClient = client.newBuilder()
+            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
+            .build()
 
         val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}"
         val (ephemKp, ephemPubB64) = E2eeCrypto.generateEphemeralKeyPair()
@@ -322,7 +338,8 @@ class ApiClient(
                     .post(postBody.toRequestBody(jsonMediaType))
                     .build()
 
-                client.newCall(request).await().use { response ->
+                val pairHttpClient = if (ConnectionManager.isPrivateOrTailscaleHost(candHost)) lanPairClient else client
+                pairHttpClient.newCall(request).await().use { response ->
                     val rawRespStr = response.body?.string() ?: ""
                     val outerCode = response.code
                     val (effectiveCode, respStr) = if (useEncryptedPair && response.isSuccessful) {
@@ -398,6 +415,11 @@ class ApiClient(
                                 }
                                 "cloudflare" -> {
                                     if (cloudUrl.isNullOrBlank() || relayUrl.isNullOrBlank()) {
+                                        cloudUrl = epUrl
+                                    }
+                                }
+                                "ddns" -> {
+                                    if (cloudUrl.isNullOrBlank() && epUrl.startsWith("https://", ignoreCase = true)) {
                                         cloudUrl = epUrl
                                     }
                                 }
@@ -494,9 +516,18 @@ class ApiClient(
         }
 
         val triedUrls = HashSet<String>()
-        var lastException: Exception? = null
+        var lastPublicException: Exception? = null
+        var lastLanException: Exception? = null
         var sawGatewayOffline = false
         var attemptedPeerDiscovery = false
+
+        fun recordAttemptError(candidateUrl: String, err: Exception) {
+            if (ConnectionManager.isPrivateOrTailscaleHost(ConnectionManager.extractHost(candidateUrl))) {
+                lastLanException = err
+            } else {
+                lastPublicException = err
+            }
+        }
 
         suspend fun tryPeerDiscovery(failedUrl: String, allowSameNodeRetry: Boolean): PairAttemptOutcome? {
             if (attemptedPeerDiscovery || !RelayPoolResolver.isOfficialOrPoolHost(failedUrl)) {
@@ -531,7 +562,7 @@ class ApiClient(
                 }
                 is PairAttemptOutcome.RelayRetryable -> {
                     if (outcome.isGatewayOffline) sawGatewayOffline = true
-                    lastException = RuntimeException("配对响应失败: %s".loc(outcome.fallbackMessage))
+                    recordAttemptError(candidate, RuntimeException("配对响应失败: %s".loc(outcome.fallbackMessage)))
                     when (val peerOutcome = tryPeerDiscovery(candidate, allowSameNodeRetry = true)) {
                         is PairAttemptOutcome.Success -> return@withContext Result.success(peerOutcome.response)
                         is PairAttemptOutcome.GatewayRejected -> {
@@ -539,14 +570,14 @@ class ApiClient(
                         }
                         is PairAttemptOutcome.RelayRetryable -> {
                             if (peerOutcome.isGatewayOffline) sawGatewayOffline = true
-                            lastException = RuntimeException("配对响应失败: %s".loc(peerOutcome.fallbackMessage))
+                            recordAttemptError(candidate, RuntimeException("配对响应失败: %s".loc(peerOutcome.fallbackMessage)))
                         }
-                        is PairAttemptOutcome.TransportFailed -> lastException = peerOutcome.error
+                        is PairAttemptOutcome.TransportFailed -> recordAttemptError(candidate, peerOutcome.error)
                         null -> {}
                     }
                 }
                 is PairAttemptOutcome.TransportFailed -> {
-                    lastException = outcome.error
+                    recordAttemptError(candidate, outcome.error)
                     when (val peerOutcome = tryPeerDiscovery(candidate, allowSameNodeRetry = false)) {
                         is PairAttemptOutcome.Success -> return@withContext Result.success(peerOutcome.response)
                         is PairAttemptOutcome.GatewayRejected -> {
@@ -554,9 +585,9 @@ class ApiClient(
                         }
                         is PairAttemptOutcome.RelayRetryable -> {
                             if (peerOutcome.isGatewayOffline) sawGatewayOffline = true
-                            lastException = RuntimeException("配对响应失败: %s".loc(peerOutcome.fallbackMessage))
+                            recordAttemptError(candidate, RuntimeException("配对响应失败: %s".loc(peerOutcome.fallbackMessage)))
                         }
-                        is PairAttemptOutcome.TransportFailed -> lastException = peerOutcome.error
+                        is PairAttemptOutcome.TransportFailed -> recordAttemptError(candidate, peerOutcome.error)
                         null -> {}
                     }
                 }
@@ -568,7 +599,7 @@ class ApiClient(
                 RuntimeException("电脑端网关暂未连接至中继节点（gateway_offline），请确认电脑上 mgy 已显示中继就绪并重新执行 mgy pair 扫码".loc)
             )
         }
-        Result.failure(lastException ?: RuntimeException("所有候选地址配对均超时或失败".loc))
+        Result.failure(lastPublicException ?: lastLanException ?: RuntimeException("所有候选地址配对均超时或失败".loc))
     }
 
     /**

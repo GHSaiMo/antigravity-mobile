@@ -115,6 +115,7 @@ type MultiHostPairingParams struct {
 	Code        string
 	SSL         bool
 	LANHost     string
+	LANPort     int
 	DDNSHost    string
 	RelayHost   string
 	E2EEPubKey  string
@@ -144,6 +145,9 @@ func GenerateMultiHostPairingURI(p MultiHostPairingParams) string {
 	// 3. lan (host局域网, if present and distinct from primary host)
 	if lan := strings.TrimSpace(p.LANHost); lan != "" && (lan != cleanHost || strings.Contains(cleanHost, ":")) {
 		items = append(items, paramItem{"lan", lan})
+		if p.SSL && p.LANPort > 0 && p.LANPort != 58900 {
+			items = append(items, paramItem{"lan_port", fmt.Sprintf("%d", p.LANPort)})
+		}
 	}
 	// 4. port (omitted if default 443)
 	if p.Port != 0 && p.Port != 443 {
@@ -458,7 +462,7 @@ func FormatPairingQRCode(primaryHost string, port int, code string, ssl bool, ex
 					"  🌐 Özel Web URL: %s (PC/Mobil tarayıcı, düğüm değişiminde yeniden eşleştirme gerekmez)\n",
 				), portalURL)
 			}
-		} else {
+		} else if isManagedCloudflareDomain(primaryHost) {
 			b.WriteString(i18n.T5(
 				"  ☁️  Cloudflare 专属域名已就绪\n",
 				"  ☁️  Cloudflare 專屬網域已就緒\n",
@@ -466,6 +470,15 @@ func FormatPairingQRCode(primaryHost string, port int, code string, ssl bool, ex
 				"  ☁️  Cloudflare 専用 HTTPS ドメイン準備完了\n",
 				"  ☁️  Cloudflare özel HTTPS alan adı hazır\n",
 			))
+		} else {
+			customURL := formatPairingDisplayURL(primaryHost, port, true)
+			fmt.Fprintf(&b, i18n.T5(
+				"  🌐 自定义 HTTPS 域名已就绪: %s\n",
+				"  🌐 自訂 HTTPS 網域已就緒: %s\n",
+				"  🌐 Custom HTTPS domain ready: %s\n",
+				"  🌐 カスタム HTTPS ドメイン準備完了: %s\n",
+				"  🌐 Özel HTTPS alan adı hazır: %s\n",
+			), customURL)
 		}
 	} else {
 		scheme := "http://"
@@ -574,7 +587,7 @@ func formatRawPairingQRCode(code string, uri string) string {
 							"  🌐 Özel Web URL: %s (PC/Mobil tarayıcı, düğüm değişiminde yeniden eşleştirme gerekmez)\n",
 						), portalURL)
 					}
-				} else {
+				} else if isManagedCloudflareDomain(h) {
 					b.WriteString(i18n.T5(
 						"  ☁️  Cloudflare 专属域名已就绪\n",
 						"  ☁️  Cloudflare 專屬網域已就緒\n",
@@ -582,6 +595,15 @@ func formatRawPairingQRCode(code string, uri string) string {
 						"  ☁️  Cloudflare 専用 HTTPS ドメイン準備完了\n",
 						"  ☁️  Cloudflare özel HTTPS alan adı hazır\n",
 					))
+				} else {
+					customURL := formatPairingDisplayURL(h, pVal, true)
+					fmt.Fprintf(&b, i18n.T5(
+						"  🌐 自定义 HTTPS 域名已就绪: %s\n",
+						"  🌐 自訂 HTTPS 網域已就緒: %s\n",
+						"  🌐 Custom HTTPS domain ready: %s\n",
+						"  🌐 カスタム HTTPS ドメイン準備完了: %s\n",
+						"  🌐 Özel HTTPS alan adı hazır: %s\n",
+					), customURL)
 				}
 			} else if h != "" {
 				scheme := "http://"
@@ -607,6 +629,36 @@ func PrintRawPairingQRCode(code string, uri string) {
 	consoleMu.Lock()
 	defer consoleMu.Unlock()
 	_, _ = os.Stdout.WriteString(output)
+}
+
+// isManagedCloudflareDomain reports whether host is a Multigravity-managed Cloudflare Tunnel
+// hostname (including compressed 1-label subdomains such as "825a5a50" -> "825a5a50.jiuge.space").
+func isManagedCloudflareDomain(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "" {
+		return false
+	}
+	if !strings.Contains(h, ".") && !strings.Contains(h, ":") && h != "localhost" {
+		return true
+	}
+	return strings.HasSuffix(h, ".jiuge.space") ||
+		strings.HasSuffix(h, ".trycloudflare.com") ||
+		strings.HasSuffix(h, ".multigravity.app")
+}
+
+func formatPairingDisplayURL(host string, port int, ssl bool) string {
+	scheme := "http://"
+	if ssl {
+		scheme = "https://"
+	}
+	h := strings.TrimSpace(host)
+	if !strings.HasPrefix(h, "[") && strings.Count(h, ":") >= 2 {
+		h = "[" + h + "]"
+	}
+	if (ssl && (port == 0 || port == 443)) || (!ssl && (port == 0 || port == 80)) {
+		return scheme + h
+	}
+	return fmt.Sprintf("%s%s:%d", scheme, h, port)
 }
 
 // isRelayDomainLabel reports whether host (full FQDN or compressed subdomain)

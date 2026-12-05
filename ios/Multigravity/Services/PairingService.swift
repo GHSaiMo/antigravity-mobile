@@ -8,6 +8,7 @@ public struct PairingInfo: Equatable, Sendable {
     public let code: String
     public let ssl: Bool
     public let lanHost: String?
+    public let lanPort: Int?
     public let ddnsHost: String?
     public let relayHost: String?
     public let os: String?
@@ -20,6 +21,7 @@ public struct PairingInfo: Equatable, Sendable {
         code: String,
         ssl: Bool,
         lanHost: String? = nil,
+        lanPort: Int? = nil,
         ddnsHost: String? = nil,
         relayHost: String? = nil,
         os: String? = nil,
@@ -31,6 +33,7 @@ public struct PairingInfo: Equatable, Sendable {
         self.code = code
         self.ssl = ssl
         self.lanHost = lanHost
+        self.lanPort = lanPort
         self.ddnsHost = ddnsHost
         self.relayHost = Self.normalizeHost(relayHost)
         self.os = os
@@ -146,14 +149,81 @@ public struct PairingInfo: Equatable, Sendable {
     
     public var lanBaseURL: String? {
         guard let lan = lanHost, !lan.isEmpty else { return nil }
-        let lanPort = (ssl && port == 443) ? 58900 : port
-        let lanSSL = (ssl && port == 443) ? false : ssl
-        return Self.formatURL(host: lan, port: lanPort, ssl: lanSSL)
+        let resolvedLanPort = lanPort ?? (ssl ? 58900 : port)
+        let resolvedLanSSL = (ssl && NetworkTransport.isLocalOrPrivateHost(lan)) ? false : ssl
+        return Self.formatURL(host: lan, port: resolvedLanPort, ssl: resolvedLanSSL)
     }
     
     public var ddnsBaseURL: String? {
         guard let ddns = ddnsHost, !ddns.isEmpty else { return nil }
-        return Self.formatURL(host: ddns, port: port, ssl: ssl)
+        return Self.formatDDNSURL(rawDDNS: ddns, fallbackPort: port, fallbackSSL: ssl)
+    }
+
+    nonisolated static func formatDDNSURL(rawDDNS: String, fallbackPort: Int, fallbackSSL: Bool) -> String {
+        var working = rawDDNS.trimmingCharacters(in: .whitespacesAndNewlines)
+        var explicitHTTPS = false
+        var explicitHTTP = false
+        let lower = working.lowercased()
+        if lower.hasPrefix("https://") {
+            explicitHTTPS = true
+            if let range = working.range(of: "://") {
+                working = String(working[range.upperBound...])
+            }
+        } else if lower.hasPrefix("http://") {
+            explicitHTTP = true
+            if let range = working.range(of: "://") {
+                working = String(working[range.upperBound...])
+            }
+        }
+        if let cutIdx = working.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) {
+            working = String(working[..<cutIdx])
+        }
+        working = working.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var explicitPort: Int? = nil
+        if working.hasPrefix("["), let endBracket = working.firstIndex(of: "]") {
+            let hostPart = String(working[working.index(after: working.startIndex)..<endBracket])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let tail = String(working[working.index(after: endBracket)...])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if tail.hasPrefix(":"), let parsed = Int(tail.dropFirst()), (1...65535).contains(parsed) {
+                explicitPort = parsed
+            }
+            working = hostPart
+        } else if working.filter({ $0 == ":" }).count == 1, let colonIdx = working.lastIndex(of: ":") {
+            let portStr = working[working.index(after: colonIdx)...]
+            if let parsed = Int(portStr), (1...65535).contains(parsed) {
+                working = String(working[..<colonIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
+                explicitPort = parsed
+            }
+        }
+
+        let isPrivate = NetworkTransport.isLocalOrPrivateHost(working)
+        let effectiveSSL: Bool
+        if explicitHTTPS {
+            effectiveSSL = true
+        } else if explicitHTTP {
+            effectiveSSL = false
+        } else if !isPrivate {
+            effectiveSSL = true
+        } else {
+            effectiveSSL = fallbackSSL
+        }
+
+        let effectivePort: Int
+        if let explicitPort {
+            effectivePort = explicitPort
+        } else if explicitHTTPS {
+            effectivePort = 443
+        } else if explicitHTTP {
+            effectivePort = isPrivate ? fallbackPort : 80
+        } else if !isPrivate {
+            effectivePort = fallbackSSL ? fallbackPort : 443
+        } else {
+            effectivePort = fallbackPort
+        }
+
+        return Self.formatURL(host: working, port: effectivePort, ssl: effectiveSSL)
     }
     
     public var relayBaseURL: String? {
@@ -343,6 +413,7 @@ public final class PairingService: Sendable {
         var code: String?
         var sslExplicit: Bool?
         var lanHost: String?
+        var lanPort: Int?
         var ddnsHost: String?
         var relayHost: String?
         var os: String?
@@ -365,6 +436,10 @@ public final class PairingService: Sendable {
                 }
             case "lan":
                 lanHost = item.value
+            case "lan_port":
+                if let val = item.value, let p = Int(val), p > 0 && p <= 65535 {
+                    lanPort = p
+                }
             case "ddns":
                 ddnsHost = item.value
             case "relay":
@@ -407,6 +482,7 @@ public final class PairingService: Sendable {
             code: validCode,
             ssl: effectiveSSL,
             lanHost: lanHost,
+            lanPort: lanPort,
             ddnsHost: ddnsHost,
             relayHost: validRelay,
             os: os,
@@ -447,18 +523,37 @@ public final class PairingService: Sendable {
     /// Automatically probes sibling VPS relay nodes via `/api/relay/pool` when an official relay
     /// returns `503 gateway_offline` / transient relay errors (e.g. stale QR cache or VPS failover).
     public func pair(with info: PairingInfo) async throws -> (deviceId: String, deviceToken: String) {
-        var candidates = info.candidateBaseURLs
-        if NetworkTransport.shared.isCellular {
-            // Off-LAN: try cloud relay before RFC1918 addresses that will just time out.
-            let privateLAN = candidates.filter { url in
-                guard let host = URL(string: url)?.host else { return false }
-                return NetworkTransport.isLocalOrPrivateHost(host)
-            }
-            let publicPaths = candidates.filter { cand in !privateLAN.contains(cand) }
-            candidates = publicPaths + privateLAN
-        }
-        guard !candidates.isEmpty else {
+        let rawCandidates = info.candidateBaseURLs
+        guard !rawCandidates.isEmpty else {
             throw PairingError.invalidURI(String(localized: "无可用网关端点地址"))
+        }
+
+        let privatePaths = rawCandidates.filter { url in
+            guard let host = URL(string: url)?.host else { return false }
+            return NetworkTransport.isLocalOrPrivateHost(host)
+        }
+        let publicPaths = rawCandidates.filter { cand in !privatePaths.contains(cand) }
+
+        let candidates: [String]
+        if NetworkStatus.shared.strictlyAvoidLan {
+            // Pure cellular without Wi-Fi or VPN: skip unreachable RFC1918/private LAN candidates
+            // so pairing never stalls waiting on LAN timeouts or masks the real public error.
+            if !publicPaths.isEmpty {
+                candidates = publicPaths
+            } else {
+                let rawLan = privatePaths.first ?? info.serverBaseURL
+                let lanLabel = rawLan
+                    .replacingOccurrences(of: "http://", with: "")
+                    .replacingOccurrences(of: "https://", with: "")
+                throw PairingError.networkError(
+                    String(localized: "当前处于蜂窝网络，二维码仅包含局域网地址 (\(lanLabel))，无法在外网直连。请连接同一 Wi-Fi，或在电脑网关配置公网隧道 / -ddns 后重新扫码，也可点击「手动输入」填写自定义公网域名。")
+                )
+            }
+        } else if NetworkTransport.shared.isCellular {
+            // Cellular with active VPN (e.g. Tailscale): try public paths before private LAN/Tailscale.
+            candidates = publicPaths + privatePaths
+        } else {
+            candidates = rawCandidates
         }
         
         let deviceName = await MainActor.run { UIDevice.current.name }
@@ -506,7 +601,7 @@ public final class PairingService: Sendable {
             var request = URLRequest(url: endpointURL)
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.timeoutInterval = 8 // Fast timeout per candidate
+            request.timeoutInterval = NetworkTransport.isLocalOrPrivateHost(candHost) ? 2.5 : 8 // Fast timeout on LAN, 8s on public paths
 
             var activePairPriv = ephemPriv
             var activeClientPub = clientPubB64
@@ -617,6 +712,10 @@ public final class PairingService: Sendable {
                             if cloudURL == nil || relayURL == nil {
                                 cloudURL = ep.url
                             }
+                        case "ddns":
+                            if cloudURL == nil && ep.url.lowercased().hasPrefix("https://") {
+                                cloudURL = ep.url
+                            }
                         case "primary":
                             let h = URL(string: ep.url)?.host ?? ""
                             if NetworkTransport.isLocalOrPrivateHost(h) {
@@ -693,10 +792,20 @@ public final class PairingService: Sendable {
             return (decoded.device_id, decoded.device_token)
         }
         
-        var lastError: Error?
+        var lastPublicError: Error?
+        var lastLanError: Error?
         var sawGatewayOffline = false
         var attemptedPeerDiscovery = false
         var triedURLs = Set<String>()
+
+        func recordError(_ err: Error, for baseURL: String) {
+            let host = URL(string: baseURL)?.host ?? ""
+            if NetworkTransport.isLocalOrPrivateHost(host) {
+                lastLanError = err
+            } else {
+                lastPublicError = err
+            }
+        }
         
         for baseURL in candidates {
             let cleanBase = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
@@ -709,14 +818,17 @@ public final class PairingService: Sendable {
                 if case .serverRejected = pairErr {
                     throw pairErr
                 }
-                lastError = pairErr
+                recordError(pairErr, for: baseURL)
             } catch let relayErr as RelayLayerPairingError {
                 if relayErr.isGatewayOffline {
                     sawGatewayOffline = true
                 }
-                lastError = relayErr.isGatewayOffline
-                    ? PairingError.gatewayOffline
-                    : PairingError.serverRejected(relayErr.fallbackMessage)
+                recordError(
+                    relayErr.isGatewayOffline
+                        ? PairingError.gatewayOffline
+                        : PairingError.serverRejected(relayErr.fallbackMessage),
+                    for: baseURL
+                )
                 
                 // Auto-heal stale QR relay host or mid-pairing VPS failover via official RELAY_POOL
                 if !attemptedPeerDiscovery && RelayPoolResolver.shared.isOfficialOrPoolHost(baseURL) {
@@ -733,16 +845,19 @@ public final class PairingService: Sendable {
                                 if case .serverRejected = peerPairErr {
                                     throw peerPairErr
                                 }
-                                lastError = peerPairErr
+                                recordError(peerPairErr, for: peerURL)
                             } catch let peerRelayErr as RelayLayerPairingError {
                                 if peerRelayErr.isGatewayOffline {
                                     sawGatewayOffline = true
                                 }
-                                lastError = peerRelayErr.isGatewayOffline
-                                    ? PairingError.gatewayOffline
-                                    : PairingError.serverRejected(peerRelayErr.fallbackMessage)
+                                recordError(
+                                    peerRelayErr.isGatewayOffline
+                                        ? PairingError.gatewayOffline
+                                        : PairingError.serverRejected(peerRelayErr.fallbackMessage),
+                                    for: peerURL
+                                )
                             } catch {
-                                lastError = error
+                                recordError(error, for: peerURL)
                             }
                         }
                     } else if !Task.isCancelled {
@@ -755,22 +870,25 @@ public final class PairingService: Sendable {
                                 if case .serverRejected = retryPairErr {
                                     throw retryPairErr
                                 }
-                                lastError = retryPairErr
+                                recordError(retryPairErr, for: baseURL)
                             } catch let retryRelayErr as RelayLayerPairingError {
                                 if retryRelayErr.isGatewayOffline {
                                     sawGatewayOffline = true
                                 }
-                                lastError = retryRelayErr.isGatewayOffline
-                                    ? PairingError.gatewayOffline
-                                    : PairingError.serverRejected(retryRelayErr.fallbackMessage)
+                                recordError(
+                                    retryRelayErr.isGatewayOffline
+                                        ? PairingError.gatewayOffline
+                                        : PairingError.serverRejected(retryRelayErr.fallbackMessage),
+                                    for: baseURL
+                                )
                             } catch {
-                                lastError = error
+                                recordError(error, for: baseURL)
                             }
                         }
                     }
                 }
             } catch {
-                lastError = error
+                recordError(error, for: baseURL)
                 if !attemptedPeerDiscovery && RelayPoolResolver.shared.isOfficialOrPoolHost(baseURL) {
                     attemptedPeerDiscovery = true
                     if let peerURL = await RelayPoolResolver.shared.discoverPeerRelayForPairing(
@@ -785,16 +903,19 @@ public final class PairingService: Sendable {
                                 if case .serverRejected = peerPairErr {
                                     throw peerPairErr
                                 }
-                                lastError = peerPairErr
+                                recordError(peerPairErr, for: peerURL)
                             } catch let peerRelayErr as RelayLayerPairingError {
                                 if peerRelayErr.isGatewayOffline {
                                     sawGatewayOffline = true
                                 }
-                                lastError = peerRelayErr.isGatewayOffline
-                                    ? PairingError.gatewayOffline
-                                    : PairingError.serverRejected(peerRelayErr.fallbackMessage)
+                                recordError(
+                                    peerRelayErr.isGatewayOffline
+                                        ? PairingError.gatewayOffline
+                                        : PairingError.serverRejected(peerRelayErr.fallbackMessage),
+                                    for: peerURL
+                                )
                             } catch {
-                                lastError = error
+                                recordError(error, for: peerURL)
                             }
                         }
                     }
@@ -805,7 +926,7 @@ public final class PairingService: Sendable {
         if sawGatewayOffline {
             throw PairingError.gatewayOffline
         }
-        if let err = lastError {
+        if let err = lastPublicError ?? lastLanError {
             if let pairingErr = err as? PairingError {
                 throw pairingErr
             }

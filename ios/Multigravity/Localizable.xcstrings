@@ -141707,6 +141707,58 @@
           }
         }
       }
+    },
+    "当前处于蜂窝网络，二维码仅包含局域网地址 (%@)，无法在外网直连。请连接同一 Wi-Fi，或在电脑网关配置公网隧道 / -ddns 后重新扫码，也可点击「手动输入」填写自定义公网域名。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are on cellular data and this QR code only contains a local LAN address (%@), which cannot be reached externally. Connect to the same Wi-Fi, configure a public tunnel or -ddns on your computer gateway and re-scan, or use Manual Input to enter your custom domain."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モバイル通信中ですが、この QR コードにはローカル LAN アドレス (%@) のみが含まれており外部から直接接続できません。同じ Wi-Fi に接続するか、PC ゲートウェイで公開トンネルまたは -ddns を設定して再スキャンするか、「手動入力」からカスタムドメインを入力してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 셀룰러 네트워크에 연결되어 있으며 이 QR 코드에는 로컬 LAN 주소(%@)만 포함되어 있어 외부에서 직접 연결할 수 없습니다. 같은 Wi-Fi에 연결하거나 컴퓨터 게이트웨이에서 공용 터널 또는 -ddns를 설정한 뒤 다시 스캔하거나, \"수동 입력\"에서 사용자 지정 도메인을 입력해 주세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você está na rede celular e este QR Code contém apenas um endereço LAN local (%@), inacessível externamente. Conecte-se ao mesmo Wi-Fi, configure um túnel público ou -ddns no gateway do computador e escaneie novamente, ou toque em \"Entrada manual\" para informar seu domínio personalizado."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hücresel ağdasınız ve bu QR kodu yalnızca dışarıdan erişilemeyen yerel LAN adresini (%@) içeriyor. Aynı Wi-Fi ağına bağlanın, bilgisayar ağ geçidinde genel tünel veya -ddns yapılandırıp yeniden tarayın ya da \"Manuel Giriş\" ile özel alan adınızı girin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đang dùng mạng di động nhưng mã QR này chỉ chứa địa chỉ LAN cục bộ (%@), không thể kết nối trực tiếp từ bên ngoài. Hãy kết nối cùng Wi-Fi, cấu hình đường hầm công khai hoặc -ddns trên gateway máy tính rồi quét lại, hoặc chọn \"Nhập thủ công\" để điền tên miền tùy chỉnh."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前处于蜂窝网络，二维码仅包含局域网地址 (%@)，无法在外网直连。请连接同一 Wi-Fi，或在电脑网关配置公网隧道 / -ddns 后重新扫码，也可点击「手动输入」填写自定义公网域名。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前處於行動網路，QR Code 僅包含區域網路位址 (%@)，無法在外部網路直連。請連入同一 Wi-Fi，或在電腦閘道設定公網通道 / -ddns 後重新掃碼，也可點擊「手動輸入」填寫自訂公網網域。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

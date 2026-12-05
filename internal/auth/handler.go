@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -60,9 +61,11 @@ type AuthHandler struct {
 	pairingMgr           *PairingManager
 	host                 string
 	port                 int
+	localHTTPPort        int
 	ssl                  bool
 	lanHost              string
 	ddnsHost             string
+	nativeTLSPort        int
 	relayURL             string
 	cfURL                string
 	cloudMode            string // "cloudflare" (default) | "relay_v1" | "relay"
@@ -80,6 +83,10 @@ type AuthHandler struct {
 
 // NewAuthHandler creates a new AuthHandler.
 func NewAuthHandler(store *AuthStore, pairingMgr *PairingManager, host string, port int, ssl bool) *AuthHandler {
+	localHTTPPort := 0
+	if !ssl && port > 0 {
+		localHTTPPort = port
+	}
 	return &AuthHandler{
 		store:           store,
 		pairingMgr:      pairingMgr,
@@ -87,6 +94,7 @@ func NewAuthHandler(store *AuthStore, pairingMgr *PairingManager, host string, p
 		wsTicketLimiter: NewRateLimiter(),
 		host:            host,
 		port:            port,
+		localHTTPPort:   localHTTPPort,
 		ssl:             ssl,
 	}
 }
@@ -110,6 +118,189 @@ func (h *AuthHandler) SetEndpoints(lanHost, ddnsHost string) {
 	defer h.mu.Unlock()
 	h.lanHost = strings.TrimSpace(lanHost)
 	h.ddnsHost = strings.TrimSpace(ddnsHost)
+}
+
+// SetNativeTLSPort records the gateway's optional native HTTPS listener port (e.g. 58943)
+// so DDNS/custom-domain pairing endpoints default to it when no explicit port is given.
+func (h *AuthHandler) SetNativeTLSPort(port int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if port > 0 && port <= 65535 {
+		h.nativeTLSPort = port
+	} else {
+		h.nativeTLSPort = 0
+	}
+}
+
+func isPlaceholderCustomMgyURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	u, err := url.Parse(trimmed)
+	if err == nil && u.Hostname() != "" {
+		return strings.EqualFold(u.Hostname(), "custom.mgy")
+	}
+	return strings.EqualFold(strings.Trim(trimmed, "[]"), "custom.mgy")
+}
+
+func isPrivateOrLocalOrTailscaleHost(host string) bool {
+	clean := strings.ToLower(strings.Trim(strings.TrimSpace(host), "[]"))
+	if clean == "" {
+		return false
+	}
+	if clean == "localhost" || strings.HasSuffix(clean, ".local") || clean == "ts.net" || strings.HasSuffix(clean, ".ts.net") {
+		return true
+	}
+	if idx := strings.IndexByte(clean, '%'); idx >= 0 {
+		clean = clean[:idx]
+	}
+	ip := net.ParseIP(clean)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsPrivate() {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		// RFC 6598 CGNAT 100.64.0.0/10 (Tailscale)
+		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return true
+		}
+		return false
+	}
+	// Tailscale IPv6 fd7a:115c:a1e0::/48 is already ULA (IsPrivate() == true), kept explicit for clarity.
+	return strings.HasPrefix(clean, "fd7a:115c:a1e0:")
+}
+
+// ResolveCustomDomainEndpoint normalizes a user-configured DDNS / custom domain input
+// (such as "mgy.example.com", "https://mgy.example.com", "mgy.example.com:8443", or "[2408:...]:58943")
+// into a concrete (host, port, ssl, fullURL) endpoint.
+//
+// Because iOS ATS and Android cleartext policies reject plain HTTP to public hosts,
+// bare public domains default to HTTPS on:
+//  1. explicit :port in raw (if provided),
+//  2. nativeTLSPort (when gateway native TLS is active, e.g. 58943),
+//  3. localPort (only when localSSL is already true),
+//  4. 443 (standard HTTPS reverse proxy / Cloudflare Tunnel fronting localhost:58900).
+func ResolveCustomDomainEndpoint(raw string, localPort int, localSSL bool, nativeTLSPort int) (host string, port int, ssl bool, fullURL string, ok bool) {
+	working := strings.TrimSpace(raw)
+	if working == "" {
+		return "", 0, false, "", false
+	}
+
+	explicitHTTP := false
+	explicitHTTPS := false
+	lower := strings.ToLower(working)
+	if strings.HasPrefix(lower, "https://") {
+		explicitHTTPS = true
+		working = working[len("https://"):]
+	} else if strings.HasPrefix(lower, "http://") {
+		explicitHTTP = true
+		working = working[len("http://"):]
+	}
+	if cut := strings.IndexAny(working, "/?#"); cut >= 0 {
+		working = working[:cut]
+	}
+	working = strings.TrimSpace(working)
+	if working == "" {
+		return "", 0, false, "", false
+	}
+
+	explicitPort := 0
+	if strings.HasPrefix(working, "[") {
+		if end := strings.IndexByte(working, ']'); end > 1 {
+			host = strings.TrimSpace(working[1:end])
+			tail := strings.TrimSpace(working[end+1:])
+			if strings.HasPrefix(tail, ":") {
+				if p, err := strconv.Atoi(tail[1:]); err == nil && p > 0 && p <= 65535 {
+					explicitPort = p
+				}
+			}
+		} else {
+			host = strings.Trim(working, "[]")
+		}
+	} else if strings.Count(working, ":") == 1 {
+		if h, pStr, err := net.SplitHostPort(working); err == nil {
+			if p, pErr := strconv.Atoi(pStr); pErr == nil && p > 0 && p <= 65535 {
+				host = strings.TrimSpace(h)
+				explicitPort = p
+			} else {
+				host = working
+			}
+		} else {
+			host = working
+		}
+	} else {
+		host = working
+	}
+	host = strings.TrimSpace(strings.Trim(host, "[]"))
+	if host == "" {
+		return "", 0, false, "", false
+	}
+
+	isPrivate := isPrivateOrLocalOrTailscaleHost(host)
+	switch {
+	case explicitHTTP:
+		ssl = false
+		if explicitPort > 0 {
+			port = explicitPort
+		} else if isPrivate && localPort > 0 {
+			port = localPort
+		} else {
+			port = 80
+		}
+	case explicitHTTPS:
+		ssl = true
+		if explicitPort > 0 {
+			port = explicitPort
+		} else {
+			port = 443
+		}
+	default:
+		if isPrivate {
+			ssl = localSSL
+			if explicitPort > 0 {
+				port = explicitPort
+			} else if localPort > 0 {
+				port = localPort
+			} else {
+				port = 58900
+			}
+		} else {
+			ssl = true
+			switch {
+			case explicitPort > 0:
+				port = explicitPort
+			case nativeTLSPort > 0:
+				port = nativeTLSPort
+			case localSSL && localPort > 0:
+				port = localPort
+			default:
+				port = 443
+			}
+		}
+	}
+
+	fullURL = formatPairingDisplayURL(host, port, ssl)
+	return host, port, ssl, fullURL, true
+}
+
+func formatCustomDomainParam(host string, port int, ssl bool) string {
+	h := strings.TrimSpace(host)
+	if h == "" {
+		return ""
+	}
+	if !strings.HasPrefix(h, "[") && strings.Count(h, ":") >= 2 {
+		h = "[" + h + "]"
+	}
+	if ssl && port > 0 && port != 443 {
+		return fmt.Sprintf("%s:%d", h, port)
+	}
+	if !ssl && port > 0 && port != 80 && port != 58900 {
+		return fmt.Sprintf("%s:%d", h, port)
+	}
+	return h
 }
 
 // SetRelayURL sets the cloud relay URL (e.g. from embedded FRP tunnel) for pairing responses.
@@ -334,15 +525,21 @@ func (h *AuthHandler) GetEndpointsForDevice(e2eeReady bool) []EndpointInfo {
 	h.mu.RLock()
 	host := h.host
 	port := h.port
+	localHTTPPort := h.localHTTPPort
 	ssl := h.ssl
 	lanHost := h.lanHost
 	ddnsHost := h.ddnsHost
+	nativeTLSPort := h.nativeTLSPort
 	relayURL := h.relayURL
 	cfURL := h.cfURL
 	cloudMode := h.cloudMode
 	dualRelayURL := h.relayCloudURL
 	forceE2EE := h.forceE2EE
 	h.mu.RUnlock()
+
+	if isPlaceholderCustomMgyURL(cfURL) {
+		cfURL = ""
+	}
 
 	if e2eeReady && dualRelayURL != "" {
 		cfURL = dualRelayURL
@@ -365,21 +562,35 @@ func (h *AuthHandler) GetEndpointsForDevice(e2eeReady bool) []EndpointInfo {
 			Type: epType,
 			URL:  cfURL,
 		})
+		if ddnsHost != "" {
+			if _, _, dSSL, dURL, ok := ResolveCustomDomainEndpoint(ddnsHost, port, ssl, nativeTLSPort); ok && dSSL && !strings.EqualFold(dURL, cfURL) {
+				ddnsType := "ddns"
+				if forceE2EE {
+					ddnsType = "relay"
+				}
+				endpoints = append(endpoints, EndpointInfo{
+					Type: ddnsType,
+					URL:  dURL,
+				})
+			}
+		}
 		lan := lanHost
 		if lan == "" && !strings.Contains(host, ":") && host != "" && host != "127.0.0.1" && host != "localhost" && !strings.Contains(host, ".") {
 			lan = host
 		}
 		if lan != "" {
-			lanPort := port
-			if ssl && port == 443 {
-				lanPort = 58900
+			lanPort := localHTTPPort
+			if lanPort <= 0 {
+				lanPort = port
+				if ssl && port == 443 {
+					lanPort = 58900
+				}
 			}
 			endpoints = append(endpoints, EndpointInfo{
 				Type: "lan",
 				URL:  fmt.Sprintf("http://%s:%d", lan, lanPort),
 			})
 		}
-		// On the Cloudflare branch, DDNS and legacy FRP relays are retired.
 		return endpoints
 	}
 
@@ -390,9 +601,12 @@ func (h *AuthHandler) GetEndpointsForDevice(e2eeReady bool) []EndpointInfo {
 			lan = host
 		}
 		if lan != "" {
-			lanPort := port
-			if ssl && port == 443 {
-				lanPort = 58900
+			lanPort := localHTTPPort
+			if lanPort <= 0 {
+				lanPort = port
+				if ssl && port == 443 {
+					lanPort = 58900
+				}
 			}
 			endpoints = append(endpoints, EndpointInfo{
 				Type: "lan",
@@ -407,9 +621,13 @@ func (h *AuthHandler) GetEndpointsForDevice(e2eeReady bool) []EndpointInfo {
 		if forceE2EE {
 			ddnsType = "relay"
 		}
+		ddnsURL := fmt.Sprintf("%s%s:%d", scheme, ddnsHost, port)
+		if _, _, _, resolvedURL, ok := ResolveCustomDomainEndpoint(ddnsHost, port, ssl, nativeTLSPort); ok {
+			ddnsURL = resolvedURL
+		}
 		endpoints = append(endpoints, EndpointInfo{
 			Type: ddnsType,
-			URL:  fmt.Sprintf("%s%s:%d", scheme, ddnsHost, port),
+			URL:  ddnsURL,
 		})
 	}
 
@@ -478,16 +696,14 @@ func (h *AuthHandler) HandleEndpoints(w http.ResponseWriter, r *http.Request) {
 	// SEC-AUDIT M-5: If the request comes from an external public IP (via proxy/tunnel)
 	// and caller is not authenticated, redact private LAN endpoints to avoid leaking internal topology.
 	isExternal := IsProxiedRequest(r)
-	if isExternal && cloudURL != "" && !authed {
-		var safeEndpoints []EndpointInfo
+	if isExternal && !authed {
+		safeEndpoints := make([]EndpointInfo, 0, len(allEndpoints))
 		for _, ep := range allEndpoints {
 			if ep.Type != "lan" {
 				safeEndpoints = append(safeEndpoints, ep)
 			}
 		}
-		if len(safeEndpoints) > 0 {
-			allEndpoints = safeEndpoints
-		}
+		allEndpoints = safeEndpoints
 	}
 
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -1100,16 +1316,27 @@ func (h *AuthHandler) HandleNewPairingSession(w http.ResponseWriter, r *http.Req
 	lanHost := h.lanHost
 	primaryHost := h.host
 	port := h.port
+	localHTTPPort := h.localHTTPPort
 	ssl := h.ssl
 	cfURL := h.cfURL
 	origDDNSHost := h.ddnsHost
 	origRelayURL := h.relayURL
+	nativeTLSPort := h.nativeTLSPort
 	h.mu.RUnlock()
+	if isPlaceholderCustomMgyURL(cfURL) {
+		cfURL = ""
+	}
 	relayHost := parseRelayHostname(origRelayURL, cfURL)
 
 	var ddnsHost string
+	var lanPort int
 	if cfURL != "" {
 		if u, err := url.Parse(cfURL); err == nil && u.Hostname() != "" {
+			if localHTTPPort > 0 {
+				lanPort = localHTTPPort
+			} else if !ssl && port > 0 {
+				lanPort = port
+			}
 			primaryHost = u.Hostname()
 			port = 443
 			ssl = true
@@ -1118,16 +1345,35 @@ func (h *AuthHandler) HandleNewPairingSession(w http.ResponseWriter, r *http.Req
 					port = p
 				}
 			}
-			// Retain LAN host for dual-routing URI so mobile can pair over Wi-Fi or Cloudflare
+			// Retain LAN host for dual-routing URI so mobile can pair over Wi-Fi or cloud tunnel.
 			relayHost = ""
 			ddnsHost = ""
+			if origDDNSHost != "" {
+				if dHost, dPort, dSSL, _, ok := ResolveCustomDomainEndpoint(origDDNSHost, lanPort, false, nativeTLSPort); ok && dSSL && !strings.EqualFold(dHost, primaryHost) {
+					ddnsHost = formatCustomDomainParam(dHost, dPort, dSSL)
+				}
+			}
 		}
 	} else if ssl {
 		// Cert is issued for DDNS_HOST only; IP literals fail iOS ATS/trust.
 		lanHost = ""
 		ddnsHost = origDDNSHost
-	} else {
-		ddnsHost = origDDNSHost
+	} else if origDDNSHost != "" {
+		// Custom domain / DDNS fronting local HTTP gateway (e.g. reverse proxy on 443 or native TLS on 58943):
+		// promote the public HTTPS domain to primary host while keeping LAN as a fast Wi-Fi candidate.
+		if dHost, dPort, dSSL, _, ok := ResolveCustomDomainEndpoint(origDDNSHost, port, ssl, nativeTLSPort); ok && dSSL {
+			if localHTTPPort > 0 {
+				lanPort = localHTTPPort
+			} else {
+				lanPort = port
+			}
+			primaryHost = dHost
+			port = dPort
+			ssl = true
+			ddnsHost = ""
+		} else {
+			ddnsHost = origDDNSHost
+		}
 	}
 
 	uri := GenerateMultiHostPairingURI(MultiHostPairingParams{
@@ -1136,6 +1382,7 @@ func (h *AuthHandler) HandleNewPairingSession(w http.ResponseWriter, r *http.Req
 		Code:        session.Code,
 		SSL:         ssl,
 		LANHost:     lanHost,
+		LANPort:     lanPort,
 		DDNSHost:    ddnsHost,
 		RelayHost:   relayHost,
 		E2EEPubKey:  h.E2EEPubKey(),
@@ -1148,20 +1395,8 @@ func (h *AuthHandler) HandleNewPairingSession(w http.ResponseWriter, r *http.Req
 		"uri":        uri,
 	})
 
-	// Also print QR code to gateway console/log
-	var extraHosts []string
-	if lanHost != "" && lanHost != primaryHost {
-		extraHosts = append(extraHosts, lanHost)
-	}
-	if cfURL == "" {
-		if ddnsHost != "" && ddnsHost != primaryHost {
-			extraHosts = append(extraHosts, ddnsHost)
-		}
-		if relayHost != "" && relayHost != primaryHost {
-			extraHosts = append(extraHosts, relayHost)
-		}
-	}
-	PrintPairingQRCode(primaryHost, port, session.Code, ssl, extraHosts...)
+	// Print the exact same pairing URI to gateway console/log.
+	PrintRawPairingQRCode(session.Code, uri)
 }
 
 // isAuthorizedAdmin checks if the request carries a valid admin token,

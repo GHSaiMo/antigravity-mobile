@@ -582,6 +582,11 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	authHandler := auth.NewAuthHandler(authStore, pairingMgr, qrHost, *port, false)
 	defer authHandler.Close()
 	authHandler.SetEndpoints(netAddrs.LANIPv4, *ddnsHost)
+	nativeTLSPort := 0
+	if rawTLSListener != nil && *tlsPortFlag > 0 {
+		nativeTLSPort = *tlsPortFlag
+		authHandler.SetNativeTLSPort(nativeTLSPort)
+	}
 	authHandler.SetOnDevicePaired(func(_ auth.PairedDevice, _ int) {
 		maybePrintFirstPairCommunityHint(
 			os.Stdout,
@@ -618,6 +623,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	p.SetGatewayIdentity(gatewayID, gatewayName)
 
 	qrPort := *port
+	qrSSL := false
+	qrLANHost := netAddrs.LANIPv4
+	qrDDNSParam := ""
 
 	// 3.5. Prepare public tunnel configuration (fast disk cache read now; dispatch & transport init run async after port bind)
 	tunnel.SetClientVersion(Version)
@@ -675,39 +683,87 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		cfDomainMode = tunnel.ModeRelayV1
 		qrHost = customRelayRes.Subdomain
 		qrPort = 443
+		qrSSL = true
 		extraHosts = nil
 		if netAddrs.LANIPv4 != "" {
 			extraHosts = append(extraHosts, netAddrs.LANIPv4)
 		}
 	} else if cfCfg.Enabled {
 		if cfCfg.Token != "" {
+			customCFInput := strings.TrimSpace(cfCfg.Domain)
+			if customCFInput == "" {
+				customCFInput = strings.TrimSpace(*ddnsHost)
+			}
+			customCFSub := ""
+			customCFURL := ""
+			customCFPort := 443
+			if dHost, dPort, dSSL, dURL, ok := auth.ResolveCustomDomainEndpoint(customCFInput, 443, true, 0); ok && dSSL {
+				customCFSub = dHost
+				customCFURL = dURL
+				customCFPort = dPort
+			}
 			cachedCFRes = &tunnel.CFTunnelResult{
 				Success:   true,
 				Mode:      tunnel.ModeCloudflare,
 				Token:     cfCfg.Token,
-				Subdomain: "custom.mgy",
-				URL:       "https://custom.mgy",
+				Subdomain: customCFSub,
+				URL:       customCFURL,
+			}
+			if customCFSub != "" && customCFURL != "" {
+				authHandler.SetCloudEndpoint(customCFURL, tunnel.ModeCloudflare)
+				authHandler.SetPrimary(customCFSub, customCFPort, true)
+				cfDomain = customCFURL
+				cfDomainMode = tunnel.ModeCloudflare
+				qrHost = customCFSub
+				qrPort = customCFPort
+				qrSSL = true
+				extraHosts = nil
+				if netAddrs.LANIPv4 != "" {
+					extraHosts = append(extraHosts, netAddrs.LANIPv4)
+				}
 			}
 		} else {
 			cachedCFRes = tunnel.LoadCachedTunnelResult()
-		}
-		if cachedCFRes != nil {
-			// If legacy non-E2EE devices exist, ignore a relay_v1 cache entry for the primary slot
-			// so legacy clients keep their Cloudflare URL during dual-track migration.
-			if cachedCFRes.EffectiveMode() == tunnel.ModeRelayV1 && authStore.HasLegacyNonE2EEDevices() {
-				cachedCFRes = nil
+			if cachedCFRes != nil {
+				// If legacy non-E2EE devices exist, ignore a relay_v1 cache entry for the primary slot
+				// so legacy clients keep their Cloudflare URL during dual-track migration.
+				if cachedCFRes.EffectiveMode() == tunnel.ModeRelayV1 && authStore.HasLegacyNonE2EEDevices() {
+					cachedCFRes = nil
+				}
+			}
+			if cachedCFRes != nil && strings.TrimSpace(cachedCFRes.Subdomain) != "" && strings.TrimSpace(cachedCFRes.URL) != "" {
+				authHandler.SetCloudEndpoint(cachedCFRes.URL, cachedCFRes.EffectiveMode())
+				authHandler.SetPrimary(cachedCFRes.Subdomain, 443, true)
+				cfDomain = cachedCFRes.URL
+				cfDomainMode = cachedCFRes.EffectiveMode()
+				qrHost = cachedCFRes.Subdomain
+				qrPort = 443
+				qrSSL = true
+				extraHosts = nil
+				if netAddrs.LANIPv4 != "" {
+					extraHosts = append(extraHosts, netAddrs.LANIPv4)
+				}
 			}
 		}
-		if cachedCFRes != nil {
-			authHandler.SetCloudEndpoint(cachedCFRes.URL, cachedCFRes.EffectiveMode())
-			authHandler.SetPrimary(cachedCFRes.Subdomain, 443, true)
-			cfDomain = cachedCFRes.URL
-			cfDomainMode = cachedCFRes.EffectiveMode()
-			qrHost = cachedCFRes.Subdomain
-			qrPort = 443
-			extraHosts = nil
-			if netAddrs.LANIPv4 != "" {
-				extraHosts = append(extraHosts, netAddrs.LANIPv4)
+	}
+	if strings.TrimSpace(*ddnsHost) != "" {
+		if dHost, dPort, dSSL, _, ok := auth.ResolveCustomDomainEndpoint(*ddnsHost, *port, false, nativeTLSPort); ok && dSSL {
+			if cfDomain == "" && customRelayRes == nil {
+				// Promote configured custom HTTPS domain (reverse proxy 443 or native TLS) to startup QR primary
+				// while retaining LAN IPv4 so both same-Wi-Fi and cellular pairing succeed out of the box.
+				qrHost = dHost
+				qrPort = dPort
+				qrSSL = true
+				extraHosts = nil
+				if netAddrs.LANIPv4 != "" && netAddrs.LANIPv4 != qrHost {
+					extraHosts = append(extraHosts, netAddrs.LANIPv4)
+				}
+			} else if !strings.EqualFold(dHost, qrHost) {
+				if dPort != 443 {
+					qrDDNSParam = fmt.Sprintf("%s:%d", dHost, dPort)
+				} else {
+					qrDDNSParam = dHost
+				}
 			}
 		}
 	}
@@ -1345,6 +1401,14 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				"  ➜  Bulut Tüneli: Cloudflare özel HTTPS alan adı etkin (Eşleştirme zorunlu)\n",
 			))
 		}
+	} else if cfCfg.Enabled && cfCfg.Token != "" {
+		fmt.Print(i18n.T5(
+			"  ➜  云端穿透:   自定义 Cloudflare Tunnel Token 已启用（建议同时配置 DDNS_HOST=<你的域名> 或 CF_TUNNEL_DOMAIN 以自动写入配对二维码）\n",
+			"  ➜  雲端穿透:   自訂 Cloudflare Tunnel Token 已啟用（建議同時設定 DDNS_HOST=<你的網域> 或 CF_TUNNEL_DOMAIN 以自動寫入配對 QR Code）\n",
+			"  ➜  Cloud Tunnel: Custom Cloudflare Tunnel token active (set DDNS_HOST or CF_TUNNEL_DOMAIN so pairing QR includes your public domain)\n",
+			"  ➜  クラウドトンネル: カスタム Cloudflare Tunnel Token 稼働中（ペアリング QR に公開ドメインを含めるには DDNS_HOST または CF_TUNNEL_DOMAIN を設定してください）\n",
+			"  ➜  Bulut Tüneli: Özel Cloudflare Tunnel Token etkin (eşleştirme QR koduna genel alan adınızı eklemek için DDNS_HOST veya CF_TUNNEL_DOMAIN ayarlayın)\n",
+		))
 	} else if cfCfg.Enabled {
 		fmt.Print(i18n.T5(
 			"  ➜  云端穿透:   云端专属隧道后台连接中... (强制配对)\n",
@@ -1354,13 +1418,25 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  Bulut Tüneli: Özel HTTPS bulut tüneli arka planda bağlanıyor... (Eşleştirme zorunlu)\n",
 		))
 	} else if *ddnsHost != "" {
-		fmt.Print(i18n.T5(
-			"  ➜  云端穿透:   DDNS 专属域名已配置 (强制配对)\n",
-			"  ➜  雲端穿透:   DDNS 專屬網域已設定 (強制配對)\n",
-			"  ➜  Cloud Tunnel: DDNS domain configured (Pairing required)\n",
-			"  ➜  クラウドトンネル: DDNS ドメイン設定済み (ペアリング必須)\n",
-			"  ➜  Bulut Tüneli: DDNS alan adı yapılandırıldı (Eşleştirme zorunlu)\n",
-		))
+		_, _, _, resolvedDDNSURL, ok := auth.ResolveCustomDomainEndpoint(*ddnsHost, *port, false, nativeTLSPort)
+		if ok && resolvedDDNSURL != "" {
+			fmt.Print(i18n.Sprintf5(
+				"  ➜  自定义域名: %s (已写入配对二维码，强制配对)\n",
+				"  ➜  自訂網域:   %s (已寫入配對 QR Code，強制配對)\n",
+				"  ➜  Custom URL:   %s (Included in pairing QR, pairing required)\n",
+				"  ➜  カスタムURL:  %s (ペアリング QR に反映済み・ペアリング必須)\n",
+				"  ➜  Özel URL:     %s (Eşleştirme QR koduna eklendi, eşleştirme zorunlu)\n",
+				resolvedDDNSURL,
+			))
+		} else {
+			fmt.Print(i18n.T5(
+				"  ➜  云端穿透:   DDNS 专属域名已配置 (强制配对)\n",
+				"  ➜  雲端穿透:   DDNS 專屬網域已設定 (強制配對)\n",
+				"  ➜  Cloud Tunnel: DDNS domain configured (Pairing required)\n",
+				"  ➜  クラウドトンネル: DDNS ドメイン設定済み (ペアリング必須)\n",
+				"  ➜  Bulut Tüneli: DDNS alan adı yapılandırıldı (Eşleştirme zorunlu)\n",
+			))
+		}
 	}
 	var secFlags []string
 	if forceE2EE {
@@ -1513,7 +1589,20 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	printedInitialQR := false
 	if shouldPrintQR {
 		if initialSession, err := pairingMgr.GenerateSession(5 * time.Minute); err == nil {
-			auth.PrintPairingQRCode(qrHost, qrPort, initialSession.Code, cfDomain != "", extraHosts...)
+			if qrSSL && (*port != 58900 || qrDDNSParam != "") {
+				uri := auth.GenerateMultiHostPairingURI(auth.MultiHostPairingParams{
+					PrimaryHost: qrHost,
+					Port:        qrPort,
+					Code:        initialSession.Code,
+					SSL:         qrSSL,
+					LANHost:     qrLANHost,
+					LANPort:     *port,
+					DDNSHost:    qrDDNSParam,
+				})
+				auth.PrintRawPairingQRCode(initialSession.Code, uri)
+			} else {
+				auth.PrintPairingQRCode(qrHost, qrPort, initialSession.Code, qrSSL, extraHosts...)
+			}
 			printedInitialQR = true
 		} else {
 			slog.Warn(i18n.T5(
@@ -1870,8 +1959,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			activeTunnel = prov
 			cfMu.Unlock()
 
-			authHandler.SetCloudEndpoint(prov.PublicURL(), prov.Mode())
-			authHandler.SetPrimary(prov.Subdomain(), 443, true)
+			if pubURL := strings.TrimSpace(prov.PublicURL()); pubURL != "" {
+				if sub := strings.TrimSpace(prov.Subdomain()); sub != "" {
+					pubPort := 443
+					if parsedPub, pErr := url.Parse(pubURL); pErr == nil && parsedPub.Port() != "" {
+						if pNum, convErr := strconv.Atoi(parsedPub.Port()); convErr == nil && pNum > 0 {
+							pubPort = pNum
+						}
+					}
+					authHandler.SetCloudEndpoint(pubURL, prov.Mode())
+					authHandler.SetPrimary(sub, pubPort, true)
+				}
+			}
 			if poolProv, ok := prov.(*relay.PoolProvider); ok && cfgCopy.Token == "" {
 				activeNode := poolProv.ActiveNode()
 				_ = tunnel.UpdateCachedRelayPool(&activeNode, cfRes.RelayNodes, cfRes)

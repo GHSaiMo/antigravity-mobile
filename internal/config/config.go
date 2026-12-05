@@ -226,6 +226,7 @@ type CloudflareConfig struct {
 	WorkerURL     string
 	InviteCode    string
 	Token         string // manual token override if desired
+	Domain        string // optional custom public domain for manual CF_TUNNEL_TOKEN
 	EdgeIPVersion string // "auto", "4", "6"
 	Protocol      string // "quic", "http2"
 	Region        string // optional region code
@@ -250,6 +251,10 @@ func GetCloudflareConfig() CloudflareConfig {
 	token := strings.TrimSpace(os.Getenv("CF_TUNNEL_TOKEN"))
 	if token == "" {
 		token = strings.TrimSpace(os.Getenv("CLOUDFLARE_TUNNEL_TOKEN"))
+	}
+	domain := strings.TrimSpace(os.Getenv("CF_TUNNEL_DOMAIN"))
+	if domain == "" {
+		domain = strings.TrimSpace(os.Getenv("CLOUDFLARE_TUNNEL_DOMAIN"))
 	}
 
 	edgeIPVersion := strings.TrimSpace(os.Getenv("CF_EDGE_IP_VERSION"))
@@ -300,6 +305,7 @@ func GetCloudflareConfig() CloudflareConfig {
 		WorkerURL:     workerURL,
 		InviteCode:    inviteCode,
 		Token:         token,
+		Domain:        domain,
 		EdgeIPVersion: edgeIPVersion,
 		Protocol:      protocol,
 		Region:        region,

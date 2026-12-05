@@ -138,4 +138,80 @@ class PairingInfoTest {
         assertEquals(58900, publicHttpCustomPort.port)
         assertFalse(publicHttpCustomPort.ssl)
     }
+
+    @Test
+    fun ddnsAndLanUrlsResolveHttpsCustomDomainsAndNonDefaultPorts() {
+        // Legacy gateway URI: LAN primary (58900/http) + public DDNS domain behind 443 reverse proxy
+        val legacyDdns = PairingInfo.parseFromUri(
+            "agy://pair?code=c1&host=192.168.0.71&port=58900&ddns=mgy.example.com"
+        )!!
+        assertEquals("http://192.168.0.71:58900", legacyDdns.serverBaseUrl)
+        assertEquals("https://mgy.example.com", legacyDdns.ddnsBaseUrl)
+        assertEquals(
+            listOf("http://192.168.0.71:58900", "https://mgy.example.com"),
+            legacyDdns.candidateBaseUrls()
+        )
+
+        // Gateway URI with native TLS custom domain (58943) + LAN IPv4 (58900)
+        val nativeTlsDdns = PairingInfo.parseFromUri(
+            "agy://pair?code=c2&host=home.example.com&port=58943&ssl=1&lan=192.168.0.71"
+        )!!
+        assertEquals("https://home.example.com:58943", nativeTlsDdns.serverBaseUrl)
+        assertEquals("http://192.168.0.71:58900", nativeTlsDdns.lanBaseUrl)
+
+        // Gateway URI with non-default local HTTP port (58901) alongside HTTPS custom domain
+        val customLanPort = PairingInfo.parseFromUri(
+            "agy://pair?code=c3&host=home.example.com&lan=192.168.0.71&lan_port=58901"
+        )!!
+        assertEquals("https://home.example.com", customLanPort.serverBaseUrl)
+        assertEquals("http://192.168.0.71:58901", customLanPort.lanBaseUrl)
+
+        // DDNS param carrying explicit custom port
+        val explicitPortDdns = PairingInfo.parseFromUri(
+            "agy://pair?code=c4&host=r-12345678.tw2.multigravity.app&lan=192.168.0.71&ddns=home.example.com:8443"
+        )!!
+        assertEquals("https://home.example.com:8443", explicitPortDdns.ddnsBaseUrl)
+    }
+
+    @Test
+    fun selectPairingCandidatesSkipsLanOnPureCellularAndFlagsLanOnlyQr() {
+        val mixed = listOf("http://192.168.0.71:58900", "https://mgy.example.com")
+
+        // Pure cellular (no Wi-Fi, no VPN): try public ONLY, never waste 10s on unreachable LAN
+        val pureCellMixed = PairingInfo.selectPairingCandidates(
+            rawCandidates = mixed,
+            strictlyAvoidLan = true,
+            isCellular = true
+        )
+        assertFalse(pureCellMixed.lanOnlyOnCellular)
+        assertEquals(listOf("https://mgy.example.com"), pureCellMixed.candidates)
+
+        // Pure cellular with LAN-only QR: fail fast with lanOnlyOnCellular=true
+        val pureCellLanOnly = PairingInfo.selectPairingCandidates(
+            rawCandidates = listOf("http://192.168.0.71:58900"),
+            strictlyAvoidLan = true,
+            isCellular = true
+        )
+        assertTrue(pureCellLanOnly.lanOnlyOnCellular)
+        assertTrue(pureCellLanOnly.candidates.isEmpty())
+        assertEquals("http://192.168.0.71:58900", pureCellLanOnly.skippedLanDisplay)
+
+        // Cellular + active VPN (e.g. Tailscale/EasyTier): public first, keep LAN fallback
+        val cellVpn = PairingInfo.selectPairingCandidates(
+            rawCandidates = mixed,
+            strictlyAvoidLan = false,
+            isCellular = true
+        )
+        assertFalse(cellVpn.lanOnlyOnCellular)
+        assertEquals(listOf("https://mgy.example.com", "http://192.168.0.71:58900"), cellVpn.candidates)
+
+        // Direct Wi-Fi: preserve LAN-first order
+        val wifi = PairingInfo.selectPairingCandidates(
+            rawCandidates = mixed,
+            strictlyAvoidLan = false,
+            isCellular = false
+        )
+        assertFalse(wifi.lanOnlyOnCellular)
+        assertEquals(mixed, wifi.candidates)
+    }
 }

@@ -12,6 +12,7 @@ data class PairingInfo(
     val code: String,
     val ssl: Boolean = false,
     val lanHost: String? = null,
+    val lanPort: Int? = null,
     val ddnsHost: String? = null,
     val relayHost: String? = null,
     val os: String? = null,
@@ -24,13 +25,13 @@ data class PairingInfo(
     val lanBaseUrl: String?
         get() {
             val lan = lanHost?.takeIf { it.isNotBlank() } ?: return null
-            val lanPort = if (ssl && port == 443) 58900 else port
-            val lanSsl = if (ssl && port == 443) false else ssl
-            return formatUrl(lan, lanPort, lanSsl)
+            val resolvedLanPort = lanPort ?: if (ssl) 58900 else port
+            val resolvedLanSsl = if (ssl && ConnectionManager.isLanHost(lan)) false else ssl
+            return formatUrl(lan, resolvedLanPort, resolvedLanSsl)
         }
 
     val ddnsBaseUrl: String?
-        get() = ddnsHost?.takeIf { it.isNotBlank() }?.let { formatUrl(it, port, ssl) }
+        get() = ddnsHost?.takeIf { it.isNotBlank() }?.let { formatDdnsUrl(it, port, ssl) }
 
     val relayBaseUrl: String?
         get() = relayHost?.takeIf { it.isNotBlank() }?.let { formatUrl(it, port, ssl) }
@@ -56,6 +57,111 @@ data class PairingInfo(
                 return "$scheme$formattedHost"
             }
             return "$scheme$formattedHost:$port"
+        }
+
+        /**
+         * Resolves a DDNS / custom domain value (bare host, `host:port`, `[ipv6]:port`, or full URL)
+         * into a reachable endpoint URL. Public DDNS domains never fall back to cleartext HTTP on
+         * the LAN gateway port (58900), defaulting instead to HTTPS port 443 when no port is given.
+         */
+        internal fun formatDdnsUrl(rawDdns: String, fallbackPort: Int, fallbackSsl: Boolean): String {
+            var working = rawDdns.trim()
+            var explicitHttps = false
+            var explicitHttp = false
+            val lower = working.lowercase()
+            when {
+                lower.startsWith("https://") -> {
+                    explicitHttps = true
+                    working = working.substringAfter("://")
+                }
+                lower.startsWith("http://") -> {
+                    explicitHttp = true
+                    working = working.substringAfter("://")
+                }
+            }
+            val slashIdx = working.indexOfAny(charArrayOf('/', '?', '#'))
+            if (slashIdx >= 0) {
+                working = working.substring(0, slashIdx)
+            }
+            working = working.trim()
+
+            var explicitPort: Int? = null
+            if (working.startsWith("[")) {
+                val endBracket = working.indexOf(']')
+                if (endBracket > 0) {
+                    val hostPart = working.substring(1, endBracket).trim()
+                    val tail = working.substring(endBracket + 1).trim()
+                    if (tail.startsWith(":")) {
+                        val parsed = tail.substring(1).toIntOrNull()
+                        if (parsed != null && parsed in 1..65535) {
+                            explicitPort = parsed
+                        }
+                    }
+                    working = hostPart
+                }
+            } else if (working.count { it == ':' } == 1) {
+                val idx = working.lastIndexOf(':')
+                val parsed = working.substring(idx + 1).toIntOrNull()
+                if (parsed != null && parsed in 1..65535) {
+                    working = working.substring(0, idx).trim()
+                    explicitPort = parsed
+                }
+            }
+
+            val isPrivate = ConnectionManager.isPrivateOrTailscaleHost(working)
+            val effectiveSsl = when {
+                explicitHttps -> true
+                explicitHttp -> false
+                !isPrivate -> true
+                else -> fallbackSsl
+            }
+            val effectivePort = when {
+                explicitPort != null -> explicitPort
+                explicitHttps -> 443
+                explicitHttp -> if (isPrivate) fallbackPort else 80
+                !isPrivate -> if (fallbackSsl) fallbackPort else 443
+                else -> fallbackPort
+            }
+            return formatUrl(working, effectivePort, effectiveSsl)
+        }
+
+        data class PairingCandidatePlan(
+            val candidates: List<String>,
+            val lanOnlyOnCellular: Boolean = false,
+            val skippedLanDisplay: String? = null
+        )
+
+        /**
+         * Orders and filters pairing candidates for the current network transport:
+         * - On pure cellular without Wi-Fi or VPN ([strictlyAvoidLan]), skips unreachable private LAN
+         *   candidates when public paths exist (avoiding 10s timeouts and error masking), and signals
+         *   [PairingCandidatePlan.lanOnlyOnCellular] when the QR contained only private addresses.
+         * - On cellular with an active VPN ([isCellular]), tries public paths before private/Tailscale.
+         * - On Wi-Fi / Ethernet, preserves candidate order (LAN first, then public).
+         */
+        fun selectPairingCandidates(
+            rawCandidates: List<String>,
+            strictlyAvoidLan: Boolean,
+            isCellular: Boolean
+        ): PairingCandidatePlan {
+            val privatePaths = rawCandidates.filter {
+                ConnectionManager.isPrivateOrTailscaleHost(ConnectionManager.extractHost(it))
+            }
+            val publicPaths = rawCandidates.filterNot { it in privatePaths }
+            if (strictlyAvoidLan) {
+                if (publicPaths.isNotEmpty()) {
+                    return PairingCandidatePlan(candidates = publicPaths)
+                }
+                return PairingCandidatePlan(
+                    candidates = emptyList(),
+                    lanOnlyOnCellular = true,
+                    skippedLanDisplay = privatePaths.firstOrNull()
+                )
+            }
+            if (isCellular) {
+                return PairingCandidatePlan(candidates = publicPaths + privatePaths)
+            }
+            return PairingCandidatePlan(candidates = rawCandidates)
         }
 
         private fun isPairingUriChar(ch: Char): Boolean {
@@ -155,6 +261,7 @@ data class PairingInfo(
             val port = params["port"]?.toIntOrNull() ?: 443
             val code = params["code"] ?: return null
             val lan = params["lan"]
+            val lanPort = params["lan_port"]?.toIntOrNull()?.takeIf { it in 1..65535 }
             val ddns = params["ddns"]
             val relay = params["relay"]
             val os = params["os"]
@@ -180,6 +287,7 @@ data class PairingInfo(
                 code = code,
                 ssl = ssl,
                 lanHost = lan,
+                lanPort = lanPort,
                 ddnsHost = ddns,
                 relayHost = cleanRelay,
                 os = os,

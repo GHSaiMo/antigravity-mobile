@@ -378,7 +378,7 @@ func TestAuthHandler_GetEndpoints(t *testing.T) {
 		if ep.Type == "lan" && strings.Contains(ep.URL, "192.168.1.50:58900") {
 			foundLAN = true
 		}
-		if ep.Type == "ddns" && strings.Contains(ep.URL, "mac.example.com:58900") {
+		if ep.Type == "ddns" && ep.URL == "https://mac.example.com" {
 			foundDDNS = true
 		}
 		if ep.Type == "relay" && strings.Contains(ep.URL, "relay.example.com:58900") {
@@ -891,6 +891,207 @@ func TestHasLegacyNonE2EEDevices_IgnoresStaleZombieDevices(t *testing.T) {
 	}
 	if store.hasLegacyNonE2EEDevicesAt(now.Add(12 * 24 * time.Hour)) {
 		t.Fatalf("expected legacy device to stop triggering Dual-Track CF once inactive > 14d")
+	}
+}
+
+func TestResolveCustomDomainEndpoint(t *testing.T) {
+	tests := []struct {
+		name          string
+		raw           string
+		localPort     int
+		localSSL      bool
+		nativeTLSPort int
+		wantHost      string
+		wantPort      int
+		wantSSL       bool
+		wantURL       string
+		wantOK        bool
+	}{
+		{
+			name:      "bare public domain behind 443 reverse proxy",
+			raw:       "mgy.example.com",
+			localPort: 58900,
+			wantHost:  "mgy.example.com",
+			wantPort:  443,
+			wantSSL:   true,
+			wantURL:   "https://mgy.example.com",
+			wantOK:    true,
+		},
+		{
+			name:      "https url with path",
+			raw:       "https://mgy.example.com/chat/",
+			localPort: 58900,
+			wantHost:  "mgy.example.com",
+			wantPort:  443,
+			wantSSL:   true,
+			wantURL:   "https://mgy.example.com",
+			wantOK:    true,
+		},
+		{
+			name:          "bare public domain with native TLS listener",
+			raw:           "home.example.com",
+			localPort:     58900,
+			nativeTLSPort: 58943,
+			wantHost:      "home.example.com",
+			wantPort:      58943,
+			wantSSL:       true,
+			wantURL:       "https://home.example.com:58943",
+			wantOK:        true,
+		},
+		{
+			name:          "explicit custom port overrides native TLS port",
+			raw:           "home.example.com:8443",
+			localPort:     58900,
+			nativeTLSPort: 58943,
+			wantHost:      "home.example.com",
+			wantPort:      8443,
+			wantSSL:       true,
+			wantURL:       "https://home.example.com:8443",
+			wantOK:        true,
+		},
+		{
+			name:      "bracketed IPv6 public address with port",
+			raw:       "[2408:8207:1::1]:58943",
+			localPort: 58900,
+			wantHost:  "2408:8207:1::1",
+			wantPort:  58943,
+			wantSSL:   true,
+			wantURL:   "https://[2408:8207:1::1]:58943",
+			wantOK:    true,
+		},
+		{
+			name:      "explicit http tailscale address",
+			raw:       "http://100.64.10.2:58900",
+			localPort: 58900,
+			wantHost:  "100.64.10.2",
+			wantPort:  58900,
+			wantSSL:   false,
+			wantURL:   "http://100.64.10.2:58900",
+			wantOK:    true,
+		},
+		{
+			name:      "empty input",
+			raw:       "   ",
+			localPort: 58900,
+			wantOK:    false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h, p, s, u, ok := ResolveCustomDomainEndpoint(tc.raw, tc.localPort, tc.localSSL, tc.nativeTLSPort)
+			if ok != tc.wantOK {
+				t.Fatalf("ok=%v want %v", ok, tc.wantOK)
+			}
+			if !ok {
+				return
+			}
+			if h != tc.wantHost || p != tc.wantPort || s != tc.wantSSL || u != tc.wantURL {
+				t.Fatalf("got (%q, %d, %v, %q), want (%q, %d, %v, %q)", h, p, s, u, tc.wantHost, tc.wantPort, tc.wantSSL, tc.wantURL)
+			}
+		})
+	}
+}
+
+func TestAuthHandler_NewPairingSession_CustomDomainPromotedToPrimary443(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_ADMIN_TOKEN", "pair-admin-token")
+	store, err := NewAuthStore(t.TempDir() + "/auth.json")
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	defer store.Close()
+	pm := NewPairingManager()
+	h := NewAuthHandler(store, pm, "192.168.0.71", 58900, false)
+	h.SetEndpoints("192.168.0.71", "mgy.example.com")
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session", nil)
+	req.Header.Set("Authorization", "Bearer pair-admin-token")
+	rr := httptest.NewRecorder()
+	h.HandleNewPairingSession(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("session status %d: %s", rr.Code, rr.Body.String())
+	}
+	var resp struct {
+		URI string `json:"uri"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !strings.Contains(resp.URI, "host=mgy.example.com") {
+		t.Fatalf("expected custom domain as primary host, got %s", resp.URI)
+	}
+	if !strings.Contains(resp.URI, "lan=192.168.0.71") {
+		t.Fatalf("expected LAN host retained alongside custom domain, got %s", resp.URI)
+	}
+	if strings.Contains(resp.URI, "port=58900") {
+		t.Fatalf("custom domain behind 443 reverse proxy must not advertise port=58900: %s", resp.URI)
+	}
+}
+
+func TestAuthHandler_NewPairingSession_CustomDomainWithNativeTLS(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_ADMIN_TOKEN", "pair-admin-token")
+	store, err := NewAuthStore(t.TempDir() + "/auth.json")
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	defer store.Close()
+	pm := NewPairingManager()
+	h := NewAuthHandler(store, pm, "192.168.0.71", 58900, false)
+	h.SetEndpoints("192.168.0.71", "home.example.com")
+	h.SetNativeTLSPort(58943)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session", nil)
+	req.Header.Set("Authorization", "Bearer pair-admin-token")
+	rr := httptest.NewRecorder()
+	h.HandleNewPairingSession(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("session status %d: %s", rr.Code, rr.Body.String())
+	}
+	var resp struct {
+		URI string `json:"uri"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !strings.Contains(resp.URI, "host=home.example.com") || !strings.Contains(resp.URI, "port=58943") || !strings.Contains(resp.URI, "ssl=1") {
+		t.Fatalf("expected native TLS custom domain URI, got %s", resp.URI)
+	}
+	if !strings.Contains(resp.URI, "lan=192.168.0.71") {
+		t.Fatalf("expected LAN host retained, got %s", resp.URI)
+	}
+}
+
+func TestAuthHandler_IgnoresPlaceholderCustomMgyURL(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_ADMIN_TOKEN", "pair-admin-token")
+	store, err := NewAuthStore(t.TempDir() + "/auth.json")
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	defer store.Close()
+	pm := NewPairingManager()
+	h := NewAuthHandler(store, pm, "192.168.0.71", 58900, false)
+	h.SetEndpoints("192.168.0.71", "cf.example.com")
+	h.SetCloudflareURL("https://custom.mgy")
+
+	for _, ep := range h.GetEndpoints() {
+		if strings.Contains(ep.URL, "custom.mgy") {
+			t.Fatalf("placeholder custom.mgy must not be advertised: %+v", ep)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session", nil)
+	req.Header.Set("Authorization", "Bearer pair-admin-token")
+	rr := httptest.NewRecorder()
+	h.HandleNewPairingSession(rr, req)
+	var resp struct {
+		URI string `json:"uri"`
+	}
+	_ = json.Unmarshal(rr.Body.Bytes(), &resp)
+	if strings.Contains(resp.URI, "custom.mgy") {
+		t.Fatalf("placeholder custom.mgy must not appear in pairing URI: %s", resp.URI)
+	}
+	if !strings.Contains(resp.URI, "host=cf.example.com") {
+		t.Fatalf("expected real custom domain promoted in pairing URI: %s", resp.URI)
 	}
 }
 

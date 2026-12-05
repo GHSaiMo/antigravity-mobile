@@ -2789,5 +2789,6 @@
   "Multigravity 的免费中继节点带宽资源有限，由全体用户共同使用。为了避免大视频或大压缩包把中继通道打满、拖慢其他用户的消息响应，中继单文件上限设为 64 MB，感谢理解。": "Các nút Relay miễn phí của Multigravity có băng thông giới hạn và được chia sẻ chung cho mọi người dùng. Để tránh video hoặc tệp nén dung lượng lớn chiếm hết đường truyền và làm chậm phản hồi của người khác, giới hạn mỗi tệp qua Relay là 64 MB. Cảm ơn bạn đã thông cảm.",
   "免费中继带宽由大家共享，超 64MB 文件请走局域网直连": "Băng thông Relay miễn phí được dùng chung; tệp trên 64 MB hãy dùng LAN trực tiếp",
   "外出需频繁传大文件时，可通过 Tailscale / ZeroTier 等方式直连电脑网关": "Nếu thường xuyên truyền tệp lớn khi ra ngoài, hãy kết nối trực tiếp qua Tailscale hoặc ZeroTier",
-  "也可直接在电脑端本地查看该文件，或让 Agent 压缩后再下载": "Bạn cũng có thể mở trực tiếp tệp trên máy tính hoặc nhờ Agent nén lại trước khi tải xuống"
+  "也可直接在电脑端本地查看该文件，或让 Agent 压缩后再下载": "Bạn cũng có thể mở trực tiếp tệp trên máy tính hoặc nhờ Agent nén lại trước khi tải xuống",
+  "当前处于蜂窝网络，二维码仅包含局域网地址 (%s)，无法在外网直连。请连接同一 Wi-Fi，或在电脑网关配置公网隧道 / -ddns 后重新扫码，也可点击「手动输入」填写自定义公网域名。": "Bạn đang dùng mạng di động nhưng mã QR này chỉ chứa địa chỉ LAN cục bộ (%s), không thể kết nối trực tiếp từ bên ngoài. Hãy kết nối cùng Wi-Fi, cấu hình đường hầm công khai hoặc -ddns trên gateway máy tính rồi quét lại, hoặc chọn \"Nhập thủ công\" để điền tên miền tùy chỉnh."
 }
