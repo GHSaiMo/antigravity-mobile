@@ -50,6 +50,8 @@ import com.antigravity.mobile.ui.theme.AppColors
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -617,11 +619,15 @@ private fun AgentEmbedWebViewContainer(
     val latestOnHeight by rememberUpdatedState(onHeightMeasured)
     val latestOnTitle by rememberUpdatedState(onTitleDetected)
     val isReleased = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var bridgeScope by remember { mutableStateOf<CoroutineScope?>(null) }
 
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
             isReleased.set(false)
+            bridgeScope?.cancel()
+            val activeBridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            bridgeScope = activeBridgeScope
             // Use applicationContext so Android 14 Chromium UiModeManager listeners never retain MainActivity.
             WebView(ctx.applicationContext).apply {
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -913,7 +919,7 @@ private fun AgentEmbedWebViewContainer(
                                         // Ignore JS-supplied cascadeId; bind strictly to host conversation.
                                         val cid = cascadeSnapshot.ifBlank { ApiClient.currentCascadeId.orEmpty() }
                                         if (msg.isNotBlank() && cid.isNotBlank()) {
-                                            CoroutineScope(Dispatchers.IO).launch {
+                                            activeBridgeScope.launch {
                                                 val res = runCatching { inst.sendMessage(cid, msg) }
                                                 if (res.isSuccess) {
                                                     dispatchBridgeReply(reqId, jsonrpc, ok = true, resultObj = JSONObject())
@@ -952,7 +958,7 @@ private fun AgentEmbedWebViewContainer(
                                         val argsEl = argsRaw?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }
                                         val lockedAppUri = srcSnapshot.trim()
                                         val cid = cascadeSnapshot.ifBlank { ApiClient.currentCascadeId.orEmpty() }
-                                        CoroutineScope(Dispatchers.IO).launch {
+                                        activeBridgeScope.launch {
                                             val res = inst.callMcpAppTool(tool, argsEl, lockedAppUri, boundServer, cid)
                                             res.onSuccess { raw ->
                                                 dispatchBridgeReply(
@@ -985,7 +991,7 @@ private fun AgentEmbedWebViewContainer(
                                             dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Cross-server MCP resource URI denied")
                                             return
                                         }
-                                        CoroutineScope(Dispatchers.IO).launch {
+                                        activeBridgeScope.launch {
                                             val res = inst.getMcpAppResource(uri, boundServer)
                                             res.onSuccess { raw ->
                                                 dispatchBridgeReply(reqId, jsonrpc, ok = true, rawJson = raw)
@@ -1043,6 +1049,8 @@ private fun AgentEmbedWebViewContainer(
         },
         onRelease = { webView ->
             isReleased.set(true)
+            bridgeScope?.cancel()
+            bridgeScope = null
             runCatching {
                 webView.stopLoading()
                 webView.removeJavascriptInterface("AndroidAgentEmbedBridge")

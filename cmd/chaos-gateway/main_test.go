@@ -161,3 +161,70 @@ func TestChaosGatewayFaultInjectionAndWebSocket(t *testing.T) {
 		t.Fatalf("expected injected 502/503/429, got %d", errRes.StatusCode)
 	}
 }
+
+func TestChaosGatewayDraftsSchema(t *testing.T) {
+	srv := NewChaosServer("baseline", defaultChaosCode, "", 7)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Empty GET /gateway/drafts must return drafts as a JSON object ({}), matching real proxy/drafts.go.
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/gateway/drafts", nil)
+	req.Header.Set("Authorization", "Bearer "+defaultChaosToken)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET /gateway/drafts failed: %v", err)
+	}
+	var listResp struct {
+		GlobalRev uint64                    `json:"globalRev"`
+		Drafts    map[string]map[string]any `json:"drafts"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&listResp); err != nil {
+		res.Body.Close()
+		t.Fatalf("decode GET /gateway/drafts as map failed: %v", err)
+	}
+	res.Body.Close()
+	if listResp.Drafts == nil || len(listResp.Drafts) != 0 {
+		t.Fatalf("expected empty non-nil drafts map, got %#v", listResp.Drafts)
+	}
+
+	// PUT + single-scope GET + DELETE round-trip
+	putReq, _ := http.NewRequest(http.MethodPut, ts.URL+"/gateway/drafts", strings.NewReader(`{"scopeKey":"conv:c1","text":"hello"}`))
+	putReq.Header.Set("Authorization", "Bearer "+defaultChaosToken)
+	putRes, err := http.DefaultClient.Do(putReq)
+	if err != nil {
+		t.Fatalf("PUT /gateway/drafts failed: %v", err)
+	}
+	putRes.Body.Close()
+	if putRes.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on PUT /gateway/drafts, got %d", putRes.StatusCode)
+	}
+
+	oneReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/gateway/drafts?scopeKey=conv:c1", nil)
+	oneReq.Header.Set("Authorization", "Bearer "+defaultChaosToken)
+	oneRes, err := http.DefaultClient.Do(oneReq)
+	if err != nil {
+		t.Fatalf("GET /gateway/drafts?scopeKey=conv:c1 failed: %v", err)
+	}
+	var oneResp struct {
+		Draft map[string]any `json:"draft"`
+	}
+	if err := json.NewDecoder(oneRes.Body).Decode(&oneResp); err != nil {
+		oneRes.Body.Close()
+		t.Fatalf("decode single draft failed: %v", err)
+	}
+	oneRes.Body.Close()
+	if oneResp.Draft["text"] != "hello" {
+		t.Fatalf("expected draft text=hello, got %#v", oneResp.Draft)
+	}
+
+	delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/gateway/drafts?scopeKey=conv:c1", nil)
+	delReq.Header.Set("Authorization", "Bearer "+defaultChaosToken)
+	delRes, err := http.DefaultClient.Do(delReq)
+	if err != nil {
+		t.Fatalf("DELETE /gateway/drafts failed: %v", err)
+	}
+	delRes.Body.Close()
+	if delRes.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on DELETE /gateway/drafts, got %d", delRes.StatusCode)
+	}
+}

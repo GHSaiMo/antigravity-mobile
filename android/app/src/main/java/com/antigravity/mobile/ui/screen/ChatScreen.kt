@@ -315,8 +315,12 @@ fun ChatScreen(
     val permissionSlidePickerState = remember { com.antigravity.mobile.ui.components.PermissionSlidePickerState() }
     val workflowSlidePickerState = remember { com.antigravity.mobile.ui.components.WorkflowSlidePickerState() }
     val commitSlidePickerState = remember { com.antigravity.mobile.ui.components.CommitSlidePickerState() }
-    var workflowTemplates by remember { mutableStateOf(com.antigravity.mobile.ui.components.WorkflowTemplateLocalCache.load(context)) }
+    var workflowTemplates by remember { mutableStateOf(com.antigravity.mobile.ui.components.WorkflowTemplateLocalCache.cachedOrDefaults()) }
     LaunchedEffect(Unit) {
+        val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.antigravity.mobile.ui.components.WorkflowTemplateLocalCache.load(context)
+        }
+        workflowTemplates = cached
         val apiClient = com.antigravity.mobile.data.service.ApiClient.defaultInstance
             ?: com.antigravity.mobile.data.service.ApiClient(
                 context.applicationContext,
@@ -325,7 +329,9 @@ fun ChatScreen(
         apiClient.fetchWorkflowTemplates().onSuccess { resp ->
             val partitioned = com.antigravity.mobile.data.model.WorkflowTemplateDefaults.partition(resp.templates)
             workflowTemplates = partitioned
-            com.antigravity.mobile.ui.components.WorkflowTemplateLocalCache.save(context, partitioned)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.antigravity.mobile.ui.components.WorkflowTemplateLocalCache.save(context, partitioned)
+            }
         }
     }
     LaunchedEffect(modelSlidePickerState.isPresented) {
@@ -915,16 +921,20 @@ fun ChatScreen(
         }
     }
     val launchCamera: () -> Unit = {
-        try {
-            val dir = java.io.File(context.cacheDir, "camera").apply { mkdirs() }
-            val photo = java.io.File(dir, "capture_${System.currentTimeMillis()}.jpg")
-            val uri = androidx.core.content.FileProvider.getUriForFile(
-                context, "${context.packageName}.fileprovider", photo
-            )
-            pendingCameraUri = uri
-            cameraLauncher.launch(uri)
-        } catch (e: Exception) {
-            android.widget.Toast.makeText(context, "无法打开相机".loc, android.widget.Toast.LENGTH_SHORT).show()
+        coroutineScope.launch {
+            try {
+                val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val dir = java.io.File(context.applicationContext.cacheDir, "camera").apply { mkdirs() }
+                    val photo = java.io.File(dir, "capture_${System.currentTimeMillis()}.jpg")
+                    androidx.core.content.FileProvider.getUriForFile(
+                        context.applicationContext, "${context.packageName}.fileprovider", photo
+                    )
+                }
+                pendingCameraUri = uri
+                cameraLauncher.launch(uri)
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(context, "无法打开相机".loc, android.widget.Toast.LENGTH_SHORT).show()
+            }
         }
     }
     // The manifest declares CAMERA, so the system camera intent requires the permission to be granted.
@@ -1175,9 +1185,11 @@ fun ChatScreen(
             if (isInVoiceCall) {
                 voiceCall.endCall()
             }
-            val success = audioRecorder.startRecording()
-            if (!success) {
-                android.widget.Toast.makeText(context, "无法启动录音".loc, android.widget.Toast.LENGTH_SHORT).show()
+            coroutineScope.launch {
+                val success = audioRecorder.startRecordingAsync()
+                if (!success) {
+                    android.widget.Toast.makeText(context, "无法启动录音".loc, android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
         } else {
             android.widget.Toast.makeText(context, "需要麦克风权限以录制音频".loc, android.widget.Toast.LENGTH_SHORT).show()
@@ -1192,9 +1204,11 @@ fun ChatScreen(
             if (isInVoiceCall) {
                 voiceCall.endCall()
             }
-            val success = audioRecorder.startRecording()
-            if (!success) {
-                android.widget.Toast.makeText(context, "无法启动录音".loc, android.widget.Toast.LENGTH_SHORT).show()
+            coroutineScope.launch {
+                val success = audioRecorder.startRecordingAsync()
+                if (!success) {
+                    android.widget.Toast.makeText(context, "无法启动录音".loc, android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
         } else {
             audioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
@@ -1297,7 +1311,7 @@ fun ChatScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            audioRecorder.cancelRecording()
+            audioRecorder.dispose()
             voiceCall.endCall()
             voiceCall.onCascadeBound = null
             dictationManager.stop()
@@ -2273,26 +2287,32 @@ fun ChatScreen(
                             return@LaunchedEffect
                         }
                         if (toolsButtonBoundsInRoot.width <= 0f) return@LaunchedEffect
-                        if (!com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowChatToolsPermissionTip(
+                        val canShowInitially = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowChatToolsPermissionTip(
                                 context = context,
                                 shownModelTipThisVisit = shownModelTipThisVisit
                             )
-                        ) {
+                        }
+                        if (!canShowInitially) {
                             return@LaunchedEffect
                         }
                         kotlinx.coroutines.delay(1100L)
                         if (showPermissionMenu || showMcpSkillsSheet || showAttachmentSheet || isOverviewHubExpanded || isInputExpanded || uiState.pendingInteraction != null || isReadOnlySubagent) {
                             return@LaunchedEffect
                         }
-                        if (com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowChatToolsPermissionTip(
+                        val canShowNow = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowChatToolsPermissionTip(
                                 context = context,
                                 shownModelTipThisVisit = shownModelTipThisVisit
                             )
-                        ) {
-                            com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(
-                                context = context,
-                                markSessionShown = true
-                            )
+                        }
+                        if (canShowNow) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(
+                                    context = context,
+                                    markSessionShown = true
+                                )
+                            }
                             showToolsPermissionTip = true
                             kotlinx.coroutines.delay(5500L)
                             showToolsPermissionTip = false
@@ -3852,9 +3872,11 @@ fun ChatScreen(
                                 audioRecorder.cancelRecording()
                             },
                             onDone = {
-                                val uri = audioRecorder.stopRecording()
-                                if (uri != null) {
-                                    viewModel.addAttachmentsFromUris(context, listOf(uri))
+                                coroutineScope.launch {
+                                    val uri = audioRecorder.stopRecordingAsync()
+                                    if (uri != null) {
+                                        viewModel.addAttachmentsFromUris(context, listOf(uri))
+                                    }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
