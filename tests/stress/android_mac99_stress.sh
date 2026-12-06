@@ -11,10 +11,12 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 MAC99_HOST="${MAC99_HOST:-mac99}"
 SEED="${CHAOS_SEED:-42}"
-MONKEY_EVENTS="${CHAOS_ANDROID_MONKEY_EVENTS:-300}"
+MONKEY_EVENTS="${CHAOS_ANDROID_MONKEY_EVENTS:-600}"
 AVD_NAME="${CHAOS_ANDROID_AVD:-Pixel_8_API34}"
 CHAOS_PORT="${CHAOS_ANDROID_PORT:-58993}"
 REPORT_DIR="${CHAOS_REPORT_DIR:-/tmp/mgy-stress-report/android}"
+TABLET_MODE="${CHAOS_ANDROID_TABLET:-0}"
+FORCE_SHUTDOWN_IOS="${CHAOS_FORCE_SHUTDOWN_IOS:-0}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -22,6 +24,8 @@ while [[ $# -gt 0 ]]; do
     --monkey-events) MONKEY_EVENTS="$2"; shift 2 ;;
     --avd) AVD_NAME="$2"; shift 2 ;;
     --port) CHAOS_PORT="$2"; shift 2 ;;
+    --tablet) TABLET_MODE=1; shift ;;
+    --force-shutdown-ios) FORCE_SHUTDOWN_IOS=1; shift ;;
     --report-dir) REPORT_DIR="$2"; shift 2 ;;
     *) echo "Unknown arg: $1" >&2; exit 2 ;;
   esac
@@ -44,6 +48,19 @@ trap cleanup_remote EXIT
 
 echo "[ANDROID-CHAOS] Probing $MAC99_HOST..."
 ssh -o BatchMode=yes -o ConnectTimeout=5 "$MAC99_HOST" 'echo OK' >/dev/null
+
+# 16GB RAM stagger rule + concurrent session safety: refuse to interrupt an active iOS Simulator / xcodebuild job
+if [[ "$FORCE_SHUTDOWN_IOS" != "1" ]]; then
+  BUSY_INFO="$(ssh -o BatchMode=yes "$MAC99_HOST" '
+    ios_booted="$(xcrun simctl list devices booted 2>/dev/null | grep -c "(Booted)" || true)"
+    xcode_busy="$(pgrep -f "xcodebuild" >/dev/null 2>&1 && echo 1 || echo 0)"
+    echo "${ios_booted}:${xcode_busy}"
+  ')"
+  if [[ "$BUSY_INFO" != "0:0" ]]; then
+    echo "[ANDROID-CHAOS] $MAC99_HOST has active iOS Simulator/xcodebuild (booted:xcode=${BUSY_INFO}); refusing to run concurrently (pass --force-shutdown-ios only when idle)." >&2
+    exit 12
+  fi
+fi
 
 echo "[ANDROID-CHAOS] Syncing Android + chaos-gateway source to $MAC99_HOST:$REMOTE_SRC ..."
 ssh -o BatchMode=yes "$MAC99_HOST" "mkdir -p $REMOTE_SRC"
@@ -71,7 +88,7 @@ rsync -az --delete \
   "$REPO_ROOT/go.mod" "$REPO_ROOT/go.sum" "$REPO_ROOT/cmd" "$REPO_ROOT/web" \
   "$MAC99_HOST:$REMOTE_SRC/"
 
-echo "[ANDROID-CHAOS] Running Android Emulator chaos suite on $MAC99_HOST (avd=$AVD_NAME, seed=$SEED, monkey=$MONKEY_EVENTS)..."
+echo "[ANDROID-CHAOS] Running Android Emulator chaos suite on $MAC99_HOST (avd=$AVD_NAME, tablet=$TABLET_MODE, seed=$SEED, monkey=$MONKEY_EVENTS)..."
 
 REMOTE_EXIT=0
 ssh -o BatchMode=yes "$MAC99_HOST" "cat > /tmp/mgy_android_remote_run.sh" <<'EOF'
@@ -85,8 +102,15 @@ export no_proxy="$NO_PROXY"
 PKG="com.antigravity.mobile"
 mkdir -p "$REMOTE_OUT"
 
-# 16GB RAM stagger rule: ensure all iOS simulators are shut down first
-xcrun simctl shutdown all >/dev/null 2>&1 || true
+# 16GB RAM stagger rule: ensure no leftover iOS simulator is running when forced, or re-check idle
+if [[ "${FORCE_SHUTDOWN_IOS:-0}" == "1" ]]; then
+  xcrun simctl shutdown all >/dev/null 2>&1 || true
+else
+  if xcrun simctl list devices booted 2>/dev/null | grep -q "(Booted)"; then
+    echo "[ANDROID-CHAOS] iOS Simulator became active on mac99; aborting before booting Android Emulator." >&2
+    exit 12
+  fi
+fi
 adb emu kill >/dev/null 2>&1 || true
 sleep 1
 
@@ -152,12 +176,27 @@ fi
 # Reverse loopback port so Android connects cleanly to 127.0.0.1:$CHAOS_PORT
 adb reverse "tcp:${CHAOS_PORT}" "tcp:${CHAOS_PORT}"
 
-# Install APK, grant notification permission, disable animations for faster stress throughput
+# Install APK, grant notification & audio permissions, configure layout/animations
 adb install -r "$APK_PATH" >/dev/null
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+adb shell pm grant "$PKG" android.permission.RECORD_AUDIO >/dev/null 2>&1 || true
 adb shell settings put global window_animation_scale 0.0 || true
 adb shell settings put global transition_animation_scale 0.0 || true
 adb shell settings put global animator_duration_scale 0.0 || true
+adb shell settings put system accelerometer_rotation 0 || true
+adb shell settings put system user_rotation 0 || true
+adb shell svc wifi enable >/dev/null 2>&1 || true
+if [[ "$TABLET_MODE" == "1" ]]; then
+  echo "[ANDROID-CHAOS] Applying simulated tablet/foldable split-layout display (1800x2400 @ 320dpi)..."
+  adb shell wm size 1800x2400 || true
+  adb shell wm density 320 || true
+  CENTER_X=900
+  sleep 1
+else
+  adb shell wm size reset || true
+  adb shell wm density reset || true
+  CENTER_X=540
+fi
 
 # Start continuous logcat capture
 adb logcat -c
@@ -253,13 +292,27 @@ assert_alive "phase3_giant_scale"
 adb shell input keyevent 4
 sleep 1
 
-# ---- Phase 4: Stream Storm + Network Chaos + Wi-Fi Oscillation ----
-echo "[ANDROID-CHAOS] Phase 4: stream_storm + network_chaos + Wi-Fi oscillation..."
+# ---- Phase 4: Stream Storm + Mid-Stream Switches + Network Chaos + Wi-Fi Oscillation ----
+echo "[ANDROID-CHAOS] Phase 4: stream_storm + concurrent switch/draft + network_chaos + Wi-Fi oscillation..."
 chaos_post "/_chaos/scenario" "{\"scenario\":\"stream_storm\",\"seed\":$SEED}"
 adb shell input swipe 540 450 540 1500 250
 sleep 1.5
-adb shell input tap 540 520
-sleep 2.5
+for row_y in 520 760 1000; do
+  adb shell input tap "$CENTER_X" "$row_y"
+  sleep 1.2
+  # Tap bottom composer area and inject quick text draft while 25Hz stream deltas arrive
+  adb shell input tap "$CENTER_X" 2220
+  sleep 0.3
+  adb shell input text "raceprobe" >/dev/null 2>&1 || true
+  sleep 0.4
+  if [[ "$row_y" != "1000" ]]; then
+    adb shell input keyevent 4
+    sleep 0.4
+    adb shell input keyevent 4
+    sleep 0.5
+  fi
+done
+sleep 1.5
 chaos_post "/_chaos/scenario" "{\"scenario\":\"network_chaos\",\"seed\":$SEED}"
 chaos_post "/_chaos/trigger" '{"action":"drop_all_ws"}'
 chaos_post "/_chaos/trigger" '{"action":"broadcast_draft_conflict","cascadeId":"chaos-conv-1"}'
@@ -271,8 +324,13 @@ sleep 2.0
 sample_mem "network_chaos"
 assert_alive "phase4_network_chaos"
 
-# ---- Phase 5: OS Boundary Torture (Dark/Light, 1.85x Font, LowMem Trim, Process Kill + Restore) ----
-echo "[ANDROID-CHAOS] Phase 5: OS boundaries (theme, font 1.85x, trim-memory, kill & restore)..."
+# ---- Phase 5: OS Boundary Torture (Rotation, Dark/Light, 1.85x Font, LowMem Trim, Process Kill + Restore) ----
+echo "[ANDROID-CHAOS] Phase 5: OS boundaries (rotation, theme, font 1.85x, trim-memory, kill & restore)..."
+adb shell settings put system user_rotation 1 || true
+sleep 1.0
+adb shell input swipe 540 800 540 300 180 || true
+adb shell settings put system user_rotation 0 || true
+sleep 1.0
 adb shell cmd uimode night yes >/dev/null 2>&1 || true
 sleep 0.7
 adb shell cmd uimode night no >/dev/null 2>&1 || true
@@ -285,12 +343,12 @@ sleep 1.0
 adb shell settings put system font_scale 1.0 || true
 assert_alive "phase5_os_boundaries"
 
-# Simulate OS background process kill & cold state restore
+# Simulate OS background process kill & cold state restore (keep StrictMode active after restore!)
 adb shell input keyevent 3 # Home
 sleep 0.8
 adb shell am kill "$PKG" >/dev/null 2>&1 || true
 sleep 0.8
-adb shell am start -W -n "$PKG/.MainActivity" >/dev/null
+adb shell am start -W -n "$PKG/.MainActivity" --ez chaos_strict_mode true >/dev/null
 sleep 2.5
 sample_mem "post_kill_restore"
 assert_alive "phase5_cold_restore"
@@ -319,14 +377,24 @@ sleep 0.5
 # ---- Oracles: Parse logcat, gfxinfo, memory ----
 FATAL_COUNT="$(grep -cE "FATAL EXCEPTION|AndroidRuntime: FATAL|OutOfMemoryError" "$REMOTE_OUT/logcat.txt" 2>/dev/null || true)"
 ANR_COUNT="$(grep -cE "ANR in ${PKG}|Application Not Responding.*${PKG}" "$REMOTE_OUT/logcat.txt" 2>/dev/null || true)"
-# Count StrictMode violations attributable to our own app package (excluding GMS/system noise)
+# Count StrictMode violations, severe Choreographer frame skips, and runtime errors attributable to our app PIDs
 APP_PIDS="$(grep -oE "Start proc [0-9]+:${PKG}" "$REMOTE_OUT/logcat.txt" | awk '{split($3,a,":"); print a[1]}' | sort -u | tr '\n' '|' | sed 's/|$//')"
 if [[ -n "$APP_PIDS" ]]; then
   STRICT_COUNT="$(grep -E "StrictMode\([[:space:]]*(${APP_PIDS})\):" "$REMOTE_OUT/logcat.txt" | grep -c "StrictMode policy violation" 2>/dev/null || true)"
-  grep -E "StrictMode\([[:space:]]*(${APP_PIDS})\):" "$REMOTE_OUT/logcat.txt" | head -n 100 > "$REMOTE_OUT/strictmode_excerpt.txt" 2>/dev/null || true
+  grep -E "StrictMode\([[:space:]]*(${APP_PIDS})\):" "$REMOTE_OUT/logcat.txt" > "$REMOTE_OUT/strictmode_full.txt" 2>/dev/null || true
+  head -n 120 "$REMOTE_OUT/strictmode_full.txt" > "$REMOTE_OUT/strictmode_excerpt.txt" 2>/dev/null || true
+  SEVERE_JANK_COUNT="$(grep -E "Choreographer\([[:space:]]*(${APP_PIDS})\):" "$REMOTE_OUT/logcat.txt" | grep -cE "Skipped ([3-9][0-9]|[1-9][0-9]{2,}) frames" 2>/dev/null || true)"
+  grep -E "Choreographer\([[:space:]]*(${APP_PIDS})\):" "$REMOTE_OUT/logcat.txt" | grep -E "Skipped ([3-9][0-9]|[1-9][0-9]{2,}) frames" > "$REMOTE_OUT/severe_jank.txt" 2>/dev/null || true
+  grep -E " E/[^ ]+\([[:space:]]*(${APP_PIDS})\):" "$REMOTE_OUT/logcat.txt" | grep -vE "StrictMode|OpenGLRenderer|emugl|EGL_emulation|libEGL|GraphicBuffer|gralloc|Goldfish|HWUI|SurfaceSyncGroup" > "$REMOTE_OUT/runtime_errors.txt" 2>/dev/null || true
+  RUNTIME_ERR_COUNT="$(wc -l < "$REMOTE_OUT/runtime_errors.txt" | tr -d ' ')"
 else
   STRICT_COUNT=0
+  SEVERE_JANK_COUNT=0
+  RUNTIME_ERR_COUNT=0
+  : > "$REMOTE_OUT/strictmode_full.txt"
   : > "$REMOTE_OUT/strictmode_excerpt.txt"
+  : > "$REMOTE_OUT/severe_jank.txt"
+  : > "$REMOTE_OUT/runtime_errors.txt"
 fi
 JANK_LINE="$(grep -E "Janky frames:" "$REMOTE_OUT/gfxinfo.txt" | head -1 | tr -d '\r' || true)"
 MEM_SUMMARY="$(awk -F, 'NR>1 && $2+0>0 { if(s==""){s=$2} if($2+0>p){p=$2} e=$2; n++ } END { printf "{\"samples\":%d,\"startPssMB\":%.2f,\"peakPssMB\":%.2f,\"endPssMB\":%.2f}", n+0, s+0, p+0, e+0 }' "$REMOTE_OUT/memory_samples.csv")"
@@ -347,6 +415,7 @@ cat > "$REMOTE_OUT/android_chaos_report.json" <<JSON
 {
   "platform": "android-emulator",
   "avd": "$AVD_NAME",
+  "tabletMode": $( [[ "$TABLET_MODE" == "1" ]] && echo true || echo false ),
   "seed": $SEED,
   "monkeyEvents": $MONKEY_EVENTS,
   "monkeyExitCode": $MONKEY_EXIT,
@@ -354,6 +423,8 @@ cat > "$REMOTE_OUT/android_chaos_report.json" <<JSON
   "fatalCrashes": ${FATAL_COUNT:-0},
   "anrCount": ${ANR_COUNT:-0},
   "strictModeWarnings": ${STRICT_COUNT:-0},
+  "severeJankEvents": ${SEVERE_JANK_COUNT:-0},
+  "runtimeErrorLines": ${RUNTIME_ERR_COUNT:-0},
   "gfxJankSummary": "$(echo "$JANK_LINE" | sed 's/"/\\"/g')",
   "memory": $MEM_SUMMARY,
   "passed": $PASSED
@@ -370,7 +441,7 @@ fi
 exit 0
 EOF
 ssh -o BatchMode=yes "$MAC99_HOST" \
-  "AVD_NAME='$AVD_NAME' SEED='$SEED' MONKEY_EVENTS='$MONKEY_EVENTS' CHAOS_PORT='$CHAOS_PORT' REMOTE_SRC='$REMOTE_SRC' REMOTE_OUT='$REMOTE_OUT' bash /tmp/mgy_android_remote_run.sh" || REMOTE_EXIT=$?
+  "AVD_NAME='$AVD_NAME' TABLET_MODE='$TABLET_MODE' FORCE_SHUTDOWN_IOS='$FORCE_SHUTDOWN_IOS' SEED='$SEED' MONKEY_EVENTS='$MONKEY_EVENTS' CHAOS_PORT='$CHAOS_PORT' REMOTE_SRC='$REMOTE_SRC' REMOTE_OUT='$REMOTE_OUT' bash /tmp/mgy_android_remote_run.sh" || REMOTE_EXIT=$?
 
 echo "[ANDROID-CHAOS] Pulling artifacts to $REPORT_DIR ..."
 scp -q -r "$MAC99_HOST:$REMOTE_OUT/." "$REPORT_DIR/" 2>/dev/null || true

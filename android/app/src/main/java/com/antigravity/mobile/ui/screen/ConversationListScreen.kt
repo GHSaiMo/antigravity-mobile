@@ -179,7 +179,9 @@ fun ConversationListScreen(
     LaunchedEffect(Unit) {
         com.antigravity.mobile.data.service.DiagnosticLogStore.setCurrentScreen("ConversationList")
         textToolbar.hide()
-        com.antigravity.mobile.data.service.DiscoveryTooltipManager.ensureFirstLaunchRecorded(screenContext)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.antigravity.mobile.data.service.DiscoveryTooltipManager.ensureFirstLaunchRecorded(screenContext)
+        }
         if (AppUpdateInstaller.isSupported) {
             AppUpdateInstaller.checkInBackgroundIfNeeded(screenContext)
         }
@@ -376,14 +378,18 @@ fun ConversationListScreen(
         if (hasBlockingHomeOverlay || searchQuery.isNotEmpty() || selectedWorkspaceFilter != null) {
             return@LaunchedEffect
         }
-        val canShowWs = com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowWorkspaceFilterTip(screenContext) &&
-            firstCardWorkspaceIconBoundsInRoot.width > 0f &&
-            firstCardWorkspaceIconBoundsInRoot.top > 120f
+        val canShowWs = firstCardWorkspaceIconBoundsInRoot.width > 0f &&
+            firstCardWorkspaceIconBoundsInRoot.top > 120f &&
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowWorkspaceFilterTip(screenContext)
+            }
         if (canShowWs) {
-            com.antigravity.mobile.data.service.DiscoveryTooltipManager.markWorkspaceFilterTipSeen(
-                context = screenContext,
-                markSessionShown = true
-            )
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.antigravity.mobile.data.service.DiscoveryTooltipManager.markWorkspaceFilterTipSeen(
+                    context = screenContext,
+                    markSessionShown = true
+                )
+            }
             showWorkspaceFilterTip = true
             kotlinx.coroutines.delay(5500L)
             showWorkspaceFilterTip = false

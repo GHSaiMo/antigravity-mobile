@@ -266,14 +266,16 @@ class PreferencesManager(context: Context) {
                     editor.remove(k)
                 }
             }
-            try {
-                java.io.File(appContext.filesDir, "draft_files").listFiles()?.forEach { f ->
-                    if (f.name != "profiles") f.deleteRecursively()
-                }
-                java.io.File(appContext.cacheDir, "draft_images").listFiles()?.forEach { f ->
-                    if (f.name != "profiles") f.deleteRecursively()
-                }
-            } catch (_: Exception) {}
+            draftImageDiskExecutor.execute {
+                try {
+                    java.io.File(appContext.filesDir, "draft_files").listFiles()?.forEach { f ->
+                        if (f.name != "profiles") f.deleteRecursively()
+                    }
+                    java.io.File(appContext.cacheDir, "draft_images").listFiles()?.forEach { f ->
+                        if (f.name != "profiles") f.deleteRecursively()
+                    }
+                } catch (_: Exception) {}
+            }
         } else {
             val prefix = "p_${ns}_"
             for (k in prefs.all.keys.toList()) {
@@ -281,10 +283,12 @@ class PreferencesManager(context: Context) {
                     editor.remove(k)
                 }
             }
-            try {
-                java.io.File(appContext.filesDir, "draft_files/profiles/$ns").deleteRecursively()
-                java.io.File(appContext.cacheDir, "draft_images/profiles/$ns").deleteRecursively()
-            } catch (_: Exception) {}
+            draftImageDiskExecutor.execute {
+                try {
+                    java.io.File(appContext.filesDir, "draft_files/profiles/$ns").deleteRecursively()
+                    java.io.File(appContext.cacheDir, "draft_images/profiles/$ns").deleteRecursively()
+                } catch (_: Exception) {}
+            }
         }
         editor.apply()
         if (ns == currentNamespace()) {

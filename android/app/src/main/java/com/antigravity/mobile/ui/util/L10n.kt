@@ -4,9 +4,13 @@ import android.content.Context
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -40,17 +44,63 @@ object L10n {
     val currentLangFlow: StateFlow<String> = _currentLangFlow.asStateFlow()
 
     private val loadedDicts = ConcurrentHashMap<AppLang, Map<String, String>>()
+    private val prewarmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
+    private var overrideDirScanned: Boolean = false
+    @Volatile
+    private var overrideCodes: Set<String> = emptySet()
 
     /**
      * 绑定 ApplicationContext，供运行时按需从 `assets/i18n/<lang>.json`（或 `filesDir/i18n/<lang>.json` 覆盖层）
-     * 读取语言包。本方法仅保存引用，不做任何同步 IO。
+     * 读取语言包。本方法仅保存引用并在后台 IO 线程预热当前语种，不在主线程做同步磁盘 IO。
      */
     fun init(context: Context) {
-        appContext = context.applicationContext ?: context
+        val ctx = context.applicationContext ?: context
+        appContext = ctx
+        prewarmScope.launch {
+            scanOverrideDir(ctx)
+            val lang = currentLang
+            val code = assetCodeFor(lang)
+            if (code != null) {
+                val hasOverride = code in overrideCodes
+                if (hasOverride || !loadedDicts.containsKey(lang)) {
+                    val raw = readLocalePackRaw(code) ?: return@launch
+                    val parsed = runCatching { parseLocaleJson(raw) }.getOrNull() ?: return@launch
+                    if (parsed.isNotEmpty()) {
+                        if (hasOverride) {
+                            loadedDicts[lang] = parsed
+                        } else {
+                            loadedDicts.putIfAbsent(lang, parsed)
+                        }
+                    }
+                }
+            }
+        }
     }
+
+    private fun scanOverrideDir(ctx: Context) {
+        val found = runCatching {
+            val dir = File(ctx.filesDir, "i18n")
+            if (!dir.isDirectory) emptySet()
+            else dir.listFiles()
+                ?.asSequence()
+                ?.filter { it.isFile && it.name.endsWith(".json") }
+                ?.map { it.name.removeSuffix(".json") }
+                ?.toSet()
+                ?: emptySet()
+        }.getOrDefault(emptySet())
+        overrideCodes = found
+        overrideDirScanned = true
+    }
+
+    private fun isOnAndroidMainThread(): Boolean = runCatching {
+        android.os.Looper.myLooper() != null &&
+            android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+    }.getOrDefault(false)
 
     /** 清理已缓存的语言包（例如未来热更新写入 `filesDir/i18n/<lang>.json` 后触发重载）。 */
     fun clearPackCache(lang: AppLang? = null) {
+        overrideDirScanned = false
         if (lang == null) {
             loadedDicts.clear()
         } else {
@@ -77,11 +127,16 @@ object L10n {
     private fun readLocalePackRaw(code: String): String? {
         val ctx = appContext
         if (ctx != null) {
-            // 1. Optional local override cache (future dynamic CDN/hotfix pack hook)
-            runCatching {
-                val overrideFile = File(File(ctx.filesDir, "i18n"), "$code.json")
-                if (overrideFile.isFile && overrideFile.canRead()) {
-                    return overrideFile.readText(Charsets.UTF_8)
+            // 1. Optional local override cache (future dynamic CDN/hotfix pack hook).
+            // Avoid synchronous ContextImpl.getFilesDir()/File.isFile() on the main thread when
+            // no local override has been detected during background prewarm.
+            val checkOverrideNow = !isOnAndroidMainThread() || (overrideDirScanned && code in overrideCodes)
+            if (checkOverrideNow) {
+                runCatching {
+                    val overrideFile = File(File(ctx.filesDir, "i18n"), "$code.json")
+                    if (overrideFile.isFile && overrideFile.canRead()) {
+                        return overrideFile.readText(Charsets.UTF_8)
+                    }
                 }
             }
             // 2. Bundled APK/AAB asset

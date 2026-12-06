@@ -1,6 +1,11 @@
 package com.antigravity.mobile.data.service
 
 import android.content.Context
+import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 import java.security.MessageDigest
 
@@ -15,11 +20,14 @@ class DocumentCacheManager(private val context: Context) {
         val etag: String?
     )
 
+    private val appContext = context.applicationContext
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     @Volatile
     private var storageNamespace: String = ""
 
     private fun dirForNamespace(ns: String): File {
-        val base = File(context.cacheDir, "antigravity_documents")
+        val base = File(appContext.cacheDir, "antigravity_documents")
         val clean = ns.trim()
         val dir = if (clean.isEmpty()) base else File(File(base, "profiles"), clean)
         if (!dir.exists()) dir.mkdirs()
@@ -31,21 +39,32 @@ class DocumentCacheManager(private val context: Context) {
 
     fun switchStorageNamespace(namespace: String) {
         storageNamespace = namespace.trim()
-        dirForNamespace(storageNamespace)
     }
 
     fun clearStorageForNamespace(namespace: String) {
         val clean = namespace.trim()
-        if (clean.isEmpty()) {
-            val base = File(context.cacheDir, "antigravity_documents")
-            base.listFiles()?.forEach { f ->
-                if (f.name != "profiles") {
-                    f.deleteRecursively()
+        val doDelete = {
+            runCatching {
+                if (clean.isEmpty()) {
+                    val base = File(appContext.cacheDir, "antigravity_documents")
+                    base.listFiles()?.forEach { f ->
+                        if (f.name != "profiles") {
+                            f.deleteRecursively()
+                        }
+                    }
+                } else {
+                    val dir = File(File(File(appContext.cacheDir, "antigravity_documents"), "profiles"), clean)
+                    dir.deleteRecursively()
                 }
             }
+        }
+        val onMainThread = runCatching {
+            Looper.myLooper() != null && Looper.myLooper() == Looper.getMainLooper()
+        }.getOrDefault(false)
+        if (onMainThread) {
+            ioScope.launch { doDelete() }
         } else {
-            val dir = File(File(File(context.cacheDir, "antigravity_documents"), "profiles"), clean)
-            dir.deleteRecursively()
+            doDelete()
         }
     }
 
