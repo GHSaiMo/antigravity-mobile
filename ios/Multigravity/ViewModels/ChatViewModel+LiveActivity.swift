@@ -139,6 +139,9 @@ extension ChatViewModel {
     @MainActor
     public func disconnectStream() {
         endBackgroundGraceTask()
+        streamCoalesceTask?.cancel()
+        streamCoalesceTask = nil
+        pendingStreamPayload = nil
         streamClient.disconnect(intentional: true)
         stopPollingFallback()
     }

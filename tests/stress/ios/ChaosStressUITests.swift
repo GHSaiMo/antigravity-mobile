@@ -28,29 +28,42 @@ final class ChaosStressUITests: XCTestCase {
         ProcessInfo.processInfo.environment["CHAOS_TRACE_FILE"] ?? "/tmp/mgy-ios-monkey-trace.log"
     }
 
+    private var tsanLogPrefix: String? {
+        let v = ProcessInfo.processInfo.environment["CHAOS_TSAN_LOG_PREFIX"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (v?.isEmpty == false) ? v : nil
+    }
+
     private var app: XCUIApplication!
     private var interruptionToken: NSObjectProtocol?
+    private var activeMonkeyTraceLines: [String] = []
 
     override func setUpWithError() throws {
         continueAfterFailure = false
+        activeMonkeyTraceLines = []
         app = XCUIApplication(bundleIdentifier: Self.appBundleId)
         interruptionToken = addUIInterruptionMonitor(withDescription: "System Permissions") { alert in
-            for label in ["Allow", "允许", "OK", "好", "Don’t Allow", "不允许"] {
-                let btn = alert.buttons[label]
-                if btn.exists {
+            for label in ["Allow", "允许", "OK", "好", "Don’t Allow", "不允许", "Not Now", "以后", "Cancel", "取消"] {
+                let btn = alert.buttons[label].firstMatch
+                if btn.exists && btn.isHittable {
                     btn.tap()
                     return true
                 }
             }
             if alert.buttons.count > 0 {
-                alert.buttons.element(boundBy: alert.buttons.count - 1).tap()
-                return true
+                let fallback = alert.buttons.element(boundBy: alert.buttons.count - 1)
+                if fallback.exists && fallback.isHittable {
+                    fallback.tap()
+                    return true
+                }
             }
             return false
         }
     }
 
     override func tearDownWithError() throws {
+        if !activeMonkeyTraceLines.isEmpty {
+            try? activeMonkeyTraceLines.joined(separator: "\n").write(toFile: traceFilePath, atomically: true, encoding: .utf8)
+        }
         if let token = interruptionToken {
             removeUIInterruptionMonitor(token)
         }
@@ -103,15 +116,18 @@ final class ChaosStressUITests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let alert = springboard.alerts.firstMatch
         if alert.exists {
-            for label in ["Allow", "允许", "OK", "好"] {
-                let btn = alert.buttons[label]
-                if btn.exists {
+            for label in ["Allow", "允许", "OK", "好", "Don’t Allow", "不允许", "Not Now", "以后", "Cancel", "取消"] {
+                let btn = alert.buttons[label].firstMatch
+                if btn.exists && btn.isHittable {
                     btn.tap()
                     return
                 }
             }
             if alert.buttons.count > 0 {
-                alert.buttons.element(boundBy: alert.buttons.count - 1).tap()
+                let fallback = alert.buttons.element(boundBy: alert.buttons.count - 1)
+                if fallback.exists && fallback.isHittable {
+                    fallback.tap()
+                }
             }
         }
     }
@@ -124,10 +140,15 @@ final class ChaosStressUITests: XCTestCase {
         }
         args.append(contentsOf: ["-chaosPairURL", chaosURL, "-chaosPairCode", chaosCode])
         app.launchArguments = args
+        if let tsanPrefix = tsanLogPrefix {
+            // halt_on_error=0 lets TSan record EVERY unique data race across the entire stress run
+            // into host-readable log files without aborting on the first hit.
+            app.launchEnvironment["TSAN_OPTIONS"] = "log_path=\(tsanPrefix):halt_on_error=0:second_deadlock_stack=1:history_size=4"
+        }
         app.launch()
-        // Wait for app foreground & auto-pair completion
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "App failed to enter foreground")
-        for _ in 0..<12 {
+        // Wait for app foreground & auto-pair completion (generous timeout for TSan instrumentation)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "App failed to enter foreground")
+        for _ in 0..<30 {
             Thread.sleep(forTimeInterval: 0.5)
             dismissSystemAlertsIfAny()
             if !app.buttons["demoModeButton"].exists && chaosTotalRequests() > reqsBefore + 2 {
@@ -254,11 +275,25 @@ final class ChaosStressUITests: XCTestCase {
         launchPaired(reset: false)
         assertAlive("stream_storm launch")
 
-        // Open first conversation during 25Hz delta + out-of-order stream storm
-        if app.cells.firstMatch.waitForExistence(timeout: 4) && app.cells.firstMatch.isHittable {
-            app.cells.firstMatch.tap()
+        // Open first conversation during 25Hz delta + out-of-order stream storm and hammer mid-stream switching
+        for idx in 0..<3 {
+            let cell = app.cells.element(boundBy: idx)
+            if cell.waitForExistence(timeout: 3) && cell.isHittable {
+                cell.tap()
+                Thread.sleep(forTimeInterval: 1.0)
+                // Type a draft text briefly while streaming to exercise RoamingDraftSyncManager + CacheManager concurrently
+                let textView = app.textViews.firstMatch
+                if textView.exists && textView.isHittable {
+                    textView.tap()
+                    textView.typeText("tsan-race-probe-\(idx) ")
+                }
+                assertAlive("stream_storm switch \(idx)")
+                if idx < 2 {
+                    tapBackIfPresent()
+                }
+            }
         }
-        Thread.sleep(forTimeInterval: 2.0)
+        Thread.sleep(forTimeInterval: 1.5)
         assertAlive("stream_storm active stream")
 
         // Inject full network chaos (25% 502/503/429, 8% truncated JSON, WS drops)
@@ -297,7 +332,7 @@ final class ChaosStressUITests: XCTestCase {
         assertAlive("monkey launch")
 
         var prng = XorShift64(seed: monkeySeed == 0 ? 42 : monkeySeed)
-        var traceLines: [String] = ["seed=\(monkeySeed) steps=\(monkeySteps)"]
+        activeMonkeyTraceLines = ["seed=\(monkeySeed) steps=\(monkeySteps)"]
         let forbiddenWords = ["unpair", "解绑", "取消配对", "移除网关", "删除", "delete", "logout", "退出", "清除所有", "clear all", "重置", "体验演示", "demo"]
 
         for step in 1...monkeySteps {
@@ -314,54 +349,55 @@ final class ChaosStressUITests: XCTestCase {
                 let buttons = app.buttons.allElementsBoundByIndex.prefix(10)
                 let cells = app.cells.allElementsBoundByIndex.prefix(8)
                 var candidates: [XCUIElement] = []
+                let maxTapY = max(300.0, app.frame.height - 30.0)
                 for el in Array(buttons) + Array(cells) {
                     guard el.exists && el.isHittable else { continue }
                     let label = (el.label + " " + el.identifier).lowercased()
                     if forbiddenWords.contains(where: { label.contains($0) }) { continue }
                     let frame = el.frame
-                    if frame.width >= 16 && frame.height >= 16 && frame.midY > 40 && frame.midY < 820 {
+                    if frame.width >= 16 && frame.height >= 16 && frame.midY > 40 && frame.midY < maxTapY {
                         candidates.append(el)
                     }
                 }
                 if !candidates.isEmpty {
                     let pick = candidates[Int(prng.next() % UInt64(candidates.count))]
-                    traceLines.append("step \(step): tap(\(pick.label.prefix(32)) | id=\(pick.identifier))")
+                    activeMonkeyTraceLines.append("step \(step): tap(\(pick.label.prefix(32)) | id=\(pick.identifier))")
                     pick.tap()
                 } else {
                     let x = 0.15 + prng.nextUnit() * 0.70
                     let y = 0.20 + prng.nextUnit() * 0.65
-                    traceLines.append(String(format: "step %d: coordTap(%.2f, %.2f)", step, x, y))
+                    activeMonkeyTraceLines.append(String(format: "step %d: coordTap(%.2f, %.2f)", step, x, y))
                     app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
                 }
             } else if roll < 0.72 {
                 // Fast vertical swipe
                 if prng.next() % 2 == 0 {
-                    traceLines.append("step \(step): swipeUp")
+                    activeMonkeyTraceLines.append("step \(step): swipeUp")
                     app.swipeUp(velocity: .fast)
                 } else {
-                    traceLines.append("step \(step): swipeDown")
+                    activeMonkeyTraceLines.append("step \(step): swipeDown")
                     app.swipeDown(velocity: .fast)
                 }
             } else if roll < 0.84 {
                 // Back navigation
-                traceLines.append("step \(step): back")
+                activeMonkeyTraceLines.append("step \(step): back")
                 tapBackIfPresent()
             } else if roll < 0.92 {
                 // Inject live backend chaos event mid-exploration
                 let action = (prng.next() % 2 == 0) ? "drop_all_ws" : "broadcast_changed"
-                traceLines.append("step \(step): chaos(\(action))")
+                activeMonkeyTraceLines.append("step \(step): chaos(\(action))")
                 chaosPost("/_chaos/trigger", body: ["action": action])
             } else {
                 // Quick background/resume or orientation flip
                 if prng.next() % 2 == 0 {
-                    traceLines.append("step \(step): bg_fg")
+                    activeMonkeyTraceLines.append("step \(step): bg_fg")
                     XCUIDevice.shared.press(.home)
                     Thread.sleep(forTimeInterval: 0.6)
                     app.activate()
                     _ = app.wait(for: .runningForeground, timeout: 8)
                 } else {
                     let nextOri: UIDeviceOrientation = (XCUIDevice.shared.orientation == .portrait) ? .landscapeLeft : .portrait
-                    traceLines.append("step \(step): rotate(\(nextOri.rawValue))")
+                    activeMonkeyTraceLines.append("step \(step): rotate(\(nextOri.rawValue))")
                     XCUIDevice.shared.orientation = nextOri
                 }
             }
@@ -371,7 +407,7 @@ final class ChaosStressUITests: XCTestCase {
             }
         }
 
-        try? traceLines.joined(separator: "\n").write(toFile: traceFilePath, atomically: true, encoding: .utf8)
+        try? activeMonkeyTraceLines.joined(separator: "\n").write(toFile: traceFilePath, atomically: true, encoding: .utf8)
         assertAlive("monkey final")
     }
 }
