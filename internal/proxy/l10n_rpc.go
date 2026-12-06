@@ -572,7 +572,7 @@ var l10nRPCExactDe = map[string]string{
 	"Weekly Limit Remaining":    "Verbleibendes Wochenlimit",
 	"Five Hour Limit Remaining": "Verbleibendes 5-Stunden-Limit",
 	"Notice":                    "Hinweis",
-	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Innerhalb jeder Gruppe teilen sich die Modelle ein Wochenlimit und ein 5-Stunden-Limit. Das Kontingent wird proportional zu den Token-Kosten verbraucht; kürzere Aufgaben oder kosteneffizientere Modelle verlängern daher die Nutzungsdauer. Das 5-Stunden-Limit gleicht die Gesamtnachfrage fair über alle Nutzer aus, während Ihr Wochenlimit direkt an Ihren Tarif gebunden ist.",
+	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Innerhalb jeder Gruppe teilen sich die Modelle ein Wochenlimit und ein 5-Stunden-Limit. Das Kontingent wird proportional zu den Token-Kosten verbraucht; kürzere Aufgaben oder kosteneffizientere Modelle verlängern daher die Nutzungsdauer. Das 5-Stunden-Limit gleicht die Gesamtnachfrage fair über alle Nutzer aus, während dein Wochenlimit direkt an deinen Tarif gebunden ist.",
 }
 
 var deMonths = map[string]string{
@@ -613,10 +613,10 @@ func translateRPCTextDe(s string) (string, bool) {
 		var usage string
 		if m[1] == "all" {
 			kind := map[string]string{"weekly": "Wochenlimit", "5-hour": "5-Stunden-Limit"}[m[2]]
-			usage = "Sie haben Ihr gesamtes " + kind + " verbraucht"
+			usage = "Du hast dein gesamtes " + kind + " verbraucht"
 		} else {
 			kind := map[string]string{"weekly": "Wochenlimits", "5-hour": "5-Stunden-Limits"}[m[2]]
-			usage = "Sie haben einen Teil Ihres " + kind + " verbraucht"
+			usage = "Du hast einen Teil deines " + kind + " verbraucht"
 		}
 		return usage + "; es wird in " + deDuration(m[3]) + " vollständig zurückgesetzt.", true
 	}
@@ -624,7 +624,7 @@ func translateRPCTextDe(s string) (string, bool) {
 		return "Modelle in dieser Gruppe: " + m[1], true
 	}
 	if m := reModelAvail.FindStringSubmatch(s); m != nil {
-		return m[1] + " ist jetzt in den kostenpflichtigen Pro- und Ultra-Tarifen verfügbar. Ab dem " + deDate(m[2]) + " steht der Zugriff auf Drittanbieter-Modelle in Ihrem aktuellen Tarif nicht mehr zur Verfügung.", true
+		return m[1] + " ist jetzt in den kostenpflichtigen Pro- und Ultra-Tarifen verfügbar. Ab dem " + deDate(m[2]) + " steht der Zugriff auf Drittanbieter-Modelle in deinem aktuellen Tarif nicht mehr zur Verfügung.", true
 	}
 	if m := reModelRemove.FindStringSubmatch(s); m != nil {
 		return m[1] + " wird am " + deDate(m[2]) + " aus Antigravity entfernt.", true

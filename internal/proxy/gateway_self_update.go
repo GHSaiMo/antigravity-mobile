@@ -109,7 +109,7 @@ func formatSelfUpdateStageMessage(lang, stageKind, rawMessage, targetVer string)
 			"v%s instalado; reinicie o gateway para aplicar",
 			"Установлена версия v%s; перезапустите шлюз для применения",
 			"v%s instalada; reinicia el gateway para aplicarla",
-			"v%s installiert; bitte starten Sie das Gateway neu, um die Änderung anzuwenden",
+			"v%s installiert; bitte starte das Gateway neu, um die Änderung anzuwenden",
 			targetVer,
 		)
 	default:
@@ -329,7 +329,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if !req.Confirm {
-		writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "请确认后再执行 mgy 网关更新", "請確認後再執行 mgy 閘道更新", "Please confirm before updating the mgy gateway", "mgy ゲートウェイを更新する前に確認してください", "Lütfen mgy ağ geçidini güncellemeden önce onaylayın", "Vui lòng xác nhận trước khi cập nhật gateway mgy", "mgy 게이트웨이를 업데이트하기 전에 확인해 주세요", "Confirme antes de atualizar o gateway mgy", "Подтвердите перед обновлением шлюза mgy", "Confirma antes de actualizar el gateway mgy", "Bitte bestätigen Sie vor dem Aktualisieren des mgy-Gateways"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "请确认后再执行 mgy 网关更新", "請確認後再執行 mgy 閘道更新", "Please confirm before updating the mgy gateway", "mgy ゲートウェイを更新する前に確認してください", "Lütfen mgy ağ geçidini güncellemeden önce onaylayın", "Vui lòng xác nhận trước khi cập nhật gateway mgy", "mgy 게이트웨이를 업데이트하기 전에 확인해 주세요", "Confirme antes de atualizar o gateway mgy", "Подтвердите перед обновлением шлюза mgy", "Confirma antes de actualizar el Gateway mgy", "Bitte bestätige vor dem Aktualisieren des mgy-Gateways"))
 		return
 	}
 
@@ -350,7 +350,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 				"A atualização automática remota não é suportada neste ambiente. Execute `mgy update` no computador.",
 				"Удалённое автообновление не поддерживается в этой среде. Выполните `mgy update` на компьютере.",
 				"La actualización automática remota no es compatible en este entorno. Ejecuta `mgy update` en tu computadora.",
-				"Remote-Auto-Update wird in dieser Umgebung nicht unterstützt. Führen Sie `mgy update` auf Ihrem Computer aus.",
+				"Remote-Auto-Update wird in dieser Umgebung nicht unterstützt. Führe `mgy update` auf deinem Computer aus.",
 			)
 		}
 		writeRPCError(w, http.StatusBadRequest, reason)

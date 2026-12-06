@@ -2002,7 +2002,7 @@ func writeRelayResponseTooLarge(w http.ResponseWriter, r *http.Request, fileSize
 			"O arquivo excede o limite de 64 MB do Relay. A largura de banda do Relay gratuito é compartilhada entre todos os usuários—para manter as respostas rápidas, mude para LAN direta ou VPN pessoal (ex.: Tailscale) para visualizar ou baixar. Obrigado pela compreensão.",
 			"Файл превышает лимит ретранслятора в 64 МБ. Пропускная способность бесплатного ретранслятора общая для всех пользователей — чтобы чаты оставались быстрыми, переключитесь на прямое подключение по локальной сети или личный VPN (например, Tailscale) для предпросмотра или загрузки. Спасибо за понимание.",
 			"El archivo supera el límite de 64 MB del Relay. El ancho de banda del Relay gratuito se comparte entre todos los usuarios; para mantener la fluidez de los chats, cambia a conexión directa por LAN o a una VPN personal (por ejemplo, Tailscale) para previsualizar o descargar. Gracias por tu comprensión.",
-			"Die Datei überschreitet das 64-MB-Relay-Limit. Die kostenlose Relay-Bandbreite wird von allen Nutzern geteilt — wechseln Sie für Vorschau oder Download bitte auf direktes LAN oder ein persönliches VPN (z. B. Tailscale), damit Chats reaktionsschnell bleiben. Vielen Dank für Ihr Verständnis.",
+			"Die Datei überschreitet das 64-MB-Relay-Limit. Die kostenlose Relay-Bandbreite wird von allen Nutzern geteilt — wechsle für Vorschau oder Download bitte auf direktes LAN oder ein persönliches VPN (z. B. Tailscale), damit Chats reaktionsschnell bleiben. Vielen Dank für dein Verständnis.",
 		),
 	})
 }
@@ -2108,7 +2108,7 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 						"O tamanho do arquivo (%d MB) excede o limite de download configurado (%d MB). Você pode aumentá-lo ou definir como ilimitado na Central de Configurações do Desktop.",
 						"Размер файла (%d MB) превышает настроенный лимит загрузки одного файла (%d MB). Его можно увеличить или снять ограничение в Центре настроек на компьютере.",
 						"El tamaño del archivo (%d MB) supera el límite configurado de descarga por archivo (%d MB). Puedes aumentarlo o dejarlo sin límite en el Centro de configuración de escritorio.",
-						"Die Dateigröße (%d MB) überschreitet das konfigurierte Download-Limit pro Datei (%d MB). Sie können es im Desktop-Einstellungscenter erhöhen oder auf unbegrenzt setzen.",
+						"Die Dateigröße (%d MB) überschreitet das konfigurierte Download-Limit pro Datei (%d MB). Du kannst es im Desktop-Einstellungscenter erhöhen oder auf unbegrenzt setzen.",
 						sizeMB,
 						limits.MaxDownloadMB,
 					),
@@ -2137,7 +2137,7 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 						"O tamanho do arquivo (%d MB) excede o limite de download configurado (%d MB). Você pode aumentá-lo na Central de Configurações do Desktop (até 64 MB via relay).",
 						"Размер файла (%d MB) превышает настроенный лимит загрузки одного файла (%d MB). Его можно увеличить в Центре настроек на компьютере (до 64 MB через ретранслятор).",
 						"El tamaño del archivo (%d MB) supera el límite configurado de descarga por archivo (%d MB). Puedes aumentarlo en el Centro de configuración de escritorio (hasta 64 MB por Relay).",
-						"Die Dateigröße (%d MB) überschreitet das konfigurierte Download-Limit pro Datei (%d MB). Sie können es im Desktop-Einstellungscenter erhöhen (bis zu 64 MB über Relay).",
+						"Die Dateigröße (%d MB) überschreitet das konfigurierte Download-Limit pro Datei (%d MB). Du kannst es im Desktop-Einstellungscenter erhöhen (bis zu 64 MB über Relay).",
 						sizeMB,
 						limits.MaxDownloadMB,
 					),

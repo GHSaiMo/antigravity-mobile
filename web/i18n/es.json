@@ -44,7 +44,7 @@
     "关停这个子代理？\n它正在进行的工作会被中断，已完成的内容会保留。": "¿Detener este subagente?\nSe interrumpirá el trabajo en curso; se conservará lo completado.",
     "链接包含配对码。当前设备已配对，确认后才会替换现有凭据。": "El enlace incluye un código de vinculación. Este dispositivo ya está vinculado; confirma para reemplazar las credenciales actuales.",
     "链接包含配对码，请确认后再配对。": "El enlace incluye un código de vinculación. Confirma antes de vincular.",
-    "已扫描到配对码。当前设备已配对，点「确认配对」才会替换现有凭据。": "Código de vinculación escaneado. Este dispositivo ya está vinculado; pulsa Confirmar vinculación para reemplazar las credenciales.",
+    "已扫描到配对码。当前设备已配对，点「确认配对」才会替换现有凭据。": "Código de vinculación escaneado. Este dispositivo ya está vinculado; toca Vincular para reemplazar las credenciales.",
     "#%lld": "#%lld",
     "#%lld · %@": "#%lld · %@",
     "#%lld 看板": "Tablero #%lld",
@@ -118,9 +118,9 @@
     "1.": "1.",
     "1. 下载安装：从 GitHub Releases 下载 Cockpit Tools 桌面端，在应用中添加/登录备用账号；": "1. Descargar e instalar: obtén Cockpit Tools desde GitHub Releases e inicia sesión en tus cuentas de respaldo;",
     "2.": "2.",
-    "2. 网关联动：在网关电脑终端运行 mgy cockpit，按回车一键开启 HTTP 报表服务与 Token 并重启；": "2. Vincular puerta de enlace: ejecuta `mgy cockpit` en la terminal del host, pulsa Intro para activar el servicio HTTP de reportes y el Token, y reinicia;",
+    "2. 网关联动：在网关电脑终端运行 mgy cockpit，按回车一键开启 HTTP 报表服务与 Token 并重启；": "2. Vincular Gateway: ejecuta `mgy cockpit` en la terminal del host, presiona Enter para activar el servicio HTTP de reportes y el Token, y reinicia;",
     "3.": "3.",
-    "3. 手机刷新：在手机端下拉刷新，即可查看到所有备用账号的实时额度并自由切换。": "3. Actualizar en móvil: desliza hacia abajo para ver las cuotas en tiempo real de todas las cuentas de respaldo y cambiar libremente.",
+    "3. 手机刷新：在手机端下拉刷新，即可查看到所有备用账号的实时额度并自由切换。": "3. Actualizar en tu teléfono: desliza hacia abajo para ver las cuotas en tiempo real de todas las cuentas de respaldo y cambiar libremente.",
     "52 周活跃日历热力图": "Mapa de calor de actividad (52 semanas)",
     "5小时": "5 h",
     "7天": "7 d",
@@ -131,7 +131,7 @@
     "@提及 · 线宽 = 次数": "@menciones · grosor = cantidad",
     "AI": "IA",
     "AI 增强": "Mejora con IA",
-    "AI 完成全部步骤时播放。点击任意选项可立即试听并自动同步至网关。": "Se reproduce cuando la IA termina todos los pasos. Toca cualquier opción para escuchar una vista previa y sincronizar con la puerta de enlace.",
+    "AI 完成全部步骤时播放。点击任意选项可立即试听并自动同步至网关。": "Se reproduce cuando la IA termina todos los pasos. Toca cualquier opción para escuchar una vista previa y sincronizar con el Gateway.",
     "API 参考折算": "Costo API est.",
     "API 折算": "Costo API est.",
     "Action required": "Acción requerida",
@@ -162,22 +162,22 @@
     "INTERACTIVE": "INTERACTIVO",
     "In [%@]:": "In [%@]:",
     "Linux": "Linux",
-    "Linux 网关": "Puerta de enlace Linux",
+    "Linux 网关": "Gateway Linux",
     "Live": "En vivo",
     "Live · 共 %lld 条消息": "En vivo · %lld mensajes",
     "MCP": "MCP",
-    "MCP 工具与技能看板": "Herramientas MCP y habilidades",
+    "MCP 工具与技能看板": "Herramientas MCP y skills",
     "MCP 工具确认": "Confirmación de herramienta MCP",
     "MERMAID": "MERMAID",
     "MIT": "MIT",
     "MP4 视频": "Video MP4",
-    "Mac 网关": "Puerta de enlace Mac",
+    "Mac 网关": "Gateway Mac",
     "Markdown 文档": "Documento Markdown",
     "Mermaid 图表，请在 App 中查看": "Diagrama Mermaid — ver en la app",
     "Mermaid 架构图": "Diagrama Mermaid",
     "Mermaid 语法解析失败": "Error al analizar la sintaxis Mermaid",
     "Multigravity": "Multigravity",
-    "Multigravity 不包含任何第三方广告 SDK、行为追踪或开发者云端遥测服务。所有会话消息、项目文件与终端输出仅在您的 iOS 设备与您手动配对的自托管网关之间直接传输。": "Multigravity no incluye SDK de anuncios de terceros, seguimiento de comportamiento ni telemetría del desarrollador. Todos los mensajes de chat, archivos de proyecto y salidas de terminal se transmiten directamente entre tu dispositivo iOS y la puerta de enlace autohospedada que vinculas manualmente.",
+    "Multigravity 不包含任何第三方广告 SDK、行为追踪或开发者云端遥测服务。所有会话消息、项目文件与终端输出仅在您的 iOS 设备与您手动配对的自托管网关之间直接传输。": "Multigravity no incluye SDK de anuncios de terceros, seguimiento de comportamiento ni telemetría del desarrollador. Todos los mensajes de chat, archivos de proyecto y salidas de terminal se transmiten directamente entre tu dispositivo iOS y el Gateway autohospedado que vinculas manualmente.",
     "Multigravity 会话": "Chat de Multigravity",
     "P%lld: %@": "P%lld: %@",
     "PRO": "PRO",
@@ -186,7 +186,7 @@
     "RETIRED": "RETIRADO",
     "Retired": "Retirado",
     "SKILL.md 规则指令": "Instrucciones SKILL.md",
-    "SSL握手失败。网关默认运行在 HTTP 协议，请检查地址是否误填了 https://": "Error en el protocolo SSL. La puerta de enlace usa HTTP por defecto; verifica si escribiste https:// por error.",
+    "SSL握手失败。网关默认运行在 HTTP 协议，请检查地址是否误填了 https://": "Error en el protocolo SSL. El Gateway usa HTTP por defecto; verifica si escribiste https:// por error.",
     "Search": "Buscar",
     "Search members": "Buscar miembros",
     "Sidecar 界面": "Interfaz Sidecar",
@@ -201,12 +201,12 @@
     "Wi-Fi (公网直连)": "Wi-Fi (público directo)",
     "Wi-Fi 局域网直连": "Wi-Fi LAN directo",
     "Windows (PowerShell)": "Windows (PowerShell)",
-    "Windows 网关": "Puerta de enlace Windows",
+    "Windows 网关": "Gateway Windows",
     "Workflow": "Workflow",
     "Workflow 安全审批": "Aprobación de seguridad de Workflow",
     "Workflow 执行审批": "Aprobación de Workflow",
     "Workflow 模板": "Plantillas de Workflow",
-    "Workflow 模板，单击打开管理页，长按上滑快捷输入": "Plantillas de Workflow: toca para gestionar, mantén pulsado y desliza arriba para entrada rápida",
+    "Workflow 模板，单击打开管理页，长按上滑快捷输入": "Plantillas de Workflow: toca para gestionar, mantén presionado y desliza arriba para entrada rápida",
     "Working": "Trabajando",
     "[交互组件: %@]": "[Widget interactivo: %@]",
     "[包含 %lld 张图片]": "[%lld imágenes adjuntas]",
@@ -214,7 +214,7 @@
     "[图片] 新对话": "[Imagen] Nuevo chat",
     "[录音中] %@": "[Grabando] %@",
     "[录音中] 新对话": "[Grabando] Nuevo chat",
-    "[推荐插件: %@]": "[Complemento recomendado: %@]",
+    "[推荐插件: %@]": "[Plugin recomendado: %@]",
     "[文件] %@": "[Archivo] %@",
     "[文件] 新对话": "[Archivo] Nuevo chat",
     "[附件: %@ 等 %lld 个文件]": "[Adjuntos: %@ y %lld archivos]",
@@ -232,7 +232,7 @@
     "• %@": "• %@",
     "• %lld 步": "• %lld pasos",
     "• 单账号用户无需配置，当前额度已正常监控。": "• No es necesario para usuarios de una sola cuenta. La cuota actual ya se supervisa.",
-    "• 若需管理多个 Antigravity 账号并在手机上一键切号，可配合开源工具 Cockpit Tools 与网关联动。": "• Para gestionar varias cuentas de Antigravity y cambiar entre ellas desde el móvil, vincúlalo con Cockpit Tools.",
+    "• 若需管理多个 Antigravity 账号并在手机上一键切号，可配合开源工具 Cockpit Tools 与网关联动。": "• Para gestionar varias cuentas de Antigravity y cambiar entre ellas desde tu teléfono, vincúlalo con Cockpit Tools.",
     "‹ 返回": "‹ Atrás",
     "›": "›",
     "↑%lld": "↑%lld",
@@ -274,11 +274,11 @@
     "下载视频失败: %@": "Error al descargar video: %@",
     "不关联任何工作区": "Sin espacio de trabajo vinculado",
     "不刺耳的渐进提示": "Tono suave y progresivo",
-    "不打断主线任务地独立旁问": "Hacer una consulta lateral sin interrumpir la tarea principal",
+    "不打断主线任务地独立旁问": "Hacer una pregunta lateral sin interrumpir la tarea principal",
     "不支持 16kHz PCM 音频格式": "No se admite el formato de audio PCM de 16 kHz",
     "丢弃失败": "Error al descartar",
     "丢弃改动": "Descartar cambios",
-    "两个常用模型均可在全部可用模型与全部思考强度中任选。进入新会话首选常用模型 1；单击输入框上方模型胶囊在两个常用模型间快速切换，长按可从全部模型中单独选择。": "Ambos favoritos se pueden elegir entre todos los modelos y niveles de razonamiento disponibles. El favorito 1 se usa en chats nuevos; toca la píldora del modelo para alternar entre los dos o mantén pulsado para elegir cualquiera.",
+    "两个常用模型均可在全部可用模型与全部思考强度中任选。进入新会话首选常用模型 1；单击输入框上方模型胶囊在两个常用模型间快速切换，长按可从全部模型中单独选择。": "Ambos favoritos se pueden elegir entre todos los modelos y niveles de razonamiento disponibles. El favorito 1 se usa en chats nuevos; toca el selector de modelo para alternar entre los dos o mantén presionado para elegir cualquiera.",
     "严格审批": "Aprobación estricta",
     "个任务正在执行": "tareas en ejecución",
     "个后台任务运行中": "tareas en segundo plano",
@@ -356,7 +356,7 @@
     "停止常驻服务？": "¿Detener servicio permanente?",
     "点击停止时二次确认": "Confirmar antes de detener",
     "默认关闭；开启后点击任意停止按钮均会先弹窗确认": "Desactivado por defecto; pide confirmación en cualquier botón de detener al activarlo",
-    "开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。": "Al activarlo, pulsar cualquier botón de detener (chat, flujo de trabajo, tarea en segundo plano o subagente) pedirá confirmación para evitar interrupciones accidentales.",
+    "开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。": "Al activarlo, tocar cualquier botón de detener (chat, flujo de trabajo, tarea en segundo plano o subagente) pedirá confirmación para evitar interrupciones accidentales.",
     "停止当前任务？": "¿Detener tarea actual?",
     "确认停止": "Detener",
     "停止后台任务？": "¿Detener tarea en segundo plano?",
@@ -489,7 +489,7 @@
     "加白名单失败: %@": "Error al permitir dominio: %@",
     "加载失败": "Error al cargar",
     "加载失败: ": "Error al cargar: ",
-    "加载工具与技能失败": "Error al cargar herramientas y habilidades",
+    "加载工具与技能失败": "Error al cargar herramientas y skills",
     "加载文档失败: %@": "Error al cargar archivo: %@",
     "加载蜂群快照失败": "Error al cargar instantánea de Swarm",
     "加载高清原图中...": "Cargando imagen original...",
@@ -501,9 +501,9 @@
     "协作消息": "Mensajes",
     "协同指挥 / 用户反馈": "Mando / Comentarios",
     "单击打开 Workflow 模板，长按上滑快捷输入": "Toca para abrir plantillas de Workflow; mantén presionado y desliza para insertar rápido",
-    "单击胶囊快速切换": "Toca la cápsula para cambiar",
-    "占用 &lt; 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警": "Ocultar cápsula superior con uso < 70% y alertar automáticamente con ≥ 70%",
-    "占用 < 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警": "Ocultar cápsula superior con uso < 70% y alertar automáticamente con ≥ 70%",
+    "单击胶囊快速切换": "Toca el selector para cambiar",
+    "占用 &lt; 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警": "Ocultar indicador superior con uso < 70% y alertar automáticamente con ≥ 70%",
+    "占用 < 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警": "Ocultar indicador superior con uso < 70% y alertar automáticamente con ≥ 70%",
     "原图预览": "Vista original",
     "原文件夹：%@": "Carpeta original: %@",
     "去配置 ›": "Configurar ›",
@@ -533,7 +533,7 @@
     "可执行本地命令": "Puede ejecutar comandos locales",
     "可点击右上角 + 开启新会话，或下拉刷新同步": "Toca + arriba a la derecha para iniciar una conversación, o desliza hacia abajo para actualizar",
     "可用工具清单 (%lld)": "Herramientas disponibles (%lld)",
-    "可用斜杠命令与技能": "Comandos y habilidades disponibles",
+    "可用斜杠命令与技能": "Comandos y skills disponibles",
     "可选功能": "Opcional",
     "号角提醒": "Bocina",
     "各会话中执行的后台终端命令、常驻开发服务器与定时任务会实时汇总在此处": "Los comandos en segundo plano, servidores de desarrollo y tareas programadas de todas las sesiones aparecen aquí en tiempo real",
@@ -550,7 +550,7 @@
     "向子代理发送指令": "Enviar guía al subagente",
     "向正在运行的子代理发送补充指令…": "Enviar instrucciones adicionales al subagente en ejecución…",
     "向终端发送输入...": "Enviar entrada a la terminal...",
-    "向终端发送输入并回车…": "Enviar entrada a la terminal y pulsar Enter…",
+    "向终端发送输入并回车…": "Enviar entrada a la terminal y presionar Enter…",
     "向队列添加指令...": "Encolar instrucción de seguimiento...",
     "听写结束，可编辑后发送": "Dictado finalizado, listo para editar y enviar",
     "启动": "Iniciar",
@@ -571,8 +571,8 @@
     "在下方输入临时问题，独立旁路求解；解答完成后可一键插入主对话或作为独立会话继续。": "Escribe una pregunta rápida abajo. Al obtener la respuesta, puedes insertarla en el chat principal o abrirla como conversación aparte.",
     "在文档中查找": "Buscar en el documento",
     "在新标签页中打开": "Abrir en nueva pestaña",
-    "在此配置电脑端全局默认权限并查看 MCP 工具与技能；进入会话后长按右上角工具按钮也可随时切换该全局权限。": "Configura aquí los permisos globales predeterminados de tu computadora y consulta las herramientas MCP y habilidades. Mantén presionado el icono de herramientas en cualquier chat para cambiar este ajuste global.",
-    "在此配置默认权限并查看 MCP 工具与技能；进入会话后，长按右上角工具按钮也可以随时改变该会话的权限。": "Configura los permisos predeterminados y consulta las herramientas MCP y habilidades. Dentro de un chat, mantén presionado el icono de herramientas arriba a la derecha para cambiarlos cuando quieras.",
+    "在此配置电脑端全局默认权限并查看 MCP 工具与技能；进入会话后长按右上角工具按钮也可随时切换该全局权限。": "Configura aquí los permisos globales predeterminados de tu computadora y consulta las herramientas MCP y skills. Mantén presionado el icono de herramientas en cualquier chat para cambiar este ajuste global.",
+    "在此配置默认权限并查看 MCP 工具与技能；进入会话后，长按右上角工具按钮也可以随时改变该会话的权限。": "Configura los permisos predeterminados y consulta las herramientas MCP y skills. Dentro de un chat, mantén presionado el icono de herramientas arriba a la derecha para cambiarlos cuando quieras.",
     "在浏览器中查看完整英文/中文隐私政策": "Ver política de privacidad completa (EN/ZH) en el navegador",
     "在浏览器打开 ↗": "Abrir en el navegador ↗",
     "在灵动岛和锁屏上显示任务进展及后台命令。": "Muestra el progreso del agente y las tareas en segundo plano en Dynamic Island y la pantalla de bloqueo.",
@@ -636,7 +636,7 @@
     "安全确认": "Confirmación de seguridad",
     "安装": "Instalar",
     "安装失败: %@": "Error de instalación: %@",
-    "安装插件失败": "Error al instalar complemento",
+    "安装插件失败": "Error al instalar el plugin",
     "完成": "Listo",
     "定义子代理": "Definir subagente",
     "定时": "Horarios",
@@ -658,7 +658,7 @@
     "审批内容已更新，请重新确认": "La aprobación cambió; revísala de nuevo",
     "审批提交失败:": "Error al enviar aprobación: ",
     "客户端模式": "Modo cliente",
-    "对准电脑终端中的配对二维码": "Apunta al código QR de emparejamiento en la terminal de tu computadora",
+    "对准电脑终端中的配对二维码": "Apunta al código QR de vinculación en la terminal de tu computadora",
     "对话内容匹配": "Mensajes coincidentes",
     "对话大纲与步骤导轨": "Esquema y guía de pasos",
     "导出 MD": "Exportar MD",
@@ -755,7 +755,7 @@
     "已结束": "Finalizado",
     "已置顶": "Fijado",
     "已自动隐藏文档配置与排版样式 (%lld行)": "Preámbulo y estilos ocultos (%lld líneas)",
-    "已装载插件 (%lld)": "Complementos (%lld)",
+    "已装载插件 (%lld)": "Plugins (%lld)",
     "已识别配对码": "Código QR reconocido",
     "已请求跳过当前浏览器步骤": "Se solicitó omitir el paso actual del navegador",
     "已转入后台执行": "Movido a ejecución en segundo plano",
@@ -763,7 +763,7 @@
     "已连接工作区，在下方输入指令开启对话": "Conectado al espacio de trabajo. Escribe una instrucción abajo para empezar.",
     "已连接电脑": "Conectado a la computadora",
     "已通知跳过当前浏览器拦截步骤": "Se solicitó omitir el paso actual del navegador",
-    "已配对": "Emparejado",
+    "已配对": "Vinculado",
     "已重置本机列表，网关同步失败：%@": "Restablecido localmente, pero falló la sincronización con el gateway: %@",
     "已重试 %lld 次": "Reintentado %lld veces",
     "常用模型": "Modelos favoritos",
@@ -882,7 +882,7 @@
     "当前已有另一个会话正在使用麦克风录音，请先结束该录音后再开启新录音。": "Otra sesión ya está grabando con el micrófono. Detenla antes de iniciar una nueva grabación.",
     "当前无法连接语音": "Servicio de voz no disponible",
     "当前是 http 访问，浏览器不允许实时摄像头。请拍下配对二维码，或从相册选择。": "La conexión HTTP bloquea el acceso a la cámara en vivo. Toma una foto del código QR o selecciónala de tu galería.",
-    "当前显示内置模型列表；新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。": "Se muestran los modelos integrados. Los chats nuevos usan el modelo principal y los existentes se sincronizan con Desktop. Toca la cápsula para alternar entre principal y secundario, o mantén presionado para elegir cualquiera.",
+    "当前显示内置模型列表；新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。": "Se muestran los modelos integrados. Los chats nuevos usan el modelo principal y los existentes se sincronizan con Desktop. Toca el selector de modelo para alternar entre principal y secundario, o mantén presionado para elegir cualquiera.",
     "当前有正在运行的后台命令或子代理。立即发送将提前触发下一轮对话，可能会导致后台任务被中断或产生冲突。确定仍要立即发送吗？": "Hay tareas en segundo plano o subagentes en ejecución. Enviar ahora puede interrumpirlos o causar conflictos. ¿Enviar de todos modos?",
     "当前桌面客户端版本%@与网关不兼容，部分基础功能可能无法使用。请升级网关（mgy）。": "La versión de Desktop %@ no es compatible con el gateway actual. Algunas funciones podrían fallar; actualiza `mgy`.",
     "当前没有正在运行的后台任务": "No hay tareas en segundo plano en ejecución",
@@ -917,15 +917,15 @@
     "我再试试": "Reintentar",
     "所有模型": "Todos los modelos",
     "所有网关端点连接均失败: %@": "Fallaron todos los endpoints del gateway: %@",
-    "手动输入或粘贴配对链接": "Ingresar o pegar enlace de emparejamiento",
-    "手动输入网关地址或配对链接": "Ingresar URL del gateway o enlace de emparejamiento",
-    "手动输入配对信息": "Emparejamiento manual",
-    "手动输入配对链接": "Ingresar enlace de emparejamiento",
+    "手动输入或粘贴配对链接": "Ingresar o pegar enlace de vinculación",
+    "手动输入网关地址或配对链接": "Ingresar URL del Gateway o enlace de vinculación",
+    "手动输入配对信息": "Vinculación manual",
+    "手动输入配对链接": "Ingresar enlace de vinculación",
     "手机端需配合运行在 Mac、Linux 或 Windows 电脑上的开源本地网关协同工作，打通安全直连。": "Funciona junto con el gateway local de código abierto en tu computadora Mac, Linux o Windows para una conexión directa segura.",
     "打开 @ 上下文引用": "Abrir menciones de contexto @",
     "打开后台任务与工具看板": "Abrir panel de tareas y herramientas",
     "打开工具与任务看板": "Abrir panel de herramientas y tareas",
-    "打开已连接工具与技能看板": "Abrir panel de herramientas y habilidades",
+    "打开已连接工具与技能看板": "Abrir panel de herramientas y skills",
     "打开看板": "Abrir tablero",
     "打开系统设置": "Abrir Ajustes",
     "打码脱敏": "Ocultar datos sensibles",
@@ -935,12 +935,12 @@
     "执行遇到错误": "Error de ejecución",
     "执行遇到错误 (已重试 %lld 次)": "Error de ejecución (reintentado %lld veces)",
     "扩展与能力": "Extensiones y capacidades",
-    "扫描电脑端配对二维码": "Escanear código QR de emparejamiento",
-    "扫描配对二维码": "Escanear código QR de emparejamiento",
-    "扫码一键自动配对": "Escanear QR para emparejar",
+    "扫描电脑端配对二维码": "Escanear código QR de vinculación",
+    "扫描配对二维码": "Escanear código QR de vinculación",
+    "扫码一键自动配对": "Escanear QR para vincular",
     "扫码配对": "Escanear código QR",
-    "技能": "Habilidades",
-    "技能详情": "Detalles de habilidad",
+    "技能": "Skills",
+    "技能详情": "Detalles del skill",
     "投递 %lld 个文件到…": "Enviar %lld archivos a…",
     "折叠/展开任务": "Alternar tareas",
     "折叠/展开队列": "Alternar cola",
@@ -953,8 +953,8 @@
     "折叠队列": "Contraer cola",
     "拉取项目列表失败: %@": "Error al obtener proyectos: %@",
     "拍照识别": "Tomar foto",
-    "拒绝": "Denegar",
-    "拒绝并指导": "Denegar y guiar",
+    "拒绝": "Rechazar",
+    "拒绝并指导": "Rechazar y guiar",
     "拒绝执行": "Rechazar",
     "拒绝操作": "Rechazar acción",
     "拓扑": "Grafo",
@@ -1002,7 +1002,7 @@
     "搜索会话或工作区...": "Buscar conversaciones o espacios...",
     "搜索命令、会话标题或工作区": "Buscar comandos, chats o espacios",
     "搜索定时任务或表达式": "Buscar tareas programadas o cron",
-    "搜索技能名称或描述": "Buscar habilidades por nombre o descripción",
+    "搜索技能名称或描述": "Buscar skills por nombre o descripción",
     "搜索插件名称或描述": "Buscar plugins por nombre o descripción",
     "搜索文件": "Buscar archivos",
     "搜索文件、目录或关联会话...": "Buscar archivos, carpetas o chats...",
@@ -1045,11 +1045,11 @@
     "文档总结": "Resumir",
     "文档详情": "Detalles del documento",
     "文稿": "Archivos",
-    "斜杠命令与技能": "Comandos y habilidades",
+    "斜杠命令与技能": "Comandos y skills",
     "新会话还没有任何改动": "Aún no hay cambios de archivo en una nueva sesión",
     "新会话还没有关联的工作区": "Aún no hay espacio de trabajo vinculado a esta sesión",
     "新会话还没有内容可导出": "Aún no hay contenido para exportar",
-    "新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。": "Los nuevos chats usan tu modelo principal; los existentes se sincronizan con Desktop. Toca la píldora de modelo para alternar principal/secundario o mantén presionado para elegir cualquiera.",
+    "新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。": "Los nuevos chats usan tu modelo principal; los existentes se sincronizan con Desktop. Toca el selector de modelo para alternar principal/secundario o mantén presionado para elegir cualquiera.",
     "新增": "Nuevo",
     "新增 Workflow": "Nuevo Workflow",
     "新增 Workflow 模板": "Nueva plantilla de Workflow",
@@ -1085,7 +1085,7 @@
     "无法构建语音识别连接": "No se pudo crear la conexión de dictado",
     "无法构建语音连接地址": "No se pudo crear la URL de conexión de voz",
     "无法添加文件": "No se puede añadir el archivo",
-    "无法获取 MCP 服务与技能清单，请检查网关连接": "No se pudieron obtener los servidores MCP ni habilidades; verifica la conexión al gateway",
+    "无法获取 MCP 服务与技能清单，请检查网关连接": "No se pudieron obtener los servidores MCP ni skills; verifica la conexión al Gateway",
     "无法解析 Notebook": "Error al analizar el Notebook",
     "无法识别的 Notebook JSON 结构": "Formato JSON de Notebook no reconocido",
     "无法识别的 URL 格式": "Formato de URL no reconocido",
@@ -1108,7 +1108,7 @@
     "暂无匹配会话": "Sin conversaciones coincidentes",
     "暂无匹配的文件、目录或关联会话": "Sin archivos, carpetas o chats coincidentes",
     "暂无协作留言": "Aún no hay mensajes de Swarm",
-    "暂无可用技能": "No hay habilidades disponibles",
+    "暂无可用技能": "No hay skills disponibles",
     "暂无可选分支": "No hay ramas disponibles",
     "暂无后台任务": "Sin tareas en segundo plano",
     "暂无定时任务": "Sin automatizaciones programadas",
@@ -1121,8 +1121,8 @@
     "暂无活动终端输出": "Sin salida de terminal activa",
     "暂无消息": "Sin mensajes aún",
     "暂无规则与记忆文件": "Sin archivos de reglas o memoria",
-    "暂时无法读取实时模型列表，可先从内置列表中选择常用模型；进入新会话首选常用模型 1，单击模型胶囊可在两个常用模型间快速切换。": "No se puede cargar la lista de modelos en vivo; puedes elegir entre los modelos integrados. El Favorito 1 se usa en nuevas conversaciones y tocar la píldora alterna entre ambos.",
-    "暂时无法读取实时模型列表，可先从内置列表中选择模型；新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。": "Catálogo en vivo no disponible; puedes elegir entre los modelos integrados. Los nuevos chats usan tu modelo principal; toca la píldora para alternar o mantén presionado para elegir cualquiera.",
+    "暂时无法读取实时模型列表，可先从内置列表中选择常用模型；进入新会话首选常用模型 1，单击模型胶囊可在两个常用模型间快速切换。": "No se puede cargar la lista de modelos en vivo; puedes elegir entre los modelos integrados. El Favorito 1 se usa en nuevas conversaciones y tocar el selector alterna entre ambos.",
+    "暂时无法读取实时模型列表，可先从内置列表中选择模型；新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。": "Catálogo en vivo no disponible; puedes elegir entre los modelos integrados. Los nuevos chats usan tu modelo principal; toca el selector para alternar o mantén presionado para elegir cualquiera.",
     "暂未添加快捷模板": "Sin plantillas rápidas",
     "暂未配置快捷模板 · 松手去设置": "Sin plantillas rápidas · Suelta para configurar",
     "暂未配置快捷模板 · 点击去设置": "Sin plantillas rápidas · Toca para configurar",
@@ -1147,7 +1147,7 @@
     "未找到匹配的 MCP 服务或工具": "No se encontró servidor ni herramienta MCP coincidente",
     "未找到匹配的后台任务": "No se encontraron tareas en segundo plano",
     "未找到匹配的成员": "No se encontraron miembros coincidentes",
-    "未找到匹配的技能": "No se encontraron habilidades coincidentes",
+    "未找到匹配的技能": "No se encontraron skills coincidentes",
     "未找到配对码 (code)": "Falta el código de vinculación",
     "未指定接收者": "No se especificó destinatario",
     "未授予摄像头权限，可以改用拍照识别。": "Sin permiso de cámara. Puedes tomar una foto en su lugar.",
@@ -1193,14 +1193,14 @@
     "查看上下文与生成速度": "Ver contexto y velocidad",
     "查看全局后台任务": "Ver tareas globales en segundo plano",
     "查看全账号额度": "Ver cuotas de todas las cuentas",
-    "查看当前已连接的 MCP 工具服务、运行健康状态与可调用的扩展技能。": "Inspecciona los servidores MCP conectados, su estado de salud y las habilidades disponibles.",
+    "查看当前已连接的 MCP 工具服务、运行健康状态与可调用的扩展技能。": "Inspecciona los servidores MCP conectados, su estado de salud y los skills disponibles.",
     "查看文件": "Ver archivo",
     "查看更早的消息": "Cargar mensajes anteriores",
     "查看最新终端日志": "Ver salida reciente de terminal",
     "查看源码": "Ver código fuente",
     "查看详细配置步骤": "Ver pasos de configuración",
     "标准 (100%)": "Estándar (100%)",
-    "标准 (默认)": "Estándar (predet.)",
+    "标准 (默认)": "Estándar (pred.)",
     "标题": "Título",
     "标题（必填，例如：每日代码巡检）": "Título (obligatorio, ej. Auditoría diaria de código)",
     "桌面客户端 %lld%% · CLI %lld%%": "Desktop %lld%% · CLI %lld%%",
@@ -1253,7 +1253,7 @@
     "正在读取 Git 状态...": "Comprobando estado de Git...",
     "正在读取可用模型...": "Cargando modelos disponibles...",
     "正在读取命令…": "Cargando comandos…",
-    "正在读取命令与技能...": "Cargando comandos y habilidades...",
+    "正在读取命令与技能...": "Cargando comandos y skills...",
     "正在读取文档内容...": "Cargando contenido del documento...",
     "正在读取日志尾部...": "Cargando final del registro...",
     "正在载入高清原图...": "Cargando imagen original...",
@@ -1267,7 +1267,7 @@
     "每日活跃密度": "Densidad de actividad diaria",
     "沙箱内安全命令自动执行": "Permitir automáticamente comandos seguros en sandbox",
     "没有匹配的命令": "Sin comandos coincidentes",
-    "没有匹配的命令或技能": "Sin comandos ni habilidades coincidentes",
+    "没有匹配的命令或技能": "Sin comandos ni skills coincidentes",
     "没有匹配的聊天记录": "Sin historial de chat coincidente",
     "没有匹配筛选条件的消息": "Ningún mensaje coincide con el filtro actual",
     "没有可投递的文件": "No hay archivos disponibles para enviar",
@@ -1372,14 +1372,14 @@
     "确认开启": "Activar",
     "确认恢复": "Confirmar restablecimiento",
     "确认执行 (Proceed)": "Proceder",
-    "确认拒绝并发送": "Confirmar denegar y enviar",
+    "确认拒绝并发送": "Confirmar rechazo y enviar",
     "确认提交并推送": "Commit y push",
     "确认提交并推送？": "¿Hacer commit y push?",
     "确认撤回": "Confirmar reversión",
     "确认方案失败:": "Error al proceder: ",
     "确认方案失败: ": "Error al proceder: ",
     "确认方案失败: %@": "Error al proceder: %@",
-    "确认配对": "Confirmar vinculación",
+    "确认配对": "Vincular",
     "确认配对网关": "Confirmar vinculación del gateway",
     "离席沙箱放行": "Auto en sandbox",
     "离线预览完整会话、任务流、终端与项目切换": "Previsualiza chats, flujos, terminales y proyectos sin conexión",
@@ -1416,7 +1416,7 @@
     "展开检索与命令步骤；关闭后收起为单行摘要": "Expande pasos de búsqueda y comandos; al desactivarlo, se contrae en una sola línea",
     "底部任务辅助栏": "Barra inferior de tareas",
     "完整展示运行中的任务；关闭后单行折叠并保留终止按钮": "Muestra las tareas en curso expandidas; al desactivarlo, se contrae a una línea con botón Detener",
-    "常驻上下文胶囊": "Píldora fija de contexto",
+    "常驻上下文胶囊": "Indicador fijo de contexto",
     "顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示": "Muestra siempre el uso de contexto en la barra superior; desactivado solo aparece al ≥ 70% o en alertas",
     "新建对话": "Nuevo chat",
     "展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘": "Muestra acciones rápidas y plantillas; desactivado usa un lienzo vacío y abre el teclado",
@@ -1424,7 +1424,7 @@
     "在首页与配额条上显示时间均速基准刻度针": "Muestra el marcador de ritmo temporal en inicio y barras de cuota",
     "模型选择器余量": "Cuota en selector de modelo",
     "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）": "Muestra el porcentaje restante junto a cada modelo al deslizar hacia arriba (rojo si < 20%)",
-    "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。": "Configura modos de permisos del Agente, explora herramientas MCP y habilidades, y personaliza la traducción IA, sugerencias de prompts y recarga de contexto.",
+    "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。": "Configura modos de permisos del Agente, explora herramientas MCP y skills, y personaliza la traducción IA, sugerencias de prompts y recarga de contexto.",
     "调整外观模式、字号缩放与语言；点进「界面显示」可按需自定义对话详情、启动台与额度指示。": "Ajusta la apariencia, el tamaño de fuente y el idioma; toca Pantalla de interfaz para personalizar detalles del chat, inicio y cuotas.",
     "调整外观模式、字号缩放与语言；点进「界面显示」与「额度显示」可按需自定义对话详情、启动台及配额指示。": "Ajusta la apariencia, el tamaño de fuente y el idioma; toca Pantalla de interfaz o Mostrar cuotas para personalizar detalles del chat, inicio e indicadores de cuota.",
     "新建对话启动台": "Inicio de Nuevo chat",
@@ -1439,7 +1439,7 @@
     "显示余量": "Mostrar restante",
     "余量窗口": "Ventana de cuota",
     "每周": "Semanal",
-    "长按模型胶囊上滑时，在每个模型行右侧显示所属额度池（Gemini / Claude）的剩余百分比，低于 20% 标红。": "Al mantener presionada la píldora de modelo y deslizar hacia arriba, cada fila muestra el porcentaje restante de su cuota (Gemini / Claude). Si baja del 20%, aparece en rojo.",
+    "长按模型胶囊上滑时，在每个模型行右侧显示所属额度池（Gemini / Claude）的剩余百分比，低于 20% 标红。": "Al mantener presionado el selector de modelo y deslizar hacia arriba, cada fila muestra el porcentaje restante de su cuota (Gemini / Claude). Si baja del 20%, aparece en rojo.",
     "系统": "Sistema",
     "系统朗读中": "Leyendo con voz del sistema",
     "系统权限用途": "Permisos del sistema",
@@ -1479,7 +1479,7 @@
     "置顶会话": "Fijar",
     "群聊的聊天记录": "Historial del chat grupal",
     "翠绿": "Esmeralda",
-    "聊天栏长按 Workflow 上滑松手即可填入；编辑后按住 ≡ 可拖入「长按快捷菜单」": "Mantén pulsado Workflow y desliza hacia arriba para insertar; mantén ≡ en modo edición para reordenar",
+    "聊天栏长按 Workflow 上滑松手即可填入；编辑后按住 ≡ 可拖入「长按快捷菜单」": "Mantén presionado Workflow y desliza hacia arriba para insertar; mantén ≡ en modo edición para reordenar",
     "聊天记录": "Historial de chat",
     "聊天记录.zip": "HistorialChat.zip",
     "聊天记录为空": "El historial de chat está vacío",
@@ -1507,7 +1507,7 @@
     "获取 Swarm 快照失败": "Error al obtener la instantánea de Swarm",
     "获取 Workflow 模板失败": "Error al cargar las plantillas de Workflow",
     "获取后台任务失败": "Error al obtener las tareas en segundo plano",
-    "获取插件清单失败": "Error al obtener los complementos",
+    "获取插件清单失败": "Error al obtener los plugins",
     "获取斜杠命令失败": "Error al cargar los comandos de barra",
     "获取本会话改动失败": "Error al cargar los cambios del chat",
     "获取模型列表失败": "Error al obtener los modelos",
@@ -1544,7 +1544,7 @@
     "设备仅在本地保存网关主机地址、TLS 选项、配对鉴权凭证以及会话/UI 偏好缓存。您可以随时在设置中清空缓存或解除配对。": "Tu dispositivo solo guarda la dirección del gateway, opciones TLS, credenciales de vinculación y cachés locales de interfaz. Puedes borrar la caché o desvincularlo en cualquier momento desde Ajustes.",
     "设备凭据已失效或被网关吊销，请重新配对": "Las credenciales del dispositivo expiraron o fueron revocadas. Vuelve a vincularlo.",
     "设备配对": "Vinculación de dispositivo",
-    "设备配对鉴权": "Vinculación y autenticación",
+    "设备配对鉴权": "Vincular dispositivo",
     "设置": "Ajustes",
     "设置工作区备注": "Alias del espacio de trabajo",
     "访问最近照片": "Acceder a fotos recientes",
@@ -1612,7 +1612,7 @@
     "轮交互": "interacciones",
     "轻快确认音效": "Tono alegre de confirmación",
     "轻点进入 App 查看详情并确认": "Toca para revisar y confirmar en la app",
-    "轻点选择照片、文件、录音或拍照；长按打开 @ 上下文引用": "Toca para adjuntar fotos, archivos, audio o cámara; mantén pulsado para menciones @",
+    "轻点选择照片、文件、录音或拍照；长按打开 @ 上下文引用": "Toca para adjuntar fotos, archivos, audio o cámara; mantén presionado para menciones @",
     "轻触穿透查看": "Toca para inspeccionar",
     "输入": "Entrada",
     "输入 / 缓存 / 输出:": "Entrada / Caché / Salida:",
@@ -1697,11 +1697,11 @@
     "重试推送": "Reintentar push",
     "重连中": "Reconectando...",
     "长图生成失败，请稍后重试": "Error al generar la imagen, inténtalo de nuevo",
-    "长按上滑，快捷输入常用模板": "Mantén pulsado y desliza arriba para plantillas rápidas",
+    "长按上滑，快捷输入常用模板": "Mantén presionado y desliza arriba para plantillas rápidas",
     "长按快捷菜单": "Menú rápido deslizante",
     "长按拖动手柄可精细选择局部文本": "Mantén y arrastra los controles para seleccionar texto específico",
-    "长按聊天栏 Workflow 上滑直达": "Mantén pulsado Workflow y desliza hacia arriba",
-    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " las conexiones persistentes (HTTP/2, gRPC) no estén bloqueadas por una VPN, firewall o proxy",
+    "长按聊天栏 Workflow 上滑直达": "Mantén presionado Workflow y desliza hacia arriba",
+    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " no estén bloqueadas por una VPN, firewall o proxy (activa el modo TUN si usas proxy)",
     "闪电": "Rápido",
     "队列": "Cola",
     "阶段性里程碑": "Hito celebrado",
@@ -1764,7 +1764,7 @@
     "（图片消息）": "(Mensaje de imagen)",
     "（暂无终端日志输出）": "(Aún no hay salida del terminal)",
     "，已推送": ", enviado",
-    "：确保": ": Asegúrate de que ",
+    "：确保": ": Asegúrate de que las conexiones persistentes (HTTP/2, gRPC) hacia ",
     "：系统麦克风权限已开启，默认录音设备正常且未被占用": ": Permiso de micrófono concedido y dispositivo predeterminado activo y disponible",
     "：退出桌面客户端账号，完全关闭后重新打开并登录，授权页勾选全部权限": ": Cierra sesión en el cliente de escritorio, ciérralo por completo, ábrelo de nuevo, inicia sesión y concede todos los permisos",
     "🎙️ 正在聆听实时听写（松开结束）…": "🎙️ Escuchando dictado (suelta para terminar)…",
@@ -1783,9 +1783,9 @@
     "跟随浏览器": "Según el navegador",
     "匀速 · 5h": "Ritmo uniforme · 5h",
     "本会话累计": "Total de la sesión",
-    "旁路快问（独立分支）": "Consulta paralela (rama aislada)",
+    "旁路快问（独立分支）": "Pregunta lateral (rama aislada)",
     "基于当前上下文创建独立旁路分支，不打断主对话流，支持多轮追问。": "Crea una rama paralela aislada con el contexto actual sin interrumpir el chat principal.",
-    "输入旁路问题（/btw）…": "Haz una consulta paralela (/btw)…",
+    "输入旁路问题（/btw）…": "Haz una pregunta lateral (/btw)…",
     "承接至所选消息的上下文": "Contexto hasta el mensaje seleccionado",
     "以上为共享前文 · 以下为旁路分支": "Contexto compartido arriba · Rama paralela abajo",
     "改用最新上下文": "Usar contexto más reciente",
@@ -1814,7 +1814,7 @@
     "丢弃": "Descartar",
     "主题色": "Color de acento",
     "交互控制台": "Consola interactiva",
-    "从该步骤分叉新会话？\n点击「确定」将在独立 Git Worktree 创建分叉（失败可取消改普通分叉）；或请用 Worktree 参数。": "¿Bifurcar un nuevo chat desde este paso?\nPulsa Aceptar para crear un fork en un Git Worktree aislado (o Cancelar para un fork estándar).",
+    "从该步骤分叉新会话？\n点击「确定」将在独立 Git Worktree 创建分叉（失败可取消改普通分叉）；或请用 Worktree 参数。": "¿Bifurcar un nuevo chat desde este paso?\nToca Aceptar para crear un fork en un Git Worktree aislado (o Cancelar para un fork estándar).",
     "任务已暂停": "Tarea pausada",
     "会话 ID:": "ID de sesión:",
     "会话上下文超出模型上限": "El contexto de la conversación supera el límite del modelo",
@@ -1848,7 +1848,7 @@
     "取消归档": "Desarchivar",
     "可从已有项目目录选择，浏览子目录，或新建本地目录": "Elige una carpeta existente, explora subcarpetas o crea una nueva",
     "同步失败，请检查网关连接": "Error de sincronización. Verifica la conexión al gateway.",
-    "向协调员 / Narrator 纠偏反馈": "Enviar comentarios al coordinador / Narrator",
+    "向协调员 / Narrator 纠偏反馈": "Enviar comentarios al coordinador / narrador",
     "回主会话": "Volver al chat principal",
     "图标": "Ícono",
     "图片预览": "Vista previa de imagen",
@@ -1878,14 +1878,14 @@
     "已添加到 Antigravity 项目列表": "Agregado a Proyectos de Antigravity",
     "已归档会话": "Chat archivado",
     "已授权": "Concedido",
-    "已撤销插件授权": "Permiso de complemento revocado",
+    "已撤销插件授权": "Permiso de plugin revocado",
     "已新建并选中目录": "Carpeta creada y seleccionada",
     "已选中已有目录": "Carpeta existente seleccionada",
     "已暂停": "Pausado",
     "已触发立即执行": "Ejecución inmediata activada",
     "已重启任务": "Tarea reiniciada",
     "已重置本机列表，网关同步失败：": "Lista local restablecida, pero falló la sincronización con el gateway: ",
-    "开启后，长按底部 Workflow 按钮即可上滑快速选择此模板": "Al activarlo, mantén pulsado el botón Workflow y desliza hacia arriba para elegir esta plantilla",
+    "开启后，长按底部 Workflow 按钮即可上滑快速选择此模板": "Al activarlo, mantén presionado el botón Workflow y desliza hacia arriba para elegir esta plantilla",
     "引用片段": "Fragmento citado",
     "归档会话": "Archivar chat",
     "确定归档此会话吗？": "¿Archivar esta conversación?",
@@ -1912,7 +1912,7 @@
     "按住拖拽排序或跨区移动": "Arrastra para reordenar o mover entre secciones",
     "授权中…": "Autorizando…",
     "推送中…": "Enviando…",
-    "插件已成功安装！已自动为您继续对话。": "¡Complemento instalado! Reanudando la conversación automáticamente.",
+    "插件已成功安装！已自动为您继续对话。": "¡Plugin instalado! Reanudando la conversación automáticamente.",
     "搜索中…": "Buscando…",
     "搜索群成员或聊天内容...": "Buscar miembros o mensajes...",
     "搜索聊天记录": "Buscar en historial de chat",
@@ -2005,18 +2005,18 @@
     "重启": "Reiniciar",
     "重启失败:": "Error al reiniciar:",
     "长图": "Larga",
-    "长按 Workflow 按钮，上滑秒选模板": "Mantén pulsado Workflow y desliza hacia arriba para elegir una plantilla",
+    "长按 Workflow 按钮，上滑秒选模板": "Mantén presionado Workflow y desliza hacia arriba para elegir una plantilla",
     "项目": "Proyecto",
     "默认模型": "Modelo predeterminado",
     "• 若需管理多个 Antigravity 账号并在控制台/手机上一键切号，可配合开源工具 Cockpit Tools 与网关联动。": "• Para gestionar varias cuentas de Antigravity y cambiar con un toque, vincula la herramienta de código abierto Cockpit Tools.",
     "1. 下载安装：从": "1. Instalación: Descarga Cockpit Tools desde ",
     "下载 Cockpit Tools 桌面端并登录备用账号；": " e inicia sesión en tus cuentas secundarias;",
     "2. 网关联动：在网关宿主机终端运行": "2. Vincular gateway: Ejecuta ",
-    "，按回车一键开启 HTTP 报表服务与 Token 并重启；": " en el equipo del gateway y pulsa Intro para activar el servidor HTTP de estado y reiniciar;",
+    "，按回车一键开启 HTTP 报表服务与 Token 并重启；": " en el equipo del Gateway y presiona Enter para activar el servidor HTTP de estado y reiniciar;",
     "3. 页面刷新：刷新配额面板，即可在此处查看所有账号额度并自由切换。": "3. Actualizar: Recarga el panel de cuotas para ver y cambiar entre todas las cuentas.",
     "请先启动任务": "Inicia la tarea primero",
     "默认沙箱": "Sandbox predeterminado",
-    "智能自动 · 沙箱": "Auto inteligente (Sandbox)",
+    "智能自动 · 沙箱": "Auto (Sandbox)",
     "全自动 · 无沙箱": "Auto total (Sin sandbox)",
     "实时接管浏览器": "Control de navegador en vivo",
     "宿主浏览器实时画面": "Vista en vivo del navegador del host",
@@ -2163,7 +2163,7 @@
     "未登录": "Sin sesión",
     "发起登录失败": "Error al iniciar sesión",
     "已退出登录": "Sesión cerrada",
-    "插件已卸载": "Complemento desinstalado",
+    "插件已卸载": "Plugin desinstalado",
     "卸载失败": "Error al desinstalar",
     "未设置": "Sin definir",
     "失败": "Error",
@@ -2205,15 +2205,15 @@
     "PR 已同步:": "PR sincronizado:",
     "Worktree PR 已创建 / 更新": "Worktree PR creado / actualizado",
     "同步 PR 失败: ": "Error al sincronizar PR: ",
-    "加载精选插件中…": "Cargando complementos destacados…",
-    "未找到市场插件": "No se encontraron complementos en el mercado",
-    "插件安装成功": "Complemento instalado",
-    "插件安装失败": "Error al instalar complemento",
+    "加载精选插件中…": "Cargando plugins destacados…",
+    "未找到市场插件": "No se encontraron plugins en el mercado",
+    "插件安装成功": "Plugin instalado",
+    "插件安装失败": "Error al instalar el plugin",
     "加载插件市场失败": "Error al cargar el mercado",
     "会话操作": "Acciones del chat",
     "星标操作失败": "Error al actualizar destacado",
     "搜索": "Buscar",
-    "轻点新建会话，长按或右键直达纯对话": "Toca para nuevo chat; mantén pulsado o clic derecho para chat puro",
+    "轻点新建会话，长按或右键直达纯对话": "Toca para nuevo chat; mantén presionado o clic derecho para chat puro",
     "同步 PR 失败:": "Error al sincronizar PR:",
     "· 状态:": "· Estado:",
     "· 实际模型:": "· Modelo en ejecución:",
@@ -2223,7 +2223,7 @@
     "输入栏显示单会话权限胶囊": "Mostrar chip de permiso por chat",
     "默认关闭；开启后在模型胶囊右侧显示当前会话审核模式，轻点可单独调整": "Desactivado por defecto. Muestra el modo de permiso del chat actual junto al chip del modelo.",
     "同步写入桌面端全局默认权限；未单独覆盖的会话将自动跟随此处设定。": "Se sincroniza con el permiso global de Antigravity Desktop. Los chats sin ajuste propio siguen esta opción.",
-    "关闭状态下输入框保持极简；随时可通过长按会话右上角工具按钮调整当前会话的权限模式，并与桌面端双向同步。": "Mantiene minimalista la barra de entrada cuando está desactivado. Siempre puedes mantener pulsado el botón superior derecho de herramientas para ajustar el permiso en sincronía con Desktop.",
+    "关闭状态下输入框保持极简；随时可通过长按会话右上角工具按钮调整当前会话的权限模式，并与桌面端双向同步。": "Mantiene minimalista la barra de entrada cuando está desactivado. Siempre puedes mantener presionado el botón superior derecho de herramientas para ajustar el permiso en sincronía con Desktop.",
     "当前对话审核模式": "Modo de permiso del chat",
     "切换当前会话审核模式": "Cambiar modo de permiso del chat",
     "跟随全局默认": "Seguir global",
@@ -2244,7 +2244,7 @@
     "引用": "Mención",
     "命令": "Comando",
     "消息发送中": "Enviando mensaje",
-    "智能自动 (沙箱)": "Auto inteligente (Sandbox)",
+    "智能自动 (沙箱)": "Auto (Sandbox)",
     "全自动 (无沙箱)": "Auto total (Sin sandbox)",
     "命令与文件修改前均需确认": "Preguntar antes de ejecutar comandos o editar archivos",
     "安全命令自动执行，其余需确认": "Ejecuta comandos seguros; confirma los demás",
@@ -2277,7 +2277,7 @@
     "电脑端隧道未连接": "Túnel de escritorio desconectado",
     "当前使用的旧版远程隧道已断开，手机暂时无法抵达电脑端网关。": "El túnel remoto heredado está sin conexión, por lo que tu teléfono no puede conectar al gateway del equipo.",
     "确认电脑处于开机联网状态，且 mgy 网关进程仍在运行": "Verifica que tu equipo esté encendido, conectado a internet y ejecutando mgy.",
-    "在电脑终端执行 mgy update 升级至最新版并重启，自动切换到多节点加密中继": "Ejecuta `mgy update` en tu equipo y reinicia para migrar al grupo de relés cifrados.",
+    "在电脑终端执行 mgy update 升级至最新版并重启，自动切换到多节点加密中继": "Ejecuta `mgy update` en tu equipo y reinicia para migrar al grupo de nodos Relay cifrados.",
     "若与电脑在同一 Wi-Fi，可点击重试自动切回局域网直连": "Si estás en el mismo Wi-Fi, toca Reintentar para volver a la conexión LAN local.",
     "电脑端 Antigravity 未就绪": "Antigravity Desktop no está listo",
     "启动电脑端 Antigravity": "Iniciar Antigravity en PC",
@@ -2303,10 +2303,10 @@
     "电脑端 mgy 网关在线，但尚未检测到运行中的 Antigravity": "El gateway mgy está en línea, pero no se encontró ninguna instancia de Antigravity en ejecución.",
     "请先在电脑上打开 Antigravity 并确认已登录进入主界面": "Abre Antigravity en tu equipo y asegúrate de haber iniciado sesión.",
     "如使用无头模式，请确认电脑端 agy 守护进程正在运行": "Si usas modo sin interfaz, verifica que el daemon `agy` esté ejecutándose.",
-    "中继节点当前繁忙": "Nodo de relé ocupado",
+    "中继节点当前繁忙": "Nodo Relay ocupado",
     "电脑端 mgy 网关当前离线": "El gateway mgy de escritorio está desconectado",
-    "当前远程中继节点连接数已满，请稍候重试或切换连接节点。": "El nodo de relé actual está a máxima capacidad. Reintenta pronto o cambia de punto de conexión.",
-    "中继服务器未能联系到你电脑上运行的 mgy 网关进程。": "El servidor de relé no pudo contactar con el gateway mgy en tu equipo.",
+    "当前远程中继节点连接数已满，请稍候重试或切换连接节点。": "El nodo Relay actual está a máxima capacidad. Reintenta pronto o cambia de punto de conexión.",
+    "中继服务器未能联系到你电脑上运行的 mgy 网关进程。": "El servidor Relay no pudo contactar con el Gateway mgy en tu equipo.",
     "稍等 10 秒后点击重试，客户端会自动尝试切换到空闲节点": "Espera 10 segundos y toca Reintentar para cambiar automáticamente a un nodo disponible.",
     "如果和电脑在同一 Wi-Fi，点击「智能重测端点」优先走局域网直连": "Si estás en el mismo Wi-Fi, toca Sondeo inteligente de nodos para cambiar a LAN.",
     "如在同一 Wi-Fi 下，可直接访问电脑局域网地址": "Si estás en el mismo Wi-Fi, abre directamente la URL LAN local de tu equipo.",
@@ -2359,12 +2359,12 @@
     "返回会话列表刷新，确认该对话是否仍存在": "Vuelve atrás y actualiza la lista de conversaciones.",
     "若使用新功能时报错，请在电脑运行 mgy update 升级网关": "Si ocurrió al usar una función nueva, ejecuta `mgy update` en tu equipo.",
     "文件或请求体积超出上限": "El archivo o la solicitud excede el límite de tamaño",
-    "远程加密中继单次传输上限 64MB，局域网直连最高支持 200MB。": "El relé cifrado admite hasta 64 MB por archivo; LAN local admite hasta 200 MB.",
+    "远程加密中继单次传输上限 64MB，局域网直连最高支持 200MB。": "El Relay cifrado admite hasta 64 MB por archivo; LAN local admite hasta 200 MB.",
     "请压缩文件、分批发送，或减少单条消息携带的图片数量": "Comprime el archivo, envía en lotes más pequeños o adjunta menos imágenes.",
     "如在电脑同一 Wi-Fi 下，切换为局域网直连后再传输大文件": "Cambia a LAN local en el mismo Wi-Fi para transferir archivos grandes.",
-    "中继通道并发已满": "Canal de relé saturado",
+    "中继通道并发已满": "Canal Relay saturado",
     "请求过于频繁或模型额度受限": "Límite de frecuencia o cuota alcanzado",
-    "当前中继链路瞬时并发请求过多，请稍后再试。": "Demasiadas solicitudes simultáneas por el túnel de relé en este momento.",
+    "当前中继链路瞬时并发请求过多，请稍后再试。": "Demasiadas solicitudes simultáneas por el túnel Relay en este momento.",
     "当前模型的调用频率或配额已触及限制。": "El modelo seleccionado alcanzó su límite de frecuencia o cuota.",
     "等待 3~5 秒后点击重试即可恢复": "Espera de 3 a 5 segundos y toca Reintentar.",
     "稍等片刻后重新发送": "Espera un momento y vuelve a enviar.",
@@ -2385,8 +2385,8 @@
     "当前未能连通目标网关，可能是本地网络切换、代理规则或电脑端不可达。": "No se puede conectar al gateway por cambio de red, reglas de proxy o host inaccesible.",
     "确认手机网络正常；如使用局域网 IP 连接，需确保与电脑在同一 Wi-Fi": "Verifica la conexión móvil; para acceso por IP LAN, mantente en el mismo Wi-Fi que tu equipo.",
     "确认设备网络正常；如访问局域网 IP，需确保与电脑在同一 Wi-Fi": "Verifica la conexión del dispositivo; para acceso por IP LAN, mantente en el mismo Wi-Fi que tu equipo.",
-    "检查手机或电脑的 VPN / 代理是否拦截了局域网或中继域名": "Comprueba si una VPN o proxy está bloqueando dominios LAN o de relé.",
-    "检查浏览器/系统代理或 VPN 是否拦截了局域网或中继域名": "Comprueba si el proxy del navegador/sistema o la VPN bloquea dominios LAN o de relé.",
+    "检查手机或电脑的 VPN / 代理是否拦截了局域网或中继域名": "Comprueba si una VPN o proxy está bloqueando dominios LAN o de Relay.",
+    "检查浏览器/系统代理或 VPN 是否拦截了局域网或中继域名": "Comprueba si el proxy del navegador/sistema o la VPN bloquea dominios LAN o de Relay.",
     "点击下方「一键链路自检」查看断在哪一跳": "Toca Comprobar conexión abajo para ver qué salto falló.",
     "操作未能完成": "No se pudo completar la acción",
     "发生了未知异常，请稍后重试。": "Ocurrió un error inesperado. Inténtalo de nuevo.",
@@ -2427,7 +2427,7 @@
     "尚未配置有效的网关地址，请先扫码配对或在设置中填写": "No hay URL de gateway válida; vincula por QR o configúrala en Ajustes.",
     "局域网直连": "LAN local",
     "Tailscale 专网": "Tailscale",
-    "远程加密中继": "Relé cifrado",
+    "远程加密中继": "Relay cifrado",
     "网关在线并正常响应": "El gateway está en línea y responde",
     "前置网关未连通，跳过检测": "Omitido porque el gateway no responde",
     "配对凭证有效，状态接口正常": "Credenciales válidas, API de estado operativa",
@@ -2459,12 +2459,12 @@
     "未获取到有效的授权链接，请关闭后重试。": "No se recibió un enlace de autorización válido. Cierra este panel e inténtalo de nuevo.",
     "该组织管理员已禁用插件市场": "El administrador de tu organización ha desactivado el mercado de plugins",
     "该操作被组织策略限制": "Acción restringida por la política de la organización",
-    "当前账号所属组织策略已禁用插件市场，并非设备配对失效。": "La política de tu organización ha desactivado el mercado de plugins; no es un fallo de emparejamiento del dispositivo.",
-    "当前账号所属组织策略限制了此功能，并非设备配对失效。": "La política de tu organización restringe esta función; no es un fallo de emparejamiento del dispositivo.",
+    "当前账号所属组织策略已禁用插件市场，并非设备配对失效。": "La política de tu organización ha desactivado el mercado de plugins; no es un fallo de vinculación del dispositivo.",
+    "当前账号所属组织策略限制了此功能，并非设备配对失效。": "La política de tu organización restringe esta función; no es un fallo de vinculación del dispositivo.",
     "请联系组织管理员确认对应功能策略权限": "Contacta al administrador de tu organización para confirmar los permisos de política de esta función.",
     "如需使用个人工作区功能，可切换至个人账号后重试": "Para usar funciones del espacio de trabajo personal, cambia a una cuenta personal e inténtalo de nuevo.",
     "若当前浏览器内核不支持直接解码 .amr，请点下方链接下载播放；网关已完整支持音频上传与识别。": "Si tu navegador no puede reproducir .amr directamente, usa el enlace de abajo para descargarlo; el gateway admite carga y reconocimiento de audio.",
-    "文件超过中继 64 MB 传输上限，请切换局域网直连后预览或下载。": "El archivo supera el límite de 64 MB del relé. Cambia a conexión LAN directa para previsualizarlo o descargarlo.",
+    "文件超过中继 64 MB 传输上限，请切换局域网直连后预览或下载。": "El archivo supera el límite de 64 MB del Relay. Cambia a conexión LAN directa para previsualizarlo o descargarlo.",
     "导出诊断日志": "Exportar registros de diagnóstico",
     "下载日志": "Descargar registro",
     "复制日志": "Copiar registros",
@@ -2519,7 +2519,7 @@
     "草稿 PR": "PR borrador",
     "正式 PR": "PR listo",
     "已添加星标": "Destacado",
-    "跟随翻译通道": "Seguir motor de traducción",
+    "跟随翻译通道": "Como traductor",
     "Antigravity 内置": "Antigravity integrado",
     "提示词建议通道": "Motor de sugerencias de prompts",
     "可为「下一步提示词建议」单独指定更快的模型通道；选择「跟随翻译通道」则与智能翻译共用同一引擎。": "Asigna un modelo más rápido para las sugerencias del siguiente prompt o elige \"Seguir motor de traducción\" para compartir el mismo motor.",
@@ -2593,13 +2593,13 @@
     "给这台电脑起个名字": "Ponle un nombre a este host",
     "宿主机备注名称": "Alias del host",
     "宿主机切换与多机集群": "Cambio de host y clúster multinodo",
-    "已配对设备与安全": "Dispositivos emparejados y seguridad",
-    "正在读取设备列表…": "Cargando dispositivos emparejados…",
+    "已配对设备与安全": "Dispositivos vinculados y seguridad",
+    "正在读取设备列表…": "Cargando dispositivos vinculados…",
     "需要宿主机本机管理权限": "Se requiere acceso local de administrador en el host",
-    "出于安全策略，查看或吊销全部已配对设备仅限在宿主机 localhost 访问，或在终端执行 mgy list / mgy revoke <id>。": "Por seguridad, ver o revocar todos los dispositivos emparejados solo está disponible desde localhost en el host, o ejecutando `mgy list` / `mgy revoke <id>` en la terminal.",
-    "当前暂无已配对的外部设备": "Aún no hay dispositivos externos emparejados",
+    "出于安全策略，查看或吊销全部已配对设备仅限在宿主机 localhost 访问，或在终端执行 mgy list / mgy revoke <id>。": "Por seguridad, ver o revocar todos los dispositivos vinculados solo está disponible desde localhost en el host, o ejecutando `mgy list` / `mgy revoke <id>` en la terminal.",
+    "当前暂无已配对的外部设备": "Aún no hay dispositivos externos vinculados",
     "吊销": "Revocar",
-    "确定吊销此设备的访问凭据？该设备需要重新扫码配对。": "¿Revocar las credenciales de acceso de este dispositivo? Tendrá que volver a emparejarse mediante código QR.",
+    "确定吊销此设备的访问凭据？该设备需要重新扫码配对。": "¿Revocar las credenciales de acceso de este dispositivo? Tendrá que volver a vincularse mediante código QR.",
     "已吊销设备凭据": "Credenciales del dispositivo revocadas",
     "吊销失败：": "Error al revocar: ",
     "加载设备列表失败：": "Error al cargar los dispositivos: ",
@@ -2623,8 +2623,8 @@
     "按服务商分组查看模型与余量": "Explora modelos y cuota restante por proveedor",
     "关闭当前弹窗或面板": "Cerrar panel o ventana activa",
     "退出大纲、长图预览、设置或模态框": "Cierra el esquema, la tarjeta para compartir, ajustes o diálogos",
-    "模型胶囊快切": "Cambio rápido en la cápsula de modelo",
-    "短按模型胶囊在首选与次选间一键切换；长按或右键打开全模型分组列表。": "Toca la cápsula del modelo para alternar entre principal y secundario; mantén pulsado o haz clic derecho para ver todos los modelos agrupados.",
+    "模型胶囊快切": "Cambio rápido en el selector de modelo",
+    "短按模型胶囊在首选与次选间一键切换；长按或右键打开全模型分组列表。": "Toca el selector de modelo para alternar entre principal y secundario; mantén presionado o haz clic derecho para ver todos los modelos agrupados.",
     "消息气泡操作条": "Barra de acciones del mensaje",
     "轻点任意消息气泡展开操作条：支持复制、/btw 旁路快问、分叉、撤回、语音播报、分享 7 皮肤长图与导出 Markdown。": "Toca cualquier burbuja de mensaje para ver acciones: copiar, pregunta lateral /btw, bifurcar, revertir, lectura TTS, tarjetas con 7 temas y exportar Markdown.",
     "工作区分组与排序同步": "Agrupación y orden sincronizados de espacios",
@@ -2632,7 +2632,7 @@
     "拖放附件与语音片段": "Adjuntos por arrastre y clips de voz",
     "将图片、文件或音视频直接拖入聊天区域即可上传；点击麦克风胶囊录制语音附件（音视频支持至 200 MB）。": "Arrastra imágenes, archivos o multimedia al chat para subirlos; toca el botón del micrófono para grabar clips de voz (hasta 200 MB en multimedia).",
     "蜂群协作图与时间轴回放": "Grafo de colaboración Swarm y repetición",
-    "蜂群会话中点击顶部蜂群胶囊，在「协作图」内可切换蜂巢总控/提及拓扑，并用回放进度条逐帧回看协作链路。": "Toca la cápsula Swarm superior en un chat Swarm para cambiar entre topología Hive y Menciones, y recorre la línea de tiempo paso a paso.",
+    "蜂群会话中点击顶部蜂群胶囊，在「协作图」内可切换蜂巢总控/提及拓扑，并用回放进度条逐帧回看协作链路。": "Toca el chip Swarm superior en un chat Swarm para cambiar entre topología Hive y Menciones, y recorre la línea de tiempo paso a paso.",
     "多机集群与多宿主机书签": "Clúster multinodo y marcadores de hosts",
     "点击首页顶部 Multigravity 标题可切换 Hub 集群节点或管理跨网多台宿主机网关书签。": "Toca el título Multigravity en Inicio para cambiar de nodo Hub o gestionar marcadores de gateways entre redes.",
     "功能速查与快捷键指南": "Consejos y atajos de teclado",
@@ -2698,10 +2698,10 @@
     "不限制": "Sin límite",
     "主力模型分布与速率": "Modelos principales y velocidad",
     "主对话": "Chat principal",
-    "从左侧列表点选会话，或按 ⌘K 搜索 · 点击右上角 + 新建会话": "Selecciona un chat en la barra lateral, pulsa ⌘K para buscar o haz clic en + para iniciar un nuevo chat",
+    "从左侧列表点选会话，或按 ⌘K 搜索 · 点击右上角 + 新建会话": "Selecciona un chat en la barra lateral, presiona ⌘K para buscar o haz clic en + para iniciar un nuevo chat",
     "以上实时弹窗、提示音与桌面通知仅保存在当前浏览器，不会覆盖其他设备的本地提醒设置。": "Los avisos emergentes, el sonido y las notificaciones de escritorio anteriores se guardan solo en este navegador y no sobrescriben otros dispositivos.",
     "任务与对话提醒（跨设备网关同步）": "Alertas de tareas y chats (sincronizadas entre dispositivos)",
-    "关闭状态下输入框保持极简；随时可通过长按对话右上角工具按钮调整当前对话的权限模式，并与桌面端双向同步。": "Mantiene el compositor minimalista cuando está desactivado; mantén pulsado el botón de herramientas arriba a la derecha para ajustar el modo de permisos (se sincroniza con Desktop).",
+    "关闭状态下输入框保持极简；随时可通过长按对话右上角工具按钮调整当前对话的权限模式，并与桌面端双向同步。": "Mantiene el compositor minimalista cuando está desactivado; mantén presionado el botón de herramientas arriba a la derecha para ajustar el modo de permisos (se sincroniza con Desktop).",
     "分享战报": "Compartir reporte",
     "切换为 Antigravity 内置通道": "Cambiar al motor integrado de Antigravity",
     "切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。": "Cambiar de proveedor solo edita el borrador sin sobrescribir la configuración del gateway; haz clic en Guardar abajo para aplicar.",
@@ -2728,7 +2728,7 @@
     "提示音": "Sonido de notificación",
     "文件传输限额": "Límites de transferencia de archivos",
     "新对话生成英文标题后自动翻译为简体中文并覆盖": "Traducir automáticamente los títulos en inglés de los nuevos chats",
-    "新对话默认使用首选模型，已有对话自动同步电脑端最新模型；短按模型按钮切换首选与次选，长按可任选模型。": "Los nuevos chats usan tu modelo principal y los existentes se sincronizan con Desktop. Toca la cápsula para alternar principal/secundario o mantén pulsado para ver todos.",
+    "新对话默认使用首选模型，已有对话自动同步电脑端最新模型；短按模型按钮切换首选与次选，长按可任选模型。": "Los nuevos chats usan tu modelo principal y los existentes se sincronizan con Desktop. Toca el selector para alternar principal/secundario o mantén presionado para ver todos.",
     "新建对话显示快捷入口": "Mostrar accesos rápidos en Nuevo chat",
     "显示": "Pantalla",
     "智能翻译": "Traducción inteligente",
@@ -2752,7 +2752,7 @@
     "长按模型按钮上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）": "Muestra el porcentaje de cuota restante junto a cada modelo en el selector (en rojo por debajo del 20 %)",
     "顶部始终显示上下文占用": "Mostrar siempre el medidor de contexto",
     "额度提醒": "Alertas de cuota",
-    "默认关闭；开启后在模型按钮右侧显示当前对话权限，轻点可单独调整": "Desactivado por defecto; al activarlo, muestra el modo de permisos del chat junto a la cápsula de modelo",
+    "默认关闭；开启后在模型按钮右侧显示当前对话权限，轻点可单独调整": "Desactivado por defecto; al activarlo, muestra el modo de permisos del chat junto al selector de modelo",
     "默认展开命令与文件操作详情": "Expandir detalles de comandos y archivos por defecto",
     "文件超过当前在线预览上限，已禁止在线预览，请直接下载查看。": "El archivo supera el límite de vista previa integrada. Descarga el archivo original para verlo.",
     "直接下载原文件": "Descargar archivo original",
@@ -2762,7 +2762,7 @@
     "…（内容较长，已截断）": "… (truncado por longitud)",
     "Multigravity 测试会话": "Sesión de prueba de Multigravity",
     "[图片]": "[Imagen]",
-    "复制失败，请手动长按复制": "Error al copiar; mantén pulsado para copiar manualmente",
+    "复制失败，请手动长按复制": "Error al copiar; mantén presionado para copiar manualmente",
     "OpenAI 兼容": "Compatible con OpenAI",
     "点击查看 ›": "Toca para ver ›",
     "蜂巢总控": "Panel Hive",
@@ -2837,9 +2837,9 @@
     "正在连接服务并加载工具…": "Conectando y cargando herramientas…",
     "需要插件账号登录后才能加载工具": "Inicia sesión en la cuenta del plugin para cargar herramientas",
     "需要完成 OAuth 授权后才能加载工具": "Completa la autorización OAuth para cargar herramientas",
-    "文件超过中继 64MB 限制": "El archivo supera el límite de 64 MB del relé",
-    "Multigravity 的免费中继节点带宽资源有限，由全体用户共同使用。为了避免大视频或大压缩包把中继通道打满、拖慢其他用户的消息响应，中继单文件上限设为 64 MB，感谢理解。": "Los nodos de relé gratuitos de Multigravity tienen ancho de banda limitado compartido entre todos los usuarios. Para evitar que videos o archivos comprimidos grandes saturen el relé y ralenticen los mensajes de los demás, el límite por archivo en relé es de 64 MB. Gracias por tu comprensión.",
-    "免费中继带宽由大家共享，超 64MB 文件请走局域网直连": "El ancho de banda del relé gratuito es compartido; usa LAN directa para archivos de más de 64 MB",
+    "文件超过中继 64MB 限制": "El archivo supera el límite de 64 MB del Relay",
+    "Multigravity 的免费中继节点带宽资源有限，由全体用户共同使用。为了避免大视频或大压缩包把中继通道打满、拖慢其他用户的消息响应，中继单文件上限设为 64 MB，感谢理解。": "Los nodos Relay gratuitos de Multigravity tienen ancho de banda limitado compartido entre todos los usuarios. Para evitar que videos o archivos comprimidos grandes saturen el Relay y ralenticen los mensajes de los demás, el límite por archivo en Relay es de 64 MB. Gracias por tu comprensión.",
+    "免费中继带宽由大家共享，超 64MB 文件请走局域网直连": "El ancho de banda del Relay gratuito es compartido; usa LAN directa para archivos de más de 64 MB",
     "外出需频繁传大文件时，可通过 Tailscale / ZeroTier 等方式直连电脑网关": "Si transfieres archivos grandes con frecuencia fuera de casa, conéctate directamente a tu equipo mediante Tailscale o ZeroTier",
     "也可直接在电脑端本地查看该文件，或让 Agent 压缩后再下载": "También puedes ver el archivo localmente en tu equipo o pedirle al agente que lo comprima antes de descargarlo",
     "旁路提问": "Pregunta lateral",
@@ -2860,12 +2860,12 @@
     "媒体缓存上限": "Límite de caché multimedia",
     "历史对话与发送/查看过的图片、视频将按设定天数与上限自动时间滚动清理，无需重复请求网关。": "El historial en caché y las imágenes o videos enviados/vistos se limpian automáticamente por antigüedad y límite de tamaño sin volver a consultar al gateway.",
     "1 天": "1 día",
-    "2 天（默认）": "2 días (predet.)",
+    "2 天（默认）": "2 días (pred.)",
     "3 天": "3 días",
     "7 天": "7 días",
     "14 天": "14 días",
     "30 天": "30 días",
-    "1 GB（默认）": "1 GB (predet.)",
+    "1 GB（默认）": "1 GB (pred.)",
     "待处理": "Pendiente",
     "其他": "Otros",
     "已忽略": "Ignorado",
@@ -2919,7 +2919,7 @@
     "管理附件预览/下载体积限额与本地滚动缓存策略。": "Gestiona los límites de vista previa/descarga de adjuntos y la política de caché rotativa local.",
     "在线预览上限": "Límite de vista previa",
     "单文件下载上限": "Límite de descarga por archivo",
-    "控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Controla los límites de vista previa integrada y descarga por archivo; se sincroniza en vivo con tu gateway local (límite fijo de 64 MB en relé).",
+    "控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Controla los límites de vista previa integrada y descarga por archivo; se sincroniza en vivo con tu Gateway local (límite fijo de 64 MB en Relay).",
     "本地滚动缓存": "Caché rotativa local",
     "工作台模式": "Modo Workbench",
     "默认关闭以保持经典简洁布局；点进可按需开启工作区默认折叠、5 标签状态筛选、堆积抽屉与底部悬浮输入框。": "Desactivado por defecto para mantener el diseño clásico limpio. Ábrelo para activar carpetas contraídas, filtros de 5 estados, cajones apilados y el compositor flotante.",
@@ -2947,12 +2947,24 @@
       "Cargar $1 pasos anteriores"
     ],
     [
+      "^1\\s*个附件$",
+      "1 adjunto"
+    ],
+    [
       "^(\\d+)\\s*个附件$",
       "$1 adjuntos"
     ],
     [
+      "^1\\s*张图片$",
+      "1 imagen"
+    ],
+    [
       "^(\\d+)\\s*张图片$",
       "$1 imágenes"
+    ],
+    [
+      "^1\\s*个文件$",
+      "1 archivo"
     ],
     [
       "^(\\d+)\\s*个文件$",
@@ -2991,6 +3003,10 @@
       "$1 tareas en segundo plano ($2 daemons)"
     ],
     [
+      "^1\\s*个后台任务运行中$",
+      "1 tarea en segundo plano"
+    ],
+    [
       "^(\\d+)\\s*个后台任务运行中$",
       "$1 tareas en segundo plano"
     ],
@@ -3019,12 +3035,24 @@
       "$1 espacios de trabajo"
     ],
     [
+      "^1\\s*个产物$",
+      "1 artefacto"
+    ],
+    [
       "^(\\d+)\\s*个产物$",
       "$1 artefactos"
     ],
     [
+      "^1\\s*个文件变更$",
+      "1 archivo modificado"
+    ],
+    [
       "^(\\d+)\\s*个文件变更$",
       "$1 archivos modificados"
+    ],
+    [
+      "^1\\s*轮交互$",
+      "1 turno"
     ],
     [
       "^(\\d+)\\s*轮交互$",
@@ -3156,7 +3184,7 @@
     ],
     [
       "^可用斜杠命令与技能\\s*\\((\\d+)\\)$",
-      "Comandos y habilidades disponibles ($1)"
+      "Comandos y skills disponibles ($1)"
     ],
     [
       "^全局后台任务\\s*\\((\\d+)\\)$",
@@ -3207,6 +3235,10 @@
       "$1 chats"
     ],
     [
+      "^1\\s*步$",
+      "1 paso"
+    ],
+    [
       "^(\\d+)\\s*步$",
       "$1 pasos"
     ],
@@ -3231,8 +3263,12 @@
       "Ver script de orquestación Python ($1 líneas)"
     ],
     [
+      "^需要确认规格\\s*\\(1\\s*个问题\\)$",
+      "Aclaración (1 preg.)"
+    ],
+    [
       "^需要确认规格\\s*\\((\\d+)\\s*个问题\\)$",
-      "Aclaración necesaria ($1 preguntas)"
+      "Aclaración ($1 preg.)"
     ],
     [
       "^并发智能体矩阵\\s*\\((\\d+)\\)$",
@@ -3292,11 +3328,11 @@
     ],
     [
       "^当前模型:\\s*(.+?)\\s*·\\s*短按快切首选\\/次选\\s*·\\s*长按\\/右键手选模型$",
-      "Modelo actual: $1 · Toca para alternar favoritos · Mantén pulsado/clic derecho para elegir"
+      "Modelo actual: $1 · Toca para alternar favoritos · Mantén presionado/clic derecho para elegir"
     ],
     [
       "^「(.+)」超过中继\\s*(\\d+)\\s*MB\\s*上限（局域网直连最高支持\\s*200\\s*MB）$",
-      "\"$1\" supera el límite de $2 MB del relé (hasta 200 MB por LAN local)"
+      "\"$1\" supera el límite de $2 MB del Relay (hasta 200 MB por LAN local)"
     ],
     [
       "^「(.+)」超过\\s*(\\d+)\\s*MB\\s*上传上限$",
@@ -3336,7 +3372,7 @@
     ],
     [
       "^🧩\\s*推荐插件：(.+)$",
-      "🧩 Complemento recomendado: $1"
+      "🧩 Plugin recomendado: $1"
     ],
     [
       "^⚙️\\s*已自动隐藏样式代码\\s*\\((\\d+)行\\)$",
@@ -3356,11 +3392,15 @@
     ],
     [
       "^工具与任务\\s*\\((.+?)，长按\\/右键快切权限\\)$",
-      "Herramientas y tareas ($1 — mantén pulsado/clic derecho para cambiar)"
+      "Herramientas y tareas ($1 — mantén presionado/clic derecho para cambiar)"
     ],
     [
       "^Agent\\s*执行权限预设（下轮生效）$",
       "Permisos preestablecidos del agente (próximo turno)"
+    ],
+    [
+      "^1\\s*个工具$",
+      "1 herramienta"
     ],
     [
       "^(\\d+)\\s*个工具$",
@@ -3392,7 +3432,7 @@
     ],
     [
       "^已授权插件权限\\s*\\((\\d+)\\)$",
-      "Permisos de complementos concedidos ($1)"
+      "Permisos de plugins concedidos ($1)"
     ],
     [
       "^定时自动化任务\\s*\\((\\d+)\\)$",
@@ -3455,6 +3495,10 @@
       "Actividad: $1"
     ],
     [
+      "^1\\s*次协作交流$",
+      "1 interacción"
+    ],
+    [
       "^(\\d+)\\s*次协作交流$",
       "$1 interacciones"
     ],
@@ -3480,11 +3524,11 @@
     ],
     [
       "^1\\s*个旁路$",
-      "1 consulta lateral"
+      "1 pregunta lateral"
     ],
     [
       "^(\\d+)\\s*个旁路$",
-      "$1 consultas laterales"
+      "$1 preguntas laterales"
     ],
     [
       "^\\[动画表情\\]\\s*(.+)$",
@@ -3608,15 +3652,15 @@
     ],
     [
       "^插件账号与认证\\s*\\((\\d+)\\)$",
-      "Cuentas y autenticación de complementos ($1)"
+      "Cuentas y autenticación de plugins ($1)"
     ],
     [
       "^已安装插件\\s*\\((\\d+)\\)$",
-      "Complementos instalados ($1)"
+      "Plugins instalados ($1)"
     ],
     [
       "^确定卸载插件「(.+)」？$",
-      "¿Desinstalar el complemento \"$1\"?"
+      "¿Desinstalar el plugin \"$1\"?"
     ],
     [
       "^(.+)\\s+登录$",
@@ -3628,7 +3672,7 @@
     ],
     [
       "^当前有\\s*(\\d+)\\s*个活跃会话运行中，重启网关会短暂断开重连，不会中断电脑端任务。$",
-      "Hay $1 sesión(es) activa(s). Reiniciar la puerta de enlace reconectará brevemente sin interrumpir las tareas del host."
+      "Hay $1 sesión(es) activa(s). Reiniciar el Gateway reconectará brevemente sin interrumpir las tareas del host."
     ],
     [
       "^正在查看历史快照\\s*v(\\d+)$",
@@ -3640,7 +3684,7 @@
     ],
     [
       "^当前\\s*Antigravity\\s*版本(.*?)\\s*与网关不兼容，部分基础功能可能无法使用。请升级网关（mgy）。$",
-      "La versión actual de Antigravity$1 no es compatible con la puerta de enlace; algunas funciones principales podrían no funcionar. Actualiza la puerta de enlace (mgy)."
+      "La versión actual de Antigravity$1 no es compatible con el Gateway; algunas funciones principales podrían no funcionar. Actualiza el Gateway (mgy)."
     ],
     [
       "^·\\s*状态:\\s*(.+)$",
@@ -3659,8 +3703,12 @@
       "[$1 img · $2 archivos]"
     ],
     [
+      "^1 条消息$",
+      "1 msj"
+    ],
+    [
       "^(\\d+) 条消息$",
-      "$1 msg"
+      "$1 msj"
     ],
     [
       "^实时全景 \\((\\d+)\\/(\\d+)\\)$",
@@ -3673,6 +3721,10 @@
     [
       "^(\\d+) 节点 · (\\d+) 链路$",
       "$1 nodos · $2 enlaces"
+    ],
+    [
+      "^1 次协作$",
+      "1 interacción"
     ],
     [
       "^(\\d+) 次协作$",
@@ -3703,12 +3755,24 @@
       "Cargar más chats archivados ($1/$2)"
     ],
     [
+      "^展开其余\\s*1\\s*个会话$",
+      "Mostrar 1 chat más"
+    ],
+    [
       "^展开其余\\s*(\\d+)\\s*个会话$",
       "Mostrar $1 chats más"
     ],
     [
       "^缓存命中率\\s+(\\d+%)$",
       "Tasa de aciertos de caché $1"
+    ],
+    [
+      "^(\\d+)\\s*MB(\\s*\\((?:LAN|Relay)\\))?$",
+      "$1 MB$2"
+    ],
+    [
+      "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
+      "$1 GB$2"
     ]
   ]
 }

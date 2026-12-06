@@ -167,7 +167,7 @@ func msgBodyWaitingFor(lang, title string) string {
 func msgBodyWaiting(title string) string { return msgBodyWaitingFor("", title) }
 
 func msgBodyProceedFor(lang, plan string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyProceed, "「%s」已完成編寫，等待您點擊 Proceed 確認以繼續執行。", "\"%s\" is ready — tap Proceed to continue.", "「%s」の計画が完了しました。Proceed をタップして続行してください。", "\"%s\" hazır — devam etmek için Proceed'e dokunun.", "\"%s\" đã sẵn sàng — nhấn Tiếp tục để tiếp tục.", "\"%s\" 계획이 준비되었어요. 계속을 눌러 진행해 주세요.", "\"%s\" está pronto — toque em Continuar para prosseguir.", "«%s» готов — нажмите Proceed, чтобы продолжить.", "\"%s\" está listo — pulsa Proceed para continuar.", "„%s“ ist bereit — tippe auf Proceed, um fortzufahren.", plan)
+	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyProceed, "「%s」已完成編寫，等待您點擊 Proceed 確認以繼續執行。", "\"%s\" is ready — tap Proceed to continue.", "「%s」の計画が完了しました。Proceed をタップして続行してください。", "\"%s\" hazır — devam etmek için Proceed'e dokunun.", "\"%s\" đã sẵn sàng — nhấn Tiếp tục để tiếp tục.", "\"%s\" 계획이 준비되었어요. 계속을 눌러 진행해 주세요.", "\"%s\" está pronto — toque em Continuar para prosseguir.", "«%s» готов — нажмите Proceed, чтобы продолжить.", "\"%s\" está listo — toca Proceed para continuar.", "„%s“ ist bereit — tippe auf Proceed, um fortzufahren.", plan)
 }
 
 func msgBodyProceed(plan string) string { return msgBodyProceedFor("", plan) }
@@ -266,8 +266,19 @@ func msgTitleCacheMissAlertFor(lang string) string {
 func msgTitleCacheMissAlert() string { return msgTitleCacheMissAlertFor("") }
 
 func msgBodyCacheMissAlertFor(lang string, streak int, tokensText string) string {
+	resolved := i18n.ResolveLang(lang)
+	if resolved == i18n.LangRu {
+		m10, m100 := streak%10, streak%100
+		missWord := "промахов"
+		if m10 == 1 && m100 != 11 {
+			missWord = "промах"
+		} else if m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) {
+			missWord = "промаха"
+		}
+		return fmt.Sprintf("%d %s кэша подряд (%s без кэша) — недельная квота может расходоваться быстрее. Проверьте или остановите при необходимости.", streak, missWord, tokensText)
+	}
 	return i18n.Sprintf11For(
-		i18n.ResolveLang(lang),
+		resolved,
 		"连续 %d 步未命中缓存（累计重算 %s 输入），可能正在加速消耗周额度，建议查看或及时中断。",
 		"連續 %d 步未命中快取（累計重算 %s 輸入），可能正在加速消耗週額度，建議檢視或及時中斷。",
 		"%d consecutive cache misses (%s uncached input) — weekly quota may drain faster. Check or interrupt if needed.",
@@ -319,7 +330,7 @@ func msgBodyStallAlertFor(lang string, stalledMinutes int) string {
 		"%d분 동안 새 출력이나 단계 진행이 없습니다. 멈췄을 수 있으니 눌러서 확인하거나 중단하세요.",
 		"Sem nova saída ou avanço há %d min — pode estar travada. Toque para verificar ou interromper.",
 		"Нет нового вывода или шагов уже %d мин — возможно, задача зависла. Нажмите, чтобы проверить или остановить.",
-		"Sin nueva salida ni avances durante %d min — podría estar bloqueada. Pulsa para revisar o detener.",
+		"Sin nueva salida ni avances durante %d min — podría estar bloqueada. Toca para revisar o detener.",
 		"Seit %d Min. keine neue Ausgabe oder Fortschritt — hängt möglicherweise. Tippen zum Prüfen oder Stoppen.",
 		stalledMinutes,
 	)

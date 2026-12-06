@@ -159,7 +159,19 @@ func main() {
 				runGatewayServer(args)
 				return
 			}
-			fmt.Fprintf(os.Stderr, i18n.T5("❌ 未知子命令: %s\n\n", "❌ 未知子指令: %s\n\n", "❌ Unknown subcommand: %s\n\n", "❌ 不明なサブコマンド: %s\n\n", "❌ Bilinmeyen alt komut: %s\n\n"), args[0])
+			fmt.Fprintf(os.Stderr, i18n.T11(
+				"❌ 未知子命令: %s\n\n",
+				"❌ 未知子指令: %s\n\n",
+				"❌ Unknown subcommand: %s\n\n",
+				"❌ 不明なサブコマンド: %s\n\n",
+				"❌ Bilinmeyen alt komut: %s\n\n",
+				"❌ Lệnh con không hợp lệ: %s\n\n",
+				"❌ 알 수 없는 하위 명령어: %s\n\n",
+				"❌ Subcomando desconhecido: %s\n\n",
+				"❌ Неизвестная подкоманда: %s\n\n",
+				"❌ Subcomando desconocido: %s\n\n",
+				"❌ Unbekannter Unterbefehl: %s\n\n",
+			), args[0])
 			runHelpCmd()
 			os.Exit(1)
 		}
@@ -250,84 +262,150 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		fsName = "mgy node"
 	}
 	fs := flag.NewFlagSet(fsName, flag.ExitOnError)
-	host := fs.String("host", defaultHost, i18n.T5(
+	host := fs.String("host", defaultHost, i18n.T11(
 		"网关监听的主机/IP 地址（默认 \"\" 绑定所有 IPv4 网卡，配合 -ipv6 启用 IPv4/IPv6 双栈；设为 127.0.0.1 仅限本机访问）",
 		"閘道監聽的主機/IP 位址（預設 \"\" 綁定所有 IPv4 網卡，配合 -ipv6 啟用 IPv4/IPv6 雙堆疊；設為 127.0.0.1 僅限本機存取）",
 		"Gateway listening host/IP (default \"\" binds all IPv4 interfaces, or IPv4/IPv6 dual-stack with -ipv6; 127.0.0.1 for local only)",
 		"ゲートウェイの待受ホスト/IP（既定 \"\" は全 IPv4 インターフェース、-ipv6 でデュアルスタック、127.0.0.1 でローカル限定）",
 		"Gateway dinleme ana bilgisayarı/IP'si (varsayılan \"\" tüm IPv4 arayüzlerine bağlanır, -ipv6 ile çift yığın; yalnızca yerel için 127.0.0.1)",
+		"Địa chỉ host/IP lắng nghe của Gateway (mặc định \"\" gắn tất cả giao diện IPv4, dùng -ipv6 cho dual-stack; 127.0.0.1 chỉ nội bộ)",
+		"게이트웨이 수신 호스트/IP (기본값 \"\"은 모든 IPv4 인터페이스 바인딩, -ipv6로 듀얼 스택, 127.0.0.1은 로컬 전용)",
+		"Host/IP de escuta do Gateway (padrão \"\" vincula todas as interfaces IPv4, ou dual-stack com -ipv6; 127.0.0.1 apenas local)",
+		"Хост/IP прослушивания шлюза (по умолчанию \"\" — все IPv4-интерфейсы, с -ipv6 — dual-stack IPv4/IPv6; 127.0.0.1 — только локально)",
+		"Host/IP de escucha del Gateway (por defecto \"\" enlaza todas las interfaces IPv4, o dual-stack con -ipv6; 127.0.0.1 solo local)",
+		"Listen-Host/IP des Gateways (Standard \"\" bindet alle IPv4-Schnittstellen, mit -ipv6 IPv4/IPv6-Dual-Stack; 127.0.0.1 nur lokal)",
 	))
-	port := fs.Int("port", defaultPort, i18n.T5(
+	port := fs.Int("port", defaultPort, i18n.T11(
 		"网关 HTTP/WebSocket 监听端口（默认 58900）",
 		"閘道 HTTP/WebSocket 監聽連接埠（預設 58900）",
 		"Gateway HTTP/WebSocket listening port (default 58900)",
 		"ゲートウェイの HTTP/WebSocket 待受ポート（既定 58900）",
 		"Gateway HTTP/WebSocket dinleme portu (varsayılan 58900)",
+		"Cổng lắng nghe HTTP/WebSocket của Gateway (mặc định 58900)",
+		"게이트웨이 HTTP/WebSocket 수신 포트 (기본값 58900)",
+		"Porta de escuta HTTP/WebSocket do Gateway (padrão 58900)",
+		"Порт HTTP/WebSocket шлюза (по умолчанию 58900)",
+		"Puerto de escucha HTTP/WebSocket del Gateway (por defecto 58900)",
+		"HTTP/WebSocket-Port des Gateways (Standard 58900)",
 	))
-	enableIPv6 := fs.Bool("ipv6", config.GetEnableIPv6(), i18n.T5(
+	enableIPv6 := fs.Bool("ipv6", config.GetEnableIPv6(), i18n.T11(
 		"启用 IPv4/IPv6 双栈监听，支持 IPv6 局域网/Tailscale/反代/DDNS 直连（默认关闭仅监听 IPv4，环境变量: MULTIGRAVITY_ENABLE_IPV6=1）",
 		"啟用 IPv4/IPv6 雙堆疊監聽，支援 IPv6 區域網路/Tailscale/DDNS 直連（預設關閉僅監聽 IPv4，環境變數: MULTIGRAVITY_ENABLE_IPV6=1）",
 		"Enable IPv4/IPv6 dual-stack listening for IPv6 LAN/Tailscale/reverse-proxy/DDNS direct access (default: false/IPv4-only, env: MULTIGRAVITY_ENABLE_IPV6=1)",
 		"IPv4/IPv6 デュアルスタック待受を有効化（既定: false/IPv4 のみ、環境変数: MULTIGRAVITY_ENABLE_IPV6=1）",
 		"IPv6 LAN/Tailscale/DDNS doğrudan erişimi için IPv4/IPv6 çift yığın dinlemeyi etkinleştir (varsayılan: false/yalnızca IPv4, ortam değişkeni: MULTIGRAVITY_ENABLE_IPV6=1)",
+		"Bật lắng nghe dual-stack IPv4/IPv6 cho kết nối trực tiếp LAN/Tailscale/DDNS IPv6 (mặc định: false/chỉ IPv4, biến môi trường: MULTIGRAVITY_ENABLE_IPV6=1)",
+		"IPv6 LAN/Tailscale/DDNS 직접 접속을 위한 IPv4/IPv6 듀얼 스택 수신 활성화 (기본값: false/IPv4 전용, 환경 변수: MULTIGRAVITY_ENABLE_IPV6=1)",
+		"Ativa escuta dual-stack IPv4/IPv6 para acesso direto via LAN/Tailscale/DDNS IPv6 (padrão: false/apenas IPv4, env: MULTIGRAVITY_ENABLE_IPV6=1)",
+		"Включить dual-stack IPv4/IPv6 для прямого доступа по IPv6 (LAN/Tailscale/DDNS; по умолчанию false — только IPv4, env: MULTIGRAVITY_ENABLE_IPV6=1)",
+		"Activar escucha dual-stack IPv4/IPv6 para acceso directo IPv6 por LAN/Tailscale/DDNS (por defecto: false/solo IPv4, env: MULTIGRAVITY_ENABLE_IPV6=1)",
+		"IPv4/IPv6-Dual-Stack-Listen für direkten IPv6-Zugriff via LAN/Tailscale/DDNS aktivieren (Standard: false/nur IPv4, Env: MULTIGRAVITY_ENABLE_IPV6=1)",
 	))
 	tlsCfg := config.GetTLSConfig()
-	tlsCertFlag := fs.String("tls-cert", tlsCfg.CertFile, i18n.T5(
+	tlsCertFlag := fs.String("tls-cert", tlsCfg.CertFile, i18n.T11(
 		"可选原生 HTTPS 证书文件路径 (PEM，与 -tls-key 配合在独立端口启用原生 TLS，免反代，环境变量: MGY_TLS_CERT)",
 		"可選原生 HTTPS 憑證檔案路徑 (PEM，與 -tls-key 配合在獨立連接埠啟用原生 TLS，環境變數: MGY_TLS_CERT)",
 		"Optional native HTTPS certificate file path (PEM, pair with -tls-key for reverse-proxy-free TLS, env: MGY_TLS_CERT)",
 		"ネイティブ HTTPS 証明書ファイルパス (PEM、-tls-key と併用して専用ポートでネイティブ TLS を有効化、環境変数: MGY_TLS_CERT)",
 		"İsteğe bağlı yerel HTTPS sertifika dosyası yolu (PEM, yerel TLS için -tls-key ile birlikte kullanılır, ortam değişkeni: MGY_TLS_CERT)",
+		"Đường dẫn tệp chứng chỉ HTTPS gốc tùy chọn (PEM, kết hợp -tls-key để bật TLS trực tiếp, env: MGY_TLS_CERT)",
+		"선택적 기본 HTTPS 인증서 파일 경로 (PEM, -tls-key와 함께 사용하여 자체 TLS 활성화, env: MGY_TLS_CERT)",
+		"Caminho opcional do certificado HTTPS nativo (PEM, combine com -tls-key para TLS nativo, env: MGY_TLS_CERT)",
+		"Путь к сертификату нативного HTTPS (PEM, вместе с -tls-key для нативного TLS, env: MGY_TLS_CERT)",
+		"Ruta opcional del archivo de certificado HTTPS nativo (PEM, combinar con -tls-key para TLS nativo, env: MGY_TLS_CERT)",
+		"Optionaler Pfad zur nativen HTTPS-Zertifikatsdatei (PEM, mit -tls-key für natives TLS, Env: MGY_TLS_CERT)",
 	))
-	tlsKeyFlag := fs.String("tls-key", tlsCfg.KeyFile, i18n.T5(
+	tlsKeyFlag := fs.String("tls-key", tlsCfg.KeyFile, i18n.T11(
 		"可选原生 HTTPS 私钥文件路径 (PEM，与 -tls-cert 配合，环境变量: MGY_TLS_KEY)",
 		"可選原生 HTTPS 私鑰檔案路徑 (PEM，與 -tls-cert 配合，環境變數: MGY_TLS_KEY)",
 		"Optional native HTTPS private key file path (PEM, pair with -tls-cert, env: MGY_TLS_KEY)",
 		"ネイティブ HTTPS 秘密鍵ファイルパス (PEM、-tls-cert と併用、環境変数: MGY_TLS_KEY)",
 		"İsteğe bağlı yerel HTTPS özel anahtar dosyası yolu (PEM, -tls-cert ile birlikte kullanılır, ortam değişkeni: MGY_TLS_KEY)",
+		"Đường dẫn tệp khóa riêng HTTPS gốc tùy chọn (PEM, kết hợp -tls-cert, env: MGY_TLS_KEY)",
+		"선택적 기본 HTTPS 개인 키 파일 경로 (PEM, -tls-cert와 함께 사용, env: MGY_TLS_KEY)",
+		"Caminho opcional da chave privada HTTPS nativa (PEM, combine com -tls-cert, env: MGY_TLS_KEY)",
+		"Путь к закрытому ключу нативного HTTPS (PEM, вместе с -tls-cert, env: MGY_TLS_KEY)",
+		"Ruta opcional del archivo de clave privada HTTPS nativa (PEM, combinar con -tls-cert, env: MGY_TLS_KEY)",
+		"Optionaler Pfad zur nativen HTTPS-Privatschlüsseldatei (PEM, mit -tls-cert, Env: MGY_TLS_KEY)",
 	))
-	tlsPortFlag := fs.Int("tls-port", tlsCfg.Port, i18n.T5(
+	tlsPortFlag := fs.Int("tls-port", tlsCfg.Port, i18n.T11(
 		"可选原生 HTTPS 独立监听端口（默认 58943，仅在配置 -tls-cert 与 -tls-key 时启用，环境变量: MGY_TLS_PORT）",
 		"可選原生 HTTPS 獨立監聽連接埠（預設 58943，僅在設定 -tls-cert 與 -tls-key 時啟用，環境變數: MGY_TLS_PORT）",
 		"Optional dedicated native HTTPS listening port (default 58943, active only when -tls-cert and -tls-key are set, env: MGY_TLS_PORT)",
 		"ネイティブ HTTPS 専用待受ポート（既定 58943、-tls-cert と -tls-key の設定時のみ有効、環境変数: MGY_TLS_PORT）",
 		"İsteğe bağlı yerel HTTPS dinleme portu (varsayılan 58943, yalnızca -tls-cert ve -tls-key ayarlandığında etkin, ortam değişkeni: MGY_TLS_PORT)",
+		"Cổng lắng nghe HTTPS gốc riêng tùy chọn (mặc định 58943, chỉ bật khi có -tls-cert và -tls-key, env: MGY_TLS_PORT)",
+		"선택적 기본 HTTPS 전용 수신 포트 (기본값 58943, -tls-cert와 -tls-key 설정 시 활성화, env: MGY_TLS_PORT)",
+		"Porta dedicada opcional para HTTPS nativo (padrão 58943, ativa apenas com -tls-cert e -tls-key, env: MGY_TLS_PORT)",
+		"Отдельный порт для нативного HTTPS (по умолчанию 58943, активен при заданных -tls-cert и -tls-key, env: MGY_TLS_PORT)",
+		"Puerto dedicado opcional para HTTPS nativo (por defecto 58943, activo solo con -tls-cert y -tls-key, env: MGY_TLS_PORT)",
+		"Optionaler dedizierter Port für natives HTTPS (Standard 58943, nur aktiv mit -tls-cert und -tls-key, Env: MGY_TLS_PORT)",
 	))
-	printQR := fs.Bool("qr", false, i18n.T5(
+	printQR := fs.Bool("qr", false, i18n.T11(
 		"启动时是否输出配对二维码（默认: 未配对时自动输出，已配对时默认隐藏）",
 		"啟動時是否輸出配對 QR Code（預設: 未配對時自動輸出，已配對時預設隱藏）",
 		"Print pairing QR code on startup (default: auto for unpaired, hidden when paired)",
 		"起動時にペアリング QR コードを出力（既定: 未ペアリング時は自動出力、ペアリング済み時は非表示）",
 		"Başlangıçta eşleştirme QR kodunu yazdır (varsayılan: eşleşmemişken otomatik, eşleşmişken gizli)",
+		"In mã QR ghép nối khi khởi động (mặc định: tự động khi chưa ghép nối, ẩn khi đã ghép nối)",
+		"시작 시 페어링 QR 코드 출력 (기본값: 미페어링 시 자동 출력, 페어링 완료 시 숨김)",
+		"Exibir QR code de pareamento ao iniciar (padrão: automático se não pareado, oculto se pareado)",
+		"Выводить QR-код сопряжения при запуске (по умолчанию: авто без устройств, скрыт при наличии сопряжённых)",
+		"Mostrar código QR de vinculación al iniciar (por defecto: automático sin dispositivos, oculto si ya hay vinculados)",
+		"Kopplungs-QR-Code beim Start anzeigen (Standard: automatisch wenn ungekoppelt, sonst ausgeblendet)",
 	))
-	pollSec := fs.Int("poll", 5, i18n.T5(
+	pollSec := fs.Int("poll", 5, i18n.T11(
 		"探测本地 Antigravity 实例与健康检查的轮询间隔秒数（默认 5 秒）",
 		"偵測本機 Antigravity 實例與健康檢查的輪詢間隔秒數（預設 5 秒）",
 		"Polling interval in seconds for Antigravity health checks (default 5s)",
 		"ローカル Antigravity インスタンス検知とヘルスチェックのポーリング間隔（秒、既定 5 秒）",
 		"Antigravity durum kontrolleri için yoklama aralığı (saniye, varsayılan 5 sn)",
+		"Chu kỳ kiểm tra trạng thái Antigravity tính bằng giây (mặc định 5 giây)",
+		"로컬 Antigravity 인스턴스 감지 및 상태 확인 폴링 간격(초, 기본값 5초)",
+		"Intervalo em segundos de verificação de saúde do Antigravity (padrão 5s)",
+		"Интервал опроса локального Antigravity и проверки состояния в секундах (по умолчанию 5 с)",
+		"Intervalo de sondeo en segundos para comprobar el estado de Antigravity (por defecto 5 s)",
+		"Abfrageintervall in Sekunden für Antigravity-Statusprüfungen (Standard 5 s)",
 	))
-	ddnsHost := fs.String("ddns", os.Getenv("DDNS_HOST"), i18n.T5(
+	ddnsHost := fs.String("ddns", os.Getenv("DDNS_HOST"), i18n.T11(
 		"公网 DDNS 域名，用于生成扫码配对链接及外部直连",
 		"公網 DDNS 網域，用於產生掃碼配對連結及外部直連",
 		"Public DDNS hostname for pairing link and direct external access",
 		"ペアリングリンクと外部直接アクセス用の公開 DDNS ホスト名",
 		"Eşleştirme bağlantısı ve doğrudan dış erişim için genel DDNS alan adı",
+		"Tên miền DDNS công khai cho liên kết ghép nối và truy cập trực tiếp bên ngoài",
+		"페어링 링크 및 외부 직접 접속용 공개 DDNS 호스트명",
+		"Domínio DDNS público para link de pareamento e acesso externo direto",
+		"Публичный DDNS-домен для ссылки сопряжения и прямого внешнего доступа",
+		"Nombre de host DDNS público para el enlace de vinculación y acceso externo directo",
+		"Öffentlicher DDNS-Hostname für den Kopplungslink und direkten externen Zugriff",
 	))
-	trustLAN := fs.Bool("trust-lan", config.GetTrustLAN(), i18n.T5(
+	trustLAN := fs.Bool("trust-lan", config.GetTrustLAN(), i18n.T11(
 		"是否信任局域网访问（允许免配对直接使用，默认: 需配对码）",
 		"是否信任區域網路存取（允許免配對直接使用，預設: 需配對碼）",
 		"Trust LAN access without pairing code (default: false, pairing code required)",
 		"ペアリングコードなしで LAN アクセスを信頼（既定: false、ペアリングコード必須）",
 		"Eşleştirme kodu olmadan yerel ağ erişimine güven (varsayılan: false, eşleştirme kodu gerekir)",
+		"Tin cậy truy cập LAN không cần mã ghép nối (mặc định: false, yêu cầu mã ghép nối)",
+		"페어링 코드 없이 LAN 접속 신뢰 (기본값: false, 페어링 코드 필요)",
+		"Confiar no acesso LAN sem código de pareamento (padrão: false, exige código)",
+		"Доверять подключениям из локальной сети без кода сопряжения (по умолчанию: false, требуется код)",
+		"Confiar en el acceso LAN sin código de vinculación (por defecto: false, requiere código)",
+		"LAN-Zugriff ohne Kopplungscode vertrauen (Standard: false, Kopplungscode erforderlich)",
 	))
 	preventSleepDefault := !envDisabled("MGY_PREVENT_SLEEP") && !envDisabled("MULTIGRAVITY_PREVENT_SLEEP")
-	preventSleep := fs.Bool("prevent-sleep", preventSleepDefault, i18n.T5(
+	preventSleep := fs.Bool("prevent-sleep", preventSleepDefault, i18n.T11(
 		"仅在有活跃 Antigravity 任务时自动阻止宿主机空闲休眠（默认开启，MGY_PREVENT_SLEEP=0 可关闭）",
 		"僅在有活躍 Antigravity 任務時自動阻止主機閒置休眠（預設開啟，MGY_PREVENT_SLEEP=0 可關閉）",
 		"Prevent host idle sleep only while Antigravity sessions are running (default: true, env: MGY_PREVENT_SLEEP=0 to disable)",
 		"アクティブな Antigravity セッション実行中のみホストのスリープを防止（既定: true、MGY_PREVENT_SLEEP=0 で無効化）",
 		"Yalnızca aktif Antigravity oturumları çalışırken bilgisayarın uyku moduna geçmesini engelle (varsayılan: true, kapatmak için MGY_PREVENT_SLEEP=0)",
+		"Chỉ ngăn máy chủ ngủ khi có tác vụ Antigravity đang chạy (mặc định: true, đặt MGY_PREVENT_SLEEP=0 để tắt)",
+		"활성 Antigravity 세션 실행 중에만 호스트 절전 방지 (기본값: true, MGY_PREVENT_SLEEP=0으로 비활성화)",
+		"Evitar suspensão do host apenas enquanto houver sessões Antigravity ativas (padrão: true, MGY_PREVENT_SLEEP=0 para desativar)",
+		"Запрещать сон хоста только при активных задачах Antigravity (по умолчанию: true, MGY_PREVENT_SLEEP=0 — отключить)",
+		"Evitar la suspensión del equipo solo mientras haya sesiones activas de Antigravity (por defecto: true, MGY_PREVENT_SLEEP=0 para desactivar)",
+		"Ruhezustand des Hosts nur während aktiver Antigravity-Sitzungen verhindern (Standard: true, MGY_PREVENT_SLEEP=0 zum Deaktivieren)",
 	))
 	langFlag := fs.String("lang", "", i18n.T11(
 		"界面与终端语言 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de，默认自适应系统)",
@@ -342,19 +420,31 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		"Idioma de la interfaz y el terminal (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de, por defecto el del sistema)",
 		"Sprache für Oberfläche und Terminal (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de, Standard: Systemsprache)",
 	))
-	logFileFlag := fs.String("log-file", firstNonEmptyEnv("MULTIGRAVITY_LOG_FILE", "MGY_LOG_FILE"), i18n.T5(
+	logFileFlag := fs.String("log-file", firstNonEmptyEnv("MULTIGRAVITY_LOG_FILE", "MGY_LOG_FILE"), i18n.T11(
 		"将运行日志追加写入指定文件（自动按 10MB 轮转，适合后台服务模式）",
 		"將執行日誌附加寫入指定檔案（自動按 10MB 輪替，適合背景服務模式）",
 		"Append runtime logs to the specified file with automatic 10MB rotation (ideal for background service mode)",
 		"実行ログを指定ファイルに追記し 10MB ごとに自動ローテーション（バックグラウンドサービス向け）",
 		"Çalışma günlüklerini otomatik 10MB döndürme ile belirtilen dosyaya ekle (arka plan servis modu için idealdir)",
+		"Ghi thêm nhật ký chạy vào tệp chỉ định với tự động xoay vòng 10MB (phù hợp chế độ dịch vụ nền)",
+		"실행 로그를 지정 파일에 추가 기록하고 10MB마다 자동 로테이션 (백그라운드 서비스 모드에 적합)",
+		"Acrescenta logs de execução ao arquivo especificado com rotação automática de 10MB (ideal para serviço em segundo plano)",
+		"Дописывать логи работы в указанный файл с авторотацией по 10 МБ (удобно для фонового сервиса)",
+		"Agregar los registros de ejecución al archivo indicado con rotación automática cada 10 MB (ideal para modo servicio)",
+		"Laufzeit-Logs mit automatischer 10-MB-Rotation an die angegebene Datei anhängen (ideal für Hintergrunddienste)",
 	))
-	cliFlag := fs.Bool("cli", config.GetAutoStartCLI(), i18n.T5(
+	cliFlag := fs.Bool("cli", config.GetAutoStartCLI(), i18n.T11(
 		"自动托管启动 Antigravity CLI (agy --csrf_token=<随机UUID> remote-control serve)，环境变量: MGY_AUTO_START_CLI=1",
 		"自動託管啟動 Antigravity CLI (agy --csrf_token=<隨機UUID> remote-control serve)，環境變數: MGY_AUTO_START_CLI=1",
 		"Automatically launch and supervise Antigravity CLI (agy --csrf_token=<random-uuid> remote-control serve), env: MGY_AUTO_START_CLI=1",
 		"Antigravity CLI (agy --csrf_token=<ランダムUUID> remote-control serve) を自動起動・管理、環境変数: MGY_AUTO_START_CLI=1",
 		"Antigravity CLI'yi otomatik başlat ve yönet (agy --csrf_token=<rastgele-uuid> remote-control serve, ortam değişkeni: MGY_AUTO_START_CLI=1)",
+		"Tự động khởi chạy và giám sát Antigravity CLI (agy --csrf_token=<random-uuid> remote-control serve), env: MGY_AUTO_START_CLI=1",
+		"Antigravity CLI 자동 실행 및 관리 (agy --csrf_token=<랜덤UUID> remote-control serve), env: MGY_AUTO_START_CLI=1",
+		"Iniciar e supervisionar automaticamente o Antigravity CLI (agy --csrf_token=<uuid-aleatorio> remote-control serve), env: MGY_AUTO_START_CLI=1",
+		"Автоматически запускать и контролировать Antigravity CLI (agy --csrf_token=<случайный-UUID> remote-control serve), env: MGY_AUTO_START_CLI=1",
+		"Iniciar y supervisar automáticamente Antigravity CLI (agy --csrf_token=<UUID-aleatorio> remote-control serve), env: MGY_AUTO_START_CLI=1",
+		"Antigravity CLI automatisch starten und überwachen (agy --csrf_token=<zufällige-UUID> remote-control serve), Env: MGY_AUTO_START_CLI=1",
 	))
 
 	// Hub / Node cluster flags
@@ -365,61 +455,109 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			defaultDiscPort = dp
 		}
 	}
-	hubHeadless := fs.Bool("headless", defaultHeadless, i18n.T5(
+	hubHeadless := fs.Bool("headless", defaultHeadless, i18n.T11(
 		"无头 Hub 模式（不依赖本机 Antigravity 实例，适合 NAS/服务器）",
 		"無頭 Hub 模式（不依賴本機 Antigravity 實例，適合 NAS/伺服器）",
 		"Headless Hub mode (no local Antigravity LS required, ideal for NAS/server)",
 		"ヘッドレス Hub モード（ローカル Antigravity 不要、NAS/サーバー向け）",
 		"Headless Hub modu (yerel Antigravity örneği gerektirmez, NAS/sunucu için idealdir)",
+		"Chế độ Hub không giao diện (không cần Antigravity cục bộ, phù hợp NAS/máy chủ)",
+		"헤드리스 Hub 모드 (로컬 Antigravity 불필요, NAS/서버에 적합)",
+		"Modo Hub headless (não requer Antigravity local, ideal para NAS/servidor)",
+		"Режим Headless Hub (не требует локального Antigravity, подходит для NAS и серверов)",
+		"Modo Hub headless (no requiere Antigravity local, ideal para NAS/servidor)",
+		"Headless-Hub-Modus (kein lokales Antigravity erforderlich, ideal für NAS/Server)",
 	))
-	hubNameFlag := fs.String("name", firstNonEmptyEnv("MGY_NODE_NAME", "MGY_HUB_NAME"), i18n.T5(
+	hubNameFlag := fs.String("name", firstNonEmptyEnv("MGY_NODE_NAME", "MGY_HUB_NAME"), i18n.T11(
 		"Hub 或节点显示名称（用于会话/项目 [名称] 前缀）",
 		"Hub 或節點顯示名稱（用於對話/專案 [名稱] 前綴）",
 		"Hub or Node display name (used as [name] prefix in sessions/projects)",
 		"Hub またはノードの表示名（セッション/プロジェクトの [名前] プレフィックスに使用）",
 		"Hub veya düğüm görünen adı (oturum/proje [ad] öneki olarak kullanılır)",
+		"Tên hiển thị của Hub hoặc node (dùng làm tiền tố [tên] cho phiên/dự án)",
+		"Hub 또는 노드 표시 이름 (세션/프로젝트의 [이름] 접두사로 사용)",
+		"Nome de exibição do Hub ou nó (usado como prefixo [nome] em sessões/projetos)",
+		"Отображаемое имя Hub или узла (префикс [имя] для чатов и проектов)",
+		"Nombre visible del Hub o nodo (usado como prefijo [nombre] en chats/proyectos)",
+		"Anzeigename für Hub oder Node (wird als [Name]-Präfix in Chats/Projekten genutzt)",
 	))
-	hubSecretFlag := fs.String("secret", os.Getenv("MGY_HUB_SECRET"), i18n.T5(
+	hubSecretFlag := fs.String("secret", os.Getenv("MGY_HUB_SECRET"), i18n.T11(
 		"Hub 集群共享密钥（局域网同密钥节点自动免密加入）",
 		"Hub 叢集共享金鑰（區域網路同金鑰節點自動免密加入）",
 		"Shared Hub cluster secret for zero-touch LAN auto-join",
 		"LAN 自動参加用の Hub クラスター共有シークレット",
 		"Yerel ağda otomatik katılım için paylaşılan Hub küme gizli anahtarı",
+		"Khóa bí mật chung cụm Hub để các node LAN tự động tham gia",
+		"LAN 자동 참여용 Hub 클러스터 공유 시크릿",
+		"Segredo compartilhado do cluster Hub para entrada automática na LAN",
+		"Общий секрет кластера Hub для автоподключения узлов в локальной сети",
+		"Clave compartida del clúster Hub para unión automática en la LAN",
+		"Gemeinsames Hub-Cluster-Secret für automatisches LAN-Beitreten",
 	))
-	hubNodesFlag := fs.String("nodes", os.Getenv("MGY_HUB_NODES"), i18n.T5(
+	hubNodesFlag := fs.String("nodes", os.Getenv("MGY_HUB_NODES"), i18n.T11(
 		"逗号分隔静态节点列表，如 M1=http://192.168.50.12:58900",
 		"逗號分隔靜態節點清單，如 M1=http://192.168.50.12:58900",
 		"Comma-separated static LAN nodes, e.g. M1=http://192.168.50.12:58900",
 		"カンマ区切りの静的 LAN ノード一覧（例: M1=http://192.168.50.12:58900）",
 		"Virgülle ayrılmış statik yerel ağ düğümleri, örn. M1=http://192.168.50.12:58900",
+		"Danh sách node LAN tĩnh cách nhau bằng dấu phẩy, vd. M1=http://192.168.50.12:58900",
+		"쉼표로 구분된 정적 LAN 노드 목록 (예: M1=http://192.168.50.12:58900)",
+		"Lista de nós LAN estáticos separados por vírgula, ex.: M1=http://192.168.50.12:58900",
+		"Список статических LAN-узлов через запятую, например M1=http://192.168.50.12:58900",
+		"Lista de nodos LAN estáticos separados por comas, ej. M1=http://192.168.50.12:58900",
+		"Kommagetrennte statische LAN-Nodes, z. B. M1=http://192.168.50.12:58900",
 	))
-	hubURLFlag := fs.String("hub", os.Getenv("MGY_HUB_URL"), i18n.T5(
+	hubURLFlag := fs.String("hub", os.Getenv("MGY_HUB_URL"), i18n.T11(
 		"目标 Hub 局域网地址，如 http://192.168.50.10:58900",
 		"目標 Hub 區域網路位址，如 http://192.168.50.10:58900",
 		"Target Hub LAN URL, e.g. http://192.168.50.10:58900",
 		"接続先 Hub の LAN URL（例: http://192.168.50.10:58900）",
 		"Hedef Hub yerel ağ adresi, örn. http://192.168.50.10:58900",
+		"URL LAN của Hub đích, vd. http://192.168.50.10:58900",
+		"대상 Hub LAN URL (예: http://192.168.50.10:58900)",
+		"URL LAN do Hub de destino, ex.: http://192.168.50.10:58900",
+		"Локальный URL целевого Hub, например http://192.168.50.10:58900",
+		"URL LAN del Hub de destino, ej. http://192.168.50.10:58900",
+		"LAN-URL des Ziel-Hubs, z. B. http://192.168.50.10:58900",
 	))
-	hubCodeFlag := fs.String("code", os.Getenv("MGY_HUB_CODE"), i18n.T5(
+	hubCodeFlag := fs.String("code", os.Getenv("MGY_HUB_CODE"), i18n.T11(
 		"加入 Hub 的 6 位加入码",
 		"加入 Hub 的 6 位加入碼",
 		"6-char Hub join code",
 		"Hub 参加用の 6 文字参加コード",
 		"Hub'a katılmak için 6 karakterli katılım kodu",
+		"Mã tham gia Hub gồm 6 ký tự",
+		"Hub 참여용 6자리 참여 코드",
+		"Código de 6 caracteres para entrar no Hub",
+		"6-значный код подключения к Hub",
+		"Código de 6 caracteres para unirse al Hub",
+		"6-stelliger Hub-Beitrittscode",
 	))
-	discPortFlag := fs.Int("discovery-port", defaultDiscPort, i18n.T5(
+	discPortFlag := fs.Int("discovery-port", defaultDiscPort, i18n.T11(
 		"局域网 UDP 发现端口（默认 58901）",
 		"區域網路 UDP 探索連接埠（預設 58901）",
 		"LAN UDP discovery port (default 58901)",
 		"LAN UDP 自動検出ポート（既定 58901）",
 		"Yerel ağ UDP keşif portu (varsayılan 58901)",
+		"Cổng phát hiện UDP LAN (mặc định 58901)",
+		"LAN UDP 검색 포트 (기본값 58901)",
+		"Porta UDP de descoberta na LAN (padrão 58901)",
+		"UDP-порт обнаружения в локальной сети (по умолчанию 58901)",
+		"Puerto UDP de descubrimiento en LAN (por defecto 58901)",
+		"LAN-UDP-Erkennungsport (Standard 58901)",
 	))
-	noDiscFlag := fs.Bool("no-discovery", false, i18n.T5(
+	noDiscFlag := fs.Bool("no-discovery", false, i18n.T11(
 		"关闭局域网 UDP 自动发现",
 		"關閉區域網路 UDP 自動探索",
 		"Disable LAN UDP auto-discovery",
 		"LAN UDP 自動検出を無効化",
 		"Yerel ağ UDP otomatik keşfini kapat",
+		"Tắt tự động phát hiện UDP trên LAN",
+		"LAN UDP 자동 검색 비활성화",
+		"Desativar descoberta automática UDP na LAN",
+		"Отключить автообнаружение по UDP в локальной сети",
+		"Desactivar el autodescubrimiento UDP en LAN",
+		"Automatische LAN-UDP-Erkennung deaktivieren",
 	))
 	_ = fs.Parse(args)
 
@@ -615,12 +753,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 	var gatewayID string
 	if e2eeID, eErr := e2ee.LoadOrCreateIdentity(config.GetDataDir()); eErr != nil {
-		slog.Warn(i18n.T5(
+		slog.Warn(i18n.T11(
 			"⚠️  初始化 E2EE 密钥失败，中继加密将不可用",
 			"⚠️  初始化 E2EE 金鑰失敗，中繼加密將無法使用",
 			"⚠️  Failed to initialize E2EE identity",
 			"⚠️  E2EE 鍵の初期化に失敗しました（リレー暗号化は利用不可）",
 			"⚠️  E2EE kimliği başlatılamadı, Relay şifrelemesi kullanılamayacak",
+			"⚠️  Khởi tạo danh tính E2EE thất bại, mã hóa Relay sẽ không khả dụng",
+			"⚠️  E2EE 키 초기화 실패, Relay 암호화를 사용할 수 없습니다",
+			"⚠️  Falha ao inicializar identidade E2EE; criptografia Relay indisponível",
+			"⚠️  Не удалось инициализировать ключи E2EE, шифрование Relay недоступно",
+			"⚠️  No se pudo inicializar la identidad E2EE; el cifrado de Relay no estará disponible",
+			"⚠️  E2EE-Identität konnte nicht initialisiert werden, Relay-Verschlüsselung nicht verfügbar",
 		), "err", eErr)
 		gatewayID = e2ee.LoadOrCreateFallbackGatewayID(config.GetDataDir())
 	} else {
@@ -839,12 +983,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	})
 	var pushStore *notifier.PushDeviceStore
 	if ps, storeErr := notifier.NewPushDeviceStore(notifCfg.PushStorePath); storeErr != nil {
-		slog.Warn(i18n.T5(
+		slog.Warn(i18n.T11(
 			"⚠️  初始化设备推送存储失败",
 			"⚠️  初始化裝置推播儲存失敗",
 			"⚠️  Failed to initialize device push storage",
 			"⚠️  デバイスプッシュストレージの初期化に失敗しました",
 			"⚠️  Cihaz bildirim deposu başlatılamadı",
+			"⚠️  Khởi tạo bộ lưu trữ thông báo đẩy thiết bị thất bại",
+			"⚠️  기기 푸시 저장소 초기화 실패",
+			"⚠️  Falha ao inicializar armazenamento de push dos dispositivos",
+			"⚠️  Не удалось инициализировать хранилище push-устройств",
+			"⚠️  No se pudo inicializar el almacenamiento de notificaciones push",
+			"⚠️  Push-Gerätespeicher konnte nicht initialisiert werden",
 		), "err", storeErr)
 	} else {
 		pushStore = ps
@@ -1018,21 +1168,33 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		var pushes []string
 		if apns := notif.APNsClient(); apns != nil {
 			if cnt := apns.Store().ActiveDeviceCount(); cnt > 0 {
-				pushes = append(pushes, i18n.Sprintf5(
+				pushes = append(pushes, i18n.Sprintf11(
 					"APNs 原生 (%d 台 iOS)",
 					"APNs 原生 (%d 台 iOS)",
 					"APNs Native (%d iOS device(s))",
 					"APNs ネイティブ (%d 台の iOS)",
 					"Yerel APNs (%d iOS cihazı)",
+					"APNs gốc (%d thiết bị iOS)",
+					"기본 APNs (iOS 기기 %d대)",
+					"APNs nativo (%d dispositivo(s) iOS)",
+					"Нативный APNs (iOS: %d)",
+					"APNs nativo (%d dispositivo(s) iOS)",
+					"Natives APNs (%d iOS-Gerät(e))",
 					cnt,
 				))
 			} else {
-				pushes = append(pushes, i18n.T5(
+				pushes = append(pushes, i18n.T11(
 					"APNs 原生 (等待 iOS 设备注册)",
 					"APNs 原生 (等待 iOS 裝置註冊)",
 					"APNs Native (Waiting for iOS device registration)",
 					"APNs ネイティブ (iOS デバイス登録待ち)",
 					"Yerel APNs (iOS cihaz kaydı bekleniyor)",
+					"APNs gốc (Đang chờ thiết bị iOS đăng ký)",
+					"기본 APNs (iOS 기기 등록 대기 중)",
+					"APNs nativo (Aguardando registro de dispositivo iOS)",
+					"Нативный APNs (ожидание регистрации iOS)",
+					"APNs nativo (esperando registro de dispositivo iOS)",
+					"Natives APNs (wartet auf iOS-Geräteregistrierung)",
 				))
 			}
 		}
@@ -1052,30 +1214,48 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 	if pushSummary == "" {
 		if hubCfg.Mode == modeNode {
-			pushSummary = i18n.T5(
+			pushSummary = i18n.T11(
 				"转发至统一 Hub 推送",
 				"轉發至統一 Hub 推播",
 				"Relayed via Multigravity Hub",
 				"統合 Hub 経由でプッシュ通知",
 				"Multigravity Hub üzerinden iletilir",
+				"Chuyển tiếp qua Multigravity Hub",
+				"통합 Multigravity Hub로 전달",
+				"Encaminhado via Multigravity Hub",
+				"Пересылка через Multigravity Hub",
+				"Reenviado vía Multigravity Hub",
+				"Weitergeleitet über Multigravity Hub",
 			)
 		} else {
-			pushSummary = i18n.T5(
+			pushSummary = i18n.T11(
 				"未配置 (支持 APNs / FCM)",
 				"未設定 (支援 APNs / FCM)",
 				"Not configured (Supports APNs / FCM)",
 				"未設定 (APNs / FCM 対応)",
 				"Yapılandırılmadı (APNs / FCM destekler)",
+				"Chưa cấu hình (Hỗ trợ APNs / FCM)",
+				"미설정 (APNs / FCM 지원)",
+				"Não configurado (Suporta APNs / FCM)",
+				"Не настроено (поддерживает APNs / FCM)",
+				"No configurado (compatible con APNs / FCM)",
+				"Nicht konfiguriert (unterstützt APNs / FCM)",
 			)
 		}
 	}
 	if notifCfg.PushRedact {
-		pushSummary += i18n.T5(
+		pushSummary += i18n.T11(
 			" [隐私脱敏]",
 			" [隱私去識別化]",
 			" [Redacted]",
 			" [プライバシー保護]",
 			" [Gizlilik Maskeli]",
+			" [Ẩn riêng tư]",
+			" [개인정보 가림]",
+			" [Privacidade ocultada]",
+			" [Скрытие данных]",
+			" [Datos ocultos]",
+			" [Geschwärzt]",
 		)
 	}
 
@@ -1802,21 +1982,33 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			}
 			printedInitialQR = true
 		} else {
-			slog.Warn(i18n.T5(
+			slog.Warn(i18n.T11(
 				"⚠️  无法生成初始配对二维码",
 				"⚠️  無法產生初始配對 QR Code",
 				"⚠️  Failed to generate initial pairing QR code",
 				"⚠️  初期ペアリング QR コードの生成に失敗しました",
 				"⚠️  Başlangıç eşleştirme QR kodu oluşturulamadı",
+				"⚠️  Không thể tạo mã QR ghép nối ban đầu",
+				"⚠️  초기 페어링 QR 코드를 생성하지 못했습니다",
+				"⚠️  Falha ao gerar o QR code inicial de pareamento",
+				"⚠️  Не удалось создать начальный QR-код сопряжения",
+				"⚠️  No se pudo generar el código QR inicial de vinculación",
+				"⚠️  Initialer Kopplungs-QR-Code konnte nicht erstellt werden",
 			), "err", err)
 		}
 	} else if deviceCount > 0 {
-		fmt.Println(i18n.T5(
+		fmt.Println(i18n.T11(
 			"  💡 提示: 执行 `mgy pair` 可随时申请新设备配对二维码。",
 			"  💡 提示: 執行 `mgy pair` 可隨時申請新裝置配對 QR Code。",
 			"  💡 Tip: Run `mgy pair` anytime to request a new device pairing QR code.",
 			"  💡 ヒント: いつでも `mgy pair` で新しいデバイスのペアリング QR コードを発行できます。",
 			"  💡 İpucu: Yeni bir cihaz eşleştirme QR kodu oluşturmak için istediğiniz zaman `mgy pair` çalıştırabilirsiniz.",
+			"  💡 Mẹo: Chạy `mgy pair` bất cứ lúc nào để tạo mã QR ghép nối thiết bị mới.",
+			"  💡 팁: 언제든지 `mgy pair`를 실행해 새 기기 페어링 QR 코드를 발급할 수 있습니다.",
+			"  💡 Dica: Execute `mgy pair` a qualquer momento para gerar um novo QR code de pareamento.",
+			"  💡 Совет: выполните `mgy pair` в любой момент, чтобы получить QR-код сопряжения для нового устройства.",
+			"  💡 Consejo: ejecuta `mgy pair` en cualquier momento para generar un nuevo código QR de vinculación.",
+			"  💡 Tipp: Führe jederzeit `mgy pair` aus, um einen neuen Kopplungs-QR-Code zu erzeugen.",
 		))
 		fmt.Println()
 	}
@@ -1838,23 +2030,35 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			})
 			if err != nil {
 				if watcherCtx.Err() == nil {
-					slog.Warn(i18n.T5(
+					slog.Warn(i18n.T11(
 						"⚠️  自建 E2EE 中继引擎准备失败",
 						"⚠️  自建 E2EE 中繼引擎準備失敗",
 						"⚠️  Failed to prepare self-hosted E2EE relay",
 						"⚠️  自前 E2EE リレーの準備に失敗しました",
 						"⚠️  Kendi barındırılan E2EE Relay hazırlanamadı",
+						"⚠️  Không thể chuẩn bị E2EE Relay tự lưu trữ",
+						"⚠️  자체 호스팅 E2EE Relay 준비 실패",
+						"⚠️  Falha ao preparar o E2EE Relay auto-hospedado",
+						"⚠️  Не удалось подготовить собственный E2EE Relay",
+						"⚠️  No se pudo preparar el Relay E2EE autohospedado",
+						"⚠️  Selbst gehostetes E2EE-Relay konnte nicht vorbereitet werden",
 					), "err", err)
 				}
 				return
 			}
 			if err := prov.Start(watcherCtx); err != nil {
-				slog.Warn(i18n.T5(
+				slog.Warn(i18n.T11(
 					"⚠️  启动自建 E2EE 中继连接失败",
 					"⚠️  啟動自建 E2EE 中繼連線失敗",
 					"⚠️  Failed to start self-hosted E2EE relay",
 					"⚠️  自前 E2EE リレーの開始に失敗しました",
 					"⚠️  Kendi barındırılan E2EE Relay başlatılamadı",
+					"⚠️  Không thể khởi động kết nối E2EE Relay tự lưu trữ",
+					"⚠️  자체 호스팅 E2EE Relay 시작 실패",
+					"⚠️  Falha ao iniciar o E2EE Relay auto-hospedado",
+					"⚠️  Не удалось запустить собственный E2EE Relay",
+					"⚠️  No se pudo iniciar el Relay E2EE autohospedado",
+					"⚠️  Selbst gehostetes E2EE-Relay konnte nicht gestartet werden",
 				), "endpoint", res.RelayEndpoint, "err", err)
 				return
 			}
@@ -1895,12 +2099,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				portalAnnounceMu.Unlock()
 
 				unlock := auth.ConsoleLock()
-				fmt.Print(i18n.Sprintf5(
+				fmt.Print(i18n.Sprintf11(
 					"\n  🌐 已分配专属公网子域名: %s\n     PC/手机浏览器可直接访问工作台（切节点自动跟踪，免重新配对）\n\n",
 					"\n  🌐 已分配專屬公網子網域: %s\n     PC/手機瀏覽器可直接存取工作台（切節點自動追蹤，免重新配對）\n\n",
 					"\n  🌐 Dedicated public subdomain ready: %s\n     Open directly in PC/Mobile browser (auto-follows node switches, no re-pairing)\n\n",
 					"\n  🌐 専用公開サブドメインが準備できました: %s\n     PC/スマホブラウザでそのまま開けます（ノード切替にも自動追従、再ペアリング不要）\n\n",
 					"\n  🌐 Özel genel alt alan adı hazır: %s\n     PC/Mobil tarayıcıda doğrudan açın (düğüm değişimlerini otomatik izler, yeniden eşleştirme gerekmez)\n\n",
+					"\n  🌐 Tên miền phụ công khai riêng đã sẵn sàng: %s\n     Mở trực tiếp trên trình duyệt PC/di động (tự theo dõi chuyển node, không cần ghép nối lại)\n\n",
+					"\n  🌐 전용 공개 서브도메인 준비 완료: %s\n     PC/모바일 브라우저에서 바로 열기 가능 (노드 전환 자동 추적, 재페어링 불필요)\n\n",
+					"\n  🌐 Subdomínio público dedicado pronto: %s\n     Abra direto no navegador do PC/celular (acompanha trocas de nó automaticamente, sem reparear)\n\n",
+					"\n  🌐 Выделенный публичный поддомен готов: %s\n     Откройте в браузере на ПК или телефоне (автослежение за сменой узлов, без повторного сопряжения)\n\n",
+					"\n  🌐 Subdominio público dedicado listo: %s\n     Ábrelo directo en el navegador de tu computadora o celular (sigue cambios de nodo sin volver a vincular)\n\n",
+					"\n  🌐 Dedizierte öffentliche Subdomain bereit: %s\n     Direkt im PC- oder Mobilbrowser öffnen (folgt Node-Wechseln automatisch, kein erneutes Koppeln)\n\n",
 					portalURL,
 				))
 				unlock()
@@ -2072,12 +2282,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 					cfRes, err = tunnel.RegisterOrFetchTunnel(watcherCtx, cfgCopy.WorkerURL, cfgCopy.InviteCode)
 					if err != nil {
 						if watcherCtx.Err() == nil {
-							slog.Warn(i18n.T5(
+							slog.Warn(i18n.T11(
 								"⚠️  云端隧道注册失败",
 								"⚠️  雲端通道註冊失敗",
 								"⚠️  Cloud tunnel registration failed",
 								"⚠️  クラウドトンネルの登録に失敗しました",
 								"⚠️  Bulut tüneli kaydı başarısız",
+								"⚠️  Đăng ký đường hầm đám mây thất bại",
+								"⚠️  클라우드 터널 등록 실패",
+								"⚠️  Falha no registro do túnel na nuvem",
+								"⚠️  Не удалось зарегистрировать облачный туннель",
+								"⚠️  Falló el registro del túnel en la nube",
+								"⚠️  Cloud-Tunnel-Registrierung fehlgeschlagen",
 							), "err", err)
 						}
 						return
@@ -2127,23 +2343,35 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			prov, err := tunnel.NewProviderWithOptions(watcherCtx, cfRes, &cfgCopy, makeRelayOpts(false))
 			if err != nil {
 				if watcherCtx.Err() == nil {
-					slog.Warn(i18n.T5(
+					slog.Warn(i18n.T11(
 						"⚠️  穿透引擎准备失败",
 						"⚠️  穿透引擎準備失敗",
 						"⚠️  Failed to prepare tunnel engine",
 						"⚠️  トンネルエンジンの準備に失敗しました",
 						"⚠️  Tünel motoru hazırlanamadı",
+						"⚠️  Không thể chuẩn bị engine đường hầm",
+						"⚠️  터널 엔진 준비 실패",
+						"⚠️  Falha ao preparar o motor de túnel",
+						"⚠️  Не удалось подготовить движок туннеля",
+						"⚠️  No se pudo preparar el motor de túnel",
+						"⚠️  Tunnel-Engine konnte nicht vorbereitet werden",
 					), "mode", cfRes.EffectiveMode(), "err", err)
 				}
 				return
 			}
 			if err := prov.Start(watcherCtx); err != nil {
-				slog.Warn(i18n.T5(
+				slog.Warn(i18n.T11(
 					"⚠️  启动公网穿透隧道失败",
 					"⚠️  啟動公網穿透通道失敗",
 					"⚠️  Failed to start public tunnel",
 					"⚠️  公開トンネルの起動に失敗しました",
 					"⚠️  Genel tünel başlatılamadı",
+					"⚠️  Không thể khởi động đường hầm công khai",
+					"⚠️  공개 터널 시작 실패",
+					"⚠️  Falha ao iniciar o túnel público",
+					"⚠️  Не удалось запустить публичный туннель",
+					"⚠️  No se pudo iniciar el túnel público",
+					"⚠️  Öffentlicher Tunnel konnte nicht gestartet werden",
 				), "mode", prov.Mode(), "err", err)
 				return
 			}
@@ -2364,20 +2592,32 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	var restartBinaryPath string
 	select {
 	case <-stopCh:
-		slog.Info(i18n.T5(
+		slog.Info(i18n.T11(
 			"🛑 网关正在安全停止...",
 			"🛑 閘道正在安全停止...",
 			"🛑 Gateway is gracefully shutting down...",
 			"🛑 ゲートウェイを安全に停止しています...",
 			"🛑 Gateway güvenli şekilde durduruluyor...",
+			"🛑 Gateway đang dừng an toàn...",
+			"🛑 게이트웨이를 안전하게 종료하는 중...",
+			"🛑 Encerrando o Gateway com segurança...",
+			"🛑 Шлюз корректно останавливается...",
+			"🛑 El Gateway se está deteniendo de forma segura...",
+			"🛑 Gateway wird sauber heruntergefahren...",
 		))
 	case restartBinaryPath = <-restartCh:
-		slog.Info(i18n.T5(
+		slog.Info(i18n.T11(
 			"🔄 mgy 网关更新完成，正在优雅重启以加载新版本...",
 			"🔄 mgy 閘道更新完成，正在優雅重啟以載入新版本...",
 			"🔄 mgy gateway updated, gracefully restarting to load the new version...",
 			"🔄 mgy ゲートウェイを更新しました。新バージョンを読み込むため再起動しています...",
 			"🔄 mgy Gateway güncellendi, yeni sürümü yüklemek için yeniden başlatılıyor...",
+			"🔄 Đã cập nhật mgy Gateway, đang khởi động lại an toàn để tải phiên bản mới...",
+			"🔄 mgy 게이트웨이 업데이트 완료, 새 버전 로드를 위해 안전하게 재시작하는 중...",
+			"🔄 Gateway mgy atualizado, reiniciando com segurança para carregar a nova versão...",
+			"🔄 Шлюз mgy обновлён, плавный перезапуск для загрузки новой версии...",
+			"🔄 Gateway mgy actualizado, reiniciando de forma segura para cargar la nueva versión...",
+			"🔄 mgy-Gateway aktualisiert, starte sauber neu, um die neue Version zu laden...",
 		), "binary", restartBinaryPath)
 	}
 
@@ -2410,12 +2650,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	if err := server.Shutdown(ctx); err != nil {
 		slog.Warn("Server shutdown error", "err", err)
 	}
-	slog.Info(i18n.T5(
+	slog.Info(i18n.T11(
 		"✅ 网关已完全退出。",
 		"✅ 閘道已完全退出。",
 		"✅ Gateway stopped cleanly.",
 		"✅ ゲートウェイを正常に終了しました。",
 		"✅ Gateway güvenli şekilde durduruldu.",
+		"✅ Gateway đã dừng hoàn toàn.",
+		"✅ 게이트웨이가 정상적으로 종료되었습니다.",
+		"✅ Gateway encerrado com sucesso.",
+		"✅ Шлюз корректно остановлен.",
+		"✅ Gateway detenido correctamente.",
+		"✅ Gateway sauber beendet.",
 	))
 	return restartBinaryPath
 }
@@ -2468,98 +2714,158 @@ func mergeExternalConflictPIDs(cur *inspector.InstanceInfo, cliStatus *inspector
 
 func formatUpstreamBannerDesc(headless bool, cur *inspector.InstanceInfo, reason string, cliStatus *inspector.CLISupervisorStatus) string {
 	if headless {
-		return i18n.T5(
+		return i18n.T11(
 			"无头 Hub 模式 (仅聚合局域网节点)",
 			"無頭 Hub 模式 (僅聚合區域網路節點)",
 			"Headless Hub mode (LAN nodes only)",
 			"ヘッドレス Hub モード (LAN ノードのみ集約)",
 			"Headless Hub modu (yalnızca yerel ağ düğümleri)",
+			"Chế độ Hub không giao diện (chỉ tổng hợp node LAN)",
+			"헤드리스 Hub 모드 (LAN 노드만 집계)",
+			"Modo Hub headless (apenas nós LAN)",
+			"Режим Headless Hub (только локальные узлы)",
+			"Modo Hub headless (solo nodos LAN)",
+			"Headless-Hub-Modus (nur LAN-Nodes)",
 		)
 	}
 	if cur != nil && cur.IsHealthy {
 		if cliStatus != nil && cliStatus.PID > 0 && cur.PID == cliStatus.PID {
 			if conflictPIDs := mergeExternalConflictPIDs(cur, cliStatus, nil); len(conflictPIDs) > 0 {
-				return i18n.Sprintf5(
+				return i18n.Sprintf11(
 					"已连接 (PID %d, 端口 %d, 托管 CLI | ⚠️ 外部存在无 Token agy PID %s，双进程可能分脑)",
 					"已連線 (PID %d, 連接埠 %d, 託管 CLI | ⚠️ 外部存在無 Token agy PID %s，雙行程可能分腦)",
 					"Connected (PID %d, Port %d, Managed CLI | ⚠️ external agy PID %s missing --csrf_token; split-brain risk)",
 					"接続済み (PID %d, ポート %d, 管理 CLI | ⚠️ 外部に Token なし agy PID %s が存在・二重起動の競合リスク)",
 					"Bağlandı (PID %d, Port %d, Yönetilen CLI | ⚠️ harici --csrf_token'siz agy PID %s var; çift süreç riski)",
+					"Đã kết nối (PID %d, Cổng %d, CLI được quản lý | ⚠️ có agy ngoài PID %s thiếu --csrf_token; nguy cơ tách trạng thái)",
+					"연결됨 (PID %d, 포트 %d, 관리 CLI | ⚠️ 외부 --csrf_token 없는 agy PID %s 감지; 이중 프로세스 충돌 위험)",
+					"Conectado (PID %d, Porta %d, CLI gerenciado | ⚠️ agy externo PID %s sem --csrf_token; risco de dessincronização)",
+					"Подключено (PID %d, порт %d, управляемый CLI | ⚠️ внешний agy PID %s без --csrf_token; риск рассинхронизации)",
+					"Conectado (PID %d, puerto %d, CLI gestionado | ⚠️ agy externo PID %s sin --csrf_token; riesgo de desincronización)",
+					"Verbunden (PID %d, Port %d, verwaltete CLI | ⚠️ externes agy PID %s ohne --csrf_token; Split-Brain-Risiko)",
 					cur.PID, cur.Port, formatPIDList(conflictPIDs),
 				)
 			}
-			return i18n.Sprintf5(
+			return i18n.Sprintf11(
 				"已连接 (PID %d, 端口 %d, 托管 CLI)",
 				"已連線 (PID %d, 連接埠 %d, 託管 CLI)",
 				"Connected (PID %d, Port %d, Managed CLI)",
 				"接続済み (PID %d, ポート %d, 管理 CLI)",
 				"Bağlandı (PID %d, Port %d, Yönetilen CLI)",
+				"Đã kết nối (PID %d, Cổng %d, CLI được quản lý)",
+				"연결됨 (PID %d, 포트 %d, 관리 CLI)",
+				"Conectado (PID %d, Porta %d, CLI gerenciado)",
+				"Подключено (PID %d, порт %d, управляемый CLI)",
+				"Conectado (PID %d, puerto %d, CLI gestionado)",
+				"Verbunden (PID %d, Port %d, verwaltete CLI)",
 				cur.PID, cur.Port,
 			)
 		}
-		return i18n.Sprintf5(
+		return i18n.Sprintf11(
 			"已连接 (PID %d, 端口 %d)",
 			"已連線 (PID %d, 連接埠 %d)",
 			"Connected (PID %d, Port %d)",
 			"接続済み (PID %d, ポート %d)",
 			"Bağlandı (PID %d, Port %d)",
+			"Đã kết nối (PID %d, Cổng %d)",
+			"연결됨 (PID %d, 포트 %d)",
+			"Conectado (PID %d, Porta %d)",
+			"Подключено (PID %d, порт %d)",
+			"Conectado (PID %d, puerto %d)",
+			"Verbunden (PID %d, Port %d)",
 			cur.PID, cur.Port,
 		)
 	}
 	if cliStatus != nil {
 		switch cliStatus.State {
 		case inspector.CLISupervisorBinaryMissing:
-			return i18n.T5(
+			return i18n.T11(
 				"未找到 agy CLI（请先安装 agy 或在 .env 中设置 MGY_CLI_BINARY）",
 				"未找到 agy CLI（請先安裝 agy 或在 .env 中設定 MGY_CLI_BINARY）",
 				"agy CLI not found (install agy or set MGY_CLI_BINARY in .env)",
 				"agy CLI が見つかりません（agy をインストールするか .env に MGY_CLI_BINARY を設定してください）",
 				"agy CLI bulunamadı (agy'yi kurun veya .env içinde MGY_CLI_BINARY ayarlayın)",
+				"Không tìm thấy agy CLI (hãy cài đặt agy hoặc đặt MGY_CLI_BINARY trong .env)",
+				"agy CLI를 찾을 수 없습니다 (agy를 설치하거나 .env에 MGY_CLI_BINARY를 설정하세요)",
+				"agy CLI não encontrado (instale o agy ou defina MGY_CLI_BINARY no .env)",
+				"agy CLI не найден (установите agy или задайте MGY_CLI_BINARY в .env)",
+				"No se encontró agy CLI (instala agy o define MGY_CLI_BINARY en .env)",
+				"agy CLI nicht gefunden (installiere agy oder setze MGY_CLI_BINARY in .env)",
 			)
 		case inspector.CLISupervisorStarting, inspector.CLISupervisorRunning:
 			if conflictPIDs := mergeExternalConflictPIDs(cur, cliStatus, nil); len(conflictPIDs) > 0 {
-				return i18n.Sprintf5(
+				return i18n.Sprintf11(
 					"托管 Antigravity CLI (agy) 启动连接中... (⚠️ 检测到外部无 Token agy PID %s，双进程可能分脑)",
 					"託管 Antigravity CLI (agy) 啟動連線中... (⚠️ 偵測到外部無 Token agy PID %s，雙行程可能分腦)",
 					"Managed Antigravity CLI (agy) starting... (⚠️ external agy PID %s missing --csrf_token; split-brain risk)",
 					"管理 Antigravity CLI (agy) を起動中... (⚠️ 外部に Token なし agy PID %s を検出・二重起動リスク)",
 					"Yönetilen Antigravity CLI (agy) başlatılıyor... (⚠️ harici --csrf_token'siz agy PID %s algılandı; çift süreç riski)",
+					"Đang khởi động Antigravity CLI (agy) được quản lý... (⚠️ phát hiện agy ngoài PID %s thiếu --csrf_token; nguy cơ tách trạng thái)",
+					"관리 Antigravity CLI (agy) 시작 중... (⚠️ 외부 --csrf_token 없는 agy PID %s 감지; 이중 프로세스 충돌 위험)",
+					"Iniciando Antigravity CLI (agy) gerenciado... (⚠️ agy externo PID %s sem --csrf_token; risco de dessincronização)",
+					"Запуск управляемого Antigravity CLI (agy)... (⚠️ внешний agy PID %s без --csrf_token; риск рассинхронизации)",
+					"Iniciando Antigravity CLI (agy) gestionado... (⚠️ agy externo PID %s sin --csrf_token; riesgo de desincronización)",
+					"Verwaltete Antigravity CLI (agy) startet... (⚠️ externes agy PID %s ohne --csrf_token; Split-Brain-Risiko)",
 					formatPIDList(conflictPIDs),
 				)
 			}
-			return i18n.T5(
+			return i18n.T11(
 				"托管 Antigravity CLI (agy) 启动连接中...",
 				"託管 Antigravity CLI (agy) 啟動連線中...",
 				"Managed Antigravity CLI (agy) starting and connecting...",
 				"管理 Antigravity CLI (agy) を起動・接続中...",
 				"Yönetilen Antigravity CLI (agy) başlatılıyor ve bağlanıyor...",
+				"Đang khởi động và kết nối Antigravity CLI (agy) được quản lý...",
+				"관리 Antigravity CLI (agy) 시작 및 연결 중...",
+				"Iniciando e conectando Antigravity CLI (agy) gerenciado...",
+				"Запуск и подключение управляемого Antigravity CLI (agy)...",
+				"Iniciando y conectando Antigravity CLI (agy) gestionado...",
+				"Verwaltete Antigravity CLI (agy) wird gestartet und verbunden...",
 			)
 		}
 	}
 	switch reason {
 	case inspector.ReasonCLIMissingCSRF:
-		return i18n.T5(
+		return i18n.T11(
 			"检测到外部 agy 未生成 daemon 文件且缺少 --csrf_token（请二选一避免双开：先停旧 agy 再用 mgy -cli / MGY_AUTO_START_CLI=1，或外部带随机 --csrf_token 启动）",
 			"偵測到外部 agy 未產生 daemon 檔案且缺少 --csrf_token（請二選一避免雙開：先停舊 agy 再用 mgy -cli / MGY_AUTO_START_CLI=1，或外部帶隨機 --csrf_token 啟動）",
 			"External agy running without daemon files or --csrf_token (pick one: stop old agy before `mgy -cli` / MGY_AUTO_START_CLI=1, or start external agy with a random --csrf_token)",
 			"外部 agy が daemon ファイルや --csrf_token なしで実行中です（旧 agy を停止後に `mgy -cli` / MGY_AUTO_START_CLI=1、または外部 agy をランダム --csrf_token 付きで起動）",
 			"Harici agy daemon dosyaları veya --csrf_token olmadan çalışıyor (eski agy'yi durdurup `mgy -cli` / MGY_AUTO_START_CLI=1 kullanın veya rastgele --csrf_token ile başlatın)",
+			"Phát hiện agy ngoài chạy thiếu tệp daemon hoặc --csrf_token (hãy dừng agy cũ trước khi dùng `mgy -cli` / MGY_AUTO_START_CLI=1, hoặc chạy agy ngoài kèm --csrf_token ngẫu nhiên)",
+			"외부 agy가 daemon 파일 및 --csrf_token 없이 실행 중입니다 (기존 agy 종료 후 `mgy -cli` / MGY_AUTO_START_CLI=1 사용 또는 임의 --csrf_token으로 실행)",
+			"agy externo rodando sem arquivos daemon ou --csrf_token (pare o agy antigo antes de usar `mgy -cli` / MGY_AUTO_START_CLI=1, ou inicie-o com --csrf_token aleatório)",
+			"Обнаружен внешний agy без файлов демона и --csrf_token (выберите одно: остановите старый agy перед `mgy -cli` / MGY_AUTO_START_CLI=1 или запустите внешний agy со случайным --csrf_token)",
+			"agy externo ejecutándose sin archivos daemon ni --csrf_token (elige una opción: detén el agy anterior antes de usar `mgy -cli` / MGY_AUTO_START_CLI=1 o inicia agy con un --csrf_token aleatorio)",
+			"Externes agy läuft ohne Daemon-Dateien oder --csrf_token (wähle eins: stoppe das alte agy vor `mgy -cli` / MGY_AUTO_START_CLI=1 oder starte es mit zufälligem --csrf_token)",
 		)
 	case inspector.ReasonLSAccessDenied:
-		return i18n.T5(
+		return i18n.T11(
 			"权限隔离：Antigravity 与 mgy 权限不一致（请统一使用普通权限运行）",
 			"權限隔離：Antigravity 與 mgy 權限不一致（請統一使用一般權限執行）",
 			"Privilege mismatch: Antigravity and mgy are running at different elevation levels",
 			"権限の不一致: Antigravity と mgy が異なる権限レベルで実行されています",
 			"Yetki uyuşmazlığı: Antigravity ve mgy farklı yetki düzeylerinde çalışıyor",
+			"Lệch quyền thực thi: Antigravity và mgy đang chạy ở mức quyền khác nhau",
+			"권한 불일치: Antigravity와 mgy가 서로 다른 권한 수준으로 실행 중입니다",
+			"Divergência de privilégios: Antigravity e mgy estão rodando em níveis de permissão diferentes",
+			"Несовпадение прав: Antigravity и mgy запущены с разными уровнями привилегий",
+			"Conflicto de permisos: Antigravity y mgy se ejecutan con distintos niveles de privilegios",
+			"Berechtigungskonflikt: Antigravity und mgy laufen mit unterschiedlichen Rechten",
 		)
 	}
-	return i18n.T5(
+	return i18n.T11(
 		"等待 Antigravity 启动...",
 		"等待 Antigravity 啟動...",
 		"Waiting for Antigravity...",
 		"Antigravity の起動を待機中...",
 		"Antigravity bekleniyor...",
+		"Đang chờ Antigravity...",
+		"Antigravity 시작 대기 중...",
+		"Aguardando o Antigravity...",
+		"Ожидание запуска Antigravity...",
+		"Esperando a Antigravity...",
+		"Warte auf Antigravity...",
 	)
 }
 
@@ -2576,7 +2882,7 @@ func formatCLIConflictBanner(headless bool, cur *inspector.InstanceInfo, reason 
 		if cliStatus.PID <= 0 {
 			managedPIDStr = "starting"
 		}
-		return i18n.Sprintf5(
+		return i18n.Sprintf11(
 			"  ⚠️  [双进程分脑警告] 检测到外部无 --csrf_token 的 agy (PID %s) 与 mgy 托管 agy (PID %s) 同时运行！\n"+
 				"      两个进程共用 ~/.gemini/antigravity-cli/ 但内存状态隔离，可能导致手机端与官方 Remote Control 网页端会话不同步，并额外占用内存。\n"+
 				"      请按需二选一（详见 docs/agy_cli_guide.md）：\n"+
@@ -2607,6 +2913,42 @@ func formatCLIConflictBanner(headless bool, cur *inspector.InstanceInfo, reason 
 				"        • Seçenek A (yalnızca mgy yönetimi, en kolay): eski harici agy servisini durdurun (örn. systemctl --user disable --now <service> veya agy remote-control stop) ve sadece mgy yönetimli süreci bırakın\n"+
 				"        • Seçenek B (harici servis yönetimi, mgy güncelleme/yeniden başlatmada oturum kesilmez): systemd vb. ile rastgele --csrf_token vererek tek bir agy çalıştırın ve ~/.multigravity/.env içine MGY_PREFER_TARGET=cli ile MGY_AUTO_START_CLI=0 yazın\n"+
 				"  --------------------------------------------------\n",
+			"  ⚠️  [Cảnh báo tách trạng thái] agy ngoài không có --csrf_token (PID %s) và agy do mgy quản lý (PID %s) đang cùng chạy!\n"+
+				"      Cả hai dùng chung ~/.gemini/antigravity-cli/ nhưng tách bộ nhớ, dễ gây lệch phiên giữa di động và web Remote Control chính thức.\n"+
+				"      Hãy chọn một mô hình quản lý (xem docs/agy_cli_guide_en.md):\n"+
+				"        • Cách A (mgy quản lý duy nhất): dừng dịch vụ agy ngoài cũ (vd. systemctl --user disable --now <service> hoặc agy remote-control stop)\n"+
+				"        • Cách B (quản lý bên ngoài): chạy một agy kèm --csrf_token ngẫu nhiên qua systemd và đặt MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0 trong ~/.multigravity/.env\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [이중 프로세스 충돌 경고] --csrf_token 없는 외부 agy (PID %s)와 mgy 관리 agy (PID %s)가 동시에 실행 중입니다!\n"+
+				"      두 프로세스가 ~/.gemini/antigravity-cli/를 공유하지만 메모리 상태가 분리되어 모바일과 공식 웹 간 동기화 오류 및 추가 RAM 사용이 발생합니다.\n"+
+				"      하나의 관리 방식을 선택하세요 (docs/agy_cli_guide_en.md 참조):\n"+
+				"        • 방식 A (mgy 단독 관리): 기존 외부 agy 서비스를 중지하고(예: systemctl --user disable --now <service> 또는 agy remote-control stop) mgy 관리 프로세스만 유지\n"+
+				"        • 방식 B (외부 서비스 관리): systemd 등에서 임의 --csrf_token으로 단일 agy를 실행하고 ~/.multigravity/.env에 MGY_PREFER_TARGET=cli 및 MGY_AUTO_START_CLI=0 설정\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Aviso de Split-Brain] Um agy externo sem --csrf_token (PID %s) e o agy gerenciado pelo mgy (PID %s) estão rodando ao mesmo tempo!\n"+
+				"      Ambos compartilham ~/.gemini/antigravity-cli/ com estado separado em memória, causando dessincronização entre o celular e a web oficial Remote Control.\n"+
+				"      Escolha um modelo de gerenciamento (veja docs/agy_cli_guide_en.md):\n"+
+				"        • Opção A (gerenciado pelo mgy, mais simples): pare o serviço agy externo antigo (ex.: systemctl --user disable --now <service> ou agy remote-control stop)\n"+
+				"        • Opção B (gerenciado externamente): rode um único agy com --csrf_token aleatório via systemd e defina MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0 em ~/.multigravity/.env\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Предупреждение о split-brain] Одновременно работают внешний agy без --csrf_token (PID %s) и управляемый mgy процесс agy (PID %s)!\n"+
+				"      Оба процесса используют ~/.gemini/antigravity-cli/ с разным состоянием в памяти — это вызывает рассинхронизацию чатов и лишний расход ОЗУ.\n"+
+				"      Выберите один режим управления (см. docs/agy_cli_guide_en.md):\n"+
+				"        • Вариант A (управление через mgy, проще): остановите старый внешний сервис agy (например, systemctl --user disable --now <service> или agy remote-control stop)\n"+
+				"        • Вариант B (внешний сервис, без обрыва при обновлении mgy): запустите один agy со случайным --csrf_token через systemd и задайте MGY_PREFER_TARGET=cli и MGY_AUTO_START_CLI=0 в ~/.multigravity/.env\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Aviso de split-brain] Hay un agy externo sin --csrf_token (PID %s) y un agy gestionado por mgy (PID %s) ejecutándose a la vez.\n"+
+				"      Ambos comparten ~/.gemini/antigravity-cli/ con estado separado en memoria, lo que puede desincronizar chats y consumir RAM extra.\n"+
+				"      Elige un solo modo de gestión (ver docs/agy_cli_guide_en.md):\n"+
+				"        • Opción A (gestionado por mgy, más simple): detén el servicio agy externo anterior (ej. systemctl --user disable --now <service> o agy remote-control stop)\n"+
+				"        • Opción B (gestionado externamente, resiste reinicios de mgy): ejecuta un solo agy con --csrf_token aleatorio vía systemd y define MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0 en ~/.multigravity/.env\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Split-Brain-Warnung] Ein externes agy ohne --csrf_token (PID %s) und das von mgy verwaltete agy (PID %s) laufen gleichzeitig!\n"+
+				"      Beide teilen ~/.gemini/antigravity-cli/ mit getrenntem Speicherzustand, was zu Desync zwischen Mobilgerät und Remote-Control-Web sowie Mehrverbrauch an RAM führt.\n"+
+				"      Wähle genau ein Betriebsmodell (siehe docs/agy_cli_guide_en.md):\n"+
+				"        • Option A (von mgy verwaltet, am einfachsten): stoppe den alten externen agy-Dienst (z. B. systemctl --user disable --now <service> oder agy remote-control stop)\n"+
+				"        • Option B (extern verwaltet, überlebt mgy-Neustarts): starte ein einzelnes agy mit zufälligem --csrf_token per systemd und setze MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0 in ~/.multigravity/.env\n"+
+				"  --------------------------------------------------\n",
 			extStr, managedPIDStr,
 		)
 	}
@@ -2616,7 +2958,7 @@ func formatCLIConflictBanner(headless bool, cur *inspector.InstanceInfo, reason 
 		if len(conflictPIDs) > 0 {
 			pidTag = " (PID " + formatPIDList(conflictPIDs) + ")"
 		}
-		return i18n.Sprintf5(
+		return i18n.Sprintf11(
 			"  ⚠️  [Antigravity CLI 防双进程分脑引导] 检测到外部 agy%s 未传入 --csrf_token，mgy 无法直接复用。\n"+
 				"      注意：若未停掉旧进程就直接开启 MGY_AUTO_START_CLI=1，mgy 会再拉起第 2 个 agy，导致手机端与官方网页端会话不同步。\n"+
 				"      请按需二选一（详见 docs/agy_cli_guide.md）：\n"+
@@ -2646,6 +2988,42 @@ func formatCLIConflictBanner(headless bool, cur *inspector.InstanceInfo, reason 
 				"      Lütfen bir yönetim modeli seçin (bkz. docs/agy_cli_guide_tr.md):\n"+
 				"        • Seçenek A (yalnızca mgy yönetimi, en kolay): önce eski harici agy servisini durdurun, ardından MGY_AUTO_START_CLI=1 ayarlayın (veya `mgy -cli` çalıştırın)\n"+
 				"        • Seçenek B (harici servis yönetimi, mgy güncelleme/yeniden başlatmada kesinti olmaz): systemd vb. ile rastgele --csrf_token vererek tek bir agy çalıştırın ve MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0 ayarlayın\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Phòng tránh tách trạng thái Antigravity CLI] agy ngoài%s đang chạy không có --csrf_token nên mgy không thể dùng lại trực tiếp.\n"+
+				"      Lưu ý: bật MGY_AUTO_START_CLI=1 khi chưa dừng tiến trình cũ sẽ mở thêm agy thứ 2 và gây lệch phiên.\n"+
+				"      Hãy chọn một cách quản lý (xem docs/agy_cli_guide_en.md):\n"+
+				"        • Cách A (mgy quản lý): dừng dịch vụ agy ngoài cũ trước, rồi đặt MGY_AUTO_START_CLI=1 (hoặc chạy `mgy -cli`)\n"+
+				"        • Cách B (quản lý bên ngoài): chạy một agy kèm --csrf_token ngẫu nhiên qua systemd và đặt MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Antigravity CLI 이중 실행 방지 안내] 외부 agy%s가 --csrf_token 없이 실행 중이라 mgy가 재사용할 수 없습니다.\n"+
+				"      주의: 기존 프로세스를 중지하지 않고 MGY_AUTO_START_CLI=1을 켜면 두 번째 agy가 실행되어 세션 동기화가 깨집니다.\n"+
+				"      하나의 관리 방식을 선택하세요 (docs/agy_cli_guide_en.md 참조):\n"+
+				"        • 방식 A (mgy 단독 관리): 기존 외부 agy 서비스를 중지한 뒤 MGY_AUTO_START_CLI=1 설정(또는 `mgy -cli` 실행)\n"+
+				"        • 방식 B (외부 서비스 관리): systemd 등에서 임의 --csrf_token으로 단일 agy를 실행하고 MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0 설정\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Prevenção de Split-Brain do Antigravity CLI] O agy externo%s está rodando sem --csrf_token, então o mgy não pode reutilizá-lo.\n"+
+				"      Atenção: ativar MGY_AUTO_START_CLI=1 sem parar o processo antigo iniciará um 2º agy e dessincronizará as sessões.\n"+
+				"      Escolha um modelo de gerenciamento (veja docs/agy_cli_guide_en.md):\n"+
+				"        • Opção A (gerenciado pelo mgy): pare o serviço agy externo antigo primeiro e depois ative MGY_AUTO_START_CLI=1 (ou execute `mgy -cli`)\n"+
+				"        • Opção B (gerenciado externamente): inicie um único agy com --csrf_token aleatório via systemd e defina MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Защита от split-brain Antigravity CLI] Внешний agy%s запущен без --csrf_token, поэтому mgy не может подключиться к нему напрямую.\n"+
+				"      Внимание: включение MGY_AUTO_START_CLI=1 без остановки старого процесса запустит второй agy и нарушит синхронизацию чатов.\n"+
+				"      Выберите один вариант (см. docs/agy_cli_guide_en.md):\n"+
+				"        • Вариант A (управление через mgy): сначала остановите старый внешний сервис agy, затем задайте MGY_AUTO_START_CLI=1 (или запустите `mgy -cli`)\n"+
+				"        • Вариант B (внешний сервис): запустите один agy со случайным --csrf_token через systemd и задайте MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Prevención de split-brain de Antigravity CLI] El agy externo%s se ejecuta sin --csrf_token, así que mgy no puede reutilizarlo.\n"+
+				"      Nota: activar MGY_AUTO_START_CLI=1 sin detener el proceso anterior iniciará un segundo agy y desincronizará las sesiones.\n"+
+				"      Elige un modo de gestión (ver docs/agy_cli_guide_en.md):\n"+
+				"        • Opción A (gestionado por mgy): detén primero el servicio agy externo anterior y luego activa MGY_AUTO_START_CLI=1 (o ejecuta `mgy -cli`)\n"+
+				"        • Opción B (gestionado externamente): inicia un único agy con --csrf_token aleatorio (ej. systemd) y define MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0\n"+
+				"  --------------------------------------------------\n",
+			"  ⚠️  [Antigravity CLI Split-Brain-Schutz] Das externe agy%s läuft ohne --csrf_token, daher kann mgy es nicht direkt wiederverwenden.\n"+
+				"      Hinweis: Wenn du MGY_AUTO_START_CLI=1 ohne Stoppen des alten Prozesses aktivierst, startet ein zweites agy und sorgt für Desync.\n"+
+				"      Wähle genau ein Betriebsmodell (siehe docs/agy_cli_guide_en.md):\n"+
+				"        • Option A (von mgy verwaltet): stoppe zuerst den alten externen agy-Dienst und aktiviere dann MGY_AUTO_START_CLI=1 (oder starte `mgy -cli`)\n"+
+				"        • Option B (extern verwaltet): starte ein einzelnes agy mit zufälligem --csrf_token (z. B. systemd) und setze MGY_PREFER_TARGET=cli + MGY_AUTO_START_CLI=0\n"+
 				"  --------------------------------------------------\n",
 			pidTag,
 		)
@@ -2806,6 +3184,117 @@ Gateway Başlatma Bayrakları (mgy veya mgy run için):
   -log-file <dosya-yolu>      Çalışma günlüklerini otomatik 10MB döndürme ile dosyaya ekle (ortam: MULTIGRAVITY_LOG_FILE)
   -cli                        Antigravity CLI'yi otomatik başlat ve yönet (agy --csrf_token=<rastgele-uuid> remote-control serve, ortam: MGY_AUTO_START_CLI=1)
 `, Version)
+	} else if i18n.IsRu() {
+		fmt.Printf(`Multigravity (mgy) %s — Единый мобильный шлюз для Antigravity
+
+Использование:
+  mgy [подкоманда] [флаги]
+
+Основные подкоманды:
+  run (по умолч.)   Запустить шлюз (прямой LAN + выделенный HTTPS-туннель Cloudflare)
+  hub               Запустить или управлять кластером Hub (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
+  node              Запустить mgy в режиме узла LAN и подключиться к Hub (-hub/-code/-secret/-name)
+  pair              Получить QR-код/ссылку сопряжения или 6-значный код Hub (-open / -png / -copy / -uri / -hub)
+  cockpit           Настроить службу отчётов Cockpit и токен (status/token/restart)
+  cloudflare (cf)   Настроить туннель и домен Cloudflare (status/reset/enable)
+  lan               Настроить политику безопасности LAN (status/trust/pair)
+  list              Показать все сопряжённые устройства (онлайн и офлайн)
+  clear [all|id]    Отозвать доступ сопряжённых устройств (mgy clear all или mgy clear <device-id>)
+  service           Установить и управлять фоновым сервисом автозапуска (install/uninstall/start/stop/restart/status/logs)
+  update            Проверить и обновить шлюз mgy до последней версии (-check/-force/-version)
+  version           Показать текущую версию
+  help              Показать эту справку
+
+Флаги запуска шлюза (для mgy или mgy run):
+  -port <номер>               Порт HTTP/WebSocket (по умолчанию: 58900, env: MULTIGRAVITY_PORT)
+  -host <хост/IP>             Адрес прослушивания (по умолчанию: "" все IPv4, с -ipv6 — dual-stack; 127.0.0.1 только локально)
+  -ipv6                       Включить dual-stack IPv4/IPv6 для прямого доступа IPv6 (по умолчанию: false, env: MULTIGRAVITY_ENABLE_IPV6=1)
+  -tls-cert <путь>            Опциональный PEM-сертификат нативного HTTPS (вместе с -tls-key, env: MGY_TLS_CERT)
+  -tls-key <путь>             Опциональный закрытый ключ PEM нативного HTTPS (поддержка автоперезагрузки ACME, env: MGY_TLS_KEY)
+  -tls-port <номер>           Отдельный порт нативного HTTPS (по умолчанию: 58943, env: MGY_TLS_PORT)
+  -qr=<true|false>            Выводить QR-код сопряжения при запуске (по умолчанию: true)
+  -poll <сек>                 Интервал проверки состояния Antigravity (по умолчанию: 5 с)
+  -ddns <домен/IP>            Публичный DDNS-домен или статический IP
+  -trust-lan=<true|false>     Доверять подключениям LAN без кода сопряжения (по умолчанию: false, env: MULTIGRAVITY_TRUST_LAN)
+  -prevent-sleep=<bool>       Запрещать сон хоста только при активных задачах (по умолчанию: true, env: MGY_PREVENT_SLEEP)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de> Язык интерфейса и терминала (по умолчанию: язык системы, env: MGY_LANG)
+  -log-file <путь>            Дописывать логи в файл с авторотацией 10 МБ (env: MULTIGRAVITY_LOG_FILE)
+  -cli                        Автозапуск и контроль Antigravity CLI (agy --csrf_token=<случайный-UUID> remote-control serve, env: MGY_AUTO_START_CLI=1)
+`, Version)
+	} else if i18n.IsEs() {
+		fmt.Printf(`Multigravity (mgy) %s - Gateway móvil unificado para Antigravity
+
+Uso:
+  mgy [subcomando] [opciones]
+
+Subcomandos principales:
+  run (por defecto) Inicia el servicio Gateway (LAN directa + túnel HTTPS dedicado de Cloudflare)
+  hub               Inicia o gestiona un clúster Hub multiequipo (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
+  node              Inicia mgy como nodo LAN y se une a un Hub (-hub/-code/-secret/-name)
+  pair              Solicita un nuevo QR/enlace de vinculación o código Hub de 6 caracteres (-open / -png / -copy / -uri / -hub)
+  cockpit           Configura el servicio de reportes Cockpit y su token (status/token/restart)
+  cloudflare (cf)   Configura el túnel y dominio de Cloudflare (status/reset/enable)
+  lan               Configura la política de seguridad de vinculación LAN (status/trust/pair)
+  list              Muestra todos los dispositivos vinculados y autorizados (en línea y sin conexión)
+  clear [all|id]    Revoca las credenciales de dispositivos vinculados (mgy clear all o mgy clear <device-id>)
+  service           Instala y gestiona el servicio de inicio automático en segundo plano (install/uninstall/start/stop/restart/status/logs)
+  update            Comprueba y actualiza el Gateway mgy a la última versión (-check/-force/-version)
+  version           Muestra la versión actual
+  help              Muestra esta ayuda
+
+Opciones de inicio del Gateway (para mgy o mgy run):
+  -port <número>              Puerto de escucha HTTP/WebSocket (por defecto: 58900, env: MULTIGRAVITY_PORT)
+  -host <host/IP>             Dirección de escucha (por defecto: "" todas las interfaces IPv4, o dual-stack con -ipv6; 127.0.0.1 solo local)
+  -ipv6                       Activa escucha dual-stack IPv4/IPv6 para acceso directo IPv6 (por defecto: false, env: MULTIGRAVITY_ENABLE_IPV6=1)
+  -tls-cert <ruta-cert>       Archivo PEM de certificado HTTPS nativo opcional (junto con -tls-key, env: MGY_TLS_CERT)
+  -tls-key <ruta-clave>       Archivo PEM de clave privada HTTPS nativa opcional (recarga automática ACME, env: MGY_TLS_KEY)
+  -tls-port <número>          Puerto dedicado para HTTPS nativo (por defecto: 58943, env: MGY_TLS_PORT)
+  -qr=<true|false>            Imprimir código QR de vinculación al iniciar (por defecto: true)
+  -poll <segundos>            Intervalo de verificación de estado de Antigravity (por defecto: 5 s)
+  -ddns <dominio/IP>          Dominio DDNS público o dirección IP fija
+  -trust-lan=<true|false>     Confiar en el acceso LAN sin código de vinculación (por defecto: false, env: MULTIGRAVITY_TRUST_LAN)
+  -prevent-sleep=<bool>       Evitar suspensión del equipo solo con tareas activas (por defecto: true, env: MGY_PREVENT_SLEEP)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de> Idioma de la interfaz y el terminal (por defecto: idioma del sistema, env: MGY_LANG)
+  -log-file <ruta-archivo>    Guardar registros en archivo con rotación automática de 10 MB (env: MULTIGRAVITY_LOG_FILE)
+  -cli                        Iniciar y supervisar Antigravity CLI automáticamente (agy --csrf_token=<UUID-aleatorio> remote-control serve, env: MGY_AUTO_START_CLI=1)
+`, Version)
+	} else if i18n.IsDe() {
+		fmt.Printf(`Multigravity (mgy) %s - Einheitliches Mobile-Gateway für Antigravity
+
+Verwendung:
+  mgy [Unterbefehl] [Flags]
+
+Häufige Unterbefehle:
+  run (Standard)    Gateway-Dienst starten (direktes LAN + dedizierter Cloudflare-HTTPS-Tunnel)
+  hub               Multi-Host-Hub-Cluster starten oder verwalten (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
+  node              mgy als LAN-Node starten und einem Hub beitreten (-hub/-code/-secret/-name)
+  pair              Neuen Kopplungs-QR/Link oder 6-stelligen Hub-Code anfordern (-open / -png / -copy / -uri / -hub)
+  cockpit           Cockpit-Berichtsdienst & Token interaktiv konfigurieren (status/token/restart)
+  cloudflare (cf)   Cloudflare-Tunnel & Domain interaktiv konfigurieren (status/reset/enable)
+  lan               LAN-Kopplungsrichtlinie interaktiv konfigurieren (status/trust/pair)
+  list              Alle gekoppelten und autorisierten Mobilgeräte anzeigen (online & offline)
+  clear [all|id]    Gekoppelte Geräteberechtigungen widerrufen (mgy clear all oder mgy clear <device-id>)
+  service           Autostart-Hintergrunddienst installieren & verwalten (install/uninstall/start/stop/restart/status/logs)
+  update            mgy-Gateway prüfen und auf die neueste Version aktualisieren (-check/-force/-version)
+  version           Aktuelle Version anzeigen
+  help              Diese Hilfe anzeigen
+
+Gateway-Startflags (für mgy oder mgy run):
+  -port <Nummer>              HTTP/WebSocket-Port (Standard: 58900, Env: MULTIGRAVITY_PORT)
+  -host <Host/IP>             Listen-Adresse (Standard: "" alle IPv4-Schnittstellen, mit -ipv6 Dual-Stack; 127.0.0.1 nur lokal)
+  -ipv6                       IPv4/IPv6-Dual-Stack-Listen aktivieren (Standard: false, Env: MULTIGRAVITY_ENABLE_IPV6=1)
+  -tls-cert <Zertifikatpfad>  Optionale PEM-Zertifikatsdatei für natives HTTPS (mit -tls-key, Env: MGY_TLS_CERT)
+  -tls-key <Schlüsselpfad>    Optionale PEM-Privatschlüsseldatei für natives HTTPS (ACME-Auto-Reload, Env: MGY_TLS_KEY)
+  -tls-port <Nummer>          Dedizierter Port für natives HTTPS (Standard: 58943, Env: MGY_TLS_PORT)
+  -qr=<true|false>            Kopplungs-QR-Code beim Start anzeigen (Standard: true)
+  -poll <Sekunden>            Abfrageintervall für Antigravity-Statusprüfung (Standard: 5 s)
+  -ddns <Domain/IP>           Öffentliche DDNS-Domain oder feste IP-Adresse
+  -trust-lan=<true|false>     LAN-Zugriff ohne Kopplungscode vertrauen (Standard: false, Env: MULTIGRAVITY_TRUST_LAN)
+  -prevent-sleep=<bool>       Host-Ruhezustand nur bei laufenden Aufgaben verhindern (Standard: true, Env: MGY_PREVENT_SLEEP)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de> Sprache für Oberfläche und Terminal (Standard: Systemsprache, Env: MGY_LANG)
+  -log-file <Dateipfad>       Laufzeit-Logs mit automatischer 10-MB-Rotation speichern (Env: MULTIGRAVITY_LOG_FILE)
+  -cli                        Antigravity CLI automatisch starten & überwachen (agy --csrf_token=<zufällige-UUID> remote-control serve, Env: MGY_AUTO_START_CLI=1)
+`, Version)
 	} else {
 		fmt.Printf(`Multigravity (mgy) %s - Unified Mobile Gateway for Antigravity
 
@@ -2849,42 +3338,78 @@ Gateway Startup Flags (for mgy or mgy run):
 func runPairCmd(args []string) {
 	fs := flag.NewFlagSet("pair", flag.ExitOnError)
 	port := defaultPort()
-	portFlag := fs.Int("port", port, i18n.T5("网关端口", "閘道連接埠", "Gateway port", "ゲートウェイポート", "Gateway portu"))
-	copyFlag := fs.Bool("copy", false, i18n.T5(
+	portFlag := fs.Int("port", port, i18n.T11(
+		"网关端口", "閘道連接埠", "Gateway port", "ゲートウェイポート", "Gateway portu",
+		"Cổng Gateway", "게이트웨이 포트", "Porta do Gateway", "Порт шлюза", "Puerto del Gateway", "Gateway-Port",
+	))
+	copyFlag := fs.Bool("copy", false, i18n.T11(
 		"将生成的配对链接复制到系统剪贴板",
 		"將產生的配對連結複製到系統剪貼簿",
 		"Copy the generated pairing URI to the system clipboard",
 		"生成したペアリング URI をクリップボードにコピー",
 		"Oluşturulan eşleştirme URI'sini sistem panosuna kopyala",
+		"Sao chép URI ghép nối vừa tạo vào bảng nhớ tạm",
+		"생성된 페어링 URI를 시스템 클립보드에 복사",
+		"Copiar o URI de pareamento gerado para a área de transferência",
+		"Скопировать сгенерированный URI сопряжения в буфер обмена",
+		"Copiar el URI de vinculación generado al portapapeles",
+		"Erzeugten Kopplungs-URI in die Zwischenablage kopieren",
 	))
-	copyShortFlag := fs.Bool("c", false, i18n.T5("-copy 的简写", "-copy 的簡寫", "Shorthand for -copy", "-copy の省略形", "-copy kısaltması"))
-	uriOnlyFlag := fs.Bool("uri", false, i18n.T5(
+	copyShortFlag := fs.Bool("c", false, i18n.T11(
+		"-copy 的简写", "-copy 的簡寫", "Shorthand for -copy", "-copy の省略形", "-copy kısaltması",
+		"Viết tắt cho -copy", "-copy의 축약형", "Atalho para -copy", "Сокращение для -copy", "Abreviatura de -copy", "Kurzform für -copy",
+	))
+	uriOnlyFlag := fs.Bool("uri", false, i18n.T11(
 		"仅输出纯净单行配对 URI（不打印二维码）",
 		"僅輸出純淨單行配對 URI（不列印 QR Code）",
 		"Print only the raw single-line pairing URI without the QR code",
 		"QR コードを出力せず 1 行のペアリング URI のみを表示",
 		"QR kodu olmadan yalnızca tek satır eşleştirme URI'sini yazdır",
+		"Chỉ in một dòng URI ghép nối thuần (không in mã QR)",
+		"QR 코드 없이 한 줄 페어링 URI만 출력",
+		"Imprimir apenas o URI de pareamento em linha única (sem QR code)",
+		"Вывести только одну строку URI сопряжения без QR-кода",
+		"Imprimir solo el URI de vinculación en una línea sin código QR",
+		"Nur den einzeiligen Kopplungs-URI ohne QR-Code ausgeben",
 	))
-	openFlag := fs.Bool("open", false, i18n.T5(
+	openFlag := fs.Bool("open", false, i18n.T11(
 		"在本地默认浏览器打开离线高清矢量配对二维码页（免疫终端字体与行高失真）",
 		"在本機預設瀏覽器開啟離線高畫質向量配對 QR Code 頁（不受終端機字型與行高失真影響）",
 		"Generate a local offline vector QR card and open it in the default browser",
 		"オフライン高精細ベクター QR カードを生成して既定ブラウザで開く",
 		"Yerel çevrimdışı vektör QR kartı oluştur ve varsayılan tarayıcıda aç",
+		"Tạo thẻ QR vector ngoại tuyến và mở trong trình duyệt mặc định",
+		"오프라인 벡터 QR 카드를 생성해 기본 브라우저에서 열기",
+		"Gerar um cartão QR vetorial offline e abrir no navegador padrão",
+		"Создать локальную офлайн-страницу с векторным QR-кодом и открыть в браузере",
+		"Generar una tarjeta QR vectorial sin conexión y abrirla en el navegador predeterminado",
+		"Lokale Offline-Vektor-QR-Karte erzeugen und im Standardbrowser öffnen",
 	))
-	pngFlag := fs.String("png", "", i18n.T5(
+	pngFlag := fs.String("png", "", i18n.T11(
 		"将高清配对二维码保存为本地 PNG 图片文件（如 ~/.multigravity/pair-qr.png）",
 		"將高畫質配對 QR Code 儲存為本機 PNG 圖片檔案（如 ~/.multigravity/pair-qr.png）",
 		"Save a crisp pairing QR code PNG image to the specified local path",
 		"高精細なペアリング QR コード PNG 画像を指定パスに保存",
 		"Net bir eşleştirme QR kodu PNG görselini belirtilen yerel yola kaydet",
+		"Lưu hình ảnh PNG mã QR ghép nối rõ nét vào đường dẫn chỉ định",
+		"선명한 페어링 QR 코드 PNG 이미지를 지정 경로에 저장",
+		"Salvar uma imagem PNG nítida do QR code de pareamento no caminho indicado",
+		"Сохранить чёткий PNG с QR-кодом сопряжения по указанному пути",
+		"Guardar una imagen PNG nítida del código QR de vinculación en la ruta indicada",
+		"Scharfes PNG des Kopplungs-QR-Codes unter dem angegebenen Pfad speichern",
 	))
-	hubFlag := fs.Bool("hub", false, i18n.T5(
+	hubFlag := fs.Bool("hub", false, i18n.T11(
 		"签发 6 位局域网 Hub 二次确认码（用于将本机接入 mgy hub）",
 		"簽發 6 位區域網路 Hub 二次確認碼（用於將本機接入 mgy hub）",
 		"Issue a 6-char LAN Hub confirmation code to pair this host with mgy hub",
 		"このホストを mgy hub に接続するための 6 文字 LAN Hub 確認コードを発行",
 		"Bu ana bilgisayarı mgy hub ile eşleştirmek için 6 karakterli LAN Hub onay kodu üret",
+		"Cấp mã xác nhận LAN Hub 6 ký tự để ghép máy này vào mgy hub",
+		"이 호스트를 mgy hub에 페어링하기 위한 6자리 LAN Hub 확인 코드 발급",
+		"Emitir um código de confirmação LAN Hub de 6 caracteres para parear este host ao mgy hub",
+		"Выдать 6-значный код подтверждения LAN Hub для подключения этого хоста к mgy hub",
+		"Emitir un código de confirmación LAN Hub de 6 caracteres para vincular este equipo con mgy hub",
+		"6-stelligen LAN-Hub-Bestätigungscode zum Koppeln dieses Hosts mit mgy hub ausstellen",
 	))
 	_ = fs.Parse(args)
 
@@ -2912,7 +3437,20 @@ func runPairCmd(args []string) {
 		u := fmt.Sprintf("http://%s:%d/api/v1/hub/pair-code", localControlHost(), targetPort)
 		req, err := http.NewRequest(http.MethodPost, u, nil)
 		if err != nil {
-			fmt.Fprint(os.Stderr, i18n.Sprintf5("❌ 创建请求失败: %v\n", "❌ 建立請求失敗: %v\n", "❌ Failed to create request: %v\n", "❌ リクエストの作成に失敗しました: %v\n", "❌ İstek oluşturulamadı: %v\n", err))
+			fmt.Fprint(os.Stderr, i18n.Sprintf11(
+				"❌ 创建请求失败: %v\n",
+				"❌ 建立請求失敗: %v\n",
+				"❌ Failed to create request: %v\n",
+				"❌ リクエストの作成に失敗しました: %v\n",
+				"❌ İstek oluşturulamadı: %v\n",
+				"❌ Tạo yêu cầu thất bại: %v\n",
+				"❌ 요청 생성 실패: %v\n",
+				"❌ Falha ao criar requisição: %v\n",
+				"❌ Не удалось создать запрос: %v\n",
+				"❌ No se pudo crear la solicitud: %v\n",
+				"❌ Anfrage konnte nicht erstellt werden: %v\n",
+				err,
+			))
 			os.Exit(1)
 		}
 		if adminToken != "" {
@@ -2920,25 +3458,70 @@ func runPairCmd(args []string) {
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			fmt.Fprint(os.Stderr, i18n.Sprintf5("❌ 无法连接到网关 (端口 %d): %v\n", "❌ 無法連線到閘道 (連接埠 %d): %v\n", "❌ Unable to connect to gateway (port %d): %v\n", "❌ ゲートウェイ (ポート %d) に接続できません: %v\n", "❌ Gateway'e bağlanılamadı (port %d): %v\n", targetPort, err))
-			fmt.Fprint(os.Stderr, i18n.T5(
+			fmt.Fprint(os.Stderr, i18n.Sprintf11(
+				"❌ 无法连接到网关 (端口 %d): %v\n",
+				"❌ 無法連線到閘道 (連接埠 %d): %v\n",
+				"❌ Unable to connect to gateway (port %d): %v\n",
+				"❌ ゲートウェイ (ポート %d) に接続できません: %v\n",
+				"❌ Gateway'e bağlanılamadı (port %d): %v\n",
+				"❌ Không thể kết nối tới Gateway (cổng %d): %v\n",
+				"❌ 게이트웨이에 연결할 수 없습니다 (포트 %d): %v\n",
+				"❌ Não foi possível conectar ao Gateway (porta %d): %v\n",
+				"❌ Не удалось подключиться к шлюзу (порт %d): %v\n",
+				"❌ No se pudo conectar al Gateway (puerto %d): %v\n",
+				"❌ Verbindung zum Gateway fehlgeschlagen (Port %d): %v\n",
+				targetPort, err,
+			))
+			fmt.Fprint(os.Stderr, i18n.T11(
 				"   请确认网关是否已在运行 (启动命令: mgy 或 mgy run)\n",
 				"   請確認閘道是否已在執行 (啟動指令: mgy 或 mgy run)\n",
 				"   Please make sure the gateway is running (start with: mgy or mgy run)\n",
 				"   ゲートウェイが起動しているか確認してください (起動コマンド: mgy または mgy run)\n",
 				"   Lütfen Gateway'in çalıştığından emin olun (başlatma komutu: mgy veya mgy run)\n",
+				"   Hãy đảm bảo Gateway đang chạy (khởi động bằng: mgy hoặc mgy run)\n",
+				"   게이트웨이가 실행 중인지 확인하세요 (시작 명령: mgy 또는 mgy run)\n",
+				"   Verifique se o Gateway está em execução (inicie com: mgy ou mgy run)\n",
+				"   Убедитесь, что шлюз запущен (команда запуска: mgy или mgy run)\n",
+				"   Asegúrate de que el Gateway esté en ejecución (inicia con: mgy o mgy run)\n",
+				"   Stelle sicher, dass das Gateway läuft (Startbefehl: mgy oder mgy run)\n",
 			))
 			os.Exit(1)
 		}
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 		if resp.StatusCode != http.StatusOK {
-			fmt.Fprint(os.Stderr, i18n.Sprintf5("❌ 签发 Hub 确认码失败 (HTTP %d): %s\n", "❌ 簽發 Hub 確認碼失敗 (HTTP %d): %s\n", "❌ Failed to issue Hub confirmation code (HTTP %d): %s\n", "❌ Hub 確認コードの発行に失敗しました (HTTP %d): %s\n", "❌ Hub onay kodu üretilemedi (HTTP %d): %s\n", resp.StatusCode, strings.TrimSpace(string(body))))
+			fmt.Fprint(os.Stderr, i18n.Sprintf11(
+				"❌ 签发 Hub 确认码失败 (HTTP %d): %s\n",
+				"❌ 簽發 Hub 確認碼失敗 (HTTP %d): %s\n",
+				"❌ Failed to issue Hub confirmation code (HTTP %d): %s\n",
+				"❌ Hub 確認コードの発行に失敗しました (HTTP %d): %s\n",
+				"❌ Hub onay kodu üretilemedi (HTTP %d): %s\n",
+				"❌ Cấp mã xác nhận Hub thất bại (HTTP %d): %s\n",
+				"❌ Hub 확인 코드 발급 실패 (HTTP %d): %s\n",
+				"❌ Falha ao emitir código de confirmação do Hub (HTTP %d): %s\n",
+				"❌ Не удалось выдать код подтверждения Hub (HTTP %d): %s\n",
+				"❌ No se pudo emitir el código de confirmación del Hub (HTTP %d): %s\n",
+				"❌ Hub-Bestätigungscode konnte nicht erstellt werden (HTTP %d): %s\n",
+				resp.StatusCode, strings.TrimSpace(string(body)),
+			))
 			os.Exit(1)
 		}
 		var codeResp hub.HubPairCodeResponse
 		if err := json.Unmarshal(body, &codeResp); err != nil {
-			fmt.Fprint(os.Stderr, i18n.Sprintf5("❌ 解析返回失败: %v\n", "❌ 解析回應失敗: %v\n", "❌ Failed to parse response: %v\n", "❌ レスポンスの解析に失敗しました: %v\n", "❌ Yanıt ayrıştırılamadı: %v\n", err))
+			fmt.Fprint(os.Stderr, i18n.Sprintf11(
+				"❌ 解析返回失败: %v\n",
+				"❌ 解析回應失敗: %v\n",
+				"❌ Failed to parse response: %v\n",
+				"❌ レスポンスの解析に失敗しました: %v\n",
+				"❌ Yanıt ayrıştırılamadı: %v\n",
+				"❌ Phân tích phản hồi thất bại: %v\n",
+				"❌ 응답 파싱 실패: %v\n",
+				"❌ Falha ao analisar resposta: %v\n",
+				"❌ Не удалось разобрать ответ: %v\n",
+				"❌ No se pudo analizar la respuesta: %v\n",
+				"❌ Antwort konnte nicht geparst werden: %v\n",
+				err,
+			))
 			os.Exit(1)
 		}
 		target := codeResp.LANURL
@@ -2950,12 +3533,18 @@ func runPairCmd(args []string) {
 		} else {
 			fmt.Println()
 			fmt.Println("  ==================================================================")
-			fmt.Print(i18n.Sprintf5(
+			fmt.Print(i18n.Sprintf11(
 				"    🔐 Hub 局域网接入确认码 (%s)\n    确认码:  %s   (%d 秒内有效，限试 3 次)\n    在 Hub 端运行:  mgy hub pair %s -code %s\n",
 				"    🔐 Hub 區域網路連線確認碼 (%s)\n    確認碼:  %s   (%d 秒內有效，限試 3 次)\n    在 Hub 端執行:  mgy hub pair %s -code %s\n",
 				"    🔐 LAN Hub Confirmation Code (%s)\n    Code:  %s   (Valid %ds, max 3 tries)\n    Run on Hub:  mgy hub pair %s -code %s\n",
 				"    🔐 LAN Hub 確認コード (%s)\n    コード:  %s   (%d 秒間有効・最大 3 回)\n    Hub 側で実行:  mgy hub pair %s -code %s\n",
 				"    🔐 Yerel Ağ Hub Onay Kodu (%s)\n    Kod:  %s   (%d sn geçerli, en fazla 3 deneme)\n    Hub üzerinde çalıştırın:  mgy hub pair %s -code %s\n",
+				"    🔐 Mã xác nhận LAN Hub (%s)\n    Mã:  %s   (Hiệu lực %d giây, tối đa 3 lần thử)\n    Chạy trên Hub:  mgy hub pair %s -code %s\n",
+				"    🔐 LAN Hub 확인 코드 (%s)\n    코드:  %s   (%d초 유효, 최대 3회 시도)\n    Hub에서 실행:  mgy hub pair %s -code %s\n",
+				"    🔐 Código de confirmação LAN Hub (%s)\n    Código:  %s   (Válido por %ds, máx. 3 tentativas)\n    Execute no Hub:  mgy hub pair %s -code %s\n",
+				"    🔐 Код подтверждения LAN Hub (%s)\n    Код:  %s   (действует %d с, макс. 3 попытки)\n    Выполните на Hub:  mgy hub pair %s -code %s\n",
+				"    🔐 Código de confirmación LAN Hub (%s)\n    Código:  %s   (válido %d s, máx. 3 intentos)\n    Ejecuta en el Hub:  mgy hub pair %s -code %s\n",
+				"    🔐 LAN-Hub-Bestätigungscode (%s)\n    Code:  %s   (gültig %d s, max. 3 Versuche)\n    Auf dem Hub ausführen:  mgy hub pair %s -code %s\n",
 				codeResp.NodeName, codeResp.FormattedCode, codeResp.ExpiresIn, target, codeResp.Code,
 			))
 			fmt.Println("  ==================================================================")
@@ -2963,20 +3552,32 @@ func runPairCmd(args []string) {
 		}
 		if shouldCopy {
 			if err := copyTextToClipboard(codeResp.Code); err != nil {
-				fmt.Fprintf(os.Stderr, i18n.T5(
+				fmt.Fprintf(os.Stderr, i18n.T11(
 					"  ⚠️  未能写入剪贴板: %v\n",
 					"  ⚠️  無法寫入剪貼簿: %v\n",
 					"  ⚠️  Could not copy to clipboard: %v\n",
 					"  ⚠️  クリップボードにコピーできませんでした: %v\n",
 					"  ⚠️  Panoya kopyalanamadı: %v\n",
+					"  ⚠️  Không thể sao chép vào bảng nhớ tạm: %v\n",
+					"  ⚠️  클립보드에 복사하지 못했습니다: %v\n",
+					"  ⚠️  Não foi possível copiar para a área de transferência: %v\n",
+					"  ⚠️  Не удалось скопировать в буфер обмена: %v\n",
+					"  ⚠️  No se pudo copiar al portapapeles: %v\n",
+					"  ⚠️  Konnte nicht in die Zwischenablage kopieren: %v\n",
 				), err)
 			} else {
-				fmt.Fprint(os.Stdout, i18n.T5(
+				fmt.Fprint(os.Stdout, i18n.T11(
 					"  ✅ Hub 确认码已复制到剪贴板。\n\n",
 					"  ✅ Hub 確認碼已複製到剪貼簿。\n\n",
 					"  ✅ Hub confirmation code copied to clipboard.\n\n",
 					"  ✅ Hub 確認コードをクリップボードにコピーしました。\n\n",
 					"  ✅ Hub onay kodu panoya kopyalandı.\n\n",
+					"  ✅ Đã sao chép mã xác nhận Hub vào bảng nhớ tạm.\n\n",
+					"  ✅ Hub 확인 코드를 클립보드에 복사했습니다.\n\n",
+					"  ✅ Código de confirmação do Hub copiado para a área de transferência.\n\n",
+					"  ✅ Код подтверждения Hub скопирован в буфер обмена.\n\n",
+					"  ✅ Código de confirmación del Hub copiado al portapapeles.\n\n",
+					"  ✅ Hub-Bestätigungscode in die Zwischenablage kopiert.\n\n",
 				))
 			}
 		}
@@ -2986,7 +3587,20 @@ func runPairCmd(args []string) {
 	u := fmt.Sprintf("http://%s:%d/api/v1/auth/session", localControlHost(), targetPort)
 	req, err := http.NewRequest(http.MethodPost, u, nil)
 	if err != nil {
-		fmt.Fprint(os.Stderr, i18n.Sprintf5("❌ 创建请求失败: %v\n", "❌ 建立請求失敗: %v\n", "❌ Failed to create request: %v\n", "❌ リクエストの作成に失敗しました: %v\n", "❌ İstek oluşturulamadı: %v\n", err))
+		fmt.Fprint(os.Stderr, i18n.Sprintf11(
+			"❌ 创建请求失败: %v\n",
+			"❌ 建立請求失敗: %v\n",
+			"❌ Failed to create request: %v\n",
+			"❌ リクエストの作成に失敗しました: %v\n",
+			"❌ İstek oluşturulamadı: %v\n",
+			"❌ Tạo yêu cầu thất bại: %v\n",
+			"❌ 요청 생성 실패: %v\n",
+			"❌ Falha ao criar requisição: %v\n",
+			"❌ Не удалось создать запрос: %v\n",
+			"❌ No se pudo crear la solicitud: %v\n",
+			"❌ Anfrage konnte nicht erstellt werden: %v\n",
+			err,
+		))
 		os.Exit(1)
 	}
 	if adminToken != "" {
@@ -2994,13 +3608,32 @@ func runPairCmd(args []string) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		fmt.Fprint(os.Stderr, i18n.Sprintf5("❌ 无法连接到网关 (端口 %d): %v\n", "❌ 無法連線到閘道 (連接埠 %d): %v\n", "❌ Unable to connect to gateway (port %d): %v\n", "❌ ゲートウェイ (ポート %d) に接続できません: %v\n", "❌ Gateway'e bağlanılamadı (port %d): %v\n", targetPort, err))
-		fmt.Fprint(os.Stderr, i18n.T5(
+		fmt.Fprint(os.Stderr, i18n.Sprintf11(
+			"❌ 无法连接到网关 (端口 %d): %v\n",
+			"❌ 無法連線到閘道 (連接埠 %d): %v\n",
+			"❌ Unable to connect to gateway (port %d): %v\n",
+			"❌ ゲートウェイ (ポート %d) に接続できません: %v\n",
+			"❌ Gateway'e bağlanılamadı (port %d): %v\n",
+			"❌ Không thể kết nối tới Gateway (cổng %d): %v\n",
+			"❌ 게이트웨이에 연결할 수 없습니다 (포트 %d): %v\n",
+			"❌ Não foi possível conectar ao Gateway (porta %d): %v\n",
+			"❌ Не удалось подключиться к шлюзу (порт %d): %v\n",
+			"❌ No se pudo conectar al Gateway (puerto %d): %v\n",
+			"❌ Verbindung zum Gateway fehlgeschlagen (Port %d): %v\n",
+			targetPort, err,
+		))
+		fmt.Fprint(os.Stderr, i18n.T11(
 			"   请确认网关是否已在运行 (启动命令: mgy 或 mgy run)\n",
 			"   請確認閘道是否已在執行 (啟動指令: mgy 或 mgy run)\n",
 			"   Please make sure the gateway is running (start with: mgy or mgy run)\n",
 			"   ゲートウェイが起動しているか確認してください (起動コマンド: mgy または mgy run)\n",
 			"   Lütfen Gateway'in çalıştığından emin olun (başlatma komutu: mgy veya mgy run)\n",
+			"   Hãy đảm bảo Gateway đang chạy (khởi động bằng: mgy hoặc mgy run)\n",
+			"   게이트웨이가 실행 중인지 확인하세요 (시작 명령: mgy 또는 mgy run)\n",
+			"   Verifique se o Gateway está em execução (inicie com: mgy ou mgy run)\n",
+			"   Убедитесь, что шлюз запущен (команда запуска: mgy или mgy run)\n",
+			"   Asegúrate de que el Gateway esté en ejecución (inicia con: mgy o mgy run)\n",
+			"   Stelle sicher, dass das Gateway läuft (Startbefehl: mgy oder mgy run)\n",
 		))
 		os.Exit(1)
 	}
@@ -3008,14 +3641,33 @@ func runPairCmd(args []string) {
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		fmt.Fprint(os.Stderr, i18n.Sprintf5("❌ 网关拒绝签发配对码 (HTTP %d): %s\n", "❌ 閘道拒絕簽發配對碼 (HTTP %d): %s\n", "❌ Gateway refused to issue pairing code (HTTP %d): %s\n", "❌ ゲートウェイがペアリングコードの発行を拒否しました (HTTP %d): %s\n", "❌ Gateway eşleştirme kodu üretmeyi reddetti (HTTP %d): %s\n", resp.StatusCode, strings.TrimSpace(string(body))))
+		fmt.Fprint(os.Stderr, i18n.Sprintf11(
+			"❌ 网关拒绝签发配对码 (HTTP %d): %s\n",
+			"❌ 閘道拒絕簽發配對碼 (HTTP %d): %s\n",
+			"❌ Gateway refused to issue pairing code (HTTP %d): %s\n",
+			"❌ ゲートウェイがペアリングコードの発行を拒否しました (HTTP %d): %s\n",
+			"❌ Gateway eşleştirme kodu üretmeyi reddetti (HTTP %d): %s\n",
+			"❌ Gateway từ chối cấp mã ghép nối (HTTP %d): %s\n",
+			"❌ 게이트웨이가 페어링 코드 발급을 거부했습니다 (HTTP %d): %s\n",
+			"❌ O Gateway recusou emitir o código de pareamento (HTTP %d): %s\n",
+			"❌ Шлюз отклонил выдачу кода сопряжения (HTTP %d): %s\n",
+			"❌ El Gateway rechazó emitir el código de vinculación (HTTP %d): %s\n",
+			"❌ Gateway hat die Ausgabe des Kopplungscodes abgelehnt (HTTP %d): %s\n",
+			resp.StatusCode, strings.TrimSpace(string(body)),
+		))
 		if resp.StatusCode == http.StatusUnauthorized {
-			fmt.Fprint(os.Stderr, i18n.T5(
+			fmt.Fprint(os.Stderr, i18n.T11(
 				"   提示: 请确认管理员令牌已配置在环境变量 MULTIGRAVITY_ADMIN_TOKEN 或 ~/.multigravity/admin_token。\n",
 				"   提示: 請確認管理員權杖已設定在環境變數 MULTIGRAVITY_ADMIN_TOKEN 或 ~/.multigravity/admin_token。\n",
 				"   Tip: Please ensure admin token is configured in MULTIGRAVITY_ADMIN_TOKEN or ~/.multigravity/admin_token.\n",
 				"   ヒント: MULTIGRAVITY_ADMIN_TOKEN または ~/.multigravity/admin_token に管理者トークンが設定されているか確認してください。\n",
 				"   İpucu: Yönetici Token'ının MULTIGRAVITY_ADMIN_TOKEN ortam değişkeninde veya ~/.multigravity/admin_token dosyasında tanımlı olduğundan emin olun.\n",
+				"   Mẹo: Hãy kiểm tra token quản trị trong MULTIGRAVITY_ADMIN_TOKEN hoặc ~/.multigravity/admin_token.\n",
+				"   팁: MULTIGRAVITY_ADMIN_TOKEN 환경 변수 또는 ~/.multigravity/admin_token에 관리자 토큰이 설정되어 있는지 확인하세요.\n",
+				"   Dica: Verifique se o token de administrador está em MULTIGRAVITY_ADMIN_TOKEN ou ~/.multigravity/admin_token.\n",
+				"   Совет: проверьте токен администратора в MULTIGRAVITY_ADMIN_TOKEN или ~/.multigravity/admin_token.\n",
+				"   Consejo: verifica que el token de administrador esté en MULTIGRAVITY_ADMIN_TOKEN o ~/.multigravity/admin_token.\n",
+				"   Tipp: Prüfe, ob das Admin-Token in MULTIGRAVITY_ADMIN_TOKEN oder ~/.multigravity/admin_token gesetzt ist.\n",
 			))
 		}
 		os.Exit(1)
@@ -3027,7 +3679,20 @@ func runPairCmd(args []string) {
 		ExpiresAt time.Time `json:"expires_at"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&sessionResp); err != nil {
-		fmt.Fprint(os.Stderr, i18n.Sprintf5("❌ 解析网关返回失败: %v\n", "❌ 解析閘道回應失敗: %v\n", "❌ Failed to parse gateway response: %v\n", "❌ ゲートウェイ応答の解析に失敗しました: %v\n", "❌ Gateway yanıtı ayrıştırılamadı: %v\n", err))
+		fmt.Fprint(os.Stderr, i18n.Sprintf11(
+			"❌ 解析网关返回失败: %v\n",
+			"❌ 解析閘道回應失敗: %v\n",
+			"❌ Failed to parse gateway response: %v\n",
+			"❌ ゲートウェイ応答の解析に失敗しました: %v\n",
+			"❌ Gateway yanıtı ayrıştırılamadı: %v\n",
+			"❌ Phân tích phản hồi từ Gateway thất bại: %v\n",
+			"❌ 게이트웨이 응답 파싱 실패: %v\n",
+			"❌ Falha ao analisar resposta do Gateway: %v\n",
+			"❌ Не удалось разобрать ответ шлюза: %v\n",
+			"❌ No se pudo analizar la respuesta del Gateway: %v\n",
+			"❌ Gateway-Antwort konnte nicht geparst werden: %v\n",
+			err,
+		))
 		os.Exit(1)
 	}
 
@@ -3068,7 +3733,10 @@ func outputPairingSession(
 func runListCmd(args []string) {
 	fs := flag.NewFlagSet("list", flag.ExitOnError)
 	port := defaultPort()
-	portFlag := fs.Int("port", port, i18n.T5("网关端口", "閘道連接埠", "Gateway port", "ゲートウェイポート", "Gateway portu"))
+	portFlag := fs.Int("port", port, i18n.T11(
+		"网关端口", "閘道連接埠", "Gateway port", "ゲートウェイポート", "Gateway portu",
+		"Cổng Gateway", "게이트웨이 포트", "Porta do Gateway", "Порт шлюза", "Puerto del Gateway", "Gateway-Port",
+	))
 	_ = fs.Parse(args)
 
 	targetPort := *portFlag
@@ -3085,12 +3753,18 @@ func runListCmd(args []string) {
 
 	var devices []auth.PairedDevice
 	online := false
-	mode := i18n.T5(
+	mode := i18n.T11(
 		"离线模式 (直接读取本地凭据)",
 		"離線模式 (直接讀取本機憑證)",
 		"Offline mode (direct read from local credentials)",
 		"オフラインモード (ローカル資格情報を直接読込)",
 		"Çevrimdışı mod (yerel kimlik bilgileri doğrudan okundu)",
+		"Chế độ ngoại tuyến (đọc trực tiếp từ thông tin xác thực cục bộ)",
+		"오프라인 모드 (로컬 자격 증명 직접 읽기)",
+		"Modo offline (leitura direta das credenciais locais)",
+		"Офлайн-режим (чтение локальных учётных данных)",
+		"Modo sin conexión (lectura directa de credenciales locales)",
+		"Offlinemodus (direktes Lesen lokaler Zugangsdaten)",
 	)
 
 	client := &http.Client{
@@ -3105,12 +3779,18 @@ func runListCmd(args []string) {
 	if resp, err := client.Do(req); err == nil {
 		if resp.StatusCode == http.StatusOK {
 			online = true
-			mode = i18n.T5(
+			mode = i18n.T11(
 				"在线模式 (网关实时探测)",
 				"線上模式 (閘道即時偵測)",
 				"Online mode (connected to running gateway)",
 				"オンラインモード (稼働中ゲートウェイに接続)",
 				"Çevrimiçi mod (çalışan Gateway'e bağlı)",
+				"Chế độ trực tuyến (đã kết nối Gateway đang chạy)",
+				"온라인 모드 (실행 중인 게이트웨이에 연결됨)",
+				"Modo online (conectado ao Gateway em execução)",
+				"Онлайн-режим (подключено к работающему шлюзу)",
+				"Modo en línea (conectado al Gateway en ejecución)",
+				"Onlinemodus (mit laufendem Gateway verbunden)",
 			)
 			_ = json.NewDecoder(resp.Body).Decode(&devices)
 		}
@@ -3131,42 +3811,66 @@ func runListCmd(args []string) {
 func printDeviceTable(devices []auth.PairedDevice, mode string) {
 	fmt.Println("========================================================================================================")
 	if len(devices) == 0 {
-		fmt.Print(i18n.Sprintf5(
+		fmt.Print(i18n.Sprintf11(
 			"ℹ️  当前暂无已配对设备 (%s)\n",
 			"ℹ️  目前尚無已配對裝置 (%s)\n",
 			"ℹ️  No paired devices found (%s)\n",
 			"ℹ️  ペアリング済みデバイスはありません (%s)\n",
 			"ℹ️  Eşleştirilmiş cihaz bulunamadı (%s)\n",
+			"ℹ️  Chưa có thiết bị nào được ghép nối (%s)\n",
+			"ℹ️  페어링된 기기가 없습니다 (%s)\n",
+			"ℹ️  Nenhum dispositivo pareado encontrado (%s)\n",
+			"ℹ️  Сопряжённых устройств нет (%s)\n",
+			"ℹ️  No se encontraron dispositivos vinculados (%s)\n",
+			"ℹ️  Keine gekoppelten Geräte gefunden (%s)\n",
 			mode,
 		))
-		fmt.Println(i18n.T5(
+		fmt.Println(i18n.T11(
 			"💡 提示: 执行 mgy pair 可生成配对二维码与扫码链接。",
 			"💡 提示: 執行 mgy pair 可產生配對 QR Code 與掃碼連結。",
 			"💡 Tip: Run 'mgy pair' to generate a pairing QR code and link.",
 			"💡 ヒント: 'mgy pair' でペアリング QR コードとリンクを生成できます。",
 			"💡 İpucu: Eşleştirme QR kodu ve bağlantısı oluşturmak için 'mgy pair' çalıştırın.",
+			"💡 Mẹo: Chạy 'mgy pair' để tạo mã QR và liên kết ghép nối.",
+			"💡 팁: 'mgy pair'를 실행해 페어링 QR 코드와 링크를 생성할 수 있습니다.",
+			"💡 Dica: Execute 'mgy pair' para gerar um QR code e link de pareamento.",
+			"💡 Совет: выполните 'mgy pair', чтобы создать QR-код и ссылку сопряжения.",
+			"💡 Consejo: ejecuta 'mgy pair' para generar un código QR y enlace de vinculación.",
+			"💡 Tipp: Führe 'mgy pair' aus, um einen Kopplungs-QR-Code und Link zu erzeugen.",
 		))
 		fmt.Println("========================================================================================================")
 		return
 	}
 
-	fmt.Print(i18n.Sprintf5(
+	fmt.Print(i18n.Sprintf11(
 		"📱 Multigravity 已配对设备列表 (共 %d 台 | %s)\n",
 		"📱 Multigravity 已配對裝置清單 (共 %d 台 | %s)\n",
 		"📱 Multigravity Paired Devices (%d total | %s)\n",
 		"📱 Multigravity ペアリング済みデバイス一覧 (計 %d 台 | %s)\n",
 		"📱 Multigravity Eşleştirilmiş Cihazlar (Toplam %d | %s)\n",
+		"📱 Thiết bị đã ghép nối Multigravity (Tổng %d | %s)\n",
+		"📱 Multigravity 페어링된 기기 목록 (총 %d대 | %s)\n",
+		"📱 Dispositivos pareados no Multigravity (Total: %d | %s)\n",
+		"📱 Сопряжённые устройства Multigravity (всего %d | %s)\n",
+		"📱 Dispositivos vinculados de Multigravity (total: %d | %s)\n",
+		"📱 Gekoppelte Multigravity-Geräte (gesamt %d | %s)\n",
 		len(devices), mode,
 	))
 	fmt.Println("========================================================================================================")
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, i18n.T5(
+	fmt.Fprintln(w, i18n.T11(
 		"设备 ID\t设备名称\t平台\t首次配对时间\t最后活跃时间\t最后 IP",
 		"裝置 ID\t裝置名稱\t平台\t首次配對時間\t最後活躍時間\t最後 IP",
 		"DEVICE ID\tDEVICE NAME\tPLATFORM\tFIRST PAIRED\tLAST ACTIVE\tLAST IP",
 		"デバイス ID\tデバイス名\tプラットフォーム\t初回ペアリング\t最終アクティブ\t最終 IP",
 		"CİHAZ ID\tCİHAZ ADI\tPLATFORM\tİLK EŞLEŞTİRME\tSON AKTİF\tSON IP",
+		"ID THIẾT BỊ\tTÊN THIẾT BỊ\tNỀN TẢNG\tGHÉP NỐI LẦN ĐẦU\tHOẠT ĐỘNG CUỐI\tIP CUỐI",
+		"기기 ID\t기기 이름\t플랫폼\t최초 페어링\t최근 활동\t최근 IP",
+		"ID DO DISPOSITIVO\tNOME\tPLATAFORMA\tPRIMEIRO PAREAMENTO\tÚLTIMA ATIVIDADE\tÚLTIMO IP",
+		"ID УСТРОЙСТВА\tИМЯ\tПЛАТФОРМА\tПЕРВОЕ СОПРЯЖЕНИЕ\tПОСЛЕДНЯЯ АКТИВНОСТЬ\tПОСЛЕДНИЙ IP",
+		"ID DE DISPOSITIVO\tNOMBRE\tPLATAFORMA\tPRIMERA VINCULACIÓN\tÚLTIMA ACTIVIDAD\tÚLTIMA IP",
+		"GERÄTE-ID\tGERÄTENAME\tPLATTFORM\tERSTE KOPPLUNG\tZULETZT AKTIV\tLETZTE IP",
 	))
 	fmt.Fprintln(w, "-------\t-----------\t--------\t------------\t------------\t-------")
 	for _, dev := range devices {
@@ -3184,18 +3888,27 @@ func printDeviceTable(devices []auth.PairedDevice, mode string) {
 		}
 		name := dev.DeviceName
 		if name == "" {
-			name = i18n.T5("未知设备", "未知裝置", "Unknown Device", "不明なデバイス", "Bilinmeyen Cihaz")
+			name = i18n.T11(
+				"未知设备", "未知裝置", "Unknown Device", "不明なデバイス", "Bilinmeyen Cihaz",
+				"Thiết bị không xác định", "알 수 없는 기기", "Dispositivo desconhecido", "Неизвестное устройство", "Dispositivo desconocido", "Unbekanntes Gerät",
+			)
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", dev.DeviceID, name, dev.Platform, created, lastSeen, lastIP)
 	}
 	w.Flush()
 	fmt.Println("========================================================================================================")
-	fmt.Println(i18n.T5(
+	fmt.Println(i18n.T11(
 		"💡 提示: 执行 mgy clear all 可清空所有设备授权；执行 mgy pair 可生成新配对二维码。",
 		"💡 提示: 執行 mgy clear all 可清空所有裝置授權；執行 mgy pair 可產生新配對 QR Code。",
 		"💡 Tip: Run 'mgy clear all' to revoke all device credentials; run 'mgy pair' to generate a new QR code.",
 		"💡 ヒント: 'mgy clear all' で全端末の認可を取り消し、'mgy pair' で新しい QR コードを発行できます。",
 		"💡 İpucu: Tüm cihaz yetkilerini iptal etmek için 'mgy clear all', yeni QR kod oluşturmak için 'mgy pair' çalıştırın.",
+		"💡 Mẹo: Chạy 'mgy clear all' để thu hồi tất cả ủy quyền thiết bị; chạy 'mgy pair' để tạo mã QR mới.",
+		"💡 팁: 'mgy clear all'로 모든 기기 인증을 해제하고, 'mgy pair'로 새 QR 코드를 생성할 수 있습니다.",
+		"💡 Dica: Execute 'mgy clear all' para revogar todos os dispositivos; execute 'mgy pair' para gerar um novo QR code.",
+		"💡 Совет: выполните 'mgy clear all', чтобы отозвать доступ всех устройств, или 'mgy pair' для нового QR-кода.",
+		"💡 Consejo: ejecuta 'mgy clear all' para revocar todos los dispositivos; ejecuta 'mgy pair' para generar un nuevo código QR.",
+		"💡 Tipp: Führe 'mgy clear all' aus, um alle Geräteberechtigungen zu widerrufen, oder 'mgy pair' für einen neuen QR-Code.",
 	))
 }
 
@@ -3236,20 +3949,32 @@ func runClearCmd(args []string) {
 		_ = resp.Body.Close()
 		if status == http.StatusOK || status == http.StatusNoContent {
 			if target == "all" {
-				fmt.Println(i18n.T5(
+				fmt.Println(i18n.T11(
 					"✅ [在线网关] 已成功清除所有已配对设备授权。",
 					"✅ [線上閘道] 已成功清除所有已配對裝置授權。",
 					"✅ [Online Gateway] Successfully revoked all paired device authorizations.",
 					"✅ [オンラインゲートウェイ] 全ペアリング済みデバイスの認可を取り消しました。",
 					"✅ [Çevrimiçi Gateway] Tüm eşleştirilmiş cihaz yetkileri iptal edildi.",
+					"✅ [Gateway trực tuyến] Đã thu hồi toàn bộ ủy quyền thiết bị đã ghép nối.",
+					"✅ [온라인 게이트웨이] 모든 페어링된 기기의 인증을 해제했습니다.",
+					"✅ [Gateway online] Todas as autorizações de dispositivos pareados foram revogadas.",
+					"✅ [Онлайн-шлюз] Доступ всех сопряжённых устройств успешно отозван.",
+					"✅ [Gateway en línea] Se revocaron todas las autorizaciones de dispositivos vinculados.",
+					"✅ [Online-Gateway] Alle Berechtigungen gekoppelter Geräte wurden widerrufen.",
 				))
 			} else {
-				fmt.Print(i18n.Sprintf5(
+				fmt.Print(i18n.Sprintf11(
 					"✅ [在线网关] 已成功清除设备 [%s] 的授权。\n",
 					"✅ [線上閘道] 已成功清除裝置 [%s] 的授權。\n",
 					"✅ [Online Gateway] Successfully revoked authorization for device [%s].\n",
 					"✅ [オンラインゲートウェイ] デバイス [%s] の認可を取り消しました。\n",
 					"✅ [Çevrimiçi Gateway] [%s] cihazının yetkisi iptal edildi.\n",
+					"✅ [Gateway trực tuyến] Đã thu hồi ủy quyền của thiết bị [%s].\n",
+					"✅ [온라인 게이트웨이] 기기 [%s]의 인증을 해제했습니다.\n",
+					"✅ [Gateway online] Autorização do dispositivo [%s] revogada com sucesso.\n",
+					"✅ [Онлайн-шлюз] Доступ устройства [%s] успешно отозван.\n",
+					"✅ [Gateway en línea] Se revocó la autorización del dispositivo [%s].\n",
+					"✅ [Online-Gateway] Berechtigung für Gerät [%s] erfolgreich widerrufen.\n",
 					target,
 				))
 			}
@@ -3260,12 +3985,18 @@ func runClearCmd(args []string) {
 	// Offline fallback
 	store, err := auth.NewAuthStore("")
 	if err != nil {
-		fmt.Fprint(os.Stderr, i18n.Sprintf5(
+		fmt.Fprint(os.Stderr, i18n.Sprintf11(
 			"❌ 无法打开设备凭据存储: %v\n",
 			"❌ 無法開啟裝置憑證儲存: %v\n",
 			"❌ Failed to open device credentials store: %v\n",
 			"❌ デバイス資格情報ストアを開けませんでした: %v\n",
 			"❌ Cihaz kimlik bilgisi deposu açılamadı: %v\n",
+			"❌ Không thể mở kho thông tin xác thực thiết bị: %v\n",
+			"❌ 기기 자격 증명 저장소를 열 수 없습니다: %v\n",
+			"❌ Falha ao abrir o armazenamento de credenciais de dispositivos: %v\n",
+			"❌ Не удалось открыть хранилище учётных данных устройств: %v\n",
+			"❌ No se pudo abrir el almacén de credenciales de dispositivos: %v\n",
+			"❌ Speicher für Geräte-Zugangsdaten konnte nicht geöffnet werden: %v\n",
 			err,
 		))
 		os.Exit(1)
@@ -3274,31 +4005,49 @@ func runClearCmd(args []string) {
 	if target == "all" {
 		count := len(store.ListDevices())
 		store.ClearAll()
-		fmt.Print(i18n.Sprintf5(
+		fmt.Print(i18n.Sprintf11(
 			"✅ [离线模式] 已清除全部 %d 台已配对设备授权。\n",
 			"✅ [離線模式] 已清除全部 %d 台已配對裝置授權。\n",
 			"✅ [Offline Mode] Revoked authorizations for all %d paired device(s).\n",
 			"✅ [オフラインモード] 全 %d 台のペアリング済みデバイスの認可を取り消しました。\n",
 			"✅ [Çevrimdışı Mod] Toplam %d eşleştirilmiş cihazın yetkisi iptal edildi.\n",
+			"✅ [Chế độ ngoại tuyến] Đã thu hồi ủy quyền của tất cả %d thiết bị đã ghép nối.\n",
+			"✅ [오프라인 모드] 총 %d대의 페어링된 기기 인증을 해제했습니다.\n",
+			"✅ [Modo offline] Autorizações revogadas para todos os %d dispositivo(s) pareado(s).\n",
+			"✅ [Офлайн-режим] Отозван доступ всех сопряжённых устройств (%d).\n",
+			"✅ [Modo sin conexión] Se revocaron las autorizaciones de todos los %d dispositivo(s) vinculado(s).\n",
+			"✅ [Offlinemodus] Berechtigungen für alle %d gekoppelten Geräte widerrufen.\n",
 			count,
 		))
 	} else {
 		if err := store.RemoveDevice(target); err == nil {
-			fmt.Print(i18n.Sprintf5(
+			fmt.Print(i18n.Sprintf11(
 				"✅ [离线模式] 已成功清除设备 [%s] 的授权。\n",
 				"✅ [離線模式] 已成功清除裝置 [%s] 的授權。\n",
 				"✅ [Offline Mode] Successfully revoked authorization for device [%s].\n",
 				"✅ [オフラインモード] デバイス [%s] の認可を取り消しました。\n",
 				"✅ [Çevrimdışı Mod] [%s] cihazının yetkisi iptal edildi.\n",
+				"✅ [Chế độ ngoại tuyến] Đã thu hồi ủy quyền của thiết bị [%s].\n",
+				"✅ [오프라인 모드] 기기 [%s]의 인증을 해제했습니다.\n",
+				"✅ [Modo offline] Autorização do dispositivo [%s] revogada com sucesso.\n",
+				"✅ [Офлайн-режим] Доступ устройства [%s] успешно отозван.\n",
+				"✅ [Modo sin conexión] Se revocó la autorización del dispositivo [%s].\n",
+				"✅ [Offlinemodus] Berechtigung für Gerät [%s] erfolgreich widerrufen.\n",
 				target,
 			))
 		} else {
-			fmt.Print(i18n.Sprintf5(
+			fmt.Print(i18n.Sprintf11(
 				"⚠️  [离线模式] 清除设备失败: %v\n",
 				"⚠️  [離線模式] 清除裝置失敗: %v\n",
 				"⚠️  [Offline Mode] Failed to revoke device: %v\n",
 				"⚠️  [オフラインモード] デバイスの認可取り消しに失敗しました: %v\n",
 				"⚠️  [Çevrimdışı Mod] Cihaz yetkisi iptal edilemedi: %v\n",
+				"⚠️  [Chế độ ngoại tuyến] Thu hồi thiết bị thất bại: %v\n",
+				"⚠️  [오프라인 모드] 기기 인증 해제 실패: %v\n",
+				"⚠️  [Modo offline] Falha ao revogar dispositivo: %v\n",
+				"⚠️  [Офлайн-режим] Не удалось отозвать доступ устройства: %v\n",
+				"⚠️  [Modo sin conexión] No se pudo revocar el dispositivo: %v\n",
+				"⚠️  [Offlinemodus] Gerät konnte nicht widerrufen werden: %v\n",
 				err,
 			))
 		}

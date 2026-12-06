@@ -3871,7 +3871,7 @@
         const wDay = d.weekday % 7;
         label = (isZhHantLang || isZhHansLang)
           ? `每${dayNames[wDay]} ${timeStr}`
-          : (isJapanese ? `毎週${dayNames[wDay]} ${timeStr}` : (isTurkish ? `Her ${dayNames[wDay]} ${timeStr}` : (isVietnamese ? `Mỗi ${dayNames[wDay]} ${timeStr}` : (isKorean ? `매주 ${dayNames[wDay]} ${timeStr}` : (isPtBR ? `${(wDay === 0 || wDay === 6) ? "Todo" : "Toda"} ${dayNames[wDay]} ${timeStr}` : (isRu ? `Кажд. ${dayNames[wDay]} ${timeStr}` : (isEs ? `Cada ${dayNames[wDay]} ${timeStr}` : (isDe ? `Jeden ${dayNames[wDay]} ${timeStr}` : `Every ${dayNames[wDay]} ${timeStr}`))))))));
+          : (isJapanese ? `毎週${dayNames[wDay]} ${timeStr}` : (isTurkish ? `Her ${dayNames[wDay]} ${timeStr}` : (isVietnamese ? `Mỗi ${dayNames[wDay]} ${timeStr}` : (isKorean ? `매주 ${dayNames[wDay]} ${timeStr}` : (isPtBR ? `${(wDay === 0 || wDay === 6) ? "Todo" : "Toda"} ${dayNames[wDay]} ${timeStr}` : (isRu ? `По ${dayNames[wDay]} ${timeStr}` : (isEs ? `Cada ${dayNames[wDay].toLowerCase()} ${timeStr}` : (isDe ? `Jeden ${dayNames[wDay]} ${timeStr}` : `Every ${dayNames[wDay]} ${timeStr}`))))))));
       } else if (d.customKind === "every_hours") {
         label = isZhHantLang ? `每 ${d.everyHours} 小時` : (isZhHansLang ? `每 ${d.everyHours} 小时` : (isJapanese ? `${d.everyHours} 時間ごと` : (isTurkish ? `Her ${d.everyHours} sa` : (isVietnamese ? `Mỗi ${d.everyHours} giờ` : (isKorean ? `${d.everyHours}시간마다` : (isPtBR ? `A cada ${d.everyHours}h` : (isRu ? `Каждые ${d.everyHours} ч` : (isEs ? `Cada ${d.everyHours} h` : (isDe ? `Alle ${d.everyHours} Std.` : `Every ${d.everyHours}h`)))))))));
       } else if (d.customKind === "multi_days") {

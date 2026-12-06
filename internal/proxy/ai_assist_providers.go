@@ -107,7 +107,7 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 				"Nota: O motor integrado do Antigravity chama um modelo leve via RPC GetModelResponse do language_server local e consome uma pequena parte da sua cota Antigravity. Se preferir evitar uso de cota ou risco à conta, escolha um motor personalizado (compatível com OpenAI, Gemini ou Anthropic).",
 				"Примечание: встроенный движок Antigravity вызывает лёгкую модель через локальный RPC GetModelResponse процесса language_server и расходует небольшой объём квоты вашей подписки Antigravity. Если вы хотите избежать расхода квоты или дополнительных рисков для учётной записи, выберите собственный движок вывода/перевода (OpenAI-совместимый, Gemini или Anthropic).",
 				"Nota: el motor integrado de Antigravity llama a un modelo ligero mediante el RPC GetModelResponse del language_server local y consume una pequeña parte de la cuota de tu suscripción de Antigravity. Si prefieres evitar consumo de cuota o riesgos para tu cuenta, elige un motor personalizado de inferencia/traducción (compatible con OpenAI, Gemini o Anthropic).",
-				"Hinweis: Die integrierte Antigravity-Engine ruft über den lokalen GetModelResponse-RPC des language_server ein leichtgewichtiges Modell auf und verbraucht einen kleinen Teil Ihres Antigravity-Kontingents. Wenn Sie Kontingentverbrauch oder Kontorisiken vermeiden möchten, wählen Sie eine eigene Inferenz-/Übersetzungs-Engine (OpenAI-kompatibel, Gemini oder Anthropic).",
+				"Hinweis: Die integrierte Antigravity-Engine ruft über den lokalen GetModelResponse-RPC des language_server ein leichtgewichtiges Modell auf und verbraucht einen kleinen Teil deines Antigravity-Kontingents. Wenn du Kontingentverbrauch oder Kontorisiken vermeiden möchtest, wähle eine eigene Inferenz-/Übersetzungs-Engine (OpenAI-kompatibel, Gemini oder Anthropic).",
 			),
 		},
 	}
@@ -572,7 +572,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
 			Source: "builtin",
-			Error:  i18n.T11For(uiLang, "请先选择外部 API 引擎", "請先選擇外部 API 引擎", "Please select an external API provider first", "先に外部 API プロバイダーを選択してください", "Lütfen önce harici bir API sağlayıcısı seçin", "Vui lòng chọn nhà cung cấp API bên ngoài trước", "먼저 외부 API 제공자를 선택하세요", "Selecione primeiro um provedor de API externo", "Сначала выберите внешнего поставщика API", "Primero selecciona un proveedor de API externo", "Bitte wählen Sie zuerst einen externen API-Anbieter aus"),
+			Error:  i18n.T11For(uiLang, "请先选择外部 API 引擎", "請先選擇外部 API 引擎", "Please select an external API provider first", "先に外部 API プロバイダーを選択してください", "Lütfen önce harici bir API sağlayıcısı seçin", "Vui lòng chọn nhà cung cấp API bên ngoài trước", "먼저 외부 API 제공자를 선택하세요", "Selecione primeiro um provedor de API externo", "Сначала выберите внешнего поставщика API", "Primero selecciona un proveedor de API externo", "Bitte wähle zuerst einen externen API-Anbieter aus"),
 		})
 		return
 	}
@@ -603,7 +603,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 	if apiKey == "" && !(mode == AIAssistEngineOpenAI && isLocalhostEndpointURL(baseURL)) {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
-			Error:  i18n.T11For(uiLang, "该域名尚未保存 API Key，请先输入 API Key", "此網域尚未儲存 API Key，請先輸入 API Key", "No saved API key for this host. Please enter an API key first", "このホストには保存済み API Key がありません。先に API Key を入力してください", "Bu ana bilgisayar için kayıtlı API Key yok. Lütfen önce bir API Key girin", "Chưa có API Key được lưu cho máy chủ này. Vui lòng nhập API Key trước", "이 호스트에 저장된 API 키가 없습니다. 먼저 API 키를 입력하세요", "Nenhuma chave de API salva para este host. Digite uma chave de API primeiro", "Для этого хоста нет сохранённого API-ключа. Сначала введите API-ключ", "No hay ninguna clave de API guardada para este host. Introduce una clave de API primero", "Für diesen Host ist kein API-Schlüssel gespeichert. Bitte geben Sie zuerst einen API-Schlüssel ein"),
+			Error:  i18n.T11For(uiLang, "该域名尚未保存 API Key，请先输入 API Key", "此網域尚未儲存 API Key，請先輸入 API Key", "No saved API key for this host. Please enter an API key first", "このホストには保存済み API Key がありません。先に API Key を入力してください", "Bu ana bilgisayar için kayıtlı API Key yok. Lütfen önce bir API Key girin", "Chưa có API Key được lưu cho máy chủ này. Vui lòng nhập API Key trước", "이 호스트에 저장된 API 키가 없습니다. 먼저 API 키를 입력하세요", "Nenhuma chave de API salva para este host. Digite uma chave de API primeiro", "Для этого хоста нет сохранённого API-ключа. Сначала введите API-ключ", "No hay ninguna clave de API guardada para este host. Ingresa una clave de API primero", "Für diesen Host ist kein API-Schlüssel gespeichert. Bitte gib zuerst einen API-Schlüssel ein"),
 		})
 		return
 	}

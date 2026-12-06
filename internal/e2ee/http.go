@@ -55,7 +55,7 @@ func buildRelayResponseTooLargeBody(r *http.Request) []byte {
 		"Tệp vượt quá giới hạn 64 MB của Relay. Băng thông Relay miễn phí được dùng chung — hãy chuyển sang kết nối LAN hoặc VPN trực tiếp để xem trước hoặc tải tệp lớn.",
 		"파일이 릴레이 64 MB 제한을 초과했어요. 무료 릴레이 대역폭은 모든 사용자가 함께 쓰므로 대용량 파일은 LAN 또는 VPN 직접 연결로 미리보거나 다운로드해 주세요.",
 		"O arquivo excede o limite de 64 MB do relay. A banda do relay gratuito é compartilhada — use conexão direta via LAN ou VPN para visualizar ou baixar arquivos grandes.",
-		"Файл превышает лимит релея 64 МБ. Бесплатный канал релея общий — для просмотра или загрузки крупных файлов переключитесь на прямое подключение по LAN или VPN.",
+		"Файл превышает лимит Relay 64 МБ. Бесплатный канал Relay общий — для просмотра или загрузки крупных файлов переключитесь на прямое подключение по LAN или VPN.",
 		"El archivo supera el límite de 64 MB del relay. El ancho de banda gratuito es compartido: usa una conexión directa por LAN o VPN para previsualizar o descargar archivos grandes.",
 		"Die Datei überschreitet das 64-MB-Relay-Limit. Kostenlose Relay-Bandbreite wird geteilt — bitte für große Dateien auf eine direkte LAN- oder VPN-Verbindung wechseln.",
 	)

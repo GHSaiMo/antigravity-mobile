@@ -283,7 +283,7 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !req.Confirm {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "请确认后再执行桌面端更新重启", "請確認後再執行桌面端更新與重新啟動", "Please confirm before updating and restarting Desktop", "デスクトップ版の更新と再起動の前に確認してください", "Masaüstü uygulamasını güncelleyip yeniden başlatmadan önce lütfen onaylayın", "Vui lòng xác nhận trước khi cập nhật và khởi động lại Desktop", "데스크톱을 업데이트하고 재시작하기 전에 확인해 주세요", "Confirme antes de atualizar e reiniciar o Desktop", "Подтвердите перед обновлением и перезапуском настольного приложения", "Confirma antes de actualizar y reiniciar la aplicación de escritorio", "Bitte bestätigen Sie vor dem Aktualisieren und Neustarten der Desktop-App"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "请确认后再执行桌面端更新重启", "請確認後再執行桌面端更新與重新啟動", "Please confirm before updating and restarting Desktop", "デスクトップ版の更新と再起動の前に確認してください", "Masaüstü uygulamasını güncelleyip yeniden başlatmadan önce lütfen onaylayın", "Vui lòng xác nhận trước khi cập nhật và khởi động lại Desktop", "데스크톱을 업데이트하고 재시작하기 전에 확인해 주세요", "Confirme antes de atualizar e reiniciar o Desktop", "Подтвердите перед обновлением и перезапуском настольного приложения", "Confirma antes de actualizar y reiniciar la aplicación de escritorio", "Bitte bestätige vor dem Aktualisieren und Neustarten der Desktop-App"))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
@@ -343,7 +343,7 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 				"Desktop notificado para verificar e baixar a atualização em segundo plano; toque novamente quando concluir para reiniciar e instalar",
 				"Настольному приложению отправлено уведомление о проверке и фоновой загрузке обновления; нажмите снова после завершения загрузки для перезапуска и установки",
 				"Se notificó a la aplicación de escritorio para comprobar y descargar la actualización en segundo plano; vuelve a tocar al finalizar para reiniciar e instalar",
-				"Desktop-App wurde angewiesen, das Update im Hintergrund zu prüfen und herunterzuladen; tippen Sie nach Abschluss erneut, um neu zu starten und zu installieren",
+				"Desktop-App wurde angewiesen, das Update im Hintergrund zu prüfen und herunterzuladen; tippe nach Abschluss erneut, um neu zu starten und zu installieren",
 			)
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{

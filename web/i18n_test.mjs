@@ -364,4 +364,28 @@ test("all 10 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
     indexHtml.includes(`.json?v=${I18n.PACK_VERSION}"`),
     `web/index.html i18n preload ?v= must match I18n.PACK_VERSION (${I18n.PACK_VERSION})`
   );
+
+  // Round-2 ru/es/de singular rules, expiry future-tense, archived plural, and MB/GB unit parity
+  await I18n.setLanguage("ru");
+  assert.equal(I18n.t("已归档会话 (3)"), "Архивные чаты (3)");
+  assert.equal(I18n.t("需要确认规格 (1 个问题)"), "Уточнение (1 вопр.)");
+  assert.equal(I18n.t("1 次协作"), "1 взаимодействие");
+  assert.equal(I18n.t("1 次协作交流"), "1 взаимодействие");
+  assert.equal(I18n.t("12/20 过期"), "До 12/20");
+  assert.equal(I18n.t("20 MB"), "20 МБ");
+  assert.equal(I18n.t("1 GB"), "1 ГБ");
+  assert.equal(I18n.t("仅方案管理员"), "Только админ");
+
+  await I18n.setLanguage("es");
+  assert.equal(I18n.t("已归档会话 (3)"), "Chats archivados (3)");
+  assert.equal(I18n.t("1 次协作"), "1 interacción");
+  assert.equal(I18n.t("1 次协作交流"), "1 interacción");
+  assert.equal(I18n.t("需要确认规格 (1 个问题)"), "Aclaración (1 preg.)");
+
+  await I18n.setLanguage("de");
+  assert.equal(I18n.t("已归档会话 (3)"), "Archivierte Chats (3)");
+  assert.equal(I18n.t("1 次协作"), "1 Interaktion");
+  assert.equal(I18n.t("1 次协作交流"), "1 Interaktion");
+  assert.equal(I18n.t("需要确认规格 (1 个问题)"), "Spezifikation (1 Frage)");
+  assert.equal(I18n.t("蜂巢总控"), "Zentrale");
 });

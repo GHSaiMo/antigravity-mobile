@@ -164,6 +164,30 @@ test("413 relay_response_too_large shows dedicated shared-bandwidth relay limit 
   });
   assert.equal(genericGuide.category, "payload_too_large");
   assert.equal(genericGuide.title, "文件或请求体积超出上限");
+
+  // Localized string-only fallbacks for ru/es/de 64MB relay limit & network_unavailable
+  for (const msg of [
+    "Файл превышает лимит Relay 64 МБ.",
+    "Файл превышает лимит релея 64 МБ.",
+    "Файл превышает лимит ретрансляции 64 МБ.",
+    "El archivo supera el límite de 64 MB del relay.",
+    "Die Datei überschreitet das 64-MB-Relay-Limit.",
+  ]) {
+    const g = ED.diagnose({ statusCode: 413, rawMessage: msg });
+    assert.equal(g.category, "payload_too_large", `Expected payload_too_large for: ${msg}`);
+    assert.equal(g.title, "文件超过中继 64MB 限制", `Expected 64MB relay guide for: ${msg}`);
+  }
+  for (const msg of [
+    "Не удалось подключиться к шлюзу",
+    "Сетевое соединение прервано",
+    "Sin conexión a la red",
+    "No se puede conectar con el Gateway",
+    "Keine Verbindung zum Gateway",
+    "Netzwerkverbindung unterbrochen",
+  ]) {
+    const g = ED.diagnose({ rawMessage: msg });
+    assert.equal(g.category, "network_unavailable", `Expected network_unavailable for: ${msg}`);
+  }
 });
 
 test("buildHttpError sets structured isTimeout/code on 502/504/524 and isTimeoutError covers all 11 locales", () => {

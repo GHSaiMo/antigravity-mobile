@@ -38,7 +38,7 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		{"tr-TR,tr;q=0.9", true, "", "onaylayın"},
 		{"ru-RU,ru;q=0.9", true, "", "Подтвердите перед обновлением"},
 		{"es-ES,es;q=0.9", true, "", "Confirma antes de actualizar"},
-		{"de-DE,de;q=0.9", true, "", "Bitte bestätigen Sie"},
+		{"de-DE,de;q=0.9", true, "", "Bitte bestätige"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/gateway/self/update", nil)
 		req.Header.Set("Accept-Language", tc.al)
@@ -183,7 +183,7 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		{p.HandleRemotes, "/gateway/remotes/connect", `{}`, "Uzak ana bilgisayar", "Отсутствует конфигурация удалённого хоста", "Falta la configuración del host remoto", "Konfiguration des Remote-Hosts fehlt"},
 		{p.HandlePluginManageExtra, "/gateway/plugins/delete", `{}`, "pluginId eksik", "Отсутствует pluginId", "Falta pluginId", "pluginId fehlt"},
 		{p.HandleMcpOAuth, "/gateway/oauth/callback-forward", `{"callbackUrl":"https://evil.example/cb"}`, "yerel geri çağırımlarına", "локальные callback-ссылки", "devoluciones de llamada locales", "Loopback-Callbacks"},
-		{p.HandleDesktopUpdate, "/gateway/desktop/update/apply", `{"confirm":false}`, "onaylayın", "Подтвердите перед обновлением", "Confirma antes de actualizar", "Bitte bestätigen Sie"},
+		{p.HandleDesktopUpdate, "/gateway/desktop/update/apply", `{"confirm":false}`, "onaylayın", "Подтвердите перед обновлением", "Confirma antes de actualizar", "Bitte bestätige"},
 		{p.HandleArtifactSnapshots, "/gateway/artifacts/snapshots", `{}`, "cascadeId eksik", "Отсутствует корректный cascadeId", "Falta un cascadeId válido", "Gültige cascadeId fehlt"},
 		{p.HandleAutomationCreateDelete, "/gateway/automations/create", `{}`, "Cron ifadesi", "Cron-выражение", "expresión Cron", "Cron-Ausdruck"},
 	} {

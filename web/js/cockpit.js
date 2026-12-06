@@ -1512,7 +1512,8 @@ function resolveTokenBookEquivalent(history) {
     formattedCount = String(Math.round(rawCount));
   }
 
-  const isSingle = rawCount < 1.05;
+  const isSingle = formattedCount === "1";
+  const formattedComma = formattedCount.replace(".", ",");
   if (typeof isEn === "function" && isEn()) {
     const period = useLast7d ? "Last 7d" : "Total";
     const unit = isSingle ? book.uEn1 : book.uEnN;
@@ -1560,7 +1561,7 @@ function resolveTokenBookEquivalent(history) {
   if (window.I18n?.isRu?.()) {
     const period = useLast7d ? "За 7 дн" : "Всего";
     return {
-      sentence: `Токены (${period}) ≈ ${formattedCount} ${book.uRu} ${book.ru}`,
+      sentence: `Токены (${period}) ≈ ${formattedComma} ${book.uRu} ${book.ru}`,
       authorOrigin: book.oRu
     };
   }
@@ -1568,7 +1569,7 @@ function resolveTokenBookEquivalent(history) {
     const period = useLast7d ? "Últimos 7d" : "Total";
     const unit = isSingle ? book.uEs1 : book.uEsN;
     return {
-      sentence: `Tokens (${period}) ≈ ${formattedCount} ${unit} ${book.es}`,
+      sentence: `Tokens (${period}) ≈ ${formattedComma} ${unit} ${book.es}`,
       authorOrigin: book.oEs
     };
   }
@@ -1576,7 +1577,7 @@ function resolveTokenBookEquivalent(history) {
     const period = useLast7d ? "Letzte 7 T." : "Gesamt";
     const unit = isSingle ? book.uDe1 : book.uDeN;
     return {
-      sentence: `Token (${period}) ≈ ${formattedCount} ${unit} ${book.de}`,
+      sentence: `Tokens (${period}) ≈ ${formattedComma} ${unit} ${book.de}`,
       authorOrigin: book.oDe
     };
   }
@@ -1876,9 +1877,30 @@ function renderInspector(rec) {
   const tr = typeof t === "function" ? t : (s) => s;
   if (dateEl) dateEl.textContent = rec.date || tr("当日明细");
   if (costEl) costEl.textContent = rec.cost_usd ? `${tr("参考 API:")} $${rec.cost_usd.toFixed(4)}` : "$0.00";
-  if (totalEl) totalEl.textContent = (rec.total || 0).toLocaleString() + " Tokens";
+  if (totalEl) {
+    const totalNum = Number(rec.total) || 0;
+    let tokUnit = "Tokens";
+    if (window.I18n?.isRu?.()) {
+      const m10 = Math.abs(totalNum) % 10;
+      const m100 = Math.abs(totalNum) % 100;
+      tokUnit = (m10 === 1 && m100 !== 11) ? "токен" : (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) ? "токена" : "токенов";
+    } else if (window.I18n?.isEs?.()) {
+      tokUnit = totalNum === 1 ? "token" : "tokens";
+    } else if (window.I18n?.isDe?.()) {
+      tokUnit = totalNum === 1 ? "Token" : "Tokens";
+    } else if (window.I18n?.isPtBR?.()) {
+      tokUnit = totalNum === 1 ? "token" : "tokens";
+    } else if (window.I18n?.isJa?.()) {
+      tokUnit = "トークン";
+    } else if (window.I18n?.isKo?.()) {
+      tokUnit = "토큰";
+    } else if (window.I18n?.isTr?.() || window.I18n?.isVi?.()) {
+      tokUnit = "Token";
+    }
+    totalEl.textContent = `${totalNum.toLocaleString()} ${tokUnit}`;
+  }
   if (breakdownEl) {
-    breakdownEl.textContent = `${tr("输入")} ${(rec.input || 0).toLocaleString()} · ${tr("缓存")} ${(rec.cache_read || 0).toLocaleString()} · ${tr("输出")} ${(rec.output || 0).toLocaleString()}`;
+    breakdownEl.textContent = `${tr("输入")}\u00A0${(rec.input || 0).toLocaleString()} · ${tr("缓存")}\u00A0${(rec.cache_read || 0).toLocaleString()} · ${tr("输出")}\u00A0${(rec.output || 0).toLocaleString()}`;
   }
   if (stepsEl) stepsEl.textContent = tr(`${rec.steps || 0} 轮交互`);
 

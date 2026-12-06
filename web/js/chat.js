@@ -3091,19 +3091,21 @@ function getDesktopUiLangWeb() {
   return "en";
 }
 
-function shortThinkingDurationWeb(raw) {
+function shortThinkingDurationWeb(raw, lang) {
   const trimmed = String(raw || "").trim();
   if (!trimmed) return "";
   if (trimmed.endsWith("s") && !trimmed.endsWith("ms") && !trimmed.includes("m")) {
     const secs = Number(trimmed.slice(0, -1).trim());
     if (Number.isFinite(secs)) {
       const total = Math.max(1, Math.floor(secs));
+      const isRu = lang === "ru";
       if (total >= 60) {
         const m = Math.floor(total / 60);
         const s = total % 60;
+        if (isRu) return s > 0 ? `${m} мин ${s} с` : `${m} мин`;
         return s > 0 ? `${m}m ${s}s` : `${m}m`;
       }
-      return `${total}s`;
+      return isRu ? `${total} с` : `${total}s`;
     }
   }
   return trimmed;
@@ -3121,7 +3123,7 @@ function formatThinkingTitleWeb(duration, isRunning) {
     if (lang === "de") return "Denkt nach...";
     return lang === "en" ? "Thinking..." : "思考中...";
   }
-  const dur = shortThinkingDurationWeb(duration);
+  const dur = shortThinkingDurationWeb(duration, lang);
   if (dur) {
     if (lang === "zh" || lang === "zh-Hant") return `已思考 ${dur}`;
     if (lang === "ja") return `${dur} 思考`;
@@ -5973,8 +5975,9 @@ const RunningTasksManager = {
     }
 
     listEl.innerHTML = this.tasks.map(task => {
-      const desc = escapeHtml(task.toolSummary || task.toolAction || formatToolName(task.toolName) || "后台任务");
-      const rawCmd = task.commandLine || "运行中...";
+      const fallbackDesc = typeof t === "function" ? t("后台任务") : "后台任务";
+      const desc = escapeHtml(task.toolSummary || task.toolAction || formatToolName(task.toolName) || fallbackDesc);
+      const rawCmd = task.commandLine || (typeof t === "function" ? t("运行中...") : "运行中...");
       const cmd = escapeHtml(rawCmd);
       const idEsc = escapeHtml(task.id || "");
       return `
@@ -8117,7 +8120,15 @@ function formatCacheNoticeWeb(diag, meter) {
       return `⚠ ${streak} falhas de cache consecutivas (${uncached} de entrada sem cache) podem consumir a cota semanal mais rápido. Considere compactar ou iniciar uma nova conversa.`;
     }
     if (lang === "ru") {
-      return `⚠ ${streak} промахов кэша подряд (${uncached} без кэша) могут быстрее расходовать недельную квоту. Рекомендуется сжать контекст или начать новый чат.`;
+      const mod10 = streak % 10;
+      const mod100 = streak % 100;
+      const missWord = (mod10 === 1 && mod100 !== 11)
+        ? "промах"
+        : (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14))
+          ? "промаха"
+          : "промахов";
+      const verb = (mod10 === 1 && mod100 !== 11) ? "может" : "могут";
+      return `⚠ ${streak} ${missWord} кэша подряд (${uncached} без кэша) ${verb} быстрее расходовать недельную квоту. Рекомендуется сжать контекст или начать новый чат.`;
     }
     if (lang === "es") {
       return `⚠ ${streak} fallos de caché consecutivos (${uncached} de entrada sin caché) pueden consumir la cuota semanal más rápido. Considera compactar o iniciar un nuevo chat.`;

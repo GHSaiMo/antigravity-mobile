@@ -635,9 +635,13 @@ function initApp() {
     if (!el || typeof PersistentStepsCache === "undefined") return;
     const days = PersistentStepsCache.getRetentionDays();
     const mb = PersistentStepsCache.getMediaMaxMB();
-    const sizeLabel = mb >= 1024 ? `${(mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 1)} GB` : `${mb} MB`;
+    const gbUnit = window.I18n?.isRu?.() ? "ГБ" : "GB";
+    const mbUnit = window.I18n?.isRu?.() ? "МБ" : "MB";
+    const gbNum = (mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 1);
+    const fmtGb = (window.I18n?.isRu?.() || window.I18n?.isEs?.() || window.I18n?.isDe?.()) ? gbNum.replace(".", ",") : gbNum;
+    const sizeLabel = mb >= 1024 ? `${fmtGb} ${gbUnit}` : `${mb} ${mbUnit}`;
     const dayUnit = window.I18n?.pick
-      ? window.I18n.pick(`${days} 天`, `${days} 天`, `${days}d`, `${days}日`, `${days} gün`, `${days} ngày`, `${days}일`, `${days}d`)
+      ? window.I18n.pick(`${days} 天`, `${days} 天`, `${days}d`, `${days}日`, `${days} gün`, `${days} ngày`, `${days}일`, `${days}d`, `${days} дн.`, `${days} d`, `${days} T.`)
       : `${days} 天`;
     el.textContent = `${dayUnit} · ${sizeLabel}`;
   };
@@ -949,8 +953,8 @@ function initApp() {
 
   const syncWorkbenchUI = () => {
     const tr = (s) => (typeof t === "function" ? t(s) : s);
-    const pick4 = (zhHans, zhHant, en, ja, trL, vi, ko, ptBR) => window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, trL, vi, ko, ptBR)
+    const pick4 = (zhHans, zhHant, en, ja, trL, vi, ko, ptBR, ru, es, de) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja, trL, vi, ko, ptBR, ru, es, de)
       : zhHans;
     const fc = window.WorkbenchPrefs.folderCollapse();
     const fo = window.WorkbenchPrefs.filterOverflow();
@@ -965,7 +969,7 @@ function initApp() {
       const cnt = [fc, fo, fl].filter(Boolean).length;
       if (cnt === 0) wbSummaryEl.textContent = tr("已关闭");
       else if (cnt === 3) wbSummaryEl.textContent = tr("已开启");
-      else wbSummaryEl.textContent = pick4(`已开 ${cnt}/3`, `已開 ${cnt}/3`, `${cnt}/3 On`, `${cnt}/3 オン`, `${cnt}/3 Açık`, `Bật ${cnt}/3`, `${cnt}/3 켜짐`, `${cnt}/3 ativos`);
+      else wbSummaryEl.textContent = pick4(`已开 ${cnt}/3`, `已開 ${cnt}/3`, `${cnt}/3 On`, `${cnt}/3 オン`, `${cnt}/3 Açık`, `Bật ${cnt}/3`, `${cnt}/3 켜짐`, `${cnt}/3 ativos`, `Вкл. ${cnt}/3`, `${cnt}/3 activos`, `${cnt}/3 aktiv`);
     }
   };
 
@@ -1357,7 +1361,7 @@ function initApp() {
         if (!resp || !resp.ok) {
           currentAlertPrefs = prev;
           const errMsg = window.I18n?.pick
-            ? window.I18n.pick("同步失败，请检查网关连接", "同步失敗，請檢查閘道連線", "Sync failed. Check gateway connection.", "同期に失敗しました。接続を確認してください。", "Senkronizasyon başarısız. Ağ geçidi bağlantısını kontrol edin.", "Đồng bộ thất bại. Hãy kiểm tra kết nối Gateway.", "동기화에 실패했어요. 게이트웨이 연결을 확인해 주세요.", "Falha na sincronização. Verifique a conexão com o gateway.")
+            ? window.I18n.pick("同步失败，请检查网关连接", "同步失敗，請檢查閘道連線", "Sync failed. Check gateway connection.", "同期に失敗しました。接続を確認してください。", "Senkronizasyon başarısız. Ağ geçidi bağlantısını kontrol edin.", "Đồng bộ thất bại. Hãy kiểm tra kết nối Gateway.", "동기화에 실패했어요. 게이트웨이 연결을 확인해 주세요.", "Falha na sincronização. Verifique a conexão com o gateway.", "Ошибка синхронизации. Проверьте подключение к шлюзу.", "Error de sincronización. Verifica la conexión con el Gateway.", "Synchronisierung fehlgeschlagen. Prüfe die Gateway-Verbindung.")
             : (typeof t === "function" ? t("同步失败，请检查网关连接") : "同步失败，请检查网关连接");
           syncAlertPrefsUI(errMsg);
           return;
@@ -2409,7 +2413,10 @@ function initApp() {
           "hooks.json içine PreInvocation kancası kuruldu",
           "Hook PreInvocation đã đăng ký trong hooks.json",
           "로컬 hooks.json에 PreInvocation 훅이 등록되었어요",
-          "Hook PreInvocation instalado em hooks.json"
+          "Hook PreInvocation instalado em hooks.json",
+          "Хук PreInvocation установлен в hooks.json",
+          "Hook PreInvocation instalado en hooks.json",
+          "PreInvocation-Hook in hooks.json installiert"
         );
       } else {
         rehydrateDesc.textContent = p4(
@@ -2420,7 +2427,10 @@ function initApp() {
           "Sıkıştırma sonrası son bağlamı ve düzenlenen dosyaları koru",
           "Giữ lại ngữ cảnh gần đây và các tệp đã sửa sau khi nén",
           "압축 후 최근 컨텍스트와 편집한 파일 요점을 유지해요",
-          "Preserva o contexto recente e arquivos editados após compactar"
+          "Preserva o contexto recente e arquivos editados após compactar",
+          "Сохраняет недавний контекст и изменённые файлы после сжатия",
+          "Conserva el contexto reciente y los archivos editados tras comprimir",
+          "Bewahrt aktuellen Kontext und bearbeitete Dateien nach dem Komprimieren"
         );
       }
     }
@@ -2436,7 +2446,7 @@ function initApp() {
       if (syncErrorText) {
         engFooter.textContent = syncErrorText;
       } else if (aiAssistState.usingCustomEngine) {
-        const activeName = aiAssistState.modelName || p4("自定义引擎", "自訂引擎", "Custom", "カスタム", "Özel", "Tùy chỉnh", "사용자 지정", "Personalizado");
+        const activeName = aiAssistState.modelName || p4("自定义引擎", "自訂引擎", "Custom", "カスタム", "Özel", "Tùy chỉnh", "사용자 지정", "Personalizado", "Свой движок", "Personalizado", "Eigene API");
         engFooter.textContent = p4(
           `当前已切换至自有 API 通道（${activeName}），由本机网关直连执行，不占用 Antigravity 额度。`,
           `目前已切換至自訂 API 通道（${activeName}），由本機閘道直連執行，不佔用 Antigravity 額度。`,
@@ -2445,7 +2455,10 @@ function initApp() {
           `Özel API motorunuz (${activeName}) kullanılıyor. Antigravity kotasını harcamadan yerel ağ geçidi üzerinden çalışır.`,
           `Đang dùng động cơ API tùy chỉnh (${activeName}) qua Gateway cục bộ, không tiêu tốn hạn mức Antigravity.`,
           `사용자 지정 API 엔진(${activeName})을 사용 중이에요. Antigravity 할당량을 쓰지 않고 로컬 게이트웨이로 실행돼요.`,
-          `Usando sua API própria (${activeName}) via gateway local, sem consumir cota do Antigravity.`
+          `Usando sua API própria (${activeName}) via gateway local, sem consumir cota do Antigravity.`,
+          `Используется ваш API-движок (${activeName}) через локальный шлюз, без расхода квоты Antigravity.`,
+          `Usando tu motor de API propia (${activeName}) vía Gateway local, sin consumir cuota de Antigravity.`,
+          `Nutzt deine eigene API (${activeName}) über das lokale Gateway, ohne Antigravity-Kontingent zu verbrauchen.`
         );
       } else if (!aiAssistState.available) {
         const isBuiltinExplicit = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() === "builtin";
@@ -2458,7 +2471,10 @@ function initApp() {
             "Bu Antigravity sürümü yerleşik GetModelResponse desteklemiyor. Kendi API anahtarınızı yapılandırmak için yukarı dokunun.",
             "Phiên bản Antigravity này không hỗ trợ GetModelResponse gốc. Nhấn ở trên để cấu hình API Key riêng.",
             "현재 Antigravity 버전은 기본 GetModelResponse를 지원하지 않아요. 위에서 직접 API 키를 설정해 보세요.",
-            "Esta versão do Antigravity não suporta GetModelResponse nativo. Toque acima para configurar sua própria API Key."
+            "Esta versão do Antigravity não suporta GetModelResponse nativo. Toque acima para configurar sua própria API Key.",
+            "Эта версия Antigravity не поддерживает встроенный GetModelResponse. Нажмите выше, чтобы настроить свой API-ключ.",
+            "Esta versión de Antigravity no admite GetModelResponse nativo. Toca arriba para configurar tu propia API Key.",
+            "Diese Antigravity-Version unterstützt kein natives GetModelResponse. Tippe oben, um deinen eigenen API-Key einzurichten."
           )
           : p4(
             "请先点进上方配置自有 API Key 后开启智能翻译（除非手动选择 Antigravity 内置通道，否则不会使用内置接口）。",
@@ -2468,7 +2484,10 @@ function initApp() {
             "Önce kendi API anahtarınızı yapılandırmak için yukarı dokunun. Açıkça seçilmedikçe Antigravity Yerleşik kullanılmaz.",
             "Nhấn ở trên để cấu hình API Key riêng trước khi bật Dịch thông minh (không tự dùng kênh tích hợp trừ khi bạn chọn thủ công).",
             "먼저 위에서 직접 API 키를 설정해 주세요. Antigravity 내장은 직접 선택하지 않으면 사용되지 않아요.",
-            "Toque acima para configurar sua API Key primeiro. O modo integrado ao Antigravity só é usado se selecionado manualmente."
+            "Toque acima para configurar sua API Key primeiro. O modo integrado ao Antigravity só é usado se selecionado manualmente.",
+            "Сначала нажмите выше и настройте свой API-ключ для умного перевода (встроенный канал Antigravity не используется без явного выбора).",
+            "Toca arriba para configurar tu propia API Key primero. El canal integrado de Antigravity solo se usa si lo seleccionas manualmente.",
+            "Tippe zuerst oben, um deinen eigenen API-Key einzurichten. Der integrierte Antigravity-Kanal wird nur bei manueller Auswahl genutzt."
           );
       } else {
         engFooter.textContent = p4(
@@ -2479,7 +2498,10 @@ function initApp() {
           "Açıkça seçilen Antigravity Yerleşik kanalı kullanılıyor. Özel Gemini / OpenAI / Anthropic API anahtarı için yukarı dokunun.",
           "Đang dùng kênh tích hợp Antigravity bạn đã chọn. Nhấn ở trên để chuyển sang API Key Gemini / OpenAI / Anthropic riêng.",
           "수동으로 선택한 Antigravity 내장 채널을 사용 중이에요. 위에서 Gemini / OpenAI / Anthropic API 키로 전환할 수 있어요.",
-          "Usando o canal integrado ao Antigravity selecionado manualmente. Toque acima para mudar para sua API Key Gemini / OpenAI / Anthropic."
+          "Usando o canal integrado ao Antigravity selecionado manualmente. Toque acima para mudar para sua API Key Gemini / OpenAI / Anthropic.",
+          "Вручную выбран встроенный канал Antigravity. Нажмите выше, чтобы переключиться на свой API-ключ Gemini / OpenAI / Anthropic.",
+          "Usando el canal integrado de Antigravity seleccionado manualmente. Toca arriba para cambiar a tu API Key de Gemini / OpenAI / Anthropic.",
+          "Der manuell gewählte integrierte Antigravity-Kanal ist aktiv. Tippe oben, um auf deinen eigenen Gemini-, OpenAI- oder Anthropic-API-Key zu wechseln."
         );
       }
     }
@@ -2715,7 +2737,7 @@ function initApp() {
         "제공업체를 바꿔도 로컬 초안만 수정되고 자동 저장되지 않아요. 적용하려면 아래 저장 버튼을 눌러 주세요.",
         "Trocar o provedor edita apenas o rascunho local e não salva automaticamente. Clique em Salvar abaixo para aplicar.",
         "Смена провайдера изменяет только локальный черновик. Нажмите «Сохранить» ниже, чтобы применить.",
-        "Cambiar de proveedor solo edita tu borrador local y no guarda automáticamente. Pulsa Guardar abajo para aplicar.",
+        "Cambiar de proveedor solo edita tu borrador local y no guarda automáticamente. Toca Guardar abajo para aplicar.",
         "Ein Anbieterwechsel ändert nur deinen lokalen Entwurf. Tippe unten auf Speichern, um ihn anzuwenden."
       );
     }

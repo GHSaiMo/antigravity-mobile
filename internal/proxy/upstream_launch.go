@@ -395,7 +395,7 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"É necessário parear o dispositivo antes de iniciar o Antigravity remotamente no computador.",
 			"Перед удалённым запуском Antigravity на компьютере необходимо выполнить сопряжение устройства.",
 			"Se requiere vincular el dispositivo antes de iniciar Antigravity de forma remota en tu computadora.",
-			"Vor dem Fernstart von Antigravity auf Ihrem Computer ist eine Gerätekopplung erforderlich.",
+			"Vor dem Fernstart von Antigravity auf deinem Computer ist eine Gerätekopplung erforderlich.",
 		)
 	case "remote_launch_disabled":
 		return i18n.T11For(
@@ -440,7 +440,7 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"O serviço em segundo plano do Windows está em uma sessão não interativa (Session 0) e não pode abrir janelas. Reinstale com `mgy service install -logon-only` ou use `mgy -cli`.",
 			"Фоновая служба Windows работает в неинтерактивной сессии (Session 0) и не может открывать окна рабочего стола. Переустановите её с помощью `mgy service install -logon-only` или используйте `mgy -cli`.",
 			"El servicio en segundo plano de Windows se ejecuta en una sesión no interactiva (Session 0) y no puede abrir ventanas de escritorio. Reinstálalo con `mgy service install -logon-only` o usa `mgy -cli`.",
-			"Der Windows-Hintergrunddienst läuft in einer nicht interaktiven Sitzung (Session 0) und kann keine Desktop-Fenster öffnen. Installieren Sie ihn mit `mgy service install -logon-only` neu oder verwenden Sie `mgy -cli`.",
+			"Der Windows-Hintergrunddienst läuft in einer nicht interaktiven Sitzung (Session 0) und kann keine Desktop-Fenster öffnen. Installiere ihn mit `mgy service install -logon-only` neu oder verwende `mgy -cli`.",
 		)
 	case inspector.LaunchReasonGUISessionUnavailable:
 		return i18n.T11For(
@@ -455,7 +455,7 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Não há sessão gráfica ativa no computador para abrir o Antigravity. Faça login na área de trabalho ou use o modo headless `mgy -cli`.",
 			"На компьютере нет активной графической сессии рабочего стола для запуска Antigravity. Войдите в систему на рабочем столе или используйте режим без GUI `mgy -cli`.",
 			"No hay ninguna sesión gráfica de escritorio activa en la computadora para abrir Antigravity. Inicia sesión en el escritorio o usa el modo sin interfaz `mgy -cli`.",
-			"Auf dem Computer ist keine aktive grafische Desktop-Sitzung verfügbar, um Antigravity zu öffnen. Melden Sie sich am Desktop an oder verwenden Sie `mgy -cli` im Headless-Modus.",
+			"Auf dem Computer ist keine aktive grafische Desktop-Sitzung verfügbar, um Antigravity zu öffnen. Melde dich am Desktop an oder verwende `mgy -cli` im Headless-Modus.",
 		)
 	case inspector.LaunchReasonAppNotFound:
 		return i18n.T11For(
@@ -470,7 +470,7 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Aplicativo desktop Antigravity não encontrado nos caminhos padrão (você pode definir MGY_DESKTOP_APP_PATH no .env).",
 			"Настольное приложение Antigravity не найдено в стандартных каталогах установки (путь можно задать через MGY_DESKTOP_APP_PATH в .env).",
 			"No se encontró la aplicación de escritorio de Antigravity en las rutas de instalación estándar (puedes configurar MGY_DESKTOP_APP_PATH en .env).",
-			"Die Antigravity-Desktop-App wurde in den Standard-Installationspfaden nicht gefunden (Sie können MGY_DESKTOP_APP_PATH in .env festlegen).",
+			"Die Antigravity-Desktop-App wurde in den Standard-Installationspfaden nicht gefunden (du kannst MGY_DESKTOP_APP_PATH in .env festlegen).",
 		)
 	case "cli_binary_missing":
 		return i18n.T11For(
@@ -485,7 +485,7 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Binário do Antigravity CLI (agy) não encontrado. Instale o agy ou configure MGY_CLI_BINARY no .env.",
 			"Исполняемый файл Antigravity CLI (agy) не найден. Установите agy или задайте MGY_CLI_BINARY в .env.",
 			"No se encontró el binario de Antigravity CLI (agy). Instala agy o configura MGY_CLI_BINARY en .env.",
-			"Die Antigravity-CLI-Binärdatei (agy) wurde nicht gefunden. Installieren Sie agy oder konfigurieren Sie MGY_CLI_BINARY in .env.",
+			"Die Antigravity-CLI-Binärdatei (agy) wurde nicht gefunden. Installiere agy oder konfiguriere MGY_CLI_BINARY in .env.",
 		)
 	case inspector.ReasonLSAccessDenied:
 		return i18n.T11For(
@@ -500,7 +500,7 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Antigravity e mgy estão rodando em níveis de privilégio diferentes (isolamento UAC). Reinicie ambos com privilégios normais.",
 			"Antigravity и mgy запущены с разными уровнями прав (изоляция UAC). Перезапустите оба процесса с обычными правами пользователя.",
 			"Antigravity y mgy se ejecutan con distintos niveles de privilegios (aislamiento UAC). Reinicia ambos con permisos de usuario estándar.",
-			"Antigravity und mgy laufen mit unterschiedlichen Berechtigungsstufen (UAC-Isolation). Starten Sie beide mit normalen Benutzerrechten neu.",
+			"Antigravity und mgy laufen mit unterschiedlichen Berechtigungsstufen (UAC-Isolation). Starte beide mit normalen Benutzerrechten neu.",
 		)
 	case inspector.ReasonCLIMissingCSRF:
 		return i18n.T11For(
@@ -515,7 +515,7 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Foi detectado um processo agy externo sem --csrf_token. Para evitar conflito de processos, encerre o agy antigo antes de usar `mgy -cli` / MGY_AUTO_START_CLI=1, ou inicie o agy externo com um --csrf_token aleatório e defina MGY_AUTO_START_CLI=0.",
 			"У внешнего процесса agy отсутствует --csrf_token. Чтобы избежать конфликта двух процессов, остановите старый agy перед использованием `mgy -cli` / MGY_AUTO_START_CLI=1, либо запустите внешний agy со случайным --csrf_token и задайте MGY_AUTO_START_CLI=0.",
 			"A un proceso externo de agy le falta --csrf_token. Para evitar conflictos entre dos procesos, detén el agy anterior antes de usar `mgy -cli` / MGY_AUTO_START_CLI=1, o inicia agy externamente con un --csrf_token aleatorio y configura MGY_AUTO_START_CLI=0.",
-			"Bei einem externen agy-Prozess fehlt --csrf_token. Um Konflikte durch parallele Prozesse zu vermeiden, beenden Sie entweder den alten agy-Prozess vor der Nutzung von `mgy -cli` / MGY_AUTO_START_CLI=1 oder starten Sie den externen agy mit einem zufälligen --csrf_token und setzen Sie MGY_AUTO_START_CLI=0.",
+			"Bei einem externen agy-Prozess fehlt --csrf_token. Um Konflikte durch parallele Prozesse zu vermeiden, beende entweder den alten agy-Prozess vor der Nutzung von `mgy -cli` / MGY_AUTO_START_CLI=1 oder starte den externen agy mit einem zufälligen --csrf_token und setze MGY_AUTO_START_CLI=0.",
 		)
 	case inspector.LaunchReasonUnsupportedOS:
 		return i18n.T11For(
@@ -545,7 +545,7 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Falha ao iniciar o Antigravity no computador. Verifique se ele está desbloqueado e consulte os logs do gateway.",
 			"Не удалось запустить Antigravity на компьютере. Убедитесь, что компьютер разблокирован, и проверьте журналы шлюза.",
 			"No se pudo iniciar Antigravity en tu computadora. Comprueba que esté desbloqueada y revisa los registros del gateway.",
-			"Antigravity konnte auf Ihrem Computer nicht gestartet werden. Prüfen Sie, ob der Computer entsperrt ist, und sehen Sie in die Gateway-Logs.",
+			"Antigravity konnte auf deinem Computer nicht gestartet werden. Prüfe, ob der Computer entsperrt ist, und schau in die Gateway-Logs.",
 		)
 	}
 }
@@ -596,7 +596,7 @@ func formatUpstreamLaunchStatusMessage(uiLang, status, target string) string {
 			"Uma inicialização acabou de ser solicitada; aguarde um momento e tente novamente.",
 			"Запуск уже был запрошен мгновение назад; подождите немного и повторите попытку.",
 			"Se solicitó un inicio hace unos momentos; espera brevemente y vuelve a intentarlo.",
-			"Ein Start wurde gerade eben ausgelöst; bitte warten Sie einen Moment und versuchen Sie es erneut.",
+			"Ein Start wurde gerade eben ausgelöst; bitte warte einen Moment und versuche es erneut.",
 		)
 	default:
 		if isCLI {
@@ -612,7 +612,7 @@ func formatUpstreamLaunchStatusMessage(uiLang, status, target string) string {
 				"Ativando o serviço Antigravity CLI no computador; aguardando ficar pronto...",
 				"Запуск службы Antigravity CLI на компьютере; ожидание готовности...",
 				"Activando el servicio Antigravity CLI en tu computadora; esperando a que esté listo...",
-				"Antigravity CLI auf Ihrem Computer wird gestartet; warte auf Dienstbereitschaft...",
+				"Antigravity CLI auf deinem Computer wird gestartet; warte auf Dienstbereitschaft...",
 			)
 		}
 		return i18n.T11For(
@@ -627,7 +627,7 @@ func formatUpstreamLaunchStatusMessage(uiLang, status, target string) string {
 			"Iniciando o Antigravity no computador; aguardando o serviço ficar pronto...",
 			"Запуск Antigravity на компьютере; ожидание готовности службы...",
 			"Iniciando Antigravity en tu computadora; esperando a que el servicio esté listo...",
-			"Antigravity wird auf Ihrem Computer gestartet; warte auf Dienstbereitschaft...",
+			"Antigravity wird auf deinem Computer gestartet; warte auf Dienstbereitschaft...",
 		)
 	}
 }

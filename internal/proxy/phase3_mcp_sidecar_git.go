@@ -164,7 +164,7 @@ func (p *Proxy) HandleMcpManage(w http.ResponseWriter, r *http.Request) {
 					"Este servidor MCP é gerenciado por um plugin. Gerencie-o na aba Plugins.",
 					"Этот MCP-сервер управляется плагином. Управляйте им на вкладке «Плагины».",
 					"Este servidor MCP está gestionado por un plugin. Adminístralo en la pestaña Plugins.",
-					"Dieser MCP-Server wird von einem Plugin verwaltet. Verwalten Sie ihn im Tab „Plugins“.",
+					"Dieser MCP-Server wird von einem Plugin verwaltet. Verwalte ihn im Tab „Plugins“.",
 				)
 			}
 			writeRPCError(w, status, errMsg)
@@ -1244,7 +1244,7 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 			targets = append(targets, req.Path)
 		}
 		if len(targets) == 0 {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "请指定要丢弃改动的文件路径", "請指定要捨棄變更的檔案路徑", "Please specify file path(s) to discard", "変更を破棄するファイルパスを指定してください", "Lütfen geri alınacak dosya yollarını belirtin", "Vui lòng chỉ định đường dẫn tệp cần hủy thay đổi", "변경 사항을 취소할 파일 경로를 지정하세요", "Informe o(s) caminho(s) de arquivo para descartar", "Укажите путь(и) файлов для отмены изменений", "Especifica la(s) ruta(s) de archivo para descartar cambios", "Bitte geben Sie die Dateipfade an, deren Änderungen verworfen werden sollen"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "请指定要丢弃改动的文件路径", "請指定要捨棄變更的檔案路徑", "Please specify file path(s) to discard", "変更を破棄するファイルパスを指定してください", "Lütfen geri alınacak dosya yollarını belirtin", "Vui lòng chỉ định đường dẫn tệp cần hủy thay đổi", "변경 사항을 취소할 파일 경로를 지정하세요", "Informe o(s) caminho(s) de arquivo para descartar", "Укажите путь(и) файлов для отмены изменений", "Especifica la(s) ruta(s) de archivo para descartar cambios", "Bitte gib die Dateipfade an, deren Änderungen verworfen werden sollen"))
 			return
 		}
 		// Best-effort upstream DiscardFileChanges alongside safe local git restore/clean.

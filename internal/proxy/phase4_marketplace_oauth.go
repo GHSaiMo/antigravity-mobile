@@ -320,7 +320,7 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 				"O marketplace foi desativado pelo administrador da sua organização",
 				"Магазин расширений отключён администратором вашей организации",
 				"El marketplace está desactivado por el administrador de tu organización",
-				"Der Marketplace wurde von Ihrem Organisationsadministrator deaktiviert",
+				"Der Marketplace wurde von deinem Organisationsadministrator deaktiviert",
 			),
 		})
 		return
@@ -546,7 +546,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 					"Link de autorização indisponível. Tente novamente.",
 					"Ссылка авторизации недоступна. Повторите попытку.",
 					"El enlace de autorización no está disponible. Inténtalo de nuevo.",
-					"Autorisierungslink nicht verfügbar. Bitte versuchen Sie es erneut.",
+					"Autorisierungslink nicht verfügbar. Bitte versuche es erneut.",
 				),
 			})
 			return
@@ -712,7 +712,7 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 					"Link de autorização indisponível. Tente novamente.",
 					"Ссылка авторизации недоступна. Повторите попытку.",
 					"El enlace de autorización no está disponible. Inténtalo de nuevo.",
-					"Autorisierungslink nicht verfügbar. Bitte versuchen Sie es erneut.",
+					"Autorisierungslink nicht verfügbar. Bitte versuche es erneut.",
 				),
 			})
 			return
@@ -891,7 +891,7 @@ func (p *Proxy) handleLoopbackOAuthCallbackForward(w http.ResponseWriter, r *htt
 			"Callback OAuth encaminhado ao ouvinte local; atualize o status de login do plugin/MCP",
 			"OAuth-колбэк переслан локальному слушателю; обновите статус входа плагина/MCP",
 			"Devolución de llamada OAuth reenviada al oyente local; actualiza el estado de inicio de sesión del plugin/MCP",
-			"OAuth-Callback an den lokalen Listener weitergeleitet; bitte aktualisieren Sie den Plugin-/MCP-Anmeldestatus",
+			"OAuth-Callback an den lokalen Listener weitergeleitet; bitte aktualisiere den Plugin-/MCP-Anmeldestatus",
 		),
 	})
 }

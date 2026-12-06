@@ -178,9 +178,9 @@ func TestLocalizeMainJSForLang_Trilingual(t *testing.T) {
 		{i18n.LangVi, `"Cuộc trò chuyện mới"`, `text: "Cài đặt"`, `"Máy tính này"`},
 		{i18n.LangKo, `"새 대화"`, `text: "설정"`, `"이 컴퓨터"`},
 		{i18n.LangPtBR, `"Nova Conversa"`, `text: "Configurações"`, `"Este Computador"`},
-		{i18n.LangRu, `"Новый диалог"`, `text: "Настройки"`, `"Этот компьютер"`},
-		{i18n.LangEs, `"Nueva conversación"`, `text: "Configuración"`, `"Este equipo"`},
-		{i18n.LangDe, `"Neue Unterhaltung"`, `text: "Einstellungen"`, `"Dieser Computer"`},
+		{i18n.LangRu, `"Новый чат"`, `text: "Настройки"`, `"Этот компьютер"`},
+		{i18n.LangEs, `"Nuevo chat"`, `text: "Ajustes"`, `"Este equipo"`},
+		{i18n.LangDe, `"Neuer Chat"`, `text: "Einstellungen"`, `"Dieser Computer"`},
 	} {
 		out := LocalizeMainJSForLang(sample, tc.lang)
 		if containsHan(out) {

@@ -2947,12 +2947,24 @@
       "Carregar $1 etapas anteriores"
     ],
     [
+      "^1\\s*个附件$",
+      "1 anexo"
+    ],
+    [
       "^(\\d+)\\s*个附件$",
       "$1 anexos"
     ],
     [
+      "^1\\s*张图片$",
+      "1 imagem"
+    ],
+    [
       "^(\\d+)\\s*张图片$",
       "$1 imagens"
+    ],
+    [
+      "^1\\s*个文件$",
+      "1 arquivo"
     ],
     [
       "^(\\d+)\\s*个文件$",
@@ -2991,6 +3003,10 @@
       "$1 tarefas rodando em segundo plano ($2 daemons)"
     ],
     [
+      "^1\\s*个后台任务运行中$",
+      "1 tarefa em segundo plano"
+    ],
+    [
       "^(\\d+)\\s*个后台任务运行中$",
       "$1 tarefas rodando em segundo plano"
     ],
@@ -3019,12 +3035,24 @@
       "$1 Workspaces"
     ],
     [
+      "^1\\s*个产物$",
+      "1 artefato"
+    ],
+    [
       "^(\\d+)\\s*个产物$",
       "$1 artefatos"
     ],
     [
+      "^1\\s*个文件变更$",
+      "1 arquivo alterado"
+    ],
+    [
       "^(\\d+)\\s*个文件变更$",
       "$1 arquivos alterados"
+    ],
+    [
+      "^1\\s*轮交互$",
+      "1 turno"
     ],
     [
       "^(\\d+)\\s*轮交互$",
@@ -3207,6 +3235,10 @@
       "$1 conversas"
     ],
     [
+      "^1\\s*步$",
+      "1 etapa"
+    ],
+    [
       "^(\\d+)\\s*步$",
       "$1 etapas"
     ],
@@ -3229,6 +3261,10 @@
     [
       "^查看\\s*Python\\s*编排脚本\\s*\\((\\d+)\\s*行\\)$",
       "Ver script de orquestração Python ($1 linhas)"
+    ],
+    [
+      "^需要确认规格\\s*\\(1\\s*个问题\\)$",
+      "Esclarecimento (1 pergunta)"
     ],
     [
       "^需要确认规格\\s*\\((\\d+)\\s*个问题\\)$",
@@ -3363,6 +3399,10 @@
       "Predefinições de permissão do Agent (aplicadas no próximo turno)"
     ],
     [
+      "^1\\s*个工具$",
+      "1 ferramenta"
+    ],
+    [
       "^(\\d+)\\s*个工具$",
       "$1 ferramentas"
     ],
@@ -3453,6 +3493,10 @@
     [
       "^动态:\\s*(.+)$",
       "Atividade: $1"
+    ],
+    [
+      "^1\\s*次协作交流$",
+      "1 interação"
     ],
     [
       "^(\\d+)\\s*次协作交流$",
@@ -3659,6 +3703,10 @@
       "[$1 img · $2 arquivos]"
     ],
     [
+      "^1 条消息$",
+      "1 msg"
+    ],
+    [
       "^(\\d+) 条消息$",
       "$1 msg"
     ],
@@ -3673,6 +3721,10 @@
     [
       "^(\\d+) 节点 · (\\d+) 链路$",
       "$1 nós · $2 conexões"
+    ],
+    [
+      "^1 次协作$",
+      "1 interação"
     ],
     [
       "^(\\d+) 次协作$",
@@ -3703,12 +3755,24 @@
       "Carregar mais conversas arquivadas ($1/$2)"
     ],
     [
+      "^展开其余\\s*1\\s*个会话$",
+      "Mostrar mais 1 conversa"
+    ],
+    [
       "^展开其余\\s*(\\d+)\\s*个会话$",
       "Mostrar mais $1 conversas"
     ],
     [
       "^缓存命中率\\s+(\\d+%)$",
       "Taxa de acerto de cache $1"
+    ],
+    [
+      "^(\\d+)\\s*MB(\\s*\\((?:LAN|Relay)\\))?$",
+      "$1 MB$2"
+    ],
+    [
+      "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
+      "$1 GB$2"
     ]
   ]
 }
