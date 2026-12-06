@@ -4025,7 +4025,7 @@ fun ChatScreen(
                             .padding(top = if (isFloatingCard) 8.dp else 4.dp, bottom = if (isFloatingCard) 10.dp else 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Quick Action Chips (including inline multi-line Suggested Reply bubble: tap to fill, hold 1s to send)
+                        // Quick Action Chips (including inline multi-line Suggested Reply bubble: tap to fill, hold 1.2s to send)
                         val isActivelyRunningForSuggestions = uiState.isRunning || uiState.isAwaitingResponse || uiState.runningTasks.hasBlockingTasks
                         val visibleSuggestions = if (
                             uiState.suggestedResponses.isNotEmpty() &&

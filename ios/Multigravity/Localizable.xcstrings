@@ -112692,54 +112692,54 @@
         }
       }
     },
-    "短按建议胶囊可将其填入输入框方便修改；长按 1.5 秒待进度条走满后直接发送，提前松手即可取消防误触。": {
+    "短按建议胶囊可将其填入输入框方便修改；长按 1.2 秒待进度条走满后直接发送，提前松手即可取消防误触。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap a suggestion pill to fill the input box for editing; hold for 1.5 seconds until the progress bar completes to send directly, or release early to cancel."
+            "value": "Tap a suggestion pill to fill the input box for editing; hold for 1.2 seconds until the progress bar completes to send directly, or release early to cancel."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "提案カプセルを短押しすると入力欄に挿入されます。1.5 秒間長押ししてプログレスバーが満タンになるとそのまま送信され、途中で離すとキャンセルされます。"
+            "value": "提案カプセルを短押しすると入力欄に挿入されます。1.2 秒間長押ししてプログレスバーが満タンになるとそのまま送信され、途中で離すとキャンセルされます。"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Düzenlemek üzere giriş kutusuna eklemek için öneri kapsülüne dokunun; doğrudan göndermek için ilerleme çubuğu dolana kadar 1,5 sn basılı tutun, iptal etmek için erken bırakın."
+            "value": "Düzenlemek üzere giriş kutusuna eklemek için öneri kapsülüne dokunun; doğrudan göndermek için ilerleme çubuğu dolana kadar 1,2 sn basılı tutun, iptal etmek için erken bırakın."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "短按建议胶囊可将其填入输入框方便修改；长按 1.5 秒待进度条走满后直接发送，提前松手即可取消防误触。"
+            "value": "短按建议胶囊可将其填入输入框方便修改；长按 1.2 秒待进度条走满后直接发送，提前松手即可取消防误触。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "短按建議膠囊可將其填入輸入框方便修改；長按 1.5 秒待進度條跑滿後直接傳送，提前放手即可取消防誤觸。"
+            "value": "短按建議膠囊可將其填入輸入框方便修改；長按 1.2 秒待進度條跑滿後直接傳送，提前放手即可取消防誤觸。"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nhấn vào thẻ gợi ý để điền vào ô nhập và chỉnh sửa; nhấn giữ 1,5 giây đến khi thanh tiến trình đầy để gửi ngay, hoặc thả sớm để hủy."
+            "value": "Nhấn vào thẻ gợi ý để điền vào ô nhập và chỉnh sửa; nhấn giữ 1,2 giây đến khi thanh tiến trình đầy để gửi ngay, hoặc thả sớm để hủy."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "추천 배지를 탭하면 입력창에 채워져 수정할 수 있고, 진행 막대가 다 찰 때까지 1.5초간 길게 누르면 바로 전송되며, 그 전에 손을 떼면 취소돼요."
+            "value": "추천 배지를 탭하면 입력창에 채워져 수정할 수 있고, 진행 막대가 다 찰 때까지 1.2초간 길게 누르면 바로 전송되며, 그 전에 손을 떼면 취소돼요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque em uma sugestão para preencher o campo de texto e editar; segure por 1,5 segundo até a barra completar para enviar direto, ou solte antes para cancelar."
+            "value": "Toque em uma sugestão para preencher o campo de texto e editar; segure por 1,2 segundo até a barra completar para enviar direto, ou solte antes para cancelar."
           }
         }
       }
@@ -134122,54 +134122,54 @@
         }
       }
     },
-    "轻点填入输入框，长按 1.5 秒直接发送": {
+    "轻点填入输入框，长按 1.2 秒直接发送": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap to fill input box, hold 1.5 seconds to send directly"
+            "value": "Tap to fill input box, hold 1.2 seconds to send directly"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タップで入力欄に挿入、1.5秒長押しでそのまま送信"
+            "value": "タップで入力欄に挿入、1.2秒長押しでそのまま送信"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Giriş kutusuna eklemek için dokunun, doğrudan göndermek için 1,5 sn basılı tutun"
+            "value": "Giriş kutusuna eklemek için dokunun, doğrudan göndermek için 1,2 sn basılı tutun"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "轻点填入输入框，长按 1.5 秒直接发送"
+            "value": "轻点填入输入框，长按 1.2 秒直接发送"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輕點填入輸入框，長按 1.5 秒直接傳送"
+            "value": "輕點填入輸入框，長按 1.2 秒直接傳送"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nhấn để điền vào ô nhập, giữ 1.5 giây để gửi trực tiếp"
+            "value": "Nhấn để điền vào ô nhập, giữ 1,2 giây để gửi trực tiếp"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "짧게 누르면 입력창에 채워지고, 1.5초간 길게 누르면 바로 전송돼요"
+            "value": "짧게 누르면 입력창에 채워지고, 1.2초간 길게 누르면 바로 전송돼요"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque para preencher o campo de entrada, segure por 1,5 s para enviar direto"
+            "value": "Toque para preencher o campo de entrada, segure por 1,2 s para enviar direto"
           }
         }
       }

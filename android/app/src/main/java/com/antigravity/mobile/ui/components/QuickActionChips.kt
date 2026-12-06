@@ -410,7 +410,7 @@ fun QuickActionChips(
             }
         }
 
-        // 1b. 建议回复气泡（短按填入输入框，长按 1.5 秒带进度条防呆直发；优先单行向右延伸挤出模型胶囊，占满可视宽度后再折行）
+        // 1b. 建议回复气泡（短按填入输入框，长按 1.2 秒带进度条防呆直发；优先单行向右延伸挤出模型胶囊，占满可视宽度后再折行）
         suggestedResponses.forEach { suggestion ->
             SuggestedReplyChip(
                 text = suggestion,
@@ -910,7 +910,7 @@ fun QuickActionChips(
     }
 }
 
-/** 建议回复气泡按钮：优先沿首行向右延伸（可挤出模型胶囊），占满可视宽度后再折成多行完整展示，右上角带小叉；短按填入输入框，长按 1 秒带实时进度条防呆直发。 */
+/** 建议回复气泡按钮：优先沿首行向右延伸（可挤出模型胶囊），占满可视宽度后再折成多行完整展示，右上角带小叉；短按填入输入框，长按 1.2 秒带实时进度条防呆直发。 */
 @Composable
 private fun SuggestedReplyChip(
     text: String,
@@ -982,7 +982,7 @@ private fun SuggestedReplyChip(
                             holdProgress.snapTo(0f)
                             holdProgress.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(durationMillis = 1320, easing = LinearEasing)
+                                animationSpec = tween(durationMillis = 1020, easing = LinearEasing)
                             )
                             completed = true
                             isHoldEngaged = false

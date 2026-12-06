@@ -2874,7 +2874,7 @@
         </div>`).join("");
 
       const HOLD_GRACE_MS = 180;
-      const HOLD_FILL_MS = 1320; // 180 + 1320 = 1500ms (1.5s)
+      const HOLD_FILL_MS = 1020; // 180 + 1020 = 1200ms (1.2s)
       const MOVE_SLOP_PX = 10;
 
       const fillSuggestion = (text) => {
