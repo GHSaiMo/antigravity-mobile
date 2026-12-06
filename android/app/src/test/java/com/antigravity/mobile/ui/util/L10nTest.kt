@@ -1102,8 +1102,29 @@ class L10nTest {
             assertEquals("1 чат", "%d 个会话".loc(1))
             assertEquals("3 чата", "%d 个会话".loc(3))
             assertEquals("Чатов: 5", "%d 个会话".loc(5))
-            assertEquals("1 проект", "%d 个工作区".loc(1))
-            assertEquals("2 проекта", "%d 个工作区".loc(2))
+            assertEquals("1 рабочая область", "%d 个工作区".loc(1))
+            assertEquals("2 рабочие области", "%d 个工作区".loc(2))
+            assertEquals("5 рабочих областей", "%d 个工作区".loc(5))
+            assertEquals("1 раунд диалога", "共 %d 轮问答步骤".loc(1))
+            assertEquals("2 раунда диалога", "共 %d 轮问答步骤".loc(2))
+            assertEquals("5 раундов диалога", "共 %d 轮问答步骤".loc(5))
+            assertEquals("1 требует внимания", "1 待关注".loc)
+            assertEquals("3 требуют внимания", "3 待关注".loc)
+            assertEquals("1 вопрос", "%d 个问题".loc(1))
+            assertEquals("2 вопроса", "%d 个问题".loc(2))
+            assertEquals("5 вопросов", "%d 个问题".loc(5))
+            assertEquals("Отправить 1 коммит", "推送 %d 个未推送的提交".loc(1))
+            assertEquals("Отправить 3 коммита", "推送 %d 个未推送的提交".loc(3))
+            assertEquals("1 застряла", "%d 项卡住".loc(1))
+            assertEquals("1 ждёт @verifier", "%1\$d 项等待 @%2\$s".loc(1, "verifier"))
+            assertEquals("2 ждут @verifier", "%1\$d 项等待 @%2\$s".loc(2, "verifier"))
+            assertEquals("Агенту на ПК", "发给电脑上的 AI Agent".loc)
+            assertEquals("Изменения", "本会话改动".loc)
+            assertEquals("До 12/20", "%s 过期".loc("12/20"))
+            assertEquals("Больше", "更多".loc)
+            assertEquals("1 мс", L10n.formatLatencyMs(1L))
+            assertEquals("16 КБ", L10n.formatShortFileSize(16_000L))
+            assertEquals("38,4K", com.antigravity.mobile.ui.components.formatTokensCompact(38_400L))
             assertEquals("Каждый 1 час", "每 %d 小时".loc(1))
             assertEquals("Каждые 3 часа", "每 %d 小时".loc(3))
             assertEquals("Каждые 5 ч", "每 %d 小时".loc(5))
@@ -1126,7 +1147,28 @@ class L10nTest {
             assertEquals("12 archivos", "12 个文件".loc)
             assertEquals("1 chat", "%d 个会话".loc(1))
             assertEquals("4 chats", "%d 个会话".loc(4))
-            assertEquals("1 workspace", "%d 个工作区".loc(1))
+            assertEquals("1 espacio de trabajo", "%d 个工作区".loc(1))
+            assertEquals("3 espacios de trabajo", "%d 个工作区".loc(3))
+            assertEquals("1 agente", "%d 只工蜂".loc(1))
+            assertEquals("2 agentes", "%d 只工蜂".loc(2))
+            assertEquals("1 fallido", "1 失败".loc)
+            assertEquals("2 fallidos", "2 失败".loc)
+            assertEquals("1 omitido", "1 跳过".loc)
+            assertEquals("Texto y 1 archivo listos · Elige destino", "文本与 %d 个文件待投递 · 选择去向".loc(1))
+            assertEquals("1 pregunta", "%d 个问题".loc(1))
+            assertEquals("Hacer push de 1 commit pendiente", "推送 %d 个未推送的提交".loc(1))
+            assertEquals("1 atascada", "%d 项卡住".loc(1))
+            assertEquals("Volver a probar y reconectar", "重新测速并重连".loc)
+            assertEquals("Volver a probar endpoints", "智能重测端点".loc)
+            assertEquals("Activo", "当前生效".loc)
+            assertEquals("Cambios", "本会话改动".loc)
+            assertEquals("1 GB (predet.)", "1 GB（默认）".loc)
+            assertEquals("1/2 listas", "已完成 %1\$d/%2\$d".loc(1, 2))
+            assertEquals("Esperando respuesta", "等待回复".loc)
+            assertEquals("Pregunta lateral", "旁路提问".loc)
+            assertEquals("Agregar", "添加".loc)
+            assertEquals("38,4K", com.antigravity.mobile.ui.components.formatTokensCompact(38_400L))
+            assertEquals("Cada vie 17:00", com.antigravity.mobile.ui.components.AutomationCronHelper.humanSummary("0 17 * * 5"))
             assertEquals("Cada 1 hora", "每 %d 小时".loc(1))
             assertEquals("Cada 3 horas", "每 %d 小时".loc(3))
             assertEquals("4d 16h", L10n.localizeResetFriendly("4d 16h"))
@@ -1149,9 +1191,28 @@ class L10nTest {
             assertEquals("1 Chat", "%d 个会话".loc(1))
             assertEquals("4 Chats", "%d 个会话".loc(4))
             assertEquals("1 Workspace", "%d 个工作区".loc(1))
-            assertEquals("Alle 1 Stunde", "每 %d 小时".loc(1))
+            assertEquals("Jede Stunde", "每 %d 小时".loc(1))
             assertEquals("Alle 3 Std.", "每 %d 小时".loc(3))
-            assertEquals("4T 16Std.", L10n.localizeResetFriendly("4d 16h"))
+            assertEquals("4 T 16 Std.", L10n.localizeResetFriendly("4d 16h"))
+            assertEquals("3 Std. 42 Min.", L10n.localizeResetFriendly("3h 42m"))
+            assertEquals("Stimme", "语音".loc)
+            assertEquals("Sprache", "语言".loc)
+            assertNotEquals("DE Voice and Language must not collide", "语音".loc, "语言".loc)
+            assertEquals("Änderungen", "本会话改动".loc)
+            assertEquals("Wabe", "蜂巢".loc)
+            assertEquals("Wartet auf Antwort", "等待回复".loc)
+            assertEquals("1 offenes Thema", "%d 个话题进行中".loc(1))
+            assertEquals("2 Themen offen", "%d 个话题进行中".loc(2))
+            assertEquals("1 Beitrag", "%d 条消息".loc(1))
+            assertEquals("2 Beiträge", "%d 条消息".loc(2))
+            assertEquals("1 Frage", "%d 个问题".loc(1))
+            assertEquals("1 lokalen Commit pushen", "推送 %d 个未推送的提交".loc(1))
+            assertEquals("1 wartet auf @verifier", "%1\$d 项等待 @%2\$s".loc(1, "verifier"))
+            assertEquals("2 warten auf @verifier", "%1\$d 项等待 @%2\$s".loc(2, "verifier"))
+            assertEquals("Benachrichtigungen", "通知权限".loc)
+            assertEquals("Dateilimits", "文件传输限额".loc)
+            assertEquals("Update & Neustart", "确认升级并重启".loc)
+            assertEquals("38,4K", com.antigravity.mobile.ui.components.formatTokensCompact(38_400L))
             assertEquals("Gemini · 5 Std.", L10n.localizeQuotaTitle("Gemini · 5h"))
             assertEquals("Gemini · Woche", L10n.localizeQuotaTitle("Gemini · Weekly"))
             assertEquals("86,0%", L10n.formatPercent(86.0, decimals = 1))
@@ -1194,12 +1255,108 @@ class L10nTest {
             )
             assertEquals(
                 com.antigravity.mobile.data.service.ErrorCategory.PAYLOAD_TOO_LARGE,
+                com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose("Файл превышает лимит релея 64 МБ").category
+            )
+            assertEquals(
+                com.antigravity.mobile.data.service.ErrorCategory.PAYLOAD_TOO_LARGE,
+                com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose("El archivo supera el límite de 64 MB del relé").category
+            )
+            assertEquals(
+                com.antigravity.mobile.data.service.ErrorCategory.PAYLOAD_TOO_LARGE,
+                com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose("El archivo supera el límite de 64 MB de retransmisión").category
+            )
+            assertEquals(
+                com.antigravity.mobile.data.service.ErrorCategory.PAYLOAD_TOO_LARGE,
                 com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose("El archivo supera el límite de 64 MB del relay").category
             )
             assertEquals(
                 com.antigravity.mobile.data.service.ErrorCategory.PAYLOAD_TOO_LARGE,
                 com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose("Datei überschreitet 64-MB-Relay-Limit").category
             )
+            assertEquals(
+                com.antigravity.mobile.data.service.ErrorCategory.REQUEST_REJECTED,
+                com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose(
+                    statusCode = 403,
+                    mgyError = null,
+                    rawMessage = "Магазин расширений отключён администратором вашей организации"
+                ).category
+            )
+            assertEquals(
+                com.antigravity.mobile.data.service.ErrorCategory.REQUEST_REJECTED,
+                com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose(
+                    statusCode = 403,
+                    mgyError = null,
+                    rawMessage = "Der Marketplace wurde von deinem Organisationsadministrator deaktiviert"
+                ).category
+            )
+            assertEquals(
+                com.antigravity.mobile.data.service.ErrorCategory.FILE_ACCESS_RESTRICTED,
+                com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose(
+                    statusCode = 403,
+                    mgyError = null,
+                    rawMessage = "Доступ к файлу ограничен"
+                ).category
+            )
+
+            // TokenBookEquivalent decimal comma, isSingle, no doubled nouns, DE weak declension
+            val historyDecimal = com.antigravity.mobile.data.model.TokenHistoryResponse(
+                summary = com.antigravity.mobile.data.model.TokenHistorySummary(
+                    last7dTokens = 4_910_000L,
+                    totalTokens = 4_910_000L
+                )
+            )
+            L10n.setLanguagePreference("ru")
+            val ruEq = com.antigravity.mobile.data.model.TokenBookEquivalent.resolve(historyDecimal, nowMs = 86_400_000L * 3L)!!
+            assertTrue("RU book eq should use decimal comma: ${ruEq.formattedCount}", ruEq.formattedCount.contains(','))
+            assertTrue("RU period should be lowercase in parens: ${ruEq.sentence}", ruEq.sentence.contains("(за 7 дн.)"))
+
+            val historyGutenberg = com.antigravity.mobile.data.model.TokenHistoryResponse(
+                summary = com.antigravity.mobile.data.model.TokenHistorySummary(
+                    last7dTokens = 4_500_000_000L,
+                    totalTokens = 4_500_000_000L
+                )
+            )
+            L10n.setLanguagePreference("es")
+            val esGutenberg = com.antigravity.mobile.data.model.TokenBookEquivalent.resolve(historyGutenberg, nowMs = 0L)!!
+            assertEquals("Tokens (Últimos 7d) ≈ 1 archivo de Project Gutenberg", esGutenberg.sentence)
+            val historyHalf = com.antigravity.mobile.data.model.TokenHistoryResponse(
+                summary = com.antigravity.mobile.data.model.TokenHistorySummary(
+                    last7dTokens = 12_500L,
+                    totalTokens = 12_500L
+                )
+            )
+            val esHalf = com.antigravity.mobile.data.model.TokenBookEquivalent.resolve(historyHalf, nowMs = 0L)!!
+            assertEquals("0,5", esHalf.formattedCount)
+            assertEquals("ejemplares de", esHalf.unit)
+
+            L10n.setLanguagePreference("de")
+            val deWiki = com.antigravity.mobile.data.model.TokenBookEquivalent.resolve(historyGutenberg, nowMs = 86_400_000L)!!
+            assertTrue("DE Wikipedia must use weak declension: ${deWiki.sentence}", deWiki.sentence.contains("englischen Wikipedia"))
+            val historyArxiv = com.antigravity.mobile.data.model.TokenHistoryResponse(
+                summary = com.antigravity.mobile.data.model.TokenHistorySummary(
+                    last7dTokens = 28_000_000_000L,
+                    totalTokens = 28_000_000_000L
+                )
+            )
+            val deArxiv = com.antigravity.mobile.data.model.TokenBookEquivalent.resolve(historyArxiv, nowMs = 86_400_000L)!!
+            assertTrue("DE arXiv must not double Archiv: ${deArxiv.sentence}", deArxiv.sentence.contains("1 Wissenschaftsarchiv von arXiv"))
+            L10n.setLanguagePreference("es")
+            val esArxiv = com.antigravity.mobile.data.model.TokenBookEquivalent.resolve(historyArxiv, nowMs = 86_400_000L)!!
+            assertTrue("ES arXiv must not double Archivo: ${esArxiv.sentence}", esArxiv.sentence.contains("1 archivo científico de arXiv"))
+
+            // Zero medical calques / false friends across ru, es, de dictionaries
+            val ruCalqueRe = Regex("\\b(капсул|пилюл)\\w*", RegexOption.IGNORE_CASE)
+            val esBanRe = Regex("\\b(píldor|cápsul|reprobar|demoni|consulta lateral|añadir)\\w*", RegexOption.IGNORE_CASE)
+            val deBanRe = Regex("(pille|kapsel|sub-agent|\\bhive\\b)", RegexOption.IGNORE_CASE)
+            for ((k, v) in L10n.dictRuForTest()) {
+                assertFalse("RU banned calque in [$k]: $v", ruCalqueRe.containsMatchIn(v))
+            }
+            for ((k, v) in L10n.dictEsForTest()) {
+                assertFalse("ES banned term in [$k]: $v", esBanRe.containsMatchIn(v))
+            }
+            for ((k, v) in L10n.dictDeForTest()) {
+                assertFalse("DE banned term in [$k]: $v", deBanRe.containsMatchIn(v))
+            }
             assertEquals(
                 com.antigravity.mobile.data.service.AlertSoundCategory.ERROR,
                 com.antigravity.mobile.data.service.NotificationSoundOption.classifyAlertCategory(null, null, "Ошибка выполнения")

@@ -118,19 +118,19 @@ data class TokenBookEquivalent(
             ),
             Tier(
                 20_000_000_000L, listOf(
-                    BookEntry(4_500_000_000.0, "《古登堡计划》全库", "《古騰堡計畫》全庫", "Project Gutenberg Archive", "『プロジェクト・グーテンベルク』全書庫", "Project Gutenberg Arşivi", "Kho lưu trữ Project Gutenberg", "프로젝트 구텐베르크 전체 아카이브", "Acervo Project Gutenberg", "архива Project Gutenberg", "Archivo de Project Gutenberg", "Project-Gutenberg-Archiv", "座", "座", "archive of", "archives of", "個", "arşiv", "kho", "개", "acervo do", "acervos do", "×", "archivo del", "archivos del", "Archiv von", "Archive von", "7 万+部人类公版名著全集", "7 萬+部人類公版名著全集", "70,000+ Public-Domain Classics", "7万冊超のパブリックドメイン書庫", "70.000+ Kamu Malı Klasik Eser", "Hơn 70.000 tác phẩm kinh điển công cộng", "7만 권 이상의 퍼블릭 도메인 고전", "Mais de 70 mil clássicos em domínio público", "70 000+ классических книг в свободном доступе", "Más de 70.000 clásicos de dominio público", "70.000+ gemeinfreie Klassiker"),
-                    BookEntry(7_000_000_000.0, "《英文维基百科》全站", "《英文維基百科》全站", "English Wikipedia", "英語版ウィキペディア", "İngilizce Vikipedi", "Wikipedia tiếng Anh", "영어 위키백과 전체", "Wikipédia em Inglês", "английской Википедии", "Wikipedia en inglés", "englische Wikipedia", "部", "部", "edition of", "editions of", "版", "baskı", "bộ", "판", "edição da", "edições da", "×", "edición de", "ediciones de", "Ausgabe der", "Ausgaben der", "全球开源百科 · 720 万+条目", "全球開源百科 · 720 萬+條目", "Global Open Encyclopedia · 7.2M+ Articles", "世界最大の百科事典 · 720万記事超", "Küresel Açık Ansiklopedi · 7,2M+ Madde", "Bách khoa mở toàn cầu · 7,2 triệu+ bài", "글로벌 오픈 백과 · 720만+ 문서", "Enciclopédia Aberta Global · 7,2M+ artigos", "Открытая энциклопедия · 7,2M+ статей", "Enciclopedia abierta global · 7,2M+ artículos", "Freie Enzyklopädie · 7,2 Mio.+ Artikel")
+                    BookEntry(4_500_000_000.0, "《古登堡计划》全库", "《古騰堡計畫》全庫", "Project Gutenberg Archive", "『プロジェクト・グーテンベルク』全書庫", "Project Gutenberg Arşivi", "Kho lưu trữ Project Gutenberg", "프로젝트 구텐베르크 전체 아카이브", "Acervo Project Gutenberg", "архива Project Gutenberg", "Project Gutenberg", "Project Gutenberg", "座", "座", "archive of", "archives of", "個", "arşiv", "kho", "개", "acervo do", "acervos do", "×", "archivo de", "archivos de", "Archiv von", "Archive von", "7 万+部人类公版名著全集", "7 萬+部人類公版名著全集", "70,000+ Public-Domain Classics", "7万冊超のパブリックドメイン書庫", "70.000+ Kamu Malı Klasik Eser", "Hơn 70.000 tác phẩm kinh điển công cộng", "7만 권 이상의 퍼블릭 도메인 고전", "Mais de 70 mil clássicos em domínio público", "70 000+ классических книг в свободном доступе", "Más de 70.000 clásicos de dominio público", "70.000+ gemeinfreie Klassiker"),
+                    BookEntry(7_000_000_000.0, "《英文维基百科》全站", "《英文維基百科》全站", "English Wikipedia", "英語版ウィキペディア", "İngilizce Vikipedi", "Wikipedia tiếng Anh", "영어 위키백과 전체", "Wikipédia em Inglês", "английской Википедии", "Wikipedia en inglés", "englischen Wikipedia", "部", "部", "edition of", "editions of", "版", "baskı", "bộ", "판", "edição da", "edições da", "×", "edición de", "ediciones de", "Ausgabe der", "Ausgaben der", "全球开源百科 · 720 万+条目", "全球開源百科 · 720 萬+條目", "Global Open Encyclopedia · 7.2M+ Articles", "世界最大の百科事典 · 720万記事超", "Küresel Açık Ansiklopedi · 7,2M+ Madde", "Bách khoa mở toàn cầu · 7,2 triệu+ bài", "글로벌 오픈 백과 · 720만+ 문서", "Enciclopédia Aberta Global · 7,2M+ artigos", "Открытая энциклопедия · 7,2M+ статей", "Enciclopedia abierta global · 7,2M+ artículos", "Freie Enzyklopädie · 7,2 Mio.+ Artikel")
                 )
             ),
             Tier(
                 120_000_000_000L, listOf(
-                    BookEntry(24_000_000_000.0, "《全语种维基百科》", "《全語種維基百科》", "All-Language Wikipedia", "全言語版ウィキペディア", "Tüm Dillerde Vikipedi", "Wikipedia mọi ngôn ngữ", "전 언어 위키백과", "Wikipédia em Todos os Idiomas", "всей Википедии", "Wikipedia en todos los idiomas", "gesamte Wikipedia", "部", "部", "edition of", "editions of", "版", "baskı", "bộ", "판", "edição da", "edições da", "×", "edición de", "ediciones de", "Ausgabe der", "Ausgaben der", "300+ 语言 · 6,600 万+条目知识库", "300+ 語言 · 6,600 萬+條目知識庫", "300+ Languages · 66M+ Articles", "300言語超 · 6,600万記事超の知識庫", "300+ Dil · 66M+ Maddelik Bilgi Tabanı", "300+ ngôn ngữ · 66 triệu+ bài viết", "300개 이상 언어 · 6,600만+ 문서", "300+ idiomas · 66M+ artigos", "300+ языков · 66M+ статей", "300+ idiomas · 66M+ artículos", "300+ Sprachen · 66 Mio.+ Artikel"),
-                    BookEntry(28_000_000_000.0, "《arXiv 学术论文全库》", "《arXiv 學術論文全庫》", "arXiv Scientific Archive", "arXiv 学術論文全アーカイブ", "arXiv Bilimsel Arşivi", "Kho bài báo khoa học arXiv", "arXiv 과학 논문 전체 아카이브", "Acervo Científico arXiv", "архива arXiv", "Archivo científico arXiv", "arXiv-Wissenschaftsarchiv", "座", "座", "archive of", "archives of", "基", "arşiv", "kho", "개", "acervo do", "acervos do", "×", "archivo de", "archivos de", "Archiv von", "Archive von", "全球前沿科研预印本全库", "全球前沿科研預印本全庫", "Global Open Scientific Preprint Archive", "世界の最先端科学論文アーカイブ", "Küresel Açık Bilimsel Ön Baskı Arşivi", "Kho bản thảo khoa học mở toàn cầu", "글로벌 오픈 과학 논문 프리프린트 아카이브", "Acervo global aberto de preprints científicos", "Глобальный архив научных препринтов", "Archivo global abierto de preprints científicos", "Globales Archiv wissenschaftlicher Preprints")
+                    BookEntry(24_000_000_000.0, "《全语种维基百科》", "《全語種維基百科》", "All-Language Wikipedia", "全言語版ウィキペディア", "Tüm Dillerde Vikipedi", "Wikipedia mọi ngôn ngữ", "전 언어 위키백과", "Wikipédia em Todos os Idiomas", "всей Википедии", "Wikipedia en todos los idiomas", "gesamten Wikipedia", "部", "部", "edition of", "editions of", "版", "baskı", "bộ", "판", "edição da", "edições da", "×", "edición de", "ediciones de", "Ausgabe der", "Ausgaben der", "300+ 语言 · 6,600 万+条目知识库", "300+ 語言 · 6,600 萬+條目知識庫", "300+ Languages · 66M+ Articles", "300言語超 · 6,600万記事超の知識庫", "300+ Dil · 66M+ Maddelik Bilgi Tabanı", "300+ ngôn ngữ · 66 triệu+ bài viết", "300개 이상 언어 · 6,600만+ 문서", "300+ idiomas · 66M+ artigos", "300+ языков · 66M+ статей", "300+ idiomas · 66M+ artículos", "300+ Sprachen · 66 Mio.+ Artikel"),
+                    BookEntry(28_000_000_000.0, "《arXiv 学术论文全库》", "《arXiv 學術論文全庫》", "arXiv Scientific Archive", "arXiv 学術論文全アーカイブ", "arXiv Bilimsel Arşivi", "Kho bài báo khoa học arXiv", "arXiv 과학 논문 전체 아카이브", "Acervo Científico arXiv", "архива arXiv", "arXiv", "arXiv", "座", "座", "archive of", "archives of", "基", "arşiv", "kho", "개", "acervo do", "acervos do", "×", "archivo científico de", "archivos científicos de", "Wissenschaftsarchiv von", "Wissenschaftsarchive von", "全球前沿科研预印本全库", "全球前沿科研預印本全庫", "Global Open Scientific Preprint Archive", "世界の最先端科学論文アーカイブ", "Küresel Açık Bilimsel Ön Baskı Arşivi", "Kho bản thảo khoa học mở toàn cầu", "글로벌 오픈 과학 논문 프리프린트 아카이브", "Acervo global aberto de preprints científicos", "Глобальный архив научных препринтов", "Archivo global abierto de preprints científicos", "Globales Archiv wissenschaftlicher Preprints")
                 )
             ),
             Tier(
                 Long.MAX_VALUE, listOf(
-                    BookEntry(70_000_000_000.0, "《Semantic Scholar 论文库》", "《Semantic Scholar 論文庫》", "Semantic Scholar Corpus", "Semantic Scholar 論文コーパス", "Semantic Scholar Külliyatı", "Kho học thuật Semantic Scholar", "Semantic Scholar 논문 코퍼스", "Corpus Semantic Scholar", "корпуса Semantic Scholar", "Corpus Semantic Scholar", "Semantic-Scholar-Korpus", "座", "座", "archive of", "archives of", "基", "arşiv", "kho", "개", "acervo do", "acervos do", "×", "archivo del", "archivos del", "Archiv des", "Archive des", "3,880 万篇全球科研文献全集", "3,880 萬篇全球科研文獻全集", "38.8M Global Research Papers", "世界3,880万報の研究論文コーパス", "38,8M Küresel Araştırma Makalesi", "38,8 triệu bài nghiên cứu toàn cầu", "전 세계 3,880만 편 연구 논문", "38,8 milhões de artigos científicos globais", "38,8 млн научных публикаций мира", "38,8 millones de artículos científicos", "38,8 Mio. weltweite Forschungsarbeiten")
+                    BookEntry(70_000_000_000.0, "《Semantic Scholar 论文库》", "《Semantic Scholar 論文庫》", "Semantic Scholar Corpus", "Semantic Scholar 論文コーパス", "Semantic Scholar Külliyatı", "Kho học thuật Semantic Scholar", "Semantic Scholar 논문 코퍼스", "Corpus Semantic Scholar", "корпуса Semantic Scholar", "Semantic Scholar", "Semantic Scholar", "座", "座", "archive of", "archives of", "基", "arşiv", "kho", "개", "acervo do", "acervos do", "×", "corpus de", "corpus de", "Korpus von", "Korpora von", "3,880 万篇全球科研文献全集", "3,880 萬篇全球科研文獻全集", "38.8M Global Research Papers", "世界3,880万報の研究論文コーパス", "38,8M Küresel Araştırma Makalesi", "38,8 triệu bài nghiên cứu toàn cầu", "전 세계 3,880만 편 연구 논문", "38,8 milhões de artigos científicos globais", "38,8 млн научных публикаций мира", "38,8 millones de artículos científicos", "38,8 Mio. weltweite Forschungsarbeiten")
                 )
             )
         )
@@ -147,8 +147,9 @@ data class TokenBookEquivalent(
             val daySeed = ((nowMs / 86_400_000L).toInt()).coerceAtLeast(0)
             val book = tierBooks[daySeed % tierBooks.size]
 
+            val lang = L10n.currentLang
             val rawCount = tokens.toDouble() / book.tokensPerUnit
-            val formattedCount = if (rawCount < 10.0) {
+            val baseFormattedCount = if (rawCount < 10.0) {
                 val rounded = (rawCount * 10.0).roundToInt() / 10.0
                 if (abs(rounded - rounded.roundToInt()) < 0.05) {
                     rounded.roundToInt().coerceAtLeast(1).toString()
@@ -158,9 +159,14 @@ data class TokenBookEquivalent(
             } else {
                 rawCount.roundToInt().toString()
             }
+            val formattedCount = if (lang in setOf(L10n.AppLang.PT_BR, L10n.AppLang.RU, L10n.AppLang.ES, L10n.AppLang.DE)) {
+                baseFormattedCount.replace('.', ',')
+            } else {
+                baseFormattedCount
+            }
 
-            val isSingle = rawCount < 1.05
-            return when (L10n.currentLang) {
+            val isSingle = baseFormattedCount == "1"
+            return when (lang) {
                 L10n.AppLang.EN -> {
                     val period = if (useLast7d) "Last 7d" else "Total"
                     val unit = if (isSingle) book.unitEnSingular else book.unitEnPlural
@@ -230,7 +236,7 @@ data class TokenBookEquivalent(
                     )
                 }
                 L10n.AppLang.RU -> {
-                    val period = if (useLast7d) "За 7 дн." else "Всего"
+                    val period = if (useLast7d) "за 7 дн." else "всего"
                     TokenBookEquivalent(
                         periodLabel = period,
                         formattedCount = formattedCount,

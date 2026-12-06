@@ -166,18 +166,19 @@ fun TokenHistoryTabContent(
                     modifier = Modifier.weight(1f)
                 )
                 val showCny = com.antigravity.mobile.ui.util.L10n.isSimplifiedChinese
+                val numLocale = com.antigravity.mobile.ui.util.L10n.numberLocale()
                 val costSub = when {
                     showCny && summary.monthlyRoiMultiple > 0.0 && summary.planTier.isNotBlank() ->
-                        String.format(Locale.US, "≈ ¥%.0f · %s %.1fx", summary.estimatedCostCny, summary.planTier, summary.monthlyRoiMultiple)
+                        String.format(numLocale, "≈ ¥%.0f · %s %.1fx", summary.estimatedCostCny, summary.planTier, summary.monthlyRoiMultiple)
                     showCny ->
-                        String.format(Locale.US, "≈ ¥%.1f", summary.estimatedCostCny)
+                        String.format(numLocale, "≈ ¥%.1f", summary.estimatedCostCny)
                     summary.monthlyRoiMultiple > 0.0 && summary.planTier.isNotBlank() ->
-                        String.format(Locale.US, "%s %.1fx", summary.planTier, summary.monthlyRoiMultiple)
+                        String.format(numLocale, "%s %.1fx", summary.planTier, summary.monthlyRoiMultiple)
                     else -> "USD"
                 }
                 TokenKpiCard(
                     label = "API 折算".loc,
-                    value = String.format(Locale.US, "$%.2f", summary.estimatedCostUsd),
+                    value = String.format(numLocale, "$%.2f", summary.estimatedCostUsd),
                     sub = costSub,
                     modifier = Modifier.weight(1f)
                 )
@@ -414,7 +415,7 @@ private fun ModelUsageBreakdownSheet(
                                     color = colors.accentBlue
                                 )
                                 Text(
-                                    text = String.format(Locale.US, "%.1f%%", pct),
+                                    text = com.antigravity.mobile.ui.util.L10n.formatPercent(pct, decimals = 1),
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = colors.textSecondary
@@ -438,13 +439,15 @@ private fun ModelUsageBreakdownSheet(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        val numLocale = com.antigravity.mobile.ui.util.L10n.numberLocale()
+                                        val ttftFmt = if (com.antigravity.mobile.ui.util.L10n.isRu()) " · %.2f с" else " · %.2fs"
                                         val leftMeta = buildString {
                                             append("${item.steps} 轮采样".loc)
                                             if (item.medianTps > 0.1) {
                                                 append(" · ")
-                                                append(String.format(Locale.US, "%.0f t/s", item.medianTps))
+                                                append(String.format(numLocale, "%.0f t/s", item.medianTps))
                                                 if (item.medianTtftSec > 0.01) {
-                                                    append(String.format(Locale.US, " · %.2fs", item.medianTtftSec))
+                                                    append(String.format(numLocale, ttftFmt, item.medianTtftSec))
                                                 }
                                             }
                                         }
@@ -458,7 +461,7 @@ private fun ModelUsageBreakdownSheet(
                                             modifier = Modifier.weight(1f).padding(end = 8.dp)
                                         )
                                         Text(
-                                            text = String.format(Locale.US, "$%.3f", item.costUsd),
+                                            text = String.format(numLocale, "$%.3f", item.costUsd),
                                             fontSize = 10.5.sp,
                                             fontFamily = FontFamily.Monospace,
                                             color = colors.textSecondary
@@ -541,7 +544,7 @@ private fun TokenInspectorCard(record: DailyTokenRecord) {
                 color = colors.textPrimary
             )
             Text(
-                text = "${formatTokensCompact(record.total)} · ${String.format(Locale.US, "$%.3f", record.costUsd)}",
+                text = "${formatTokensCompact(record.total)} · ${String.format(com.antigravity.mobile.ui.util.L10n.numberLocale(), "$%.3f", record.costUsd)}",
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
@@ -669,10 +672,11 @@ private fun InspectorMetric(label: String, value: String) {
 }
 
 fun formatTokensCompact(tokens: Long): String {
+    val locale = com.antigravity.mobile.ui.util.L10n.numberLocale()
     return when {
-        tokens >= 1_000_000_000L -> String.format(Locale.US, "%.2fB", tokens / 1_000_000_000.0)
-        tokens >= 1_000_000L -> String.format(Locale.US, "%.2fM", tokens / 1_000_000.0)
-        tokens >= 1_000L -> String.format(Locale.US, "%.1fK", tokens / 1_000.0)
+        tokens >= 1_000_000_000L -> String.format(locale, "%.2fB", tokens / 1_000_000_000.0)
+        tokens >= 1_000_000L -> String.format(locale, "%.2fM", tokens / 1_000_000.0)
+        tokens >= 1_000L -> String.format(locale, "%.1fK", tokens / 1_000.0)
         else -> tokens.toString()
     }
 }

@@ -289,16 +289,17 @@ private fun KpiGridSection(
                 colors = colors,
                 modifier = Modifier.weight(1f)
             )
+            val numLocale = com.antigravity.mobile.ui.util.L10n.numberLocale()
             val costSub = when {
                 com.antigravity.mobile.ui.util.L10n.isSimplifiedChinese ->
-                    String.format(Locale.US, "≈ ¥%.1f", summary.estimatedCostCny)
+                    String.format(numLocale, "≈ ¥%.1f", summary.estimatedCostCny)
                 summary.monthlyRoiMultiple > 0.0 && summary.planTier.isNotBlank() ->
-                    String.format(Locale.US, "%s %.1fx", summary.planTier, summary.monthlyRoiMultiple)
+                    String.format(numLocale, "%s %.1fx", summary.planTier, summary.monthlyRoiMultiple)
                 else -> "USD"
             }
             KpiCell(
                 title = "API 折算".loc,
-                value = String.format(Locale.US, "$%.2f", summary.estimatedCostUsd),
+                value = String.format(numLocale, "$%.2f", summary.estimatedCostUsd),
                 sub = costSub,
                 colors = colors,
                 modifier = Modifier.weight(1f)
@@ -463,7 +464,7 @@ private fun InspectorCardSection(
                 color = colors.textPrimary
             )
             Text(
-                text = "${formatTokensCompact(record.total)} · ${String.format(Locale.US, "$%.3f", record.costUsd)}",
+                text = "${formatTokensCompact(record.total)} · ${String.format(com.antigravity.mobile.ui.util.L10n.numberLocale(), "$%.3f", record.costUsd)}",
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,

@@ -721,6 +721,9 @@ object ErrorDiagnostics {
             (lower.contains("圖片") && (lower.contains("損壞") || lower.contains("截斷"))) ||
             (lower.contains("image") && (lower.contains("corrupt") || lower.contains("truncat"))) ||
             (lower.contains("画像") && lower.contains("破損")) ||
+            (lower.contains("изображен") && (lower.contains("поврежд") || lower.contains("обрез") || lower.contains("усеч"))) ||
+            (lower.contains("imagen") && (lower.contains("dañad") || lower.contains("corrupt") || lower.contains("truncad"))) ||
+            (lower.contains("bild") && (lower.contains("beschädig") || lower.contains("defekt") || lower.contains("abgeschnitt"))) ||
             lower.contains("invalid_attachments")
         ) {
             val summaryText = if (cleanRaw.isNotEmpty() && !cleanRaw.startsWith("HTTP ", ignoreCase = true)) {
@@ -805,7 +808,11 @@ object ErrorDiagnostics {
             lower.contains("组织管理员已禁用") ||
             lower.contains("組織管理員已停用") ||
             lower.contains("disabled by your organization administrator") ||
-            lower.contains("組織の管理者によりマーケットプレイスが無効化")
+            lower.contains("組織の管理者によりマーケットプレイスが無効化") ||
+            lower.contains("отключён администратором") ||
+            lower.contains("отключен администратором") ||
+            lower.contains("desactivado por el administrador") ||
+            lower.contains("organisationsadministrator deaktiviert")
         ) {
             return FriendlyErrorGuide(
                 category = ErrorCategory.REQUEST_REJECTED,
@@ -831,7 +838,15 @@ object ErrorDiagnostics {
                 lower.contains("file_access_restricted") ||
                 lower.contains("不在允许访问的目录") ||
                 lower.contains("不在允許存取的目錄") ||
-                lower.contains("path escapes allowlisted")
+                lower.contains("path escapes allowlisted") ||
+                lower.contains("доступ к файлу ограничен") ||
+                lower.contains("вне разрешённ") ||
+                lower.contains("вне разрешенн") ||
+                lower.contains("acceso al archivo está restringido") ||
+                lower.contains("fuera de los directorios permitidos") ||
+                lower.contains("dateizugriff eingeschränkt") ||
+                lower.contains("zugriff auf datei eingeschränkt") ||
+                lower.contains("außerhalb der erlaubten verzeichnisse")
             ))
         ) {
             return FriendlyErrorGuide(
@@ -912,15 +927,22 @@ object ErrorDiagnostics {
         val mentions64MB = lower.contains("64mb") ||
             lower.contains("64 mb") ||
             lower.contains("64 мб") ||
+            lower.contains("64мб") ||
             lower.contains("64-mb")
         val mentionsRelay = lower.contains("relay") ||
             lower.contains("中继") ||
             lower.contains("中繼") ||
             lower.contains("リレー") ||
             lower.contains("röle") ||
+            lower.contains("aktarım") ||
             lower.contains("chuyển tiếp") ||
             lower.contains("릴레이") ||
-            lower.contains("ретранслятор")
+            lower.contains("ретранслятор") ||
+            lower.contains("ретрансляц") ||
+            lower.contains("реле") ||
+            lower.contains("лимит релея") ||
+            lower.contains("relé") ||
+            lower.contains("retransmis")
         val isRelay64Limit = code == "relay_response_too_large" ||
             lower.contains("relay_response_too_large") ||
             (mentions64MB && mentionsRelay)
@@ -1147,18 +1169,25 @@ object ErrorDiagnostics {
             lower.contains("нет сети") ||
             lower.contains("ошибка сети") ||
             lower.contains("не удалось подключиться") ||
+            lower.contains("нет подключения") ||
+            lower.contains("нет интернет") ||
             lower.contains("сетевое соединение прервано") ||
             lower.contains("tiempo de espera") ||
             lower.contains("tiempo agotado") ||
             lower.contains("sin conexión") ||
             lower.contains("sin red") ||
+            lower.contains("sin internet") ||
             lower.contains("error de red") ||
             lower.contains("no se puede conectar") ||
+            lower.contains("no se pudo conectar") ||
             lower.contains("conexión de red interrumpida") ||
             lower.contains("zeitüberschreitung") ||
             lower.contains("kein netzwerk") ||
             lower.contains("netzwerkfehler") ||
             lower.contains("keine verbindung") ||
+            lower.contains("keine internetverbindung") ||
+            lower.contains("verbindung fehlgeschlagen") ||
+            lower.contains("nicht erreichbar") ||
             lower.contains("netzwerkverbindung unterbrochen") ||
             lower.contains("offline")
         )) {

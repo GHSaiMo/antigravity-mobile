@@ -110,7 +110,7 @@ data class CockpitQuotaBucket(
             val delta = actualRemaining - expectedRemaining
             val isOver = delta < -1.0 // 实际剩余比理论应剩少 1% 以上判定为超速
 
-            val deltaAbsStr = String.format(Locale.US, "%.1f%%", Math.abs(delta))
+            val deltaAbsStr = L10n.formatPercent(Math.abs(delta), decimals = 1)
             val status = if (isOver) {
                 "消耗偏快 (-%s)".loc(deltaAbsStr)
             } else if (Math.abs(delta) <= 1.0) {

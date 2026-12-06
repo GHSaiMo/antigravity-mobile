@@ -497,7 +497,11 @@ internal object DesktopToolFormatter {
                     L10n.AppLang.VI -> if (noun.isEmpty()) "Đã khám phá" else "Đã xem $noun"
                     L10n.AppLang.KO -> if (noun.isEmpty()) "탐색함" else "$noun 탐색"
                     L10n.AppLang.PT_BR -> if (noun.isEmpty()) "Explorou" else "Explorou $noun"
-                    L10n.AppLang.RU -> if (noun.isEmpty()) "Изучено" else "Изучены $noun"
+                    L10n.AppLang.RU -> when {
+                        noun.isEmpty() -> "Изучено"
+                        exploredFileCount + exploredArtifactCount == 1 -> "Изучен $noun"
+                        else -> "Изучены $noun"
+                    }
                     L10n.AppLang.ES -> if (noun.isEmpty()) "Exploró" else "Exploró $noun"
                     L10n.AppLang.DE -> if (noun.isEmpty()) "Untersucht" else "$noun untersucht"
                     L10n.AppLang.EN -> if (noun.isEmpty()) "Explored" else "Explored $noun"
@@ -514,7 +518,11 @@ internal object DesktopToolFormatter {
                     L10n.AppLang.VI -> if (parts.isEmpty()) "Đã chạy lệnh" else "chạy lệnh"
                     L10n.AppLang.KO -> "명령 실행"
                     L10n.AppLang.PT_BR -> "${if (parts.isEmpty()) "Executou" else "executou"} ${if (terminalCount == 1) "comando" else "comandos"}"
-                    L10n.AppLang.RU -> "${if (parts.isEmpty()) "Выполнен" else "выполнен"} ${if (terminalCount == 1) "запрос" else "ряд команд"}"
+                    L10n.AppLang.RU -> if (terminalCount == 1) {
+                        if (parts.isEmpty()) "Выполнена команда" else "выполнена команда"
+                    } else {
+                        if (parts.isEmpty()) "Выполнены команды" else "выполнены команды"
+                    }
                     L10n.AppLang.ES -> "${if (parts.isEmpty()) "Ejecutó" else "ejecutó"} ${if (terminalCount == 1) "comando" else "comandos"}"
                     L10n.AppLang.DE -> if (terminalCount == 1) "Befehl ausgeführt" else "Befehle ausgeführt"
                     L10n.AppLang.EN -> "${if (parts.isEmpty()) "Ran" else "ran"} ${if (terminalCount == 1) "command" else "commands"}"
@@ -545,7 +553,12 @@ internal object DesktopToolFormatter {
                         if (noun.isEmpty()) "$verb arquivos" else "$verb $noun"
                     }
                     L10n.AppLang.RU -> {
-                        val verb = if (parts.isEmpty()) "Изменены" else "изменены"
+                        val isSingleEdit = noun.isNotEmpty() && editFileCount + editArtifactCount == 1
+                        val verb = if (isSingleEdit) {
+                            if (parts.isEmpty()) "Изменён" else "изменён"
+                        } else {
+                            if (parts.isEmpty()) "Изменены" else "изменены"
+                        }
                         if (noun.isEmpty()) "$verb файлы" else "$verb $noun"
                     }
                     L10n.AppLang.ES -> {

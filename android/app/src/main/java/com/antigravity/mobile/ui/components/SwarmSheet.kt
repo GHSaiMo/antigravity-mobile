@@ -257,7 +257,11 @@ fun SwarmSheet(
                                 .background(if (isLoading || isReconnecting) SwarmColors.warnAmber(isDark) else SwarmColors.liveGreen(isDark))
                         )
                         Text(
-                            text = if (isReconnecting) "重连中".loc else "Live",
+                            text = if (isReconnecting) "重连中".loc else when (L10n.currentLang) {
+                                L10n.AppLang.RU -> "В эфире"
+                                L10n.AppLang.ES -> "En vivo"
+                                else -> "Live"
+                            },
                             color = if (isReconnecting) SwarmColors.warnAmber(isDark) else SwarmColors.muted(isDark),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium

@@ -2292,11 +2292,11 @@ private fun MainSettingsContent(
         val cacheRetentionDays by prefs.cacheRetentionDaysFlow.collectAsState()
         val mediaCacheMaxMB by prefs.mediaCacheMaxMBFlow.collectAsState()
         var cacheSizeLabel by remember { mutableStateOf("") }
-        LaunchedEffect(localContext, cacheRetentionDays, mediaCacheMaxMB) {
+        LaunchedEffect(localContext, cacheRetentionDays, mediaCacheMaxMB, currentAppLanguage) {
             val bytes = withContext(Dispatchers.IO) {
                 com.antigravity.mobile.data.service.CacheManager.shared(localContext).totalLocalCacheBytes()
             }
-            cacheSizeLabel = android.text.format.Formatter.formatShortFileSize(localContext, bytes)
+            cacheSizeLabel = L10n.formatShortFileSize(bytes)
         }
 
         SettingsSection(
@@ -2906,17 +2906,20 @@ private fun AppUpdateDialog(
                         val statusText = if (state.selectingChannel && state.downloadedBytes <= 0L) {
                             "正在选择最快通道…".loc
                         } else {
-                            val dlMb = String.format(java.util.Locale.US, "%.1f MB", state.downloadedBytes / (1024.0 * 1024.0))
+                            val mbUnit = if (L10n.isRu()) "МБ" else "MB"
+                            val kbPerSec = if (L10n.isRu()) "КБ/с" else "KB/s"
+                            val mbPerSec = if (L10n.isRu()) "МБ/с" else "MB/s"
+                            val dlMb = "${L10n.formatDecimal(state.downloadedBytes / (1024.0 * 1024.0), 1)} $mbUnit"
                             val totalMb = if (state.totalBytes > 0L) {
-                                " / " + String.format(java.util.Locale.US, "%.1f MB", state.totalBytes / (1024.0 * 1024.0))
+                                " / ${L10n.formatDecimal(state.totalBytes / (1024.0 * 1024.0), 1)} $mbUnit"
                             } else {
                                 ""
                             }
                             val speedSuffix = when {
                                 state.speedBytesPerSec >= 1024L * 1024L ->
-                                    " · " + String.format(java.util.Locale.US, "%.1f MB/s", state.speedBytesPerSec / (1024.0 * 1024.0))
+                                    " · ${L10n.formatDecimal(state.speedBytesPerSec / (1024.0 * 1024.0), 1)} $mbPerSec"
                                 state.speedBytesPerSec >= 1024L ->
-                                    " · ${state.speedBytesPerSec / 1024L} KB/s"
+                                    " · ${state.speedBytesPerSec / 1024L} $kbPerSec"
                                 else -> ""
                             }
                             val channelLabel = if (state.usingMirror) "国内镜像".loc else "GitHub"
@@ -4268,19 +4271,21 @@ private fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
     val limitsScope = rememberCoroutineScope()
     val previewOptions = remember { listOf(20, 50, 100, 200, 500) }
     val downloadOptions = remember { listOf(64, 200, 500, 1024, 2048, 0) }
+    val mbUnit = if (L10n.isRu()) "МБ" else "MB"
+    val gbUnit = if (L10n.isRu()) "ГБ" else "GB"
     fun formatLimitMB(mb: Int, isDownload: Boolean): String = when {
         mb <= 0 -> "不限制".loc + if (isDownload) " (LAN)" else ""
-        mb == 64 && isDownload -> "64 MB (Relay)"
-        mb >= 1024 && mb % 1024 == 0 -> "${mb / 1024} GB (LAN)"
-        mb > 64 -> "$mb MB (LAN)"
-        else -> "$mb MB"
+        mb == 64 && isDownload -> "64 $mbUnit (Relay)"
+        mb >= 1024 && mb % 1024 == 0 -> "${mb / 1024} $gbUnit (LAN)"
+        mb > 64 -> "$mb $mbUnit (LAN)"
+        else -> "$mb $mbUnit"
     }
 
     var cacheSizeLabel by remember { mutableStateOf("--") }
     var showRetentionMenu by remember { mutableStateOf(false) }
     var showMediaCapMenu by remember { mutableStateOf(false) }
     val retentionOptions = listOf(1 to "1 天".loc, 2 to "2 天（默认）".loc, 3 to "3 天".loc, 7 to "7 天".loc, 14 to "14 天".loc, 30 to "30 天".loc)
-    val mediaCapOptions = listOf(300 to "300 MB", 512 to "512 MB", 1024 to "1 GB（默认）".loc, 2048 to "2 GB")
+    val mediaCapOptions = listOf(300 to "300 $mbUnit", 512 to "512 $mbUnit", 1024 to "1 GB（默认）".loc, 2048 to "2 $gbUnit")
 
     LaunchedEffect(isPaired, isDemoMode) {
         if (isPaired && !isDemoMode) {
@@ -4291,11 +4296,11 @@ private fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
             }
         }
     }
-    LaunchedEffect(localContext, cacheRetentionDays, mediaCacheMaxMB) {
+    LaunchedEffect(localContext, cacheRetentionDays, mediaCacheMaxMB, L10n.currentLang) {
         val bytes = withContext(Dispatchers.IO) {
             com.antigravity.mobile.data.service.CacheManager.shared(localContext).totalLocalCacheBytes()
         }
-        cacheSizeLabel = android.text.format.Formatter.formatShortFileSize(localContext, bytes)
+        cacheSizeLabel = L10n.formatShortFileSize(bytes)
     }
 
     Column(
@@ -4429,7 +4434,7 @@ private fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
                             text = "缓存保留时长".loc,
                             color = colors.textPrimary,
                             fontSize = 15.sp,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
@@ -4484,14 +4489,14 @@ private fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
                             text = "媒体缓存上限".loc,
                             color = colors.textPrimary,
                             fontSize = 15.sp,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = mediaCapOptions.firstOrNull { it.first == mediaCacheMaxMB }?.second ?: "${mediaCacheMaxMB} MB",
+                                text = mediaCapOptions.firstOrNull { it.first == mediaCacheMaxMB }?.second ?: "$mediaCacheMaxMB $mbUnit",
                                 color = colors.textSecondary,
                                 fontSize = 14.sp,
                                 maxLines = 1,
@@ -6507,7 +6512,7 @@ private fun AIAssistEngineSubpageContent(
                         )
                         if (isSuccess && feedbackLatencyMs > 0L) {
                             Text(
-                                text = "${feedbackLatencyMs} ms",
+                                text = L10n.formatLatencyMs(feedbackLatencyMs),
                                 color = colors.textSecondary,
                                 fontSize = 11.5.sp
                             )
@@ -6560,7 +6565,7 @@ private fun AIAssistEngineSubpageContent(
                             )
                             if (isSuccess && feedbackLatencyMs > 0L) {
                                 Text(
-                                    text = "${feedbackLatencyMs} ms",
+                                    text = L10n.formatLatencyMs(feedbackLatencyMs),
                                     color = colors.textSecondary,
                                     fontSize = 11.5.sp
                                 )
@@ -7131,7 +7136,7 @@ private fun AgentPermissionsSubpageContent(
                 "개별 설정이 없는 모든 데스크톱 대화에 적용돼요. 대화 화면 우측 상단 도구 버튼을 길게 눌러 개별 조정할 수 있어요.",
                 "Aplica-se a todas as conversas no desktop sem substituição individual. Segure o botão de ferramentas no canto superior direito de qualquer conversa para ajustar individualmente.",
                 "Применяется ко всем чатам на компьютере без отдельной настройки. Удерживайте кнопку инструментов в правом верхнем углу чата для индивидуальной настройки.",
-                "Se aplica a todas las conversaciones de escritorio sin ajuste individual. Mantén pulsado el botón de herramientas arriba a la derecha dentro de un chat para cambiarlo.",
+                "Se aplica a todas las conversaciones de escritorio sin ajuste individual. Mantén presionado el botón de herramientas arriba a la derecha dentro de un chat para cambiarlo.",
                 "Gilt für alle Desktop-Chats ohne Einzel-Einstellung. Halte im Chat oben rechts den Tools-Button gedrückt, um den Chat individuell anzupassen."
             )
         ) {
@@ -7212,7 +7217,7 @@ private fun AgentPermissionsSubpageContent(
                 "입력창 모델 선택기 옆에 대화별 권한 칩을 표시해요. 탭하여 4가지 모드를 순환하거나 길게 눌러 위로 밀어 바로 선택하세요. 꺼 두어도 우측 상단 도구 버튼 길게 누르기로 언제든 변경할 수 있어요.",
                 "Exibe um chip de permissão por conversa ao lado do seletor de modelo na barra de entrada. Toque para alternar entre os 4 modos ou segure e deslize para cima para escolher. Deixe desligado para uma barra mais limpa — você sempre pode segurar o botão de ferramentas no topo.",
                 "Показывает чип прав рядом с выбором модели в строке ввода. Нажмите для переключения 4 режимов или удерживайте и проведите вверх. При выключении права всегда доступны долгим нажатием на кнопку инструментов сверху.",
-                "Muestra un chip de permisos por chat junto al selector de modelo en la barra de entrada. Toca para alternar los 4 modos o mantén pulsado y desliza hacia arriba. También puedes mantener pulsado el botón de herramientas arriba.",
+                "Muestra un chip de permisos por chat junto al selector de modelo en la barra de entrada. Toca para alternar los 4 modos o mantén presionado y desliza hacia arriba. También puedes mantener presionado el botón de herramientas arriba.",
                 "Zeigt einen Berechtigungs-Chip neben der Modellauswahl in der Eingabeleiste. Tippen wechselt die 4 Modi, Gedrückthalten & Hochwischen wählt direkt. Auch sonst jederzeit über langes Drücken des Tools-Buttons oben rechts änderbar."
             )
         ) {
@@ -7628,7 +7633,7 @@ private fun NetworkDiagnosticsSubpageContent(
                     HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                     NetworkDiagKeyValueRow(
                         label = "探活延迟".loc,
-                        value = "${activeStatus.latencyMs.coerceAtLeast(1L)} ms",
+                        value = L10n.formatLatencyMs(activeStatus.latencyMs.coerceAtLeast(1L)),
                         monospaced = true
                     )
                 }
@@ -7713,7 +7718,7 @@ private fun NetworkDiagnosticsSubpageContent(
                                 if (itemStatus.isReachable) {
                                     val ms = itemStatus.latencyMs.coerceAtLeast(1L)
                                     if (item.isActive) {
-                                        "$ms ms" to colors.accentGreen
+                                        L10n.formatLatencyMs(ms) to colors.accentGreen
                                     } else {
                                         "备用 · %d ms".loc(ms) to colors.textSecondary
                                     }

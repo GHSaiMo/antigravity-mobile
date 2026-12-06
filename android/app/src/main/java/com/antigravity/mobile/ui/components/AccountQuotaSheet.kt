@@ -1737,9 +1737,9 @@ private fun WeeklyPaceDetailDialog(
                         )
                         Text(
                             text = if (info.isOverPacing) {
-                                "当前额度已消耗 ${String.format(Locale.US, "%.1f%%", info.usedPercent)}，快于 ${info.windowLabel}时间匀速基准线 (${String.format(Locale.US, "%.1f%%", info.expectedUsedPercent)})。若保持此速率可能在周期结束前提前耗尽。".loc
+                                "当前额度已消耗 ${L10n.formatPercent(info.usedPercent, decimals = 1)}，快于 ${info.windowLabel}时间匀速基准线 (${L10n.formatPercent(info.expectedUsedPercent, decimals = 1)})。若保持此速率可能在周期结束前提前耗尽。".loc
                             } else {
-                                "当前额度已消耗 ${String.format(Locale.US, "%.1f%%", info.usedPercent)}，低于或符合 ${info.windowLabel}时间匀速基准线 (${String.format(Locale.US, "%.1f%%", info.expectedUsedPercent)})。剩余额度充足，无需担心断粮。".loc
+                                "当前额度已消耗 ${L10n.formatPercent(info.usedPercent, decimals = 1)}，低于或符合 ${info.windowLabel}时间匀速基准线 (${L10n.formatPercent(info.expectedUsedPercent, decimals = 1)})。剩余额度充足，无需担心断粮。".loc
                             },
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
@@ -1757,15 +1757,15 @@ private fun WeeklyPaceDetailDialog(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    PaceDetailRow("当前实际剩余".loc, String.format(Locale.US, "%.1f%%", info.actualRemainingPercent), colors.textPrimary)
-                    PaceDetailRow("当前实际已用".loc, String.format(Locale.US, "%.1f%%", info.usedPercent), colors.textPrimary)
+                    PaceDetailRow("当前实际剩余".loc, L10n.formatPercent(info.actualRemainingPercent, decimals = 1), colors.textPrimary)
+                    PaceDetailRow("当前实际已用".loc, L10n.formatPercent(info.usedPercent, decimals = 1), colors.textPrimary)
                     HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.4f))
-                    PaceDetailRow("${info.windowLabel}匀速应剩 (游标位)".loc, String.format(Locale.US, "%.1f%%", info.expectedRemainingPercent), colors.textSecondary)
-                    PaceDetailRow("${info.windowLabel}匀速应耗基准".loc, String.format(Locale.US, "%.1f%%", info.expectedUsedPercent), colors.textSecondary)
+                    PaceDetailRow("${info.windowLabel}匀速应剩 (游标位)".loc, L10n.formatPercent(info.expectedRemainingPercent, decimals = 1), colors.textSecondary)
+                    PaceDetailRow("${info.windowLabel}匀速应耗基准".loc, L10n.formatPercent(info.expectedUsedPercent, decimals = 1), colors.textSecondary)
                     HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.4f))
                     PaceDetailRow(
                         label = "节奏差值 (实际 - 理论)".loc,
-                        value = (if (info.paceDeltaPercent >= 0) "+" else "") + String.format(Locale.US, "%.1f%%", info.paceDeltaPercent),
+                        value = (if (info.paceDeltaPercent >= 0) "+" else "-") + L10n.formatPercent(Math.abs(info.paceDeltaPercent), decimals = 1),
                         color = if (info.isOverPacing) Color(0xFFFF9F0A) else colors.accentGreen
                     )
                     PaceDetailRow("重置倒计时".loc, info.resetCountdownDisplay, colors.textSecondary)

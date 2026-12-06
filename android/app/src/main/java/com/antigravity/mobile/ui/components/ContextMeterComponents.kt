@@ -143,7 +143,7 @@ fun ContextRingCapsule(
                     modifier = Modifier.size(11.dp)
                 )
                 Text(
-                    text = String.format(Locale.US, "%.0f t/s", meter.tokensPerSecond),
+                    text = String.format(L10n.numberLocale(), "%.0f t/s", meter.tokensPerSecond),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
@@ -194,7 +194,7 @@ fun ContextAuditSheet(
         }
     }
     val sessionCostDisplay = if (meter.sessionCostUsd >= 0.01) {
-        String.format(Locale.US, "≈ $%.2f", meter.sessionCostUsd)
+        String.format(L10n.numberLocale(), "≈ $%.2f", meter.sessionCostUsd)
     } else {
         null
     }
@@ -260,8 +260,13 @@ fun ContextAuditSheet(
                             }
                         }
                     }
+                    val tokensUnit = when (L10n.currentLang) {
+                        L10n.AppLang.RU -> "токенов"
+                        L10n.AppLang.ES, L10n.AppLang.PT_BR -> "tokens"
+                        else -> "Tokens"
+                    }
                     Text(
-                        text = "${formatTokensCompact(meter.usedTokens)} / ${formatTokensCompact(meter.maxTokens)} Tokens",
+                        text = "${formatTokensCompact(meter.usedTokens)} / ${formatTokensCompact(meter.maxTokens)} $tokensUnit",
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         color = colors.textSecondary
@@ -305,19 +310,21 @@ fun ContextAuditSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val secFmt2 = if (L10n.isRu()) "%.2f с" else "%.2fs"
+                val secFmt1 = if (L10n.isRu()) "%.1f с" else "%.1fs"
                 AuditMetricTile(
                     label = "输出速度".loc,
-                    value = if (meter.tokensPerSecond > 0) String.format(Locale.US, "%.1f t/s", meter.tokensPerSecond) else "--",
+                    value = if (meter.tokensPerSecond > 0) String.format(L10n.numberLocale(), "%.1f t/s", meter.tokensPerSecond) else "--",
                     modifier = Modifier.weight(1f)
                 )
                 AuditMetricTile(
                     label = "首字延迟 (TTFT)".loc,
-                    value = if (meter.timeToFirstTokenSec > 0) String.format(Locale.US, "%.2fs", meter.timeToFirstTokenSec) else "--",
+                    value = if (meter.timeToFirstTokenSec > 0) String.format(L10n.numberLocale(), secFmt2, meter.timeToFirstTokenSec) else "--",
                     modifier = Modifier.weight(1f)
                 )
                 AuditMetricTile(
                     label = "流式耗时".loc,
-                    value = if (meter.streamingDurationSec > 0) String.format(Locale.US, "%.1fs", meter.streamingDurationSec) else "--",
+                    value = if (meter.streamingDurationSec > 0) String.format(L10n.numberLocale(), secFmt1, meter.streamingDurationSec) else "--",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -431,7 +438,7 @@ fun ContextAuditSheet(
                                     L10n.AppLang.KO -> "메인 대화 (${mainSteps}단계)"
                                     L10n.AppLang.PT_BR -> "Chat Principal ($mainSteps etapas)"
                                     L10n.AppLang.RU -> "Основной чат ($mainSteps шаг.)"
-                                    L10n.AppLang.ES -> "Chat principal ($mainSteps pasos)"
+                                    L10n.AppLang.ES -> "Chat principal (${L10n.esPlural(mainSteps, "paso", "pasos")})"
                                     L10n.AppLang.DE -> "Haupt-Chat ($mainSteps Schr.)"
                                     L10n.AppLang.ZH_HANT -> "主對話（$mainSteps 步）"
                                     L10n.AppLang.ZH -> "主对话（$mainSteps 步）"
@@ -443,7 +450,7 @@ fun ContextAuditSheet(
                                 text = buildString {
                                     append(formatTokensCompact(mainTokens))
                                     if (meter.mainSessionCostUsd > 0.0001) {
-                                        append(" · $${String.format(java.util.Locale.US, "%.2f", meter.mainSessionCostUsd)}")
+                                        append(" · $${String.format(L10n.numberLocale(), "%.2f", meter.mainSessionCostUsd)}")
                                     }
                                 },
                                 fontSize = 11.5.sp,
@@ -465,7 +472,7 @@ fun ContextAuditSheet(
                                     L10n.AppLang.KO -> "서브에이전트 ×$subCount (${meter.subagentSteps}단계)"
                                     L10n.AppLang.PT_BR -> "Subagentes ×$subCount (${meter.subagentSteps} etapas)"
                                     L10n.AppLang.RU -> "Субагенты ×$subCount (${meter.subagentSteps} шаг.)"
-                                    L10n.AppLang.ES -> "Subagentes ×$subCount (${meter.subagentSteps} pasos)"
+                                    L10n.AppLang.ES -> "Subagentes ×$subCount (${L10n.esPlural(meter.subagentSteps, "paso", "pasos")})"
                                     L10n.AppLang.DE -> "Subagenten ×$subCount (${meter.subagentSteps} Schr.)"
                                     L10n.AppLang.ZH_HANT -> "子智慧體 ×$subCount（${meter.subagentSteps} 步）"
                                     L10n.AppLang.ZH -> "子代理 ×$subCount（${meter.subagentSteps} 步）"
@@ -477,7 +484,7 @@ fun ContextAuditSheet(
                                 text = buildString {
                                     append(formatTokensCompact(meter.subagentTotalTokens))
                                     if (meter.subagentCostUsd > 0.0001) {
-                                        append(" · $${String.format(java.util.Locale.US, "%.2f", meter.subagentCostUsd)}")
+                                        append(" · $${String.format(L10n.numberLocale(), "%.2f", meter.subagentCostUsd)}")
                                     }
                                 },
                                 fontSize = 11.5.sp,
@@ -661,7 +668,7 @@ fun ContextAuditSheet(
                                             color = colors.textPrimary
                                         )
                                         Text(
-                                            text = String.format(Locale.US, "%.0f%%", cat.percent),
+                                            text = L10n.formatPercent(cat.percent, decimals = 0),
                                             fontSize = 10.5.sp,
                                             fontFamily = FontFamily.Monospace,
                                             color = colors.textMuted,
@@ -963,9 +970,22 @@ private fun formatCacheMissNotice(streak: Int, uncached: String): String = when 
     L10n.AppLang.VI -> "$streak lần trượt bộ nhớ đệm liên tiếp ($uncached đầu vào không đệm) có thể tiêu hao nhanh hạn mức tuần. Nên nén ngữ cảnh hoặc mở phiên mới."
     L10n.AppLang.KO -> "${streak}회 연속 캐시 미스(미캐시 입력 $uncached)로 주간 할당량이 빠르게 소진될 수 있어요. 압축하거나 새 대화를 시작해 보세요."
     L10n.AppLang.PT_BR -> "$streak falhas consecutivas de cache ($uncached de entrada sem cache) podem consumir a cota semanal mais rápido. Considere compactar ou iniciar uma nova sessão."
-    L10n.AppLang.RU -> "$streak промаха кэша подряд ($uncached без кэша) могут ускорить расход недельной квоты. Рекомендуем сжать контекст или начать новый чат."
-    L10n.AppLang.ES -> "$streak fallos de caché consecutivos ($uncached de entrada sin caché) pueden agotar la cuota semanal más rápido. Considera compactar o iniciar una nueva sesión."
-    L10n.AppLang.DE -> "$streak Cache-Misses in Folge ($uncached ungecached) können das Wochenkontingent schneller aufbrauchen. Komprimieren oder neuen Chat starten empfohlen."
+    L10n.AppLang.RU -> {
+        val absN = kotlin.math.abs(streak)
+        val isOne = absN % 10 == 1 && absN % 100 != 11
+        val verb = if (isOne) "может" else "могут"
+        "${L10n.ruPlural(streak, "промах", "промаха", "промахов")} кэша подряд ($uncached без кэша) $verb ускорить расход недельной квоты. Рекомендуем сжать контекст или начать новый чат."
+    }
+    L10n.AppLang.ES -> if (streak == 1) {
+        "1 fallo de caché consecutivo ($uncached de entrada sin caché) puede agotar la cuota semanal más rápido. Considera compactar o iniciar una nueva sesión."
+    } else {
+        "$streak fallos de caché consecutivos ($uncached de entrada sin caché) pueden agotar la cuota semanal más rápido. Considera compactar o iniciar una nueva sesión."
+    }
+    L10n.AppLang.DE -> if (streak == 1) {
+        "1 Cache-Miss in Folge ($uncached ungecached) kann das Wochenkontingent schneller aufbrauchen. Komprimieren oder neuen Chat starten empfohlen."
+    } else {
+        "$streak Cache-Misses in Folge ($uncached ungecached) können das Wochenkontingent schneller aufbrauchen. Komprimieren oder neuen Chat starten empfohlen."
+    }
     L10n.AppLang.ZH_HANT -> "近 $streak 步均未命中快取（累計重算 $uncached），可能正在加速消耗週額度，建議壓縮或開啟新對話。"
     L10n.AppLang.ZH -> "近 $streak 步均未命中缓存（累计重算 $uncached），可能正在加速消耗周额度，建议压缩或开启新会话。"
 }
@@ -995,7 +1015,7 @@ private fun formatSessionTotalsHeader(steps: Int): String = when (L10n.currentLa
     L10n.AppLang.KO -> if (steps > 0) "세션 누적 · ${steps}단계" else "세션 누적"
     L10n.AppLang.PT_BR -> if (steps > 0) "Total da Sessão · $steps etapas" else "Total da Sessão"
     L10n.AppLang.RU -> if (steps > 0) "Итого за сессию · $steps шаг." else "Итого за сессию"
-    L10n.AppLang.ES -> if (steps > 0) "Total de sesión · $steps pasos" else "Total de sesión"
+    L10n.AppLang.ES -> if (steps > 0) "Total de sesión · ${L10n.esPlural(steps, "paso", "pasos")}" else "Total de sesión"
     L10n.AppLang.DE -> if (steps > 0) "Sitzung gesamt · $steps Schr." else "Sitzung gesamt"
     L10n.AppLang.ZH_HANT -> if (steps > 0) "本對話累計 · $steps 步" else "本對話累計"
     L10n.AppLang.ZH -> if (steps > 0) "本会话累计 · $steps 步" else "本会话累计"

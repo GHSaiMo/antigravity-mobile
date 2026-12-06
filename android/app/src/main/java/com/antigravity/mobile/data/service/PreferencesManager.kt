@@ -975,9 +975,11 @@ class PreferencesManager(context: Context) {
             if (remote.shareCardSkinId.isNotBlank() && shareCardSkinId != remote.shareCardSkinId) {
                 shareCardSkinId = remote.shareCardSkinId
             }
-            val normLang = normalizeAppLanguage(remote.appLanguage)
-            if (appLanguage != normLang) {
-                appLanguage = normLang
+            if (remote.appLanguage.isNotBlank()) {
+                val normLang = normalizeAppLanguage(remote.appLanguage)
+                if (appLanguage != normLang) {
+                    appLanguage = normLang
+                }
             }
         } finally {
             isApplyingRemoteUIPrefs = false
