@@ -1227,10 +1227,13 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                   let sv = scrollView else {
                 return true
             }
-            // Protect iOS interactive edge pop-back gesture on the leading 44pt edge.
+            // Protect iOS interactive edge pop-back gesture on the leading 44pt edge and extreme trailing 16pt edge.
             let locInSelf = pan.location(in: sv)
             let locInWindow = sv.convert(locInSelf, to: sv.window)
             if locInWindow.x < 44 {
+                return false
+            }
+            if let winWidth = sv.window?.bounds.width, winWidth > 0, locInWindow.x > winWidth - 16 {
                 return false
             }
             // Only claim clearly horizontal leftward drags so vertical 120Hz scrolling is never delayed.

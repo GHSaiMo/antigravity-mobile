@@ -1689,7 +1689,42 @@ function initScrollListener() {
   // 方案 A：移动端整屏左滑拉出每条消息精确到秒的时间与 AI 回复耗时（GPU translate3d，松手弹簧回弹）
   if (!streamEl.__mgyTimeSwipeBound) {
     streamEl.__mgyTimeSwipeBound = true;
-    const TIME_SWIPE_IGNORE = "pre, code, table, .code-block-body, .mermaid-container, .katex-display, .horizontal-scroll, .user-message-images, input, textarea, [data-no-time-swipe]";
+    const TIME_SWIPE_IGNORE = [
+      "pre",
+      "code",
+      "table",
+      ".code-block-card",
+      ".code-card",
+      ".mermaid-card",
+      ".mermaid-box",
+      ".carousel-card",
+      ".table-wrapper",
+      ".math-display-block",
+      ".katex-display",
+      ".agent-embed-card",
+      ".artifact-card",
+      ".subagent-card",
+      ".workflow-card",
+      ".step-plan-card",
+      ".horizontal-scroll",
+      ".user-message-images",
+      "input",
+      "textarea",
+      "[data-no-time-swipe]",
+    ].join(", ");
+    const hasHorizontalScrollAncestor = (startNode) => {
+      let cur = startNode;
+      while (cur && cur !== streamEl && cur !== document.body) {
+        if (cur.nodeType === 1 && cur.scrollWidth > cur.clientWidth + 4) {
+          try {
+            const ovX = window.getComputedStyle ? window.getComputedStyle(cur).overflowX : "";
+            if (ovX === "auto" || ovX === "scroll") return true;
+          } catch (_) {}
+        }
+        cur = cur.parentElement;
+      }
+      return false;
+    };
     let tsActive = false;
     let tsAxis = null; // null | "h" | "v"
     let tsStartX = 0;
@@ -1725,9 +1760,11 @@ function initScrollListener() {
         return;
       }
       const touch = e.touches[0];
-      // 避开左侧边缘系统返回手势区
-      if (touch.clientX < 36) return;
+      const vw = typeof window !== "undefined" ? (window.innerWidth || 0) : 0;
+      // 避开左右边缘系统返回手势区
+      if (touch.clientX < 36 || (vw > 0 && touch.clientX > vw - 16)) return;
       if (e.target && e.target.closest && e.target.closest(TIME_SWIPE_IGNORE)) return;
+      if (e.target && hasHorizontalScrollAncestor(e.target)) return;
       if (tsSnapTimer) {
         clearTimeout(tsSnapTimer);
         tsSnapTimer = 0;
@@ -2907,7 +2944,11 @@ const MgyMessageTime = (() => {
     const cur = parseDate(currentIso);
     if (!cur) return "";
     const prev = parseDate(previousIso);
-    if (!prev || !isSameDay(cur, prev) || (cur.getTime() - prev.getTime()) >= FIVE_MIN_MS) {
+    const isCrossDay = !prev || !isSameDay(cur, prev);
+    if (isCrossDay || (cur.getTime() - prev.getTime()) >= FIVE_MIN_MS) {
+      if (isSameDay(cur, now)) {
+        return isCrossDay ? `${_tr("今天")} ${formatHm(cur)}` : formatHm(cur);
+      }
       return formatMinuteContext(cur, now);
     }
     return "";
@@ -3903,6 +3944,12 @@ function groupSteps(steps, baseOffset = 0) {
           timestamp: userTimestamp,
           step: s
         });
+      } else if (isArtifactApproval || isSystemApprovalText) {
+        const approvalTs = stepCreatedTimestampWeb(s) || (typeof s.timestamp === "string" ? s.timestamp.trim() : "");
+        const approvalDate = MgyMessageTime.parseDate(approvalTs);
+        if (approvalDate && approvalDate.getTime() > turnAnchorMs) {
+          turnAnchorMs = approvalDate.getTime();
+        }
       }
       turnStartItemIdx = items.length;
     } else if (type === "CORTEX_STEP_TYPE_PLANNER_RESPONSE") {
@@ -3975,6 +4022,7 @@ function groupSteps(steps, baseOffset = 0) {
           timestamp: agentTimestamp,
           completedAt: completedTs,
           durationMs: durationMs > 0 ? durationMs : 0,
+          isStreaming: Boolean(isStepActive && !completedTs),
           step: s
         });
       }
@@ -4086,6 +4134,11 @@ function groupSteps(steps, baseOffset = 0) {
       const qaCard = extractAnsweredQuestionFromRawStep(s, absIdx);
       if (qaCard && qaCard.items.length > 0) {
         flushBatch();
+        const qaResumeTs = stepCompletedTimestampWeb(s) || stepCreatedTimestampWeb(s);
+        const qaResumeDate = MgyMessageTime.parseDate(qaResumeTs);
+        if (qaResumeDate && qaResumeDate.getTime() > turnAnchorMs) {
+          turnAnchorMs = qaResumeDate.getTime();
+        }
         items.push({
           type: "ask_question",
           id: `item-ask-question-${absIdx}`,
@@ -4106,6 +4159,15 @@ function groupSteps(steps, baseOffset = 0) {
       }
       continue;
     } else if (type.startsWith("CORTEX_STEP_TYPE_") && type !== "CORTEX_STEP_TYPE_SYSTEM_MESSAGE") {
+      if (s.requestedInteraction && s.status !== "CORTEX_STEP_STATUS_RUNNING" && s.status !== "CORTEX_STEP_STATUS_GENERATING" && s.status !== "CORTEX_STEP_STATUS_WAITING" && s.status !== "CORTEX_STEP_STATUS_PENDING") {
+        const createdD = MgyMessageTime.parseDate(s.metadata?.createdAt || "");
+        const startedD = MgyMessageTime.parseDate(s.metadata?.startedAt || "");
+        const completedD = MgyMessageTime.parseDate(s.metadata?.completedAt || "");
+        const resumeD = (startedD && (!createdD || startedD.getTime() > createdD.getTime())) ? startedD : completedD;
+        if (resumeD && resumeD.getTime() > turnAnchorMs) {
+          turnAnchorMs = resumeD.getTime();
+        }
+      }
       const parsed = parseDesktopToolStepWeb(s, absIdx);
       if (!parsed) continue;
 
@@ -4809,15 +4871,30 @@ function buildMessageTimeRailHtml(item) {
   return `<div class="msg-time-rail" title="${escapeHtml(full)}" data-full-time="${escapeHtml(full)}" data-i18n-skip="1"><span class="msg-time-rail-clock">${escapeHtml(item._railTime)}</span>${durHtml}</div>`;
 }
 
-function decorateItemsWithTimestamps(items) {
+function decorateItemsWithTimestamps(items, isRunning = false) {
   let prevTs = "";
+  let lastAgentIdx = -1;
+  if (isRunning) {
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i] && items[i].type === "agent") {
+        lastAgentIdx = i;
+        break;
+      }
+    }
+  }
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     if (!it || (it.type !== "user" && it.type !== "agent")) continue;
     const ts = typeof it.timestamp === "string" ? it.timestamp.trim() : "";
     it._timeDivider = MgyMessageTime.dividerLabel(ts, prevTs);
     it._prevTimestamp = prevTs;
-    const durMs = it.type === "agent" ? MgyMessageTime.resolveDurationMs(it, prevTs) : null;
+    const suppressStreamingDur = it.type === "agent" && (
+      Boolean(it.isStreaming) ||
+      (isRunning && i === lastAgentIdx && !it.completedAt && !(Number(it.durationMs) > 0))
+    );
+    const durMs = (it.type === "agent" && !suppressStreamingDur)
+      ? MgyMessageTime.resolveDurationMs(it, prevTs)
+      : null;
     it._railTime = MgyMessageTime.railTimeLabel(ts);
     it._durationLabel = durMs ? MgyMessageTime.durationLabel(durMs) : "";
     it._fullTimeLabel = MgyMessageTime.fullMenuHeader(ts, durMs);
@@ -4846,14 +4923,35 @@ function patchMessageTimestampChrome(rowEl, item) {
 
   if (stage) {
     const existingRail = stage.querySelector(":scope > .msg-time-rail");
-    const nextRailHtml = buildMessageTimeRailHtml(item);
-    if (nextRailHtml) {
-      const tmp = document.createElement("div");
-      tmp.innerHTML = nextRailHtml;
-      const nextRail = tmp.firstElementChild;
-      if (nextRail) {
-        if (existingRail) existingRail.replaceWith(nextRail);
-        else stage.appendChild(nextRail);
+    if (item._railTime) {
+      const full = item._fullTimeLabel || item._railTime;
+      if (existingRail) {
+        // Update in-place without detaching DOM node so desktop :hover is never disrupted during streaming.
+        if (existingRail.getAttribute("title") !== full) existingRail.setAttribute("title", full);
+        if (existingRail.getAttribute("data-full-time") !== full) existingRail.setAttribute("data-full-time", full);
+        const clockEl = existingRail.querySelector(".msg-time-rail-clock");
+        if (clockEl && clockEl.textContent !== item._railTime) clockEl.textContent = item._railTime;
+        const durEl = existingRail.querySelector(".msg-time-rail-dur");
+        if (item._durationLabel) {
+          if (durEl) {
+            if (durEl.textContent !== item._durationLabel) durEl.textContent = item._durationLabel;
+          } else {
+            const span = document.createElement("span");
+            span.className = "msg-time-rail-dur";
+            span.textContent = item._durationLabel;
+            existingRail.appendChild(span);
+          }
+        } else if (durEl) {
+          durEl.remove();
+        }
+      } else {
+        const nextRailHtml = buildMessageTimeRailHtml(item);
+        if (nextRailHtml) {
+          const tmp = document.createElement("div");
+          tmp.innerHTML = nextRailHtml;
+          const nextRail = tmp.firstElementChild;
+          if (nextRail) stage.appendChild(nextRail);
+        }
       }
     } else if (existingRail) {
       existingRail.remove();
@@ -5226,7 +5324,7 @@ function renderMessages(steps, isRunning = false, options = null) {
       });
     }
   }
-  decorateItemsWithTimestamps(items);
+  decorateItemsWithTimestamps(items, isRunning);
   if (activeCascadeId && recentlyDeliveredUserMsgByCascade.has(activeCascadeId)) {
     const recent = recentlyDeliveredUserMsgByCascade.get(activeCascadeId);
     if (recent && recent.expiresAt > Date.now()) {
@@ -5295,9 +5393,9 @@ function renderMessages(steps, isRunning = false, options = null) {
 
       let rowClass = "message-row";
       if (item.type === "user") {
-        rowClass = "message-row user";
+        rowClass = "message-row user has-time-stage";
       } else if (item.type === "agent") {
-        rowClass = "message-row agent";
+        rowClass = "message-row agent has-time-stage";
       } else if (item.type === "tools") {
         rowClass = (isRunning && isLastItem) ? "message-row focus-indicator-row" : "message-row tool-batch-row";
       } else if (item.type === "error") {
@@ -5359,9 +5457,9 @@ function renderMessages(steps, isRunning = false, options = null) {
 
       let rowClass = "message-row";
       if (item.type === "user") {
-        rowClass = "message-row user";
+        rowClass = "message-row user has-time-stage";
       } else if (item.type === "agent") {
-        rowClass = "message-row agent";
+        rowClass = "message-row agent has-time-stage";
       } else if (item.type === "tools") {
         rowClass = (isRunning && isLastItem) ? "message-row focus-indicator-row" : "message-row tool-batch-row";
       } else if (item.type === "error") {

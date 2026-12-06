@@ -918,22 +918,24 @@ public enum MessageTimestampFormatter {
             return nil
         }
 
-        let totalSec = Int((Double(effectiveMs) / 1000.0).rounded())
+        guard effectiveMs > 0 && effectiveMs < 86_400_000 else { return nil }
         let formattedSpan: String
-        if totalSec < 1 {
-            let tenths = max(1, Int((Double(effectiveMs) / 100.0).rounded()))
-            formattedSpan = String(format: "0.%ds", tenths)
-        } else if totalSec < 60 {
-            formattedSpan = "\(totalSec)s"
+        if effectiveMs < 1000 {
+            formattedSpan = "<1s"
         } else {
-            let mins = totalSec / 60
-            let secs = totalSec % 60
-            if mins < 60 {
-                formattedSpan = secs > 0 ? "\(mins)m\(secs)s" : "\(mins)m"
+            let totalSec = Int(effectiveMs / 1000)
+            if totalSec < 60 {
+                formattedSpan = "\(totalSec)s"
             } else {
-                let hrs = mins / 60
-                let remM = mins % 60
-                formattedSpan = remM > 0 ? "\(hrs)h\(remM)m" : "\(hrs)h"
+                let mins = totalSec / 60
+                let secs = totalSec % 60
+                if mins < 60 {
+                    formattedSpan = secs > 0 ? "\(mins)m\(secs)s" : "\(mins)m"
+                } else {
+                    let hrs = mins / 60
+                    let remM = mins % 60
+                    formattedSpan = remM > 0 ? "\(hrs)h\(remM)m" : "\(hrs)h"
+                }
             }
         }
         return String(localized: "用时 \(formattedSpan)")

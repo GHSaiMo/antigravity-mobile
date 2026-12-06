@@ -2093,38 +2093,75 @@ private struct EquatableMessageRow: View, Equatable {
 }
 
 /// Isolated leaf wrapper subscribing to `MessageTimestampRevealState.dragOffset` so left-swipe
-/// timestamp reveal animates smoothly at 120Hz without re-evaluating `ChatView` or `EquatableMessageRow`.
+/// timestamp reveal animates smoothly at 120Hz without re-evaluating `ChatView`, `EquatableMessageRow`,
+/// or `MessageBubbleView` builders (content is stored by value, not as a re-invoked closure).
 private struct MessageTimestampSwipeRow<Content: View>: View {
     let revealState: MessageTimestampRevealState
     let timeText: String
     let durationText: String?
-    @ViewBuilder let content: () -> Content
+    let content: Content
+
+    init(
+        revealState: MessageTimestampRevealState,
+        timeText: String,
+        durationText: String?,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.revealState = revealState
+        self.timeText = timeText
+        self.durationText = durationText
+        self.content = content()
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            MessageTimestampSwipeOffsetContainer(revealState: revealState, content: content)
+            MessageTimestampSwipeRailOverlay(
+                revealState: revealState,
+                timeText: timeText,
+                durationText: durationText
+            )
+        }
+    }
+}
+
+private struct MessageTimestampSwipeOffsetContainer<Content: View>: View {
+    let revealState: MessageTimestampRevealState
+    let content: Content
+
+    var body: some View {
+        content
+            .offset(x: -revealState.dragOffset)
+    }
+}
+
+/// Always-mounted lightweight overlay so spring snap-back (`dragOffset -> 0`) smoothly fades out
+/// along the spring curve instead of unmounting on frame 0.
+private struct MessageTimestampSwipeRailOverlay: View {
+    let revealState: MessageTimestampRevealState
+    let timeText: String
+    let durationText: String?
 
     var body: some View {
         let drag = revealState.dragOffset
         let progress = min(1.0, max(0.0, (drag - 10.0) / 52.0))
-        ZStack(alignment: .trailing) {
-            content()
-                .offset(x: -drag)
-
-            if drag > 0.5 {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(timeText)
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundColor(.secondary)
-                    if let dur = durationText, !dur.isEmpty {
-                        Text(dur)
-                            .font(.system(size: 10).monospacedDigit())
-                            .foregroundColor(.secondary.opacity(0.8))
-                    }
-                }
-                .lineLimit(1)
-                .frame(width: 74, alignment: .trailing)
-                .padding(.trailing, 10)
-                .opacity(progress)
-                .offset(x: (1.0 - progress) * 16.0)
-                .allowsHitTesting(false)
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(timeText)
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundColor(.secondary)
+            if let dur = durationText, !dur.isEmpty {
+                Text(dur)
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundColor(.secondary.opacity(0.8))
             }
         }
+        .lineLimit(1)
+        .frame(width: 74, alignment: .trailing)
+        .padding(.trailing, 10)
+        .padding(.bottom, 8)
+        .opacity(progress)
+        .offset(x: (1.0 - progress) * 16.0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

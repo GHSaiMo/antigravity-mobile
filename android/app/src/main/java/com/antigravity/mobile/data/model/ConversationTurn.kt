@@ -706,22 +706,24 @@ object MessageTimestampFormatter {
                 if (ms in 1L..3_600_000L) ms else return null
             }
         }
-        val totalSec = kotlin.math.round(effectiveMs / 1000.0).toLong()
+        if (effectiveMs <= 0L || effectiveMs >= 86_400_000L) return null
         val span = when {
-            totalSec < 1L -> {
-                val tenths = kotlin.math.max(1L, kotlin.math.round(effectiveMs / 100.0).toLong())
-                "0.${tenths}s"
-            }
-            totalSec < 60L -> "${totalSec}s"
+            effectiveMs < 1000L -> "<1s"
             else -> {
-                val mins = totalSec / 60L
-                val secs = totalSec % 60L
-                if (mins < 60L) {
-                    if (secs > 0L) "${mins}m${secs}s" else "${mins}m"
-                } else {
-                    val hrs = mins / 60L
-                    val remM = mins % 60L
-                    if (remM > 0L) "${hrs}h${remM}m" else "${hrs}h"
+                val totalSec = effectiveMs / 1000L
+                when {
+                    totalSec < 60L -> "${totalSec}s"
+                    else -> {
+                        val mins = totalSec / 60L
+                        val secs = totalSec % 60L
+                        if (mins < 60L) {
+                            if (secs > 0L) "${mins}m${secs}s" else "${mins}m"
+                        } else {
+                            val hrs = mins / 60L
+                            val remM = mins % 60L
+                            if (remM > 0L) "${hrs}h${remM}m" else "${hrs}h"
+                        }
+                    }
                 }
             }
         }

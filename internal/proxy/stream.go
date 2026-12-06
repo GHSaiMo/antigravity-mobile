@@ -154,6 +154,9 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 		mh.str(lastMsg.Text)
 		mh.str(lastMsg.FocusText)
 		mh.str(lastMsg.StartedAt)
+		mh.str(lastMsg.Timestamp)
+		mh.str(lastMsg.CompletedAt)
+		mh.i64(lastMsg.DurationMs)
 		mh.num(lastMsg.ToolCount)
 		mh.num(len(lastMsg.ToolDetails))
 		for i := range lastMsg.ToolDetails {
@@ -172,6 +175,9 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 				mh.str(p.Messages[i].ID)
 				hashStepPlanItem(&mh, p.Messages[i].StepPlan)
 			}
+		}
+		for i := range p.TurnOutline {
+			mh.str(p.TurnOutline[i].Timestamp)
 		}
 		msgsKey = fmt.Sprintf("%d:%d:%t:%s:%d:%x", p.TotalMessages, len(p.TurnOutline), p.IsScheduledTask, lastMsg.ID, len(lastMsg.Text), uint64(mh))
 	}

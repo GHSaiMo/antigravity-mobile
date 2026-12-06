@@ -620,12 +620,12 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 			trimmed := strings.TrimSpace(text)
 			isSystemApproval := strings.HasPrefix(trimmed, "Comments on artifact URI:") || strings.Contains(trimmed, "The user has approved this document")
 
+			userTS := strings.TrimSpace(s.Metadata.CreatedAt)
+			if userTS == "" {
+				userTS = strings.TrimSpace(s.Metadata.StartedAt)
+			}
 			if (trimmed != "" && !isSystemApproval) || len(mediaList) > 0 || len(userImageURLs) > 0 || len(nonImageMediaFiles) > 0 {
 				stepIdx := idx
-				userTS := strings.TrimSpace(s.Metadata.CreatedAt)
-				if userTS == "" {
-					userTS = strings.TrimSpace(s.Metadata.StartedAt)
-				}
 				if t, ok := parseStepTimestamp(userTS); ok {
 					turnAnchorTime = t
 				} else {
@@ -644,6 +644,12 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 					Timestamp:       userTS,
 					ClientMessageID: s.UserInput.ResolvedClientMessageID(),
 				})
+			} else if isSystemApproval {
+				// System approval/Proceed resumes the turn after human review; advance turnAnchorTime so
+				// user review wait time is excluded from the next AI reply's duration.
+				if t, ok := parseStepTimestamp(userTS); ok && (turnAnchorTime.IsZero() || t.After(turnAnchorTime)) {
+					turnAnchorTime = t
+				}
 			}
 			turnStartMsgIdx = len(allMessages)
 		} else if stepType == "CORTEX_STEP_TYPE_PLANNER_RESPONSE" {
@@ -844,6 +850,14 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 				flushTools()
 				fallback := answeredQuestionFallbackText(aq)
 				stepIdx := idx
+				// Exclude time spent waiting for the user to answer ask_question from the next AI reply's duration.
+				resumeTS := strings.TrimSpace(s.Metadata.CompletedAt)
+				if resumeTS == "" {
+					resumeTS = strings.TrimSpace(s.Metadata.CreatedAt)
+				}
+				if t, ok := parseStepTimestamp(resumeTS); ok && (turnAnchorTime.IsZero() || t.After(turnAnchorTime)) {
+					turnAnchorTime = t
+				}
 				allMessages = append(allMessages, CascadeMessageItem{
 					ID:               fmt.Sprintf("ask-question-%d", idx),
 					Type:             "ask_question",
@@ -917,6 +931,21 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 				Timestamp: s.Metadata.CreatedAt,
 			})
 		} else if strings.HasPrefix(stepType, "CORTEX_STEP_TYPE_") && stepType != "CORTEX_STEP_TYPE_SYSTEM_MESSAGE" && stepType != "CORTEX_STEP_TYPE_ERROR_MESSAGE" {
+			// If this tool step paused for explicit user approval (RequestedInteraction), exclude the human
+			// wait interval from the next AI reply's duration by advancing turnAnchorTime to when execution
+			// actually resumed (StartedAt > CreatedAt) or completed.
+			if s.RequestedInteraction != nil && !isStepActiveStatus(s.Status) {
+				createdT, hasCreated := parseStepTimestamp(s.Metadata.CreatedAt)
+				var resumeT time.Time
+				if startedT, okS := parseStepTimestamp(s.Metadata.StartedAt); okS && (!hasCreated || startedT.After(createdT)) {
+					resumeT = startedT
+				} else if completedT, okC := parseStepTimestamp(s.Metadata.CompletedAt); okC {
+					resumeT = completedT
+				}
+				if !resumeT.IsZero() && (turnAnchorTime.IsZero() || resumeT.After(turnAnchorTime)) {
+					turnAnchorTime = resumeT
+				}
+			}
 			detail, visible := buildToolDetailItem(s, idx)
 			if !visible {
 				continue

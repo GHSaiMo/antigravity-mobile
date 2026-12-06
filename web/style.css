@@ -882,12 +882,26 @@ html[lang="ko"] {
 }
 
 .message-row.user {
+  justify-content: flex-end;
+  padding-left: 40px;
+}
+
+.message-row.agent {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding-right: 20px;
+}
+
+.message-row.user.has-time-stage,
+.message-row.user:has(> .msg-swipe-stage) {
   flex-direction: column;
   align-items: stretch;
   padding-left: 0;
 }
 
-.message-row.agent {
+.message-row.agent.has-time-stage,
+.message-row.agent:has(> .msg-swipe-stage) {
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;

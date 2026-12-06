@@ -2984,10 +2984,16 @@ fun ChatScreen(
                             ) 46.dp else 8.dp
                             val tsDensity = LocalDensity.current
                             val tsMaxRevealPx = remember(tsDensity) { with(tsDensity) { 82.dp.toPx() } }
-                            val tsEdgeGuardPx = remember(tsDensity) { with(tsDensity) { 44.dp.toPx() } }
+                            val tsLeftEdgeGuardPx = remember(tsDensity) { with(tsDensity) { 44.dp.toPx() } }
+                            val tsRightEdgeGuardPx = remember(tsDensity) { with(tsDensity) { 36.dp.toPx() } }
                             val tsTouchSlopPx = remember(tsDensity) { with(tsDensity) { 10.dp.toPx() } }
                             val tsRevealPxState = remember { mutableFloatStateOf(0f) }
                             var tsSpringJob by remember { mutableStateOf<Job?>(null) }
+                            LaunchedEffect(cascadeId) {
+                                tsSpringJob?.cancel()
+                                tsSpringJob = null
+                                tsRevealPxState.floatValue = 0f
+                            }
                             val sharedTSMap = remember(sharedPrefixMessages) {
                                 buildMessageTimestampDecorations(sharedPrefixMessages)
                             }
@@ -2998,63 +3004,80 @@ fun ChatScreen(
                                 state = listState,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .pointerInput(tsMaxRevealPx, tsEdgeGuardPx) {
+                                    .pointerInput(cascadeId, tsMaxRevealPx, tsLeftEdgeGuardPx, tsRightEdgeGuardPx) {
                                         awaitEachGesture {
                                             val down = awaitFirstDown(requireUnconsumed = false)
-                                            if (down.position.x < tsEdgeGuardPx) return@awaitEachGesture
+                                            // Protect both left and right system Predictive Back edges and active vertical flings.
+                                            if (down.position.x < tsLeftEdgeGuardPx ||
+                                                down.position.x > (size.width - tsRightEdgeGuardPx) ||
+                                                listState.isScrollInProgress
+                                            ) {
+                                                return@awaitEachGesture
+                                            }
                                             var totalDx = 0f
                                             var totalDy = 0f
                                             var axisDecided = 0 // 0=none, 1=horizontal-left, -1=other
-                                            while (true) {
-                                                val event = awaitPointerEvent()
-                                                val change = event.changes.firstOrNull { it.id == down.id }
-                                                    ?: event.changes.firstOrNull()
-                                                    ?: break
-                                                if (!change.pressed) {
-                                                    if (axisDecided == 1 && tsRevealPxState.floatValue > 0.5f) {
-                                                        val startVal = tsRevealPxState.floatValue
-                                                        tsSpringJob?.cancel()
-                                                        tsSpringJob = coroutineScope.launch {
-                                                            Animatable(startVal).animateTo(
-                                                                targetValue = 0f,
-                                                                animationSpec = spring(
-                                                                    dampingRatio = 0.85f,
-                                                                    stiffness = Spring.StiffnessMediumLow
-                                                                )
-                                                            ) {
-                                                                tsRevealPxState.floatValue = value
+                                            try {
+                                                while (true) {
+                                                    // Before locking horizontal drag, inspect Main pass so child horizontal
+                                                    // scrollers (code blocks, tables) & vertical scroll claim first; once locked,
+                                                    // intercept on Initial pass so vertical LazyColumn jitter cannot bleed through.
+                                                    val pass = if (axisDecided == 1) {
+                                                        androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                                                    } else {
+                                                        androidx.compose.ui.input.pointer.PointerEventPass.Main
+                                                    }
+                                                    val event = awaitPointerEvent(pass)
+                                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                                        ?: event.changes.firstOrNull()
+                                                        ?: break
+                                                    if (!change.pressed) {
+                                                        break
+                                                    }
+                                                    if (axisDecided != 1 && (change.isConsumed || listState.isScrollInProgress)) {
+                                                        axisDecided = -1
+                                                        break
+                                                    }
+                                                    val delta = change.positionChange()
+                                                    totalDx += delta.x
+                                                    totalDy += delta.y
+                                                    if (axisDecided == 0) {
+                                                        val absX = kotlin.math.abs(totalDx)
+                                                        val absY = kotlin.math.abs(totalDy)
+                                                        if (absX > tsTouchSlopPx || absY > tsTouchSlopPx) {
+                                                            if (totalDx < -tsTouchSlopPx && absX > absY * 1.4f) {
+                                                                axisDecided = 1
+                                                                tsSpringJob?.cancel()
+                                                            } else {
+                                                                axisDecided = -1
+                                                                break
                                                             }
                                                         }
                                                     }
-                                                    break
-                                                }
-                                                if (change.isConsumed && axisDecided != 1) {
-                                                    axisDecided = -1
-                                                    break
-                                                }
-                                                val delta = change.positionChange()
-                                                totalDx += delta.x
-                                                totalDy += delta.y
-                                                if (axisDecided == 0) {
-                                                    val absX = kotlin.math.abs(totalDx)
-                                                    val absY = kotlin.math.abs(totalDy)
-                                                    if (absX > tsTouchSlopPx || absY > tsTouchSlopPx) {
-                                                        if (totalDx < -tsTouchSlopPx && absX > absY * 1.4f) {
-                                                            axisDecided = 1
-                                                            tsSpringJob?.cancel()
+                                                    if (axisDecided == 1) {
+                                                        change.consume()
+                                                        val raw = (-totalDx).coerceAtLeast(0f)
+                                                        tsRevealPxState.floatValue = if (raw <= tsMaxRevealPx) {
+                                                            raw
                                                         } else {
-                                                            axisDecided = -1
-                                                            break
+                                                            tsMaxRevealPx + (raw - tsMaxRevealPx) * 0.22f
                                                         }
                                                     }
                                                 }
-                                                if (axisDecided == 1) {
-                                                    change.consume()
-                                                    val raw = (-totalDx).coerceAtLeast(0f)
-                                                    tsRevealPxState.floatValue = if (raw <= tsMaxRevealPx) {
-                                                        raw
-                                                    } else {
-                                                        tsMaxRevealPx + (raw - tsMaxRevealPx) * 0.22f
+                                            } finally {
+                                                if (axisDecided == 1 && tsRevealPxState.floatValue > 0.5f) {
+                                                    val startVal = tsRevealPxState.floatValue
+                                                    tsSpringJob?.cancel()
+                                                    tsSpringJob = coroutineScope.launch {
+                                                        Animatable(startVal).animateTo(
+                                                            targetValue = 0f,
+                                                            animationSpec = spring(
+                                                                dampingRatio = 0.85f,
+                                                                stiffness = Spring.StiffnessMediumLow
+                                                            )
+                                                        ) {
+                                                            tsRevealPxState.floatValue = value
+                                                        }
                                                     }
                                                 }
                                             }
@@ -6225,7 +6248,8 @@ private fun MessageTimestampSwipeRow(
         }
         Column(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
+                .align(Alignment.BottomEnd)
+                .padding(bottom = 6.dp)
                 .width(74.dp)
                 .graphicsLayer {
                     val drag = revealPxProvider()

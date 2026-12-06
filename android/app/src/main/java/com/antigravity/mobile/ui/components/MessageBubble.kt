@@ -1391,9 +1391,9 @@ fun MessageBubble(
                     ) {
                         val agentTsHeader = com.antigravity.mobile.data.model.MessageTimestampFormatter.fullMenuHeader(
                             raw = message.timestamp,
-                            isAgent = true,
-                            durationMs = message.durationMs,
-                            previousTimestamp = previousTimestamp
+                            isAgent = !isStreaming && !isActiveToolBatch,
+                            durationMs = if (isStreaming || isActiveToolBatch) null else message.durationMs,
+                            previousTimestamp = if (isStreaming || isActiveToolBatch) null else previousTimestamp
                         )
                         if (agentTsHeader != null) {
                             DropdownMenuItem(

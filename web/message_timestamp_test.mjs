@@ -112,7 +112,7 @@ test("Scheme A message timestamps: smart dividers, AI duration, action copy-time
   const yesterday = new Date(2026, 11, 4, 9, 5, 3).toISOString();
   const lastYear = new Date(2025, 0, 15, 8, 9, 10).toISOString();
 
-  assert.equal(mt.dividerLabel(t1, "", now), "16:20");
+  assert.equal(mt.dividerLabel(t1, "", now), "今天 16:20");
   assert.equal(mt.dividerLabel(t2, t1, now), "");
   assert.equal(mt.dividerLabel(t3, t2, now), "16:27");
   assert.equal(mt.dividerLabel(yesterday, "", now), "昨天 09:05");
@@ -165,4 +165,56 @@ test("Scheme A message timestamps: smart dividers, AI duration, action copy-time
   sandbox.MgyTurnOutline.openSheet();
   assert.ok(mockListEl.innerHTML.includes("mgy-outline-turn-time"), "turn outline must render timestamp");
   assert.ok(mockListEl.innerHTML.includes("16:20") && mockListEl.innerHTML.includes("16:27"), "turn outline must show minute-precision timestamps");
+
+  // P0-1 regression guard: .message-row.user must stay right-aligned for optimistic/queued/error rows without .msg-swipe-stage
+  const cssSource = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  assert.ok(cssSource.includes(".message-row.user.has-time-stage"), "column stretch must be scoped to .has-time-stage");
+  assert.ok(cssSource.includes(".message-row.user:has(> .msg-swipe-stage)"), "column stretch must be scoped to :has(> .msg-swipe-stage)");
+
+  // P0-2 regression guard: TIME_SWIPE_IGNORE must target real classes (.mermaid-card, .code-block-card, .carousel-card, .table-wrapper, .math-display-block)
+  assert.ok(!chatSource.includes(".mermaid-container"), "must not use non-existent .mermaid-container");
+  assert.ok(!chatSource.includes(".code-block-body"), "must not use non-existent .code-block-body");
+  assert.ok(chatSource.includes(".mermaid-card") && chatSource.includes(".code-block-card") && chatSource.includes(".carousel-card") && chatSource.includes(".table-wrapper") && chatSource.includes(".math-display-block"), "TIME_SWIPE_IGNORE must protect real horizontally scrollable widgets");
+
+  // P1 streaming guard: in-flight agent reply without completedAt/durationMs must NOT show bogus fallback duration
+  const streamingItems = [
+    { type: "user", id: "u1", timestamp: t1 },
+    { type: "agent", id: "a1", timestamp: t2, completedAt: "", durationMs: 0, isStreaming: true },
+  ];
+  sandbox.decorateItemsWithTimestamps(streamingItems, true);
+  assert.equal(streamingItems[1]._durationLabel, "", "streaming reply must suppress fallback duration");
+  assert.equal(streamingItems[1]._fullTimeLabel, "2026-12-05 16:21:02");
+
+  // P1 in-place rail patch: patchMessageTimestampChrome must update existing .msg-time-rail node in-place (preserving desktop :hover)
+  const clockNode = { textContent: "16:21:02" };
+  let durNode = null;
+  const attrs = new Map([["title", "2026-12-05 16:21:02"], ["data-full-time", "2026-12-05 16:21:02"]]);
+  const existingRail = {
+    getAttribute: (k) => attrs.get(k) || "",
+    setAttribute: (k, v) => attrs.set(k, v),
+    querySelector: (sel) => (sel === ".msg-time-rail-clock" ? clockNode : (sel === ".msg-time-rail-dur" ? durNode : null)),
+    appendChild: (el) => { durNode = el; },
+    replaceWith: () => { throw new Error("existingRail must NOT be detached/replaced during streaming!"); },
+  };
+  const mockStage = {
+    querySelector: (sel) => (sel === ":scope > .msg-time-rail" ? existingRail : null),
+  };
+  const mockRow = {
+    querySelector: (sel) => (sel === ":scope > .msg-swipe-stage" ? mockStage : null),
+  };
+  sandbox.patchMessageTimestampChrome(mockRow, {
+    type: "agent",
+    _timeDivider: "",
+    _railTime: "16:21:02",
+    _durationLabel: "用时 57s",
+    _fullTimeLabel: "2026-12-05 16:21:02 · 用时 57s",
+  });
+  assert.equal(attrs.get("data-full-time"), "2026-12-05 16:21:02 · 用时 57s");
+  assert.equal(durNode?.textContent, "用时 57s");
+
+  // P1 Desktop power tools regression guard: <1s duration & empty-session cleanup
+  const desktopToolsSrc = fs.readFileSync(path.join(repoRoot, "internal/proxy/desktop_power_tools.js"), "utf8");
+  assert.ok(desktopToolsSrc.includes('if (n < 1000) return "<1s";'), "desktop fmtDurationMs must render sub-second as <1s");
+  assert.ok(!desktopToolsSrc.includes("Math.max(1, Math.round(n / 100) / 10)"), "must not contain broken Math.max(1, ...) sub-second formula");
+  assert.ok(desktopToolsSrc.includes('stepList.querySelectorAll(".mgy-msg-time-hover").forEach'), "empty conversation must clear stale desktop hover chips");
 });

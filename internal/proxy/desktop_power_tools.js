@@ -3959,9 +3959,9 @@
   }
   function fmtDurationMs(ms) {
     const n = Number(ms || 0);
-    if (!Number.isFinite(n) || n <= 0) return "";
-    const totalSec = Math.round(n / 1000);
-    if (totalSec < 1) return `${Math.max(1, Math.round(n / 100) / 10)}s`;
+    if (!Number.isFinite(n) || n <= 0 || n >= 24 * 60 * 60 * 1000) return "";
+    if (n < 1000) return "<1s";
+    const totalSec = Math.floor(n / 1000);
     if (totalSec < 60) return `${totalSec}s`;
     const mins = Math.floor(totalSec / 60);
     const secs = totalSec % 60;
@@ -4003,7 +4003,12 @@
         byStep.set(Number(item.stepIndex), item);
       }
     }
-    if (byStep.size === 0) return;
+    if (byStep.size === 0) {
+      stepList.querySelectorAll(".mgy-time-divider[data-mgy-divider-step]").forEach((n) => n.remove());
+      stepList.querySelectorAll(".mgy-msg-time-hover").forEach((n) => n.remove());
+      stepList.querySelectorAll('[data-mgy-time-host="1"]').forEach((n) => n.removeAttribute("data-mgy-time-host"));
+      return;
+    }
 
     const stepEls = stepList.querySelectorAll("[data-step-index]");
     let prevDate = null;
@@ -4013,7 +4018,12 @@
       const sIdx = parseStepIndex(el);
       if (sIdx < 0) continue;
       const meta = byStep.get(sIdx);
-      if (!meta) continue;
+      if (!meta) {
+        const staleChip = el.querySelector(":scope > .mgy-msg-time-hover");
+        if (staleChip) staleChip.remove();
+        if (el.getAttribute("data-mgy-time-host") === "1") el.removeAttribute("data-mgy-time-host");
+        continue;
+      }
       const d = parseIsoDate(meta.timestamp);
       if (!d) continue;
 
