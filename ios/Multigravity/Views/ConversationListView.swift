@@ -66,6 +66,7 @@ public struct ConversationListView: View {
     @State private var showGatewayRemoveAlert = false
     @State private var copyToastMessage: String? = nil
     @State private var copyToastTask: Task<Void, Never>? = nil
+    @State private var isExportingDiagnosticLogs: Bool = false
     @State private var workspaceDrawer = WorkspaceDrawerController()
     @State private var pendingFolderScrollTargetID: String? = nil
     @State private var pendingFolderScrollAnchor: UnitPoint = .top
@@ -104,20 +105,24 @@ public struct ConversationListView: View {
     }
 
     private func handleCopyFieldDiagnosticLogs() {
+        guard !isExportingDiagnosticLogs else { return }
         dismissHomeDiscoveryTooltips()
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        isExportingDiagnosticLogs = true
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        showCopyToast(String(localized: "正在生成诊断报告..."), durationNs: 8_000_000_000)
         Task { @MainActor in
-            let res = await DiagnosticLogStore.shared.copyFieldLogsToClipboard()
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            let msg: String
-            if res.hasCrashReport {
-                msg = String(localized: "已复制现场日志（含闪退堆栈）")
-            } else if res.hasGatewayLogs {
-                msg = String(localized: "已复制现场日志（含网关日志）")
-            } else {
-                msg = String(localized: "已复制现场日志")
+            defer { isExportingDiagnosticLogs = false }
+            let res = await DiagnosticLogStore.shared.exportFieldDiagnosticMarkdownFile()
+            copyToastTask?.cancel()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                copyToastMessage = nil
             }
-            showCopyToast(msg, durationNs: 2_200_000_000)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            NativeSharePresenter.shareURL(
+                res.fileURL,
+                title: res.fileURL.lastPathComponent,
+                subject: "Multigravity Diagnostic Report"
+            )
         }
     }
     
@@ -1610,7 +1615,7 @@ public struct ConversationListView: View {
                         onLongPress: handleCopyFieldDiagnosticLogs
                     )
                     .frame(width: 36, height: 36)
-                    .help(String(localized: "设置（长按一键复制现场日志）"))
+                    .help(String(localized: "设置（长按一键导出诊断报告 .md）"))
                 }
                 // Always keep `.principal` mounted so switching between multi-host and single-host
                 // never sets `navigationItem.titleView = nil` on an expanded large-title navigation bar
@@ -7812,7 +7817,7 @@ private struct ToolbarSettingsControl: View {
             systemImage: "gearshape",
             symbolWeight: .medium,
             accessibilityLabel: accessibilityLabel,
-            accessibilityHint: String(localized: "轻点打开设置，长按一键复制现场日志"),
+            accessibilityHint: String(localized: "轻点打开设置，长按一键导出诊断报告 (.md)"),
             onTap: onTap,
             onLongPress: onLongPress
         )

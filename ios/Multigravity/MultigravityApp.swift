@@ -50,6 +50,7 @@ struct MultigravityApp: App {
                 .tint(.indigo)
                 .onAppear {
                     settings.applyAppearance()
+                    DiagnosticLogStore.shared.markDidBecomeActive()
                     ConnectionManager.shared.ensureStarted()
                     ConnectionManager.shared.setAppForeground(true)
                     ActivityManager.shared.startRemoteTokenObservers()
@@ -64,6 +65,7 @@ struct MultigravityApp: App {
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
                         settings.applyAppearance()
+                        DiagnosticLogStore.shared.markDidBecomeActive()
                         ConnectionManager.shared.ensureStarted()
                         ConnectionManager.shared.noteForegroundResume()
                         ConnectionManager.shared.setAppForeground(true)
@@ -71,6 +73,7 @@ struct MultigravityApp: App {
                         Task { await AIAssistManager.shared.fetchStatus() }
                         Task { await RoamingDraftSyncManager.shared.pullIncrementalIfPaired() }
                     } else if newPhase == .background {
+                        DiagnosticLogStore.shared.markDidEnterBackground()
                         ConnectionManager.shared.setAppForeground(false)
                         RoamingDraftSyncManager.shared.flushAllDirtyDraftsForBackground()
                     }

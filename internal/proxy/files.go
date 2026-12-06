@@ -23,7 +23,28 @@ import (
 
 	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/logx"
 )
+
+const slowFileTransferThreshold = 2 * time.Second
+
+func diagnosticFileLabel(rawURI string) string {
+	s := strings.TrimSpace(rawURI)
+	if s == "" {
+		return "(empty)"
+	}
+	if idx := strings.IndexAny(s, "?#"); idx >= 0 {
+		s = s[:idx]
+	}
+	if unescaped, err := url.PathUnescape(s); err == nil && unescaped != "" {
+		s = unescaped
+	}
+	base := filepath.Base(strings.ReplaceAll(s, `\`, "/"))
+	if base == "" || base == "." || base == "/" {
+		base = s
+	}
+	return sanitizeShortField(logx.SanitizeDiagnosticLine(base), 96)
+}
 
 var errAccessRestricted = errors.New("access to file is restricted")
 
@@ -1662,9 +1683,12 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	startedAt := time.Now()
 	q := r.URL.Query()
 	uri := strings.TrimSpace(q.Get("uri"))
 	cascadeID := strings.TrimSpace(q.Get("cascade_id"))
+	fileLabel := diagnosticFileLabel(uri)
+	relay := e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context())
 
 	if uri == "" && cascadeID == "" {
 		http.Error(w, "uri or cascade_id is required", http.StatusBadRequest)
@@ -1690,6 +1714,7 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 			if status < 400 {
 				status = http.StatusBadGateway
 			}
+			slog.Warn("[Files] content ui:// failed", "file", fileLabel, "status", status, "relay", relay, "ms", time.Since(startedAt).Milliseconds(), "err", logx.SanitizeDiagnosticLine(err.Error()))
 			w.Header().Set(HeaderMgyError, "mcp_app_resource_failed")
 			errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -1724,6 +1749,9 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		if elapsed := time.Since(startedAt); elapsed >= slowFileTransferThreshold {
+			slog.Warn("[Files] content ui:// slow", "file", fileLabel, "bytes", len(data), "relay", relay, "ms", elapsed.Milliseconds())
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 		w.WriteHeader(http.StatusOK)
@@ -1738,6 +1766,7 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusForbidden
 			w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 		}
+		slog.Warn("[Files] content failed", "file", fileLabel, "status", status, "relay", relay, "ms", time.Since(startedAt).Milliseconds(), "err", logx.SanitizeDiagnosticLine(err.Error()))
 		errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Content-Length", strconv.Itoa(len(errBytes)))
@@ -1748,6 +1777,7 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 
 	data, err := json.Marshal(result)
 	if err != nil {
+		slog.Warn("[Files] content encode failed", "file", fileLabel, "relay", relay, "ms", time.Since(startedAt).Milliseconds(), "err", logx.SanitizeDiagnosticLine(err.Error()))
 		errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Content-Length", strconv.Itoa(len(errBytes)))
@@ -1756,6 +1786,9 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if elapsed := time.Since(startedAt); elapsed >= slowFileTransferThreshold || len(data) >= 2*1024*1024 {
+		slog.Warn("[Files] content slow/large", "file", fileLabel, "bytes", len(data), "relay", relay, "ms", elapsed.Milliseconds())
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.WriteHeader(http.StatusOK)
@@ -1770,9 +1803,12 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	startedAt := time.Now()
 	q := r.URL.Query()
 	uri := strings.TrimSpace(q.Get("uri"))
 	cascadeID := strings.TrimSpace(q.Get("cascade_id"))
+	fileLabel := diagnosticFileLabel(uri)
+	relay := e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context())
 
 	if uri == "" && cascadeID == "" {
 		http.Error(w, "uri or cascade_id is required", http.StatusBadRequest)
@@ -1782,11 +1818,12 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	filePath, err := p.resolveFilePathForRequest(r.Context(), uri, cascadeID)
 	if err != nil {
 		if errors.Is(err, errAccessRestricted) {
-			slog.Info("[Files] denied raw download", "uri", uri)
+			slog.Info("[Files] denied raw download", "file", fileLabel, "relay", relay)
 			w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 			http.Error(w, "access to file is restricted", http.StatusForbidden)
 			return
 		}
+		slog.Warn("[Files] raw resolve failed", "file", fileLabel, "relay", relay, "ms", time.Since(startedAt).Milliseconds(), "err", logx.SanitizeDiagnosticLine(err.Error()))
 		http.Error(w, fmt.Sprintf("failed to resolve file path: %v", err), http.StatusBadRequest)
 		return
 	}
@@ -1803,6 +1840,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 
 	f, err := openRegularNoFollow(filePath)
 	if err != nil {
+		slog.Warn("[Files] raw open failed", "file", fileLabel, "status", http.StatusNotFound, "relay", relay, "ms", time.Since(startedAt).Milliseconds())
 		http.Error(w, "file not found", http.StatusNotFound)
 		return
 	}
@@ -1857,6 +1895,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if enforceRawFileTransferLimits(w, r, fi.Size(), forceDownload, true) {
+		slog.Warn("[Files] raw rejected by transfer limit", "file", fileLabel, "bytes", fi.Size(), "relay", relay, "download", forceDownload, "ms", time.Since(startedAt).Milliseconds())
 		return
 	}
 
@@ -1978,6 +2017,9 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.ServeContent(w, r, fileName, fi.ModTime(), f)
+	if elapsed := time.Since(startedAt); elapsed >= slowFileTransferThreshold {
+		slog.Warn("[Files] raw slow", "file", fileLabel, "bytes", fi.Size(), "relay", relay, "ms", elapsed.Milliseconds())
+	}
 }
 
 func writeRelayResponseTooLarge(w http.ResponseWriter, r *http.Request, fileSize int64) {

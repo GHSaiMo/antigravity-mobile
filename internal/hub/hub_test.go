@@ -1604,6 +1604,12 @@ func TestHubDiagnosticsLogsPinnedLocallyWithOptionalNodeOverride(t *testing.T) {
 			"lines":        []string{"hub-local-log-line"},
 		})
 	})
+	localMux.HandleFunc("/gateway/diagnostics/client-reports", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"gateway_name": "HeadlessHub",
+		})
+	})
 
 	h, err := NewHub(Options{
 		HubID:            "hub-diag",
@@ -1645,6 +1651,13 @@ func TestHubDiagnosticsLogsPinnedLocallyWithOptionalNodeOverride(t *testing.T) {
 	handler.ServeHTTP(recMissing, httptest.NewRequest(http.MethodGet, "/gateway/diagnostics/logs?node=missing-node", nil))
 	if recMissing.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 for unknown ?node=, got %d %s", recMissing.Code, recMissing.Body.String())
+	}
+
+	// 4. POST /gateway/diagnostics/client-reports stays pinned to local Hub by default.
+	recClientRep := httptest.NewRecorder()
+	handler.ServeHTTP(recClientRep, httptest.NewRequest(http.MethodPost, "/gateway/diagnostics/client-reports", strings.NewReader(`{"id":"r1","platform":"iOS","kind":"crash","summary":"boom"}`)))
+	if recClientRep.Code != http.StatusOK || !strings.Contains(recClientRep.Body.String(), `"HeadlessHub"`) {
+		t.Fatalf("expected client-reports pinned to Hub local, got %d %s", recClientRep.Code, recClientRep.Body.String())
 	}
 }
 

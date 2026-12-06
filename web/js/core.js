@@ -10,12 +10,30 @@ function isNonSessionAuth401Path(rawUrl) {
     return (
       pathname === "/api/v1/auth/pair" ||
       pathname === "/gateway/diagnostics/logs" ||
+      pathname === "/gateway/diagnostics/client-reports" ||
       /^\/gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self)(?:\/|$)/.test(pathname) ||
       /^\/api\/v1\/cockpit(?:\/|$)/.test(pathname)
     );
   } catch (_) {
     return String(rawUrl || "").includes("/api/v1/auth/pair");
   }
+}
+
+function classifyDiagFileTransfer(rawUrl) {
+  try {
+    const u = new URL(rawUrl, window.location.origin);
+    const p = u.pathname || "";
+    if (p.startsWith("/api/v1/files/")) {
+      const uriParam = u.searchParams.get("uri") || "";
+      const cleanUri = uriParam.split("#")[0].split("?")[0];
+      const base = cleanUri.split(/[\\/]/).filter(Boolean).pop() || p;
+      return { tag: "File", op: p.slice("/api/v1/files/".length) || "file", label: base.slice(0, 80) };
+    }
+    if (p === "/api/v1/attachments" || p.startsWith("/api/v1/attachments/")) {
+      return { tag: "Attachment", op: "attachment", label: p.slice("/api/v1/attachments".length) || "upload" };
+    }
+  } catch (_) {}
+  return null;
 }
 
 window.fetch = async function (url, options = {}) {
@@ -25,10 +43,41 @@ window.fetch = async function (url, options = {}) {
     fetchOptions = { ...options };
     delete fetchOptions._mgySkipGlobal401;
   }
-  const response = await originalFetch(url, fetchOptions);
+  const reqUrlStr = typeof url === "string" ? url : (url && typeof url.url === "string" ? url.url : "");
+  const fileDiag = reqUrlStr ? classifyDiagFileTransfer(reqUrlStr) : null;
+  const startedAt = fileDiag ? performance.now() : 0;
+  let response;
+  try {
+    response = await originalFetch(url, fetchOptions);
+  } catch (err) {
+    if (fileDiag && err?.name !== "AbortError") {
+      const ms = Math.round(performance.now() - startedAt);
+      window.MgyDiagLogs?.record?.(
+        "ERROR",
+        fileDiag.tag,
+        `${fileDiag.op} failed file=${fileDiag.label} ms=${ms} | ${err?.message || String(err)}`
+      );
+    }
+    throw err;
+  }
+  if (fileDiag) {
+    const ms = Math.round(performance.now() - startedAt);
+    if (!response.ok) {
+      window.MgyDiagLogs?.record?.(
+        "ERROR",
+        fileDiag.tag,
+        `${fileDiag.op} HTTP ${response.status} file=${fileDiag.label} ms=${ms}`
+      );
+    } else if (ms >= 2000) {
+      window.MgyDiagLogs?.record?.(
+        "WARN",
+        fileDiag.tag,
+        `${fileDiag.op} slow file=${fileDiag.label} ms=${ms}`
+      );
+    }
+  }
 
   // Auto trigger pairing sheet if 401 Unauthorized encountered on protected session API routes
-  const reqUrlStr = typeof url === "string" ? url : (url && typeof url.url === "string" ? url.url : "");
   if (response.status === 401 && !skipGlobal401 && reqUrlStr && !isNonSessionAuth401Path(reqUrlStr)) {
     console.warn("[Auth] 401 Unauthorized received for:", reqUrlStr);
     localStorage.removeItem("agy_paired");

@@ -7888,24 +7888,29 @@ private fun NetworkDiagnosticsSubpageContent(
                                 isCopyingDiagnostic = true
                                 copiedDiagnostic = false
                                 scope.launch {
-                                    var didCopy = false
+                                    var exportedFile: java.io.File? = null
                                     try {
-                                        val fieldRes = com.antigravity.mobile.data.service.DiagnosticLogStore.buildFieldDiagnosticReport(
+                                        val res = com.antigravity.mobile.data.service.DiagnosticLogStore.exportFieldDiagnosticMarkdownFile(
                                             context = context,
                                             prefs = prefs,
                                             connectionManager = connectionManager,
-                                            apiClient = com.antigravity.mobile.data.service.ApiClient.defaultInstance
+                                            apiClient = com.antigravity.mobile.data.service.ApiClient.defaultInstance,
+                                            probeReportMarkdown = probeReport
                                         )
-                                        val combined = "$probeReport\n\n${fieldRes.report}"
-                                        val clipboard = context.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        clipboard?.setPrimaryClip(ClipData.newPlainText("Multigravity Diagnostic", combined))
-                                        didCopy = true
+                                        exportedFile = res.file
+                                    } catch (t: Throwable) {
+                                        com.antigravity.mobile.data.service.DiagnosticLogStore.recordError("DiagExport", "export failed", t)
                                     } finally {
                                         isCopyingDiagnostic = false
                                     }
-                                    if (didCopy) {
+                                    if (exportedFile != null) {
                                         haptic.success()
                                         copiedDiagnostic = true
+                                        com.antigravity.mobile.data.service.DiagnosticLogStore.shareDiagnosticMarkdownFile(
+                                            context = context,
+                                            file = exportedFile,
+                                            chooserTitle = "导出诊断报告 (.md)".loc
+                                        )
                                         delay(1800L)
                                         copiedDiagnostic = false
                                     }
@@ -7923,7 +7928,7 @@ private fun NetworkDiagnosticsSubpageContent(
                             )
                         } else {
                             Icon(
-                                imageVector = if (copiedDiagnostic) Icons.Default.Check else Icons.Default.ContentCopy,
+                                imageVector = if (copiedDiagnostic) Icons.Default.Check else Icons.Default.Share,
                                 contentDescription = null,
                                 tint = if (copiedDiagnostic) colors.accentGreen else colors.accentIndigo,
                                 modifier = Modifier.size(16.dp)
@@ -7931,9 +7936,9 @@ private fun NetworkDiagnosticsSubpageContent(
                         }
                         Text(
                             text = when {
-                                isCopyingDiagnostic -> "正在收集诊断报告...".loc
-                                copiedDiagnostic -> "已复制诊断报告".loc
-                                else -> "复制诊断报告".loc
+                                isCopyingDiagnostic -> "正在生成诊断报告...".loc
+                                copiedDiagnostic -> "已导出诊断报告".loc
+                                else -> "导出诊断报告 (.md)".loc
                             },
                             color = when {
                                 isCopyingDiagnostic -> colors.textSecondary

@@ -2942,7 +2942,9 @@
     "已复制时间": "Đã sao chép thời gian",
     "云端对话": "Trò chuyện đám mây",
     "云端": "Đám mây",
-    "在云端环境运行": "Chạy trong môi trường đám mây"
+    "在云端环境运行": "Chạy trong môi trường đám mây",
+    "正在生成诊断报告...": "Đang tạo báo cáo chẩn đoán...",
+    "已导出诊断报告 (.md)": "Đã xuất báo cáo chẩn đoán (.md)"
   },
   "rules": [
     [

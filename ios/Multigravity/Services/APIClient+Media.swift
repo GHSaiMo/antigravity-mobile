@@ -117,10 +117,34 @@ extension APIClient {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "GET"
         request.timeoutInterval = 15.0
-        
+
+        let fileLabel = Self.diagnosticFileLabel(from: uri)
+        let routeHost = baseURL.host ?? "unknown"
+        let viaE2EE = E2EECrypto.shared.shouldEncrypt(url: endpoint)
+        let startedAt = CFAbsoluteTimeGetCurrent()
         let reqEpoch = GatewayRuntimeState.shared.epoch
-        let (data, response) = try await transport.send(request: request)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await transport.send(request: request)
+        } catch {
+            let ms = Int((CFAbsoluteTimeGetCurrent() - startedAt) * 1000)
+            if !(error is CancellationError) && (error as? URLError)?.code != .cancelled {
+                DiagnosticLogStore.shared.recordError(
+                    tag: "File",
+                    message: "fetchFileContent failed file=\(fileLabel) host=\(routeHost) e2ee=\(viaE2EE) ms=\(ms)",
+                    error: error
+                )
+            }
+            throw error
+        }
+        let ms = Int((CFAbsoluteTimeGetCurrent() - startedAt) * 1000)
         guard let httpResp = response as? HTTPURLResponse else {
+            DiagnosticLogStore.shared.record(
+                tag: "File",
+                message: "fetchFileContent invalid response file=\(fileLabel) host=\(routeHost) ms=\(ms)",
+                level: "ERROR"
+            )
             throw APIError.networkError("Invalid response type")
         }
         guard (200...299).contains(httpResp.statusCode) else {
@@ -128,11 +152,28 @@ extension APIClient {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
             }
             let msg = Self.formattedServerErrorMessage(data: data, headers: httpResp.allHeaderFields, statusCode: httpResp.statusCode)
+            DiagnosticLogStore.shared.record(
+                tag: "File",
+                message: "fetchFileContent HTTP \(httpResp.statusCode) file=\(fileLabel) host=\(routeHost) e2ee=\(viaE2EE) ms=\(ms): \(msg)",
+                level: "ERROR"
+            )
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
+        }
+        if ms >= 2000 {
+            DiagnosticLogStore.shared.record(
+                tag: "File",
+                message: "fetchFileContent slow file=\(fileLabel) bytes=\(data.count) host=\(routeHost) e2ee=\(viaE2EE) ms=\(ms)",
+                level: "WARN"
+            )
         }
         do {
             return try JSONDecoder().decode(FileContentResponse.self, from: data)
         } catch {
+            DiagnosticLogStore.shared.recordError(
+                tag: "File",
+                message: "fetchFileContent decode failed file=\(fileLabel) bytes=\(data.count) ms=\(ms)",
+                error: error
+            )
             throw APIError.decodingError(error.localizedDescription)
         }
     }
@@ -265,6 +306,9 @@ extension APIClient {
             return (cachedEntry.url, cachedEntry.fileName ?? initialFileName)
         }()
 
+        let dlStartedAt = CFAbsoluteTimeGetCurrent()
+        let dlHost = endpoint.host ?? baseURL.host ?? "unknown"
+        let dlE2EE = (attachCredentials || NetworkTransport.isConfiguredGatewayOrigin(endpoint)) && E2EECrypto.shared.shouldEncrypt(url: endpoint)
         let reqEpoch = GatewayRuntimeState.shared.epoch
         var tempDownloadedURL: URL
         var httpResp: HTTPURLResponse
@@ -274,6 +318,12 @@ extension APIClient {
             if error is CancellationError || (error as? URLError)?.code == .cancelled {
                 throw error
             }
+            let ms = Int((CFAbsoluteTimeGetCurrent() - dlStartedAt) * 1000)
+            DiagnosticLogStore.shared.recordError(
+                tag: "File",
+                message: "downloadFile failed file=\(initialFileName) host=\(dlHost) e2ee=\(dlE2EE) ms=\(ms) fallbackCache=\(cachedFallback != nil)",
+                error: error
+            )
             if let cachedFallback {
                 return cachedFallback
             }
@@ -309,6 +359,12 @@ extension APIClient {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: errData)
             }
             let msg = Self.formattedServerErrorMessage(data: errData, headers: httpResp.allHeaderFields, statusCode: httpResp.statusCode)
+            let ms = Int((CFAbsoluteTimeGetCurrent() - dlStartedAt) * 1000)
+            DiagnosticLogStore.shared.record(
+                tag: "File",
+                message: "downloadFile HTTP \(httpResp.statusCode) file=\(initialFileName) host=\(dlHost) e2ee=\(dlE2EE) ms=\(ms): \(msg)",
+                level: "ERROR"
+            )
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
         }
         
@@ -340,8 +396,21 @@ extension APIClient {
         
         let attributes = try? FileManager.default.attributesOfItem(atPath: cachedURL.path)
         let fileSize = (attributes?[.size] as? Int64) ?? 0
+        let dlMs = Int((CFAbsoluteTimeGetCurrent() - dlStartedAt) * 1000)
         if fileSize == 0 {
+            DiagnosticLogStore.shared.record(
+                tag: "File",
+                message: "downloadFile empty body file=\(resolvedFileName) host=\(dlHost) ms=\(dlMs)",
+                level: "ERROR"
+            )
             throw APIError.serverError(statusCode: 500, message: String(localized: "下载的文件为空"))
+        }
+        if dlMs >= 3000 {
+            DiagnosticLogStore.shared.record(
+                tag: "File",
+                message: "downloadFile slow file=\(resolvedFileName) bytes=\(fileSize) host=\(dlHost) e2ee=\(dlE2EE) ms=\(dlMs)",
+                level: "WARN"
+            )
         }
         
         return (cachedURL, resolvedFileName)
@@ -451,6 +520,16 @@ extension APIClient {
             return String(dropped.dropFirst())
         }
         return dropped
+    }
+
+    private static func diagnosticFileLabel(from uri: String) -> String {
+        let stripped = uri.split(separator: "#", maxSplits: 1).first
+            .flatMap { $0.split(separator: "?", maxSplits: 1).first }
+            .map(String.init) ?? uri
+        let unescaped = stripped.removingPercentEncoding ?? stripped
+        let base = (unescaped as NSString).lastPathComponent
+        let clean = base.isEmpty || base == "/" ? unescaped : base
+        return String(DiagnosticLogStore.sanitize(clean).prefix(80))
     }
 
     private func normalizeFileURIForGateway(_ uri: String) -> String {

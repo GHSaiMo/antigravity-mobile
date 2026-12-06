@@ -3851,6 +3851,15 @@ class ConversationListViewModel(
         )
     }
 
+    suspend fun exportFieldDiagnosticMarkdown(context: android.content.Context): com.antigravity.mobile.data.service.FieldLogExportResult {
+        return com.antigravity.mobile.data.service.DiagnosticLogStore.exportFieldDiagnosticMarkdownFile(
+            context = context,
+            prefs = prefs,
+            connectionManager = connectionManager,
+            apiClient = apiClient
+        )
+    }
+
     override fun onCleared() {
         connectionManager?.removeOnRouteChangedListener(routeChangeListener)
         contentSearchSeq++

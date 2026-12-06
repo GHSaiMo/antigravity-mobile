@@ -816,6 +816,7 @@ func (h *Hub) uploadFileToRemoteNode(ctx context.Context, node NodeConfig, local
 // =========================================================================
 
 func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local http.Handler) {
+	startedAt := time.Now()
 	q := r.URL.Query()
 	queryModified := false
 
@@ -877,6 +878,9 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 	if targetNodeID != "" && !strings.EqualFold(targetNodeID, LocalNodeID) {
 		if node, ok := h.store.GetNode(targetNodeID); ok && node.Enabled {
 			h.forwardHTTPToNode(w, r, node, "", overrideQuery, nil, nil)
+			if elapsed := time.Since(startedAt); elapsed >= 2*time.Second {
+				slog.Warn("[Hub][Files] slow remote file forward", "path", r.URL.Path, "node", node.ID, "ms", elapsed.Milliseconds())
+			}
 			return
 		}
 	}
@@ -948,9 +952,13 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 
 	if hitNode, ok := <-hitCh; ok {
 		h.forwardHTTPToNode(w, r, hitNode, "", overrideQuery, nil, nil)
+		if elapsed := time.Since(startedAt); elapsed >= 2*time.Second {
+			slog.Warn("[Hub][Files] slow probed remote file forward", "path", r.URL.Path, "node", hitNode.ID, "ms", elapsed.Milliseconds())
+		}
 		return
 	}
 
+	slog.Warn("[Hub][Files] cross-node file probe missed", "path", r.URL.Path, "nodes", len(remoteNodes), "ms", time.Since(startedAt).Milliseconds())
 	if !h.opts.Headless {
 		local.ServeHTTP(w, r)
 		return

@@ -2942,7 +2942,9 @@
     "已复制时间": "Zaman kopyalandı",
     "云端对话": "Bulut Sohbeti",
     "云端": "Bulut",
-    "在云端环境运行": "Bulut ortamında çalışır"
+    "在云端环境运行": "Bulut ortamında çalışır",
+    "正在生成诊断报告...": "Tanılama raporu oluşturuluyor...",
+    "已导出诊断报告 (.md)": "Tanılama Raporu Dışa Aktarıldı (.md)"
   },
   "rules": [
     [

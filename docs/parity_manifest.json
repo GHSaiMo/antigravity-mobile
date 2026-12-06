@@ -624,6 +624,14 @@
       "android": "exempt",
       "note": "Combined, ETag-cached Desktop Web enhancement script bundle served exclusively to Desktop Web."
     },
+    "/gateway/diagnostics/client-reports": {
+      "category": "diagnostics",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Redacted client crash, hang, and abnormal-exit archival endpoint synced on next launch across Web PWA, iOS, and Android."
+    },
     "/gateway/diagnostics/logs": {
       "category": "diagnostics",
       "desktop_web": "exempt",

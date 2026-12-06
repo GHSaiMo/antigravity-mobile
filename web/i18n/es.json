@@ -2942,7 +2942,9 @@
     "已复制时间": "Hora copiada",
     "云端对话": "Conversación en la nube",
     "云端": "Nube",
-    "在云端环境运行": "Se ejecuta en un entorno en la nube"
+    "在云端环境运行": "Se ejecuta en un entorno en la nube",
+    "正在生成诊断报告...": "Generando informe de diagnóstico...",
+    "已导出诊断报告 (.md)": "Informe de diagnóstico exportado (.md)"
   },
   "rules": [
     [

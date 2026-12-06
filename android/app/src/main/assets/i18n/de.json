@@ -2892,5 +2892,10 @@
   "复制时间": "Zeit kopieren",
   "云端对话": "Cloud-Chat",
   "云端": "Cloud",
-  "在云端环境运行": "Läuft in einer Cloud-Umgebung"
+  "在云端环境运行": "Läuft in einer Cloud-Umgebung",
+  "正在生成诊断报告...": "Diagnosebericht wird erstellt...",
+  "导出诊断报告 (.md)": "Diagnosebericht exportieren (.md)",
+  "已导出诊断报告": "Diagnosebericht exportiert",
+  "长按设置导出诊断报告": "Einstellungen gedrückt halten für Diagnoseexport",
+  "短按首页左上角齿轮打开设置；长按可一键生成脱敏的 .md 诊断报告（含近期崩溃与主线程卡死栈、文件传输记录、客户端与网关日志）并调起分享转发排障。": "Tippe oben links auf das Zahnrad für Einstellungen; gedrückt halten erstellt einen bereinigten .md-Diagnosebericht (aktuelle Abstürze, Hänger im Hauptthread, Dateiübertragungsprotokolle sowie Client- und Gateway-Logs) und öffnet direkt das Teilen-Menü."
 }

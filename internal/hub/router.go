@@ -873,7 +873,7 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		case strings.HasPrefix(path, "/api/v1/attachments/") && (r.Method == http.MethodGet || r.Method == http.MethodHead):
 			local.ServeHTTP(w, r)
 			return
-		case path == "/gateway/diagnostics/logs":
+		case path == "/gateway/diagnostics/logs" || path == "/gateway/diagnostics/client-reports":
 			h.handleHubDiagnosticsLogs(w, r, local)
 			return
 		}

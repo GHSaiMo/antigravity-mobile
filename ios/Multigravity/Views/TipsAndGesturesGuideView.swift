@@ -111,8 +111,8 @@ public struct TipsAndGesturesGuideView: View {
                         light: Color(red: 0.28, green: 0.52, blue: 0.78),
                         dark: Color(red: 0.34, green: 0.48, blue: 0.64)
                     ),
-                    title: String(localized: "长按设置复制现场日志"),
-                    description: String(localized: "短按首页左上角齿轮打开设置；长按可一键复制脱敏的现场诊断日志（含闪退堆栈、客户端与网关最近日志），方便反馈排查问题。")
+                    title: String(localized: "长按设置导出诊断报告"),
+                    description: String(localized: "短按首页左上角齿轮打开设置；长按可一键生成脱敏的 .md 诊断报告（含近期崩溃与主线程卡死栈、文件传输记录、客户端与网关日志）并调起分享转发排障。")
                 )
             }
 
