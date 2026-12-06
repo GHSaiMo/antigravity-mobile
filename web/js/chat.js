@@ -4850,7 +4850,7 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
       ? `<div class="msg-time-divider" data-i18n-skip="1"><span>${escapeHtml(item._timeDivider)}</span></div>`
       : "";
     const railHtml = buildMessageTimeRailHtml(item);
-    const actionsHtml = buildMessageActionsHtml("user", item._fullTimeLabel || "");
+    const actionsHtml = buildMessageActionsHtml("user");
     if (item.isScheduledTask && parsedUser.body) {
       const schedLabel = typeof t === "function" ? t("定时任务") : "定时任务";
       const alarmSvg = '<svg class="scheduled-task-alarm-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2"></path><path d="M5 3 2 6"></path><path d="m22 6-3-3"></path><path d="M6.38 18.7 4 21"></path><path d="M17.64 18.67 20 21"></path></svg>';
@@ -4896,7 +4896,7 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
               <div class="agent-message-body" data-i18n-skip="1">${bodyHtml}</div>
               ${artifactsHtml}
             </div>
-            ${buildMessageActionsHtml("agent", item._fullTimeLabel || "")}
+            ${buildMessageActionsHtml("agent")}
           </div>
         </div>
         ${railHtml}
@@ -5032,27 +5032,6 @@ function patchMessageTimestampChrome(rowEl, item) {
       }
     } else if (existingRail) {
       existingRail.remove();
-    }
-  }
-
-  const actionsEl = rowEl.querySelector(".msg-actions");
-  if (actionsEl) {
-    const existingTimeBtn = actionsEl.querySelector(".msg-action-time");
-    if (item._fullTimeLabel) {
-      if (existingTimeBtn) {
-        existingTimeBtn.setAttribute("data-full-time", item._fullTimeLabel);
-        const copyTitle = typeof t === "function" ? t("复制时间") : "复制时间";
-        if (existingTimeBtn.getAttribute("title") !== copyTitle) existingTimeBtn.setAttribute("title", copyTitle);
-        const lbl = existingTimeBtn.querySelector("span");
-        if (lbl && lbl.textContent !== item._fullTimeLabel) lbl.textContent = item._fullTimeLabel;
-      } else {
-        const tmp = document.createElement("div");
-        tmp.innerHTML = buildMessageActionsHtml(item.type === "agent" ? "agent" : "user", item._fullTimeLabel);
-        const timeBtn = tmp.querySelector(".msg-action-time");
-        if (timeBtn) actionsEl.insertBefore(timeBtn, actionsEl.firstChild);
-      }
-    } else if (existingTimeBtn) {
-      existingTimeBtn.remove();
     }
   }
 }

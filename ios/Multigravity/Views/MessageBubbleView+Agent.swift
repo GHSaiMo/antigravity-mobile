@@ -223,21 +223,6 @@ extension MessageBubbleView {
             // 仅做轻量非空判断；绝不在 body / contextMenu 构建期同步执行 MarkdownPlainText.convert 全量二次解析，
             // 延迟至用户实际点击菜单项时按需转换。
             let hasAgentText = !displayedAgentContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            let suppressLiveDuration = isStreaming || isActiveToolBatch
-            if let tsHeader = MessageTimestampFormatter.fullMenuHeader(
-                for: message.timestamp,
-                isAgent: !suppressLiveDuration,
-                durationMs: suppressLiveDuration ? nil : message.durationMs,
-                previousTimestamp: suppressLiveDuration ? nil : previousTimestamp
-            ) {
-                Section(tsHeader) {
-                    Button {
-                        copyWholeText(tsHeader)
-                    } label: {
-                        Label("复制时间", systemImage: "clock")
-                    }
-                }
-            }
             if hasTranslatedAgentContent {
                 Section {
                     Button {

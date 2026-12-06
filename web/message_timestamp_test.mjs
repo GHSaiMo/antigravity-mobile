@@ -41,7 +41,7 @@ function createMemStorage(initial = {}) {
 // #F5: BYO-Relay custom domain E2EE auto-detection & persistence (e2ee.js + sw.js)
 // =============================================================================
 
-test("Scheme A message timestamps: smart dividers, AI duration, action copy-time pill, and turn outline time", () => {
+test("Scheme A message timestamps: smart dividers, AI duration, swipe time rail, and turn outline time", () => {
   const chatSource = fs.readFileSync(path.join(__dirname, "js/chat.js"), "utf8");
   const msgmenuSource = fs.readFileSync(path.join(__dirname, "js/msgmenu.js"), "utf8");
   const outlineSource = fs.readFileSync(path.join(__dirname, "js/shared/turn_outline.js"), "utf8");
@@ -150,12 +150,16 @@ test("Scheme A message timestamps: smart dividers, AI duration, action copy-time
   assert.equal(items[1]._durationLabel, "用时 57s");
   assert.ok(items[2]._timeDivider.endsWith("16:27"));
 
+  const userHtml = sandbox.generateItemHtml(items[0], false, false, false);
+  assert.ok(!userHtml.includes('data-msg-action="copy-time"'), "user actions must not include copy-time pill");
+  assert.ok(!userHtml.includes("msg-action-time"), "user actions must not include msg-action-time button");
   const agentHtml = sandbox.generateItemHtml(items[1], false, false, false);
   assert.ok(agentHtml.includes("msg-swipe-stage"), "agent row must include swipe stage");
   assert.ok(agentHtml.includes("msg-time-rail"), "agent row must include time rail");
   assert.ok(agentHtml.includes("16:21:02"), "agent time rail must show seconds");
   assert.ok(agentHtml.includes("用时 57s"), "agent time rail must show AI duration");
-  assert.ok(agentHtml.includes('data-msg-action="copy-time"'), "agent actions must include copy-time pill");
+  assert.ok(!agentHtml.includes('data-msg-action="copy-time"'), "agent actions must not include copy-time pill");
+  assert.ok(!agentHtml.includes("msg-action-time"), "agent actions must not include msg-action-time button");
 
   // turn_outline.js preserves timestamp and renders .mgy-outline-turn-time
   sandbox.MgyTurnOutline.update("cid-ts-1", [

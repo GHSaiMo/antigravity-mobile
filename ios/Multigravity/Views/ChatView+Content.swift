@@ -2051,7 +2051,6 @@ private struct EquatableMessageRow: View, Equatable {
                 isStreaming: streaming,
                 isScheduledTaskPrompt: isScheduledTaskPrompt,
                 deliveryStatus: deliveryStatus,
-                previousTimestamp: previousTimestamp,
                 onUndo: canRevert ? onUndo : nil,
                 onExportMarkdown: canExport ? onExportMarkdown : nil,
                 onCompact: onCompact,

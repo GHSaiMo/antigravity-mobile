@@ -5991,12 +5991,6 @@ html[data-unavail~="models"] [data-feature="models"] {
   }
 }
 
-.msg-action-btn.msg-action-time {
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ios-secondary-label);
-}
-
 .msg-action-btn {
   display: inline-flex;
   align-items: center;
