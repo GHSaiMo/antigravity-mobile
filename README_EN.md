@@ -316,9 +316,11 @@ Scan the QR code below to join the **mgy WeChat User Group** (valid for 7 days; 
 <a id="acknowledgments"></a>
 ## 🙏 Acknowledgments
 
-Special thanks to the following community contributors for their valuable ideas and feedback:
+Multigravity's journey from an initial spark to a full multi-platform companion would not have been possible without the inspiration, community support, and contributions of the following partners:
 
-- **[@tuzkil](https://github.com/tuzkil)**: Contributed design ideas for push notification E2EE and the multi-node aggregation hub (`mgy hub`).
+- **[@k7airos](https://github.com/k7airos) (Akang · Founder of the Zaozao Jishi / 早早集市 community)**: Thank you for building and nurturing the community where Multigravity was first sparked in September 2026 — from the very first prototype and initial open-source release to early real-world testing and networking discussions. Akang also contributed this repository's very first community pull request ([#1](https://github.com/GHSaiMo/antigravity-mobile/pull/1)), fixing cellular-to-Tailscale/VPN endpoint failover on iOS.
+- **[@tuzkil](https://github.com/tuzkil) (BBB)**: Contributed core design ideas for push notification E2EE and the multi-node aggregation hub (`mgy hub`), along with in-depth Hub architecture and security boundary audits ([#54](https://github.com/GHSaiMo/antigravity-mobile/issues/54)).
+- **[@Miles0liu](https://github.com/Miles0liu) (Baiya)**: Core open-source contributor who has made extensive improvements across the stack, especially polishing the **iOS frontend UX and interaction details** — including the frosted-glass in-place fullscreen composer, cursor-aware `@` mentions, post-send stop guard, scroll-to-bottom stepper fixes, per-conversation permission overrides, lazy on-expand step/thinking translation, 120Hz swipe-to-reveal message timestamps and AI reply durations, drag-and-drop conversation ordering, iOS 18+ compatibility, `@Observable` rendering optimizations, and self-signing build parameterization — while also contributing heavily to the cross-device Roaming Drafts engine, custom AI Assist API support, Desktop/Web localization, and Go gateway concurrency, security, and performance hardening.
 
 ---
 

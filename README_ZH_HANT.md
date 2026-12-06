@@ -308,9 +308,11 @@ make test           # 執行 Go 單元與整合測試
 <a id="acknowledgments"></a>
 ## 🙏 致謝
 
-感謝以下社群夥伴為 Multigravity 提供的寶貴思路與建議：
+Multigravity 從最初的靈感萌芽到如今的全端成型，離不開以下社群與夥伴的啟發、陪伴與貢獻：
 
-- **[@tuzkil](https://github.com/tuzkil)**：貢獻了推播通知的 E2EE 以及多節點聚合閘道（`mgy hub`）的設計思路。
+- **[@k7airos](https://github.com/k7airos)（阿康 · 早早集市群主）**：感謝阿康搭建並維繫的「早早集市」技術社群——2026 年 9 月，Multigravity 正是在群內圍繞 Antigravity 與 AI 工具的日常交流中萌生想法、手搓出首個原生原型並完成首次開源，也在這裡迎來了最早一批試用者與網路穿透方案的碰撞討論；阿康本人還提交了本儲存庫的首個社群 PR（[#1](https://github.com/GHSaiMo/antigravity-mobile/pull/1)），修復了 iOS 行動網路下自動切換 Tailscale/VPN 端點的關鍵路由問題。
+- **[@tuzkil](https://github.com/tuzkil)（BBB）**：貢獻了推播通知 E2EE 以及多節點聚合閘道（`mgy hub`）的核心設計思路，並深度參與了 Hub 架構與安全邊界的稽核回饋（[#54](https://github.com/GHSaiMo/antigravity-mobile/issues/54)）。
+- **[@Miles0liu](https://github.com/Miles0liu)（白牙）**：核心開源貢獻者，對 Multigravity 全端演進尤其是 **iOS 前端互動與細節打磨** 做出了大量貢獻——涵蓋毛玻璃原地全螢幕輸入框、游標級 `@` 提及與防誤觸停止保護、底部回彈與捲動定位修復、單對話權限模式覆蓋、按需展開步驟／思考翻譯、120Hz 左滑精確時間軌與 AI 回覆耗時、對話拖曳排序，以及 iOS 18+ 向下相容、`@Observable` 渲染最佳化與自簽名工程支援；同時深度參與了跨裝置漫遊草稿引擎、自訂 AI 助手 API、Desktop／Web 工作台在地化與 Go 閘道並發安全及效能加固。
 
 ---
 

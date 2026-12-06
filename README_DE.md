@@ -316,9 +316,11 @@ Scanne den QR-Code unten, um der **mgy-WeChat-Nutzergruppe** beizutreten (7 Tage
 <a id="acknowledgments"></a>
 ## 🙏 Danksagung
 
-Besonderer Dank gilt den folgenden Community-Mitwirkenden für ihre wertvollen Ideen und ihr Feedback:
+Die Entwicklung von Multigravity von der ersten Idee bis zum plattformübergreifenden Begleiter wäre ohne die Inspiration, Unterstützung und Beiträge der folgenden Community-Partner nicht möglich gewesen:
 
-- **[@tuzkil](https://github.com/tuzkil)**: Brachte Designideen für Push-Benachrichtigungs-E2EE und den Multi-Node-Aggregations-Hub (`mgy hub`) ein.
+- **[@k7airos](https://github.com/k7airos) (Akang · Gründer der Community „Zaozao Jishi / 早早集市“)**: Vielen Dank für den Aufbau und die Pflege der Tech-Community, in der im September 2026 die Idee zu Multigravity entstand — vom allerersten nativen Prototyp und dem initialen Open-Source-Release bis hin zu frühen Praxistests und Diskussionen rund um Fernzugriff und Tunneling. Zudem hat Akang den allerersten Community-Pull-Request dieses Repositories ([#1](https://github.com/GHSaiMo/antigravity-mobile/pull/1)) beigesteuert und damit das automatische Failover auf Tailscale-/VPN-Endpunkte im iOS-Mobilfunknetz behoben.
+- **[@tuzkil](https://github.com/tuzkil) (BBB)**: Brachte zentrale Designideen für Push-Benachrichtigungs-E2EE und den Multi-Node-Aggregations-Hub (`mgy hub`) ein und lieferte tiefgehende Architektur- und Sicherheits-Audits für den Hub ([#54](https://github.com/GHSaiMo/antigravity-mobile/issues/54)).
+- **[@Miles0liu](https://github.com/Miles0liu) (Baiya)**: Zentraler Open-Source-Mitwirkender mit umfassenden Verbesserungen über den gesamten Stack, insbesondere beim Feinschliff von **iOS-Frontend-UX und Interaktionsdetails** — darunter der In-Place-Vollbild-Composer im Milchglas-Design, cursorbewusste `@`-Erwähnungen, Schutz vor versehentlichem Stopp nach dem Senden, präzise Korrekturen des Scroll-to-Bottom-Buttons, gesprächsspezifische Berechtigungsmodi, bedarfsgesteuerte Schritt-/Denkprozess-Übersetzung beim Aufklappen, 120-Hz-Wischgeste für sekundengenaue Zeitstempel und KI-Antwortdauer, Drag-and-Drop-Sortierung von Gesprächen, iOS-18+-Kompatibilität, `@Observable`-Rendering-Optimierungen sowie Parametrisierung für Self-Signing-Builds — und darüber hinaus maßgebliche Beiträge zur geräteübergreifenden Roaming-Drafts-Engine, zu benutzerdefinierten AI-Assist-APIs, zur Desktop-/Web-Lokalisierung sowie zur Nebenläufigkeits-, Sicherheits- und Performance-Härtung des Go-Gateways.
 
 ---
 

@@ -316,9 +316,11 @@ Quét mã QR bên dưới để tham gia **Nhóm người dùng WeChat mgy** (c�
 <a id="acknowledgments"></a>
 ## 🙏 Lời cảm ơn
 
-Trân trọng cảm ơn các cộng tác viên cộng đồng đã đóng góp những ý tưởng và phản hồi quý giá:
+Hành trình của Multigravity từ tia lửa ý tưởng ban đầu đến một ứng dụng đồng hành đa nền tảng hoàn chỉnh sẽ không thể thành hiện thực nếu thiếu nguồn cảm hứng, sự đồng hành và đóng góp của các cộng đồng cùng những người bạn sau:
 
-- **[@tuzkil](https://github.com/tuzkil)**: Đóng góp ý tưởng thiết kế mã hóa E2EE cho thông báo đẩy và trung tâm hợp nhất đa nút (`mgy hub`).
+- **[@k7airos](https://github.com/k7airos) (A Khang / Akang · Người sáng lập cộng đồng «Zaozao Jishi / 早早集市»)**: Cảm ơn anh đã xây dựng và nuôi dưỡng cộng đồng công nghệ nơi Multigravity khởi nguồn vào tháng 9/2026 — từ nguyên mẫu gốc đầu tiên, lần phát hành mã nguồn mở đầu tiên cho đến những người thử nghiệm sớm nhất và các cuộc trao đổi sôi nổi về giải pháp kết nối mạng từ xa. A Khang cũng chính là người gửi Pull Request cộng đồng đầu tiên của kho mã nguồn này ([#1](https://github.com/GHSaiMo/antigravity-mobile/pull/1)), khắc phục lỗi tự động chuyển sang điểm cuối Tailscale/VPN khi dùng mạng di động trên iOS.
+- **[@tuzkil](https://github.com/tuzkil) (BBB)**: Đóng góp ý tưởng thiết kế cốt lõi cho mã hóa đầu cuối E2EE của thông báo đẩy và trung tâm hợp nhất đa nút (`mgy hub`), đồng thời tham gia đánh giá chuyên sâu về kiến trúc và ranh giới bảo mật của Hub ([#54](https://github.com/GHSaiMo/antigravity-mobile/issues/54)).
+- **[@Miles0liu](https://github.com/Miles0liu) (Bạch Nha / Baiya)**: Cộng tác viên mã nguồn mở nòng cốt với nhiều đóng góp lớn trên toàn hệ thống, đặc biệt trong việc trau chuốt **trải nghiệm giao diện và chi tiết tương tác ở frontend iOS** — bao gồm khung soạn thảo toàn màn hình tại chỗ hiệu ứng kính mờ, gợi ý `@` theo đúng vị trí con trỏ, cơ chế chống bấm nhầm dừng ngay sau khi gửi, sửa lỗi nút cuộn xuống cuối trang, ghi đè chế độ quyền riêng cho từng cuộc hội thoại, dịch theo yêu cầu các bước/suy luận khi mở rộng, vuốt trái 120Hz xem mốc thời gian từng giây và thời lượng phản hồi AI, kéo-thả sắp xếp hội thoại, đảm bảo tương thích ngược iOS 18+, tối ưu hiển thị `@Observable` và tham số hóa bản build tự ký — đồng thời đóng góp sâu rộng vào bộ đồng bộ bản nháp xuyên thiết bị (Roaming Drafts), hỗ trợ API tùy chỉnh cho AI Assist, bản địa hóa Desktop/Web cũng như gia cố đồng thời, bảo mật và hiệu năng cho Go gateway.
 
 ---
 

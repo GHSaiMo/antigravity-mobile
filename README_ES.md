@@ -316,9 +316,11 @@ Escanea el código QR a continuación para unirte al **Grupo de usuarios mgy en 
 <a id="acknowledgments"></a>
 ## 🙏 Agradecimientos
 
-Agradecimiento especial a los colaboradores de la comunidad por sus valiosas ideas y comentarios:
+El camino de Multigravity desde la chispa inicial hasta convertirse en un compañero multiplataforma completo no habría sido posible sin la inspiración, el apoyo comunitario y las contribuciones de los siguientes compañeros:
 
-- **[@tuzkil](https://github.com/tuzkil)**: Aportó ideas de diseño para el cifrado E2EE de notificaciones push y el hub de agregación multinodo (`mgy hub`).
+- **[@k7airos](https://github.com/k7airos) (Akang · Fundador de la comunidad «Zaozao Jishi / 早早集市»)**: Gracias por crear y mantener la comunidad técnica donde nació la idea de Multigravity en septiembre de 2026 — desde el primer prototipo nativo y el lanzamiento inicial de código abierto hasta las primeras pruebas reales y debates sobre conectividad remota. Akang también envió el primer Pull Request comunitario de este repositorio ([#1](https://github.com/GHSaiMo/antigravity-mobile/pull/1)), resolviendo el cambio automático a endpoints Tailscale/VPN bajo red móvil en iOS.
+- **[@tuzkil](https://github.com/tuzkil) (BBB)**: Aportó ideas clave de diseño para el cifrado E2EE de notificaciones push y el hub de agregación multinodo (`mgy hub`), además de realizar auditorías profundas sobre la arquitectura y los límites de seguridad del Hub ([#54](https://github.com/GHSaiMo/antigravity-mobile/issues/54)).
+- **[@Miles0liu](https://github.com/Miles0liu) (Baiya)**: Colaborador clave de código abierto que ha impulsado amplias mejoras en toda la pila y, en especial, en el refinamiento de la **UX y los detalles de interacción del frontend de iOS** — incluyendo el compositor a pantalla completa in situ con estilo vidrio esmerilado, menciones `@` sensibles al cursor, protección contra detención accidental tras enviar, correcciones del botón de desplazamiento al final, modos de permiso por conversación, traducción bajo demanda de pasos y razonamiento al expandir, marcas de tiempo y duración de respuesta de IA con deslizamiento lateral a 120 Hz, ordenación de conversaciones mediante arrastrar y soltar, compatibilidad con iOS 18+, optimizaciones de renderizado con `@Observable` y parametrización para compilación autofirmada — además de contribuir decisivamente al motor de borradores sincronizados entre dispositivos, APIs personalizadas para AI Assist, localización de Desktop/Web y endurecimiento de concurrencia, seguridad y rendimiento del gateway en Go.
 
 ---
 

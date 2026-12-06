@@ -316,9 +316,11 @@ Hata bildirimleri, özellik istekleri, tartışmalar ve sürüm duyuruları içi
 <a id="acknowledgments"></a>
 ## 🙏 Teşekkürler
 
-Değerli fikirleri ve geri bildirimleri için aşağıdaki topluluk katkıda bulunanlarına özel teşekkürler:
+Multigravity'nin ilk kıvılcımdan bugünkü çok platformlu yol arkadaşına uzanan yolculuğu, aşağıdaki toplulukların ve katkı sahiplerinin ilhamı, desteği ve emekleri olmadan mümkün olmazdı:
 
-- **[@tuzkil](https://github.com/tuzkil)**: Anlık bildirim E2EE tasarımı ve çoklu düğüm birleştirme hub'ı (`mgy hub`) için fikir katkısında bulundu.
+- **[@k7airos](https://github.com/k7airos) (Akang · "Zaozao Jishi / 早早集市" topluluğunun kurucusu)**: Eylül 2026'da Multigravity fikrinin filizlendiği teknoloji topluluğunu kurup yaşattığı için teşekkürler — ilk yerel prototip ve ilk açık kaynak sürümden, erken dönem gerçek testlere ve uzaktan ağ erişimi tartışmalarına kadar her adım bu toplulukta şekillendi. Akang ayrıca bu deponun ilk topluluk Pull Request'ini ([#1](https://github.com/GHSaiMo/antigravity-mobile/pull/1)) göndererek iOS hücresel ağında Tailscale/VPN uç noktalarına otomatik geçiş sorununu çözdü.
+- **[@tuzkil](https://github.com/tuzkil) (BBB)**: Anlık bildirim E2EE tasarımı ve çoklu düğüm birleştirme hub'ı (`mgy hub`) için temel tasarım fikirlerine öncülük etti; ayrıca Hub mimarisi ve güvenlik sınırlarına yönelik kapsamlı denetim geri bildirimleri sundu ([#54](https://github.com/GHSaiMo/antigravity-mobile/issues/54)).
+- **[@Miles0liu](https://github.com/Miles0liu) (Baiya)**: Tüm katmanlarda, özellikle de **iOS önyüz kullanıcı deneyimi ve etkileşim detaylarının inceltilmesinde** büyük emek veren temel açık kaynak katkı sahibi — buzlu cam görünümlü yerinde tam ekran yazı alanı, imleç konumuna duyarlı `@` bahsetmeleri, gönderim sonrası yanlışlıkla durdurma koruması, en alta kaydırma düğmesi düzeltmeleri, sohbet bazlı izin modu geçersiz kılmaları, yalnızca açıldığında çalışan adım/düşünce çevirisi, 120Hz sola kaydırma ile saniye hassasiyetinde zaman damgası ve yapay zekâ yanıt süresi, sürükle-bırak sohbet sıralama, iOS 18+ geriye dönük uyumluluğu, `@Observable` çizim iyileştirmeleri ve kendi imzalı derleme parametreleri dâhil; ayrıca cihazlar arası dolaşan taslak motoru, özel AI Assist API desteği, Desktop/Web yerelleştirmesi ve Go ağ geçidinde eşzamanlılık, güvenlik ile performans güçlendirmelerine de yoğun katkı sağladı.
 
 ---
 
