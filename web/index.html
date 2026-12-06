@@ -74,7 +74,7 @@
         if (lang !== "zh-CN" && typeof fetch === "function") {
           window.__mgyI18nPreload = window.__mgyI18nPreload || {};
           if (!window.__mgyI18nPreload[lang]) {
-            window.__mgyI18nPreload[lang] = fetch("/i18n/" + encodeURIComponent(lang) + ".json?v=3", { credentials: "same-origin" })
+            window.__mgyI18nPreload[lang] = fetch("/i18n/" + encodeURIComponent(lang) + ".json?v=4", { credentials: "same-origin" })
               .then(function (r) { return r && r.ok ? r.json() : null; })
               .catch(function () { return null; });
           }
@@ -90,7 +90,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=99" />
+  <link rel="stylesheet" href="/style.css?v=100" />
 </head>
 <body>
   <div id="app">
@@ -783,9 +783,10 @@
             <div class="ios-cell between">
               <span class="cell-label">界面与代码字号</span>
               <select id="settings-font-size-scale" aria-label="界面与代码字号" style="background: transparent; color: var(--ios-label, #fff); border: none; font-size: 13px; font-weight: 500; outline: none; padding: 4px;">
-                <option value="compact">紧凑 (小字号)</option>
-                <option value="default" selected>标准 (默认)</option>
-                <option value="comfortable">舒适 (大字号)</option>
+                <option value="compact">紧凑 (90%)</option>
+                <option value="default" selected>标准 (100%)</option>
+                <option value="comfortable">舒适 (115%)</option>
+                <option value="large">大号 (130%)</option>
               </select>
             </div>
             <label class="ios-cell between" for="settings-group-by-workspace" style="cursor: pointer;">
@@ -1925,7 +1926,7 @@
     </div>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=38"></script>
+  <script defer src="/js/i18n.js?v=39"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=4"></script>
   <script defer src="/js/shared/browser_alerts.js?v=5"></script>
   <script defer src="/js/shared/events_bus.js?v=1"></script>
@@ -1961,6 +1962,6 @@
   <script defer src="/js/v233.js?v=21"></script>
   <script defer src="/js/phase4.js?v=7"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=74"></script>
+  <script defer src="/js/init.js?v=75"></script>
 </body>
 </html>

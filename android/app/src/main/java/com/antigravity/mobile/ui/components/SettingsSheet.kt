@@ -2120,7 +2120,8 @@ private fun MainSettingsContent(
             listOf(
                 PickerMenuOption("compact", "紧凑 (90%)".loc),
                 PickerMenuOption("standard", "标准 (100%)".loc),
-                PickerMenuOption("comfortable", "舒适 (115%)".loc)
+                PickerMenuOption("comfortable", "舒适 (115%)".loc),
+                PickerMenuOption("large", "大号 (130%)".loc)
             )
         }
         SettingsSection(

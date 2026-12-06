@@ -334,6 +334,7 @@ public final class AppSettings {
         case compact = "compact"
         case standard = "standard"
         case comfortable = "comfortable"
+        case large = "large"
 
         public var id: String { rawValue }
 
@@ -342,6 +343,7 @@ public final class AppSettings {
             case .compact: return String(localized: "紧凑 (90%)")
             case .standard: return String(localized: "标准 (100%)")
             case .comfortable: return String(localized: "舒适 (115%)")
+            case .large: return String(localized: "大号 (130%)")
             }
         }
 
@@ -350,6 +352,7 @@ public final class AppSettings {
             case .compact: return 0.90
             case .standard: return 1.00
             case .comfortable: return 1.15
+            case .large: return 1.30
             }
         }
 
@@ -358,6 +361,7 @@ public final class AppSettings {
             case .compact: return 0.88
             case .standard: return 1.00
             case .comfortable: return 1.12
+            case .large: return 1.24
             }
         }
     }

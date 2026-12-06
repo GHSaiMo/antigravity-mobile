@@ -1496,6 +1496,7 @@
     "自由描述任务，让 Agent 依据依赖自主规划 parallel / pipeline 阶段": "Ziel beschreiben – der Agent plant parallele und Pipeline-Phasen automatisch",
     "自由编排分阶段并行工作流": "Stufenweise parallele Workflows frei gestalten",
     "舒适 (115%)": "Komfortabel (115%)",
+    "大号 (130%)": "Sehr groß (130%)",
     "舒适 (大字号)": "Komfortabel (Groß)",
     "节奏充裕 (+%@)": "Im Plan (+%@)",
     "节奏差值 (实际 - 理论)": "Tempo-Delta (Ist − Soll)",

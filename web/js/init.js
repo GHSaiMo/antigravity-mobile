@@ -941,20 +941,23 @@ function initApp() {
 
   // Font Size Scale in Settings (Antigravity 2.31+)
   const fontSelect = document.getElementById("settings-font-size-scale");
-  const savedFontScale = localStorage.getItem("antigravity_font_scale") || "default";
-  if (savedFontScale === "compact") {
-    document.body.classList.add("font-compact");
-  } else if (savedFontScale === "comfortable") {
-    document.body.classList.add("font-comfortable");
-  }
+  const applyFontScaleClass = (scale) => {
+    document.body.classList.remove("font-compact", "font-comfortable", "font-large");
+    if (scale === "compact") document.body.classList.add("font-compact");
+    else if (scale === "comfortable") document.body.classList.add("font-comfortable");
+    else if (scale === "large") document.body.classList.add("font-large");
+  };
+  const rawSavedFontScale = localStorage.getItem("antigravity_font_scale") || "default";
+  const savedFontScale = ["compact", "default", "comfortable", "large"].includes(rawSavedFontScale)
+    ? rawSavedFontScale
+    : "default";
+  applyFontScaleClass(savedFontScale);
   if (fontSelect) {
     fontSelect.value = savedFontScale;
     fontSelect.addEventListener("change", (e) => {
       const val = e.target.value;
       localStorage.setItem("antigravity_font_scale", val);
-      document.body.classList.remove("font-compact", "font-comfortable");
-      if (val === "compact") document.body.classList.add("font-compact");
-      if (val === "comfortable") document.body.classList.add("font-comfortable");
+      applyFontScaleClass(val);
     });
   }
 

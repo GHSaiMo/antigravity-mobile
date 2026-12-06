@@ -2113,12 +2113,14 @@ class PreferencesManager(context: Context) {
         fun bodyScaleFactor(scale: String): Float = when (scale) {
             "compact" -> 0.90f
             "comfortable" -> 1.15f
+            "large" -> 1.30f
             else -> 1.0f
         }
 
         fun codeScaleFactor(scale: String): Float = when (scale) {
             "compact" -> 0.88f
             "comfortable" -> 1.12f
+            "large" -> 1.24f
             else -> 1.0f
         }
 

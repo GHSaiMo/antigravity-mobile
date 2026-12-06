@@ -1379,6 +1379,20 @@ class L10nTest {
             assertEquals("Воркер", com.antigravity.mobile.ui.components.localizedSwarmRole("worker", L10n.AppLang.RU))
             assertEquals("Agente", com.antigravity.mobile.ui.components.localizedSwarmRole("worker", L10n.AppLang.ES))
             assertEquals("Worker", com.antigravity.mobile.ui.components.localizedSwarmRole("worker", L10n.AppLang.DE))
+
+            // 130% large font scale option and localized labels
+            assertEquals(1.30f, com.antigravity.mobile.data.service.PreferencesManager.bodyScaleFactor("large"), 0.0001f)
+            assertEquals(1.24f, com.antigravity.mobile.data.service.PreferencesManager.codeScaleFactor("large"), 0.0001f)
+            L10n.setLanguagePreference("en")
+            assertEquals("Large (130%)", "大号 (130%)".loc)
+            L10n.setLanguagePreference("ja")
+            assertEquals("大きめ (130%)", "大号 (130%)".loc)
+            L10n.setLanguagePreference("tr")
+            assertEquals("Büyük (%130)", "大号 (130%)".loc)
+            L10n.setLanguagePreference("ru")
+            assertEquals("Очень крупный (130%)", "大号 (130%)".loc)
+            L10n.setLanguagePreference("de")
+            assertEquals("Sehr groß (130%)", "大号 (130%)".loc)
         } finally {
             Locale.setDefault(prevLocale)
             L10n.setLanguagePreference("system")

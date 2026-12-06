@@ -9205,24 +9205,90 @@ plugin-card, .plugin-card-view {
   border-radius: 6px;
 }
 
-/* Three-tier Font Size Scaling (Antigravity 2.31+) */
+/* Four-tier Font Size Scaling (90% / 100% / 115% / 130%) */
 body.font-compact {
-  font-size: 13.5px;
+  font-size: 0.875rem;
 }
-body.font-compact .message-body, body.font-compact .markdown-content {
-  font-size: 13.5px;
+body.font-compact .message-body,
+body.font-compact .markdown-content,
+body.font-compact .bubble,
+body.font-compact .markdown-body,
+body.font-compact .md-viewer-markdown {
+  font-size: 0.875rem;
+  line-height: 1.5;
 }
-body.font-compact pre, body.font-compact code {
-  font-size: 11.5px;
+body.font-compact .markdown-body p,
+body.font-compact .ios-list li,
+body.font-compact .markdown-body li {
+  font-size: 0.84375rem;
+  line-height: 1.5;
 }
+body.font-compact .markdown-body h1 { font-size: 1.125rem; }
+body.font-compact .markdown-body h2 { font-size: 1.0125rem; }
+body.font-compact .markdown-body h3 { font-size: 0.9rem; }
+body.font-compact .markdown-body h4 { font-size: 0.84375rem; }
+body.font-compact pre,
+body.font-compact code,
+body.font-compact code.inline-code,
+body.font-compact .markdown-body code:not(.code-block-pre code) {
+  font-size: 0.71875rem;
+}
+
 body.font-comfortable {
-  font-size: 16.5px;
+  font-size: 1.0625rem;
 }
-body.font-comfortable .message-body, body.font-comfortable .markdown-content {
-  font-size: 16.5px;
+body.font-comfortable .message-body,
+body.font-comfortable .markdown-content,
+body.font-comfortable .bubble,
+body.font-comfortable .markdown-body,
+body.font-comfortable .md-viewer-markdown {
+  font-size: 1.1125rem;
+  line-height: 1.5;
 }
-body.font-comfortable pre, body.font-comfortable code {
-  font-size: 14.5px;
+body.font-comfortable .markdown-body p,
+body.font-comfortable .ios-list li,
+body.font-comfortable .markdown-body li {
+  font-size: 1.078125rem;
+  line-height: 1.5;
+}
+body.font-comfortable .markdown-body h1 { font-size: 1.4375rem; }
+body.font-comfortable .markdown-body h2 { font-size: 1.29375rem; }
+body.font-comfortable .markdown-body h3 { font-size: 1.15rem; }
+body.font-comfortable .markdown-body h4 { font-size: 1.078125rem; }
+body.font-comfortable pre,
+body.font-comfortable code,
+body.font-comfortable code.inline-code,
+body.font-comfortable .markdown-body code:not(.code-block-pre code) {
+  font-size: 0.91rem;
+}
+
+body.font-large {
+  font-size: 1.25rem;
+}
+body.font-large .message-body,
+body.font-large .markdown-content,
+body.font-large .bubble,
+body.font-large .markdown-body,
+body.font-large .md-viewer-markdown {
+  font-size: 1.26rem;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+body.font-large .markdown-body p,
+body.font-large .ios-list li,
+body.font-large .markdown-body li {
+  font-size: 1.22rem;
+  line-height: 1.5;
+}
+body.font-large .markdown-body h1 { font-size: 1.625rem; }
+body.font-large .markdown-body h2 { font-size: 1.4625rem; }
+body.font-large .markdown-body h3 { font-size: 1.3rem; }
+body.font-large .markdown-body h4 { font-size: 1.22rem; }
+body.font-large pre,
+body.font-large code,
+body.font-large code.inline-code,
+body.font-large .markdown-body code:not(.code-block-pre code) {
+  font-size: 1.0075rem;
 }
 
 
