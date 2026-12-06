@@ -3712,7 +3712,8 @@ class ConversationListViewModel(
                 com.antigravity.mobile.data.service.GatewaySwitcher.switchTo(
                     profileId = nextActive.id,
                     showToast = true,
-                    force = true
+                    force = true,
+                    snapshotCurrent = false
                 )
                 return
             }

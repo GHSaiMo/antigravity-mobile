@@ -176,8 +176,15 @@ public final class AppSettings {
                 GatewayProfileStore.shared.updateActiveProfileFromSettings(self)
             }
         } else {
+            let expectedEpoch = GatewayRuntimeState.shared.epoch
+            let expectedProfileId = GatewayRuntimeState.shared.activeProfileId
             Task { @MainActor in
-                guard !self.isApplyingGatewayProfile, !self.isDemoMode else { return }
+                guard !self.isApplyingGatewayProfile,
+                      !self.isDemoMode,
+                      GatewayRuntimeState.shared.epoch == expectedEpoch,
+                      GatewayRuntimeState.shared.activeProfileId == expectedProfileId else {
+                    return
+                }
                 GatewayProfileStore.shared.updateActiveProfileFromSettings(self)
             }
         }
@@ -1335,6 +1342,37 @@ public final class AppSettings {
             syncWidgetConfiguration(reloadWidget: false)
         }
     }
+
+    /// Silently hot-updates `lanServerURL` when the authenticated active gateway advertises a refreshed
+    /// LAN HTTP endpoint (e.g. after DHCP renewal, Ethernet/Wi-Fi switch, or healing a stale IP).
+    /// Never overwrites a user-configured Tailscale address (`100.x` / `*.ts.net`) stored in the LAN slot,
+    /// and never forces `activeServerURL` blindly without `/healthz` + `gateway_id` verification.
+    @MainActor
+    @discardableResult
+    public func applyAdvertisedLanURL(_ rawLanURL: String, syncWidget: Bool = true) -> Bool {
+        let clean = rawLanURL
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard NetworkTransport.isValidAdvertisedLanURL(clean) else {
+            return false
+        }
+        let currentLan = lanServerURL?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if let cur = currentLan, !cur.isEmpty {
+            if cur.caseInsensitiveCompare(clean) == .orderedSame {
+                return false
+            }
+            if NetworkTransport.isTailscaleHost(cur) {
+                return false
+            }
+        }
+        lanServerURL = clean
+        if syncWidget {
+            syncWidgetConfiguration(reloadWidget: false)
+        }
+        return true
+    }
     
     /// Hydrates AppSettings endpoints and per-gateway metadata from an activated `GatewayProfile`
     /// without firing intermediate `.networkRoutingPreferenceChanged` notifications.
@@ -1393,7 +1431,7 @@ public final class AppSettings {
         }
         let (_, nextActive) = store.removeProfile(id: activeId)
         if let next = nextActive {
-            _ = GatewaySwitcher.shared.switchTo(profileId: next.id, showToast: true, force: true)
+            _ = GatewaySwitcher.shared.switchTo(profileId: next.id, showToast: true, force: true, snapshotCurrent: false)
             return true
         }
         clearActiveEndpointDefaults()

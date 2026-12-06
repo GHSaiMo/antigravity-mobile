@@ -583,6 +583,11 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	authHandler := auth.NewAuthHandler(authStore, pairingMgr, qrHost, *port, false)
 	defer authHandler.Close()
 	authHandler.SetEndpoints(netAddrs.LANIPv4, *ddnsHost)
+	if *host == "" || *host == "0.0.0.0" || *host == "::" || *host == "[::]" {
+		authHandler.SetLANIPResolver(func() string {
+			return auth.DetectNetworkAddresses().LANIPv4
+		})
+	}
 	nativeTLSPort := 0
 	if rawTLSListener != nil && *tlsPortFlag > 0 {
 		nativeTLSPort = *tlsPortFlag
@@ -4056,8 +4061,13 @@ func buildRouterWithOptions(
 		innerHandler = opts.NodeAgent.WrapHandler(rootMux)
 	}
 	endpointHeadersMiddleware := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if cloudURL := authHandler.CloudURLForRequest(r); cloudURL != "" && authHandler.RequestAuthorized(r) {
-			w.Header().Set("X-Antigravity-Cloud-URL", cloudURL)
+		if r.URL.Path != "/api/v1/auth/pair" && r.URL.Path != "/api/v1/e2ee/pair" && authHandler.RequestAuthorized(r) {
+			if cloudURL := authHandler.CloudURLForRequest(r); cloudURL != "" {
+				w.Header().Set("X-Antigravity-Cloud-URL", cloudURL)
+			}
+			if lanURL := authHandler.LANURL(); lanURL != "" {
+				w.Header().Set("X-Antigravity-Lan-URL", lanURL)
+			}
 		}
 		innerHandler.ServeHTTP(w, r)
 	})

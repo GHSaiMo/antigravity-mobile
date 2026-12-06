@@ -27,7 +27,8 @@ public final class GatewaySwitcher {
         profileId: String,
         currentConversations: [ConversationItem]? = nil,
         showToast: Bool = true,
-        force: Bool = false
+        force: Bool = false,
+        snapshotCurrent: Bool = true
     ) -> Bool {
         let store = GatewayProfileStore.shared
         guard let target = store.profile(for: profileId) else {
@@ -44,7 +45,9 @@ public final class GatewaySwitcher {
         if let convs = currentConversations {
             store.updateActiveSummary(from: convs)
         }
-        if store.activeProfileId != nil {
+        if snapshotCurrent,
+           let currentActiveId = store.activeProfileId,
+           currentActiveId != target.id {
             store.updateActiveProfileFromSettings(AppSettings.shared)
         }
         CacheManager.shared.flushPendingSessionWrites()

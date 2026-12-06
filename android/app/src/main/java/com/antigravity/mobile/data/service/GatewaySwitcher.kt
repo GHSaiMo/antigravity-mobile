@@ -43,7 +43,8 @@ object GatewaySwitcher {
         currentConversations: List<ConversationItem>? = null,
         showToast: Boolean = true,
         force: Boolean = false,
-        preserveNavigation: Boolean = false
+        preserveNavigation: Boolean = false,
+        snapshotCurrent: Boolean = true
     ): Boolean {
         val store = GatewayProfileStore.sharedOrNull() ?: return false
         val target = store.profile(profileId) ?: return false
@@ -60,7 +61,7 @@ object GatewaySwitcher {
         if (currentConversations != null) {
             store.updateActiveSummary(currentConversations)
         }
-        if (store.activeProfileId != null) {
+        if (snapshotCurrent && store.activeProfileId != null && store.activeProfileId != target.id) {
             store.updateActiveProfileFromPrefs(prefs)
         }
         store.runtimeCacheManager()?.flushPendingSessionWritesSync()

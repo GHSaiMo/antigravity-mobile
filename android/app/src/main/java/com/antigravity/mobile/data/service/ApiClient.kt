@@ -4497,11 +4497,20 @@ class RouteFailoverInterceptor(
         if ((fallbackResponse.isSuccessful || fallbackResponse.code < 500) &&
             GatewayRuntimeState.epoch == reqEpoch
         ) {
-            ConnectionManager.applyAdvertisedCloudUrl(
-                rawHeader = fallbackResponse.header("X-Antigravity-Cloud-URL"),
-                prefs = prefs,
-                connectionManager = connectionManager
-            )
+            val isPairingPath = request.url.encodedPath == "/api/v1/auth/pair" ||
+                request.url.encodedPath == "/api/v1/e2ee/pair"
+            if (!isPairingPath) {
+                ConnectionManager.applyAdvertisedCloudUrl(
+                    rawHeader = fallbackResponse.header("X-Antigravity-Cloud-URL"),
+                    prefs = prefs,
+                    connectionManager = connectionManager
+                )
+                ConnectionManager.applyAdvertisedLanUrl(
+                    rawHeader = fallbackResponse.header("X-Antigravity-Lan-URL"),
+                    prefs = prefs,
+                    connectionManager = connectionManager
+                )
+            }
             if (!prefs.gatewayBaseUrl.equals(clean, ignoreCase = true)) {
                 Log.i("ApiClient", "Failover to $clean succeeded! Updating active gateway to $clean")
                 prefs.gatewayBaseUrl = clean
@@ -4542,9 +4551,16 @@ class RouteFailoverInterceptor(
 
         if (response != null) {
             if (response.code < 500) {
-                if (GatewayRuntimeState.epoch == reqEpoch) {
+                val isPairingPath = originalUrl.encodedPath == "/api/v1/auth/pair" ||
+                    originalUrl.encodedPath == "/api/v1/e2ee/pair"
+                if (!isPairingPath && GatewayRuntimeState.epoch == reqEpoch) {
                     ConnectionManager.applyAdvertisedCloudUrl(
                         rawHeader = response.header("X-Antigravity-Cloud-URL"),
+                        prefs = prefs,
+                        connectionManager = connectionManager
+                    )
+                    ConnectionManager.applyAdvertisedLanUrl(
+                        rawHeader = response.header("X-Antigravity-Lan-URL"),
                         prefs = prefs,
                         connectionManager = connectionManager
                     )

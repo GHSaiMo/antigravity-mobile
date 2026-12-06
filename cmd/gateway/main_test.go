@@ -502,12 +502,13 @@ func TestCloudURLHeaderGatedOnAuth(t *testing.T) {
 	pm := auth.NewPairingManager()
 	authHandler := auth.NewAuthHandler(authStore, pm, "127.0.0.1", 58900, false)
 	t.Cleanup(authHandler.Close)
+	authHandler.SetEndpoints("192.168.50.9", "")
 	authHandler.SetCloudflareURL("https://secret-tunnel.example.com")
 	insp := inspector.NewInspector(10 * time.Second)
 	p := proxy.NewProxy(insp)
 	router := buildRouter(authStore, authHandler, p, insp, time.Now(), web.Handler(), auth.AuthPolicy{})
 
-	// 1. Unauthenticated request to whitelisted /healthz must NOT leak X-Antigravity-Cloud-URL (SEC-03)
+	// 1. Unauthenticated request to whitelisted /healthz must NOT leak X-Antigravity-Cloud-URL or X-Antigravity-Lan-URL (SEC-03)
 	unauthReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	unauthReq.RemoteAddr = "203.0.113.10:54321"
 	unauthRR := httptest.NewRecorder()
@@ -515,8 +516,11 @@ func TestCloudURLHeaderGatedOnAuth(t *testing.T) {
 	if got := unauthRR.Header().Get("X-Antigravity-Cloud-URL"); got != "" {
 		t.Errorf("unauthenticated response leaked X-Antigravity-Cloud-URL: %q", got)
 	}
+	if got := unauthRR.Header().Get("X-Antigravity-Lan-URL"); got != "" {
+		t.Errorf("unauthenticated response leaked X-Antigravity-Lan-URL: %q", got)
+	}
 
-	// 2. Authenticated request MUST receive X-Antigravity-Cloud-URL for self-healing
+	// 2. Authenticated request MUST receive X-Antigravity-Cloud-URL and X-Antigravity-Lan-URL for self-healing
 	authReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	authReq.RemoteAddr = "203.0.113.10:54321"
 	authReq.Header.Set("Authorization", "Bearer "+devToken)
@@ -524,6 +528,22 @@ func TestCloudURLHeaderGatedOnAuth(t *testing.T) {
 	router.ServeHTTP(authRR, authReq)
 	if got := authRR.Header().Get("X-Antigravity-Cloud-URL"); got != "https://secret-tunnel.example.com" {
 		t.Errorf("authenticated response missing X-Antigravity-Cloud-URL, got %q", got)
+	}
+	if got := authRR.Header().Get("X-Antigravity-Lan-URL"); got != "http://192.168.50.9:58900" {
+		t.Errorf("authenticated response missing X-Antigravity-Lan-URL, got %q", got)
+	}
+
+	// 3. Pairing endpoint must NOT emit cross-host endpoint self-healing headers even when request carries auth
+	pairReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/pair", strings.NewReader(`{}`))
+	pairReq.RemoteAddr = "192.168.50.20:54321"
+	pairReq.Header.Set("Authorization", "Bearer "+devToken)
+	pairRR := httptest.NewRecorder()
+	router.ServeHTTP(pairRR, pairReq)
+	if got := pairRR.Header().Get("X-Antigravity-Cloud-URL"); got != "" {
+		t.Errorf("pairing response unexpectedly emitted X-Antigravity-Cloud-URL: %q", got)
+	}
+	if got := pairRR.Header().Get("X-Antigravity-Lan-URL"); got != "" {
+		t.Errorf("pairing response unexpectedly emitted X-Antigravity-Lan-URL: %q", got)
 	}
 }
 

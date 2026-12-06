@@ -209,6 +209,9 @@ class PreferencesManager(context: Context) {
             if (plat.isNullOrBlank()) editor.remove(KEY_GATEWAY_PLATFORM) else editor.putString(KEY_GATEWAY_PLATFORM, plat)
             editor.apply()
 
+            _gatewayBaseUrlFlow.value = profile.gatewayBaseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            _gatewayPlatformFlow.value = plat?.takeIf { it.isNotBlank() }
+
             switchStorageNamespace(profile.storageNamespace)
         } finally {
             isApplyingGatewayProfile = false

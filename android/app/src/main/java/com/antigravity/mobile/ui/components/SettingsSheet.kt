@@ -1024,21 +1024,55 @@ private fun MainSettingsContent(
     val isPaired = prefs.isPaired()
     val deviceId = prefs.deviceId ?: "未知".loc
 
+    val gwStore = remember { com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull() }
+    val emptyProfiles = remember { kotlinx.coroutines.flow.MutableStateFlow<List<com.antigravity.mobile.data.model.GatewayProfile>>(emptyList()) }
+    val emptyActiveId = remember { kotlinx.coroutines.flow.MutableStateFlow<String?>(null) }
+    val gwProfiles by (gwStore?.profilesFlow ?: emptyProfiles).collectAsState()
+    val gwActiveId by (gwStore?.activeProfileIdFlow ?: emptyActiveId).collectAsState()
+
+    var openedProfileId by remember { mutableStateOf(gwStore?.activeProfileId) }
     var lanAddress by remember { mutableStateOf(prefs.lanServerUrl ?: "") }
     var customAddress by remember { mutableStateOf(prefs.customServerUrl ?: "") }
+    var initialLanAddress by remember { mutableStateOf((prefs.lanServerUrl ?: "").trim().trimEnd('/')) }
+    var initialCustomAddress by remember { mutableStateOf((prefs.customServerUrl ?: "").trim().trimEnd('/')) }
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
+    LaunchedEffect(gwActiveId, gwProfiles) {
+        val activeProfile = gwProfiles.firstOrNull { it.id == gwActiveId }
+        val latestLan = (activeProfile?.lanServerUrl ?: prefs.lanServerUrl ?: "").trim().trimEnd('/')
+        val latestCustom = (activeProfile?.customServerUrl ?: prefs.customServerUrl ?: "").trim().trimEnd('/')
+        if (openedProfileId != gwActiveId) {
+            openedProfileId = gwActiveId
+            lanAddress = latestLan
+            customAddress = latestCustom
+            initialLanAddress = latestLan
+            initialCustomAddress = latestCustom
+        } else {
+            if (lanAddress.trim().trimEnd('/') == initialLanAddress && latestLan != initialLanAddress) {
+                lanAddress = latestLan
+                initialLanAddress = latestLan
+            }
+            if (customAddress.trim().trimEnd('/') == initialCustomAddress && latestCustom != initialCustomAddress) {
+                customAddress = latestCustom
+                initialCustomAddress = latestCustom
+            }
+        }
+    }
+
     val saveLanAddress: () -> Unit = {
         val clean = lanAddress.trim().trimEnd('/')
+        openedProfileId = gwStore?.activeProfileId
         if (clean.isBlank()) {
             prefs.lanServerUrl = null
             lanAddress = ""
+            initialLanAddress = ""
             Toast.makeText(localContext, "已清除局域网地址".loc, Toast.LENGTH_SHORT).show()
         } else {
             val normalized = PreferencesManager.normalizeUrl(clean) ?: clean
             prefs.lanServerUrl = normalized
             lanAddress = normalized
+            initialLanAddress = normalized.trim().trimEnd('/')
             Toast.makeText(localContext, "已保存局域网地址".loc, Toast.LENGTH_SHORT).show()
         }
         keyboardController?.hide()
@@ -1050,14 +1084,17 @@ private fun MainSettingsContent(
 
     val saveCustomAddress: () -> Unit = {
         val clean = customAddress.trim().trimEnd('/')
+        openedProfileId = gwStore?.activeProfileId
         if (clean.isBlank()) {
             prefs.customServerUrl = null
             customAddress = ""
+            initialCustomAddress = ""
             Toast.makeText(localContext, "已清除自定义网络地址".loc, Toast.LENGTH_SHORT).show()
         } else {
             val normalized = PreferencesManager.normalizeUrl(clean) ?: clean
             prefs.customServerUrl = normalized
             customAddress = normalized
+            initialCustomAddress = normalized.trim().trimEnd('/')
             Toast.makeText(localContext, "已保存自定义网络地址".loc, Toast.LENGTH_SHORT).show()
         }
         keyboardController?.hide()
@@ -1069,8 +1106,13 @@ private fun MainSettingsContent(
 
     DisposableEffect(Unit) {
         onDispose {
+            // Guard against cross-host contamination: only flush edits if the active gateway profile
+            // did not change (e.g. via unpair or notification switch) and the user actually modified the field.
+            if (!prefs.isPaired() || prefs.isDemoMode || openedProfileId != gwStore?.activeProfileId) {
+                return@onDispose
+            }
             val cleanCustom = customAddress.trim().trimEnd('/')
-            if (cleanCustom != (prefs.customServerUrl ?: "")) {
+            if (cleanCustom != initialCustomAddress && cleanCustom != (prefs.customServerUrl ?: "")) {
                 if (cleanCustom.isBlank()) {
                     prefs.customServerUrl = null
                 } else {
@@ -1078,7 +1120,7 @@ private fun MainSettingsContent(
                 }
             }
             val cleanLan = lanAddress.trim().trimEnd('/')
-            if (cleanLan != (prefs.lanServerUrl ?: "")) {
+            if (cleanLan != initialLanAddress && cleanLan != (prefs.lanServerUrl ?: "")) {
                 if (cleanLan.isBlank()) {
                     prefs.lanServerUrl = null
                 } else {
@@ -1095,11 +1137,6 @@ private fun MainSettingsContent(
         "linux" -> "Linux 网关".loc
         else -> "电脑网关".loc
     }
-    val gwStore = remember { com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull() }
-    val emptyProfiles = remember { kotlinx.coroutines.flow.MutableStateFlow<List<com.antigravity.mobile.data.model.GatewayProfile>>(emptyList()) }
-    val emptyActiveId = remember { kotlinx.coroutines.flow.MutableStateFlow<String?>(null) }
-    val gwProfiles by (gwStore?.profilesFlow ?: emptyProfiles).collectAsState()
-    val gwActiveId by (gwStore?.activeProfileIdFlow ?: emptyActiveId).collectAsState()
     val hasMultipleGateways = isPaired && gwProfiles.size > 1
     val activeHostLabel = gwProfiles.firstOrNull { it.id == gwActiveId }?.resolvedDisplayName
         ?: gwProfiles.firstOrNull()?.resolvedDisplayName
@@ -7441,7 +7478,10 @@ private fun NetworkDiagnosticsSubpageContent(
                                         "备用 · %d ms".loc(ms) to colors.textSecondary
                                     }
                                 } else {
-                                    val detail = itemStatus.errorMessage?.takeIf { it.startsWith("HTTP ") } ?: "不可达".loc
+                                    val mismatchLabel = "网关身份不匹配".loc
+                                    val detail = itemStatus.errorMessage?.takeIf {
+                                        it.startsWith("HTTP ") || it == mismatchLabel
+                                    } ?: "不可达".loc
                                     detail to (if (item.isActive) colors.accentRed else colors.accentOrange)
                                 }
                             }
