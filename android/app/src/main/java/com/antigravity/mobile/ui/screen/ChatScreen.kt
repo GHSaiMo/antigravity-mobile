@@ -5008,14 +5008,28 @@ fun ChatScreen(
     // Document Preview Sheet (PDF, HTML, Office, Text, Jupyter Notebook)
     uiState.previewDocumentFile?.let { docFile ->
         if (docFile.name.endsWith(".ipynb", ignoreCase = true)) {
-            val notebookContent = remember(docFile) {
-                try { docFile.readText() } catch (_: Exception) { "" }
+            val notebookContent by produceState<String?>(initialValue = null, key1 = docFile) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        if (docFile.length() > com.antigravity.mobile.ui.util.WebViewSafety.MAX_INLINE_HTML_PREVIEW_BYTES) {
+                            ""
+                        } else {
+                            docFile.readText(Charsets.UTF_8)
+                        }
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        ""
+                    }
+                }
             }
-            NotebookPreviewDialog(
-                jsonContent = notebookContent,
-                fileName = uiState.previewDocumentTitle.ifBlank { docFile.name },
-                onDismiss = { viewModel.closeDocumentPreview() }
-            )
+            notebookContent?.let { content ->
+                NotebookPreviewDialog(
+                    jsonContent = content,
+                    fileName = uiState.previewDocumentTitle.ifBlank { docFile.name },
+                    onDismiss = { viewModel.closeDocumentPreview() }
+                )
+            }
         } else {
             DocumentPreviewSheet(
                 file = docFile,

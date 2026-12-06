@@ -8,11 +8,16 @@ import android.os.Looper
 import android.net.Uri
 import android.util.LruCache
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import com.antigravity.mobile.data.service.DiagnosticLogStore
+import com.antigravity.mobile.ui.util.WebViewSafety
 import java.io.ByteArrayInputStream
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
@@ -618,9 +623,48 @@ private fun AgentEmbedWebViewContainer(
     val latestMcpContext by rememberUpdatedState(mcpContext)
     val latestOnHeight by rememberUpdatedState(onHeightMeasured)
     val latestOnTitle by rememberUpdatedState(onTitleDetected)
-    val isReleased = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val colors = AntigravityTheme.colors
+    var renderCrashed by remember(htmlContent) { mutableStateOf(false) }
+    var reloadGeneration by remember(htmlContent) { mutableIntStateOf(0) }
+    val isReleased = remember(htmlContent, reloadGeneration) { java.util.concurrent.atomic.AtomicBoolean(false) }
     var bridgeScope by remember { mutableStateOf<CoroutineScope?>(null) }
 
+    if (renderCrashed) {
+        Box(
+            modifier = modifier.padding(12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surface)
+                    .border(0.7.dp, colors.border, RoundedCornerShape(10.dp))
+                    .clickable {
+                        renderCrashed = false
+                        reloadGeneration++
+                    }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    tint = colors.accentIndigo,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "网页渲染已重置，点击重新加载".loc,
+                    color = colors.textPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        return
+    }
+
+    key(reloadGeneration) {
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -628,8 +672,23 @@ private fun AgentEmbedWebViewContainer(
             bridgeScope?.cancel()
             val activeBridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             bridgeScope = activeBridgeScope
-            // Use applicationContext so Android 14 Chromium UiModeManager listeners never retain MainActivity.
-            WebView(ctx.applicationContext).apply {
+            val container = FrameLayout(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            val created = WebViewSafety.createSafeWebView(ctx, "AgentEmbedView")
+            if (created == null) {
+                renderCrashed = true
+                return@AndroidView container
+            }
+            try {
+            created.apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = true
                 isHorizontalScrollBarEnabled = false
@@ -689,6 +748,26 @@ private fun AgentEmbedWebViewContainer(
                             )
                         }
                         return super.shouldInterceptRequest(view, request)
+                    }
+
+                    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                        DiagnosticLogStore.recordError(
+                            "AgentEmbedView",
+                            "Embed WebView render process gone (didCrash=${detail?.didCrash()}, priority=${detail?.rendererPriorityAtExit()})",
+                            null
+                        )
+                        if (isReleased.compareAndSet(false, true)) {
+                            bridgeScope?.cancel()
+                            bridgeScope = null
+                            view?.let { dead ->
+                                WebViewSafety.releaseSafeWebView(
+                                    dead,
+                                    listOf("AndroidAgentEmbedBridge", GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME)
+                                )
+                            }
+                        }
+                        renderCrashed = true
+                        return true
                     }
                 }
                 val lastEmbedTouchAtMs = java.util.concurrent.atomic.AtomicLong(0L)
@@ -1022,49 +1101,60 @@ private fun AgentEmbedWebViewContainer(
                 tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark)
                 loadDataWithBaseURL(targetBaseUrl, enhancedHtml, "text/html", "UTF-8", null)
             }
+            container.addView(created)
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError("AgentEmbedView", "Embed WebView configuration failed", t)
+                WebViewSafety.releaseSafeWebView(
+                    created,
+                    listOf("AndroidAgentEmbedBridge", GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME)
+                )
+                renderCrashed = true
+            }
+            container
         },
-        update = { webView ->
+        update = { container ->
             if (!isReleased.get()) {
-                val lastState = webView.tag as? LoadedHtmlState
-                if (lastState?.url != targetBaseUrl || lastState.rawHtml != htmlContent) {
-                    webView.tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark)
-                    webView.loadDataWithBaseURL(targetBaseUrl, enhancedHtml, "text/html", "UTF-8", null)
-                } else if (lastState.isDark != isDark) {
-                    webView.tag = lastState.copy(isDark = isDark)
-                    webView.evaluateJavascript(
-                        GenerativeUIHtmlHelper.liveThemeUpdateJs(isDark, GenerativeUIHtmlHelper.RenderMode.INLINE_EMBED),
-                        null
-                    )
-                    val ctxTheme = JSONObject().put("theme", if (isDark) "dark" else "light")
-                    val notif = JSONObject()
-                        .put("jsonrpc", "2.0")
-                        .put("method", "ui/notifications/host-context-changed")
-                        .put("params", ctxTheme)
-                    webView.evaluateJavascript(
-                        "window.dispatchEvent(new MessageEvent('message', { data: $notif, source: window.parent }));",
-                        null
-                    )
+                val webView = container.getChildAt(0) as? WebView ?: return@AndroidView
+                runCatching {
+                    val lastState = webView.tag as? LoadedHtmlState
+                    if (lastState?.url != targetBaseUrl || lastState.rawHtml != htmlContent) {
+                        webView.tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark)
+                        webView.loadDataWithBaseURL(targetBaseUrl, enhancedHtml, "text/html", "UTF-8", null)
+                    } else if (lastState.isDark != isDark) {
+                        webView.tag = lastState.copy(isDark = isDark)
+                        webView.evaluateJavascript(
+                            GenerativeUIHtmlHelper.liveThemeUpdateJs(isDark, GenerativeUIHtmlHelper.RenderMode.INLINE_EMBED),
+                            null
+                        )
+                        val ctxTheme = JSONObject().put("theme", if (isDark) "dark" else "light")
+                        val notif = JSONObject()
+                            .put("jsonrpc", "2.0")
+                            .put("method", "ui/notifications/host-context-changed")
+                            .put("params", ctxTheme)
+                        webView.evaluateJavascript(
+                            "window.dispatchEvent(new MessageEvent('message', { data: $notif, source: window.parent }));",
+                            null
+                        )
+                    }
+                }.onFailure { t ->
+                    DiagnosticLogStore.recordError("AgentEmbedView", "Embed WebView update failed", t)
                 }
             }
         },
-        onRelease = { webView ->
-            isReleased.set(true)
+        onRelease = { container ->
+            if (!isReleased.compareAndSet(false, true)) return@AndroidView
             bridgeScope?.cancel()
             bridgeScope = null
-            runCatching {
-                webView.stopLoading()
-                webView.removeJavascriptInterface("AndroidAgentEmbedBridge")
-                webView.removeJavascriptInterface(GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME)
-                webView.webChromeClient = null
-                webView.webViewClient = WebViewClient()
-                (webView.parent as? android.view.ViewGroup)?.removeView(webView)
-                webView.clearHistory()
-                webView.loadUrl("about:blank")
-                webView.onPause()
-                webView.destroy()
+            (container.getChildAt(0) as? WebView)?.let { webView ->
+                WebViewSafety.releaseSafeWebView(
+                    webView,
+                    listOf("AndroidAgentEmbedBridge", GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME)
+                )
             }
+            runCatching { container.removeAllViews() }
         }
     )
+    }
 }
 
 /**

@@ -13,13 +13,19 @@ import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Base64
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.Toast
+import com.antigravity.mobile.data.service.DiagnosticLogStore
+import com.antigravity.mobile.ui.util.WebViewSafety
+import kotlinx.coroutines.CancellationException
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URLDecoder
@@ -508,13 +514,13 @@ private fun VideoDocumentViewer(file: File, colors: AppColors) {
                                 override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
                                     val s = Surface(surface)
                                     currentSurface = s
-                                    mediaPlayerRef?.setSurface(s)
+                                    runCatching { mediaPlayerRef?.setSurface(s) }
                                 }
                                 override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
                                 override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                                    currentSurface?.release()
+                                    runCatching { mediaPlayerRef?.setSurface(null) }
+                                    runCatching { currentSurface?.release() }
                                     currentSurface = null
-                                    mediaPlayerRef?.setSurface(null)
                                     return true
                                 }
                                 override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
@@ -524,7 +530,7 @@ private fun VideoDocumentViewer(file: File, colors: AppColors) {
                     update = { textureView ->
                         if (textureView.isAvailable && textureView.surfaceTexture != null) {
                             val s = currentSurface ?: Surface(textureView.surfaceTexture).also { currentSurface = it }
-                            mediaPlayerRef?.setSurface(s)
+                            runCatching { mediaPlayerRef?.setSurface(s) }
                         }
                     },
                     modifier = Modifier.fillMaxSize()
@@ -571,7 +577,7 @@ private fun VideoDocumentViewer(file: File, colors: AppColors) {
                     IconButton(
                         onClick = {
                             val target = (currentPosition - 10000L).coerceAtLeast(0L)
-                            mediaPlayerRef?.seekTo(target.toInt())
+                            runCatching { mediaPlayerRef?.seekTo(target.toInt()) }
                             currentPosition = target
                             if (isCompleted) isCompleted = false
                         },
@@ -592,17 +598,19 @@ private fun VideoDocumentViewer(file: File, colors: AppColors) {
                     IconButton(
                         onClick = {
                             mediaPlayerRef?.let { mp ->
-                                if (isCompleted) {
-                                    mp.seekTo(0)
-                                    mp.start()
-                                    isPlaying = true
-                                    isCompleted = false
-                                } else if (mp.isPlaying) {
-                                    mp.pause()
-                                    isPlaying = false
-                                } else {
-                                    mp.start()
-                                    isPlaying = true
+                                runCatching {
+                                    if (isCompleted) {
+                                        mp.seekTo(0)
+                                        mp.start()
+                                        isPlaying = true
+                                        isCompleted = false
+                                    } else if (mp.isPlaying) {
+                                        mp.pause()
+                                        isPlaying = false
+                                    } else {
+                                        mp.start()
+                                        isPlaying = true
+                                    }
                                 }
                             }
                         },
@@ -630,7 +638,7 @@ private fun VideoDocumentViewer(file: File, colors: AppColors) {
                     IconButton(
                         onClick = {
                             val target = (currentPosition + 10000L).coerceAtMost(duration)
-                            mediaPlayerRef?.seekTo(target.toInt())
+                            runCatching { mediaPlayerRef?.seekTo(target.toInt()) }
                             currentPosition = target
                         },
                         modifier = Modifier
@@ -675,7 +683,7 @@ private fun VideoDocumentViewer(file: File, colors: AppColors) {
                         },
                         onValueChangeFinished = {
                             val targetMs = dragPosition.toInt()
-                            mediaPlayerRef?.seekTo(targetMs)
+                            runCatching { mediaPlayerRef?.seekTo(targetMs) }
                             currentPosition = targetMs.toLong()
                             if (isCompleted && targetMs < duration) isCompleted = false
                             isDragging = false
@@ -766,14 +774,34 @@ private data class LoadedDocWebViewState(
     val isGenerativeUi: Boolean
 )
 
+private sealed interface HtmlPreviewPrepState {
+    data object Loading : HtmlPreviewPrepState
+    data class Ready(val doc: PreparedHtmlDocument) : HtmlPreviewPrepState
+    data class Fallback(val message: String) : HtmlPreviewPrepState
+}
+
 @Composable
 private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.colors) {
     val context = LocalContext.current
     val isDark = colors.isDark
     val initialIsDark = remember(file) { isDark }
-    val preparedHtml by produceState<PreparedHtmlDocument?>(initialValue = null, key1 = file) {
+    var webViewInitFailed by remember(file) { mutableStateOf(false) }
+    var renderCrashed by remember(file) { mutableStateOf(false) }
+    var reloadGeneration by remember(file) { mutableIntStateOf(0) }
+
+    val prepState by produceState<HtmlPreviewPrepState>(initialValue = HtmlPreviewPrepState.Loading, key1 = file) {
         value = withContext(Dispatchers.IO) {
             try {
+                val fileSize = file.length()
+                if (fileSize > WebViewSafety.MAX_INLINE_HTML_PREVIEW_BYTES) {
+                    DiagnosticLogStore.record(
+                        "DocumentPreviewSheet",
+                        "HTML file exceeds inline WebView ceiling (${fileSize}B), routing to fallback",
+                        level = "WARN"
+                    )
+                    return@withContext HtmlPreviewPrepState.Fallback("无法加载 HTML 预览".loc)
+                }
+
                 var htmlContent = file.readText(Charsets.UTF_8).trim()
                 if (!htmlContent.startsWith("<") && (htmlContent.startsWith("PCFE") || htmlContent.startsWith("PD!"))) {
                     try {
@@ -781,14 +809,14 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                         if (decoded.contains("<html", ignoreCase = true) || decoded.contains("<!DOCTYPE", ignoreCase = true)) {
                             htmlContent = decoded
                         }
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
 
                 val isMarp = htmlContent.contains("data-marpit-svg", ignoreCase = true) ||
                     htmlContent.contains("bespoke-marp", ignoreCase = true) ||
                     htmlContent.contains("marpit", ignoreCase = true)
 
-                if (isMarp) {
+                val preparedDoc = if (isMarp) {
                     val mobileSlideStyle = """
                         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
                         <style id="agy-mobile-slide-adapt">
@@ -890,199 +918,268 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                         initialIsDark = initialIsDark
                     )
                 }
-            } catch (e: Exception) {
-                PreparedHtmlDocument(
-                    html = "<html><body><pre>${"无法加载 HTML 预览".loc}</pre></body></html>",
-                    isMarp = false,
-                    isGenerativeUi = false,
-                    initialIsDark = initialIsDark
-                )
+                HtmlPreviewPrepState.Ready(preparedDoc)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError("DocumentPreviewSheet", "Failed to prepare HTML preview", t)
+                HtmlPreviewPrepState.Fallback("无法加载 HTML 预览".loc)
             }
         }
     }
 
-    val currentPrepared = preparedHtml
-    if (currentPrepared == null) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = colors.accentIndigo)
+    when (val state = prepState) {
+        is HtmlPreviewPrepState.Loading -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = colors.accentIndigo)
+            }
         }
-    } else {
-        val isReleased = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                isReleased.set(false)
-                val activeMainOriginIsAbout = java.util.concurrent.atomic.AtomicBoolean(true)
-                // Use applicationContext so Android 14 Chromium UiModeManager listeners never retain MainActivity.
-                WebView(ctx.applicationContext).apply {
-                    // Prevent ModalBottomSheet swipe-to-dismiss from hijacking vertical/horizontal
-                    // scrolling and interactive controls inside HTML dashboards.
-                    @Suppress("ClickableViewAccessibility")
-                    setOnTouchListener { v, event ->
-                        when (event.actionMasked) {
-                            android.view.MotionEvent.ACTION_DOWN,
-                            android.view.MotionEvent.ACTION_MOVE -> {
-                                v.parent?.requestDisallowInterceptTouchEvent(true)
-                            }
-                            android.view.MotionEvent.ACTION_UP,
-                            android.view.MotionEvent.ACTION_CANCEL -> {
-                                v.parent?.requestDisallowInterceptTouchEvent(false)
-                            }
-                        }
-                        false
+        is HtmlPreviewPrepState.Fallback -> {
+            OfficeDocumentFallback(file = file, colors = colors, customMessage = state.message)
+        }
+        is HtmlPreviewPrepState.Ready -> {
+            val currentPrepared = state.doc
+            if (webViewInitFailed) {
+                OfficeDocumentFallback(
+                    file = file,
+                    colors = colors,
+                    customMessage = "无法加载 HTML 预览".loc
+                )
+            } else if (renderCrashed) {
+                OfficeDocumentFallback(
+                    file = file,
+                    colors = colors,
+                    customMessage = "网页渲染已重置，点击重新加载".loc,
+                    onRetry = {
+                        renderCrashed = false
+                        reloadGeneration++
                     }
-                    setBackgroundColor(
-                        when {
-                            currentPrepared.isMarp -> android.graphics.Color.parseColor("#F4F5F7")
-                            currentPrepared.isGenerativeUi -> android.graphics.Color.parseColor(
-                                if (isDark) GenerativeUIHtmlHelper.DARK_BG_HEX else GenerativeUIHtmlHelper.LIGHT_BG_HEX
-                            )
-                            else -> android.graphics.Color.WHITE
-                        }
-                    )
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                            super.onPageStarted(view, url, favicon)
-                            activeMainOriginIsAbout.set(url.isNullOrEmpty() || url.startsWith("about:"))
-                        }
-
-                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                            val reqUrl = request?.url ?: return true
-                            val scheme = reqUrl.scheme?.lowercase().orEmpty()
-                            if (reqUrl.toString() == "about:blank" || scheme == "about") {
-                                return false
-                            }
-                            if (scheme == "file" || scheme == "content" || scheme == "intent" || scheme == "javascript") {
-                                return true
-                            }
-                            if (request.isForMainFrame && request.hasGesture() && (scheme == "http" || scheme == "https")) {
-                                com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(context, reqUrl.toString())
-                            }
-                            return true
-                        }
-
-                        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                            val scheme = request?.url?.scheme?.lowercase().orEmpty()
-                            val isExternalSubframe = request != null && !request.isForMainFrame &&
-                                (scheme == "http" || scheme == "https") &&
-                                (request.requestHeaders?.get("Sec-Fetch-Dest")?.equals("iframe", ignoreCase = true) == true ||
-                                    request.requestHeaders?.get("Sec-Fetch-Dest")?.equals("document", ignoreCase = true) == true)
-                            if (scheme == "file" || scheme == "content" || scheme == "intent" || isExternalSubframe) {
-                                return WebResourceResponse(
-                                    "text/plain",
-                                    "UTF-8",
-                                    403,
-                                    "Forbidden",
-                                    emptyMap(),
-                                    ByteArrayInputStream(ByteArray(0))
+                )
+            } else {
+                val isReleased = remember(file, reloadGeneration) { java.util.concurrent.atomic.AtomicBoolean(false) }
+                key(reloadGeneration) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            isReleased.set(false)
+                            val container = FrameLayout(ctx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
                                 )
                             }
-                            return super.shouldInterceptRequest(view, request)
-                        }
-                    }
-                    val lastUserTouchAtMs = java.util.concurrent.atomic.AtomicLong(0L)
-                    setOnTouchListener { _, event ->
-                        if (event != null && (event.actionMasked == android.view.MotionEvent.ACTION_DOWN || event.actionMasked == android.view.MotionEvent.ACTION_UP)) {
-                            lastUserTouchAtMs.set(android.os.SystemClock.uptimeMillis())
-                        }
-                        false
-                    }
-                    webChromeClient = WebChromeClient()
-                    settings.apply {
-                        @Suppress("SetJavaScriptEnabled")
-                        javaScriptEnabled = true
-                        domStorageEnabled = false
-                        databaseEnabled = false
-                        allowFileAccess = false
-                        allowContentAccess = false
-                        @Suppress("DEPRECATION")
-                        allowFileAccessFromFileURLs = false
-                        @Suppress("DEPRECATION")
-                        allowUniversalAccessFromFileURLs = false
-                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        builtInZoomControls = true
-                        displayZoomControls = false
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
-                    }
-                    addJavascriptInterface(
-                        AndroidWebViewClipboardBridge(
-                            appContext = ctx.applicationContext,
-                            isAllowedOrigin = { activeMainOriginIsAbout.get() },
-                            isReleased = { isReleased.get() },
-                            hasRecentUserGesture = {
-                                val t = lastUserTouchAtMs.get()
-                                t > 0L && (android.os.SystemClock.uptimeMillis() - t) <= 3_000L
+                            val created = WebViewSafety.createSafeWebView(ctx, "DocumentPreviewSheet")
+                            if (created == null) {
+                                webViewInitFailed = true
+                                return@AndroidView container
                             }
-                        ),
-                        GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME
-                    )
-                    tag = LoadedDocWebViewState(
-                        html = currentPrepared.html,
-                        isDark = currentPrepared.initialIsDark,
-                        isGenerativeUi = currentPrepared.isGenerativeUi
-                    )
-                    loadDataWithBaseURL("about:blank", currentPrepared.html, "text/html", "utf-8", null)
-                }
-            },
-            update = { wv ->
-                val prev = wv.tag as? LoadedDocWebViewState
-                if (prev == null || prev.html != currentPrepared.html) {
-                    wv.setBackgroundColor(
-                        when {
-                            currentPrepared.isMarp -> android.graphics.Color.parseColor("#F4F5F7")
-                            currentPrepared.isGenerativeUi -> android.graphics.Color.parseColor(
-                                if (isDark) GenerativeUIHtmlHelper.DARK_BG_HEX else GenerativeUIHtmlHelper.LIGHT_BG_HEX
-                            )
-                            else -> android.graphics.Color.WHITE
+                            try {
+                                val activeMainOriginIsAbout = java.util.concurrent.atomic.AtomicBoolean(true)
+                                val lastUserTouchAtMs = java.util.concurrent.atomic.AtomicLong(0L)
+                                created.apply {
+                                    layoutParams = FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                    // Prevent ModalBottomSheet swipe-to-dismiss from hijacking HTML scrolling
+                                    // while also recording user-gesture timestamps for the clipboard bridge.
+                                    @Suppress("ClickableViewAccessibility")
+                                    setOnTouchListener { v, event ->
+                                        if (event != null) {
+                                            when (event.actionMasked) {
+                                                android.view.MotionEvent.ACTION_DOWN -> {
+                                                    lastUserTouchAtMs.set(android.os.SystemClock.uptimeMillis())
+                                                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                                                }
+                                                android.view.MotionEvent.ACTION_MOVE -> {
+                                                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                                                }
+                                                android.view.MotionEvent.ACTION_UP -> {
+                                                    lastUserTouchAtMs.set(android.os.SystemClock.uptimeMillis())
+                                                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                                                }
+                                                android.view.MotionEvent.ACTION_CANCEL -> {
+                                                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                                                }
+                                            }
+                                        }
+                                        false
+                                    }
+                                    setBackgroundColor(
+                                        when {
+                                            currentPrepared.isMarp -> android.graphics.Color.parseColor("#F4F5F7")
+                                            currentPrepared.isGenerativeUi -> android.graphics.Color.parseColor(
+                                                if (isDark) GenerativeUIHtmlHelper.DARK_BG_HEX else GenerativeUIHtmlHelper.LIGHT_BG_HEX
+                                            )
+                                            else -> android.graphics.Color.WHITE
+                                        }
+                                    )
+                                    webViewClient = object : WebViewClient() {
+                                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                            super.onPageStarted(view, url, favicon)
+                                            activeMainOriginIsAbout.set(url.isNullOrEmpty() || url.startsWith("about:"))
+                                        }
+
+                                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                            val reqUrl = request?.url ?: return true
+                                            val scheme = reqUrl.scheme?.lowercase().orEmpty()
+                                            if (reqUrl.toString() == "about:blank" || scheme == "about") {
+                                                return false
+                                            }
+                                            if (scheme == "file" || scheme == "content" || scheme == "intent" || scheme == "javascript") {
+                                                return true
+                                            }
+                                            if (request.isForMainFrame && request.hasGesture() && (scheme == "http" || scheme == "https")) {
+                                                com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(context, reqUrl.toString())
+                                            }
+                                            return true
+                                        }
+
+                                        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                                            val scheme = request?.url?.scheme?.lowercase().orEmpty()
+                                            val isExternalSubframe = request != null && !request.isForMainFrame &&
+                                                (scheme == "http" || scheme == "https") &&
+                                                (request.requestHeaders?.get("Sec-Fetch-Dest")?.equals("iframe", ignoreCase = true) == true ||
+                                                    request.requestHeaders?.get("Sec-Fetch-Dest")?.equals("document", ignoreCase = true) == true)
+                                            if (scheme == "file" || scheme == "content" || scheme == "intent" || isExternalSubframe) {
+                                                return WebResourceResponse(
+                                                    "text/plain",
+                                                    "UTF-8",
+                                                    403,
+                                                    "Forbidden",
+                                                    emptyMap(),
+                                                    ByteArrayInputStream(ByteArray(0))
+                                                )
+                                            }
+                                            return super.shouldInterceptRequest(view, request)
+                                        }
+
+                                        override fun onRenderProcessGone(
+                                            view: WebView?,
+                                            detail: RenderProcessGoneDetail?
+                                        ): Boolean {
+                                            DiagnosticLogStore.recordError(
+                                                "DocumentPreviewSheet",
+                                                "HTML WebView render process gone (didCrash=${detail?.didCrash()}, priority=${detail?.rendererPriorityAtExit()})",
+                                                null
+                                            )
+                                            if (isReleased.compareAndSet(false, true)) {
+                                                view?.let { dead ->
+                                                    WebViewSafety.releaseSafeWebView(
+                                                        dead,
+                                                        listOf(GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME)
+                                                    )
+                                                }
+                                            }
+                                            renderCrashed = true
+                                            return true
+                                        }
+                                    }
+                                    webChromeClient = WebChromeClient()
+                                    settings.apply {
+                                        @Suppress("SetJavaScriptEnabled")
+                                        javaScriptEnabled = true
+                                        domStorageEnabled = false
+                                        databaseEnabled = false
+                                        allowFileAccess = false
+                                        allowContentAccess = false
+                                        @Suppress("DEPRECATION")
+                                        allowFileAccessFromFileURLs = false
+                                        @Suppress("DEPRECATION")
+                                        allowUniversalAccessFromFileURLs = false
+                                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                        builtInZoomControls = true
+                                        displayZoomControls = false
+                                        useWideViewPort = true
+                                        loadWithOverviewMode = true
+                                    }
+                                    addJavascriptInterface(
+                                        AndroidWebViewClipboardBridge(
+                                            appContext = ctx.applicationContext,
+                                            isAllowedOrigin = { activeMainOriginIsAbout.get() },
+                                            isReleased = { isReleased.get() },
+                                            hasRecentUserGesture = {
+                                                val t = lastUserTouchAtMs.get()
+                                                t > 0L && (android.os.SystemClock.uptimeMillis() - t) <= 3_000L
+                                            }
+                                        ),
+                                        GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME
+                                    )
+                                    tag = LoadedDocWebViewState(
+                                        html = currentPrepared.html,
+                                        isDark = currentPrepared.initialIsDark,
+                                        isGenerativeUi = currentPrepared.isGenerativeUi
+                                    )
+                                    loadDataWithBaseURL("about:blank", currentPrepared.html, "text/html", "utf-8", null)
+                                }
+                                container.addView(created)
+                            } catch (t: Throwable) {
+                                DiagnosticLogStore.recordError("DocumentPreviewSheet", "HTML WebView configuration failed", t)
+                                WebViewSafety.releaseSafeWebView(created, listOf(GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME))
+                                webViewInitFailed = true
+                            }
+                            container
+                        },
+                        update = { container ->
+                            if (isReleased.get()) return@AndroidView
+                            val wv = container.getChildAt(0) as? WebView ?: return@AndroidView
+                            runCatching {
+                                val prev = wv.tag as? LoadedDocWebViewState
+                                if (prev == null || prev.html != currentPrepared.html) {
+                                    wv.setBackgroundColor(
+                                        when {
+                                            currentPrepared.isMarp -> android.graphics.Color.parseColor("#F4F5F7")
+                                            currentPrepared.isGenerativeUi -> android.graphics.Color.parseColor(
+                                                if (isDark) GenerativeUIHtmlHelper.DARK_BG_HEX else GenerativeUIHtmlHelper.LIGHT_BG_HEX
+                                            )
+                                            else -> android.graphics.Color.WHITE
+                                        }
+                                    )
+                                    wv.tag = LoadedDocWebViewState(
+                                        html = currentPrepared.html,
+                                        isDark = currentPrepared.initialIsDark,
+                                        isGenerativeUi = currentPrepared.isGenerativeUi
+                                    )
+                                    wv.loadDataWithBaseURL("about:blank", currentPrepared.html, "text/html", "utf-8", null)
+                                    if (currentPrepared.isGenerativeUi && currentPrepared.initialIsDark != isDark) {
+                                        wv.tag = LoadedDocWebViewState(
+                                            html = currentPrepared.html,
+                                            isDark = isDark,
+                                            isGenerativeUi = true
+                                        )
+                                        wv.evaluateJavascript(
+                                            GenerativeUIHtmlHelper.liveThemeUpdateJs(isDark, GenerativeUIHtmlHelper.RenderMode.STANDALONE),
+                                            null
+                                        )
+                                    }
+                                } else if (prev.isDark != isDark && prev.isGenerativeUi) {
+                                    wv.setBackgroundColor(
+                                        android.graphics.Color.parseColor(
+                                            if (isDark) GenerativeUIHtmlHelper.DARK_BG_HEX else GenerativeUIHtmlHelper.LIGHT_BG_HEX
+                                        )
+                                    )
+                                    wv.tag = prev.copy(isDark = isDark)
+                                    wv.evaluateJavascript(
+                                        GenerativeUIHtmlHelper.liveThemeUpdateJs(isDark, GenerativeUIHtmlHelper.RenderMode.STANDALONE),
+                                        null
+                                    )
+                                }
+                            }.onFailure { t ->
+                                DiagnosticLogStore.recordError("DocumentPreviewSheet", "HTML WebView update failed", t)
+                            }
+                        },
+                        onRelease = { container ->
+                            if (!isReleased.compareAndSet(false, true)) return@AndroidView
+                            val wv = container.getChildAt(0) as? WebView
+                            if (wv != null) {
+                                WebViewSafety.releaseSafeWebView(wv, listOf(GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME))
+                            }
+                            runCatching { container.removeAllViews() }
                         }
                     )
-                    wv.tag = LoadedDocWebViewState(
-                        html = currentPrepared.html,
-                        isDark = currentPrepared.initialIsDark,
-                        isGenerativeUi = currentPrepared.isGenerativeUi
-                    )
-                    wv.loadDataWithBaseURL("about:blank", currentPrepared.html, "text/html", "utf-8", null)
-                    if (currentPrepared.isGenerativeUi && currentPrepared.initialIsDark != isDark) {
-                        wv.tag = LoadedDocWebViewState(
-                            html = currentPrepared.html,
-                            isDark = isDark,
-                            isGenerativeUi = true
-                        )
-                        wv.evaluateJavascript(
-                            GenerativeUIHtmlHelper.liveThemeUpdateJs(isDark, GenerativeUIHtmlHelper.RenderMode.STANDALONE),
-                            null
-                        )
-                    }
-                } else if (prev.isDark != isDark && prev.isGenerativeUi) {
-                    wv.setBackgroundColor(
-                        android.graphics.Color.parseColor(
-                            if (isDark) GenerativeUIHtmlHelper.DARK_BG_HEX else GenerativeUIHtmlHelper.LIGHT_BG_HEX
-                        )
-                    )
-                    wv.tag = prev.copy(isDark = isDark)
-                    wv.evaluateJavascript(
-                        GenerativeUIHtmlHelper.liveThemeUpdateJs(isDark, GenerativeUIHtmlHelper.RenderMode.STANDALONE),
-                        null
-                    )
-                }
-            },
-            onRelease = { wv ->
-                isReleased.set(true)
-                runCatching {
-                    wv.setOnTouchListener(null)
-                    wv.stopLoading()
-                    wv.removeJavascriptInterface(GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME)
-                    wv.webChromeClient = null
-                    wv.webViewClient = WebViewClient()
-                    (wv.parent as? android.view.ViewGroup)?.removeView(wv)
-                    wv.clearHistory()
-                    wv.loadUrl("about:blank")
-                    wv.onPause()
-                    wv.destroy()
                 }
             }
-        )
+        }
     }
 }
 
@@ -1115,7 +1212,7 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
         withContext(Dispatchers.IO) {
             try {
                 val parsedSlides = mutableListOf<PptxSlide>()
-                val zip = ZipFile(file)
+                ZipFile(file).use { zip ->
                 val entries = zip.entries().asSequence().toList()
 
                 // Check for slide-rendered image exports (e.g. ppt/media/slide_1.png, Slide-1-image-1.png, page-1.png, etc.)
@@ -1269,15 +1366,18 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
                     }
                 }
 
-                zip.close()
+                }
 
                 withContext(Dispatchers.Main) {
                     slides = parsedSlides
                     isLoading = false
                 }
-            } catch (e: Exception) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError("DocumentPreviewSheet", "Failed to parse PPTX preview", t)
                 withContext(Dispatchers.Main) {
-                    errorMessage = e.localizedMessage ?: "无法解析幻灯片".loc
+                    errorMessage = t.localizedMessage ?: "无法解析幻灯片".loc
                     isLoading = false
                 }
             }
@@ -1490,33 +1590,54 @@ private class LazyPdfHolder(
 ) {
     val pageCount: Int = renderer.pageCount
     private val mutex = Mutex()
+    @Volatile
+    private var isClosed = false
     private val pageCache = object : android.util.LruCache<Int, Bitmap>(12) {}
 
     suspend fun getOrRenderPage(index: Int, highRes: Boolean): Bitmap? = withContext(Dispatchers.IO) {
+        if (isClosed) return@withContext null
         val cacheKey = if (highRes) index + 100_000 else index
         pageCache.get(cacheKey)?.let { if (!it.isRecycled) return@withContext it }
         mutex.withLock {
+            if (isClosed) return@withLock null
             pageCache.get(cacheKey)?.let { if (!it.isRecycled) return@withLock it }
             if (index < 0 || index >= pageCount) return@withLock null
-            val page = renderer.openPage(index)
             try {
-                val scale = if (highRes) 2f else 1.35f
-                val targetWidth = (page.width * scale).toInt().coerceIn(320, 1800)
-                val targetHeight = (page.height * (targetWidth.toFloat() / page.width.coerceAtLeast(1))).toInt().coerceAtLeast(320)
-                val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-                bitmap.eraseColor(android.graphics.Color.WHITE)
-                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                pageCache.put(cacheKey, bitmap)
-                bitmap
-            } finally {
-                page.close()
+                val page = renderer.openPage(index)
+                try {
+                    val scale = if (highRes) 2f else 1.35f
+                    val targetWidth = (page.width * scale).toInt().coerceIn(320, 1800)
+                    val targetHeight = (page.height * (targetWidth.toFloat() / page.width.coerceAtLeast(1))).toInt().coerceAtLeast(320)
+                    val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                    bitmap.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    pageCache.put(cacheKey, bitmap)
+                    bitmap
+                } finally {
+                    runCatching { page.close() }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError("DocumentPreviewSheet", "PDF page render failed (page=$index)", t)
+                null
             }
         }
     }
 
     fun close() {
-        runCatching { renderer.close() }
-        runCatching { fileDescriptor.close() }
+        isClosed = true
+        if (mutex.tryLock()) {
+            try {
+                runCatching { renderer.close() }
+                runCatching { fileDescriptor.close() }
+            } finally {
+                mutex.unlock()
+            }
+        } else {
+            runCatching { renderer.close() }
+            runCatching { fileDescriptor.close() }
+        }
         pageCache.evictAll()
     }
 }
@@ -1549,9 +1670,12 @@ private fun PdfDocumentViewer(file: File, colors: AppColors) {
                     holder = h
                     isLoading = false
                 }
-            } catch (e: Exception) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError("DocumentPreviewSheet", "Failed to open PDF preview", t)
                 withContext(Dispatchers.Main) {
-                    errorMessage = e.localizedMessage ?: "无法解析 PDF".loc
+                    errorMessage = t.localizedMessage ?: "无法解析 PDF".loc
                     isLoading = false
                 }
             }
@@ -1700,7 +1824,8 @@ private fun TextDocumentViewer(file: File, colors: AppColors) {
 private fun OfficeDocumentFallback(
     file: File,
     colors: AppColors,
-    customMessage: String? = null
+    customMessage: String? = null,
+    onRetry: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -1762,12 +1887,37 @@ private fun OfficeDocumentFallback(
 
         Spacer(modifier = Modifier.height(28.dp))
 
+        if (onRetry != null) {
+            Button(
+                onClick = {
+                    haptic.light()
+                    onRetry()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(0.75f)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "重新加载".loc, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
         Button(
             onClick = {
                 haptic.medium()
                 openInExternalApp(context, file)
             },
-            colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (onRetry != null) colors.surfaceVariant else colors.accentIndigo,
+                contentColor = if (onRetry != null) colors.textPrimary else Color.White
+            ),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth(0.75f)
         ) {
@@ -1816,7 +1966,12 @@ private fun openInExternalApp(context: Context, file: File) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(Intent.createChooser(intent, "打开文件".loc))
+        val chooser = Intent.createChooser(intent, "打开文件".loc).apply {
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        context.startActivity(chooser)
     } catch (e: Exception) {
         Toast.makeText(context, "未找到可打开此文件的应用: %s".loc(e.message.orEmpty()), Toast.LENGTH_SHORT).show()
     }

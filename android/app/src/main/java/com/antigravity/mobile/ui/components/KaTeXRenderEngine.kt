@@ -20,7 +20,10 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.antigravity.mobile.data.service.DiagnosticLogStore
 import com.antigravity.mobile.data.service.MathSymbolProcessor
+import com.antigravity.mobile.ui.util.SafeWebViewContextWrapper
+import com.antigravity.mobile.ui.util.WebViewSafety
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -163,51 +166,65 @@ object KaTeXRenderEngine {
             pageReadyDeferred = deferred
 
             val appCtx = context.applicationContext
-            val wv = WebView(appCtx).apply {
-                setBackgroundColor(AndroidColor.TRANSPARENT)
-                // Software layer guarantees deterministic synchronous Canvas drawing even offscreen.
-                // Keep WebView at alpha = 1.0f inside an offscreen 1x1 container so drawn pixels stay 100% opaque.
-                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-                alpha = 1.0f
-                isClickable = false
-                isFocusable = false
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = false
-                    allowFileAccess = true
-                    @Suppress("DEPRECATION")
-                    allowFileAccessFromFileURLs = true
-                    @Suppress("DEPRECATION")
-                    allowUniversalAccessFromFileURLs = false
-                    cacheMode = WebSettings.LOAD_NO_CACHE
-                    textZoom = 100
-                    useWideViewPort = false
-                    loadWithOverviewMode = false
-                    builtInZoomControls = false
-                    displayZoomControls = false
-                }
-                addJavascriptInterface(JsBridge(), "KaTeXBridge")
-                webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        super.onPageFinished(view, url)
-                        deferred.complete(true)
+            val created = WebViewSafety.createSafeWebView(context, "KaTeXRenderEngine")
+            if (created == null) {
+                pageReadyDeferred = null
+                deferred.complete(false)
+                return@withContext null
+            }
+            val wv = try {
+                created.apply {
+                    setBackgroundColor(AndroidColor.TRANSPARENT)
+                    // Software layer guarantees deterministic synchronous Canvas drawing even offscreen.
+                    // Keep WebView at alpha = 1.0f inside an offscreen 1x1 container so drawn pixels stay 100% opaque.
+                    setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                    alpha = 1.0f
+                    isClickable = false
+                    isFocusable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = false
+                        allowFileAccess = true
+                        @Suppress("DEPRECATION")
+                        allowFileAccessFromFileURLs = true
+                        @Suppress("DEPRECATION")
+                        allowUniversalAccessFromFileURLs = false
+                        cacheMode = WebSettings.LOAD_NO_CACHE
+                        textZoom = 100
+                        useWideViewPort = false
+                        loadWithOverviewMode = false
+                        builtInZoomControls = false
+                        displayZoomControls = false
                     }
+                    addJavascriptInterface(JsBridge(), "KaTeXBridge")
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            deferred.complete(true)
+                        }
 
-                    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-                        handleRendererCrashLocked(view)
-                        deferred.complete(false)
-                        return true
+                        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                            handleRendererCrashLocked(view)
+                            deferred.complete(false)
+                            return true
+                        }
                     }
+                    val initPxW = 1200
+                    val initPxH = 600
+                    layoutParams = FrameLayout.LayoutParams(initPxW, initPxH)
+                    measure(
+                        View.MeasureSpec.makeMeasureSpec(initPxW, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(initPxH, View.MeasureSpec.EXACTLY)
+                    )
+                    layout(0, 0, initPxW, initPxH)
                 }
-                val initPxW = 1200
-                val initPxH = 600
-                layoutParams = FrameLayout.LayoutParams(initPxW, initPxH)
-                measure(
-                    View.MeasureSpec.makeMeasureSpec(initPxW, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(initPxH, View.MeasureSpec.EXACTLY)
-                )
-                layout(0, 0, initPxW, initPxH)
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError("KaTeXRenderEngine", "KaTeX WebView setup failed", t)
+                WebViewSafety.releaseSafeWebView(created, listOf("KaTeXBridge"), clearTouchListener = false)
+                pageReadyDeferred = null
+                deferred.complete(false)
+                return@withContext null
             }
 
             val container = FrameLayout(appCtx).apply {
@@ -267,13 +284,7 @@ object KaTeXRenderEngine {
             }
         }
         target?.let { wv ->
-            runCatching {
-                wv.stopLoading()
-                wv.removeJavascriptInterface("KaTeXBridge")
-                wv.webViewClient = WebViewClient()
-                (wv.parent as? ViewGroup)?.removeView(wv)
-                wv.destroy()
-            }
+            WebViewSafety.releaseSafeWebView(wv, listOf("KaTeXBridge"), clearTouchListener = false)
         }
         val failed = MeasureResult(false, 0f, 0f, 0f)
         val keys = pendingMeasures.keys.toList()
@@ -285,13 +296,14 @@ object KaTeXRenderEngine {
     /** Detaches the singleton offscreen host container from a destroying Activity's DecorView. */
     fun detachFromActivity(activity: Activity) {
         val container = hostContainer ?: return
-        val decor = activity.window?.decorView as? ViewGroup ?: return
-        if (container.parent === decor) {
+        val decor = activity.window?.decorView as? ViewGroup
+        if (decor != null && container.parent === decor) {
             decor.removeView(container)
         }
-        if (hostDecorRef?.get() === decor) {
+        if (decor == null || hostDecorRef?.get() === decor) {
             hostDecorRef = null
         }
+        (webView?.context as? SafeWebViewContextWrapper)?.detachFromActivity()
     }
 
     private suspend fun renderSingleFormula(

@@ -162,47 +162,78 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
     val resolvedTitle = decodedDisplayTitle.ifBlank { cacheFileName }
     val cascadeId = _uiState.value.cascadeId
 
-    // 0. If uri is already a local file, preview immediately without network request
-    val localCandidate = when {
-        targetUri.startsWith("file://") -> java.io.File(targetUri.removePrefix("file://").substringBefore('?'))
-        targetUri.startsWith("/") -> java.io.File(targetUri.substringBefore('?'))
-        else -> null
-    }
-    if (localCandidate != null && localCandidate.exists() && localCandidate.length() > 0) {
-        _uiState.value = _uiState.value.copy(
-            isDownloadingDocument = false,
-            previewDocumentFile = localCandidate,
-            previewDocumentTitle = resolvedTitle.ifEmpty { localCandidate.name }
-        )
-        return
-    }
-
-    // 1. Check local cache (used for conditional ETag revalidation & offline fallback)
-    val cachedEntry = documentCacheManager?.getCachedDocument(targetUri, cacheFileName, cascadeId)
-
-    // 2. Prepare target file in cache
-    val safeTempExt = com.antigravity.mobile.data.service.FileIconResolver.extractSafeExtension(targetUri)
-        .ifEmpty { com.antigravity.mobile.data.service.FileIconResolver.extractSafeExtension(cacheFileName) }
-    val target = documentCacheManager?.cacheFile(targetUri, cacheFileName, cascadeId)
-        ?: java.io.File.createTempFile("doc_", if (safeTempExt.isNotEmpty()) ".$safeTempExt" else ".tmp")
-
-    // Cold cache shows the download sheet immediately; warm cache delays it briefly so fast 304
-    // revalidation opens directly without flashing a progress overlay.
-    _uiState.value = _uiState.value.copy(
-        isDownloadingDocument = cachedEntry == null,
-        downloadingDocumentName = resolvedTitle,
-        downloadProgress = 0f
-    )
-
     documentDownloadJob = viewModelScope.launch {
+        val localExisting = withContext(Dispatchers.IO) {
+            runCatching {
+                val localCandidate = when {
+                    targetUri.startsWith("file://") -> java.io.File(targetUri.removePrefix("file://").substringBefore('?'))
+                    targetUri.startsWith("/") -> java.io.File(targetUri.substringBefore('?'))
+                    else -> null
+                }
+                localCandidate?.takeIf { it.exists() && it.length() > 0 }
+            }.getOrNull()
+        }
+        if (documentDownloadSessionId != sessionId) return@launch
+        if (localExisting != null) {
+            _uiState.update {
+                it.copy(
+                    isDownloadingDocument = false,
+                    downloadProgress = 0f,
+                    previewDocumentFile = localExisting,
+                    previewDocumentTitle = resolvedTitle.ifEmpty { localExisting.name }
+                )
+            }
+            return@launch
+        }
+
+        // 1. Check local cache & prepare target file off the main thread
+        val prepResult = withContext(Dispatchers.IO) {
+            runCatching {
+                val cachedEntry = documentCacheManager?.getCachedDocument(targetUri, cacheFileName, cascadeId)
+                val safeTempExt = com.antigravity.mobile.data.service.FileIconResolver.extractSafeExtension(targetUri)
+                    .ifEmpty { com.antigravity.mobile.data.service.FileIconResolver.extractSafeExtension(cacheFileName) }
+                val target = documentCacheManager?.cacheFile(targetUri, cacheFileName, cascadeId)
+                    ?: java.io.File.createTempFile("doc_", if (safeTempExt.isNotEmpty()) ".$safeTempExt" else ".tmp")
+                Pair(cachedEntry, target)
+            }
+        }
+        if (documentDownloadSessionId != sessionId) return@launch
+        val (cachedEntry, target) = prepResult.getOrElse { err ->
+            com.antigravity.mobile.data.service.DiagnosticLogStore.recordError(
+                "DocumentDownload",
+                "Failed to prepare cache target for $resolvedTitle",
+                err
+            )
+            _uiState.update {
+                it.copy(
+                    isDownloadingDocument = false,
+                    downloadProgress = 0f,
+                    errorMessage = "下载文档失败: %s".loc(err.message.orEmpty())
+                )
+            }
+            return@launch
+        }
+
+        // Cold cache shows the download sheet immediately; warm cache delays it briefly so fast 304
+        // revalidation opens directly without flashing a progress overlay.
+        _uiState.update {
+            it.copy(
+                isDownloadingDocument = cachedEntry == null,
+                downloadingDocumentName = resolvedTitle,
+                downloadProgress = 0f
+            )
+        }
+
         val revealOverlayJob = if (cachedEntry != null) {
             launch {
                 delay(250L)
                 if (documentDownloadSessionId == sessionId && !_uiState.value.isDownloadingDocument) {
-                    _uiState.value = _uiState.value.copy(
-                        isDownloadingDocument = true,
-                        downloadingDocumentName = resolvedTitle
-                    )
+                    _uiState.update { state ->
+                        if (state.isDownloadingDocument) state else state.copy(
+                            isDownloadingDocument = true,
+                            downloadingDocumentName = resolvedTitle
+                        )
+                    }
                 }
             }
         } else {
@@ -240,8 +271,10 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
         // Defensive retry if server replied 304 while the cached file was evicted mid-flight
         val dlHit = res.getOrNull()
         if (dlHit != null && dlHit.notModified) {
-            val reusable = cachedEntry?.file?.takeIf { it.exists() && it.length() > 0 }
-                ?: target.takeIf { it.exists() && it.length() > 0 }
+            val reusable = withContext(Dispatchers.IO) {
+                cachedEntry?.file?.takeIf { it.exists() && it.length() > 0 }
+                    ?: target.takeIf { it.exists() && it.length() > 0 }
+            }
             if (reusable == null) {
                 res = try {
                     apiClient.downloadFileConditional(
@@ -262,37 +295,60 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
         if (documentDownloadSessionId != sessionId) return@launch
 
         _documentDownloadProgress.value = 0f
-        _uiState.value = _uiState.value.copy(isDownloadingDocument = false, downloadProgress = 0f)
 
         res.onSuccess { downloaded ->
-            val previewFile = if (downloaded.notModified && cachedEntry != null && cachedEntry.file.exists() && cachedEntry.file.length() > 0) {
-                cachedEntry.file
-            } else {
-                downloaded.file
+            val previewFile = withContext(Dispatchers.IO) {
+                val resolved = if (downloaded.notModified && cachedEntry != null && cachedEntry.file.exists() && cachedEntry.file.length() > 0) {
+                    cachedEntry.file
+                } else {
+                    downloaded.file
+                }
+                documentCacheManager?.writeETag(resolved, downloaded.etag)
+                if (!downloaded.notModified) {
+                    documentCacheManager?.cleanupLegacyUnscoped(targetUri, cacheFileName, cascadeId)
+                }
+                resolved
             }
-            documentCacheManager?.writeETag(previewFile, downloaded.etag)
-            if (!downloaded.notModified) {
-                documentCacheManager?.cleanupLegacyUnscoped(targetUri, cacheFileName, cascadeId)
-            }
-            _uiState.value = _uiState.value.copy(
-                previewDocumentFile = previewFile,
-                previewDocumentTitle = resolvedTitle
-            )
-        }.onFailure { err ->
-            val httpCode = (err as? com.antigravity.mobile.data.service.ApiClient.HttpStatusException)?.statusCode
-            val canFallbackToCache = cachedEntry != null &&
-                cachedEntry.file.exists() &&
-                cachedEntry.file.length() > 0 &&
-                (httpCode == null || httpCode in 502..504)
-            if (canFallbackToCache) {
-                _uiState.value = _uiState.value.copy(
-                    previewDocumentFile = cachedEntry!!.file,
+            if (documentDownloadSessionId != sessionId) return@launch
+            _uiState.update {
+                it.copy(
+                    isDownloadingDocument = false,
+                    downloadProgress = 0f,
+                    previewDocumentFile = previewFile,
                     previewDocumentTitle = resolvedTitle
                 )
+            }
+        }.onFailure { err ->
+            val httpCode = (err as? com.antigravity.mobile.data.service.ApiClient.HttpStatusException)?.statusCode
+            val fallbackFile = withContext(Dispatchers.IO) {
+                if (cachedEntry != null &&
+                    cachedEntry.file.exists() &&
+                    cachedEntry.file.length() > 0 &&
+                    (httpCode == null || httpCode in 502..504)
+                ) {
+                    cachedEntry.file
+                } else {
+                    null
+                }
+            }
+            if (documentDownloadSessionId != sessionId) return@launch
+            if (fallbackFile != null) {
+                _uiState.update {
+                    it.copy(
+                        isDownloadingDocument = false,
+                        downloadProgress = 0f,
+                        previewDocumentFile = fallbackFile,
+                        previewDocumentTitle = resolvedTitle
+                    )
+                }
             } else {
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = "下载文档失败: %s".loc(err.message.orEmpty())
-                )
+                _uiState.update {
+                    it.copy(
+                        isDownloadingDocument = false,
+                        downloadProgress = 0f,
+                        errorMessage = "下载文档失败: %s".loc(err.message.orEmpty())
+                    )
+                }
             }
         }
     }

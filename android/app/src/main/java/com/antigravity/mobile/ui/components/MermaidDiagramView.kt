@@ -9,7 +9,11 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.Toast
+import com.antigravity.mobile.data.service.DiagnosticLogStore
+import com.antigravity.mobile.ui.util.WebViewSafety
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
@@ -455,24 +459,37 @@ private fun MermaidWebViewContainer(
         modifier = modifier,
         factory = { ctx ->
             isReleased.set(false)
-            // Use applicationContext so Android 14 Chromium UiModeManager listeners never retain MainActivity.
-            WebView(ctx.applicationContext).apply {
+            val container = FrameLayout(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            val created = WebViewSafety.createSafeWebView(ctx, "MermaidDiagramView")
+            if (created == null) {
+                renderCrashed = true
+                return@AndroidView container
+            }
+            try {
+            created.apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = true
 
                 webViewClient = object : WebViewClient() {
                     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                        DiagnosticLogStore.recordError(
+                            "MermaidDiagramView",
+                            "Mermaid WebView render process gone (didCrash=${detail?.didCrash()}, priority=${detail?.rendererPriorityAtExit()})",
+                            null
+                        )
                         if (isReleased.compareAndSet(false, true)) {
                             view?.let { wv ->
-                                runCatching {
-                                    wv.stopLoading()
-                                    wv.removeJavascriptInterface("AndroidBridge")
-                                    wv.webChromeClient = null
-                                    wv.webViewClient = WebViewClient()
-                                    (wv.parent as? android.view.ViewGroup)?.removeView(wv)
-                                    wv.destroy()
-                                }
+                                WebViewSafety.releaseSafeWebView(wv, listOf("AndroidBridge"), clearTouchListener = false)
                             }
                         }
                         renderCrashed = true
@@ -519,26 +536,31 @@ private fun MermaidWebViewContainer(
                 tag = htmlContent
                 loadDataWithBaseURL("file:///android_asset/", htmlContent, "text/html", "UTF-8", null)
             }
+            container.addView(created)
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError("MermaidDiagramView", "Mermaid WebView configuration failed", t)
+                WebViewSafety.releaseSafeWebView(created, listOf("AndroidBridge"), clearTouchListener = false)
+                renderCrashed = true
+            }
+            container
         },
-        update = { webView ->
-            if (!isReleased.get() && webView.tag != htmlContent) {
-                webView.tag = htmlContent
-                webView.loadDataWithBaseURL("file:///android_asset/", htmlContent, "text/html", "UTF-8", null)
+        update = { container ->
+            if (!isReleased.get()) {
+                val webView = container.getChildAt(0) as? WebView ?: return@AndroidView
+                if (webView.tag != htmlContent) {
+                    runCatching {
+                        webView.tag = htmlContent
+                        webView.loadDataWithBaseURL("file:///android_asset/", htmlContent, "text/html", "UTF-8", null)
+                    }
+                }
             }
         },
-        onRelease = { webView ->
+        onRelease = { container ->
             if (!isReleased.compareAndSet(false, true)) return@AndroidView
-            runCatching {
-                webView.stopLoading()
-                webView.removeJavascriptInterface("AndroidBridge")
-                webView.webChromeClient = null
-                webView.webViewClient = android.webkit.WebViewClient()
-                (webView.parent as? android.view.ViewGroup)?.removeView(webView)
-                webView.clearHistory()
-                webView.loadUrl("about:blank")
-                webView.onPause()
-                webView.destroy()
+            (container.getChildAt(0) as? WebView)?.let { webView ->
+                WebViewSafety.releaseSafeWebView(webView, listOf("AndroidBridge"), clearTouchListener = false)
             }
+            runCatching { container.removeAllViews() }
         }
     )
     }
