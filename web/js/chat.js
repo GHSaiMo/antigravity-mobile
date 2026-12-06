@@ -1795,11 +1795,12 @@ function initScrollListener() {
       if (tsAxis === "h") {
         if (e.cancelable) e.preventDefault();
         const raw = Math.max(0, -dx);
-        const maxDrag = 82;
-        const clamped = raw <= 68
+        const baseReveal = 58;
+        const overscrollCap = 6;
+        const clamped = raw <= baseReveal
           ? raw
-          : 68 + (maxDrag - 68) * (1 - Math.exp(-(raw - 68) / 28));
-        const progress = Math.min(1, clamped / 42);
+          : baseReveal + overscrollCap * (1 - Math.exp(-(raw - baseReveal) / 28));
+        const progress = Math.min(1, Math.max(0, (clamped - 8) / 40));
         streamEl.style.setProperty("--mgy-time-drag", `${clamped.toFixed(1)}px`);
         streamEl.style.setProperty("--mgy-time-drag-progress", progress.toFixed(3));
       }

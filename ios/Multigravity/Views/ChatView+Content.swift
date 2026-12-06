@@ -1060,8 +1060,12 @@ extension ChatView {
                     if subagentGrouping.absorbedIds.contains(message.id) {
                         EmptyView()
                     } else if let groupedSubs = subagentGrouping.groupByHeadId[message.id] {
-                        SubagentGroupInlineCardView(items: groupedSubs)
-                            .padding(.horizontal, 12)
+                        MessageTimestampSwipeOffsetContainer(
+                            revealState: scrollHUD.timestampReveal,
+                            offsetFactor: 1.0,
+                            content: SubagentGroupInlineCardView(items: groupedSubs)
+                                .padding(.horizontal, 12)
+                        )
                             .id(message.id)
                             .onGeometryChange(for: RowVerticalSpan.self) { geo in
                                 let f = geo.frame(in: .named("ChatScrollContentSpace"))
@@ -1103,9 +1107,13 @@ extension ChatView {
             }
             
             if shouldShowThinkingBubble {
-                AgentThinkingBubbleView(
-                    focusText: viewModel.activeFocus,
-                    startedAt: viewModel.activeFocusStartedAt
+                MessageTimestampSwipeOffsetContainer(
+                    revealState: scrollHUD.timestampReveal,
+                    offsetFactor: MessageTimestampRevealState.leftPaddedFactor,
+                    content: AgentThinkingBubbleView(
+                        focusText: viewModel.activeFocus,
+                        startedAt: viewModel.activeFocusStartedAt
+                    )
                 )
                     .id("THINKING_INDICATOR")
                     .transition(.opacity)
@@ -2020,6 +2028,10 @@ private struct EquatableMessageRow: View, Equatable {
                 previousTimestamp: previousTimestamp
             )
             : nil
+        let isCompactToolLine = message.isToolBatch && !isActive && AppSettings.shared.shouldCollapseTools
+        let offsetFactor: CGFloat = (message.isAgent || isCompactToolLine)
+            ? MessageTimestampRevealState.leftPaddedFactor
+            : 1.0
         VStack(alignment: .leading, spacing: 2) {
             if let divider = timeDividerText, !divider.isEmpty {
                 HStack {
@@ -2036,28 +2048,13 @@ private struct EquatableMessageRow: View, Equatable {
                 .padding(.bottom, 2)
                 .accessibilityAddTraits(.isHeader)
             }
-            Group {
-                if let railTime = railTimeText {
-                    MessageTimestampSwipeRow(
-                        revealState: scrollHUD.timestampReveal,
-                        timeText: railTime,
-                        durationText: railDurationText
-                    ) {
-                        if message.isAgent {
-                            // 流式文本按稳定速度播放，并在播放过程中由底层 UIScrollView 同步贴底
-                            PacedAgentRow(
-                                message: message,
-                                isActive: isActive,
-                                scrollHUD: scrollHUD,
-                                onGrow: onFollowStreamGrowth
-                            ) { pacedMessage, isStreaming in
-                                bubble(pacedMessage, isStreaming)
-                            }
-                        } else {
-                            bubble(message, false)
-                        }
-                    }
-                } else if message.isAgent {
+            MessageTimestampSwipeRow(
+                revealState: scrollHUD.timestampReveal,
+                offsetFactor: offsetFactor,
+                timeText: railTimeText,
+                durationText: railDurationText
+            ) {
+                if message.isAgent {
                     // 流式文本按稳定速度播放，并在播放过程中由底层 UIScrollView 同步贴底
                     PacedAgentRow(
                         message: message,
@@ -2072,9 +2069,13 @@ private struct EquatableMessageRow: View, Equatable {
                 }
             }
             if !attachedSideQuestions.isEmpty {
-                SideQuestionInlineCardsSection(
-                    items: attachedSideQuestions,
-                    onOpen: onOpenSideQuestion
+                MessageTimestampSwipeOffsetContainer(
+                    revealState: scrollHUD.timestampReveal,
+                    offsetFactor: 1.0,
+                    content: SideQuestionInlineCardsSection(
+                        items: attachedSideQuestions,
+                        onOpen: onOpenSideQuestion
+                    )
                 )
             }
         }
@@ -2095,19 +2096,25 @@ private struct EquatableMessageRow: View, Equatable {
 /// Isolated leaf wrapper subscribing to `MessageTimestampRevealState.dragOffset` so left-swipe
 /// timestamp reveal animates smoothly at 120Hz without re-evaluating `ChatView`, `EquatableMessageRow`,
 /// or `MessageBubbleView` builders (content is stored by value, not as a re-invoked closure).
+/// All stream rows (including Todolist `StepPlanCardView`, tool batches, subagents, workflows, and errors)
+/// ride inside this container with iMessage-style differential parallax (`offsetFactor`) so every element
+/// moves cohesively and right edges line up cleanly beside the timestamp rail.
 private struct MessageTimestampSwipeRow<Content: View>: View {
     let revealState: MessageTimestampRevealState
-    let timeText: String
+    let offsetFactor: CGFloat
+    let timeText: String?
     let durationText: String?
     let content: Content
 
     init(
         revealState: MessageTimestampRevealState,
-        timeText: String,
+        offsetFactor: CGFloat = 1.0,
+        timeText: String?,
         durationText: String?,
         @ViewBuilder content: () -> Content
     ) {
         self.revealState = revealState
+        self.offsetFactor = offsetFactor
         self.timeText = timeText
         self.durationText = durationText
         self.content = content()
@@ -2115,23 +2122,30 @@ private struct MessageTimestampSwipeRow<Content: View>: View {
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            MessageTimestampSwipeOffsetContainer(revealState: revealState, content: content)
-            MessageTimestampSwipeRailOverlay(
+            MessageTimestampSwipeOffsetContainer(
                 revealState: revealState,
-                timeText: timeText,
-                durationText: durationText
+                offsetFactor: offsetFactor,
+                content: content
             )
+            if let timeText {
+                MessageTimestampSwipeRailOverlay(
+                    revealState: revealState,
+                    timeText: timeText,
+                    durationText: durationText
+                )
+            }
         }
     }
 }
 
 private struct MessageTimestampSwipeOffsetContainer<Content: View>: View {
     let revealState: MessageTimestampRevealState
+    let offsetFactor: CGFloat
     let content: Content
 
     var body: some View {
         content
-            .offset(x: -revealState.dragOffset)
+            .offset(x: -revealState.dragOffset * offsetFactor)
     }
 }
 
@@ -2144,28 +2158,28 @@ private struct MessageTimestampSwipeRailOverlay: View {
 
     var body: some View {
         let drag = revealState.dragOffset
-        let progress = min(1.0, max(0.0, (drag - 10.0) / 52.0))
-        VStack(alignment: .trailing, spacing: 2) {
+        let progress = min(1.0, max(0.0, Double((drag - 8.0) / 40.0)))
+        VStack(alignment: .trailing, spacing: 1.5) {
             Text(timeText)
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                 .foregroundColor(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
                 .allowsTightening(true)
             if let dur = durationText, !dur.isEmpty {
                 Text(dur)
-                    .font(.system(size: 10).monospacedDigit())
-                    .foregroundColor(.secondary.opacity(0.8))
+                    .font(.system(size: 9.5).monospacedDigit())
+                    .foregroundColor(.secondary.opacity(0.78))
                     .lineLimit(1)
                     .minimumScaleFactor(0.72)
                     .allowsTightening(true)
             }
         }
-        .frame(width: 74, alignment: .trailing)
+        .frame(width: 54, alignment: .trailing)
         .padding(.trailing, 10)
         .padding(.bottom, 8)
         .opacity(progress)
-        .offset(x: (1.0 - progress) * 16.0)
+        .offset(x: CGFloat(1.0 - progress) * 14.0)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

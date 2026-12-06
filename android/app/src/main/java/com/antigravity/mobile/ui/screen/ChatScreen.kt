@@ -2983,7 +2983,9 @@ fun ChatScreen(
                                 useFloatingOverviewHub && (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning } || uiState.swarmBrief?.active == true)
                             ) 46.dp else 8.dp
                             val tsDensity = LocalDensity.current
-                            val tsMaxRevealPx = remember(tsDensity) { with(tsDensity) { 82.dp.toPx() } }
+                            val tsMaxRevealPx = remember(tsDensity) { with(tsDensity) { 58.dp.toPx() } }
+                            val tsOverscrollCapPx = remember(tsDensity) { with(tsDensity) { 6.dp.toPx() } }
+                            val tsOverscrollDecayPx = remember(tsDensity) { with(tsDensity) { 28.dp.toPx() } }
                             val tsLeftEdgeGuardPx = remember(tsDensity) { with(tsDensity) { 44.dp.toPx() } }
                             val tsRightEdgeGuardPx = remember(tsDensity) { with(tsDensity) { 36.dp.toPx() } }
                             val tsTouchSlopPx = remember(tsDensity) { with(tsDensity) { 10.dp.toPx() } }
@@ -3060,7 +3062,7 @@ fun ChatScreen(
                                                         tsRevealPxState.floatValue = if (raw <= tsMaxRevealPx) {
                                                             raw
                                                         } else {
-                                                            tsMaxRevealPx + (raw - tsMaxRevealPx) * 0.22f
+                                                            tsMaxRevealPx + tsOverscrollCapPx * (1f - kotlin.math.exp(-((raw - tsMaxRevealPx) / tsOverscrollDecayPx).toDouble()).toFloat())
                                                         }
                                                     }
                                                 }
@@ -3254,10 +3256,17 @@ fun ChatScreen(
                                 ) { rawMsg ->
                                     val groupedSubagents = subagentGroupByHeadId.first[rawMsg.id]
                                     if (groupedSubagents != null) {
-                                        SubagentGroupInlineCard(
-                                            items = groupedSubagents,
-                                            onClick = openSubagent
-                                        )
+                                        MessageTimestampSwipeRow(
+                                            revealPxProvider = { tsRevealPxState.floatValue },
+                                            maxRevealPx = tsMaxRevealPx,
+                                            timeText = null,
+                                            durationText = null
+                                        ) {
+                                            SubagentGroupInlineCard(
+                                                items = groupedSubagents,
+                                                onClick = openSubagent
+                                            )
+                                        }
                                         return@items
                                     }
                                     val isLastAgentStreaming = uiState.isRunning && rawMsg.isAgent && rawMsg.id == uiState.messages.lastOrNull()?.id
@@ -3363,10 +3372,17 @@ fun ChatScreen(
                                             )
                                         }
                                         if (attachedSides.isNotEmpty()) {
-                                            SideQuestionInlineCardsSection(
-                                                items = attachedSides,
-                                                onOpen = stableOnOpenBranch
-                                            )
+                                            MessageTimestampSwipeRow(
+                                                revealPxProvider = { tsRevealPxState.floatValue },
+                                                maxRevealPx = tsMaxRevealPx,
+                                                timeText = null,
+                                                durationText = null
+                                            ) {
+                                                SideQuestionInlineCardsSection(
+                                                    items = attachedSides,
+                                                    onOpen = stableOnOpenBranch
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -3374,10 +3390,18 @@ fun ChatScreen(
                                 // Active Thinking Animation Card
                                 if (shouldShowThinkingBubble) {
                                     item(key = "agent_thinking_bubble") {
-                                        AgentThinkingBubble(
-                                            focusText = uiState.activeFocus,
-                                            startedAt = uiState.activeFocusStartedAt
-                                        )
+                                        MessageTimestampSwipeRow(
+                                            revealPxProvider = { tsRevealPxState.floatValue },
+                                            maxRevealPx = tsMaxRevealPx,
+                                            offsetFactor = 28f / 58f,
+                                            timeText = null,
+                                            durationText = null
+                                        ) {
+                                            AgentThinkingBubble(
+                                                focusText = uiState.activeFocus,
+                                                startedAt = uiState.activeFocusStartedAt
+                                            )
+                                        }
                                     }
                                 }
 
@@ -6217,31 +6241,45 @@ private fun MessageTimeDividerPill(text: String) {
 /**
  * Pure-GPU left-swipe timestamp reveal wrapper: reads [revealPxProvider] ONLY inside `graphicsLayer`,
  * keeping 120Hz drags and spring returns completely free of Compose recomposition.
+ * Always translates [content] (including Todolist StepPlan cards, tool batches, subagents, workflows,
+ * and thinking indicators) so the entire conversation stream moves cohesively; renders the compact
+ * trailing timestamp rail only when [timeText] is present.
  */
 @Composable
 private fun MessageTimestampSwipeRow(
     revealPxProvider: () -> Float,
     maxRevealPx: Float,
+    offsetFactor: Float = 1f,
     timeText: String?,
     durationText: String?,
     content: @Composable () -> Unit
 ) {
     if (timeText.isNullOrBlank()) {
-        content()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationX = -revealPxProvider() * offsetFactor
+                }
+        ) {
+            content()
+        }
         return
     }
     val colors = AntigravityTheme.colors
     val density = LocalDensity.current
-    val slideInPx = remember(density) { with(density) { 16.dp.toPx() } }
-    val fadeStartPx = remember(density) { with(density) { 10.dp.toPx() } }
-    val fadeSpanPx = remember(density, maxRevealPx) { (maxRevealPx - fadeStartPx).coerceAtLeast(1f) }
+    val slideInPx = remember(density) { with(density) { 14.dp.toPx() } }
+    val railEdgeShiftPx = remember(density) { with(density) { 6.dp.toPx() } }
+    val fadeStartPx = remember(density) { with(density) { 8.dp.toPx() } }
+    val fadeSpanPx = remember(density, maxRevealPx) { (maxRevealPx - fadeStartPx - with(density) { 10.dp.toPx() }).coerceAtLeast(1f) }
+    val railFontScaleFactor = if (density.fontScale > 1.15f) 1.15f / density.fontScale else 1f
 
     Box(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
-                    translationX = -revealPxProvider()
+                    translationX = -revealPxProvider() * offsetFactor
                 }
         ) {
             content()
@@ -6250,19 +6288,19 @@ private fun MessageTimestampSwipeRow(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(bottom = 6.dp)
-                .width(74.dp)
+                .padding(bottom = 8.dp)
+                .width(56.dp)
                 .graphicsLayer {
                     val drag = revealPxProvider()
                     val progress = ((drag - fadeStartPx) / fadeSpanPx).coerceIn(0f, 1f)
                     alpha = progress
-                    translationX = (1f - progress) * slideInPx
+                    translationX = railEdgeShiftPx + (1f - progress) * slideInPx
                 },
             horizontalAlignment = Alignment.End
         ) {
             Text(
                 text = timeText,
-                fontSize = (11f * railFontScaleFactor).sp,
+                fontSize = (10.5f * railFontScaleFactor).sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.textSecondary,
                 maxLines = 1,
@@ -6273,8 +6311,8 @@ private fun MessageTimestampSwipeRow(
             if (!durationText.isNullOrBlank()) {
                 Text(
                     text = durationText,
-                    fontSize = (10f * railFontScaleFactor).sp,
-                    color = colors.textSecondary.copy(alpha = 0.8f),
+                    fontSize = (9.5f * railFontScaleFactor).sp,
+                    color = colors.textSecondary.copy(alpha = 0.78f),
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,

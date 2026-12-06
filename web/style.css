@@ -860,6 +860,7 @@ html[lang="ko"] {
 /* View 2: iOS Messages Container */
 .messages-container {
   flex: 1;
+  overflow-x: hidden;
   overflow-y: auto;
   overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
@@ -948,11 +949,34 @@ html[lang="ko"] {
   transform: translate3d(calc(var(--mgy-time-drag, 0px) * -1), 0, 0);
 }
 
-#messages-stream.mgy-time-dragging .msg-swipe-content {
+/* Scheme C differential parallax: Agent bubbles already have 20px trailing breathing space,
+   so shifting them 0.655x (~38px at 58px drag) aligns their right edges flush with user bubbles
+   and full-width Todolist/tool cards while preserving leading text readability. */
+.message-row.agent .msg-swipe-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-right: 20px;
+  transform: translate3d(calc(var(--mgy-time-drag, 0px) * -0.655), 0, 0);
+}
+
+/* Pull non-dialog stream rows (Todolist step-plan, tool batches, subagents, workflows, errors,
+   answered Q&A, optimistic bubbles) cohesively with the message bubbles. */
+.message-row:not(.has-time-stage):not(:has(> .msg-swipe-stage)) {
+  transform: translate3d(calc(var(--mgy-time-drag, 0px) * -1), 0, 0);
+}
+
+.message-row.focus-indicator-row {
+  transform: translate3d(calc(var(--mgy-time-drag, 0px) * -0.655), 0, 0);
+}
+
+#messages-stream.mgy-time-dragging .msg-swipe-content,
+#messages-stream.mgy-time-dragging .message-row:not(.has-time-stage):not(:has(> .msg-swipe-stage)) {
   will-change: transform;
 }
 
 #messages-stream.mgy-time-snapping .msg-swipe-content,
+#messages-stream.mgy-time-snapping .message-row:not(.has-time-stage):not(:has(> .msg-swipe-stage)),
 #messages-stream.mgy-time-snapping .msg-time-rail {
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
 }
@@ -963,30 +987,23 @@ html[lang="ko"] {
   padding-left: 40px;
 }
 
-.message-row.agent .msg-swipe-content {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding-right: 20px;
-}
-
 .msg-time-rail {
   position: absolute;
-  right: 0;
-  bottom: 6px;
-  width: 74px;
+  right: -6px;
+  bottom: 8px;
+  width: 56px;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
-  gap: 2px;
-  padding-right: 2px;
+  gap: 1.5px;
+  padding-right: 0;
   font-size: 10.5px;
-  line-height: 1.25;
+  line-height: 1.22;
   font-variant-numeric: tabular-nums;
   color: var(--ios-secondary-label);
   opacity: var(--mgy-time-drag-progress, 0);
-  transform: translate3d(calc(76px - var(--mgy-time-drag, 0px)), 0, 0);
+  transform: translate3d(calc((1 - var(--mgy-time-drag-progress, 0)) * 14px), 0, 0);
   pointer-events: none;
   user-select: none;
   z-index: 2;
@@ -998,7 +1015,7 @@ html[lang="ko"] {
 }
 
 .msg-time-rail-dur {
-  font-size: 10px;
+  font-size: 9.5px;
   color: var(--ios-tertiary-label);
   white-space: nowrap;
 }

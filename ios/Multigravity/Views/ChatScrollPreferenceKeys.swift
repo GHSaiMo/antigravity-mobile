@@ -57,6 +57,15 @@ nonisolated struct RowVerticalSpan: Equatable, Sendable {
 @Observable
 @MainActor
 final class MessageTimestampRevealState {
+    /// Primary reveal distance for right-aligned user bubbles and full-width cards (Todolist, tools, subagents).
+    static let maxReveal: CGFloat = 58
+    /// Asymptotic rubber-band allowance beyond `maxReveal` (hard ceiling = 64pt).
+    static let overscrollCap: CGFloat = 6
+    /// Differential parallax ratio for left-aligned Agent bubbles and compact tool/thinking rows that already
+    /// have ~44pt trailing breathing space: 58pt * (28/58) = 28pt, aligning right edges flush beside the rail
+    /// while keeping Agent reply text completely unclipped on the leading edge.
+    static let leftPaddedFactor: CGFloat = 28.0 / 58.0
+
     var dragOffset: CGFloat = 0
     var isDragging: Bool = false
 
@@ -1266,11 +1275,17 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
 
         @objc private func handleTimestampSwipePan(_ pan: UIPanGestureRecognizer) {
             guard let sv = scrollView else { return }
-            let maxReveal: CGFloat = 82
+            let maxReveal = MessageTimestampRevealState.maxReveal
+            let overscrollCap = MessageTimestampRevealState.overscrollCap
             switch pan.state {
             case .began, .changed:
                 let dx = max(0, -pan.translation(in: sv).x)
-                let clamped = dx <= maxReveal ? dx : maxReveal + (dx - maxReveal) * 0.22
+                let clamped: CGFloat
+                if dx <= maxReveal {
+                    clamped = dx
+                } else {
+                    clamped = maxReveal + overscrollCap * (1.0 - exp(-(dx - maxReveal) / 28.0))
+                }
                 scrollHUD.timestampReveal.isDragging = true
                 scrollHUD.timestampReveal.dragOffset = clamped
             case .ended, .cancelled, .failed:

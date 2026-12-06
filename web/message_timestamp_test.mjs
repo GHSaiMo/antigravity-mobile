@@ -512,4 +512,9 @@ test("P2-1: msgmenu.js scrolls #messages-stream just enough when opening bottom-
   clickHandler({ target: { closest: (sel) => (sel === ".bubble" ? bubbleEl : null) } });
   assert.equal(rowClasses.has("actions-open"), true);
   assert.equal(streamScrollTop, scrollBefore, "upper bubble above composer must not shift scrollTop");
+
+  // Scheme C regression guards: tight 58px base + 6px asymptotic cap, differential agent parallax, and cohesive non-dialog row shift
+  assert.ok(chatSource.includes("const baseReveal = 58;") && chatSource.includes("const overscrollCap = 6;"), "web swipe must cap reveal tightly at 58+6px");
+  assert.ok(cssSource.includes(".message-row:not(.has-time-stage):not(:has(> .msg-swipe-stage))"), "non-dialog rows (Todolist/tool batches/subagents) must slide cohesively with bubbles");
+  assert.ok(cssSource.includes("var(--mgy-time-drag, 0px) * -0.655"), "agent bubbles must use differential parallax to align flush with user/todolist rows");
 });
