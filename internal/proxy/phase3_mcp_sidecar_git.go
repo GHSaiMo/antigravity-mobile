@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -190,24 +191,195 @@ func (p *Proxy) HandleMcpManage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// parseMcpAppURI extracts an optional serverName and cleaned ui:// URI.
-func parseMcpAppURI(rawURI string) (serverName, cleanURI string) {
+// mcpAppStepContext caches the latest tool input/result metadata for inline MCP App embeds
+// so /api/v1/files/content?uri=ui://... can hydrate SEP-1865 apps without mutating trajectories.
+type mcpAppStepContext struct {
+	ServerName     string
+	ToolName       string
+	ResourceURI    string
+	ArgumentsJSON  string
+	ToolResultJSON string
+	UpdatedAt      time.Time
+}
+
+const maxMcpAppStepCacheEntries = 256
+
+var (
+	mcpAppStepCacheMu sync.RWMutex
+	mcpAppStepCache   = map[string]mcpAppStepContext{}
+)
+
+func putMcpAppStepCacheLocked(key string, entry mcpAppStepContext) {
+	if key == "" {
+		return
+	}
+	if _, exists := mcpAppStepCache[key]; !exists && len(mcpAppStepCache) >= maxMcpAppStepCacheEntries {
+		var oldestKey string
+		var oldestAt time.Time
+		for k, v := range mcpAppStepCache {
+			if oldestKey == "" || v.UpdatedAt.Before(oldestAt) {
+				oldestKey = k
+				oldestAt = v.UpdatedAt
+			}
+		}
+		if oldestKey != "" {
+			delete(mcpAppStepCache, oldestKey)
+		}
+	}
+	mcpAppStepCache[key] = entry
+}
+
+func cacheMcpAppStepContexts(cascadeID string, steps []TrajectoryStep) {
+	cid := strings.TrimSpace(cascadeID)
+	now := time.Now()
+	var collected []struct {
+		stepIdx int
+		entry   mcpAppStepContext
+	}
+	for idx, s := range steps {
+		if s.McpTool == nil || s.McpTool.AppView == nil {
+			continue
+		}
+		rawURI := strings.TrimSpace(s.McpTool.AppView.ResourceURI)
+		if rawURI == "" {
+			continue
+		}
+		_, _, cleanURI, _, _ := splitMcpAppURI(rawURI)
+		srv := strings.TrimSpace(s.McpTool.ServerName)
+		toolName := strings.TrimSpace(s.McpTool.ToolName)
+		if toolName == "" && s.McpTool.ToolCall != nil {
+			toolName = strings.TrimSpace(s.McpTool.ToolCall.Name)
+		}
+		argsJSON := strings.TrimSpace(s.McpTool.ArgumentsJson)
+		if argsJSON == "" && s.McpTool.ToolCall != nil {
+			argsJSON = strings.TrimSpace(s.McpTool.ToolCall.ArgumentsJson)
+		}
+		resultJSON := strings.TrimSpace(s.McpTool.AppView.CallToolResultJSON)
+		collected = append(collected, struct {
+			stepIdx int
+			entry   mcpAppStepContext
+		}{
+			stepIdx: idx,
+			entry: mcpAppStepContext{
+				ServerName:     srv,
+				ToolName:       toolName,
+				ResourceURI:    cleanURI,
+				ArgumentsJSON:  argsJSON,
+				ToolResultJSON: resultJSON,
+				UpdatedAt:      now,
+			},
+		})
+	}
+	if len(collected) == 0 {
+		return
+	}
+	mcpAppStepCacheMu.Lock()
+	defer mcpAppStepCacheMu.Unlock()
+	for _, item := range collected {
+		uriKey := strings.ToLower(item.entry.ResourceURI)
+		if cid != "" {
+			putMcpAppStepCacheLocked("step:"+cid+":"+strconv.Itoa(item.stepIdx), item.entry)
+			putMcpAppStepCacheLocked("uri:"+cid+"|"+uriKey, item.entry)
+		}
+		if item.entry.ServerName != "" {
+			putMcpAppStepCacheLocked("latest:"+strings.ToLower(item.entry.ServerName)+"|"+uriKey, item.entry)
+		}
+		putMcpAppStepCacheLocked("latest_uri:"+uriKey, item.entry)
+	}
+}
+
+func lookupMcpAppStepContext(cascadeID, serverName, cleanURI string, stepIdx int, hasStep bool) (mcpAppStepContext, bool) {
+	uriKey := strings.ToLower(strings.TrimSpace(cleanURI))
+	if uriKey == "" {
+		return mcpAppStepContext{}, false
+	}
+	cid := strings.TrimSpace(cascadeID)
+	srv := strings.ToLower(strings.TrimSpace(serverName))
+
+	mcpAppStepCacheMu.RLock()
+	defer mcpAppStepCacheMu.RUnlock()
+
+	if cid != "" && hasStep && stepIdx >= 0 {
+		if v, ok := mcpAppStepCache["step:"+cid+":"+strconv.Itoa(stepIdx)]; ok {
+			return v, true
+		}
+	}
+	if cid != "" {
+		if v, ok := mcpAppStepCache["uri:"+cid+"|"+uriKey]; ok {
+			return v, true
+		}
+	}
+	if srv != "" {
+		if v, ok := mcpAppStepCache["latest:"+srv+"|"+uriKey]; ok {
+			return v, true
+		}
+	}
+	if v, ok := mcpAppStepCache["latest_uri:"+uriKey]; ok {
+		return v, true
+	}
+	return mcpAppStepContext{}, false
+}
+
+// splitMcpAppURI separates an explicit serverName/server query parameter, the URI host
+// fallback, optional synthetic mgyStep index, and the clean upstream ui:// resource URI
+// (with Multigravity's synthetic routing query parameters stripped so upstream MCP servers
+// receive the exact registered resource URI).
+func splitMcpAppURI(rawURI string) (explicitServer, hostServer, cleanURI string, stepIdx int, hasStep bool) {
 	cleanURI = strings.TrimSpace(rawURI)
 	if !strings.HasPrefix(strings.ToLower(cleanURI), "ui://") {
-		return "", cleanURI
+		return "", "", cleanURI, 0, false
 	}
 	u, err := url.Parse(cleanURI)
 	if err != nil {
-		return "", cleanURI
+		return "", "", cleanURI, 0, false
 	}
-	if sn := strings.TrimSpace(u.Query().Get("serverName")); sn != "" {
-		serverName = sn
-	} else if sn := strings.TrimSpace(u.Query().Get("server")); sn != "" {
-		serverName = sn
-	} else if h := strings.TrimSpace(u.Host); h != "" {
-		serverName = h
+	hostServer = strings.TrimSpace(u.Host)
+	q := u.Query()
+	queryModified := false
+	if sn := strings.TrimSpace(q.Get("serverName")); sn != "" {
+		explicitServer = sn
+		q.Del("serverName")
+		queryModified = true
+	} else if q.Has("serverName") {
+		q.Del("serverName")
+		queryModified = true
 	}
-	return serverName, cleanURI
+	if sn := strings.TrimSpace(q.Get("server")); sn != "" {
+		if explicitServer == "" {
+			explicitServer = sn
+		}
+		q.Del("server")
+		queryModified = true
+	} else if q.Has("server") {
+		q.Del("server")
+		queryModified = true
+	}
+	if stepRaw := strings.TrimSpace(q.Get("mgyStep")); stepRaw != "" {
+		if n, convErr := strconv.Atoi(stepRaw); convErr == nil && n >= 0 {
+			stepIdx = n
+			hasStep = true
+		}
+		q.Del("mgyStep")
+		queryModified = true
+	} else if q.Has("mgyStep") {
+		q.Del("mgyStep")
+		queryModified = true
+	}
+	if queryModified {
+		u.RawQuery = q.Encode()
+		u.ForceQuery = false
+		cleanURI = u.String()
+	}
+	return explicitServer, hostServer, cleanURI, stepIdx, hasStep
+}
+
+// parseMcpAppURI extracts an optional serverName and cleaned ui:// URI.
+func parseMcpAppURI(rawURI string) (serverName, cleanURI string) {
+	explicitServer, hostServer, cleanURI, _, _ := splitMcpAppURI(rawURI)
+	if explicitServer != "" {
+		return explicitServer, cleanURI
+	}
+	return hostServer, cleanURI
 }
 
 // extractMcpAppResourceHTML normalizes HTML/text payloads returned by GetMcpAppResource.
@@ -248,42 +420,208 @@ func extractMcpAppResourceHTML(body []byte) (content, mimeType string) {
 	return "", ""
 }
 
-// fetchMcpAppResourceHTML fetches an MCP App ui:// resource via GetMcpAppResource,
-// launching the MCP App automatically once if the server instance is not yet active.
-func (p *Proxy) fetchMcpAppResourceHTML(ctx context.Context, rawURI, serverName string) (content, mimeType string, rawBody []byte, status int, err error) {
-	inferredServer, cleanURI := parseMcpAppURI(rawURI)
-	if strings.TrimSpace(serverName) == "" {
-		serverName = inferredServer
+// resolveMcpAppServerCandidates inspects active MCP server states to resolve the true
+// upstream serverName (e.g. plugin-namespaced "<plugin>_<server>") when a ui:// URI
+// omits an explicit ?serverName= parameter and u.Host differs from the server name.
+func (p *Proxy) resolveMcpAppServerCandidates(ctx context.Context, cleanURI, hostServer, skipServer string) []string {
+	c, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	body, status, err := p.callUpstreamRPC(c, "GetMcpServerStates", map[string]interface{}{})
+	if err != nil || status != http.StatusOK || len(body) == 0 {
+		return nil
 	}
-	reqPayload := map[string]interface{}{
-		"uri": cleanURI,
+	var up struct {
+		States []struct {
+			Spec struct {
+				ServerName string `json:"serverName"`
+				PluginName string `json:"pluginName"`
+				Disabled   bool   `json:"disabled"`
+			} `json:"spec"`
+			Tools     []json.RawMessage `json:"tools"`
+			Resources []json.RawMessage `json:"resources"`
+		} `json:"states"`
 	}
-	if serverName != "" {
-		reqPayload["serverName"] = serverName
+	if json.Unmarshal(body, &up) != nil {
+		return nil
 	}
 
-	rawBody, status, err = p.callUpstreamRPC(ctx, "GetMcpAppResource", reqPayload)
+	var exactMatches []string
+	var nameMatches []string
+	seen := map[string]bool{}
+	if skip := strings.ToLower(strings.TrimSpace(skipServer)); skip != "" {
+		seen[skip] = true
+	}
+	uriLower := strings.ToLower(strings.TrimSpace(cleanURI))
+	hostLower := strings.ToLower(strings.TrimSpace(hostServer))
+	hostNorm := strings.ReplaceAll(hostLower, "-", "_")
+
+	for _, st := range up.States {
+		srv := strings.TrimSpace(st.Spec.ServerName)
+		if srv == "" || st.Spec.Disabled {
+			continue
+		}
+		srvLower := strings.ToLower(srv)
+		if seen[srvLower] {
+			continue
+		}
+
+		matchedURI := false
+		if uriLower != "" {
+			for _, rawTool := range st.Tools {
+				if strings.Contains(strings.ToLower(string(rawTool)), uriLower) {
+					matchedURI = true
+					break
+				}
+			}
+			if !matchedURI {
+				for _, rawRes := range st.Resources {
+					if strings.Contains(strings.ToLower(string(rawRes)), uriLower) {
+						matchedURI = true
+						break
+					}
+				}
+			}
+		}
+		if matchedURI {
+			seen[srvLower] = true
+			exactMatches = append(exactMatches, srv)
+			continue
+		}
+
+		if hostLower != "" {
+			pluginLower := strings.ToLower(strings.TrimSpace(st.Spec.PluginName))
+			srvNorm := strings.ReplaceAll(srvLower, "-", "_")
+			if pluginLower == hostLower ||
+				strings.HasSuffix(srvLower, "_"+hostLower) ||
+				strings.HasSuffix(srvLower, "-"+hostLower) ||
+				strings.HasSuffix(srvNorm, "_"+hostNorm) ||
+				strings.HasPrefix(srvNorm, hostNorm+"_") {
+				seen[srvLower] = true
+				nameMatches = append(nameMatches, srv)
+			}
+		}
+	}
+
+	out := append(exactMatches, nameMatches...)
+	if len(out) > 3 {
+		out = out[:3]
+	}
+	return out
+}
+
+func normalizeMcpAppErrorStatus(status int, errMsg string) int {
+	lower := strings.ToLower(strings.TrimSpace(errMsg))
+	if status == http.StatusInternalServerError || status == http.StatusBadGateway {
+		if strings.Contains(lower, "not found") ||
+			strings.Contains(lower, "not_found") ||
+			strings.Contains(lower, "unknown resource") ||
+			strings.Contains(lower, "no such") ||
+			strings.Contains(lower, "does not exist") {
+			return http.StatusNotFound
+		}
+	}
+	if status < 400 {
+		return http.StatusBadGateway
+	}
+	return status
+}
+
+// fetchMcpAppResourceHTML fetches an MCP App ui:// resource via GetMcpAppResource,
+// stripping synthetic routing query params before calling upstream, auto-launching once
+// if the server is unavailable, and falling back to MCP state discovery when serverName
+// was only guessed from the ui:// host.
+func (p *Proxy) fetchMcpAppResourceHTML(ctx context.Context, rawURI, serverName string) (content, mimeType string, rawBody []byte, status int, err error) {
+	explicitServer, hostServer, cleanURI, _, _ := splitMcpAppURI(rawURI)
+	callerServer := strings.TrimSpace(serverName)
+	wasExplicit := callerServer != "" || explicitServer != ""
+	effectiveServer := callerServer
+	if effectiveServer == "" {
+		effectiveServer = explicitServer
+	}
+	if effectiveServer == "" {
+		if cached, ok := lookupMcpAppStepContext("", "", cleanURI, 0, false); ok && cached.ServerName != "" {
+			effectiveServer = cached.ServerName
+		} else {
+			effectiveServer = hostServer
+		}
+	}
+
+	fetchOnce := func(srv, targetURI string) ([]byte, int, error) {
+		reqPayload := map[string]interface{}{
+			"uri": targetURI,
+		}
+		if srv != "" {
+			reqPayload["serverName"] = srv
+		}
+		return p.callUpstreamRPC(ctx, "GetMcpAppResource", reqPayload)
+	}
+
+	rawBody, status, err = fetchOnce(effectiveServer, cleanURI)
 	if err != nil {
 		return "", "", rawBody, status, err
 	}
-	if status != http.StatusOK && serverName != "" {
+	if status == http.StatusServiceUnavailable && effectiveServer != "" {
 		// Auto-launch MCP App once on first load when server instance isn't active yet.
+		// Only send valid LaunchMcpAppRequest proto fields (never unknown "uri").
 		launchPayload := map[string]interface{}{
-			"serverName": serverName,
-			"uri":        cleanURI,
+			"serverName": effectiveServer,
 		}
 		if _, lStatus, lErr := p.callUpstreamRPC(ctx, "LaunchMcpApp", launchPayload); lErr == nil && lStatus == http.StatusOK {
-			rawBody, status, err = p.callUpstreamRPC(ctx, "GetMcpAppResource", reqPayload)
+			rawBody, status, err = fetchOnce(effectiveServer, cleanURI)
 			if err != nil {
 				return "", "", rawBody, status, err
 			}
 		}
 	}
+	if status != http.StatusOK && !wasExplicit {
+		for _, candidate := range p.resolveMcpAppServerCandidates(ctx, cleanURI, hostServer, effectiveServer) {
+			cBody, cStatus, cErr := fetchOnce(candidate, cleanURI)
+			if cErr == nil && cStatus == http.StatusOK {
+				rawBody, status, err = cBody, cStatus, nil
+				effectiveServer = candidate
+				break
+			}
+		}
+	}
 	if status != http.StatusOK {
-		return "", "", rawBody, status, fmt.Errorf("GetMcpAppResource returned HTTP %d: %s", status, strings.TrimSpace(string(rawBody)))
+		errMsg := extractConnectErrorMessage(rawBody, fmt.Sprintf("MCP App resource load failed (HTTP %d)", status))
+		normStatus := normalizeMcpAppErrorStatus(status, errMsg)
+		return "", "", rawBody, normStatus, fmt.Errorf("%s", errMsg)
 	}
 	content, mimeType = extractMcpAppResourceHTML(rawBody)
+	if strings.TrimSpace(content) == "" {
+		return "", mimeType, rawBody, http.StatusBadGateway, fmt.Errorf("MCP App resource returned empty HTML")
+	}
 	return content, mimeType, rawBody, status, nil
+}
+
+func mcpPayloadString(m map[string]interface{}, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && v != nil {
+			if s, ok := v.(string); ok {
+				if trimmed := strings.TrimSpace(s); trimmed != "" {
+					return trimmed
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func mcpPayloadArgumentsJSON(m map[string]interface{}) string {
+	if raw := mcpPayloadString(m, "argumentsJson", "arguments_json"); raw != "" {
+		return raw
+	}
+	if args, ok := m["arguments"]; ok && args != nil {
+		if s, ok := args.(string); ok {
+			if trimmed := strings.TrimSpace(s); trimmed != "" {
+				return trimmed
+			}
+		} else if b, err := json.Marshal(args); err == nil && len(b) > 0 {
+			return string(b)
+		}
+	}
+	return "{}"
 }
 
 // HandleMcpApp bridges interactive <agent-embed> / MCP App lifecycle calls.
@@ -319,16 +657,15 @@ func (p *Proxy) HandleMcpApp(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if uriStr, _ := payload["uri"].(string); uriStr != "" {
-		inferredServer, cleanURI := parseMcpAppURI(uriStr)
-		payload["uri"] = cleanURI
-		sn := strings.TrimSpace(fmt.Sprint(payload["serverName"]))
-		if payload["serverName"] == nil {
-			sn = ""
-		}
-		if sn == "" && inferredServer != "" {
-			payload["serverName"] = inferredServer
-		} else if sn != "" && inferredServer != "" && sn != inferredServer {
+	sn := mcpPayloadString(payload, "serverName", "server")
+	rawURI := mcpPayloadString(payload, "uri", "appResourceUri", "appUri")
+	var explicitServer, hostServer, cleanURI string
+	if rawURI != "" {
+		explicitServer, hostServer, cleanURI, _, _ = splitMcpAppURI(rawURI)
+		// Only enforce mismatch when BOTH caller serverName and an EXPLICIT ?serverName= query param
+		// disagree; a ui:// URI's host (e.g. ui://chart/main) is an app namespace and legitimately
+		// differs from the MCP serverName (e.g. "analytics" or "<plugin>_<server>").
+		if sn != "" && explicitServer != "" && !strings.EqualFold(sn, explicitServer) {
 			writeRPCError(w, http.StatusForbidden, "MCP serverName namespace mismatch")
 			return
 		}
@@ -338,15 +675,44 @@ func (p *Proxy) HandleMcpApp(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	var rpcName string
+	var rpcPayload map[string]interface{}
 	switch r.URL.Path {
 	case "/gateway/mcp/app/launch":
 		rpcName = "LaunchMcpApp"
+		effectiveServer := sn
+		if effectiveServer == "" {
+			effectiveServer = explicitServer
+		}
+		if effectiveServer == "" {
+			effectiveServer = hostServer
+		}
+		rpcPayload = map[string]interface{}{}
+		if effectiveServer != "" {
+			rpcPayload["serverName"] = effectiveServer
+		}
+		if toolName := mcpPayloadString(payload, "toolName", "name"); toolName != "" {
+			rpcPayload["toolName"] = toolName
+		}
+		if argsJSON := mcpPayloadArgumentsJSON(payload); argsJSON != "" {
+			rpcPayload["argumentsJson"] = argsJSON
+		}
+		if cid := mcpPayloadString(payload, "cascadeId", "cascade_id"); cid != "" {
+			rpcPayload["cascadeId"] = cid
+		}
 	case "/gateway/mcp/app/resource":
-		uriStr, _ := payload["uri"].(string)
-		serverName, _ := payload["serverName"].(string)
-		content, mimeType, body, status, err := p.fetchMcpAppResourceHTML(ctx, uriStr, serverName)
-		if err != nil && len(body) == 0 {
-			writeRPCError(w, status, err.Error())
+		effectiveServer := sn
+		if effectiveServer == "" {
+			effectiveServer = explicitServer
+		}
+		content, mimeType, body, status, err := p.fetchMcpAppResourceHTML(ctx, rawURI, effectiveServer)
+		if err != nil {
+			if len(body) == 0 {
+				writeRPCError(w, status, err.Error())
+				return
+			}
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(status)
+			_, _ = w.Write(body)
 			return
 		}
 		if status == http.StatusOK && content != "" {
@@ -371,15 +737,58 @@ func (p *Proxy) HandleMcpApp(w http.ResponseWriter, r *http.Request) {
 		return
 	case "/gateway/mcp/app/call":
 		rpcName = "CallMcpAppTool"
+		effectiveServer := sn
+		if effectiveServer == "" {
+			effectiveServer = explicitServer
+		}
+		if effectiveServer == "" {
+			effectiveServer = hostServer
+		}
+		rpcPayload = map[string]interface{}{
+			"argumentsJson": mcpPayloadArgumentsJSON(payload),
+		}
+		if effectiveServer != "" {
+			rpcPayload["serverName"] = effectiveServer
+		}
+		if toolName := mcpPayloadString(payload, "toolName", "name"); toolName != "" {
+			rpcPayload["toolName"] = toolName
+		}
+		if cid := mcpPayloadString(payload, "cascadeId", "cascade_id"); cid != "" {
+			rpcPayload["cascadeId"] = cid
+		}
+		if cleanURI != "" {
+			rpcPayload["appResourceUri"] = cleanURI
+		}
 	default:
 		http.NotFound(w, r)
 		return
 	}
 
-	body, status, err := p.callUpstreamRPC(ctx, rpcName, payload)
+	body, status, err := p.callUpstreamRPC(ctx, rpcName, rpcPayload)
 	if err != nil {
 		writeRPCError(w, status, err.Error())
 		return
+	}
+	if status == http.StatusOK && rpcName == "CallMcpAppTool" {
+		var rawResp map[string]interface{}
+		if json.Unmarshal(body, &rawResp) == nil && rawResp != nil {
+			if resStr, ok := rawResp["callToolResultJson"].(string); ok && strings.TrimSpace(resStr) != "" {
+				var parsed map[string]interface{}
+				if json.Unmarshal([]byte(resStr), &parsed) == nil && parsed != nil {
+					rawResp["toolResult"] = parsed
+					for _, k := range []string{"content", "structuredContent", "isError", "_meta"} {
+						if val, exists := parsed[k]; exists {
+							if _, already := rawResp[k]; !already {
+								rawResp[k] = val
+							}
+						}
+					}
+					if out, mErr := json.Marshal(rawResp); mErr == nil {
+						body = out
+					}
+				}
+			}
+		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

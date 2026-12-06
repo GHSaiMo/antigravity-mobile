@@ -964,3 +964,19 @@ test("lookbehind-free markdown links, emphasis, streaming $$ split, WeChat prefi
   assert.ok(btwHtml.includes("foo_bar_baz"), `got: ${btwHtml}`);
   assert.ok(btwHtml.includes("{__keep__}"), `got: ${btwHtml}`);
 });
+
+test("parseMcpEmbedNamespace distinguishes explicit serverName from URI host and keeps clean embed card title", () => {
+  const nsExplicit = media.window.parseMcpEmbedNamespace("ui://github/actions.html?tab=runs&serverName=github_plugin");
+  assert.equal(nsExplicit.explicitServerName, "github_plugin");
+  assert.equal(nsExplicit.serverName, "github_plugin");
+  assert.equal(nsExplicit.host, "github");
+
+  const nsImplicit = media.window.parseMcpEmbedNamespace("ui://chart/main");
+  assert.equal(nsImplicit.explicitServerName, "");
+  assert.equal(nsImplicit.serverName, "chart");
+  assert.equal(nsImplicit.host, "chart");
+
+  const cardHtml = media.renderMarkdown('<agent-embed src="ui://github/actions.html?serverName=github_plugin" title="open_actions"></agent-embed>');
+  assert.match(cardHtml, /data-mcp-server="github(?:_|&#95;)plugin"/);
+  assert.match(cardHtml, /<span class="agent-embed-title">actions\.html<\/span>/);
+});

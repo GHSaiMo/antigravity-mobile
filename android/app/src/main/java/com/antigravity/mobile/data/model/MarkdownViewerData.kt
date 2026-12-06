@@ -10,7 +10,11 @@ data class FileContentResponse(
     val content: String = "",
     val summary: String? = null,
     @SerialName("request_feedback") val requestFeedback: Boolean? = null,
-    @SerialName("user_facing") val userFacing: Boolean? = null
+    @SerialName("user_facing") val userFacing: Boolean? = null,
+    @SerialName("mcp_server_name") val mcpServerName: String? = null,
+    @SerialName("mcp_tool_name") val mcpToolName: String? = null,
+    @SerialName("mcp_tool_input") val mcpToolInput: String? = null,
+    @SerialName("mcp_tool_result") val mcpToolResult: String? = null
 )
 
 data class MarkdownFileViewerData(

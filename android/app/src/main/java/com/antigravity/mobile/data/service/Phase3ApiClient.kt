@@ -519,13 +519,15 @@ suspend fun ApiClient.callMcpAppTool(
     toolName: String,
     arguments: JsonElement?,
     appUri: String = "",
-    serverName: String = ""
+    serverName: String = "",
+    cascadeId: String = ""
 ): Result<String> {
     val payload = buildJsonObject {
         put("toolName", toolName)
         if (arguments != null) put("arguments", arguments) else putJsonObject("arguments") {}
         if (appUri.isNotBlank()) put("appUri", appUri)
         if (serverName.isNotBlank()) put("serverName", serverName)
+        if (cascadeId.isNotBlank()) put("cascadeId", cascadeId)
     }
     return p3PostJson("/gateway/mcp/app/call", payload)
 }

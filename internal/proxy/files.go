@@ -35,6 +35,10 @@ type FileContentResult struct {
 	Summary         string `json:"summary,omitempty"`
 	RequestFeedback bool   `json:"request_feedback,omitempty"`
 	UserFacing      bool   `json:"user_facing,omitempty"`
+	McpServerName   string `json:"mcp_server_name,omitempty"`
+	McpToolName     string `json:"mcp_tool_name,omitempty"`
+	McpToolInput    string `json:"mcp_tool_input,omitempty"`
+	McpToolResult   string `json:"mcp_tool_result,omitempty"`
 }
 
 // ArtifactMetadata represents the JSON metadata file generated alongside artifacts.
@@ -1670,11 +1674,23 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 	// Transparently bridge MCP App ui:// resources into the standard file content endpoint
 	// so <agent-embed src="ui://..."> renders cleanly across all clients without extra UI.
 	if strings.HasPrefix(strings.ToLower(uri), "ui://") {
-		content, _, _, status, err := p.fetchMcpAppResourceHTML(r.Context(), uri, strings.TrimSpace(q.Get("serverName")))
+		explicitServer, _, cleanURI, stepIdx, hasStep := splitMcpAppURI(uri)
+		reqServer := strings.TrimSpace(q.Get("serverName"))
+		lookupServer := reqServer
+		if lookupServer == "" {
+			lookupServer = explicitServer
+		}
+		stepCtx, hasStepCtx := lookupMcpAppStepContext(cascadeID, lookupServer, cleanURI, stepIdx, hasStep)
+		fetchServer := reqServer
+		if fetchServer == "" && explicitServer == "" && hasStepCtx && stepCtx.ServerName != "" {
+			fetchServer = stepCtx.ServerName
+		}
+		content, _, _, status, err := p.fetchMcpAppResourceHTML(r.Context(), uri, fetchServer)
 		if err != nil {
 			if status < 400 {
 				status = http.StatusBadGateway
 			}
+			w.Header().Set(HeaderMgyError, "mcp_app_resource_failed")
 			errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.Header().Set("Content-Length", strconv.Itoa(len(errBytes)))
@@ -1683,18 +1699,27 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		name := "mcp_app.html"
-		if u, uErr := url.Parse(uri); uErr == nil {
+		if u, uErr := url.Parse(cleanURI); uErr == nil {
 			if base := strings.TrimSpace(filepath.Base(u.Path)); base != "" && base != "." && base != "/" {
 				name = base
 			} else if strings.TrimSpace(u.Host) != "" {
 				name = strings.TrimSpace(u.Host)
 			}
 		}
-		data, err := json.Marshal(&FileContentResult{
+		res := &FileContentResult{
 			URI:      uri,
 			Filename: name,
 			Content:  content,
-		})
+		}
+		if hasStepCtx {
+			res.McpServerName = stepCtx.ServerName
+			res.McpToolName = stepCtx.ToolName
+			res.McpToolInput = stepCtx.ArgumentsJSON
+			res.McpToolResult = stepCtx.ToolResultJSON
+		} else if lookupServer != "" {
+			res.McpServerName = lookupServer
+		}
+		data, err := json.Marshal(res)
 		if err != nil {
 			writeJSONError(w, err.Error(), http.StatusInternalServerError)
 			return

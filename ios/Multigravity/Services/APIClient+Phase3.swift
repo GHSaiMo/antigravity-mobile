@@ -437,6 +437,7 @@ extension APIClient {
         arguments: JSONValue?,
         appUri: String = "",
         serverName: String = "",
+        cascadeId: String = "",
         baseURL: URL
     ) async throws -> String {
         var payload: [String: JSONValue] = [
@@ -448,6 +449,9 @@ extension APIClient {
         }
         if !serverName.isEmpty {
             payload["serverName"] = .string(serverName)
+        }
+        if !cascadeId.isEmpty {
+            payload["cascadeId"] = .string(cascadeId)
         }
         let endpoint = baseURL.appendingPathComponent("gateway/mcp/app/call")
         var request = URLRequest(url: endpoint)
