@@ -336,7 +336,61 @@ func querySQLite(dbPath, sql string) (string, error) {
 	return "", fmt.Errorf("sqlite query runner not found")
 }
 
-// InjectAccountToAntigravityStateDB writes unified OAuth token protobuf and flags into state.vscdb.
+func dedupExistingStateDBPaths(paths []string) []string {
+	seen := make(map[string]struct{}, len(paths))
+	out := make([]string, 0, len(paths))
+	for _, dbPath := range paths {
+		fi, err := os.Stat(dbPath)
+		if err != nil || fi.IsDir() {
+			continue
+		}
+		target := filepath.Clean(dbPath)
+		if resolved, err := filepath.EvalSymlinks(dbPath); err == nil && resolved != "" {
+			target = filepath.Clean(resolved)
+		}
+		if _, dup := seen[target]; dup {
+			continue
+		}
+		seen[target] = struct{}{}
+		out = append(out, target)
+	}
+	return out
+}
+
+// buildUpdatedLegacyAuthStatus updates an existing Antigravity 1.x antigravityAuthStatus JSON
+// value with the target account's identity and token while preserving unrelated fields.
+func buildUpdatedLegacyAuthStatus(existingRaw string, acc *CockpitAccountDetail, minUserStatusPayload []byte) (string, error) {
+	doc := make(map[string]any)
+	trimmed := strings.TrimSpace(existingRaw)
+	if trimmed != "" {
+		_ = json.Unmarshal([]byte(trimmed), &doc)
+	}
+	email := strings.TrimSpace(acc.Email)
+	name := email
+	if acc.Name != nil && strings.TrimSpace(*acc.Name) != "" {
+		name = strings.TrimSpace(*acc.Name)
+	}
+	if email != "" {
+		doc["email"] = email
+	}
+	if name != "" {
+		doc["name"] = name
+	}
+	if strings.TrimSpace(acc.Token.AccessToken) != "" {
+		doc["apiKey"] = acc.Token.AccessToken
+	}
+	if len(minUserStatusPayload) > 0 {
+		doc["userStatusProtoBinaryBase64"] = base64.StdEncoding.EncodeToString(minUserStatusPayload)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+// InjectAccountToAntigravityStateDB writes unified OAuth token, userStatus, legacy authStatus
+// (when already present), and onboarding flags into state.vscdb.
 func InjectAccountToAntigravityStateDB(acc *CockpitAccountDetail) error {
 	if acc == nil {
 		return fmt.Errorf("cannot inject nil account")
@@ -361,13 +415,11 @@ func InjectAccountToAntigravityStateDB(acc *CockpitAccountDetail) error {
 		isGCP,
 		acc.Token.IDToken,
 	)
+	minUserPayload := CreateMinimalUserStatusPayload(acc.Email)
 
-	dbs := antigravityStateDBPaths()
+	dbs := dedupExistingStateDBPaths(antigravityStateDBPaths())
+	var firstErr error
 	for _, dbPath := range dbs {
-		if _, err := os.Stat(dbPath); err != nil {
-			continue
-		}
-
 		var currentTopic []byte
 		if val, err := querySQLite(dbPath, "SELECT value FROM ItemTable WHERE key = 'antigravityUnifiedStateSync.oauthToken';"); err == nil && val != "" {
 			if b, bErr := base64.StdEncoding.DecodeString(val); bErr == nil {
@@ -375,36 +427,62 @@ func InjectAccountToAntigravityStateDB(acc *CockpitAccountDetail) error {
 			}
 		}
 
-		topic, _ := RemoveUnifiedTopicEntry(currentTopic, "oauthTokenInfoSentinelKey")
-		topic, _ = RemoveUnifiedTopicEntry(topic, "authStateWithContextSentinelKey")
+		topic, rErr := RemoveUnifiedTopicEntry(currentTopic, "oauthTokenInfoSentinelKey")
+		if rErr != nil {
+			topic = nil
+		}
+		topic, rErr = RemoveUnifiedTopicEntry(topic, "authStateWithContextSentinelKey")
+		if rErr != nil {
+			topic = nil
+		}
 
 		entry := CreateUnifiedTopicEntry("oauthTokenInfoSentinelKey", oauthPayload)
 		topic = append(topic, entry...)
 		topicB64 := base64.StdEncoding.EncodeToString(topic)
 
-		// Inject minimal userStatus if missing
-		userStatusCount, _ := querySQLite(dbPath, "SELECT COUNT(*) FROM ItemTable WHERE key = 'antigravityUnifiedStateSync.userStatus';")
+		// Always update userStatusSentinelKey inside antigravityUnifiedStateSync.userStatus
+		// (preserving any unrelated entries in the topic and never deleting the key).
+		var currentUserTopic []byte
+		if val, err := querySQLite(dbPath, "SELECT value FROM ItemTable WHERE key = 'antigravityUnifiedStateSync.userStatus';"); err == nil && val != "" {
+			if b, bErr := base64.StdEncoding.DecodeString(val); bErr == nil {
+				currentUserTopic = b
+			}
+		}
+		userTopic, uErr := RemoveUnifiedTopicEntry(currentUserTopic, "userStatusSentinelKey")
+		if uErr != nil {
+			userTopic = nil
+		}
+		userTopic = append(userTopic, CreateUnifiedTopicEntry("userStatusSentinelKey", minUserPayload)...)
+		userTopicB64 := base64.StdEncoding.EncodeToString(userTopic)
+
+		// If legacy antigravityAuthStatus already exists (Antigravity 1.x), update it in place
+		// instead of leaving the previous account's email/apiKey/userStatus stale.
+		existingAuthStatus, _ := querySQLite(dbPath, "SELECT value FROM ItemTable WHERE key = 'antigravityAuthStatus';")
 
 		var batchSQL strings.Builder
 		batchSQL.WriteString("BEGIN TRANSACTION;\n")
 		fmt.Fprintf(&batchSQL, "INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('antigravityUnifiedStateSync.oauthToken', %s);\n", sqliteQuote(topicB64))
-		if userStatusCount == "0" || userStatusCount == "" {
-			minPayload := CreateMinimalUserStatusPayload(acc.Email)
-			userTopic := CreateUnifiedTopicEntry("userStatusSentinelKey", minPayload)
-			userTopicB64 := base64.StdEncoding.EncodeToString(userTopic)
-			fmt.Fprintf(&batchSQL, "INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('antigravityUnifiedStateSync.userStatus', %s);\n", sqliteQuote(userTopicB64))
+		fmt.Fprintf(&batchSQL, "INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('antigravityUnifiedStateSync.userStatus', %s);\n", sqliteQuote(userTopicB64))
+		if strings.TrimSpace(existingAuthStatus) != "" {
+			if updatedAuth, aErr := buildUpdatedLegacyAuthStatus(existingAuthStatus, acc, minUserPayload); aErr == nil && updatedAuth != "" {
+				fmt.Fprintf(&batchSQL, "INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('antigravityAuthStatus', %s);\n", sqliteQuote(updatedAuth))
+			}
 		}
 		batchSQL.WriteString("INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('antigravityOnboarding', 'true');\n")
 		batchSQL.WriteString("COMMIT;\n")
 
 		if err := execSQLite(dbPath, batchSQL.String()); err != nil {
 			slog.Warn(fmt.Sprintf("[Cockpit] failed to write unified tokens to %s", dbPath), "err", err)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("write state.vscdb (%s): %w", dbPath, err)
+			}
 		} else {
 			enforceSQLiteDBPermissions(dbPath)
+			slog.Info(fmt.Sprintf("[Cockpit] Injected account %s tokens into %s", logx.MaskEmail(acc.Email), dbPath))
 		}
-		slog.Info(fmt.Sprintf("[Cockpit] Injected account %s tokens into %s", logx.MaskEmail(acc.Email), dbPath))
 	}
-	return nil
+	invalidateVscdbOAuthCache()
+	return firstErr
 }
 
 // SyncCockpitLocalState updates accounts.json, current_account.json, and legacy instance binding.
@@ -461,6 +539,7 @@ func SyncCockpitLocalState(accountID, email string) error {
 	if accountID != "" {
 		syncLegacyBindAccount(accountID)
 	}
+	invalidateModernAccountIndexCache()
 	return nil
 }
 

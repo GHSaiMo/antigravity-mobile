@@ -98,6 +98,9 @@ fun AccountQuotaSheet(
     onLazyRefresh: () -> Unit = {},
     onRefresh: () -> Unit,
     onSwitchAccount: (String) -> Unit,
+    switchingAccountId: String? = null,
+    switchAccountError: String? = null,
+    onDismissSwitchError: () -> Unit = {},
     onDismiss: () -> Unit,
     initialTab: Int = 0,
     modifier: Modifier = Modifier
@@ -701,6 +704,8 @@ fun AccountQuotaSheet(
                                 isMasked = isMasked,
                                 showWeeklyPaceCursor = showWeeklyPaceCursor,
                                 onWeeklyClick = { title, info, b -> paceDetailTitleAndInfo = Triple(title, info, b) },
+                                isSwitching = switchingAccountId == acc.id,
+                                switchEnabled = switchingAccountId == null,
                                 onSwitch = { pendingSwitchAccount = acc }
                             )
                         }
@@ -804,6 +809,36 @@ fun AccountQuotaSheet(
         )
     }
 
+    switchAccountError?.takeIf { it.isNotBlank() }?.let { errMsg ->
+        AlertDialog(
+            onDismissRequest = onDismissSwitchError,
+            title = {
+                Text(
+                    text = "切换账号失败".loc,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = errMsg,
+                    color = colors.textSecondary,
+                    fontSize = 14.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onDismissSwitchError) {
+                    Text(
+                        text = "知道了".loc,
+                        color = colors.accentBlue,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            containerColor = colors.surface
+        )
+    }
+
     paceDetailTitleAndInfo?.let { (title, info, bucket) ->
         WeeklyPaceDetailDialog(
             title = title,
@@ -835,6 +870,8 @@ private fun AccountQuotaCard(
     selectedQuotaBucket: QuotaBucketKind = QuotaBucketKind.GEMINI_5H,
     onSelectQuotaBucket: ((QuotaBucketKind) -> Unit)? = null,
     onWeeklyClick: ((String, com.antigravity.mobile.data.model.WeeklyPaceInfo, CockpitQuotaBucket?) -> Unit)? = null,
+    isSwitching: Boolean = false,
+    switchEnabled: Boolean = true,
     onSwitch: (() -> Unit)?
 ) {
     val colors = AntigravityTheme.colors
@@ -879,7 +916,11 @@ private fun AccountQuotaCard(
 
             if (!isCurrent && onSwitch != null) {
                 Spacer(modifier = Modifier.width(8.dp))
-                IosSwitchButton(onClick = onSwitch)
+                IosSwitchButton(
+                    isLoading = isSwitching,
+                    enabled = switchEnabled && !isSwitching,
+                    onClick = onSwitch
+                )
             }
         }
 
@@ -2150,13 +2191,20 @@ private fun AutoSwitchCollapsibleCard() {
 @Composable
 private fun IosSwitchButton(
     onClick: () -> Unit,
+    isLoading: Boolean = false,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val animatedAlpha by animateFloatAsState(
-        targetValue = if (isPressed) 0.65f else 1f,
+        targetValue = when {
+            isLoading -> 0.85f
+            !enabled -> 0.45f
+            isPressed -> 0.65f
+            else -> 1f
+        },
         label = "iosSwitchButtonAlpha"
     )
 
@@ -2166,22 +2214,32 @@ private fun IosSwitchButton(
             .clip(CircleShape)
             .background(colors.accentBlue)
             .clickable(
+                enabled = enabled && !isLoading,
                 interactionSource = interactionSource,
                 indication = null, // Authentic iOS touch feedback: smooth opacity fade, no Android ink ripple
                 onClick = onClick
             )
+            .defaultMinSize(minWidth = 42.dp, minHeight = 20.dp)
             .padding(horizontal = 10.dp, vertical = 3.5.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = "切换".loc,
-            color = Color.White,
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.2).sp,
-            style = CompactTextStyle
-        )
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(13.dp),
+                strokeWidth = 1.8.dp,
+                color = Color.White
+            )
+        } else {
+            Text(
+                text = "切换".loc,
+                color = Color.White,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.2).sp,
+                style = CompactTextStyle
+            )
+        }
     }
 }
 

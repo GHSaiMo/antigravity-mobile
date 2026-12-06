@@ -21,6 +21,10 @@ import (
 
 var switchMu sync.Mutex
 
+// ErrSwitchCockpitWSUnavailable indicates local encrypted account storage was unavailable
+// and the fallback Cockpit Tools WebSocket server could not be reached.
+var ErrSwitchCockpitWSUnavailable = errors.New("cockpit tools websocket unavailable")
+
 // CockpitServerInfo contains runtime server details from ~/.antigravity_cockpit/server.json.
 type CockpitServerInfo struct {
 	WsPort            int    `json:"ws_port"`
@@ -168,8 +172,9 @@ func switchAccountDirect(accountID string) (bool, error) {
 	afterProfilePrepare()
 
 	// Inject unified OAuth token into Antigravity SQLite state.vscdb
-	if err := InjectAccountToAntigravityStateDB(detail); err != nil {
-		slog.Warn("[Cockpit] Warning: SQLite state.vscdb injection error", "err", err)
+	stateDBErr := InjectAccountToAntigravityStateDB(detail)
+	if stateDBErr != nil {
+		slog.Warn("[Cockpit] Warning: SQLite state.vscdb injection error", "err", stateDBErr)
 	}
 
 	// Apply Keychain, Jetski token file, relaunch IDE and verify with Language Server.
@@ -178,6 +183,9 @@ func switchAccountDirect(accountID string) (bool, error) {
 	BumpAccountEpoch()
 	InvalidateQuotaCache()
 	if err := applyLanguageServerOAuth(detail.ID); err != nil {
+		if stateDBErr != nil && errors.Is(err, ErrSwitchVerificationMismatch) {
+			slog.Warn("[Cockpit] Live verification mismatch after state.vscdb injection error", "state_db_err", stateDBErr)
+		}
 		return true, fmt.Errorf("apply language server oauth and relaunch: %w", err)
 	}
 	BumpAccountEpoch()
@@ -232,7 +240,7 @@ func SwitchAccount(accountID string) (err error) {
 
 	serverInfo, err := GetCockpitServerInfo()
 	if err != nil {
-		return fmt.Errorf("cannot connect to Cockpit Tools: %w", err)
+		return fmt.Errorf("%w: cannot connect to Cockpit Tools: %v", ErrSwitchCockpitWSUnavailable, err)
 	}
 
 	wsURL := url.URL{
@@ -247,7 +255,7 @@ func SwitchAccount(accountID string) (err error) {
 
 	conn, _, err := dialer.Dial(wsURL.String(), nil)
 	if err != nil {
-		return fmt.Errorf("failed to connect to Cockpit Tools ws (%s): %w", wsURL.String(), err)
+		return fmt.Errorf("%w: failed to connect to Cockpit Tools ws (%s): %v", ErrSwitchCockpitWSUnavailable, wsURL.String(), err)
 	}
 	defer conn.Close()
 

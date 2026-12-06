@@ -4,12 +4,15 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/inspector"
 )
 
 func TestParseJetskiOAuthFromEmbeddedJWT(t *testing.T) {
@@ -702,4 +705,93 @@ func TestFetchAccountOAuthPropagatesIsGCPToS(t *testing.T) {
 	if tokConsumer.IsGCPToS == nil || *tokConsumer.IsGCPToS {
 		t.Fatalf("expected IsGCPToS=false for nil consumer token, got %v", tokConsumer.IsGCPToS)
 	}
+}
+
+func TestApplyJetskiOAuthAndRelaunch_QuitFailureAndVerificationErrors(t *testing.T) {
+	setupSeams := func(t *testing.T) {
+		t.Helper()
+		tmp := t.TempDir()
+		t.Setenv("HOME", tmp)
+		t.Setenv("USERPROFILE", tmp)
+		t.Setenv("APPDATA", "")
+		t.Setenv("XDG_CONFIG_HOME", "")
+		t.Setenv("COCKPIT_DATA_DIR", filepath.Join(tmp, ".antigravity_cockpit"))
+		t.Setenv("COCKPIT_TOOLS_DATA_DIR", filepath.Join(tmp, ".antigravity_cockpit"))
+
+		origFetch := fetchAccountOAuthFn
+		origKeychain := writeGeminiKeychainFn
+		origQuit := quitBeforeRelaunchFn
+		origDelay := relaunchSettleDelay
+		origLaunch := launchAntigravityFn
+		origWait := waitLiveUserEmailFn
+		t.Cleanup(func() {
+			fetchAccountOAuthFn = origFetch
+			writeGeminiKeychainFn = origKeychain
+			quitBeforeRelaunchFn = origQuit
+			relaunchSettleDelay = origDelay
+			launchAntigravityFn = origLaunch
+			waitLiveUserEmailFn = origWait
+		})
+
+		fetchAccountOAuthFn = func(string) (*parsedOAuth, error) {
+			return &parsedOAuth{
+				AccessToken:  "ya29.test-switch",
+				RefreshToken: "1//test-refresh",
+				Email:        "target@example.com",
+				Expiry:       time.Now().Add(45 * time.Minute),
+			}, nil
+		}
+		relaunchSettleDelay = 0
+	}
+
+	t.Run("aborts_with_ErrAntigravityStillRunning_before_keychain_and_launch", func(t *testing.T) {
+		setupSeams(t)
+		keychainCalled := false
+		launchCalled := false
+		quitBeforeRelaunchFn = func() error { return ErrAntigravityStillRunning }
+		writeGeminiKeychainFn = func(*parsedOAuth) error { keychainCalled = true; return nil }
+		launchAntigravityFn = func() error { launchCalled = true; return nil }
+		waitLiveUserEmailFn = func(time.Duration) (string, error) { return "target@example.com", nil }
+
+		err := applyJetskiOAuthAndRelaunch("target@example.com")
+		if !errors.Is(err, ErrAntigravityStillRunning) {
+			t.Fatalf("expected ErrAntigravityStillRunning, got %v", err)
+		}
+		if keychainCalled || launchCalled {
+			t.Fatalf("must not write keychain (%v) or launch (%v) when quit failed", keychainCalled, launchCalled)
+		}
+	})
+
+	t.Run("writes_keychain_after_quit_and_returns_ErrSwitchVerificationMismatch", func(t *testing.T) {
+		setupSeams(t)
+		var order []string
+		quitBeforeRelaunchFn = func() error { order = append(order, "quit"); return nil }
+		writeGeminiKeychainFn = func(*parsedOAuth) error { order = append(order, "keychain"); return nil }
+		launchAntigravityFn = func() error { order = append(order, "launch"); return nil }
+		waitLiveUserEmailFn = func(time.Duration) (string, error) {
+			order = append(order, "wait")
+			return "old@example.com", nil
+		}
+
+		err := applyJetskiOAuthAndRelaunch("target@example.com")
+		if !errors.Is(err, ErrSwitchVerificationMismatch) {
+			t.Fatalf("expected ErrSwitchVerificationMismatch, got %v", err)
+		}
+		if strings.Join(order, ",") != "quit,keychain,launch,wait" {
+			t.Fatalf("step order = %v, want quit,keychain,launch,wait", order)
+		}
+	})
+
+	t.Run("preserves_ErrDesktopNonInteractiveSession_from_launcher", func(t *testing.T) {
+		setupSeams(t)
+		quitBeforeRelaunchFn = func() error { return nil }
+		writeGeminiKeychainFn = func(*parsedOAuth) error { return nil }
+		launchAntigravityFn = func() error { return inspector.ErrDesktopNonInteractiveSession }
+		waitLiveUserEmailFn = func(time.Duration) (string, error) { return "", nil }
+
+		err := applyJetskiOAuthAndRelaunch("target@example.com")
+		if !errors.Is(err, inspector.ErrDesktopNonInteractiveSession) {
+			t.Fatalf("expected ErrDesktopNonInteractiveSession, got %v", err)
+		}
+	})
 }

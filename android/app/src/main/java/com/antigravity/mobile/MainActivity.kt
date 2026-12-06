@@ -643,6 +643,8 @@ class MainActivity : ComponentActivity() {
                 chatQuotaSheetTab?.let { initialTab ->
                     val quotaData by conversationListViewModel.quotaData.collectAsState()
                     val isRefreshingQuota by conversationListViewModel.isRefreshingQuota.collectAsState()
+                    val switchingAccountId by conversationListViewModel.switchingAccountId.collectAsState()
+                    val switchAccountError by conversationListViewModel.switchAccountError.collectAsState()
                     val tokenHistory by conversationListViewModel.tokenHistory.collectAsState()
                     val isLoadingTokenHistory by conversationListViewModel.isLoadingTokenHistory.collectAsState()
                     val showWeeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
@@ -662,6 +664,9 @@ class MainActivity : ComponentActivity() {
                         onLazyRefresh = { conversationListViewModel.refreshQuotas(lazy = true) },
                         onRefresh = { conversationListViewModel.refreshQuotas(lazy = false) },
                         onSwitchAccount = { conversationListViewModel.switchCockpitAccount(it) },
+                        switchingAccountId = switchingAccountId,
+                        switchAccountError = switchAccountError,
+                        onDismissSwitchError = { conversationListViewModel.clearSwitchAccountError() },
                         onDismiss = { chatQuotaSheetTab = null },
                         initialTab = initialTab
                     )

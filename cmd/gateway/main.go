@@ -3811,8 +3811,9 @@ func buildRouterWithOptions(
 		}
 		slog.Info(fmt.Sprintf("[Cockpit] Switching account to: %s (quit Antigravity first, then Cockpit inject+relaunch)", logx.MaskEmail(targetID)))
 		if err := cockpit.SwitchAccount(targetID); err != nil {
-			slog.Warn("[Cockpit] SwitchAccount failed", "err", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to switch account"})
+			status, code, msg := classifyCockpitSwitchError(proxy.ResolveDesktopLang(r), err)
+			slog.Warn("[Cockpit] SwitchAccount failed", "code", code, "err", err)
+			writeJSON(w, status, map[string]string{"error": msg, "code": code})
 			return
 		}
 		if insp != nil {

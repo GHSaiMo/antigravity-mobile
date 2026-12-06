@@ -1,0 +1,161 @@
+package main
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"antigravity-mobile/internal/cockpit"
+	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/inspector"
+)
+
+// classifyCockpitSwitchError maps an internal SwitchAccount failure into a safe HTTP status,
+// machine-readable code, and localized user-facing message without leaking local paths, tokens,
+// or unmasked account emails.
+func classifyCockpitSwitchError(uiLang string, err error) (status int, code string, message string) {
+	switch {
+	case errors.Is(err, cockpit.ErrAntigravityStillRunning):
+		return http.StatusConflict, "DESKTOP_STILL_RUNNING", i18n.T8For(
+			uiLang,
+			"电脑端 Antigravity 进程未能退出，请先在电脑上完全退出 Antigravity（并检查是否以管理员权限运行）后重试",
+			"電腦端 Antigravity 行程未能結束，請先在電腦上完全結束 Antigravity（並檢查是否以系統管理員權限執行）後重試",
+			"Antigravity on your computer did not exit. Fully quit Antigravity on your computer (and check if it is running as Administrator) before retrying.",
+			"PC 側の Antigravity プロセスを終了できませんでした。PC で Antigravity を完全に終了し（管理者権限で実行されていないか確認して）再試行してください。",
+			"Bilgisayarınızdaki Antigravity işlemi kapatılamadı. Tekrar denemeden önce Antigravity'den tamamen çıkın (Yönetici olarak çalışmadığını kontrol edin).",
+			"Không thể thoát tiến trình Antigravity trên máy tính. Hãy thoát hoàn toàn Antigravity (và kiểm tra xem có đang chạy với quyền Quản trị viên không) rồi thử lại.",
+			"컴퓨터의 Antigravity 프로세스를 종료하지 못했습니다. Antigravity를 완전히 종료하고(관리자 권한 실행 여부 확인) 다시 시도해 주세요.",
+			"Não foi possível encerrar o Antigravity no computador. Feche totalmente o Antigravity (e verifique se está rodando como Administrador) antes de tentar novamente.",
+		)
+
+	case errors.Is(err, inspector.ErrDesktopNonInteractiveSession):
+		return http.StatusConflict, "NON_INTERACTIVE_SESSION", i18n.T8For(
+			uiLang,
+			"Windows 后台服务当前处于非交互会话（Session 0），无法自动重启桌面端；请改用 mgy service install -logon-only 或在电脑上手动重启 Antigravity",
+			"Windows 背景服務目前處於非互動工作階段（Session 0），無法自動重啟桌面端；請改用 mgy service install -logon-only 或在電腦上手動重啟 Antigravity",
+			"The Windows background service is running in a non-interactive session (Session 0) and cannot relaunch desktop windows. Reinstall with `mgy service install -logon-only` or restart Antigravity manually on your computer.",
+			"Windows バックグラウンドサービスが非対話セッション（Session 0）で動作しているため自動で再起動できません。`mgy service install -logon-only` で再設定するか、PC で手動再起動してください。",
+			"Windows arka plan hizmeti etkileşimsiz oturumda (Session 0) çalıştığından masaüstünü yeniden başlatamıyor. `mgy service install -logon-only` ile yeniden kurun veya Antigravity'yi bilgisayarda manuel olarak yeniden başlatın.",
+			"Dịch vụ nền Windows đang chạy ở phiên không tương tác (Session 0) nên không thể tự khởi động lại cửa sổ desktop. Hãy cài lại bằng `mgy service install -logon-only` hoặc tự khởi động lại Antigravity trên máy tính.",
+			"Windows 백그라운드 서비스가 비대화형 세션(Session 0)에서 실행 중이라 데스크톱 앱을 자동으로 다시 시작할 수 없습니다. `mgy service install -logon-only`로 재설치하거나 컴퓨터에서 직접 다시 시작해 주세요.",
+			"O serviço em segundo plano do Windows está em sessão não interativa (Session 0) e não pode reiniciar o desktop automaticamente. Reinstale com `mgy service install -logon-only` ou reinicie o Antigravity manualmente.",
+		)
+
+	case errors.Is(err, inspector.ErrDesktopGUISessionUnavailable):
+		return http.StatusConflict, "GUI_SESSION_UNAVAILABLE", i18n.T8For(
+			uiLang,
+			"电脑当前缺少可用的图形桌面会话，无法自动重启 Antigravity；请先登录电脑桌面并手动重新打开 Antigravity",
+			"電腦目前缺少可用的圖形桌面工作階段，無法自動重啟 Antigravity；請先登入電腦桌面並手動重新開啟 Antigravity",
+			"No active graphical desktop session is available to relaunch Antigravity. Sign in on your computer desktop and reopen Antigravity manually.",
+			"利用可能なグラフィカルデスクトップセッションがないため自動再起動できません。PC のデスクトップにログインして Antigravity を手動で開き直してください。",
+			"Antigravity'yi yeniden başlatmak için etkin bir grafik masaüstü oturumu yok. Bilgisayarınızda masaüstüne giriş yapıp Antigravity'yi manuel olarak açın.",
+			"Máy tính không có phiên đồ họa đang hoạt động để tự khởi động lại Antigravity. Hãy đăng nhập màn hình desktop và mở lại Antigravity thủ công.",
+			"활성 그래픽 데스크톱 세션이 없어 Antigravity를 자동으로 다시 시작할 수 없습니다. 컴퓨터 데스크톱에 로그인한 뒤 수동으로 다시 열어 주세요.",
+			"Não há sessão gráfica ativa para reiniciar o Antigravity automaticamente. Faça login na área de trabalho e reabra o Antigravity manualmente.",
+		)
+
+	case errors.Is(err, inspector.ErrDesktopAppNotFound):
+		return http.StatusConflict, "DESKTOP_APP_NOT_FOUND", i18n.T8For(
+			uiLang,
+			"未在标准目录找到 Antigravity 桌面端，无法自动重启（可在 .env 中设置 MGY_DESKTOP_APP_PATH 指定安装路径，或手动重启桌面端）",
+			"未在標準目錄找到 Antigravity 桌面端，無法自動重啟（可在 .env 中設定 MGY_DESKTOP_APP_PATH 指定安裝路徑，或手動重啟桌面端）",
+			"Antigravity desktop app was not found in standard install paths (set MGY_DESKTOP_APP_PATH in .env or restart Antigravity manually).",
+			"標準のインストール先で Antigravity デスクトップアプリが見つかりませんでした（.env の MGY_DESKTOP_APP_PATH を設定するか手動で再起動してください）。",
+			"Antigravity masaüstü uygulaması standart yollarda bulunamadı (.env içinde MGY_DESKTOP_APP_PATH ayarlayın veya manuel olarak yeniden başlatın).",
+			"Không tìm thấy Antigravity desktop ở thư mục cài đặt chuẩn (hãy đặt MGY_DESKTOP_APP_PATH trong .env hoặc tự khởi động lại).",
+			"표준 설치 경로에서 Antigravity 데스크톱 앱을 찾지 못했습니다(.env에 MGY_DESKTOP_APP_PATH를 설정하거나 수동으로 다시 시작하세요).",
+			"Aplicativo desktop Antigravity não encontrado nos caminhos padrão (defina MGY_DESKTOP_APP_PATH no .env ou reinicie manualmente).",
+		)
+
+	case errors.Is(err, inspector.ErrDesktopUnsupportedOS):
+		return http.StatusConflict, "DESKTOP_UNSUPPORTED_OS", i18n.T8For(
+			uiLang,
+			"当前宿主机系统暂不支持自动重启 Antigravity 桌面端，请在电脑上手动重启桌面端",
+			"目前主機系統暫不支援自動重啟 Antigravity 桌面端，請在電腦上手動重啟桌面端",
+			"Automatic desktop relaunch is not supported on this host OS. Please restart Antigravity manually on your computer.",
+			"このホスト OS では Antigravity デスクトップの自動再起動に対応していません。PC で手動再起動してください。",
+			"Bu işletim sisteminde Antigravity masaüstünü otomatik yeniden başlatma desteklenmiyor. Lütfen bilgisayarda manuel olarak yeniden başlatın.",
+			"Hệ điều hành máy chủ chưa hỗ trợ tự động khởi động lại Antigravity desktop. Vui lòng khởi động lại thủ công trên máy tính.",
+			"현재 호스트 OS에서는 Antigravity 데스크톱 자동 재시작을 지원하지 않습니다. 컴퓨터에서 직접 다시 시작해 주세요.",
+			"A reinicialização automática do desktop não é suportada neste sistema operacional. Reinicie o Antigravity manualmente no computador.",
+		)
+
+	case errors.Is(err, cockpit.ErrSwitchVerificationMismatch):
+		return http.StatusConflict, "ACCOUNT_VERIFY_MISMATCH", i18n.T8For(
+			uiLang,
+			"重启后桌面端仍停留在原账号，请先在电脑上完全退出 Antigravity 及后台进程后再试",
+			"重啟後桌面端仍停留在原帳號，請先在電腦上完全結束 Antigravity 及背景行程後再試",
+			"After relaunch, Antigravity is still signed in to the previous account. Fully quit Antigravity and any background processes on your computer, then retry.",
+			"再起動後もデスクトップが元のアカウントのままになっています。PC 側の Antigravity とバックグラウンドプロセスを完全に終了してから再試行してください。",
+			"Yeniden başlatma sonrasında Antigravity hâlâ önceki hesapta oturum açık. Bilgisayarınızdaki Antigravity ve arka plan işlemlerini tamamen kapatıp tekrar deneyin.",
+			"Sau khi khởi động lại, Antigravity vẫn đang đăng nhập tài khoản cũ. Hãy thoát hoàn toàn Antigravity và tiến trình nền trên máy tính rồi thử lại.",
+			"재시작 후에도 데스크톱이 이전 계정으로 남아 있습니다. 컴퓨터에서 Antigravity와 백그라운드 프로세스를 완전히 종료한 뒤 다시 시도해 주세요.",
+			"Após reiniciar, o Antigravity continua conectado à conta anterior. Encerre totalmente o Antigravity e os processos em segundo plano no computador e tente novamente.",
+		)
+
+	case errors.Is(err, cockpit.ErrSwitchKeychainWriteFailed):
+		return http.StatusInternalServerError, "KEYCHAIN_WRITE_FAILED", i18n.T8For(
+			uiLang,
+			"写入系统凭据库（Keychain / Windows 凭据管理器）失败，请确认电脑已解锁且网关具备当前用户权限后重试",
+			"寫入系統憑證庫（Keychain / Windows 憑證管理員）失敗，請確認電腦已解鎖且閘道具備目前使用者權限後重試",
+			"Failed to update the system credential store (Keychain / Windows Credential Manager). Ensure your computer is unlocked and retry.",
+			"システム資格情報ストア（Keychain / Windows 資格情報マネージャー）の更新に失敗しました。PC のロック解除と権限を確認して再試行してください。",
+			"Sistem kimlik bilgisi deposu (Keychain / Windows Kimlik Bilgisi Yöneticisi) güncellenemedi. Bilgisayarın kilidinin açık olduğunu doğrulayıp tekrar deneyin.",
+			"Không thể ghi vào kho thông tin xác thực hệ thống (Keychain / Windows Credential Manager). Hãy đảm bảo máy tính đã mở khóa rồi thử lại.",
+			"시스템 자격 증명 저장소(Keychain / Windows 자격 증명 관리자) 업데이트에 실패했습니다. 컴퓨터 잠금 해제 상태를 확인한 뒤 다시 시도해 주세요.",
+			"Falha ao gravar no cofre de credenciais do sistema (Keychain / Gerenciador de Credenciais do Windows). Verifique se o computador está desbloqueado e tente novamente.",
+		)
+
+	case errors.Is(err, cockpit.ErrSwitchOAuthUnavailable):
+		return http.StatusConflict, "OAUTH_UNAVAILABLE", i18n.T8For(
+			uiLang,
+			"未找到目标账号的有效登录凭据，请在 Cockpit Tools 中刷新或重新登录该账号后再试",
+			"未找到目標帳號的有效登入憑證，請在 Cockpit Tools 中重新整理或重新登入該帳號後再試",
+			"Valid OAuth credentials for the target account were not found. Refresh or sign in to the account again in Cockpit Tools, then retry.",
+			"対象アカウントの有効な認証情報が見つかりませんでした。Cockpit Tools で該当アカウントを更新または再ログインしてから再試行してください。",
+			"Hedef hesap için geçerli OAuth kimlik bilgileri bulunamadı. Cockpit Tools içinde hesabı yenileyip veya yeniden giriş yapıp tekrar deneyin.",
+			"Không tìm thấy thông tin đăng nhập hợp lệ cho tài khoản đích. Hãy làm mới hoặc đăng nhập lại tài khoản trong Cockpit Tools rồi thử lại.",
+			"대상 계정의 유효한 인증 정보를 찾지 못했습니다. Cockpit Tools에서 해당 계정을 새로고침하거나 다시 로그인한 뒤 시도해 주세요.",
+			"Credenciais OAuth válidas para a conta selecionada não foram encontradas. Atualize ou faça login novamente no Cockpit Tools e tente de novo.",
+		)
+
+	case errors.Is(err, cockpit.ErrSwitchCockpitWSUnavailable):
+		return http.StatusConflict, "COCKPIT_WS_UNAVAILABLE", i18n.T8For(
+			uiLang,
+			"无法连接本地 Cockpit Tools 服务，请先在电脑上打开 Cockpit Tools 后重试",
+			"無法連線本機 Cockpit Tools 服務，請先在電腦上開啟 Cockpit Tools 後重試",
+			"Cannot connect to local Cockpit Tools service. Open Cockpit Tools on your computer and retry.",
+			"ローカルの Cockpit Tools サービスに接続できません。PC で Cockpit Tools を開いてから再試行してください。",
+			"Yerel Cockpit Tools hizmetine bağlanılamadı. Bilgisayarınızda Cockpit Tools'u açıp tekrar deneyin.",
+			"Không thể kết nối tới dịch vụ Cockpit Tools cục bộ. Hãy mở Cockpit Tools trên máy tính rồi thử lại.",
+			"로컬 Cockpit Tools 서비스에 연결할 수 없습니다. 컴퓨터에서 Cockpit Tools를 실행한 뒤 다시 시도해 주세요.",
+			"Não foi possível conectar ao serviço local do Cockpit Tools. Abra o Cockpit Tools no computador e tente novamente.",
+		)
+
+	case err != nil && strings.Contains(strings.ToUpper(err.Error()), "ACCOUNT_NOT_FOUND"):
+		return http.StatusConflict, "ACCOUNT_NOT_FOUND", i18n.T8For(
+			uiLang,
+			"未在 Cockpit Tools 中找到目标账号，请先刷新配额列表后再试",
+			"未在 Cockpit Tools 中找到目標帳號，請先重新整理配額列表後再試",
+			"Target account was not found in Cockpit Tools. Refresh the quota list and try again.",
+			"Cockpit Tools に対象アカウントが見つかりませんでした。クォータ一覧を更新してから再試行してください。",
+			"Hedef hesap Cockpit Tools içinde bulunamadı. Kota listesini yenileyip tekrar deneyin.",
+			"Không tìm thấy tài khoản đích trong Cockpit Tools. Hãy làm mới danh sách hạn mức rồi thử lại.",
+			"Cockpit Tools에서 대상 계정을 찾지 못했습니다. 할당량 목록을 새로고침한 뒤 다시 시도해 주세요.",
+			"A conta selecionada não foi encontrada no Cockpit Tools. Atualize a lista de cotas e tente novamente.",
+		)
+
+	default:
+		return http.StatusInternalServerError, "SWITCH_FAILED", i18n.T8For(
+			uiLang,
+			"切换账号失败，请查看电脑端 mgy 网关日志排查原因",
+			"切換帳號失敗，請檢視電腦端 mgy 閘道日誌排查原因",
+			"Failed to switch account. Check the mgy gateway logs on your computer for details.",
+			"アカウントの切替に失敗しました。PC 側の mgy ゲートウェイログをご確認ください。",
+			"Hesap değiştirilemedi. Ayrıntılar için bilgisayarınızdaki mgy ağ geçidi günlüklerini kontrol edin.",
+			"Chuyển tài khoản thất bại. Vui lòng kiểm tra nhật ký gateway mgy trên máy tính.",
+			"계정 전환에 실패했습니다. 컴퓨터의 mgy 게이트웨이 로그를 확인해 주세요.",
+			"Falha ao trocar de conta. Verifique os logs do gateway mgy no computador.",
+		)
+	}
+}

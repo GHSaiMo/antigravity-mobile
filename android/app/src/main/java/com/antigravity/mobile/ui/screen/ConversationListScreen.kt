@@ -146,6 +146,8 @@ fun ConversationListScreen(
     val isSearchingContent by viewModel.isSearchingContent.collectAsStateWithLifecycle()
     val quotaData by viewModel.quotaData.collectAsStateWithLifecycle()
     val isRefreshingQuota by viewModel.isRefreshingQuota.collectAsStateWithLifecycle()
+    val switchingAccountId by viewModel.switchingAccountId.collectAsStateWithLifecycle()
+    val switchAccountError by viewModel.switchAccountError.collectAsStateWithLifecycle()
     val tokenHistory by viewModel.tokenHistory.collectAsStateWithLifecycle()
     val isLoadingTokenHistory by viewModel.isLoadingTokenHistory.collectAsStateWithLifecycle()
     val globalBackgroundTasks by viewModel.globalBackgroundTasks.collectAsStateWithLifecycle()
@@ -1558,6 +1560,9 @@ fun ConversationListScreen(
             onLazyRefresh = { viewModel.refreshQuotas(lazy = true) },
             onRefresh = { viewModel.refreshQuotas(lazy = false) },
             onSwitchAccount = { viewModel.switchCockpitAccount(it) },
+            switchingAccountId = switchingAccountId,
+            switchAccountError = switchAccountError,
+            onDismissSwitchError = { viewModel.clearSwitchAccountError() },
             onDismiss = { showQuotaSheet = false }
         )
     }

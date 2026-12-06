@@ -2,10 +2,14 @@ package cockpit
 
 import (
 	"context"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -16,6 +20,10 @@ import (
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/procutil"
 )
+
+// ErrAntigravityStillRunning indicates Antigravity desktop or language_server processes
+// did not exit after graceful quit and force termination attempts.
+var ErrAntigravityStillRunning = errors.New("antigravity desktop process did not exit")
 
 func runCmdTimeout(d time.Duration, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), d)
@@ -146,6 +154,9 @@ func quitLinuxAntigravity() error {
 			}
 		}
 		linuxSignalFn(syscall.SIGKILL)
+		if !linuxWaitExitedFn(3 * time.Second) {
+			return fmt.Errorf("%w (Linux)", ErrAntigravityStillRunning)
+		}
 	}
 	return nil
 }
@@ -248,23 +259,367 @@ func findLinuxAntigravityPIDs() []int {
 }
 
 const (
-	antigravityAppName          = "Antigravity"
-	antigravityIDEAppName       = "Antigravity IDE"
-	antigravityMainPattern      = `/Applications/Antigravity.app/Contents/MacOS/Antigravity`
-	antigravityBundlePattern    = `/Applications/Antigravity.app/`
-	antigravityIDEBundlePattern = `/Applications/Antigravity IDE.app/`
+	antigravityAppName    = "Antigravity"
+	antigravityIDEAppName = "Antigravity IDE"
 )
 
 // quitAntigravityBeforeSwitch is the pre-switch hook. Tests replace it with a no-op.
 var quitAntigravityBeforeSwitch = quitRunningAntigravity
 
+// Test seams for macOS and Windows process termination; defaults point to real OS helpers.
+var (
+	darwinFindPIDsFn   = findDarwinAntigravityPIDs
+	darwinWaitExitedFn = waitUntilAntigravityExited
+	darwinSignalPIDsFn = signalPIDsPOSIX
+	darwinQuitAppFn    = quitAppDarwin
+
+	winFindPIDsFn      = findWindowsAntigravityPIDs
+	winWaitExitedFn    = waitUntilAntigravityExited
+	winGracefulCloseFn = gracefulCloseWindowsAntigravity
+	winForceKillPIDsFn = forceKillWindowsPIDs
+)
+
+func configuredCustomDesktopAppPath() string {
+	for _, key := range []string{"MGY_DESKTOP_APP_PATH", "MULTIGRAVITY_DESKTOP_APP_PATH"} {
+		raw := strings.Trim(strings.TrimSpace(os.Getenv(key)), `"'`)
+		if raw == "" || strings.ContainsAny(raw, "\r\n\x00") {
+			continue
+		}
+		return filepath.Clean(raw)
+	}
+	return ""
+}
+
+func isSafeWindowsExeName(name string) bool {
+	if name == "" || len(name) > 128 || !strings.HasSuffix(strings.ToLower(name), ".exe") {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '-' || c == ' '
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func baseFromPathAnyOS(p string) string {
+	p = strings.Trim(strings.TrimSpace(p), `"'`)
+	if p == "" {
+		return ""
+	}
+	if idx := strings.LastIndexAny(p, `/\`); idx != -1 {
+		return p[idx+1:]
+	}
+	return p
+}
+
+func isDarwinAntigravityBundleCmd(cmd string, customAppPath string) bool {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return false
+	}
+	lowerCmd := strings.ToLower(cmd)
+	customClean := ""
+	if customAppPath != "" {
+		customClean = filepath.Clean(strings.TrimSpace(customAppPath))
+		if customClean != "" && !strings.HasSuffix(strings.ToLower(customClean), ".app") {
+			lowerCustom := strings.ToLower(customClean)
+			if lowerCmd == lowerCustom || strings.HasPrefix(lowerCmd, lowerCustom+" ") || strings.HasPrefix(lowerCmd, lowerCustom+"\t") {
+				return true
+			}
+		}
+	}
+
+	idx := strings.Index(lowerCmd, ".app/contents/")
+	if idx <= 0 {
+		return false
+	}
+	bundlePath := cmd[:idx+4]
+	// Reject commands that merely pass an .app path as an argument (e.g. `tail -f /Applications/Antigravity.app/...`
+	// or `/bin/cat /Applications/Antigravity.app/...`). Real macOS bundle invocations start with `/`
+	// and never have whitespace-delimited flags or separate absolute path tokens before `.app/Contents/`.
+	if !strings.HasPrefix(bundlePath, "/") ||
+		strings.Contains(bundlePath, " /") ||
+		strings.Contains(bundlePath, "\t/") ||
+		strings.Contains(bundlePath, " -") ||
+		strings.Contains(bundlePath, "\t-") ||
+		strings.ContainsAny(bundlePath, `"'`) {
+		return false
+	}
+	bundleBase := strings.ToLower(filepath.Base(bundlePath))
+	if bundleBase == "antigravity.app" || bundleBase == "antigravity ide.app" {
+		return true
+	}
+	if customClean != "" && strings.HasSuffix(strings.ToLower(customClean), ".app") {
+		return strings.EqualFold(filepath.Clean(bundlePath), customClean)
+	}
+	return false
+}
+
+// parseDarwinAntigravityPIDs parses `ps -o pid=,command=` output on macOS and returns
+// (desktopPIDs, allPIDs) for running Antigravity.app / Antigravity IDE.app (at any install path
+// including ~/Applications or MGY_DESKTOP_APP_PATH) plus non-excluded language_server and agy daemons.
+func parseDarwinAntigravityPIDs(psOutput string, selfPID int, customAppPath string) (desktopPIDs []int, allPIDs []int) {
+	seenAll := make(map[int]bool)
+	seenDesktop := make(map[int]bool)
+
+	for _, rawLine := range strings.Split(psOutput, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || inspector.ShouldExcludeProcessCmdline(line) {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		pid, convErr := strconv.Atoi(fields[0])
+		if convErr != nil || pid <= 0 || pid == selfPID || seenAll[pid] {
+			continue
+		}
+		cmd := strings.TrimSpace(line[len(fields[0]):])
+		base := strings.ToLower(inspector.ExtractCmdExecutableBase(line))
+
+		if isDarwinAntigravityBundleCmd(cmd, customAppPath) {
+			seenAll[pid] = true
+			allPIDs = append(allPIDs, pid)
+			if !strings.HasPrefix(base, "language_server") && !seenDesktop[pid] {
+				seenDesktop[pid] = true
+				desktopPIDs = append(desktopPIDs, pid)
+			}
+			continue
+		}
+
+		if strings.HasPrefix(base, "language_server") || inspector.IsAntigravityCLIBase(base) {
+			if ok, _ := inspector.ClassifyLanguageServerCmdline(line); ok {
+				seenAll[pid] = true
+				allPIDs = append(allPIDs, pid)
+			}
+		}
+	}
+	return desktopPIDs, allPIDs
+}
+
+func findDarwinAntigravityPIDs() (desktopPIDs []int, allPIDs []int) {
+	var out []byte
+	var err error
+	if uid := os.Getuid(); uid >= 0 {
+		out, err = runCmdTimeout(3*time.Second, "ps", "-u", strconv.Itoa(uid), "-o", "pid=,command=")
+	}
+	if err != nil || len(out) == 0 {
+		out, err = runCmdTimeout(3*time.Second, "ps", "-eo", "pid=,command=")
+		if err != nil {
+			return nil, nil
+		}
+	}
+	return parseDarwinAntigravityPIDs(string(out), os.Getpid(), configuredCustomDesktopAppPath())
+}
+
+type winSwitchProcInfo struct {
+	ProcessID      int    `json:"ProcessId"`
+	Name           string `json:"Name"`
+	ExecutablePath string `json:"ExecutablePath"`
+	CommandLine    string `json:"CommandLine"`
+}
+
+func isWindowsAntigravityDesktopName(nameLower string) bool {
+	return nameLower == "antigravity.exe" || nameLower == "antigravity ide.exe" || nameLower == "antigravity-ide.exe"
+}
+
+func isWindowsIgnoredProcessName(nameLower string) bool {
+	return nameLower == "cockpit-tools.exe" || nameLower == "mgy.exe" || strings.HasPrefix(nameLower, "multigravity")
+}
+
+// parseWindowsAntigravityPIDs parses JSON from PowerShell `Get-CimInstance Win32_Process`
+// and returns (desktopPIDs, allPIDs) covering Antigravity desktop executables (including
+// MGY_DESKTOP_APP_PATH), language_server*.exe (e.g. language_server_windows_x64.exe), and agy daemons.
+func parseWindowsAntigravityPIDs(jsonOut string, selfPID int, customAppPath string) (desktopPIDs []int, allPIDs []int) {
+	trimmed := strings.TrimSpace(jsonOut)
+	if trimmed == "" || trimmed == "null" {
+		return nil, nil
+	}
+	var procs []winSwitchProcInfo
+	if strings.HasPrefix(trimmed, "[") {
+		if err := json.Unmarshal([]byte(trimmed), &procs); err != nil {
+			return nil, nil
+		}
+	} else if strings.HasPrefix(trimmed, "{") {
+		var single winSwitchProcInfo
+		if err := json.Unmarshal([]byte(trimmed), &single); err != nil {
+			return nil, nil
+		}
+		procs = append(procs, single)
+	} else {
+		return nil, nil
+	}
+
+	cleanCustom := ""
+	if customAppPath != "" {
+		cleanCustom = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(customAppPath), "/", `\`))
+	}
+
+	seenAll := make(map[int]bool)
+	seenDesktop := make(map[int]bool)
+	for _, p := range procs {
+		if p.ProcessID <= 0 || p.ProcessID == selfPID || seenAll[p.ProcessID] {
+			continue
+		}
+		nameLower := strings.ToLower(strings.TrimSpace(p.Name))
+		if nameLower == "" || isWindowsIgnoredProcessName(nameLower) {
+			continue
+		}
+		cmdline := strings.TrimSpace(p.CommandLine)
+		if cmdline != "" && inspector.ShouldExcludeProcessCmdline(cmdline) {
+			continue
+		}
+		exeNorm := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(p.ExecutablePath), "/", `\`))
+
+		isDesktop := isWindowsAntigravityDesktopName(nameLower) ||
+			(cleanCustom != "" && exeNorm != "" && exeNorm == cleanCustom)
+		if isDesktop {
+			seenAll[p.ProcessID] = true
+			allPIDs = append(allPIDs, p.ProcessID)
+			if !seenDesktop[p.ProcessID] {
+				seenDesktop[p.ProcessID] = true
+				desktopPIDs = append(desktopPIDs, p.ProcessID)
+			}
+			continue
+		}
+
+		if strings.HasPrefix(nameLower, "language_server") {
+			if cmdline != "" {
+				if ok, _ := inspector.ClassifyLanguageServerCmdline(cmdline); !ok {
+					continue
+				}
+			}
+			seenAll[p.ProcessID] = true
+			allPIDs = append(allPIDs, p.ProcessID)
+			continue
+		}
+
+		if nameLower == "agy.exe" || nameLower == "antigravity-cli.exe" {
+			if cmdline != "" {
+				if ok, _ := inspector.ClassifyLanguageServerCmdline(cmdline); !ok {
+					continue
+				}
+				seenAll[p.ProcessID] = true
+				allPIDs = append(allPIDs, p.ProcessID)
+			}
+		}
+	}
+	return desktopPIDs, allPIDs
+}
+
+// parseWindowsTasklistCSV parses `tasklist /FO CSV /NH` output as a fallback when PowerShell
+// CIM queries are unavailable.
+func parseWindowsTasklistCSV(csvOut string, selfPID int, customAppPath string) (desktopPIDs []int, allPIDs []int) {
+	customBase := ""
+	if customAppPath != "" {
+		b := strings.ToLower(baseFromPathAnyOS(customAppPath))
+		if isSafeWindowsExeName(b) && !isWindowsIgnoredProcessName(b) {
+			customBase = b
+		}
+	}
+
+	r := csv.NewReader(strings.NewReader(csvOut))
+	r.FieldsPerRecord = -1
+	r.LazyQuotes = true
+	seenAll := make(map[int]bool)
+	seenDesktop := make(map[int]bool)
+	for {
+		rec, err := r.Read()
+		if err != nil {
+			break
+		}
+		if len(rec) < 2 {
+			continue
+		}
+		nameLower := strings.ToLower(strings.TrimSpace(rec[0]))
+		if nameLower == "" || isWindowsIgnoredProcessName(nameLower) {
+			continue
+		}
+		pid, convErr := strconv.Atoi(strings.TrimSpace(rec[1]))
+		if convErr != nil || pid <= 0 || pid == selfPID || seenAll[pid] {
+			continue
+		}
+		if isWindowsAntigravityDesktopName(nameLower) || (customBase != "" && nameLower == customBase) {
+			seenAll[pid] = true
+			allPIDs = append(allPIDs, pid)
+			if !seenDesktop[pid] {
+				seenDesktop[pid] = true
+				desktopPIDs = append(desktopPIDs, pid)
+			}
+			continue
+		}
+		if strings.HasPrefix(nameLower, "language_server") {
+			seenAll[pid] = true
+			allPIDs = append(allPIDs, pid)
+		}
+	}
+	return desktopPIDs, allPIDs
+}
+
+func findWindowsAntigravityPIDs() (desktopPIDs []int, allPIDs []int) {
+	customPath := configuredCustomDesktopAppPath()
+	filter := `$_.Name -like 'Antigravity*' -or $_.Name -like 'language_server*' -or $_.Name -eq 'agy.exe' -or $_.Name -eq 'antigravity-cli.exe'`
+	if customPath != "" {
+		if base := baseFromPathAnyOS(customPath); isSafeWindowsExeName(base) && !isWindowsIgnoredProcessName(strings.ToLower(base)) {
+			filter += fmt.Sprintf(" -or $_.Name -eq '%s'", base)
+		}
+	}
+	psScript := fmt.Sprintf(
+		`Get-CimInstance Win32_Process | Where-Object { %s } | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress`,
+		filter,
+	)
+	if out, err := runCmdTimeout(6*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript); err == nil {
+		return parseWindowsAntigravityPIDs(string(out), os.Getpid(), customPath)
+	}
+	if out, err := runCmdTimeout(5*time.Second, "tasklist", "/fo", "csv", "/nh"); err == nil {
+		return parseWindowsTasklistCSV(string(out), os.Getpid(), customPath)
+	}
+	return nil, nil
+}
+
+func gracefulCloseWindowsAntigravity(desktopPIDs []int) {
+	_ = runCmdRunTimeout(5*time.Second, "taskkill", "/IM", "Antigravity.exe")
+	for _, pid := range desktopPIDs {
+		if pid > 0 {
+			_ = runCmdRunTimeout(3*time.Second, "taskkill", "/PID", strconv.Itoa(pid))
+		}
+	}
+}
+
+func forceKillWindowsPIDs(desktopPIDs, allPIDs []int) {
+	if len(desktopPIDs) > 0 {
+		_ = runCmdRunTimeout(5*time.Second, "taskkill", "/F", "/IM", "Antigravity.exe", "/T")
+	}
+	seen := make(map[int]bool, len(allPIDs))
+	for _, pid := range allPIDs {
+		if pid <= 0 || seen[pid] {
+			continue
+		}
+		seen[pid] = true
+		_ = runCmdRunTimeout(4*time.Second, "taskkill", "/F", "/PID", strconv.Itoa(pid), "/T")
+	}
+}
+
+func signalPIDsPOSIX(pids []int, sig syscall.Signal) {
+	seen := make(map[int]bool, len(pids))
+	for _, pid := range pids {
+		if pid <= 0 || seen[pid] {
+			continue
+		}
+		seen[pid] = true
+		_ = runCmdRunTimeout(3*time.Second, "kill", fmt.Sprintf("-%d", sig), strconv.Itoa(pid))
+	}
+}
+
 func antigravityStillRunning() bool {
 	if runtime.GOOS == "windows" {
-		out, err := runCmdTimeout(5*time.Second, "tasklist", "/fi", "IMAGENAME eq Antigravity.exe")
-		if err == nil && strings.Contains(string(out), "Antigravity.exe") {
-			return true
-		}
-		return false
+		_, allPIDs := winFindPIDsFn()
+		return len(allPIDs) > 0
 	}
 	if runtime.GOOS == "linux" {
 		if len(activeLinuxAntigravityServices()) > 0 {
@@ -272,15 +627,11 @@ func antigravityStillRunning() bool {
 		}
 		return len(findLinuxAntigravityPIDs()) > 0
 	}
-	if runtime.GOOS != "darwin" {
-		return runCmdRunTimeout(3*time.Second, "pgrep", "-f", "Antigravity.app") == nil
+	if runtime.GOOS == "darwin" {
+		_, allPIDs := darwinFindPIDsFn()
+		return len(allPIDs) > 0
 	}
-	for _, pat := range []string{antigravityMainPattern, antigravityBundlePattern, antigravityIDEBundlePattern} {
-		if runCmdRunTimeout(3*time.Second, "pgrep", "-f", pat) == nil {
-			return true
-		}
-	}
-	return false
+	return runCmdRunTimeout(3*time.Second, "pgrep", "-f", "Antigravity.app") == nil
 }
 
 func waitUntilAntigravityExited(d time.Duration) bool {
@@ -296,20 +647,20 @@ func waitUntilAntigravityExited(d time.Duration) bool {
 
 func signalAntigravity(sig syscall.Signal) {
 	if runtime.GOOS == "windows" {
-		_ = runCmdRunTimeout(5*time.Second, "taskkill", "/F", "/IM", "Antigravity.exe", "/T")
-		_ = runCmdRunTimeout(5*time.Second, "taskkill", "/F", "/IM", "language_server.exe", "/T")
+		desktopPIDs, allPIDs := winFindPIDsFn()
+		winForceKillPIDsFn(desktopPIDs, allPIDs)
 		return
 	}
 	if runtime.GOOS == "linux" {
-		for _, pid := range findLinuxAntigravityPIDs() {
-			_ = runCmdRunTimeout(3*time.Second, "kill", fmt.Sprintf("-%d", sig), strconv.Itoa(pid))
-		}
+		signalPIDsPOSIX(findLinuxAntigravityPIDs(), sig)
 		return
 	}
-	patterns := []string{antigravityBundlePattern, antigravityIDEBundlePattern}
-	for _, pat := range patterns {
-		_ = runCmdRunTimeout(3*time.Second, "pkill", fmt.Sprintf("-%d", sig), "-f", pat)
+	if runtime.GOOS == "darwin" {
+		_, allPIDs := darwinFindPIDsFn()
+		darwinSignalPIDsFn(allPIDs, sig)
+		return
 	}
+	_ = runCmdRunTimeout(3*time.Second, "pkill", fmt.Sprintf("-%d", sig), "-f", "Antigravity.app")
 }
 
 var allowedQuitAppNames = map[string]bool{
@@ -318,67 +669,116 @@ var allowedQuitAppNames = map[string]bool{
 }
 
 // quitAppDarwin safely tells a whitelisted application to quit via osascript.
-// It enforces an explicit allowlist to prevent arbitrary AppleScript injection.
+// It enforces an explicit allowlist to prevent arbitrary AppleScript injection
+// and checks `is running` so AppleScript never spawns an app that isn't running.
 func quitAppDarwin(name string) error {
 	if !allowedQuitAppNames[name] {
 		return fmt.Errorf("application %q is not in the allowed quit list", name)
 	}
-	script := fmt.Sprintf("tell application %q to quit", name)
+	script := fmt.Sprintf("if application %q is running then tell application %q to quit", name, name)
 	return runCmdRunTimeout(3*time.Second, "osascript", "-e", script)
 }
 
-// quitRunningAntigravity stops the live Antigravity app so Cockpit can inject
-// tokens into a cold profile. Cockpit's own closer looks at
-// "Application Support/Antigravity IDE", which misses the running
-// "Application Support/Antigravity" instance.
-func quitRunningAntigravity() error {
-	if !antigravityStillRunning() {
+func quitWindowsAntigravity() error {
+	desktopPIDs, allPIDs := winFindPIDsFn()
+	if len(allPIDs) == 0 {
 		slog.Info("[Cockpit] Antigravity is not running; skip pre-switch quit")
 		return nil
 	}
 
-	slog.Info("[Cockpit] Quitting Antigravity before account switch")
-	if runtime.GOOS == "windows" {
+	slog.Info("[Cockpit] Quitting Antigravity before account switch", "desktop_pids", len(desktopPIDs), "total_pids", len(allPIDs))
+	if len(desktopPIDs) > 0 {
 		// 1. Graceful close on Windows (sends WM_CLOSE)
-		_ = runCmdRunTimeout(5*time.Second, "taskkill", "/IM", "Antigravity.exe")
-		if waitUntilAntigravityExited(6 * time.Second) {
+		winGracefulCloseFn(desktopPIDs)
+		if winWaitExitedFn(6 * time.Second) {
 			slog.Info("[Cockpit] Antigravity quit cleanly on Windows")
 			return nil
 		}
+	}
 
-		slog.Info("[Cockpit] Antigravity still running; force killing tree on Windows")
-		_ = runCmdRunTimeout(5*time.Second, "taskkill", "/F", "/IM", "Antigravity.exe", "/T")
-		_ = runCmdRunTimeout(5*time.Second, "taskkill", "/F", "/IM", "language_server.exe", "/T")
+	// 2. Force-kill surviving desktop & background language_server/agy processes
+	desktopPIDs, allPIDs = winFindPIDsFn()
+	if len(allPIDs) == 0 {
+		return nil
+	}
+	slog.Info("[Cockpit] Antigravity or language_server still running; force killing tree on Windows", "remaining_pids", len(allPIDs))
+	winForceKillPIDsFn(desktopPIDs, allPIDs)
+	if winWaitExitedFn(4 * time.Second) {
+		slog.Info("[Cockpit] Antigravity force-stopped cleanly on Windows")
+		return nil
+	}
+	return fmt.Errorf("%w (Windows)", ErrAntigravityStillRunning)
+}
+
+func quitDarwinAntigravity() error {
+	desktopPIDs, allPIDs := darwinFindPIDsFn()
+	if len(allPIDs) == 0 {
+		slog.Info("[Cockpit] Antigravity is not running; skip pre-switch quit")
+		return nil
+	}
+
+	slog.Info("[Cockpit] Quitting Antigravity before account switch", "desktop_pids", len(desktopPIDs), "total_pids", len(allPIDs))
+	if len(desktopPIDs) > 0 {
+		for _, name := range []string{antigravityAppName, antigravityIDEAppName} {
+			_ = darwinQuitAppFn(name)
+		}
+		if darwinWaitExitedFn(8 * time.Second) {
+			slog.Info("[Cockpit] Antigravity quit cleanly on macOS")
+			return nil
+		}
+	}
+
+	_, allPIDs = darwinFindPIDsFn()
+	if len(allPIDs) == 0 {
+		return nil
+	}
+	slog.Info("[Cockpit] Antigravity still running; sending SIGTERM", "remaining_pids", len(allPIDs))
+	darwinSignalPIDsFn(allPIDs, syscall.SIGTERM)
+	if darwinWaitExitedFn(4 * time.Second) {
+		return nil
+	}
+
+	_, allPIDs = darwinFindPIDsFn()
+	if len(allPIDs) == 0 {
+		return nil
+	}
+	slog.Info("[Cockpit] Antigravity still running; sending SIGKILL", "remaining_pids", len(allPIDs))
+	darwinSignalPIDsFn(allPIDs, syscall.SIGKILL)
+	if darwinWaitExitedFn(3 * time.Second) {
+		return nil
+	}
+	return fmt.Errorf("%w (macOS)", ErrAntigravityStillRunning)
+}
+
+// quitRunningAntigravity stops the live Antigravity app and any associated background
+// language_server / CLI daemon so credentials can be injected into a cold profile.
+func quitRunningAntigravity() error {
+	switch runtime.GOOS {
+	case "windows":
+		return quitWindowsAntigravity()
+	case "linux":
+		if !antigravityStillRunning() {
+			slog.Info("[Cockpit] Antigravity is not running; skip pre-switch quit")
+			return nil
+		}
+		slog.Info("[Cockpit] Quitting Antigravity before account switch")
+		return quitLinuxAntigravity()
+	case "darwin":
+		return quitDarwinAntigravity()
+	default:
+		if !antigravityStillRunning() {
+			slog.Info("[Cockpit] Antigravity is not running; skip pre-switch quit")
+			return nil
+		}
+		slog.Info("[Cockpit] Quitting Antigravity before account switch")
+		signalAntigravity(syscall.SIGTERM)
+		if waitUntilAntigravityExited(4 * time.Second) {
+			return nil
+		}
+		signalAntigravity(syscall.SIGKILL)
 		if waitUntilAntigravityExited(3 * time.Second) {
 			return nil
 		}
-		return fmt.Errorf("Antigravity still running after force kill on Windows")
+		return fmt.Errorf("%w", ErrAntigravityStillRunning)
 	}
-
-	if runtime.GOOS == "linux" {
-		return quitLinuxAntigravity()
-	}
-
-	if runtime.GOOS == "darwin" {
-		for _, name := range []string{antigravityAppName, antigravityIDEAppName} {
-			_ = quitAppDarwin(name)
-		}
-	}
-	if waitUntilAntigravityExited(8 * time.Second) {
-		slog.Info("[Cockpit] Antigravity quit cleanly")
-		return nil
-	}
-
-	slog.Info("[Cockpit] Antigravity still running; sending SIGTERM")
-	signalAntigravity(syscall.SIGTERM)
-	if waitUntilAntigravityExited(4 * time.Second) {
-		return nil
-	}
-
-	slog.Info("[Cockpit] Antigravity still running; sending SIGKILL")
-	signalAntigravity(syscall.SIGKILL)
-	if waitUntilAntigravityExited(3 * time.Second) {
-		return nil
-	}
-	return fmt.Errorf("Antigravity still running after quit")
 }

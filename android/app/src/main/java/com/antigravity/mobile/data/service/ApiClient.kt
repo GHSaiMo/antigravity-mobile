@@ -881,7 +881,7 @@ class ApiClient(
 
         try {
             val req = buildAuthorizedRequest(url).post(body).build()
-            client.newCall(req).await().use { response ->
+            clientWithTimeoutSeconds(120L).newCall(req).await().use { response ->
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {

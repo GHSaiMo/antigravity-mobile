@@ -652,6 +652,16 @@ class ConversationListViewModel(
     private val _isRefreshingQuota = MutableStateFlow(false)
     val isRefreshingQuota: StateFlow<Boolean> = _isRefreshingQuota.asStateFlow()
 
+    private val _switchingAccountId = MutableStateFlow<String?>(null)
+    val switchingAccountId: StateFlow<String?> = _switchingAccountId.asStateFlow()
+
+    private val _switchAccountError = MutableStateFlow<String?>(null)
+    val switchAccountError: StateFlow<String?> = _switchAccountError.asStateFlow()
+
+    fun clearSwitchAccountError() {
+        _switchAccountError.value = null
+    }
+
     private val _tokenHistory = MutableStateFlow<TokenHistoryResponse?>(null)
     val tokenHistory: StateFlow<TokenHistoryResponse?> = _tokenHistory.asStateFlow()
 
@@ -2517,11 +2527,27 @@ class ConversationListViewModel(
     }
 
     fun switchCockpitAccount(accountId: String) {
+        if (_switchingAccountId.value != null) return
+        _switchingAccountId.value = accountId
+        _switchAccountError.value = null
         viewModelScope.launch {
-            apiClient.switchCockpitAccount(accountId).onSuccess {
-                loadQuotas()
-                loadConversations()
-                loadModelCatalog(force = true)
+            try {
+                apiClient.switchCockpitAccount(accountId)
+                    .onSuccess {
+                        loadQuotas()
+                        loadConversations()
+                        loadModelCatalog(force = true)
+                    }
+                    .onFailure { err ->
+                        Log.e("ConvListVM", "Failed to switch cockpit account: ${err.message}", err)
+                        _switchAccountError.value = err.message
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "切换账号失败".loc
+                    }
+            } finally {
+                if (_switchingAccountId.value == accountId) {
+                    _switchingAccountId.value = null
+                }
             }
         }
     }
