@@ -478,6 +478,9 @@ private fun PullRequestsSection(prs: List<GitPullRequestItem>) {
                 L10n.AppLang.VI -> "Pull Request GitHub"
                 L10n.AppLang.KO -> "GitHub Pull Request"
                 L10n.AppLang.PT_BR -> "Pull Requests do GitHub"
+                L10n.AppLang.RU -> "Pull Request на GitHub"
+                L10n.AppLang.ES -> "Pull Requests de GitHub"
+                L10n.AppLang.DE -> "GitHub-Pull-Requests"
             },
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,

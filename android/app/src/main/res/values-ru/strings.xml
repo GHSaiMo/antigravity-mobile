@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Multigravity</string>
+    <string name="pair_title">Подключение устройства</string>
+    <string name="conversations_title">Чаты</string>
+    <string name="chat_placeholder">Отправить задачу в Multigravity...</string>
+    <string name="send">Отправить</string>
+    <string name="stop">Стоп</string>
+    <string name="proceed">Продолжить</string>
+    <string name="approve">Одобрить</string>
+    <string name="reject">Отклонить</string>
+    <string name="channel_task_status">Уведомления о задачах Antigravity</string>
+    <string name="channel_task_status_desc">Статусы выполнения задач агента, вызовы инструментов и завершение в реальном времени</string>
+    <string name="channel_live_activity">Уведомления о ходе задач</string>
+    <string name="channel_live_activity_desc">Динамические карточки прогресса на экране блокировки и в строке состояния</string>
+    <string name="channel_approval">Одобрения и подтверждения</string>
+    <string name="channel_approval_desc">Приоритетные уведомления, требующие вашего разрешения или подтверждения</string>
+</resources>

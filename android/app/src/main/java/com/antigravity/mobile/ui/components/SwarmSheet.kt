@@ -1600,6 +1600,9 @@ private fun SwarmMembersTabNative(
                                     L10n.AppLang.VI -> "ĐÃ DỪNG"
                                     L10n.AppLang.KO -> "종료됨"
                                     L10n.AppLang.PT_BR -> "ENCERRADO"
+                                    L10n.AppLang.RU -> "ЗАВЕРШЁН"
+                                    L10n.AppLang.ES -> "RETIRADO"
+                                    L10n.AppLang.DE -> "BEENDET"
                                     L10n.AppLang.EN -> "RETIRED"
                                 },
                                 fontSize = 11.sp,

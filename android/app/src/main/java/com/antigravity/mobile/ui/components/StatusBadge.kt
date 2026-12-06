@@ -136,6 +136,9 @@ fun StatusBadge(
                 L10n.AppLang.VI -> "Đang chạy lệnh"
                 L10n.AppLang.KO -> "명령 실행 중"
                 L10n.AppLang.PT_BR -> "Executando comando"
+                L10n.AppLang.RU -> "Выполнение команды"
+                L10n.AppLang.ES -> "Ejecutando comando"
+                L10n.AppLang.DE -> "Befehl läuft"
                 L10n.AppLang.EN -> "Running command"
             },
             isTerminal = true

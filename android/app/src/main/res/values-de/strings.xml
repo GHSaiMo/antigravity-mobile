@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Multigravity</string>
+    <string name="pair_title">Gerät koppeln</string>
+    <string name="conversations_title">Chats</string>
+    <string name="chat_placeholder">Anweisung an Multigravity senden...</string>
+    <string name="send">Senden</string>
+    <string name="stop">Stopp</string>
+    <string name="proceed">Fortfahren</string>
+    <string name="approve">Genehmigen</string>
+    <string name="reject">Ablehnen</string>
+    <string name="channel_task_status">Antigravity-Aufgabenbenachrichtigungen</string>
+    <string name="channel_task_status_desc">Echtzeit-Statusupdates, Tool-Aufrufe und Abschlüsse von Agenten-Aufgaben</string>
+    <string name="channel_live_activity">Live-Aktivitätsbenachrichtigungen</string>
+    <string name="channel_live_activity_desc">Dynamische Fortschrittskarten auf dem Sperrbildschirm und in der Statusleiste</string>
+    <string name="channel_approval">Genehmigungen &amp; Bestätigungen</string>
+    <string name="channel_approval_desc">Wichtige Hinweise, die deine Freigabe oder Bestätigung erfordern</string>
+</resources>

@@ -170,4 +170,28 @@ class DemoGatewayTest {
         assertTrue(resp.body.contains("Claude Opus 5.5 (High)"))
         assertFalse(resp.body.contains("Claude Opus 4.6"))
     }
+
+    @Test
+    fun `seeds idiomatic Russian, Spanish, and German demo metadata when language is ru, es, or de`() {
+        val prevPref = com.antigravity.mobile.ui.util.L10n.getLanguagePreference()
+        try {
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("ru")
+            DemoGateway.reset()
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Демо-режим"))
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body.contains("Основной (Демо)"))
+
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("es")
+            DemoGateway.reset()
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Modo Demo"))
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body.contains("Principal (Demo)"))
+
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("de")
+            DemoGateway.reset()
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Demo-Modus"))
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body.contains("Hauptkonto (Demo)"))
+        } finally {
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference(prevPref)
+            DemoGateway.reset()
+        }
+    }
 }

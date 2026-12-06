@@ -276,5 +276,28 @@ class AppUpdateParserTest {
         val trFallback = AppUpdateParser.formatReleaseNotes(enOnlyNotes, preferChinese = false, preferTurkish = true)
         assertTrue(trFallback.contains("Fixed connection issue"))
         assertFalse(trFallback.contains("修复连接问题"))
+
+        val ruEsDeNotes = """
+            ## 🇺🇸 English
+            - Added Russian, Spanish, and German
+
+            ## 🇷🇺 Русский
+            - Добавлена поддержка русского языка
+
+            ## 🇪🇸 Español
+            - Se añadió soporte para español
+
+            ## 🇩🇪 Deutsch
+            - Unterstützung für Deutsch hinzugefügt
+        """.trimIndent()
+        val ru = AppUpdateParser.formatReleaseNotes(ruEsDeNotes, preferChinese = false, preferRussian = true)
+        assertTrue(ru.contains("поддержка русского языка"))
+        assertFalse(ru.contains("soporte para español"))
+        val es = AppUpdateParser.formatReleaseNotes(ruEsDeNotes, preferChinese = false, preferSpanish = true)
+        assertTrue(es.contains("soporte para español"))
+        assertFalse(es.contains("Deutsch hinzugefügt"))
+        val de = AppUpdateParser.formatReleaseNotes(ruEsDeNotes, preferChinese = false, preferGerman = true)
+        assertTrue(de.contains("Deutsch hinzugefügt"))
+        assertFalse(de.contains("поддержка русского языка"))
     }
 }

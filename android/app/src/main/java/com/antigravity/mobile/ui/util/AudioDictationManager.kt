@@ -360,6 +360,9 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
                     L10n.AppLang.VI -> Locale.forLanguageTag("vi-VN")
                     L10n.AppLang.KO -> Locale.KOREA
                     L10n.AppLang.PT_BR -> Locale.forLanguageTag("pt-BR")
+                    L10n.AppLang.RU -> Locale.forLanguageTag("ru-RU")
+                    L10n.AppLang.ES -> Locale.forLanguageTag("es")
+                    L10n.AppLang.DE -> Locale.GERMANY
                     L10n.AppLang.EN -> Locale.US
                 }
                 engine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "narration")

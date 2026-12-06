@@ -319,6 +319,9 @@ fun QuickActionChips(
                     L10n.AppLang.VI -> "Tiếp tục"
                     L10n.AppLang.KO -> "계속"
                     L10n.AppLang.PT_BR -> "Continuar"
+                    L10n.AppLang.RU -> "Продолжить"
+                    L10n.AppLang.ES -> "Continuar"
+                    L10n.AppLang.DE -> "Weiter"
                     L10n.AppLang.EN -> "Continue"
                 }
                 Icon(
@@ -899,6 +902,9 @@ fun QuickActionChips(
                         L10n.AppLang.VI -> "Thay đổi"
                         L10n.AppLang.KO -> "변경 사항"
                         L10n.AppLang.PT_BR -> "Alterações"
+                        L10n.AppLang.RU -> "Правки"
+                        L10n.AppLang.ES -> "Cambios"
+                        L10n.AppLang.DE -> "Änderungen"
                         L10n.AppLang.EN -> "Changes"
                     },
                     color = colors.textPrimary,
@@ -1075,6 +1081,9 @@ private fun SuggestedReplyChip(
                             com.antigravity.mobile.ui.util.L10n.AppLang.VI -> "Đóng gợi ý"
                             com.antigravity.mobile.ui.util.L10n.AppLang.KO -> "제안 닫기"
                             com.antigravity.mobile.ui.util.L10n.AppLang.PT_BR -> "Dispensar sugestão"
+                            com.antigravity.mobile.ui.util.L10n.AppLang.RU -> "Скрыть подсказку"
+                            com.antigravity.mobile.ui.util.L10n.AppLang.ES -> "Descartar sugerencia"
+                            com.antigravity.mobile.ui.util.L10n.AppLang.DE -> "Vorschlag schließen"
                             com.antigravity.mobile.ui.util.L10n.AppLang.ZH_HANT -> "關閉建議"
                             com.antigravity.mobile.ui.util.L10n.AppLang.ZH -> "关闭建议"
                         },
