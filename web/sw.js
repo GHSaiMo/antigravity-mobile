@@ -1,9 +1,9 @@
-const CACHE_NAME = "antigravity-mobile-v147";
+const CACHE_NAME = "antigravity-mobile-v148";
 const ASSETS = [
   "/",
   "/index.html",
-  "/style.css?v=98",
-  "/js/i18n.js?v=37",
+  "/style.css?v=99",
+  "/js/i18n.js?v=38",
   "/js/shared/mgy_dialog.js?v=4",
   "/js/shared/browser_alerts.js?v=5",
   "/js/shared/events_bus.js?v=1",
@@ -14,31 +14,31 @@ const ASSETS = [
   "/js/shared/composer_extras.js?v=1",
   "/js/shared/power_ux.js?v=2",
   "/js/shared/hub_devices.js?v=2",
-  "/js/shared/ui_prefs_sync.js?v=6",
+  "/js/shared/ui_prefs_sync.js?v=7",
   "/js/shared/drafts_sync.js?v=6",
   "/js/e2ee.js?v=6",
-  "/js/error_diagnostics.js?v=6",
+  "/js/error_diagnostics.js?v=7",
   "/js/core.js?v=53",
-  "/js/nav.js?v=74",
+  "/js/nav.js?v=75",
   "/js/wechat_archive.js?v=3",
-  "/js/chat.js?v=68",
-  "/js/actions.js?v=54",
+  "/js/chat.js?v=69",
+  "/js/actions.js?v=55",
   "/js/media.js?v=48",
-  "/js/cockpit.js?v=51",
+  "/js/cockpit.js?v=52",
   "/js/scan.js?v=2",
   "/js/msgmenu.js?v=10",
   "/js/slash.js?v=9",
   "/js/workflows.js?v=4",
   "/js/changes.js?v=3",
-  "/js/git.js?v=11",
+  "/js/git.js?v=12",
   "/js/models.js?v=6",
   "/js/subagents.js?v=7",
   "/js/swarm.js?v=10",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=24",
+  "/js/phase3.js?v=25",
   "/js/v233.js?v=21",
   "/js/phase4.js?v=7",
-  "/js/init.js?v=73",
+  "/js/init.js?v=74",
   "/manifest.json",
   "/manifest-zh-hant.json",
   "/manifest-en.json",
@@ -47,6 +47,9 @@ const ASSETS = [
   "/manifest-vi.json",
   "/manifest-ko.json",
   "/manifest-pt-br.json",
+  "/manifest-ru.json",
+  "/manifest-es.json",
+  "/manifest-de.json",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",
@@ -425,7 +428,13 @@ self.addEventListener("fetch", (event) => {
                                 ? "오프라인: 게이트웨이에 연결할 수 없습니다"
                                 : (navLang.startsWith("pt")
                                     ? "Offline: não foi possível conectar ao gateway"
-                                    : "Offline: unable to connect to gateway"))))));
+                                    : (navLang.startsWith("ru")
+                                        ? "Офлайн: нет подключения к шлюзу"
+                                        : (navLang.startsWith("es")
+                                            ? "Sin conexión: no se pudo conectar con el gateway"
+                                            : (navLang.startsWith("de")
+                                                ? "Offline: keine Verbindung zum Gateway"
+                                                : "Offline: unable to connect to gateway")))))))));
           return new Response(offlineMsg, {
             status: 503,
             headers: { "Content-Type": "text/html; charset=utf-8" }

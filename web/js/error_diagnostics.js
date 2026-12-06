@@ -56,7 +56,13 @@
     // tr
     "zaman aşım", "sunucuya ulaştı",
     // vi
-    "quá thời gian", "hết thời gian", "đã tới máy chủ"
+    "quá thời gian", "hết thời gian", "đã tới máy chủ",
+    // ru
+    "время ожидания", "таймаут", "истекло время", "дошла до сервера", "доставлена на сервер",
+    // es
+    "tiempo de espera", "tiempo agotado", "expiró", "llegó al servidor",
+    // de
+    "zeitüberschreitung", "abgelaufen", "server erreicht"
   ];
 
   function isTimeoutMessage(raw) {

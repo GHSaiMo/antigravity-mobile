@@ -166,7 +166,7 @@ test("413 relay_response_too_large shows dedicated shared-bandwidth relay limit 
   assert.equal(genericGuide.title, "文件或请求体积超出上限");
 });
 
-test("buildHttpError sets structured isTimeout/code on 502/504/524 and isTimeoutError covers all 8 locales", () => {
+test("buildHttpError sets structured isTimeout/code on 502/504/524 and isTimeoutError covers all 11 locales", () => {
   const ED = loadErrorDiagnostics();
 
   for (const status of [502, 504, 522, 524]) {
@@ -193,6 +193,9 @@ test("buildHttpError sets structured isTimeout/code on 502/504/524 and isTimeout
     "Tempo limite do gateway ou conexão instável",
     "Ağ geçidi zaman aşımı veya kararsız bağlantı",
     "Gateway quá thời gian chờ hoặc kết nối không ổn định",
+    "Превышено время ожидания шлюза или нестабильное соединение",
+    "Tiempo de espera agotado del gateway o conexión inestable",
+    "Gateway-Zeitüberschreitung oder instabile Verbindung",
   ];
   for (const sample of localizedSamples) {
     assert.equal(ED.isTimeoutError(sample), true, `Expected timeout match for: ${sample}`);

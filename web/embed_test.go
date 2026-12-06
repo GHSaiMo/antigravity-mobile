@@ -71,7 +71,7 @@ func TestHandlerFallbackAnd404(t *testing.T) {
 	if rec := get(t, h, "/", nil); rec.Header().Get("Cache-Control") != "no-cache, must-revalidate" {
 		t.Fatalf("index cache-control: %q", rec.Header().Get("Cache-Control"))
 	}
-	for _, p := range []string{"/manifest.json", "/manifest-zh-hant.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/js/i18n.js", "/i18n/en.json", "/i18n/ja.json", "/i18n/zh-Hant.json", "/i18n/tr.json", "/i18n/vi.json", "/i18n/ko.json", "/i18n/pt-BR.json"} {
+	for _, p := range []string{"/manifest.json", "/manifest-zh-hant.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/manifest-ru.json", "/manifest-es.json", "/manifest-de.json", "/js/i18n.js", "/i18n/en.json", "/i18n/ja.json", "/i18n/zh-Hant.json", "/i18n/tr.json", "/i18n/vi.json", "/i18n/ko.json", "/i18n/pt-BR.json", "/i18n/ru.json", "/i18n/es.json", "/i18n/de.json"} {
 		if rec := get(t, h, p, nil); rec.Code != http.StatusOK {
 			t.Fatalf("expected 200 for %s, got %d", p, rec.Code)
 		}
@@ -84,8 +84,8 @@ func TestPrecompressedWebI18nPacksMatchSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) < 7 {
-		t.Fatalf("expected at least 7 web/i18n/*.json packs, got %v", entries)
+	if len(entries) < 10 {
+		t.Fatalf("expected at least 10 web/i18n/*.json packs, got %v", entries)
 	}
 
 	for _, srcPath := range entries {

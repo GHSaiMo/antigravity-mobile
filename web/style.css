@@ -10794,7 +10794,10 @@ body.font-comfortable pre, body.font-comfortable code {
 :root[data-lang="ja"] .p3-tab,
 :root[data-lang="tr"] .p3-tab,
 :root[data-lang="vi"] .p3-tab,
-:root[data-lang="pt-BR"] .p3-tab {
+:root[data-lang="pt-BR"] .p3-tab,
+:root[data-lang="ru"] .p3-tab,
+:root[data-lang="es"] .p3-tab,
+:root[data-lang="de"] .p3-tab {
   font-size: 10.5px;
   letter-spacing: -0.25px;
 }
