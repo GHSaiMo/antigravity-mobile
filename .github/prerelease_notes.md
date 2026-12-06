@@ -7,7 +7,7 @@
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
 > - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.3-beta.1.apk` 覆盖安装（使用与正式版相同的私有签名密钥，`versionCode=66`，正式版发布后应用内更新将自动平滑拉回正式版）。
 > - **iOS 测试与自签安装**：
->   - **推荐**：直接加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（当前同步构建 `1.3.3 Build 82`，国区可用，完整支持远程 APNs 推送与灵动岛实时活动）；
+>   - **推荐**：直接加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（当前同步构建 `1.3.3 Build 83`，国区可用，完整支持远程 APNs 推送与灵动岛实时活动）；
 >   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.3-beta.1-unsigned.ipa`（今后未签名 IPA 仅在 Beta 测试通道提供，正式版 iOS 统一走 Apple App Store；自签包不含官方远程 APNs 推送）。
 
 ---
@@ -33,7 +33,7 @@
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — isolated from Stable (`/releases/latest`, Homebrew, WinGet, and in-app stable updaters).
 > - **Gateway CLI**: run `mgy update --beta` (or `mgy update --beta -force` to refresh an existing `v1.3.3-beta.1` install; install fresh with `MGY_CHANNEL=beta`); run `mgy update` when `v1.3.3` Stable ships to return seamlessly to Stable.
 > - **Android**: install `Multigravity-v1.3.3-beta.1.apk` below (signed with the same private release keystore, `versionCode=66`, upgrades seamlessly back to Stable).
-> - **iOS**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** (`1.3.3 Build 82` with full APNs & Live Activities), or sideload `Multigravity-v1.3.3-beta.1-unsigned.ipa` below (unsigned IPAs now ship exclusively in the Beta channel).
+> - **iOS**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** (`1.3.3 Build 83` with full APNs & Live Activities), or sideload `Multigravity-v1.3.3-beta.1-unsigned.ipa` below (unsigned IPAs now ship exclusively in the Beta channel).
 
 - **Antigravity Cloud Conversations**: Sync, read, and start Antigravity cloud conversations end-to-end across the Go gateway, Web PWA, iOS, and Android.
 - **Live Subagent Models & Active Model Routing**: Surface live subagent model badges and active model routing across Go, Web, iOS, and Android.
