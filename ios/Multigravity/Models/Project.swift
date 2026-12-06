@@ -11,12 +11,14 @@ public struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
     public let uri: String
     public let path: String
     public let isWorkspace: Bool
+    public let isCloud: Bool
+    public let backend: String?
     public let sessionCount: Int
     public let lastActive: Date?
     
     enum CodingKeys: String, CodingKey {
         case rawId = "id"
-        case name, alias, uri, path, isWorkspace, sessionCount, lastActive
+        case name, alias, uri, path, isWorkspace, isCloud, backend, sessionCount, lastActive
     }
     
     public init(
@@ -26,6 +28,8 @@ public struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
         uri: String,
         path: String,
         isWorkspace: Bool,
+        isCloud: Bool = false,
+        backend: String? = nil,
         sessionCount: Int = 0,
         lastActive: Date? = nil
     ) {
@@ -35,8 +39,24 @@ public struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
         self.uri = uri
         self.path = path
         self.isWorkspace = isWorkspace
+        self.isCloud = isCloud
+        self.backend = backend
         self.sessionCount = sessionCount
         self.lastActive = lastActive
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.rawId = try c.decodeIfPresent(String.self, forKey: .rawId)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.alias = try c.decodeIfPresent(String.self, forKey: .alias)
+        self.uri = try c.decodeIfPresent(String.self, forKey: .uri) ?? ""
+        self.path = try c.decodeIfPresent(String.self, forKey: .path) ?? ""
+        self.isWorkspace = try c.decodeIfPresent(Bool.self, forKey: .isWorkspace) ?? false
+        self.isCloud = try c.decodeIfPresent(Bool.self, forKey: .isCloud) ?? false
+        self.backend = try c.decodeIfPresent(String.self, forKey: .backend)
+        self.sessionCount = try c.decodeIfPresent(Int.self, forKey: .sessionCount) ?? 0
+        self.lastActive = try c.decodeIfPresent(Date.self, forKey: .lastActive)
     }
     
     public var displayName: String {
@@ -65,6 +85,18 @@ public struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
             uri: "",
             path: String(localized: "新对话 · 不关联任何工作区"),
             isWorkspace: false
+        )
+    }
+
+    public static func cloudChat(backend: String? = nil) -> ProjectItem {
+        ProjectItem(
+            rawId: "outside-of-project",
+            name: "Chat",
+            uri: "",
+            path: String(localized: "在云端环境运行"),
+            isWorkspace: false,
+            isCloud: true,
+            backend: backend
         )
     }
     

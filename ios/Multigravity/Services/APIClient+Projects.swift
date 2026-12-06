@@ -325,6 +325,8 @@ extension APIClient {
         prompt: String,
         model: String? = nil,
         projectId: String? = nil,
+        cloud: Bool = false,
+        backend: String? = nil,
         clientMessageId: String? = nil,
         baseURL: URL
     ) async throws -> String {
@@ -342,13 +344,17 @@ extension APIClient {
             let prompt: String
             let model: String?
             let projectId: String?
+            let cloud: Bool?
+            let backend: String?
         }
         
         request.httpBody = try JSONEncoder().encode(Payload(
             workspaceUri: workspaceUri,
             prompt: prompt,
             model: model,
-            projectId: projectId
+            projectId: projectId,
+            cloud: cloud ? true : nil,
+            backend: cloud ? backend : nil
         ))
         
         let (data, response) = try await transport.send(request: request)

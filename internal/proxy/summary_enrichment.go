@@ -379,6 +379,11 @@ func (s *SummaryEnrichmentStore) RecordFromDetails(
 	} else {
 		listChanged = next.hasListVisibleSignal(wasUntitled)
 	}
+	// Cloud summaries omit stepCount from upstream JetboxSubscribeToSummaries; once we backfill
+	// a non-zero TotalSteps from GetConversationMetadata/GetCascadeTrajectorySteps, surface the change.
+	if stepCount == 0 && next.StepCount > 0 && (!existed || prev.StepCount != next.StepCount) {
+		listChanged = true
+	}
 
 	if len(s.entries) >= maxSummaryEnrichmentEntries {
 		if _, exists := s.entries[cid]; !exists {
@@ -446,6 +451,9 @@ func isSummaryExecutorError(s map[string]interface{}) bool {
 func ApplySummaryEnrichmentToMap(s map[string]interface{}, entry SummaryEnrichment, untitledIDs map[string]bool) {
 	if s == nil {
 		return
+	}
+	if summaryStepCount(s["stepCount"]) == 0 && entry.StepCount > 0 {
+		s["stepCount"] = entry.StepCount
 	}
 	if untitledIDs[entry.CascadeID] && entry.FallbackTitle != "" && applyFallbackSummaryTitle(s, entry.FallbackTitle) {
 		delete(untitledIDs, entry.CascadeID)

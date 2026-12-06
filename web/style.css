@@ -857,6 +857,32 @@ html[lang="ko"] {
   pointer-events: none;
 }
 
+.conv-cloud-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--ios-secondary-label);
+  margin-top: 3px;
+  pointer-events: none;
+}
+
+.conv-badge-group .conv-cloud-icon,
+.conv-cloud-icon.is-inline {
+  margin-top: 0;
+}
+
+.chat-ws-cloud-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.project-card-badge.blue {
+  background: rgba(59, 130, 246, 0.14);
+  color: #3b82f6;
+}
+
 /* View 2: iOS Messages Container */
 .messages-container {
   flex: 1;

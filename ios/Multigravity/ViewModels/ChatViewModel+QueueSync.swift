@@ -849,6 +849,8 @@ extension ChatViewModel {
                     prompt: initialPrompt,
                     model: activeModel,
                     projectId: pid,
+                    cloud: project.isCloud,
+                    backend: project.backend,
                     clientMessageId: clientMessageId,
                     baseURL: url
                 )
@@ -901,10 +903,11 @@ extension ChatViewModel {
                 // Immediately register new conversation item in cache
                 let newConv = ConversationItem(
                     id: newCascadeId,
-                    title: isPure ? String(localized: "新对话") : project.name,
+                    title: isPure ? (project.isCloud ? String(localized: "云端对话") : String(localized: "新对话")) : project.name,
                     status: .running,
                     stepCount: 1,
                     workspaceName: isPure ? "Chat" : project.name,
+                    isCloud: project.isCloud,
                     lastModified: Date()
                 )
                 self.cacheManager.upsertConversation(newConv)
@@ -1068,6 +1071,8 @@ extension ChatViewModel {
             prompt: "",
             model: activeModel,
             projectId: pid,
+            cloud: project.isCloud,
+            backend: project.backend,
             clientMessageId: UUID().uuidString,
             baseURL: url
         )
@@ -1111,10 +1116,11 @@ extension ChatViewModel {
 
         let newConv = ConversationItem(
             id: newCascadeId,
-            title: isPure ? String(localized: "新对话") : resolvedProject.name,
+            title: isPure ? (resolvedProject.isCloud ? String(localized: "云端对话") : String(localized: "新对话")) : resolvedProject.name,
             status: .idle,
             stepCount: 0,
             workspaceName: isPure ? "Chat" : resolvedProject.name,
+            isCloud: resolvedProject.isCloud,
             lastModified: Date()
         )
         self.cacheManager.upsertConversation(newConv)

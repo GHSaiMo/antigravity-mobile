@@ -13,7 +13,9 @@ data class ProjectItem(
     val path: String = "",
     val isWorkspace: Boolean = true,
     val sessionCount: Int = 0,
-    val lastActive: String? = null
+    val lastActive: String? = null,
+    val isCloud: Boolean = false,
+    val backend: String? = null
 ) {
     val id: String
         get() = rawId?.takeIf { it.isNotBlank() } ?: uri
@@ -35,6 +37,17 @@ data class ProjectItem(
             uri = "",
             path = "新对话 · 不关联任何工作区".loc,
             isWorkspace = false
+        )
+
+        fun cloudChat(backend: String? = null) = ProjectItem(
+            rawId = "outside-of-project",
+            name = "Chat",
+            alias = null,
+            uri = "",
+            path = "在云端环境运行".loc,
+            isWorkspace = false,
+            isCloud = true,
+            backend = backend
         )
     }
 }

@@ -21,6 +21,8 @@ type ProjectItem struct {
 	URI          string     `json:"uri"`
 	Path         string     `json:"path"`
 	IsWorkspace  bool       `json:"isWorkspace"`
+	IsCloud      bool       `json:"isCloud,omitempty"`
+	Backend      string     `json:"backend,omitempty"`
 	SessionCount int        `json:"sessionCount"`
 	LastActive   *time.Time `json:"lastActive,omitempty"`
 }
@@ -149,6 +151,9 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 
 				seenNormURIs := make(map[string]bool, len(uris))
 				for _, u := range uris {
+					if isCloudSandboxHomeURI(u) {
+						continue
+					}
 					normalized := normalizeURI(u)
 					if normalized == "" || seenNormURIs[normalized] {
 						continue
@@ -180,10 +185,13 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 
 	mergeProject := func(prj ProjectItem) {
 		norm := normalizeURI(prj.URI)
+		if norm == "" && prj.IsCloud && strings.TrimSpace(prj.ID) != "" {
+			norm = "cloud://project/" + strings.TrimSpace(prj.ID)
+		}
 		if norm == "" {
 			return
 		}
-		if prj.Path != "" && isDriveRoot(prj.Path) {
+		if !prj.IsCloud && prj.Path != "" && isDriveRoot(prj.Path) {
 			return
 		}
 		if prj.Name == "" || prj.Name == "/" || prj.Name == "\\" || prj.Name == "." {
@@ -307,6 +315,13 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 		}
 	}
 
+	// 3b. Load cloud projects from upstream ListProjects(backend) + ReadProjects when cloud is available
+	if cloudProjects := p.fetchCloudProjects(port, token); len(cloudProjects) > 0 {
+		for _, prj := range cloudProjects {
+			mergeProject(prj)
+		}
+	}
+
 	// Strictly align with official Projects managed in the Windows/macOS Antigravity client.
 	// Only fall back to local workspace caches (workspaceStorage / stateDB / trajectories)
 	// when no official projects are configured at all, or if MGY_INCLUDE_WORKSPACE_CACHE is explicitly enabled.
@@ -402,7 +417,7 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 	discoveredPaths := make([]string, 0, len(collected))
 	for _, prj := range collected {
 		result = append(result, *prj)
-		if !isRemoteURI(prj.URI) {
+		if !prj.IsCloud && !isRemoteURI(prj.URI) {
 			if prj.Path != "" {
 				discoveredPaths = append(discoveredPaths, prj.Path)
 			} else if prj.URI != "" {
@@ -531,6 +546,7 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 
 	p.projectsCacheMu.RLock()
 	cachedReadResp := p.lastReadProjectsResp
+	cachedProjects := cloneProjectItems(p.cachedProjectsList)
 	p.projectsCacheMu.RUnlock()
 
 	var readProjects []geminiProjectConfigFile
@@ -654,6 +670,11 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 				}
 			}
 		} else if prj.Name != "" {
+			register(prj.ID, prj.Name, "", "")
+		}
+	}
+	for _, prj := range cachedProjects {
+		if prj.IsCloud && prj.ID != "" && prj.Name != "" {
 			register(prj.ID, prj.Name, "", "")
 		}
 	}

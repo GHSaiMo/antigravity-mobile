@@ -96,8 +96,12 @@ func (p *Proxy) fetchUpstreamTrajectoryWithContext(ctx context.Context, cascadeI
 
 	resp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(ctx, cascadeID, port, token, maxAge)
 	// Fallback: If not found or empty steps, try loading from disk via LoadTrajectory and retry once.
-	// Skip pointless LoadTrajectory retries when the trajectory was already loaded but exceeded our size cap.
-	if (err != nil || (resp != nil && len(resp.Trajectory.Steps) == 0)) && !errors.Is(err, errUpstreamTrajectoryTooLarge) && port > 0 {
+	// Skip pointless LoadTrajectory retries for cloud conversations (which have no local disk store)
+	// or when the trajectory was already loaded but exceeded our size cap.
+	if (err != nil || (resp != nil && len(resp.Trajectory.Steps) == 0)) &&
+		!errors.Is(err, errUpstreamTrajectoryTooLarge) &&
+		!p.IsCloudCascade(cascadeID) &&
+		port > 0 {
 		if ctx != nil && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -201,6 +205,9 @@ func (p *Proxy) lookupCascadeTitle(cascadeID string, port int, token string) str
 func (p *Proxy) LoadTrajectory(cascadeID string, port int, token string) error {
 	if cascadeID == "" || port == 0 {
 		return fmt.Errorf("invalid cascadeId or port")
+	}
+	if p.IsCloudCascade(cascadeID) {
+		return fmt.Errorf("cloud cascade %s is not stored on local disk", cascadeID)
 	}
 
 	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/LoadTrajectory", port)
@@ -961,10 +968,270 @@ func (g *trajFlightGroup) doCtx(ctx context.Context, key string, fn func(context
 	}
 }
 
+func isCloudTrajectoryUnimplementedErr(statusCode int, body []byte) bool {
+	if statusCode == http.StatusNotImplemented {
+		return true
+	}
+	return bytes.Contains(body, []byte(`"unimplemented"`)) &&
+		(bytes.Contains(body, []byte("cloudproxy")) || bytes.Contains(body, []byte("GetConversation")))
+}
+
+type upstreamConversationMetadataResp struct {
+	Metadata *struct {
+		CreatedAt     string   `json:"createdAt"`
+		WorkspaceUris []string `json:"workspaceUris"`
+		ProjectID     string   `json:"projectId"`
+	} `json:"metadata"`
+	NumSteps     int    `json:"numSteps"`
+	TrajectoryID string `json:"trajectoryId"`
+}
+
+func (p *Proxy) fetchUpstreamConversationMetadata(
+	ctx context.Context,
+	cascadeID string,
+	port int,
+	token string,
+) (*upstreamConversationMetadataResp, error) {
+	if port <= 0 || cascadeID == "" {
+		return nil, fmt.Errorf("missing port or cascadeId")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	payload, _ := json.Marshal(map[string]string{"conversationId": cascadeID})
+	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetConversationMetadata", port)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		req.Header.Set("x-codeium-csrf-token", token)
+	}
+	resp, err := p.trajectoryHTTPClient().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, fmt.Errorf("GetConversationMetadata returned %d: %s", resp.StatusCode, string(b))
+	}
+	var out upstreamConversationMetadataResp
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1024*1024)).Decode(&out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// fetchCloudTrajectoryFallback synthesizes an upstreamTrajectoryResp for cloud conversations
+// where upstream cloudproxy returns 501 Unimplemented on GetCascadeTrajectory, using
+// GetConversationMetadata + GetCascadeTrajectorySteps + summary/stream state instead.
+func (p *Proxy) fetchCloudTrajectoryFallback(
+	ctx context.Context,
+	cascadeID string,
+	port int,
+	token string,
+	maxBytes int64,
+	rawCacheLimit int64,
+	gen uint64,
+) (*upstreamTrajectoryResp, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{
+		Stage:   "loading_trajectory",
+		Percent: 28,
+	})
+
+	meta, _ := p.fetchUpstreamConversationMetadata(ctx, cascadeID, port, token)
+	steps, err := p.fetchUpstreamTrajectoryStepsPage(ctx, cascadeID, 0, port, token, maxBytes, "")
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		fbSteps, fbErr := p.fetchUpstreamTrajectoryStepsPage(ctx, cascadeID, 0, port, token, maxBytes, "CLIENT_TRAJECTORY_VERBOSITY_PROD_UI")
+		if fbErr != nil {
+			return nil, err
+		}
+		steps = fbSteps
+	}
+
+	var data upstreamTrajectoryResp
+	data.Trajectory.CascadeID = cascadeID
+	data.Trajectory.TrajectoryID = cascadeID
+	data.Trajectory.Steps = steps
+	data.NumTotalSteps = len(steps)
+
+	if meta != nil {
+		if meta.TrajectoryID != "" {
+			data.Trajectory.TrajectoryID = meta.TrajectoryID
+		}
+		if meta.NumSteps > data.NumTotalSteps {
+			data.NumTotalSteps = meta.NumSteps
+		}
+		if meta.Metadata != nil {
+			if len(meta.Metadata.WorkspaceUris) > 0 {
+				data.Trajectory.WorkspaceUris = meta.Metadata.WorkspaceUris
+			}
+			if meta.Metadata.ProjectID != "" {
+				data.Trajectory.Metadata = &struct {
+					ParentConversationID string                 `json:"parentConversationId"`
+					ProjectID            string                 `json:"projectId,omitempty"`
+					SourceMetadata       map[string]interface{} `json:"sourceMetadata,omitempty"`
+					SubagentSpec         *struct {
+						TypeName string `json:"typeName"`
+						Role     string `json:"role"`
+					} `json:"subagentSpec"`
+				}{
+					ProjectID: meta.Metadata.ProjectID,
+				}
+			}
+		}
+	}
+
+	// Hydrate status, title, annotations, and workspace URIs from cached summary when available.
+	if rawSummary := p.LookupSummaryRaw(cascadeID); len(rawSummary) > 0 {
+		var s struct {
+			Summary     string `json:"summary"`
+			Status      string `json:"status"`
+			Annotations *struct {
+				Title            string `json:"title"`
+				LastUserViewTime string `json:"lastUserViewTime"`
+				PlanExecute      bool   `json:"planExecute"`
+			} `json:"annotations"`
+			Workspaces []struct {
+				WorkspaceFolderAbsoluteUri string `json:"workspaceFolderAbsoluteUri"`
+			} `json:"workspaces"`
+			TrajectoryMetadata *struct {
+				WorkspaceUris []string `json:"workspaceUris"`
+				ProjectID     string   `json:"projectId"`
+			} `json:"trajectoryMetadata"`
+		}
+		if json.Unmarshal(rawSummary, &s) == nil {
+			if s.Status != "" {
+				data.Status = s.Status
+			}
+			if s.Summary != "" {
+				data.Trajectory.Summary = s.Summary
+			}
+			if s.Annotations != nil && (s.Annotations.Title != "" || s.Annotations.LastUserViewTime != "" || s.Annotations.PlanExecute) {
+				data.Trajectory.Annotations = &struct {
+					Title                  string            `json:"title"`
+					LastUserViewTime       string            `json:"lastUserViewTime"`
+					PlanExecute            bool              `json:"planExecute,omitempty"`
+					SideQuestionCascadeIDs []string          `json:"sideQuestionCascadeIds,omitempty"`
+					SideQuestionTitles     map[string]string `json:"sideQuestionTitles,omitempty"`
+				}{
+					Title:            s.Annotations.Title,
+					LastUserViewTime: s.Annotations.LastUserViewTime,
+					PlanExecute:      s.Annotations.PlanExecute,
+				}
+				if data.Trajectory.Summary == "" && s.Annotations.Title != "" {
+					data.Trajectory.Summary = s.Annotations.Title
+				}
+			}
+			if len(data.Trajectory.WorkspaceUris) == 0 {
+				if s.TrajectoryMetadata != nil && len(s.TrajectoryMetadata.WorkspaceUris) > 0 {
+					data.Trajectory.WorkspaceUris = s.TrajectoryMetadata.WorkspaceUris
+				} else if len(s.Workspaces) > 0 {
+					for _, w := range s.Workspaces {
+						if w.WorkspaceFolderAbsoluteUri != "" {
+							data.Trajectory.WorkspaceUris = append(data.Trajectory.WorkspaceUris, w.WorkspaceFolderAbsoluteUri)
+						}
+					}
+				}
+			}
+			if data.Trajectory.Metadata == nil && s.TrajectoryMetadata != nil && s.TrajectoryMetadata.ProjectID != "" {
+				data.Trajectory.Metadata = &struct {
+					ParentConversationID string                 `json:"parentConversationId"`
+					ProjectID            string                 `json:"projectId,omitempty"`
+					SourceMetadata       map[string]interface{} `json:"sourceMetadata,omitempty"`
+					SubagentSpec         *struct {
+						TypeName string `json:"typeName"`
+						Role     string `json:"role"`
+					} `json:"subagentSpec"`
+				}{
+					ProjectID: s.TrajectoryMetadata.ProjectID,
+				}
+			}
+		}
+	}
+
+	if liveSt := p.agentStateHub.LiveStatus(cascadeID); liveSt != "" {
+		data.Status = liveSt
+	}
+	if data.Status == "" {
+		data.Status = "CASCADE_RUN_STATUS_IDLE"
+	}
+
+	defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{
+		Stage:         "loading_trajectory",
+		Percent:       56,
+		LoadedSteps:   len(data.Trajectory.Steps),
+		ExpectedSteps: data.NumTotalSteps,
+	})
+
+	cacheComplete := true
+	if data.NumTotalSteps > len(data.Trajectory.Steps) {
+		_, tailErr := p.fetchRemainingTrajectorySteps(ctx, cascadeID, port, token, &data, maxBytes)
+		if tailErr != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			slog.Warn("[Proxy] Failed to page remaining cloud trajectory steps; returning partial snapshot without caching",
+				"cascadeId", shortCascadeID(cascadeID),
+				"gotSteps", len(data.Trajectory.Steps),
+				"numTotalSteps", data.NumTotalSteps,
+				"err", tailErr)
+			cacheComplete = false
+		} else if data.NumTotalSteps > len(data.Trajectory.Steps) {
+			cacheComplete = false
+		}
+	}
+
+	var preservedRaw []byte
+	if cacheComplete {
+		if enc, encErr := json.Marshal(&data); encErr == nil && int64(len(enc)) <= rawCacheLimit {
+			preservedRaw = enc
+		}
+		defaultTrajCache.trajCacheMu.Lock()
+		if defaultTrajCache.cascadeGenLocked(cascadeID) == gen {
+			defaultTrajCache.trajCache[cascadeID] = &trajectoryCacheEntry{
+				fetchedAt: time.Now(),
+				port:      port,
+				data:      &data,
+				rawJSON:   preservedRaw,
+			}
+			defaultTrajCache.evictTrajCacheLocked()
+		}
+		defaultTrajCache.trajCacheMu.Unlock()
+	}
+
+	return &data, nil
+}
+
 func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID string, port int, token string) (*upstreamTrajectoryResp, error) {
 	defaultTrajCache.trajCacheMu.RLock()
 	gen := defaultTrajCache.cascadeGenLocked(cascadeID)
 	defaultTrajCache.trajCacheMu.RUnlock()
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	maxBytes := effectiveMaxUpstreamTrajectoryBytes()
+	rawCacheLimit := maxRawTrajectoryCacheBytes
+	if rawCacheLimit > maxBytes {
+		rawCacheLimit = maxBytes
+	}
+
+	// Cloud conversations do not implement GetCascadeTrajectory on cloudproxy (501);
+	// go straight to GetConversationMetadata + GetCascadeTrajectorySteps when already known cloud.
+	if p.IsCloudCascade(cascadeID) {
+		return p.fetchCloudTrajectoryFallback(ctx, cascadeID, port, token, maxBytes, rawCacheLimit, gen)
+	}
 
 	buf := GetSmallBuffer()
 	defer PutSmallBuffer(buf)
@@ -973,9 +1240,6 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 	buf.WriteString(`}`)
 	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeTrajectory", port)
 
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, buf)
 	if err != nil {
 		return nil, err
@@ -999,6 +1263,10 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		if isCloudTrajectoryUnimplementedErr(resp.StatusCode, b) {
+			p.NoteCloudCascade(cascadeID, "")
+			return p.fetchCloudTrajectoryFallback(ctx, cascadeID, port, token, maxBytes, rawCacheLimit, gen)
+		}
 		return nil, fmt.Errorf("upstream returned %d: %s", resp.StatusCode, string(b))
 	}
 
@@ -1010,12 +1278,6 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 		}
 		defer PutGzipReader(gzReader)
 		reader = gzReader
-	}
-
-	maxBytes := effectiveMaxUpstreamTrajectoryBytes()
-	rawCacheLimit := maxRawTrajectoryCacheBytes
-	if rawCacheLimit > maxBytes {
-		rawCacheLimit = maxBytes
 	}
 
 	rawBuf := GetHugeBuffer()

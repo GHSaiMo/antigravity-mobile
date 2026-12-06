@@ -2939,7 +2939,10 @@
     "Claude · Weekly": "Claude · Semanal",
     "用时 %s": "levou %s",
     "复制时间": "Copiar horário",
-    "已复制时间": "Horário copiado"
+    "已复制时间": "Horário copiado",
+    "云端对话": "Conversa na nuvem",
+    "云端": "Nuvem",
+    "在云端环境运行": "Executa em ambiente na nuvem"
   },
   "rules": [
     [

@@ -92,6 +92,7 @@ type StreamUpdatePayload struct {
 	ActivePlan              *StepPlanItem          `json:"activePlan,omitempty"`
 	LiveTextTranslations    map[string]string      `json:"liveTextTranslations,omitempty"`
 	IsScheduledTask         bool                   `json:"isScheduledTask,omitempty"`
+	IsCloud                 bool                   `json:"isCloud,omitempty"`
 
 	// Delta framing, only set for clients that connect with delta=1 (see streamDeltaState).
 	Delta      bool     `json:"delta,omitempty"`
@@ -941,6 +942,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			ActiveFocusStarted:      details.ActiveFocusStarted,
 			ActivePlan:              details.ActivePlan,
 			IsScheduledTask:         details.IsScheduledTask,
+			IsCloud:                 p.IsCloudCascade(cascadeID),
 		}
 
 		stepsOffsetShifted := false

@@ -309,15 +309,23 @@ async function sendMessage(options = null) {
 
     try {
       const isPure = sessionToCreate.isPure;
+      const isCloud = Boolean(sessionToCreate.isCloud);
+      const createBody = {
+        workspaceUri: isPure ? "" : sessionToCreate.uri,
+        projectId: isPure ? "outside-of-project" : (sessionToCreate.rawId || undefined),
+        prompt: needsSeparateMessage ? "" : text,
+        model: activeModel || undefined
+      };
+      if (isCloud) {
+        createBody.cloud = true;
+        if (sessionToCreate.backend) {
+          createBody.backend = sessionToCreate.backend;
+        }
+      }
       const res = await fetch("/gateway/cascade/new", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          workspaceUri: isPure ? "" : sessionToCreate.uri,
-          projectId: isPure ? "outside-of-project" : (sessionToCreate.rawId || undefined),
-          prompt: needsSeparateMessage ? "" : text,
-          model: activeModel || undefined
-        })
+        body: JSON.stringify(createBody)
       });
 
       const data = await res.json();
@@ -379,10 +387,12 @@ async function sendMessage(options = null) {
 
       currentTrajectories[newCascadeId] = {
         id: newCascadeId,
-        annotations: { title: isPure ? "新对话" : sessionToCreate.name },
+        annotations: { title: isPure ? (isCloud ? (typeof t === "function" ? t("云端对话") : "云端对话") : "新对话") : sessionToCreate.name },
         status: "CASCADE_RUN_STATUS_RUNNING",
         stepCount: 1,
         workspaceUris: isPure ? [] : [sessionToCreate.uri],
+        workspaceName: isPure ? "Chat" : sessionToCreate.name,
+        cloud: isCloud || undefined,
         lastModifiedTime: new Date().toISOString()
       };
 
@@ -1466,15 +1476,45 @@ function renderNewProjectsList(projects) {
     </div>
   `;
 
+  // 1b. Cloud Conversation card (only shown when host Antigravity has an active cloud backend)
+  if (typeof isCloudConversationsAvailable === "function" && isCloudConversationsAvailable()) {
+    const _tr = (s) => (typeof t === "function" ? t(s) : s);
+    html += `
+      <div class="project-select-card cloud-chat-card" data-mode="cloud">
+        <div class="project-card-icon blue">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"></path>
+          </svg>
+        </div>
+        <div class="project-card-info">
+          <div class="project-card-title-row">
+            <span class="project-card-title">${escapeHtml(_tr("云端对话"))}</span>
+            <span class="project-card-badge blue">${escapeHtml(_tr("云端"))}</span>
+          </div>
+          <span class="project-card-subtitle">${escapeHtml(_tr("在云端环境运行"))}</span>
+        </div>
+        <svg class="project-card-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </div>
+    `;
+  }
+
   // 2. Discovered project cards
   if (projects && projects.length > 0) {
     html += projects.map((p, idx) => {
       const isWs = !!p.isWorkspace;
+      const isCloudPrj = !!p.isCloud;
       const countBadge = p.sessionCount > 0 ? `<span class="project-card-badge gray">${p.sessionCount} 会话</span>` : "";
+      const cloudBadge = isCloudPrj && typeof renderCloudIconHtml === "function" ? renderCloudIconHtml(13, "is-inline") : "";
       return `
         <div class="project-select-card" data-index="${idx}">
           <div class="project-card-icon blue">
-            ${isWs ? `
+            ${isCloudPrj ? `
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"></path>
+              </svg>
+            ` : (isWs ? `
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M20 6h-4V4c0-1.11-.89-2-2-2h-4c-1.11 0-2 .89-2 2v2H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-6 0h-4V4h4v2z"/>
               </svg>
@@ -1482,15 +1522,16 @@ function renderNewProjectsList(projects) {
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/>
               </svg>
-            `}
+            `)}
           </div>
           <div class="project-card-info">
             <div class="project-card-title-row">
               <span class="project-card-title">${escapeHtml(p.name)}</span>
+              ${cloudBadge}
               ${(p.alias || window.Phase3?.workspaceNotes?.[p.uri || p.path]) ? `<span class="p3-ws-note-badge">${escapeHtml(p.alias || window.Phase3.workspaceNotes[p.uri || p.path])}</span>` : ""}
               ${countBadge}
             </div>
-            <span class="project-card-subtitle monospaced">${escapeHtml(p.path)}</span>
+            <span class="project-card-subtitle monospaced">${escapeHtml(isCloudPrj ? (typeof t === "function" ? t("在云端环境运行") : "在云端环境运行") : p.path)}</span>
           </div>
           <svg class="project-card-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="9 18 15 12 9 6"></polyline>
@@ -1531,6 +1572,16 @@ function renderNewProjectsList(projects) {
       const mode = card.getAttribute("data-mode");
       if (mode === "chat") {
         startDraftSession({ isPure: true, name: "新对话", path: "", uri: "", rawId: "outside-of-project" });
+      } else if (mode === "cloud") {
+        startDraftSession({
+          isPure: true,
+          isCloud: true,
+          backend: (typeof gatewayCompat !== "undefined" && gatewayCompat?.cloudBackend) ? gatewayCompat.cloudBackend : undefined,
+          name: typeof t === "function" ? t("云端对话") : "云端对话",
+          path: "",
+          uri: "",
+          rawId: "outside-of-project",
+        });
       } else if (mode === "custom") {
         const defaultPath = (projects && projects.length > 0 && projects[0].path) ? projects[0].path : "/home/jiuzai";
         const customPath = await window.MgyDialog.prompt(typeof t === "function" ? t("请输入 NAS 工作区目录路径 (例如 /home/jiuzai 或 /vol1/1000):") : "请输入 NAS 工作区目录路径 (例如 /home/jiuzai 或 /vol1/1000):", defaultPath);
@@ -1550,6 +1601,8 @@ function renderNewProjectsList(projects) {
         if (p) {
           startDraftSession({
             isPure: false,
+            isCloud: Boolean(p.isCloud),
+            backend: p.backend || undefined,
             name: p.name,
             path: p.path,
             uri: p.uri || p.path,

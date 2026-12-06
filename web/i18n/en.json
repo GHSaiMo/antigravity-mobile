@@ -2939,7 +2939,10 @@
     "Claude · Weekly": "Claude · Weekly",
     "用时 %s": "took %s",
     "复制时间": "Copy time",
-    "已复制时间": "Time copied"
+    "已复制时间": "Time copied",
+    "云端对话": "Cloud Conversation",
+    "云端": "Cloud",
+    "在云端环境运行": "Runs in a cloud environment"
   },
   "rules": [
     [

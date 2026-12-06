@@ -444,6 +444,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		ActivePlan:              details.ActivePlan,
 		LiveTextTranslations:    liveTranslations,
 		IsScheduledTask:         details.IsScheduledTask,
+		IsCloud:                 p.IsCloudCascade(cascadeID),
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

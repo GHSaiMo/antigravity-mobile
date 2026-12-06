@@ -165,7 +165,7 @@ public struct ChatView: View {
                 )
                 _viewModel = State(initialValue: ChatViewModel(draftSession: session))
             } else {
-                let isNewOrEmpty = isNewConversation || conversation.stepCount == 0
+                let isNewOrEmpty = isNewConversation || (conversation.stepCount == 0 && !conversation.isCloud)
                 let vm = ChatViewModel(
                     cascadeId: conversation.id,
                     initialTitle: conversation.title,
@@ -179,7 +179,7 @@ public struct ChatView: View {
                 _useLazyMessagesStack = State(initialValue: Self.shouldUseLazyStack(for: vm.messages))
             }
         } else {
-            let isNewOrEmpty = isNewConversation || conversation.stepCount == 0
+            let isNewOrEmpty = isNewConversation || (conversation.stepCount == 0 && !conversation.isCloud)
             self.shouldAutoFocus = isNewOrEmpty
             _initialKeyboardLatch = State(initialValue: isNewOrEmpty && initialLaunchAction == nil)
             let seededBranchOrigin: SideQuestionOrigin? = {

@@ -32,6 +32,8 @@ type agentStateStreamSlot struct {
 	cancel      context.CancelFunc
 	lingerTimer *time.Timer
 	usage       *liveContextUsageSnapshot
+	status      string
+	statusAt    time.Time
 	port        int
 }
 
@@ -210,6 +212,33 @@ func (h *reactiveAgentStateHub) setSlotLive(slot *agentStateStreamSlot, live boo
 	h.mu.Unlock()
 }
 
+func (h *reactiveAgentStateHub) setSlotStatus(slot *agentStateStreamSlot, status string) {
+	st := strings.TrimSpace(status)
+	if slot == nil || st == "" {
+		return
+	}
+	h.mu.Lock()
+	if cur, ok := h.slots[slot.cascadeID]; ok && cur == slot {
+		slot.status = st
+		slot.statusAt = time.Now()
+	}
+	h.mu.Unlock()
+}
+
+// LiveStatus returns the latest status pushed by StreamAgentStateUpdates if the stream is active.
+func (h *reactiveAgentStateHub) LiveStatus(cascadeID string) string {
+	if cascadeID == "" {
+		return ""
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	slot, ok := h.slots[cascadeID]
+	if !ok || slot == nil || !slot.live || slot.status == "" {
+		return ""
+	}
+	return slot.status
+}
+
 func (h *reactiveAgentStateHub) setSlotUsage(slot *agentStateStreamSlot, used, max int64) {
 	if used <= 0 && max <= 0 {
 		return
@@ -347,9 +376,12 @@ func (h *reactiveAgentStateHub) streamOnce(
 			setLivePendingMessagesCache(cascadeID, items)
 		}
 
-		// 2. Capture live contextWindowUsage tokens if pushed by Antigravity 2.32+.
+		// 2. Capture live contextWindowUsage tokens and status if pushed by Antigravity 2.32+.
 		if cwu := state.Update.ContextWindowUsage; cwu != nil {
 			h.setSlotUsage(slot, int64(cwu.EstimatedTokensUsed), int64(cwu.MaxContextTokens))
+		}
+		if st := strings.TrimSpace(state.Update.Status); st != "" {
+			h.setSlotStatus(slot, st)
 		}
 
 		// 3. On live delta frames (frames > 1), expire trajectory cache freshness and wake all WS stream listeners immediately.
@@ -441,25 +473,46 @@ type summarySub struct {
 
 const (
 	summariesInitialChunkSize = 100
+
+	backendTypeLocal            = "BACKEND_TYPE_LOCAL"
+	backendTypeRemoteAICode     = "BACKEND_TYPE_REMOTE_AICODE"
+	backendTypeRemoteEnterprise = "BACKEND_TYPE_REMOTE_ENTERPRISE"
+	backendTypeRemoteControl    = "BACKEND_TYPE_REMOTE_CONTROL"
 )
 
-var summariesBurstIdleDelay = 120 * time.Millisecond
+var (
+	summariesBurstIdleDelay = 120 * time.Millisecond
+	remoteSummaryBackends   = []string{
+		backendTypeRemoteAICode,
+		backendTypeRemoteEnterprise,
+		backendTypeRemoteControl,
+	}
+	remoteCloudAvailableIdleDelay = 250 * time.Millisecond
+)
 
-// reactiveSummariesHub maintains a single upstream JetboxSubscribeToSummaries Connect stream.
+func isCloudBackendType(backend string) bool {
+	return backend == backendTypeRemoteAICode || backend == backendTypeRemoteEnterprise
+}
+
+// reactiveSummariesHub maintains the upstream JetboxSubscribeToSummaries Connect streams
+// (primary local stream + optional cloud / remote-control companion streams).
 // Once started via EnsureStarted (on upstream connect) or Acquire (events/watcher subscriber),
 // it accumulates the full chunked initial summary burst atomically and streams incremental deltas
-// so the gateway always has the complete conversation list (even beyond upstream's 200-item RAM window).
+// so the gateway always has the complete conversation list (including cloud conversations).
 type reactiveSummariesHub struct {
-	mu          sync.Mutex
-	subs        map[*summarySub]struct{}
-	keepAlive   bool
-	live        bool
-	ready       bool
-	unsupported bool
-	readyCh     chan struct{}
-	port        int
-	cancel      context.CancelFunc
-	entries     map[string]json.RawMessage
+	mu               sync.Mutex
+	subs             map[*summarySub]struct{}
+	keepAlive        bool
+	live             bool
+	ready            bool
+	unsupported      bool
+	readyCh          chan struct{}
+	port             int
+	cancel           context.CancelFunc
+	entries          map[string]json.RawMessage
+	entriesByBackend map[string]map[string]json.RawMessage
+	cloudIDs         map[string]string
+	remoteAvailable  map[string]bool
 }
 
 // SubscribeSummaryUpdates registers a listener for real-time summary updates via JetboxSubscribeToSummaries.
@@ -472,10 +525,126 @@ func (p *Proxy) IsReactiveSummariesLive() bool {
 	return p.summariesHub.IsLive()
 }
 
+// IsCloudCascade reports whether cascadeID is known to belong to a cloud backend.
+func (p *Proxy) IsCloudCascade(cascadeID string) bool {
+	if cascadeID == "" {
+		return false
+	}
+	if p.summariesHub.IsCloudCascade(cascadeID) {
+		return true
+	}
+	if raw := p.LookupSummaryRaw(cascadeID); len(raw) > 0 && summaryJSONHasCloudFlag(raw) {
+		return true
+	}
+	return false
+}
+
+// CloudBackend returns the active cloud backend type supported by the connected upstream
+// (preferring BACKEND_TYPE_REMOTE_AICODE, falling back to BACKEND_TYPE_REMOTE_ENTERPRISE), or "".
+func (p *Proxy) CloudBackend() string {
+	return p.summariesHub.CloudBackend()
+}
+
+// NoteCloudCascade records that cascadeID belongs to a cloud backend so immediate follow-up
+// fetches use the cloud steps/metadata path before the next summary frame arrives.
+func (p *Proxy) NoteCloudCascade(cascadeID, backend string) {
+	p.summariesHub.NoteCloudCascade(cascadeID, backend)
+}
+
+// LookupSummaryRaw returns the raw JSON summary entry for cascadeID from the reactive summaries hub
+// or shared allTrajectories cache, if available.
+func (p *Proxy) LookupSummaryRaw(cascadeID string) json.RawMessage {
+	if cascadeID == "" {
+		return nil
+	}
+	if raw := p.summariesHub.LookupRaw(cascadeID); len(raw) > 0 {
+		return raw
+	}
+	s := &p.allTrajectories
+	s.mu.Lock()
+	var raw json.RawMessage
+	if s.entries != nil {
+		raw = s.entries[cascadeID]
+	}
+	s.mu.Unlock()
+	return raw
+}
+
+func summaryJSONHasCloudFlag(raw json.RawMessage) bool {
+	if len(raw) == 0 || !bytes.Contains(raw, []byte(`"cloud"`)) {
+		return false
+	}
+	var probe struct {
+		Cloud bool `json:"cloud"`
+	}
+	return json.Unmarshal(raw, &probe) == nil && probe.Cloud
+}
+
 func (h *reactiveSummariesHub) IsLive() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.live
+}
+
+func (h *reactiveSummariesHub) IsCloudCascade(id string) bool {
+	if id == "" {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cloudIDs != nil {
+		if _, ok := h.cloudIDs[id]; ok {
+			return true
+		}
+	}
+	if h.entries != nil {
+		if raw, ok := h.entries[id]; ok && summaryJSONHasCloudFlag(raw) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *reactiveSummariesHub) NoteCloudCascade(id, backend string) {
+	if id == "" {
+		return
+	}
+	if !isCloudBackendType(backend) {
+		backend = backendTypeRemoteAICode
+	}
+	h.mu.Lock()
+	if h.cloudIDs == nil {
+		h.cloudIDs = make(map[string]string)
+	}
+	h.cloudIDs[id] = backend
+	h.mu.Unlock()
+}
+
+func (h *reactiveSummariesHub) CloudBackend() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.remoteAvailable == nil {
+		return ""
+	}
+	if h.remoteAvailable[backendTypeRemoteAICode] {
+		return backendTypeRemoteAICode
+	}
+	if h.remoteAvailable[backendTypeRemoteEnterprise] {
+		return backendTypeRemoteEnterprise
+	}
+	return ""
+}
+
+func (h *reactiveSummariesHub) LookupRaw(id string) json.RawMessage {
+	if id == "" {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.entries == nil {
+		return nil
+	}
+	return h.entries[id]
 }
 
 func (h *reactiveSummariesHub) resetStateLocked() {
@@ -483,6 +652,9 @@ func (h *reactiveSummariesHub) resetStateLocked() {
 	h.ready = false
 	h.unsupported = false
 	h.entries = nil
+	h.entriesByBackend = nil
+	h.cloudIDs = nil
+	h.remoteAvailable = nil
 	if h.readyCh != nil {
 		select {
 		case <-h.readyCh:
@@ -491,6 +663,33 @@ func (h *reactiveSummariesHub) resetStateLocked() {
 		}
 	}
 	h.readyCh = make(chan struct{})
+}
+
+func (h *reactiveSummariesHub) rebuildMergedEntriesLocked() map[string]json.RawMessage {
+	total := 0
+	for _, m := range h.entriesByBackend {
+		total += len(m)
+	}
+	merged := make(map[string]json.RawMessage, total)
+	if localMap := h.entriesByBackend[backendTypeLocal]; len(localMap) > 0 {
+		for id, raw := range localMap {
+			merged[id] = raw
+		}
+	}
+	for _, backend := range remoteSummaryBackends {
+		rm := h.entriesByBackend[backend]
+		if len(rm) == 0 {
+			continue
+		}
+		for id, raw := range rm {
+			if _, existsLocal := merged[id]; existsLocal && !summaryJSONHasCloudFlag(raw) {
+				continue
+			}
+			merged[id] = raw
+		}
+	}
+	h.entries = merged
+	return merged
 }
 
 func (h *reactiveSummariesHub) signalReadyLocked(ready, unsupported bool) {
@@ -604,6 +803,12 @@ func (h *reactiveSummariesHub) DeleteEntry(id string) {
 	if h.entries != nil {
 		delete(h.entries, id)
 	}
+	for _, m := range h.entriesByBackend {
+		delete(m, id)
+	}
+	if h.cloudIDs != nil {
+		delete(h.cloudIDs, id)
+	}
 	h.mu.Unlock()
 }
 
@@ -647,6 +852,7 @@ func (h *reactiveSummariesHub) startLocked(p *Proxy, port int) {
 		h.readyCh = make(chan struct{})
 	}
 	go h.run(ctx, p, port)
+	go h.runRemoteCoordinator(ctx, p, port)
 }
 
 func (h *reactiveSummariesHub) StopAll() {
@@ -783,13 +989,18 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 			burstTimer.Stop()
 			burstTimer = nil
 		}
-		snapCopy := make(map[string]json.RawMessage, len(staging))
-		for k, v := range staging {
-			snapCopy[k] = v
-		}
+		var snapCopy map[string]json.RawMessage
 		h.mu.Lock()
 		if h.port == port {
-			h.entries = staging
+			if h.entriesByBackend == nil {
+				h.entriesByBackend = make(map[string]map[string]json.RawMessage)
+			}
+			h.entriesByBackend[backendTypeLocal] = staging
+			merged := h.rebuildMergedEntriesLocked()
+			snapCopy = make(map[string]json.RawMessage, len(merged))
+			for k, v := range merged {
+				snapCopy[k] = v
+			}
 			h.signalReadyLocked(true, false)
 		}
 		h.mu.Unlock()
@@ -824,9 +1035,19 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 
 		var env struct {
 			Updates map[string]json.RawMessage `json:"updates"`
+			Deletes []string                   `json:"deletes"`
 		}
 		if err := json.Unmarshal(body, &env); err != nil {
 			continue
+		}
+		for _, delID := range env.Deletes {
+			if delID == "" {
+				continue
+			}
+			if env.Updates == nil {
+				env.Updates = make(map[string]json.RawMessage)
+			}
+			env.Updates[delID] = json.RawMessage("null")
 		}
 		frames++
 		if frames == 1 {
@@ -872,7 +1093,346 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 		if len(env.Updates) == 0 {
 			continue
 		}
-		p.applyReactiveSummaryUpdates(port, token, env.Updates, false)
+		p.applyReactiveSummaryUpdatesForBackend(port, token, backendTypeLocal, env.Updates, false)
+		h.broadcast()
+	}
+}
+
+// runRemoteCoordinator probes which remote backends (cloud AICode, Enterprise cloud, Remote Control)
+// are supported by this upstream language_server via ListProjects(backend) and launches a dedicated
+// JetboxSubscribeToSummaries stream for each available remote backend.
+func (h *reactiveSummariesHub) runRemoteCoordinator(ctx context.Context, p *Proxy, expectedPort int) {
+	if expectedPort <= 0 || p == nil {
+		return
+	}
+	port, token := p.ActiveUpstream()
+	if port != expectedPort {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, backend := range remoteSummaryBackends {
+		b := backend
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if !p.probeRemoteBackendSupported(ctx, port, token, b) {
+				return
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			h.runRemoteBackend(ctx, p, port, b)
+		}()
+	}
+	wg.Wait()
+}
+
+func (p *Proxy) probeRemoteBackendSupported(ctx context.Context, port int, token, backend string) bool {
+	if port <= 0 || backend == "" {
+		return false
+	}
+	client := p.upstreamClient()
+	if client == nil {
+		return false
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	payload, _ := json.Marshal(map[string]string{"backend": backend})
+	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ListProjects", port)
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		req.Header.Set("x-codeium-csrf-token", token)
+	}
+	resp, err := client.Do(req)
+	if err != nil || resp == nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var parsed map[string]json.RawMessage
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return false
+	}
+	return true
+}
+
+func (h *reactiveSummariesHub) setRemoteBackendAvailable(port int, backend string, avail bool) {
+	h.mu.Lock()
+	if h.port == port {
+		if h.remoteAvailable == nil {
+			h.remoteAvailable = make(map[string]bool)
+		}
+		h.remoteAvailable[backend] = avail
+	}
+	h.mu.Unlock()
+}
+
+func isPermanentRemoteBackendError(body []byte) bool {
+	return bytes.Contains(body, []byte(`"unimplemented"`)) ||
+		bytes.Contains(body, []byte(`"failed_precondition"`)) ||
+		bytes.Contains(body, []byte(`"permission_denied"`)) ||
+		bytes.Contains(body, []byte(`"deprecated"`))
+}
+
+func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, expectedPort int, backend string) {
+	backoff := reactiveRetryBaseDelay
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		port, token := p.ActiveUpstream()
+		if port <= 0 || (expectedPort > 0 && port != expectedPort) {
+			return
+		}
+
+		framesRead, supported := h.streamRemoteSummariesOnce(ctx, p, port, token, backend)
+		if ctx.Err() != nil {
+			return
+		}
+		if !supported {
+			h.setRemoteBackendAvailable(port, backend, false)
+			return
+		}
+		if framesRead > 0 {
+			backoff = reactiveRetryBaseDelay
+		} else {
+			backoff *= 2
+			if backoff > reactiveRetryMaxDelay {
+				backoff = reactiveRetryMaxDelay
+			}
+		}
+		if !sleepContext(ctx, backoff) {
+			return
+		}
+	}
+}
+
+func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p *Proxy, port int, token, backend string) (frames int, supported bool) {
+	reqPayload, _ := json.Marshal(map[string]string{"backend": backend})
+	reqBytes := encodeConnectEnvelope(reqPayload)
+	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/JetboxSubscribeToSummaries", port)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBytes))
+	if err != nil {
+		return 0, true
+	}
+	req.Header.Set("Content-Type", "application/connect+json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		req.Header.Set("x-codeium-csrf-token", token)
+	}
+
+	client := p.streamingHTTPClient()
+	if client == nil {
+		return 0, false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, true
+	}
+	defer resp.Body.Close()
+
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	if resp.StatusCode != http.StatusOK || !strings.Contains(ct, "application/connect") {
+		return 0, false
+	}
+
+	// Mark remote backend available once the stream stays open without an immediate error frame
+	// (even when the user currently has 0 cloud conversations, so clients can still create new ones).
+	availTimer := time.AfterFunc(remoteCloudAvailableIdleDelay, func() {
+		if ctx.Err() == nil {
+			h.setRemoteBackendAvailable(port, backend, true)
+		}
+	})
+	defer availTimer.Stop()
+
+	var (
+		burstMu        sync.Mutex
+		burstCommitted bool
+		burstTimer     *time.Timer
+		staging        = make(map[string]json.RawMessage)
+	)
+	commitBurstLocked := func() {
+		if burstCommitted {
+			return
+		}
+		burstCommitted = true
+		if burstTimer != nil {
+			burstTimer.Stop()
+			burstTimer = nil
+		}
+		h.setRemoteBackendAvailable(port, backend, true)
+		var prevRemoteIDs []string
+		var mergedSnap map[string]json.RawMessage
+		h.mu.Lock()
+		if h.port == port {
+			if h.entriesByBackend == nil {
+				h.entriesByBackend = make(map[string]map[string]json.RawMessage)
+			}
+			for oldID := range h.entriesByBackend[backend] {
+				if _, kept := staging[oldID]; !kept {
+					prevRemoteIDs = append(prevRemoteIDs, oldID)
+				}
+			}
+			h.entriesByBackend[backend] = staging
+			if isCloudBackendType(backend) {
+				if h.cloudIDs == nil {
+					h.cloudIDs = make(map[string]string)
+				}
+				for _, oldID := range prevRemoteIDs {
+					if h.cloudIDs[oldID] == backend {
+						delete(h.cloudIDs, oldID)
+					}
+				}
+				for id := range staging {
+					h.cloudIDs[id] = backend
+				}
+			}
+			merged := h.rebuildMergedEntriesLocked()
+			mergedSnap = make(map[string]json.RawMessage, len(merged))
+			for k, v := range merged {
+				mergedSnap[k] = v
+			}
+		}
+		h.mu.Unlock()
+		if len(staging) > 0 || len(prevRemoteIDs) > 0 {
+			if len(prevRemoteIDs) > 0 {
+				s := &p.allTrajectories
+				s.mu.Lock()
+				if s.entries != nil && s.port == port && s.token == token {
+					for _, oldID := range prevRemoteIDs {
+						delete(s.entries, oldID)
+					}
+					s.body = nil
+				}
+				s.mu.Unlock()
+			}
+			if len(mergedSnap) > 0 {
+				p.applyReactiveSummarySnapshot(port, token, mergedSnap)
+			}
+			h.broadcast()
+		}
+	}
+	defer func() {
+		burstMu.Lock()
+		if burstTimer != nil {
+			burstTimer.Stop()
+			burstTimer = nil
+		}
+		if !burstCommitted && len(staging) > 0 && ctx.Err() == nil {
+			commitBurstLocked()
+		}
+		burstMu.Unlock()
+	}()
+
+	isCloud := isCloudBackendType(backend)
+	for {
+		flag, body, err := readConnectEnvelope(resp.Body)
+		if err != nil {
+			return frames, frames > 0
+		}
+		if flag != 0 {
+			if isPermanentRemoteBackendError(body) {
+				availTimer.Stop()
+				return frames, false
+			}
+			return frames, frames > 0
+		}
+
+		var env struct {
+			Updates map[string]json.RawMessage `json:"updates"`
+			Deletes []string                   `json:"deletes"`
+		}
+		if err := json.Unmarshal(body, &env); err != nil {
+			continue
+		}
+		for _, delID := range env.Deletes {
+			if delID == "" {
+				continue
+			}
+			if env.Updates == nil {
+				env.Updates = make(map[string]json.RawMessage)
+			}
+			env.Updates[delID] = json.RawMessage("null")
+		}
+		frames++
+		if frames == 1 {
+			h.setRemoteBackendAvailable(port, backend, true)
+		}
+
+		// Guard against older Antigravity builds that ignore the unknown JSON field `backend`
+		// and echo local non-cloud summaries on every JetboxSubscribeToSummaries stream.
+		if isCloud && len(env.Updates) > 0 {
+			hasCloudEntry := false
+			overlapsLocal := false
+			h.mu.Lock()
+			localMap := h.entriesByBackend[backendTypeLocal]
+			for id, raw := range env.Updates {
+				trimmed := bytes.TrimSpace(raw)
+				if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+					continue
+				}
+				if summaryJSONHasCloudFlag(trimmed) {
+					hasCloudEntry = true
+					break
+				}
+				if _, inLocal := localMap[id]; inLocal {
+					overlapsLocal = true
+				}
+			}
+			h.mu.Unlock()
+			if !hasCloudEntry && overlapsLocal {
+				availTimer.Stop()
+				return 0, false
+			}
+		}
+
+		burstMu.Lock()
+		if !burstCommitted {
+			for id, raw := range env.Updates {
+				trimmed := bytes.TrimSpace(raw)
+				if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+					delete(staging, id)
+					continue
+				}
+				cp := make(json.RawMessage, len(trimmed))
+				copy(cp, trimmed)
+				staging[id] = cp
+			}
+			if len(env.Updates) < summariesInitialChunkSize {
+				commitBurstLocked()
+			} else {
+				delay := summariesBurstIdleDelay
+				if delay <= 0 {
+					delay = 120 * time.Millisecond
+				}
+				if burstTimer == nil {
+					burstTimer = time.AfterFunc(delay, func() {
+						burstMu.Lock()
+						defer burstMu.Unlock()
+						if !burstCommitted && ctx.Err() == nil {
+							commitBurstLocked()
+						}
+					})
+				} else {
+					burstTimer.Reset(delay)
+				}
+			}
+			burstMu.Unlock()
+			continue
+		}
+		burstMu.Unlock()
+
+		if len(env.Updates) == 0 {
+			continue
+		}
+		p.applyReactiveSummaryUpdatesForBackend(port, token, backend, env.Updates, false)
 		h.broadcast()
 	}
 }
@@ -928,6 +1488,13 @@ func (p *Proxy) applyReactiveSummarySnapshot(port int, token string, snapshot ma
 // in O(|delta|) JSON work (without unmarshaling/re-marshaling the entire conversation map on every frame)
 // and marks s.body dirty for lazy serialization only when raw JSON bytes are requested.
 func (p *Proxy) applyReactiveSummaryUpdates(port int, token string, updates map[string]json.RawMessage, isInitial bool) {
+	p.applyReactiveSummaryUpdatesForBackend(port, token, backendTypeLocal, updates, isInitial)
+}
+
+func (p *Proxy) applyReactiveSummaryUpdatesForBackend(port int, token, backend string, updates map[string]json.RawMessage, isInitial bool) {
+	if backend == "" {
+		backend = backendTypeLocal
+	}
 	// Pre-parse ONLY the |delta| entries outside any snapshot lock.
 	deltaRaw := make(map[string]json.RawMessage, len(updates))
 	deltaSigs := make(map[string]uint64, len(updates))
@@ -955,22 +1522,40 @@ func (p *Proxy) applyReactiveSummaryUpdates(port int, token string, updates map[
 	h := &p.summariesHub
 	var initialSnapshot map[string]json.RawMessage
 	h.mu.Lock()
-	if h.entries == nil || isInitial {
-		h.entries = make(map[string]json.RawMessage, len(deltaRaw))
+	if h.entriesByBackend == nil {
+		h.entriesByBackend = make(map[string]map[string]json.RawMessage)
+	}
+	bm := h.entriesByBackend[backend]
+	if bm == nil || isInitial {
+		bm = make(map[string]json.RawMessage, len(deltaRaw))
+		h.entriesByBackend[backend] = bm
 	}
 	for _, id := range removed {
-		delete(h.entries, id)
+		delete(bm, id)
+		if isCloudBackendType(backend) && h.cloudIDs != nil && h.cloudIDs[id] == backend {
+			delete(h.cloudIDs, id)
+		}
 	}
 	for id, cp := range deltaRaw {
-		h.entries[id] = cp
+		bm[id] = cp
+		if isCloudBackendType(backend) {
+			if h.cloudIDs == nil {
+				h.cloudIDs = make(map[string]string)
+			}
+			h.cloudIDs[id] = backend
+		}
 	}
-	if isInitial && len(h.entries) > 0 {
-		initialSnapshot = make(map[string]json.RawMessage, len(h.entries))
-		for k, v := range h.entries {
+	merged := h.rebuildMergedEntriesLocked()
+	if isInitial && len(merged) > 0 {
+		initialSnapshot = make(map[string]json.RawMessage, len(merged))
+		for k, v := range merged {
 			initialSnapshot[k] = v
 		}
 	}
 	h.mu.Unlock()
+	if len(deltaRaw) > 0 || len(removed) > 0 {
+		p.invalidateEnrichedListCache()
+	}
 
 	s := &p.allTrajectories
 	s.mu.Lock()

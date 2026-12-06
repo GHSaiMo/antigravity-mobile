@@ -2889,5 +2889,8 @@
   "在设置页可设置常用模型": "Chọn mô hình thường dùng trong Cài đặt",
   "网页渲染已重置，点击重新加载": "Trình hiển thị web đã đặt lại, chạm để tải lại",
   "用时 %s": "mất %s",
-  "复制时间": "Sao chép thời gian"
+  "复制时间": "Sao chép thời gian",
+  "云端对话": "Trò chuyện đám mây",
+  "云端": "Đám mây",
+  "在云端环境运行": "Chạy trong môi trường đám mây"
 }

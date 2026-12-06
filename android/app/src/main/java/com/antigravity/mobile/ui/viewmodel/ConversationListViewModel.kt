@@ -2233,7 +2233,8 @@ class ConversationListViewModel(
                 status = resolvedStatus,
                 stepCount = resolvedSteps,
                 workspaceName = resolvedWorkspace,
-                isScheduledTask = resolvedScheduled
+                isScheduledTask = resolvedScheduled,
+                isCloud = serverItem.isCloud || (local?.isCloud == true)
             )
         }
 
@@ -2602,7 +2603,8 @@ class ConversationListViewModel(
                 isSideQuestion = old.isSideQuestion || item.isSideQuestion,
                 branchParentId = old.branchParentId?.takeIf { it.isNotBlank() } ?: item.branchParentId,
                 branchParentTitle = old.branchParentTitle?.takeIf { it.isNotBlank() } ?: item.branchParentTitle,
-                forkStepIndex = old.forkStepIndex ?: item.forkStepIndex
+                forkStepIndex = old.forkStepIndex ?: item.forkStepIndex,
+                isCloud = old.isCloud || item.isCloud
             )
             val list = rawConversations.toMutableList()
             list[existingIndex] = merged

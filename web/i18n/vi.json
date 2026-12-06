@@ -2939,7 +2939,10 @@
     "Claude · Weekly": "Claude · Tuần",
     "用时 %s": "mất %s",
     "复制时间": "Sao chép thời gian",
-    "已复制时间": "Đã sao chép thời gian"
+    "已复制时间": "Đã sao chép thời gian",
+    "云端对话": "Trò chuyện đám mây",
+    "云端": "Đám mây",
+    "在云端环境运行": "Chạy trong môi trường đám mây"
   },
   "rules": [
     [
