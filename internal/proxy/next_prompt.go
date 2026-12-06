@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -46,8 +47,13 @@ var (
 	reNextPromptFiller  = regexp.MustCompile(`(?i)^(?:继续|继续吧|请继续|好的|好|行|收到|谢谢|感谢|明白|没问题|ok|okay|continue|go ahead|proceed|thanks|thank you|looks good|sounds good|yes|no|done|got it|はい|了解|ありがとう|続けて|続行|네|알겠어요|감사합니다|계속|계속해|진행해|merci|d'accord|continuer|continuez|oui|non|danke|weiter|verstanden|ja|nein|gracias|vale|continuar|sí|entendido|devam|devam et|tamam|olur|anladım|teşekkürler|teşekkür ederim|sağ ol|evet|hayır)\s*[。.!！?？]*$`)
 	reNextPromptBullet  = regexp.MustCompile(`^[-*•\d.)]+\s+`)
 	reTaskMdLine        = regexp.MustCompile(`^\s*[-*]\s*\[( |x|X|/)\]\s+(.+?)\s*$`)
-	reBGNotifPrefix     = regexp.MustCompile(`(?i)^(?:\[(?:后台任务|cron|scheduled|background|system|notification|timer)\]|<system_message>|<task-notification>)`)
-	rePunctNorm         = regexp.MustCompile(`[\s，。,.!！?？、:;：；"'` + "`" + `()（）\[\]]+`)
+	reBGNotifPrefix       = regexp.MustCompile(`(?i)^(?:\[(?:后台任务|cron|scheduled|background|system|notification|timer)\]|<system_message>|<task-notification>)`)
+	rePunctNorm           = regexp.MustCompile(`[\s，。,.!！?？、:;：；"'` + "`" + `()（）\[\]]+`)
+	reNextPromptCodeBlock = regexp.MustCompile("(?s)```.*?```")
+	reNextPromptInline    = regexp.MustCompile("`[^`\\n]+`")
+	reNextPromptURL       = regexp.MustCompile(`https?://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+`)
+	reNextPromptASCIIPath = regexp.MustCompile(`(?:~|\.\.?|/)?[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.@+-]+)+|[A-Za-z]:\\[A-Za-z0-9_.@\\+-]+|[A-Za-z0-9_.+-]+(?:\\[A-Za-z0-9_.@+-]+)+`)
+	reNextPromptCodeToken = regexp.MustCompile(`\b(?:[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+|[A-Za-z]*[a-z][A-Z][A-Za-z0-9]*|[A-Za-z0-9_-]+\.(?:go|swift|kt|kts|java|js|mjs|cjs|ts|tsx|jsx|py|rb|rs|json|yaml|yml|md|xcstrings|plist|pbxproj|sh|ps1|css|html|xml|sql|db|log|txt|env|toml|lock|gz|png|jpg|jpeg|mp4))\b`)
 )
 
 func (e *nextPromptEngine) clearAll() []string {
@@ -253,20 +259,101 @@ const (
 	simpChineseMarkers = "为这说个会里点体开关题机无时还后与实当应经吗么产设对图区统发处动画显示连线请确认测试"
 )
 
+func isQuoteWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+func matchingClosingQuote(open rune) (rune, bool) {
+	switch open {
+	case '"':
+		return '"', true
+	case '\'':
+		return '\'', true
+	case '“':
+		return '”', true
+	case '‘':
+		return '’', true
+	case '「':
+		return '」', true
+	case '『':
+		return '』', true
+	default:
+		return 0, false
+	}
+}
+
+// stripQuotedLiteralsForLangDetect removes single-line quoted snippets (e.g. a quoted foreign UI
+// string inside an English bug report) when meaningful prose remains outside the quotes.
+func stripQuotedLiteralsForLangDetect(s string) string {
+	runes := []rune(s)
+	n := len(runes)
+	var out strings.Builder
+	out.Grow(len(s))
+	strippedAny := false
+	for i := 0; i < n; i++ {
+		r := runes[i]
+		closeQ, ok := matchingClosingQuote(r)
+		if ok {
+			// Never treat an apostrophe/elision inside a word (e.g. "don't", "user's", "l'erreur") as an opening quote.
+			if (r == '\'' || r == '‘') && i > 0 && isQuoteWordRune(runes[i-1]) {
+				out.WriteRune(r)
+				continue
+			}
+			closeIdx := -1
+			for j := i + 1; j < n && runes[j] != '\n'; j++ {
+				if runes[j] == closeQ {
+					if (closeQ == '\'' || closeQ == '’') && j+1 < n && isQuoteWordRune(runes[j+1]) && j > i+1 && isQuoteWordRune(runes[j-1]) {
+						continue
+					}
+					closeIdx = j
+					break
+				}
+			}
+			if closeIdx > i+1 {
+				out.WriteByte(' ')
+				i = closeIdx
+				strippedAny = true
+				continue
+			}
+		}
+		out.WriteRune(r)
+	}
+	if !strippedAny {
+		return s
+	}
+	candidate := out.String()
+	c := countScripts(candidate)
+	if c.latin >= 3 || c.han >= 1 || c.kana >= 1 || c.hangul >= 1 || c.cyrillic >= 2 || c.arabic >= 2 || c.thai >= 2 || c.hebrew >= 2 {
+		return candidate
+	}
+	return s
+}
+
+func extractProseForPromptLangDetect(text string) string {
+	s := reNextPromptCodeBlock.ReplaceAllString(text, " ")
+	s = reNextPromptInline.ReplaceAllString(s, " ")
+	s = reNextPromptURL.ReplaceAllString(s, " ")
+	s = reNextPromptASCIIPath.ReplaceAllString(s, " ")
+	s = reNextPromptCodeToken.ReplaceAllString(s, " ")
+	return stripQuotedLiteralsForLangDetect(s)
+}
+
 // detectPromptLanguageLabel identifies non-Latin conversation languages from text.
 // Returns "" for Latin-script languages (English, French, German, Spanish, Portuguese, ...)
-// so the model mirrors the exact language of the user's messages instead of forcing English.
+// or mixed messages dominated by Latin prose so the model mirrors the exact language of the
+// user's messages instead of wrongly forcing a non-Latin language from quoted snippets.
 func detectPromptLanguageLabel(text string) string {
-	c := countScripts(text)
-	if c.kana >= 2 {
+	prose := extractProseForPromptLangDetect(text)
+	c := countScripts(prose)
+	if c.kana >= 2 && (c.kana+c.han)*2 >= c.latin {
 		return "Japanese"
 	}
-	if c.hangul >= 2 {
+	if c.hangul >= 2 && c.hangul*2 >= c.latin {
 		return "Korean"
 	}
-	if c.han >= 3 || (c.han > 0 && c.han*2 >= c.latin) {
+	if (c.han >= 2 || (c.han == 1 && c.latin == 0)) && c.han*2 >= c.latin {
 		var trad, simp int
-		for _, r := range text {
+		for _, r := range prose {
 			if strings.ContainsRune(tradChineseMarkers, r) {
 				trad++
 			} else if strings.ContainsRune(simpChineseMarkers, r) {
@@ -278,16 +365,16 @@ func detectPromptLanguageLabel(text string) string {
 		}
 		return "Simplified Chinese"
 	}
-	if c.cyrillic >= 3 {
+	if c.cyrillic >= 3 && c.cyrillic >= c.latin {
 		return "Cyrillic (matching the user's exact language)"
 	}
-	if c.arabic >= 3 {
+	if c.arabic >= 3 && c.arabic >= c.latin {
 		return "Arabic"
 	}
-	if c.thai >= 3 {
+	if c.thai >= 3 && c.thai >= c.latin {
 		return "Thai"
 	}
-	if c.hebrew >= 3 {
+	if c.hebrew >= 3 && c.hebrew >= c.latin {
 		return "Hebrew"
 	}
 	return ""

@@ -578,6 +578,9 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 	isApiClient := strings.HasPrefix(r.URL.Path, "/api/")
 	isWidgetLite := r.Header.Get("X-Widget-Lite") == "1"
 	excludeArchived := isApiClient && !isWidgetLite && (r.Header.Get("X-Exclude-Archived") == "1" || r.URL.Query().Get("excludeArchived") == "1" || r.URL.Query().Get("includeArchived") == "0")
+	reqLangHint := extractRequestLangHint(r)
+	reqTitleLang, _, _ := p.resolveLiveSummaryTitleTargetLang(reqLangHint)
+	defaultDeltaTitleLang, _, _ := p.resolveLiveSummaryTitleTargetLang("")
 	variant := "desktop"
 	if isWidgetLite {
 		variant = "widget"
@@ -585,6 +588,10 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		variant = "api-active"
 	} else if isApiClient {
 		variant = "api"
+	}
+	cacheVariant := variant
+	if reqTitleLang != "" {
+		cacheVariant = variant + "|tl:" + reqTitleLang
 	}
 	ifNoneMatch := r.Header.Get("If-None-Match")
 
@@ -611,7 +618,7 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		} else {
 			if rawSig, okSig := idx.computeListSignature(); okSig {
 				cacheKey = enrichedListCacheKey{
-					variant:         variant,
+					variant:         cacheVariant,
 					port:            port,
 					token:           token,
 					rawListSig:      rawSig,
@@ -683,7 +690,7 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		}
 	}
 
-	respBytes, perID, archivedCount, err := p.enrichRawTrajectoriesMap(listCtx, rawMap, port, token, isApiClient, isWidgetLite, excludeArchived, true)
+	respBytes, perID, archivedCount, err := p.enrichRawTrajectoriesMap(listCtx, rawMap, port, token, isApiClient, isWidgetLite, excludeArchived, true, reqLangHint)
 	if err != nil {
 		slog.Warn("[Proxy] GetAllCascadeTrajectories: failed to encode response", "err", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -695,7 +702,7 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		// Refresh enrichmentVer in case fast-path inline probe updated SummaryEnrichmentStore.
 		cacheKey.enrichmentVer = defaultSummaryEnrichment.Version()
 		p.enrichedList.put(cacheKey, respBytes, etag, archivedCount)
-		if isApiClient && !isWidgetLite && perID != nil {
+		if isApiClient && !isWidgetLite && perID != nil && reqTitleLang == defaultDeltaTitleLang {
 			if excludeArchived {
 				p.enrichedList.seedActiveDeltaBaseline(p.events.currentRev(), perID, archivedCount)
 			} else {
@@ -727,6 +734,7 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 	isWidgetLite bool,
 	excludeArchived bool,
 	allowFastPathWait bool,
+	langHint string,
 ) ([]byte, map[string]json.RawMessage, int, error) {
 	summariesRaw, ok := rawMap["trajectorySummaries"]
 	if !ok {
@@ -1284,8 +1292,10 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 	}
 
 	// Non-blocking auto-translation check for newly generated recent conversation titles.
-	p.maybeAutoTranslateSummaries(summaries, rawTitlesForTranslate)
-	p.ApplyLiveSummaryTitleTranslations(summaries)
+	if !isEnglishLangTag(langHint) {
+		p.maybeAutoTranslateSummaries(summaries, rawTitlesForTranslate)
+	}
+	p.ApplyLiveSummaryTitleTranslationsForLang(summaries, langHint)
 
 	// 1. Fast enrichment projection:
 	// First apply zero-RPC executor termination error state directly from Antigravity's summary

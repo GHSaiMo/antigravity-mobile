@@ -122,6 +122,7 @@ type accountEventMsg struct {
 type eventSub struct {
 	wantDelta       bool
 	excludeArchived bool
+	langHint        string
 	wake            chan struct{}          // capacity 1: bursts of changes coalesce into one frame
 	deltas          chan summariesDeltaMsg // incremental summaries_delta frames for ?delta=1 clients
 	accountEvents   chan accountEventMsg   // real-time account_switched / quota_changed broadcasts
@@ -168,13 +169,14 @@ func (h *eventsHub) currentRevAndHasSig() (uint64, bool) {
 
 // subscribe registers a standard subscriber; the first one starts the detector via start.
 func (h *eventsHub) subscribe(start func(ctx context.Context, nudge <-chan struct{})) (*eventSub, func()) {
-	return h.subscribeWithOptions(start, false, false)
+	return h.subscribeWithOptions(start, false, false, "")
 }
 
-func (h *eventsHub) subscribeWithOptions(start func(ctx context.Context, nudge <-chan struct{}), wantDelta bool, excludeArchived bool) (*eventSub, func()) {
+func (h *eventsHub) subscribeWithOptions(start func(ctx context.Context, nudge <-chan struct{}), wantDelta bool, excludeArchived bool, langHint string) (*eventSub, func()) {
 	s := &eventSub{
 		wantDelta:       wantDelta,
 		excludeArchived: excludeArchived,
+		langHint:        strings.TrimSpace(langHint),
 		wake:            make(chan struct{}, 1),
 		deltas:          make(chan summariesDeltaMsg, 8),
 		accountEvents:   make(chan accountEventMsg, 8),
@@ -274,10 +276,24 @@ func (h *eventsHub) publishSummariesDelta(rev uint64, delta *SummariesDeltaPaylo
 }
 
 func (h *eventsHub) publishSummariesDeltas(rev uint64, fullDelta *SummariesDeltaPayload, activeDelta *SummariesDeltaPayload) {
+	h.publishSummariesDeltasWithFilter(rev, fullDelta, activeDelta, nil)
+}
+
+func (h *eventsHub) publishSummariesDeltasWithFilter(rev uint64, fullDelta *SummariesDeltaPayload, activeDelta *SummariesDeltaPayload, allowDelta func(langHint string) bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for s := range h.subs {
 		if !s.wantDelta {
+			continue
+		}
+		if allowDelta != nil && !allowDelta(s.langHint) {
+			// Subscribers whose effective title translation locale differs from the shared delta
+			// (e.g. English clients on a gateway with Chinese live title translation enabled)
+			// wake with "changed" so they fetch their own locale-isolated list.
+			select {
+			case s.wake <- struct{}{}:
+			default:
+			}
 			continue
 		}
 		delta := fullDelta
@@ -783,6 +799,7 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	reqLangHint := extractRequestLangHint(r)
 	deviceID := p.resolveDeviceID(r)
 	sanitizeWebSocketHeaders(r)
 	conn, err := streamUpgrader.Upgrade(w, r, nil)
@@ -797,7 +814,7 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sub, unsubscribe := p.events.subscribeWithOptions(p.runEventsDetector, wantDelta, excludeArchived)
+	sub, unsubscribe := p.events.subscribeWithOptions(p.runEventsDetector, wantDelta, excludeArchived, reqLangHint)
 	defer unsubscribe()
 
 	var writeMu sync.Mutex

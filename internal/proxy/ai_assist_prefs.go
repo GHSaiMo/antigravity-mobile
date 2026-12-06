@@ -1092,6 +1092,11 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			p.clearTitleTranslateBackoff()
 			p.clearLiveTextTranslateBackoff()
 		}
+		if prev.TitleTranslateEnabled != updated.TitleTranslateEnabled ||
+			prev.TitleTranslateLang != updated.TitleTranslateLang ||
+			(engineChanged && testPassed) {
+			p.invalidateEnrichedListCache()
+		}
 		if prev.StepPlanTranslateEnabled != updated.StepPlanTranslateEnabled ||
 			prev.FocusTranslateEnabled != updated.FocusTranslateEnabled ||
 			prev.ChapterTitleTranslateEnabled != updated.ChapterTitleTranslateEnabled ||

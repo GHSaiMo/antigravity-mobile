@@ -1067,19 +1067,35 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 	return waitChs
 }
 
+// resolveLiveSummaryTitleTargetLang resolves the effective live summary title translation target
+// for a list request. Explicit English callers ALWAYS suppress live summary title translation even
+// when another device enabled a non-English translation target on the shared gateway.
+func (p *Proxy) resolveLiveSummaryTitleTargetLang(fallbackLang string) (string, string, bool) {
+	if p == nil {
+		return "", "", false
+	}
+	prefs := p.AIAssistPrefs()
+	if !prefs.TitleTranslateEnabled || !p.IsAIAssistAvailable() {
+		return "", "", false
+	}
+	return resolveLiveTranslateTargetLang(prefs, fallbackLang)
+}
+
 // ApplyLiveSummaryTitleTranslations overlays read-only cached translations onto non-archived English
 // conversation summaries (including /btw side-questions and auto-truncated titles) without mutating
 // historical upstream .pbtxt files, and schedules uncached titles via liveTextTranslator.
 func (p *Proxy) ApplyLiveSummaryTitleTranslations(summaries map[string]map[string]interface{}) {
+	p.ApplyLiveSummaryTitleTranslationsForLang(summaries, "")
+}
+
+// ApplyLiveSummaryTitleTranslationsForLang behaves like ApplyLiveSummaryTitleTranslations while
+// honoring the requesting client's locale hint (explicit English clients always stay untranslated).
+func (p *Proxy) ApplyLiveSummaryTitleTranslationsForLang(summaries map[string]map[string]interface{}, fallbackLang string) {
 	if p == nil || len(summaries) == 0 {
 		return
 	}
-	prefs := p.AIAssistPrefs()
-	if !prefs.TitleTranslateEnabled || !p.IsAIAssistAvailable() {
-		return
-	}
-	targetLang, targetLangName := normalizeTitleTargetLang(prefs.TitleTranslateLang, prefs.TitleTranslateLangName)
-	if isEnglishLangTag(targetLang) {
+	targetLang, targetLangName, ok := p.resolveLiveSummaryTitleTargetLang(fallbackLang)
+	if !ok {
 		return
 	}
 

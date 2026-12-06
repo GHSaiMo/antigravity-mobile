@@ -335,7 +335,7 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 				"trajectorySummaries": subsetBytes,
 			}
 			if !usedFallback {
-				_, perID, _, err := p.enrichRawTrajectoriesMap(listCtx, rawMap, port, token, true, false, false, false)
+				_, perID, _, err := p.enrichRawTrajectoriesMap(listCtx, rawMap, port, token, true, false, false, false, extractRequestLangHint(r))
 				if err == nil && perID != nil {
 					for _, c := range page {
 						if enriched, ok := perID[c.id]; ok {

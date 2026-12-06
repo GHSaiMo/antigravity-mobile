@@ -384,7 +384,7 @@ func (p *Proxy) computeAndPublishSummariesDelta(ctx context.Context, prevRev, ne
 	var rawMap map[string]json.RawMessage
 	if err := json.Unmarshal(snap, &rawMap); err == nil {
 		if needFullDelta {
-			_, fullPerID, archivedCount, err := p.enrichRawTrajectoriesMap(cctx, rawMap, port, token, true, false, false, false)
+			_, fullPerID, archivedCount, err := p.enrichRawTrajectoriesMap(cctx, rawMap, port, token, true, false, false, false, "")
 			if err == nil && fullPerID != nil {
 				fullDelta = p.enrichedList.computeDelta(prevRev, newRev, fullPerID)
 				if needActiveDelta {
@@ -408,14 +408,32 @@ func (p *Proxy) computeAndPublishSummariesDelta(ctx context.Context, prevRev, ne
 				}
 			}
 		} else if needActiveDelta {
-			_, activePerID, archivedCount, err := p.enrichRawTrajectoriesMap(cctx, rawMap, port, token, true, false, true, false)
+			_, activePerID, archivedCount, err := p.enrichRawTrajectoriesMap(cctx, rawMap, port, token, true, false, true, false, "")
 			if err == nil && activePerID != nil {
 				activeDelta = p.enrichedList.computeActiveDelta(prevRev, newRev, activePerID, archivedCount)
 				prewarmSource = activePerID
 			}
 		}
 	}
-	p.events.publishSummariesDeltas(newRev, fullDelta, activeDelta)
+	prefs := p.AIAssistPrefs()
+	aiAvail := p.IsAIAssistAvailable()
+	deltaTitleLang := ""
+	if prefs.TitleTranslateEnabled && aiAvail {
+		if tl, _, ok := resolveLiveTranslateTargetLang(prefs, ""); ok {
+			deltaTitleLang = tl
+		}
+	}
+	var allowDelta func(string) bool
+	if deltaTitleLang != "" {
+		allowDelta = func(subLangHint string) bool {
+			subTitleLang := ""
+			if tl, _, ok := resolveLiveTranslateTargetLang(prefs, subLangHint); ok {
+				subTitleLang = tl
+			}
+			return subTitleLang == deltaTitleLang
+		}
+	}
+	p.events.publishSummariesDeltasWithFilter(newRev, fullDelta, activeDelta, allowDelta)
 	if len(prewarmSource) > 0 {
 		p.ScheduleActiveTasksPrewarm(prewarmSource)
 	}

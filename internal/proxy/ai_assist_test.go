@@ -2199,3 +2199,261 @@ func TestAIAssistEngineProfiles_LegacyDiskUpgradeBackfill(t *testing.T) {
 		t.Fatalf("expected legacy slot profile backfilled and preserved, got %+v", got)
 	}
 }
+
+func TestNextPromptLanguageDetection_QuotedAndMixedProse(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "English quoting Chinese UI placeholder",
+			text: "Fix the translation for '发送对 Agent 的指令...' in Localizable.xcstrings so en-US users see English.",
+			want: "",
+		},
+		{
+			name: "English with contraction and quoted Chinese",
+			text: "Don't break the '继续' button when offline.",
+			want: "",
+		},
+		{
+			name: "English with unquoted Chinese snippet",
+			text: "Why did this English user get 轻声再说一句试试 in TestFlight screenshot? Please check if there is a locale fallback bug.",
+			want: "",
+		},
+		{
+			name: "English with short unquoted Chinese log fragment",
+			text: "Check why log says 已连接 when disconnected.",
+			want: "",
+		},
+		{
+			name: "English with inline code and fenced code containing Chinese",
+			text: "Please check why `发送对 Agent 的指令...` renders here:\n```swift\nlet hint = \"轻声再说一句试试\"\n```",
+			want: "",
+		},
+		{
+			name: "English quoting Japanese",
+			text: "Translate こんにちは世界 to English please.",
+			want: "",
+		},
+		{
+			name: "English quoting Korean",
+			text: "Fix the Korean label '확인 버튼' on the settings screen.",
+			want: "",
+		},
+		{
+			name: "English quoting Cyrillic",
+			text: "Fix the error Ошибка подключения when offline.",
+			want: "",
+		},
+		{
+			name: "French with elision and quoted Chinese",
+			text: "J'ai vu '发送对' dans l'écran d'accueil.",
+			want: "",
+		},
+		{
+			name: "Chinese developer prompt with long English code identifiers",
+			text: "帮我看一下 HandleGetAllCascadeTrajectories 和 ApplyLiveSummaryTitleTranslations 为什么没过滤 Accept-Language",
+			want: "Simplified Chinese",
+		},
+		{
+			name: "Chinese developer prompt with ASCII path and Chinese slash",
+			text: "检查一下 ios/Multigravity/Views/ChatView+InputBar.swift 里的英文/中文切换逻辑",
+			want: "Simplified Chinese",
+		},
+		{
+			name: "Chinese prompt quoting English UI string",
+			text: "为什么 'Message the Agent...' 在 en-US 没生效？",
+			want: "Simplified Chinese",
+		},
+		{
+			name: "Traditional Chinese prompt quoting English UI string",
+			text: "為什麼 'Message the Agent...' 在 en-US 沒生效？",
+			want: "Traditional Chinese",
+		},
+		{
+			name: "Entire message wrapped in Chinese quotes",
+			text: "「轻声再说一句试试」",
+			want: "Simplified Chinese",
+		},
+		{
+			name: "Japanese developer prompt with ASCII file path",
+			text: "ios/Multigravity/Views/ChatView.swift のバグを修正してください",
+			want: "Japanese",
+		},
+		{
+			name: "Korean developer prompt with English identifiers",
+			text: "ApplyLiveSummaryTitleTranslations 함수에서 Accept-Language 헤더를 확인해 주세요",
+			want: "Korean",
+		},
+		{
+			name: "Russian developer prompt with English identifiers",
+			text: "Проверь почему ApplyLiveSummaryTitleTranslations не учитывает Accept-Language",
+			want: "Cyrillic (matching the user's exact language)",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := detectPromptLanguageLabel(tc.text); got != tc.want {
+				t.Fatalf("detectPromptLanguageLabel(%q) = %q, want %q", tc.text, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLiveSummaryTitleTranslations_LocaleIsolationAndCachePartition(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+	t.Setenv("HOME", t.TempDir())
+
+	const (
+		cid      = "cid-locale-iso-1"
+		engTitle = "Refactor Payment Gateway Retry Loop"
+		zhTitle  = "重构支付网关重试循环"
+	)
+
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories") {
+			w.Header().Set("Content-Type", "application/json")
+			resp := map[string]interface{}{
+				"trajectorySummaries": map[string]interface{}{
+					cid: map[string]interface{}{
+						"summary":          engTitle,
+						"status":           "CASCADE_RUN_STATUS_IDLE",
+						"stepCount":        6,
+						"createdTime":      "2026-10-01T00:00:00Z",
+						"lastModifiedTime": "2026-10-01T00:05:00Z",
+						"annotations": map[string]interface{}{
+							"title": engTitle,
+						},
+					},
+				},
+			}
+			_ = json.NewEncoder(w).Encode(resp)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer upstream.Close()
+
+	port := upstream.Listener.Addr().(*net.TCPAddr).Port
+	p := NewProxy(inspector.NewInspector(time.Second))
+	p.mediumClient = upstream.Client()
+	p.updateUpstream(inspector.InstanceInfo{
+		PID:       1234,
+		Port:      port,
+		CSRFToken: "test-token",
+		IsHealthy: true,
+	})
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		return `{}`, nil
+	}
+	enabled := true
+	zhLang := "zh-Hans"
+	zhName := "Simplified Chinese"
+	engineBuiltin := AIAssistEngineBuiltin
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		TitleTranslateEnabled:  &enabled,
+		TitleTranslateLang:     &zhLang,
+		TitleTranslateLangName: &zhName,
+		EngineMode:             &engineBuiltin,
+	}); err != nil {
+		t.Fatalf("enable title translate: %v", err)
+	}
+	// Seed live text translation cache so overlay is deterministic without network calls.
+	p.liveTextTranslator.mu.Lock()
+	p.liveTextTranslator.ensureLoadedLocked()
+	p.liveTextTranslator.cache[makeLiveTextCacheKey(liveTextKindStep, "zh-Hans", engTitle)] = liveTextCacheEntry{
+		Translated: zhTitle,
+		UpdatedAt:  time.Now().UTC().Format(time.RFC3339),
+	}
+	p.liveTextTranslator.mu.Unlock()
+
+	fetchList := func(acceptLang string) (string, string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		if acceptLang != "" {
+			req.Header.Set("Accept-Language", acceptLang)
+		}
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GetAllCascadeTrajectories(%q) status=%d body=%s", acceptLang, rec.Code, rec.Body.String())
+		}
+		var out struct {
+			TrajectorySummaries map[string]struct {
+				Summary     string `json:"summary"`
+				Annotations struct {
+					Title string `json:"title"`
+				} `json:"annotations"`
+			} `json:"trajectorySummaries"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("unmarshal list: %v", err)
+		}
+		item := out.TrajectorySummaries[cid]
+		if item.Summary != item.Annotations.Title {
+			t.Fatalf("mismatched summary %q vs annotations.title %q for %q", item.Summary, item.Annotations.Title, acceptLang)
+		}
+		return item.Summary, rec.Header().Get("X-Gateway-Cache")
+	}
+
+	// 1. Chinese client gets translated live title.
+	if got, _ := fetchList("zh-Hans,zh;q=0.9"); got != zhTitle {
+		t.Fatalf("zh-Hans client title = %q, want %q", got, zhTitle)
+	}
+	// 2. English client immediately after MUST NOT hit Chinese cache and MUST receive original English title.
+	if got, cacheHdr := fetchList("en-US,en;q=0.9"); got != engTitle || cacheHdr == "HIT" {
+		t.Fatalf("en-US client got title=%q cache=%q, want %q (miss)", got, cacheHdr, engTitle)
+	}
+	// 3. Repeated English request hits English cache and remains untranslated.
+	if got, cacheHdr := fetchList("en-US,en;q=0.9"); got != engTitle || cacheHdr != "HIT" {
+		t.Fatalf("second en-US client got title=%q cache=%q, want %q (HIT)", got, cacheHdr, engTitle)
+	}
+	// 4. Repeated Chinese request hits Chinese cache and remains translated.
+	if got, cacheHdr := fetchList("zh-Hans,zh;q=0.9"); got != zhTitle || cacheHdr != "HIT" {
+		t.Fatalf("second zh-Hans client got title=%q cache=%q, want %q (HIT)", got, cacheHdr, zhTitle)
+	}
+
+	// 5. Verify /gateway/events?delta=1 locale filter wakes English delta subscribers with "changed"
+	// instead of pushing Chinese-translated summaries_delta frames.
+	noopStart := func(context.Context, <-chan struct{}) {}
+	zhSub, unsubZh := p.events.subscribeWithOptions(noopStart, true, false, "zh-Hans")
+	defer unsubZh()
+	enSub, unsubEn := p.events.subscribeWithOptions(noopStart, true, false, "en-US")
+	defer unsubEn()
+
+	delta := &SummariesDeltaPayload{
+		BaseRev:  1,
+		Upserted: map[string]json.RawMessage{cid: json.RawMessage(`{"summary":"` + zhTitle + `"}`)},
+	}
+	prefs := p.AIAssistPrefs()
+	p.events.publishSummariesDeltasWithFilter(2, delta, delta, func(subLangHint string) bool {
+		subTL := ""
+		if tl, _, ok := resolveLiveTranslateTargetLang(prefs, subLangHint); ok {
+			subTL = tl
+		}
+		return subTL == "zh-Hans"
+	})
+
+	select {
+	case msg := <-zhSub.deltas:
+		if msg.rev != 2 || msg.delta == nil {
+			t.Fatalf("unexpected zh delta msg: %+v", msg)
+		}
+	default:
+		t.Fatal("expected zh-Hans delta subscriber to receive summaries_delta")
+	}
+	select {
+	case msg := <-enSub.deltas:
+		t.Fatalf("en-US subscriber must NOT receive translated summaries_delta, got %+v", msg)
+	default:
+	}
+	select {
+	case <-enSub.wake:
+	default:
+		t.Fatal("expected en-US delta subscriber to be woken with changed fallback")
+	}
+}
