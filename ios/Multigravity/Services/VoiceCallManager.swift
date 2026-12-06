@@ -9,7 +9,7 @@ import UIKit
 public final class VoiceCallManager {
     public static let shared = VoiceCallManager()
 
-    /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja / tr / vi / ko / pt-BR，三端保持一致）。
+    /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de，三端保持一致）。
     public static var troubleshootPrompt: String {
         troubleshootPrompt(forLanguage: AppUILanguage.current.rawValue)
     }
@@ -197,6 +197,84 @@ public final class VoiceCallManager {
             - Informe primeiro a causa raiz com evidências concretas (logs ou saída de comandos) e depois os passos de correção.
             - Aplique correções seguras automaticamente; explique antes de alterar configurações, reiniciar serviços ou exigir novo login.
             - Verifique se a conectividade de voz foi restaurada após a correção.
+            """
+        case .ru:
+            return """
+            [Задача] Определить, почему голосовой режим в реальном времени (Gemini Live) не подключается или неожиданно обрывается на этом компьютере.
+
+            [Симптомы]
+            - Голосовой вызов не устанавливается или внезапно прерывается (например, «Couldn't connect / Try again»).
+
+            [Порядок проверки]
+            1. Вход и права OAuth:
+               - Проверьте, содержит ли текущий токен OAuth необходимые области доступа (scope) для голоса; старые сессии могут не иметь прав на голос.
+               - При необходимости переавторизации полностью закройте Antigravity, переименуйте или переместите файл `jetski-standalone-oauth-token`, затем снова запустите и войдите для обновления прав.
+            2. Сеть, брандмауэр, VPN и потоковый gRPC:
+               - Для голоса требуется постоянное двунаправленное соединение HTTP/2 / gRPC к `*.googleapis.com`.
+               - Проверьте, не блокируют ли сеть, VPN, корпоративный брандмауэр или прокси соединения HTTP/2 / gRPC.
+               - Проверьте журналы на наличие таймаутов или обрывов потока, например `context canceled while waiting for connections`.
+            3. Системный микрофон:
+               - Убедитесь, что настольному приложению выдан доступ к микрофону, а устройство ввода по умолчанию работает и не занято другим приложением.
+            4. Локальный шлюз:
+               - Проверьте ретрансляцию WebSocket `/voice/ws` локального шлюза и журналы `mgy` на наличие ошибок апстрима.
+               - Если `/voice/ws` возвращает HTTP 404, ретрансляция голоса отключена на текущем бэкенде (например, в режиме `agy remote-control serve`).
+
+            [Требования к ответу]
+            - Сначала укажите первопричину с конкретными доказательствами (журналы или вывод команд), затем шаги по исправлению.
+            - Безопасные исправления применяйте сразу; перед изменением конфигурации, перезапуском служб или повторным входом сначала объясните действия.
+            - После исправления проверьте, восстановилась ли голосовая связь.
+            """
+        case .es:
+            return """
+            [Tarea] Diagnosticar por qué la voz en tiempo real (Gemini Live) no logra conectarse o se corta de forma inesperada en esta computadora.
+
+            [Síntomas]
+            - Las llamadas de voz fallan al conectar o se desconectan de repente (p. ej., "Couldn't connect / Try again").
+
+            [Pasos de verificación (en orden)]
+            1. Inicio de sesión y permisos OAuth:
+               - Verifica si el token OAuth actual incluye todos los permisos (scopes) necesarios para voz; sesiones antiguas pueden carecer de permisos de voz.
+               - Si hace falta reautorizar, cierra por completo Antigravity, renombra o mueve el archivo `jetski-standalone-oauth-token`, luego vuelve a abrirlo e inicia sesión para renovar los permisos.
+            2. Red, firewall, VPN y streaming gRPC:
+               - La voz en tiempo real requiere streaming bidireccional persistente HTTP/2 / gRPC hacia `*.googleapis.com`.
+               - Comprueba si la red, VPN, firewall corporativo o proxy está bloqueando o cortando conexiones HTTP/2 / gRPC.
+               - Busca en los registros errores de tiempo de espera o interrupción de flujo como `context canceled while waiting for connections`.
+            3. Micrófono del sistema:
+               - Confirma que la aplicación de escritorio tenga permiso de micrófono y que el dispositivo de entrada predeterminado funcione sin estar bloqueado por otra app.
+            4. Enlace del gateway local:
+               - Revisa el relé WebSocket `/voice/ws` del gateway local y los registros de `mgy` en busca de errores de upstream.
+               - Si `/voice/ws` devuelve HTTP 404, el relé de voz en tiempo real está desactivado en este backend (p. ej., modo `agy remote-control serve`).
+
+            [Requisitos de salida]
+            - Indica primero la causa raíz con evidencia concreta (registros o salida de comandos) y luego los pasos de solución.
+            - Aplica automáticamente las correcciones seguras; explica antes de cambiar configuraciones, reiniciar servicios o pedir un nuevo inicio de sesión.
+            - Verifica que la conectividad de voz se haya restablecido tras la corrección.
+            """
+        case .de:
+            return """
+            [Aufgabe] Ursache ermitteln, warum Echtzeit-Sprache (Gemini Live) auf diesem Computer keine Verbindung herstellt oder unerwartet abbricht.
+
+            [Symptome]
+            - Sprachanrufe können nicht verbunden werden oder brechen plötzlich ab (z. B. „Couldn't connect / Try again“).
+
+            [Prüfschritte (in dieser Reihenfolge)]
+            1. Anmeldung & OAuth-Berechtigungen:
+               - Prüfen, ob das aktuelle OAuth-Token alle erforderlichen Sprach-Scopes enthält; ältere Sitzungen haben ggf. fehlende Sprachrechte.
+               - Bei Bedarf Antigravity vollständig beenden, `jetski-standalone-oauth-token` umbenennen oder verschieben, dann neu starten und anmelden.
+            2. Netzwerk, Firewall, VPN & gRPC-Streaming:
+               - Echtzeit-Sprache erfordert dauerhaftes bidirektionales HTTP/2- / gRPC-Streaming zu `*.googleapis.com`.
+               - Prüfen, ob Netzwerk, VPN, Firewall oder Proxy HTTP/2- / gRPC-Verbindungen blockiert oder trennt.
+               - In den Logs nach Timeouts oder Verbindungsabbrüchen wie `context canceled while waiting for connections` suchen.
+            3. Systemmikrofon:
+               - Prüfen, ob die Desktop-App Mikrofonzugriff hat und das Standard-Eingabegerät aktiv und nicht durch eine andere App belegt ist.
+            4. Lokales Gateway:
+               - Den lokalen WebSocket-Relay `/voice/ws` sowie die `mgy`-Logs auf Upstream-Fehler prüfen.
+               - Falls Upstream `/voice/ws` HTTP 404 meldet, ist das Echtzeit-Sprach-Relay in diesem Backend deaktiviert (z. B. im Modus `agy remote-control serve`).
+
+            [Ausgabeanforderungen]
+            - Zuerst die Ursache mit konkreten Belegen (Logs oder Befehlsausgabe) nennen, danach die Behebungsschritte.
+            - Sichere Korrekturen direkt anwenden; vor Konfigurationsänderungen, Neustarts oder erneuter Anmeldung zuerst informieren.
+            - Nach der Behebung prüfen, ob die Sprachverbindung wieder funktioniert.
             """
         case .en:
             return """

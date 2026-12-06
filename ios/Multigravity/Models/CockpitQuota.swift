@@ -444,6 +444,12 @@ public struct CockpitQuotaBucket: Codable, Sendable {
             case (.ko, "d"): localizedUnit = "일"
             case (.ko, "h"): localizedUnit = "시간"
             case (.ko, "m"): localizedUnit = "분"
+            case (.ru, "d"): localizedUnit = "д"
+            case (.ru, "h"): localizedUnit = "ч"
+            case (.ru, "m"): localizedUnit = "м"
+            case (.de, "d"): localizedUnit = "T"
+            case (.de, "h"): localizedUnit = "h"
+            case (.de, "m"): localizedUnit = "m"
             default: localizedUnit = unit
             }
             let replacement = "\(isLessThan ? "<" : "")\(num)\(localizedUnit)"

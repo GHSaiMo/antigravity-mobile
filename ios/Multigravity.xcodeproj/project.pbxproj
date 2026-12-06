@@ -220,6 +220,9 @@
 				vi,
 				ko,
 				"pt-BR",
+				ru,
+				es,
+				de,
 				Base,
 			);
 			mainGroup = 3756FE0B2F42C00F00EDA5E9;

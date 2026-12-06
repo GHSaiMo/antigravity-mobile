@@ -1800,6 +1800,18 @@ enum AutomationCronHelper {
                             default: ptWeekday = "Todo domingo"
                             }
                             base = "\(ptWeekday) às \(hm)"
+                        } else if AppUILanguage.current == .ru {
+                            let ruWeekday: String
+                            switch weekday {
+                            case 1: ruWeekday = "По понедельникам"
+                            case 2: ruWeekday = "По вторникам"
+                            case 3: ruWeekday = "По средам"
+                            case 4: ruWeekday = "По четвергам"
+                            case 5: ruWeekday = "По пятницам"
+                            case 6: ruWeekday = "По субботам"
+                            default: ruWeekday = "По воскресеньям"
+                            }
+                            base = "\(ruWeekday) в \(hm)"
                         } else {
                             let name = shortWeekdayName(weekday)
                             base = String(localized: "每\(name) \(hm)")

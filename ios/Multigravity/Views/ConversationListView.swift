@@ -6667,6 +6667,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Cần xác nhận"
         case .ko: return "확인 필요"
         case .ptBR: return "Ação necessária"
+        case .ru: return "Нужно действие"
+        case .es: return "Acción requerida"
+        case .de: return "Aktion nötig"
         case .en: return "Action required"
         }
     }
@@ -6680,6 +6683,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Duyệt"
         case .ko: return "확인"
         case .ptBR: return "Ação"
+        case .ru: return "Действие"
+        case .es: return "Acción"
+        case .de: return "Aktion"
         case .en: return "Action"
         }
     }
@@ -6693,6 +6699,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Lỗi"
         case .ko: return "오류"
         case .ptBR: return "Erro"
+        case .ru: return "Ошибка"
+        case .es: return "Error"
+        case .de: return "Fehler"
         case .en: return "Error"
         }
     }
@@ -6706,6 +6715,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Đang chạy"
         case .ko: return "실행 중"
         case .ptBR: return "Em execução"
+        case .ru: return "В работе"
+        case .es: return "En curso"
+        case .de: return "Aktiv"
         case .en: return "Working"
         }
     }
@@ -6719,6 +6731,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Đang chạy lệnh"
         case .ko: return "명령 실행 중"
         case .ptBR: return "Executando comando"
+        case .ru: return "Выполняет команду"
+        case .es: return "Ejecutando comando"
+        case .de: return "Befehl läuft"
         case .en: return "Running command"
         }
     }
@@ -6731,6 +6746,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "NHÁP"
         case .ko: return "초안"
         case .ptBR: return "RASCUNHO"
+        case .ru: return "ЧЕРНОВИК"
+        case .es: return "BORRADOR"
+        case .de: return "ENTWURF"
         case .en: return "DRAFT"
         }
     }
@@ -6743,6 +6761,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Đã bỏ qua"
         case .ko: return "무시됨"
         case .ptBR: return "Ignorado"
+        case .ru: return "Пропущено"
+        case .es: return "Ignorado"
+        case .de: return "Ignoriert"
         case .en: return "Ignored"
         }
     }
@@ -6755,6 +6776,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Đã dừng"
         case .ko: return "중단됨"
         case .ptBR: return "Parado"
+        case .ru: return "Остановлено"
+        case .es: return "Detenido"
+        case .de: return "Gestoppt"
         case .en: return "Stopped"
         }
     }
@@ -6768,6 +6792,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Hàng đợi \(count)"
         case .ko: return "대기열 \(count)"
         case .ptBR: return "Fila \(count)"
+        case .ru: return "Очередь \(count)"
+        case .es: return "Cola \(count)"
+        case .de: return "Wartend \(count)"
         case .en: return "Queue \(count)"
         }
     }
@@ -6783,6 +6810,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .vi: return "Phê duyệt"
             case .ko: return "승인"
             case .ptBR: return "Aprovar"
+            case .ru: return "Одобрить"
+            case .es: return "Aprobar"
+            case .de: return "Freigeben"
             case .en: return "Approve"
             }
         case "question":
@@ -6793,6 +6823,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .vi: return "Câu hỏi"
             case .ko: return "질문"
             case .ptBR: return "Pergunta"
+            case .ru: return "Вопрос"
+            case .es: return "Pregunta"
+            case .de: return "Frage"
             case .en: return "Question"
             }
         case "proceed":
@@ -6804,6 +6837,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .vi: return "Xem kế hoạch"
             case .ko: return "계획 확인"
             case .ptBR: return "Revisar plano"
+            case .ru: return short ? "План" : "Проверить план"
+            case .es: return short ? "Plan" : "Revisar plan"
+            case .de: return short ? "Plan" : "Plan prüfen"
             case .en: return "Review Plan"
             }
         default:

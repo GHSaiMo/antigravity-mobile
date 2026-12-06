@@ -2279,7 +2279,10 @@ public struct McpSkillsSheet: View {
         _ tr: String,
         _ vi: String,
         _ ko: String,
-        _ ptBR: String
+        _ ptBR: String,
+        _ ru: String,
+        _ es: String,
+        _ de: String
     ) -> String {
         switch AppUILanguage.current {
         case .zhHans: return zh
@@ -2289,6 +2292,9 @@ public struct McpSkillsSheet: View {
         case .vi: return vi
         case .ko: return ko
         case .ptBR: return ptBR
+        case .ru: return ru
+        case .es: return es
+        case .de: return de
         case .en: return en
         }
     }
@@ -2309,7 +2315,10 @@ public struct McpSkillsSheet: View {
                             "GitHub depolarında, Issue ve PR bağlamında arama yapar",
                             "Tìm kiếm kho lưu trữ, Issue và Pull Request trên GitHub",
                             "GitHub 저장소, 이슈 및 Pull Request 컨텍스트 검색",
-                            "Pesquisar repositórios, issues e pull requests no GitHub"
+                            "Pesquisar repositórios, issues e pull requests no GitHub",
+                            "Поиск репозиториев, задач и Pull Request на GitHub",
+                            "Buscar repositorios, issues y pull requests en GitHub",
+                            "GitHub-Repos, Issues und Pull Requests durchsuchen"
                         ),
                         serverName: "github",
                         jsonSchemaString: "{\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"Search query\"}},\"required\":[\"query\"]}"
@@ -2324,7 +2333,10 @@ public struct McpSkillsSheet: View {
                             "Depodaki kaynak dosya içeriğini branch ve yola göre okur",
                             "Đọc nội dung tệp mã nguồn theo nhánh và đường dẫn trong kho lưu trữ",
                             "브랜치와 경로를 지정해 저장소 소스 파일 내용 읽기",
-                            "Ler conteúdo de arquivos por branch e caminho em um repositório"
+                            "Ler conteúdo de arquivos por branch e caminho em um repositório",
+                            "Чтение исходных файлов репозитория по ветке и пути",
+                            "Leer archivos de un repositorio por rama y ruta",
+                            "Dateiinhalte nach Branch und Pfad aus einem Repository lesen"
                         ),
                         serverName: "github",
                         jsonSchemaString: "{\"properties\":{\"owner\":{\"type\":\"string\"},\"repo\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"owner\",\"repo\",\"path\"]}"
@@ -2339,7 +2351,10 @@ public struct McpSkillsSheet: View {
                     "GitHub depo arama ve PR entegrasyon araç seti",
                     "Bộ công cụ tìm kiếm kho lưu trữ và tích hợp PR trên GitHub",
                     "GitHub 저장소 검색 및 PR 연동 도구 모음",
-                    "Conjunto de ferramentas de busca e integração de PR no GitHub"
+                    "Conjunto de ferramentas de busca e integração de PR no GitHub",
+                    "Инструменты поиска по GitHub и работы с Pull Request",
+                    "Herramientas de búsqueda e integración de PR en GitHub",
+                    "GitHub-Suche und Pull-Request-Werkzeuge"
                 )
             ),
             McpServerState(
@@ -2356,7 +2371,10 @@ public struct McpSkillsSheet: View {
                             "Belirtilen şehir için anlık hava durumunu getirir",
                             "Lấy thông tin thời tiết hiện tại của thành phố được chỉ định",
                             "지정한 도시의 현재 실시간 날씨 정보 조회",
-                            "Obter as condições climáticas atuais de uma cidade"
+                            "Obter as condições climáticas atuais de uma cidade",
+                            "Получение текущей погоды для указанного города",
+                            "Consultar el clima actual de una ciudad",
+                            "Aktuelle Wetterdaten für eine Stadt abrufen"
                         ),
                         serverName: "weather",
                         jsonSchemaString: "{\"properties\":{\"city\":{\"type\":\"string\",\"description\":\"City name\"}},\"required\":[\"city\"]}"
@@ -2371,7 +2389,10 @@ public struct McpSkillsSheet: View {
                     "Küresel anlık hava durumu ve tahmin servisi",
                     "Dịch vụ tra cứu thời tiết trực tiếp và dự báo toàn cầu",
                     "글로벌 실시간 날씨 및 예보 조회 서비스",
-                    "Serviço global de clima em tempo real e previsão"
+                    "Serviço global de clima em tempo real e previsão",
+                    "Глобальный сервис текущей погоды и прогнозов",
+                    "Servicio global de clima en tiempo real y pronóstico",
+                    "Globaler Echtzeit-Wetter- und Vorhersagedienst"
                 )
             ),
             McpServerState(
@@ -2388,7 +2409,10 @@ public struct McpSkillsSheet: View {
                             "Salt okunur EXPLAIN ANALYZE sorgu planı tanılama çalıştırır",
                             "Chạy chẩn đoán kế hoạch truy vấn EXPLAIN ANALYZE chỉ đọc",
                             "읽기 전용 EXPLAIN ANALYZE 쿼리 실행 계획 진단 실행",
-                            "Executar diagnóstico somente leitura de plano de consulta EXPLAIN ANALYZE"
+                            "Executar diagnóstico somente leitura de plano de consulta EXPLAIN ANALYZE",
+                            "Диагностика плана запроса EXPLAIN ANALYZE только для чтения",
+                            "Ejecutar diagnóstico de solo lectura EXPLAIN ANALYZE",
+                            "Schreibgeschützte EXPLAIN-ANALYZE-Abfrageanalyse ausführen"
                         ),
                         serverName: "postgres",
                         jsonSchemaString: "{\"properties\":{\"sql\":{\"type\":\"string\"}},\"required\":[\"sql\"]}"
@@ -2403,7 +2427,10 @@ public struct McpSkillsSheet: View {
                     "Salt okunur PostgreSQL şema ve sorgu planı inceleyici",
                     "Trình kiểm tra schema và kế hoạch truy vấn PostgreSQL chỉ đọc",
                     "읽기 전용 PostgreSQL 스키마 및 실행 계획 점검기",
-                    "Inspetor somente leitura de schema e plano de consulta PostgreSQL"
+                    "Inspetor somente leitura de schema e plano de consulta PostgreSQL",
+                    "Инспектор схем и планов запросов PostgreSQL (только чтение)",
+                    "Inspector de solo lectura de esquemas y planes de consulta PostgreSQL",
+                    "Schreibgeschützter PostgreSQL-Schema- und Abfrageplan-Inspektor"
                 )
             )
         ]
@@ -2418,7 +2445,10 @@ public struct McpSkillsSheet: View {
                     "Otomatik veri görselleştirme ve grafik oluşturma",
                     "Trực quan hóa dữ liệu và tạo biểu đồ tự động",
                     "자동 데이터 시각화 및 차트 생성",
-                    "Visualização automatizada de dados e geração de gráficos"
+                    "Visualização automatizada de dados e geração de gráficos",
+                    "Автоматическая визуализация данных и построение графиков",
+                    "Visualización automatizada de datos y creación de gráficos",
+                    "Automatisierte Datenvisualisierung und Diagrammerstellung"
                 ),
                 path: "builtin/skills/chart-generator/SKILL.md",
                 content: Self.demoT(
@@ -2429,7 +2459,10 @@ public struct McpSkillsSheet: View {
                     "# Chart Generator\nYapılandırılmış veri kümelerinden doğrudan etkileşimli grafikler oluşturur.",
                     "# Chart Generator\nTự động kết xuất biểu đồ tương tác trực tiếp từ tập dữ liệu có cấu trúc.",
                     "# Chart Generator\n구조화된 데이터셋에서 인터랙티브 차트를 직접 렌더링합니다.",
-                    "# Chart Generator\nRenderiza gráficos interativos diretamente a partir de dados estruturados."
+                    "# Chart Generator\nRenderiza gráficos interativos diretamente a partir de dados estruturados.",
+                    "# Chart Generator\nСоздаёт интерактивные графики напрямую из структурированных данных.",
+                    "# Chart Generator\nGenera gráficos interactivos directamente desde datos estructurados.",
+                    "# Chart Generator\nErzeugt interaktive Diagramme direkt aus strukturierten Daten."
                 )
             ),
             SkillInfo(
@@ -2442,7 +2475,10 @@ public struct McpSkillsSheet: View {
                     "SQL sorgu optimizasyonu ve yürütme planı tanılama",
                     "Tối ưu hóa truy vấn SQL và chẩn đoán kế hoạch thực thi",
                     "SQL 쿼리 튜닝 및 실행 계획 진단",
-                    "Otimização de consultas SQL e diagnóstico de planos de execução"
+                    "Otimização de consultas SQL e diagnóstico de planos de execução",
+                    "Оптимизация SQL-запросов и анализ планов выполнения",
+                    "Optimización de consultas SQL y diagnóstico de planes de ejecución",
+                    "SQL-Abfrageoptimierung und Ausführungsplan-Diagnose"
                 ),
                 path: "builtin/skills/sql-inspector/SKILL.md",
                 content: Self.demoT(
@@ -2453,7 +2489,10 @@ public struct McpSkillsSheet: View {
                     "# SQL Inspector\nYavaş SQL sorgularını analiz eder ve güvenli indeks stratejileri önerir.",
                     "# SQL Inspector\nPhân tích truy vấn SQL chậm và đề xuất chiến lược đánh chỉ mục an toàn.",
                     "# SQL Inspector\n느린 SQL 쿼리를 분석하고 안전한 인덱스 전략을 제안합니다.",
-                    "# SQL Inspector\nAnalisa consultas SQL lentas e recomenda estratégias seguras de indexação."
+                    "# SQL Inspector\nAnalisa consultas SQL lentas e recomenda estratégias seguras de indexação.",
+                    "# SQL Inspector\nАнализирует медленные SQL-запросы и предлагает безопасные индексы.",
+                    "# SQL Inspector\nAnaliza consultas SQL lentas y recomienda estrategias seguras de indexación.",
+                    "# SQL Inspector\nAnalysiert langsame SQL-Abfragen und empfiehlt sichere Indizes."
                 )
             ),
             SkillInfo(
@@ -2466,7 +2505,10 @@ public struct McpSkillsSheet: View {
                     "Swift 6 eşzamanlılık ve Actor izolasyon denetimi",
                     "Kiểm tra tĩnh đồng thời Swift 6 và cô lập Actor",
                     "Swift 6 동시성 모델 및 Actor 격리 정적 감사",
-                    "Auditoria estática de concorrência Swift 6 e isolamento de Actors"
+                    "Auditoria estática de concorrência Swift 6 e isolamento de Actors",
+                    "Статический аудит многопоточности Swift 6 и изоляции акторов",
+                    "Auditoría estática de concurrencia Swift 6 y aislamiento de actores",
+                    "Statisches Audit für Swift-6-Nebenläufigkeit und Actor-Isolation"
                 ),
                 path: "config/skills/swift-concurrency-audit/SKILL.md",
                 content: Self.demoT(
@@ -2477,7 +2519,10 @@ public struct McpSkillsSheet: View {
                     "# Swift Concurrency Audit\n@MainActor izolasyonunu, Sendable uyumluluğunu ve görev iptalini doğrular.",
                     "# Swift Concurrency Audit\nKiểm tra cô lập @MainActor, tuân thủ Sendable và lan truyền hủy tác vụ.",
                     "# Swift Concurrency Audit\n@MainActor 격리, Sendable 준수 및 작업 취소 전파를 검증합니다.",
-                    "# Swift Concurrency Audit\nVerifica isolamento @MainActor, conformidade Sendable e cancelamento de tarefas."
+                    "# Swift Concurrency Audit\nVerifica isolamento @MainActor, conformidade Sendable e cancelamento de tarefas.",
+                    "# Swift Concurrency Audit\nПроверяет изоляцию @MainActor, соответствие Sendable и отмену задач.",
+                    "# Swift Concurrency Audit\nVerifica aislamiento @MainActor, conformidad Sendable y cancelación de tareas.",
+                    "# Swift Concurrency Audit\nPrüft @MainActor-Isolation, Sendable-Konformität und Task-Abbruch."
                 )
             )
         ]

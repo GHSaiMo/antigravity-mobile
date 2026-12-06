@@ -20,6 +20,9 @@ public final class CommitSlidePickerState {
         case .vi: return ["Commit và Push", "Chỉ Commit"]
         case .ko: return ["커밋 후 푸시", "로컬 커밋만"]
         case .ptBR: return ["Commit e Push", "Somente Commit"]
+        case .ru: return ["Коммит и Push", "Только коммит"]
+        case .es: return ["Commit y Push", "Solo Commit"]
+        case .de: return ["Commit & Push", "Nur Commit"]
         case .en: return ["Commit and Push", "Commit Only"]
         }
     }

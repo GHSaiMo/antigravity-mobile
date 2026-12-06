@@ -686,7 +686,8 @@ public final class ChatViewModel {
         case .zhHans, .zhHant: return "提交"
         case .ja: return "コミット"
         case .ko: return "커밋"
-        case .en, .tr, .vi, .ptBR: return "Commit"
+        case .ru: return "Коммит"
+        case .en, .tr, .vi, .ptBR, .es, .de: return "Commit"
         }
     }()
     public var hasSessionChanges: Bool = false
