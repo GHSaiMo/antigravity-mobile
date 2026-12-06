@@ -2889,5 +2889,8 @@
   "在设置页可设置常用模型": "Configura modelos favoritos en Ajustes",
   "网页渲染已重置，点击重新加载": "Vista web restablecida — toca para recargar",
   "用时 %s": "tardó %s",
-  "复制时间": "Copiar hora"
+  "复制时间": "Copiar hora",
+  "云端对话": "Conversación en la nube",
+  "云端": "Nube",
+  "在云端环境运行": "Se ejecuta en un entorno en la nube"
 }

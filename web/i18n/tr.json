@@ -2939,7 +2939,10 @@
     "Claude · Weekly": "Claude · Haftalık",
     "用时 %s": "%s sürdü",
     "复制时间": "Zamanı kopyala",
-    "已复制时间": "Zaman kopyalandı"
+    "已复制时间": "Zaman kopyalandı",
+    "云端对话": "Bulut Sohbeti",
+    "云端": "Bulut",
+    "在云端环境运行": "Bulut ortamında çalışır"
   },
   "rules": [
     [

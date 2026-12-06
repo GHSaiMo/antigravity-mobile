@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WorkOutline
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.antigravity.mobile.data.model.GatewayCompatStore
 import com.antigravity.mobile.data.model.ProjectItem
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 
@@ -70,6 +72,7 @@ fun NewConversationSheet(
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
+    val compat by GatewayCompatStore.state.collectAsState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var longPressedProject by remember { mutableStateOf<ProjectItem?>(null) }
     var activeSubPage by remember { mutableStateOf(0) } // 0 = Main list, 1 = Clone GitHub, 2 = Add Local Workspace
@@ -329,6 +332,88 @@ fun NewConversationSheet(
                     }
                 }
 
+                // Cloud Conversation Card (shown only when gateway reports cloud_conversations)
+                if (compat.cloudConversations) {
+                    item(key = "chat_cloud") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.surfaceVariant)
+                                .border(1.dp, colors.accentBlue.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
+                                .clickable { onSelectProject(ProjectItem.cloudChat(compat.cloudBackend)) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accentBlue.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Cloud,
+                                    contentDescription = "云端对话".loc,
+                                    tint = colors.accentBlue,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "云端对话".loc,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(colors.accentBlue.copy(alpha = 0.12f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "云端".loc,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.accentBlue,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = "在云端环境运行".loc,
+                                    fontSize = 11.5.sp,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(12.5.dp)
+                            )
+                        }
+                    }
+                }
+
                 if (isLoading && projects.isEmpty()) {
                     item(key = "loading_projects") {
                         Column(
@@ -360,7 +445,7 @@ fun NewConversationSheet(
                                 .combinedClickable(
                                     onClick = { onSelectProject(project) },
                                     onLongClick = {
-                                        if (onStartWorktreeSession != null) longPressedProject = project
+                                        if (!project.isCloud && onStartWorktreeSession != null) longPressedProject = project
                                         else onEditProjectAlias(project)
                                     }
                                 )
@@ -368,17 +453,22 @@ fun NewConversationSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
+                            val iconTint = if (project.isCloud) colors.accentBlue else colors.accentOrange
                             Box(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(CircleShape)
-                                    .background(colors.accentOrange.copy(alpha = 0.14f)),
+                                    .background(iconTint.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (project.isWorkspace) Icons.Default.WorkOutline else Icons.Default.Folder,
-                                    contentDescription = "工作区".loc,
-                                    tint = colors.accentOrange,
+                                    imageVector = when {
+                                        project.isCloud -> Icons.Outlined.Cloud
+                                        project.isWorkspace -> Icons.Default.WorkOutline
+                                        else -> Icons.Default.Folder
+                                    },
+                                    contentDescription = if (project.isCloud) "云端".loc else "工作区".loc,
+                                    tint = iconTint,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -401,6 +491,24 @@ fun NewConversationSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
 
+                                    if (project.isCloud) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(colors.accentBlue.copy(alpha = 0.12f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "云端".loc,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.accentBlue,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+
                                     if (project.sessionCount > 0) {
                                         Box(
                                             modifier = Modifier
@@ -420,7 +528,9 @@ fun NewConversationSheet(
                                     }
                                 }
 
-                                val displayPath = project.path.ifBlank { project.uri }
+                                val displayPath = project.path.ifBlank { project.uri }.ifBlank {
+                                    if (project.isCloud) "在云端环境运行".loc else ""
+                                }
                                 val subtitleText = if (project.hasCustomAlias) {
                                     "${project.name} · $displayPath"
                                 } else {

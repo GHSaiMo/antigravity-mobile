@@ -80,6 +80,10 @@ public struct NewConversationSheet: View {
                 ScrollView(.vertical, showsIndicators: true) {
                     LazyVStack(spacing: 9) {
                         chatCard
+
+                        if GatewayCompatStore.shared.compat.cloudConversations {
+                            cloudChatCard
+                        }
                         
                         if isLoading && workspaceProjects.isEmpty {
                             VStack(spacing: 12) {
@@ -254,6 +258,64 @@ public struct NewConversationSheet: View {
         }
         .buttonStyle(.plain)
     }
+
+    private var cloudChatCard: some View {
+        Button {
+            selectProject(for: .cloudChat(backend: GatewayCompatStore.shared.compat.cloudBackend))
+        } label: {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(Color.blue.opacity(0.14))
+                        .frame(width: 42, height: 42)
+                    Image(systemName: "cloud")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.blue)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text("云端对话")
+                            .font(.system(size: 15.5, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+
+                        Text("云端")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(.blue)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.blue.opacity(0.12))
+                            .clipShape(Capsule())
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(1)
+                    }
+
+                    Text("在云端环境运行")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(Color(uiColor: .tertiaryLabel))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(Color(uiColor: .secondarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.blue.opacity(0.2), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
     
     private func projectCard(for project: ProjectItem) -> some View {
         HStack(spacing: 14) {
@@ -261,7 +323,7 @@ public struct NewConversationSheet: View {
                     Circle()
                         .fill(Color.accentColor.opacity(0.12))
                         .frame(width: 42, height: 42)
-                    Image(systemName: project.isWorkspace ? "briefcase.fill" : "folder.fill")
+                    Image(systemName: project.isCloud ? "cloud" : (project.isWorkspace ? "briefcase.fill" : "folder.fill"))
                         .font(.system(size: 17))
                         .foregroundColor(.accentColor)
                 }
@@ -274,6 +336,13 @@ public struct NewConversationSheet: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                             .truncationMode(.tail)
+
+                        if project.isCloud {
+                            Image(systemName: "cloud")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundColor(.secondary)
+                                .fixedSize()
+                        }
                         
                         if project.sessionCount > 0 {
                             Text("\(project.sessionCount) 会话")
@@ -289,8 +358,8 @@ public struct NewConversationSheet: View {
                         }
                     }
                     
-                    Text(project.hasCustomAlias ? "\(project.name) · \(project.path)" : project.path)
-                        .font(.system(size: 11, design: .monospaced))
+                    Text(project.isCloud ? String(localized: "在云端环境运行") : (project.hasCustomAlias ? "\(project.name) · \(project.path)" : project.path))
+                        .font(.system(size: 11, design: project.isCloud ? .default : .monospaced))
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                 }
@@ -310,10 +379,12 @@ public struct NewConversationSheet: View {
                 selectProject(for: project)
             }
             .contextMenu {
-                Button {
-                    startWorktreeSession(for: project)
-                } label: {
-                    Label("在独立 Worktree 开启会话", systemImage: "arrow.triangle.branch")
+                if !project.isCloud {
+                    Button {
+                        startWorktreeSession(for: project)
+                    } label: {
+                        Label("在独立 Worktree 开启会话", systemImage: "arrow.triangle.branch")
+                    }
                 }
 
                 Button {

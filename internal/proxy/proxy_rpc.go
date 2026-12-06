@@ -338,25 +338,36 @@ func (p *Proxy) handleGetCascadeTrajectoryRPC(w http.ResponseWriter, r *http.Req
 	defaultTrajCache.trajCacheMu.RUnlock()
 
 	if len(respBytes) == 0 {
-		// Large trajectories (> maxRawTrajectoryCacheBytes) do not retain rawJSON in memory.
-		// Forward directly to upstream when activeProxy is available so desktop clients preserve
-		// 100% of unknown proto fields without re-marshaling tens of megabytes in Go.
-		p.mu.RLock()
-		rp := p.activeProxy
-		p.mu.RUnlock()
-		if rp != nil {
-			fwdReq := r.Clone(r.Context())
-			fwdReq.URL.Path = "/exa.language_server_pb.LanguageServerService/GetCascadeTrajectory"
-			fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
-			fwdReq.ContentLength = int64(len(bodyBytes))
-			rp.ServeHTTP(w, fwdReq)
-			return
-		}
-		var encErr error
-		respBytes, encErr = json.Marshal(rawResp)
-		if encErr != nil {
-			writeJSONError(w, "Failed to encode trajectory response", http.StatusInternalServerError)
-			return
+		// Cloud conversations do not implement upstream GetCascadeTrajectory (501), so encode
+		// the synthesized response directly instead of forwarding raw to upstream.
+		if p.IsCloudCascade(cascadeID) {
+			var encErr error
+			respBytes, encErr = json.Marshal(rawResp)
+			if encErr != nil {
+				writeJSONError(w, "Failed to encode trajectory response", http.StatusInternalServerError)
+				return
+			}
+		} else {
+			// Large trajectories (> maxRawTrajectoryCacheBytes) do not retain rawJSON in memory.
+			// Forward directly to upstream when activeProxy is available so desktop clients preserve
+			// 100% of unknown proto fields without re-marshaling tens of megabytes in Go.
+			p.mu.RLock()
+			rp := p.activeProxy
+			p.mu.RUnlock()
+			if rp != nil {
+				fwdReq := r.Clone(r.Context())
+				fwdReq.URL.Path = "/exa.language_server_pb.LanguageServerService/GetCascadeTrajectory"
+				fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+				fwdReq.ContentLength = int64(len(bodyBytes))
+				rp.ServeHTTP(w, fwdReq)
+				return
+			}
+			var encErr error
+			respBytes, encErr = json.Marshal(rawResp)
+			if encErr != nil {
+				writeJSONError(w, "Failed to encode trajectory response", http.StatusInternalServerError)
+				return
+			}
 		}
 	}
 
@@ -1021,6 +1032,9 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 				cleanTitle := SanitizeTitle(t)
 				if cleanTitle != "" {
 					ann["title"] = cleanTitle
+					if sm, _ := s["summary"].(string); strings.TrimSpace(sm) == "" {
+						s["summary"] = cleanTitle
+					}
 					setCachedCascadeTitle(id, cleanTitle)
 					hasTitle = true
 				}
@@ -1112,6 +1126,11 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 				}
 			}
 		}
+		isCloud := isCloudSummaryMap(s) || p.IsCloudCascade(id)
+		if isCloud {
+			s["cloud"] = true
+		}
+
 		wsRes := resolveWorkspace(curPID, wsURIs, sourceMeta)
 		setCachedCascadeScheduled(id, wsRes.IsScheduledTask)
 		if wsRes.IsScheduledTask {
@@ -1126,6 +1145,10 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 			if wsRes.WorkspaceName != "" {
 				s["workspaceName"] = wsRes.WorkspaceName
 			}
+		} else if isCloud && (curPID == "" || curPID == "outside-of-project") && areAllCloudSandboxHomeURIs(wsURIs) {
+			// Cloud pure conversations run in a default remote sandbox home (/home/antigravity);
+			// present them as pure chat ("Chat") rather than a fake local folder named "antigravity".
+			s["workspaceName"] = "Chat"
 		} else {
 			resolvedPID, resolvedWSName := wsRes.ProjectID, wsRes.WorkspaceName
 			if (curPID == "" || curPID == "outside-of-project" || sidecarProjectIDs[curPID]) && len(wsURIs) > 0 {
@@ -1147,7 +1170,7 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 				s["workspaceName"] = resolvedWSName
 			}
 		}
-		if len(wsURIs) > 0 && !isSummaryArchived(s) {
+		if len(wsURIs) > 0 && !isSummaryArchived(s) && !isCloud {
 			br, pr, repoRoot, needsWarmup := cachedWorkspacePullRequest(wsURIs, port)
 			if br != "" {
 				s["currentBranch"] = br
@@ -1160,7 +1183,8 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 			}
 		}
 
-		// Filter out stale empty drafts (0 steps, not running, older than 15 minutes, no custom title)
+		// Filter out stale empty drafts (0 steps, not running, older than 15 minutes, no custom title).
+		// Cloud summaries omit stepCount on JetboxSubscribeToSummaries, so never drop cloud entries here.
 		status, _ := s["status"].(string)
 		stepCount := 0
 		if sc, ok := s["stepCount"].(float64); ok {
@@ -1169,7 +1193,7 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 			stepCount = sc
 		}
 
-		if stepCount == 0 && status != "CASCADE_RUN_STATUS_RUNNING" && !hasTitle {
+		if !isCloud && stepCount == 0 && status != "CASCADE_RUN_STATUS_RUNNING" && !hasTitle {
 			isRecent := false
 			if modStr, ok := s["lastModifiedTime"].(string); ok {
 				if t, err := parseTime(modStr); err == nil && time.Since(t) < 15*time.Minute {
@@ -1179,7 +1203,7 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 			if !isRecent {
 				delete(summaries, id)
 			}
-		} else if !hasTitle && stepCount > 0 {
+		} else if !hasTitle && (stepCount > 0 || isCloud) {
 			isArchived := false
 			if ann, ok := s["annotations"].(map[string]interface{}); ok && ann != nil {
 				isArchived, _ = ann["archived"].(bool)
@@ -1537,6 +1561,29 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 			}
 		}
 
+		// Cloud summaries omit stepCount from JetboxSubscribeToSummaries; probe up to 8 uncached
+		// non-archived cloud sessions so SummaryEnrichmentStore backfills accurate stepCount/status.
+		var cloudMissingSteps []recentItem
+		for id, s := range summaries {
+			if isSummaryArchived(s) || inspectedFresh[id] || candidateSeen[id] {
+				continue
+			}
+			if isCloudSummaryMap(s) && summaryStepCount(s["stepCount"]) == 0 {
+				cloudMissingSteps = append(cloudMissingSteps, recentItem{id: id, t: rawModTimes[id]})
+			}
+		}
+		if len(cloudMissingSteps) > 0 {
+			sort.Slice(cloudMissingSteps, func(i, j int) bool {
+				if !cloudMissingSteps[i].t.Equal(cloudMissingSteps[j].t) {
+					return cloudMissingSteps[i].t.After(cloudMissingSteps[j].t)
+				}
+				return cloudMissingSteps[i].id < cloudMissingSteps[j].id
+			})
+			for i := 0; i < len(cloudMissingSteps) && i < 8; i++ {
+				addCandidate(cloudMissingSteps[i].id, 4)
+			}
+		}
+
 		// Deterministic sort: priority ASC (P1 -> P2 -> P3 -> P4), then lastModifiedTime DESC, then cid ASC.
 		sort.Slice(orderedCandidates, func(i, j int) bool {
 			if orderedCandidates[i].priority != orderedCandidates[j].priority {
@@ -1604,6 +1651,9 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 func applyTrajectoryDetailsToSummary(s map[string]interface{}, cid string, details TrajectoryDetails, untitledIDs map[string]bool) {
 	if s == nil {
 		return
+	}
+	if summaryStepCount(s["stepCount"]) == 0 && details.TotalSteps > 0 {
+		s["stepCount"] = details.TotalSteps
 	}
 	if untitledIDs[cid] && applyFallbackSummaryTitle(s, details.Title) {
 		delete(untitledIDs, cid)
@@ -1900,6 +1950,7 @@ func compactSummariesForWidget(summaries map[string]map[string]interface{}) map[
 		"status",
 		"workspaceName",
 		"isScheduledTask",
+		"cloud",
 		"workspaces",
 		"needsInput",
 		"hasError",
@@ -2128,6 +2179,34 @@ func loadCachedDiskConvIDs(convDir string) (map[string]struct{}, bool) {
 	return ids, true
 }
 
+func isCloudSummaryMap(s map[string]interface{}) bool {
+	if s == nil {
+		return false
+	}
+	v, _ := s["cloud"].(bool)
+	return v
+}
+
+func isCloudSandboxHomeURI(raw string) bool {
+	u := strings.TrimRight(strings.TrimSpace(raw), "/")
+	return u == "file:///home/antigravity" || u == "/home/antigravity"
+}
+
+func areAllCloudSandboxHomeURIs(uris []string) bool {
+	if len(uris) == 0 {
+		return true
+	}
+	for _, u := range uris {
+		if strings.TrimSpace(u) == "" {
+			continue
+		}
+		if !isCloudSandboxHomeURI(u) {
+			return false
+		}
+	}
+	return true
+}
+
 func filterDeletedZombieSummaries(summaries map[string]map[string]interface{}) {
 	if len(summaries) == 0 {
 		return
@@ -2152,6 +2231,9 @@ func filterDeletedZombieSummaries(summaries map[string]map[string]interface{}) {
 
 	now := time.Now()
 	for id, s := range summaries {
+		if isCloudSummaryMap(s) {
+			continue
+		}
 		if _, ok := diskConvIDs[id]; ok {
 			continue
 		}

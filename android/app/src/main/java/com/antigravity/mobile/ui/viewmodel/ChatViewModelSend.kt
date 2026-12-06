@@ -596,7 +596,9 @@ internal fun ChatViewModel.sendMessage(
                 workspaceUri = wsUri,
                 prompt = initialPrompt,
                 model = model,
-                projectId = pid
+                projectId = pid,
+                cloud = project.isCloud,
+                backend = project.backend
             )
             createRes.onSuccess { newCascadeId ->
                 if (capturedDraftPermMode != null) {
@@ -642,7 +644,7 @@ internal fun ChatViewModel.sendMessage(
                 }
                 ChatScrollBookmarkStore.clear(newCascadeId)
 
-                val title = if (isPure) "新对话".loc else project.name
+                val title = if (isPure) (if (project.isCloud) "云端对话".loc else "新对话".loc) else project.name
                 val wsName = if (isPure) "Chat" else project.name
                 _uiState.value = _uiState.value.copy(
                     cascadeId = newCascadeId,
@@ -665,7 +667,8 @@ internal fun ChatViewModel.sendMessage(
                     workspaceName = wsName,
                     lastModifiedTime = nowIso,
                     isSubagent = false,
-                    isUnread = false
+                    isUnread = false,
+                    isCloud = project.isCloud
                 )
                 onConversationUpdated?.invoke(newConv)
 
@@ -1015,7 +1018,9 @@ internal fun ChatViewModel.ensureCascadeForVoiceCall(onReady: (String, String?, 
             workspaceUri = wsUri,
             prompt = "",
             model = _uiState.value.activeModel,
-            projectId = pid
+            projectId = pid,
+            cloud = project.isCloud,
+            backend = project.backend
         )
         createRes.onSuccess { newCascadeId ->
             bindVoiceCascadeId(newCascadeId, project)
@@ -1045,7 +1050,7 @@ internal fun ChatViewModel.bindVoiceCascadeId(newCascadeId: String, projectOverr
     }
     draftSyncManager?.onLocalDraftSent(oldDraftScopeKey, newCascadeId = newCascadeId, sendRemoteTombstone = oldDraftId.startsWith("local_draft_"))
     ChatScrollBookmarkStore.clear(newCascadeId)
-    val title = if (isPure) "新对话".loc else project.name
+    val title = if (isPure) (if (project.isCloud) "云端对话".loc else "新对话".loc) else project.name
     val wsName = if (isPure) "Chat" else project.name
     _uiState.value = _uiState.value.copy(
         cascadeId = newCascadeId,

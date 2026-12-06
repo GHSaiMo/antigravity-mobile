@@ -1445,3 +1445,141 @@ func (p *Proxy) fetchTrajectoriesSummary(port int, token string) (map[string]ups
 
 	return data.TrajectorySummaries, nil
 }
+
+// fetchCloudProjects queries ListProjects(backend) + ReadProjects on upstream when a cloud backend
+// is active, returning cloud projects tagged with IsCloud=true so mobile clients can both display
+// cloud project names and create new cloud conversations inside them.
+func (p *Proxy) fetchCloudProjects(port int, token string) []ProjectItem {
+	if port <= 0 {
+		return nil
+	}
+	cloudBackend := p.CloudBackend()
+	if cloudBackend == "" {
+		return nil
+	}
+	client := p.upstreamClient()
+	if client == nil {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	listReqBody, _ := json.Marshal(map[string]string{"backend": cloudBackend})
+	listURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ListProjects", port)
+	listReq, err := http.NewRequestWithContext(ctx, http.MethodPost, listURL, bytes.NewReader(listReqBody))
+	if err != nil {
+		return nil
+	}
+	listReq.Header.Set("Content-Type", "application/json")
+	listReq.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		listReq.Header.Set("x-codeium-csrf-token", token)
+	}
+	listResp, err := client.Do(listReq)
+	if err != nil || listResp == nil {
+		return nil
+	}
+	defer listResp.Body.Close()
+	if listResp.StatusCode != http.StatusOK {
+		return nil
+	}
+
+	var listData struct {
+		ProjectIDs []string `json:"projectIds"`
+	}
+	if err := json.NewDecoder(io.LimitReader(listResp.Body, 1024*1024)).Decode(&listData); err != nil {
+		return nil
+	}
+
+	var ids []string
+	seen := make(map[string]bool)
+	for _, rawID := range listData.ProjectIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" || id == "outside-of-project" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+
+	readReqBody, _ := json.Marshal(map[string]interface{}{"ids": ids})
+	readURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ReadProjects", port)
+	readReq, err := http.NewRequestWithContext(ctx, http.MethodPost, readURL, bytes.NewReader(readReqBody))
+	if err != nil {
+		return nil
+	}
+	readReq.Header.Set("Content-Type", "application/json")
+	readReq.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		readReq.Header.Set("x-codeium-csrf-token", token)
+	}
+	readResp, err := client.Do(readReq)
+	if err != nil || readResp == nil {
+		return nil
+	}
+	defer readResp.Body.Close()
+	if readResp.StatusCode != http.StatusOK {
+		return nil
+	}
+
+	var readData struct {
+		Projects []struct {
+			ID              string `json:"id"`
+			Name            string `json:"name"`
+			IsWorkspaceOnly bool   `json:"isWorkspaceOnly"`
+			Archived        bool   `json:"archived"`
+			ProjectResources *struct {
+				Resources []struct {
+					FolderURI string `json:"folderUri"`
+					GitFolder *struct {
+						FolderURI string `json:"folderUri"`
+					} `json:"gitFolder"`
+				} `json:"resources"`
+			} `json:"projectResources"`
+		} `json:"projects"`
+	}
+	if err := json.NewDecoder(io.LimitReader(readResp.Body, 4*1024*1024)).Decode(&readData); err != nil {
+		return nil
+	}
+
+	items := make([]ProjectItem, 0, len(readData.Projects))
+	for _, prj := range readData.Projects {
+		if prj.Archived {
+			continue
+		}
+		pid := strings.TrimSpace(prj.ID)
+		name := strings.TrimSpace(prj.Name)
+		if pid == "" || name == "" {
+			continue
+		}
+		uri := "cloud://project/" + pid
+		if prj.ProjectResources != nil {
+			for _, res := range prj.ProjectResources.Resources {
+				if u := strings.TrimSpace(res.FolderURI); u != "" && !isCloudSandboxHomeURI(u) {
+					uri = u
+					break
+				}
+				if res.GitFolder != nil {
+					if u := strings.TrimSpace(res.GitFolder.FolderURI); u != "" && !isCloudSandboxHomeURI(u) {
+						uri = u
+						break
+					}
+				}
+			}
+		}
+		items = append(items, ProjectItem{
+			ID:          pid,
+			Name:        name,
+			URI:         uri,
+			Path:        name,
+			IsWorkspace: prj.IsWorkspaceOnly,
+			IsCloud:     true,
+			Backend:     cloudBackend,
+		})
+	}
+	return items
+}

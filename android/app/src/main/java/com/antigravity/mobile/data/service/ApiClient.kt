@@ -1022,7 +1022,9 @@ class ApiClient(
         workspaceUri: String,
         prompt: String,
         model: String? = null,
-        projectId: String? = null
+        projectId: String? = null,
+        cloud: Boolean = false,
+        backend: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/gateway/cascade/new"
@@ -1032,6 +1034,10 @@ class ApiClient(
             put("prompt", prompt)
             model?.let { put("model", it) }
             projectId?.let { put("projectId", it) }
+            if (cloud) {
+                put("cloud", true)
+                backend?.takeIf { it.isNotBlank() }?.let { put("backend", it) }
+            }
         }
 
         try {

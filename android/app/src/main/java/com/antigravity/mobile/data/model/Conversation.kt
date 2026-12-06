@@ -97,7 +97,8 @@ data class TrajectorySummary(
     val isUnread: Boolean? = null,
     val triageBucket: String? = null,
     val activeTier: Int? = null,
-    val queuedCount: Int? = null
+    val queuedCount: Int? = null,
+    val cloud: Boolean? = null
 ) {
     val isSubagent: Boolean
         get() {
@@ -248,7 +249,8 @@ data class ConversationItem(
     val interactionDismissed: Boolean = false,
     val proceedDismissed: Boolean = false,
     val actionKind: String? = null,
-    val queuedCount: Int = 0
+    val queuedCount: Int = 0,
+    val isCloud: Boolean = false
 ) {
     val displayTitle: String
         get() = title.ifBlank { "未命名会话".loc }
@@ -516,7 +518,8 @@ data class ConversationItem(
                 interactionDismissed = interDismissed,
                 proceedDismissed = procDismissed,
                 actionKind = summary.actionKind?.trim()?.takeIf { it.isNotEmpty() },
-                queuedCount = (summary.queuedCount ?: 0).coerceAtLeast(0)
+                queuedCount = (summary.queuedCount ?: 0).coerceAtLeast(0),
+                isCloud = summary.cloud == true
             )
         }
 
@@ -641,7 +644,7 @@ data class LocalDraftSession(
             firstLine.isNotEmpty() -> if (firstLine.length > 36) firstLine.take(36) + "..." else firstLine
             hasImages -> if (isPure) "[图片] 新对话".loc else "[图片] %s".loc(project.name)
             hasFiles -> if (isPure) "[文件] 新对话".loc else "[文件] %s".loc(project.name)
-            else -> if (isPure) "新对话".loc else project.name
+            else -> if (isPure) (if (project.isCloud) "云端对话".loc else "新对话".loc) else project.name
         }
         val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
@@ -662,7 +665,8 @@ data class LocalDraftSession(
             isPinned = isPinned,
             draftProject = project,
             projectId = project.rawId?.takeIf { it.isNotBlank() },
-            workspaceUri = project.uri.takeIf { it.isNotBlank() }
+            workspaceUri = project.uri.takeIf { it.isNotBlank() },
+            isCloud = project.isCloud
         )
     }
 }

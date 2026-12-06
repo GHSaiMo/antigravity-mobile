@@ -27,6 +27,14 @@ function renderMutedBellIconHtml() {
 }
 window.renderMutedBellIconHtml = renderMutedBellIconHtml;
 
+function renderCloudIconHtml(size = 13.5, extraClass = "") {
+  const label = typeof t === "function" ? t("云端对话") : "云端对话";
+  const labelEsc = escapeHtml(label);
+  const cls = extraClass ? `conv-cloud-icon ${extraClass}` : "conv-cloud-icon";
+  return `<span class="${cls}" role="img" aria-label="${labelEsc}" title="${labelEsc}" data-testid="conversation-cloud-icon"><svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"></path></svg></span>`;
+}
+window.renderCloudIconHtml = renderCloudIconHtml;
+
 function renderSideQuestionIconHtml(size = 12, extraClass = "") {
   const cls = extraClass ? ` class="${extraClass}"` : "";
   return `<svg${cls} width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16a2 2 0 0 1-2 2H7.5L3 21.5V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><path d="M9.75 8.2a2.3 2.3 0 0 1 4.45.8c0 1.4-2.2 1.7-2.2 2.75"></path><circle cx="12" cy="15" r="1.05" fill="currentColor" stroke="none"></circle></svg>`;
@@ -221,7 +229,13 @@ function renderRoute() {
       titleText.textContent = title;
     }
     if (wsText) {
-      if (wsName) {
+      if (summary?.cloud) {
+        const cloudLabel = (!wsName || wsName === "Chat")
+          ? (typeof t === "function" ? t("云端对话") : "云端对话")
+          : wsName;
+        wsText.title = cloudLabel;
+        wsText.innerHTML = `<span class="chat-ws-cloud-inline">${renderCloudIconHtml(11.5, "is-inline")}<span>${escapeHtml(cloudLabel)}</span></span>`;
+      } else if (wsName) {
         wsText.title = wsUri || wsName;
         if (summary?.isScheduledTask && wsName !== "Chat") {
           wsText.innerHTML = `📁 ${escapeHtml(wsName)}${renderScheduledAlarmIconHtml()}`;
@@ -386,13 +400,23 @@ function renderRoute() {
     if (titleText) {
       if (activeDraftSession.isPure) {
         titleText.removeAttribute("data-i18n-skip");
-        titleText.textContent = typeof t === "function" ? t("新对话") : "新对话";
+        const draftLabel = activeDraftSession.isCloud ? "云端对话" : "新对话";
+        titleText.textContent = typeof t === "function" ? t(draftLabel) : draftLabel;
       } else {
         titleText.setAttribute("data-i18n-skip", "1");
         titleText.textContent = activeDraftSession.name;
       }
     }
-    if (wsText) wsText.textContent = activeDraftSession.isPure ? "Chat" : `📁 ${activeDraftSession.name}`;
+    if (wsText) {
+      if (activeDraftSession.isCloud) {
+        const cloudSub = activeDraftSession.isPure
+          ? (typeof t === "function" ? t("云端") : "云端")
+          : activeDraftSession.name;
+        wsText.innerHTML = `<span class="chat-ws-cloud-inline">${renderCloudIconHtml(11.5, "is-inline")}<span>${escapeHtml(cloudSub)}</span></span>`;
+      } else {
+        wsText.textContent = activeDraftSession.isPure ? "Chat" : `📁 ${activeDraftSession.name}`;
+      }
+    }
 
     const streamEl = document.getElementById("messages-stream");
     if (streamEl) {
@@ -2629,8 +2653,12 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
       : (isIgnored
         ? `<button type="button" class="conv-card-ignore-btn" data-conv-restore="${escapeHtml(item.id || "")}">${escapeHtml(_tr("恢复"))}</button>`
         : ""));
-  const badgeHtml = (extraDraftPill || ignoreActionBtn)
-    ? `<span class="conv-badge-group">${extraDraftPill}${primaryBadgeHtml}${ignoreActionBtn}</span>`
+  const isCloud = Boolean(item.cloud);
+  const cloudIconHtml = isCloud ? renderCloudIconHtml(13.5) : "";
+  const badgeHtml = (cloudIconHtml || extraDraftPill || ignoreActionBtn)
+    ? ((extraDraftPill || primaryBadgeHtml || ignoreActionBtn)
+      ? `<span class="conv-badge-group">${cloudIconHtml}${extraDraftPill}${primaryBadgeHtml}${ignoreActionBtn}</span>`
+      : cloudIconHtml)
     : primaryBadgeHtml;
   const queuedCount = Number(item.queuedCount || 0);
   const queuedPillHtml = queuedCount > 0

@@ -142,6 +142,7 @@ public struct TrajectorySummary: Codable, Sendable {
     public let backgroundTaskCount: Int?
     public let workspaceName: String?
     public let isScheduledTask: Bool?
+    public let cloud: Bool?
     public let currentBranch: String?
     public let pullRequest: GitPullRequestItem?
     public let isSideQuestion: Bool?
@@ -276,6 +277,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     public private(set) var projectID: String?
     public private(set) var workspaceURI: String?
     public let isScheduledTask: Bool
+    public let isCloud: Bool
     public private(set) var createdAt: Date?
     public let lastModified: Date?
     public let isSubagent: Bool
@@ -341,6 +343,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         case projectID
         case workspaceURI
         case isScheduledTask
+        case isCloud
         case createdAt
         case lastModified
         case isSubagent
@@ -382,6 +385,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.projectID = try container.decodeIfPresent(String.self, forKey: .projectID)
         self.workspaceURI = try container.decodeIfPresent(String.self, forKey: .workspaceURI)
         self.isScheduledTask = try container.decodeIfPresent(Bool.self, forKey: .isScheduledTask) ?? false
+        self.isCloud = try container.decodeIfPresent(Bool.self, forKey: .isCloud) ?? false
         self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
         self.lastModified = try container.decodeIfPresent(Date.self, forKey: .lastModified)
         self.isSubagent = try container.decodeIfPresent(Bool.self, forKey: .isSubagent) ?? false
@@ -424,6 +428,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         try container.encodeIfPresent(projectID, forKey: .projectID)
         try container.encodeIfPresent(workspaceURI, forKey: .workspaceURI)
         if isScheduledTask { try container.encode(isScheduledTask, forKey: .isScheduledTask) }
+        if isCloud { try container.encode(isCloud, forKey: .isCloud) }
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
         try container.encodeIfPresent(lastModified, forKey: .lastModified)
         try container.encode(isSubagent, forKey: .isSubagent)
@@ -490,6 +495,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             projectID: self.projectID,
             workspaceURI: self.workspaceURI,
             isScheduledTask: self.isScheduledTask,
+            isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
             isSubagent: self.isSubagent,
@@ -532,6 +538,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             projectID: self.projectID,
             workspaceURI: self.workspaceURI,
             isScheduledTask: self.isScheduledTask,
+            isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
             isSubagent: self.isSubagent,
@@ -575,6 +582,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             projectID: self.projectID,
             workspaceURI: self.workspaceURI,
             isScheduledTask: self.isScheduledTask,
+            isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
             isSubagent: self.isSubagent,
@@ -617,6 +625,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             projectID: self.projectID,
             workspaceURI: self.workspaceURI,
             isScheduledTask: self.isScheduledTask,
+            isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
             isSubagent: self.isSubagent,
@@ -659,6 +668,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             projectID: self.projectID,
             workspaceURI: self.workspaceURI,
             isScheduledTask: self.isScheduledTask,
+            isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
             isSubagent: self.isSubagent,
@@ -701,6 +711,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             projectID: self.projectID,
             workspaceURI: self.workspaceURI,
             isScheduledTask: self.isScheduledTask,
+            isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
             isSubagent: self.isSubagent,
@@ -869,6 +880,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             summary.notFullyIdle == true
         self.hasRunningSubagents = summary.hasRunningSubagents == true
         self.hasSwarm = summary.hasSwarm == true
+        self.isCloud = summary.cloud == true
         self.swarmWorkingCount = max(0, summary.swarmWorkingCount ?? 0)
         self.swarmTotalMembers = max(0, summary.swarmTotalMembers ?? 0)
         
@@ -1010,6 +1022,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         projectID: String? = nil,
         workspaceURI: String? = nil,
         isScheduledTask: Bool = false,
+        isCloud: Bool = false,
         createdAt: Date? = nil,
         lastModified: Date? = Date(),
         isSubagent: Bool = false,
@@ -1048,6 +1061,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.projectID = projectID ?? draftProject?.rawId
         self.workspaceURI = workspaceURI ?? draftProject?.uri
         self.isScheduledTask = isScheduledTask
+        self.isCloud = isCloud || (draftProject?.isCloud == true)
         self.createdAt = createdAt
         self.lastModified = lastModified
         self.isSubagent = isSubagent
@@ -1225,7 +1239,7 @@ public struct LocalDraftSession: Codable, Sendable, Identifiable, Hashable {
         } else if hasFiles {
             displayTitle = isPure ? String(localized: "[文件] 新对话") : String(localized: "[文件] \(project.name)")
         } else {
-            displayTitle = isPure ? String(localized: "新对话") : project.name
+            displayTitle = isPure ? (project.isCloud ? String(localized: "云端对话") : String(localized: "新对话")) : project.name
         }
         return ConversationItem(
             id: id,
@@ -1233,6 +1247,7 @@ public struct LocalDraftSession: Codable, Sendable, Identifiable, Hashable {
             status: .idle,
             stepCount: 0,
             workspaceName: isPure ? "Chat" : project.name,
+            isCloud: project.isCloud,
             createdAt: createdAt,
             lastModified: updatedAt,
             isSubagent: false,

@@ -4483,6 +4483,14 @@ public struct ConversationListView: View {
                     .foregroundColor(.primary)
                 
                 Spacer(minLength: 4)
+
+                if item.isCloud {
+                    Image(systemName: "cloud")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.secondary)
+                        .fixedSize()
+                        .accessibilityLabel(String(localized: "云端对话"))
+                }
                 
                 let hasPrimaryBadge = item.status.needsAction || item.status.isError || item.isWorking || isRecording || item.status == .cancelled || item.isUnread
                 if hasDraft && hasPrimaryBadge {

@@ -60,6 +60,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LiveHelp
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -1617,7 +1618,7 @@ fun ConversationListScreen(
             onSelectProject = { project ->
                 showNewConvSheet = false
                 val draftSession = viewModel.createLocalDraftSession(project)
-                val title = if (project.isPureChat) "新对话".loc else project.displayName
+                val title = if (project.isPureChat) (if (project.isCloud) "云端对话".loc else "新对话".loc) else project.displayName
                 onSelectConversation(draftSession.id, title, true, false, com.antigravity.mobile.data.model.ConversationStatus.IDLE, null)
             },
             onEditProjectAlias = { project ->
@@ -4799,34 +4800,45 @@ fun ConversationCard(
                 }
 
                 val hasPrimaryMain = conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled || conversation.isUnread
-                if (hasPrimaryMain) {
+                val showCloudIcon = conversation.isCloud
+                if (showCloudIcon || hasPrimaryMain || hasDraft || conversation.isDraft || conversation.attentionDismissed) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (hasDraft || conversation.isDraft) {
-                            DraftBadge()
+                        if (showCloudIcon) {
+                            Icon(
+                                imageVector = Icons.Outlined.Cloud,
+                                contentDescription = "云端对话".loc,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(14.dp)
+                            )
                         }
-                        if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled) {
-                            StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks, actionKind = conversation.actionKind)
-                        } else if (conversation.isUnread) {
-                            UnreadDot()
+                        if (hasPrimaryMain) {
+                            if (hasDraft || conversation.isDraft) {
+                                DraftBadge()
+                            }
+                            if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled) {
+                                StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks, actionKind = conversation.actionKind)
+                            } else if (conversation.isUnread) {
+                                UnreadDot()
+                            }
+                        } else if (hasDraft || conversation.isDraft) {
+                            DraftBadge()
+                        } else if (conversation.attentionDismissed) {
+                            Text(
+                                text = "已忽略".loc,
+                                color = colors.textSecondary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(colors.border.copy(alpha = 0.45f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
                         }
                     }
-                } else if (hasDraft || conversation.isDraft) {
-                    DraftBadge()
-                } else if (conversation.attentionDismissed) {
-                    Text(
-                        text = "已忽略".loc,
-                        color = colors.textSecondary,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.border.copy(alpha = 0.45f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
                 }
             }
 

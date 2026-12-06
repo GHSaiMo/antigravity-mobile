@@ -7542,15 +7542,20 @@ const WebVoiceCallManager = {
     if (!targetCascadeId) {
       try {
         const draft = activeDraftSession || { isPure: true, uri: "", rawId: "outside-of-project" };
+        const createPayload = {
+          workspaceUri: draft.isPure ? "" : (draft.uri || ""),
+          prompt: "",
+          model: activeModel || "",
+          projectId: draft.isPure ? "outside-of-project" : (draft.rawId || "")
+        };
+        if (draft.isCloud) {
+          createPayload.cloud = true;
+          if (draft.backend) createPayload.backend = draft.backend;
+        }
         const res = await fetch("/gateway/cascade/new", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            workspaceUri: draft.isPure ? "" : (draft.uri || ""),
-            prompt: "",
-            model: activeModel || "",
-            projectId: draft.isPure ? "outside-of-project" : (draft.rawId || "")
-          })
+          body: JSON.stringify(createPayload)
         });
         const data = await res.json();
         if (data && data.cascadeId) {

@@ -2889,5 +2889,8 @@
   "在设置页可设置常用模型": "Ayarlar'da sık kullanılan modelleri seçin",
   "网页渲染已重置，点击重新加载": "Sayfa oluşturucu sıfırlandı, yeniden yüklemek için dokunun",
   "用时 %s": "%s sürdü",
-  "复制时间": "Zamanı kopyala"
+  "复制时间": "Zamanı kopyala",
+  "云端对话": "Bulut Sohbeti",
+  "云端": "Bulut",
+  "在云端环境运行": "Bulut ortamında çalışır"
 }
