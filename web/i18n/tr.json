@@ -2936,7 +2936,10 @@
     "直达最新消息": "Son mesaja git",
     "仅提交": "Commit",
     "Gemini · Weekly": "Gemini · Haftalık",
-    "Claude · Weekly": "Claude · Haftalık"
+    "Claude · Weekly": "Claude · Haftalık",
+    "用时 %s": "%s sürdü",
+    "复制时间": "Zamanı kopyala",
+    "已复制时间": "Zaman kopyalandı"
   },
   "rules": [
     [

@@ -292,6 +292,7 @@ extension ChatMessage {
             focusText: focusText,
             startedAt: startedAt,
             timestamp: timestamp,
+            durationMs: durationMs,
             slashCommands: slashCommands,
             clientMessageId: clientMessageId,
             errorKind: errorKind,

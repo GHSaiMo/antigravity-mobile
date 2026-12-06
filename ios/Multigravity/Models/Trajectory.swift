@@ -805,8 +805,10 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
     public let focusText: String?
     /// 工具组起始时间 (RFC3339，用于驱动实时计时器)。
     public let startedAt: String?
-    /// 消息/步骤创建时间戳 (RFC3339)
+    /// 消息/步骤创建或完成时间戳 (RFC3339)
     public let timestamp: String?
+    /// AI 回复耗时（毫秒；由网关或客户端回退计算，旧缓存兼容可选）
+    public let durationMs: Int64?
     /// 用户消息里引用的斜杠命令 / 技能（可选，兼容旧版缓存解码）
     public let slashCommands: [SlashCommandMention]?
     /// 客户端发送时生成的幂等标识（Antigravity 2.30+ 原生字段或网关 tags 还原）
@@ -950,6 +952,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         focusText: String? = nil,
         startedAt: String? = nil,
         timestamp: String? = nil,
+        durationMs: Int64? = nil,
         slashCommands: [SlashCommandMention]? = nil,
         clientMessageId: String? = nil,
         errorKind: String? = nil,
@@ -968,6 +971,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         self.focusText = focusText
         self.startedAt = startedAt
         self.timestamp = timestamp
+        self.durationMs = durationMs
         self.slashCommands = slashCommands
         self.clientMessageId = clientMessageId
         self.errorKind = errorKind
@@ -1090,6 +1094,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
             focusText: focusText,
             startedAt: startedAt,
             timestamp: timestamp,
+            durationMs: durationMs,
             slashCommands: slashCommands,
             clientMessageId: clientMessageId,
             errorKind: errorKind,

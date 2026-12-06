@@ -2936,7 +2936,10 @@
     "直达最新消息": "直達最新訊息",
     "仅提交": "僅提交",
     "Gemini · Weekly": "Gemini · 每週",
-    "Claude · Weekly": "Claude · 每週"
+    "Claude · Weekly": "Claude · 每週",
+    "用时 %s": "耗時 %s",
+    "复制时间": "複製時間",
+    "已复制时间": "已複製時間"
   },
   "rules": [
     [

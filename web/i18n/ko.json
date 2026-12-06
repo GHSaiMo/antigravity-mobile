@@ -2936,7 +2936,10 @@
     "直达最新消息": "최신 메시지로 이동",
     "仅提交": "커밋",
     "Gemini · Weekly": "Gemini · 주간",
-    "Claude · Weekly": "Claude · 주간"
+    "Claude · Weekly": "Claude · 주간",
+    "用时 %s": "소요 %s",
+    "复制时间": "시간 복사",
+    "已复制时间": "시간을 복사했습니다"
   },
   "rules": [
     [

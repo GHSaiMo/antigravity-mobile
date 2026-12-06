@@ -688,6 +688,21 @@ private fun TurnCardItem(
                     }
                 }
 
+                val turnTimeLabel = remember(turn.timestamp) {
+                    com.antigravity.mobile.data.model.MessageTimestampFormatter.outlineLabel(turn.timestamp)
+                }
+                if (!turnTimeLabel.isNullOrBlank()) {
+                    Text(
+                        text = turnTimeLabel,
+                        fontSize = 11.sp,
+                        color = colors.textSecondary.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        softWrap = false,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+
                 if (turn.isActive) {
                     Text(
                         text = "处理中".loc,

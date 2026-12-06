@@ -2936,7 +2936,10 @@
     "直达最新消息": "Jump to latest message",
     "仅提交": "Commit",
     "Gemini · Weekly": "Gemini · Weekly",
-    "Claude · Weekly": "Claude · Weekly"
+    "Claude · Weekly": "Claude · Weekly",
+    "用时 %s": "Took %s",
+    "复制时间": "Copy time",
+    "已复制时间": "Time copied"
   },
   "rules": [
     [

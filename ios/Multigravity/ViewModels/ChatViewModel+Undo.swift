@@ -327,6 +327,7 @@ extension ChatViewModel {
             subagent: msg.subagent,
             workflow: msg.workflow,
             timestamp: msg.timestamp,
+            durationMs: msg.durationMs,
             slashCommands: msg.slashCommands,
             clientMessageId: msg.clientMessageId,
             errorKind: msg.errorKind,

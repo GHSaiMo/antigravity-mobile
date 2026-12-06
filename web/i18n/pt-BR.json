@@ -2936,7 +2936,10 @@
     "直达最新消息": "Ir para a última mensagem",
     "仅提交": "Commitar",
     "Gemini · Weekly": "Gemini · Semanal",
-    "Claude · Weekly": "Claude · Semanal"
+    "Claude · Weekly": "Claude · Semanal",
+    "用时 %s": "Levou %s",
+    "复制时间": "Copiar horário",
+    "已复制时间": "Horário copiado"
   },
   "rules": [
     [

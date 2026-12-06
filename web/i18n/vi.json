@@ -2936,7 +2936,10 @@
     "直达最新消息": "Đi tới tin nhắn mới nhất",
     "仅提交": "Commit",
     "Gemini · Weekly": "Gemini · Tuần",
-    "Claude · Weekly": "Claude · Tuần"
+    "Claude · Weekly": "Claude · Tuần",
+    "用时 %s": "Mất %s",
+    "复制时间": "Sao chép thời gian",
+    "已复制时间": "Đã sao chép thời gian"
   },
   "rules": [
     [

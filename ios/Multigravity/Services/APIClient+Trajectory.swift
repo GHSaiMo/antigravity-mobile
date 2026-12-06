@@ -60,6 +60,7 @@ extension APIClient {
                 focusText: item.focusText,
                 startedAt: item.startedAt,
                 timestamp: item.timestamp,
+                durationMs: item.durationMs,
                 slashCommands: item.slashCommands,
                 clientMessageId: item.clientMessageId,
                 errorKind: item.errorKind,

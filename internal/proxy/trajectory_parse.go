@@ -354,6 +354,20 @@ func stepDurationLabel(s TrajectoryStep) string {
 	return fmt.Sprintf("%dm%ds", int(d.Minutes()), int(d.Seconds())%60)
 }
 
+func parseStepTimestamp(raw string) (time.Time, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, false
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t, true
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, true
+	}
+	return time.Time{}, false
+}
+
 // buildTrajectoryMessages folds raw steps into chat messages: user/agent/error messages, with
 // consecutive tool steps collapsed into a single "tools" capsule. It also returns the tool total.
 func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int) {
@@ -374,6 +388,7 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 	turnPlanAnchorIdx := -1
 	turnPlanTimestamp := ""
 	turnStartMsgIdx := 0
+	var turnAnchorTime time.Time
 
 	var turnArtifacts []ArtifactItem
 	seenArtifactURIs := make(map[string]bool)
@@ -607,6 +622,15 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 
 			if (trimmed != "" && !isSystemApproval) || len(mediaList) > 0 || len(userImageURLs) > 0 || len(nonImageMediaFiles) > 0 {
 				stepIdx := idx
+				userTS := strings.TrimSpace(s.Metadata.CreatedAt)
+				if userTS == "" {
+					userTS = strings.TrimSpace(s.Metadata.StartedAt)
+				}
+				if t, ok := parseStepTimestamp(userTS); ok {
+					turnAnchorTime = t
+				} else {
+					turnAnchorTime = time.Time{}
+				}
 				allMessages = append(allMessages, CascadeMessageItem{
 					ID:              fmt.Sprintf("step-%d", idx),
 					Type:            "user",
@@ -617,7 +641,7 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 					Media:           mediaList,
 					ImageURLs:       userImageURLs,
 					SlashCommands:   slashCommands,
-					Timestamp:       s.Metadata.CreatedAt,
+					Timestamp:       userTS,
 					ClientMessageID: s.UserInput.ResolvedClientMessageID(),
 				})
 			}
@@ -677,18 +701,43 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 				}
 
 				stepIdx := idx
+				completedAt := strings.TrimSpace(s.Metadata.CompletedAt)
+				agentTS := completedAt
+				if agentTS == "" {
+					agentTS = strings.TrimSpace(s.Metadata.CreatedAt)
+				}
+				var durationMs int64
+				if !isStepActiveStatus(s.Status) || completedAt != "" {
+					if endT, okEnd := parseStepTimestamp(agentTS); okEnd {
+						startT := turnAnchorTime
+						if startT.IsZero() {
+							if createdT, okCr := parseStepTimestamp(s.Metadata.CreatedAt); okCr {
+								startT = createdT
+							}
+						}
+						if !startT.IsZero() && endT.After(startT) {
+							d := endT.Sub(startT).Milliseconds()
+							if d > 0 && d < 24*60*60*1000 {
+								durationMs = d
+							}
+						}
+						turnAnchorTime = endT
+					}
+				}
 				allMessages = append(allMessages, CascadeMessageItem{
-					ID:        fmt.Sprintf("step-%d", idx),
-					Type:      "agent",
-					Role:      "assistant",
-					Text:      respText,
-					Content:   respText,
-					StepIndex: &stepIdx,
-					ImageURLs: imgURLs,
-					Artifacts: msgArtifacts,
-					Model:     modelID,
-					ModelName: modelName,
-					Timestamp: s.Metadata.CreatedAt,
+					ID:          fmt.Sprintf("step-%d", idx),
+					Type:        "agent",
+					Role:        "assistant",
+					Text:        respText,
+					Content:     respText,
+					StepIndex:   &stepIdx,
+					ImageURLs:   imgURLs,
+					Artifacts:   msgArtifacts,
+					Model:       modelID,
+					ModelName:   modelName,
+					Timestamp:   agentTS,
+					CompletedAt: completedAt,
+					DurationMs:  durationMs,
 				})
 			}
 		} else if stepType == stepTypeInvokeSubagent {

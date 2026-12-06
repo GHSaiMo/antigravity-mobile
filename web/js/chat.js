@@ -1686,6 +1686,107 @@ function initScrollListener() {
     updateNearBottomAfterTouch();
   }, { passive: true });
 
+  // 方案 A：移动端整屏左滑拉出每条消息精确到秒的时间与 AI 回复耗时（GPU translate3d，松手弹簧回弹）
+  if (!streamEl.__mgyTimeSwipeBound) {
+    streamEl.__mgyTimeSwipeBound = true;
+    const TIME_SWIPE_IGNORE = "pre, code, table, .code-block-body, .mermaid-container, .katex-display, .horizontal-scroll, .user-message-images, input, textarea, [data-no-time-swipe]";
+    let tsActive = false;
+    let tsAxis = null; // null | "h" | "v"
+    let tsStartX = 0;
+    let tsStartY = 0;
+    let tsSnapTimer = 0;
+
+    const resetTimeSwipe = (animate) => {
+      if (tsSnapTimer) {
+        clearTimeout(tsSnapTimer);
+        tsSnapTimer = 0;
+      }
+      const wasDragging = streamEl.classList.contains("mgy-time-dragging");
+      streamEl.classList.remove("mgy-time-dragging");
+      if (animate && wasDragging) {
+        streamEl.classList.add("mgy-time-snapping");
+        tsSnapTimer = setTimeout(() => {
+          streamEl.classList.remove("mgy-time-snapping");
+          tsSnapTimer = 0;
+        }, 280);
+      } else {
+        streamEl.classList.remove("mgy-time-snapping");
+      }
+      streamEl.style.setProperty("--mgy-time-drag", "0px");
+      streamEl.style.setProperty("--mgy-time-drag-progress", "0");
+      tsActive = false;
+      tsAxis = null;
+    };
+    streamEl.__resetTimeSwipe = () => resetTimeSwipe(false);
+
+    streamEl.addEventListener("touchstart", (e) => {
+      if (!e.touches || e.touches.length !== 1) {
+        if (tsActive) resetTimeSwipe(true);
+        return;
+      }
+      const touch = e.touches[0];
+      // 避开左侧边缘系统返回手势区
+      if (touch.clientX < 36) return;
+      if (e.target && e.target.closest && e.target.closest(TIME_SWIPE_IGNORE)) return;
+      if (tsSnapTimer) {
+        clearTimeout(tsSnapTimer);
+        tsSnapTimer = 0;
+        streamEl.classList.remove("mgy-time-snapping");
+      }
+      tsActive = true;
+      tsAxis = null;
+      tsStartX = touch.clientX;
+      tsStartY = touch.clientY;
+    }, { passive: true });
+
+    streamEl.addEventListener("touchmove", (e) => {
+      if (!tsActive || !e.touches || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - tsStartX;
+      const dy = touch.clientY - tsStartY;
+      if (tsAxis === null) {
+        if (Math.hypot(dx, dy) < 8) return;
+        if (dx < -6 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          tsAxis = "h";
+          streamEl.classList.add("mgy-time-dragging");
+        } else {
+          tsAxis = "v";
+          tsActive = false;
+          return;
+        }
+      }
+      if (tsAxis === "h") {
+        if (e.cancelable) e.preventDefault();
+        const raw = Math.max(0, -dx);
+        const maxDrag = 82;
+        const clamped = raw <= 68
+          ? raw
+          : 68 + (maxDrag - 68) * (1 - Math.exp(-(raw - 68) / 28));
+        const progress = Math.min(1, clamped / 42);
+        streamEl.style.setProperty("--mgy-time-drag", `${clamped.toFixed(1)}px`);
+        streamEl.style.setProperty("--mgy-time-drag-progress", progress.toFixed(3));
+      }
+    }, { passive: false });
+
+    streamEl.addEventListener("touchend", () => {
+      if (tsAxis === "h" || streamEl.classList.contains("mgy-time-dragging")) {
+        resetTimeSwipe(true);
+      } else {
+        tsActive = false;
+        tsAxis = null;
+      }
+    }, { passive: true });
+
+    streamEl.addEventListener("touchcancel", () => {
+      if (tsAxis === "h" || streamEl.classList.contains("mgy-time-dragging")) {
+        resetTimeSwipe(true);
+      } else {
+        tsActive = false;
+        tsAxis = null;
+      }
+    }, { passive: true });
+  }
+
   const chatInput = document.getElementById("chat-input");
   if (chatInput && !chatInput.dataset.hasStepperFocusListener) {
     chatInput.dataset.hasStepperFocusListener = "true";
@@ -2757,6 +2858,130 @@ function stepCreatedTimestampWeb(s) {
   return (s?.metadata?.createdAt || s?.metadata?.startedAt || s?.startedAt || "").trim();
 }
 
+function stepCompletedTimestampWeb(s) {
+  return (s?.metadata?.completedAt || s?.completedAt || "").trim();
+}
+
+const MgyMessageTime = (() => {
+  const FIVE_MIN_MS = 5 * 60 * 1000;
+  const MAX_DURATION_MS = 24 * 60 * 60 * 1000;
+  const _tr = (s) => (typeof t === "function" ? t(s) : s);
+  const pad2 = (n) => String(n).padStart(2, "0");
+
+  function parseDate(iso) {
+    if (!iso || typeof iso !== "string") return null;
+    const ms = Date.parse(iso.trim());
+    if (!Number.isFinite(ms) || ms <= 0) return null;
+    return new Date(ms);
+  }
+
+  function isSameDay(a, b) {
+    return a.getFullYear() === b.getFullYear() &&
+      a.getMonth() === b.getMonth() &&
+      a.getDate() === b.getDate();
+  }
+
+  function isYesterday(d, now) {
+    const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    return isSameDay(d, y);
+  }
+
+  function formatHm(d) {
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function formatHms(d) {
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  }
+
+  function formatMinuteContext(d, now = new Date()) {
+    const hm = formatHm(d);
+    if (isSameDay(d, now)) return hm;
+    if (isYesterday(d, now)) return `${_tr("昨天")} ${hm}`;
+    const mmdd = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    if (d.getFullYear() === now.getFullYear()) return `${mmdd} ${hm}`;
+    return `${d.getFullYear()}-${mmdd} ${hm}`;
+  }
+
+  function dividerLabel(currentIso, previousIso, now = new Date()) {
+    const cur = parseDate(currentIso);
+    if (!cur) return "";
+    const prev = parseDate(previousIso);
+    if (!prev || !isSameDay(cur, prev) || (cur.getTime() - prev.getTime()) >= FIVE_MIN_MS) {
+      return formatMinuteContext(cur, now);
+    }
+    return "";
+  }
+
+  function outlineLabel(iso, now = new Date()) {
+    const d = parseDate(iso);
+    if (!d) return "";
+    return formatMinuteContext(d, now);
+  }
+
+  function railTimeLabel(iso) {
+    const d = parseDate(iso);
+    return d ? formatHms(d) : "";
+  }
+
+  function formatCompactDuration(ms) {
+    if (!Number.isFinite(ms) || ms <= 0 || ms >= MAX_DURATION_MS) return "";
+    if (ms < 1000) return "<1s";
+    const totalSecs = Math.floor(ms / 1000);
+    if (totalSecs < 60) return `${totalSecs}s`;
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
+    if (mins < 60) return secs > 0 ? `${mins}m${secs}s` : `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `${hrs}h${remMins}m` : `${hrs}h`;
+  }
+
+  function durationLabel(ms) {
+    const compact = formatCompactDuration(ms);
+    if (!compact) return "";
+    const tpl = _tr("用时 %s");
+    return tpl.includes("%s") ? tpl.replace("%s", compact) : `${tpl} ${compact}`;
+  }
+
+  function resolveDurationMs(item, previousIso) {
+    if (!item || item.type !== "agent") return null;
+    const explicit = Number(item.durationMs || 0);
+    if (Number.isFinite(explicit) && explicit > 0 && explicit < MAX_DURATION_MS) {
+      return explicit;
+    }
+    const cur = parseDate(item.completedAt || item.timestamp);
+    const prev = parseDate(previousIso);
+    if (cur && prev) {
+      const diff = cur.getTime() - prev.getTime();
+      if (diff > 0 && diff < MAX_DURATION_MS) return diff;
+    }
+    return null;
+  }
+
+  function fullMenuHeader(iso, durationMs) {
+    const d = parseDate(iso);
+    if (!d) return "";
+    const full = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${formatHms(d)}`;
+    const dur = durationLabel(durationMs);
+    return dur ? `${full} · ${dur}` : full;
+  }
+
+  return {
+    parseDate,
+    dividerLabel,
+    outlineLabel,
+    railTimeLabel,
+    formatCompactDuration,
+    durationLabel,
+    resolveDurationMs,
+    fullMenuHeader,
+  };
+})();
+if (typeof window !== "undefined") {
+  window.MgyMessageTime = MgyMessageTime;
+}
+
 function formatElapsedDurationWeb(ms) {
   const secs = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(secs / 3600);
@@ -3563,6 +3788,7 @@ function groupSteps(steps, baseOffset = 0) {
   let turnPlan = null;
   let turnPlanAnchorIdx = -1;
   let turnStartItemIdx = 0;
+  let turnAnchorMs = 0;
   let markedScheduledPrompt = false;
   const sessionIsScheduled = isCascadeScheduledTask(activeCascadeId) &&
     !(typeof currentTrajectories !== "undefined" && currentTrajectories?.[activeCascadeId]?.parentConversationId);
@@ -3662,6 +3888,9 @@ function groupSteps(steps, baseOffset = 0) {
         );
         const isScheduledPrompt = sessionIsScheduled && !markedScheduledPrompt && !isVoicePrompt && Boolean(userText && userText.trim());
         if (isScheduledPrompt) markedScheduledPrompt = true;
+        const userTimestamp = stepCreatedTimestampWeb(s) || (typeof s.timestamp === "string" ? s.timestamp.trim() : "");
+        const userParsed = MgyMessageTime.parseDate(userTimestamp);
+        if (userParsed) turnAnchorMs = userParsed.getTime();
         items.push({
           type: "user",
           id: `item-user-${absIdx}`,
@@ -3671,6 +3900,7 @@ function groupSteps(steps, baseOffset = 0) {
           media: mediaList,
           imageUrls: imageUrls,
           isScheduledTask: isScheduledPrompt,
+          timestamp: userTimestamp,
           step: s
         });
       }
@@ -3720,6 +3950,21 @@ function groupSteps(steps, baseOffset = 0) {
         pendingFocus = "";
         pendingToolsStartedAt = "";
         const artList = s.artifacts ? [...s.artifacts] : [];
+        const completedTs = stepCompletedTimestampWeb(s);
+        const createdTs = stepCreatedTimestampWeb(s);
+        const agentTimestamp = completedTs || createdTs || (typeof s.timestamp === "string" ? s.timestamp.trim() : "");
+        const isStepActive = stRaw === "CORTEX_STEP_STATUS_RUNNING" || stRaw === "CORTEX_STEP_STATUS_GENERATING";
+        let durationMs = Number(s.durationMs || 0);
+        const endDate = MgyMessageTime.parseDate(completedTs || (!isStepActive ? agentTimestamp : ""));
+        if (!(Number.isFinite(durationMs) && durationMs > 0 && durationMs < 86400000)) {
+          const fallbackStart = MgyMessageTime.parseDate(createdTs);
+          const anchor = turnAnchorMs || (fallbackStart ? fallbackStart.getTime() : 0);
+          if (endDate && anchor > 0) {
+            const diff = endDate.getTime() - anchor;
+            if (diff > 0 && diff < 86400000) durationMs = diff;
+          }
+        }
+        if (endDate) turnAnchorMs = endDate.getTime();
         items.push({
           type: "agent",
           id: `item-agent-${absIdx}`,
@@ -3727,6 +3972,9 @@ function groupSteps(steps, baseOffset = 0) {
           text: resp,
           thinking: "",
           artifacts: artList,
+          timestamp: agentTimestamp,
+          completedAt: completedTs,
+          durationMs: durationMs > 0 ? durationMs : 0,
           step: s
         });
       }
@@ -3909,14 +4157,14 @@ function getItemFingerprint(item, isRunning, isLastItem, isActivePlan = false) {
   if (item.type === "user") {
     const mediaLen = (item.media || []).length;
     const scKey = (item.slashCommands || []).map(c => c.name).join(",");
-    return `u:${item.text.length}:${item.text.slice(-10)}:m${mediaLen}:sc${scKey}:st${item.isScheduledTask ? 1 : 0}:ds${item.deliveryStatus || ""}`;
+    return `u:${item.text.length}:${item.text.slice(-10)}:m${mediaLen}:sc${scKey}:st${item.isScheduledTask ? 1 : 0}:ds${item.deliveryStatus || ""}:ts${item.timestamp || ""}:div${item._timeDivider || ""}`;
   }
   if (item.type === "agent") {
     const thinkLen = (item.thinking || "").length;
     const textLen = (item.text || "").length;
     const textLast = (item.text || "").slice(-12);
     const artKey = (item.artifacts || []).map(a => a.uri).join(",");
-    return `a:${thinkLen}:${textLen}:${textLast}:${artKey}`;
+    return `a:${thinkLen}:${textLen}:${textLast}:${artKey}:ts${item.timestamp || ""}:dur${item._durationLabel || ""}:div${item._timeDivider || ""}`;
   }
   if (item.type === "tools") {
     const active = (isRunning && isLastItem) ? "1" : "0";
@@ -4459,21 +4707,28 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
           : escapeHtml(parsedUser.body))
       : "";
     const deliveryHtml = buildUserDeliveryStatusHtml(item.deliveryStatus);
+    const dividerHtml = item._timeDivider
+      ? `<div class="msg-time-divider" data-i18n-skip="1"><span>${escapeHtml(item._timeDivider)}</span></div>`
+      : "";
+    const railHtml = buildMessageTimeRailHtml(item);
+    const actionsHtml = buildMessageActionsHtml("user", item._fullTimeLabel || "");
     if (item.isScheduledTask && parsedUser.body) {
       const schedLabel = typeof t === "function" ? t("定时任务") : "定时任务";
       const alarmSvg = '<svg class="scheduled-task-alarm-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2"></path><path d="M5 3 2 6"></path><path d="m22 6-3-3"></path><path d="M6.38 18.7 4 21"></path><path d="M17.64 18.67 20 21"></path></svg>';
       const schedBubbleHtml = `<div class="bubble scheduled-task-bubble" data-action="toggle-scheduled-prompt" role="button" tabindex="0" aria-expanded="false">${imagesHtml}<div class="scheduled-task-header">${alarmSvg}<span>${escapeHtml(schedLabel)}</span></div><div class="user-message-text scheduled-task-body" data-i18n-skip="1">${renderedUserText}</div></div>`;
-      if (!filesHtml) {
-        return `<div class="bubble-col"><div class="user-bubble-row">${deliveryHtml}${schedBubbleHtml}</div>${buildMessageActionsHtml("user")}</div>`;
-      }
-      return `<div class="bubble-col user-bubble-stack">${filesHtml}<div class="user-bubble-row">${deliveryHtml}${schedBubbleHtml}</div>${buildMessageActionsHtml("user")}</div>`;
+      const colHtml = !filesHtml
+        ? `<div class="bubble-col"><div class="user-bubble-row">${deliveryHtml}${schedBubbleHtml}</div>${actionsHtml}</div>`
+        : `<div class="bubble-col user-bubble-stack">${filesHtml}<div class="user-bubble-row">${deliveryHtml}${schedBubbleHtml}</div>${actionsHtml}</div>`;
+      return `${dividerHtml}<div class="msg-swipe-stage"><div class="msg-swipe-content">${colHtml}</div>${railHtml}</div>`;
     }
     const bubbleInner = `${imagesHtml}${renderedUserText ? `<div class="user-message-text" data-i18n-skip="1">${renderedUserText}</div>` : ""}`;
     if (!filesHtml) {
-      return `<div class="bubble-col"><div class="user-bubble-row">${deliveryHtml}<div class="bubble">${bubbleInner}</div></div>${buildMessageActionsHtml("user")}</div>`;
+      const colHtml = `<div class="bubble-col"><div class="user-bubble-row">${deliveryHtml}<div class="bubble">${bubbleInner}</div></div>${actionsHtml}</div>`;
+      return `${dividerHtml}<div class="msg-swipe-stage"><div class="msg-swipe-content">${colHtml}</div>${railHtml}</div>`;
     }
     const bubbleHtml = bubbleInner ? `<div class="bubble">${bubbleInner}</div>` : "";
-    return `<div class="bubble-col user-bubble-stack"><div class="user-bubble-row">${deliveryHtml}<div class="user-bubble-stack-inner">${filesHtml}${bubbleHtml}</div></div>${buildMessageActionsHtml("user")}</div>`;
+    const colHtml = `<div class="bubble-col user-bubble-stack"><div class="user-bubble-row">${deliveryHtml}<div class="user-bubble-stack-inner">${filesHtml}${bubbleHtml}</div></div>${actionsHtml}</div>`;
+    return `${dividerHtml}<div class="msg-swipe-stage"><div class="msg-swipe-content">${colHtml}</div>${railHtml}</div>`;
   }
 
   if (item.type === "agent") {
@@ -4489,14 +4744,23 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
     const runningLabel = typeof t === "function" ? t("执行中...") : "执行中...";
     const bodyHtml = item.text ? getCachedMarkdown(item.text, { streaming: !!(isRunning && isLastItem) }) : `<span style="color:var(--text-muted);">${escapeHtml(runningLabel)}</span>`;
     const artifactsHtml = buildAgentArtifactsHtml(item.artifacts);
-    return `
-      <div class="bubble-col">
-        <div class="bubble markdown-body">
-          ${thoughtHtml}
-          <div class="agent-message-body" data-i18n-skip="1">${bodyHtml}</div>
-          ${artifactsHtml}
+    const dividerHtml = item._timeDivider
+      ? `<div class="msg-time-divider" data-i18n-skip="1"><span>${escapeHtml(item._timeDivider)}</span></div>`
+      : "";
+    const railHtml = buildMessageTimeRailHtml(item);
+    return `${dividerHtml}
+      <div class="msg-swipe-stage">
+        <div class="msg-swipe-content">
+          <div class="bubble-col">
+            <div class="bubble markdown-body">
+              ${thoughtHtml}
+              <div class="agent-message-body" data-i18n-skip="1">${bodyHtml}</div>
+              ${artifactsHtml}
+            </div>
+            ${buildMessageActionsHtml("agent", item._fullTimeLabel || "")}
+          </div>
         </div>
-        ${buildMessageActionsHtml("agent")}
+        ${railHtml}
       </div>
     `;
   }
@@ -4534,6 +4798,86 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
   }
 
   return "";
+}
+
+function buildMessageTimeRailHtml(item) {
+  if (!item || !item._railTime) return "";
+  const full = item._fullTimeLabel || item._railTime;
+  const durHtml = item._durationLabel
+    ? `<span class="msg-time-rail-dur">${escapeHtml(item._durationLabel)}</span>`
+    : "";
+  return `<div class="msg-time-rail" title="${escapeHtml(full)}" data-full-time="${escapeHtml(full)}" data-i18n-skip="1"><span class="msg-time-rail-clock">${escapeHtml(item._railTime)}</span>${durHtml}</div>`;
+}
+
+function decorateItemsWithTimestamps(items) {
+  let prevTs = "";
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (!it || (it.type !== "user" && it.type !== "agent")) continue;
+    const ts = typeof it.timestamp === "string" ? it.timestamp.trim() : "";
+    it._timeDivider = MgyMessageTime.dividerLabel(ts, prevTs);
+    it._prevTimestamp = prevTs;
+    const durMs = it.type === "agent" ? MgyMessageTime.resolveDurationMs(it, prevTs) : null;
+    it._railTime = MgyMessageTime.railTimeLabel(ts);
+    it._durationLabel = durMs ? MgyMessageTime.durationLabel(durMs) : "";
+    it._fullTimeLabel = MgyMessageTime.fullMenuHeader(ts, durMs);
+    if (ts) prevTs = ts;
+  }
+}
+
+function patchMessageTimestampChrome(rowEl, item) {
+  if (!rowEl || !item) return;
+  const stage = rowEl.querySelector(":scope > .msg-swipe-stage");
+  const existingDivider = rowEl.querySelector(":scope > .msg-time-divider");
+  if (item._timeDivider) {
+    if (existingDivider) {
+      const span = existingDivider.querySelector("span");
+      if (span && span.textContent !== item._timeDivider) span.textContent = item._timeDivider;
+    } else if (stage) {
+      const div = document.createElement("div");
+      div.className = "msg-time-divider";
+      div.setAttribute("data-i18n-skip", "1");
+      div.innerHTML = `<span>${escapeHtml(item._timeDivider)}</span>`;
+      rowEl.insertBefore(div, stage);
+    }
+  } else if (existingDivider) {
+    existingDivider.remove();
+  }
+
+  if (stage) {
+    const existingRail = stage.querySelector(":scope > .msg-time-rail");
+    const nextRailHtml = buildMessageTimeRailHtml(item);
+    if (nextRailHtml) {
+      const tmp = document.createElement("div");
+      tmp.innerHTML = nextRailHtml;
+      const nextRail = tmp.firstElementChild;
+      if (nextRail) {
+        if (existingRail) existingRail.replaceWith(nextRail);
+        else stage.appendChild(nextRail);
+      }
+    } else if (existingRail) {
+      existingRail.remove();
+    }
+  }
+
+  const actionsEl = rowEl.querySelector(".msg-actions");
+  if (actionsEl) {
+    const existingTimeBtn = actionsEl.querySelector(".msg-action-time");
+    if (item._fullTimeLabel) {
+      if (existingTimeBtn) {
+        existingTimeBtn.setAttribute("data-full-time", item._fullTimeLabel);
+        const lbl = existingTimeBtn.querySelector("span");
+        if (lbl && lbl.textContent !== item._fullTimeLabel) lbl.textContent = item._fullTimeLabel;
+      } else {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = buildMessageActionsHtml(item.type === "agent" ? "agent" : "user", item._fullTimeLabel);
+        const timeBtn = tmp.querySelector(".msg-action-time");
+        if (timeBtn) actionsEl.insertBefore(timeBtn, actionsEl.firstChild);
+      }
+    } else if (existingTimeBtn) {
+      existingTimeBtn.remove();
+    }
+  }
 }
 
 function buildAgentArtifactsSig(artifacts) {
@@ -4841,8 +5185,14 @@ function renderMessages(steps, isRunning = false, options = null) {
   const baseStepsOffset = winState && winState.loadedOffset > 0 ? winState.loadedOffset : 0;
   const hasEarlierBanner = Boolean(winState && winState.hasMore && winState.loadedOffset > 0);
 
-  if (activeCascadeId) {
-    setSessionStepsCache(activeCascadeId, { steps, isRunning, stepsOffset: baseStepsOffset });
+  if (activeCascadeId && !(options && options.isPreviewFromMessages)) {
+    const prevCache = typeof getSessionStepsCache === "function" ? getSessionStepsCache(activeCascadeId) : null;
+    setSessionStepsCache(activeCascadeId, {
+      ...(prevCache && typeof prevCache === "object" ? prevCache : {}),
+      steps,
+      isRunning,
+      stepsOffset: baseStepsOffset,
+    });
   }
 
   const items = groupSteps(steps, baseStepsOffset);
@@ -4871,10 +5221,12 @@ function renderMessages(steps, isRunning = false, options = null) {
         images: Array.isArray(pending.images) ? pending.images : [],
         slashCommands: Array.isArray(pending.slashes) ? pending.slashes : [],
         deliveryStatus: pending.deliveryStatus || "sending",
+        timestamp: new Date(pending.sentAt || Date.now()).toISOString(),
         isOptimistic: true,
       });
     }
   }
+  decorateItemsWithTimestamps(items);
   if (activeCascadeId && recentlyDeliveredUserMsgByCascade.has(activeCascadeId)) {
     const recent = recentlyDeliveredUserMsgByCascade.get(activeCascadeId);
     if (recent && recent.expiresAt > Date.now()) {
@@ -4926,6 +5278,7 @@ function renderMessages(steps, isRunning = false, options = null) {
   const changedEls = [];
 
   if (isSessionSwitch) {
+    if (typeof streamEl.__resetTimeSwipe === "function") streamEl.__resetTimeSwipe();
     // P2 / B-5 Fast Path: Session switch! Replace the entire child tree in one single
     // atomic DOM layout operation via DocumentFragment + replaceChildren to eliminate
     // tens of layout reflows and eliminate stuttering.
@@ -5079,6 +5432,7 @@ function renderMessages(steps, isRunning = false, options = null) {
             } else if (existingArtifactsEl) {
               existingArtifactsEl.remove();
             }
+            patchMessageTimestampChrome(existingEl, item);
           } else {
             const wasOpen = existingEl.querySelector(":scope > details")?.open ?? existingEl.querySelector("details")?.open;
             const wasScheduledExpanded = existingEl.querySelector(".scheduled-task-bubble")?.classList.contains("expanded") === true;

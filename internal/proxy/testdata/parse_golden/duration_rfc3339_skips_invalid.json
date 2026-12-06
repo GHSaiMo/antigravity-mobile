@@ -35,7 +35,8 @@
         "text": "c",
         "content": "c",
         "stepIndex": 2,
-        "timestamp": "2026-01-01T10:00:45Z"
+        "timestamp": "2026-01-01T10:00:45Z",
+        "durationMs": 45000
       },
       {
         "id": "step-3",

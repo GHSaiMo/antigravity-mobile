@@ -68,7 +68,7 @@
         if (lang !== "zh-CN" && typeof fetch === "function") {
           window.__mgyI18nPreload = window.__mgyI18nPreload || {};
           if (!window.__mgyI18nPreload[lang]) {
-            window.__mgyI18nPreload[lang] = fetch("/i18n/" + encodeURIComponent(lang) + ".json?v=1", { credentials: "same-origin" })
+            window.__mgyI18nPreload[lang] = fetch("/i18n/" + encodeURIComponent(lang) + ".json?v=2", { credentials: "same-origin" })
               .then(function (r) { return r && r.ok ? r.json() : null; })
               .catch(function () { return null; });
           }
@@ -84,7 +84,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=95" />
+  <link rel="stylesheet" href="/style.css?v=96" />
 </head>
 <body>
   <div id="app">
@@ -1915,11 +1915,11 @@
     </div>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=35"></script>
+  <script defer src="/js/i18n.js?v=36"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=4"></script>
   <script defer src="/js/shared/browser_alerts.js?v=5"></script>
   <script defer src="/js/shared/events_bus.js?v=1"></script>
-  <script defer src="/js/shared/turn_outline.js?v=4"></script>
+  <script defer src="/js/shared/turn_outline.js?v=5"></script>
   <script defer src="/js/shared/revert_sheet.js?v=2"></script>
   <script defer src="/js/shared/ai_assist_extras.js?v=5"></script>
   <script defer src="/js/shared/share_card.js?v=2"></script>
@@ -1933,12 +1933,12 @@
   <script defer src="/js/core.js?v=52"></script>
   <script defer src="/js/nav.js?v=73"></script>
   <script defer src="/js/wechat_archive.js?v=3"></script>
-  <script defer src="/js/chat.js?v=64"></script>
+  <script defer src="/js/chat.js?v=65"></script>
   <script defer src="/js/actions.js?v=52"></script>
   <script defer src="/js/media.js?v=48"></script>
   <script defer src="/js/cockpit.js?v=51"></script>
   <script defer src="/js/scan.js?v=2"></script>
-  <script defer src="/js/msgmenu.js?v=8"></script>
+  <script defer src="/js/msgmenu.js?v=9"></script>
   <script defer src="/js/slash.js?v=9"></script>
   <script defer src="/js/workflows.js?v=4"></script>
   <script defer src="/js/changes.js?v=3"></script>

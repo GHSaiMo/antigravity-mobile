@@ -137,7 +137,7 @@ function closeMessageActions(exceptRow) {
 }
 
 // 点击这些元素时不展开操作条（它们有自己的行为）
-const MESSAGE_ACTION_IGNORE = "a, button, summary, details, input, textarea, select, img, video, .code-copy-btn, .artifact-preview-card, .thumbnail-card, [data-action]";
+const MESSAGE_ACTION_IGNORE = "a, button, summary, details, input, textarea, select, img, video, .code-copy-btn, .artifact-preview-card, .thumbnail-card, .msg-time-rail, [data-action]";
 
 function messageRowText(row) {
   const scheduledBody = row.querySelector(".scheduled-task-body");
@@ -151,12 +151,30 @@ function initMessageActions() {
   if (!stream) return;
 
   stream.addEventListener("click", async (e) => {
+    const timeRail = e.target.closest(".msg-time-rail[data-full-time]");
+    if (timeRail) {
+      e.stopPropagation();
+      const fullTime = (timeRail.getAttribute("data-full-time") || "").trim();
+      if (fullTime) {
+        if (typeof triggerHaptic === "function") triggerHaptic("light");
+        const ok = await copyTextToClipboard(fullTime);
+        showToast(ok ? (typeof t === "function" ? t("已复制时间") : "已复制时间") : (typeof t === "function" ? t("复制失败，请长按文字手动选择") : "复制失败，请长按文字手动选择"));
+      }
+      return;
+    }
+
     const actionBtn = e.target.closest(".msg-action-btn");
     if (actionBtn) {
       const row = actionBtn.closest(".message-row");
       const action = actionBtn.getAttribute("data-msg-action");
       if (typeof triggerHaptic === "function") triggerHaptic("light");
-      if (action === "copy" && row) {
+      if (action === "copy-time") {
+        const fullTime = (actionBtn.getAttribute("data-full-time") || "").trim();
+        if (fullTime) {
+          const ok = await copyTextToClipboard(fullTime);
+          showToast(ok ? (typeof t === "function" ? t("已复制时间") : "已复制时间") : (typeof t === "function" ? t("复制失败，请长按文字手动选择") : "复制失败，请长按文字手动选择"));
+        }
+      } else if (action === "copy" && row) {
         const ok = await copyTextToClipboard(messageRowText(row));
         showToast(ok ? (typeof t === "function" ? t("已复制") : "已复制") : (typeof t === "function" ? t("复制失败，请长按文字手动选择") : "复制失败，请长按文字手动选择"));
       } else if (action === "export") {
@@ -246,9 +264,10 @@ function initMessageActions() {
   });
 }
 
-// 生成操作条 HTML。kind: "user" | "agent"
-function buildMessageActionsHtml(kind) {
+// 生成操作条 HTML。kind: "user" | "agent"，fullTimeLabel 为精确到秒的完整时间（AI 含耗时）
+function buildMessageActionsHtml(kind, fullTimeLabel = "") {
   const icon = {
+    clock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>',
     copy: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>',
     export: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>',
     shareCard: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>',
@@ -260,7 +279,13 @@ function buildMessageActionsHtml(kind) {
       : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16a2 2 0 0 1-2 2H7.5L3 21.5V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><path d="M9.75 8.2a2.3 2.3 0 0 1 4.45.8c0 1.4-2.2 1.7-2.2 2.75"></path><circle cx="12" cy="15" r="1.05" fill="currentColor" stroke="none"></circle></svg>',
   };
   const tr = typeof t === "function" ? t : (s) => s;
-  let html = `<button type="button" class="msg-action-btn" data-msg-action="copy">${icon.copy}<span>${tr("复制")}</span></button>`;
+  const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const cleanTime = typeof fullTimeLabel === "string" ? fullTimeLabel.trim() : "";
+  let html = "";
+  if (cleanTime) {
+    html += `<button type="button" class="msg-action-btn msg-action-time" data-msg-action="copy-time" data-full-time="${esc(cleanTime)}" title="${esc(tr("复制时间"))}">${icon.clock}<span data-i18n-skip="1">${esc(cleanTime)}</span></button>`;
+  }
+  html += `<button type="button" class="msg-action-btn" data-msg-action="copy">${icon.copy}<span>${tr("复制")}</span></button>`;
   html += `<button type="button" class="msg-action-btn" data-msg-action="btw">${icon.btw}<span>${tr("旁路提问")}</span></button>`;
   if (kind === "user") {
     html += `<button type="button" class="msg-action-btn" data-msg-action="revert" data-feature="revert">${icon.revert}<span>${tr("撤回")}</span></button>`;

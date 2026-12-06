@@ -1733,6 +1733,63 @@
         background: var(--mgy-surface-hover);
         color: var(--mgy-ink);
       }
+      .mgy-time-divider {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding: 8px 0 4px;
+        pointer-events: none;
+        user-select: none;
+      }
+      .mgy-time-divider-pill {
+        font-size: 11px;
+        line-height: 1.3;
+        font-variant-numeric: tabular-nums;
+        color: var(--mgy-ink-3);
+        background: var(--mgy-surface-hover);
+        padding: 2px 9px;
+        border-radius: 999px;
+        letter-spacing: 0.01em;
+      }
+      [data-mgy-time-host="1"] {
+        position: relative;
+      }
+      .mgy-msg-time-hover {
+        position: absolute;
+        top: 2px;
+        right: 6px;
+        z-index: 4;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 11px;
+        line-height: 1.3;
+        font-variant-numeric: tabular-nums;
+        color: var(--mgy-ink-3);
+        background: color-mix(in srgb, var(--mgy-surface, #ffffff) 88%, transparent);
+        border: 1px solid var(--mgy-border, rgba(128,128,128,0.18));
+        backdrop-filter: blur(6px);
+        opacity: 0;
+        transform: translateY(2px);
+        pointer-events: none;
+        transition: opacity 150ms ease, transform 150ms ease;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      [data-mgy-time-host="1"]:hover > .mgy-msg-time-hover,
+      .mgy-msg-time-hover:hover {
+        opacity: 1;
+        transform: translateY(0);
+        pointer-events: auto;
+      }
+      .mgy-turn-time {
+        font-variant-numeric: tabular-nums;
+        color: var(--mgy-ink-3);
+        font-size: 10.5px;
+        flex-shrink: 0;
+      }
       .mgy-ctx-step-btn {
         display: flex;
         align-items: center;
@@ -3158,6 +3215,7 @@
     status: "",
     title: "",
     turnOutline: [],
+    messageTimestamps: [],
     chapters: null,
     chaptersForKey: "",
     contextMeter: null,
@@ -3185,6 +3243,7 @@
         sessionState.cascadeId = "";
         sessionState.loadedForCid = "";
         sessionState.turnOutline = [];
+      sessionState.messageTimestamps = [];
         sessionState.contextMeter = null;
         sessionState.suggestedResponses = [];
         sessionState.outlineOpen = false;
@@ -3198,6 +3257,7 @@
       sessionState.cascadeId = cid;
       sessionState.loadedForCid = "";
       sessionState.turnOutline = [];
+      sessionState.messageTimestamps = [];
       sessionState.chapters = null;
       sessionState.chaptersForKey = "";
       sessionState.contextMeter = null;
@@ -3251,6 +3311,7 @@
       sessionState.status = data.status || "";
       sessionState.title = data.title || "";
       sessionState.turnOutline = Array.isArray(data.turnOutline) ? data.turnOutline : [];
+      sessionState.messageTimestamps = Array.isArray(data.messageTimestamps) ? data.messageTimestamps : [];
       sessionState.contextMeter = data.contextMeter || null;
       sessionState.suggestedResponses = Array.isArray(data.suggestedResponses) ? data.suggestedResponses : [];
       updateVisibleTurnFromDOM();
@@ -3871,6 +3932,157 @@
     }
   }
 
+  const MGY_TIME_I18N = {
+    today: pick8("今天", "今天", "Today", "今日", "Bugün", "Hôm nay", "오늘", "Hoje"),
+    yesterday: pick8("昨天", "昨天", "Yesterday", "昨日", "Dün", "Hôm qua", "어제", "Ontem"),
+    took: pick8("用时", "耗時", "took", "所要", "süre", "mất", "소요", "levou"),
+    copied: pick8("已复制时间", "已複製時間", "Timestamp copied", "時刻をコピーしました", "Saat kopyalandı", "Đã sao chép thời gian", "시간 복사됨", "Horário copiado")
+  };
+
+  function pad2(n) { return n < 10 ? "0" + n : String(n); }
+  function parseIsoDate(raw) {
+    if (!raw) return null;
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  function sameDay(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+  function isYesterday(d, now) {
+    const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    return sameDay(d, y);
+  }
+  function fmtHM(d) { return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; }
+  function fmtHMS(d) { return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; }
+  function fmtFullDateTime(d) {
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${fmtHMS(d)}`;
+  }
+  function fmtDurationMs(ms) {
+    const n = Number(ms || 0);
+    if (!Number.isFinite(n) || n <= 0) return "";
+    const totalSec = Math.round(n / 1000);
+    if (totalSec < 1) return `${Math.max(1, Math.round(n / 100) / 10)}s`;
+    if (totalSec < 60) return `${totalSec}s`;
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    if (mins < 60) return secs > 0 ? `${mins}m${secs}s` : `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    const remM = mins % 60;
+    return remM > 0 ? `${hrs}h${remM}m` : `${hrs}h`;
+  }
+  function fmtSmartDivider(d, prevDate) {
+    const now = new Date();
+    const hm = fmtHM(d);
+    if (sameDay(d, now)) {
+      if (!prevDate || !sameDay(prevDate, d)) return `${MGY_TIME_I18N.today} ${hm}`;
+      return hm;
+    }
+    if (isYesterday(d, now)) return `${MGY_TIME_I18N.yesterday} ${hm}`;
+    if (d.getFullYear() === now.getFullYear()) return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${hm}`;
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${hm}`;
+  }
+  function fmtOutlineTimestamp(raw) {
+    const d = parseIsoDate(raw);
+    if (!d) return "";
+    const now = new Date();
+    if (sameDay(d, now)) return fmtHM(d);
+    if (isYesterday(d, now)) return `${MGY_TIME_I18N.yesterday} ${fmtHM(d)}`;
+    if (d.getFullYear() === now.getFullYear()) return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${fmtHM(d)}`;
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
+  function syncMessageTimestampsInDOM() {
+    const host = findChatOverlayHost();
+    if (!host) return;
+    const stepList = host.querySelector("[data-step-list]") || host;
+    const list = Array.isArray(sessionState.messageTimestamps) ? sessionState.messageTimestamps : [];
+    const byStep = new Map();
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (item && item.stepIndex != null && item.timestamp) {
+        byStep.set(Number(item.stepIndex), item);
+      }
+    }
+    if (byStep.size === 0) return;
+
+    const stepEls = stepList.querySelectorAll("[data-step-index]");
+    let prevDate = null;
+    const activeDividerSteps = new Set();
+    for (let i = 0; i < stepEls.length; i++) {
+      const el = stepEls[i];
+      const sIdx = parseStepIndex(el);
+      if (sIdx < 0) continue;
+      const meta = byStep.get(sIdx);
+      if (!meta) continue;
+      const d = parseIsoDate(meta.timestamp);
+      if (!d) continue;
+
+      const isCrossDay = !prevDate || !sameDay(prevDate, d);
+      const gapMs = prevDate ? Math.abs(d.getTime() - prevDate.getTime()) : Infinity;
+      const showDivider = isCrossDay || gapMs >= 5 * 60 * 1000;
+      const dividerKey = String(sIdx);
+      let existingDiv = el.previousElementSibling;
+      if (!existingDiv || !existingDiv.classList || !existingDiv.classList.contains("mgy-time-divider") || existingDiv.getAttribute("data-mgy-divider-step") !== dividerKey) {
+        existingDiv = null;
+      }
+      if (showDivider) {
+        activeDividerSteps.add(dividerKey);
+        const label = fmtSmartDivider(d, prevDate);
+        if (!existingDiv) {
+          existingDiv = document.createElement("div");
+          existingDiv.className = "mgy-time-divider";
+          existingDiv.setAttribute("data-mgy-ai-ui", "1");
+          existingDiv.setAttribute("data-mgy-divider-step", dividerKey);
+          existingDiv.innerHTML = `<span class="mgy-time-divider-pill"></span>`;
+          if (el.parentElement) el.parentElement.insertBefore(existingDiv, el);
+        }
+        const pill = existingDiv.querySelector(".mgy-time-divider-pill");
+        if (pill && pill.textContent !== label) pill.textContent = label;
+      } else if (existingDiv) {
+        existingDiv.remove();
+      }
+
+      if (el.getAttribute("data-mgy-time-host") !== "1") {
+        el.setAttribute("data-mgy-time-host", "1");
+      }
+      const durStr = meta.role === "assistant" ? fmtDurationMs(meta.durationMs) : "";
+      const hoverLabel = durStr ? `${fmtHMS(d)} · ${MGY_TIME_I18N.took} ${durStr}` : fmtHMS(d);
+      const fullLabel = durStr ? `${fmtFullDateTime(d)} · ${MGY_TIME_I18N.took} ${durStr}` : fmtFullDateTime(d);
+      let chip = el.querySelector(":scope > .mgy-msg-time-hover");
+      if (!chip) {
+        chip = document.createElement("span");
+        chip.className = "mgy-msg-time-hover";
+        chip.setAttribute("data-mgy-ai-ui", "1");
+        chip.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const txt = chip.getAttribute("data-full-time") || chip.textContent || "";
+          if (txt && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).catch(() => {});
+            const orig = chip.textContent;
+            chip.textContent = MGY_TIME_I18N.copied;
+            setTimeout(() => { if (chip.isConnected) chip.textContent = orig; }, 1200);
+          }
+        });
+        el.appendChild(chip);
+      }
+      if (chip.textContent !== hoverLabel && chip.textContent !== MGY_TIME_I18N.copied) {
+        chip.textContent = hoverLabel;
+      }
+      if (chip.getAttribute("title") !== fullLabel) {
+        chip.setAttribute("title", fullLabel);
+        chip.setAttribute("data-full-time", fullLabel);
+      }
+      prevDate = d;
+    }
+
+    // Prune any orphaned dividers for step indices no longer present
+    const allDivs = stepList.querySelectorAll(".mgy-time-divider[data-mgy-divider-step]");
+    for (let i = 0; i < allDivs.length; i++) {
+      const k = allDivs[i].getAttribute("data-mgy-divider-step");
+      if (!activeDividerSteps.has(k)) allDivs[i].remove();
+    }
+  }
+
   function renderTurnRowHtml(t) {
     const idx = Number(t.turnIndex || 1);
     const active = idx === sessionState.currentTurnIdx;
@@ -3878,11 +4090,15 @@
     const metaParts = [];
     if (t.modelName) metaParts.push(t.modelName.replace(/\s*\([^)]*\)/g, ""));
     if (t.totalTools > 0) metaParts.push(T.toolsUnit(t.totalTools));
+    const timeLabel = fmtOutlineTimestamp(t.timestamp);
     return `
       <div data-turn-jump="${idx}" class="mgy-turn-item${active ? " active" : ""}">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;">
           <span style="font-weight:600;color:${active ? "var(--mgy-accent)" : "var(--mgy-ink-2)"};">#${idx}</span>
-          <span style="color:var(--mgy-ink-3);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(metaParts.join(" · "))}</span>
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+            ${metaParts.length ? `<span style="color:var(--mgy-ink-3);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(metaParts.join(" · "))}</span>` : ""}
+            ${timeLabel ? `<span class="mgy-turn-time">${esc(timeLabel)}</span>` : ""}
+          </div>
         </div>
         <div style="font-size:12px;line-height:1.38;color:var(--mgy-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;">${esc(summary)}</div>
       </div>
@@ -4221,6 +4437,7 @@
     renderTitlebarTurnNav();
     renderComposerContextButton();
     renderNextPromptBar();
+    syncMessageTimestampsInDOM();
   }
 
   // ---- Feature 5: Browser Live Notifications + Native System Settings Integration ----

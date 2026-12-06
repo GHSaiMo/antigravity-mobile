@@ -797,7 +797,7 @@ extension ChatViewModel {
                 return SlashCommandMention(name: slash, icon: icon, kind: kind, definitionPath: matched?.definitionPath)
             }
         }()
-        let optimisticMsg = ChatMessage(id: optId, sender: .user, content: displayText, imageDataList: sendImages, slashCommands: optSlashMentions, clientMessageId: clientMessageId)
+        let optimisticMsg = ChatMessage(id: optId, sender: .user, content: displayText, imageDataList: sendImages, timestamp: MessageTimestampFormatter.isoNow(), slashCommands: optSlashMentions, clientMessageId: clientMessageId)
         messages.append(optimisticMsg)
         self.setMessageDeliveryStatus(.sending, forKeys: deliveryKeys(for: optimisticMsg))
         self.isShowingCachedMessages = false
