@@ -7,24 +7,104 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release Tag (e.g. v1.3.2 or v1.3.2-beta.1)'
+        description: 'Release Version Tag (e.g. v1.3.3 for Stable, or v1.3.3-beta.1 for rolling Beta channel)'
         required: false
-        default: 'v1.3.2'
+        default: 'v1.3.3-beta.1'
       prerelease:
-        description: 'Mark as Pre-release (auto-enabled when tag contains "-")'
+        description: 'Publish to rolling Beta Pre-release channel (auto-enabled when tag contains "-")'
         type: boolean
         required: false
         default: false
+      build_ios_ipa:
+        description: 'Build unsigned iOS IPA (auto = Beta only; Stable uses App Store / TestFlight)'
+        type: choice
+        required: false
+        default: 'auto'
+        options:
+          - auto
+          - 'true'
+          - 'false'
 
 permissions:
   contents: write
 
 jobs:
   # ============================================================================
+  # 0. 解析双轨发布元数据 (Stable 正式版 vs Rolling Beta 测试通道)
+  # ============================================================================
+  resolve-meta:
+    name: Resolve Release Track
+    runs-on: ubuntu-latest
+    outputs:
+      version_tag: ${{ steps.meta.outputs.version_tag }}
+      version_num: ${{ steps.meta.outputs.version_num }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      release_name: ${{ steps.meta.outputs.release_name }}
+      make_latest: ${{ steps.meta.outputs.make_latest }}
+      build_ios_ipa: ${{ steps.meta.outputs.build_ios_ipa }}
+    steps:
+      - name: Determine Release Track & Build Flags
+        id: meta
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_BUILD_IOS_IPA: ${{ inputs.build_ios_ipa }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = "tag" ] && [ -n "$REF_NAME" ]; then
+            VERSION_TAG="$REF_NAME"
+          else
+            VERSION_TAG="${INPUT_TAG:-v1.3.3-beta.1}"
+          fi
+          VERSION_NUM="${VERSION_TAG#v}"
+
+          # Any tag containing "-" (e.g. v1.3.3-beta.1, v1.3.3-rc.1) or explicit prerelease=true
+          # publishes to the single permanent rolling Pre-release channel (`releases/tag/beta`)
+          # with make_latest=false so Stable /releases/latest, Homebrew, WinGet, and auto-updaters
+          # are completely isolated.
+          IS_PRERELEASE="false"
+          if [[ "$VERSION_TAG" == *-* ]] || [ "$INPUT_PRERELEASE" = "true" ]; then
+            IS_PRERELEASE="true"
+          fi
+
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            RELEASE_TAG="beta"
+            RELEASE_NAME="Multigravity Beta — ${VERSION_TAG}"
+            MAKE_LATEST="false"
+          else
+            RELEASE_TAG="$VERSION_TAG"
+            RELEASE_NAME="Multigravity ${VERSION_TAG}"
+            MAKE_LATEST="true"
+          fi
+
+          # Unsigned iOS IPA ships ONLY in the Beta channel by default; Stable iOS ships via App Store.
+          case "${INPUT_BUILD_IOS_IPA:-auto}" in
+            true)  BUILD_IOS_IPA="true" ;;
+            false) BUILD_IOS_IPA="false" ;;
+            *)     BUILD_IOS_IPA="$IS_PRERELEASE" ;;
+          esac
+
+          {
+            echo "version_tag=${VERSION_TAG}"
+            echo "version_num=${VERSION_NUM}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+            echo "release_tag=${RELEASE_TAG}"
+            echo "release_name=${RELEASE_NAME}"
+            echo "make_latest=${MAKE_LATEST}"
+            echo "build_ios_ipa=${BUILD_IOS_IPA}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "✅ Resolved release track: version_tag=${VERSION_TAG}, release_tag=${RELEASE_TAG}, is_prerelease=${IS_PRERELEASE}, make_latest=${MAKE_LATEST}, build_ios_ipa=${BUILD_IOS_IPA}"
+
+  # ============================================================================
   # 1. 构建 Android Direct Release APK (私有密钥库由 GitHub Secrets 注入，支持覆盖升级与应用内自更新)
   # ============================================================================
   build-android:
     name: Build Android APK
+    needs: [resolve-meta]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -40,7 +120,7 @@ jobs:
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses 2>/dev/null || true
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        uses: gradle/actions/setup-gradle@072395856401067f7a2779048b490ace7a47d7c # v5
 
       - name: Decode Private Release Keystore
         env:
@@ -97,23 +177,16 @@ jobs:
 
       - name: Prepare APK Asset
         env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_TAG: ${{ inputs.tag }}
+          VERSION_TAG: ${{ needs.resolve-meta.outputs.version_tag }}
         run: |
           mkdir -p dist
-          if [ "$REF_TYPE" = "tag" ] && [ -n "$REF_NAME" ]; then
-            TAG_NAME="$REF_NAME"
-          else
-            TAG_NAME="${INPUT_TAG:-v1.3.2}"
-          fi
           APK_PATH=$(find android/app/build/outputs/apk/direct/release -name "*.apk" | head -n 1)
           if [ -z "$APK_PATH" ]; then
             echo "❌ 未找到构建好的 APK 文件"
             exit 1
           fi
-          cp "$APK_PATH" "dist/Multigravity-${TAG_NAME}.apk"
-          echo "✅ 成功生成 APK 资产: dist/Multigravity-${TAG_NAME}.apk"
+          cp "$APK_PATH" "dist/Multigravity-${VERSION_TAG}.apk"
+          echo "✅ 成功生成 APK 资产: dist/Multigravity-${VERSION_TAG}.apk"
 
       - name: Upload Android Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -122,10 +195,12 @@ jobs:
           path: dist/*.apk
 
   # ============================================================================
-  # 1.5. 构建 iOS 未签名 Release IPA (供自签 / 侧载工具使用)
+  # 1.5. 构建 iOS 未签名 Release IPA (仅 Beta 测试通道默认构建，正式版统一走 App Store)
   # ============================================================================
   build-ios:
-    name: Build iOS Unsigned IPA
+    name: Build iOS Unsigned IPA (Beta Channel)
+    needs: [resolve-meta]
+    if: needs.resolve-meta.outputs.build_ios_ipa == 'true'
     runs-on: macos-latest
     steps:
       - name: Checkout Repository
@@ -148,17 +223,9 @@ jobs:
 
       - name: Package & Verify Unsigned IPA
         env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_TAG: ${{ inputs.tag }}
+          VERSION_TAG: ${{ needs.resolve-meta.outputs.version_tag }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ] && [ -n "$REF_NAME" ]; then
-            TAG_NAME="$REF_NAME"
-          else
-            TAG_NAME="${INPUT_TAG:-v1.3.2}"
-          fi
-
           APP_SRC="$RUNNER_TEMP/Multigravity.xcarchive/Products/Applications/Multigravity.app"
           if [ ! -d "$APP_SRC" ]; then
             echo "❌ 未找到归档后的 Multigravity.app"
@@ -175,7 +242,7 @@ jobs:
             \( -name "_CodeSignature" -o -name "embedded.mobileprovision" -o -name "*.mobileprovision" \) \
             -exec rm -rf {} +
 
-          OUT_IPA="$GITHUB_WORKSPACE/dist/Multigravity-${TAG_NAME}-unsigned.ipa"
+          OUT_IPA="$GITHUB_WORKSPACE/dist/Multigravity-${VERSION_TAG}-unsigned.ipa"
           rm -f "$OUT_IPA"
           (cd "$STAGE_DIR" && zip -qr -y -9 "$OUT_IPA" Payload)
 
@@ -196,7 +263,7 @@ jobs:
           if [ -d "$STAGE_DIR/Payload/Multigravity.app/PlugIns/ShareExtension.appex" ]; then
             file "$STAGE_DIR/Payload/Multigravity.app/PlugIns/ShareExtension.appex/ShareExtension"
           fi
-          echo "✅ 成功生成 iOS 未签名 IPA 资产: dist/Multigravity-${TAG_NAME}-unsigned.ipa"
+          echo "✅ 成功生成 iOS 未签名 IPA 资产: dist/Multigravity-${VERSION_TAG}-unsigned.ipa"
 
       - name: Upload iOS IPA Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -209,6 +276,7 @@ jobs:
   # ============================================================================
   build-macos:
     name: Build macOS Universal Binary
+    needs: [resolve-meta]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -231,17 +299,9 @@ jobs:
 
       - name: Build macOS Binaries (arm64, amd64 & Universal)
         env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_TAG: ${{ inputs.tag }}
+          VERSION_NUM: ${{ needs.resolve-meta.outputs.version_num }}
         run: |
           mkdir -p dist/arm64 dist/amd64 dist/universal
-          if [ "$REF_TYPE" = "tag" ] && [ -n "$REF_NAME" ]; then
-            TAG_NAME="$REF_NAME"
-          else
-            TAG_NAME="${INPUT_TAG:-v1.3.2}"
-          fi
-          VERSION_NUM="${TAG_NAME#v}"
 
           # 1. 编译 Apple Silicon (M系列)
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags="-s -w -X 'main.Version=${VERSION_NUM}'" -o dist/arm64/mgy ./cmd/gateway
@@ -269,6 +329,7 @@ jobs:
   # ============================================================================
   build-windows:
     name: Build Windows Binaries
+    needs: [resolve-meta]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -284,17 +345,9 @@ jobs:
 
       - name: Build Windows Binaries
         env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_TAG: ${{ inputs.tag }}
+          VERSION_NUM: ${{ needs.resolve-meta.outputs.version_num }}
         run: |
           mkdir -p dist/amd64 dist/out
-          if [ "$REF_TYPE" = "tag" ] && [ -n "$REF_NAME" ]; then
-            TAG_NAME="$REF_NAME"
-          else
-            TAG_NAME="${INPUT_TAG:-v1.3.2}"
-          fi
-          VERSION_NUM="${TAG_NAME#v}"
 
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -X 'main.Version=${VERSION_NUM}'" -o dist/amd64/mgy.exe ./cmd/gateway
 
@@ -311,6 +364,7 @@ jobs:
   # ============================================================================
   build-linux:
     name: Build Linux Binaries
+    needs: [resolve-meta]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -323,17 +377,9 @@ jobs:
 
       - name: Build Linux Binaries (amd64 & arm64)
         env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_TAG: ${{ inputs.tag }}
+          VERSION_NUM: ${{ needs.resolve-meta.outputs.version_num }}
         run: |
           mkdir -p dist/amd64 dist/arm64 dist/out
-          if [ "$REF_TYPE" = "tag" ] && [ -n "$REF_NAME" ]; then
-            TAG_NAME="$REF_NAME"
-          else
-            TAG_NAME="${INPUT_TAG:-v1.3.2}"
-          fi
-          VERSION_NUM="${TAG_NAME#v}"
 
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w -X 'main.Version=${VERSION_NUM}'" -o dist/amd64/mgy ./cmd/gateway
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w -X 'main.Version=${VERSION_NUM}'" -o dist/arm64/mgy ./cmd/gateway
@@ -349,15 +395,26 @@ jobs:
           path: dist/out/multigravity-linux-*.tar.gz
 
   # ============================================================================
-  # 4. 聚合所有构建产物并发布 GitHub Release
+  # 4. 聚合所有构建产物并发布 GitHub Release (正式版 vX.Y.Z / 常驻滚动 beta 通道)
   # ============================================================================
   publish-release:
     name: Publish GitHub Release
-    needs: [build-android, build-ios, build-macos, build-windows, build-linux]
+    needs: [resolve-meta, build-android, build-ios, build-macos, build-windows, build-linux]
+    if: >-
+      ${{
+        !failure() && !cancelled() &&
+        needs.resolve-meta.result == 'success' &&
+        needs.build-android.result == 'success' &&
+        needs.build-macos.result == 'success' &&
+        needs.build-windows.result == 'success' &&
+        needs.build-linux.result == 'success' &&
+        (needs.build-ios.result == 'success' || needs.build-ios.result == 'skipped')
+      }}
     runs-on: ubuntu-latest
     outputs:
-      tag_name: ${{ steps.release_meta.outputs.tag_name }}
-      is_prerelease: ${{ steps.release_meta.outputs.is_prerelease }}
+      tag_name: ${{ needs.resolve-meta.outputs.version_tag }}
+      release_tag: ${{ needs.resolve-meta.outputs.release_tag }}
+      is_prerelease: ${{ needs.resolve-meta.outputs.is_prerelease }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -368,7 +425,8 @@ jobs:
           name: android-apk
           path: release-assets
 
-      - name: Download iOS IPA Artifact
+      - name: Download iOS IPA Artifact (Beta Channel)
+        if: needs.resolve-meta.outputs.build_ios_ipa == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ios-ipa
@@ -392,86 +450,154 @@ jobs:
           name: linux-binaries
           path: release-assets
 
+      - name: Write Beta Channel Version Marker
+        if: needs.resolve-meta.outputs.release_tag == 'beta'
+        env:
+          VERSION_TAG: ${{ needs.resolve-meta.outputs.version_tag }}
+        run: |
+          printf '%s\n' "$VERSION_TAG" > release-assets/version.txt
+          echo "✅ 已生成 release-assets/version.txt: $(cat release-assets/version.txt)"
+
       - name: Generate SHA-256 Checksums
         run: |
           (cd release-assets && rm -f checksums.txt && sha256sum -- * > checksums.txt)
           echo "✅ 已生成 release-assets/checksums.txt:"
           cat release-assets/checksums.txt
 
-      - name: Resolve Release Metadata & Notes
-        id: release_meta
+      - name: Update Rolling Beta Tag & Clean Stale Beta Assets
+        if: needs.resolve-meta.outputs.release_tag == 'beta'
         env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_TAG: ${{ inputs.tag }}
-          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_SHA: ${{ github.sha }}
         run: |
-          if [ "$REF_TYPE" = "tag" ] && [ -n "$REF_NAME" ]; then
-            TAG_NAME="$REF_NAME"
-          else
-            TAG_NAME="${INPUT_TAG:-v1.3.2}"
+          set -euo pipefail
+          # Point the single rolling `beta` tag at the current commit while keeping
+          # the immutable version tag (e.g. v1.3.3-beta.1) intact for source history.
+          git tag -f beta "$GITHUB_SHA"
+          git push origin refs/tags/beta --force
+
+          # Purge previous versioned assets (e.g. old *.apk / *.ipa) so the rolling
+          # `beta` release page only contains assets from the latest beta build.
+          if gh release view beta --json assets > /tmp/beta-assets.json 2>/dev/null; then
+            python3 -c '
+          import json
+          data = json.load(open("/tmp/beta-assets.json"))
+          for asset in data.get("assets", []):
+              name = asset.get("name", "")
+              if name:
+                  print(name)
+          ' | while IFS= read -r asset_name; do
+              echo "🧹 Deleting stale beta asset: ${asset_name}"
+              gh release delete-asset beta "$asset_name" --yes || true
+            done
           fi
 
-          # Any tag containing "-" (e.g. v1.2.8-beta.1, v1.2.8-rc.1, v1.2.8-alpha.1)
-          # or explicit workflow_dispatch prerelease=true is published as a Pre-release
-          # with make_latest=false so normal users on /releases/latest are never affected.
-          IS_PRERELEASE="false"
-          if [[ "$TAG_NAME" == *-* ]] || [ "$INPUT_PRERELEASE" = "true" ]; then
-            IS_PRERELEASE="true"
-          fi
-
+      - name: Prepare Release Notes
+        id: notes
+        env:
+          VERSION_TAG: ${{ needs.resolve-meta.outputs.version_tag }}
+          IS_PRERELEASE: ${{ needs.resolve-meta.outputs.is_prerelease }}
+          BUILD_IOS_IPA: ${{ needs.resolve-meta.outputs.build_ios_ipa }}
+        run: |
+          set -euo pipefail
           if [ "$IS_PRERELEASE" = "true" ]; then
-            MAKE_LATEST="false"
             if [ -s ".github/prerelease_notes.md" ]; then
               BODY_PATH=".github/prerelease_notes.md"
               GEN_NOTES="false"
             else
               mkdir -p release-meta
               BODY_PATH="release-meta/prerelease_body.md"
+              IPA_LINE_ZH=""
+              IPA_LINE_EN=""
+              if [ "$BUILD_IOS_IPA" = "true" ]; then
+                IPA_LINE_ZH="- **iOS 侧载 / 自签（巨魔 / AltStore / SideStore / Sideloadly）**：下载下方 \`Multigravity-${VERSION_TAG}-unsigned.ipa\`（无官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。日常推荐优先使用 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（国区可用，带完整 APNs 与灵动岛）。"
+                IPA_LINE_EN="- **iOS Sideload (TrollStore / AltStore / SideStore / Sideloadly)**: download \`Multigravity-${VERSION_TAG}-unsigned.ipa\` below (self-signed builds do not receive official remote APNs push; remove extensions with a free Apple ID). For everyday testing, **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** is recommended."
+              fi
               cat > "$BODY_PATH" <<EOF
-          > 🧪 **预发布测试版 / Pre-release Build (\`${TAG_NAME}\`)**
+          > 🧪 **常驻测试版通道 / Rolling Beta Channel — 当前版本 \`${VERSION_TAG}\`**
           >
-          > - 此版本仅供内测与尝鲜体验，**不会推送给正式版用户**（\`mgy update\` / Android 应用内更新 / 一键安装脚本均自动跳过）。
-          > - **网关更新至本测试版**：运行 \`mgy update ${TAG_NAME}\`；测试完毕后运行 \`mgy update\` 即可切回最新正式版。
-          > - **Android 测试安装**：直接下载下方 \`Multigravity-${TAG_NAME}.apk\` 安装即可（与正式版同签名，可直接覆盖升级）。
-          > - **iOS 自签安装**：下载下方 \`Multigravity-${TAG_NAME}-unsigned.ipa\` 并使用 AltStore / SideStore / Sideloadly / 轻松签 / 巨魔等工具自签安装（自签版不包含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
+          > - 本通道为永久固定的测试版入口（\`releases/tag/beta\`），**不会自动推送给正式版用户**（\`mgy update\`、Android 应用内更新与默认安装脚本均仅追踪正式版）。
+          > - **网关 CLI 追更测试版**：运行 \`mgy update --beta\`（或首次安装 \`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash\`）；切回正式版只需运行 \`mgy update\`（或在正式版发布后自动无缝升回）。
+          > - **Android 测试安装**：直接下载下方 \`Multigravity-${VERSION_TAG}.apk\` 覆盖安装（与正式版同私有签名，正式版发布后应用内更新会自动拉回正式版）。
+          > ${IPA_LINE_ZH}
           >
           > ---
           >
-          > - This is a **Pre-release** build for testing only and **will not be pushed to stable users** (\`mgy update\`, Android in-app updater, and install scripts ignore pre-releases).
-          > - **Gateway CLI**: run \`mgy update ${TAG_NAME}\` to install this build, or \`mgy update\` to return to the latest stable release.
-          > - **Android**: download and install \`Multigravity-${TAG_NAME}.apk\` below (signed with the same release key for seamless upgrades).
-          > - **iOS (Self-Sign / Sideload)**: download \`Multigravity-${TAG_NAME}-unsigned.ipa\` below and sign with AltStore, SideStore, Sideloadly, TrollStore, etc. (self-signed builds do not receive official remote APNs push; remove app extensions when signing with a free Apple ID).
+          > - This is the permanent **Rolling Beta Channel** (\`releases/tag/beta\`) and **will not be pushed to stable users** (\`mgy update\`, Android in-app updater, and default install scripts track Stable only).
+          > - **Gateway CLI**: run \`mgy update --beta\` to track the latest beta, or \`mgy update\` when a newer stable release ships.
+          > - **Android**: download and install \`Multigravity-${VERSION_TAG}.apk\` below (signed with the same private release key for seamless in-place upgrades back to Stable).
+          > ${IPA_LINE_EN}
           EOF
               GEN_NOTES="true"
             fi
           else
-            MAKE_LATEST="true"
             BODY_PATH=".github/release_notes.md"
             GEN_NOTES="false"
           fi
 
           {
-            echo "tag_name=${TAG_NAME}"
-            echo "is_prerelease=${IS_PRERELEASE}"
-            echo "make_latest=${MAKE_LATEST}"
             echo "body_path=${BODY_PATH}"
             echo "generate_release_notes=${GEN_NOTES}"
           } >> "$GITHUB_OUTPUT"
 
-          echo "✅ Release metadata resolved: tag=${TAG_NAME}, prerelease=${IS_PRERELEASE}, make_latest=${MAKE_LATEST}, body_path=${BODY_PATH}, generate_release_notes=${GEN_NOTES}"
-
-      - name: Create GitHub Release
+      - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: release-assets/*
-          tag_name: ${{ steps.release_meta.outputs.tag_name }}
-          name: "Multigravity ${{ steps.release_meta.outputs.tag_name }}"
-          body_path: ${{ steps.release_meta.outputs.body_path }}
+          tag_name: ${{ needs.resolve-meta.outputs.release_tag }}
+          name: ${{ needs.resolve-meta.outputs.release_name }}
+          body_path: ${{ steps.notes.outputs.body_path }}
           draft: false
-          prerelease: ${{ steps.release_meta.outputs.is_prerelease }}
-          generate_release_notes: ${{ steps.release_meta.outputs.generate_release_notes }}
-          make_latest: ${{ steps.release_meta.outputs.make_latest }}
+          prerelease: ${{ needs.resolve-meta.outputs.is_prerelease }}
+          generate_release_notes: ${{ steps.notes.outputs.generate_release_notes }}
+          make_latest: ${{ needs.resolve-meta.outputs.make_latest }}
+
+      - name: Mark Rolling Beta Release Superseded by New Stable
+        if: needs.resolve-meta.outputs.is_prerelease != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_TAG: ${{ needs.resolve-meta.outputs.version_tag }}
+        run: |
+          set -euo pipefail
+          if ! gh release view beta --json body,name > /tmp/beta-existing.json 2>/dev/null; then
+            echo "ℹ️ No existing rolling beta release found; skipping superseded banner update."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, os, re, subprocess
+
+          ver = os.environ["VERSION_TAG"]
+          data = json.load(open("/tmp/beta-existing.json", encoding="utf-8"))
+          body = data.get("body") or ""
+
+          # Strip any previous superseded banner so repeated runs stay idempotent.
+          body = re.sub(
+              r"<!-- STABLE_SUPERSEDED_START -->.*?<!-- STABLE_SUPERSEDED_END -->\s*",
+              "",
+              body,
+              flags=re.S,
+          ).lstrip()
+
+          banner = (
+              "<!-- STABLE_SUPERSEDED_START -->\n"
+              f"> ✅ **最新正式版 `{ver}` 已发布！ / Stable `{ver}` is now live!**\n"
+              ">\n"
+              f"> 当前正式版 `{ver}` 已包含此前测试版的全部更新，日常使用请优先前往 **[最新正式版 Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)**（iOS 请直接通过 **[App Store](https://apps.apple.com/app/id6835508934)** 或 **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** 安装）。新一轮测试版开启后，本页面将自动更新。\n"
+              ">\n"
+              f"> Stable `{ver}` already includes all prior beta changes. Please download the **[Latest Stable Release](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)** (or **[App Store](https://apps.apple.com/app/id6835508934)** / **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** on iOS) until the next beta cycle begins.\n"
+              "<!-- STABLE_SUPERSEDED_END -->\n\n"
+          )
+
+          out_path = "/tmp/beta-updated-body.md"
+          with open(out_path, "w", encoding="utf-8") as f:
+              f.write(banner + body)
+
+          subprocess.run(
+              ["gh", "release", "edit", "beta", "--notes-file", out_path],
+              check=True,
+          )
+          print(f"✅ Updated rolling beta release banner to point to stable {ver}")
+          PY
 
       - name: Upload Release Checksums Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -538,4 +664,3 @@ jobs:
           fi
           chmod +x scripts/update-winget-pkgs.sh
           ./scripts/update-winget-pkgs.sh "$TAG_NAME" release-checksums/checksums.txt
-

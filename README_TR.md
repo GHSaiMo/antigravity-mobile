@@ -15,6 +15,7 @@
 > *Deponun adı `antigravity-mobile`, resmi ürün markası **Multigravity**, genel CLI aracı ise **`mgy`**'dir.*
 
 [![Release](https://img.shields.io/github/v/release/GHSaiMo/antigravity-mobile?color=blue&style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
+[![Beta Channel](https://img.shields.io/badge/Beta%20Channel-Pre--release-F59E0B?style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
 [![App Store](https://img.shields.io/badge/App%20Store-iOS%20Official-0D96F6?style=flat-square&logo=apple&logoColor=white)](https://apps.apple.com/app/id6835508934)
 [![TestFlight](https://img.shields.io/badge/TestFlight-Public%20Beta-007AFF?style=flat-square&logo=apple&logoColor=white)](https://testflight.apple.com/join/YM7f4aSK)
 [![Android](https://img.shields.io/badge/Android-APK%20Direct%20Install-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
@@ -33,7 +34,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>Web Sitesi</b>: <a href="https://multigravity.app/tr.html">multigravity.app/tr.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">iOS için İndir</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Herkese Açık Beta</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Son Sürüm v1.3.2</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat Grubu</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Destek Ol</a>
+  🌐 <b>Web Sitesi</b>: <a href="https://multigravity.app/tr.html">multigravity.app/tr.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">iOS için İndir</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Herkese Açık Beta</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Son Sürüm v1.3.2</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Beta Kanalı</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat Grubu</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Destek Ol</a>
 </p>
 
 > 🎉 **iOS için Multigravity artık Apple App Store'da resmi olarak yayında!**  
@@ -85,9 +86,10 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 </details>
 
 ### 2. Mobil / Web İstemcisini Kurun veya Açın
-- **iOS**: 🎉 Apple App Store'da resmi olarak yayında! Tek dokunuşla **[App Store](https://apps.apple.com/app/id6835508934)** üzerinden yükleyin (yerel **11 dilde arayüz: Türkçe / English / 简体中文 / 繁體中文 / 日本語 / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch**), **[TestFlight Herkese Açık Beta](https://testflight.apple.com/join/YM7f4aSK)** programına katılın ya da [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) sayfasından `Multigravity-v1.3.2-unsigned.ipa` dosyasını sideload edin (kaynak koddan derlemek için bkz. [iOS Yerel Derleme ve Cihaz Hata Ayıklama Rehberi](docs/ios_build_guide_tr.md)).
+- **iOS**: 🎉 Apple App Store'da resmi olarak yayında! Tek dokunuşla **[App Store](https://apps.apple.com/app/id6835508934)** üzerinden yükleyin (yerel **11 dilde arayüz: Türkçe / English / 简体中文 / 繁體中文 / 日本語 / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch**), **[TestFlight Herkese Açık Beta](https://testflight.apple.com/join/YM7f4aSK)** programına katılın ya da **[Beta Kanalı](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** üzerinden en güncel `Multigravity-*-unsigned.ipa` dosyasını sideload edin (imzasız IPA yalnızca Beta kanalında yayınlanır; kararlı iOS App Store üzerindedir; kaynak koddan derlemek için bkz. [iOS Yerel Derleme ve Cihaz Hata Ayıklama Rehberi](docs/ios_build_guide_tr.md)).
 - **Android**: [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) sayfasından `Multigravity-v1.3.2.apk` dosyasını doğrudan indirin (özel release anahtar depomuzla imzalıdır; **Ayarlar → Hakkında → Sürüm** altında SHA-256 doğrulamalı uygulama içi güncellemeleri ve [Obtainium](https://github.com/ImranR98/Obtainium) takibini destekler; mevcut `v1.2.7`–`v1.3.1` kullanıcıları doğrudan üzerine kurabilir, `v1.2.6` ve öncesi kullanıcıların tek seferlik eski sürümü kaldırması gerekir).
 - **PC Masaüstü Web / Mobil PWA**: Uygulama kurulumu gerekmez. `mgy` konsolunda gösterilen kalıcı özel alt alan adınızı (`https://<8hex>.multigravity.app`) açarak PC'de tam **Masaüstü Çalışma Alanını (PWA olmayan)** kullanabilir veya mobil PWA'yı (`/?view=pwa`) Ana Ekranınıza ekleyebilirsiniz — tamamen E2EE korumalıdır ve yeniden eşleştirme gerekmeden düğüm değişikliklerini otomatik izler.
+- **🧪 Sürekli Beta Kanalı (Ön İzleme / Sideload)**: En güncel ön izleme gateway ikilileri, aynı anahtarla imzalı Android Beta APK ve **imzasız iOS IPA** için kalıcı **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** sayfasını kullanın. Masaüstünde `mgy update --beta` ile Beta kanalını izleyebilir, kararlı sürüm kullanıcılarını etkilemeden `mgy update` ile her zaman kararlı sürüme dönebilirsiniz.
 
 ### 3. Başlatın ve QR Kodu Tarayarak Eşleştirin
 ```bash

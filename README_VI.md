@@ -15,6 +15,7 @@
 > *Kho mã nguồn giữ tên `antigravity-mobile`, thương hiệu sản phẩm chính thức là **Multigravity**, và công cụ dòng lệnh toàn cục là **`mgy`**.*
 
 [![Release](https://img.shields.io/github/v/release/GHSaiMo/antigravity-mobile?color=blue&style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
+[![Beta Channel](https://img.shields.io/badge/Beta%20Channel-Pre--release-F59E0B?style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
 [![App Store](https://img.shields.io/badge/App%20Store-iOS%20Official-0D96F6?style=flat-square&logo=apple&logoColor=white)](https://apps.apple.com/app/id6835508934)
 [![TestFlight](https://img.shields.io/badge/TestFlight-Public%20Beta-007AFF?style=flat-square&logo=apple&logoColor=white)](https://testflight.apple.com/join/YM7f4aSK)
 [![Android](https://img.shields.io/badge/Android-APK%20Direct%20Install-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
@@ -33,7 +34,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>Trang chủ</b>: <a href="https://multigravity.app/vi.html">multigravity.app/vi.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Tải cho iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Bản Beta công khai</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Bản mới nhất v1.3.2</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">Nhóm WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Ủng hộ</a>
+  🌐 <b>Trang chủ</b>: <a href="https://multigravity.app/vi.html">multigravity.app/vi.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Tải cho iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Bản Beta công khai</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Bản mới nhất v1.3.2</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Kênh Beta</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">Nhóm WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Ủng hộ</a>
 </p>
 
 > 🎉 **Multigravity cho iOS đã chính thức lên kệ Apple App Store!**  
@@ -85,9 +86,10 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 </details>
 
 ### 2. Cài đặt hoặc mở ứng dụng Di động / Web
-- **iOS**: 🎉 Đã phát hành chính thức trên Apple App Store! Cài đặt một chạm qua **[App Store](https://apps.apple.com/app/id6835508934)** (giao diện gốc **11 ngôn ngữ: Tiếng Việt / English / 简体中文 / 繁體中文 / 日本語 / Türkçe / 한국어 / Português (BR) / Русский / Español / Deutsch**), tham gia **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, hoặc sideload `Multigravity-v1.3.2-unsigned.ipa` từ [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (xem [Hướng dẫn build iOS cục bộ](docs/ios_build_guide_en.md) nếu tự biên dịch từ mã nguồn).
-- **Android**: Tải trực tiếp `Multigravity-v1.3.2.apk` từ [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (ký bằng release keystore cố định, tích hợp kiểm tra & tự cập nhật xác thực SHA-256 trong **Cài đặt → Giới thiệu → Phiên bản** và hỗ trợ [Obtainium](https://github.com/ImranR98/Obtainium); người dùng `v1.2.7`–`v1.3.1` nâng cấp đè trực tiếp, bản `v1.2.6` trở về trước cần gỡ cài đặt một lần trước).
+- **iOS**: 🎉 Đã phát hành chính thức trên Apple App Store! Cài đặt một chạm qua **[App Store](https://apps.apple.com/app/id6835508934)** (giao diện gốc **11 ngôn ngữ: Tiếng Việt / English / 简体中文 / 繁體中文 / 日本語 / Türkçe / 한국어 / Português (BR) / Русский / Español / Deutsch**), tham gia **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, hoặc sideload `Multigravity-*-unsigned.ipa` mới nhất từ **[Kênh Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (IPA chưa ký chỉ phát hành ở kênh Beta; bản iOS ổn định qua App Store; xem [Hướng dẫn build iOS cục bộ](docs/ios_build_guide_en.md) nếu tự biên dịch từ mã nguồn).
+- **Android**: Tải trực tiếp `Multigravity-v1.3.2.apk` từ [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; ký bằng release keystore cố định, tích hợp kiểm tra & tự cập nhật xác thực SHA-256 trong **Cài đặt → Giới thiệu → Phiên bản** và hỗ trợ [Obtainium](https://github.com/ImranR98/Obtainium); người dùng `v1.2.7`–`v1.3.1` nâng cấp đè trực tiếp, bản `v1.2.6` trở về trước cần gỡ cài đặt một lần trước).
 - **Web máy tính / PWA di động**: Không cần cài đặt app. Mở tên miền phụ cố định (`https://<8hex>.multigravity.app`) hiển thị trên console `mgy` để dùng **Bàn làm việc Desktop (không phải PWA)** trên PC hoặc thêm **PWA di động (`/?view=pwa`)** ra Màn hình chính — mã hóa E2EE toàn trình và tự bám theo chuyển đổi nút relay mà không cần ghép nối lại.
+- **🧪 Kênh Beta cố định (Trải nghiệm sớm / Sideload)**: Truy cập liên kết cố định **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** để tải bản gateway thử nghiệm mới nhất, Android Beta APK ký cùng khóa và **iOS IPA chưa ký**. Trên máy tính, chạy `mgy update --beta` để theo dõi bản beta và `mgy update` để quay lại bản ổn định bất cứ lúc nào.
 
 ### 3. Khởi chạy & Quét mã QR để ghép nối
 ```bash

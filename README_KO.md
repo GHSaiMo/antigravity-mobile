@@ -15,6 +15,7 @@
 > *저장소 이름은 `antigravity-mobile`, 공식 제품 브랜드는 **Multigravity**, 글로벌 CLI 도구는 **`mgy`**입니다.*
 
 [![Release](https://img.shields.io/github/v/release/GHSaiMo/antigravity-mobile?color=blue&style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
+[![Beta Channel](https://img.shields.io/badge/Beta%20Channel-Pre--release-F59E0B?style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
 [![App Store](https://img.shields.io/badge/App%20Store-iOS%20Official-0D96F6?style=flat-square&logo=apple&logoColor=white)](https://apps.apple.com/app/id6835508934)
 [![TestFlight](https://img.shields.io/badge/TestFlight-Public%20Beta-007AFF?style=flat-square&logo=apple&logoColor=white)](https://testflight.apple.com/join/YM7f4aSK)
 [![Android](https://img.shields.io/badge/Android-APK%20Direct%20Install-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
@@ -33,7 +34,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>공식 사이트</b>: <a href="https://multigravity.app/ko.html">multigravity.app/ko.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">iOS 다운로드</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">공개 베타</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">최신 릴리스 v1.3.2</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat 그룹</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">후원하기</a>
+  🌐 <b>공식 사이트</b>: <a href="https://multigravity.app/ko.html">multigravity.app/ko.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">iOS 다운로드</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">공개 베타</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">최신 릴리스 v1.3.2</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">베타 채널 (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat 그룹</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">후원하기</a>
 </p>
 
 > 🎉 **iOS용 Multigravity가 Apple App Store에 정식 출시되었습니다!**  
@@ -85,9 +86,10 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 </details>
 
 ### 2. 모바일 / 웹 클라이언트 설치 또는 열기
-- **iOS**: 🎉 Apple App Store 정식 출시! **[App Store](https://apps.apple.com/app/id6835508934)**에서 원탭 설치 (**한국어 / English / 简体中文 / 繁體中文 / 日本語 / Türkçe / Tiếng Việt / Português (BR) / Русский / Español / Deutsch 11개 언어 네이티브 UI**), **[TestFlight 공개 베타](https://testflight.apple.com/join/YM7f4aSK)** 참여, 또는 [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)에서 `Multigravity-v1.3.2-unsigned.ipa` 사이드로드 가능 (소스 빌드는 [iOS 로컬 빌드 가이드](docs/ios_build_guide_en.md) 참고).
+- **iOS**: 🎉 Apple App Store 정식 출시! **[App Store](https://apps.apple.com/app/id6835508934)**에서 원탭 설치 (**한국어 / English / 简体中文 / 繁體中文 / 日本語 / Türkçe / Tiếng Việt / Português (BR) / Русский / Español / Deutsch 11개 언어 네이티브 UI**), **[TestFlight 공개 베타](https://testflight.apple.com/join/YM7f4aSK)** 참여, 또는 **[베타 채널](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**에서 최신 `Multigravity-*-unsigned.ipa` 사이드로드 가능(미서명 IPA는 베타 채널에만 제공되며 안정판 iOS는 App Store 배포; 소스 빌드는 [iOS 로컬 빌드 가이드](docs/ios_build_guide_en.md) 참고).
 - **Android**: [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)에서 `Multigravity-v1.3.2.apk`를 직접 다운로드하세요(고정 릴리스 키스토어 서명, **설정 → 정보 → 버전** 내 SHA-256 검증 앱 내 자동 업데이트 및 [Obtainium](https://github.com/ImranR98/Obtainium) 추적 지원; `v1.2.7`–`v1.3.1` 사용자는 바로 덮어쓰기 업그레이드 가능하며 `v1.2.6` 이하 버전은 1회 삭제 후 설치 필요).
 - **PC 데스크톱 웹 / 모바일 PWA**: 앱 설치 불필요. `mgy` 콘솔에 표시된 영구 전용 서브도메인(`https://<8hex>.multigravity.app`)을 열면 PC에서 풀 **데스크톱 워크벤치(비 PWA)**를, 모바일에서는 홈 화면에 **PWA(`/?view=pwa`)**를 추가해 사용할 수 있으며 전 구간 E2EE 및 노드 전환 자동 추적을 지원합니다.
+- **🧪 상시 베타 채널 (미리보기 / 사이드로드)**: 고정 주소 **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**에서 최신 프리뷰 게이트웨이, 동일 서명 키의 Android 베타 APK 및 **iOS 미서명 IPA**를 바로 다운로드할 수 있습니다. 데스크톱에서는 `mgy update --beta`로 베타를 추적하며, 안정판 사용자에게 영향을 주지 않고 `mgy update`로 언제든 안정판으로 복귀할 수 있습니다.
 
 ### 3. 실행 및 QR 코드 스캔으로 페어링
 ```bash

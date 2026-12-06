@@ -15,6 +15,7 @@
 > *Das Repository heißt `antigravity-mobile`, die offizielle Produktmarke ist **Multigravity**, und das globale CLI-Tool heißt **`mgy`**.*
 
 [![Release](https://img.shields.io/github/v/release/GHSaiMo/antigravity-mobile?color=blue&style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
+[![Beta Channel](https://img.shields.io/badge/Beta%20Channel-Pre--release-F59E0B?style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
 [![App Store](https://img.shields.io/badge/App%20Store-iOS%20Official-0D96F6?style=flat-square&logo=apple&logoColor=white)](https://apps.apple.com/app/id6835508934)
 [![TestFlight](https://img.shields.io/badge/TestFlight-Public%20Beta-007AFF?style=flat-square&logo=apple&logoColor=white)](https://testflight.apple.com/join/YM7f4aSK)
 [![Android](https://img.shields.io/badge/Android-APK%20Direct%20Install-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
@@ -33,7 +34,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>Website</b>: <a href="https://multigravity.app/de.html">multigravity.app/de.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Für iOS laden</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Öffentliche Beta</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Neueste Version v1.3.2</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat-Gruppe</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Unterstützen</a>
+  🌐 <b>Website</b>: <a href="https://multigravity.app/de.html">multigravity.app/de.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Für iOS laden</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Öffentliche Beta</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Neueste Version v1.3.2</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Beta-Kanal</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat-Gruppe</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Unterstützen</a>
 </p>
 
 > 🎉 **Multigravity für iOS ist offiziell im Apple App Store verfügbar!**  
@@ -85,9 +86,10 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 </details>
 
 ### 2. Mobile- / Web-Client installieren oder öffnen
-- **iOS**: 🎉 Offiziell im Apple App Store! Direkt per einem Tipp über den **[App Store](https://apps.apple.com/app/id6835508934)** installieren (native Oberfläche in **11 Sprachen: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch**), der **[öffentlichen TestFlight-Beta](https://testflight.apple.com/join/YM7f4aSK)** beitreten oder `Multigravity-v1.3.2-unsigned.ipa` aus den [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) per Sideload installieren (zum Selbstkompilieren siehe den [iOS Local Build & Device Debugging Guide](docs/ios_build_guide_en.md)).
+- **iOS**: 🎉 Offiziell im Apple App Store! Direkt per einem Tipp über den **[App Store](https://apps.apple.com/app/id6835508934)** installieren (native Oberfläche in **11 Sprachen: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch**), der **[öffentlichen TestFlight-Beta](https://testflight.apple.com/join/YM7f4aSK)** beitreten oder die neueste `Multigravity-*-unsigned.ipa` aus dem **[Beta-Kanal](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** per Sideload installieren (unsignierte IPAs erscheinen nur im Beta-Kanal; stabiles iOS über den App Store; zum Selbstkompilieren siehe den [iOS Local Build & Device Debugging Guide](docs/ios_build_guide_en.md)).
 - **Android**: Lade `Multigravity-v1.3.2.apk` direkt aus den [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) herunter (signiert mit unserem privaten Release-Keystore, inklusive SHA-256-verifizierter In-App-Updates unter **Einstellungen → Über → Version** sowie [Obtainium](https://github.com/ImranR98/Obtainium)-Tracking; bestehende `v1.2.7`–`v1.3.1`-Installationen lassen sich direkt aktualisieren, bei `v1.2.6` oder älter ist einmalig eine vorherige Deinstallation nötig).
 - **PC-Desktop-Web / Mobile-PWA**: Keine App-Installation nötig. Öffne einfach deine dauerhafte persönliche Subdomain (`https://<8hex>.multigravity.app`) aus der `mgy`-Konsole für die vollständige **Desktop-Workbench (Nicht-PWA)** am PC oder füge die mobile PWA (`/?view=pwa`) zum Home-Bildschirm hinzu — vollständig E2EE-verschlüsselt und mit automatischem Knotenwechsel ohne erneutes Koppeln.
+- **🧪 Fortlaufender Beta-Kanal (Vorschau / Sideload)**: Über den festen Link **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** erhältst du stets das neueste Vorschau-Gateway, die gleich signierte Android-Beta-APK und die **unsignierte iOS-IPA**. Auf dem Desktop verfolgst du Betas mit `mgy update --beta` und kehrst mit `mgy update` jederzeit zur stabilen Version zurück.
 
 ### 3. Starten & QR-Code zum Koppeln scannen
 ```bash

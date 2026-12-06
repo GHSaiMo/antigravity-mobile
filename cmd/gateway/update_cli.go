@@ -75,6 +75,19 @@ func runUpdateCmd(args []string) {
 		"Forzar nueva descarga y reinstalación aunque ya esté actualizado",
 		"Erneuten Download und Neuinstallation erzwingen, auch wenn aktuell",
 	))
+	betaChannel := fs.Bool("beta", false, i18n.T11(
+		"追踪常驻测试版通道 (Beta)；正式版更新时自动切回正式版",
+		"追蹤常駐測試版通道 (Beta)；正式版更新時自動切回正式版",
+		"Track the rolling Beta pre-release channel (auto-switches to Stable when newer)",
+		"常設ベータチャンネルを追跡（より新しい安定版が出ると自動で安定版へ切替）",
+		"Sürekli Beta ön sürüm kanalını izle (kararlı sürüm daha yeniyse otomatik geçer)",
+		"Theo dõi kênh Beta thử nghiệm (tự chuyển về bản ổn định khi có bản mới hơn)",
+		"상시 베타 프리릴리스 채널 추적 (안정판이 더 최신이면 자동으로 안정판 사용)",
+		"Acompanhar o canal Beta contínuo (muda automaticamente para Estável quando mais recente)",
+		"Использовать постоянный бета-канал (автопереход на стабильную при более новом релизе)",
+		"Seguir el canal Beta continuo (cambia automáticamente a Estable si es más reciente)",
+		"Fortlaufenden Beta-Kanal verfolgen (wechselt automatisch zu Stabil, falls neuer)",
+	))
 	targetVersion := fs.String("version", "", i18n.T11(
 		"指定要安装或回滚的版本号 (例如 v1.2.0)",
 		"指定要安裝或回復的版本號 (例如 v1.2.0)",
@@ -109,12 +122,17 @@ func runUpdateCmd(args []string) {
 		os.Exit(1)
 	}
 
-	// Support optional positional argument: `mgy update check` or `mgy update v1.2.0`
-	if fs.NArg() > 0 {
-		arg := strings.TrimSpace(fs.Arg(0))
+	// Support optional positional arguments: `mgy update check`, `mgy update beta`, `mgy update beta check`, or `mgy update v1.2.0`
+	for _, rawArg := range fs.Args() {
+		arg := strings.TrimSpace(rawArg)
+		if arg == "" {
+			continue
+		}
 		switch strings.ToLower(arg) {
 		case "check":
 			*checkOnly = true
+		case "beta":
+			*betaChannel = true
 		case "help":
 			runUpdateHelp()
 			return
@@ -143,6 +161,7 @@ func runUpdateCmd(args []string) {
 	res, err := updater.Run(ctx, updater.Options{
 		CurrentVersion: Version,
 		TargetVersion:  *targetVersion,
+		Beta:           *betaChannel,
 		CheckOnly:      *checkOnly,
 		Force:          *force,
 		Out:            os.Stdout,
@@ -160,7 +179,23 @@ func runUpdateCmd(args []string) {
 			fmt.Printf(i18n.T11("✅ 当前已是最新版本: v%s\n", "✅ 目前已是最新版本: v%s\n", "✅ Already up to date: v%s\n", "✅ すでに最新バージョンです: v%s\n", "✅ Zaten en güncel sürümde: v%s\n", "✅ Đã ở phiên bản mới nhất: v%s\n", "✅ 이미 최신 버전이에요: v%s\n", "✅ Já está na versão mais recente: v%s\n", "✅ Уже установлена последняя версия: v%s\n", "✅ Ya tienes la última versión: v%s\n", "✅ Bereits auf dem neuesten Stand: v%s\n"), res.CurrentVersion)
 		} else {
 			fmt.Printf(i18n.T11("🆕 发现新版本: v%s (当前: v%s)\n", "🆕 發現新版本: v%s (目前: v%s)\n", "🆕 New version available: v%s (current: v%s)\n", "🆕 新しいバージョンが利用可能です: v%s（現在: v%s）\n", "🆕 Yeni sürüm mevcut: v%s (mevcut: v%s)\n", "🆕 Có phiên bản mới: v%s (hiện tại: v%s)\n", "🆕 새 버전이 있어요: v%s (현재: v%s)\n", "🆕 Nova versão disponível: v%s (atual: v%s)\n", "🆕 Доступна новая версия: v%s (текущая: v%s)\n", "🆕 Nueva versión disponible: v%s (actual: v%s)\n", "🆕 Neue Version verfügbar: v%s (aktuell: v%s)\n"), res.LatestVersion, res.CurrentVersion)
-			fmt.Println(formatUpdateCheckUpgradeHintForManager(homebrewManaged, wingetManaged))
+			if *betaChannel && res.ReleaseTag == updater.BetaChannelTag {
+				fmt.Println(i18n.T11(
+					"💡 执行 `mgy update --beta` 即可安装最新测试版。",
+					"💡 執行 `mgy update --beta` 即可安裝最新測試版。",
+					"💡 Run `mgy update --beta` to install the latest beta build.",
+					"💡 `mgy update --beta` で最新ベータ版をインストールできます。",
+					"💡 En son beta sürümünü kurmak için `mgy update --beta` çalıştırın.",
+					"💡 Chạy `mgy update --beta` để cài bản beta mới nhất.",
+					"💡 `mgy update --beta`를 실행하면 최신 베타를 설치할 수 있어요.",
+					"💡 Execute `mgy update --beta` para instalar a versão beta mais recente.",
+					"💡 Выполните `mgy update --beta`, чтобы установить последнюю бета-сборку.",
+					"💡 Ejecuta `mgy update --beta` para instalar la última versión beta.",
+					"💡 Führe `mgy update --beta` aus, um die neueste Beta-Version zu installieren.",
+				))
+			} else {
+				fmt.Println(formatUpdateCheckUpgradeHintForManager(homebrewManaged, wingetManaged))
+			}
 		}
 		return
 	}
@@ -598,11 +633,13 @@ func runUpdateHelp() {
 
 常用示例:
   mgy update                  检查并自动升级到最新正式版
+  mgy update -beta            检查并安装常驻测试版通道 (Beta) 最新版本
   mgy update -check           仅检查是否有新版本，不执行下载替换
   mgy update -force           强制重新下载并覆盖当前版本
   mgy update -version v1.2.0  安装或回滚到指定版本
 
 参数说明:
+  -beta               追踪常驻 Beta 测试版通道
   -check              仅检查更新
   -force              强制重新安装
   -version <版本号>   指定目标版本 (如 v1.2.0 或 1.2.0)
@@ -618,11 +655,13 @@ func runUpdateHelp() {
 
 常用範例:
   mgy update                  檢查並自動升級至最新正式版
+  mgy update -beta            檢查並安裝常駐測試版通道 (Beta) 最新版本
   mgy update -check           僅檢查是否有新版本，不執行下載替換
   mgy update -force           強制重新下載並覆寫目前版本
   mgy update -version v1.2.0  安裝或回復至指定版本
 
 參數說明:
+  -beta               追蹤常駐 Beta 測試版通道
   -check              僅檢查更新
   -force              強制重新安裝
   -version <版本號>   指定目標版本 (如 v1.2.0 或 1.2.0)
@@ -638,11 +677,13 @@ Usage:
 
 Examples:
   mgy update                  Check and upgrade to the latest release
+  mgy update -beta            Track and install the latest rolling Beta build
   mgy update -check           Check for updates without installing
   mgy update -force           Force re-download and reinstall
   mgy update -version v1.2.0  Install or roll back to a specific version
 
 Flags:
+  -beta               Track the rolling Beta pre-release channel
   -check              Check for updates only
   -force              Force reinstall
   -version <ver>      Target version (e.g. v1.2.0 or 1.2.0)
@@ -658,11 +699,13 @@ Environment:
 
 使用例:
   mgy update                  最新リリースを確認して自動アップグレード
+  mgy update -beta            常設ベータチャンネルの最新版を確認・インストール
   mgy update -check           更新の有無のみ確認（インストールしない）
   mgy update -force           強制的に再ダウンロードして上書き
   mgy update -version v1.2.0  指定バージョンへ更新またはロールバック
 
 オプション:
+  -beta               常設ベータチャンネルを追跡
   -check              更新確認のみ
   -force              強制再インストール
   -version <ver>      対象バージョン (例: v1.2.0 または 1.2.0)
@@ -678,11 +721,13 @@ Kullanım:
 
 Örnekler:
   mgy update                  En son sürümü denetle ve yükselt
+  mgy update -beta            Sürekli Beta kanalındaki en son sürümü kur
   mgy update -check           Kurmadan yalnızca güncellemeleri denetle
   mgy update -force           Yeniden indirmeye ve kurmaya zorla
   mgy update -version v1.2.0  Belirli bir sürümü kur veya o sürüme geri dön
 
 Bayraklar:
+  -beta               Sürekli Beta ön sürüm kanalını izle
   -check              Yalnızca güncellemeleri denetle
   -force              Yeniden kurmaya zorla
   -version <sürüm>    Hedef sürüm (örn. v1.2.0 veya 1.2.0)
@@ -698,11 +743,13 @@ Cách dùng:
 
 Ví dụ:
   mgy update                  Kiểm tra và nâng cấp lên bản phát hành mới nhất
+  mgy update -beta            Theo dõi và cài đặt bản Beta mới nhất
   mgy update -check           Chỉ kiểm tra cập nhật mà không cài đặt
   mgy update -force           Bắt buộc tải lại và cài đặt lại
   mgy update -version v1.2.0  Cài đặt hoặc quay về phiên bản chỉ định
 
 Cờ:
+  -beta               Theo dõi kênh Beta thử nghiệm
   -check              Chỉ kiểm tra cập nhật
   -force              Bắt buộc cài đặt lại
   -version <ver>      Phiên bản đích (vd: v1.2.0 hoặc 1.2.0)
@@ -718,11 +765,13 @@ Biến môi trường:
 
 사용 예:
   mgy update                  최신 릴리스를 확인하고 자동 업그레이드
+  mgy update -beta            상시 베타 채널의 최신 빌드 확인 및 설치
   mgy update -check           설치 없이 업데이트 여부만 확인
   mgy update -force           강제로 다시 다운로드하여 재설치
   mgy update -version v1.2.0  지정한 버전으로 설치 또는 롤백
 
 플래그:
+  -beta               상시 베타 프리릴리스 채널 추적
   -check              업데이트 확인만 수행
   -force              강제 재설치
   -version <ver>      대상 버전 (예: v1.2.0 또는 1.2.0)
@@ -738,11 +787,13 @@ Uso:
 
 Exemplos:
   mgy update                  Verificar e atualizar para a versão mais recente
+  mgy update -beta            Acompanhar e instalar a versão Beta mais recente
   mgy update -check           Apenas verificar atualizações sem instalar
   mgy update -force           Forçar novo download e reinstalação
   mgy update -version v1.2.0  Instalar ou reverter para uma versão específica
 
 Opções:
+  -beta               Acompanhar o canal Beta contínuo
   -check              Apenas verificar atualizações
   -force              Forçar reinstalação
   -version <ver>      Versão de destino (ex.: v1.2.0 ou 1.2.0)
@@ -758,11 +809,13 @@ Variáveis de ambiente:
 
 Примеры:
   mgy update                  Проверить и обновиться до последнего релиза
+  mgy update -beta            Установить последнюю сборку из бета-канала
   mgy update -check           Только проверить обновления без установки
   mgy update -force           Принудительно скачать и переустановить
   mgy update -version v1.2.0  Установить или откатиться на указанную версию
 
 Флаги:
+  -beta               Отслеживать постоянный бета-канал
   -check              Только проверка обновлений
   -force              Принудительная переустановка
   -version <версия>   Целевая версия (напр. v1.2.0 или 1.2.0)
@@ -778,11 +831,13 @@ Uso:
 
 Ejemplos:
   mgy update                  Comprobar y actualizar a la última versión
+  mgy update -beta            Seguir e instalar la última compilación Beta
   mgy update -check           Comprobar actualizaciones sin instalar
   mgy update -force           Forzar nueva descarga y reinstalación
   mgy update -version v1.2.0  Instalar o revertir a una versión específica
 
 Opciones:
+  -beta               Seguir el canal Beta continuo
   -check              Solo comprobar actualizaciones
   -force              Forzar reinstalación
   -version <ver>      Versión objetivo (p. ej., v1.2.0 o 1.2.0)
@@ -798,11 +853,13 @@ Verwendung:
 
 Beispiele:
   mgy update                  Auf neueste Version prüfen und aktualisieren
+  mgy update -beta            Neueste Beta-Version aus dem Beta-Kanal installieren
   mgy update -check           Nur nach Updates suchen, ohne zu installieren
   mgy update -force           Erneuten Download und Neuinstallation erzwingen
   mgy update -version v1.2.0  Bestimmte Version installieren oder zurücksetzen
 
 Flags:
+  -beta               Fortlaufenden Beta-Kanal verfolgen
   -check              Nur auf Updates prüfen
   -force              Neuinstallation erzwingen
   -version <Ver.>     Zielversion (z. B. v1.2.0 oder 1.2.0)

@@ -33,6 +33,7 @@ const (
 	DefaultRepo          = "GHSaiMo/antigravity-mobile"
 	DefaultGitHubBaseURL = "https://github.com"
 	DefaultAPIBaseURL    = "https://api.github.com"
+	BetaChannelTag       = "beta"
 
 	maxBinarySizeBytes  = 256 * 1024 * 1024 // 256 MiB safety cap
 	maxArchiveSizeBytes = 256 * 1024 * 1024 // 256 MiB safety cap
@@ -54,6 +55,7 @@ var (
 	repoPattern           = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 	sha256HexRe           = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 	releaseTagRe          = regexp.MustCompile(`/releases/tag/([^/?#]+)`)
+	semverTagExtractRe    = regexp.MustCompile(`\bv?\d+\.\d+\.\d+(?:-[A-Za-z0-9._-]+)?\b`)
 	errNotFound           = errors.New("not found")
 	checksumsRetryBackoff = 500 * time.Millisecond
 )
@@ -61,7 +63,8 @@ var (
 // Options configures an update check or self-update run.
 type Options struct {
 	CurrentVersion string
-	TargetVersion  string // Optional specific version/tag (e.g. "v1.2.0"); empty means latest release.
+	TargetVersion  string // Optional specific version/tag (e.g. "v1.2.0"); empty means latest release (or rolling beta when Beta is true).
+	Beta           bool   // Track the rolling Beta Pre-release channel ("beta"); automatically switches to Stable if Stable is newer.
 	Repo           string // Defaults to MULTIGRAVITY_REPO or DefaultRepo.
 	CheckOnly      bool   // Only check for updates without downloading or replacing.
 	Force          bool   // Reinstall even if already on the target/latest version.
@@ -86,6 +89,7 @@ type Result struct {
 	CurrentVersion   string
 	LatestVersion    string
 	Tag              string
+	ReleaseTag       string // GitHub Release tag used for asset downloads (e.g. "beta" or "v1.3.3").
 	AssetName        string
 	DownloadURL      string
 	TargetPath       string
@@ -368,6 +372,141 @@ func fetchTagViaAPI(ctx context.Context, o Options, apiURL string, timeout time.
 		return "", err
 	}
 	return EnsureTag(payload.TagName)
+}
+
+// FetchLatestBetaTag discovers the active semantic version published in the rolling `beta`
+// GitHub Pre-release channel exclusively via official GitHub HTTPS endpoints (HIGH-02):
+//  1. Official `releases/download/beta/version.txt` (zero API quota cost),
+//  2. Official GitHub Releases API `/repos/<repo>/releases/tags/beta` (release name / asset filenames).
+func FetchLatestBetaTag(ctx context.Context, opts Options) (string, error) {
+	o := opts.withDefaults()
+	var errs []string
+
+	// 1. Primary: official version.txt attached to the rolling `beta` release.
+	verURL := fmt.Sprintf("%s/%s/releases/download/%s/version.txt", o.GitHubBaseURL, o.Repo, url.PathEscape(BetaChannelTag))
+	if o.HTTPClientFactory != nil || strings.HasPrefix(strings.ToLower(verURL), "https://") {
+		if tag, err := fetchBetaVersionFile(ctx, o, verURL, latestTagFetchTimeout); err == nil {
+			return tag, nil
+		} else {
+			errs = append(errs, fmt.Sprintf("beta version.txt: %v", sanitizeHTTPError(err)))
+		}
+	}
+
+	// 2. Fallback: official GitHub Releases API for the `beta` tag.
+	apiURL := fmt.Sprintf("%s/repos/%s/releases/tags/%s", o.APIBaseURL, o.Repo, url.PathEscape(BetaChannelTag))
+	if o.HTTPClientFactory != nil || strings.HasPrefix(strings.ToLower(apiURL), "https://") {
+		if tag, err := fetchBetaTagViaAPI(ctx, o, apiURL, latestTagFetchTimeout); err == nil {
+			return tag, nil
+		} else {
+			errs = append(errs, fmt.Sprintf("beta release api: %v", sanitizeHTTPError(err)))
+		}
+	}
+
+	l := i18n.ResolveLang(o.Lang)
+	return "", wrapNetworkError(fmt.Errorf(i18n.T11For(l,
+		"无法获取测试版通道信息 (%s)",
+		"無法取得測試版通道資訊 (%s)",
+		"failed to fetch beta channel info (%s)",
+		"ベータチャンネル情報を取得できませんでした (%s)",
+		"beta kanalı bilgisi alınamadı (%s)",
+		"không thể lấy thông tin kênh thử nghiệm (%s)",
+		"베타 채널 정보를 가져오지 못했어요 (%s)",
+		"falha ao obter informações do canal beta (%s)",
+		"не удалось получить сведения о бета-канале (%s)",
+		"no se pudo obtener información del canal beta (%s)",
+		"Informationen zum Beta-Kanal konnten nicht abgerufen werden (%s)",
+	), strings.Join(errs, "; ")))
+}
+
+func fetchBetaVersionFile(ctx context.Context, o Options, rawURL string, timeout time.Duration) (string, error) {
+	client := withHTTPSRedirectGuard(o.newHTTPClient(rawURL, timeout), o.HTTPClientFactory == nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", userAgent)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return "", errNotFound
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return "", err
+	}
+	line := strings.TrimSpace(strings.Split(strings.ReplaceAll(string(body), "\r\n", "\n"), "\n")[0])
+	return EnsureTag(line)
+}
+
+func extractSemVerTagFromText(text string) (string, bool) {
+	cleaned := strings.TrimSpace(text)
+	lower := strings.ToLower(cleaned)
+	for _, suffix := range []string{"-unsigned.ipa", ".ipa", ".apk", ".tar.gz", ".zip"} {
+		if strings.HasSuffix(lower, suffix) {
+			cleaned = cleaned[:len(cleaned)-len(suffix)]
+			break
+		}
+	}
+	m := semverTagExtractRe.FindString(cleaned)
+	if m == "" {
+		return "", false
+	}
+	tag, err := EnsureTag(m)
+	if err != nil {
+		return "", false
+	}
+	return tag, true
+}
+
+func fetchBetaTagViaAPI(ctx context.Context, o Options, apiURL string, timeout time.Duration) (string, error) {
+	client := withHTTPSRedirectGuard(o.newHTTPClient(apiURL, timeout), o.HTTPClientFactory == nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return "", errNotFound
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+
+	var payload struct {
+		Name   string `json:"name"`
+		Assets []struct {
+			Name string `json:"name"`
+		} `json:"assets"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload); err != nil {
+		return "", err
+	}
+	if tag, ok := extractSemVerTagFromText(payload.Name); ok {
+		return tag, nil
+	}
+	for _, a := range payload.Assets {
+		if tag, ok := extractSemVerTagFromText(a.Name); ok {
+			return tag, nil
+		}
+	}
+	return "", fmt.Errorf("beta release metadata missing semantic version")
 }
 
 // ParseChecksums parses sha256sum output ("<64-hex>  <filename>" or "<64-hex> *<filename>").
@@ -868,9 +1007,17 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	curVer := NormalizeVersion(o.CurrentVersion)
 
 	var tag string
+	var downloadTag string
 	var err error
-	if strings.TrimSpace(o.TargetVersion) != "" {
-		tag, err = EnsureTag(o.TargetVersion)
+	targetTrimmed := strings.TrimSpace(o.TargetVersion)
+	if strings.EqualFold(targetTrimmed, BetaChannelTag) {
+		o.Beta = true
+		targetTrimmed = ""
+	}
+	explicitTarget := targetTrimmed != ""
+
+	if explicitTarget {
+		tag, err = EnsureTag(targetTrimmed)
 		if err != nil {
 			return nil, fmt.Errorf(i18n.T11For(l,
 				"版本号格式无效: %w",
@@ -885,6 +1032,76 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 				"formato de versión no válido: %w",
 				"ungültiges Versionsformat: %w",
 			), err)
+		}
+		downloadTag = tag
+	} else if o.Beta {
+		o.emitProgress("checking", i18n.T11For(l,
+			"正在检查 mgy 测试版通道 (Beta)...",
+			"正在檢查 mgy 測試版通道 (Beta)...",
+			"Checking mgy Beta channel...",
+			"mgy ベータチャンネルを確認中...",
+			"mgy Beta kanalı denetleniyor...",
+			"Đang kiểm tra kênh Beta của mgy...",
+			"mgy 베타 채널을 확인 중이에요...",
+			"Verificando o canal Beta do mgy...",
+			"Проверка бета-канала mgy...",
+			"Comprobando el canal Beta de mgy...",
+			"Suche im mgy-Beta-Kanal...",
+		))
+		fmt.Fprintf(o.Out, i18n.T11For(l,
+			"🧪 正在检查 Multigravity 测试版通道 (当前: v%s)...\n",
+			"🧪 正在檢查 Multigravity 測試版通道 (目前: v%s)...\n",
+			"🧪 Checking Multigravity Beta channel (current: v%s)...\n",
+			"🧪 Multigravity ベータチャンネルを確認中 (現在: v%s)...\n",
+			"🧪 Multigravity Beta kanalı denetleniyor (mevcut: v%s)...\n",
+			"🧪 Đang kiểm tra kênh Beta của Multigravity (hiện tại: v%s)...\n",
+			"🧪 Multigravity 베타 채널 확인 중 (현재: v%s)...\n",
+			"🧪 Verificando canal Beta do Multigravity (atual: v%s)...\n",
+			"🧪 Проверка бета-канала Multigravity (текущая: v%s)...\n",
+			"🧪 Comprobando canal Beta de Multigravity (actual: v%s)...\n",
+			"🧪 Multigravity-Beta-Kanal wird geprüft (aktuell: v%s)...\n",
+		), curVer)
+		betaTag, betaErr := FetchLatestBetaTag(ctx, o)
+		stableTag, stableErr := FetchLatestTag(ctx, o)
+		if betaErr != nil {
+			if stableErr == nil {
+				fmt.Fprintf(o.Out, i18n.T11For(l,
+					"ℹ️ 当前未发现活跃测试版，将使用最新正式版 %s。\n",
+					"ℹ️ 目前未發現活躍測試版，將使用最新正式版 %s。\n",
+					"ℹ️ No active beta build found; using latest stable release %s.\n",
+					"ℹ️ アクティブなベータ版が見つからないため、最新安定版 %s を使用します。\n",
+					"ℹ️ Etkin beta derlemesi bulunamadı; en son kararlı sürüm %s kullanılıyor.\n",
+					"ℹ️ Không tìm thấy bản beta đang hoạt động; sử dụng bản ổn định mới nhất %s.\n",
+					"ℹ️ 활성 베타 빌드가 없어 최신 안정판 %s을(를) 사용합니다.\n",
+					"ℹ️ Nenhuma versão beta ativa encontrada; usando a versão estável mais recente %s.\n",
+					"ℹ️ Активная бета-сборка не найдена; используется последний стабильный релиз %s.\n",
+					"ℹ️ No se encontró una compilación beta activa; se usará la versión estable %s.\n",
+					"ℹ️ Kein aktiver Beta-Build gefunden; neueste stabile Version %s wird verwendet.\n",
+				), stableTag)
+				tag = stableTag
+				downloadTag = stableTag
+			} else {
+				return nil, betaErr
+			}
+		} else if stableErr == nil && CompareVersions(stableTag, betaTag) >= 0 {
+			fmt.Fprintf(o.Out, i18n.T11For(l,
+				"ℹ️ 最新正式版 %s 已高于测试版 %s，自动切换至正式版。\n",
+				"ℹ️ 最新正式版 %s 已高於測試版 %s，自動切換至正式版。\n",
+				"ℹ️ Stable release %s is newer than beta %s; using Stable.\n",
+				"ℹ️ 安定版 %s はベータ版 %s より新しいため、安定版を使用します。\n",
+				"ℹ️ Kararlı sürüm %s, beta %s sürümünden daha yeni; kararlı sürüm kullanılıyor.\n",
+				"ℹ️ Bản ổn định %s mới hơn bản beta %s; tự động dùng bản ổn định.\n",
+				"ℹ️ 안정판 %s이(가) 베타 %s보다 최신이어서 안정판을 사용합니다.\n",
+				"ℹ️ A versão estável %s é mais recente que a beta %s; usando a versão estável.\n",
+				"ℹ️ Стабильный релиз %s новее беты %s; используется стабильная версия.\n",
+				"ℹ️ La versión estable %s es más reciente que la beta %s; se usará la estable.\n",
+				"ℹ️ Stabile Version %s ist neuer als Beta %s; stabile Version wird verwendet.\n",
+			), stableTag, betaTag)
+			tag = stableTag
+			downloadTag = stableTag
+		} else {
+			tag = betaTag
+			downloadTag = BetaChannelTag
 		}
 	} else {
 		o.emitProgress("checking", i18n.T11For(l,
@@ -917,6 +1134,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
+		downloadTag = tag
 	}
 
 	latestVer := NormalizeVersion(tag)
@@ -924,9 +1142,10 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		CurrentVersion: curVer,
 		LatestVersion:  latestVer,
 		Tag:            tag,
+		ReleaseTag:     downloadTag,
 	}
 
-	if strings.TrimSpace(o.TargetVersion) == "" {
+	if !explicitTarget {
 		res.UpToDate = !IsNewer(tag, curVer)
 	} else {
 		res.UpToDate = CompareVersions(tag, curVer) == 0
@@ -986,7 +1205,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		return nil, err
 	}
 
-	if strings.TrimSpace(o.TargetVersion) != "" {
+	if explicitTarget {
 		fmt.Fprintf(o.Out, i18n.T11For(l,
 			"📦 准备安装目标版本: %s (当前: v%s)\n",
 			"📦 準備安裝目標版本: %s (目前: v%s)\n",
@@ -1030,7 +1249,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		), tag, curVer)
 	}
 
-	checksums, hasChecksums, checksumErr := FetchChecksums(ctx, tag, o)
+	checksums, hasChecksums, checksumErr := FetchChecksums(ctx, downloadTag, o)
 	if checksumErr != nil || !hasChecksums || len(checksums) == 0 {
 		return nil, wrapNetworkError(fmt.Errorf(i18n.T11For(l,
 			"安全校验失败: 无法从 GitHub 官方 HTTPS 源获取版本 %s 的 checksums.txt (%v)，已中止未校验更新",
@@ -1085,7 +1304,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 			continue
 		}
 
-		ghURL := fmt.Sprintf("%s/%s/releases/download/%s/%s", o.GitHubBaseURL, o.Repo, tag, asset)
+		ghURL := fmt.Sprintf("%s/%s/releases/download/%s/%s", o.GitHubBaseURL, o.Repo, url.PathEscape(downloadTag), asset)
 		urls := buildDownloadURLs(ghURL, o.MirrorPrefixes)
 
 		for _, rawURL := range urls {
@@ -1339,7 +1558,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		"все источники загрузки недоступны (%v)\nПроверьте сеть или скачайте вручную: %s/%s/releases/tag/%s",
 		"todas las fuentes de descarga fallaron (%v)\nComprueba tu conexión o descarga manualmente: %s/%s/releases/tag/%s",
 		"alle Downloadquellen sind fehlgeschlagen (%v)\nNetzwerkverbindung prüfen oder manuell herunterladen: %s/%s/releases/tag/%s",
-	), lastErr, o.GitHubBaseURL, o.Repo, tag))
+	), lastErr, o.GitHubBaseURL, o.Repo, url.PathEscape(downloadTag)))
 }
 
 func assetOrSourceFirst(lang, sourceDesc, item string) string {

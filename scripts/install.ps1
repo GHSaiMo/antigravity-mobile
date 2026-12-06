@@ -2,8 +2,11 @@
 # Usage:
 #   irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
 #   $env:MGY_LANG="ja"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
+#   $env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
 param(
-    [string]$Lang = ""
+    [string]$Lang = "",
+    [string]$Channel = "",
+    [switch]$Beta
 )
 
 $ErrorActionPreference = "Stop"
@@ -317,17 +320,29 @@ if ($proxyUrl) {
     }
 }
 
+$channelRaw = if ($Beta) { "beta" } elseif (-not [string]::IsNullOrWhiteSpace($Channel)) { $Channel } elseif (-not [string]::IsNullOrWhiteSpace($env:MGY_CHANNEL)) { $env:MGY_CHANNEL } elseif (-not [string]::IsNullOrWhiteSpace($env:MULTIGRAVITY_CHANNEL)) { $env:MULTIGRAVITY_CHANNEL } else { "stable" }
+$isBetaChannel = ($channelRaw.Trim().ToLowerInvariant() -in @("beta", "prerelease", "pre-release"))
+if ($isBetaChannel) {
+    $releaseDownloadBase = "https://github.com/$repo/releases/download/beta"
+    $releasePageUrl = "https://github.com/$repo/releases/tag/beta"
+    $officialReleaseApiUrl = "https://api.github.com/repos/$repo/releases/tags/beta"
+} else {
+    $releaseDownloadBase = "https://github.com/$repo/releases/latest/download"
+    $releasePageUrl = "https://github.com/$repo/releases/latest"
+    $officialReleaseApiUrl = "https://api.github.com/repos/$repo/releases/latest"
+}
+
 if ($preferMirror) {
     $urls = @(
-        "https://ghfast.top/https://github.com/$repo/releases/latest/download/$zipName",
-        "https://ghproxy.net/https://github.com/$repo/releases/latest/download/$zipName",
-        "https://github.com/$repo/releases/latest/download/$zipName"
+        "https://ghfast.top/$releaseDownloadBase/$zipName",
+        "https://ghproxy.net/$releaseDownloadBase/$zipName",
+        "$releaseDownloadBase/$zipName"
     )
 } else {
     $urls = @(
-        "https://github.com/$repo/releases/latest/download/$zipName",
-        "https://ghfast.top/https://github.com/$repo/releases/latest/download/$zipName",
-        "https://ghproxy.net/https://github.com/$repo/releases/latest/download/$zipName"
+        "$releaseDownloadBase/$zipName",
+        "https://ghfast.top/$releaseDownloadBase/$zipName",
+        "https://ghproxy.net/$releaseDownloadBase/$zipName"
     )
 }
 
@@ -336,8 +351,7 @@ New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
 $zipFile = Join-Path $tempDir $zipName
 $checksumsFile = Join-Path $tempDir "checksums.txt"
 $releaseApiFile = Join-Path $tempDir "release-latest.json"
-$officialChecksumsUrl = "https://github.com/$repo/releases/latest/download/checksums.txt"
-$officialReleaseApiUrl = "https://api.github.com/repos/$repo/releases/latest"
+$officialChecksumsUrl = "$releaseDownloadBase/checksums.txt"
 
 # HIGH-02: 仅从 GitHub 官方 HTTPS 源获取 SHA-256（优先 checksums.txt，失败回退官方 api.github.com 资产 digest）并执行 Fail-Closed 校验
 Write-Host (Get-Msg `
@@ -538,9 +552,9 @@ if ($downloadSuccess) {
         "❌ Failed to download and verify release package ($zipName)." `
         "❌ リリースパッケージ ($zipName) のダウンロードおよび SHA-256 検証に失敗しました。") -ForegroundColor Red
     Write-Host (Get-Msg `
-        "   请检查网络连接或前往官方 Release 下载: https://github.com/$repo/releases/latest" `
-        "   Please check your network or download manually from GitHub Releases: https://github.com/$repo/releases/latest" `
-        "   ネットワーク接続を確認するか、公式 Releases から手動でダウンロードしてください: https://github.com/$repo/releases/latest") -ForegroundColor Yellow
+        "   请检查网络连接或前往官方 Release 下载: $releasePageUrl" `
+        "   Please check your network or download manually from GitHub Releases: $releasePageUrl" `
+        "   ネットワーク接続を確認するか、公式 Releases から手動でダウンロードしてください: $releasePageUrl") -ForegroundColor Yellow
     exit 1
 }
 
