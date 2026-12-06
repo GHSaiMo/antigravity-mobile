@@ -803,6 +803,23 @@ fun ChatScreen(
         }
     }
 
+    fun needsBottomAnchor(): Boolean {
+        val layoutInfo = listState.layoutInfo
+        val total = layoutInfo.totalItemsCount
+        if (total <= 0) return false
+        val visibleItems = layoutInfo.visibleItemsInfo
+        if (visibleItems.isEmpty()) return false
+        val lastVisible = visibleItems.last()
+        val lastItemBottom = lastVisible.offset + lastVisible.size
+        val viewportEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+        return needsChatBottomAnchor(
+            canScrollForward = listState.canScrollForward || lastVisible.index < total - 1,
+            canScrollBackward = listState.canScrollBackward,
+            lastItemBottomPx = lastItemBottom.toFloat(),
+            viewportEndPx = viewportEnd.toFloat()
+        )
+    }
+
     // 对齐 iOS performAdaptiveCardScroll：多阶段弹性阻尼自适应滚动与贴边回弹
     fun performAdaptiveCardScroll(resetUserInteraction: Boolean = false) {
         if (resetUserInteraction) {
@@ -820,17 +837,19 @@ fun ChatScreen(
 
                 // 阶段 1: 立即使用弹性动画启动滚动，卡片展开向上弹起，卡片折叠直接贴着卡片边缘回弹
                 try {
-                    if (!hasUserInteracted) listState.animateScrollToItem(total - 1)
+                    if (!hasUserInteracted && (resetUserInteraction || needsBottomAnchor())) {
+                        listState.animateScrollToItem(total - 1)
+                    }
                 } catch (ce: CancellationException) {
                     if (!isActive) throw ce
                 } catch (_: Exception) {}
 
-                // 阶段 2: 80ms 连续多阶段布局微调吸附
+                // 阶段 2: 80ms 连续多阶段布局微调吸附（仅在仍有未触底或底端留白时补齐，避免流式期间空跑动画）
                 delay(80)
                 if (hasUserInteracted) return@run
                 try {
                     val t1 = listState.layoutInfo.totalItemsCount
-                    if (t1 > 0) listState.animateScrollToItem(t1 - 1)
+                    if (t1 > 0 && needsBottomAnchor()) listState.animateScrollToItem(t1 - 1)
                 } catch (ce: CancellationException) {
                     if (!isActive) throw ce
                 } catch (_: Exception) {}
@@ -840,7 +859,7 @@ fun ChatScreen(
                 if (hasUserInteracted) return@run
                 try {
                     val t2 = listState.layoutInfo.totalItemsCount
-                    if (t2 > 0) listState.animateScrollToItem(t2 - 1)
+                    if (t2 > 0 && needsBottomAnchor()) listState.animateScrollToItem(t2 - 1)
                 } catch (ce: CancellationException) {
                     if (!isActive) throw ce
                 } catch (_: Exception) {}
@@ -850,7 +869,7 @@ fun ChatScreen(
                 if (hasUserInteracted) return@run
                 try {
                     val t3 = listState.layoutInfo.totalItemsCount
-                    if (t3 > 0) listState.animateScrollToItem(t3 - 1)
+                    if (t3 > 0 && needsBottomAnchor()) listState.animateScrollToItem(t3 - 1)
                 } catch (ce: CancellationException) {
                     if (!isActive) throw ce
                 } catch (_: Exception) {}
@@ -860,7 +879,7 @@ fun ChatScreen(
                 if (hasUserInteracted) return@run
                 try {
                     val t4 = listState.layoutInfo.totalItemsCount
-                    if (t4 > 0) listState.scrollToItem(t4 - 1)
+                    if (t4 > 0 && needsBottomAnchor()) listState.scrollToItem(t4 - 1, 0)
                 } catch (ce: CancellationException) {
                     if (!isActive) throw ce
                 } catch (_: Exception) {}
@@ -1878,11 +1897,11 @@ fun ChatScreen(
                 delay(20)
                 if (hasUserInteracted) return@LaunchedEffect
                 val total = listState.layoutInfo.totalItemsCount
-                if (total > 0) {
+                if (total > 0 && needsBottomAnchor()) {
                     programmaticScrollGuard.run(settleDelayMs = 50L) {
-                        // 新 Agent 气泡进入流式传输时无动画贴底，避免与 rememberPacedMessage 的生长跟随冲突抖动
-                        if (msgSizeChanged && uiState.isRunning && uiState.messages.lastOrNull()?.isAgent == true) {
-                            listState.scrollToItem(total - 1)
+                        // 运行/流式期间使用无动画贴底，避免多阶段卡片（tools / step_plan / agent）与 rememberPacedMessage 生长跟随冲突抖动
+                        if (uiState.isRunning || uiState.isAwaitingResponse) {
+                            listState.scrollToItem(total - 1, 0)
                         } else {
                             listState.animateScrollToItem(total - 1)
                         }
@@ -1919,7 +1938,7 @@ fun ChatScreen(
                     val total = listState.layoutInfo.totalItemsCount
                     if (total > 0) {
                         programmaticScrollGuard.run {
-                            listState.scrollToItem(total - 1, Int.MAX_VALUE)
+                            listState.scrollToItem(total - 1, 0)
                         }
                     }
                 }
@@ -1927,7 +1946,7 @@ fun ChatScreen(
                 shrinkSettleJob?.cancel()
                 shrinkSettleJob = launch {
                     delay(if (imeBottomPx == 0) 140L else 220L)
-                    if (hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress) {
+                    if (hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress && needsBottomAnchor()) {
                         performAdaptiveCardScroll(resetUserInteraction = false)
                     }
                 }
@@ -1935,24 +1954,27 @@ fun ChatScreen(
         }
     }
 
-    // Phase 5: 对齐 iOS isInputFocused：输入框获焦或键盘显隐切换时，仅在未手动翻看历史时贴底校准；
-    // 键盘收起校准与 isInputFocused 解耦，防止光标保留在输入框时收起键盘留白未校准。
+    // Phase 5: 对齐 iOS isInputFocused：仅在输入框新获焦或键盘新弹出时做贴底校准；
+    // 发送后调用 dismissKeyboard() 清除焦点（此时键盘尚未完全收起）不反向重触发滚动，
+    // 键盘收起后的留白校准统一由上方 WindowInsets.ime delta < 0 的 shrinkSettleJob 单点收敛，避免双重竞争滚动。
+    var wasInputFocused by remember(cascadeId) { mutableStateOf(isInputFocused) }
     var wasImeVisible by remember(cascadeId) { mutableStateOf(isImeVisible) }
     LaunchedEffect(isInputFocused, isImeVisible) {
+        val prevInputFocused = wasInputFocused
         val prevImeVisible = wasImeVisible
+        wasInputFocused = isInputFocused
         wasImeVisible = isImeVisible
-        if (preserveScrollOnReturn) {
-            // 从子页面返回时保持原位置，不做贴底
-        } else if (prevImeVisible && !isImeVisible && hasInitiallyAligned) {
-            // 键盘收起并恢复完整视口高度后，无论输入框是否仍保持焦点，都做底部对齐校准
-            delay(200)
-            if (!hasUserInteracted) {
-                performAdaptiveCardScroll(resetUserInteraction = false)
-            }
-        } else if (isInputFocused || isImeVisible) {
-            if (!hasUserInteracted) {
-                performAdaptiveCardScroll(resetUserInteraction = false)
-            }
+        if (!preserveScrollOnReturn &&
+            !hasUserInteracted &&
+            shouldTriggerFocusImeOpenScroll(
+                prevInputFocused = prevInputFocused,
+                isInputFocused = isInputFocused,
+                prevImeVisible = prevImeVisible,
+                isImeVisible = isImeVisible
+            ) &&
+            needsBottomAnchor()
+        ) {
+            performAdaptiveCardScroll(resetUserInteraction = false)
         }
     }
 
@@ -2774,7 +2796,7 @@ fun ChatScreen(
                                                     programmaticScrollGuard.run(settleDelayMs = 40L) {
                                                         try {
                                                             if (!hasUserInteracted) {
-                                                                listState.scrollToItem(total - 1, Int.MAX_VALUE / 2)
+                                                                listState.scrollToItem(total - 1, 0)
                                                             }
                                                         } catch (ce: CancellationException) {
                                                             throw ce
@@ -3352,13 +3374,14 @@ fun ChatScreen(
                                             tsInfo?.prevTimestamp
                                         )
                                     } else null
+                                    // Do NOT attach Modifier.animateItem(...) on streaming chat rows:
+                                    // under Compose Foundation 1.7.0, programmatic scrollToItem/animateScrollToItem
+                                    // resets LazyLayoutItemAnimator and replays fadeInSpec from alpha=0f on every
+                                    // scroll tick (b/348660669), strobing the entire conversation black while
+                                    // default placementSpec spring fights streaming line-wrap growth.
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .animateItem(
-                                                fadeInSpec = androidx.compose.animation.core.tween(durationMillis = 220),
-                                                fadeOutSpec = androidx.compose.animation.core.tween(durationMillis = 160)
-                                            )
                                             .then(
                                                 if (highlightBorderColor.alpha > 0.01f) {
                                                     Modifier.border(
@@ -6294,26 +6317,8 @@ private fun MessageTimestampSwipeRow(
     durationText: String?,
     content: @Composable () -> Unit
 ) {
-    if (timeText.isNullOrBlank()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    translationX = -revealPxProvider() * offsetFactor
-                }
-        ) {
-            content()
-        }
-        return
-    }
-    val colors = AntigravityTheme.colors
-    val density = LocalDensity.current
-    val slideInPx = remember(density) { with(density) { 14.dp.toPx() } }
-    val railEdgeShiftPx = remember(density) { with(density) { 6.dp.toPx() } }
-    val fadeStartPx = remember(density) { with(density) { 8.dp.toPx() } }
-    val fadeSpanPx = remember(density, maxRevealPx) { (maxRevealPx - fadeStartPx - with(density) { 10.dp.toPx() }).coerceAtLeast(1f) }
-    val railFontScaleFactor = if (density.fontScale > 1.15f) 1.15f / density.fontScale else 1f
-
+    // Keep a single stable outer+inner Box topology whether timeText is present or not,
+    // so late-arriving timestamps on optimistic/streaming messages never dispose MessageBubble state.
     Box(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
@@ -6324,40 +6329,48 @@ private fun MessageTimestampSwipeRow(
         ) {
             content()
         }
-        val railFontScaleFactor = if (density.fontScale > 1.15f) 1.15f / density.fontScale else 1f
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 8.dp)
-                .width(56.dp)
-                .graphicsLayer {
-                    val drag = revealPxProvider()
-                    val progress = ((drag - fadeStartPx) / fadeSpanPx).coerceIn(0f, 1f)
-                    alpha = progress
-                    translationX = railEdgeShiftPx + (1f - progress) * slideInPx
-                },
-            horizontalAlignment = Alignment.End
-        ) {
-            Text(
-                text = timeText,
-                fontSize = (10.5f * railFontScaleFactor).sp,
-                fontWeight = FontWeight.Medium,
-                color = colors.textSecondary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
-            )
-            if (!durationText.isNullOrBlank()) {
+        if (!timeText.isNullOrBlank()) {
+            val colors = AntigravityTheme.colors
+            val density = LocalDensity.current
+            val slideInPx = remember(density) { with(density) { 14.dp.toPx() } }
+            val railEdgeShiftPx = remember(density) { with(density) { 6.dp.toPx() } }
+            val fadeStartPx = remember(density) { with(density) { 8.dp.toPx() } }
+            val fadeSpanPx = remember(density, maxRevealPx) { (maxRevealPx - fadeStartPx - with(density) { 10.dp.toPx() }).coerceAtLeast(1f) }
+            val railFontScaleFactor = if (density.fontScale > 1.15f) 1.15f / density.fontScale else 1f
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 8.dp)
+                    .width(56.dp)
+                    .graphicsLayer {
+                        val drag = revealPxProvider()
+                        val progress = ((drag - fadeStartPx) / fadeSpanPx).coerceIn(0f, 1f)
+                        alpha = progress
+                        translationX = railEdgeShiftPx + (1f - progress) * slideInPx
+                    },
+                horizontalAlignment = Alignment.End
+            ) {
                 Text(
-                    text = durationText,
-                    fontSize = (9.5f * railFontScaleFactor).sp,
-                    color = colors.textSecondary.copy(alpha = 0.78f),
+                    text = timeText,
+                    fontSize = (10.5f * railFontScaleFactor).sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                 )
+                if (!durationText.isNullOrBlank()) {
+                    Text(
+                        text = durationText,
+                        fontSize = (9.5f * railFontScaleFactor).sp,
+                        color = colors.textSecondary.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                    )
+                }
             }
         }
     }

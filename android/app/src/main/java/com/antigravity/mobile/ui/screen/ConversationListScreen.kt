@@ -2797,6 +2797,8 @@ private fun ConversationListContent(
                     modifier = Modifier
                         .padding(top = 6.dp)
                         .animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
                             placementSpec = spring(
                                 dampingRatio = Spring.DampingRatioMediumBouncy,
                                 stiffness = Spring.StiffnessLow
@@ -2811,6 +2813,8 @@ private fun ConversationListContent(
                             .fillMaxWidth()
                             .padding(top = 6.dp)
                             .animateItem(
+                                fadeInSpec = null,
+                                fadeOutSpec = null,
                                 placementSpec = spring(
                                     dampingRatio = Spring.DampingRatioMediumBouncy,
                                     stiffness = Spring.StiffnessLow
@@ -3044,6 +3048,8 @@ private fun ConversationListContent(
                         modifier = Modifier
                             .padding(top = if (secIdx == 0) 6.dp else 10.dp, bottom = 2.dp)
                             .animateItem(
+                                fadeInSpec = null,
+                                fadeOutSpec = null,
                                 placementSpec = spring(
                                     dampingRatio = Spring.DampingRatioNoBouncy,
                                     stiffness = Spring.StiffnessMediumLow
@@ -3064,6 +3070,8 @@ private fun ConversationListContent(
                                 .fillMaxWidth()
                                 .padding(top = 4.dp)
                                 .animateItem(
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
                                     placementSpec = spring(
                                         dampingRatio = Spring.DampingRatioNoBouncy,
                                         stiffness = Spring.StiffnessMediumLow
@@ -3199,6 +3207,8 @@ private fun ConversationListContent(
                                         bottom = if (section.isExpandedOverflow) 4.dp else 6.dp
                                     )
                                     .animateItem(
+                                        fadeInSpec = null,
+                                        fadeOutSpec = null,
                                         placementSpec = spring(
                                             dampingRatio = Spring.DampingRatioNoBouncy,
                                             stiffness = Spring.StiffnessMediumLow
@@ -3221,6 +3231,8 @@ private fun ConversationListContent(
                         .fillMaxWidth()
                         .padding(top = if (isFirst) 6.dp else 4.5.dp)
                         .animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
                             placementSpec = spring(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
                                 stiffness = Spring.StiffnessMediumLow

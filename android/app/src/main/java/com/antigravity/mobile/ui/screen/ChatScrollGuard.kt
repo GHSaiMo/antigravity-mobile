@@ -69,3 +69,40 @@ internal fun shouldDismissKeyboardOnListDrag(
     isImeVisible: Boolean,
     isInputFocused: Boolean
 ): Boolean = isUserDragStart && (isImeVisible || isInputFocused)
+
+/**
+ * Determines whether an input-focus / IME visibility transition represents a newly opened composer
+ * state that should anchor the chat list to the bottom.
+ *
+ * Explicitly returns `false` when `isInputFocused` transitions `true -> false` while `isImeVisible`
+ * is still `true` (e.g. immediately after tapping Send -> `dismissKeyboard()`), preventing a
+ * competing adaptive scroll from firing while the keyboard is actively dismissing. Keyboard hide
+ * settlement is handled in a single place by the `WindowInsets.ime` `delta < 0` settle job.
+ */
+internal fun shouldTriggerFocusImeOpenScroll(
+    prevInputFocused: Boolean,
+    isInputFocused: Boolean,
+    prevImeVisible: Boolean,
+    isImeVisible: Boolean
+): Boolean {
+    val focusOpened = !prevInputFocused && isInputFocused
+    val imeOpened = !prevImeVisible && isImeVisible
+    return focusOpened || imeOpened
+}
+
+/**
+ * Returns `true` when the chat `LazyColumn` actually needs a bottom-anchoring scroll:
+ * either more content lies below the viewport (`canScrollForward`) or collapsing a bottom card /
+ * dismissing the keyboard left a trailing blank gap below the last item while earlier items remain
+ * scrolled off the top (`canScrollBackward && lastItemBottomPx < viewportEndPx - gapTolerancePx`).
+ */
+internal fun needsChatBottomAnchor(
+    canScrollForward: Boolean,
+    canScrollBackward: Boolean,
+    lastItemBottomPx: Float,
+    viewportEndPx: Float,
+    gapTolerancePx: Float = 4f
+): Boolean {
+    if (canScrollForward) return true
+    return canScrollBackward && lastItemBottomPx < (viewportEndPx - gapTolerancePx)
+}

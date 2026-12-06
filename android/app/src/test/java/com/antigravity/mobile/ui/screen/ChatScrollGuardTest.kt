@@ -180,4 +180,92 @@ class ChatScrollGuardTest {
             )
         )
     }
+
+    @Test
+    fun focusImeOpenScrollIgnoresPostSendFocusClearWhileImeStillClosing() {
+        // Post-send dismissKeyboard(): focus clears true -> false while IME is still visible
+        assertFalse(
+            shouldTriggerFocusImeOpenScroll(
+                prevInputFocused = true,
+                isInputFocused = false,
+                prevImeVisible = true,
+                isImeVisible = true
+            )
+        )
+        // IME finishes closing (handled by WindowInsets.ime delta < 0 settle job, not duplicated here)
+        assertFalse(
+            shouldTriggerFocusImeOpenScroll(
+                prevInputFocused = false,
+                isInputFocused = false,
+                prevImeVisible = true,
+                isImeVisible = false
+            )
+        )
+        // Steady open state
+        assertFalse(
+            shouldTriggerFocusImeOpenScroll(
+                prevInputFocused = true,
+                isInputFocused = true,
+                prevImeVisible = true,
+                isImeVisible = true
+            )
+        )
+        // Newly focused input or newly raised keyboard: should anchor bottom
+        assertTrue(
+            shouldTriggerFocusImeOpenScroll(
+                prevInputFocused = false,
+                isInputFocused = true,
+                prevImeVisible = false,
+                isImeVisible = false
+            )
+        )
+        assertTrue(
+            shouldTriggerFocusImeOpenScroll(
+                prevInputFocused = true,
+                isInputFocused = true,
+                prevImeVisible = false,
+                isImeVisible = true
+            )
+        )
+    }
+
+    @Test
+    fun needsChatBottomAnchorDetectsForwardContentAndCollapsedCardGapOnly() {
+        // Already flush at bottom of a long list
+        assertFalse(
+            needsChatBottomAnchor(
+                canScrollForward = false,
+                canScrollBackward = true,
+                lastItemBottomPx = 1800f,
+                viewportEndPx = 1800f
+            )
+        )
+        // Short conversation that fits within viewport (cannot scroll backward or forward)
+        assertFalse(
+            needsChatBottomAnchor(
+                canScrollForward = false,
+                canScrollBackward = false,
+                lastItemBottomPx = 600f,
+                viewportEndPx = 1800f
+            )
+        )
+        // Content below viewport: needs bottom anchor
+        assertTrue(
+            needsChatBottomAnchor(
+                canScrollForward = true,
+                canScrollBackward = true,
+                lastItemBottomPx = 1950f,
+                viewportEndPx = 1800f
+            )
+        )
+        // Trailing gap after keyboard/card collapse while earlier messages are scrolled off top
+        assertTrue(
+            needsChatBottomAnchor(
+                canScrollForward = false,
+                canScrollBackward = true,
+                lastItemBottomPx = 1520f,
+                viewportEndPx = 1800f
+            )
+        )
+    }
 }
