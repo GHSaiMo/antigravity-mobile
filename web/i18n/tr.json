@@ -2939,7 +2939,9 @@
     "Claude · Weekly": "Claude · Haftalık",
     "用时 %s": "%s sürdü",
     "复制时间": "Zamanı kopyala",
-    "已复制时间": "Zaman kopyalandı"
+    "已复制时间": "Zaman kopyalandı",
+    "正在生成诊断报告...": "Tanılama raporu oluşturuluyor...",
+    "已导出诊断报告 (.md)": "Tanılama Raporu Dışa Aktarıldı (.md)"
   },
   "rules": [
     [

@@ -1513,11 +1513,11 @@ class ApiClient(
         }
         val clamped = lines.coerceIn(1, 300)
         val diagClient = client.newBuilder()
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(3, TimeUnit.SECONDS)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
             .build()
         try {
-            val req = buildAuthorizedRequest("$baseUrl/gateway/diagnostics/logs?lines=$clamped").get().build()
+            val req = buildAuthorizedRequest("$baseUrl/gateway/diagnostics/logs?lines=$clamped&reports=10").get().build()
             diagClient.newCall(req).await().use { resp ->
                 if (!resp.isSuccessful) {
                     val hint = if (resp.code == 404) "HTTP 404 (upgrade mgy gateway)" else "HTTP ${resp.code}"
@@ -1533,6 +1533,15 @@ class ApiClient(
                         }
                     }
                 }
+                val repArr = obj.optJSONArray("client_reports")
+                val clientReports = buildList {
+                    if (repArr != null) {
+                        for (i in 0 until repArr.length()) {
+                            val item = repArr.optJSONObject(i) ?: continue
+                            add(DiagnosticLogStore.parseClientReportJson(item))
+                        }
+                    }
+                }
                 GatewayDiagnosticLogsResult(
                     ok = true,
                     gatewayVersion = obj.optString("gateway_version", ""),
@@ -1542,11 +1551,38 @@ class ApiClient(
                     upstreamConnected = obj.optBoolean("upstream_connected", false),
                     upstreamReason = obj.optString("upstream_reason", ""),
                     totalBuffered = obj.optInt("total_buffered", logLines.size),
-                    lines = logLines
+                    lines = logLines,
+                    clientReports = clientReports
                 )
             }
         } catch (t: Throwable) {
             GatewayDiagnosticLogsResult(ok = false, error = t.message ?: t.javaClass.simpleName)
+        }
+    }
+
+    /**
+     * Uploads pending local crash/hang/ANR reports to POST /gateway/diagnostics/client-reports.
+     */
+    suspend fun uploadClientDiagnosticReports(reports: List<ClientDiagnosticReport>): Boolean = withContext(Dispatchers.IO) {
+        if (reports.isEmpty()) return@withContext true
+        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/') ?: return@withContext false
+        val diagClient = client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+        try {
+            val payload = org.json.JSONObject().apply {
+                val arr = org.json.JSONArray()
+                reports.take(5).forEach { arr.put(DiagnosticLogStore.toClientReportJson(it)) }
+                put("reports", arr)
+            }
+            val body = payload.toString().toRequestBody(jsonMediaType)
+            val req = buildAuthorizedRequest("$baseUrl/gateway/diagnostics/client-reports").post(body).build()
+            diagClient.newCall(req).await().use { resp ->
+                resp.isSuccessful
+            }
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -2202,18 +2238,38 @@ class ApiClient(
         val encodedUri = URLEncoder.encode(unescapedUri, "UTF-8")
         val cidParam = cascadeId?.let { "&cascade_id=${URLEncoder.encode(it, "UTF-8")}" } ?: ""
         val url = "$baseUrl/api/v1/files/content?uri=$encodedUri$cidParam"
+        val fileLabel = unescapedUri.substringBefore('#').substringBefore('?').substringAfterLast('/').ifBlank { unescapedUri }.take(80)
+        val startedMs = android.os.SystemClock.elapsedRealtime()
 
         try {
             val req = buildAuthorizedRequest(url).get().build()
             client.newCall(req).await().use { response ->
+                val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedMs
                 if (!response.isSuccessful) {
-                    return@withContext Result.failure(RuntimeException(formatHttpError(response, "获取文件失败".loc)))
+                    val errText = formatHttpError(response, "获取文件失败".loc)
+                    DiagnosticLogStore.record(
+                        "File",
+                        "fetchFileContent HTTP ${response.code} file=$fileLabel ms=$elapsedMs: $errText",
+                        level = "ERROR"
+                    )
+                    return@withContext Result.failure(RuntimeException(errText))
                 }
                 val bodyStr = response.body?.string() ?: "{}"
+                if (elapsedMs >= 2000L) {
+                    DiagnosticLogStore.record(
+                        "File",
+                        "fetchFileContent slow file=$fileLabel bytes=${bodyStr.length} ms=$elapsedMs",
+                        level = "WARN"
+                    )
+                }
                 val fileResp = json.decodeFromString<FileContentResponse>(bodyStr)
                 Result.success(fileResp)
             }
         } catch (e: Exception) {
+            if (e !is CancellationException) {
+                val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedMs
+                DiagnosticLogStore.recordError("File", "fetchFileContent failed file=$fileLabel ms=$elapsedMs", e)
+            }
             Result.failure(e)
         }
     }
@@ -2406,6 +2462,8 @@ class ApiClient(
         ifNoneMatch: String? = null,
         onProgress: ((progress: Float, written: Long, total: Long) -> Unit)? = null
     ): Result<DownloadedFileResult> = withContext(Dispatchers.IO) {
+        val dlStartedMs = android.os.SystemClock.elapsedRealtime()
+        val dlFileLabel = targetFile.name.ifBlank { uri.substringAfterLast('/') }.take(80)
         try {
             // Document/image download sheet (DocumentPreviewSheet) always downloads the untouched original file.
             val resolvedUrl = stripImagePreview(resolveMediaURL(uri))
@@ -2471,6 +2529,12 @@ class ApiClient(
                         } else {
                             formatted
                         }
+                        val elapsedMs = android.os.SystemClock.elapsedRealtime() - dlStartedMs
+                        DiagnosticLogStore.record(
+                            "File",
+                            "downloadFile HTTP ${response.code} file=$dlFileLabel ms=$elapsedMs: $msg",
+                            level = "ERROR"
+                        )
                         return@withContext Result.failure(HttpStatusException(response.code, msg))
                     }
                     val body = response.body ?: return@withContext Result.failure(RuntimeException("空响应体".loc))
@@ -2520,6 +2584,14 @@ class ApiClient(
                         candidateTemp.delete()
                     }
                     tempFile = null
+                    val dlElapsedMs = android.os.SystemClock.elapsedRealtime() - dlStartedMs
+                    if (dlElapsedMs >= 3000L) {
+                        DiagnosticLogStore.record(
+                            "File",
+                            "downloadFile slow file=$dlFileLabel bytes=${targetFile.length()} ms=$dlElapsedMs",
+                            level = "WARN"
+                        )
+                    }
                     Result.success(
                         DownloadedFileResult(
                             file = targetFile,
@@ -2538,6 +2610,8 @@ class ApiClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val dlElapsedMs = android.os.SystemClock.elapsedRealtime() - dlStartedMs
+            DiagnosticLogStore.recordError("File", "downloadFile failed file=$dlFileLabel ms=$dlElapsedMs", e)
             Result.failure(e)
         }
     }
@@ -3611,6 +3685,8 @@ class ApiClient(
     ): Result<UploadedAttachment> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
             ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        val upStartedMs = android.os.SystemClock.elapsedRealtime()
+        val total = file.length()
         try {
             val uploadUrl = "$baseUrl/api/v1/attachments"
             val parsedUploadUrl = runCatching { java.net.URI(uploadUrl) }.getOrNull()
@@ -3620,7 +3696,6 @@ class ApiClient(
                 parsedUploadUrl.rawPath ?: "/api/v1/attachments",
                 prefs
             )
-            val total = file.length()
             val body = object : okhttp3.RequestBody() {
                 override fun contentType() = "application/octet-stream".toMediaType()
                 override fun contentLength() = total
@@ -3653,17 +3728,34 @@ class ApiClient(
                 .build()
             uploadClient.newCall(request).await().use { response ->
                 val respStr = response.body?.string().orEmpty()
+                val elapsedMs = android.os.SystemClock.elapsedRealtime() - upStartedMs
                 if (!response.isSuccessful) {
                     val msg = runCatching {
                         val obj = json.parseToJsonElement(respStr).jsonObject
                         obj["message"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                             ?: obj["error"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                     }.getOrNull() ?: "HTTP ${response.code}"
+                    DiagnosticLogStore.record(
+                        "Attachment",
+                        "upload HTTP ${response.code} file=$displayName bytes=$total e2ee=$willEncryptE2ee ms=$elapsedMs: $msg",
+                        level = "ERROR"
+                    )
                     return@withContext Result.failure(RuntimeException(msg))
+                }
+                if (elapsedMs >= 3000L) {
+                    DiagnosticLogStore.record(
+                        "Attachment",
+                        "upload slow file=$displayName bytes=$total e2ee=$willEncryptE2ee ms=$elapsedMs",
+                        level = "WARN"
+                    )
                 }
                 Result.success(json.decodeFromString<UploadedAttachment>(respStr))
             }
         } catch (e: Exception) {
+            if (e !is CancellationException) {
+                val elapsedMs = android.os.SystemClock.elapsedRealtime() - upStartedMs
+                DiagnosticLogStore.recordError("Attachment", "upload failed file=$displayName bytes=$total ms=$elapsedMs", e)
+            }
             Result.failure(e)
         }
     }

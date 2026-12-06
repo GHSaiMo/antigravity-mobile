@@ -313,10 +313,48 @@ function initApp() {
       openNewSheet();
     });
   }
-  // Lightweight in-memory Web diagnostic ring buffer + one-tap field log export (Settings button & long-press)
+  // Persistent Web diagnostic ring buffer + crash archival + one-tap .md export (Settings button & long-press)
   if (!window.MgyDiagLogs) {
-    const MAX_WEB_DIAG_LOGS = 150;
+    const MAX_WEB_DIAG_LOGS = 200;
+    const STORAGE_PREV_LOGS_KEY = "mgy_diag_prev_session_logs_v1";
+    const STORAGE_CUR_LOGS_KEY = "mgy_diag_cur_session_logs_v1";
+    const STORAGE_REPORTS_KEY = "mgy_diag_local_reports_v1";
+    const STORAGE_PENDING_KEY = "mgy_diag_pending_reports_v1";
     const webLogRing = [];
+    const readJsonStorage = (key, fallback) => {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return fallback;
+        const parsed = JSON.parse(raw);
+        return parsed ?? fallback;
+      } catch (_) {
+        return fallback;
+      }
+    };
+    const writeJsonStorage = (key, value) => {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch (_) {}
+    };
+    const prevSessionLogs = (() => {
+      const prevCur = readJsonStorage(STORAGE_CUR_LOGS_KEY, []);
+      if (Array.isArray(prevCur) && prevCur.length > 0) {
+        const trimmed = prevCur.slice(-60);
+        writeJsonStorage(STORAGE_PREV_LOGS_KEY, trimmed);
+        writeJsonStorage(STORAGE_CUR_LOGS_KEY, []);
+        return trimmed;
+      }
+      const savedPrev = readJsonStorage(STORAGE_PREV_LOGS_KEY, []);
+      return Array.isArray(savedPrev) ? savedPrev.slice(-60) : [];
+    })();
+    let persistLogTimer = null;
+    const schedulePersistCurLogs = () => {
+      if (persistLogTimer) return;
+      persistLogTimer = setTimeout(() => {
+        persistLogTimer = null;
+        writeJsonStorage(STORAGE_CUR_LOGS_KEY, webLogRing.slice(-80));
+      }, 1000);
+    };
     const sanitizeDiag = (raw) => String(raw || "")
       .replace(/\b(?:agy|multigravity):\/\/pair\?[^\s"']+/gi, "<redacted-pair-uri>")
       .replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^/\s@:]+:[^/\s@]+@)/g, "$1<redacted>@")
@@ -350,13 +388,80 @@ function initApp() {
       const line = `${ts} [${level}][${tag}] ${sanitizeDiag(msg).replace(/\s+/g, " ").slice(0, 400)}`;
       if (webLogRing.length >= MAX_WEB_DIAG_LOGS) webLogRing.shift();
       webLogRing.push(line);
+      schedulePersistCurLogs();
     };
+
+    let flushingPendingWebReports = false;
+    const flushPendingWebReports = async () => {
+      if (flushingPendingWebReports) return;
+      const pending = readJsonStorage(STORAGE_PENDING_KEY, []);
+      if (!Array.isArray(pending) || pending.length === 0) return;
+      flushingPendingWebReports = true;
+      try {
+        const batch = pending.slice(0, 5);
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 5000);
+        try {
+          const resp = await fetch("/gateway/diagnostics/client-reports", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ reports: batch }),
+            cache: "no-store",
+            signal: ctrl.signal,
+            _mgySkipGlobal401: true
+          });
+          if (resp.ok) {
+            const sentIds = new Set(batch.map((r) => r.id));
+            const remaining = pending.filter((r) => !sentIds.has(r.id));
+            writeJsonStorage(STORAGE_PENDING_KEY, remaining);
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch (_) {
+      } finally {
+        flushingPendingWebReports = false;
+      }
+    };
+
+    const recordWebCrashReport = (kind, title, summary) => {
+      const id = `web-${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const report = {
+        id,
+        created_at: new Date().toISOString(),
+        platform: "Web",
+        os_version: navigator.platform || "unknown",
+        device: sanitizeDiag(navigator.userAgent).slice(0, 80),
+        app_version: "Web PWA",
+        kind,
+        title: sanitizeDiag(title).slice(0, 160),
+        screen: location.pathname || "/",
+        main_thread: true,
+        summary: sanitizeDiag(summary).slice(0, 8000),
+        recent_logs: webLogRing.slice(-40)
+      };
+      const existing = readJsonStorage(STORAGE_REPORTS_KEY, []);
+      const nextReports = [report, ...(Array.isArray(existing) ? existing : [])].slice(0, 8);
+      writeJsonStorage(STORAGE_REPORTS_KEY, nextReports);
+      const pending = readJsonStorage(STORAGE_PENDING_KEY, []);
+      const nextPending = [report, ...(Array.isArray(pending) ? pending : [])].slice(0, 8);
+      writeJsonStorage(STORAGE_PENDING_KEY, nextPending);
+      flushPendingWebReports().catch(() => {});
+    };
+
     window.addEventListener("error", (ev) => {
-      pushWebLog("ERROR", "WindowError", `${ev.message || "error"} @ ${ev.filename || ""}:${ev.lineno || 0}`);
+      const detail = `${ev.message || "error"} @ ${ev.filename || ""}:${ev.lineno || 0}:${ev.colno || 0}`;
+      const stack = ev.error?.stack ? `\n${ev.error.stack}` : "";
+      pushWebLog("ERROR", "WindowError", detail);
+      recordWebCrashReport("error", detail, `${detail}${stack}`);
     });
     window.addEventListener("unhandledrejection", (ev) => {
       const reason = ev.reason?.stack || ev.reason?.message || String(ev.reason || "rejection");
       pushWebLog("ERROR", "UnhandledRejection", reason);
+      recordWebCrashReport("rejection", String(ev.reason?.message || reason).slice(0, 140), reason);
+    });
+    window.addEventListener("pagehide", () => {
+      writeJsonStorage(STORAGE_CUR_LOGS_KEY, webLogRing.slice(-80));
     });
     const origConsoleError = console.error;
     console.error = function (...args) {
@@ -366,14 +471,16 @@ function initApp() {
       return origConsoleError.apply(this, args);
     };
     pushWebLog("INFO", "Lifecycle", `web init ua=${navigator.userAgent}`);
+    setTimeout(() => { flushPendingWebReports().catch(() => {}); }, 2500);
 
     const buildFieldLogsBundle = async () => {
+      await flushPendingWebReports();
       let gwData = null;
       let gwErr = "";
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 3000);
+      const timer = setTimeout(() => ctrl.abort(), 4000);
       try {
-        const resp = await fetch("/gateway/diagnostics/logs?lines=120", {
+        const resp = await fetch("/gateway/diagnostics/logs?lines=120&reports=10", {
           cache: "no-store",
           signal: ctrl.signal,
           _mgySkipGlobal401: true
@@ -388,66 +495,147 @@ function initApp() {
       } finally {
         clearTimeout(timer);
       }
-      const clientLines = webLogRing.slice(-100);
+
+      const clientLines = webLogRing.slice(-120);
       const safeGwLines = Array.isArray(gwData?.lines) ? gwData.lines.map((l) => sanitizeDiag(l)) : [];
       const safeGwReason = gwData?.upstream_reason ? sanitizeDiag(gwData.upstream_reason) : "";
       const safeGwErr = sanitizeDiag(gwErr || "unreachable");
-      const text = [
-        "=== Multigravity Field Diagnostic Logs ===",
-        `Time: ${new Date().toISOString()}`,
-        `Platform: Web (${navigator.platform || "unknown"})`,
-        `UserAgent: ${navigator.userAgent}`,
-        `URL: ${location.origin}${location.pathname}`,
-        gwData
-          ? `Gateway: v${gwData.gateway_version || "?"} (${gwData.os || "?"}/${gwData.arch || "?"}) | uptime=${gwData.uptime_sec || 0}s | upstream=${gwData.upstream_connected ? "connected" : "disconnected"}${safeGwReason ? ` (${safeGwReason})` : ""}`
-          : `Gateway: unavailable (${safeGwErr})`,
-        "",
-        `[Client Recent Logs (${clientLines.length})]`,
-        ...(clientLines.length ? clientLines : ["(empty)"]),
-        "",
-        `[Gateway Recent Logs (${safeGwLines.length}/${gwData?.total_buffered || 0})]`,
-        ...(gwData ? (safeGwLines.length ? safeGwLines : ["(empty)"]) : [`(unavailable: ${safeGwErr})`])
-      ].join("\n");
-      return { text, hasGatewayLogs: safeGwLines.length > 0 };
-    };
+      const localReports = readJsonStorage(STORAGE_REPORTS_KEY, []);
+      const safeLocalReports = Array.isArray(localReports) ? localReports : [];
+      const localIds = new Set(safeLocalReports.map((r) => r.id));
+      const remoteReports = Array.isArray(gwData?.client_reports)
+        ? gwData.client_reports.filter((r) => r && !localIds.has(r.id))
+        : [];
+      const fileLines = [...prevSessionLogs, ...clientLines].filter(
+        (l) => l.includes("[File]") || l.includes("[Attachment]") || l.includes("/api/v1/files/") || l.includes("/api/v1/attachments")
+      );
+      const gwSummary = gwData
+        ? `v${gwData.gateway_version || "?"} (${gwData.os || "?"}/${gwData.arch || "?"}) · uptime=${gwData.uptime_sec || 0}s · upstream=${gwData.upstream_connected ? "connected" : "disconnected"}${safeGwReason ? ` (${safeGwReason})` : ""}`
+        : `unavailable (${safeGwErr})`;
 
-    const execCopyFallback = (text) => {
-      try {
-        const ta = document.createElement("textarea");
-        ta.value = text;
-        ta.setAttribute("readonly", "");
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.focus();
-        ta.select();
-        const ok = document.execCommand("copy");
-        document.body.removeChild(ta);
-        return Boolean(ok);
-      } catch (_) {
-        return false;
+      const out = [
+        "# Multigravity 现场诊断报告",
+        "",
+        "> 已自动脱敏 Token、Cookie、配对链接、私钥与邮箱，可直接转发排障。",
+        "",
+        "## 环境与链路概览",
+        "",
+        "| 项目 | 值 |",
+        "| --- | --- |",
+        `| 导出时间 | \`${new Date().toISOString()}\` |`,
+        `| 平台 | \`Web (${navigator.platform || "unknown"})\` |`,
+        `| UserAgent | \`${sanitizeDiag(navigator.userAgent).replace(/\|/g, "\\|")}\` |`,
+        `| 页面地址 | \`${sanitizeDiag(location.origin + location.pathname)}\` |`,
+        `| 电脑端网关 | \`${gwSummary.replace(/\|/g, "\\|")}\` |`,
+        ""
+      ];
+
+      out.push(`## 本机异常与未捕获错误（${safeLocalReports.length} 条）`, "");
+      if (!safeLocalReports.length) {
+        out.push("_本机近期无未捕获错误记录。_", "");
+      } else {
+        safeLocalReports.slice(0, 8).forEach((rep, idx) => {
+          out.push(`### ${idx + 1}. [${rep.kind || "error"}] ${sanitizeDiag(rep.title || rep.kind || "error")}`, "");
+          out.push(`- 时间：\`${rep.created_at || "-"}\` | 页面：\`${rep.screen || "-"}\` | ID：\`${rep.id || "-"}\``, "");
+          out.push("```text", sanitizeDiag(rep.summary || ""), "```", "");
+        });
       }
+
+      if (remoteReports.length) {
+        out.push(`## 网关留存的其他端近期崩溃记录（${remoteReports.length} 条）`, "");
+        remoteReports.slice(0, 8).forEach((rep, idx) => {
+          const mtLabel = rep.main_thread === true ? "主线程" : (rep.main_thread === false ? "后台线程" : "未知线程");
+          out.push(`### ${idx + 1}. [${rep.platform || "?"}/${rep.kind || "crash"}] ${sanitizeDiag(rep.title || rep.kind || "crash")}`, "");
+          out.push(`- 时间：\`${rep.created_at || rep.received_at || "-"}\` | 设备：\`${rep.device || "-"}\` | 系统：\`${rep.os_version || "-"}\` | 线程：\`${mtLabel}\` | 页面：\`${rep.screen || "-"}\``, "");
+          out.push("```text", sanitizeDiag(rep.summary || ""), "```");
+          if (Array.isArray(rep.recent_logs) && rep.recent_logs.length) {
+            out.push("```text", ...rep.recent_logs.map((l) => sanitizeDiag(l)), "```");
+          }
+          out.push("");
+        });
+      }
+
+      out.push(`## 文件传输与文档加载记录（${fileLines.length} 条）`, "");
+      if (!fileLines.length) {
+        out.push("_近期无文件传输异常或慢请求记录。_", "");
+      } else {
+        out.push("```text", ...fileLines.slice(-50), "```", "");
+      }
+
+      out.push(`## 客户端近期日志（当前会话 · ${clientLines.length} 条）`, "");
+      if (!clientLines.length) {
+        out.push("_(empty)_", "");
+      } else {
+        out.push("```text", ...clientLines, "```", "");
+      }
+
+      if (prevSessionLogs.length) {
+        out.push(`## 上次会话尾部日志（${prevSessionLogs.length} 条）`, "");
+        out.push("```text", ...prevSessionLogs, "```", "");
+      }
+
+      if (gwData) {
+        out.push(`## 电脑端网关近期日志（${safeGwLines.length}/${gwData.total_buffered || 0} 条）`, "");
+        if (!safeGwLines.length) {
+          out.push("_(empty)_", "");
+        } else {
+          out.push("```text", ...safeGwLines, "```", "");
+        }
+      } else {
+        out.push("## 电脑端网关近期日志", "", `_拉取失败：${safeGwErr}_`, "");
+      }
+
+      const d = new Date();
+      const pad2 = (n) => String(n).padStart(2, "0");
+      const stamp = `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+      return {
+        text: out.join("\n"),
+        fileName: `multigravity-diag-${stamp}.md`,
+        hasGatewayLogs: safeGwLines.length > 0,
+        hasCrashReports: safeLocalReports.length > 0 || remoteReports.length > 0
+      };
     };
 
-    const downloadLogsTxt = (text) => {
+    const downloadLogsMd = (text, fileName) => {
       try {
-        const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-        const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+        const name = fileName || `multigravity-diag-${Date.now()}.md`;
+        const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `multigravity-diagnostics-${ts}.txt`;
+        a.download = name;
         document.body.appendChild(a);
         a.click();
         a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
         return true;
       } catch (_) {
         return false;
       }
     };
 
-    const openFieldLogsDialog = (text, hasGatewayLogs) => {
+    const shareOrDownloadLogsMd = async (text, fileName) => {
+      const name = fileName || `multigravity-diag-${Date.now()}.md`;
+      try {
+        if (typeof File === "function" && navigator.share && navigator.canShare) {
+          const mdFile = new File([text], name, { type: "text/markdown" });
+          if (navigator.canShare({ files: [mdFile] })) {
+            await navigator.share({
+              files: [mdFile],
+              title: "Multigravity Diagnostic Report"
+            });
+            return "shared";
+          }
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          return "cancelled";
+        }
+      }
+      return downloadLogsMd(text, name) ? "downloaded" : "failed";
+    };
+
+    const openFieldLogsDialog = (text, fileName, hasGatewayLogs) => {
       const tr = (s) => (typeof t === "function" ? t(s) : s);
       const dlg = document.getElementById("dialog-field-logs");
       const ta = document.getElementById("field-logs-textarea");
@@ -459,8 +647,8 @@ function initApp() {
       if (closeBtn) closeBtn.onclick = () => dlg.close();
       if (dlBtn) {
         dlBtn.onclick = () => {
-          if (downloadLogsTxt(text) && typeof showToast === "function") {
-            showToast(tr("已下载诊断日志"), 2200);
+          if (downloadLogsMd(text, fileName) && typeof showToast === "function") {
+            showToast(tr("已导出诊断报告 (.md)"), 2200);
           }
         };
       }
@@ -494,58 +682,37 @@ function initApp() {
       return true;
     };
 
-    let copyingFieldLogs = false;
+    let exportingFieldLogs = false;
+    const exportFieldLogs = async () => {
+      if (exportingFieldLogs) return;
+      exportingFieldLogs = true;
+      const tr = (s) => (typeof t === "function" ? t(s) : s);
+      if (typeof showToast === "function") {
+        showToast(tr("正在生成诊断报告..."), 4000);
+      }
+      try {
+        const bundle = await buildFieldLogsBundle();
+        const outcome = await shareOrDownloadLogsMd(bundle.text, bundle.fileName);
+        if (outcome === "shared" || outcome === "downloaded") {
+          if (typeof showToast === "function") {
+            showToast(tr("已导出诊断报告 (.md)"), 2200);
+          }
+        } else if (outcome === "failed") {
+          if (!openFieldLogsDialog(bundle.text, bundle.fileName, bundle.hasGatewayLogs)) {
+            if (typeof showToast === "function") showToast(tr("复制现场日志失败"), 2200);
+          }
+        }
+      } finally {
+        exportingFieldLogs = false;
+      }
+    };
+
     window.MgyDiagLogs = {
       record: pushWebLog,
       sanitize: sanitizeDiag,
-      recent: (n = 100) => webLogRing.slice(-n),
-      async copyFieldLogs() {
-        if (copyingFieldLogs) return;
-        copyingFieldLogs = true;
-        const tr = (s) => (typeof t === "function" ? t(s) : s);
-        try {
-          // Kick off bundle fetch immediately; on Safari/WebKit, register ClipboardItem Promise
-          // synchronously before awaiting network I/O so transient user activation does not expire.
-          const bundlePromise = buildFieldLogsBundle();
-          let copied = false;
-          if (
-            typeof ClipboardItem === "function" &&
-            navigator.clipboard &&
-            typeof navigator.clipboard.write === "function" &&
-            window.isSecureContext
-          ) {
-            try {
-              const item = new ClipboardItem({
-                "text/plain": bundlePromise.then((b) => new Blob([b.text], { type: "text/plain" }))
-              });
-              await navigator.clipboard.write([item]);
-              copied = true;
-            } catch (_) {}
-          }
-          const bundle = await bundlePromise;
-          if (!copied && navigator.clipboard && typeof navigator.clipboard.writeText === "function" && window.isSecureContext) {
-            try {
-              await navigator.clipboard.writeText(bundle.text);
-              copied = true;
-            } catch (_) {}
-          }
-          if (!copied) {
-            copied = execCopyFallback(bundle.text);
-          }
-          if (copied) {
-            const msg = bundle.hasGatewayLogs ? tr("已复制现场日志（含网关日志）") : tr("已复制现场日志");
-            if (typeof showToast === "function") showToast(msg, 2200);
-          } else if (!openFieldLogsDialog(bundle.text, bundle.hasGatewayLogs)) {
-            if (downloadLogsTxt(bundle.text)) {
-              if (typeof showToast === "function") showToast(tr("已下载诊断日志"), 2200);
-            } else if (typeof showToast === "function") {
-              showToast(tr("复制现场日志失败"), 2200);
-            }
-          }
-        } finally {
-          copyingFieldLogs = false;
-        }
-      }
+      recent: (n = 120) => webLogRing.slice(-n),
+      exportFieldLogs,
+      copyFieldLogs: exportFieldLogs
     };
   }
 

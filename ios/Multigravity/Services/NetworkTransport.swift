@@ -988,10 +988,37 @@ public final class NetworkTransport: Sendable {
         }
 
         if isConfiguredOrigin && E2EECrypto.shared.shouldEncrypt(url: req.url) {
-            return try await sendOverE2EE(req, preferCellular: preferCellular, reqEpoch: reqEpoch)
+            do {
+                return try await sendOverE2EE(req, preferCellular: preferCellular, reqEpoch: reqEpoch)
+            } catch {
+                if (error as? URLError)?.code == .timedOut {
+                    let path = req.url?.path ?? "?"
+                    let host = req.url?.host ?? "?"
+                    DiagnosticLogStore.shared.record(
+                        tag: "Transport",
+                        message: "E2EE timeout \(req.httpMethod ?? "GET") \(path) host=\(host) timeout=\(Int(req.timeoutInterval))s",
+                        level: "ERROR"
+                    )
+                }
+                throw error
+            }
         }
 
-        let (data, response, usedCellular) = try await sendRaw(req, preferCellular: preferCellular)
+        let (data, response, usedCellular): (Data, URLResponse, Bool)
+        do {
+            (data, response, usedCellular) = try await sendRaw(req, preferCellular: preferCellular)
+        } catch {
+            if (error as? URLError)?.code == .timedOut {
+                let path = req.url?.path ?? "?"
+                let host = req.url?.host ?? "?"
+                DiagnosticLogStore.shared.record(
+                    tag: "Transport",
+                    message: "HTTP timeout \(req.httpMethod ?? "GET") \(path) host=\(host) timeout=\(Int(req.timeoutInterval))s",
+                    level: "ERROR"
+                )
+            }
+            throw error
+        }
         // Auto-recover if a custom relay domain enforces E2EE with HTTP 426 Upgrade Required
         if let http = response as? HTTPURLResponse,
            http.statusCode == 426,

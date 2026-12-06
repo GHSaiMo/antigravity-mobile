@@ -2939,7 +2939,9 @@
     "Claude · Weekly": "Claude · Tuần",
     "用时 %s": "mất %s",
     "复制时间": "Sao chép thời gian",
-    "已复制时间": "Đã sao chép thời gian"
+    "已复制时间": "Đã sao chép thời gian",
+    "正在生成诊断报告...": "Đang tạo báo cáo chẩn đoán...",
+    "已导出诊断报告 (.md)": "Đã xuất báo cáo chẩn đoán (.md)"
   },
   "rules": [
     [

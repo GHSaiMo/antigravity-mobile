@@ -987,19 +987,20 @@ fun ConversationListScreen(
                         onLongClick = {
                             dismissHomeDiscoveryTooltips()
                             swipedConversationId = null
-                            haptic.medium()
+                            haptic.light()
+                            android.widget.Toast.makeText(
+                                screenContext,
+                                "正在生成诊断报告...".loc,
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
                             p3Scope.launch {
-                                val res = viewModel.copyFieldDiagnosticLogs(screenContext)
-                                val msg = when {
-                                    res.hasCrashReport -> "已复制现场日志（含闪退堆栈）".loc
-                                    res.hasGatewayLogs -> "已复制现场日志（含网关日志）".loc
-                                    else -> "已复制现场日志".loc
-                                }
-                                android.widget.Toast.makeText(
-                                    screenContext,
-                                    msg,
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
+                                val res = viewModel.exportFieldDiagnosticMarkdown(screenContext)
+                                haptic.success()
+                                com.antigravity.mobile.data.service.DiagnosticLogStore.shareDiagnosticMarkdownFile(
+                                    context = screenContext,
+                                    file = res.file,
+                                    chooserTitle = "导出诊断报告 (.md)".loc
+                                )
                             }
                         }
                     ),

@@ -1517,17 +1517,17 @@ private struct NetworkDiagnosticsSettingsView: View {
 
                     if !diagnosticHops.isEmpty && !isRunningDiagnostic {
                         Button {
-                            copyDiagnosticReport(route: route)
+                            exportDiagnosticReport(route: route)
                         } label: {
                             HStack(spacing: 6) {
                                 if isCopyingDiagnostic {
                                     ProgressView()
                                         .controlSize(.small)
                                 } else {
-                                    Image(systemName: copiedDiagnostic ? "checkmark" : "doc.on.doc")
+                                    Image(systemName: copiedDiagnostic ? "checkmark" : "square.and.arrow.up")
                                         .font(.system(size: 13.5, weight: .medium))
                                 }
-                                Text(copiedDiagnostic ? String(localized: "已复制诊断报告") : String(localized: "复制诊断报告"))
+                                Text(copiedDiagnostic ? String(localized: "已导出诊断报告") : String(localized: "导出诊断报告 (.md)"))
                                 Spacer()
                             }
                             .foregroundColor(copiedDiagnostic ? .green : (isCopyingDiagnostic ? .secondary : .indigo))
@@ -1585,18 +1585,23 @@ private struct NetworkDiagnosticsSettingsView: View {
         }
     }
 
-    private func copyDiagnosticReport(route: GatewayRouteDescriptor?) {
+    private func exportDiagnosticReport(route: GatewayRouteDescriptor?) {
         guard !isCopyingDiagnostic else { return }
         let routeSummary = route.map { "\($0.shortLabel) (\($0.hostDisplay)) · \($0.securityLabel)" } ?? ""
         isCopyingDiagnostic = true
         Task { @MainActor in
-            _ = await DiagnosticLogStore.shared.copyFieldLogsToClipboard(
+            let res = await DiagnosticLogStore.shared.exportFieldDiagnosticMarkdownFile(
                 routeSummaryOverride: routeSummary,
                 probeHops: diagnosticHops
             )
             isCopyingDiagnostic = false
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
             copiedDiagnostic = true
+            NativeSharePresenter.shareURL(
+                res.fileURL,
+                title: res.fileURL.lastPathComponent,
+                subject: "Multigravity Diagnostic Report"
+            )
             try? await Task.sleep(nanoseconds: 1_800_000_000)
             copiedDiagnostic = false
         }

@@ -1149,6 +1149,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.handleDiagnosticLogs(w, r)
 		return
 	}
+	if r.URL.Path == "/gateway/diagnostics/client-reports" {
+		p.handleClientDiagnosticReports(w, r)
+		return
+	}
 	if r.URL.Path == "/gateway/rescan" {
 		p.handleRescan(w, r)
 		return

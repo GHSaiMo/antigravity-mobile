@@ -410,6 +410,8 @@ func (p *Proxy) HandleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	startedAt := time.Now()
+	relay := isRelayAttachmentRequest(r)
 	rawName := r.Header.Get("X-File-Name")
 	if unescaped, err := url.PathUnescape(rawName); err == nil {
 		rawName = unescaped
@@ -419,6 +421,7 @@ func (p *Proxy) HandleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 
 	maxBytes, relayCapped := maxUploadBytesForRequest(r, kind)
 	if r.ContentLength > maxBytes {
+		slog.Warn("[Attachments] upload rejected too_large", "name", name, "bytes", r.ContentLength, "limit", maxBytes, "relay", relay)
 		writeAttachmentError(w, http.StatusRequestEntityTooLarge, "too_large",
 			tooLargeAttachmentMessage(maxBytes, relayCapped))
 		return
@@ -466,10 +469,12 @@ func (p *Proxy) HandleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 			if tooLarge.Limit > 0 && tooLarge.Limit < effectiveLimit {
 				effectiveLimit = tooLarge.Limit
 			}
+			slog.Warn("[Attachments] upload truncated too_large", "name", name, "bytes", n, "limit", effectiveLimit, "relay", relay, "ms", time.Since(startedAt).Milliseconds())
 			writeAttachmentError(w, http.StatusRequestEntityTooLarge, "too_large",
-				tooLargeAttachmentMessage(effectiveLimit, relayCapped || isRelayAttachmentRequest(r)))
+				tooLargeAttachmentMessage(effectiveLimit, relayCapped || relay))
 			return
 		}
+		slog.Warn("[Attachments] upload stream interrupted", "name", name, "bytes", n, "relay", relay, "ms", time.Since(startedAt).Milliseconds(), "err", err)
 		writeAttachmentError(w, http.StatusBadRequest, "read_failed", "上传中断")
 		return
 	}
@@ -523,7 +528,12 @@ func (p *Proxy) HandleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 	att.EstimatedTokens = estimateAttachmentFileTokens(att.Path, att.Name, att.Mime, att.Kind, att.Size)
 	ClearAttachmentsOrphanedInInbox(inbox, []string{id})
 
-	slog.Info("[Attachments] stored", "id", id, "name", att.Name, "size", att.Size, "est_tokens", att.EstimatedTokens, "dedup", exists)
+	elapsedMs := time.Since(startedAt).Milliseconds()
+	if elapsedMs >= slowFileTransferThreshold.Milliseconds() {
+		slog.Warn("[Attachments] stored slow", "id", id, "name", att.Name, "size", att.Size, "relay", relay, "ms", elapsedMs, "dedup", exists)
+	} else {
+		slog.Info("[Attachments] stored", "id", id, "name", att.Name, "size", att.Size, "est_tokens", att.EstimatedTokens, "ms", elapsedMs, "dedup", exists)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(att)
 }

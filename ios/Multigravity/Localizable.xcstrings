@@ -148079,6 +148079,377 @@
           }
         }
       }
+    },
+    "正在生成诊断报告...": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在生成诊断报告..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在產生診斷報告..."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generating diagnostic report..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "診断レポートを作成中..."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanılama raporu oluşturuluyor..."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tạo báo cáo chẩn đoán..."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "진단 리포트 생성 중..."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerando relatório de diagnóstico..."
+          }
+        }
+      }
+    },
+    "设置（长按一键导出诊断报告 .md）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置（长按一键导出诊断报告 .md）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定（長按一鍵匯出診斷報告 .md）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings (long-press to export diagnostic report .md)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定（長押しで診断レポート .md を書き出し）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarlar (tanılama raporunu .md olarak dışa aktarmak için uzun basın)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cài đặt (nhấn giữ để xuất báo cáo chẩn đoán .md)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정 (길게 눌러 진단 리포트 .md 내보내기)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurações (mantenha pressionado para exportar relatório .md)"
+          }
+        }
+      }
+    },
+    "轻点打开设置，长按一键导出诊断报告 (.md)": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点打开设置，长按一键导出诊断报告 (.md)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點開啟設定，長按一鍵匯出診斷報告 (.md)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to open Settings; long-press to export diagnostic report (.md)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップで設定を開き、長押しで診断レポート (.md) を書き出し"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarları açmak için dokunun; tanılama raporunu (.md) dışa aktarmak için uzun basın"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để mở Cài đặt; nhấn giữ để xuất báo cáo chẩn đoán (.md)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭하여 설정 열기, 길게 눌러 진단 리포트 (.md) 내보내기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque para abrir Configurações; mantenha pressionado para exportar relatório (.md)"
+          }
+        }
+      }
+    },
+    "导出诊断报告 (.md)": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出诊断报告 (.md)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯出診斷報告 (.md)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Diagnostic Report (.md)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "診断レポート (.md) を書き出す"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanılama Raporunu Dışa Aktar (.md)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xuất báo cáo chẩn đoán (.md)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "진단 리포트 내보내기 (.md)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar relatório de diagnóstico (.md)"
+          }
+        }
+      }
+    },
+    "已导出诊断报告": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导出诊断报告"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已匯出診斷報告"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostic Report Exported"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "診断レポートを書き出しました"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanılama Raporu Dışa Aktarıldı"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã xuất báo cáo chẩn đoán"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "진단 리포트를 내보냈습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relatório de diagnóstico exportado"
+          }
+        }
+      }
+    },
+    "长按设置导出诊断报告": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按设置导出诊断报告"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長按設定匯出診斷報告"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long-Press Settings to Export Diagnostics"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定を長押しして診断レポートを書き出し"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanılamayı Dışa Aktarmak için Ayarlara Uzun Basın"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhấn giữ Cài đặt để xuất báo cáo chẩn đoán"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정을 길게 눌러 진단 리포트 내보내기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenha Configurações pressionado para exportar diagnósticos"
+          }
+        }
+      }
+    },
+    "短按首页左上角齿轮打开设置；长按可一键生成脱敏的 .md 诊断报告（含近期崩溃与主线程卡死栈、文件传输记录、客户端与网关日志）并调起分享转发排障。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按首页左上角齿轮打开设置；长按可一键生成脱敏的 .md 诊断报告（含近期崩溃与主线程卡死栈、文件传输记录、客户端与网关日志）并调起分享转发排障。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按首頁左上角齒輪開啟設定；長按可一鍵產生脫敏的 .md 診斷報告（含近期崩潰與主執行緒卡頓堆疊、檔案傳輸紀錄、用戶端與閘道日誌）並喚起分享轉發排障。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the top-left gear to open Settings; long-press to generate a redacted .md diagnostic report (recent crashes, main-thread hangs, file transfer logs, client & gateway logs) and open Share for one-tap forwarding."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左上の歯車をタップして設定を開きます。長押しすると、最近のクラッシュ・メインスレッド停止・ファイル転送・クライアントおよびゲートウェイログを含む匿名化済み .md 診断レポートを生成してそのまま共有できます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarları açmak için sol üstteki dişliye dokunun; son çökmeler, ana iş parçacığı donmaları, dosya aktarım kayıtları ve istemci/ağ geçidi günlüklerini içeren maskelenmiş .md tanılama raporunu oluşturup paylaşmak için uzun basın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm bánh răng góc trên bên trái để mở Cài đặt; nhấn giữ để tạo báo cáo chẩn đoán .md đã ẩn thông tin nhạy cảm (lỗi thoát đột ngột, treo luồng chính, truyền tệp, nhật ký ứng dụng & cổng) và mở chia sẻ ngay."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "왼쪽 상단 톱니바퀴를 탭해 설정을 엽니다. 길게 누르면 최근 크래시, 메인 스레드 멈춤, 파일 전송, 클라이언트 및 게이트웨이 로그가 담긴 익명화 .md 진단 리포트를 생성해 바로 공유할 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque na engrenagem superior esquerda para abrir Configurações; mantenha pressionado para gerar um relatório de diagnóstico .md anonimizado (falhas recentes, travamentos da thread principal, transferências de arquivos, logs do cliente e gateway) e compartilhar em um toque."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

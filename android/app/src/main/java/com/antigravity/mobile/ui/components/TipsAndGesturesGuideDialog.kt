@@ -154,8 +154,8 @@ fun TipsAndGesturesSubpageContent() {
                     light = Color(0xFF3B82F6),
                     dark = Color(0xFF527BA3)
                 ),
-                title = "长按设置复制现场日志".loc,
-                desc = "短按首页左上角齿轮打开设置；长按可一键复制脱敏的现场诊断日志（含闪退堆栈、客户端与网关最近日志），方便反馈排查问题。".loc
+                title = "长按设置导出诊断报告".loc,
+                desc = "短按首页左上角齿轮打开设置；长按可一键生成脱敏的 .md 诊断报告（含近期崩溃与主线程卡死栈、文件传输记录、客户端与网关日志）并调起分享转发排障。".loc
             )
         }
 

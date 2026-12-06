@@ -2939,7 +2939,9 @@
     "Claude · Weekly": "Claude · Weekly",
     "用时 %s": "took %s",
     "复制时间": "Copy time",
-    "已复制时间": "Time copied"
+    "已复制时间": "Time copied",
+    "正在生成诊断报告...": "Generating diagnostic report...",
+    "已导出诊断报告 (.md)": "Diagnostic Report Exported (.md)"
   },
   "rules": [
     [

@@ -31,10 +31,14 @@ extension APIClient {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         
+        let uploadStartedAt = CFAbsoluteTimeGetCurrent()
+        let uploadBytes = ((try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        let uploadHost = endpoint.host ?? "unknown"
         let reqEpoch = GatewayRuntimeState.shared.epoch
         let isDemoEndpoint = DemoGateway.isEnabled
             && endpoint.host == DemoGateway.host
             && endpoint.port == DemoGateway.port
+        let uploadViaE2EE = !isDemoEndpoint && E2EECrypto.shared.shouldEncrypt(url: endpoint)
         
         let data: Data
         let response: URLResponse
@@ -55,6 +59,12 @@ extension APIClient {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
+                let ms = Int((CFAbsoluteTimeGetCurrent() - uploadStartedAt) * 1000)
+                DiagnosticLogStore.shared.recordError(
+                    tag: "Attachment",
+                    message: "upload failed (E2EE) file=\(displayName) bytes=\(uploadBytes) host=\(uploadHost) ms=\(ms)",
+                    error: error
+                )
                 throw APIError.networkError(error.localizedDescription)
             }
         } else if NetworkTransport.requiresCleartextATSBypass(endpoint) {
@@ -68,6 +78,12 @@ extension APIClient {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
+                let ms = Int((CFAbsoluteTimeGetCurrent() - uploadStartedAt) * 1000)
+                DiagnosticLogStore.shared.recordError(
+                    tag: "Attachment",
+                    message: "upload failed (cleartext) file=\(displayName) bytes=\(uploadBytes) host=\(uploadHost) ms=\(ms)",
+                    error: error
+                )
                 throw APIError.networkError(error.localizedDescription)
             }
         } else if !isDemoEndpoint,
@@ -96,11 +112,23 @@ extension APIClient {
                 onProgress: onProgress
             )
         } else {
-            (data, response) = try await Self.uploadViaStreamedURLSession(
-                request: request,
-                fileURL: fileURL,
-                onProgress: onProgress
-            )
+            do {
+                (data, response) = try await Self.uploadViaStreamedURLSession(
+                    request: request,
+                    fileURL: fileURL,
+                    onProgress: onProgress
+                )
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                let ms = Int((CFAbsoluteTimeGetCurrent() - uploadStartedAt) * 1000)
+                DiagnosticLogStore.shared.recordError(
+                    tag: "Attachment",
+                    message: "upload failed (direct) file=\(displayName) bytes=\(uploadBytes) host=\(uploadHost) ms=\(ms)",
+                    error: error
+                )
+                throw error
+            }
         }
         
         var finalData = data
@@ -151,11 +179,30 @@ extension APIClient {
             } else {
                 message = String(data: finalData, encoding: .utf8) ?? "HTTP \(http.statusCode)"
             }
+            let ms = Int((CFAbsoluteTimeGetCurrent() - uploadStartedAt) * 1000)
+            DiagnosticLogStore.shared.record(
+                tag: "Attachment",
+                message: "upload HTTP \(http.statusCode) file=\(displayName) bytes=\(uploadBytes) host=\(uploadHost) e2ee=\(uploadViaE2EE) ms=\(ms): \(message)",
+                level: "ERROR"
+            )
             throw APIError.serverError(statusCode: http.statusCode, message: message)
+        }
+        let uploadMs = Int((CFAbsoluteTimeGetCurrent() - uploadStartedAt) * 1000)
+        if uploadMs >= 3000 {
+            DiagnosticLogStore.shared.record(
+                tag: "Attachment",
+                message: "upload slow file=\(displayName) bytes=\(uploadBytes) host=\(uploadHost) e2ee=\(uploadViaE2EE) ms=\(uploadMs)",
+                level: "WARN"
+            )
         }
         do {
             return try JSONDecoder().decode(UploadedAttachment.self, from: finalData)
         } catch {
+            DiagnosticLogStore.shared.recordError(
+                tag: "Attachment",
+                message: "upload decode failed file=\(displayName) bytes=\(uploadBytes) ms=\(uploadMs)",
+                error: error
+            )
             throw APIError.decodingError(error.localizedDescription)
         }
     }

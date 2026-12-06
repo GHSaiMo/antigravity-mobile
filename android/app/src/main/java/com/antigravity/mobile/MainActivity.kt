@@ -1256,6 +1256,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.antigravity.mobile.data.service.DiagnosticLogStore.markForegroundActive(applicationContext, true)
+        if (::prefs.isInitialized && ::apiClient.isInitialized && prefs.isPaired()) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                com.antigravity.mobile.data.service.DiagnosticLogStore.flushPendingReportsToGatewayIfNeeded(
+                    applicationContext,
+                    prefs,
+                    apiClient
+                )
+            }
+        }
         if (::prefs.isInitialized) {
             AppReviewManager.attachActivity(this, prefs)
             if (prefs.isPaired()) {
@@ -1314,6 +1324,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        com.antigravity.mobile.data.service.DiagnosticLogStore.markForegroundActive(applicationContext, false)
         if (::connectionManager.isInitialized) {
             connectionManager.setAppForeground(false)
         }
