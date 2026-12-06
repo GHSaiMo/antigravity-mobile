@@ -113,13 +113,24 @@ func TestRenderLinuxUnit(t *testing.T) {
 	}
 	for _, want := range []string{
 		"WorkingDirectory=/home/alice/.multigravity",
-		`ExecStart=/home/alice/.local/bin/mgy node -qr=false -name "Build Box" -hub http://192.168.50.10:58900`,
+		`ExecStart=/home/alice/.local/bin/mgy node -qr=false -name "Build Box" -hub http://192.168.50.10:58900 -log-file /home/alice/.multigravity/logs/service.log`,
 		"Restart=always",
-		"StandardOutput=append:/home/alice/.multigravity/logs/service.log",
+		"StandardOutput=journal",
+		"StandardError=journal",
 		"WantedBy=default.target",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("linux unit missing %q:\n%s", want, unit)
+		}
+	}
+	// Linux systemd units rely on mgy's built-in rotating -log-file writer rather than
+	// unbounded StandardOutput/StandardError=append: redirection.
+	for _, forbidden := range []string{
+		"StandardOutput=append:",
+		"StandardError=append:",
+	} {
+		if strings.Contains(unit, forbidden) {
+			t.Fatalf("linux unit should not contain %q:\n%s", forbidden, unit)
 		}
 	}
 }

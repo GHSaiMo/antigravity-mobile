@@ -31,8 +31,10 @@ func RenderLinuxUnit(cfg InstallConfig, homeDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// systemd natively appends stdout and stderr to LogPath.
-	args, err := BuildServiceArgs(norm, false)
+	// Pass -log-file directly to mgy so service.log uses the built-in 10 MiB rotating
+	// writer (0600) instead of growing unboundedly via systemd StandardOutput=append:.
+	// Stdout/stderr go to journald so `journalctl --user -u mgy.service` also works.
+	args, err := BuildServiceArgs(norm, true)
 	if err != nil {
 		return "", err
 	}
@@ -60,8 +62,8 @@ ExecStart=%s
 Restart=always
 RestartSec=5
 Environment=%s
-StandardOutput=append:%s
-StandardError=append:%s
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=default.target
@@ -69,8 +71,6 @@ WantedBy=default.target
 		escapeSystemdValue(norm.DataDir),
 		strings.Join(tokens, " "),
 		quoteSystemdArg("PATH="+strings.Join(pathParts, ":")),
-		escapeSystemdValue(norm.LogPath),
-		escapeSystemdValue(norm.LogPath),
 	)
 
 	return unit, nil
