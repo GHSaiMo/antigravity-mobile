@@ -2485,7 +2485,9 @@ async function connectStreamWs(cascadeId, opts = {}) {
         }
         setLiveTextTranslations(cascadeId, data.liveTextTranslations || null);
 
-        const alignedModel = data.desktopActiveModel || data.activeModel;
+        const alignedModel = typeof resolveAlignedConversationModel === "function"
+          ? resolveAlignedConversationModel(data, { isDraft: Boolean(typeof activeDraftSession !== "undefined" && activeDraftSession) })
+          : (data.activeModel || data.desktopActiveModel);
         if (alignedModel) {
           syncActiveModel(alignedModel);
         }
@@ -2696,7 +2698,9 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
             if (info.liveTextTranslations && Object.keys(info.liveTextTranslations).length > 0) {
               scheduleRenderMessages(steps, isRunning);
             }
-            const alignedModel = info.desktopActiveModel || info.activeModel;
+            const alignedModel = typeof resolveAlignedConversationModel === "function"
+              ? resolveAlignedConversationModel(info, { isDraft: Boolean(typeof activeDraftSession !== "undefined" && activeDraftSession) })
+              : (info.activeModel || info.desktopActiveModel);
             if (alignedModel) {
               syncActiveModel(alignedModel);
             }

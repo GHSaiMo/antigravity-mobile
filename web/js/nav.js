@@ -162,6 +162,7 @@ function renderRoute() {
       SubagentManager.reset(); // 切换会话时清掉上一个会话的子代理 / 只读状态
       window.MgyTurnOutline?.reset?.();
       hasUserManuallySelectedModel = false;
+      hasResolvedSessionModel = false;
       if (newCascadeId && !newCascadeId.startsWith("draft_") && typeof fetch === "function") {
         fetch("/gateway/cascade/focus", {
           method: "POST",

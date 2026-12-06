@@ -265,11 +265,15 @@ func formatDisplayPath(fullPath, home string) string {
 		return clean
 	}
 	cleanHome := filepath.Clean(home)
-	if clean == cleanHome {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		if strings.EqualFold(clean, cleanHome) {
+			return "~"
+		}
+	} else if clean == cleanHome {
 		return "~"
 	}
 	sep := string(filepath.Separator)
-	if strings.HasPrefix(clean, cleanHome+sep) {
+	if hasPathPrefixForOS(runtime.GOOS, clean, cleanHome+sep, sep) && len(clean) > len(cleanHome) {
 		return "~" + clean[len(cleanHome):]
 	}
 	return clean
@@ -307,17 +311,34 @@ func (p *Proxy) resolveRecommendedDirs(ctx context.Context) (home string, defaul
 		count     int
 		isDefault bool
 		exists    bool
+		isDrive   bool
 	}
 	aggMap := make(map[string]*dirAgg)
-	addCandidate := func(raw string, countDelta int, markDefault bool) {
+	aggKey := func(p string) string {
+		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+			return strings.ToLower(p)
+		}
+		return p
+	}
+	addCandidate := func(raw string, countDelta int, markDefault bool, isDrive bool) {
 		if strings.TrimSpace(raw) == "" {
 			return
 		}
 		clean := filepath.Clean(raw)
 		if isDriveRoot(clean) {
-			return
+			if !isDrive || !isAllowedBrowsableDriveRootForOS(runtime.GOOS, clean, AllowedWorkspaceRoots()) {
+				return
+			}
+			if norm := normalizeWindowsDriveRoot(clean); norm != "" {
+				clean = norm
+			}
 		}
 		resolved := evalSymlinksExistingPrefix(clean)
+		if isDriveRoot(resolved) {
+			if norm := normalizeWindowsDriveRoot(resolved); norm != "" {
+				resolved = norm
+			}
+		}
 		if !IsSafeFilePath(resolved) {
 			return
 		}
@@ -326,7 +347,8 @@ func (p *Proxy) resolveRecommendedDirs(ctx context.Context) (home string, defaul
 		if err == nil && !fi.IsDir() {
 			return
 		}
-		if existing, ok := aggMap[resolved]; ok {
+		key := aggKey(resolved)
+		if existing, ok := aggMap[key]; ok {
 			existing.count += countDelta
 			if markDefault {
 				existing.isDefault = true
@@ -336,11 +358,12 @@ func (p *Proxy) resolveRecommendedDirs(ctx context.Context) (home string, defaul
 			}
 			return
 		}
-		aggMap[resolved] = &dirAgg{
+		aggMap[key] = &dirAgg{
 			path:      resolved,
 			count:     countDelta,
 			isDefault: markDefault,
 			exists:    exists,
+			isDrive:   isDrive,
 		}
 	}
 
@@ -355,8 +378,12 @@ func (p *Proxy) resolveRecommendedDirs(ctx context.Context) (home string, defaul
 			projectPathSet[resolvedProj] = true
 
 			parent := filepath.Dir(resolvedProj)
-			if parent != "" && parent != resolvedProj && !isDriveRoot(parent) {
-				addCandidate(parent, 1, false)
+			if parent != "" && parent != resolvedProj {
+				if isDriveRoot(parent) {
+					addCandidate(parent, 1, false, true)
+				} else {
+					addCandidate(parent, 1, false, false)
+				}
 			}
 		}
 	}
@@ -372,7 +399,7 @@ func (p *Proxy) resolveRecommendedDirs(ctx context.Context) (home string, defaul
 			}
 			if json.Unmarshal(body, &resp) == nil && resp.DefaultProjectDirURI != "" {
 				if pth := uriToPath(resp.DefaultProjectDirURI); pth != "" {
-					addCandidate(pth, 0, true)
+					addCandidate(pth, 0, true, false)
 				}
 			}
 		}
@@ -381,21 +408,69 @@ func (p *Proxy) resolveRecommendedDirs(ctx context.Context) (home string, defaul
 	if home != "" {
 		projectsDir := filepath.Join(home, "Projects")
 		if fi, err := os.Stat(projectsDir); err == nil && fi.IsDir() {
-			addCandidate(projectsDir, 0, false)
+			addCandidate(projectsDir, 0, false, false)
 		}
-		addCandidate(home, 0, false)
+		addCandidate(home, 0, false, false)
 	}
 
-	list := make([]*dirAgg, 0, len(aggMap))
+	// Expose accessible Windows non-system drives (e.g. D:\, E:\) or explicit
+	// ALLOWED_WORKSPACE_ROOTS entries as quick-jump chips in the directory browser.
+	if !hasExplicitAllowedWorkspaceRoots() {
+		for _, drv := range listWindowsNonSystemDrivesFn(home) {
+			trimmed := strings.TrimSpace(drv)
+			if trimmed == "" {
+				continue
+			}
+			if norm := normalizeWindowsDriveRoot(trimmed); norm != "" {
+				trimmed = norm
+			}
+			if fi, err := os.Stat(trimmed); err == nil && fi.IsDir() {
+				addCandidate(trimmed, 0, false, true)
+			}
+		}
+	} else {
+		extra := strings.TrimSpace(os.Getenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS"))
+		if extra == "" {
+			extra = strings.TrimSpace(os.Getenv("ALLOWED_WORKSPACE_ROOTS"))
+		}
+		for _, raw := range filepath.SplitList(extra) {
+			raw = strings.TrimSpace(raw)
+			if raw == "" {
+				continue
+			}
+			if raw == "~" {
+				raw = home
+			} else if strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, "~\\") {
+				raw = filepath.Join(home, raw[2:])
+			}
+			isDrv := isDriveRoot(raw)
+			if isDrv {
+				if norm := normalizeWindowsDriveRoot(raw); norm != "" {
+					raw = norm
+				}
+			}
+			if fi, err := os.Stat(raw); err == nil && fi.IsDir() {
+				addCandidate(raw, 0, false, isDrv)
+			}
+		}
+	}
+
+	regularList := make([]*dirAgg, 0, len(aggMap))
+	driveList := make([]*dirAgg, 0, 4)
 	for _, item := range aggMap {
-		list = append(list, item)
+		if item.isDrive {
+			driveList = append(driveList, item)
+		} else {
+			regularList = append(regularList, item)
+		}
 	}
 	homeResolved := ""
 	if home != "" {
 		homeResolved = evalSymlinksExistingPrefix(home)
 	}
-	sort.Slice(list, func(i, j int) bool {
-		a, b := list[i], list[j]
+	homeKey := aggKey(homeResolved)
+	sort.Slice(regularList, func(i, j int) bool {
+		a, b := regularList[i], regularList[j]
 		if a.count != b.count {
 			return a.count > b.count
 		}
@@ -406,23 +481,27 @@ func (p *Proxy) resolveRecommendedDirs(ctx context.Context) (home string, defaul
 			return a.exists
 		}
 		// Keep home after dedicated project parent folders when tied at count 0
-		aIsHome := homeResolved != "" && a.path == homeResolved
-		bIsHome := homeResolved != "" && b.path == homeResolved
+		aIsHome := homeResolved != "" && aggKey(a.path) == homeKey
+		bIsHome := homeResolved != "" && aggKey(b.path) == homeKey
 		if aIsHome != bIsHome {
 			return !aIsHome
 		}
 		return strings.ToLower(a.path) < strings.ToLower(b.path)
 	})
+	sort.Slice(driveList, func(i, j int) bool {
+		return strings.ToLower(driveList[i].path) < strings.ToLower(driveList[j].path)
+	})
 
-	// Pick defaultDir: prefer highest-project-count existing parent, then upstream default, then ~/Projects, then home.
-	for _, item := range list {
+	// Pick defaultDir: prefer highest-project-count existing non-drive parent, then upstream default,
+	// then ~/Projects, then home, falling back to an existing drive root only if nothing else exists.
+	for _, item := range regularList {
 		if item.exists && item.count > 0 {
 			defaultDir = item.path
 			break
 		}
 	}
 	if defaultDir == "" {
-		for _, item := range list {
+		for _, item := range regularList {
 			if item.exists && item.isDefault {
 				defaultDir = item.path
 				break
@@ -430,7 +509,15 @@ func (p *Proxy) resolveRecommendedDirs(ctx context.Context) (home string, defaul
 		}
 	}
 	if defaultDir == "" {
-		for _, item := range list {
+		for _, item := range regularList {
+			if item.exists {
+				defaultDir = item.path
+				break
+			}
+		}
+	}
+	if defaultDir == "" {
+		for _, item := range driveList {
 			if item.exists {
 				defaultDir = item.path
 				break
@@ -441,29 +528,38 @@ func (p *Proxy) resolveRecommendedDirs(ctx context.Context) (home string, defaul
 		defaultDir = homeResolved
 	}
 
-	if len(list) > maxRecommendedLocalDirs {
+	if len(regularList) > maxRecommendedLocalDirs {
 		// Ensure home is preserved if it was pushed past the limit.
-		trimmed := list[:maxRecommendedLocalDirs]
+		trimmed := regularList[:maxRecommendedLocalDirs]
 		hasHome := false
 		for _, it := range trimmed {
-			if it.path == homeResolved {
+			if aggKey(it.path) == homeKey {
 				hasHome = true
 				break
 			}
 		}
 		if !hasHome && homeResolved != "" {
-			if homeAgg, ok := aggMap[homeResolved]; ok {
+			if homeAgg, ok := aggMap[homeKey]; ok {
 				trimmed[len(trimmed)-1] = homeAgg
 			}
 		}
-		list = trimmed
+		regularList = trimmed
 	}
+	if len(driveList) > maxRecommendedLocalDirs {
+		driveList = driveList[:maxRecommendedLocalDirs]
+	}
+
+	list := make([]*dirAgg, 0, len(regularList)+len(driveList))
+	list = append(list, regularList...)
+	list = append(list, driveList...)
 
 	quickDirs = make([]LocalDirQuickItem, 0, len(list))
 	for _, item := range list {
 		name := filepath.Base(item.path)
-		if item.path == homeResolved {
+		if homeResolved != "" && aggKey(item.path) == homeKey {
 			name = "主目录 (~)"
+		} else if drvName := normalizeWindowsDriveRoot(item.path); drvName != "" {
+			name = drvName
 		}
 		quickDirs = append(quickDirs, LocalDirQuickItem{
 			Path:         item.path,
@@ -502,7 +598,7 @@ func (p *Proxy) HandleListLocalDirs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		valid, err := validateWorkspaceDir(rawPath, true)
+		valid, err := validateBrowsableDir(rawPath, true)
 		if err != nil {
 			status := http.StatusForbidden
 			if strings.Contains(err.Error(), "不存在") || strings.Contains(err.Error(), "不是目录") || strings.Contains(err.Error(), "绝对路径") {
@@ -534,7 +630,7 @@ func (p *Proxy) HandleListLocalDirs(w http.ResponseWriter, r *http.Request) {
 		if skipNames[name] {
 			continue
 		}
-		isHidden := strings.HasPrefix(name, ".")
+		isHidden := strings.HasPrefix(name, ".") || (runtime.GOOS == "windows" && strings.HasPrefix(name, "$"))
 		if isHidden && !showHidden {
 			continue
 		}
@@ -575,7 +671,10 @@ func (p *Proxy) HandleListLocalDirs(w http.ResponseWriter, r *http.Request) {
 	parentPath := ""
 	canGoUp := false
 	candParent := filepath.Dir(currentPath)
-	if candParent != "" && candParent != currentPath && !isDriveRoot(candParent) && IsSafeFilePath(candParent) {
+	if candParent != "" && candParent != currentPath && isBrowsableDirAllowed(candParent) {
+		if norm := normalizeWindowsDriveRoot(candParent); norm != "" {
+			candParent = norm
+		}
 		parentPath = candParent
 		canGoUp = true
 	}
@@ -635,7 +734,7 @@ func (p *Proxy) HandleCreateLocalDir(w http.ResponseWriter, r *http.Request) {
 			_, defaultDir, _, _ := p.resolveRecommendedDirs(r.Context())
 			parentRaw = defaultDir
 		}
-		validParent, err := validateWorkspaceDir(parentRaw, true)
+		validParent, err := validateBrowsableDir(parentRaw, true)
 		if err != nil {
 			status := http.StatusForbidden
 			if strings.Contains(err.Error(), "不存在") || strings.Contains(err.Error(), "不是目录") || strings.Contains(err.Error(), "绝对路径") {
@@ -766,7 +865,7 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	validParent, wsErr := validateWorkspaceDir(parentDir, false)
+	validParent, wsErr := validateBrowsableDir(parentDir, false)
 	if wsErr != nil {
 		writeRPCError(w, http.StatusForbidden, wsErr.Error())
 		return

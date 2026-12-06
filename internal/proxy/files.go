@@ -813,13 +813,122 @@ func hasPathPrefixForOS(goos, path, prefix, sep string) bool {
 	return strings.HasPrefix(path, prefix) || path+sep == prefix
 }
 
+var listWindowsNonSystemDrivesFn = defaultListWindowsNonSystemDrives
+
+// windowsSystemDriveLetter returns the uppercase Windows OS drive letter (preferring
+// SystemDrive, then home's drive letter, falling back to 'C').
+func windowsSystemDriveLetter(home string) byte {
+	for _, cand := range []string{strings.TrimSpace(os.Getenv("SystemDrive")), strings.TrimSpace(home)} {
+		if len(cand) >= 2 && isWindowsDriveLetter(cand[0]) && cand[1] == ':' {
+			b := cand[0]
+			if b >= 'a' && b <= 'z' {
+				b = b - 'a' + 'A'
+			}
+			return b
+		}
+	}
+	return 'C'
+}
+
+// isWindowsDriveRootPath reports whether p is a Windows drive root such as "D:", "D:\", or "D:/".
+// Unlike isDriveRoot, it returns false for Unix "/" or empty/dot paths.
+func isWindowsDriveRootPath(p string) bool {
+	trimmed := strings.TrimSpace(p)
+	stripped := strings.TrimRight(trimmed, "/\\")
+	return len(stripped) == 2 && isWindowsDriveLetter(stripped[0]) && stripped[1] == ':'
+}
+
+// normalizeWindowsDriveRoot returns canonical uppercase "X:\" for a Windows drive root path,
+// or "" when p is not a Windows drive root.
+func normalizeWindowsDriveRoot(p string) string {
+	if !isWindowsDriveRootPath(p) {
+		return ""
+	}
+	trimmed := strings.TrimSpace(p)
+	letter := trimmed[0]
+	if letter >= 'a' && letter <= 'z' {
+		letter = letter - 'a' + 'A'
+	}
+	return string([]byte{letter, ':', '\\'})
+}
+
+// isAllowedBrowsableDriveRootForOS reports whether resolved is a Windows drive root (e.g. D:\)
+// permitted by roots (via default non-system drive discovery or explicit ALLOWED_WORKSPACE_ROOTS).
+// Unix "/" and unallowlisted Windows system drives (e.g. C:\) always return false.
+func isAllowedBrowsableDriveRootForOS(goos, resolved string, roots []string) bool {
+	if goos != "windows" || !isWindowsDriveRootPath(resolved) {
+		return false
+	}
+	norm := normalizeWindowsDriveRoot(resolved)
+	if norm == "" {
+		return false
+	}
+	for _, root := range roots {
+		if strings.EqualFold(normalizeWindowsDriveRoot(root), norm) {
+			return true
+		}
+	}
+	return false
+}
+
+// isBrowsableDirAllowed reports whether p may be navigated to in the local directory browser
+// (or used as a parent directory for mkdir/clone). Regular directories must satisfy IsSafeFilePath;
+// Windows drive roots (e.g. D:\) are additionally allowed when permitted by AllowedWorkspaceRoots.
+func isBrowsableDirAllowed(p string) bool {
+	if !IsSafeFilePath(p) {
+		return false
+	}
+	if isDriveRoot(p) {
+		return isAllowedBrowsableDriveRootForOS(runtime.GOOS, p, AllowedWorkspaceRoots())
+	}
+	return true
+}
+
+// isBlockedWindowsSystemPath blocks Windows OS, recycle-bin, volume-metadata, and program
+// installation directories at the root of any drive letter (e.g. C:\Windows, D:\Program Files,
+// D:\$RECYCLE.BIN, D:\System Volume Information), while leaving nested project folders such as
+// D:\Projects\app\windows untouched.
+func isBlockedWindowsSystemPath(resolved string) bool {
+	slash := strings.ToLower(strings.TrimRight(strings.ReplaceAll(filepath.ToSlash(resolved), `\`, "/"), "/"))
+	if len(slash) < 3 || !isWindowsDriveLetter(slash[0]) || slash[1] != ':' {
+		return false
+	}
+	rest := slash[2:]
+	if rest == "" {
+		return false
+	}
+	for _, blocked := range []string{
+		"/windows",
+		"/programdata",
+		"/program files",
+		"/program files (x86)",
+		"/$recycle.bin",
+		"/system volume information",
+		"/recovery",
+		"/config.msi",
+		"/msocache",
+		"/perflogs",
+		"/$winreagent",
+		"/boot",
+		"/efi",
+		"/pagefile.sys",
+		"/hiberfil.sys",
+		"/swapfile.sys",
+	} {
+		if rest == blocked || strings.HasPrefix(rest, blocked+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func hasExplicitAllowedWorkspaceRoots() bool {
 	return strings.TrimSpace(os.Getenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS")) != "" ||
 		strings.TrimSpace(os.Getenv("ALLOWED_WORKSPACE_ROOTS")) != ""
 }
 
 func currentWorkspaceRootsEnvKey(home string) string {
-	return home + "|" + os.Getenv("APPDATA") + "|" + os.Getenv("ANTIGRAVITY_APP_DATA_DIR")
+	return home + "|" + os.Getenv("APPDATA") + "|" + os.Getenv("ANTIGRAVITY_APP_DATA_DIR") + "|" + os.Getenv("SystemDrive")
 }
 
 // isBlockedAutoWorkspaceRoot rejects system roots, broad OS directories, temp roots,
@@ -831,7 +940,7 @@ func isBlockedAutoWorkspaceRoot(resolved string) bool {
 	if isDriveRoot(resolved) {
 		return true
 	}
-	if hasSensitiveDirComponent(resolved) {
+	if hasSensitiveDirComponent(resolved) || isBlockedWindowsSystemPath(resolved) {
 		return true
 	}
 	slash := strings.ToLower(strings.TrimRight(strings.ReplaceAll(filepath.ToSlash(resolved), `\`, "/"), "/"))
@@ -845,17 +954,8 @@ func isBlockedAutoWorkspaceRoot(resolved string) bool {
 			return true
 		}
 	}
-	if len(slash) >= 3 && isWindowsDriveLetter(slash[0]) && slash[1] == ':' {
-		rest := slash[2:]
-		for _, winPrefix := range []string{"/windows", "/programdata"} {
-			if rest == winPrefix || strings.HasPrefix(rest, winPrefix+"/") {
-				return true
-			}
-		}
-		switch rest {
-		case "/users", "/program files", "/program files (x86)":
-			return true
-		}
+	if len(slash) >= 3 && isWindowsDriveLetter(slash[0]) && slash[1] == ':' && slash[2:] == "/users" {
+		return true
 	}
 	switch slash {
 	case "/var", "/private/var", "/tmp", "/private/tmp", "/usr", "/bin", "/sbin",
@@ -1086,6 +1186,15 @@ func allowedWorkspaceRootsWithSeq() ([]string, uint64) {
 		}
 	} else {
 		roots = appendNormalizedRootPrefix(roots, home)
+		// On Windows (default mode), automatically include accessible non-system drives
+		// (e.g. D:\, E:\) so users can browse, create directories, clone, and register
+		// workspaces outside C:\Users\<user>. Drive roots themselves remain rejected as
+		// workspaces by validateWorkspaceDir, while Windows OS & sensitive paths remain blocked.
+		for _, driveRoot := range listWindowsNonSystemDrivesFn(home) {
+			if strings.TrimSpace(driveRoot) != "" {
+				roots = appendNormalizedRootPrefix(roots, driveRoot)
+			}
+		}
 		// Automatically include local directories registered as Antigravity projects
 		// (outside $HOME, such as Windows D:\, macOS /Volumes, Linux /data, or symlinks).
 		for _, raw := range fetchAutoWorkspaceRootsFromGeminiConfig() {
@@ -1217,7 +1326,7 @@ func isSafePathUnderRoots(path string, roots []string) bool {
 	clean := filepath.Clean(path)
 	resolved := evalSymlinksExistingPrefix(clean)
 
-	if hasSensitiveDirComponent(resolved) {
+	if hasSensitiveDirComponent(resolved) || isBlockedWindowsSystemPath(resolved) {
 		return false
 	}
 	slashPath := strings.ToLower(filepath.ToSlash(resolved))
@@ -1292,16 +1401,31 @@ func isSafePathUnderRoots(path string, roots []string) bool {
 }
 
 // validateWorkspaceDir resolves symlinks and enforces that rawPath is an absolute directory
-// inside AllowedWorkspaceRoots() and passes IsSafeFilePath.
+// inside AllowedWorkspaceRoots() and passes IsSafeFilePath. Drive roots are always rejected.
 func validateWorkspaceDir(rawPath string, mustExist bool) (string, error) {
+	return validateDirPath(rawPath, mustExist, false)
+}
+
+// validateBrowsableDir validates a directory for browsing (/gateway/fs/dirs) or as a parent
+// folder for creating/cloning a subdirectory. Unlike validateWorkspaceDir, it permits navigating
+// allowed Windows drive roots (e.g. D:\) while still rejecting Unix "/" and system drive C:\.
+func validateBrowsableDir(rawPath string, mustExist bool) (string, error) {
+	return validateDirPath(rawPath, mustExist, true)
+}
+
+func validateDirPath(rawPath string, mustExist bool, allowBrowsableDriveRoot bool) (string, error) {
 	p := strings.TrimSpace(rawPath)
 	p = strings.Trim(p, `"'`)
 	p = strings.TrimSpace(p)
 	if p == "" || strings.ContainsRune(p, 0) {
 		return "", fmt.Errorf("无效的工作区路径")
 	}
-	if strings.HasPrefix(p, "file://") {
+	if len(p) >= len("file://") && strings.EqualFold(p[:len("file://")], "file://") {
 		p = uriToPath(p)
+	}
+	p = stripWindowsLeadingSlashForOS(runtime.GOOS, p)
+	if runtime.GOOS == "windows" && isWindowsDriveRootPath(p) {
+		p = normalizeWindowsDriveRoot(p)
 	}
 	if strings.HasPrefix(p, "-") {
 		return "", fmt.Errorf("非法的工作区路径")
@@ -1322,16 +1446,28 @@ func validateWorkspaceDir(rawPath string, mustExist bool) (string, error) {
 	}
 	clean := filepath.Clean(p)
 	if isDriveRoot(clean) {
-		return "", fmt.Errorf("不能将系统根目录作为工作区")
+		if !allowBrowsableDriveRoot || !isAllowedBrowsableDriveRootForOS(runtime.GOOS, clean, AllowedWorkspaceRoots()) {
+			return "", fmt.Errorf("不能将系统根目录作为工作区")
+		}
 	}
 	resolved := evalSymlinksExistingPrefix(clean)
-	if isDriveRoot(resolved) || strings.HasPrefix(resolved, "-") {
+	if strings.HasPrefix(resolved, "-") {
 		return "", fmt.Errorf("非法的工作区路径")
+	}
+	if isDriveRoot(resolved) {
+		if !allowBrowsableDriveRoot || !isAllowedBrowsableDriveRootForOS(runtime.GOOS, resolved, AllowedWorkspaceRoots()) {
+			return "", fmt.Errorf("非法的工作区路径")
+		}
+		if norm := normalizeWindowsDriveRoot(resolved); norm != "" {
+			resolved = norm
+		}
 	}
 	if !IsSafeFilePath(resolved) {
 		reason := "outside_allowed_roots"
 		if hasSensitiveDirComponent(resolved) {
 			reason = "sensitive_dir"
+		} else if isBlockedWindowsSystemPath(resolved) {
+			reason = "windows_system_dir"
 		}
 		roots := AllowedWorkspaceRoots()
 		if len(roots) > 12 {

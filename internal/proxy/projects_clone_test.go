@@ -486,3 +486,231 @@ func TestHandleCloneGitHubRepo_ConcurrentTargetConflictAndStagingIsolation(t *te
 		}
 	}
 }
+
+func TestWindowsNonSystemDrivePolicyAndSystemPathBlocking(t *testing.T) {
+	t.Setenv("SystemDrive", "C:")
+	if got := windowsSystemDriveLetter(`C:\Users\27544`); got != 'C' {
+		t.Fatalf("windowsSystemDriveLetter(C:) = %q, want C", got)
+	}
+	t.Setenv("SystemDrive", "d:")
+	if got := windowsSystemDriveLetter(`C:\Users\27544`); got != 'D' {
+		t.Fatalf("windowsSystemDriveLetter(d:) = %q, want D", got)
+	}
+	t.Setenv("SystemDrive", "")
+	if got := windowsSystemDriveLetter(`e:\Users\alice`); got != 'E' {
+		t.Fatalf("windowsSystemDriveLetter(fallback home) = %q, want E", got)
+	}
+	if got := windowsSystemDriveLetter(`/Users/alice`); got != 'C' {
+		t.Fatalf("windowsSystemDriveLetter(unix fallback) = %q, want C", got)
+	}
+
+	// Drive root helpers
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"d:", `D:\`},
+		{`d:\`, `D:\`},
+		{"D:/", `D:\`},
+		{"/", ""},
+		{`D:\Projects`, ""},
+	} {
+		if got := normalizeWindowsDriveRoot(tc.in); got != tc.want {
+			t.Errorf("normalizeWindowsDriveRoot(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	// Browsable drive root allowlist checks (Windows vs Unix)
+	winRoots := []string{`C:\Users\27544\`, `D:\`, `E:\`}
+	if !isAllowedBrowsableDriveRootForOS("windows", `D:\`, winRoots) {
+		t.Errorf("expected D:\\ to be browsable on windows when allowlisted")
+	}
+	if !isAllowedBrowsableDriveRootForOS("windows", "d:/", winRoots) {
+		t.Errorf("expected lowercase d:/ to be browsable on windows when allowlisted")
+	}
+	if isAllowedBrowsableDriveRootForOS("windows", `C:\`, winRoots) {
+		t.Errorf("expected system drive C:\\ NOT to be browsable when only C:\\Users\\27544\\ is allowlisted")
+	}
+	if isAllowedBrowsableDriveRootForOS("windows", "/", winRoots) {
+		t.Errorf("expected Unix / never to be treated as browsable Windows drive root")
+	}
+	if isAllowedBrowsableDriveRootForOS("darwin", `D:\`, winRoots) || isAllowedBrowsableDriveRootForOS("linux", `D:\`, winRoots) {
+		t.Errorf("expected non-windows OSes to never allow Windows drive roots")
+	}
+	explicitSubdirRoots := []string{`C:\Users\27544\`, `D:\Projects\`}
+	if isAllowedBrowsableDriveRootForOS("windows", `D:\`, explicitSubdirRoots) {
+		t.Errorf("expected D:\\ NOT to be browsable when only D:\\Projects\\ is explicitly allowlisted")
+	}
+
+	// Windows OS / system directory blocking must protect drive-top system dirs without
+	// blocking legitimate nested project folders named "windows" or "boot".
+	for _, blocked := range []string{
+		`C:\Windows`,
+		`C:\Windows\System32\cmd.exe`,
+		`D:\Windows\win.ini`,
+		`D:\Program Files\Git`,
+		`D:\Program Files (x86)\Tool`,
+		`D:\ProgramData\Microsoft`,
+		`D:\$RECYCLE.BIN\S-1-5-21`,
+		`D:\System Volume Information`,
+		`D:\Recovery\WindowsRE`,
+		`D:\pagefile.sys`,
+	} {
+		if !isBlockedWindowsSystemPath(blocked) {
+			t.Errorf("expected Windows system path %q to be blocked", blocked)
+		}
+	}
+	for _, allowed := range []string{
+		`D:\`,
+		`D:\Projects`,
+		`D:\Projects\myapp\windows\main.go`,
+		`D:\Code\boot\init.go`,
+		`C:\Users\27544\Documents`,
+	} {
+		if isBlockedWindowsSystemPath(allowed) {
+			t.Errorf("expected user/project path %q NOT to be blocked as Windows system path", allowed)
+		}
+	}
+}
+
+func TestHandleListLocalDirs_NonSystemDriveFlowAndExplicitOverride(t *testing.T) {
+	home := setupCloneTestEnv(t)
+
+	// Simulate an accessible non-system drive (e.g. D:\ on Windows) located completely outside $HOME.
+	fakeDriveD := evalSymlinksExistingPrefix(t.TempDir())
+	workParent := filepath.Join(fakeDriveD, "Work")
+	existingApp := filepath.Join(workParent, "existing-app")
+	if err := os.MkdirAll(existingApp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(fakeDriveD, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeDriveD, ".ssh", "id_rsa"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	origDrivesFn := listWindowsNonSystemDrivesFn
+	listWindowsNonSystemDrivesFn = func(string) []string {
+		return []string{fakeDriveD}
+	}
+	t.Cleanup(func() {
+		listWindowsNonSystemDrivesFn = origDrivesFn
+		resetWorkspaceRootsForTest()
+	})
+	resetWorkspaceRootsForTest()
+
+	p := &Proxy{}
+
+	// 1. Default GET /gateway/fs/dirs stays rooted in $HOME (not hijacked by bare drive)
+	//    while exposing the external drive in RecommendedDirs so users can switch to it in 1 click.
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/gateway/fs/dirs", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /gateway/fs/dirs, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp LocalDirsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.DefaultDir != home {
+		t.Fatalf("expected defaultDir=%q when drive has no registered projects yet, got %q", home, resp.DefaultDir)
+	}
+	foundDriveChip := false
+	for _, item := range resp.RecommendedDirs {
+		if item.Path == fakeDriveD {
+			foundDriveChip = true
+			break
+		}
+	}
+	if !foundDriveChip {
+		t.Fatalf("expected external drive %q in RecommendedDirs, got %+v", fakeDriveD, resp.RecommendedDirs)
+	}
+
+	// 2. Browsing the external drive lists user folders while hiding sensitive .ssh even with showHidden=true.
+	recDrive := httptest.NewRecorder()
+	p.ServeHTTP(recDrive, httptest.NewRequest(http.MethodGet, "/gateway/fs/dirs?path="+fakeDriveD+"&showHidden=true", nil))
+	if recDrive.Code != http.StatusOK {
+		t.Fatalf("expected 200 browsing external drive, got %d: %s", recDrive.Code, recDrive.Body.String())
+	}
+	var driveResp LocalDirsResponse
+	_ = json.Unmarshal(recDrive.Body.Bytes(), &driveResp)
+	foundWork := false
+	for _, e := range driveResp.Entries {
+		if e.Name == "Work" {
+			foundWork = true
+		}
+		if e.Name == ".ssh" {
+			t.Fatalf("sensitive .ssh on external drive must never be listed")
+		}
+	}
+	if !foundWork {
+		t.Fatalf("expected Work subfolder on external drive, got %+v", driveResp.Entries)
+	}
+	if IsSafeFilePath(filepath.Join(fakeDriveD, ".ssh", "id_rsa")) {
+		t.Fatalf("sensitive credential on external drive must remain blocked")
+	}
+
+	// 3. Creating a new directory and registering it as a workspace on the external drive succeeds.
+	mkBody, _ := json.Marshal(map[string]string{
+		"parentPath": fakeDriveD,
+		"name":       "new-d-app",
+	})
+	recMk := httptest.NewRecorder()
+	p.ServeHTTP(recMk, httptest.NewRequest(http.MethodPost, "/gateway/fs/mkdir", bytes.NewReader(mkBody)))
+	if recMk.Code != http.StatusOK {
+		t.Fatalf("expected 200 creating dir on external drive, got %d: %s", recMk.Code, recMk.Body.String())
+	}
+	newAppDir := filepath.Join(fakeDriveD, "new-d-app")
+	createBody, _ := json.Marshal(map[string]string{"path": newAppDir})
+	recCreate := httptest.NewRecorder()
+	p.ServeHTTP(recCreate, httptest.NewRequest(http.MethodPost, "/gateway/projects/create", bytes.NewReader(createBody)))
+	if recCreate.Code != http.StatusOK {
+		t.Fatalf("expected 200 registering workspace on external drive, got %d: %s", recCreate.Code, recCreate.Body.String())
+	}
+
+	// 4. Registering existingApp makes its parent (fakeDriveD/Work) appear in RecommendedDirs with projectCount=1.
+	createWorkApp, _ := json.Marshal(map[string]string{"path": existingApp})
+	recWork := httptest.NewRecorder()
+	p.ServeHTTP(recWork, httptest.NewRequest(http.MethodPost, "/gateway/projects/create", bytes.NewReader(createWorkApp)))
+	if recWork.Code != http.StatusOK {
+		t.Fatalf("expected 200 registering %s, got %d: %s", existingApp, recWork.Code, recWork.Body.String())
+	}
+	recAfter := httptest.NewRecorder()
+	p.ServeHTTP(recAfter, httptest.NewRequest(http.MethodGet, "/gateway/fs/dirs", nil))
+	var afterResp LocalDirsResponse
+	_ = json.Unmarshal(recAfter.Body.Bytes(), &afterResp)
+	foundWorkChip := false
+	for _, item := range afterResp.RecommendedDirs {
+		if item.Path == workParent && item.ProjectCount == 1 {
+			foundWorkChip = true
+			break
+		}
+	}
+	if !foundWorkChip {
+		t.Fatalf("expected external project parent %q with count=1 in RecommendedDirs, got %+v", workParent, afterResp.RecommendedDirs)
+	}
+
+	// 5. Explicit ALLOWED_WORKSPACE_ROOTS must still strictly override non-system drive auto-discovery.
+	onlyHere := filepath.Join(home, "OnlyHere")
+	if err := os.MkdirAll(onlyHere, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", onlyHere)
+	resetWorkspaceRootsForTest()
+	recBlocked := httptest.NewRecorder()
+	p.ServeHTTP(recBlocked, httptest.NewRequest(http.MethodPost, "/gateway/projects/create", bytes.NewReader(createBody)))
+	if recBlocked.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when ALLOWED_WORKSPACE_ROOTS excludes external drive, got %d: %s", recBlocked.Code, recBlocked.Body.String())
+	}
+	recExplicit := httptest.NewRecorder()
+	p.ServeHTTP(recExplicit, httptest.NewRequest(http.MethodGet, "/gateway/fs/dirs", nil))
+	if recExplicit.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /gateway/fs/dirs with explicit ALLOWED_WORKSPACE_ROOTS, got %d: %s", recExplicit.Code, recExplicit.Body.String())
+	}
+	var explicitResp LocalDirsResponse
+	_ = json.Unmarshal(recExplicit.Body.Bytes(), &explicitResp)
+	if explicitResp.CurrentPath != onlyHere {
+		t.Fatalf("expected explicit ALLOWED_WORKSPACE_ROOTS dir %q to be selectable in /gateway/fs/dirs, got %q", onlyHere, explicitResp.CurrentPath)
+	}
+}

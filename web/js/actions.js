@@ -1575,6 +1575,7 @@ function startDraftSession(sessionInfo) {
   activeDraftSession = nextSession;
   activeCascadeId = null;
   hasUserManuallySelectedModel = false;
+  hasResolvedSessionModel = false;
   if (typeof getFavoriteModel === "function") {
     activeModel = getFavoriteModel(1);
     try { localStorage.setItem("agy_active_model", activeModel); } catch (_) {}
