@@ -865,6 +865,7 @@ public struct InteractionCardView: View {
                         }
                         return (selectedOptionsByQuestion[qIdx] ?? q.defaultOptionId ?? "1") == option.id
                     }()
+                    let canToggleWriteInOff = isMulti && isWriteIn && isSelected
                     let indicatorName = isMulti
                         ? (isSelected ? "checkmark.square.fill" : "square")
                         : (isSelected ? "largecircle.fill.circle" : "circle")
@@ -875,75 +876,8 @@ public struct InteractionCardView: View {
                         }
                         dismissKeyboard()
                     }
-                    
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(badgeText(for: option, in: opts, index: optIdx))
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundColor(isSelected ? .white : .secondary)
-                            .frame(width: 20, height: 20)
-                            .background(isSelected ? Color.blue : Color(uiColor: .tertiarySystemFill))
-                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                            .padding(.top, 1)
-                            .onTapGesture {
-                                if isMulti && isWriteIn && isSelected {
-                                    toggleWriteInOff()
-                                }
-                            }
-                        
-                        if isWriteIn && isSelected {
-                            let binding = Binding<String>(
-                                get: { writeInByQuestion[qIdx] ?? "" },
-                                set: { writeInByQuestion[qIdx] = $0 }
-                            )
-                            TextField(
-                                resolveWriteInPlaceholder(q.writeInPlaceholder, isDeny: false),
-                                text: binding,
-                                axis: .vertical
-                            )
-                            .font(.system(size: 12.5, weight: .regular))
-                            .foregroundColor(.primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .focused($focusedMultiQuestionIndex, equals: qIdx)
-                            .onAppear {
-                                if pendingAutoFocusQuestionIndex == qIdx {
-                                    pendingAutoFocusQuestionIndex = nil
-                                    focusedMultiQuestionIndex = qIdx
-                                }
-                            }
-                        } else {
-                            let currentText = writeInByQuestion[qIdx] ?? ""
-                            Text(isWriteIn && !currentText.isEmpty ? currentText : option.text)
-                                .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
-                                .foregroundColor(isSelected ? .primary : .secondary)
-                                .lineSpacing(2)
-                                .multilineTextAlignment(.leading)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        
-                        Image(systemName: indicatorName)
-                            .font(.system(size: isMulti ? 15.5 : 14))
-                            .foregroundColor(isSelected ? .blue : Color(uiColor: .tertiaryLabel))
-                            .padding(.top, isMulti ? 1.5 : 2)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                if isMulti && isWriteIn && isSelected {
-                                    toggleWriteInOff()
-                                }
-                            }
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(isSelected ? Color.blue.opacity(0.08) : Color(uiColor: .secondarySystemBackground))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(isSelected ? Color.blue.opacity(0.4) : Color.clear, lineWidth: 1)
-                    )
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        if isMulti && isWriteIn && isSelected {
+                    let handleOptionTap = {
+                        if canToggleWriteInOff {
                             focusedMultiQuestionIndex = qIdx
                             return
                         }
@@ -983,6 +917,80 @@ public struct InteractionCardView: View {
                             }
                         }
                     }
+                    let handleAccessoryTap = {
+                        if canToggleWriteInOff {
+                            toggleWriteInOff()
+                        } else {
+                            handleOptionTap()
+                        }
+                    }
+                    
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(badgeText(for: option, in: opts, index: optIdx))
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundColor(isSelected ? .white : .secondary)
+                            .frame(width: 20, height: 20)
+                            .background(isSelected ? Color.blue : Color(uiColor: .tertiarySystemFill))
+                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            .padding(.top, 1)
+                            .padding(4)
+                            .contentShape(Rectangle())
+                            .onTapGesture(perform: handleAccessoryTap)
+                            .allowsHitTesting(canToggleWriteInOff)
+                            .padding(-4)
+                        
+                        if isWriteIn && isSelected {
+                            let binding = Binding<String>(
+                                get: { writeInByQuestion[qIdx] ?? "" },
+                                set: { writeInByQuestion[qIdx] = $0 }
+                            )
+                            TextField(
+                                resolveWriteInPlaceholder(q.writeInPlaceholder, isDeny: false),
+                                text: binding,
+                                axis: .vertical
+                            )
+                            .font(.system(size: 12.5, weight: .regular))
+                            .foregroundColor(.primary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .focused($focusedMultiQuestionIndex, equals: qIdx)
+                            .onAppear {
+                                if pendingAutoFocusQuestionIndex == qIdx {
+                                    pendingAutoFocusQuestionIndex = nil
+                                    focusedMultiQuestionIndex = qIdx
+                                }
+                            }
+                        } else {
+                            let currentText = writeInByQuestion[qIdx] ?? ""
+                            Text(isWriteIn && !currentText.isEmpty ? currentText : option.text)
+                                .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
+                                .foregroundColor(isSelected ? .primary : .secondary)
+                                .lineSpacing(2)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        
+                        Image(systemName: indicatorName)
+                            .font(.system(size: isMulti ? 15.5 : 14))
+                            .foregroundColor(isSelected ? .blue : Color(uiColor: .tertiaryLabel))
+                            .padding(.top, isMulti ? 1.5 : 2)
+                            .padding(6)
+                            .contentShape(Rectangle())
+                            .onTapGesture(perform: handleAccessoryTap)
+                            .allowsHitTesting(canToggleWriteInOff)
+                            .padding(-6)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(isSelected ? Color.blue.opacity(0.08) : Color(uiColor: .secondarySystemBackground))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(isSelected ? Color.blue.opacity(0.4) : Color.clear, lineWidth: 1)
+                    )
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: handleOptionTap)
                 }
             }
         }
@@ -1002,6 +1010,7 @@ public struct InteractionCardView: View {
                     }
                     return selectedOptionId == option.id
                 }()
+                let canToggleWriteInOff = isMulti && isWriteIn && isSelected
                 let indicatorName = isMulti
                     ? (isSelected ? "checkmark.square.fill" : "square")
                     : (isSelected ? "largecircle.fill.circle" : "circle")
@@ -1012,70 +1021,8 @@ public struct InteractionCardView: View {
                     }
                     dismissKeyboard()
                 }
-                
-                HStack(alignment: .top, spacing: 9) {
-                    Text(badgeText(for: option, in: opts, index: optIdx))
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundColor(isSelected ? .white : .secondary)
-                        .frame(width: 20, height: 20)
-                        .background(isSelected ? Color.blue : Color(uiColor: .tertiarySystemFill))
-                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                        .padding(.top, 1)
-                        .onTapGesture {
-                            if isMulti && isWriteIn && isSelected {
-                                toggleSingleWriteInOff()
-                            }
-                        }
-                    
-                    if isWriteIn && isSelected {
-                        TextField(
-                            resolveWriteInPlaceholder(interaction.writeInPlaceholder, isDeny: isDenySelected),
-                            text: $writeInText,
-                            axis: .vertical
-                        )
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundColor(.primary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .focused($isSingleWriteInFocused)
-                        .onAppear {
-                            if pendingAutoFocusSingleWriteIn {
-                                pendingAutoFocusSingleWriteIn = false
-                                isSingleWriteInFocused = true
-                            }
-                        }
-                    } else {
-                        Text(isWriteIn && !writeInText.isEmpty ? writeInText : option.text)
-                            .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                            .foregroundColor(isSelected ? .primary : .secondary)
-                            .lineSpacing(2)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    
-                    Image(systemName: indicatorName)
-                        .font(.system(size: isMulti ? 16 : 15))
-                        .foregroundColor(isSelected ? .blue : Color(uiColor: .tertiaryLabel))
-                        .padding(.top, isMulti ? 1.5 : 2)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if isMulti && isWriteIn && isSelected {
-                                toggleSingleWriteInOff()
-                            }
-                        }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(isSelected ? Color.blue.opacity(0.08) : Color(uiColor: .secondarySystemBackground))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .stroke(isSelected ? Color.blue.opacity(0.4) : Color.clear, lineWidth: 1)
-                )
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if isMulti && isWriteIn && isSelected {
+                let handleSingleOptionTap = {
+                    if canToggleWriteInOff {
                         isSingleWriteInFocused = true
                         return
                     }
@@ -1111,6 +1058,75 @@ public struct InteractionCardView: View {
                         }
                     }
                 }
+                let handleSingleAccessoryTap = {
+                    if canToggleWriteInOff {
+                        toggleSingleWriteInOff()
+                    } else {
+                        handleSingleOptionTap()
+                    }
+                }
+                
+                HStack(alignment: .top, spacing: 9) {
+                    Text(badgeText(for: option, in: opts, index: optIdx))
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundColor(isSelected ? .white : .secondary)
+                        .frame(width: 20, height: 20)
+                        .background(isSelected ? Color.blue : Color(uiColor: .tertiarySystemFill))
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .padding(.top, 1)
+                        .padding(4)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: handleSingleAccessoryTap)
+                        .allowsHitTesting(canToggleWriteInOff)
+                        .padding(-4)
+                    
+                    if isWriteIn && isSelected {
+                        TextField(
+                            resolveWriteInPlaceholder(interaction.writeInPlaceholder, isDeny: isDenySelected),
+                            text: $writeInText,
+                            axis: .vertical
+                        )
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .focused($isSingleWriteInFocused)
+                        .onAppear {
+                            if pendingAutoFocusSingleWriteIn {
+                                pendingAutoFocusSingleWriteIn = false
+                                isSingleWriteInFocused = true
+                            }
+                        }
+                    } else {
+                        Text(isWriteIn && !writeInText.isEmpty ? writeInText : option.text)
+                            .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                            .foregroundColor(isSelected ? .primary : .secondary)
+                            .lineSpacing(2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    
+                    Image(systemName: indicatorName)
+                        .font(.system(size: isMulti ? 16 : 15))
+                        .foregroundColor(isSelected ? .blue : Color(uiColor: .tertiaryLabel))
+                        .padding(.top, isMulti ? 1.5 : 2)
+                        .padding(6)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: handleSingleAccessoryTap)
+                        .allowsHitTesting(canToggleWriteInOff)
+                        .padding(-6)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(isSelected ? Color.blue.opacity(0.08) : Color(uiColor: .secondarySystemBackground))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(isSelected ? Color.blue.opacity(0.4) : Color.clear, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+                .onTapGesture(perform: handleSingleOptionTap)
             }
         }
     }
