@@ -130,10 +130,119 @@ async function exportConversationMarkdown() {
 // ---------------------------------------------------------------------------
 // 气泡操作条
 // ---------------------------------------------------------------------------
+let actionsScrollToken = 0;
+
 function closeMessageActions(exceptRow) {
+  actionsScrollToken += 1;
   document.querySelectorAll("#messages-stream .message-row.actions-open").forEach((row) => {
     if (row !== exceptRow) row.classList.remove("actions-open");
   });
+}
+
+// 展开某条气泡的操作条后，若操作条底部会被底部悬浮输入栏遮住，则随 CSS 展开动画平滑下滚刚好露出全部操作按钮
+function ensureMessageActionsVisible(stream, row) {
+  if (!stream || !row) return;
+  const actions = row.querySelector(".msg-actions");
+  if (!actions || typeof actions.getBoundingClientRect !== "function" || typeof stream.getBoundingClientRect !== "function") {
+    return;
+  }
+
+  const token = ++actionsScrollToken;
+  let aborted = false;
+  let settled = false;
+  const abort = () => { aborted = true; };
+
+  const getSafeBottom = () => {
+    const streamRect = stream.getBoundingClientRect();
+    let safeBottom = streamRect.bottom;
+    const dock = document.getElementById("chat-bottom-stack") || document.querySelector(".ios-input-bar");
+    if (dock && typeof dock.getBoundingClientRect === "function") {
+      const dockRect = dock.getBoundingClientRect();
+      if (dockRect.height > 0 && dockRect.top > streamRect.top) {
+        safeBottom = Math.min(safeBottom, dockRect.top);
+      }
+    }
+    return safeBottom - 10;
+  };
+
+  const applyScrollIfOccluded = (allowSmooth) => {
+    if (aborted || token !== actionsScrollToken || !row.isConnected || !row.classList.contains("actions-open")) {
+      return false;
+    }
+    const actRect = actions.getBoundingClientRect();
+    const safeBottom = getSafeBottom();
+    const overflow = Math.ceil(actRect.bottom - safeBottom);
+    if (overflow > 0) {
+      if (typeof markProgrammaticStreamScroll === "function") {
+        markProgrammaticStreamScroll(320);
+      }
+      if (allowSmooth && typeof stream.scrollTo === "function") {
+        const reduced = typeof window !== "undefined"
+          && typeof window.matchMedia === "function"
+          && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        stream.scrollTo({
+          top: stream.scrollTop + overflow,
+          behavior: reduced ? "auto" : "smooth",
+        });
+      } else {
+        stream.scrollTop += overflow;
+      }
+    }
+    return true;
+  };
+
+  const onTransitionEnd = (ev) => {
+    if (ev && ev.target === actions && ev.propertyName === "max-height") {
+      finish();
+    }
+  };
+
+  const cleanupListeners = () => {
+    stream.removeEventListener?.("wheel", abort);
+    stream.removeEventListener?.("touchstart", abort);
+    actions.removeEventListener?.("transitionend", onTransitionEnd);
+  };
+
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    cleanupListeners();
+    applyScrollIfOccluded(true);
+  };
+
+  stream.addEventListener?.("wheel", abort, { passive: true, once: true });
+  stream.addEventListener?.("touchstart", abort, { passive: true, once: true });
+  actions.addEventListener?.("transitionend", onTransitionEnd);
+
+  const nowMs = () => (typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
+  const startedAt = nowMs();
+  const MAX_TRACK_MS = 260;
+
+  const step = () => {
+    if (settled || aborted || token !== actionsScrollToken || !row.isConnected || !row.classList.contains("actions-open")) {
+      cleanupListeners();
+      return;
+    }
+    applyScrollIfOccluded(false);
+    const elapsed = nowMs() - startedAt;
+    const anims = typeof actions.getAnimations === "function" ? actions.getAnimations() : null;
+    const hasRunning = Array.isArray(anims) ? anims.some((a) => a && a.playState === "running") : true;
+    if (elapsed >= MAX_TRACK_MS || (elapsed > 34 && !hasRunning)) {
+      finish();
+      return;
+    }
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(step);
+    } else {
+      finish();
+    }
+  };
+
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(step);
+  } else {
+    finish();
+  }
 }
 
 // 点击这些元素时不展开操作条（它们有自己的行为）
@@ -234,6 +343,7 @@ function initMessageActions() {
       if (row && row.querySelector(".msg-actions")) {
         closeMessageActions(row);
         row.classList.toggle("actions-open", expanded);
+        if (expanded) ensureMessageActionsVisible(stream, row);
       }
       return;
     }
@@ -247,6 +357,7 @@ function initMessageActions() {
     const willOpen = !row.classList.contains("actions-open");
     closeMessageActions(row);
     row.classList.toggle("actions-open", willOpen);
+    if (willOpen) ensureMessageActionsVisible(stream, row);
   });
 
   stream.addEventListener("keydown", (e) => {
@@ -260,6 +371,7 @@ function initMessageActions() {
     if (row && row.querySelector(".msg-actions")) {
       closeMessageActions(row);
       row.classList.toggle("actions-open", expanded);
+      if (expanded) ensureMessageActionsVisible(stream, row);
     }
   });
 }
@@ -283,7 +395,7 @@ function buildMessageActionsHtml(kind, fullTimeLabel = "") {
   const cleanTime = typeof fullTimeLabel === "string" ? fullTimeLabel.trim() : "";
   let html = "";
   if (cleanTime) {
-    html += `<button type="button" class="msg-action-btn msg-action-time" data-msg-action="copy-time" data-full-time="${esc(cleanTime)}" title="${esc(tr("复制时间"))}">${icon.clock}<span data-i18n-skip="1">${esc(cleanTime)}</span></button>`;
+    html += `<button type="button" class="msg-action-btn msg-action-time" data-msg-action="copy-time" data-full-time="${esc(cleanTime)}" data-i18n-skip="1" title="${esc(tr("复制时间"))}">${icon.clock}<span>${esc(cleanTime)}</span></button>`;
   }
   html += `<button type="button" class="msg-action-btn" data-msg-action="copy">${icon.copy}<span>${tr("复制")}</span></button>`;
   html += `<button type="button" class="msg-action-btn" data-msg-action="btw">${icon.btw}<span>${tr("旁路提问")}</span></button>`;

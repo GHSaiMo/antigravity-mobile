@@ -870,6 +870,7 @@ public struct InteractionCardView: View {
                         ? (isSelected ? "checkmark.square.fill" : "square")
                         : (isSelected ? "largecircle.fill.circle" : "circle")
                     let toggleWriteInOff = {
+                        guard !isSubmitting else { return }
                         UISelectionFeedbackGenerator().selectionChanged()
                         withAnimation(.easeInOut(duration: 0.15)) {
                             writeInActiveByQuestion[qIdx] = false
@@ -877,6 +878,7 @@ public struct InteractionCardView: View {
                         dismissKeyboard()
                     }
                     let handleOptionTap = {
+                        guard !isSubmitting else { return }
                         if canToggleWriteInOff {
                             focusedMultiQuestionIndex = qIdx
                             return
@@ -918,6 +920,7 @@ public struct InteractionCardView: View {
                         }
                     }
                     let handleAccessoryTap = {
+                        guard !isSubmitting else { return }
                         if canToggleWriteInOff {
                             toggleWriteInOff()
                         } else {
@@ -952,6 +955,7 @@ public struct InteractionCardView: View {
                             .font(.system(size: 12.5, weight: .regular))
                             .foregroundColor(.primary)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .disabled(isSubmitting)
                             .focused($focusedMultiQuestionIndex, equals: qIdx)
                             .onAppear {
                                 if pendingAutoFocusQuestionIndex == qIdx {
@@ -978,6 +982,7 @@ public struct InteractionCardView: View {
                             .onTapGesture(perform: handleAccessoryTap)
                             .allowsHitTesting(canToggleWriteInOff)
                             .padding(-6)
+                            .accessibilityHidden(true)
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 8)
@@ -991,6 +996,8 @@ public struct InteractionCardView: View {
                     )
                     .contentShape(Rectangle())
                     .onTapGesture(perform: handleOptionTap)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
                 }
             }
         }
@@ -1015,6 +1022,7 @@ public struct InteractionCardView: View {
                     ? (isSelected ? "checkmark.square.fill" : "square")
                     : (isSelected ? "largecircle.fill.circle" : "circle")
                 let toggleSingleWriteInOff = {
+                    guard !isSubmitting else { return }
                     UISelectionFeedbackGenerator().selectionChanged()
                     withAnimation(.easeInOut(duration: 0.15)) {
                         singleWriteInActive = false
@@ -1022,6 +1030,7 @@ public struct InteractionCardView: View {
                     dismissKeyboard()
                 }
                 let handleSingleOptionTap = {
+                    guard !isSubmitting else { return }
                     if canToggleWriteInOff {
                         isSingleWriteInFocused = true
                         return
@@ -1059,6 +1068,7 @@ public struct InteractionCardView: View {
                     }
                 }
                 let handleSingleAccessoryTap = {
+                    guard !isSubmitting else { return }
                     if canToggleWriteInOff {
                         toggleSingleWriteInOff()
                     } else {
@@ -1089,6 +1099,7 @@ public struct InteractionCardView: View {
                         .font(.system(size: 13, weight: .regular))
                         .foregroundColor(.primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .disabled(isSubmitting)
                         .focused($isSingleWriteInFocused)
                         .onAppear {
                             if pendingAutoFocusSingleWriteIn {
@@ -1114,6 +1125,7 @@ public struct InteractionCardView: View {
                         .onTapGesture(perform: handleSingleAccessoryTap)
                         .allowsHitTesting(canToggleWriteInOff)
                         .padding(-6)
+                        .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
@@ -1127,6 +1139,8 @@ public struct InteractionCardView: View {
                 )
                 .contentShape(Rectangle())
                 .onTapGesture(perform: handleSingleOptionTap)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             }
         }
     }

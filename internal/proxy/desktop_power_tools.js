@@ -3935,9 +3935,16 @@
   const MGY_TIME_I18N = {
     today: pick8("今天", "今天", "Today", "今日", "Bugün", "Hôm nay", "오늘", "Hoje"),
     yesterday: pick8("昨天", "昨天", "Yesterday", "昨日", "Dün", "Hôm qua", "어제", "Ontem"),
-    took: pick8("用时", "耗時", "took", "所要", "süre", "mất", "소요", "levou"),
-    copied: pick8("已复制时间", "已複製時間", "Timestamp copied", "時刻をコピーしました", "Saat kopyalandı", "Đã sao chép thời gian", "시간 복사됨", "Horário copiado")
+    tookFmt: pick8("用时 %s", "耗時 %s", "took %s", "所要 %s", "%s sürdü", "mất %s", "소요 %s", "levou %s"),
+    copied: pick8("已复制时间", "已複製時間", "Time copied", "時刻をコピーしました", "Zaman kopyalandı", "Đã sao chép thời gian", "시간을 복사했습니다", "Horário copiado")
   };
+
+  function fmtTookDuration(durStr) {
+    if (!durStr) return "";
+    return MGY_TIME_I18N.tookFmt.includes("%s")
+      ? MGY_TIME_I18N.tookFmt.replace("%s", durStr)
+      : `${MGY_TIME_I18N.tookFmt} ${durStr}`;
+  }
 
   function pad2(n) { return n < 10 ? "0" + n : String(n); }
   function parseIsoDate(raw) {
@@ -4056,8 +4063,9 @@
         el.setAttribute("data-mgy-time-host", "1");
       }
       const durStr = meta.role === "assistant" ? fmtDurationMs(meta.durationMs) : "";
-      const hoverLabel = durStr ? `${fmtHMS(d)} · ${MGY_TIME_I18N.took} ${durStr}` : fmtHMS(d);
-      const fullLabel = durStr ? `${fmtFullDateTime(d)} · ${MGY_TIME_I18N.took} ${durStr}` : fmtFullDateTime(d);
+      const durLabel = fmtTookDuration(durStr);
+      const hoverLabel = durLabel ? `${fmtHMS(d)} · ${durLabel}` : fmtHMS(d);
+      const fullLabel = durLabel ? `${fmtFullDateTime(d)} · ${durLabel}` : fmtFullDateTime(d);
       let chip = el.querySelector(":scope > .mgy-msg-time-hover");
       if (!chip) {
         chip = document.createElement("span");

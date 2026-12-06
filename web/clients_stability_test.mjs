@@ -1031,3 +1031,22 @@ test("#F31 init.js sanitizeDiag masks relay/OAuth/JWT/API/GitHub tokens, CLI fla
   assert.ok(out.includes("hero@3x.webp"), "must not corrupt Retina @3x asset filenames");
   assert.ok(out.includes("git@github.com"), "must not corrupt git SSH remote URLs");
 });
+
+// =============================================================================
+// #P2-9a: actions.js attachment-only fallback text uses t("请查收附件") everywhere
+// =============================================================================
+test("#P2-9a actions.js translates attachment-only fallback text via t(\"请查收附件\") in all send paths", () => {
+  const occurrences = actionsSource.match(/["']请查收附件["']/g) || [];
+  assert.ok(occurrences.length >= 2, "expected attachment fallback text in both draft and active send paths");
+  const translatedOccurrences = actionsSource.match(/t\("请查收附件"\)/g) || [];
+  assert.equal(
+    translatedOccurrences.length,
+    2,
+    "both draft-send and sendMessage() attachment-only paths must call t(\"请查收附件\")"
+  );
+  assert.equal(
+    /\?\s*"请查收附件"\s*:\s*""/.test(actionsSource),
+    false,
+    "actions.js must not contain bare untranslated ? \"请查收附件\" : \"\" literal"
+  );
+});

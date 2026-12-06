@@ -2937,7 +2937,7 @@
     "仅提交": "Commit",
     "Gemini · Weekly": "Gemini · Weekly",
     "Claude · Weekly": "Claude · Weekly",
-    "用时 %s": "Took %s",
+    "用时 %s": "took %s",
     "复制时间": "Copy time",
     "已复制时间": "Time copied"
   },

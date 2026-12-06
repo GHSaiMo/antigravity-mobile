@@ -809,12 +809,17 @@ fun AccountQuotaSheet(
         )
     }
 
-    switchAccountError?.takeIf { it.isNotBlank() }?.let { errMsg ->
+    switchAccountError?.takeIf { it.isNotBlank() }?.let { rawErrMsg ->
+        val switchErrorTitle = "切换账号失败".loc
+        val errMsg = com.antigravity.mobile.data.service.ErrorDiagnostics.stripDuplicateActionPrefix(
+            rawErrMsg,
+            switchErrorTitle
+        )
         AlertDialog(
             onDismissRequest = onDismissSwitchError,
             title = {
                 Text(
-                    text = "切换账号失败".loc,
+                    text = switchErrorTitle,
                     color = colors.textPrimary,
                     fontWeight = FontWeight.Bold
                 )

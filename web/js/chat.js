@@ -2901,6 +2901,7 @@ function stepCompletedTimestampWeb(s) {
 
 const MgyMessageTime = (() => {
   const FIVE_MIN_MS = 5 * 60 * 1000;
+  const FALLBACK_MAX_DURATION_MS = 60 * 60 * 1000;
   const MAX_DURATION_MS = 24 * 60 * 60 * 1000;
   const _tr = (s) => (typeof t === "function" ? t(s) : s);
   const pad2 = (n) => String(n).padStart(2, "0");
@@ -2945,7 +2946,7 @@ const MgyMessageTime = (() => {
     if (!cur) return "";
     const prev = parseDate(previousIso);
     const isCrossDay = !prev || !isSameDay(cur, prev);
-    if (isCrossDay || (cur.getTime() - prev.getTime()) >= FIVE_MIN_MS) {
+    if (isCrossDay || Math.abs(cur.getTime() - prev.getTime()) >= FIVE_MIN_MS) {
       if (isSameDay(cur, now)) {
         return isCrossDay ? `${_tr("今天")} ${formatHm(cur)}` : formatHm(cur);
       }
@@ -2957,7 +2958,12 @@ const MgyMessageTime = (() => {
   function outlineLabel(iso, now = new Date()) {
     const d = parseDate(iso);
     if (!d) return "";
-    return formatMinuteContext(d, now);
+    const hm = formatHm(d);
+    if (isSameDay(d, now)) return hm;
+    if (isYesterday(d, now)) return `${_tr("昨天")} ${hm}`;
+    const mmdd = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    if (d.getFullYear() === now.getFullYear()) return `${mmdd} ${hm}`;
+    return `${d.getFullYear()}-${mmdd}`;
   }
 
   function railTimeLabel(iso) {
@@ -2995,7 +3001,7 @@ const MgyMessageTime = (() => {
     const prev = parseDate(previousIso);
     if (cur && prev) {
       const diff = cur.getTime() - prev.getTime();
-      if (diff > 0 && diff < MAX_DURATION_MS) return diff;
+      if (diff > 0 && diff <= FALLBACK_MAX_DURATION_MS) return diff;
     }
     return null;
   }
@@ -4964,6 +4970,8 @@ function patchMessageTimestampChrome(rowEl, item) {
     if (item._fullTimeLabel) {
       if (existingTimeBtn) {
         existingTimeBtn.setAttribute("data-full-time", item._fullTimeLabel);
+        const copyTitle = typeof t === "function" ? t("复制时间") : "复制时间";
+        if (existingTimeBtn.getAttribute("title") !== copyTitle) existingTimeBtn.setAttribute("title", copyTitle);
         const lbl = existingTimeBtn.querySelector("span");
         if (lbl && lbl.textContent !== item._fullTimeLabel) lbl.textContent = item._fullTimeLabel;
       } else {

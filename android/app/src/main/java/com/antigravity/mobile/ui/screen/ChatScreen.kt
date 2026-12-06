@@ -6246,6 +6246,7 @@ private fun MessageTimestampSwipeRow(
         ) {
             content()
         }
+        val railFontScaleFactor = if (density.fontScale > 1.15f) 1.15f / density.fontScale else 1f
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -6261,20 +6262,22 @@ private fun MessageTimestampSwipeRow(
         ) {
             Text(
                 text = timeText,
-                fontSize = 11.sp,
+                fontSize = (11f * railFontScaleFactor).sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.textSecondary,
                 maxLines = 1,
                 softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
             )
             if (!durationText.isNullOrBlank()) {
                 Text(
                     text = durationText,
-                    fontSize = 10.sp,
+                    fontSize = (10f * railFontScaleFactor).sp,
                     color = colors.textSecondary.copy(alpha = 0.8f),
                     maxLines = 1,
                     softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                 )
             }

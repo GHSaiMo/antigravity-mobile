@@ -152,6 +152,8 @@ class DemoGatewayTest {
             assertTrue(quotas.body.contains("主力帳號 (演示)"))
             assertTrue(quotas.body.contains("備用帳號 Pro (演示)"))
             assertTrue(quotas.body.contains("額度重設卡"))
+            assertTrue(quotas.body.contains("已就緒"))
+            assertFalse(quotas.body.contains("已就绪"))
         } finally {
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference(prevPref)
             DemoGateway.reset()

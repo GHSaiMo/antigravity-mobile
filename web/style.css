@@ -5937,9 +5937,15 @@ html[data-unavail~="models"] [data-feature="models"] {
 }
 
 .message-row.actions-open .msg-actions {
-  max-height: 144px;
+  max-height: 192px;
   margin-top: 6px;
   opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg-actions {
+    transition: none;
+  }
 }
 
 .msg-action-btn.msg-action-time {

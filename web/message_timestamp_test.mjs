@@ -217,4 +217,299 @@ test("Scheme A message timestamps: smart dividers, AI duration, action copy-time
   assert.ok(desktopToolsSrc.includes('if (n < 1000) return "<1s";'), "desktop fmtDurationMs must render sub-second as <1s");
   assert.ok(!desktopToolsSrc.includes("Math.max(1, Math.round(n / 100) / 10)"), "must not contain broken Math.max(1, ...) sub-second formula");
   assert.ok(desktopToolsSrc.includes('stepList.querySelectorAll(".mgy-msg-time-hover").forEach'), "empty conversation must clear stale desktop hover chips");
+
+  // P2-6 & P2-7 formatter parity: prior-year outlineLabel is yyyy-MM-dd (10 chars),
+  // fallback duration cur - prev caps at 1h (3600000ms), and negative clock skew uses Math.abs.
+  assert.equal(mt.outlineLabel(t1, now), "16:20");
+  assert.equal(mt.outlineLabel(yesterday, now), "昨天 09:05");
+  assert.equal(mt.outlineLabel(lastYear, now), "2025-01-15", "prior-year outlineLabel must be yyyy-MM-dd (10 chars)");
+
+  // Negative clock skew >= 5m still shows a smart divider; < 5m stays suppressed.
+  const skewBefore6m = new Date(2026, 11, 5, 16, 14, 0).toISOString();
+  const skewBefore2m = new Date(2026, 11, 5, 16, 18, 30).toISOString();
+  assert.equal(mt.dividerLabel(skewBefore6m, t1, now), "16:14", "negative clock skew >= 5m must still emit divider");
+  assert.equal(mt.dividerLabel(skewBefore2m, t1, now), "", "negative clock skew < 5m must stay suppressed");
+
+  // Fallback duration cur - prev caps at 1h (3600000ms), while explicit durationMs allows up to < 24h.
+  const exact1hLater = new Date(Date.parse(t1) + 3_600_000).toISOString();
+  const over1hLater = new Date(Date.parse(t1) + 3_601_000).toISOString();
+  assert.equal(mt.resolveDurationMs({ type: "agent", timestamp: exact1hLater }, t1), 3_600_000, "1h exact fallback must be allowed");
+  assert.equal(mt.resolveDurationMs({ type: "agent", timestamp: over1hLater }, t1), null, "fallback > 1h must be suppressed");
+  assert.equal(mt.resolveDurationMs({ type: "agent", timestamp: over1hLater, durationMs: 7_200_000 }, t1), 7_200_000, "explicit durationMs up to <24h must still work");
+
+  // P2-6 Desktop canonical 8-lang tookFmt & copied parity
+  assert.ok(
+    desktopToolsSrc.includes('tookFmt: pick8("用时 %s", "耗時 %s", "took %s", "所要 %s", "%s sürdü", "mất %s", "소요 %s", "levou %s")'),
+    "desktop MGY_TIME_I18N.tookFmt must match canonical 8-language table"
+  );
+  assert.ok(
+    desktopToolsSrc.includes('copied: pick8("已复制时间", "已複製時間", "Time copied", "時刻をコピーしました", "Zaman kopyalandı", "Đã sao chép thời gian", "시간을 복사했습니다", "Horário copiado")'),
+    "desktop MGY_TIME_I18N.copied must match canonical 8-language table"
+  );
+});
+
+test("P2-2, P2-3, P2-7: turn_outline.js re-translates cached shell on openSheet and mgy:languagechange, enforces single-line toolbar buttons, and formats prior-year fallback as yyyy-MM-dd", () => {
+  const outlineSource = fs.readFileSync(path.join(__dirname, "js/shared/turn_outline.js"), "utf8");
+  const enDict = JSON.parse(fs.readFileSync(path.join(__dirname, "i18n/en.json"), "utf8")).dict;
+  const trDict = JSON.parse(fs.readFileSync(path.join(__dirname, "i18n/tr.json"), "utf8")).dict;
+
+  let activeDict = enDict;
+  const winListeners = new Map();
+  const injectedStyles = [];
+
+  const titleEl = { textContent: "" };
+  const closeAttrs = new Map();
+  const closeBtn = {
+    setAttribute: (k, v) => closeAttrs.set(k, v),
+    getAttribute: (k) => closeAttrs.get(k) || "",
+    addEventListener: () => {},
+  };
+  const filterAttrs = new Map();
+  let filterInputHandler = null;
+  const filterEl = {
+    value: "",
+    placeholder: "",
+    setAttribute: (k, v) => {
+      filterAttrs.set(k, v);
+      if (k === "placeholder") filterEl.placeholder = v;
+    },
+    getAttribute: (k) => filterAttrs.get(k) || "",
+    addEventListener: (ev, fn) => { if (ev === "input") filterInputHandler = fn; },
+  };
+  const topBtn = { textContent: "", addEventListener: () => {} };
+  const bottomBtn = { textContent: "", addEventListener: () => {} };
+  const listEl = { innerHTML: "", querySelectorAll: () => [] };
+  const sheetBody = { scrollTop: 0, scrollHeight: 200, addEventListener: () => {} };
+
+  let createdOverlay = null;
+  const overlayClasses = new Set(["ios-sheet-overlay", "hidden"]);
+  const mockDoc = {
+    readyState: "complete",
+    head: { appendChild: (el) => injectedStyles.push(el.textContent || "") },
+    body: {
+      appendChild: (el) => {
+        if (el.id === "sheet-turn-outline") createdOverlay = el;
+      },
+    },
+    getElementById: (id) => {
+      if (id === "sheet-turn-outline") return createdOverlay;
+      if (id === "mgy-outline-list") return listEl;
+      if (id === "mgy-turn-outline-style") return injectedStyles.length ? {} : null;
+      return null;
+    },
+    querySelector: (sel) => (sel === "#sheet-turn-outline .mgy-outline-sheet-body" ? sheetBody : null),
+    querySelectorAll: () => [],
+    createElement: (tag) => {
+      if (tag === "style") return { id: "", textContent: "" };
+      return {
+        id: "",
+        className: "",
+        innerHTML: "",
+        setAttribute: () => {},
+        addEventListener: () => {},
+        classList: {
+          add: (c) => overlayClasses.add(c),
+          remove: (c) => overlayClasses.delete(c),
+          contains: (c) => overlayClasses.has(c),
+        },
+        querySelector: (sel) => {
+          if (sel === ".sheet-title") return titleEl;
+          if (sel === "#btn-turn-outline-close") return closeBtn;
+          if (sel === "#mgy-outline-filter") return filterEl;
+          if (sel === "#btn-outline-top") return topBtn;
+          if (sel === "#btn-outline-bottom") return bottomBtn;
+          if (sel === ".mgy-outline-sheet-body") return sheetBody;
+          return null;
+        },
+      };
+    },
+    addEventListener: () => {},
+  };
+
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    JSON,
+    RegExp,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    document: mockDoc,
+    t: (s) => (activeDict ? (activeDict[s] ?? s) : s),
+    addEventListener: (ev, fn) => {
+      if (!winListeners.has(ev)) winListeners.set(ev, []);
+      winListeners.get(ev).push(fn);
+    },
+    dispatchEvent: (ev) => {
+      for (const fn of winListeners.get(ev.type) || []) fn(ev);
+    },
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(outlineSource, sandbox, { filename: "web/js/shared/turn_outline.js" });
+
+  // Open first in English, including a prior-year turn timestamp (tests fallback yyyy-MM-dd when MgyMessageTime is absent)
+  sandbox.MgyTurnOutline.update("cid-lang-1", [
+    { turnNumber: 1, stepIndex: 0, prompt: "Old turn", timestamp: "2024-03-09T14:22:00Z" },
+    { turnNumber: 2, stepIndex: 2, prompt: "Second turn", timestamp: "2024-03-10T08:05:00Z" },
+  ]);
+  sandbox.MgyTurnOutline.openSheet();
+
+  // P2-3 CSS checks (injected lazily on update/openSheet)
+  const styleText = injectedStyles.join("\n");
+  assert.ok(styleText.includes(".mgy-outline-toolbar .p3-mini-btn"), "toolbar mini buttons must have dedicated CSS rule");
+  assert.ok(styleText.includes("white-space: nowrap") && styleText.includes("flex-shrink: 0"), "toolbar buttons must stay single-line without shrinking");
+  assert.ok(styleText.includes("min-width: 0"), "outline search input must allow shrinking with min-width: 0");
+  assert.equal(titleEl.textContent, enDict["对话大纲"]);
+  assert.equal(closeAttrs.get("aria-label"), enDict["关闭"]);
+  assert.equal(closeAttrs.get("title"), enDict["关闭"]);
+  assert.equal(filterEl.placeholder, enDict["搜索提问或章节…"]);
+  assert.equal(topBtn.textContent, enDict["顶部"]);
+  assert.equal(bottomBtn.textContent, enDict["底部"]);
+  assert.ok(listEl.innerHTML.includes(">2024-03-09<"), "prior-year fallback outline timestamp must be yyyy-MM-dd (10 chars)");
+  assert.ok(!listEl.innerHTML.includes("2024-03-09 "), "prior-year fallback outline timestamp must omit HH:mm");
+
+  // Trigger non-matching filter to render empty state, then switch live to zh-CN via mgy:languagechange
+  filterInputHandler({ target: { value: "no-such-turn" } });
+  assert.ok(listEl.innerHTML.includes(enDict["无匹配轮次"]));
+
+  activeDict = null; // zh-CN source language
+  sandbox.dispatchEvent({ type: "mgy:languagechange", detail: { lang: "zh-CN" } });
+  assert.equal(titleEl.textContent, "对话大纲");
+  assert.equal(closeAttrs.get("aria-label"), "关闭");
+  assert.equal(closeAttrs.get("title"), "关闭");
+  assert.equal(filterEl.placeholder, "搜索提问或章节…");
+  assert.equal(topBtn.textContent, "顶部");
+  assert.equal(bottomBtn.textContent, "底部");
+  assert.ok(listEl.innerHTML.includes("无匹配轮次"), "empty state must re-translate on mgy:languagechange");
+
+  // Re-open cached sheet after switching to Turkish
+  sandbox.MgyTurnOutline.closeSheet();
+  activeDict = trDict;
+  sandbox.MgyTurnOutline.openSheet();
+  assert.equal(titleEl.textContent, trDict["对话大纲"]);
+  assert.equal(closeAttrs.get("aria-label"), trDict["关闭"]);
+  assert.equal(filterEl.placeholder, trDict["搜索提问或章节…"]);
+  assert.equal(topBtn.textContent, trDict["顶部"]);
+  assert.equal(bottomBtn.textContent, trDict["底部"]);
+});
+
+test("P2-1: msgmenu.js scrolls #messages-stream just enough when opening bottom-most .msg-actions below floating composer", () => {
+  const msgmenuSource = fs.readFileSync(path.join(__dirname, "js/msgmenu.js"), "utf8");
+  const cssSource = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  assert.ok(cssSource.includes("@media (prefers-reduced-motion: reduce)"), "style.css must respect prefers-reduced-motion for .msg-actions");
+
+  const streamListeners = new Map();
+  const scrollToCalls = [];
+  let streamScrollTop = 500;
+  let actionsBottomBase = 795; // 60px behind floating composer at top=735
+
+  const actionsEl = {
+    getBoundingClientRect: () => ({ bottom: actionsBottomBase - (streamScrollTop - 500) }),
+    getAnimations: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const rowClasses = new Set(["message-row", "agent"]);
+  const rowEl = {
+    isConnected: true,
+    classList: {
+      contains: (c) => rowClasses.has(c),
+      add: (c) => rowClasses.add(c),
+      remove: (c) => rowClasses.delete(c),
+      toggle: (c, force) => {
+        const next = force === undefined ? !rowClasses.has(c) : Boolean(force);
+        if (next) rowClasses.add(c);
+        else rowClasses.delete(c);
+        return next;
+      },
+    },
+    querySelector: (sel) => (sel === ".msg-actions" ? actionsEl : null),
+  };
+  const bubbleEl = {
+    classList: { contains: () => false },
+    closest: (sel) => (sel === ".message-row" ? rowEl : null),
+  };
+  const streamEl = {
+    get scrollTop() { return streamScrollTop; },
+    set scrollTop(v) { streamScrollTop = v; },
+    getBoundingClientRect: () => ({ top: 0, bottom: 780 }),
+    scrollTo: ({ top }) => {
+      scrollToCalls.push(top);
+      streamScrollTop = top;
+    },
+    addEventListener: (ev, fn) => {
+      if (!streamListeners.has(ev)) streamListeners.set(ev, []);
+      streamListeners.get(ev).push(fn);
+    },
+    removeEventListener: () => {},
+  };
+  const dockEl = {
+    getBoundingClientRect: () => ({ top: 735, bottom: 780, height: 45 }),
+  };
+
+  let perfNow = 0;
+  let markCalled = 0;
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    performance: { now: () => (perfNow += 40) },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    matchMedia: () => ({ matches: false }),
+    markProgrammaticStreamScroll: () => { markCalled += 1; },
+    document: {
+      getElementById: (id) => {
+        if (id === "messages-stream") return streamEl;
+        if (id === "chat-bottom-stack") return dockEl;
+        return null;
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    t: (s) => s,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(msgmenuSource, sandbox, { filename: "web/js/msgmenu.js" });
+  sandbox.initMessageActions();
+
+  const clickHandler = streamListeners.get("click")?.[0];
+  assert.ok(clickHandler, "click listener must be attached to #messages-stream");
+
+  // Tap occluded bottom bubble: safeBottom = 735 - 10 = 725, actionsBottomBase = 795 => must scroll +70px
+  clickHandler({
+    target: {
+      closest: (sel) => (sel === ".bubble" ? bubbleEl : null),
+    },
+  });
+  assert.equal(rowClasses.has("actions-open"), true);
+  assert.equal(streamScrollTop, 570, "stream must scroll down 70px so actions bottom sits 10px above composer top");
+  assert.ok(markCalled >= 1, "must mark programmatic stream scroll");
+
+  // Tap again to close, then tap a bubble already well above composer: scrollTop must stay untouched
+  clickHandler({ target: { closest: (sel) => (sel === ".bubble" ? bubbleEl : null) } });
+  assert.equal(rowClasses.has("actions-open"), false);
+  actionsBottomBase = 400;
+  const scrollBefore = streamScrollTop;
+  clickHandler({ target: { closest: (sel) => (sel === ".bubble" ? bubbleEl : null) } });
+  assert.equal(rowClasses.has("actions-open"), true);
+  assert.equal(streamScrollTop, scrollBefore, "upper bubble above composer must not shift scrollTop");
 });

@@ -43,7 +43,7 @@ data class CockpitQuotaBucket(
             val friendly = resetFriendly?.takeIf { it.isNotBlank() } ?: return null
             val localizedFriendly = L10n.localizeResetFriendly(friendly)
             if (
-                friendly == "已就绪" || friendly == "就绪" || friendly == "未知" ||
+                friendly == "已就绪" || friendly == "就绪" || friendly == "已就緒" || friendly == "就緒" || friendly == "未知" ||
                 friendly.equals("ready", ignoreCase = true) || friendly.equals("unknown", ignoreCase = true) ||
                 localizedFriendly == "已就绪".loc || localizedFriendly == "未知".loc
             ) return localizedFriendly

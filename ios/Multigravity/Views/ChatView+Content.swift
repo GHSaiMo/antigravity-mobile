@@ -2149,13 +2149,18 @@ private struct MessageTimestampSwipeRailOverlay: View {
             Text(timeText)
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                 .foregroundColor(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .allowsTightening(true)
             if let dur = durationText, !dur.isEmpty {
                 Text(dur)
                     .font(.system(size: 10).monospacedDigit())
                     .foregroundColor(.secondary.opacity(0.8))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .allowsTightening(true)
             }
         }
-        .lineLimit(1)
         .frame(width: 74, alignment: .trailing)
         .padding(.trailing, 10)
         .padding(.bottom, 8)

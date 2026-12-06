@@ -282,7 +282,7 @@ object L10n {
     fun localizeResetFriendly(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return trimmed
-        if (trimmed == "已就绪" || trimmed == "就绪" || trimmed.equals("ready", ignoreCase = true)) {
+        if (trimmed == "已就绪" || trimmed == "就绪" || trimmed == "已就緒" || trimmed == "就緒" || trimmed.equals("ready", ignoreCase = true)) {
             return "已就绪".loc
         }
         if (trimmed == "未知" || trimmed.equals("unknown", ignoreCase = true)) {

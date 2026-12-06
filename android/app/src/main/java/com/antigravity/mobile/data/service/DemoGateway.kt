@@ -1205,7 +1205,7 @@ object DemoGateway {
                 put("remaining_fraction", 1.0)
                 put("remaining_percent", 100.0)
                 put("reset_time", isoNowOffset(300))
-                put("reset_friendly", "已就绪")
+                put("reset_friendly", t("已就绪", "Ready", "準備完了", zhHant = "已就緒", tr = "Hazır", vi = "Sẵn sàng", ko = "준비됨", ptBR = "Pronto"))
             })
             put("gemini_weekly", buildJsonObject {
                 put("remaining_fraction", 0.94)

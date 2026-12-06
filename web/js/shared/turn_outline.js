@@ -20,6 +20,7 @@
     chaptersLoading: false,
     filterText: "",
     scrollBound: false,
+    langBound: false,
     styleInjected: false,
   };
 
@@ -50,9 +51,12 @@
       }
       .mgy-outline-toolbar { display: flex; align-items: center; gap: 8px; }
       .mgy-outline-search {
-        flex: 1; padding: 8px 11px; border-radius: 10px; font-size: 13.5px;
+        flex: 1 1 auto; min-width: 0; padding: 8px 11px; border-radius: 10px; font-size: 13.5px;
         background: var(--ios-tertiary-bg, #2c2c2e); color: var(--ios-label, #fff);
         border: 0.5px solid var(--ios-separator-subtle, rgba(128,128,128,0.25)); outline: none;
+      }
+      .mgy-outline-toolbar .p3-mini-btn {
+        white-space: nowrap; flex-shrink: 0;
       }
       .mgy-outline-chapter {
         border: 0.5px solid var(--ios-separator-subtle, rgba(128,128,128,0.24));
@@ -302,6 +306,36 @@
     }
   }
 
+  function updateSheetChromeLocale(overlay) {
+    const el = overlay || document.getElementById("sheet-turn-outline");
+    if (!el) return;
+    const titleEl = el.querySelector?.(".sheet-title");
+    if (titleEl) titleEl.textContent = _t("对话大纲");
+    const closeBtn = el.querySelector?.("#btn-turn-outline-close");
+    if (closeBtn) {
+      const closeLabel = _t("关闭");
+      closeBtn.setAttribute?.("aria-label", closeLabel);
+      closeBtn.setAttribute?.("title", closeLabel);
+    }
+    const filterEl = el.querySelector?.("#mgy-outline-filter");
+    if (filterEl) {
+      const ph = _t("搜索提问或章节…");
+      filterEl.placeholder = ph;
+      filterEl.setAttribute?.("placeholder", ph);
+    }
+    const topBtn = el.querySelector?.("#btn-outline-top");
+    if (topBtn) topBtn.textContent = _t("顶部");
+    const bottomBtn = el.querySelector?.("#btn-outline-bottom");
+    if (bottomBtn) bottomBtn.textContent = _t("底部");
+  }
+
+  function handleLanguageChange() {
+    const overlay = document.getElementById("sheet-turn-outline");
+    if (!overlay) return;
+    updateSheetChromeLocale(overlay);
+    renderSheetList();
+  }
+
   function openSheet() {
     ensureStyles();
     if (!state.turns.length) return;
@@ -316,14 +350,14 @@
         <div class="ios-sheet-card">
           <div class="sheet-grabber"></div>
           <div class="sheet-header">
-            <h3 class="sheet-title">${_esc(_t("对话大纲"))}</h3>
-            <button type="button" class="sheet-header-btn" id="btn-turn-outline-close" aria-label="${_esc(_t("关闭"))}">✕</button>
+            <h3 class="sheet-title" data-i18n-skip="1">${_esc(_t("对话大纲"))}</h3>
+            <button type="button" class="sheet-header-btn" id="btn-turn-outline-close" data-i18n-skip="1" title="${_esc(_t("关闭"))}" aria-label="${_esc(_t("关闭"))}">✕</button>
           </div>
           <div class="mgy-outline-sheet-body">
             <div class="mgy-outline-toolbar">
-              <input type="search" id="mgy-outline-filter" class="mgy-outline-search" placeholder="${_esc(_t("搜索提问或章节…"))}" autocomplete="off" />
-              <button type="button" class="p3-mini-btn" id="btn-outline-top">${_esc(_t("顶部"))}</button>
-              <button type="button" class="p3-mini-btn" id="btn-outline-bottom">${_esc(_t("底部"))}</button>
+              <input type="search" id="mgy-outline-filter" class="mgy-outline-search" data-i18n-skip="1" placeholder="${_esc(_t("搜索提问或章节…"))}" autocomplete="off" />
+              <button type="button" class="p3-mini-btn" id="btn-outline-top" data-i18n-skip="1">${_esc(_t("顶部"))}</button>
+              <button type="button" class="p3-mini-btn" id="btn-outline-bottom" data-i18n-skip="1">${_esc(_t("底部"))}</button>
             </div>
             <div id="mgy-outline-list" style="display:flex;flex-direction:column;gap:8px;"></div>
           </div>
@@ -352,6 +386,7 @@
         closeSheet();
       });
     }
+    updateSheetChromeLocale(overlay);
     state.filterText = "";
     state.snapBottomOnRender = true;
     const inp = overlay.querySelector("#mgy-outline-filter");
@@ -385,13 +420,13 @@
     const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     if (sameDay(d, y)) return `${_t("昨天")} ${hm}`;
     const mmdd = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    return d.getFullYear() === now.getFullYear() ? `${mmdd} ${hm}` : `${d.getFullYear()}-${mmdd} ${hm}`;
+    return d.getFullYear() === now.getFullYear() ? `${mmdd} ${hm}` : `${d.getFullYear()}-${mmdd}`;
   }
 
   function renderTurnRowHtml(turn, isActive) {
     const meta = [];
     if (turn.model) meta.push(`<span>${_esc(turn.model)}</span>`);
-    if (turn.toolCount > 0) meta.push(`<span>${turn.toolCount} ${_esc(_t("次工具"))}</span>`);
+    if (turn.toolCount > 0) meta.push(`<span data-i18n-skip="1">${turn.toolCount} ${_esc(_t("次工具"))}</span>`);
     const timeLabel = formatTurnTimestamp(turn.timestamp);
     if (timeLabel) meta.push(`<span class="mgy-outline-turn-time" data-i18n-skip="1">${_esc(timeLabel)}</span>`);
     return `
@@ -428,7 +463,7 @@
     } else {
       const filtered = state.turns.filter((t) => !q || t.prompt.toLowerCase().includes(q) || String(t.turnNumber).includes(q));
       if (!filtered.length) {
-        listEl.innerHTML = `<div class="p3-empty">${_esc(_t("无匹配轮次"))}</div>`;
+        listEl.innerHTML = `<div class="p3-empty" data-i18n-skip="1">${_esc(_t("无匹配轮次"))}</div>`;
         return;
       }
       listEl.innerHTML = `<div class="mgy-outline-chapter">${filtered.map((t) => renderTurnRowHtml(t, t.turnNumber - 1 === state.currentTurnIndex)).join("")}</div>`;
@@ -461,6 +496,10 @@
       e.stopPropagation();
       openSheet();
     });
+    if (!state.langBound && typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      state.langBound = true;
+      window.addEventListener("mgy:languagechange", handleLanguageChange);
+    }
   }
 
   window.MgyTurnOutline = { init, update, reset, syncFromVisibleUserRow, open: openSheet, openSheet, closeSheet };

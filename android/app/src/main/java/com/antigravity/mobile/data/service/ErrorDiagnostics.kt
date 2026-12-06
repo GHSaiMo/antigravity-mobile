@@ -11,6 +11,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Response
+import java.util.Locale
 
 enum class ErrorCategory(val code: String) {
     GATEWAY_OFFLINE("gateway_offline"),
@@ -194,6 +195,64 @@ object ErrorDiagnostics {
         Regex("""(?i)status(?:Code)?[=:\s]+(\d{3})""")
     )
 
+    private val cockpitSwitchErrorCodes = setOf(
+        "cockpit_required",
+        "desktop_still_running",
+        "non_interactive_session",
+        "gui_session_unavailable",
+        "desktop_app_not_found",
+        "desktop_unsupported_os",
+        "account_verify_mismatch",
+        "keychain_write_failed",
+        "oauth_unavailable",
+        "cockpit_ws_unavailable",
+        "account_not_found",
+        "switch_failed"
+    )
+
+    private val infraErrorCodes = setOf(
+        "upstream_not_connected",
+        "gateway_offline",
+        "relay_capacity_full",
+        "gateway_unreachable",
+        "tunnel_busy",
+        "upstream_rate_limited",
+        "upstream_auth_expired",
+        "upstream_proxy_error",
+        "invalid_inner_request",
+        "e2ee_replay_required",
+        "e2ee_replay_invalid_id",
+        "e2ee_decrypt_failed",
+        "unknown_e2ee_device",
+        "e2ee_required",
+        "invalid_auth"
+    )
+
+    fun isCockpitSwitchErrorCode(code: String?): Boolean {
+        val normalized = code?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return normalized.isNotEmpty() && normalized in cockpitSwitchErrorCodes
+    }
+
+    /**
+     * Removes a leading `"<title>:"` / `"<title>："` prefix when the surrounding AlertDialog
+     * already displays [actionTitle] as its title.
+     */
+    fun stripDuplicateActionPrefix(message: String, actionTitle: String): String {
+        val trimmed = message.trim()
+        val title = actionTitle.trim()
+        if (trimmed.isEmpty() || title.isEmpty()) return trimmed
+        if (trimmed.length <= title.length || !trimmed.startsWith(title, ignoreCase = true)) {
+            return trimmed
+        }
+        val sepIdx = title.length
+        val sep = trimmed[sepIdx]
+        if (sep == ':' || sep == '：') {
+            val remainder = trimmed.substring(sepIdx + 1).trim()
+            if (remainder.isNotEmpty()) return remainder
+        }
+        return trimmed
+    }
+
     private val knownErrorCodes = listOf(
         "upstream_not_connected",
         "gateway_offline",
@@ -225,14 +284,26 @@ object ErrorDiagnostics {
         "marketplace_disabled_by_admin",
         "marketplace_disabled",
         "admin_policy_blocked",
-        "file_access_restricted"
+        "file_access_restricted",
+        "cockpit_required",
+        "desktop_still_running",
+        "non_interactive_session",
+        "gui_session_unavailable",
+        "desktop_app_not_found",
+        "desktop_unsupported_os",
+        "account_verify_mismatch",
+        "keychain_write_failed",
+        "oauth_unavailable",
+        "cockpit_ws_unavailable",
+        "account_not_found",
+        "switch_failed"
     )
 
     /**
      * Reads `X-Mgy-Error` header and peeks up to 2 KiB of the response body without consuming it.
      */
     fun extractResponseSummary(response: Response): Pair<String?, String> {
-        val headerCode = response.header("X-Mgy-Error")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val headerCode = response.header("X-Mgy-Error")?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
         val rawBody = try {
             response.peekBody(2048L).string().trim()
         } catch (_: Exception) {
@@ -247,14 +318,14 @@ object ErrorDiagnostics {
                 val errVal = obj["error"]?.jsonPrimitive?.contentOrNull?.trim()
                 val msgVal = obj["message"]?.jsonPrimitive?.contentOrNull?.trim()
                 val reasonVal = obj["reason"]?.jsonPrimitive?.contentOrNull?.trim()
-                if (!codeVal.isNullOrEmpty()) codeFromJson = codeVal.lowercase()
+                if (!codeVal.isNullOrEmpty()) codeFromJson = codeVal.lowercase(Locale.ROOT)
                 if (!msgVal.isNullOrEmpty()) {
                     msgFromJson = msgVal
                 } else if (!errVal.isNullOrEmpty()) {
                     msgFromJson = errVal
                 }
                 if (codeFromJson == null && !errVal.isNullOrEmpty() && errVal.length <= 48 && !errVal.contains(' ')) {
-                    codeFromJson = errVal.lowercase()
+                    codeFromJson = errVal.lowercase(Locale.ROOT)
                 }
                 if (!reasonVal.isNullOrEmpty() && msgFromJson != null && !msgFromJson.contains(reasonVal, ignoreCase = true)) {
                     msgFromJson = "$msgFromJson ($reasonVal)"
@@ -285,6 +356,19 @@ object ErrorDiagnostics {
             else -> ""
         }
         return when {
+            isCockpitSwitchErrorCode(mgyCode) &&
+                detail.isNotBlank() &&
+                !detail.equals("HTTP ${response.code}", ignoreCase = true) -> {
+                if (!actionPrefix.isNullOrBlank()) {
+                    if (detail.startsWith(actionPrefix, ignoreCase = true)) {
+                        detail
+                    } else {
+                        "$actionPrefix: $detail"
+                    }
+                } else {
+                    detail
+                }
+            }
             guide.category == ErrorCategory.UPSTREAM_NOT_CONNECTED ||
                 guide.category == ErrorCategory.TUNNEL_OFFLINE -> {
                 val reasonTag = when {
@@ -328,6 +412,29 @@ object ErrorDiagnostics {
         }
     }
 
+    /**
+     * Formats non-2xx responses from `/api/v1/cockpit/switch` without prepending the dialog title
+     * (`"切换账号失败".loc`) and without letting heuristic 500/TLS/network classifiers overwrite the
+     * gateway's already-localized actionable `error` detail.
+     */
+    fun formatCockpitSwitchError(response: Response): String {
+        val (mgyCode, detail) = extractResponseSummary(response)
+        val hasActionableDetail = detail.isNotBlank() && !detail.equals("HTTP ${response.code}", ignoreCase = true)
+        val isStructuredSwitchError = isCockpitSwitchErrorCode(mgyCode) ||
+            (response.code in setOf(400, 409, 500) &&
+                !mgyCode.isNullOrEmpty() &&
+                mgyCode !in infraErrorCodes &&
+                hasActionableDetail)
+        val title = "切换账号失败".loc
+        if (isStructuredSwitchError && hasActionableDetail) {
+            return stripDuplicateActionPrefix(detail, title)
+        }
+        return stripDuplicateActionPrefix(
+            formatHttpResponseError(response, actionPrefix = null),
+            title
+        )
+    }
+
     fun diagnose(message: String, action: String? = null): FriendlyErrorGuide {
         val trimmed = message.trim()
         val hint = lookupUpstreamLaunchHint(trimmed)
@@ -353,10 +460,25 @@ object ErrorDiagnostics {
         canLaunchUpstream: Boolean = false,
         launchTarget: String? = null
     ): FriendlyErrorGuide {
-        val code = (mgyError ?: extractKnownCode(rawMessage)).orEmpty().trim().lowercase()
-        val lower = rawMessage.lowercase()
+        val code = (mgyError ?: extractKnownCode(rawMessage)).orEmpty().trim().lowercase(Locale.ROOT)
+        val lower = rawMessage.lowercase(Locale.ROOT)
         val cleanRaw = sanitizeSnippet(rawMessage)
         val techDetail = buildTechnicalDetail(statusCode, code, action, cleanRaw)
+
+        // 0. Structured Cockpit account-switch errors (gateway already returns localized actionable guidance)
+        if (isCockpitSwitchErrorCode(code)) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.GENERIC,
+                severity = ErrorSeverity.WARNING,
+                title = "切换账号失败".loc,
+                summary = cleanRaw.ifBlank { "切换账号失败".loc },
+                checks = emptyList(),
+                primaryAction = ErrorSuggestedAction.RETRY,
+                secondaryAction = ErrorSuggestedAction.DISMISS,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = false
+            )
+        }
 
         // 1. Cloudflare legacy tunnel offline (530 / 1033)
         if (statusCode == 530 || lower.contains("cloudflare 1033") || lower.contains("error code: 1033") || lower.contains("argo tunnel")) {
@@ -862,6 +984,13 @@ object ErrorDiagnostics {
         }
 
         // 13. TLS/SSL & local network errors
+        val isCredentialStoreContext = lower.contains("cockpit tools") ||
+            lower.contains("keychain") ||
+            lower.contains("登入憑證") ||
+            lower.contains("系統憑證庫") ||
+            lower.contains("憑證庫") ||
+            lower.contains("憑證管理員") ||
+            lower.contains("憑證管理器")
         if (lower.contains("ssl") ||
             lower.contains("tls") ||
             lower.contains("certificate") ||
@@ -873,7 +1002,7 @@ object ErrorDiagnostics {
             lower.contains("bắt tay") ||
             lower.contains("핸드셰이크") ||
             lower.contains("证书") ||
-            lower.contains("憑證") ||
+            (lower.contains("憑證") && !isCredentialStoreContext) ||
             lower.contains("証明書") ||
             lower.contains("sertifika") ||
             lower.contains("chứng chỉ") ||
@@ -897,7 +1026,8 @@ object ErrorDiagnostics {
             )
         }
 
-        if (lower.contains("timeout") ||
+        if (!lower.contains("cockpit tools") && (
+            lower.contains("timeout") ||
             lower.contains("timed out") ||
             lower.contains("failed to connect") ||
             lower.contains("unable to resolve host") ||
@@ -946,7 +1076,7 @@ object ErrorDiagnostics {
             lower.contains("falha na conexão") ||
             lower.contains("conexão de rede interrompida") ||
             lower.contains("offline")
-        ) {
+        )) {
             return FriendlyErrorGuide(
                 category = ErrorCategory.NETWORK_UNAVAILABLE,
                 severity = ErrorSeverity.CRITICAL,
@@ -1237,7 +1367,7 @@ object ErrorDiagnostics {
     }
 
     private fun extractKnownCode(text: String): String? {
-        val lower = text.lowercase()
+        val lower = text.lowercase(Locale.ROOT)
         return knownErrorCodes.firstOrNull { lower.contains(it) }
     }
 

@@ -462,60 +462,70 @@ public struct ConversationNavigatorSheet: View {
             onSelectTurn(turn)
         }) {
             VStack(alignment: .leading, spacing: 8) {
-                // 顶部元数据栏
-                HStack(alignment: .center, spacing: 8) {
-                    Text("第 \(turn.turnIndex) 轮")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundColor(isCurrent ? .white : .indigo)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(isCurrent ? Color.indigo : Color.indigo.opacity(0.12))
-                        .clipShape(Capsule())
-                    
-                    if let model = turn.modelName {
-                        Text(model)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                    }
-                    
-                    Spacer(minLength: 4)
-                    
-                    if let timeLabel = MessageTimestampFormatter.outlineLabel(for: turn.timestamp) {
-                        Text(timeLabel)
-                            .font(.system(size: 11).monospacedDigit())
-                            .foregroundColor(.secondary.opacity(0.85))
+                // 顶部元数据栏（状态胶囊独立成行，避免活跃/异常态在窄屏下挤压 modelName）
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .center, spacing: 6) {
+                        Text("第 \(turn.turnIndex) 轮")
+                            .font(.system(size: 11.5, weight: .semibold))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
+                            .foregroundColor(isCurrent ? .white : .indigo)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(isCurrent ? Color.indigo : Color.indigo.opacity(0.12))
+                            .clipShape(Capsule())
+                        
+                        if let model = turn.modelName {
+                            Text(model)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .allowsTightening(true)
+                        }
+                        
+                        Spacer(minLength: 4)
+                        
+                        if let timeLabel = MessageTimestampFormatter.outlineLabel(for: turn.timestamp) {
+                            Text(timeLabel)
+                                .font(.system(size: 11).monospacedDigit())
+                                .foregroundColor(.secondary.opacity(0.85))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(Color.secondary.opacity(0.4))
                     }
                     
                     if turn.isActive {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 5) {
                             ProgressView()
-                                .scaleEffect(0.65)
+                                .scaleEffect(0.6)
+                                .frame(width: 12, height: 12)
                             Text("处理中")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.blue)
+                                .font(.system(size: 10.5, weight: .medium))
                                 .lineLimit(1)
                         }
-                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundColor(.blue)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(Color.blue.opacity(0.12))
+                        .clipShape(Capsule())
                     } else if turn.hasError {
-                        HStack(spacing: 3) {
+                        HStack(spacing: 4) {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 10))
+                                .font(.system(size: 9.5))
                             Text("异常")
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.system(size: 10.5, weight: .medium))
                                 .lineLimit(1)
                         }
-                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundColor(.orange)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(Color.orange.opacity(0.12))
+                        .clipShape(Capsule())
                     }
-                    
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(Color.secondary.opacity(0.4))
                 }
                 
                 // Prompt 摘要或语音会话气泡

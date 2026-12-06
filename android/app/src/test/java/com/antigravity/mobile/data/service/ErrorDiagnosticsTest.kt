@@ -386,4 +386,185 @@ class ErrorDiagnosticsTest {
             assertTrue("Expected timeout recognition for: $msg", ErrorDiagnostics.isTimeoutOrDispatchedError(RuntimeException(msg)))
         }
     }
+
+    @Test
+    fun `cockpit switch KEYCHAIN_WRITE_FAILED and SWITCH_FAILED HTTP 500 preserve localized guidance and never map to GATEWAY_TIMEOUT or TLS`() {
+        val prevPref = L10n.getLanguagePreference()
+        val prevLocale = java.util.Locale.getDefault()
+        try {
+            val cases = listOf(
+                Triple(
+                    "zh",
+                    java.util.Locale.SIMPLIFIED_CHINESE,
+                    "写入系统凭据库（Keychain / Windows 凭据管理器）失败，请确认电脑已解锁且网关具备当前用户权限后重试"
+                ),
+                Triple(
+                    "zh-Hant",
+                    java.util.Locale.TRADITIONAL_CHINESE,
+                    "寫入系統憑證庫（Keychain / Windows 憑證管理員）失敗，請確認電腦已解鎖且閘道具備目前使用者權限後重試"
+                ),
+                Triple(
+                    "en",
+                    java.util.Locale.US,
+                    "Failed to update the system credential store (Keychain / Windows Credential Manager). Ensure your computer is unlocked and retry."
+                ),
+                Triple(
+                    "tr",
+                    java.util.Locale.forLanguageTag("tr-TR"),
+                    "Sistem kimlik bilgisi deposu (Keychain / Windows Kimlik Bilgisi Yöneticisi) güncellenemedi. Bilgisayarın kilidinin açık olduğunu doğrulayıp tekrar deneyin."
+                )
+            )
+            for ((langPref, jvmLocale, expectedMsg) in cases) {
+                L10n.setLanguagePreference(langPref)
+                java.util.Locale.setDefault(jvmLocale)
+                val resp = fakeResponse(
+                    500,
+                    """{"code":"KEYCHAIN_WRITE_FAILED","error":"$expectedMsg"}"""
+                )
+                val switchFormatted = ErrorDiagnostics.formatCockpitSwitchError(resp)
+                assertEquals("[$langPref] switch error should preserve exact localized message", expectedMsg, switchFormatted)
+                assertFalse("[$langPref] must not duplicate dialog title prefix", switchFormatted.startsWith("${L10n.t("切换账号失败")}:"))
+
+                val genericFormatted = ErrorDiagnostics.formatHttpResponseError(resp)
+                assertEquals(expectedMsg, genericFormatted)
+
+                val directGuide = ErrorDiagnostics.diagnose(500, "KEYCHAIN_WRITE_FAILED", expectedMsg)
+                assertEquals("[$langPref] direct diagnose must not be GATEWAY_TIMEOUT", ErrorCategory.GENERIC, directGuide.category)
+                assertEquals(expectedMsg, directGuide.summary)
+
+                val reDiagnosed = ErrorDiagnostics.diagnose(switchFormatted)
+                assertEquals("[$langPref] re-diagnosed message must not be misclassified as TLS/network/timeout", ErrorCategory.GENERIC, reDiagnosed.category)
+            }
+
+            // SWITCH_FAILED (HTTP 500) must also preserve guidance and never map to GATEWAY_TIMEOUT
+            L10n.setLanguagePreference("en")
+            java.util.Locale.setDefault(java.util.Locale.US)
+            val switchFailedMsg = "Failed to switch account. Check the mgy gateway logs on your computer for details."
+            val switchFailedResp = fakeResponse(500, """{"code":"SWITCH_FAILED","error":"$switchFailedMsg"}""")
+            assertEquals(switchFailedMsg, ErrorDiagnostics.formatCockpitSwitchError(switchFailedResp))
+            assertEquals(ErrorCategory.GENERIC, ErrorDiagnostics.diagnose(500, "SWITCH_FAILED", switchFailedMsg).category)
+        } finally {
+            java.util.Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference(prevPref)
+        }
+    }
+
+    @Test
+    fun `cockpit switch COCKPIT_WS_UNAVAILABLE HTTP 409 preserves Cockpit Tools guidance across all 8 locales`() {
+        val prevPref = L10n.getLanguagePreference()
+        val prevLocale = java.util.Locale.getDefault()
+        try {
+            val localizedMessages = listOf(
+                Triple("zh", java.util.Locale.SIMPLIFIED_CHINESE, "无法连接本地 Cockpit Tools 服务，请先在电脑上打开 Cockpit Tools 后重试"),
+                Triple("zh-Hant", java.util.Locale.TRADITIONAL_CHINESE, "無法連線本機 Cockpit Tools 服務，請先在電腦上開啟 Cockpit Tools 後重試"),
+                Triple("en", java.util.Locale.US, "Cannot connect to local Cockpit Tools service. Open Cockpit Tools on your computer and retry."),
+                Triple("ja", java.util.Locale.JAPAN, "ローカルの Cockpit Tools サービスに接続できません。PC で Cockpit Tools を開いてから再試行してください。"),
+                Triple("tr", java.util.Locale.forLanguageTag("tr-TR"), "Yerel Cockpit Tools hizmetine bağlanılamadı. Bilgisayarınızda Cockpit Tools'u açıp tekrar deneyin."),
+                Triple("vi", java.util.Locale.forLanguageTag("vi-VN"), "Không thể kết nối tới dịch vụ Cockpit Tools cục bộ. Hãy mở Cockpit Tools trên máy tính rồi thử lại."),
+                Triple("ko", java.util.Locale.KOREA, "로컬 Cockpit Tools 서비스에 연결할 수 없습니다. 컴퓨터에서 Cockpit Tools를 실행한 뒤 다시 시도해 주세요."),
+                Triple("pt-BR", java.util.Locale.forLanguageTag("pt-BR"), "Não foi possível conectar ao serviço local do Cockpit Tools. Abra o Cockpit Tools no computador e tente novamente.")
+            )
+            for ((langPref, jvmLocale, expectedMsg) in localizedMessages) {
+                L10n.setLanguagePreference(langPref)
+                java.util.Locale.setDefault(jvmLocale)
+                val resp = fakeResponse(
+                    409,
+                    """{"code":"COCKPIT_WS_UNAVAILABLE","error":"$expectedMsg"}"""
+                )
+                val formatted = ErrorDiagnostics.formatCockpitSwitchError(resp)
+                assertEquals("[$langPref] COCKPIT_WS_UNAVAILABLE must preserve Cockpit Tools guidance", expectedMsg, formatted)
+                assertTrue("[$langPref] guidance must still mention Cockpit Tools", formatted.contains("Cockpit Tools"))
+                assertEquals(
+                    "[$langPref] formatHttpResponseError must preserve Cockpit Tools guidance",
+                    expectedMsg,
+                    ErrorDiagnostics.formatHttpResponseError(resp)
+                )
+                val directGuide = ErrorDiagnostics.diagnose(409, "COCKPIT_WS_UNAVAILABLE", expectedMsg)
+                assertEquals("[$langPref] must not misclassify as NETWORK_UNAVAILABLE", ErrorCategory.GENERIC, directGuide.category)
+                val reDiagnosed = ErrorDiagnostics.diagnose(formatted)
+                assertEquals("[$langPref] re-diagnosed COCKPIT_WS_UNAVAILABLE must stay GENERIC", ErrorCategory.GENERIC, reDiagnosed.category)
+            }
+        } finally {
+            java.util.Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference(prevPref)
+        }
+    }
+
+    @Test
+    fun `cockpit switch OAUTH_UNAVAILABLE zh-Hant with 憑證 and DESKTOP_STILL_RUNNING ja with 管理者権限 are never misclassified`() {
+        val prevPref = L10n.getLanguagePreference()
+        try {
+            L10n.setLanguagePreference("zh-Hant")
+            val oauthZhHant = "未找到目標帳號的有效登入憑證，請在 Cockpit Tools 中重新整理或重新登入該帳號後再試"
+            val oauthResp = fakeResponse(409, """{"code":"OAUTH_UNAVAILABLE","error":"$oauthZhHant"}""")
+            val oauthFormatted = ErrorDiagnostics.formatCockpitSwitchError(oauthResp)
+            assertEquals(oauthZhHant, oauthFormatted)
+            assertEquals(ErrorCategory.GENERIC, ErrorDiagnostics.diagnose(409, "OAUTH_UNAVAILABLE", oauthZhHant).category)
+            assertEquals(ErrorCategory.GENERIC, ErrorDiagnostics.diagnose(oauthFormatted).category)
+
+            // Real zh-Hant TLS certificate error must still classify as NETWORK_UNAVAILABLE
+            val realTlsGuide = ErrorDiagnostics.diagnose("TLS 憑證驗證失敗")
+            assertEquals(ErrorCategory.NETWORK_UNAVAILABLE, realTlsGuide.category)
+            val realNetGuide = ErrorDiagnostics.diagnose("無法連線伺服器")
+            assertEquals(ErrorCategory.NETWORK_UNAVAILABLE, realNetGuide.category)
+
+            L10n.setLanguagePreference("ja")
+            val desktopStillRunningJa = "PC 側の Antigravity プロセスを終了できませんでした。PC で Antigravity を完全に終了し（管理者権限で実行されていないか確認して）再試行してください。"
+            val runningResp = fakeResponse(409, """{"code":"DESKTOP_STILL_RUNNING","error":"$desktopStillRunningJa"}""")
+            val runningFormatted = ErrorDiagnostics.formatCockpitSwitchError(runningResp)
+            assertEquals(desktopStillRunningJa, runningFormatted)
+            assertEquals(ErrorCategory.GENERIC, ErrorDiagnostics.diagnose(409, "DESKTOP_STILL_RUNNING", desktopStillRunningJa).category)
+            assertEquals(ErrorCategory.GENERIC, ErrorDiagnostics.diagnose(runningFormatted).category)
+        } finally {
+            L10n.setLanguagePreference(prevPref)
+        }
+    }
+
+    @Test
+    fun `formatCockpitSwitchError avoids duplicate dialog title prefix and preserves infra errors`() {
+        val prevPref = L10n.getLanguagePreference()
+        try {
+            // Legacy 409 without structured code must not prepend "Failed to Switch Account: "
+            L10n.setLanguagePreference("en")
+            val legacy409 = fakeResponse(409, """{"error":"Cockpit WebSocket unreachable"}""")
+            val legacyFormatted = ErrorDiagnostics.formatCockpitSwitchError(legacy409)
+            assertEquals("Cockpit WebSocket unreachable (HTTP 409)", legacyFormatted)
+            assertFalse(legacyFormatted.startsWith("Failed to Switch Account"))
+
+            // Defensive prefix stripping across locales
+            assertEquals(
+                "Cockpit WebSocket unreachable (HTTP 409)",
+                ErrorDiagnostics.stripDuplicateActionPrefix(
+                    "Failed to Switch Account: Cockpit WebSocket unreachable (HTTP 409)",
+                    "Failed to Switch Account"
+                )
+            )
+            assertEquals(
+                "未找到目标账号",
+                ErrorDiagnostics.stripDuplicateActionPrefix(
+                    "切换账号失败：未找到目标账号",
+                    "切换账号失败"
+                )
+            )
+            // Full sentence starting with similar words (comma/period, not colon) must stay intact
+            val sentence = "切换账号失败，请查看电脑端 mgy 网关日志排查原因"
+            assertEquals(sentence, ErrorDiagnostics.stripDuplicateActionPrefix(sentence, "切换账号失败"))
+
+            // Future structured switch error code on 409/500 preserves localized message
+            val future500 = fakeResponse(500, """{"code":"COCKPIT_BINARY_CORRUPTED","error":"Cockpit Tools binary is corrupted"}""")
+            assertEquals("Cockpit Tools binary is corrupted", ErrorDiagnostics.formatCockpitSwitchError(future500))
+
+            // Genuine infra errors still classify as expected without duplicating dialog title
+            val offline503 = fakeResponse(503, """{"error":"gateway_offline"}""", "gateway_offline")
+            val offlineFormatted = ErrorDiagnostics.formatCockpitSwitchError(offline503)
+            assertEquals(ErrorCategory.GATEWAY_OFFLINE, ErrorDiagnostics.diagnose(offlineFormatted).category)
+            assertFalse(offlineFormatted.startsWith("Failed to Switch Account"))
+
+            val bare500 = fakeResponse(500, "")
+            val bare500Formatted = ErrorDiagnostics.formatCockpitSwitchError(bare500)
+            assertEquals(ErrorCategory.GATEWAY_TIMEOUT, ErrorDiagnostics.diagnose(bare500Formatted).category)
+        } finally {
+            L10n.setLanguagePreference(prevPref)
+        }
+    }
 }

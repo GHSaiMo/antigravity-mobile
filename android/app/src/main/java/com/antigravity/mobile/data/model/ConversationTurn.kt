@@ -630,12 +630,12 @@ object ConversationTurnBuilder {
  * - Turn outline: compact date + minute.
  */
 object MessageTimestampFormatter {
-    private val hmFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
-    private val hmsFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
-    private val mdHmFmt = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm")
-    private val ymdHmFmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-    private val ymdFmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")
-    private val fullHmsFmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+    private val hmFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.US)
+    private val hmsFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss", java.util.Locale.US)
+    private val mdHmFmt = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm", java.util.Locale.US)
+    private val ymdHmFmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", java.util.Locale.US)
+    private val ymdFmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd", java.util.Locale.US)
+    private val fullHmsFmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
 
     fun isoNow(): String = java.time.Instant.now().toString()
 

@@ -885,7 +885,7 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(RuntimeException(formatHttpError(response, "切换账号失败".loc)))
+                    Result.failure(RuntimeException(formatCockpitSwitchError(response)))
                 }
             }
         } catch (e: Exception) {
@@ -1192,6 +1192,11 @@ class ApiClient(
     private fun formatHttpError(response: okhttp3.Response, actionLabel: String? = null): String {
         return formatUpstreamUnavailableError(response)
             ?: ErrorDiagnostics.formatHttpResponseError(response, actionLabel)
+    }
+
+    private fun formatCockpitSwitchError(response: okhttp3.Response): String {
+        return formatUpstreamUnavailableError(response)
+            ?: ErrorDiagnostics.formatCockpitSwitchError(response)
     }
 
     internal fun buildHttpFailureException(response: okhttp3.Response, actionLabel: String? = null): RuntimeException {

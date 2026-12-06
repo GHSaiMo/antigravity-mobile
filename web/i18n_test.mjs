@@ -325,4 +325,28 @@ test("all 7 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .j
   await I18n.setLanguage("zh-Hant");
   assert.equal(I18n.dictZhHant["新建对话"], "新增對話");
   assert.equal(I18n.dictZhHant["创建会话失败"], "建立對話失敗");
+
+  // Canonical 8-language Scheme A phrasing/casing parity across all 7 Web packs
+  const canonicalSchemeA = {
+    "zh-Hant": { dur: "耗時 %s", copy: "複製時間", copied: "已複製時間" },
+    en: { dur: "took %s", copy: "Copy time", copied: "Time copied" },
+    ja: { dur: "所要 %s", copy: "時刻をコピー", copied: "時刻をコピーしました" },
+    tr: { dur: "%s sürdü", copy: "Zamanı kopyala", copied: "Zaman kopyalandı" },
+    vi: { dur: "mất %s", copy: "Sao chép thời gian", copied: "Đã sao chép thời gian" },
+    ko: { dur: "소요 %s", copy: "시간 복사", copied: "시간을 복사했습니다" },
+    "pt-BR": { dur: "levou %s", copy: "Copiar horário", copied: "Horário copiado" },
+  };
+  for (const [lang, expected] of Object.entries(canonicalSchemeA)) {
+    const pack = readPackJson(lang);
+    assert.equal(pack.dict["用时 %s"], expected.dur, `${lang}.json["用时 %s"] must match canonical table`);
+    assert.equal(pack.dict["复制时间"], expected.copy, `${lang}.json["复制时间"] must match canonical table`);
+    assert.equal(pack.dict["已复制时间"], expected.copied, `${lang}.json["已复制时间"] must match canonical table`);
+  }
+
+  // index.html head preload query version must match I18n.PACK_VERSION
+  const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.ok(
+    indexHtml.includes(`.json?v=${I18n.PACK_VERSION}"`),
+    `web/index.html i18n preload ?v= must match I18n.PACK_VERSION (${I18n.PACK_VERSION})`
+  );
 });

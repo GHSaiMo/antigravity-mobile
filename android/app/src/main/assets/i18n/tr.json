@@ -2888,6 +2888,6 @@
   "视频加载失败": "Video yüklenemedi",
   "在设置页可设置常用模型": "Ayarlar'da sık kullanılan modelleri seçin",
   "网页渲染已重置，点击重新加载": "Sayfa oluşturucu sıfırlandı, yeniden yüklemek için dokunun",
-  "用时 %s": "süre %s",
-  "复制时间": "Saati Kopyala"
+  "用时 %s": "%s sürdü",
+  "复制时间": "Zamanı kopyala"
 }

@@ -492,6 +492,25 @@ public struct AccountQuotaSheet: View {
         }
     }
     
+    private static func stripRedundantAlertTitlePrefix(_ message: String, title: String) -> String {
+        let trimmedMsg = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedMsg.isEmpty, !trimmedTitle.isEmpty else { return trimmedMsg }
+        guard let range = trimmedMsg.range(of: trimmedTitle, options: [.anchored, .caseInsensitive]) else {
+            return trimmedMsg
+        }
+        var rest = String(trimmedMsg[range.upperBound...])
+        let separators: Set<Character> = [":", "：", ".", "。", ",", "，", "-", "—", "–"]
+        if let first = rest.first, separators.contains(first) {
+            rest.removeFirst()
+            let cleaned = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleaned.isEmpty {
+                return cleaned
+            }
+        }
+        return trimmedMsg
+    }
+
     private func performRefresh() async {
         guard !isRefreshing else { return }
         isRefreshing = true
@@ -503,8 +522,9 @@ public struct AccountQuotaSheet: View {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
-            alertTitle = String(localized: "刷新配额失败")
-            errorMessage = error.localizedDescription
+            let title = String(localized: "刷新配额失败")
+            alertTitle = title
+            errorMessage = Self.stripRedundantAlertTitlePrefix(error.localizedDescription, title: title)
         }
         isRefreshing = false
     }
@@ -518,8 +538,9 @@ public struct AccountQuotaSheet: View {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
-            alertTitle = String(localized: "切换账号失败")
-            errorMessage = error.localizedDescription
+            let title = String(localized: "切换账号失败")
+            alertTitle = title
+            errorMessage = Self.stripRedundantAlertTitlePrefix(error.localizedDescription, title: title)
         }
         switchingAccountId = nil
     }

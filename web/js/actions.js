@@ -481,7 +481,7 @@ async function sendMessage(options = null) {
   }
 
   const sentSlashes = [...slashSelected];
-  const effectiveText = text || (attachmentsToSend.length > 0 && !imagesToSend.length ? "请查收附件" : "");
+  const effectiveText = text || (attachmentsToSend.length > 0 && !imagesToSend.length ? (typeof t === "function" ? t("请查收附件") : "请查收附件") : "");
   const items = buildSendItems(effectiveText, sentSlashes);
   const ctxItems = preserveDraft ? [] : (window.Phase3?.consumeContextItems?.() || []);
   const displayText = slashDisplayText(text, sentSlashes);

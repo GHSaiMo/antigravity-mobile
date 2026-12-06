@@ -50339,7 +50339,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copy Timestamp"
+            "value": "Copy time"
           }
         },
         "ja": {
@@ -50363,7 +50363,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saati Kopyala"
+            "value": "Zamanı kopyala"
           }
         },
         "vi": {
@@ -110261,7 +110261,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "süre %@"
+            "value": "%@ sürdü"
           }
         },
         "vi": {

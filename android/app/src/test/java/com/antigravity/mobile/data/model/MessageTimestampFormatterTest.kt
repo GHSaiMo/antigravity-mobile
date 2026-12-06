@@ -1,5 +1,7 @@
 package com.antigravity.mobile.data.model
 
+import com.antigravity.mobile.ui.util.L10n
+import com.antigravity.mobile.ui.util.loc
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.Locale
 
 class MessageTimestampFormatterTest {
     private val zone = ZoneId.of("UTC")
@@ -52,5 +55,59 @@ class MessageTimestampFormatterTest {
         assertTrue(withDur != null && withDur.contains("·") && withDur.contains("57s"))
         assertTrue(withoutDur != null && !withoutDur.contains("·"))
         assertFalse(withoutDur!!.contains("57s"))
+    }
+
+    @Test
+    fun schemeAPhrasingMatchesCanonicalEightLanguageTable() {
+        val prevPref = L10n.getLanguagePreference()
+        try {
+            val expected = listOf(
+                Triple("zh", "用时 12m34s", "复制时间"),
+                Triple("zh-Hant", "耗時 12m34s", "複製時間"),
+                Triple("en", "took 12m34s", "Copy time"),
+                Triple("ja", "所要 12m34s", "時刻をコピー"),
+                Triple("tr", "12m34s sürdü", "Zamanı kopyala"),
+                Triple("vi", "mất 12m34s", "Sao chép thời gian"),
+                Triple("ko", "소요 12m34s", "시간 복사"),
+                Triple("pt-BR", "levou 12m34s", "Copiar horário")
+            )
+            for ((lang, expectedDur, expectedCopy) in expected) {
+                L10n.setLanguagePreference(lang)
+                assertEquals(
+                    "[$lang] duration phrasing mismatch",
+                    expectedDur,
+                    MessageTimestampFormatter.durationLabel(754_000L, null, null)
+                )
+                assertEquals(
+                    "[$lang] copy time label mismatch",
+                    expectedCopy,
+                    "复制时间".loc
+                )
+            }
+        } finally {
+            L10n.setLanguagePreference(prevPref)
+        }
+    }
+
+    @Test
+    fun numericDateTimePatternsKeepAsciiDigitsOnNonLatinDigitLocales() {
+        val prevLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG-u-nu-arab"))
+            val now = ZonedDateTime.of(2026, 12, 6, 16, 30, 0, 0, zone)
+            val prev = ZonedDateTime.of(2026, 12, 6, 16, 20, 0, 0, zone)
+            val cur = ZonedDateTime.of(2026, 12, 6, 16, 27, 9, 0, zone)
+            val priorYear = ZonedDateTime.of(2025, 11, 3, 8, 5, 0, 0, zone)
+
+            assertEquals("16:27", MessageTimestampFormatter.dividerLabel(cur, prev, now))
+            assertEquals("2025-11-03 08:05", MessageTimestampFormatter.dividerLabel(priorYear, null, now))
+            assertEquals("2025-11-03", MessageTimestampFormatter.outlineLabel("2025-11-03T12:05:00Z", now))
+            val rail = MessageTimestampFormatter.railTimeLabel("2026-12-06T08:25:49Z")
+            assertTrue("Expected ASCII HH:mm:ss, got $rail", rail != null && Regex("""^[0-9]{2}:[0-9]{2}:[0-9]{2}$""").matches(rail))
+            val full = MessageTimestampFormatter.fullMenuHeader("2026-12-06T08:25:49Z", isAgent = false, durationMs = null, previousTimestamp = null)
+            assertTrue("Expected ASCII yyyy-MM-dd HH:mm:ss, got $full", full != null && Regex("""^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$""").matches(full))
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
     }
 }

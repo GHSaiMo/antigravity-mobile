@@ -13,7 +13,11 @@ extension APIClient {
             throw APIError.networkError("Invalid response type")
         }
         guard (200...299).contains(httpResp.statusCode) else {
-            let msg = String(data: data, encoding: .utf8) ?? "HTTP \(httpResp.statusCode)"
+            let msg = Self.formattedServerErrorMessage(
+                data: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
         }
         return try JSONDecoder().decode(CockpitQuotaResponse.self, from: data)
@@ -34,10 +38,55 @@ extension APIClient {
             throw APIError.networkError("Invalid response type")
         }
         guard (200...299).contains(httpResp.statusCode) else {
-            let msg = String(data: data, encoding: .utf8) ?? "HTTP \(httpResp.statusCode)"
+            let msg = Self.formattedServerErrorMessage(
+                data: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
         }
         return try? JSONDecoder().decode(CockpitQuotaResponse.self, from: data)
+    }
+
+    private static func hasStructuredSwitchJSONError(data: Data) -> Bool {
+        guard !data.isEmpty,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return false
+        }
+        let code = (obj["code"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let err = (obj["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let msg = (obj["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !code.isEmpty && (!err.isEmpty || !msg.isEmpty)
+    }
+
+    private static func formattedCockpitSwitchErrorMessage(
+        data: Data,
+        headers: [AnyHashable: Any],
+        statusCode: Int
+    ) -> String {
+        let parsed = ErrorDiagnostics.extractBodySummary(
+            from: data,
+            headers: headers,
+            statusCode: statusCode
+        )
+        let detail = parsed.detail
+        if let code = parsed.mgyError, !code.isEmpty {
+            if ErrorDiagnostics.isCockpitSwitchErrorCode(code) {
+                if !detail.lowercased().contains(code) {
+                    return "[\(code)] \(detail)"
+                }
+                return detail
+            }
+            if !ErrorDiagnostics.isKnownInfrastructureErrorCode(code),
+               (statusCode == 409 || statusCode == 500 || statusCode == 400),
+               hasStructuredSwitchJSONError(data: data) {
+                return "[cockpit_switch:\(code)] \(detail)"
+            }
+            if !detail.lowercased().contains(code) {
+                return "[\(code)] \(detail)"
+            }
+        }
+        return detail
     }
     
     // Switch Cockpit Active Account
@@ -54,7 +103,18 @@ extension APIClient {
             throw APIError.networkError("Invalid response type")
         }
         guard (200...299).contains(httpResp.statusCode) else {
-            let msg = String(data: data, encoding: .utf8) ?? "HTTP \(httpResp.statusCode)"
+            if let upstreamErr = APIError.upstreamUnavailableIfMatched(
+                statusCode: httpResp.statusCode,
+                headers: httpResp.allHeaderFields,
+                data: data
+            ) {
+                throw upstreamErr
+            }
+            let msg = Self.formattedCockpitSwitchErrorMessage(
+                data: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
         }
     }
@@ -74,7 +134,11 @@ extension APIClient {
             throw APIError.networkError("Invalid response type")
         }
         guard (200...299).contains(httpResp.statusCode) else {
-            let msg = String(data: data, encoding: .utf8) ?? "HTTP \(httpResp.statusCode)"
+            let msg = Self.formattedServerErrorMessage(
+                data: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
         }
         return try JSONDecoder().decode(TokenHistoryResponse.self, from: data)
@@ -91,7 +155,11 @@ extension APIClient {
             throw APIError.networkError("Invalid response type")
         }
         guard (200...299).contains(httpResp.statusCode) else {
-            let msg = String(data: data, encoding: .utf8) ?? "HTTP \(httpResp.statusCode)"
+            let msg = Self.formattedServerErrorMessage(
+                data: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
         }
         return try JSONDecoder().decode(AutoSwitchResponse.self, from: data)
@@ -110,7 +178,11 @@ extension APIClient {
             throw APIError.networkError("Invalid response type")
         }
         guard (200...299).contains(httpResp.statusCode) else {
-            let msg = String(data: data, encoding: .utf8) ?? "HTTP \(httpResp.statusCode)"
+            let msg = Self.formattedServerErrorMessage(
+                data: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
         }
         return try JSONDecoder().decode(AutoSwitchResponse.self, from: data)

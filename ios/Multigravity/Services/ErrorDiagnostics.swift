@@ -19,6 +19,7 @@ public struct FriendlyErrorGuide: Identifiable, Sendable, Equatable {
         case gatewayTimeout = "gateway_timeout"
         case networkUnavailable = "network_unavailable"
         case upstreamOverloaded = "upstream_overloaded"
+        case accountSwitchFailed = "account_switch_failed"
         case generic = "generic"
     }
 
@@ -140,6 +141,75 @@ public struct StructuredErrorContext: Sendable {
 }
 
 public enum ErrorDiagnostics {
+    /// Structured error codes returned by `/api/v1/cockpit/switch` whose gateway-localized
+    /// error strings already carry actionable user guidance and must not be overwritten.
+    public static let cockpitSwitchErrorCodes: Set<String> = [
+        "cockpit_required",
+        "cockpit_ws_unavailable",
+        "desktop_still_running",
+        "non_interactive_session",
+        "gui_session_unavailable",
+        "desktop_app_not_found",
+        "desktop_unsupported_os",
+        "account_verify_mismatch",
+        "keychain_write_failed",
+        "oauth_unavailable",
+        "account_not_found",
+        "switch_failed"
+    ]
+
+    private static let knownInfrastructureErrorCodes: Set<String> = [
+        "upstream_not_connected",
+        "gateway_offline",
+        "relay_capacity_full",
+        "gateway_unreachable",
+        "tunnel_busy",
+        "upstream_context_overflow",
+        "context_overflow",
+        "upstream_rate_limited",
+        "upstream_auth_expired",
+        "upstream_invalid_argument",
+        "upstream_failed_precondition",
+        "upstream_not_found",
+        "upstream_proxy_error",
+        "invalid_auth",
+        "invalid_attachments",
+        "invalid_image",
+        "invalid_slash_command",
+        "invalid_cascade_id",
+        "invalid_inner_request",
+        "e2ee_replay_required",
+        "e2ee_replay_invalid_id",
+        "e2ee_replay_clock_skew",
+        "e2ee_decrypt_failed",
+        "unknown_e2ee_device",
+        "e2ee_required",
+        "marketplace_disabled",
+        "admin_policy_blocked",
+        "file_access_restricted",
+        "payload_too_large",
+        "too_large",
+        "relay_response_too_large",
+        "preview_limit_exceeded",
+        "download_limit_exceeded",
+        "cloudflare_1033",
+        "unknown_host"
+    ]
+
+    public static func isCockpitSwitchErrorCode(_ rawCode: String?) -> Bool {
+        guard let rawCode else { return false }
+        let normalized = rawCode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return false }
+        return cockpitSwitchErrorCodes.contains(normalized) || normalized.hasPrefix("cockpit_switch:")
+    }
+
+    public static func isKnownInfrastructureErrorCode(_ rawCode: String?) -> Bool {
+        guard let rawCode else { return false }
+        let normalized = rawCode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return false }
+        return knownInfrastructureErrorCodes.contains(normalized)
+    }
+
     private static let contextLock = NSLock()
     private static var recentContexts: [(key: String, context: StructuredErrorContext)] = []
     private static let maxRecentContexts = 48
@@ -182,6 +252,22 @@ public enum ErrorDiagnostics {
         return after.isEmpty ? trimmed : after
     }
 
+    private static func extractJSONErrorDetail(from text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("{"),
+              let data = trimmed.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        if let msg = (obj["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !msg.isEmpty {
+            return msg
+        }
+        if let err = (obj["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !err.isEmpty {
+            return err
+        }
+        return nil
+    }
+
     /// Extracts a human-readable message snippet from a JSON or plain-text HTTP error body.
     public static func extractBodySummary(from data: Data, headers: [AnyHashable: Any]? = nil, statusCode: Int) -> (mgyError: String?, detail: String) {
         let headerCode = headers?.first { key, _ in
@@ -216,12 +302,24 @@ public enum ErrorDiagnostics {
 
     /// Concise localized description for `APIError.serverError(statusCode:message:)`.
     public static func conciseServerErrorDescription(statusCode: Int, rawMessage: String, mgyError: String? = nil) -> String {
+        var effectiveRaw = rawMessage
+        var codeFromBody: String? = nil
+        let trimmedRaw = rawMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedRaw.hasPrefix("{"), let bodyData = trimmedRaw.data(using: .utf8) {
+            let parsed = extractBodySummary(from: bodyData, headers: nil, statusCode: statusCode)
+            codeFromBody = parsed.mgyError
+            if !parsed.detail.isEmpty {
+                effectiveRaw = parsed.detail
+            }
+        }
         let resolvedCode = (mgyError?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? mgyError : nil)
+            ?? codeFromBody
+            ?? extractKnownCode(from: effectiveRaw)
             ?? extractKnownCode(from: rawMessage)
-        let guide = diagnose(statusCode: statusCode, mgyError: resolvedCode, rawMessage: rawMessage)
-        let cleanRaw = sanitizeSnippet(rawMessage)
+        let guide = diagnose(statusCode: statusCode, mgyError: resolvedCode, rawMessage: effectiveRaw)
+        let cleanRaw = sanitizeSnippet(effectiveRaw)
         let result: String
-        if guide.category == .policyBlocked {
+        if guide.category == .policyBlocked || guide.category == .accountSwitchFailed {
             result = guide.summary.isEmpty ? "\(guide.title)（HTTP \(statusCode)）" : guide.summary
         } else if guide.category == .generic {
             let clean = stripLeadingErrorCodeTag(cleanRaw)
@@ -302,6 +400,28 @@ public enum ErrorDiagnostics {
             )
         }
 
+        // 1b. Cockpit account-switch structured errors (preserve gateway's localized guidance verbatim)
+        if isCockpitSwitchErrorCode(code) {
+            let unpacked = extractJSONErrorDetail(from: rawMessage) ?? stripLeadingErrorCodeTag(rawMessage)
+            let cleanSummary = sanitizeSnippet(unpacked)
+            let summaryLine = (!cleanSummary.isEmpty &&
+                               !cleanSummary.lowercased().hasPrefix("http ") &&
+                               cleanSummary.lowercased() != code)
+                ? cleanSummary
+                : String(localized: "切换账号失败")
+            return FriendlyErrorGuide(
+                category: .accountSwitchFailed,
+                severity: .warning,
+                title: String(localized: "切换账号失败"),
+                summary: summaryLine,
+                checks: [],
+                primaryAction: .retry,
+                secondaryAction: .dismiss,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
+            )
+        }
+
         // 2. Upstream Antigravity IDE not connected / permission isolated / warming up
         if code == "upstream_not_connected" ||
             !reason.isEmpty ||
@@ -320,7 +440,13 @@ public enum ErrorDiagnostics {
             lower.contains("权限隔离") ||
             lower.contains("權限隔離") ||
             lower.contains("privilege") ||
-            lower.contains("権限") ||
+            lower.contains("権限分離") ||
+            lower.contains("権限の分離") ||
+            lower.contains("権限隔離") ||
+            lower.contains("権限不一致") ||
+            lower.contains("権限の不一致") ||
+            lower.contains("実行権限が一致していません") ||
+            lower.contains("分離実行") ||
             lower.contains("yetki izolasyonu") ||
             lower.contains("cách ly quyền") ||
             lower.contains("권한 격리") ||
@@ -338,7 +464,7 @@ public enum ErrorDiagnostics {
             lower.contains("language_server not connected") {
             let checks: [String]
             let resolvedReason: String
-            if reason == "ls_access_denied" || lower.contains("ls_access_denied") || lower.contains("权限隔离") || lower.contains("權限隔離") || lower.contains("privilege") || lower.contains("権限") || lower.contains("yetki izolasyonu") || lower.contains("cách ly quyền") || lower.contains("권한 격리") || lower.contains("isolamento de privilégio") || lower.contains("privilégio") {
+            if reason == "ls_access_denied" || lower.contains("ls_access_denied") || lower.contains("权限隔离") || lower.contains("權限隔離") || lower.contains("privilege") || lower.contains("権限分離") || lower.contains("権限の分離") || lower.contains("権限隔離") || lower.contains("権限不一致") || lower.contains("権限の不一致") || lower.contains("実行権限が一致していません") || lower.contains("分離実行") || lower.contains("yetki izolasyonu") || lower.contains("cách ly quyền") || lower.contains("권한 격리") || lower.contains("isolamento de privilégio") || lower.contains("privilégio") {
                 resolvedReason = "ls_access_denied"
                 checks = [
                     String(localized: "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）"),
@@ -757,7 +883,11 @@ public enum ErrorDiagnostics {
             lower.contains("핸드셰이크") ||
             lower.contains("handshake") ||
             lower.contains("证书") ||
-            lower.contains("憑證") ||
+            (lower.contains("憑證") &&
+             !lower.contains("登入憑證") &&
+             !lower.contains("憑證庫") &&
+             !lower.contains("憑證管理") &&
+             !lower.contains("配對憑證")) ||
             lower.contains("証明書") ||
             lower.contains("sertifika") ||
             lower.contains("chứng chỉ") ||
@@ -995,8 +1125,29 @@ public enum ErrorDiagnostics {
     }
 
     private static func extractKnownCode(from text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("["), let closeIdx = trimmed.firstIndex(of: "]") {
+            let tag = String(trimmed[trimmed.index(after: trimmed.startIndex)..<closeIdx])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            if tag.hasPrefix("cockpit_switch:"), tag.count > "cockpit_switch:".count {
+                return tag
+            }
+        }
         let lower = text.lowercased()
         let known = [
+            "cockpit_required",
+            "cockpit_ws_unavailable",
+            "desktop_still_running",
+            "non_interactive_session",
+            "gui_session_unavailable",
+            "desktop_app_not_found",
+            "desktop_unsupported_os",
+            "account_verify_mismatch",
+            "keychain_write_failed",
+            "oauth_unavailable",
+            "account_not_found",
+            "switch_failed",
             "upstream_not_connected",
             "gateway_offline",
             "relay_capacity_full",
@@ -1334,6 +1485,11 @@ public enum LinkDiagnosticRunner {
             return [
                 "Inspect `mgy service logs` to distinguish upstream model quota/rate-limit, enterprise policy block, or relay anti-abuse throttling.",
                 "Advise waiting, switching model/account, or checking upstream policy instead of changing gateway pairing config."
+            ]
+        case .accountSwitchFailed:
+            return [
+                "Inspect `mgy service logs` for `[Cockpit] SwitchAccount failed` and verify whether Cockpit Tools is running and Antigravity has fully exited.",
+                "Verify the target account's OAuth credentials in Cockpit Tools and confirm the desktop session is unlocked before retrying."
             ]
         case .generic:
             return [

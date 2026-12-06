@@ -2542,7 +2542,7 @@ class ConversationListViewModel(
                         Log.e("ConvListVM", "Failed to switch cockpit account: ${err.message}", err)
                         _switchAccountError.value = err.message
                             ?.takeIf { it.isNotBlank() }
-                            ?: "切换账号失败".loc
+                            ?: "发生了未知异常，请稍后重试。".loc
                     }
             } finally {
                 if (_switchingAccountId.value == accountId) {
