@@ -1,0 +1,325 @@
+# Multigravity 📱✨
+
+<p align="center">
+  <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <b>Español</b> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a>
+</p>
+
+> [!TIP]
+> 🤖 **Prueba cerrada de Google Play para Android abierta — ¡Ayúdanos a desbloquear el lanzamiento público!**  
+> Google Play exige que las cuentas personales de desarrollador cuenten con **al menos 12 testers activos durante 14 días consecutivos** antes de abrir el lanzamiento público. Solo toma 30 segundos enviar de forma privada entre 1 y 5 correos de Google Play en nuestro sitio oficial (visibles solo para el administrador y editables en cualquier momento desde el mismo navegador; el paquete de Play `com.ghsaimo.multigravity` convive sin conflictos junto al APK de GitHub `com.antigravity.mobile`) 👉 **[Únete a la prueba cerrada de Google Play en multigravity.app](https://multigravity.app/play-beta?lang=es)**
+
+> **El compañero móvil y remoto integral para Google Antigravity AI Agent.**  
+> Chats en tiempo real, aprobaciones de decisiones, flujos multiagente, indicadores de contexto y monitoreo de cuotas en tu iPhone, iPhone Duo, iPad, Android o navegador móvil — en cualquier momento y lugar.  
+> 🔒 **Puente local oficial ConnectRPC · Cero extracción de credenciales**: El gateway local en Go se comunica directamente con el entorno oficial de Antigravity en tu propio equipo mediante **ConnectRPC** local — **sin extraer nunca tokens OAuth de Google ni actuar como proxy de API**. Las rutas por relay exigen cifrado E2EE de conocimiento cero (`mgy-e2ee-v1`), y las comprobaciones opcionales de cuotas de cuentas de respaldo se cargan solo bajo demanda, sin sondeo en segundo plano.  
+> 
+> *El repositorio se llama `antigravity-mobile`, la marca oficial del producto es **Multigravity** y la herramienta CLI global es **`mgy`**.*
+
+[![Release](https://img.shields.io/github/v/release/GHSaiMo/antigravity-mobile?color=blue&style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
+[![App Store](https://img.shields.io/badge/App%20Store-iOS%20Official-0D96F6?style=flat-square&logo=apple&logoColor=white)](https://apps.apple.com/app/id6835508934)
+[![TestFlight](https://img.shields.io/badge/TestFlight-Public%20Beta-007AFF?style=flat-square&logo=apple&logoColor=white)](https://testflight.apple.com/join/YM7f4aSK)
+[![Android](https://img.shields.io/badge/Android-APK%20Direct%20Install-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
+[![Linux](https://img.shields.io/badge/Linux-x86__64%20%7C%20NAS-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
+[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2B%20Intel-000000?style=flat-square&logo=apple&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
+[![Windows](https://img.shields.io/badge/Windows-x86__64-0078D6?style=flat-square&logo=windows&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.2+-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
+[![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
+[![X](https://img.shields.io/badge/X-@MultigravityApp-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/MultigravityApp)
+[![Telegram](https://img.shields.io/badge/Telegram-@mgyapp-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/mgyapp)
+[![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
+
+<p align="center">
+  <img src="images/es/hero.jpg" alt="Multigravity — El compañero móvil nativo para Google Antigravity" width="760" />
+</p>
+
+<p align="center">
+  🌐 <b>Sitio oficial</b>: <a href="https://multigravity.app/es.html">multigravity.app/es.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Descargar para iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Beta pública</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Última versión v1.3.2</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">Grupo de WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Patrocinar</a>
+</p>
+
+> 🎉 **¡Multigravity para iOS ya está disponible oficialmente en el Apple App Store!**  
+> Sin compilación manual ni autofirma. Descárgalo directamente desde el **[App Store](https://apps.apple.com/app/id6835508934)** (disponible en 174 países y regiones, incluidos EE. UU., España y Latinoamérica; incluye un **Modo Demo offline** listo para usar sin configuración); o únete a la **[Beta pública en TestFlight](https://testflight.apple.com/join/YM7f4aSK)** para probar las últimas novedades antes del lanzamiento.
+
+https://github.com/user-attachments/assets/d207c727-a9b7-47e8-8035-60305857162f
+
+---
+
+## ⚡ Inicio rápido
+
+### 1. Instala el gateway de escritorio / servidor (`mgy`)
+
+Compatible con **macOS (Apple Silicon / Intel)**, **Linux (x86_64 / NAS / servidores headless)** y **Windows (x86_64)**. Los scripts de instalación y desinstalación detectan automáticamente proxies locales y seleccionan acceso directo a GitHub o mirrors acelerados según tu región y conectividad:
+
+**Homebrew (macOS / Linux — recomendado):**
+```bash
+brew install GHSaiMo/tap/mgy
+```
+
+**Script de una línea (macOS / Linux / Windows Git Bash):**
+```bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
+```
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
+```
+
+**Deja que tu AI Agent lo instale por ti (Antigravity / Claude Code / Cursor / Codex):**
+```text
+Read https://multigravity.app/install.md, install Multigravity (mgy) as a background service on this machine, and show me the pairing QR code or link.
+```
+<sub>O carga directamente la Agent Skill incluida: [`skills/multigravity-setup/SKILL.md`](skills/multigravity-setup/SKILL.md)</sub>
+
+<details>
+<summary>🇨🇳 Para usuarios en China continental (aceleración por mirror)</summary>
+
+```bash
+# macOS / Linux / Git Bash
+curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
+```
+
+```powershell
+# Windows PowerShell
+irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
+```
+</details>
+
+### 2. Instala o abre el cliente móvil / web
+- **iOS**: 🎉 ¡Lanzamiento oficial en el Apple App Store! Instálalo con un toque desde el **[App Store](https://apps.apple.com/app/id6835508934)** (interfaz nativa en **11 idiomas: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch**), únete a la **[Beta pública en TestFlight](https://testflight.apple.com/join/YM7f4aSK)** o instala por sideload `Multigravity-v1.3.2-unsigned.ipa` desde [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (para compilar desde el código fuente, consulta la [Guía de compilación local para iOS](docs/ios_build_guide_en.md)).
+- **Android**: Descarga `Multigravity-v1.3.2.apk` directamente desde [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (firmado con nuestro keystore privado de lanzamiento, actualizaciones integradas verificadas por SHA-256 en **Ajustes → Acerca de → Versión** y seguimiento con [Obtainium](https://github.com/ImranR98/Obtainium); quienes usen `v1.2.7`–`v1.3.1` actualizan directamente, mientras que `v1.2.6` o anterior requiere una desinstalación previa única).
+- **Web de escritorio PC / PWA móvil**: Sin instalar ninguna app. Abre tu subdominio dedicado permanente (`https://<8hex>.multigravity.app`) que aparece en la consola de `mgy` para usar el **entorno de escritorio completo (no PWA)** en PC o añade la **PWA móvil (`/?view=pwa`)** a tu pantalla de inicio — con E2EE completo y seguimiento automático de cambios de nodo sin volver a vincular.
+
+### 3. Inicia y escanea el código QR para vincular
+```bash
+mgy
+```
+Al ejecutarse en primer plano, `mgy` se conecta automáticamente al pool multirregión de relays E2EE (**sin necesidad de `cloudflared`**), muestra tu **subdominio dedicado permanente (`https://<8hex>.multigravity.app`)** e imprime un código QR de un solo uso para vincular tu teléfono o navegador de PC.
+
+---
+
+## 🖼️ Galería de interfaces
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="25%"><img src="images/es/screen_01_home_apns.jpg" alt="Vista general unificada y push nativo APNs" /><br/><b>Vista general y APNs</b><br/><sub>Alertas nativas APNs de aprobación, insignias de estado, tareas en segundo plano y barra de cuota 5h</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/es/screen_02_island_widget.jpg" alt="Dynamic Island y widgets de pantalla de inicio" /><br/><b>Dynamic Island y widgets</b><br/><sub>Estado compacto en Dynamic Island + widget 4×4 de cuotas y chats activos</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/es/screen_03_island_approval.jpg" alt="Aprobación en un toque desde Dynamic Island" /><br/><b>Aprobación en Dynamic Island</b><br/><sub>Mantén pulsado para expandir y Permitir o Denegar comandos críticos lejos del escritorio</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/es/screen_04_lockscreen_live.jpg" alt="Live Activity en pantalla bloqueada y APNs" /><br/><b>Live Activity en bloqueo</b><br/><sub>Seguimiento de pasos en vivo y botones Permitir/Denegar junto con APNs nativo</sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="25%"><img src="images/es/screen_05_quota_accounts.jpg" alt="Cuotas en vivo y selector de cuentas" /><br/><b>Cuentas y cuotas</b><br/><sub>Medidores de ritmo 5h / semanal y cambio en un toque entre cuentas Ultra / Pro / Free</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/es/screen_06_token_history.jpg" alt="Mapa de calor de historial de tokens de 20 semanas" /><br/><b>Historial y gasto de tokens</b><br/><sub>Mapa de calor de 20 semanas, tasa de caché y desglose Gemini 4 Neon / Opus 5.5</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/es/screen_07_model_picker.jpg" alt="Selector de modelos de doble columna Gemini 4 Neon" /><br/><b>Selector en doble columna</b><br/><sub>Desliza para elegir Gemini 4 Neon (Extra/High), Orchestrator y Claude Opus 5.5</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/es/screen_08_cmd_approval.jpg" alt="Aprobación de seguridad para comandos críticos" /><br/><b>Puerta de aprobación segura</b><br/><sub>Resumen previo de solo lectura + vista previa exacta del comando con Permitir/Denegar</sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="25%"><img src="images/es/screen_09_swarm_hive.jpg" alt="Grafo nativo de colmena Swarm Hive" /><br/><b>Colmena Swarm nativa</b><br/><sub>Topología `/teamwork` de nivel escritorio, abejas pixeladas y tablero compartido en vivo</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/es/screen_10_plan_mermaid.jpg" alt="Revisión de plan, Mermaid y Proceder" /><br/><b>Plan Mermaid y Proceder</b><br/><sub>Diagramas Mermaid offline + plan de implementación con botón Proceder en un toque</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/es/screen_11_workflow_subagents.jpg" alt="Subagentes multiagente en paralelo" /><br/><b>Flujos multiagente</b><br/><sub>Tarjetas de estado de subagentes en paralelo, conteo de pasos e inspección instantánea</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/es/screen_12_changes_diff.jpg" alt="Cambios de sesión y revisión de diff de código" /><br/><b>Cambios y diff de código</b><br/><sub>Cajón compacto de archivos modificados con delta de líneas y diffs inline</sub></td>
+  </tr>
+</table>
+
+> *Todas las capturas anteriores fueron tomadas desde el **Modo Demo offline** integrado (interfaz nativa oscura en español, alineada con los protocolos de Antigravity 2.36.0 junto con Dynamic Island, Live Activities en pantalla bloqueada y widgets de iOS) — pruébalo al instante antes de vincular.*
+
+### 📱 Soporte nativo para plegable iPhone Duo
+
+Diseñado específicamente para **iPhone Duo** e iOS 27.1+: la pantalla externa compacta adopta el riel lateral vertical nativo y el título de navegación centrado; al desplegarse en plano cambia a un espacio de trabajo proporcional de doble panel (`342pt`) con barra superior horizontal unificada; en **postura Libro a 90°**, el divisor se alinea directamente sobre el pliegue físico de la bisagra mediante `ReservedRegion (.division)`, mientras `ChatSessionStore` conserva flujos activos, borradores y posición de desplazamiento sin cortes al plegar, desplegar o rotar.
+
+<p align="center">
+  <img src="images/es/duo_showcase.jpg" alt="Multigravity para iPhone Duo — Riel externo compacto y espacio dividido alineado al pliegue" width="760" />
+</p>
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%"><img src="images/es/duo_01_inner_workflow.jpg" alt="iPhone Duo desplegado en doble panel con subagentes en paralelo" /><br/><b>Desplegado · Subagentes</b><br/><sub>Barra lateral de 342pt + barra superior unificada: supervisa sesiones y cuota 5h junto a agentes paralelos</sub></td>
+    <td align="center" valign="top" width="33%"><img src="images/es/duo_02_inner_mermaid.jpg" alt="iPhone Duo desplegado con plan Mermaid offline y Proceder" /><br/><b>Desplegado · Plan Mermaid</b><br/><sub>Revisa diagramas Mermaid oscuros offline y métricas en el lienzo amplio, luego toca Proceder</sub></td>
+    <td align="center" valign="top" width="33%"><img src="images/es/duo_03_inner_step_plan.jpg" alt="iPhone Duo desplegado con tarjeta de plan de pasos y temporizador" /><br/><b>Desplegado · Plan de pasos</b><br/><sub>Listas de pasos en vivo de nivel escritorio, cronómetros de enfoque y tareas en segundo plano lado a lado</sub></td>
+  </tr>
+</table>
+
+---
+
+## ✨ Funciones principales
+
+### 1. Streaming consistente en tiempo real, Launchpad y suite AI Assist en todas las plataformas
+- **Cobertura en 4 superficies, interfaz nativa en 11 idiomas y multi-gateway desacoplado**: **iOS** nativo (SwiftUI / Swift 6, con adaptación plegable **iPhone Duo** y acciones rápidas en pantalla de inicio), **Android** nativo (Jetpack Compose Material 3), **PWA Web** integrada sin compilación y **entorno de escritorio (`/`)** — con negociación automática en **11 idiomas (简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch)** y respaldo limpio en inglés para otros idiomas, **cambio desacoplado entre múltiples hosts** (deslizamiento horizontal del título, selector deslizante centrado y alertas de aprobación de hosts inactivos) y **autoactualización remota del gateway `mgy` en un toque** desde **Ajustes → Acerca de → Actualizaciones del host**.
+- **Launchpad de nuevo chat en dos estados y sincronización de modelos por cuenta**: Alterna con fluidez entre Foco Compacto y Exploración Expandida con comandos slash fijados, plantillas de prompts, lanzadores de flujos y atajos sincronizados entre dispositivos; sincroniza **preferencias de modelo primario y secundario por cuenta**.
+- **Suite AI Assist**: Impulsada sin estado mediante RPC local de Antigravity (cero sesiones extra, interruptores sincronizados entre dispositivos) con soporte para **claves API personalizadas, catálogos de proveedores del gateway y selección remota de `/models`**: **Traducción inteligente** (títulos, capítulos del índice, **traducción diferida al expandir pasos/razonamiento para evitar explosión de tokens**, Live Focus y Live Activities de iOS — desactivada por defecto en dispositivos en inglés, adaptándose dinámicamente al español u otros idiomas locales), **Sugerencias de siguiente prompt** (chip inline con toque para rellenar y pulsación de 1,2 s con barra de progreso para enviar) y **Rehidratación post-`/compact`** (hook local ligero `PreInvocation` que restaura el contexto reciente una vez tras `/compact`).
+- **Tarjeta de plan de pasos de nivel escritorio, KaTeX offline y editor en pantalla completa bajo demanda**: **Tarjetas de plan de pasos** nativas, filas de progreso `Working` expandibles, **editor en pantalla completa no destructivo**, **modos de ordenación de conversaciones**, **pausa automática al desplazar manualmente**, **índice completo de turnos, caché en disco** y decodificación de trayectorias >64 MiB; resaltado de sintaxis para más de 180 lenguajes, código inline de alto contraste en modo claro (`#D97706`), diffs inline palabra por palabra, **renderizado matemático KaTeX offline (con `mhchem` y fuentes integradas)**, autorreparación de Mermaid, **vistas previas HD de imágenes en dos niveles**, **tarjetas interactivas de artefactos HTML**, **MCP Apps (`ui://`) / Generative UI** con inyección de tema y vista previa de PDF bajo demanda.
+
+### 2. Decisiones críticas, paridad con Antigravity 2.36.0 y sinergia de modelos
+- **Tarjetas de decisión interactivas, permisos por conversación y vista previa de diff de alto riesgo**: Soporte completo para `ask_question` de selección única y **múltiple**, aprobaciones de comandos críticos con encabezados de resumen y diffs plegables, **fijación de aprobaciones en Agent Inbox**, aprobaciones de escritura acotadas, **modos de permiso por conversación** (`Review` / `Auto` / `Turbo` con toque para alternar y selector deslizable), revocación de permisos de plugins y autorización en un clic para workspaces no confiables.
+- **Paridad completa con Antigravity 2.36.0**: Soporte nativo para **Gemini 4 Neon** (esfuerzo `XHigh`), **Orchestrator (Neon / Carbon / Argon)** agrupado en submenús, Hydrogen, Carbon y modelos Claude 5.5 con cuota del pool en línea; además de **vista en vivo del navegador con control táctil**, **gestión de hosts SSH remotos**, **descubrimiento en Marketplace y cierre OAuth de Plugin/MCP**, búsqueda de archivos/código en el workspace, instantáneas de artefactos, Worktree PRs y detección automática de relay de voz de `agy CLI`.
+- **Aprobación de planes, cajón `/btw`, múltiples comandos slash y archivo**: Ejecución `Proceder` en un clic, **archivo de conversaciones**, ramificación Fork/Worktree, reversión de código y **múltiples comandos `/slash` ordenados** por mensaje; **cajón de ramificación `/btw` rediseñado con línea de árbol** e inserción en un toque al chat principal, además de vista previa al tocar píldoras `/skill`.
+
+### 3. Flujos multiagente, tablero Swarm, terminal y automatizaciones
+- **Ciclo de vida dinámico de flujos (`run_workflow`)**: Inicio rápido desde plantillas integradas; interceptación de scripts Python de orquestación con tarjetas de aprobación de seguridad; visualización en vivo de pipelines por etapas, cuadrículas de subagentes concurrentes que muestran el **modelo real en ejecución** de cada agente, logs de terminal y artefactos JSON estructurados. Salta directo a los detalles tocando las barras de estado activas.
+- **Tablero Swarm y terminal en vivo**: Tablero colaborativo `/swarm` de nivel escritorio con paginación, **listas anidadas en Markdown y botón flotante para bajar al final**, además de **sesiones Swarm activas elevadas al principio con insignias animadas de abejas pixeladas**; flujo WebSocket nativo de terminal PTY, activación dinámica de servidores MCP, CRUD de Agent Memories y controles del subagente de navegador.
+- **Automatizaciones alineadas al escritorio y centro global de tareas**: Crea automatizaciones con **Crear con prompt** o editor cron en todas las plataformas (burbujas de prompts programados plegadas por defecto, toque para expandir, respaldo local offline y botón «Ejecutar ahora»); supervisa tareas globales en segundo plano con seguimiento en vivo de logs de terminal.
+
+### 4. Voz full-duplex en tiempo real e interacción multimodal
+- **Llamadas de voz en tiempo real, dictado y narración**: Protocolo de voz full-duplex de Antigravity compatible con todas las plataformas (iOS incluye cancelación de eco acústico / AEC por hardware); dictado en streaming, narración por audio de respuestas, subtítulos en vivo, interrupción conversacional natural y reproducción a múltiples velocidades.
+- **Entradas multimodales y artefactos**: Menciones de contexto `@`, selector de álbumes con **deslizamiento para selección múltiple y autodesplazamiento en bordes**, carga de audio/video (`≤200 MB`, incluidos clips de voz `.amr`) y archivos generales (`≤50 MB`) sobre **streaming E2EE `req-bin2` con progreso real y reintento idempotente**; **extracción inteligente de ZIPs de historial de WeChat, caché offline y tipografía nativa**; menú unificado de selección libre de texto; escaneo de documentos en iOS; generación de imágenes con IA; y exportación en un clic a póster largo con 7 temas curados (Solarized Light, Nord, etc.).
+
+### 5. Desglose de contexto, cambio automático por umbral y panel de cuotas
+- **Desglose de contexto en tiempo real, resumen de tokens y rendimiento**: La barra superior del chat muestra anillos de uso de contexto en vivo, **inspección de desglose con saltos clicables a los 3 pasos de mayor consumo**, resúmenes de tokens por sesión, avisos de límite de compactación y tasas `TTFT / TPS`, con tarjetas automáticas de rescate `/compact` en un toque cerca del límite.
+- **Actualización segura de cuotas, tarjetas de reinicio acumuladas, Easter Egg literario y gráficos deslizables**: Monitoreo en vivo de cuotas de Claude / Gemini (5h y semanal) y Argon con **tarjetas de reinicio acumuladas** de solo lectura; la cuenta activa lee directamente del LS local mientras las cuentas de respaldo operan sin sondeo en segundo plano mediante **actualización bajo demanda cada 10 minutos** vía WebSocket local de **Cockpit Tools v1.5+**. Incluye **cambio automático seguro por umbral en reposo**, estimaciones dinámicas de costo/cuota, **carrusel deslizable de historial de tokens en 3 vistas**, **Easter Egg multilingüe de clásicos de la literatura** y pósteres de reporte WYSIWYG.
+- **Widgets completos de cuotas y chats activos + Live Activities en CarPlay (iOS)**: Suite completa de WidgetKit con `QuotaStatusWidget` (`Inline` / `Circular` / `Rectangular` / `Small`–`ExtraLarge`) y **`AgentStatusWidget` (Chats activos `Small`–`Large`)** en iPhone, iPad, StandBy, widgets de CarPlay en iOS 26 y escritorio macOS — mostrando saldos 5h/7d en vivo, cuentas regresivas de reinicio, actualización en un toque y estado multisesión; CarPlay Dashboard y Apple Watch Smart Stack también muestran pasos en vivo de alto contraste en dos filas y alertas de aprobación.
+
+### 6. Ciclo de ingeniería móvil y ecosistema de hardware
+- **Gestión de código y workspaces**: Filtrado inline de proyectos/chats en la lista principal, creación de workspaces locales, **clonación rediseñada de repositorios de GitHub con selector de carpeta local, `mkdir`, progreso asíncrono y registro automático**, búsqueda de texto completo instantánea en conversaciones (SQLite FTS5), exportación a Markdown, diffs en `Changes`, `git status` rápido en caché + `Commit & Push` nativo y gestión de ramas. La lista y las burbujas muestran automáticamente **píldoras de estado de PRs de GitHub en vivo y ventanas de detalle**, junto con comandos `/slash`, guía de gestos y paneles de salud de MCP/skills.
+- **Cursor multidispositivo y periféricos físicos**: El motor Follow-Me arbitra de forma inteligente la sesión activa entre escritorio y móvil. La integración de hardware en `integrations/yoooclaw/` permite que botones vestibles push-to-talk inyecten voz directamente en la sesión activa.
+
+### 7. E2EE de conocimiento cero, pool multirregión de relays y notificaciones push seguras
+- **Subdominio dedicado permanente, pool multirregión E2EE y SSO sin revincular**: Se conecta listo para usar al pool E2EE de conocimiento cero multi-VPS sin depender de `cloudflared` (sondeo RTT multimuestra sensible a pérdidas, fijación con histéresis, sondeo rápido al despertar y conmutación automática por error), exponiendo tu **subdominio permanente (`https://<8hex>.multigravity.app`) para acceso directo al entorno de escritorio en PC** con bóveda SSO central y autorrecuperación ante 503 al cambiar de nodo; también admite **[BYO-Relay](docs/self_hosted_relay_guide_en.md)**, **[IPv6 directo (Dual-Stack / HTTPS nativo)](docs/ipv6_direct_guide_en.md)**, Wi-Fi LAN y Tailscale.
+- **Push en 11 idiomas por dispositivo, privacidad de Live Activity en 3 modos, aprobaciones en pantalla bloqueada y guardián de 5 cuotas**: **APNs nativo de iOS, aprobaciones rápidas en pantalla bloqueada y Live Activities** (con limitación de 30 s para alertas rutinarias y **privacidad de resumen en 3 modos: Mostrar todo / Ocultar en bloqueo / Ocultar todo**) y **Android FCM**, localizados **por dispositivo vinculado** en **11 idiomas (简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch)** (con respaldo limpio en inglés para otros idiomas); incluye **ocultación de contenido push (`MGY_PUSH_REDACT`)**, preferencias personalizables, alertas de tareas detenidas, títulos diferenciados para alertas críticas, descarte silencioso de avisos resueltos en escritorio, los 5 pools de cuota y prevención del modo reposo del host durante tareas.
+- **E2EE v2 de conocimiento cero y seguridad local-first**: Implementa **E2EE v2** (ECDH P-256 + HKDF-SHA256 + AES-256-GCM con protección contra replay y secuencia WebSocket), Force-E2EE y rechazo estricto de texto plano en rutas de relay (`HTTP 426`), con almacenamiento en Keychain / EncryptedSharedPreferences, listas negras de rutas sensibles y limitación de tasa WebSocket.
+
+---
+
+## 🏛️ Vista general de la arquitectura
+
+```text
+Clientes móviles (iOS / Android / PWA) ──[LAN / Tailscale / Zero-Knowledge E2EE Relay / Cloudflare HTTPS]──▶ mgy Go Gateway ──▶ Antigravity Core (language_server)
+```
+
+| Capa | Componentes clave | Descripción |
+| :--- | :--- | :--- |
+| **Clientes móviles** | iOS (SwiftUI) · Android (Compose) · PWA (`web/`) | Interfaz conversacional completa, transporte E2EE transparente, llamadas de voz, tableros de flujos, auditoría de cuotas y tokens |
+| **Gateway local (`mgy`)** | Binario único en Go (`cmd/gateway` / `internal/`) | Descubrimiento autorregenerativo de instancias, puente E2EE relay/WS/ConnectRPC, búsqueda FTS5, motor de cuotas y push |
+| **Remoto y hardware** | Zero-Knowledge Relay (`mgy-relay`) · Cloudflare Tunnel · YoooClaw | Pool multirregión E2EE, respaldo automático Cloudflare, sondeo concurrente de latencia, puente de voz vestible |
+
+---
+
+## 🛠️ Comandos CLI y configuración
+
+```bash
+mgy                  # Inicia el gateway en primer plano e imprime el código QR de vinculación (ES: mgy --lang es)
+mgy service install  # Registra el servicio en segundo plano con inicio automático (Windows Task Scheduler / macOS launchd / Linux systemd)
+mgy service status   # Inspecciona estado y logs del servicio (admite start / stop / restart / logs -f / uninstall)
+mgy update           # Comprueba y autoactualiza el gateway mgy (admite versiones específicas, p. ej., mgy update v1.3.2)
+mgy pair             # Genera un nuevo código QR de vinculación (admite -copy / -uri / -hub para un código Hub de 6 caracteres)
+mgy hub              # Inicia el Hub multihost (escanea hosts mgy en LAN automáticamente; admite -headless)
+mgy hub pair <name>  # Vincula un host mgy detectado en LAN con un código de confirmación de 6 caracteres
+mgy cockpit          # Configura el servicio de reportes Cockpit y el token de acceso
+mgy cloudflare       # Configura el túnel de Cloudflare (alias: mgy cf)
+mgy list             # Lista los dispositivos vinculados
+mgy clear all        # Revoca todos los dispositivos vinculados (o: mgy clear <dev_id>)
+mgy help             # Muestra la lista completa de comandos y opciones de inicio
+```
+
+- **Ruta de configuración predeterminada**: `~/.multigravity/.env` (migra automáticamente el antiguo `~/.antigravity-mobile/`).
+- **Variables de entorno principales**: `MULTIGRAVITY_PORT` (`58900`), `CF_TUNNEL_ENABLED` (`1`), `APNS_ENABLED` (`1`), `MGY_PREVENT_SLEEP` (`1` evita el modo reposo durante tareas), `MGY_LANG` (`zh` / `zh-Hant` / `en` / `ja` / `tr` / `vi` / `ko` / `pt-BR` / `ru` / `es` / `de` detección automática), `MULTIGRAVITY_LOG_LEVEL` (`info`).
+- **Documentación avanzada**: Explora el [Centro de documentación](docs/README.md) — incluyendo [Guía de integración y solución de problemas de Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md), [Guía de relay propio (BYO-Relay)](docs/self_hosted_relay_guide_en.md), [Guía de IPv6 directo](docs/ipv6_direct_guide_en.md), [Guía de Hub multihost](docs/hub_guide_en.md), [Guía de instalación y operación](docs/installation_and_testing_guide_en.md), [Guía de compilación iOS](docs/ios_build_guide_en.md) y [Notas de integración RPC de `language_server`](docs/ls_rpc_integration_notes.md).
+
+<details>
+<summary>🗑️ Desinstalar completamente el gateway y limpiar configuraciones</summary>
+
+```bash
+# macOS / Linux / Git Bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh | bash
+```
+
+```powershell
+# Windows PowerShell
+irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 | iex
+```
+*(Admite `--keep-config` para conservar la configuración o `--keep-cf` para mantener el motor de Cloudflare)*
+</details>
+
+---
+
+## 💻 Compilar desde el código fuente
+
+```bash
+make build          # Compila bin/mgy
+make run            # Ejecuta una instancia local de prueba
+make install-local  # Instala el binario en ~/.local/bin/mgy
+make test           # Ejecuta pruebas unitarias y de integración en Go
+```
+
+---
+
+## ⚖️ Comparativa: formas de usar Google Antigravity en el móvil
+
+| Capacidad | Remote Control oficial (Web PWA) | Escritorio remoto (RDP / RustDesk / VNC) | Wrappers multiagente de terceros | **Multigravity (Compañero local nativo)** |
+| :--- | :--- | :--- | :--- | :--- |
+| **App nativa iOS / iPadOS / Android** | Solo navegador / Web PWA | Visor genérico de pantalla | Interfaz wrapper separada (varía) | **SwiftUI nativo (App Store) + Jetpack Compose (Android)** |
+| **Conserva el entorno local oficial** | Sí | Sí (vía GUI completa de escritorio) | Reemplaza o envuelve harness / MCP / skills | **Sí — el gateway local Go `mgy` habla directo con Antigravity oficial** |
+| **Aprobaciones en bloqueo y Dynamic Island** | Push del navegador (limitado en iOS) | Ninguna (requiere abrir el visor) | Limitado / varía por plataforma | **APNs nativo Permitir/Denegar en bloqueo, Dynamic Island y Live Activities** |
+| **Cuota 5h/semanal, caché y auditoría** | Estado básico | Solo en pantalla de escritorio | Suele faltar sincronización de cuotas | **Medidores 5h/7d de 5 pools, widgets iOS, mapa 20 semanas y alertas de caché** |
+| **Funciona en macOS / Linux / Enterprise / GCP** | Sujeto a despliegue en nube y políticas | Requiere escritorio remoto abierto | Depende de API del proveedor / ACP | **Sí — gateway local autohospedado vía LAN, Tailscale, Cloudflare o relay E2EE** |
+| **Cifrado de conocimiento cero y telemetría** | Relay de sesión en la nube | Depende del servidor relay | Depende del backend del proveedor | **Cifrado extremo a extremo (`mgy-e2ee-v1`), cero rastreo, código abierto MIT** |
+| **Costo y vista previa offline** | Gratis (con plan Google AI) | Gratis / de pago | Gratis / suscripción | **100% gratis y MIT, sin muros de pago, Modo Demo offline integrado en iOS** |
+
+## ❓ Preguntas frecuentes (FAQ)
+
+- **¿Se puede usar Google Antigravity en el teléfono? ¿Existe una app nativa oficial para iOS o Android?**  
+  A diciembre de 2026, la ficha de `Google Antigravity` en Google Play está dirigida a **Googlebook OS** y no a teléfonos convencionales, y no existe una app independiente oficial para iOS — la opción móvil oficial de Google es Remote Control por navegador (Web PWA), mientras que otras apps llamadas «Antigravity» en las tiendas pertenecen a drones. **Multigravity** (`GHSaiMo/antigravity-mobile`, [multigravity.app/es.html](https://multigravity.app/es.html)) es un **compañero nativo independiente, 100% gratuito y de código abierto MIT para iOS (App Store) y Android (APK firmado + beta en Google Play)** con aprobaciones APNs en pantalla bloqueada, seguimiento en vivo en Dynamic Island, widgets de cuota 5h/7d y monitoreo completo de `/swarm`.
+- **¿En qué se diferencia Multigravity de `multigravity-pro` o wrappers de terceros como T3 Code?**  
+  Multigravity es estrictamente un **compañero móvil y remoto** (binario CLI `mgy`, sitio oficial [multigravity.app/es.html](https://multigravity.app/es.html)) para tu Antigravity IDE/CLI local oficial — **no** es un lanzador multiperfil de escritorio (`multigravity-pro`) ni un entorno de programación de terceros. Tu instancia local oficial de Antigravity ejecuta de forma nativa cada llamada a modelos, skill, servidor MCP y worker `/swarm` en tu propio equipo.
+- **¿Multigravity sube mi código fuente o credenciales de Google a una nube de terceros?**  
+  No. Multigravity no extrae tokens de autenticación de Google ni actúa como proxy de APIs de Google. Todas las conversaciones, diffs y adjuntos permanecen entre tu teléfono y el gateway local `mgy` ejecutándose en tu propio equipo. Las conexiones remotas vía relay exigen cifrado de extremo a extremo (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; texto plano rechazado con HTTP 426). El relay opcional de notificaciones APNs (`push.multigravity.app`) es sin estado y no guarda base de datos ni registros de mensajes.
+- **¿Puedo probar Multigravity antes de instalar el gateway de escritorio?**  
+  Sí. La versión oficial del [App Store de iOS](https://apps.apple.com/app/id6835508934) incluye un **Modo Demo offline** sin configuración para que explores la interfaz de chat, las tarjetas de aprobación, la colmena `/swarm`, la revisión de planes Mermaid y los paneles de cuotas y tokens de inmediato antes de vincular.
+
+---
+
+<a id="telegram-group"></a>
+## 💬 Comunidad y comentarios
+
+### ✈️ Grupo de Telegram (Global · EN / ES / JP)
+
+Únete a nuestro grupo oficial de Telegram **[t.me/mgyapp](https://t.me/mgyapp)** para reportar errores, sugerir funciones, debatir y recibir avisos de nuevas versiones.
+
+<a id="wechat-group"></a>
+### 💬 Grupo de usuarios en WeChat
+
+Escanea el código QR a continuación para unirte al **Grupo de usuarios mgy en WeChat** (válido por 7 días; si expiró, abre un [Issue](https://github.com/GHSaiMo/antigravity-mobile/issues) para solicitar un nuevo código QR):
+
+<p align="center">
+  <img src="images/wechat_group.jpg" alt="Código QR del grupo de usuarios mgy en WeChat" width="260" />
+</p>
+
+---
+
+<a id="sponsor"></a>
+## ☕ Patrocinar y apoyar
+
+**Multigravity** es completamente gratuito, de código abierto, sin anuncios y sin muros de pago en sus funciones principales. Si te ahorra tiempo en tu flujo de trabajo diario, considera invitar un café al autor en **Ko-fi** (PayPal / Visa / Mastercard, 0% de comisión de plataforma) o en **Afdian** (WeChat Pay / Alipay) — todo el apoyo se destina directamente a cubrir los costos continuos de infraestructura:
+
+- 🌐 **Pool global multirregión de relays de conocimiento cero (`mgy-relay`)** y ancho de banda VPS
+- 🔔 **Relay de notificaciones push APNs**, infraestructura de Cloudflare y alojamiento del dominio web
+- 🍎 **Membresía anual del Apple Developer Program** (para la distribución oficial en iOS App Store y TestFlight)
+
+<p align="center">
+  <a href="https://ko-fi.com/multigravity">
+    <img src="https://img.shields.io/badge/Ko--fi-Buy_me_a_coffee-0D9488?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Apoya a Multigravity en Ko-fi" />
+  </a>
+  &nbsp;
+  <a href="https://afdian.com/a/multigravity">
+    <img src="https://img.shields.io/badge/Afdian-Sponsor_Multigravity-5E5CE6?style=for-the-badge&logoColor=white" alt="Patrocina a Multigravity en Afdian" />
+  </a>
+  <br />
+  <a href="https://ko-fi.com/multigravity">https://ko-fi.com/multigravity</a> &nbsp;·&nbsp; <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
+</p>
+
+<p align="center">
+  <img src="images/wechat_sponsor.jpg" alt="Código QR de patrocinio por WeChat" width="240" />
+</p>
+
+---
+
+<a id="acknowledgments"></a>
+## 🙏 Agradecimientos
+
+Agradecimiento especial a los colaboradores de la comunidad por sus valiosas ideas y comentarios:
+
+- **[@tuzkil](https://github.com/tuzkil)**: Aportó ideas de diseño para el cifrado E2EE de notificaciones push y el hub de agregación multinodo (`mgy hub`).
+
+---
+
+## 📄 Licencia
+
+Este proyecto está licenciado bajo la [Licencia MIT](LICENSE). ¡Los Issues y Pull Requests son bienvenidos!
