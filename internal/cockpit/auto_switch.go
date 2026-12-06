@@ -361,7 +361,7 @@ func selectAutoSwitchCandidate(resp *CockpitQuotaResponse, cfg AutoSwitchConfig,
 			continue
 		}
 		m := quotaMetricForBucketKey(&acc, cfg.TargetBucket)
-		if m == nil {
+		if m == nil || m.IsPlaceholder {
 			continue
 		}
 		if m.RemainingPercent+autoSwitchFloatEps < minRequired {
