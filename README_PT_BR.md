@@ -307,10 +307,6 @@ O **Multigravity** é totalmente gratuito, de código aberto, sem anúncios e se
   <a href="https://ko-fi.com/multigravity">https://ko-fi.com/multigravity</a> &nbsp;·&nbsp; <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
 </p>
 
-<p align="center">
-  <img src="images/wechat_sponsor.jpg" alt="QR Code de Apoio WeChat" width="240" />
-</p>
-
 ---
 
 <a id="acknowledgments"></a>

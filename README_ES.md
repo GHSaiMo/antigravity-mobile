@@ -307,10 +307,6 @@ Escanea el código QR a continuación para unirte al **Grupo de usuarios mgy en 
   <a href="https://ko-fi.com/multigravity">https://ko-fi.com/multigravity</a> &nbsp;·&nbsp; <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
 </p>
 
-<p align="center">
-  <img src="images/wechat_sponsor.jpg" alt="Código QR de patrocinio por WeChat" width="240" />
-</p>
-
 ---
 
 <a id="acknowledgments"></a>

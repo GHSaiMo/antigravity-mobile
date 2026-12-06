@@ -307,10 +307,6 @@ Scanne den QR-Code unten, um der **mgy-WeChat-Nutzergruppe** beizutreten (7 Tage
   <a href="https://ko-fi.com/multigravity">https://ko-fi.com/multigravity</a> &nbsp;·&nbsp; <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
 </p>
 
-<p align="center">
-  <img src="images/wechat_sponsor.jpg" alt="WeChat-Sponsoring-QR-Code" width="240" />
-</p>
-
 ---
 
 <a id="acknowledgments"></a>

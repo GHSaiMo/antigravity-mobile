@@ -307,10 +307,6 @@ make test           # Go 단위 및 통합 테스트 실행
   <a href="https://ko-fi.com/multigravity">https://ko-fi.com/multigravity</a> &nbsp;·&nbsp; <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
 </p>
 
-<p align="center">
-  <img src="images/wechat_sponsor.jpg" alt="WeChat 후원 QR 코드" width="240" />
-</p>
-
 ---
 
 <a id="acknowledgments"></a>

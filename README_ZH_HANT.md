@@ -299,10 +299,6 @@ make test           # 執行 Go 單元與整合測試
   <a href="https://ko-fi.com/multigravity">https://ko-fi.com/multigravity</a> &nbsp;·&nbsp; <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
 </p>
 
-<p align="center">
-  <img src="images/wechat_sponsor.jpg" alt="微信贊賞碼" width="240" />
-</p>
-
 ---
 
 <a id="acknowledgments"></a>
