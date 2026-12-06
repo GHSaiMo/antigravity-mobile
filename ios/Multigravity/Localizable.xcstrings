@@ -1254,7 +1254,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Истёк %@"
+            "value": "До %@"
           }
         },
         "es": {
@@ -2232,13 +2232,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld publicación"
+                  "value": "%lld envío"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld publicaciones"
+                  "value": "%lld envíos"
                 }
               }
             }
@@ -3688,13 +3688,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld Sub-Agent"
+                  "value": "%lld Subagent"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld Sub-Agents"
+                  "value": "%lld Subagenten"
                 }
               }
             }
@@ -3830,13 +3830,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld Sub-Agent aktiv"
+                  "value": "%lld Subagent aktiv"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld Sub-Agents aktiv"
+                  "value": "%lld Subagenten aktiv"
                 }
               }
             }
@@ -4397,9 +4397,21 @@
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld preguntas"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pregunta"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld preguntas"
+                }
+              }
+            }
           }
         },
         "de": {
@@ -4824,13 +4836,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld en fondo"
+            "value": "%lld en 2.º plano"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld Hintergr."
+            "value": "%lld aktiv"
           }
         }
       }
@@ -4892,9 +4904,21 @@
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld fallidos"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fallido"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fallidos"
+                }
+              }
+            }
           }
         },
         "de": {
@@ -5384,9 +5408,21 @@
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld pendientes"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pendiente"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pendientes"
+                }
+              }
+            }
           }
         },
         "de": {
@@ -5524,9 +5560,21 @@
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld resultados"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld resultado"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld resultados"
+                }
+              }
+            }
           }
         },
         "de": {
@@ -6708,9 +6756,21 @@
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld omitidos"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld omitido"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld omitidos"
+                }
+              }
+            }
           }
         },
         "de": {
@@ -6801,25 +6861,25 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld раунд"
+                  "value": "%lld ход"
                 }
               },
               "few": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld раунда"
+                  "value": "%lld хода"
                 }
               },
               "many": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld раундов"
+                  "value": "%lld ходов"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld раундов"
+                  "value": "%lld ходов"
                 }
               }
             }
@@ -8801,7 +8861,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "+ Añadir"
+            "value": "+ Agregar"
           }
         },
         "de": {
@@ -9285,13 +9345,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "/btw Вопрос вбок"
+            "value": "/btw Побочный вопрос"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "/btw Consulta aparte"
+            "value": "/btw Pregunta lateral"
           }
         },
         "de": {
@@ -9355,13 +9415,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "/btw Вопрос вбок"
+            "value": "/btw Побочный вопрос"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "/btw Consulta aparte"
+            "value": "/btw Pregunta lateral"
           }
         },
         "de": {
@@ -9647,7 +9707,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "/workflow Nutze run_workflow, um Recherche-Sub-Agents für [Thema] auf Architektur, Alternativen und Best Practices aufzuteilen und in einem strukturierten Bericht zusammenzufassen."
+            "value": "/workflow Nutze run_workflow, um Recherche-Subagenten für [Thema] auf Architektur, Alternativen und Best Practices aufzuteilen und in einem strukturierten Bericht zusammenzufassen."
           }
         }
       }
@@ -10068,7 +10128,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 publicación"
+            "value": "1 envío"
           }
         },
         "de": {
@@ -12737,7 +12797,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "АКТИВЕН"
+            "value": "В РАБОТЕ"
           }
         },
         "es": {
@@ -13444,13 +13504,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modo de permisos del Agente"
+            "value": "Permisos del Agente"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Agent-Berechtigungsmodus"
+            "value": "Berechtigungsmodus"
           }
         }
       }
@@ -13648,13 +13708,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Агент запрашивает запуск Python-воркфлоу с несколькими агентами"
+            "value": "Агент запрашивает запуск Python-воркфлоу"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El Agente solicita permiso para ejecutar un script de Workflow Python multiagente"
+            "value": "El Agente pide ejecutar un script Python multiagente"
           }
         },
         "de": {
@@ -13800,7 +13860,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Agent-Speicher & Regeln (%lld)"
+            "value": "Speicher & Regeln (%lld)"
           }
         }
       }
@@ -15898,7 +15958,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ровно"
+            "value": "Равномерно"
           }
         },
         "es": {
@@ -15910,7 +15970,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gleichmäßig"
+            "value": "Linear"
           }
         }
       }
@@ -18516,7 +18576,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erwähnungen"
+            "value": "Nennungen"
           }
         }
       }
@@ -20956,7 +21016,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Активен"
+            "value": "В работе"
           }
         },
         "es": {
@@ -21938,7 +21998,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Задач готово"
+            "value": "Готово"
           }
         },
         "es": {
@@ -22644,7 +22704,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esperando a"
+            "value": "En espera"
           }
         },
         "de": {
@@ -23550,13 +23610,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Подтверждение воркфлоу"
+            "value": "Запуск воркфлоу"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aprobación de Workflow"
+            "value": "Aprobación de flujo"
           }
         },
         "de": {
@@ -23766,7 +23826,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plantillas de Workflow: toca para gestionar, mantén pulsado y desliza arriba para entrada rápida"
+            "value": "Plantillas de Workflow: toca para gestionar, mantén presionado y desliza arriba para entrada rápida"
           }
         },
         "de": {
@@ -25928,7 +25988,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "in %@"
+            "value": "· %@"
           }
         }
       }
@@ -28239,7 +28299,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Detener todas las tareas en segundo plano (%lld)"
+            "value": "Detener todas las tareas (%lld)"
           }
         },
         "de": {
@@ -28443,19 +28503,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сжать контекст (/compact)"
+            "value": "Сжать (/compact)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compactar contexto (/compact)"
+            "value": "Compactar (/compact)"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kontext komprimieren (/compact)"
+            "value": "Komprimieren (/compact)"
           }
         }
       }
@@ -28665,7 +28725,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Den agy://pair-Link aus dem Computer-Terminal importieren"
+            "value": "agy://pair-Link aus dem Terminal einfügen"
           }
         }
       }
@@ -31953,19 +32013,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Обе избранные модели настраиваются из всех доступных моделей и уровней рассуждения. Избранная 1 используется в новых чатах; нажатие на пилюлю модели переключает их, долгое нажатие открывает полный список."
+            "value": "Обе избранные модели настраиваются из всех доступных моделей и уровней рассуждения. Избранная 1 используется в новых чатах; нажатие на чип модели переключает их, долгое нажатие открывает полный список."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ambos favoritos se pueden elegir entre todos los modelos y niveles de razonamiento disponibles. El favorito 1 se usa en nuevas conversaciones; toca la cápsula del modelo para alternar entre ambos o mantén pulsado para elegir cualquier modelo."
+            "value": "Ambos favoritos se pueden elegir entre todos los modelos y niveles de razonamiento disponibles. El favorito 1 se usa en nuevas conversaciones; toca el selector de modelo para alternar entre ambos o mantén presionado para elegir cualquier modelo."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beide Favoriten lassen sich frei aus allen Modellen und Denkstufen wählen. Favorit 1 gilt für neue Chats; tippe auf die Modell-Kapsel zum schnellen Wechsel oder halte gedrückt für alle Modelle."
+            "value": "Beide Favoriten lassen sich frei aus allen Modellen und Denkstufen wählen. Favorit 1 gilt für neue Chats; tippe auf den Modell-Chip zum schnellen Wechsel oder halte gedrückt für alle Modelle."
           }
         }
       }
@@ -32095,7 +32155,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Строгое подтверждение"
+            "value": "Строгий режим"
           }
         },
         "es": {
@@ -33995,7 +34055,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Действует только на этом устройстве и отключено по умолчанию для минимализма. Включает базовые модули; плавающая строка ввода ниже включается отдельно."
+            "value": "Действует только на этом устройстве и отключена по умолчанию для минимализма. Включает базовые модули; плавающая строка ввода ниже включается отдельно."
           }
         },
         "es": {
@@ -34066,7 +34126,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Действует только на этом устройстве и отключено по умолчанию для минимализма. Включает все модули ниже; любой из них можно переключить вручную."
+            "value": "Действует только на этом устройстве и отключена по умолчанию для минимализма. Включает все модули ниже; любой из них можно переключить вручную."
           }
         },
         "es": {
@@ -41082,19 +41142,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Изменить"
+            "value": "Изменён"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modificar"
+            "value": "Modificado"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ändern"
+            "value": "Geändert"
           }
         }
       }
@@ -41158,13 +41218,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Predeterminado global (%@)"
+            "value": "Global (%@)"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Globaler Standard (%@)"
+            "value": "Global (%@)"
           }
         }
       }
@@ -41797,7 +41857,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sicherheitsbestätigung"
+            "value": "Stopp-Bestätigung"
           }
         }
       }
@@ -43264,7 +43324,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se añadirá automáticamente a los espacios de trabajo de Antigravity al finalizar"
+            "value": "Se agregará automáticamente a los espacios de trabajo de Antigravity al finalizar"
           }
         },
         "de": {
@@ -46540,25 +46600,25 @@
                   "one": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg раунд"
+                      "value": "%arg ход"
                     }
                   },
                   "few": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg раунда"
+                      "value": "%arg хода"
                     }
                   },
                   "many": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg раундов"
+                      "value": "%arg ходов"
                     }
                   },
                   "other": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg раундов"
+                      "value": "%arg ходов"
                     }
                   }
                 }
@@ -46744,25 +46804,25 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Всего %lld раунд"
+                  "value": "Всего %lld ход"
                 }
               },
               "few": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Всего %lld раунда"
+                  "value": "Всего %lld хода"
                 }
               },
               "many": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Всего %lld раундов"
+                  "value": "Всего %lld ходов"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Всего %lld раундов"
+                  "value": "Всего %lld ходов"
                 }
               }
             }
@@ -47081,7 +47141,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agent stoppen"
+            "value": "Subagent stoppen"
           }
         }
       }
@@ -47152,7 +47212,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agent konnte nicht gestoppt werden"
+            "value": "Subagent konnte nicht gestoppt werden"
           }
         }
       }
@@ -47222,7 +47282,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agent konnte nicht gestoppt werden. Bitte erneut versuchen."
+            "value": "Subagent konnte nicht gestoppt werden. Bitte erneut versuchen."
           }
         }
       }
@@ -47292,7 +47352,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agent stoppen?"
+            "value": "Subagent stoppen?"
           }
         }
       }
@@ -47362,7 +47422,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diesen Sub-Agent stoppen?"
+            "value": "Diesen Subagenten stoppen?"
           }
         }
       }
@@ -50029,7 +50089,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agents parallel zu Technik, Alternativen und Praxis recherchieren und zusammenfassen lassen"
+            "value": "Subagenten parallel zu Technik, Alternativen und Praxis recherchieren und zusammenfassen lassen"
           }
         }
       }
@@ -50866,7 +50926,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cambiar modelo (actual: %@); mantén pulsado y desliza arriba para el esfuerzo de razonamiento"
+            "value": "Cambiar modelo (actual: %@); mantén presionado y desliza arriba para el esfuerzo de razonamiento"
           }
         },
         "de": {
@@ -54092,7 +54152,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Añadir al menú rápido"
+            "value": "Agregar al menú rápido"
           }
         },
         "de": {
@@ -55767,7 +55827,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Управление Swarm / Отзыв"
+            "value": "Управление Swarm / Комментарий"
           }
         },
         "es": {
@@ -55837,7 +55897,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Команда / Отзыв"
+            "value": "Команда / Комментарий"
           }
         },
         "es": {
@@ -55907,13 +55967,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нажмите пилюлю для смены"
+            "value": "Нажмите на чип для смены"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca la cápsula para cambiar"
+            "value": "Toca el selector para cambiar"
           }
         },
         "de": {
@@ -56124,7 +56184,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oculta la cápsula por debajo del 70%; la muestra automáticamente al ≥ 70%"
+            "value": "Oculta el indicador por debajo del 70%; lo muestra automáticamente al ≥ 70%"
           }
         },
         "de": {
@@ -57591,7 +57651,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отзыв отправлен координатору"
+            "value": "Комментарий отправлен координатору"
           }
         },
         "es": {
@@ -57954,7 +58014,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "An AI Agent senden"
+            "value": "An KI-Agent senden"
           }
         }
       }
@@ -58012,13 +58072,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не удалось задать вопрос вбок: %@"
+            "value": "Не удалось задать побочный вопрос: %@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Error al iniciar consulta aparte: %@"
+            "value": "Error al iniciar pregunta lateral: %@"
           }
         },
         "de": {
@@ -58082,13 +58142,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не удалось задать вопрос вбок: %@"
+            "value": "Не удалось задать побочный вопрос: %@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Error al iniciar consulta aparte: %@"
+            "value": "Error al iniciar pregunta lateral: %@"
           }
         },
         "de": {
@@ -60830,7 +60890,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zusammenführen"
+            "value": "Bündeln"
           }
         }
       }
@@ -61250,7 +61310,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bündel-Modus"
+            "value": "Bündeln"
           }
         }
       }
@@ -61385,7 +61445,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplica a todas las conversaciones de escritorio sin permisos personalizados. Dentro de un chat, mantén pulsado el botón de herramientas arriba a la derecha para ajustarlo individualmente."
+            "value": "Aplica a todas las conversaciones de escritorio sin permisos personalizados. Dentro de un chat, mantén presionado el botón de herramientas arriba a la derecha para ajustarlo individualmente."
           }
         },
         "de": {
@@ -62304,7 +62364,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Anweisung an Sub-Agent senden"
+            "value": "Anweisung an Subagent senden"
           }
         }
       }
@@ -62578,7 +62638,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Añadir prompt a la cola..."
+            "value": "Agregar prompt a la cola..."
           }
         },
         "de": {
@@ -64891,7 +64951,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Диаграмма"
+            "value": "Схема"
           }
         },
         "es": {
@@ -65037,7 +65097,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nuevo chat en %@ (mantén pulsado para chat directo)"
+            "value": "Nuevo chat en %@ (mantén presionado para chat directo)"
           }
         },
         "de": {
@@ -65319,13 +65379,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tras activar «Chat de voz en vivo» en Ajustes → Voz, toca el botón de voz abajo a la derecha cuando esté vacío e inactivo para iniciar una llamada en tiempo real, o mantén pulsado para dictar texto (suelta para detener)."
+            "value": "Tras activar «Chat de voz en vivo» en Ajustes → Voz, toca el botón de voz abajo a la derecha cuando esté vacío e inactivo para iniciar una llamada en tiempo real, o mantén presionado para dictar texto (suelta para detener)."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktiviere „Live-Sprachchat“ unter Einstellungen → Sprache: Tippe im Leerlauf auf die Sprachtaste unten rechts für ein Echtzeit-Sprachgespräch oder halte sie für Live-Diktat gedrückt (Loslassen beendet)."
+            "value": "Aktiviere „Live-Sprachchat“ unter Einstellungen → Stimme: Tippe im Leerlauf auf die Sprachtaste unten rechts für ein Echtzeit-Sprachgespräch oder halte sie für Live-Diktat gedrückt (Loslassen beendet)."
           }
         }
       }
@@ -65950,7 +66010,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Configura los permisos globales predeterminados para tu equipo y consulta las herramientas MCP y Skills. Mantén pulsado el ícono de herramientas en cualquier chat para cambiar este ajuste."
+            "value": "Configura los permisos globales predeterminados para tu equipo y consulta las herramientas MCP y Skills. Mantén presionado el ícono de herramientas en cualquier chat para cambiar este ajuste."
           }
         },
         "de": {
@@ -66020,7 +66080,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Configura los permisos predeterminados y consulta herramientas MCP y Skills. Dentro de un chat, mantén pulsado el ícono de herramientas arriba a la derecha para cambiar permisos en cualquier momento."
+            "value": "Configura los permisos predeterminados y consulta herramientas MCP y Skills. Dentro de un chat, mantén presionado el ícono de herramientas arriba a la derecha para cambiar permisos en cualquier momento."
           }
         },
         "de": {
@@ -67224,7 +67284,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeigt laufende Aufgaben und Sub-Agents direkt über dem Eingabefeld und hält die obere Leiste schlicht"
+            "value": "Zeigt laufende Aufgaben und Subagenten direkt über dem Eingabefeld und hält die obere Leiste schlicht"
           }
         }
       }
@@ -67635,19 +67695,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Показывать сверху фильтры: Все, Активен, Внимание, Ошибка и Готово"
+            "value": "Показывать сверху фильтры: Все, Выполняется, Внимание, Ошибка и Завершено"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostrar filtros rápidos (Todo, En curso, Pendiente, Error, Listo) en la parte superior del inicio"
+            "value": "Mostrar filtros rápidos (Todo, En curso, Pendiente, Error, Completado) en la parte superior del inicio"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schnellfilter-Pills (Alle, Aktiv, Offen, Fehler, Fertig) oben in der Startliste anzeigen"
+            "value": "Schnellfilter-Chips (Alle, Läuft, Offen, Fehler, Fertig) oben in der Startliste anzeigen"
           }
         }
       }
@@ -67705,7 +67765,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Показывать сверху фильтры: Все, Активен, Внимание и Черновик"
+            "value": "Показывать сверху фильтры: Все, Выполняется, Внимание и Черновик"
           }
         },
         "es": {
@@ -67717,7 +67777,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schnellfilter-Pills (Alle, Aktiv, Offen, Entwurf) oben auf der Startseite anzeigen"
+            "value": "Schnellfilter-Chips (Alle, Läuft, Offen, Entwurf) oben auf der Startseite anzeigen"
           }
         }
       }
@@ -70371,7 +70431,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ещё"
+            "value": "Больше"
           }
         },
         "es": {
@@ -71148,7 +71208,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Si usas el modo sin interfaz, verifica que el demonio `agy` esté en ejecución."
+            "value": "Si usas el modo sin interfaz, verifica que el daemon `agy` esté en ejecución."
           }
         },
         "de": {
@@ -71779,19 +71839,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Всё ещё не работает? Запустить автодиагностику Агента?"
+            "value": "Не помогло? Запустить автодиагностику?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Sigue fallando? ¿Dejar que un agente haga el diagnóstico automático?"
+            "value": "¿Sigue fallando? ¿Que un agente lo diagnostique?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hilft nichts? Soll ein Agent automatisch diagnostizieren?"
+            "value": "Noch Probleme? Agent automatisch prüfen lassen?"
           }
         }
       }
@@ -71990,7 +72050,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Лимит медиакеша"
+            "value": "Лимит медиакэша"
           }
         },
         "es": {
@@ -72072,7 +72132,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agent"
+            "value": "Subagent"
           }
         }
       }
@@ -72142,7 +72202,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agent-Sitzung · Schreibgeschützt"
+            "value": "Subagent-Sitzung · Schreibgeschützt"
           }
         }
       }
@@ -72212,7 +72272,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agent-Details"
+            "value": "Subagent-Details"
           }
         }
       }
@@ -72282,7 +72342,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agents"
+            "value": "Subagenten"
           }
         }
       }
@@ -72352,7 +72412,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agents ×%lld"
+            "value": "Subagenten ×%lld"
           }
         }
       }
@@ -72422,7 +72482,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agents ×%1$lld (%2$lld Schritte)"
+            "value": "Subagenten ×%1$lld (%2$lld Schritte)"
           }
         }
       }
@@ -72831,13 +72891,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Автоматически скрывается при наличии подтверждений, кнопок Proceed/Continue или черновика."
+            "value": "Автоматически скрывается при наличии подтверждений, кнопок «Продолжить» или черновика."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se oculta automáticamente cuando hay aprobaciones, botones Proceed/Continue o texto en borrador."
+            "value": "Se oculta automáticamente cuando hay aprobaciones, botones Continuar o texto en borrador."
           }
         },
         "de": {
@@ -73616,7 +73676,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agent definieren"
+            "value": "Subagent definieren"
           }
         }
       }
@@ -74234,19 +74294,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Эфиры активности"
+            "value": "Live Activities"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live Activities"
+            "value": "Actividades en vivo"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live Activities"
+            "value": "Live-Aktivitäten"
           }
         }
       }
@@ -74304,13 +74364,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Эфиры активности и Dynamic Island"
+            "value": "Live Activities и Dynamic Island"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live Activities y Dynamic Island"
+            "value": "Actividades en vivo y Dynamic Island"
           }
         },
         "de": {
@@ -74584,7 +74644,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Квоты в реальном времени"
+            "value": "Текущие квоты"
           }
         },
         "es": {
@@ -76748,7 +76808,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esto detendrá los comandos en ejecución y demonios activos en todas las sesiones de la lista. El progreso no guardado puede perderse."
+            "value": "Esto detendrá los comandos en ejecución y daemons activos en todas las sesiones de la lista. El progreso no guardado puede perderse."
           }
         },
         "de": {
@@ -76824,7 +76884,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bündelt laufende Aufgaben, Sub-Agents und Tools oben rechts unter „Übersicht“ für mehr Lesefläche"
+            "value": "Bündelt laufende Aufgaben, Subagenten und Tools oben rechts unter „Übersicht“ für mehr Lesefläche"
           }
         }
       }
@@ -79201,7 +79261,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Режим верстака"
+            "value": "Рабочая среда"
           }
         },
         "es": {
@@ -79833,7 +79893,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Режим верстака"
+            "value": "Рабочая среда"
           }
         },
         "es": {
@@ -80610,7 +80670,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deslizar tarjeta a la izquierda"
+            "value": "Desliza la tarjeta a la izquierda"
           }
         },
         "de": {
@@ -84474,7 +84534,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abgeschlossen"
+            "value": "Fertig"
           }
         }
       }
@@ -86975,7 +87035,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Показан кеш"
+            "value": "Показан кэш"
           }
         },
         "es": {
@@ -87121,7 +87181,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pausados (%lld)"
+            "value": "Pausadas (%lld)"
           }
         },
         "de": {
@@ -90066,7 +90126,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Простой %@ — кеш промпта для ~%@ контекста мог истечь. Продолжение пересчитает ввод; лучше сжать контекст или начать новый чат."
+            "value": "Простой %@ — кэш промпта для ~%@ контекста мог истечь. Продолжение пересчитает ввод; лучше сжать контекст или начать новый чат."
           }
         },
         "es": {
@@ -90494,13 +90554,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cápsula de contexto fija"
+            "value": "Indicador de contexto fijo"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dauerhafte Kontext-Kapsel"
+            "value": "Dauerhafte Kontext-Anzeige"
           }
         }
       }
@@ -90565,7 +90625,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Demonio"
+            "value": "Daemon"
           }
         },
         "de": {
@@ -90635,7 +90695,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proceso demonio"
+            "value": "Proceso daemon"
           }
         },
         "de": {
@@ -90851,7 +90911,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Parallele Sub-Agents"
+            "value": "Parallele Subagenten"
           }
         }
       }
@@ -90984,13 +91044,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld Sub-Agent gestartet"
+                  "value": "%lld Subagent gestartet"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld Sub-Agents parallel gestartet"
+                  "value": "%lld Subagenten parallel gestartet"
                 }
               }
             }
@@ -91063,7 +91123,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Startet Sub-Agents für Sicherheit, Performance und Typsicherheit parallel zur Tiefenprüfung"
+            "value": "Startet Subagenten für Sicherheit, Performance und Typsicherheit parallel zur Tiefenprüfung"
           }
         }
       }
@@ -91133,7 +91193,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Führt Modul-Tests parallel aus, findet Fehler und lässt Sub-Agents Patches vorschlagen"
+            "value": "Führt Modul-Tests parallel aus, findet Fehler und lässt Subagenten Patches vorschlagen"
           }
         }
       }
@@ -91691,7 +91751,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consejo: instala `mgy service` como demonio en segundo plano para no perder conexión al cerrar la terminal."
+            "value": "Consejo: instala `mgy service` como daemon en segundo plano para no perder conexión al cerrar la terminal."
           }
         },
         "de": {
@@ -91826,19 +91886,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Рекомендуется сжать контекст или начать новый чат"
+            "value": "Сожмите контекст или начните новый чат"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Considera compactar el contexto o iniciar un nuevo chat"
+            "value": "Compacta el contexto o inicia un chat nuevo"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Komprimiere den Verlauf oder starte einen neuen Chat"
+            "value": "Verlauf komprimieren oder neuen Chat starten"
           }
         }
       }
@@ -92472,7 +92532,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeigt eine Freigabe-Kapsel neben dem Modellwähler an. Tippen wechselt die 4 Modi, gedrückt halten und hochwischen wählt direkt. Aus für eine schlankere Leiste – langes Drücken auf den Tool-Button oben rechts bleibt verfügbar."
+            "value": "Zeigt einen Berechtigungs-Chip neben dem Modellwähler an. Tippen wechselt die 4 Modi, gedrückt halten und hochwischen wählt direkt. Aus für eine schlankere Leiste – langes Drücken auf den Tool-Button oben rechts bleibt verfügbar."
           }
         }
       }
@@ -92824,7 +92884,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktiviert: Jeder Stopp-Button (Chat, Workflow, Hintergrundaufgabe oder Sub-Agent) fragt vorab nach Bestätigung, um versehentliche Abbrüche zu verhindern."
+            "value": "Aktiviert: Jeder Stopp-Button (Chat, Workflow, Hintergrundaufgabe oder Subagent) fragt vorab nach Bestätigung, um versehentliche Abbrüche zu verhindern."
           }
         }
       }
@@ -95061,13 +95121,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Демо-режим имитирует чаты и пульс локально без подключения к реальному шлюзу."
+            "value": "Демо-режим имитирует чаты и сигналы связи локально без подключения к реальному шлюзу."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El modo demo simula conversaciones y latidos localmente sin conectarse a un gateway real."
+            "value": "El modo demo simula conversaciones y señales de conexión localmente sin conectarse a un gateway real."
           }
         },
         "de": {
@@ -95844,7 +95904,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Echtzeit-Sprache ist bei diesem Backend deaktiviert (z. B. agy CLI-Modus). Halte das Mikrofon zum Diktieren gedrückt."
+            "value": "Live-Sprachchat ist bei diesem Backend deaktiviert (z. B. agy CLI-Modus). Halte das Mikrofon zum Diktieren gedrückt."
           }
         }
       }
@@ -96968,7 +97028,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hintergrundaufgaben oder Sub-Agents laufen noch. Sofortiges Senden kann sie unterbrechen oder Konflikte auslösen. Trotzdem senden?"
+            "value": "Hintergrundaufgaben oder Subagenten laufen noch. Sofortiges Senden kann sie unterbrechen oder Konflikte auslösen. Trotzdem senden?"
           }
         }
       }
@@ -97097,7 +97157,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Локальный кеш"
+            "value": "Локальный кэш"
           }
         },
         "es": {
@@ -99576,7 +99636,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sprache"
+            "value": "Stimme"
           }
         }
       }
@@ -103996,7 +104056,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verbindungseinstellungen"
+            "value": "Verbindung"
           }
         }
       }
@@ -106453,7 +106513,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sprache einklappen"
+            "value": "Stimme einklappen"
           }
         }
       }
@@ -107436,7 +107496,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Anweisung an Sub-Agent gesendet"
+            "value": "Anweisung an Subagent gesendet"
           }
         }
       }
@@ -107850,7 +107910,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mantén la cápsula del modelo 0.2 s y desliza hacia arriba para abrir el selector completo de modelos y razonamiento; suelta para elegir."
+            "value": "Mantén presionado el selector de modelo 0.2 s y desliza hacia arriba para abrir el selector completo de modelos y razonamiento; suelta para elegir."
           }
         },
         "de": {
@@ -108060,7 +108120,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Agrupa chats en carpetas plegables con cápsulas superiores, panel izquierdo de espacios y reordenamiento al arrastrar"
+            "value": "Agrupa chats en carpetas plegables con chips superiores, panel izquierdo de espacios y reordenamiento al arrastrar"
           }
         },
         "de": {
@@ -111224,7 +111284,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cápsula de sugerencia"
+            "value": "Chip de sugerencia"
           }
         },
         "de": {
@@ -111995,7 +112055,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buscar servidores MCP o herramientas"
+            "value": "Buscar servidores o herramientas"
           }
         },
         "de": {
@@ -112555,13 +112615,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buscar Skills por nombre o descripción"
+            "value": "Buscar Skills por nombre..."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Skills nach Name oder Beschreibung suchen"
+            "value": "Skills suchen..."
           }
         }
       }
@@ -112631,7 +112691,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plugins nach Name oder Beschreibung suchen"
+            "value": "Plugins suchen..."
           }
         }
       }
@@ -115213,7 +115273,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Скрыть отзыв"
+            "value": "Скрыть"
           }
         },
         "es": {
@@ -118447,7 +118507,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los chats nuevos inician con tu modelo principal; los existentes sincronizan con escritorio. Toca la cápsula para alternar principal/secundario o mantenla para elegir cualquiera."
+            "value": "Los chats nuevos inician con tu modelo principal; los existentes sincronizan con escritorio. Toca el selector para alternar principal/secundario o mantenlo presionado para elegir cualquiera."
           }
         },
         "de": {
@@ -119002,7 +119062,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Новый диалог"
+            "value": "Новый чат"
           }
         },
         "es": {
@@ -119014,7 +119074,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Neue Unterhaltung"
+            "value": "Neuer Chat"
           }
         }
       }
@@ -119774,19 +119834,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "План готов — нажмите Proceed для продолжения"
+            "value": "План готов — нажмите «Продолжить»"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plan listo · toca Proceed para continuar"
+            "value": "Plan listo · toca Continuar"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plan bereit – auf „Proceed“ tippen"
+            "value": "Plan bereit – auf „Fortfahren“ tippen"
           }
         }
       }
@@ -124061,7 +124121,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keine Unterhaltungen"
+            "value": "Keine Chats"
           }
         }
       }
@@ -125455,7 +125515,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo cargar la lista de modelos en vivo; puedes elegir de la lista integrada. El favorito 1 se usa en chats nuevos y tocar la cápsula alterna entre ambos."
+            "value": "No se pudo cargar la lista de modelos en vivo; puedes elegir de la lista integrada. El favorito 1 se usa en chats nuevos y tocar el selector alterna entre ambos."
           }
         },
         "de": {
@@ -125525,7 +125585,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Catálogo de modelos en vivo no disponible; puedes elegir de los modelos integrados. Los chats nuevos usan tu modelo principal; toca la cápsula para alternar o mantenla para elegir cualquiera."
+            "value": "Catálogo de modelos en vivo no disponible; puedes elegir de los modelos integrados. Los chats nuevos usan tu modelo principal; toca el selector para alternar o mantenlo presionado para elegir cualquiera."
           }
         },
         "de": {
@@ -126430,13 +126490,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Последний пульс"
+            "value": "Последний сигнал"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Último latido"
+            "value": "Último pulso"
           }
         },
         "de": {
@@ -126500,13 +126560,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Пульс %@ · ПК %@"
+            "value": "Сигнал %@ · ПК %@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Latido %@ · Escritorio %@"
+            "value": "Pulso %@ · Escritorio %@"
           }
         },
         "de": {
@@ -130426,19 +130486,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Изменения сессии"
+            "value": "Изменения"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cambios de sesión"
+            "value": "Cambios"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sitzungsänderungen"
+            "value": "Änderungen"
           }
         }
       }
@@ -131342,7 +131402,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Локальный кольцевой кеш"
+            "value": "Локальный кольцевой кэш"
           }
         },
         "es": {
@@ -131412,7 +131472,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Локальный кеш сообщений, планов и офлайн-документов будет очищен и загружен заново со шлюза."
+            "value": "Локальный кэш сообщений, планов и офлайн-документов будет очищен и загружен заново со шлюза."
           }
         },
         "es": {
@@ -134010,7 +134070,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Просмотр клиента, модуля, канала модели, задержки, попаданий в кеш и примеров каждого перевода (без API Key)."
+            "value": "Просмотр клиента, модуля, канала модели, задержки, попаданий в кэш и примеров каждого перевода (без API Key)."
           }
         },
         "es": {
@@ -135143,7 +135203,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desktop-Sitzung abgelaufen – melde dich am Computer neu an, bevor du Sprache startest"
+            "value": "Desktop-Sitzung abgelaufen – melde dich am Computer neu an, bevor du den Sprachchat startest"
           }
         }
       }
@@ -137457,7 +137517,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Дополнительная модель"
+            "value": "Вторая модель"
           }
         },
         "es": {
@@ -142782,7 +142842,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Пульс шлюза синхронизируется каждые 5 с. При смене Wi-Fi и сотовой сети оптимальный маршрут выбирается автоматически."
+            "value": "Сигнал связи шлюза проверяется каждые 5 с. При смене Wi-Fi и сотовой сети оптимальный маршрут выбирается автоматически."
           }
         },
         "es": {
@@ -147829,13 +147889,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dynamic Island и Эфир активности"
+            "value": "Dynamic Island и Live Activities"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dynamic Island y Live Activities"
+            "value": "Dynamic Island y Actividades en vivo"
           }
         },
         "de": {
@@ -149237,7 +149297,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para ir · Mantén pulsado un título o tarjeta para reordenar"
+            "value": "Toca para ir · Mantén presionado un título o tarjeta para reordenar"
           }
         },
         "de": {
@@ -154155,7 +154215,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para llamada de voz en vivo o mantén pulsado para dictado continuo"
+            "value": "Toca para llamada de voz en vivo o mantén presionado para dictado continuo"
           }
         },
         "de": {
@@ -154225,7 +154285,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para abrir Herramientas y tareas; mantén pulsado para cambiar permisos globales"
+            "value": "Toca para abrir Herramientas y tareas; mantén presionado para cambiar permisos globales"
           }
         },
         "de": {
@@ -154296,7 +154356,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para abrir Herramientas y tareas; mantén pulsado para cambiar permisos de este chat"
+            "value": "Toca para abrir Herramientas y tareas; mantén presionado para cambiar permisos de este chat"
           }
         },
         "de": {
@@ -154366,7 +154426,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para Herramientas y tareas; mantén pulsado para cambiar el modo de revisión actual o global"
+            "value": "Toca para Herramientas y tareas; mantén presionado para cambiar el modo de revisión actual o global"
           }
         },
         "de": {
@@ -154436,7 +154496,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para abrir la biblioteca de plantillas de Prompt; mantén pulsado y desliza arriba para insertar plantillas frecuentes al instante."
+            "value": "Toca para abrir la biblioteca de plantillas de Prompt; mantén presionado y desliza arriba para insertar plantillas frecuentes al instante."
           }
         },
         "de": {
@@ -154507,7 +154567,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para Ajustes; mantén pulsado para cambiar orden de chats"
+            "value": "Toca para Ajustes; mantén presionado para cambiar orden de chats"
           }
         },
         "de": {
@@ -154648,7 +154708,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca el engranaje superior izquierdo para abrir Ajustes; mantenlo pulsado para copiar registros de diagnóstico anonimizados en un toque."
+            "value": "Toca el engranaje superior izquierdo para abrir Ajustes; mantenlo presionado para copiar registros de diagnóstico anonimizados en un toque."
           }
         },
         "de": {
@@ -154719,7 +154779,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca el engranaje para abrir Ajustes; mantenlo pulsado para alternar entre Actividad reciente y Fecha de creación y evitar que los chats cambien de lugar."
+            "value": "Toca el engranaje para abrir Ajustes; mantenlo presionado para alternar entre Actividad reciente y Fecha de creación y evitar que los chats cambien de lugar."
           }
         },
         "de": {
@@ -155707,7 +155767,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diese Unterhaltung anpinnen?\nAngepinnte Chats bleiben oben in der Liste."
+            "value": "Diesen Chat anpinnen?\nAngepinnte Chats bleiben oben in der Liste."
           }
         }
       }
@@ -162277,7 +162337,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Фильтр моделей"
+            "value": "Поиск"
           }
         },
         "es": {
@@ -162849,7 +162909,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agents verwalten"
+            "value": "Subagenten verwalten"
           }
         }
       }
@@ -164741,7 +164801,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agent stoppen"
+            "value": "Subagent stoppen"
           }
         }
       }
@@ -165085,13 +165145,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Código de vinculación de la terminal (válido 5 min)"
+            "value": "Código de la terminal (5 min)"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kopplungscode aus dem Terminal (5 Min. gültig)"
+            "value": "Code aus dem Terminal (5 Min.)"
           }
         }
       }
@@ -169306,7 +169366,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eigene"
+            "value": "Benutzerdefiniert"
           }
         }
       }
@@ -173302,7 +173362,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отзыв"
+            "value": "Комментарий"
           }
         },
         "es": {
@@ -176985,7 +177045,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sprache"
+            "value": "Stimme"
           }
         }
       }
@@ -181620,7 +181680,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sub-Agent aufrufen"
+            "value": "Subagent aufrufen"
           }
         }
       }
@@ -182105,13 +182165,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seguir global (%@)"
+            "value": "Global (%@)"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Globaler Standard (%@)"
+            "value": "Global (%@)"
           }
         }
       }
@@ -183297,7 +183357,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca el encabezado de un espacio de trabajo para contraer o expandir sus chats, o toca + para iniciar un chat nuevo ahí. Mantenlo pulsado para fijarlo o contraer todos."
+            "value": "Toca el encabezado de un espacio de trabajo para contraer o expandir sus chats, o toca + para iniciar un chat nuevo ahí. Mantenlo presionado para fijarlo o contraer todos."
           }
         },
         "de": {
@@ -183439,7 +183499,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para abrir Ajustes; mantén pulsado para copiar registros de diagnóstico"
+            "value": "Toca para abrir Ajustes; mantén presionado para copiar registros de diagnóstico"
           }
         },
         "de": {
@@ -183580,7 +183640,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para abrir el panel de Herramientas y tareas (MCP, Skills, plugins, horarios y segundo plano); mantén pulsado para cambiar el permiso de este chat (Aprobación estricta / Sandbox / Auto inteligente / Auto total), copiar el ID de sesión o hacer una pregunta aparte."
+            "value": "Toca para abrir el panel de Herramientas y tareas (MCP, Skills, plugins, horarios y segundo plano); mantén presionado para cambiar el permiso de este chat (Aprobación estricta / Sandbox / Auto inteligente / Auto total), copiar el ID de sesión o hacer una pregunta aparte."
           }
         },
         "de": {
@@ -183650,7 +183710,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para abrir el panel de Herramientas y tareas (MCP, Skills, plugins, horarios y segundo plano); mantén pulsado para cambiar el permiso de este chat (Aprobación estricta / Sandbox / Auto inteligente / Auto total), copiar el ID de sesión o hacer una pregunta aparte."
+            "value": "Toca para abrir el panel de Herramientas y tareas (MCP, Skills, plugins, horarios y segundo plano); mantén presionado para cambiar el permiso de este chat (Aprobación estricta / Sandbox / Auto inteligente / Auto total), copiar el ID de sesión o hacer una pregunta aparte."
           }
         },
         "de": {
@@ -183720,7 +183780,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para abrir el panel de control de herramientas MCP, Skills y tareas en segundo plano. Mantén pulsado para cambiar permisos globales o hacer una pregunta aparte."
+            "value": "Toca para abrir el panel de control de herramientas MCP, Skills y tareas en segundo plano. Mantén presionado para cambiar permisos globales o hacer una pregunta aparte."
           }
         },
         "de": {
@@ -183790,7 +183850,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para abrir el panel de control de herramientas MCP, Skills y tareas en segundo plano. Mantén pulsado para cambiar permisos globales o hacer una pregunta aparte."
+            "value": "Toca para abrir el panel de control de herramientas MCP, Skills y tareas en segundo plano. Mantén presionado para cambiar permisos globales o hacer una pregunta aparte."
           }
         },
         "de": {
@@ -183930,7 +183990,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para adjuntar fotos, archivos, audio o cámara; mantén pulsado para menciones @"
+            "value": "Toca para adjuntar fotos, archivos, audio o cámara; mantén presionado para menciones @"
           }
         },
         "de": {
@@ -184696,7 +184756,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отзыв для @all или координатора..."
+            "value": "Комментарий для @all или координатора..."
           }
         },
         "es": {
@@ -186029,7 +186089,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Активно · Вступит в след. ходе"
+            "value": "В работе · Со след. ответа"
           }
         },
         "es": {
@@ -186099,7 +186159,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Активно · Нажмите для входа"
+            "value": "В работе · Открыть"
           }
         },
         "es": {
@@ -186704,7 +186764,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "%#@misses@ (%2$@ без кэша) могут ускорить расход недельной квоты. Рекомендуем сжать контекст или начать новый чат."
+            "value": "%#@misses@ расход недельной квоты (%2$@ без кэша). Рекомендуем сжать контекст или начать новый чат."
           },
           "substitutions": {
             "misses": {
@@ -186715,25 +186775,25 @@
                   "one": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg промах кэша"
+                      "value": "%arg промах кэша может ускорить"
                     }
                   },
                   "few": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg промаха кэша подряд"
+                      "value": "%arg промаха кэша подряд могут ускорить"
                     }
                   },
                   "many": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg промахов кэша подряд"
+                      "value": "%arg промахов кэша подряд могут ускорить"
                     }
                   },
                   "other": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg промахов кэша подряд"
+                      "value": "%arg промахов кэша подряд могут ускорить"
                     }
                   }
                 }
@@ -186744,7 +186804,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%#@misses@ (%2$@ de entrada sin caché) pueden agotar más rápido la cuota semanal. Considera compactar o iniciar una nueva sesión."
+            "value": "%#@misses@ más rápido la cuota semanal (%2$@ sin caché). Considera compactar o iniciar una nueva sesión."
           },
           "substitutions": {
             "misses": {
@@ -186755,13 +186815,13 @@
                   "one": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg fallo de caché"
+                      "value": "%arg fallo de caché puede agotar"
                     }
                   },
                   "other": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg fallos consecutivos de caché"
+                      "value": "%arg fallos consecutivos de caché pueden agotar"
                     }
                   }
                 }
@@ -186772,7 +186832,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%#@misses@ (%2$@ ungecachte Eingabe) könnten das Wochenkontingent schneller aufbrauchen. Komprimiere den Chat oder starte eine neue Sitzung."
+            "value": "%#@misses@ das Wochenkontingent schneller aufbrauchen (%2$@ ohne Cache). Komprimiere den Chat oder starte eine neue Sitzung."
           },
           "substitutions": {
             "misses": {
@@ -186783,13 +186843,13 @@
                   "one": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg Cache-Miss"
+                      "value": "%arg Cache-Miss könnte"
                     }
                   },
                   "other": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg Cache-Misses in Folge"
+                      "value": "%arg Cache-Misses in Folge könnten"
                     }
                   }
                 }
@@ -189397,7 +189457,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unterhaltung wählen"
+            "value": "Chat wählen"
           }
         }
       }
@@ -190507,19 +190567,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Уведомления и Эфир активности"
+            "value": "Уведомления и Live Activities"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Notificaciones y Live Activities"
+            "value": "Notificaciones y Actividades en vivo"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mitteilungen & Live Activities"
+            "value": "Mitteilungen & Live-Aktivitäten"
           }
         }
       }
@@ -192624,7 +192684,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unterhaltung umbenennen"
+            "value": "Chat umbenennen"
           }
         }
       }
@@ -194227,19 +194287,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Эфир активности и Dynamic Island показывают лишь общий статус и число шагов без названий, команд и сводок; подтверждения выполняются в приложении. Только для этого устройства."
+            "value": "Live Activities и Dynamic Island показывают лишь общий статус и число шагов без названий, команд и сводок; подтверждения выполняются в приложении. Только для этого устройства."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tanto las Live Activities de pantalla bloqueada como Dynamic Island muestran solo estado genérico y pasos, sin títulos, comandos ni resúmenes; las aprobaciones requieren abrir la app. Solo aplica a este dispositivo."
+            "value": "Tanto las Actividades en vivo de pantalla bloqueada como Dynamic Island muestran solo estado genérico y pasos, sin títulos, comandos ni resúmenes; las aprobaciones requieren abrir la app. Solo aplica a este dispositivo."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live Activities auf dem Sperrbildschirm und Dynamic Island zeigen nur allgemeinen Status und Schrittzahl ohne Titel, Befehle oder Zusammenfassungen; ausstehende Freigaben müssen in der App bestätigt werden. Gilt nur für dieses Gerät."
+            "value": "Live-Aktivitäten auf dem Sperrbildschirm und Dynamic Island zeigen nur allgemeinen Status und Schrittzahl ohne Titel, Befehle oder Zusammenfassungen; ausstehende Freigaben müssen in der App bestätigt werden. Gilt nur für dieses Gerät."
           }
         }
       }
@@ -194297,19 +194357,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Эфир активности и Dynamic Island показывают названия чатов, команды и прогресс (по умолчанию). Только для этого устройства, обновляется сразу."
+            "value": "Live Activities и Dynamic Island показывают названия чатов, команды и прогресс (по умолчанию). Только для этого устройства, обновляется сразу."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las Live Activities de pantalla bloqueada y Dynamic Island muestran títulos, comandos y progreso (predeterminado). Solo aplica a este dispositivo y se actualiza al instante."
+            "value": "Las Actividades en vivo de pantalla bloqueada y Dynamic Island muestran títulos, comandos y progreso (predeterminado). Solo aplica a este dispositivo y se actualiza al instante."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live Activities auf dem Sperrbildschirm und Dynamic Island zeigen Chat-Titel, Befehle und Fortschritt (Standard). Gilt nur für dieses Gerät und wird sofort aktualisiert."
+            "value": "Live-Aktivitäten auf dem Sperrbildschirm und Dynamic Island zeigen Chat-Titel, Befehle und Fortschritt (Standard). Gilt nur für dieses Gerät und wird sofort aktualisiert."
           }
         }
       }
@@ -194438,19 +194498,19 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Скрыть на блоке"
+            "value": "Без блокир."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ocultar al bloquear"
+            "value": "Al bloquear"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Im Sperrbildschirm ausblenden"
+            "value": "Sperrbild aus"
           }
         }
       }
@@ -195006,7 +195066,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mantén pulsada y arrastra cualquier tarjeta de chat o encabezado de espacio de trabajo para reordenar; desliza a la izquierda desde el borde derecho o espacio vacío en Inicio para abrir el panel rápido."
+            "value": "Mantén presionada y arrastra cualquier tarjeta de chat o encabezado de espacio de trabajo para reordenar; desliza a la izquierda desde el borde derecho o espacio vacío en Inicio para abrir el panel rápido."
           }
         },
         "de": {
@@ -195567,7 +195627,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Al mantener pulsado el selector de modelo y deslizar arriba, cada fila muestra el porcentaje restante de su cuota (Gemini / Claude) a la derecha; por debajo del 20% aparece en rojo."
+            "value": "Al mantener presionado el selector de modelo y deslizar arriba, cada fila muestra el porcentaje restante de su cuota (Gemini / Claude) a la derecha; por debajo del 20% aparece en rojo."
           }
         },
         "de": {
@@ -195920,7 +195980,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mantén pulsado el título \"Multigravity\" y desliza abajo para agregar o cambiar Gateways. Con 2 o más equipos vinculados, desliza a los lados en el título para alternar, o toca el nombre centrado al desplazar."
+            "value": "Mantén presionado el título \"Multigravity\" y desliza abajo para agregar o cambiar Gateways. Con 2 o más equipos vinculados, desliza a los lados en el título para alternar, o toca el nombre centrado al desplazar."
           }
         },
         "de": {
@@ -197764,25 +197824,25 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Уточнение спецификации (%lld вопрос)"
+                  "value": "Уточнение (%lld вопрос)"
                 }
               },
               "few": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Уточнение спецификации (%lld вопроса)"
+                  "value": "Уточнение (%lld вопроса)"
                 }
               },
               "many": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Уточнение спецификации (%lld вопросов)"
+                  "value": "Уточнение (%lld вопросов)"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Уточнение спецификации (%lld вопросов)"
+                  "value": "Уточнение (%lld вопросов)"
                 }
               }
             }
@@ -197794,13 +197854,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Confirmación de especificación (%lld pregunta)"
+                  "value": "Aclaración (%lld preg.)"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Confirmación de especificación (%lld preguntas)"
+                  "value": "Aclaración (%lld preg.)"
                 }
               }
             }
@@ -197812,13 +197872,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Spezifikation bestätigen (%lld Frage)"
+                  "value": "Spezifikation (%lld Frage)"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Spezifikation bestätigen (%lld Fragen)"
+                  "value": "Spezifikation (%lld Fragen)"
                 }
               }
             }
@@ -201896,6 +201956,356 @@
           "stringUnit": {
             "state": "translated",
             "value": "🚨 Hochrisiko-Freigabe"
+          }
+        }
+      }
+    },
+    "20 MB": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 MB"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 MB"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 MB"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 MB"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 MB"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 MB"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 МБ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 MB"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 MB"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 MB"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 MB"
+          }
+        }
+      }
+    },
+    "50 MB": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "50 MB"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "50 MB"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "50 MB"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "50 MB"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "50 MB"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "50 MB"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "50 МБ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "50 MB"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "50 MB"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "50 MB"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "50 MB"
+          }
+        }
+      }
+    },
+    "300 MB": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "300 MB"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "300 MB"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "300 MB"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "300 MB"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "300 MB"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "300 MB"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "300 МБ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "300 MB"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "300 MB"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "300 MB"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "300 MB"
+          }
+        }
+      }
+    },
+    "512 MB": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512 MB"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512 MB"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512 MB"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512 MB"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512 MB"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512 MB"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512 МБ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512 MB"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512 MB"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512 MB"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512 MB"
+          }
+        }
+      }
+    },
+    "2 GB": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 GB"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 GB"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 GB"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 GB"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 GB"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 GB"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 ГБ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 GB"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 GB"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 GB"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 GB"
           }
         }
       }

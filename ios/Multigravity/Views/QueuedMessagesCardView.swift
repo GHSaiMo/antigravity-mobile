@@ -358,6 +358,10 @@ public struct QueuedMessagesCardView: View {
                         Text("队列")
                             .font(.system(size: isCompactForKeyboard ? 13 : 14, weight: .semibold))
                             .foregroundColor(.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .allowsTightening(true)
+                            .layoutPriority(1)
                         
                         // Count Badge
                         Text("\(items.count)")
@@ -375,6 +379,9 @@ public struct QueuedMessagesCardView: View {
                                     .font(.system(size: 9.5, weight: .semibold))
                                 Text(isMergeMode ? String(localized: "合并模式") : String(localized: "逐个模式"))
                                     .font(.system(size: 11, weight: .medium))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.82)
+                                    .allowsTightening(true)
                             }
                             .foregroundColor(isMergeMode ? Color.accentColor : .secondary)
                             .padding(.horizontal, 7)
@@ -408,6 +415,9 @@ public struct QueuedMessagesCardView: View {
                                 .font(.system(size: 9.5, weight: .semibold))
                             Text(isMergeMode ? String(localized: "合并") : String(localized: "逐个"))
                                 .font(.system(size: 11, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                                .allowsTightening(true)
                         }
                         .foregroundColor(isMergeMode ? Color.accentColor : .secondary)
                         .padding(.horizontal, 7.5)
@@ -430,6 +440,8 @@ public struct QueuedMessagesCardView: View {
                                 .font(.system(size: 10, weight: .semibold))
                             Text(String(localized: "立即发送"))
                                 .font(.system(size: 11, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                         .foregroundColor(.white)
                         .padding(.horizontal, 8.5)
@@ -444,6 +456,8 @@ public struct QueuedMessagesCardView: View {
                     HStack(spacing: 3.5) {
                         Text(isExpanded ? String(localized: "收起") : String(localized: "展开"))
                             .font(.system(size: 11.5, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 10.5, weight: .bold))
                             .rotationEffect(.degrees(isExpanded ? 0 : 180))

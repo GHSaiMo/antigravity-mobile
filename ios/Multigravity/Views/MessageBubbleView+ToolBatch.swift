@@ -414,9 +414,9 @@ enum DesktopToolSummaryFormatter {
             case .ptBR:
                 parts.append(noun.isEmpty ? "Explorado" : "Explorou \(noun)")
             case .ru:
-                parts.append(noun.isEmpty ? "Изучено" : "Изучил \(noun)")
+                parts.append(noun.isEmpty ? "Изучил проект" : "Изучил \(noun)")
             case .es:
-                parts.append(noun.isEmpty ? "Explorado" : "Exploró \(noun)")
+                parts.append(noun.isEmpty ? "Exploró" : "Exploró \(noun)")
             case .de:
                 parts.append(noun.isEmpty ? "Untersucht" : "\(noun) untersucht")
             case .en:

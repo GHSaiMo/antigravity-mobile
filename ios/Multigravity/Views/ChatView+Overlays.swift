@@ -240,7 +240,7 @@ extension ChatView {
         if showVoiceTroubleshootBubble && !voiceCall.isInCall {
             let voiceBannerReserve: CGFloat = floatingActivityHubTopInset
             let availableVoiceBubbleHeight: CGFloat? = chatAreaHeight > 0
-                ? max(200, chatAreaHeight - voiceBannerReserve - 16)
+                ? max(220, chatAreaHeight - voiceBannerReserve - 12)
                 : nil
             VoiceTroubleshootBubbleView(
                 maxAvailableHeight: availableVoiceBubbleHeight,

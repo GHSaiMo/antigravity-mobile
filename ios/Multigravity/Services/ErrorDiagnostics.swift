@@ -790,10 +790,12 @@ public enum ErrorDiagnostics {
             lower.contains("64mb sınırı") ||
             lower.contains("64 mb sınırı") ||
             lower.contains("лимит relay 64") ||
+            lower.contains("лимит релея") ||
             lower.contains("лимит 64 мб") ||
             lower.contains("превышает 64") ||
             lower.contains("límite de 64") ||
             lower.contains("supera los 64") ||
+            (lower.contains("64") && (lower.contains("реле") || lower.contains("ретрансляц") || lower.contains("relé") || lower.contains("retransmis"))) ||
             lower.contains("64-mb-limit") ||
             lower.contains("64 mb-limit") ||
             lower.contains("64mb-limit") ||

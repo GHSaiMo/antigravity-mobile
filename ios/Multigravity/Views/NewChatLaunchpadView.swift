@@ -335,7 +335,7 @@ enum LaunchpadCatalog {
             name: "swarm", svgKey: "slash_swarm", tintName: "amber", tint: tintAmber,
             titleZh: "/swarm 蜂群并发", titleZhHant: "/swarm 蜂群並行", titleEn: "/swarm Multi", titleJa: "/swarm 並列群", titleTr: "/swarm Çoklu",
             titleVi: "/swarm Song song", titleKo: "/swarm 병렬 협업", titlePtBR: "/swarm Enxame",
-            titleRu: "/swarm Рой", titleEs: "/swarm Enjambre", titleDe: "/swarm Schwarm",
+            titleRu: "/swarm Swarm", titleEs: "/swarm Enjambre", titleDe: "/swarm Schwarm",
             subZh: "共享消息板多 Agent 协同攻坚", subZhHant: "共享訊息板多 Agent 協同攻堅", subEn: "Shared board for parallel workers", subJa: "共有ボードで並列エージェント実行", subTr: "Ortak panoda paralel Agent iş birliği",
             subVi: "Bảng chung cho nhiều Agent làm song song", subKo: "공유 보드에서 병렬 에이전트 협업", subPtBR: "Painel compartilhado com agentes paralelos",
             subRu: "Общая доска для параллельных агентов", subEs: "Tablero compartido de agentes paralelos", subDe: "Gemeinsames Board für parallele Agenten",
@@ -583,7 +583,7 @@ enum LaunchpadCatalog {
             promptKo: "이 워크스페이스의 전체 아키텍처, 핵심 모듈 역할 및 주요 진입점 파일을 정리해 주세요",
             promptPtBR: "Mapeie a arquitetura geral, os módulos centrais e os principais pontos de entrada deste workspace",
             promptRu: "Опиши общую архитектуру этого проекта, ключевые модули и основные точки входа",
-            promptEs: "Traza la arquitectura general, los módulos centrales y los puntos de entrada clave de este workspace",
+            promptEs: "Traza la arquitectura general, los módulos centrales y los puntos de entrada clave de este espacio de trabajo",
             promptDe: "Stelle die Gesamtarchitektur, Kernmodule und wichtigsten Einstiegspunkte dieses Workspaces dar",
             requiresDirtyFiles: false
         ),
@@ -688,7 +688,7 @@ enum LaunchpadCatalog {
             promptKo: "이 워크스페이스의 핵심 경로에 대해 가벼운 보안 및 안정성 점검을 수행해 주세요: ",
             promptPtBR: "Faça uma auditoria leve de segurança e resiliência nos fluxos críticos deste workspace: ",
             promptRu: "Проведи лёгкий аудит безопасности и устойчивости критических путей в этом проекте: ",
-            promptEs: "Realiza una auditoría ligera de seguridad y resiliencia en las rutas críticas de este workspace: ",
+            promptEs: "Realiza una auditoría ligera de seguridad y resiliencia en las rutas críticas de este espacio de trabajo: ",
             promptDe: "Führe eine schlanke Sicherheits- und Robustheitsprüfung der kritischen Pfade hier durch: ",
             requiresDirtyFiles: false
         ),
@@ -1511,7 +1511,7 @@ public struct NewChatLaunchpadView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(viewModel.isPureChat
                      ? t11("纯对话任务表达", "純對話任務表達", "Chat Prompt Ideas", "チャット向けプロンプト例", "Sohbet Prompt Fikirleri", "Gợi ý Prompt trò chuyện", "채팅 프롬프트 예시", "Ideias de Prompt para Chat", "Идеи для чата", "Ideas para chat", "Chat-Prompt-Ideen")
-                     : t11("代码工作区任务表达", "程式碼工作區任務表達", "Workspace Prompt Ideas", "開発ワークスペース向け例", "Çalışma Alanı Prompt Fikirleri", "Gợi ý Prompt không gian mã", "워크스페이스 프롬프트 예시", "Ideias de Prompt para Workspace", "Идеи для проекта", "Ideas para workspace", "Workspace-Prompt-Ideen"))
+                     : t11("代码工作区任务表达", "程式碼工作區任務表達", "Workspace Prompt Ideas", "開発ワークスペース向け例", "Çalışma Alanı Prompt Fikirleri", "Gợi ý Prompt không gian mã", "워크스페이스 프롬프트 예시", "Ideias de Prompt para Workspace", "Идеи для проекта", "Ideas para el espacio", "Workspace-Prompt-Ideen"))
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundColor(.secondary)
                     .padding(.leading, 2)
@@ -1559,7 +1559,7 @@ public struct NewChatLaunchpadView: View {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
                     .font(.system(size: 13))
                     .foregroundColor(.indigo)
-                Text(t11("纯对话模式 · 不关联代码工作区", "純對話模式 · 不關聯程式碼工作區", "Pure chat · No workspace linked", "チャット専用 · ワークスペース未連携", "Serbest sohbet · Çalışma alanı bağlı değil", "Trò chuyện thuần · Không gắn dự án", "일반 채팅 · 워크스페이스 미연결", "Chat livre · Sem workspace vinculado", "Обычный чат · Без проекта", "Chat libre · Sin workspace", "Reiner Chat · Kein Workspace"))
+                Text(t11("纯对话模式 · 不关联代码工作区", "純對話模式 · 不關聯程式碼工作區", "Pure chat · No workspace linked", "チャット専用 · ワークスペース未連携", "Serbest sohbet · Çalışma alanı bağlı değil", "Trò chuyện thuần · Không gắn dự án", "일반 채팅 · 워크스페이스 미연결", "Chat livre · Sem workspace vinculado", "Обычный чат · Без проекта", "Chat libre · Sin espacio", "Reiner Chat · Kein Workspace"))
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
@@ -1570,7 +1570,7 @@ public struct NewChatLaunchpadView: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         onSwitchWorkspace()
                     } label: {
-                        Text(t11("选工作区", "選工作區", "Workspace", "選択", "Alan Seç", "Chọn dự án", "워크스페이스", "Workspace", "Проект", "Workspace", "Workspace"))
+                        Text(t11("选工作区", "選工作區", "Workspace", "選択", "Alan Seç", "Chọn dự án", "워크스페이스", "Workspace", "Проект", "Espacio", "Workspace"))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.indigo)
                             .padding(.horizontal, 6)
@@ -1682,13 +1682,15 @@ public struct NewChatLaunchpadView: View {
                 Text(card.subtitle)
                     .font(.system(size: 11.5))
                     .foregroundColor(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.88)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.86)
                     .allowsTightening(true)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(.horizontal, 11.5)
-            .padding(.vertical, 13.5)
+            .padding(.vertical, 12.5)
             .background(Color(uiColor: .secondarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(

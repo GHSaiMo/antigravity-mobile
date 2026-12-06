@@ -764,9 +764,21 @@
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld pendiente"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pendiente"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pendientes"
+                }
+              }
+            }
           }
         },
         "de": {
@@ -2761,7 +2773,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktive Chats aktualisieren"
+            "value": "Chats aktualisieren"
           }
         }
       }
@@ -2831,7 +2843,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kontingent aktualisieren"
+            "value": "Kontingent laden"
           }
         }
       }
@@ -4437,7 +4449,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aprobación"
+            "value": "Aprobar"
           }
         },
         "de": {
@@ -5837,7 +5849,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Despliegue canary y limpieza de TTL en Redis"
+            "value": "Despliegue canario y limpieza de Redis TTL"
           }
         },
         "de": {
@@ -6537,7 +6549,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Añadir widgets de iOS en todos los tamaños"
+            "value": "Agregar widgets de iOS en todos los tamaños"
           }
         },
         "de": {
@@ -7517,7 +7529,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Subida en flujo de adjuntos y SHA-256"
+            "value": "Carga de adjuntos en streaming y SHA-256"
           }
         },
         "de": {

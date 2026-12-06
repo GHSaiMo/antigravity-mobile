@@ -97,6 +97,10 @@ public struct OnboardingGuideView: View {
                         Text("欢迎使用 Multigravity")
                             .font(.system(size: 23, weight: .bold))
                             .foregroundColor(.primary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                            .padding(.horizontal, 16)
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 onEasterEggTap?()

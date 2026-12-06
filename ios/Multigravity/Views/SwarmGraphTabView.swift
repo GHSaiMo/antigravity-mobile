@@ -317,14 +317,15 @@ struct SwarmGraphTabView: View {
             }
 
             // Row 2: Post span summary + Hive/Mentions segmented control + Pacing & Speed menus
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 if let cur = currentReplayMessage {
                     let clock = SwarmHelpers.formatClock(cur.time)
                     Text("\(currentPos)/\(total) · #\(cur.seq) · \(clock)")
                         .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .foregroundColor(SwarmTheme.muted)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.78)
+                        .minimumScaleFactor(0.75)
+                        .layoutPriority(1)
                 } else {
                     let span = SwarmHelpers.formatSpanDuration(from: allMessages.first?.time, to: allMessages.last?.time)
                     let postsLabel = total == 1 ? String(localized: "1 post") : String(localized: "\(total) posts")
@@ -341,9 +342,10 @@ struct SwarmGraphTabView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .allowsTightening(true)
+                    .layoutPriority(1)
                 }
 
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
 
                 // Hive | Mentions Segmented Pill
                 HStack(spacing: 2) {
@@ -360,7 +362,7 @@ struct SwarmGraphTabView: View {
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .foregroundColor(selected ? SwarmTheme.ink : SwarmTheme.muted)
-                                .padding(.horizontal, 9)
+                                .padding(.horizontal, 7.5)
                                 .padding(.vertical, 4.5)
                                 .background(
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
