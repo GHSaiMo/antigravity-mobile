@@ -2038,10 +2038,14 @@ public struct ConversationListView: View {
             return nil
         }.first
         let overflowExpandedFolderIDs = Set(workspaceSections.filter { !$0.isCollapsed && $0.isOverflowExpanded }.map(\.id))
+        let showWorkbenchToolbar = settings.groupConversationsByWorkspace && viewModel.selectedWorkspaceFilter == nil
+        let showStatusFilter = settings.showHomeStatusFilterBar
+        let showPinnedWorkbenchChrome = isQueryEmpty && !viewModel.conversations.isEmpty && (showWorkbenchToolbar || showStatusFilter)
+        let embedsBackgroundTasksInToolbar = showPinnedWorkbenchChrome && showWorkbenchToolbar
 
         return ScrollViewReader { listScrollProxy in
         List {
-            // Section 1: Scrolls away naturally (Quota bar, active workspace filter capsule, sync warnings)
+            // Section 1: Scrolls away naturally (Quota bar, active workspace filter capsule, sync warnings, background tasks)
             Section {
                 if viewModel.quotaResponse?.currentAccount?.resolvedQuotaDisplay(preferred: AppSettings.shared.selectedQuotaBucket) != nil {
                     QuotaStatusBarView(account: viewModel.quotaResponse?.currentAccount, linkMonitor: viewModel.linkMonitor) {
@@ -2119,10 +2123,27 @@ public struct ConversationListView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 }
+
+                if !viewModel.globalBackgroundTasks.isEmpty && !embedsBackgroundTasksInToolbar {
+                    Group {
+                        if settings.groupConversationsByWorkspace {
+                            compactBackgroundTasksPill
+                        } else {
+                            globalBackgroundTasksCapsule
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                }
             }
             .listSectionSeparator(.hidden)
 
-            // Section 2: Sticky Workspace + Status Filter Header pinned at top while scrolling conversations
+            // Section 2: Conversation rows (avoid `.listStyle(.plain)` sticky Section `header:` —
+            // on iOS 27, hiding a pinned `ListCollectionViewHeaderFooter` while scrolled leaves its
+            // `_UIScrollPocketContainerInteraction` active in the reuse pool and causes a persistent
+            // top frosted-glass occlusion when scrolling back up).
             Section {
                 if let activeFilter = viewModel.selectedWorkspaceFilter,
                    !viewModel.isAutoExitingArchive,
@@ -2393,51 +2414,6 @@ public struct ConversationListView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 }
-            } header: {
-                let showWorkbenchToolbar = settings.groupConversationsByWorkspace && viewModel.selectedWorkspaceFilter == nil
-                let showStatusFilter = settings.showHomeStatusFilterBar
-                if isQueryEmpty && !viewModel.conversations.isEmpty && (showWorkbenchToolbar || showStatusFilter) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if showWorkbenchToolbar {
-                            workspaceSectionsToolbar(sections: headerSections)
-                        } else if !viewModel.globalBackgroundTasks.isEmpty {
-                            if settings.groupConversationsByWorkspace {
-                                compactBackgroundTasksPill
-                            } else {
-                                globalBackgroundTasksCapsule
-                            }
-                        }
-                        if showStatusFilter {
-                            statusQuickFilterBar(counts: statusCounts)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(uiColor: .systemBackground))
-                    .overlay(alignment: .bottom) {
-                        Rectangle()
-                            .fill(Color.primary.opacity(0.06))
-                            .frame(height: 0.5)
-                    }
-                    .textCase(nil)
-                    .listRowInsets(EdgeInsets())
-                } else if !viewModel.globalBackgroundTasks.isEmpty {
-                    Group {
-                        if settings.groupConversationsByWorkspace {
-                            compactBackgroundTasksPill
-                        } else {
-                            globalBackgroundTasksCapsule
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(uiColor: .systemBackground))
-                    .textCase(nil)
-                    .listRowInsets(EdgeInsets())
-                }
             }
             .listSectionSeparator(.hidden)
 
@@ -2445,15 +2421,6 @@ public struct ConversationListView: View {
             if !viewModel.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty,
                !unmatchedContentHits.isEmpty || viewModel.isSearchingContent {
                 Section {
-                    ForEach(unmatchedContentHits) { hit in
-                        contentHitRow(hit)
-                            .contentShape(Rectangle())
-                            .onTapGesture { openConversation(hit.item, includeSideQuestionParent: true) }
-                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                    }
-                } header: {
                     HStack(spacing: 8) {
                         Text("对话内容匹配")
                             .font(.system(size: 13, weight: .semibold))
@@ -2462,13 +2429,53 @@ public struct ConversationListView: View {
                             ProgressView().scaleEffect(0.6)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 4, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+
+                    ForEach(unmatchedContentHits) { hit in
+                        contentHitRow(hit)
+                            .contentShape(Rectangle())
+                            .onTapGesture { openConversation(hit.item, includeSideQuestionParent: true) }
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    }
                 }
+                .listSectionSeparator(.hidden)
             }
         }
         .listStyle(.plain)
         .listRowSpacing(0)
         .listSectionSpacing(0)
         .environment(\.defaultMinListRowHeight, 0)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showPinnedWorkbenchChrome {
+                VStack(alignment: .leading, spacing: 8) {
+                    if showWorkbenchToolbar {
+                        workspaceSectionsToolbar(sections: headerSections)
+                    }
+                    if showStatusFilter {
+                        statusQuickFilterBar(counts: statusCounts)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Do NOT ignore top safe area — on iOS 26/27 `_UINavigationBarLargeTitleView` is
+                // reparented inside the List's collection view below safeAreaInset in z-order, so
+                // a default `.background(...)` (which ignores all safe-area edges) would paint over
+                // the expanded large title.
+                .background(Color(uiColor: .systemBackground), ignoresSafeAreaEdges: .horizontal)
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.06))
+                        .frame(height: 0.5)
+                }
+            }
+        }
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: viewModel.selectedWorkspaceFilter)
         .refreshable {
             await viewModel.pullToRefresh()
