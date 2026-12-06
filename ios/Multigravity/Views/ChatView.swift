@@ -66,6 +66,7 @@ public struct ChatView: View {
     @State var jumpTransitionDimmed: Bool = false
     @State var activeTurnJumpTask: Task<Void, Never>? = nil
     @State var chatAreaHeight: CGFloat = 0
+    @State var swarmBannerHeight: CGFloat = 0
     @State var inputBarRowWidth: CGFloat = 0
     @State var outerBottomSafeArea: CGFloat = 0
     @State var isDockedKeyboardVisible: Bool = false
@@ -301,6 +302,14 @@ public struct ChatView: View {
             && (!viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning))
     }
 
+    var floatingActivityHubTopInset: CGFloat {
+        guard let brief = viewModel.swarmBrief, brief.active else { return 0 }
+        if swarmBannerHeight > 1 {
+            return swarmBannerHeight
+        }
+        return brief.phase.isEmpty ? 61 : 80
+    }
+
     @ViewBuilder
     private var rootChatLayout: some View {
         ZStack(alignment: .top) {
@@ -323,6 +332,13 @@ public struct ChatView: View {
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 6)
+                            .onGeometryChange(for: CGFloat.self) { proxy in
+                                proxy.size.height.rounded()
+                            } action: { newHeight in
+                                if newHeight > 0, abs(swarmBannerHeight - newHeight) > 0.5 {
+                                    swarmBannerHeight = newHeight
+                                }
+                            }
                             .zIndex(2)
                         }
                         contentArea
@@ -345,8 +361,13 @@ public struct ChatView: View {
                 .overlay(alignment: .topTrailing) {
                     if AppSettings.shared.useFloatingOverviewHub {
                         floatingActivityHub
-                            .padding(.top, viewModel.swarmBrief?.active == true ? 46 : 0)
+                            .padding(.top, floatingActivityHubTopInset)
                             .zIndex(isOverviewHubExpanded ? 60 : 45)
+                    }
+                }
+                .onChange(of: viewModel.swarmBrief?.active == true) { _, isActive in
+                    if !isActive && swarmBannerHeight != 0 {
+                        swarmBannerHeight = 0
                     }
                 }
                 .onChange(of: isInputExpanded) { _, expanded in

@@ -27,7 +27,7 @@ extension ChatView {
                 cachedChangesData: viewModel.changesSheet?.data,
                 messageCount: viewModel.messages.count,
                 canStopSubagents: GatewayCompatStore.shared.isAvailable(GatewayFeature.subagents),
-                maxAvailableHeight: chatAreaHeight > 0 ? chatAreaHeight : 480,
+                maxAvailableHeight: chatAreaHeight > 0 ? max(240, chatAreaHeight - floatingActivityHubTopInset) : 480,
                 onOpenReview: {
                     isOverviewHubExpanded = false
                     viewModel.openChangesSheet(initialTab: .changes)
@@ -238,7 +238,7 @@ extension ChatView {
         }
         
         if showVoiceTroubleshootBubble && !voiceCall.isInCall {
-            let voiceBannerReserve: CGFloat = (viewModel.swarmBrief?.active == true) ? 52 : 0
+            let voiceBannerReserve: CGFloat = floatingActivityHubTopInset
             let availableVoiceBubbleHeight: CGFloat? = chatAreaHeight > 0
                 ? max(200, chatAreaHeight - voiceBannerReserve - 16)
                 : nil
@@ -300,7 +300,7 @@ extension ChatView {
         }
         
         if let interaction = viewModel.pendingInteraction {
-            let bannerReserve: CGFloat = (viewModel.swarmBrief?.active == true) ? 52 : 0
+            let bannerReserve: CGFloat = floatingActivityHubTopInset
             let availableInteractionHeight: CGFloat? = chatAreaHeight > 0
                 ? max(180, chatAreaHeight - bannerReserve)
                 : nil
