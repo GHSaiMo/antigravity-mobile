@@ -590,10 +590,18 @@ public struct ConversationListView: View {
             viewModel.stopAutoRefresh()
         }
         .onChange(of: scenePhase) { _, newPhase in
-            handleScenePhaseChange(newPhase)
+            if newPhase == .active {
+                DispatchQueue.main.async {
+                    handleScenePhaseChange(.active)
+                }
+            } else {
+                handleScenePhaseChange(newPhase)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            handleAppDidBecomeActive()
+            DispatchQueue.main.async {
+                handleAppDidBecomeActive()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             viewModel.stopAutoRefresh()
@@ -6244,12 +6252,20 @@ private struct ConversationSearch: ViewModifier {
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notif in
                     let docked = ChatBottomBarLayout.isKeyboardDocked(from: notif)
                     if isDockedKeyboardVisible != docked {
-                        isDockedKeyboardVisible = docked
+                        DispatchQueue.main.async {
+                            if isDockedKeyboardVisible != docked {
+                                isDockedKeyboardVisible = docked
+                            }
+                        }
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
                     if isDockedKeyboardVisible {
-                        isDockedKeyboardVisible = false
+                        DispatchQueue.main.async {
+                            if isDockedKeyboardVisible {
+                                isDockedKeyboardVisible = false
+                            }
+                        }
                     }
                 }
         } else {

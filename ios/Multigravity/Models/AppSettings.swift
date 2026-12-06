@@ -898,7 +898,9 @@ public final class AppSettings {
             let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             for scene in scenes {
                 for window in scene.windows {
-                    window.overrideUserInterfaceStyle = style
+                    if window.overrideUserInterfaceStyle != style {
+                        window.overrideUserInterfaceStyle = style
+                    }
                     if let rootVC = window.rootViewController {
                         Self.clearViewControllerAppearanceOverrides(from: rootVC)
                     }
