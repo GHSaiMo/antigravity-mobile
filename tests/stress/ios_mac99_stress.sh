@@ -36,7 +36,7 @@ cleanup_remote() {
   ssh -o BatchMode=yes "$MAC99_HOST" '
     pkill -f "/tmp/mgy-chaos-gateway-ios" >/dev/null 2>&1 || true
     xcrun simctl shutdown all >/dev/null 2>&1 || true
-    rm -rf /tmp/mgy-ios-stress-src /tmp/mgy-ios-stress-dd /tmp/mgy-ios-uitest-dd /tmp/mgy-ios-stress-out /tmp/mgy-chaos-gateway-ios /tmp/mgy-ios-monkey-trace.log /tmp/mgy_ios_remote_run.sh
+    rm -rf /tmp/mgy-ios-stress-src /tmp/mgy-ios-stress-dd /tmp/mgy-ios-uitest-dd /tmp/mgy-ios-stress-out /tmp/mgy-chaos-gateway-ios /tmp/mgy-ios-monkey-trace.log /tmp/mgy_ios_remote_run.sh /tmp/mgy-ios-tsan
   ' >/dev/null 2>&1 || true
 }
 trap cleanup_remote EXIT
@@ -75,8 +75,12 @@ mkdir -p "$REMOTE_OUT"
 adb emu kill >/dev/null 2>&1 || true
 xcrun simctl shutdown all >/dev/null 2>&1 || true
 
-# Resolve Simulator UDID dynamically (latest iOS runtime matching device name)
-SIM_ID="$(xcrun simctl list devices available | grep -E "^\s+${SIM_DEVICE_NAME} \(" | tail -1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')"
+# Resolve Simulator UDID dynamically (latest iOS runtime matching exact device name)
+SIM_ID="$(xcrun simctl list devices available | awk -v name="$SIM_DEVICE_NAME" '{
+  s = $0
+  sub(/^[ \t]+/, "", s)
+  if (index(s, name " (") == 1) line = s
+} END { print line }' | sed -E 's/.*\(([0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12})\).*/\1/')"
 if [[ -z "$SIM_ID" ]]; then
   echo "[IOS-CHAOS] ERROR: Could not find available simulator '$SIM_DEVICE_NAME'" >&2
   exit 10
@@ -102,8 +106,13 @@ curl -fsS "http://127.0.0.1:${CHAOS_PORT}/healthz" >/dev/null
 
 # Build Multigravity.app for iOS Simulator (optional TSan)
 TSAN_ARGS=()
+TSAN_LOG_PREFIX=""
+rm -rf /tmp/mgy-ios-tsan
 if [[ "$ENABLE_TSAN" == "1" ]]; then
-  TSAN_ARGS=(-enableThreadSanitizer YES)
+  mkdir -p /tmp/mgy-ios-tsan
+  chmod 777 /tmp/mgy-ios-tsan
+  TSAN_LOG_PREFIX="/tmp/mgy-ios-tsan/tsan"
+  TSAN_ARGS=(-enableThreadSanitizer YES ENABLE_THREAD_SANITIZER=YES ENABLE_DEBUG_DYLIB=NO)
   echo "[IOS-CHAOS] Building Multigravity.app WITH Thread Sanitizer (TSan)..."
 else
   echo "[IOS-CHAOS] Building Multigravity.app for Simulator..."
@@ -120,15 +129,36 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES AD_HOC_CODE_SIGNING_ALLOWED=YES \
   >"$REMOTE_OUT/app_build.log" 2>&1 || { tail -n 60 "$REMOTE_OUT/app_build.log" >&2; exit 11; }
 
+APP_BUNDLE="/tmp/mgy-ios-stress-dd/Build/Products/Debug-iphonesimulator/Multigravity.app"
+TSAN_LINKED=false
+if [[ "$ENABLE_TSAN" == "1" ]]; then
+  OTOOL_TARGETS=("$APP_BUNDLE/Multigravity")
+  if [[ -f "$APP_BUNDLE/Multigravity.debug.dylib" ]]; then
+    OTOOL_TARGETS+=("$APP_BUNDLE/Multigravity.debug.dylib")
+  fi
+  if otool -L "${OTOOL_TARGETS[@]}" 2>/dev/null | grep -qi "tsan"; then
+    TSAN_LINKED=true
+    echo "[IOS-CHAOS] Verified TSan runtime linked into Multigravity.app"
+  else
+    echo "[IOS-CHAOS] ERROR: --tsan requested but libclang_rt.tsan was NOT linked into Multigravity.app!" >&2
+    otool -L "${OTOOL_TARGETS[@]}" >&2 || true
+    exit 12
+  fi
+fi
+
 # Boot Simulator & install Multigravity.app
 xcrun simctl boot "$SIM_ID" >/dev/null 2>&1 || true
 xcrun simctl bootstatus "$SIM_ID" -b
 xcrun simctl ui "$SIM_ID" appearance dark >/dev/null 2>&1 || true
 xcrun simctl uninstall "$SIM_ID" com.ghsaimo.antigravity >/dev/null 2>&1 || true
-xcrun simctl install "$SIM_ID" /tmp/mgy-ios-stress-dd/Build/Products/Debug-iphonesimulator/Multigravity.app
+xcrun simctl install "$SIM_ID" "$APP_BUNDLE"
 
 # Mark baseline crash timestamp
 touch "$REMOTE_OUT/.crash_marker"
+
+# Stream Multigravity simulator unified logs (captures Main Thread Checker, SwiftUI faults, runtime traps)
+xcrun simctl spawn "$SIM_ID" log stream --style compact --predicate 'process == "Multigravity"' > "$REMOTE_OUT/sim_app.log" 2>&1 &
+SIMLOG_PID=$!
 
 # Background RSS memory sampler for Multigravity process on Simulator
 (
@@ -155,6 +185,7 @@ TEST_RUNNER_CHAOS_CODE="CHAOS-000000" \
 TEST_RUNNER_CHAOS_SEED="$SEED" \
 TEST_RUNNER_CHAOS_MONKEY_STEPS="$MONKEY_STEPS" \
 TEST_RUNNER_CHAOS_TRACE_FILE="$REMOTE_OUT/monkey_trace.log" \
+TEST_RUNNER_CHAOS_TSAN_LOG_PREFIX="$TSAN_LOG_PREFIX" \
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
   -project "$REMOTE_SRC/tests/stress/ios/MultigravityChaosTests.xcodeproj" \
   -scheme MultigravityChaosTests \
@@ -164,11 +195,20 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
   CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
   >"$REMOTE_OUT/uitest.log" 2>&1 || UITEST_EXIT=$?
 
-kill "$MEM_PID" >/dev/null 2>&1 || true
+kill "$MEM_PID" "$SIMLOG_PID" >/dev/null 2>&1 || true
 
-# Capture final screenshot, auto-pair diagnostic log, & chaos gateway stats
+# Capture final screenshot, auto-pair diagnostic log, TSan reports & chaos gateway stats
 cp /tmp/mgy-ios-autopair.log "$REMOTE_OUT/autopair.log" 2>/dev/null || true
 rm -f /tmp/mgy-ios-autopair.log 2>/dev/null || true
+: > "$REMOTE_OUT/tsan_reports.txt"
+if [[ -d /tmp/mgy-ios-tsan ]]; then
+  for tf in /tmp/mgy-ios-tsan/tsan*; do
+    if [[ -f "$tf" ]]; then
+      echo "===== $(basename "$tf") =====" >> "$REMOTE_OUT/tsan_reports.txt"
+      cat "$tf" >> "$REMOTE_OUT/tsan_reports.txt"
+    fi
+  done
+fi
 xcrun simctl io "$SIM_ID" screenshot "$REMOTE_OUT/final_screen.png" >/dev/null 2>&1 || true
 curl -fsS "http://127.0.0.1:${CHAOS_PORT}/_chaos/state" > "$REMOTE_OUT/chaos_state.json" 2>/dev/null || echo '{}' > "$REMOTE_OUT/chaos_state.json"
 
@@ -180,8 +220,10 @@ while IFS= read -r f; do
   CRASH_COUNT=$((CRASH_COUNT + 1))
 done < <(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name "Multigravity*.ips" -newer "$REMOTE_OUT/.crash_marker" 2>/dev/null || true)
 
-TSAN_WARNINGS="$(grep -c "WARNING: ThreadSanitizer" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
-MTC_WARNINGS="$(grep -c "Main Thread Checker" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
+TSAN_WARNINGS="$( (grep -h "WARNING: ThreadSanitizer" "$REMOTE_OUT/tsan_reports.txt" "$REMOTE_OUT/sim_app.log" "$REMOTE_OUT/uitest.log" 2>/dev/null || true) | wc -l | tr -d ' ' )"
+MTC_WARNINGS="$( (grep -h "Main Thread Checker" "$REMOTE_OUT/sim_app.log" "$REMOTE_OUT/uitest.log" 2>/dev/null || true) | wc -l | tr -d ' ' )"
+(grep -hE "com\.apple\.SwiftUI:Invalid Configuration|multiple times per frame|Modifying state during view update|Publishing changes from background|AttributeGraph.*cycle" "$REMOTE_OUT/sim_app.log" "$REMOTE_OUT/uitest.log" 2>/dev/null || true) > "$REMOTE_OUT/swiftui_faults.txt"
+SWIFTUI_FAULTS="$(wc -l < "$REMOTE_OUT/swiftui_faults.txt" | tr -d ' ')"
 TESTS_PASSED="$(grep -c "Test Case '.*' passed" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
 TESTS_FAILED="$(grep -c "Test Case '.*' failed" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
 
@@ -195,24 +237,34 @@ cat > "$REMOTE_OUT/ios_chaos_report.json" <<JSON
   "seed": $SEED,
   "monkeySteps": $MONKEY_STEPS,
   "tsanEnabled": $( [[ "$ENABLE_TSAN" == "1" ]] && echo true || echo false ),
+  "tsanLinked": $TSAN_LINKED,
   "uitestExitCode": $UITEST_EXIT,
   "testsPassed": ${TESTS_PASSED:-0},
   "testsFailed": ${TESTS_FAILED:-0},
   "crashReports": $CRASH_COUNT,
   "tsanWarnings": ${TSAN_WARNINGS:-0},
   "mainThreadCheckerWarnings": ${MTC_WARNINGS:-0},
+  "swiftuiFaults": ${SWIFTUI_FAULTS:-0},
   "memory": $MEM_SUMMARY,
-  "passed": $( [[ "$UITEST_EXIT" == "0" && "$CRASH_COUNT" == "0" && "${TSAN_WARNINGS:-0}" == "0" ]] && echo true || echo false )
+  "passed": $( [[ "$UITEST_EXIT" == "0" && "$CRASH_COUNT" == "0" && "${TSAN_WARNINGS:-0}" == "0" && "${MTC_WARNINGS:-0}" == "0" && "${SWIFTUI_FAULTS:-0}" == "0" ]] && echo true || echo false )
 }
 JSON
 
 echo "[IOS-CHAOS] Summary:"
 cat "$REMOTE_OUT/ios_chaos_report.json"
+if [[ "${TSAN_WARNINGS:-0}" != "0" ]]; then
+  echo "--- First 80 lines of tsan_reports.txt ---"
+  head -n 80 "$REMOTE_OUT/tsan_reports.txt"
+fi
+if [[ "${SWIFTUI_FAULTS:-0}" != "0" ]]; then
+  echo "--- swiftui_faults.txt ---"
+  head -n 40 "$REMOTE_OUT/swiftui_faults.txt"
+fi
 if [[ "$UITEST_EXIT" != "0" ]]; then
   echo "--- Last 60 lines of uitest.log ---"
   tail -n 60 "$REMOTE_OUT/uitest.log"
 fi
-exit $( [[ "$UITEST_EXIT" == "0" && "$CRASH_COUNT" == "0" && "${TSAN_WARNINGS:-0}" == "0" ]] && echo 0 || echo 1 )
+exit $( [[ "$UITEST_EXIT" == "0" && "$CRASH_COUNT" == "0" && "${TSAN_WARNINGS:-0}" == "0" && "${MTC_WARNINGS:-0}" == "0" && "${SWIFTUI_FAULTS:-0}" == "0" ]] && echo 0 || echo 1 )
 EOF
 ssh -o BatchMode=yes "$MAC99_HOST" \
   "SIM_DEVICE_NAME='$SIM_DEVICE_NAME' SEED='$SEED' MONKEY_STEPS='$MONKEY_STEPS' ENABLE_TSAN='$ENABLE_TSAN' CHAOS_PORT='$CHAOS_PORT' REMOTE_SRC='$REMOTE_SRC' REMOTE_OUT='$REMOTE_OUT' bash /tmp/mgy_ios_remote_run.sh" || REMOTE_EXIT=$?
