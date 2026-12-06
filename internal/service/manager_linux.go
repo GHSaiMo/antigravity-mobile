@@ -57,7 +57,7 @@ func (m *linuxManager) Install(ctx context.Context, cfg InstallConfig) (InstallR
 	if err != nil {
 		return InstallResult{}, err
 	}
-	args, err := BuildServiceArgs(norm, false)
+	args, err := BuildServiceArgs(norm, true)
 	if err != nil {
 		return InstallResult{}, err
 	}
