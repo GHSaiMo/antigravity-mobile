@@ -84,7 +84,8 @@ extension MarkdownContentView {
             
             Divider()
             
-            // Code text
+            // Code text — slice tall code blocks (>36 lines) into 30-line AttributedString chunks
+            // so CoreAnimation never allocates monolithic >40MB @3x backing surfaces for huge code blocks.
             let resolvedCodeScale = codeScale ?? ((isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.codeScale) * markdownFontScaleMultiplier)
             let highlighted = CodeSyntaxHighlighter.highlight(
                 code: code,
@@ -93,11 +94,26 @@ extension MarkdownContentView {
                 useNord: sharePreset?.id == "nord",
                 themeID: sharePreset?.storageKey
             )
+            let codeFg = sharePreset.flatMap { $0.isDefaultStyle ? nil : $0.fg } ?? .primary
+            let chunks: [AttributedString] = isShareExport
+                ? [highlighted]
+                : Self.splitCodeAttributedByLines(highlighted, maxLinesPerChunk: 30, minLinesToSplit: 36)
             ExportAwareHorizontalScroll {
-                Text(highlighted)
-                    .font(.system(size: 12.5 * resolvedCodeScale, design: .monospaced))
-                    .foregroundColor(sharePreset.flatMap { $0.isDefaultStyle ? nil : $0.fg } ?? .primary)
+                if chunks.count <= 1 {
+                    Text(highlighted)
+                        .font(.system(size: 12.5 * resolvedCodeScale, design: .monospaced))
+                        .foregroundColor(codeFg)
+                        .padding(10)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(chunks.enumerated()), id: \.offset) { _, chunk in
+                            Text(chunk)
+                                .font(.system(size: 12.5 * resolvedCodeScale, design: .monospaced))
+                                .foregroundColor(codeFg)
+                        }
+                    }
                     .padding(10)
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -182,62 +198,103 @@ extension MarkdownContentView {
         return (nil, false, raw)
     }
     
+    private static func splitCodeAttributedByLines(
+        _ attributed: AttributedString,
+        maxLinesPerChunk: Int,
+        minLinesToSplit: Int
+    ) -> [AttributedString] {
+        let chars = attributed.characters
+        var newlineIndices: [AttributedString.Index] = []
+        var idx = chars.startIndex
+        while idx < chars.endIndex {
+            if chars[idx] == "\n" {
+                newlineIndices.append(idx)
+            }
+            idx = chars.index(after: idx)
+        }
+        guard newlineIndices.count + 1 > minLinesToSplit, maxLinesPerChunk > 0 else {
+            return [attributed]
+        }
+        var chunks: [AttributedString] = []
+        chunks.reserveCapacity((newlineIndices.count / maxLinesPerChunk) + 1)
+        var chunkStart = chars.startIndex
+        var nlIdx = maxLinesPerChunk - 1
+        while nlIdx < newlineIndices.count {
+            let cutNewline = newlineIndices[nlIdx]
+            chunks.append(AttributedString(attributed[chunkStart..<cutNewline]))
+            chunkStart = chars.index(after: cutNewline)
+            nlIdx += maxLinesPerChunk
+        }
+        if chunkStart < chars.endIndex {
+            chunks.append(AttributedString(attributed[chunkStart..<chars.endIndex]))
+        }
+        return chunks.isEmpty ? [attributed] : chunks
+    }
+
     @ViewBuilder
     func listView(items: [String], indents: [Int] = [], bodyScale: CGFloat? = nil, isStreaming: Bool = false) -> some View {
         let bodyScale = bodyScale ?? ((isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.bodyScale) * markdownFontScaleMultiplier)
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
-                let level = idx < indents.count ? max(0, min(indents[idx], 4)) : 0
-                let parsed = Self.parseTaskListItem(item)
-                let bulletGlyph: String = {
-                    if let marker = parsed.marker { return marker }
-                    switch level {
-                    case 0: return "•"
-                    case 1: return "◦"
-                    default: return "▪"
-                    }
-                }()
-                HStack(alignment: .top, spacing: 6) {
-                    Text(bulletGlyph)
-                        .font(.system(size: (parsed.marker != nil ? 14.5 : (level >= 2 ? 11.5 : 14)) * bodyScale, weight: .bold))
-                        .foregroundColor(parsed.isChecked ? .blue : .secondary)
-                        .padding(.top, level >= 2 && parsed.marker == nil ? 3.5 : 2)
-                    EquatableMarkdownParagraphView(
-                        text: parsed.content,
-                        size: 15 * bodyScale,
-                        colorScheme: colorScheme,
-                        isStreaming: isStreaming && idx == items.count - 1
-                    )
-                    .equatable()
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        let useLazy = !isShareExport && !isStreaming && items.count > 20
+        let rows = ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+            let level = idx < indents.count ? max(0, min(indents[idx], 4)) : 0
+            let parsed = Self.parseTaskListItem(item)
+            let bulletGlyph: String = {
+                if let marker = parsed.marker { return marker }
+                switch level {
+                case 0: return "•"
+                case 1: return "◦"
+                default: return "▪"
                 }
-                .padding(.leading, CGFloat(level) * 14 * bodyScale)
+            }()
+            HStack(alignment: .top, spacing: 6) {
+                Text(bulletGlyph)
+                    .font(.system(size: (parsed.marker != nil ? 14.5 : (level >= 2 ? 11.5 : 14)) * bodyScale, weight: .bold))
+                    .foregroundColor(parsed.isChecked ? .blue : .secondary)
+                    .padding(.top, level >= 2 && parsed.marker == nil ? 3.5 : 2)
+                EquatableMarkdownParagraphView(
+                    text: parsed.content,
+                    size: 15 * bodyScale,
+                    colorScheme: colorScheme,
+                    isStreaming: isStreaming && idx == items.count - 1
+                )
+                .equatable()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.leading, CGFloat(level) * 14 * bodyScale)
+        }
+        if useLazy {
+            LazyVStack(alignment: .leading, spacing: 4) { rows }
+        } else {
+            VStack(alignment: .leading, spacing: 4) { rows }
         }
     }
     
     @ViewBuilder
     func orderedListView(startIndex: Int, items: [String], bodyScale: CGFloat? = nil, isStreaming: Bool = false) -> some View {
         let bodyScale = bodyScale ?? ((isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.bodyScale) * markdownFontScaleMultiplier)
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
-                let parsed = Self.parseTaskListItem(item)
-                let displayContent = parsed.marker != nil ? "\(parsed.marker!) \(parsed.content)" : item
-                HStack(alignment: .top, spacing: 6) {
-                    Text("\(startIndex + idx).")
-                        .font(.system(size: 13.5 * bodyScale, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .padding(.top, 2)
-                    EquatableMarkdownParagraphView(
-                        text: displayContent,
-                        size: 15 * bodyScale,
-                        colorScheme: colorScheme,
-                        isStreaming: isStreaming && idx == items.count - 1
-                    )
-                    .equatable()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
+        let useLazy = !isShareExport && !isStreaming && items.count > 20
+        let rows = ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+            let parsed = Self.parseTaskListItem(item)
+            let displayContent = parsed.marker != nil ? "\(parsed.marker!) \(parsed.content)" : item
+            HStack(alignment: .top, spacing: 6) {
+                Text("\(startIndex + idx).")
+                    .font(.system(size: 13.5 * bodyScale, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .padding(.top, 2)
+                EquatableMarkdownParagraphView(
+                    text: displayContent,
+                    size: 15 * bodyScale,
+                    colorScheme: colorScheme,
+                    isStreaming: isStreaming && idx == items.count - 1
+                )
+                .equatable()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+        if useLazy {
+            LazyVStack(alignment: .leading, spacing: 4) { rows }
+        } else {
+            VStack(alignment: .leading, spacing: 4) { rows }
         }
     }
     

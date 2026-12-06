@@ -66,6 +66,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "새 게시물 대기 중", true
 		case "pt":
 			return "Aguardando novas mensagens", true
+		case "ru":
+			return "Ожидание новых сообщений", true
+		case "es":
+			return "Esperando nuevos mensajes", true
+		case "de":
+			return "Warten auf neue Beiträge", true
 		}
 		return "", false
 	}
@@ -88,6 +94,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "협업 보드 읽는 중", true
 		case "pt":
 			return "Lendo o painel", true
+		case "ru":
+			return "Чтение доски", true
+		case "es":
+			return "Leyendo el tablero", true
+		case "de":
+			return "Board wird gelesen", true
 		}
 		return "", false
 	case "Posting to the board":
@@ -107,6 +119,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "협업 보드에 게시 중", true
 		case "pt":
 			return "Postando no painel", true
+		case "ru":
+			return "Публикация на доске", true
+		case "es":
+			return "Publicando en el tablero", true
+		case "de":
+			return "Beitrag wird veröffentlicht", true
 		}
 		return "", false
 	case "Replying…", "Replying...":
@@ -126,6 +144,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "답변 중…", true
 		case "pt":
 			return "Respondendo…", true
+		case "ru":
+			return "Отвечает…", true
+		case "es":
+			return "Respondiendo…", true
+		case "de":
+			return "Antwortet…", true
 		}
 		return "", false
 	}
@@ -139,12 +163,15 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 		vi     string
 		ko     string
 		ptBR   string
+		ru     string
+		es     string
+		de     string
 	}
 	for _, pm := range []prefixMap{
-		{prefix: "Read ", zhHans: "读取 ", zhHant: "讀取 ", ja: "読み込み: ", tr: "Okunuyor: ", vi: "Đọc ", ko: "읽는 중: ", ptBR: "Lendo "},
-		{prefix: "Edit ", zhHans: "编辑 ", zhHant: "編輯 ", ja: "編集: ", tr: "Düzenleniyor: ", vi: "Chỉnh sửa ", ko: "편집 중: ", ptBR: "Editando "},
-		{prefix: "Write ", zhHans: "写入 ", zhHant: "寫入 ", ja: "書き込み: ", tr: "Yazılıyor: ", vi: "Ghi ", ko: "작성 중: ", ptBR: "Gravando "},
-		{prefix: "Search ", zhHans: "搜索 ", zhHant: "搜尋 ", ja: "検索: ", tr: "Aranıyor: ", vi: "Tìm kiếm ", ko: "검색 중: ", ptBR: "Pesquisando "},
+		{prefix: "Read ", zhHans: "读取 ", zhHant: "讀取 ", ja: "読み込み: ", tr: "Okunuyor: ", vi: "Đọc ", ko: "읽는 중: ", ptBR: "Lendo ", ru: "Чтение ", es: "Leyendo ", de: "Lesen: "},
+		{prefix: "Edit ", zhHans: "编辑 ", zhHant: "編輯 ", ja: "編集: ", tr: "Düzenleniyor: ", vi: "Chỉnh sửa ", ko: "편집 중: ", ptBR: "Editando ", ru: "Редактирование ", es: "Editando ", de: "Bearbeiten: "},
+		{prefix: "Write ", zhHans: "写入 ", zhHant: "寫入 ", ja: "書き込み: ", tr: "Yazılıyor: ", vi: "Ghi ", ko: "작성 중: ", ptBR: "Gravando ", ru: "Запись ", es: "Escribiendo ", de: "Schreiben: "},
+		{prefix: "Search ", zhHans: "搜索 ", zhHant: "搜尋 ", ja: "検索: ", tr: "Aranıyor: ", vi: "Tìm kiếm ", ko: "검색 중: ", ptBR: "Pesquisando ", ru: "Поиск ", es: "Buscando ", de: "Suchen: "},
 	} {
 		if strings.HasPrefix(t, pm.prefix) {
 			rest := strings.TrimSpace(strings.TrimPrefix(t, pm.prefix))
@@ -167,6 +194,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 				return pm.ko + rest, true
 			case "pt":
 				return pm.ptBR + rest, true
+			case "ru":
+				return pm.ru + rest, true
+			case "es":
+				return pm.es + rest, true
+			case "de":
+				return pm.de + rest, true
 			}
 			return "", false
 		}
@@ -239,7 +272,7 @@ func swarmTextNeedsTranslation(raw, targetLang string) bool {
 		if c.cyrillic >= 2 {
 			return false
 		}
-		return c.latin >= 3 || c.han >= 2
+		return c.latin >= 3 || c.han >= 2 || c.kana >= 1 || c.hangul >= 2
 	case "ar", "fa":
 		if c.arabic >= 2 {
 			return false
@@ -256,7 +289,7 @@ func swarmTextNeedsTranslation(raw, targetLang string) bool {
 		}
 		return c.latin >= 3 || c.han >= 2
 	default:
-		return c.latin >= 3 || c.han >= 2 || c.kana >= 1 || c.hangul >= 2
+		return c.latin >= 3 || c.han >= 2 || c.kana >= 1 || c.hangul >= 2 || c.cyrillic >= 2
 	}
 }
 

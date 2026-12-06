@@ -2485,7 +2485,9 @@ async function connectStreamWs(cascadeId, opts = {}) {
         }
         setLiveTextTranslations(cascadeId, data.liveTextTranslations || null);
 
-        const alignedModel = data.desktopActiveModel || data.activeModel;
+        const alignedModel = typeof resolveAlignedConversationModel === "function"
+          ? resolveAlignedConversationModel(data, { isDraft: Boolean(typeof activeDraftSession !== "undefined" && activeDraftSession) })
+          : (data.activeModel || data.desktopActiveModel);
         if (alignedModel) {
           syncActiveModel(alignedModel);
         }
@@ -2696,7 +2698,9 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
             if (info.liveTextTranslations && Object.keys(info.liveTextTranslations).length > 0) {
               scheduleRenderMessages(steps, isRunning);
             }
-            const alignedModel = info.desktopActiveModel || info.activeModel;
+            const alignedModel = typeof resolveAlignedConversationModel === "function"
+              ? resolveAlignedConversationModel(info, { isDraft: Boolean(typeof activeDraftSession !== "undefined" && activeDraftSession) })
+              : (info.activeModel || info.desktopActiveModel);
             if (alignedModel) {
               syncActiveModel(alignedModel);
             }
@@ -3081,22 +3085,27 @@ function getDesktopUiLangWeb() {
   if (window.I18n?.isVi?.()) return "vi";
   if (window.I18n?.isKo?.()) return "ko";
   if (window.I18n?.isPtBR?.()) return "pt-BR";
+  if (window.I18n?.isRu?.()) return "ru";
+  if (window.I18n?.isEs?.()) return "es";
+  if (window.I18n?.isDe?.()) return "de";
   return "en";
 }
 
-function shortThinkingDurationWeb(raw) {
+function shortThinkingDurationWeb(raw, lang) {
   const trimmed = String(raw || "").trim();
   if (!trimmed) return "";
   if (trimmed.endsWith("s") && !trimmed.endsWith("ms") && !trimmed.includes("m")) {
     const secs = Number(trimmed.slice(0, -1).trim());
     if (Number.isFinite(secs)) {
       const total = Math.max(1, Math.floor(secs));
+      const isRu = lang === "ru";
       if (total >= 60) {
         const m = Math.floor(total / 60);
         const s = total % 60;
+        if (isRu) return s > 0 ? `${m} мин ${s} с` : `${m} мин`;
         return s > 0 ? `${m}m ${s}s` : `${m}m`;
       }
-      return `${total}s`;
+      return isRu ? `${total} с` : `${total}s`;
     }
   }
   return trimmed;
@@ -3109,9 +3118,12 @@ function formatThinkingTitleWeb(duration, isRunning) {
     if (lang === "vi") return "Đang suy luận...";
     if (lang === "ko") return "생각 중...";
     if (lang === "pt-BR") return "Pensando...";
+    if (lang === "ru") return "Думает...";
+    if (lang === "es") return "Pensando...";
+    if (lang === "de") return "Denkt nach...";
     return lang === "en" ? "Thinking..." : "思考中...";
   }
-  const dur = shortThinkingDurationWeb(duration);
+  const dur = shortThinkingDurationWeb(duration, lang);
   if (dur) {
     if (lang === "zh" || lang === "zh-Hant") return `已思考 ${dur}`;
     if (lang === "ja") return `${dur} 思考`;
@@ -3119,6 +3131,9 @@ function formatThinkingTitleWeb(duration, isRunning) {
     if (lang === "vi") return `Đã suy luận ${dur}`;
     if (lang === "ko") return `${dur} 동안 생각함`;
     if (lang === "pt-BR") return `Pensou por ${dur}`;
+    if (lang === "ru") return `Думал ${dur}`;
+    if (lang === "es") return `Pensó durante ${dur}`;
+    if (lang === "de") return `Dachte ${dur} nach`;
     return `Thought for ${dur}`;
   }
   if (lang === "zh-Hant") return "思考過程";
@@ -3128,6 +3143,9 @@ function formatThinkingTitleWeb(duration, isRunning) {
   if (lang === "vi") return "Quá trình suy luận";
   if (lang === "ko") return "사고 과정";
   if (lang === "pt-BR") return "Processo de raciocínio";
+  if (lang === "ru") return "Ход размышлений";
+  if (lang === "es") return "Proceso de pensamiento";
+  if (lang === "de") return "Denkprozess";
   return "Thought Process";
 }
 
@@ -3135,7 +3153,7 @@ function localizeDesktopPrefixWeb(raw) {
   const p = String(raw || "").trim();
   const lang = getDesktopUiLangWeb();
   if (!p || lang === "en") return p;
-  const sel = (zhHans, zhHant, ja, tr, vi, ko, ptBR) => {
+  const sel = (zhHans, zhHant, ja, tr, vi, ko, ptBR, ru, es, de) => {
     if (lang === "zh-Hant") return zhHant;
     if (lang === "zh") return zhHans;
     if (lang === "ja") return ja;
@@ -3143,33 +3161,36 @@ function localizeDesktopPrefixWeb(raw) {
     if (lang === "vi") return vi;
     if (lang === "ko") return ko;
     if (lang === "pt-BR") return ptBR;
+    if (lang === "ru") return ru;
+    if (lang === "es") return es;
+    if (lang === "de") return de;
     return p;
   };
   switch (p.toLowerCase()) {
-    case "analyzed": return sel("已分析", "已分析", "分析済み", "İncelendi", "Đã phân tích", "분석 완료", "Analisado");
-    case "analyzing": return sel("正在分析", "正在分析", "分析中", "İnceleniyor", "Đang phân tích", "분석 중", "Analisando");
-    case "read": return sel("已读取", "已讀取", "読み取り済み", "Okundu", "Đã đọc", "읽기 완료", "Lido");
-    case "reading": return sel("正在读取", "正在讀取", "読み取り中", "Okunuyor", "Đang đọc", "읽는 중", "Lendo");
-    case "edited": return sel("已编辑", "已編輯", "編集済み", "Düzenlendi", "Đã chỉnh sửa", "편집 완료", "Editado");
-    case "editing": return sel("正在编辑", "正在編輯", "編集中", "Düzenleniyor", "Đang chỉnh sửa", "편집 중", "Editando");
-    case "created": return sel("已创建", "已建立", "作成済み", "Oluşturuldu", "Đã tạo", "생성 완료", "Criado");
-    case "creating": return sel("正在创建", "正在建立", "作成中", "Oluşturuluyor", "Đang tạo", "생성 중", "Criando");
-    case "deleted": return sel("已删除", "已刪除", "削除済み", "Silindi", "Đã xóa", "삭제 완료", "Excluído");
-    case "deleting": return sel("正在删除", "正在刪除", "削除中", "Siliniyor", "Đang xóa", "삭제 중", "Excluindo");
-    case "ran": return sel("已运行", "已執行", "実行済み", "Çalıştırıldı", "Đã chạy", "실행 완료", "Executado");
-    case "running": return sel("正在运行", "正在執行", "実行中", "Çalıştırılıyor", "Đang chạy", "실행 중", "Executando");
-    case "run": return sel("运行", "執行", "実行", "Çalıştır", "Chạy", "실행", "Executar");
-    case "searched": return sel("已搜索", "已搜尋", "検索済み", "Arandı", "Đã tìm kiếm", "검색 완료", "Pesquisado");
-    case "searching": return sel("正在搜索", "正在搜尋", "検索中", "Aranıyor", "Đang tìm kiếm", "검색 중", "Pesquisando");
-    case "listed": return sel("已浏览", "已瀏覽", "一覧取得済み", "Listelendi", "Đã liệt kê", "목록 조회 완료", "Listado");
-    case "listing": return sel("正在浏览", "正在瀏覽", "一覧取得中", "Listeleniyor", "Đang liệt kê", "목록 조회 중", "Listando");
-    case "rejected": return sel("已拒绝", "已拒絕", "拒否済み", "Reddedildi", "Đã từ chối", "거부됨", "Rejeitado");
-    case "canceled": return sel("已取消", "已取消", "キャンセル済み", "İptal edildi", "Đã hủy", "취소됨", "Cancelado");
-    case "interrupted": return sel("已中断", "已中斷", "中断", "Kesildi", "Đã gián đoạn", "중단됨", "Interrompido");
-    case "errored": return sel("执行出错", "執行出錯", "エラー", "Hata", "Lỗi", "오류", "Erro");
-    case "canceled edit to": return sel("已取消编辑", "已取消編輯", "編集キャンセル", "Düzenleme iptal", "Đã hủy chỉnh sửa", "편집 취소됨", "Edição cancelada de");
-    case "canceled creation of": return sel("已取消创建", "已取消建立", "作成キャンセル", "Oluşturma iptal", "Đã hủy tạo", "생성 취소됨", "Criação cancelada de");
-    case "canceled deletion of": return sel("已取消删除", "已取消刪除", "削除キャンセル", "Silme iptal", "Đã hủy xóa", "삭제 취소됨", "Exclusão cancelada de");
+    case "analyzed": return sel("已分析", "已分析", "分析済み", "İncelendi", "Đã phân tích", "분석 완료", "Analisado", "Проанализировано", "Analizado", "Analysiert");
+    case "analyzing": return sel("正在分析", "正在分析", "分析中", "İnceleniyor", "Đang phân tích", "분석 중", "Analisando", "Анализ", "Analizando", "Analysiert");
+    case "read": return sel("已读取", "已讀取", "読み取り済み", "Okundu", "Đã đọc", "읽기 완료", "Lido", "Прочитано", "Leído", "Gelesen");
+    case "reading": return sel("正在读取", "正在讀取", "読み取り中", "Okunuyor", "Đang đọc", "읽는 중", "Lendo", "Чтение", "Leyendo", "Liest");
+    case "edited": return sel("已编辑", "已編輯", "編集済み", "Düzenlendi", "Đã chỉnh sửa", "편집 완료", "Editado", "Изменено", "Editado", "Bearbeitet");
+    case "editing": return sel("正在编辑", "正在編輯", "編集中", "Düzenleniyor", "Đang chỉnh sửa", "편집 중", "Editando", "Редактирование", "Editando", "Bearbeitet");
+    case "created": return sel("已创建", "已建立", "作成済み", "Oluşturuldu", "Đã tạo", "생성 완료", "Criado", "Создано", "Creado", "Erstellt");
+    case "creating": return sel("正在创建", "正在建立", "作成中", "Oluşturuluyor", "Đang tạo", "생성 중", "Criando", "Создание", "Creando", "Erstellt");
+    case "deleted": return sel("已删除", "已刪除", "削除済み", "Silindi", "Đã xóa", "삭제 완료", "Excluído", "Удалено", "Eliminado", "Gelöscht");
+    case "deleting": return sel("正在删除", "正在刪除", "削除中", "Siliniyor", "Đang xóa", "삭제 중", "Excluindo", "Удаление", "Eliminando", "Löscht");
+    case "ran": return sel("已运行", "已執行", "実行済み", "Çalıştırıldı", "Đã chạy", "실행 완료", "Executado", "Выполнено", "Ejecutado", "Ausgeführt");
+    case "running": return sel("正在运行", "正在執行", "実行中", "Çalıştırılıyor", "Đang chạy", "실행 중", "Executando", "Выполнение", "Ejecutando", "Wird ausgeführt");
+    case "run": return sel("运行", "執行", "実行", "Çalıştır", "Chạy", "실행", "Executar", "Запуск", "Ejecutar", "Ausführen");
+    case "searched": return sel("已搜索", "已搜尋", "検索済み", "Arandı", "Đã tìm kiếm", "검색 완료", "Pesquisado", "Найдено", "Buscado", "Gesucht");
+    case "searching": return sel("正在搜索", "正在搜尋", "検索中", "Aranıyor", "Đang tìm kiếm", "검색 중", "Pesquisando", "Поиск", "Buscando", "Sucht");
+    case "listed": return sel("已浏览", "已瀏覽", "一覧取得済み", "Listelendi", "Đã liệt kê", "목록 조회 완료", "Listado", "Просмотрено", "Listado", "Aufgelistet");
+    case "listing": return sel("正在浏览", "正在瀏覽", "一覧取得中", "Listeleniyor", "Đang liệt kê", "목록 조회 중", "Listando", "Просмотр", "Listando", "Listet auf");
+    case "rejected": return sel("已拒绝", "已拒絕", "拒否済み", "Reddedildi", "Đã từ chối", "거부됨", "Rejeitado", "Отклонено", "Rechazado", "Abgelehnt");
+    case "canceled": return sel("已取消", "已取消", "キャンセル済み", "İptal edildi", "Đã hủy", "취소됨", "Cancelado", "Отменено", "Cancelado", "Abgebrochen");
+    case "interrupted": return sel("已中断", "已中斷", "中断", "Kesildi", "Đã gián đoạn", "중단됨", "Interrompido", "Прервано", "Interrumpido", "Unterbrochen");
+    case "errored": return sel("执行出错", "執行出錯", "エラー", "Hata", "Lỗi", "오류", "Erro", "Ошибка", "Error", "Fehler");
+    case "canceled edit to": return sel("已取消编辑", "已取消編輯", "編集キャンセル", "Düzenleme iptal", "Đã hủy chỉnh sửa", "편집 취소됨", "Edição cancelada de", "Отменена правка", "Edición cancelada de", "Bearbeitung abgebrochen:");
+    case "canceled creation of": return sel("已取消创建", "已取消建立", "作成キャンセル", "Oluşturma iptal", "Đã hủy tạo", "생성 취소됨", "Criação cancelada de", "Отменено создание", "Creación cancelada de", "Erstellung abgebrochen:");
+    case "canceled deletion of": return sel("已取消删除", "已取消刪除", "削除キャンセル", "Silme iptal", "Đã hủy xóa", "삭제 취소됨", "Exclusão cancelada de", "Отменено удаление", "Eliminación cancelada de", "Löschung abgebrochen:");
     default: return p;
   }
 }
@@ -3551,7 +3572,10 @@ function formatDesktopCompletedSummaryWeb(item) {
         : (lang === "tr" ? "Tamamlandı"
           : (lang === "vi" ? "Xong"
             : (lang === "ko" ? "완료"
-              : (lang === "pt-BR" ? "Concluído" : "Done")))));
+              : (lang === "pt-BR" ? "Concluído"
+                : (lang === "ru" ? "Готово"
+                  : (lang === "es" ? "Listo"
+                    : (lang === "de" ? "Fertig" : "Done"))))))));
   }
 
   let exploredCount = 0;
@@ -3603,6 +3627,21 @@ function formatDesktopCompletedSummaryWeb(item) {
       if (arts > 0) return arts === 1 ? "artefato" : "artefatos";
       return "";
     }
+    if (lang === "ru") {
+      if (files > 0) return (files + arts) === 1 ? "файл" : "файлы";
+      if (arts > 0) return arts === 1 ? "артефакт" : "артефакты";
+      return "";
+    }
+    if (lang === "es") {
+      if (files > 0) return (files + arts) === 1 ? "archivo" : "archivos";
+      if (arts > 0) return arts === 1 ? "artefacto" : "artefactos";
+      return "";
+    }
+    if (lang === "de") {
+      if (files > 0) return (files + arts) === 1 ? "Datei" : "Dateien";
+      if (arts > 0) return arts === 1 ? "Artefakt" : "Artefakte";
+      return "";
+    }
     if (files > 0) return (files + arts) === 1 ? "file" : "files";
     if (arts > 0) return arts === 1 ? "artifact" : "artifacts";
     return "";
@@ -3618,6 +3657,9 @@ function formatDesktopCompletedSummaryWeb(item) {
     else if (lang === "vi") parts.push(n ? `Đã duyệt ${n}` : "Đã khám phá");
     else if (lang === "ko") parts.push(n ? `${n} 탐색` : "탐색 완료");
     else if (lang === "pt-BR") parts.push(n ? `Explorou ${n}` : "Explorado");
+    else if (lang === "ru") parts.push(n ? `Изучил ${n}` : "Изучено");
+    else if (lang === "es") parts.push(n ? `Exploró ${n}` : "Explorado");
+    else if (lang === "de") parts.push(n ? `${n} untersucht` : "Untersucht");
     else parts.push(n ? `Explored ${n}` : "Explored");
   }
   if (terminalCount > 0) {
@@ -3628,6 +3670,9 @@ function formatDesktopCompletedSummaryWeb(item) {
     else if (lang === "vi") parts.push(parts.length === 0 ? "Đã chạy lệnh" : "chạy lệnh");
     else if (lang === "ko") parts.push("명령 실행");
     else if (lang === "pt-BR") parts.push(`${parts.length === 0 ? "Executou" : "executou"} ${terminalCount === 1 ? "comando" : "comandos"}`);
+    else if (lang === "ru") parts.push(`${parts.length === 0 ? "Выполнил" : "выполнил"} ${terminalCount === 1 ? "команду" : "команды"}`);
+    else if (lang === "es") parts.push(`${parts.length === 0 ? "Ejecutó" : "ejecutó"} ${terminalCount === 1 ? "comando" : "comandos"}`);
+    else if (lang === "de") parts.push(`${terminalCount === 1 ? "Befehl" : "Befehle"} ausgeführt`);
     else parts.push(`${parts.length === 0 ? "Ran" : "ran"} ${terminalCount === 1 ? "command" : "commands"}`);
   }
   if (editCount > 0) {
@@ -3651,6 +3696,14 @@ function formatDesktopCompletedSummaryWeb(item) {
     } else if (lang === "pt-BR") {
       const v = parts.length === 0 ? "Editou" : "editou";
       parts.push(n ? `${v} ${n}` : `${v} arquivos`);
+    } else if (lang === "ru") {
+      const v = parts.length === 0 ? "Изменил" : "изменил";
+      parts.push(n ? `${v} ${n}` : `${v} файлы`);
+    } else if (lang === "es") {
+      const v = parts.length === 0 ? "Editó" : "editó";
+      parts.push(n ? `${v} ${n}` : `${v} archivos`);
+    } else if (lang === "de") {
+      parts.push(n ? `${n} bearbeitet` : "Dateien bearbeitet");
     } else {
       const v = parts.length === 0 ? "Edited" : "edited";
       parts.push(n ? `${v} ${n}` : `${v} files`);
@@ -3667,6 +3720,9 @@ function formatDesktopCompletedSummaryWeb(item) {
   if (lang === "vi") return `Đã hoàn thành ${toolSteps.length} thao tác`;
   if (lang === "ko") return `${toolSteps.length}개 작업 완료`;
   if (lang === "pt-BR") return toolSteps.length === 1 ? "1 ação concluída" : `${toolSteps.length} ações concluídas`;
+  if (lang === "ru") return `Выполнено действий: ${toolSteps.length}`;
+  if (lang === "es") return toolSteps.length === 1 ? "1 acción completada" : `${toolSteps.length} acciones completadas`;
+  if (lang === "de") return toolSteps.length === 1 ? "1 Aktion abgeschlossen" : `${toolSteps.length} Aktionen abgeschlossen`;
   return toolSteps.length === 1 ? "Completed 1 action" : `Completed ${toolSteps.length} actions`;
 }
 
@@ -3752,7 +3808,13 @@ function buildDesktopTimelineHtml(item) {
                             ? `${s.numResults}개 결과`
                             : (lang === "pt-BR"
                                 ? (s.numResults === 1 ? "1 resultado" : `${s.numResults} resultados`)
-                                : (s.numResults === 1 ? "1 result" : `${s.numResults} results`)))))));
+                                : (lang === "ru"
+                                    ? `результатов: ${s.numResults}`
+                                    : (lang === "es"
+                                        ? (s.numResults === 1 ? "1 resultado" : `${s.numResults} resultados`)
+                                        : (lang === "de"
+                                            ? (s.numResults === 1 ? "1 Ergebnis" : `${s.numResults} Ergebnisse`)
+                                            : (s.numResults === 1 ? "1 result" : `${s.numResults} results`))))))))));
       bodyParts += `<span class="desktop-results-pill">${escapeHtml(badge)}</span>`;
     }
     if (isError) {
@@ -3776,6 +3838,9 @@ function buildDesktopTimelineHtml(item) {
               : lang === "vi" ? `… (đã ẩn ${s.numLinesAbove} dòng phía trên)`
               : lang === "ko" ? `… (상단 ${s.numLinesAbove}줄 숨김)`
               : lang === "pt-BR" ? `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "linha oculta" : "linhas ocultas"} acima)`
+              : lang === "ru" ? `… (скрыто строк выше: ${s.numLinesAbove})`
+              : lang === "es" ? `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "línea oculta" : "líneas ocultas"} arriba)`
+              : lang === "de" ? `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "Zeile" : "Zeilen"} oben ausgeblendet)`
               : `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "line" : "lines"} above hidden)`
           )}</div>`
         : "";
@@ -4591,14 +4656,17 @@ function buildStepPlanCardHtml(plan, isActivePlan, isRunningNow = false) {
   const isVietnamese = window.I18n?.isVi?.();
   const isKorean = window.I18n?.isKo?.();
   const isPtBR = window.I18n?.isPtBR?.();
+  const isRu = window.I18n?.isRu?.();
+  const isEs = window.I18n?.isEs?.();
+  const isDe = window.I18n?.isDe?.();
   if (total > 0) {
-    parts.push((isZhHantLang || isZhHansLang) ? `${done}/${total} 步` : (isJapanese ? `${done}/${total} ステップ` : (isTurkish ? `${done}/${total} adım` : (isVietnamese ? `${done}/${total} bước` : (isKorean ? `${done}/${total}단계` : (isPtBR ? `${done}/${total} etapas` : `${done}/${total} steps`))))));
+    parts.push((isZhHantLang || isZhHansLang) ? `${done}/${total} 步` : (isJapanese ? `${done}/${total} ステップ` : (isTurkish ? `${done}/${total} adım` : (isVietnamese ? `${done}/${total} bước` : (isKorean ? `${done}/${total}단계` : (isPtBR ? `${done}/${total} etapas` : (isRu ? `${done}/${total} шаг.` : (isEs ? `${done}/${total} pasos` : (isDe ? `${done}/${total} Schritte` : `${done}/${total} steps`)))))))));
   }
   if (failed > 0) {
-    parts.push(isZhHantLang ? `${failed} 失敗` : (isZhHansLang ? `${failed} 失败` : (isJapanese ? `${failed} 失敗` : (isTurkish ? `${failed} başarısız` : (isVietnamese ? `${failed} thất bại` : (isKorean ? `${failed} 실패` : (isPtBR ? `${failed} com falha` : `${failed} failed`)))))));
+    parts.push(isZhHantLang ? `${failed} 失敗` : (isZhHansLang ? `${failed} 失败` : (isJapanese ? `${failed} 失敗` : (isTurkish ? `${failed} başarısız` : (isVietnamese ? `${failed} thất bại` : (isKorean ? `${failed} 실패` : (isPtBR ? `${failed} com falha` : (isRu ? `${failed} с ошибкой` : (isEs ? `${failed} fallidos` : (isDe ? `${failed} fehlgeschlagen` : `${failed} failed`))))))))));
   }
   if (skipped > 0) {
-    parts.push(isZhHantLang ? `${skipped} 略過` : (isZhHansLang ? `${skipped} 跳过` : (isJapanese ? `${skipped} スキップ` : (isTurkish ? `${skipped} atlandı` : (isVietnamese ? `${skipped} đã bỏ qua` : (isKorean ? `${skipped} 건너뜀` : (isPtBR ? `${skipped} puladas` : `${skipped} skipped`)))))));
+    parts.push(isZhHantLang ? `${skipped} 略過` : (isZhHansLang ? `${skipped} 跳过` : (isJapanese ? `${skipped} スキップ` : (isTurkish ? `${skipped} atlandı` : (isVietnamese ? `${skipped} đã bỏ qua` : (isKorean ? `${skipped} 건너뜀` : (isPtBR ? `${skipped} puladas` : (isRu ? `${skipped} пропущено` : (isEs ? `${skipped} omitidos` : (isDe ? `${skipped} übersprungen` : `${skipped} skipped`))))))))));
   }
   const label = parts.join(" · ");
   const memKey = getStepPlanMemoryKey(typeof activeCascadeId !== "undefined" ? activeCascadeId : "", plan.anchorStepIndex);
@@ -5907,8 +5975,9 @@ const RunningTasksManager = {
     }
 
     listEl.innerHTML = this.tasks.map(task => {
-      const desc = escapeHtml(task.toolSummary || task.toolAction || formatToolName(task.toolName) || "后台任务");
-      const rawCmd = task.commandLine || "运行中...";
+      const fallbackDesc = typeof t === "function" ? t("后台任务") : "后台任务";
+      const desc = escapeHtml(task.toolSummary || task.toolAction || formatToolName(task.toolName) || fallbackDesc);
+      const rawCmd = task.commandLine || (typeof t === "function" ? t("运行中...") : "运行中...");
       const cmd = escapeHtml(rawCmd);
       const idEsc = escapeHtml(task.id || "");
       return `
@@ -6512,6 +6581,9 @@ const LocalQueueManager = {
         case "vi": return { img: "Ảnh", vid: "Video", aud: "Âm thanh", doc: "Tài liệu", sep: ", " };
         case "ko": return { img: "이미지", vid: "동영상", aud: "오디오", doc: "문서", sep: ", " };
         case "pt-BR": return { img: "Imagem", vid: "Vídeo", aud: "Áudio", doc: "Documento", sep: ", " };
+        case "ru": return { img: "Изображение", vid: "Видео", aud: "Аудио", doc: "Документ", sep: ", " };
+        case "es": return { img: "Imagen", vid: "Video", aud: "Audio", doc: "Documento", sep: ", " };
+        case "de": return { img: "Bild", vid: "Video", aud: "Audio", doc: "Dokument", sep: ", " };
         default: return { img: "图片", vid: "视频", aud: "音频", doc: "文档", sep: "、" };
       }
     })();
@@ -7252,6 +7324,87 @@ function getVoiceTroubleshootPrompt() {
       "- Verifique se a voz voltou a funcionar após a correção."
     ].join("\n");
   }
+  if (lang === "ru") {
+    return [
+      "[Задача] Выяснить, почему голосовой режим (Gemini Live) не подключается или неожиданно прерывается на этом компьютере.",
+      "",
+      "[Симптомы]",
+      "- Голосовой вызов не устанавливается или обрывается (например, \"Couldn't connect / Try again\").",
+      "",
+      "[Шаги проверки (по порядку)]",
+      "1. Авторизация и OAuth Scope:",
+      "   - Проверьте, включает ли текущий OAuth-токен права для голоса; у старых сессий их может не быть.",
+      "   - При необходимости переавторизации полностью закройте Antigravity, переименуйте или перенесите `jetski-standalone-oauth-token`, затем запустите снова и войдите заново.",
+      "2. Сеть, брандмауэр, VPN и gRPC:",
+      "   - Голосовой режим требует постоянного двустороннего HTTP/2 / gRPC-потока к `*.googleapis.com`.",
+      "   - Проверьте, не блокирует ли сеть, VPN, брандмауэр или прокси соединения HTTP/2 / gRPC.",
+      "   - Поищите в логах ошибки таймаута или потока, например `context canceled while waiting for connections`.",
+      "3. Системный микрофон:",
+      "   - Убедитесь, что у настольного клиента есть доступ к микрофону и устройство ввода по умолчанию активно и свободно.",
+      "4. Локальный шлюз:",
+      "   - Проверьте WebSocket-ретрансляцию `/voice/ws` и логи `mgy` на ошибки апстрима.",
+      "   - Если `/voice/ws` возвращает HTTP 404, голосовой режим отключён на этом бэкенде (например, `agy remote-control serve`).",
+      "",
+      "[Требования к ответу]",
+      "- Сначала укажите первопричину с доказательствами (логи или вывод команд), затем шаги исправления.",
+      "- Безопасные исправления примените сразу; перед изменением настроек, перезапуском или повторным входом предупредите.",
+      "- После исправления проверьте, что голосовая связь восстановилась."
+    ].join("\n");
+  }
+  if (lang === "es") {
+    return [
+      "[Tarea] Diagnosticar por qué la voz en tiempo real (Gemini Live) no se conecta o se interrumpe inesperadamente en este equipo.",
+      "",
+      "[Síntomas]",
+      "- Las llamadas de voz no conectan o se cortan de repente (p. ej., \"Couldn't connect / Try again\").",
+      "",
+      "[Pasos de verificación (en orden)]",
+      "1. Inicio de sesión y alcances OAuth:",
+      "   - Comprueba si el token OAuth actual incluye todos los permisos de voz; las sesiones antiguas pueden carecer de ellos.",
+      "   - Si hace falta reautorizar, cierra Antigravity por completo, renombra o mueve `jetski-standalone-oauth-token`, vuelve a abrirlo e inicia sesión de nuevo.",
+      "2. Red, firewall, VPN y streaming gRPC:",
+      "   - La voz en tiempo real requiere streaming bidireccional persistente HTTP/2 / gRPC hacia `*.googleapis.com`.",
+      "   - Comprueba si la red, VPN, firewall corporativo o proxy bloquea o corta las conexiones HTTP/2 / gRPC.",
+      "   - Revisa los logs en busca de errores de tiempo de espera o flujo como `context canceled while waiting for connections`.",
+      "3. Micrófono del sistema:",
+      "   - Verifica que el cliente de escritorio tenga permiso de micrófono y que el dispositivo de entrada predeterminado esté activo y libre.",
+      "4. Enlace del gateway local:",
+      "   - Revisa la ruta WebSocket `/voice/ws` del gateway local y los logs de `mgy` por errores del upstream.",
+      "   - Si `/voice/ws` devuelve HTTP 404, la voz en tiempo real está deshabilitada en este backend (p. ej., `agy remote-control serve`).",
+      "",
+      "[Requisitos de respuesta]",
+      "- Indica primero la causa raíz con evidencia concreta (logs o salida de comandos) y luego los pasos de solución.",
+      "- Aplica automáticamente correcciones seguras; avisa antes de cambiar ajustes, reiniciar servicios o volver a iniciar sesión.",
+      "- Verifica que la voz vuelva a funcionar tras la corrección."
+    ].join("\n");
+  }
+  if (lang === "de") {
+    return [
+      "[Aufgabe] Analysieren, warum Echtzeit-Sprache (Gemini Live) auf diesem Computer keine Verbindung herstellt oder unerwartet abbricht.",
+      "",
+      "[Symptome]",
+      "- Sprachanrufe verbinden nicht oder brechen ab (z. B. \"Couldn't connect / Try again\").",
+      "",
+      "[Prüfschritte (in Reihenfolge)]",
+      "1. Anmeldung & OAuth-Scopes:",
+      "   - Prüfe, ob das aktuelle OAuth-Token alle nötigen Sprach-Scopes enthält; ältere Sitzungen haben sie oft nicht.",
+      "   - Falls eine erneute Anmeldung nötig ist: Antigravity komplett beenden, `jetski-standalone-oauth-token` umbenennen oder verschieben, dann neu starten und anmelden.",
+      "2. Netzwerk, Firewall, VPN & gRPC-Streaming:",
+      "   - Echtzeit-Sprache benötigt dauerhaftes bidirektionales HTTP/2-/gRPC-Streaming zu `*.googleapis.com`.",
+      "   - Prüfe, ob Netzwerk, VPN, Firewall oder Proxy HTTP/2-/gRPC-Verbindungen blockieren oder trennen.",
+      "   - Suche in den Logs nach Timeout- oder Stream-Fehlern wie `context canceled while waiting for connections`.",
+      "3. Systemmikrofon:",
+      "   - Prüfe, ob der Desktop-Client Mikrofonzugriff hat und das Standard-Eingabegerät aktiv und nicht blockiert ist.",
+      "4. Lokales Gateway:",
+      "   - Prüfe das `/voice/ws`-WebSocket-Relay und die `mgy`-Logs auf Upstream-Fehler.",
+      "   - Gibt `/voice/ws` HTTP 404 zurück, ist Echtzeit-Sprache in diesem Backend deaktiviert (z. B. `agy remote-control serve`).",
+      "",
+      "[Anforderungen an die Antwort]",
+      "- Nenne zuerst die Ursache mit konkreten Belegen (Logs oder Befehlsausgaben) und dann die Lösungsschritte.",
+      "- Sichere Korrekturen direkt anwenden; bei Konfigurationsänderungen, Neustarts oder Neuanmeldung vorher Bescheid geben.",
+      "- Prüfe nach der Korrektur, ob Sprache wieder funktioniert."
+    ].join("\n");
+  }
   return [
     "[Task] Diagnose why real-time voice (Gemini Live) cannot connect or was unexpectedly interrupted on this computer.",
     "",
@@ -7971,6 +8124,23 @@ function formatCacheNoticeWeb(diag, meter) {
     if (lang === "pt-BR") {
       return `⚠ ${streak} falhas de cache consecutivas (${uncached} de entrada sem cache) podem consumir a cota semanal mais rápido. Considere compactar ou iniciar uma nova conversa.`;
     }
+    if (lang === "ru") {
+      const mod10 = streak % 10;
+      const mod100 = streak % 100;
+      const missWord = (mod10 === 1 && mod100 !== 11)
+        ? "промах"
+        : (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14))
+          ? "промаха"
+          : "промахов";
+      const verb = (mod10 === 1 && mod100 !== 11) ? "может" : "могут";
+      return `⚠ ${streak} ${missWord} кэша подряд (${uncached} без кэша) ${verb} быстрее расходовать недельную квоту. Рекомендуется сжать контекст или начать новый чат.`;
+    }
+    if (lang === "es") {
+      return `⚠ ${streak} fallos de caché consecutivos (${uncached} de entrada sin caché) pueden consumir la cuota semanal más rápido. Considera compactar o iniciar un nuevo chat.`;
+    }
+    if (lang === "de") {
+      return `⚠ ${streak} Cache-Misses in Folge (${uncached} uncached Input) können das Wochenkontingent schneller aufbrauchen. Komprimieren oder neuen Chat starten empfohlen.`;
+    }
     if (lang === "ja") {
       return `⚠ 直近 ${streak} ステップ連続でキャッシュ未命中（再計算 ${uncached}）。週間クォータを急消費する恐れがあります。圧縮または新規チャットをおすすめします。`;
     }
@@ -7995,7 +8165,13 @@ function formatCacheNoticeWeb(diag, meter) {
               ? mins < 60 ? `${mins}분` : rem === 0 ? `${h}시간` : `${h}시간 ${rem}분`
               : lang === "pt-BR"
                 ? mins < 60 ? `${mins} min` : rem === 0 ? `${h}h` : `${h}h ${rem}min`
-                : lang === "ja"
+                : lang === "ru"
+                  ? mins < 60 ? `${mins} мин` : rem === 0 ? `${h} ч` : `${h} ч ${rem} мин`
+                  : lang === "es"
+                    ? mins < 60 ? `${mins} min` : rem === 0 ? `${h} h` : `${h} h ${rem} min`
+                    : lang === "de"
+                      ? mins < 60 ? `${mins} Min.` : rem === 0 ? `${h} Std.` : `${h} Std. ${rem} Min.`
+                      : lang === "ja"
                   ? mins < 60 ? `${mins} 分` : rem === 0 ? `${h} 時間` : `${h} 時間 ${rem} 分`
                   : lang === "zh-Hant"
                     ? mins < 60 ? `${mins} 分鐘` : rem === 0 ? `${h} 小時` : `${h} 小時 ${rem} 分鐘`
@@ -8015,6 +8191,15 @@ function formatCacheNoticeWeb(diag, meter) {
     }
     if (lang === "pt-BR") {
       return `❄ Inativo há ${idleText} — o cache de prompt para ~${usedText} de contexto pode ter expirado. Continuar pode recalcular toda a entrada; considere compactar ou iniciar uma nova conversa.`;
+    }
+    if (lang === "ru") {
+      return `❄ Простой ${idleText} — кэш промпта для ~${usedText} контекста мог истечь. Продолжение может пересчитать весь ввод; лучше сжать контекст или начать новый чат.`;
+    }
+    if (lang === "es") {
+      return `❄ Inactivo durante ${idleText} — la caché de prompt para ~${usedText} de contexto puede haber expirado. Continuar puede recalcular toda la entrada; considera compactar o abrir un nuevo chat.`;
+    }
+    if (lang === "de") {
+      return `❄ Seit ${idleText} inaktiv — der Prompt-Cache für ~${usedText} Kontext könnte abgelaufen sein. Weitermachen berechnet den Input ggf. neu; Komprimieren oder neuer Chat empfohlen.`;
     }
     if (lang === "ja") {
       return `❄ ${idleText} 間アイドル状態です。約 ${usedText} のキャッシュが失効している可能性があります。このまま続行すると入力を再計算するため、圧縮または新規チャットをおすすめします。`;
@@ -8043,6 +8228,15 @@ function formatCacheNoticeWeb(diag, meter) {
     if (lang === "pt-BR") {
       return `⚠ A janela de contexto está quase cheia (${pctInt}%) — a compactação automática ou o corte pode ocorrer a qualquer momento. Considere compactar agora ou iniciar uma nova conversa.`;
     }
+    if (lang === "ru") {
+      return `⚠ Окно контекста почти заполнено (${pctInt}%) — в любой момент может сработать автосжатие или обрезка. Рекомендуется сжать сейчас или начать новый чат.`;
+    }
+    if (lang === "es") {
+      return `⚠ La ventana de contexto está casi llena (${pctInt}%) — la compactación automática o el recorte pueden activarse en cualquier momento. Considera compactar ahora o iniciar un nuevo chat.`;
+    }
+    if (lang === "de") {
+      return `⚠ Das Kontextfenster ist fast voll (${pctInt}%) — Auto-Komprimierung oder Kürzung kann jederzeit greifen. Jetzt komprimieren oder neuen Chat starten empfohlen.`;
+    }
     if (lang === "ja") {
       return `⚠ コンテキスト上限間近（${pctInt}%）です。自動圧縮や切り詰めが発生する恐れがあるため、今すぐ圧縮するか新規チャットをおすすめします。`;
     }
@@ -8066,6 +8260,15 @@ function formatCacheNoticeWeb(diag, meter) {
     }
     if (lang === "pt-BR") {
       return `ℹ O contexto está em ${pctInt}%, aproximando-se da compactação automática. Compactar antes da próxima etapa longa ajuda a evitar custo redundante de entrada.`;
+    }
+    if (lang === "ru") {
+      return `ℹ Контекст заполнен на ${pctInt}%, близко к автосжатию. Сжатие перед следующим длинным шагом поможет избежать лишнего расхода ввода.`;
+    }
+    if (lang === "es") {
+      return `ℹ El contexto está al ${pctInt}%, cerca de la compactación automática. Compactar antes del siguiente paso largo ayuda a evitar costos redundantes de entrada.`;
+    }
+    if (lang === "de") {
+      return `ℹ Kontext bei ${pctInt}%, nahe der Auto-Komprimierung. Vor dem nächsten großen Schritt zu komprimieren spart doppelte Input-Kosten.`;
     }
     if (lang === "ja") {
       return `ℹ コンテキスト使用率が ${pctInt}% に達し、自動圧縮のしきい値に近づいています。長い作業の前に圧縮すると再入力コストを抑えられます。`;
@@ -8094,6 +8297,15 @@ function formatSessionTotalsHeaderWeb(steps) {
   }
   if (lang === "pt-BR") {
     return steps > 0 ? `Total da sessão · ${steps} etapas` : "Total da sessão";
+  }
+  if (lang === "ru") {
+    return steps > 0 ? `Итог сессии · ${steps} шаг.` : "Итог сессии";
+  }
+  if (lang === "es") {
+    return steps > 0 ? `Total de sesión · ${steps} pasos` : "Total de sesión";
+  }
+  if (lang === "de") {
+    return steps > 0 ? `Sitzung gesamt · ${steps} Schritte` : "Sitzung gesamt";
   }
   if (lang === "ja") {
     return steps > 0 ? `セッション累計 · ${steps} ステップ` : "セッション累計";
@@ -8280,7 +8492,13 @@ function renderAuditSheetContent(meter) {
                     ? (mainSteps > 0 ? `메인 대화 (${mainSteps}단계)` : "메인 대화")
                     : lang === "pt-BR"
                       ? (mainSteps > 0 ? `Conversa principal (${mainSteps} etapas)` : "Conversa principal")
-                      : lang === "ja"
+                      : lang === "ru"
+                        ? (mainSteps > 0 ? `Основной чат (${mainSteps} шаг.)` : "Основной чат")
+                        : lang === "es"
+                          ? (mainSteps > 0 ? `Chat principal (${mainSteps} pasos)` : "Chat principal")
+                          : lang === "de"
+                            ? (mainSteps > 0 ? `Haupt-Chat (${mainSteps} Schritte)` : "Haupt-Chat")
+                            : lang === "ja"
                         ? (mainSteps > 0 ? `メイン会話 (${mainSteps} ステップ)` : "メイン会話")
                         : lang === "zh-Hant"
                           ? (mainSteps > 0 ? `主對話（${mainSteps} 步）` : "主對話")
@@ -8297,7 +8515,13 @@ function renderAuditSheetContent(meter) {
                     ? (subSteps > 0 ? `서브에이전트 ×${nSub} (${subSteps}단계)` : `서브에이전트 ×${nSub}`)
                     : lang === "pt-BR"
                       ? (subSteps > 0 ? `Subagentes ×${nSub} (${subSteps} etapas)` : `Subagentes ×${nSub}`)
-                      : lang === "ja"
+                      : lang === "ru"
+                        ? (subSteps > 0 ? `Субагенты ×${nSub} (${subSteps} шаг.)` : `Субагенты ×${nSub}`)
+                        : lang === "es"
+                          ? (subSteps > 0 ? `Subagentes ×${nSub} (${subSteps} pasos)` : `Subagentes ×${nSub}`)
+                          : lang === "de"
+                            ? (subSteps > 0 ? `Subagenten ×${nSub} (${subSteps} Schritte)` : `Subagenten ×${nSub}`)
+                            : lang === "ja"
                         ? (subSteps > 0 ? `サブエージェント ×${nSub} (${subSteps} ステップ)` : `サブエージェント ×${nSub}`)
                         : lang === "zh-Hant"
                           ? (subSteps > 0 ? `子代理 ×${nSub}（${subSteps} 步）` : `子代理 ×${nSub}`)
@@ -8331,14 +8555,14 @@ function renderAuditSheetContent(meter) {
     const tops = bd && Array.isArray(bd.topConsumers) ? bd.topConsumers : [];
     if (cats.length > 0) {
       breakdownDetails.classList.remove("hidden");
-      const p4 = (zhHans, zhHant, en, ja, tr, vi, ko, ptBR) => window.I18n?.pick
-        ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR)
-        : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : en)))))));
+      const p4 = (zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de) => window.I18n?.pick
+        ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de)
+        : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : (window.I18n?.isRu?.() ? (ru || en) : (window.I18n?.isEs?.() ? (es || en) : (window.I18n?.isDe?.() ? (de || en) : en))))))))));
       const catMeta = {
-        tools: { color: "#ff9500", label: p4("工具与命令", "工具與命令", "Tools & Output", "ツール出力", "Araçlar ve Çıktı", "Công cụ & Đầu ra", "도구 및 출력", "Ferramentas e saída") },
-        conversation: { color: "#007aff", label: p4("对话正文", "對話正文", "Conversation", "会話履歴", "Sohbet", "Cuộc trò chuyện", "대화", "Conversa") },
-        thinking: { color: "#6366f1", label: p4("深度思考", "深度思考", "Thinking", "思考プロセス", "Düşünme", "Suy luận", "사고 과정", "Raciocínio") },
-        system_attachments: { color: "#0ea5e9", label: p4("系统与附件", "系統與附件", "System & Files", "システム・添付", "Sistem ve Dosyalar", "Hệ thống & Tệp", "시스템 및 파일", "Sistema e arquivos") }
+        tools: { color: "#ff9500", label: p4("工具与命令", "工具與命令", "Tools & Output", "ツール出力", "Araçlar ve Çıktı", "Công cụ & Đầu ra", "도구 및 출력", "Ferramentas e saída", "Инструменты и вывод", "Herramientas y salida", "Tools & Ausgabe") },
+        conversation: { color: "#007aff", label: p4("对话正文", "對話正文", "Conversation", "会話履歴", "Sohbet", "Cuộc trò chuyện", "대화", "Conversa", "Диалог", "Conversación", "Gespräch") },
+        thinking: { color: "#6366f1", label: p4("深度思考", "深度思考", "Thinking", "思考プロセス", "Düşünme", "Suy luận", "사고 과정", "Raciocínio", "Размышление", "Razonamiento", "Denken") },
+        system_attachments: { color: "#0ea5e9", label: p4("系统与附件", "系統與附件", "System & Files", "システム・添付", "Sistem ve Dosyalar", "Hệ thống & Tệp", "시스템 및 파일", "Sistema e arquivos", "Система и файлы", "Sistema y archivos", "System & Dateien") }
       };
       const fmtTok = (n) => (typeof formatTokensCompact === "function" ? formatTokensCompact(n) : String(n || 0));
       const barSegs = cats
@@ -8363,7 +8587,7 @@ function renderAuditSheetContent(meter) {
         .join("");
       let topHtml = "";
       if (tops.length > 0) {
-        const topTitle = p4("占用最高 Top 3", "佔用最高 Top 3", "Top 3 Heaviest Steps", "消費量 Top 3 ステップ", "En Yoğun 3 Adım", "Top 3 bước tốn nhiều nhất", "상위 3개 최대 소비 단계", "Top 3 etapas mais pesadas");
+        const topTitle = p4("占用最高 Top 3", "佔用最高 Top 3", "Top 3 Heaviest Steps", "消費量 Top 3 ステップ", "En Yoğun 3 Adım", "Top 3 bước tốn nhiều nhất", "상위 3개 최대 소비 단계", "Top 3 etapas mais pesadas", "Топ-3 самых тяжёлых шага", "Los 3 pasos más pesados", "Top 3 schwerste Schritte");
         const topRows = tops.slice(0, 3).map((item, idx) => {
           const stepAttr = Number.isFinite(Number(item.stepIndex)) ? ` data-step-index="${Number(item.stepIndex)}"` : "";
           const msgAttr = item.messageId ? ` data-msg-id="${escapeHtml(item.messageId)}"` : "";

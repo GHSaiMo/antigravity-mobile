@@ -279,6 +279,9 @@ func TestInspectSelfUpdateCapabilityForLang_FourLocales(t *testing.T) {
 		{"zh", "开发版", "临时编译"},
 		{"ja", "開発ビルド", "一時ビルド"},
 		{"tr", "Geliştirme derlemesi", "Geçici derleme"},
+		{"ru", "сборка для разработки", "временной сборки"},
+		{"es", "compilación de desarrollo", "compilación temporal"},
+		{"de", "Entwicklungs-Build", "temporären Build"},
 		{"en", "development build", "temporary build"},
 		{"fr-FR", "development build", "temporary build"},
 	} {
@@ -791,5 +794,169 @@ func TestIsNetworkError(t *testing.T) {
 		HTTPClientFactory: func(_ string, _ time.Duration) *http.Client { return srv.Client() },
 	}); err == nil || !IsNetworkError(err) {
 		t.Fatalf("checksum fetch failure should be classified as network error, got %v", err)
+	}
+}
+
+func TestFetchLatestBetaTag_VersionFileAndAPIFallback(t *testing.T) {
+	// 1. Primary: version.txt on rolling `beta` release
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/org/repo/releases/download/beta/version.txt" {
+			_, _ = w.Write([]byte("v1.3.3-beta.1\n"))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	tag, err := FetchLatestBetaTag(context.Background(), Options{
+		Repo:              "org/repo",
+		GitHubBaseURL:     srv.URL,
+		APIBaseURL:        srv.URL,
+		HTTPClientFactory: func(_ string, _ time.Duration) *http.Client { return srv.Client() },
+	})
+	if err != nil || tag != "v1.3.3-beta.1" {
+		t.Fatalf("FetchLatestBetaTag via version.txt = (%q, %v), want (v1.3.3-beta.1, nil)", tag, err)
+	}
+
+	// 2. Fallback: GitHub Releases API parsing asset filename when version.txt is missing
+	srvAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/org/repo/releases/tags/beta" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"name":"Multigravity Rolling Beta","assets":[{"name":"Multigravity-v1.3.4-beta.2.apk"},{"name":"Multigravity-v1.3.4-beta.2-unsigned.ipa"}]}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srvAPI.Close()
+
+	tag, err = FetchLatestBetaTag(context.Background(), Options{
+		Repo:              "org/repo",
+		GitHubBaseURL:     srvAPI.URL,
+		APIBaseURL:        srvAPI.URL,
+		HTTPClientFactory: func(_ string, _ time.Duration) *http.Client { return srvAPI.Client() },
+	})
+	if err != nil || tag != "v1.3.4-beta.2" {
+		t.Fatalf("FetchLatestBetaTag via API fallback = (%q, %v), want (v1.3.4-beta.2, nil)", tag, err)
+	}
+}
+
+func TestRun_BetaChannelUpgradeAndAntiDowngrade(t *testing.T) {
+	newBin := []byte("#!/bin/sh\necho beta-bin\n")
+	betaTar := makeTarGz(t, "mgy", newBin)
+	betaSum := sha256.Sum256(betaTar)
+	betaHex := hex.EncodeToString(betaSum[:])
+
+	stableBin := []byte("#!/bin/sh\necho stable-bin\n")
+	stableTar := makeTarGz(t, "mgy", stableBin)
+	stableSum := sha256.Sum256(stableTar)
+	stableHex := hex.EncodeToString(stableSum[:])
+
+	// Scenario A: Beta (v1.3.3-beta.1) is newer than Stable (v1.3.2) -> installs from `releases/download/beta/...`
+	srvBetaNewer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/org/repo/releases/latest":
+			http.Redirect(w, r, "https://github.com/org/repo/releases/tag/v1.3.2", http.StatusFound)
+		case "/org/repo/releases/download/beta/version.txt":
+			_, _ = w.Write([]byte("v1.3.3-beta.1\n"))
+		case "/org/repo/releases/download/beta/checksums.txt":
+			_, _ = fmt.Fprintf(w, "%s  multigravity-linux-amd64.tar.gz\n", betaHex)
+		case "/org/repo/releases/download/beta/multigravity-linux-amd64.tar.gz":
+			_, _ = w.Write(betaTar)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srvBetaNewer.Close()
+
+	target := filepath.Join(t.TempDir(), "mgy")
+	if err := os.WriteFile(target, []byte("old-1.3.2"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(context.Background(), Options{
+		CurrentVersion:    "1.3.2",
+		Beta:              true,
+		Repo:              "org/repo",
+		GOOS:              "linux",
+		GOARCH:            "amd64",
+		TargetPath:        target,
+		Out:               &bytes.Buffer{},
+		GitHubBaseURL:     srvBetaNewer.URL,
+		APIBaseURL:        srvBetaNewer.URL,
+		MirrorPrefixes:    []string{},
+		SkipVerifyExec:    true,
+		SkipDarwinSign:    true,
+		HTTPClientFactory: func(_ string, _ time.Duration) *http.Client { return srvBetaNewer.Client() },
+	})
+	if err != nil {
+		t.Fatalf("Run(Beta) failed: %v", err)
+	}
+	if !res.Updated || res.Tag != "v1.3.3-beta.1" || res.ReleaseTag != BetaChannelTag {
+		t.Fatalf("unexpected beta result: %+v", res)
+	}
+	gotBytes, err := os.ReadFile(target)
+	if err != nil || !bytes.Equal(gotBytes, newBin) {
+		t.Fatalf("installed binary mismatch: err=%v len=%d", err, len(gotBytes))
+	}
+
+	// TargetVersion="beta" should behave identically and detect already up-to-date on v1.3.3-beta.1.
+	resUpToDate, err := Run(context.Background(), Options{
+		CurrentVersion:    "1.3.3-beta.1",
+		TargetVersion:     "beta",
+		Repo:              "org/repo",
+		GOOS:              "linux",
+		GOARCH:            "amd64",
+		TargetPath:        target,
+		Out:               &bytes.Buffer{},
+		GitHubBaseURL:     srvBetaNewer.URL,
+		APIBaseURL:        srvBetaNewer.URL,
+		MirrorPrefixes:    []string{},
+		SkipVerifyExec:    true,
+		HTTPClientFactory: func(_ string, _ time.Duration) *http.Client { return srvBetaNewer.Client() },
+	})
+	if err != nil || !resUpToDate.UpToDate || resUpToDate.Updated {
+		t.Fatalf("expected up-to-date for TargetVersion=beta on 1.3.3-beta.1, got res=%+v err=%v", resUpToDate, err)
+	}
+
+	// Scenario B: Stable (v1.3.3) has surpassed Beta (v1.3.3-beta.1) -> auto-switches to Stable without downgrading.
+	srvStableNewer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/org/repo/releases/latest":
+			http.Redirect(w, r, "https://github.com/org/repo/releases/tag/v1.3.3", http.StatusFound)
+		case "/org/repo/releases/download/beta/version.txt":
+			_, _ = w.Write([]byte("v1.3.3-beta.1\n"))
+		case "/org/repo/releases/download/v1.3.3/checksums.txt":
+			_, _ = fmt.Fprintf(w, "%s  multigravity-linux-amd64.tar.gz\n", stableHex)
+		case "/org/repo/releases/download/v1.3.3/multigravity-linux-amd64.tar.gz":
+			_, _ = w.Write(stableTar)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srvStableNewer.Close()
+
+	resSwitch, err := Run(context.Background(), Options{
+		CurrentVersion:    "1.3.3-beta.1",
+		Beta:              true,
+		Repo:              "org/repo",
+		GOOS:              "linux",
+		GOARCH:            "amd64",
+		TargetPath:        target,
+		Out:               &bytes.Buffer{},
+		GitHubBaseURL:     srvStableNewer.URL,
+		APIBaseURL:        srvStableNewer.URL,
+		MirrorPrefixes:    []string{},
+		SkipVerifyExec:    true,
+		SkipDarwinSign:    true,
+		HTTPClientFactory: func(_ string, _ time.Duration) *http.Client { return srvStableNewer.Client() },
+	})
+	if err != nil {
+		t.Fatalf("Run(Beta->Stable switch) failed: %v", err)
+	}
+	if !resSwitch.Updated || resSwitch.Tag != "v1.3.3" || resSwitch.ReleaseTag != "v1.3.3" {
+		t.Fatalf("expected auto-switch to stable v1.3.3, got %+v", resSwitch)
+	}
+	gotBytes, err = os.ReadFile(target)
+	if err != nil || !bytes.Equal(gotBytes, stableBin) {
+		t.Fatalf("expected stable binary after switch, err=%v", err)
 	}
 }

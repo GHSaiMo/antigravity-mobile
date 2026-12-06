@@ -954,17 +954,17 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		// Reject oversized fields explicitly instead of silently dropping them.
 		if (patch.CustomBaseURL != nil && len(strings.TrimSpace(*patch.CustomBaseURL)) > 512) ||
 			(patch.NextPromptCustomBaseURL != nil && len(strings.TrimSpace(*patch.NextPromptCustomBaseURL)) > 512) {
-			writeJSONError(w, i18n.T8For(uiLang, "Base URL 长度不能超过 512 字符", "Base URL 長度不可超過 512 字元", "Base URL must not exceed 512 characters", "Base URL は 512 文字以内で入力してください", "Base URL 512 karakteri aşamaz", "Base URL không được vượt quá 512 ký tự", "Base URL은 512자를 초과할 수 없습니다", "A Base URL não pode exceder 512 caracteres"), http.StatusBadRequest)
+			writeJSONError(w, i18n.T11For(uiLang, "Base URL 长度不能超过 512 字符", "Base URL 長度不可超過 512 字元", "Base URL must not exceed 512 characters", "Base URL は 512 文字以内で入力してください", "Base URL 512 karakteri aşamaz", "Base URL không được vượt quá 512 ký tự", "Base URL은 512자를 초과할 수 없습니다", "A Base URL não pode exceder 512 caracteres", "Длина Base URL не может превышать 512 символов", "La URL base no puede superar los 512 caracteres", "Die Base-URL darf 512 Zeichen nicht überschreiten"), http.StatusBadRequest)
 			return
 		}
 		if (patch.CustomModel != nil && len(strings.TrimSpace(*patch.CustomModel)) > 128) ||
 			(patch.NextPromptCustomModel != nil && len(strings.TrimSpace(*patch.NextPromptCustomModel)) > 128) {
-			writeJSONError(w, i18n.T8For(uiLang, "模型 ID 长度不能超过 128 字符", "模型 ID 長度不可超過 128 字元", "Model ID must not exceed 128 characters", "モデル ID は 128 文字以内で入力してください", "Model ID 128 karakteri aşamaz", "ID mô hình không được vượt quá 128 ký tự", "모델 ID는 128자를 초과할 수 없습니다", "O ID do modelo não pode exceder 128 caracteres"), http.StatusBadRequest)
+			writeJSONError(w, i18n.T11For(uiLang, "模型 ID 长度不能超过 128 字符", "模型 ID 長度不可超過 128 字元", "Model ID must not exceed 128 characters", "モデル ID は 128 文字以内で入力してください", "Model ID 128 karakteri aşamaz", "ID mô hình không được vượt quá 128 ký tự", "모델 ID는 128자를 초과할 수 없습니다", "O ID do modelo não pode exceder 128 caracteres", "Длина ID модели не может превышать 128 символов", "El ID del modelo no puede superar los 128 caracteres", "Die Modell-ID darf 128 Zeichen nicht überschreiten"), http.StatusBadRequest)
 			return
 		}
 		if (patch.CustomAPIKey != nil && len(strings.TrimSpace(*patch.CustomAPIKey)) > 2048) ||
 			(patch.NextPromptCustomAPIKey != nil && len(strings.TrimSpace(*patch.NextPromptCustomAPIKey)) > 2048) {
-			writeJSONError(w, i18n.T8For(uiLang, "API Key 长度不能超过 2048 字符", "API Key 長度不可超過 2048 字元", "API Key must not exceed 2048 characters", "API Key は 2048 文字以内で入力してください", "API Key 2048 karakteri aşamaz", "API Key không được vượt quá 2048 ký tự", "API 키는 2048자를 초과할 수 없습니다", "A chave de API não pode exceder 2048 caracteres"), http.StatusBadRequest)
+			writeJSONError(w, i18n.T11For(uiLang, "API Key 长度不能超过 2048 字符", "API Key 長度不可超過 2048 字元", "API Key must not exceed 2048 characters", "API Key は 2048 文字以内で入力してください", "API Key 2048 karakteri aşamaz", "API Key không được vượt quá 2048 ký tự", "API 키는 2048자를 초과할 수 없습니다", "A chave de API não pode exceder 2048 caracteres", "Длина API-ключа не может превышать 2048 символов", "La clave de API no puede superar los 2048 caracteres", "Der API-Schlüssel darf 2048 Zeichen nicht überschreiten"), http.StatusBadRequest)
 			return
 		}
 

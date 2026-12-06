@@ -2046,6 +2046,9 @@ fun RemoteSshSection(
                                 L10n.AppLang.VI -> "Gửi"
                                 L10n.AppLang.KO -> "제출"
                                 L10n.AppLang.PT_BR -> "Enviar"
+                                L10n.AppLang.RU -> "Отправить"
+                                L10n.AppLang.ES -> "Enviar"
+                                L10n.AppLang.DE -> "Senden"
                                 L10n.AppLang.EN -> "Submit"
                             }
                         )

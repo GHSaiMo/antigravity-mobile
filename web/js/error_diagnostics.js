@@ -56,7 +56,13 @@
     // tr
     "zaman aşım", "sunucuya ulaştı",
     // vi
-    "quá thời gian", "hết thời gian", "đã tới máy chủ"
+    "quá thời gian", "hết thời gian", "đã tới máy chủ",
+    // ru
+    "время ожидания", "таймаут", "истекло время", "дошла до сервера", "доставлена на сервер",
+    // es
+    "tiempo de espera", "tiempo agotado", "expiró", "llegó al servidor",
+    // de
+    "zeitüberschreitung", "abgelaufen", "server erreicht"
   ];
 
   function isTimeoutMessage(raw) {
@@ -468,7 +474,19 @@
       lower.includes("limite de 64mb") ||
       lower.includes("limite de 64 mb") ||
       lower.includes("64mbの中継") ||
-      lower.includes("64mb aktarım");
+      lower.includes("64mb aktarım") ||
+      lower.includes("лимит relay 64") ||
+      lower.includes("лимит релея 64") ||
+      lower.includes("лимит ретрансляции 64") ||
+      lower.includes("лимит ретранслятора 64") ||
+      lower.includes("лимит 64 мб") ||
+      lower.includes("límite de 64 mb") ||
+      lower.includes("límite de 64mb") ||
+      lower.includes("límite relay de 64") ||
+      lower.includes("64-mb-relay-limit") ||
+      lower.includes("64 mb-relay-limit") ||
+      lower.includes("64mb-relay-limit") ||
+      lower.includes("64-mb-limit");
 
     if (isRelay64Limit) {
       return {
@@ -598,6 +616,20 @@
       lower.includes("연결할 수 없") ||
       lower.includes("sem conexão") ||
       lower.includes("não foi possível conectar") ||
+      lower.includes("не в сети") ||
+      lower.includes("нет сети") ||
+      lower.includes("ошибка сети") ||
+      lower.includes("не удалось подключиться") ||
+      lower.includes("сетевое соединение прервано") ||
+      lower.includes("sin conexión") ||
+      lower.includes("sin red") ||
+      lower.includes("error de red") ||
+      lower.includes("no se puede conectar") ||
+      lower.includes("conexión de red interrumpida") ||
+      lower.includes("kein netzwerk") ||
+      lower.includes("netzwerkfehler") ||
+      lower.includes("keine verbindung") ||
+      lower.includes("netzwerkverbindung unterbrochen") ||
       isTimeoutMessage(lower)
     ) {
       return {

@@ -55,6 +55,18 @@ final class DemoGateway: @unchecked Sendable {
         uiLanguage == .ptBR
     }
 
+    static var isRU: Bool {
+        uiLanguage == .ru
+    }
+
+    static var isES: Bool {
+        uiLanguage == .es
+    }
+
+    static var isDE: Bool {
+        uiLanguage == .de
+    }
+
     static func t(_ zh: String, _ en: String) -> String {
         isZH ? zh : en
     }
@@ -63,7 +75,7 @@ final class DemoGateway: @unchecked Sendable {
         switch uiLanguage {
         case .zhHans, .zhHant: return zh
         case .ja: return ja
-        case .tr, .vi, .ko, .ptBR, .en: return en
+        case .tr, .vi, .ko, .ptBR, .ru, .es, .de, .en: return en
         }
     }
 
@@ -72,11 +84,11 @@ final class DemoGateway: @unchecked Sendable {
         case .zhHans, .zhHant: return zh
         case .ja: return ja
         case .tr: return tr
-        case .vi, .ko, .ptBR, .en: return en
+        case .vi, .ko, .ptBR, .ru, .es, .de, .en: return en
         }
     }
 
-    /// 5-core-language Demo helper with optional lightweight overrides for newer locales (`vi` / `ko` / `pt-BR`).
+    /// 5-core-language Demo helper with optional lightweight overrides for newer locales (`vi` / `ko` / `pt-BR` / `ru` / `es` / `de`).
     /// Per AGENTS.md Rule 11, long demo conversation bodies reuse the English skeleton while UI chrome & key hints pass localized overrides.
     static func t(
         _ zh: String,
@@ -86,7 +98,10 @@ final class DemoGateway: @unchecked Sendable {
         _ tr: String,
         vi: String? = nil,
         ko: String? = nil,
-        ptBR: String? = nil
+        ptBR: String? = nil,
+        ru: String? = nil,
+        es: String? = nil,
+        de: String? = nil
     ) -> String {
         switch uiLanguage {
         case .zhHans: return zh
@@ -96,6 +111,9 @@ final class DemoGateway: @unchecked Sendable {
         case .vi: return vi ?? en
         case .ko: return ko ?? en
         case .ptBR: return ptBR ?? en
+        case .ru: return ru ?? en
+        case .es: return es ?? en
+        case .de: return de ?? en
         case .en: return en
         }
     }
@@ -544,7 +562,7 @@ final class DemoGateway: @unchecked Sendable {
             "recommendedDirs": [
                 ["path": defaultDir, "name": "Projects", "displayPath": "~/Projects", "projectCount": existingPaths.count, "isDefault": true, "exists": true],
                 ["path": "/Users/demo/Websites", "name": "Websites", "displayPath": "~/Websites", "projectCount": 1, "isDefault": false, "exists": true],
-                ["path": home, "name": Self.t("主目录 (~)", "主目錄 (~)", "Home (~)", "ホーム (~)", "Ana Dizin (~)", vi: "Thư mục gốc (~)", ko: "홈 (~)", ptBR: "Início (~)"), "displayPath": "~", "projectCount": 0, "isDefault": false, "exists": true]
+                ["path": home, "name": Self.t("主目录 (~)", "主目錄 (~)", "Home (~)", "ホーム (~)", "Ana Dizin (~)", vi: "Thư mục gốc (~)", ko: "홈 (~)", ptBR: "Início (~)", ru: "Домашняя (~)", es: "Inicio (~)", de: "Home (~)"), "displayPath": "~", "projectCount": 0, "isDefault": false, "exists": true]
             ],
             "entries": subEntries
         ]
@@ -595,7 +613,10 @@ final class DemoGateway: @unchecked Sendable {
                 "Klonlama tamamlandı ve Antigravity projelerine eklendi",
                 vi: "Đã clone xong và thêm vào danh sách dự án Antigravity",
                 ko: "클론이 완료되어 Antigravity 프로젝트 목록에 추가되었습니다",
-                ptBR: "Clone concluído e adicionado aos projetos do Antigravity"
+                ptBR: "Clone concluído e adicionado aos projetos do Antigravity",
+                ru: "Клонировано и добавлено в проекты Antigravity",
+                es: "Clonado y añadido a los proyectos de Antigravity",
+                de: "Geklont und zu Antigravity-Projekten hinzugefügt"
             ),
             "targetPath": target,
             "path": target,
@@ -612,9 +633,9 @@ final class DemoGateway: @unchecked Sendable {
         var payload: [String: Any] = [
             "status": "connected",
             "os": "darwin",
-            "platform": Self.t("macOS (Apple M4 Max · 演示网关)", "macOS (Apple M4 Max · 展示閘道)", "macOS (Apple M4 Max · Demo Gateway)", "macOS (Apple M4 Max · デモゲートウェイ)", "macOS (Apple M4 Max · Demo Gateway)", vi: "macOS (Apple M4 Max · Gateway Demo)", ko: "macOS (Apple M4 Max · 데모 게이트웨이)", ptBR: "macOS (Apple M4 Max · Gateway Demo)"),
+            "platform": Self.t("macOS (Apple M4 Max · 演示网关)", "macOS (Apple M4 Max · 展示閘道)", "macOS (Apple M4 Max · Demo Gateway)", "macOS (Apple M4 Max · デモゲートウェイ)", "macOS (Apple M4 Max · Demo Gateway)", vi: "macOS (Apple M4 Max · Gateway Demo)", ko: "macOS (Apple M4 Max · 데모 게이트웨이)", ptBR: "macOS (Apple M4 Max · Gateway Demo)", ru: "macOS (Apple M4 Max · Демо-шлюз)", es: "macOS (Apple M4 Max · Gateway Demo)", de: "macOS (Apple M4 Max · Demo-Gateway)"),
             "usedInterface": "DemoLoopback",
-            "connectionDescription": Self.t("本机演示模拟网关", "本機展示模擬閘道", "Local On-Device Demo Gateway", "ローカルデモ模擬ゲートウェイ", "Yerel Cihaz İçi Demo Gateway", vi: "Gateway demo mô phỏng trên thiết bị", ko: "로컬 온디바이스 데모 게이트웨이", ptBR: "Gateway de demonstração local no dispositivo"),
+            "connectionDescription": Self.t("本机演示模拟网关", "本機展示模擬閘道", "Local On-Device Demo Gateway", "ローカルデモ模擬ゲートウェイ", "Yerel Cihaz İçi Demo Gateway", vi: "Gateway demo mô phỏng trên thiết bị", ko: "로컬 온디바이스 데모 게이트웨이", ptBR: "Gateway de demonstração local no dispositivo", ru: "Локальный демо-шлюз на устройстве", es: "Gateway de demostración local en el dispositivo", de: "Lokales Demo-Gateway auf dem Gerät"),
             "upstream": [
                 "pid": 8341,
                 "port": 65020,
@@ -698,15 +719,15 @@ final class DemoGateway: @unchecked Sendable {
 
     func slashCommandsPayload() -> [String: Any] {
         let commands: [[String: Any]] = [
-            ["name": "compact", "title": Self.t("压缩上下文", "壓縮上下文", "Compact Context", "コンテキスト圧縮", "Bağlamı Sıkıştır", vi: "Nén ngữ cảnh", ko: "컨텍스트 압축", ptBR: "Compactar Contexto"), "description": Self.t("提炼当前对话关键事实并大幅释放上下文窗口占用", "提煉目前對話關鍵事實並大幅釋放上下文視窗佔用", "Summarize key facts and free context window capacity", "現在の会話の要点を抽出しコンテキスト枠を大きく解放", "Temel bilgileri özetleyip bağlam penceresinde yer açar", vi: "Tóm tắt ý chính và giải phóng dung lượng cửa sổ ngữ cảnh", ko: "핵심 사실을 요약하고 컨텍스트 창 용량을 확보해요", ptBR: "Resume os fatos principais e libera a janela de contexto"), "icon": "collapse_all", "kind": "system"],
-            ["name": "plan", "title": Self.t("制定实施计划", "制定實施計畫", "Create Plan", "実装計画の作成", "Uygulama Planı Oluştur", vi: "Lập kế hoạch", ko: "구현 계획 작성", ptBR: "Criar Plano"), "description": Self.t("先拆解架构、关键路径与风险，确认后再动手改代码", "先拆解架構、關鍵路徑與風險，確認後再動手改程式碼", "Break down architecture, milestones, and risks before coding", "実装前に構成・マイルストーン・リスクを整理して合意形成", "Kodlamadan önce mimariyi, aşamaları ve riskleri planlar", vi: "Phân tích kiến trúc, mốc công việc và rủi ro trước khi viết mã", ko: "코딩 전 아키텍처, 마일스톤 및 리스크를 먼저 정리해요", ptBR: "Detalha arquitetura, etapas e riscos antes de codificar"), "icon": "ballot", "kind": "system"],
-            ["name": "grill-me", "title": Self.t("深度追问对齐", "深度追問對齊", "Deep Clarify", "深掘りヒアリング", "Derinlemesine Netleştir", vi: "Hỏi đáp làm rõ", ko: "심층 질문 정렬", ptBR: "Esclarecer Detalhes"), "description": Self.t("通过多轮聚焦提问暴露隐含前提并消除设计歧义", "透過多輪聚焦提問暴露隱含前提並消除設計歧義", "Ask focused follow-up questions to resolve design ambiguity", "集中的な質問で暗黙の前提を洗い出し設計の曖昧さを解消", "Odaklı takip soruları sorarak tasarım belirsizliklerini giderir", vi: "Đặt các câu hỏi trọng tâm để làm rõ giả định và tránh mơ hồ", ko: "집중 질의로 숨은 전제를 드러내고 설계 모호성을 해소해요", ptBR: "Faz perguntas diretas para eliminar ambiguidades de design"), "icon": "forum", "kind": "system"],
-            ["name": "workflow", "title": Self.t("动态多智能体工作流", "動態多代理工作流", "Multi-Agent Workflow", "マルチエージェントワークフロー", "Çoklu Agent İş Akışı", vi: "Quy trình đa Agent", ko: "멀티 에이전트 워크플로", ptBR: "Fluxo Multiagente"), "description": Self.t("编写并执行 Python 并发/流水线编排工作流脚本", "編寫並執行 Python 並行/管線編排工作流腳本", "Write and run a concurrent/pipelined multi-agent Python workflow", "並列・パイプライン構成の Python ワークフローを作成・実行", "Paralel veya ardışık çoklu agent Python iş akışı yazıp çalıştırır", vi: "Viết và chạy kịch bản Python điều phối nhiều Agent song song", ko: "병렬·파이프라인 다중 에이전트 Python 워크플로를 작성·실행해요", ptBR: "Cria e executa fluxos Python paralelos ou em pipeline multiagente"), "icon": "graph_2", "kind": "system"],
-            ["name": "teamwork", "title": Self.t("蜂群协同攻坚", "蜂群協同攻堅", "Swarm Teamwork", "スウォーム協調開発", "Swarm Ekip Çalışması", vi: "Hợp tác Swarm", ko: "Swarm 팀 협업", ptBR: "Trabalho em Swarm"), "description": Self.t("组建多角色 Swarm Agent 协作板并发推进大型任务", "組建多角色 Swarm Agent 協作板並行推進大型任務", "Coordinate multiple Swarm agents via a shared board", "共有ボード上で複数 Swarm エージェントを並列連携", "Paylaşımlı pano üzerinden birden fazla Swarm agent'ını koordine eder", vi: "Phối hợp nhiều Agent Swarm qua bảng tin chung cho tác vụ lớn", ko: "공유 보드를 통해 여러 Swarm 에이전트를 병렬 조율해요", ptBR: "Coordena vários agentes Swarm em um painel compartilhado"), "icon": "graph_2", "kind": "system"],
-            ["name": "goal", "title": Self.t("长程目标模式", "長程目標模式", "Goal Mode", "自律ゴールモード", "Hedef Modu", vi: "Chế độ Mục tiêu", ko: "목표 달성 모드", ptBR: "Modo Objetivo"), "description": Self.t("持续自主验证与迭代直至完全达成验收目标", "持續自主驗證與迭代直至完全達成驗收目標", "Iterate and self-verify autonomously until acceptance criteria pass", "受け入れ基準を満たすまで自律的に検証と反復を継続", "Kabul kriterleri sağlanana kadar otonom şekilde yineleyip doğrular", vi: "Tự động lặp lại và kiểm chứng đến khi đạt đủ tiêu chí nghiệm thu", ko: "완료 기준을 통과할 때까지 자율적으로 반복·검증해요", ptBR: "Itera e valida de forma autônoma até cumprir todos os critérios"), "icon": "timer", "kind": "system"],
-            ["name": "boost", "title": Self.t("深度思考强化", "深度思考強化", "Deep Reasoning", "ディープ推論強化", "Derin Akıl Yürütme", vi: "Suy luận chuyên sâu", ko: "심층 추론 강화", ptBR: "Raciocínio Profundo"), "description": Self.t("调用多视角严格验证与高算力推理链路", "呼叫多視角嚴格驗證與高算力推理鏈路", "Enable multi-perspective reasoning and rigorous verification", "多角的な検証と高精度推論パスを有効化", "Çok açılı akıl yürütme ve titiz doğrulama sürecini etkinleştirir", vi: "Bật suy luận đa góc nhìn và kiểm chứng nghiêm ngặt", ko: "다각도 추론과 엄격한 검증 경로를 활성화해요", ptBR: "Ativa raciocínio multiperspectiva e verificação rigorosa"), "icon": "bolt", "kind": "system"],
-            ["name": "schedule", "title": Self.t("定时自动化", "排程自動化", "Schedule Automation", "スケジュール自動化", "Otomasyon Planla", vi: "Lên lịch tự động", ko: "예약 자동화", ptBR: "Agendar Automação"), "description": Self.t("创建 Cron 定时巡检或延时唤醒触发器", "建立 Cron 排程巡檢或延時喚醒觸發器", "Create a recurring cron job or delayed timer trigger", "定期実行 Cron または遅延タイマーのトリガーを作成", "Yinelenen cron görevi veya gecikmeli zamanlayıcı tetikleyici oluşturur", vi: "Tạo tác vụ Cron định kỳ hoặc bộ hẹn giờ kích hoạt", ko: "반복 Cron 작업이나 지연 타이머 트리거를 생성해요", ptBR: "Cria uma tarefa cron recorrente ou gatilho temporizado"), "icon": "schedule", "kind": "system"],
-            ["name": "btw", "title": Self.t("旁路提问", "旁路提問", "Side Question", "サイド質問", "Yan Soru", vi: "Hỏi nhanh bên lề", ko: "사이드 질문", ptBR: "Pergunta Paralela"), "description": Self.t("不打断主线上下文的轻量临时提问", "不中斷主線上下文的輕量臨時提問", "Ask a lightweight side question without altering main context", "メインの文脈を崩さず軽い確認質問を投げる", "Ana bağlamı bozmadan hızlı bir yan soru sorar", vi: "Đặt câu hỏi nhanh mà không ảnh hưởng ngữ cảnh chính", ko: "메인 컨텍스트를 방해하지 않고 가볍게 질문해요", ptBR: "Faz uma pergunta rápida sem alterar o contexto principal"), "icon": "chat_add_on", "kind": "system"],
+            ["name": "compact", "title": Self.t("压缩上下文", "壓縮上下文", "Compact Context", "コンテキスト圧縮", "Bağlamı Sıkıştır", vi: "Nén ngữ cảnh", ko: "컨텍스트 압축", ptBR: "Compactar Contexto", ru: "Сжать контекст", es: "Compactar contexto", de: "Kontext komprimieren"), "description": Self.t("提炼当前对话关键事实并大幅释放上下文窗口占用", "提煉目前對話關鍵事實並大幅釋放上下文視窗佔用", "Summarize key facts and free context window capacity", "現在の会話の要点を抽出しコンテキスト枠を大きく解放", "Temel bilgileri özetleyip bağlam penceresinde yer açar", vi: "Tóm tắt ý chính và giải phóng dung lượng cửa sổ ngữ cảnh", ko: "핵심 사실을 요약하고 컨텍스트 창 용량을 확보해요", ptBR: "Resume os fatos principais e libera a janela de contexto", ru: "Суммирует ключевые факты и освобождает окно контекста", es: "Resume hechos clave y libera capacidad del contexto", de: "Fasst Kernfakten zusammen und gibt Kontextfenster frei"), "icon": "collapse_all", "kind": "system"],
+            ["name": "plan", "title": Self.t("制定实施计划", "制定實施計畫", "Create Plan", "実装計画の作成", "Uygulama Planı Oluştur", vi: "Lập kế hoạch", ko: "구현 계획 작성", ptBR: "Criar Plano", ru: "Создать план", es: "Crear plan", de: "Plan erstellen"), "description": Self.t("先拆解架构、关键路径与风险，确认后再动手改代码", "先拆解架構、關鍵路徑與風險，確認後再動手改程式碼", "Break down architecture, milestones, and risks before coding", "実装前に構成・マイルストーン・リスクを整理して合意形成", "Kodlamadan önce mimariyi, aşamaları ve riskleri planlar", vi: "Phân tích kiến trúc, mốc công việc và rủi ro trước khi viết mã", ko: "코딩 전 아키텍처, 마일스톤 및 리스크를 먼저 정리해요", ptBR: "Detalha arquitetura, etapas e riscos antes de codificar", ru: "Разбирает архитектуру, этапы и риски до написания кода", es: "Desglosa arquitectura, hitos y riesgos antes de programar", de: "Gliedert Architektur, Meilensteine und Risiken vor dem Coden"), "icon": "ballot", "kind": "system"],
+            ["name": "grill-me", "title": Self.t("深度追问对齐", "深度追問對齊", "Deep Clarify", "深掘りヒアリング", "Derinlemesine Netleştir", vi: "Hỏi đáp làm rõ", ko: "심층 질문 정렬", ptBR: "Esclarecer Detalhes", ru: "Глубокое уточнение", es: "Aclarar detalles", de: "Tiefgehend klären"), "description": Self.t("通过多轮聚焦提问暴露隐含前提并消除设计歧义", "透過多輪聚焦提問暴露隱含前提並消除設計歧義", "Ask focused follow-up questions to resolve design ambiguity", "集中的な質問で暗黙の前提を洗い出し設計の曖昧さを解消", "Odaklı takip soruları sorarak tasarım belirsizliklerini giderir", vi: "Đặt các câu hỏi trọng tâm để làm rõ giả định và tránh mơ hồ", ko: "집중 질의로 숨은 전제를 드러내고 설계 모호성을 해소해요", ptBR: "Faz perguntas diretas para eliminar ambiguidades de design", ru: "Задаёт уточняющие вопросы для устранения неясностей", es: "Hace preguntas concretas para resolver ambigüedades", de: "Stellt gezielte Rückfragen, um Unklarheiten zu lösen"), "icon": "forum", "kind": "system"],
+            ["name": "workflow", "title": Self.t("动态多智能体工作流", "動態多代理工作流", "Multi-Agent Workflow", "マルチエージェントワークフロー", "Çoklu Agent İş Akışı", vi: "Quy trình đa Agent", ko: "멀티 에이전트 워크플로", ptBR: "Fluxo Multiagente", ru: "Мультиагентный поток", es: "Flujo multiagente", de: "Multi-Agent-Workflow"), "description": Self.t("编写并执行 Python 并发/流水线编排工作流脚本", "編寫並執行 Python 並行/管線編排工作流腳本", "Write and run a concurrent/pipelined multi-agent Python workflow", "並列・パイプライン構成の Python ワークフローを作成・実行", "Paralel veya ardışık çoklu agent Python iş akışı yazıp çalıştırır", vi: "Viết và chạy kịch bản Python điều phối nhiều Agent song song", ko: "병렬·파이프라인 다중 에이전트 Python 워크플로를 작성·실행해요", ptBR: "Cria e executa fluxos Python paralelos ou em pipeline multiagente", ru: "Пишет и запускает параллельные Python-воркфлоу агентов", es: "Crea y ejecuta flujos Python paralelos o en pipeline", de: "Erstellt und startet parallele Python-Agent-Workflows"), "icon": "graph_2", "kind": "system"],
+            ["name": "teamwork", "title": Self.t("蜂群协同攻坚", "蜂群協同攻堅", "Swarm Teamwork", "スウォーム協調開発", "Swarm Ekip Çalışması", vi: "Hợp tác Swarm", ko: "Swarm 팀 협업", ptBR: "Trabalho em Swarm", ru: "Команда Swarm", es: "Trabajo en Swarm", de: "Swarm-Teamwork"), "description": Self.t("组建多角色 Swarm Agent 协作板并发推进大型任务", "組建多角色 Swarm Agent 協作板並行推進大型任務", "Coordinate multiple Swarm agents via a shared board", "共有ボード上で複数 Swarm エージェントを並列連携", "Paylaşımlı pano üzerinden birden fazla Swarm agent'ını koordine eder", vi: "Phối hợp nhiều Agent Swarm qua bảng tin chung cho tác vụ lớn", ko: "공유 보드를 통해 여러 Swarm 에이전트를 병렬 조율해요", ptBR: "Coordena vários agentes Swarm em um painel compartilhado", ru: "Координирует нескольких агентов Swarm на общей доске", es: "Coordina varios agentes Swarm en un tablero compartido", de: "Koordiniert mehrere Swarm-Agenten über ein gemeinsames Board"), "icon": "graph_2", "kind": "system"],
+            ["name": "goal", "title": Self.t("长程目标模式", "長程目標模式", "Goal Mode", "自律ゴールモード", "Hedef Modu", vi: "Chế độ Mục tiêu", ko: "목표 달성 모드", ptBR: "Modo Objetivo", ru: "Режим цели", es: "Modo objetivo", de: "Zielmodus"), "description": Self.t("持续自主验证与迭代直至完全达成验收目标", "持續自主驗證與迭代直至完全達成驗收目標", "Iterate and self-verify autonomously until acceptance criteria pass", "受け入れ基準を満たすまで自律的に検証と反復を継続", "Kabul kriterleri sağlanana kadar otonom şekilde yineleyip doğrular", vi: "Tự động lặp lại và kiểm chứng đến khi đạt đủ tiêu chí nghiệm thu", ko: "완료 기준을 통과할 때까지 자율적으로 반복·검증해요", ptBR: "Itera e valida de forma autônoma até cumprir todos os critérios", ru: "Итерирует и проверяет себя автономно до выполнения цели", es: "Itera y se autoverifica hasta cumplir todos los criterios", de: "Iteriert und prüft autonom, bis alle Kriterien erfüllt sind"), "icon": "timer", "kind": "system"],
+            ["name": "boost", "title": Self.t("深度思考强化", "深度思考強化", "Deep Reasoning", "ディープ推論強化", "Derin Akıl Yürütme", vi: "Suy luận chuyên sâu", ko: "심층 추론 강화", ptBR: "Raciocínio Profundo", ru: "Глубокий анализ", es: "Razonamiento profundo", de: "Tiefes Denken"), "description": Self.t("调用多视角严格验证与高算力推理链路", "呼叫多視角嚴格驗證與高算力推理鏈路", "Enable multi-perspective reasoning and rigorous verification", "多角的な検証と高精度推論パスを有効化", "Çok açılı akıl yürütme ve titiz doğrulama sürecini etkinleştirir", vi: "Bật suy luận đa góc nhìn và kiểm chứng nghiêm ngặt", ko: "다각도 추론과 엄격한 검증 경로를 활성화해요", ptBR: "Ativa raciocínio multiperspectiva e verificação rigorosa", ru: "Включает многосторонний анализ и строгую проверку", es: "Activa razonamiento multiperspectiva y verificación rigurosa", de: "Aktiviert mehrperspektivisches Denken und strenge Prüfung"), "icon": "bolt", "kind": "system"],
+            ["name": "schedule", "title": Self.t("定时自动化", "排程自動化", "Schedule Automation", "スケジュール自動化", "Otomasyon Planla", vi: "Lên lịch tự động", ko: "예약 자동화", ptBR: "Agendar Automação", ru: "Расписание", es: "Programar automatización", de: "Automatisierung planen"), "description": Self.t("创建 Cron 定时巡检或延时唤醒触发器", "建立 Cron 排程巡檢或延時喚醒觸發器", "Create a recurring cron job or delayed timer trigger", "定期実行 Cron または遅延タイマーのトリガーを作成", "Yinelenen cron görevi veya gecikmeli zamanlayıcı tetikleyici oluşturur", vi: "Tạo tác vụ Cron định kỳ hoặc bộ hẹn giờ kích hoạt", ko: "반복 Cron 작업이나 지연 타이머 트리거를 생성해요", ptBR: "Cria uma tarefa cron recorrente ou gatilho temporizado", ru: "Создаёт регулярную задачу cron или отложенный таймер", es: "Crea una tarea cron recurrente o un temporizador", de: "Erstellt einen wiederkehrenden Cronjob oder Timer"), "icon": "schedule", "kind": "system"],
+            ["name": "btw", "title": Self.t("旁路提问", "旁路提問", "Side Question", "サイド質問", "Yan Soru", vi: "Hỏi nhanh bên lề", ko: "사이드 질문", ptBR: "Pergunta Paralela", ru: "Побочный вопрос", es: "Pregunta paralela", de: "Nebenfrage"), "description": Self.t("不打断主线上下文的轻量临时提问", "不中斷主線上下文的輕量臨時提問", "Ask a lightweight side question without altering main context", "メインの文脈を崩さず軽い確認質問を投げる", "Ana bağlamı bozmadan hızlı bir yan soru sorar", vi: "Đặt câu hỏi nhanh mà không ảnh hưởng ngữ cảnh chính", ko: "메인 컨텍스트를 방해하지 않고 가볍게 질문해요", ptBR: "Faz uma pergunta rápida sem alterar o contexto principal", ru: "Быстрый вопрос без изменения основного контекста", es: "Pregunta rápida sin alterar el contexto principal", de: "Kurze Nebenfrage ohne den Hauptkontext zu stören"), "icon": "chat_add_on", "kind": "system"],
             ["name": "chart-generator", "title": "chart-generator", "description": Self.t("自动化图表生成与多维度可视化分析", "自動化圖表產生與多維度視覺化分析", "Automated data visualization and chart generation", "データ可視化とインタラクティブグラフの自動生成", "Otomatik veri görselleştirme ve grafik oluşturma"), "icon": "code_blocks", "kind": "skill"],
             ["name": "sql-inspector", "title": "sql-inspector", "description": Self.t("SQL 查询调优与执行计划诊断", "SQL 查詢調校與執行計畫診斷", "SQL query tuning and execution-plan diagnostics", "SQL クエリ最適化と実行計画の診断", "SQL sorgu iyileştirme ve yürütme planı tanılama"), "icon": "code_blocks", "kind": "skill"],
             ["name": "swift-concurrency-audit", "title": "swift-concurrency-audit", "description": Self.t("Swift 6 并发模型与 Actor 隔离静态审查", "Swift 6 並行模型與 Actor 隔離靜態審查", "Swift 6 concurrency and actor-isolation static audit", "Swift 6 並行処理モデルと Actor 分離の静的監査", "Swift 6 eşzamanlılık ve Actor izolasyonu statik denetimi"), "icon": "lightbulb_2", "kind": "skill"],
@@ -901,13 +922,18 @@ final class DemoGateway: @unchecked Sendable {
     }
 
     private func friendlyCountdown(from now: Date, to target: Date) -> String {
-        let secs = max(60, Int(target.timeIntervalSince(now)))
-        let days = secs / 86400
-        let hours = (secs % 86400) / 3600
-        let mins = (secs % 3600) / 60
-        if days > 0 { return Self.t("\(days)天\(hours)小时", "\(days)天\(hours)小時", "\(days)d \(hours)h", "\(days)日\(hours)時間", "\(days)g \(hours)sa") }
-        if hours > 0 { return Self.t("\(hours)小时\(mins)分", "\(hours)小時\(mins)分", "\(hours)h \(mins)m", "\(hours)時間\(mins)分", "\(hours)sa \(mins)dk") }
-        return Self.t("\(mins)分钟", "\(mins)分鐘", "\(mins)m", "\(mins)分", "\(mins)dk")
+        let secs = Int(target.timeIntervalSince(now))
+        if secs <= 0 { return "已就绪" }
+        let totalMins = secs / 60
+        if totalMins <= 0 { return "<1m" }
+        let days = totalMins / (24 * 60)
+        let hours = (totalMins % (24 * 60)) / 60
+        let mins = totalMins % 60
+        var parts: [String] = []
+        if days > 0 { parts.append("\(days)d") }
+        if hours > 0 { parts.append("\(hours)h") }
+        if mins > 0 { parts.append("\(mins)m") }
+        return parts.isEmpty ? "<1m" : parts.joined(separator: " ")
     }
 
     func tokenHistoryPayload() -> Data {
@@ -2643,15 +2669,15 @@ final class DemoGateway: @unchecked Sendable {
     private static func localizedPermissionLabel(forMode mode: String) -> String {
         switch mode {
         case "strict":
-            return Self.t("严格审批", "嚴格審批", "Strict Review", "厳格承認", "Sıkı Onay", vi: "Duyệt nghiêm ngặt", ko: "엄격 승인", ptBR: "Revisão Estrita")
+            return Self.t("严格审批", "嚴格審批", "Strict Review", "厳格承認", "Sıkı Onay", vi: "Duyệt nghiêm ngặt", ko: "엄격 승인", ptBR: "Revisão Estrita", ru: "Строгий контроль", es: "Revisión estricta", de: "Strenge Prüfung")
         case "default":
-            return Self.t("默认沙箱", "預設沙箱", "Default Sandbox", "デフォルトサンドボックス", "Varsayılan Sandbox", vi: "Sandbox mặc định", ko: "기본 샌드박스", ptBR: "Sandbox Padrão")
+            return Self.t("默认沙箱", "預設沙箱", "Default Sandbox", "デフォルトサンドボックス", "Varsayılan Sandbox", vi: "Sandbox mặc định", ko: "기본 샌드박스", ptBR: "Sandbox Padrão", ru: "Песочница", es: "Sandbox predeterminado", de: "Standard-Sandbox")
         case "auto":
-            return Self.t("智能自动 (沙箱)", "智慧自動 (沙箱)", "Smart Auto (Sandbox)", "スマート自動 (サンドボックス)", "Akıllı Otomatik (Sandbox)", vi: "Tự động thông minh (Sandbox)", ko: "스마트 자동 (샌드박스)", ptBR: "Auto Inteligente (Sandbox)")
+            return Self.t("智能自动 (沙箱)", "智慧自動 (沙箱)", "Smart Auto (Sandbox)", "スマート自動 (サンドボックス)", "Akıllı Otomatik (Sandbox)", vi: "Tự động thông minh (Sandbox)", ko: "스마트 자동 (샌드박스)", ptBR: "Auto Inteligente (Sandbox)", ru: "Умный авто (Sandbox)", es: "Auto inteligente (Sandbox)", de: "Smart-Auto (Sandbox)")
         case "turbo":
-            return Self.t("全自动 (无沙箱)", "全自動 (無沙箱)", "Turbo (No Sandbox)", "フル自動 (サンドボックスなし)", "Turbo (Sandbox Yok)", vi: "Turbo (Không Sandbox)", ko: "터보 (샌드박스 없음)", ptBR: "Turbo (Sem Sandbox)")
+            return Self.t("全自动 (无沙箱)", "全自動 (無沙箱)", "Turbo (No Sandbox)", "フル自動 (サンドボックスなし)", "Turbo (Sandbox Yok)", vi: "Turbo (Không Sandbox)", ko: "터보 (샌드박스 없음)", ptBR: "Turbo (Sem Sandbox)", ru: "Турбо (без песочницы)", es: "Turbo (sin Sandbox)", de: "Turbo (ohne Sandbox)")
         default:
-            return Self.t("严格审批", "嚴格審批", "Strict Review", "厳格承認", "Sıkı Onay", vi: "Duyệt nghiêm ngặt", ko: "엄격 승인", ptBR: "Revisão Estrita")
+            return Self.t("严格审批", "嚴格審批", "Strict Review", "厳格承認", "Sıkı Onay", vi: "Duyệt nghiêm ngặt", ko: "엄격 승인", ptBR: "Revisão Estrita", ru: "Строгий контроль", es: "Revisión estricta", de: "Strenge Prüfung")
         }
     }
 
@@ -2819,7 +2845,7 @@ final class DemoGateway: @unchecked Sendable {
         if hasMedia || !attachmentNames.isEmpty {
             let sep = (Self.isZH || Self.isJA) ? "、" : ", "
             let fileSummary = attachmentNames.isEmpty
-                ? Self.t("随消息发送的图片 / 文件", "隨訊息傳送的圖片 / 檔案", "attached image / file", "添付された画像 / ファイル", "ekli görsel / dosya", vi: "ảnh / tệp đính kèm", ko: "첨부된 이미지 / 파일", ptBR: "imagem / arquivo anexado")
+                ? Self.t("随消息发送的图片 / 文件", "隨訊息傳送的圖片 / 檔案", "attached image / file", "添付された画像 / ファイル", "ekli görsel / dosya", vi: "ảnh / tệp đính kèm", ko: "첨부된 이미지 / 파일", ptBR: "imagem / arquivo anexado", ru: "прикреплённое изображение / файл", es: "imagen / archivo adjunto", de: "angehängtes Bild / Datei")
                 : attachmentNames.map { "`\($0)`" }.joined(separator: sep)
             return Self.t(
                 "已收到你上传的附件（\(fileSummary)，演示模式模拟分析）：\n\n- 已完成格式解析、字节校验与内容结构提取\n- 如需继续分析或导出报告，可直接追问下一步要求",
@@ -2829,7 +2855,10 @@ final class DemoGateway: @unchecked Sendable {
                 "Ekiniz (\(fileSummary)) Demo Modu'nda alındı:\n\n- Biçim başlıkları ayrıştırıldı, bayt bütünlüğü doğrulandı ve yapı çıkarıldı\n- Daha ayrıntılı analiz veya rapor dışa aktarımı için takip sorusu sorabilirsiniz",
                 vi: "Đã nhận tệp đính kèm (\(fileSummary)) ở Chế độ Demo:\n\n- Đã phân tích tiêu đề định dạng, kiểm tra tính toàn vẹn và trích xuất cấu trúc\n- Bạn có thể hỏi tiếp để phân tích sâu hơn hoặc xuất báo cáo",
                 ko: "데모 모드에서 첨부 파일(\(fileSummary))을 수신했습니다:\n\n- 형식 헤더 파싱, 바이트 무결성 검증 및 구조 추출을 완료했습니다\n- 추가 분석이나 리포트 내보내기가 필요하면 이어서 질문해 주세요",
-                ptBR: "Recebemos seu anexo (\(fileSummary)) no Modo Demo:\n\n- Cabeçalhos analisados, integridade validada e estrutura extraída\n- Faça uma pergunta de acompanhamento para aprofundar a análise ou exportar um relatório"
+                ptBR: "Recebemos seu anexo (\(fileSummary)) no Modo Demo:\n\n- Cabeçalhos analisados, integridade validada e estrutura extraída\n- Faça uma pergunta de acompanhamento para aprofundar a análise ou exportar um relatório",
+                ru: "Вложение (\(fileSummary)) получено в демо-режиме:\n\n- Заголовки разобраны, целостность проверена, структура извлечена\n- Задайте уточняющий вопрос для глубокого анализа или экспорта отчёта",
+                es: "Recibimos tu adjunto (\(fileSummary)) en Modo Demo:\n\n- Encabezados analizados, integridad validada y estructura extraída\n- Haz una pregunta de seguimiento para profundizar o exportar un informe",
+                de: "Anhang (\(fileSummary)) im Demo-Modus empfangen:\n\n- Header analysiert, Integrität geprüft und Struktur extrahiert\n- Stelle eine Folgefrage für weitere Analysen oder einen Berichtsexport"
             )
         }
         return Self.t(
@@ -2840,7 +2869,10 @@ final class DemoGateway: @unchecked Sendable {
             "Bu yanıt **Demo Modu** kapsamındaki çevrimdışı simülasyon yanıtıdır (masaüstü gateway bağlı değil):\n\nMesajınız alındı: \"\(String(prompt.prefix(60)))\".\n\nŞunları deneyebilirsiniz:\n- **Markdown Dışa Aktar** veya **Kopyala** için mesajlara uzun basın\n- Slash komutları ve skill'ler için giriş alanında **`/`** yazın veya **Workflow** şablonlarını açın\n- **Bölüm Anahattı / Turlar** arasında atlamak için sağ üstteki anahat çubuğuna, diff ve PR'ları incelemek için üstteki **Değişiklikler / Commit** düğmesine dokunun",
             vi: "Đây là phản hồi mô phỏng ngoại tuyến trong **Chế độ Demo** (chưa kết nối gateway máy tính):\n\nĐã nhận nội dung: \"\(String(prompt.prefix(60)))\".\n\nBạn có thể trải nghiệm thêm:\n- Nhấn giữ tin nhắn để **Xuất Markdown** hoặc **Sao chép**\n- Gõ **`/`** trong ô nhập để mở lệnh gạch chéo & kỹ năng, hoặc mở mẫu **Workflow**\n- Chạm thanh mục lục ở góc trên bên phải để chuyển **Chương TOC / Lượt hội thoại**, hoặc chạm **Changes / Commit** để xem diff & PR",
             ko: "**데모 모드**의 오프라인 시뮬레이션 응답입니다(데스크톱 게이트웨이 미연결):\n\n입력한 메시지: \"\(String(prompt.prefix(60)))\"\n\n다음 기능도 체험해 보세요:\n- 메시지를 길게 눌러 **Markdown 내보내기** 또는 **복사**\n- 입력창에 **`/`**를 입력해 슬래시 명령·스킬을 호출하거나 **Workflow** 템플릿 열기\n- 오른쪽 상단 목차 레일에서 **목차(TOC) / 턴 이동**, 상단 **Changes / Commit**에서 diff 및 PR 확인",
-            ptBR: "Esta é uma resposta simulada offline no **Modo Demo** (nenhum gateway desktop conectado):\n\nMensagem recebida: \"\(String(prompt.prefix(60)))\".\n\nExperimente explorar:\n- Segure mensagens para **Exportar Markdown** ou **Copiar**\n- Digite **`/`** no campo de texto para comandos slash e skills, ou abra modelos de **Workflow**\n- Toque no sumário no canto superior direito para navegar por **Capítulos / Turnos**, ou toque em **Changes / Commit** para inspecionar diffs e PRs"
+            ptBR: "Esta é uma resposta simulada offline no **Modo Demo** (nenhum gateway desktop conectado):\n\nMensagem recebida: \"\(String(prompt.prefix(60)))\".\n\nExperimente explorar:\n- Segure mensagens para **Exportar Markdown** ou **Copiar**\n- Digite **`/`** no campo de texto para comandos slash e skills, ou abra modelos de **Workflow**\n- Toque no sumário no canto superior direito para navegar por **Capítulos / Turnos**, ou toque em **Changes / Commit** para inspecionar diffs e PRs",
+            ru: "Это офлайн-ответ в **Демо-режиме** (настольный шлюз не подключён):\n\nПолучен запрос: «\(String(prompt.prefix(60)))».\n\nПопробуйте:\n- Удерживайте сообщения для **Экспорта Markdown** или **Копирования**\n- Введите **`/`** для слэш-команд и навыков или откройте шаблоны **Workflow**\n- Нажмите на оглавление справа сверху для перехода по **Разделам / Ходам**, или **Changes / Commit** для просмотра diff и PR",
+            es: "Esta es una respuesta simulada sin conexión en **Modo Demo** (sin gateway de escritorio conectado):\n\nMensaje recibido: \"\(String(prompt.prefix(60)))\".\n\nPrueba explorar:\n- Mantén pulsado un mensaje para **Exportar Markdown** o **Copiar**\n- Escribe **`/`** para comandos slash y skills, o abre plantillas de **Workflow**\n- Toca el índice arriba a la derecha para saltar entre **Capítulos / Turnos**, o **Changes / Commit** para ver diffs y PRs",
+            de: "Dies ist eine simulierte Offline-Antwort im **Demo-Modus** (kein Desktop-Gateway verbunden):\n\nEmpfangen: „\(String(prompt.prefix(60)))“.\n\nZum Ausprobieren:\n- Nachrichten gedrückt halten für **Markdown-Export** oder **Kopieren**\n- **`/`** eintippen für Slash-Befehle & Skills oder **Workflow**-Vorlagen öffnen\n- Oben rechts die Gliederung für **Kapitel / Züge** oder **Changes / Commit** für Diffs & PRs antippen"
         )
     }
 

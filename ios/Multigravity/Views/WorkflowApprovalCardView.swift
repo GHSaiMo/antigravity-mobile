@@ -75,6 +75,8 @@ public struct WorkflowApprovalCardView: View {
                     Text("Workflow 执行审批")
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundColor(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.84)
                     Text("Agent 申请执行多智能体 Python 编排脚本")
                         .font(.system(size: 11.5))
                         .foregroundColor(.secondary)

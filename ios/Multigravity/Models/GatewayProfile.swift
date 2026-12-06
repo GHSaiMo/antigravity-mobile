@@ -148,6 +148,29 @@ public final class GatewayRuntimeState: Sendable {
         }
     }
 
+    public func isGatewayIdOwnedByInactiveProfile(_ rawGatewayId: String?) -> Bool {
+        guard let target = rawGatewayId?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !target.isEmpty else {
+            return false
+        }
+        return lock.withLock { state in
+            guard state.profilesById.count > 1,
+                  let activeId = state.activeProfileId else {
+                return false
+            }
+            if let active = state.profilesById[activeId],
+               (active.gatewayId == target || active.id == target) {
+                return false
+            }
+            for (pid, prof) in state.profilesById where pid != activeId {
+                if prof.gatewayId == target || prof.id == target {
+                    return true
+                }
+            }
+            return false
+        }
+    }
+
     public func allProfilesSnapshot() -> [GatewayProfile] {
         lock.withLock { Array($0.profilesById.values) }
     }
@@ -796,6 +819,24 @@ public final class GatewayProfileStore {
         if profiles[idx].primaryCloudURL != clean {
             profiles[idx].primaryCloudURL = clean
             persistToDisk()
+        }
+    }
+
+    public func updateLanURL(profileId: String, lanURL: String) {
+        guard let idx = profiles.firstIndex(where: { $0.id == profileId }) else { return }
+        let clean = lanURL
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard NetworkTransport.isValidAdvertisedLanURL(clean) else { return }
+        if let existing = profiles[idx].lanServerURL?.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+           !existing.isEmpty {
+            if existing.caseInsensitiveCompare(clean) == .orderedSame { return }
+            if NetworkTransport.isTailscaleHost(existing) { return }
+        }
+        profiles[idx].lanServerURL = clean
+        persistToDisk()
+        if activeProfileId == profileId {
+            AppSettings.shared.applyAdvertisedLanURL(clean, syncWidget: false)
         }
     }
 

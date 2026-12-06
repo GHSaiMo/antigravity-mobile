@@ -178,6 +178,18 @@ class ApiClient(
          * Strictly verifies that [url]'s `(scheme, host, port)` matches one of the explicitly paired
          * gateway endpoints stored in [prefs], preventing Bearer/device-token leakage to third-party origins.
          */
+        @Volatile
+        private var sharedHttpCache: Cache? = null
+        private val sharedConnectionPool = ConnectionPool()
+
+        private fun getOrCreateSharedHttpCache(appContext: Context): Cache {
+            return sharedHttpCache ?: synchronized(this) {
+                sharedHttpCache ?: Cache(File(appContext.cacheDir, "http_cache"), 10L * 1024L * 1024L).also {
+                    sharedHttpCache = it
+                }
+            }
+        }
+
         fun isConfiguredGatewayOrigin(url: HttpUrl, prefs: PreferencesManager?): Boolean {
             if (DemoGateway.isEnabled && DemoGateway.isDemoUrl(url)) return true
             if (prefs == null) return false
@@ -232,22 +244,27 @@ class ApiClient(
         runCatching { connectionPool.evictAll() }
     }
 
-    private val connectionPool = ConnectionPool()
+    private val connectionPool: ConnectionPool
+        get() = sharedConnectionPool
 
-    private val client = OkHttpClient.Builder()
-        .connectionPool(connectionPool)
-        .dns(CloudflareOptimizedDns)
-        .cache(Cache(File(context.cacheDir, "http_cache"), 10L * 1024L * 1024L))
-        .addInterceptor(DemoModeInterceptor())
-        .addInterceptor(RouteFailoverInterceptor(prefs, connectionManager))
-        .addInterceptor(E2eeTransportInterceptor(prefs, connectionManager, context.cacheDir))
-        .addInterceptor(CloudflareEdgeFallbackInterceptor(connectionPool))
-        .addInterceptor(LanCleartextSecurityInterceptor())
-        .retryOnConnectionFailure(true)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient by lazy {
+        val appCtx = context.applicationContext
+        val appCacheDir = appCtx.cacheDir
+        OkHttpClient.Builder()
+            .connectionPool(connectionPool)
+            .dns(CloudflareOptimizedDns)
+            .cache(getOrCreateSharedHttpCache(appCtx))
+            .addInterceptor(DemoModeInterceptor())
+            .addInterceptor(RouteFailoverInterceptor(prefs, connectionManager))
+            .addInterceptor(E2eeTransportInterceptor(prefs, connectionManager, appCacheDir))
+            .addInterceptor(CloudflareEdgeFallbackInterceptor(connectionPool))
+            .addInterceptor(LanCleartextSecurityInterceptor())
+            .retryOnConnectionFailure(true)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val messagesEtagCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, StreamUpdatePayload>>()
@@ -4503,11 +4520,20 @@ class RouteFailoverInterceptor(
         if ((fallbackResponse.isSuccessful || fallbackResponse.code < 500) &&
             GatewayRuntimeState.epoch == reqEpoch
         ) {
-            ConnectionManager.applyAdvertisedCloudUrl(
-                rawHeader = fallbackResponse.header("X-Antigravity-Cloud-URL"),
-                prefs = prefs,
-                connectionManager = connectionManager
-            )
+            val isPairingPath = request.url.encodedPath == "/api/v1/auth/pair" ||
+                request.url.encodedPath == "/api/v1/e2ee/pair"
+            if (!isPairingPath) {
+                ConnectionManager.applyAdvertisedCloudUrl(
+                    rawHeader = fallbackResponse.header("X-Antigravity-Cloud-URL"),
+                    prefs = prefs,
+                    connectionManager = connectionManager
+                )
+                ConnectionManager.applyAdvertisedLanUrl(
+                    rawHeader = fallbackResponse.header("X-Antigravity-Lan-URL"),
+                    prefs = prefs,
+                    connectionManager = connectionManager
+                )
+            }
             if (!prefs.gatewayBaseUrl.equals(clean, ignoreCase = true)) {
                 Log.i("ApiClient", "Failover to $clean succeeded! Updating active gateway to $clean")
                 prefs.gatewayBaseUrl = clean
@@ -4548,9 +4574,16 @@ class RouteFailoverInterceptor(
 
         if (response != null) {
             if (response.code < 500) {
-                if (GatewayRuntimeState.epoch == reqEpoch) {
+                val isPairingPath = originalUrl.encodedPath == "/api/v1/auth/pair" ||
+                    originalUrl.encodedPath == "/api/v1/e2ee/pair"
+                if (!isPairingPath && GatewayRuntimeState.epoch == reqEpoch) {
                     ConnectionManager.applyAdvertisedCloudUrl(
                         rawHeader = response.header("X-Antigravity-Cloud-URL"),
+                        prefs = prefs,
+                        connectionManager = connectionManager
+                    )
+                    ConnectionManager.applyAdvertisedLanUrl(
+                        rawHeader = response.header("X-Antigravity-Lan-URL"),
                         prefs = prefs,
                         connectionManager = connectionManager
                     )

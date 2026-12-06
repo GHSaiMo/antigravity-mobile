@@ -15,6 +15,7 @@ const coreSource = fs.readFileSync(path.join(__dirname, "js/core.js"), "utf8");
 const navSource = fs.readFileSync(path.join(__dirname, "js/nav.js"), "utf8");
 const chatSource = fs.readFileSync(path.join(__dirname, "js/chat.js"), "utf8");
 const actionsSource = fs.readFileSync(path.join(__dirname, "js/actions.js"), "utf8");
+const modelsSource = fs.readFileSync(path.join(__dirname, "js/models.js"), "utf8");
 const v233Source = fs.readFileSync(path.join(__dirname, "js/v233.js"), "utf8");
 const initSource = fs.readFileSync(path.join(__dirname, "js/init.js"), "utf8");
 const desktopOrderSource = fs.readFileSync(
@@ -874,7 +875,7 @@ test("#F4 and #F16 /btw waits for uploading images, partitions mediaAttachmentId
   assert.deepEqual(Array.from(btwFetchCalls[1].body.attachments, (a) => a.id), ["att_file_1"]);
 });
 
-test("#F18 core.js rpc() attaches isTimeout/code on 502/504/524 and AbortError, and actions.js detects all 8 locales", async () => {
+test("#F18 core.js rpc() attaches isTimeout/code on 502/504/524 and AbortError, and actions.js detects all 11 locales", async () => {
   // 1. Test core.js rpc() timeout flagging (even without ErrorDiagnostics loaded)
   let nextFetchBehavior = async () => ({ ok: false, status: 504, statusText: "Gateway Timeout", headers: new Map(), json: async () => ({}) });
   const coreSandbox = {
@@ -960,6 +961,9 @@ test("#F18 core.js rpc() attaches isTimeout/code on 502/504/524 and AbortError, 
     "O comando chegou ao servidor, mas a resposta expirou",
     "Komut sunucuya ulaştı ancak yanıt zaman aşımına uğradı",
     "Lệnh đã tới máy chủ nhưng hết thời gian chờ phản hồi",
+    "Команда доставлена на сервер, но время ожидания ответа истекло",
+    "El comando llegó al servidor, pero expiró el tiempo de espera",
+    "Der Befehl hat den Server erreicht, aber die Antwortzeit ist abgelaufen",
   ]) {
     assert.equal(
       actionsSandbox.isSendTimeoutOrDispatchedError(new Error(phrase)),
@@ -1048,5 +1052,140 @@ test("#P2-9a actions.js translates attachment-only fallback text via t(\"请查�
     /\?\s*"请查收附件"\s*:\s*""/.test(actionsSource),
     false,
     "actions.js must not contain bare untranslated ? \"请查收附件\" : \"\" literal"
+  );
+});
+
+// =============================================================================
+// Web PWA model sync priority, JetboxWriteState X-Cascade-Id & synthetic Orchestrator,
+// and open-session catalog refresh protection
+// =============================================================================
+test("Web PWA prioritizes session activeModel over global desktopActiveModel and syncs JetboxWriteState cleanly", async () => {
+  const rpcCalls = [];
+  const storage = createMemStorage({
+    agy_favorite_model_1: "gemini-4-neon-high",
+    agy_favorite_model_2: "claude-sonnet-5-5-medium",
+    agy_active_model: "gemini-4-neon-high",
+  });
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    JSON,
+    Promise,
+    Error,
+    RegExp,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    localStorage: storage,
+    document: {
+      addEventListener: () => {},
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      visibilityState: "visible",
+    },
+    navigator: { onLine: true },
+    location: { origin: "https://example.invalid", protocol: "https:", host: "example.invalid" },
+    addEventListener: () => {},
+    escapeHtml: (s) => String(s ?? ""),
+    activeDraftSession: null,
+    fetch: async (url, init = {}) => {
+      rpcCalls.push({
+        url: String(url),
+        headers: init.headers || {},
+        body: init.body ? JSON.parse(init.body) : null,
+      });
+      return { ok: true, status: 200, headers: new Map(), json: async () => ({}) };
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(coreSource, sandbox, { filename: "web/js/core.js" });
+  vm.runInContext(modelsSource, sandbox, { filename: "web/js/models.js" });
+  vm.runInContext('activeCascadeId = "conv-neon-1";', sandbox);
+  // Ensure scripts see the live catalog with a synthetic Orchestrator+effort option (no enum)
+  sandbox.applyModelCatalog({
+    live: true,
+    models: [
+      { id: "gemini-4-neon-xhigh", name: "Gemini 4 Neon (XHigh)", provider: "gemini", enum: "MODEL_PLACEHOLDER_M535" },
+      { id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)", provider: "gemini", enum: "MODEL_PLACEHOLDER_M532" },
+      { id: "claude-sonnet-5-5-medium", name: "Claude Sonnet 5.5 (Medium)", provider: "claude", enum: "MODEL_PLACEHOLDER_M404" },
+      { id: "gemini-pro-orchestrator-neon-xhigh", name: "Orchestrator (Neon) (XHigh)", provider: "orchestrator" },
+    ],
+    defaults: { gemini: "gemini-4-neon-high", claude: "claude-sonnet-5-5-medium" },
+    modelPreferences: {
+      customized: true,
+      favoriteModel1: "claude-sonnet-5-5-medium",
+      favoriteModel2: "gemini-4-neon-high",
+    },
+  }, { fromCache: false, adoptRemote: true });
+
+  // 1. Open existing conversation must NOT be overwritten by remote favoriteModel1 during catalog refresh
+  assert.equal(
+    vm.runInContext("activeModel", sandbox),
+    "gemini-4-neon-high",
+    "applyModelCatalog must not clobber activeModel while viewing an existing conversation"
+  );
+
+  // 2. Session activeModel MUST win over global desktopActiveModel (parity with iOS/Android)
+  const aligned1 = sandbox.resolveAlignedConversationModel({
+    activeModel: "gemini-4-neon-xhigh",
+    desktopActiveModel: "claude-sonnet-5-5-medium",
+  }, { isDraft: false });
+  assert.equal(aligned1, "gemini-4-neon-xhigh");
+  sandbox.syncActiveModel(aligned1);
+  assert.equal(vm.runInContext("activeModel", sandbox), "gemini-4-neon-xhigh");
+
+  // 3. Subsequent frame without activeModel (e.g. transient retry/error) must NOT regress to desktopActiveModel
+  const aligned2 = sandbox.resolveAlignedConversationModel({
+    activeModel: "",
+    desktopActiveModel: "claude-sonnet-5-5-medium",
+  }, { isDraft: false });
+  assert.equal(aligned2, "");
+
+  // 4. Fresh non-draft conversation before session model resolves falls back cleanly to desktopActiveModel
+  vm.runInContext("hasResolvedSessionModel = false; hasUserManuallySelectedModel = false;", sandbox);
+  const aligned3 = sandbox.resolveAlignedConversationModel({
+    activeModel: "",
+    desktopActiveModel: "gemini-4-neon-high",
+  }, { isDraft: false });
+  assert.equal(aligned3, "gemini-4-neon-high");
+
+  // 5. Draft session must ignore desktopActiveModel so Favorite 1 stays intact
+  const alignedDraft = sandbox.resolveAlignedConversationModel({
+    activeModel: "",
+    desktopActiveModel: "claude-sonnet-5-5-medium",
+  }, { isDraft: true });
+  assert.equal(alignedDraft, "");
+
+  // 6. applySelectedModel sends X-Cascade-Id and preserves synthetic Orchestrator+effort IDs
+  rpcCalls.length = 0;
+  await sandbox.applySelectedModel("gemini-pro-orchestrator-neon-xhigh");
+  assert.equal(rpcCalls.length, 1);
+  assert.match(rpcCalls[0].url, /\/JetboxWriteState$/);
+  assert.equal(rpcCalls[0].headers["X-Cascade-Id"], "conv-neon-1");
+  assert.equal(rpcCalls[0].body.appState.lastSelectedAgentModel, "gemini-pro-orchestrator-neon-xhigh");
+
+  // Regular model still sends its protobuf enum with X-Cascade-Id
+  await sandbox.applySelectedModel("gemini-4-neon-xhigh");
+  assert.equal(rpcCalls.length, 2);
+  assert.equal(rpcCalls[1].headers["X-Cascade-Id"], "conv-neon-1");
+  assert.equal(rpcCalls[1].body.appState.lastSelectedAgentModel, "MODEL_PLACEHOLDER_M535");
+
+  // 7. chat.js must never revert to prioritizing desktopActiveModel before activeModel
+  assert.equal(
+    /desktopActiveModel\s*\|\|\s*(data|info)\.activeModel/.test(chatSource),
+    false,
+    "web/js/chat.js must prioritize activeModel over desktopActiveModel"
   );
 });

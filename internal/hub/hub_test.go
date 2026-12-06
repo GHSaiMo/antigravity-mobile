@@ -1072,15 +1072,15 @@ func TestNodePushRelaySender_FourLanguages(t *testing.T) {
 		Title:     "Task Complete",
 		Body:      "Done",
 		Localize: func(lang string) (string, string) {
-			return i18n.T8For(lang, "任务完成", "任務完成", "Task Complete", "タスク完了", "Görev Tamamlandı", "Hoàn thành tác vụ", "작업 완료", "Tarefa concluída"),
-				i18n.T8For(lang, "请查看终端输出", "請檢視終端機輸出", "Check terminal output", "ターミナル出力を確認してください", "Terminal çıktısını kontrol edin", "Kiểm tra đầu ra terminal", "터미널 출력을 확인하세요", "Verifique a saída do terminal")
+			return i18n.T11For(lang, "任务完成", "任務完成", "Task Complete", "タスク完了", "Görev Tamamlandı", "Hoàn thành tác vụ", "작업 완료", "Tarefa concluída", "Задача выполнена", "Tarea completada", "Aufgabe abgeschlossen"),
+				i18n.T11For(lang, "请查看终端输出", "請檢視終端機輸出", "Check terminal output", "ターミナル出力を確認してください", "Terminal çıktısını kontrol edin", "Kiểm tra đầu ra terminal", "터미널 출력을 확인하세요", "Verifique a saída do terminal", "Проверьте вывод терминала", "Revisa la salida del terminal", "Terminalausgabe prüfen")
 		},
 	})
 	if err != nil {
 		t.Fatalf("nodePushRelaySender.Send failed: %v", err)
 	}
 
-	for _, wantLang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR} {
+	for _, wantLang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe} {
 		if _, ok := got.Localized[wantLang]; !ok {
 			t.Fatalf("missing language %q in relayed event Localized map: %+v", wantLang, got.Localized)
 		}
@@ -1099,6 +1099,15 @@ func TestNodePushRelaySender_FourLanguages(t *testing.T) {
 	}
 	if pair := got.Localized[i18n.LangPtBR]; pair[0] != "Tarefa concluída" || pair[1] != "Verifique a saída do terminal" {
 		t.Fatalf("unexpected pt-BR localized relay payload: %+v", pair)
+	}
+	if pair := got.Localized[i18n.LangRu]; pair[0] != "Задача выполнена" || pair[1] != "Проверьте вывод терминала" {
+		t.Fatalf("unexpected ru localized relay payload: %+v", pair)
+	}
+	if pair := got.Localized[i18n.LangEs]; pair[0] != "Tarea completada" || pair[1] != "Revisa la salida del terminal" {
+		t.Fatalf("unexpected es localized relay payload: %+v", pair)
+	}
+	if pair := got.Localized[i18n.LangDe]; pair[0] != "Aufgabe abgeschlossen" || pair[1] != "Terminalausgabe prüfen" {
+		t.Fatalf("unexpected de localized relay payload: %+v", pair)
 	}
 }
 

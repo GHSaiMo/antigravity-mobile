@@ -50,6 +50,24 @@
             "state" : "translated",
             "value" : "關閉"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закрыть"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerrar"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
+          }
         }
       }
     },
@@ -101,6 +119,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "切換至 Multigravity 即可選擇對話投遞"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте Multigravity, чтобы выбрать чат"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambia a Multigravity para elegir una conversación"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wechsle zu Multigravity, um einen Chat auszuwählen"
           }
         }
       }
@@ -154,6 +190,24 @@
             "state" : "translated",
             "value" : "完成"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listo"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig"
+          }
         }
       }
     },
@@ -205,6 +259,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已暫存至 Multigravity"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранено в Multigravity"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardado en Multigravity"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Multigravity gespeichert"
           }
         }
       }
@@ -258,6 +330,24 @@
             "state" : "translated",
             "value" : "無法儲存分享的內容"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось сохранить материалы"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo guardar el contenido compartido"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geteilte Inhalte konnten nicht gespeichert werden"
+          }
         }
       }
     },
@@ -309,6 +399,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法存取共享儲存空間"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет доступа к общему хранилищу"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo acceder al contenedor compartido"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zugriff auf gemeinsamen Speicher fehlgeschlagen"
           }
         }
       }
@@ -362,6 +470,24 @@
             "state" : "translated",
             "value" : "未辨識到可分享的內容"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет данных для отправки"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró contenido compartible"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine teilbaren Inhalte gefunden"
+          }
         }
       }
     },
@@ -413,6 +539,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在傳送至 Multigravity…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправка в Multigravity…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviando a Multigravity…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Senden an Multigravity…"
           }
         }
       }

@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -967,8 +968,12 @@ func normalizeLocalWorkspacePath(raw string) (string, error) {
 	if p == "" {
 		return "", fmt.Errorf("请输入电脑本地路径")
 	}
-	if strings.HasPrefix(p, "file://") {
+	if len(p) >= len("file://") && strings.EqualFold(p[:len("file://")], "file://") {
 		p = uriToPath(p)
+	}
+	p = stripWindowsLeadingSlashForOS(runtime.GOOS, p)
+	if runtime.GOOS == "windows" && isWindowsDriveRootPath(p) {
+		p = normalizeWindowsDriveRoot(p)
 	}
 	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
 		home, err := os.UserHomeDir()

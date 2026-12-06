@@ -514,6 +514,29 @@ function modelEnumFor(id) {
   return MODEL_ENUM_FALLBACK[kind] || MODEL_ENUM_FALLBACK.gemini;
 }
 
+// Value sent to gateway JetboxWriteState: real MODEL_* enum when present, or the synthetic
+// Orchestrator+effort ID so the gateway caches planExecuteConfig and normalizes upstream.
+function modelWriteStateValueFor(id) {
+  const trimmed = String(id || "").trim();
+  if (!trimmed) return modelEnumFor(id);
+  const m = modelCatalog.models.find((x) => x.id === trimmed);
+  if (m && m.enum) return m.enum;
+  if (m && !m.enum && (m.provider === "orchestrator" || modelProviderKind(trimmed) === "orchestrator")) {
+    return m.id;
+  }
+  if (/^gemini-pro-orchestrator-.+-(low|medium|high|xhigh|extra-high)$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return modelEnumFor(trimmed);
+}
+
+function isViewingExistingConversation() {
+  return typeof activeCascadeId !== "undefined" &&
+    Boolean(activeCascadeId) &&
+    !String(activeCascadeId).startsWith("draft_") &&
+    (typeof activeDraftSession === "undefined" || !activeDraftSession);
+}
+
 function resolveActiveModel(raw, current) {
   const value = String(raw || "").trim();
   if (!value) return current;
@@ -575,7 +598,11 @@ function applyModelCatalog(data, opts = {}) {
     setFavoriteModel(1, f1);
     const f2 = modelCatalog.live ? validatedFavoriteModel(raw2, MODEL_FALLBACK.claude, f1) : raw2;
     setFavoriteModel(2, f2);
-    if (typeof activeModel !== "undefined" && (!activeModel || activeModel === oldFav1)) {
+    const inExistingSession = isViewingExistingConversation();
+    const lockedSessionModel = inExistingSession ||
+      (typeof hasUserManuallySelectedModel !== "undefined" && hasUserManuallySelectedModel) ||
+      (typeof hasResolvedSessionModel !== "undefined" && hasResolvedSessionModel);
+    if (typeof activeModel !== "undefined" && (!activeModel || (!lockedSessionModel && activeModel === oldFav1))) {
       activeModel = f1;
     }
     if (!fromCache && remote && remote.customized) {
@@ -668,7 +695,9 @@ function initModelSettings() {
       setFavoriteModel(slot, e.target.value);
       const nextFav1 = getFavoriteModel(1);
       const nextFav2 = getFavoriteModel(2);
-      if (slot === 1 && typeof activeModel !== "undefined" && (!activeModel || activeModel === prevFav1)) {
+      const lockedSessionModel = isViewingExistingConversation() ||
+        (typeof hasResolvedSessionModel !== "undefined" && hasResolvedSessionModel);
+      if (slot === 1 && typeof activeModel !== "undefined" && (!activeModel || (!lockedSessionModel && activeModel === prevFav1))) {
         activeModel = nextFav1;
       }
       saveFavoriteModelsToGateway(nextFav1, nextFav2, false);

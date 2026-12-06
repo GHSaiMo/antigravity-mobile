@@ -1,5 +1,5 @@
 // Antigravity Mobile PWA - Native Internationalization (i18n) Engine
-// Follows Browser Language automatically: zh-Hant/TW/HK/MO -> zh-Hant, other zh* -> zh-CN, ja* -> ja, tr* -> tr, vi* -> vi, ko* -> ko, pt* -> pt-BR, all others -> en.
+// Follows Browser Language automatically: zh-Hant/TW/HK/MO -> zh-Hant, other zh* -> zh-CN, ja* -> ja, tr* -> tr, vi* -> vi, ko* -> ko, pt* -> pt-BR, ru* -> ru, es* -> es, de* -> de, all others -> en.
 // Locale dictionaries & dynamic regex rules are split into lazy-loaded JSON packs under /i18n/<lang>.json
 // (embedded pre-compressed as .json.gz in Go) so browsers only download the active language pack.
 (function (root, factory) {
@@ -17,6 +17,9 @@
     root.isVi = root.I18n.isVi;
     root.isKo = root.I18n.isKo;
     root.isPtBR = root.I18n.isPtBR;
+    root.isRu = root.I18n.isRu;
+    root.isEs = root.I18n.isEs;
+    root.isDe = root.I18n.isDe;
     root.isChinese = root.I18n.isZh;
   }
 })(typeof window !== "undefined" ? window : this, function () {
@@ -31,7 +34,10 @@
     tr: { manifest: "/manifest-tr.json", cookie: "tr", hasPack: true },
     vi: { manifest: "/manifest-vi.json", cookie: "vi", hasPack: true },
     ko: { manifest: "/manifest-ko.json", cookie: "ko", hasPack: true },
-    "pt-BR": { manifest: "/manifest-pt-br.json", cookie: "pt-BR", hasPack: true }
+    "pt-BR": { manifest: "/manifest-pt-br.json", cookie: "pt-BR", hasPack: true },
+    ru: { manifest: "/manifest-ru.json", cookie: "ru", hasPack: true },
+    es: { manifest: "/manifest-es.json", cookie: "es", hasPack: true },
+    de: { manifest: "/manifest-de.json", cookie: "de", hasPack: true }
   };
 
   const DICTS = {
@@ -41,7 +47,10 @@
     tr: Object.create(null),
     vi: Object.create(null),
     ko: Object.create(null),
-    "pt-BR": Object.create(null)
+    "pt-BR": Object.create(null),
+    ru: Object.create(null),
+    es: Object.create(null),
+    de: Object.create(null)
   };
 
   const DYNAMIC_RULES_BY_LANG = {
@@ -51,7 +60,10 @@
     tr: [],
     vi: [],
     ko: [],
-    "pt-BR": []
+    "pt-BR": [],
+    ru: [],
+    es: [],
+    de: []
   };
 
   const loadedPacks = new Set(["zh-CN"]);
@@ -192,6 +204,15 @@
     if (lower === "pt" || lower.startsWith("pt-")) {
       return "pt-BR";
     }
+    if (lower === "ru" || lower.startsWith("ru-")) {
+      return "ru";
+    }
+    if (lower === "es" || lower.startsWith("es-")) {
+      return "es";
+    }
+    if (lower === "de" || lower.startsWith("de-")) {
+      return "de";
+    }
     if (lower === "en" || lower.startsWith("en-")) {
       return "en";
     }
@@ -199,7 +220,7 @@
   }
 
   // Browser language detection:
-  // zh-Hant/TW/HK/MO -> zh-Hant, other zh* -> zh-CN, ja* -> ja, tr* -> tr, en* or any other language -> en.
+  // zh-Hant/TW/HK/MO -> zh-Hant, other zh* -> zh-CN, ja* -> ja, tr* -> tr, vi* -> vi, ko* -> ko, pt* -> pt-BR, ru* -> ru, es* -> es, de* -> de, en* or any other language -> en.
   function detectSystemLanguage() {
     try {
       const navLangs = (typeof navigator !== "undefined" && navigator.languages && navigator.languages.length)
@@ -230,6 +251,9 @@
       if (activeLang === "vi") return "Vừa xong";
       if (activeLang === "ko") return "방금";
       if (activeLang === "pt-BR") return "Agora";
+      if (activeLang === "ru") return "Только что";
+      if (activeLang === "es") return "Ahora mismo";
+      if (activeLang === "de") return "Gerade eben";
       return "Just now";
     }
     if (diff < 3600) {
@@ -241,6 +265,9 @@
       if (activeLang === "vi") return `${m} phút trước`;
       if (activeLang === "ko") return `${m}분 전`;
       if (activeLang === "pt-BR") return `há ${m} min`;
+      if (activeLang === "ru") return `${m} мин назад`;
+      if (activeLang === "es") return `hace ${m} min`;
+      if (activeLang === "de") return `vor ${m} Min.`;
       return `${m}m ago`;
     }
     if (diff < 86400) {
@@ -252,6 +279,9 @@
       if (activeLang === "vi") return `${h} giờ trước`;
       if (activeLang === "ko") return `${h}시간 전`;
       if (activeLang === "pt-BR") return `há ${h}h`;
+      if (activeLang === "ru") return `${h} ч назад`;
+      if (activeLang === "es") return `hace ${h} h`;
+      if (activeLang === "de") return `vor ${h} Std.`;
       return `${h}h ago`;
     }
     if (diff < 604800) {
@@ -262,6 +292,9 @@
       if (activeLang === "vi") return `${d} ngày trước`;
       if (activeLang === "ko") return `${d}일 전`;
       if (activeLang === "pt-BR") return `há ${d}d`;
+      if (activeLang === "ru") return `${d} дн назад`;
+      if (activeLang === "es") return `hace ${d} d`;
+      if (activeLang === "de") return `vor ${d} T.`;
       return `${d}d ago`;
     }
     const dt = new Date(dateStr);
@@ -277,6 +310,18 @@
     if (activeLang === "pt-BR") {
       const monthsPt = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
       return `${dt.getDate()} de ${monthsPt[dt.getMonth()]}`;
+    }
+    if (activeLang === "ru") {
+      const monthsRu = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+      return `${dt.getDate()} ${monthsRu[dt.getMonth()]}`;
+    }
+    if (activeLang === "es") {
+      const monthsEs = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+      return `${dt.getDate()} ${monthsEs[dt.getMonth()]}`;
+    }
+    if (activeLang === "de") {
+      const monthsDe = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+      return `${dt.getDate()}. ${monthsDe[dt.getMonth()]}`;
     }
     if (activeLang === "tr") {
       const monthsTr = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
@@ -322,7 +367,19 @@
     return activeLang === "pt-BR";
   }
 
-  function pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR) {
+  function isRu() {
+    return activeLang === "ru";
+  }
+
+  function isEs() {
+    return activeLang === "es";
+  }
+
+  function isDe() {
+    return activeLang === "de";
+  }
+
+  function pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de) {
     if (activeLang === "zh-Hant") return zhHant;
     if (activeLang === "zh-CN") return zhHans;
     if (activeLang === "ja") return ja;
@@ -330,6 +387,9 @@
     if (activeLang === "vi") return vi !== undefined ? vi : en;
     if (activeLang === "ko") return ko !== undefined ? ko : en;
     if (activeLang === "pt-BR") return ptBR !== undefined ? ptBR : en;
+    if (activeLang === "ru") return ru !== undefined ? ru : en;
+    if (activeLang === "es") return es !== undefined ? es : en;
+    if (activeLang === "de") return de !== undefined ? de : en;
     return en;
   }
 
@@ -730,7 +790,7 @@
     });
   }
 
-  // Persists explicit language selection ("system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR") and re-renders the UI live.
+  // Persists explicit language selection ("system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de") and re-renders the UI live.
   function setLanguage(pref, opts) {
     return applyLanguageState(pref, true, opts);
   }
@@ -808,6 +868,9 @@
     get dictVi() { return DICTS.vi; },
     get dictKo() { return DICTS.ko; },
     get dictPtBR() { return DICTS["pt-BR"]; },
+    get dictRu() { return DICTS.ru; },
+    get dictEs() { return DICTS.es; },
+    get dictDe() { return DICTS.de; },
     get dynamicRulesEn() { return DYNAMIC_RULES_BY_LANG.en; },
     get dynamicRulesJa() { return DYNAMIC_RULES_BY_LANG.ja; },
     get dynamicRulesZhHant() { return DYNAMIC_RULES_BY_LANG["zh-Hant"]; },
@@ -815,6 +878,9 @@
     get dynamicRulesVi() { return DYNAMIC_RULES_BY_LANG.vi; },
     get dynamicRulesKo() { return DYNAMIC_RULES_BY_LANG.ko; },
     get dynamicRulesPtBR() { return DYNAMIC_RULES_BY_LANG["pt-BR"]; },
+    get dynamicRulesRu() { return DYNAMIC_RULES_BY_LANG.ru; },
+    get dynamicRulesEs() { return DYNAMIC_RULES_BY_LANG.es; },
+    get dynamicRulesDe() { return DYNAMIC_RULES_BY_LANG.de; },
     init,
     ready,
     loadLanguage: ensureLocaleLoaded,
@@ -836,6 +902,9 @@
     isVi,
     isKo,
     isPtBR,
+    isRu,
+    isEs,
+    isDe,
     translateDOM,
     formatRelativeTime,
   };

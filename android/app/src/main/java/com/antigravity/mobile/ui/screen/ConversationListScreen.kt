@@ -180,7 +180,9 @@ fun ConversationListScreen(
     LaunchedEffect(Unit) {
         com.antigravity.mobile.data.service.DiagnosticLogStore.setCurrentScreen("ConversationList")
         textToolbar.hide()
-        com.antigravity.mobile.data.service.DiscoveryTooltipManager.ensureFirstLaunchRecorded(screenContext)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.antigravity.mobile.data.service.DiscoveryTooltipManager.ensureFirstLaunchRecorded(screenContext)
+        }
         if (AppUpdateInstaller.isSupported) {
             AppUpdateInstaller.checkInBackgroundIfNeeded(screenContext)
         }
@@ -377,14 +379,18 @@ fun ConversationListScreen(
         if (hasBlockingHomeOverlay || searchQuery.isNotEmpty() || selectedWorkspaceFilter != null) {
             return@LaunchedEffect
         }
-        val canShowWs = com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowWorkspaceFilterTip(screenContext) &&
-            firstCardWorkspaceIconBoundsInRoot.width > 0f &&
-            firstCardWorkspaceIconBoundsInRoot.top > 120f
+        val canShowWs = firstCardWorkspaceIconBoundsInRoot.width > 0f &&
+            firstCardWorkspaceIconBoundsInRoot.top > 120f &&
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowWorkspaceFilterTip(screenContext)
+            }
         if (canShowWs) {
-            com.antigravity.mobile.data.service.DiscoveryTooltipManager.markWorkspaceFilterTipSeen(
-                context = screenContext,
-                markSessionShown = true
-            )
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.antigravity.mobile.data.service.DiscoveryTooltipManager.markWorkspaceFilterTipSeen(
+                    context = screenContext,
+                    markSessionShown = true
+                )
+            }
             showWorkspaceFilterTip = true
             kotlinx.coroutines.delay(5500L)
             showWorkspaceFilterTip = false
@@ -2544,14 +2550,19 @@ private fun ConversationListContent(
     val globalTasksAppearAnim = remember { Animatable(if (hasGlobalTasks) 1f else 0f) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
-    val tipsPrefs = remember { context.getSharedPreferences("antigravity_tips", android.content.Context.MODE_PRIVATE) }
+    var tipsPrefs by remember { mutableStateOf<android.content.SharedPreferences?>(null) }
     var firstCardPeekOffset by remember { mutableStateOf(0f) }
 
     LaunchedEffect(Unit) {
-        val openCount = tipsPrefs.getInt("conversation_list_open_count", 0) + 1
-        tipsPrefs.edit().putInt("conversation_list_open_count", openCount).apply()
-        val hasSeenSwipe = tipsPrefs.getBoolean("has_seen_swipe_gesture_hint", false)
-        if (openCount >= 2 && !hasSeenSwipe) {
+        val (loadedTipsPrefs, shouldPlayHint) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val prefs = context.getSharedPreferences("antigravity_tips", android.content.Context.MODE_PRIVATE)
+            val openCount = prefs.getInt("conversation_list_open_count", 0) + 1
+            prefs.edit().putInt("conversation_list_open_count", openCount).apply()
+            val hasSeenSwipe = prefs.getBoolean("has_seen_swipe_gesture_hint", false)
+            prefs to (openCount >= 2 && !hasSeenSwipe)
+        }
+        tipsPrefs = loadedTipsPrefs
+        if (shouldPlayHint) {
             kotlinx.coroutines.delay(700)
             if (conversations.isNotEmpty()) {
                 com.antigravity.mobile.data.service.DiscoveryTooltipManager.noteHomeSwipeHintPlayedThisSession()
@@ -2572,7 +2583,7 @@ private fun ConversationListContent(
                         stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
                     )
                 ) { value, _ -> firstCardPeekOffset = value }
-                tipsPrefs.edit().putBoolean("has_seen_swipe_gesture_hint", true).apply()
+                tipsPrefs?.edit()?.putBoolean("has_seen_swipe_gesture_hint", true)?.apply()
             }
         }
     }
@@ -2826,6 +2837,9 @@ private fun ConversationListContent(
                                 L10n.AppLang.VI -> "$hiddenPendingApprovalCount phê duyệt đang chờ ở Workspace khác"
                                 L10n.AppLang.KO -> "다른 워크스페이스에 승인 대기 ${hiddenPendingApprovalCount}건"
                                 L10n.AppLang.PT_BR -> if (hiddenPendingApprovalCount == 1) "1 aprovação pendente em outros workspaces" else "$hiddenPendingApprovalCount aprovações pendentes em outros workspaces"
+                                L10n.AppLang.RU -> if (hiddenPendingApprovalCount == 1) "1 запрос на одобрение в других проектах" else "Ожидают одобрения в других проектах: $hiddenPendingApprovalCount"
+                                L10n.AppLang.ES -> if (hiddenPendingApprovalCount == 1) "1 aprobación pendiente en otros workspaces" else "$hiddenPendingApprovalCount aprobaciones pendientes en otros workspaces"
+                                L10n.AppLang.DE -> if (hiddenPendingApprovalCount == 1) "1 Freigabe in anderen Workspaces" else "$hiddenPendingApprovalCount Freigaben in anderen Workspaces"
                                 L10n.AppLang.ZH_HANT -> "其他工作區有 $hiddenPendingApprovalCount 個待審核"
                                 L10n.AppLang.ZH -> "其他工作区有 $hiddenPendingApprovalCount 个待审批"
                             },
@@ -2844,6 +2858,9 @@ private fun ConversationListContent(
                                 L10n.AppLang.VI -> "Xem ›"
                                 L10n.AppLang.KO -> "보기 ›"
                                 L10n.AppLang.PT_BR -> "Ver ›"
+                                L10n.AppLang.RU -> "Открыть ›"
+                                L10n.AppLang.ES -> "Ver ›"
+                                L10n.AppLang.DE -> "Zeigen ›"
                                 L10n.AppLang.ZH_HANT -> "檢視 ›"
                                 L10n.AppLang.ZH -> "查看 ›"
                             },
@@ -3063,7 +3080,7 @@ private fun ConversationListContent(
                                 conversationSortOrder = conversationSortOrder,
                                 isSwiped = (swipedConversationId == conversation.id),
                                 onSwipeOpened = {
-                                    tipsPrefs.edit().putBoolean("has_seen_swipe_gesture_hint", true).apply()
+                                    tipsPrefs?.edit()?.putBoolean("has_seen_swipe_gesture_hint", true)?.apply()
                                     onSwipedConversationIdChange(conversation.id)
                                 },
                                 onSwipeClosed = {
@@ -3137,7 +3154,7 @@ private fun ConversationListContent(
                                     swipedConversationId = swipedConversationId,
                                     onSwipedConversationIdChange = { id ->
                                         if (id != null) {
-                                            tipsPrefs.edit().putBoolean("has_seen_swipe_gesture_hint", true).apply()
+                                            tipsPrefs?.edit()?.putBoolean("has_seen_swipe_gesture_hint", true)?.apply()
                                         }
                                         onSwipedConversationIdChange(id)
                                     },
@@ -3221,7 +3238,7 @@ private fun ConversationListContent(
                         conversationSortOrder = conversationSortOrder,
                         isSwiped = (swipedConversationId == conversation.id),
                         onSwipeOpened = {
-                            tipsPrefs.edit().putBoolean("has_seen_swipe_gesture_hint", true).apply()
+                            tipsPrefs?.edit()?.putBoolean("has_seen_swipe_gesture_hint", true)?.apply()
                             onSwipedConversationIdChange(conversation.id)
                         },
                         onSwipeClosed = {
@@ -3296,7 +3313,7 @@ private fun ConversationListContent(
                             swipedConversationId = swipedConversationId,
                             onSwipedConversationIdChange = { id ->
                                 if (id != null) {
-                                    tipsPrefs.edit().putBoolean("has_seen_swipe_gesture_hint", true).apply()
+                                    tipsPrefs?.edit()?.putBoolean("has_seen_swipe_gesture_hint", true)?.apply()
                                 }
                                 onSwipedConversationIdChange(id)
                             },

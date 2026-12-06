@@ -82,13 +82,15 @@ public final class NetworkTransport: Sendable {
         let expectedEpoch = requestEpoch ?? GatewayRuntimeState.shared.epoch
         let epochMatches = (GatewayRuntimeState.shared.epoch == expectedEpoch)
         let isStaleInactiveOrigin = GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(targetURL)
-        if epochMatches && !isStaleInactiveOrigin {
+        let isPairingPath = targetURL.path == "/api/v1/auth/pair" || targetURL.path == "/api/v1/e2ee/pair"
+        if epochMatches && !isStaleInactiveOrigin && !isPairingPath {
             E2EECrypto.shared.observeServerCapabilities(from: http, url: targetURL)
         }
         // Self-heal primary Cloud URL only when advertised by an authenticated, configured/local gateway over HTTPS
         // AND the active gateway epoch has not changed since this request started AND neither origin belongs to an inactive profile.
         if epochMatches,
            !isStaleInactiveOrigin,
+           !isPairingPath,
            let rawCloudHeader = http.value(forHTTPHeaderField: "X-Antigravity-Cloud-URL")?.trimmingCharacters(in: .whitespacesAndNewlines),
            !rawCloudHeader.isEmpty {
             let cloudHeader = rawCloudHeader.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -106,6 +108,28 @@ public final class NetworkTransport: Sendable {
                         return
                     }
                     AppSettings.shared.applyAdvertisedCloudURL(cloudHeader, syncWidget: true)
+                }
+            }
+        }
+        // Self-heal LAN URL when advertised by an authenticated response from the active gateway
+        // (e.g. after DHCP renewal, Wi-Fi/Ethernet switch, or recovering from a stale LAN IP).
+        if epochMatches,
+           !isStaleInactiveOrigin,
+           !isPairingPath,
+           let rawLanHeader = http.value(forHTTPHeaderField: "X-Antigravity-Lan-URL")?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawLanHeader.isEmpty {
+            let lanHeader = rawLanHeader.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if !lanHeader.isEmpty,
+               (trustedByE2EE || Self.isConfiguredOrLocalGatewayHost(targetURL.host ?? "")),
+               Self.isValidAdvertisedLanURL(lanHeader) {
+                Task { @MainActor in
+                    guard GatewayRuntimeState.shared.epoch == expectedEpoch else { return }
+                    guard !GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(targetURL) else {
+                        return
+                    }
+                    if AppSettings.shared.applyAdvertisedLanURL(lanHeader, syncWidget: true) {
+                        ConnectionManager.shared.noteLanURLHealedAndPromoteIfEligible()
+                    }
                 }
             }
         }
@@ -349,6 +373,29 @@ public final class NetworkTransport: Sendable {
             }
         }
         return false
+    }
+
+    /// Validates a gateway-advertised private LAN URL (from `X-Antigravity-Lan-URL` or `/api/v1/auth/endpoints`).
+    /// Accepts only RFC1918 / ULA / `.local` HTTP(S) origins without credentials, rejecting loopback, link-local, and public hosts.
+    nonisolated public static func isValidAdvertisedLanURL(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              url.user == nil,
+              url.password == nil,
+              let rawHost = url.host else {
+            return false
+        }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        guard !host.isEmpty,
+              host != "localhost",
+              host != "::1",
+              !host.hasPrefix("127."),
+              !host.hasPrefix("169.254.") else {
+            return false
+        }
+        return isLanOnlyHost(host)
     }
 
     private func sendRaw(_ req: URLRequest, preferCellular: Bool) async throws -> (Data, URLResponse, Bool) {
@@ -1057,6 +1104,14 @@ public final class NetworkTransport: Sendable {
                     GatewayProfileStore.shared.updateCloudURL(profileId: profileId, cloudURL: rawCloud)
                 }
             }
+            if let rawLan = innerResp.value(forHTTPHeaderField: "X-Antigravity-Lan-URL")?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !rawLan.isEmpty,
+               Self.isValidAdvertisedLanURL(rawLan) {
+                let profileId = context.profileId
+                Task { @MainActor in
+                    GatewayProfileStore.shared.updateLanURL(profileId: profileId, lanURL: rawLan)
+                }
+            }
             return (innerData, innerResp)
         }
 
@@ -1065,17 +1120,27 @@ public final class NetworkTransport: Sendable {
         }
 
         let (data, response, _) = try await sendRaw(req, preferCellular: preferCellular)
-        if let http = response as? HTTPURLResponse,
-           http.statusCode == 426,
-           context.isE2EEReady,
-           let host = originalURL.host,
-           !Self.isLocalOrPrivateHost(host),
-           !originalURL.path.hasPrefix("/api/v1/e2ee/") {
-            let profileId = context.profileId
-            Task { @MainActor in
-                GatewayProfileStore.shared.markE2EEHost(profileId: profileId, host: host)
+        if let http = response as? HTTPURLResponse {
+            if http.statusCode == 426,
+               context.isE2EEReady,
+               let host = originalURL.host,
+               !Self.isLocalOrPrivateHost(host),
+               !originalURL.path.hasPrefix("/api/v1/e2ee/") {
+                let profileId = context.profileId
+                Task { @MainActor in
+                    GatewayProfileStore.shared.markE2EEHost(profileId: profileId, host: host)
+                }
+                return try await sendContextE2EEOnce(forceLegacyJSON: false)
             }
-            return try await sendContextE2EEOnce(forceLegacyJSON: false)
+            if (200...299).contains(http.statusCode),
+               let rawLan = http.value(forHTTPHeaderField: "X-Antigravity-Lan-URL")?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !rawLan.isEmpty,
+               Self.isValidAdvertisedLanURL(rawLan) {
+                let profileId = context.profileId
+                Task { @MainActor in
+                    GatewayProfileStore.shared.updateLanURL(profileId: profileId, lanURL: rawLan)
+                }
+            }
         }
         return (data, response)
     }

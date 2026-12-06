@@ -95,7 +95,8 @@ extension ChatViewModel {
             case .zhHans, .zhHant: return "提交"
             case .ja: return "コミット"
             case .ko: return "커밋"
-            case .en, .tr, .vi, .ptBR: return "Commit"
+            case .ru: return "Коммит"
+            case .en, .tr, .vi, .ptBR, .es, .de: return "Commit"
             }
         }()
         if let firstPR = prs.first, firstPR.number > 0 {

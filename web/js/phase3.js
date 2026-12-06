@@ -3308,7 +3308,13 @@
                             ? "vi-VN"
                             : (window.I18n?.isKo?.()
                                 ? "ko-KR"
-                                : (window.I18n?.isPtBR?.() ? "pt-BR" : "en-US"))))));
+                                : (window.I18n?.isPtBR?.()
+                                    ? "pt-BR"
+                                    : (window.I18n?.isRu?.()
+                                        ? "ru-RU"
+                                        : (window.I18n?.isEs?.()
+                                            ? "es-ES"
+                                            : (window.I18n?.isDe?.() ? "de-DE" : "en-US")))))))));
           if (title) title.textContent = typeof t === "function" ? t("🔊 系统朗读中") : "🔊 系统朗读中";
           u.onend = () => this.stopNarration();
           speechSynthesis.speak(u);
@@ -3341,8 +3347,61 @@
         if (!m) return null;
         const host = (m[2] || "").trim();
         const q = m[4] ? new URLSearchParams(m[4].slice(1)) : null;
-        const serverName = (q && (q.get("serverName") || q.get("server") || "").trim()) || host;
-        return { scheme: m[1].toLowerCase(), serverName, appUri: s };
+        const explicitServerName = (q && (q.get("serverName") || q.get("server") || "").trim()) || "";
+        const serverName = explicitServerName || host;
+        return { scheme: m[1].toLowerCase(), explicitServerName, serverName, host, appUri: s };
+      };
+
+      const buildHostContext = () => {
+        const isDark = typeof window.isWebDarkTheme === "function" ? window.isWebDarkTheme() : true;
+        return {
+          theme: isDark ? "dark" : "light",
+          platform: "web",
+          displayMode: "inline",
+          locale: navigator.language || "en-US",
+          timeZone: (Intl && Intl.DateTimeFormat ? Intl.DateTimeFormat().resolvedOptions().timeZone : "") || "UTC",
+          containerDimensions: { maxHeight: 520 },
+          styles: {
+            variables: isDark
+              ? {
+                  "--color-background-primary": "#0c0d10",
+                  "--color-background-secondary": "#16181e",
+                  "--color-background-tertiary": "#1f222a",
+                  "--color-text-primary": "#f3f4f6",
+                  "--color-text-secondary": "#9ca3af",
+                  "--color-text-tertiary": "#6b7280",
+                  "--color-border-primary": "rgba(255,255,255,0.12)",
+                  "--color-border-secondary": "rgba(255,255,255,0.08)",
+                  "--color-ring-primary": "#6366f1",
+                  "--font-sans": "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+                }
+              : {
+                  "--color-background-primary": "#ffffff",
+                  "--color-background-secondary": "#f8fafc",
+                  "--color-background-tertiary": "#f1f5f9",
+                  "--color-text-primary": "#111827",
+                  "--color-text-secondary": "#4b5563",
+                  "--color-text-tertiary": "#6b7280",
+                  "--color-border-primary": "rgba(15,23,42,0.12)",
+                  "--color-border-secondary": "rgba(15,23,42,0.08)",
+                  "--color-ring-primary": "#4f46e5",
+                  "--font-sans": "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+                },
+          },
+        };
+      };
+
+      const extractMessageText = (p) => {
+        if (!p || typeof p !== "object") return "";
+        if (typeof p.text === "string" && p.text.trim()) return p.text.trim();
+        if (typeof p.message === "string" && p.message.trim()) return p.message.trim();
+        if (Array.isArray(p.content)) {
+          const texts = p.content
+            .map((b) => (b && typeof b.text === "string" ? b.text.trim() : ""))
+            .filter(Boolean);
+          if (texts.length) return texts.join("\n");
+        }
+        return "";
       };
 
       window.addEventListener("message", async (e) => {
@@ -3369,19 +3428,82 @@
         const params = (d.params && typeof d.params === "object") ? d.params : d;
         const reply = (ok, result, error) => {
           if (!sourceFrame.isConnected) return;
-          const msg = { id: d.id, ok };
-          if (d.jsonrpc) msg.jsonrpc = d.jsonrpc;
-          if (ok) msg.result = result;
-          else msg.error = error;
+          const msg = d.jsonrpc
+            ? { jsonrpc: d.jsonrpc, id: d.id }
+            : { id: d.id, ok };
+          if (ok) msg.result = result !== undefined ? result : {};
+          else msg.error = d.jsonrpc ? { code: -32000, message: String(error || "request failed") } : error;
           sourceFrame.contentWindow?.postMessage?.(msg, "*");
+        };
+        const notify = (method, notifParams) => {
+          if (!sourceFrame.isConnected) return;
+          sourceFrame.contentWindow?.postMessage?.({
+            jsonrpc: "2.0",
+            method,
+            params: notifParams,
+          }, "*");
         };
 
         const cardSrc = sourceCard.getAttribute("data-src") || "";
         const cardCascadeId = sourceCard.getAttribute("data-cascade-id") || activeCascadeId || "";
         const embedNs = parseEmbedNs(cardSrc);
-        const boundServer = sourceCard.getAttribute("data-mcp-server") || (embedNs ? embedNs.serverName : "");
+        const mcpCtx = sourceCard.__mgyMcpContext || null;
+        const boundServer = (mcpCtx && mcpCtx.serverName) || sourceCard.getAttribute("data-mcp-server") || (embedNs ? embedNs.serverName : "");
 
-        if ((action === "sendMessage" || action === "ui/message") && (params.text || params.message)) {
+        if (action === "ui/initialize") {
+          const reqProto = typeof params.protocolVersion === "string" && params.protocolVersion.trim()
+            ? params.protocolVersion.trim()
+            : "2026-01-26";
+          const initRes = {
+            protocolVersion: reqProto,
+            hostInfo: { name: "Multigravity", version: "1.0" },
+            hostCapabilities: {
+              openLinks: {},
+              serverTools: {},
+              serverResources: {},
+              message: { text: {} },
+            },
+            hostContext: buildHostContext(),
+          };
+          sourceFrame.contentWindow?.postMessage?.({
+            jsonrpc: d.jsonrpc || "2.0",
+            id: d.id,
+            result: initRes,
+          }, "*");
+        } else if (action === "ui/notifications/initialized") {
+          if (mcpCtx) {
+            if (mcpCtx.toolInput) {
+              try {
+                notify("ui/notifications/tool-input", { arguments: JSON.parse(mcpCtx.toolInput) });
+              } catch (_) {}
+            }
+            if (mcpCtx.toolResult) {
+              try {
+                notify("ui/notifications/tool-result", JSON.parse(mcpCtx.toolResult));
+              } catch (_) {}
+            }
+          }
+        } else if (action === "ui/notifications/size-changed") {
+          const h = Number(params.height);
+          if (Number.isFinite(h) && h > 0 && !sourceCard.classList.contains("fullscreen")) {
+            sourceFrame.style.height = `${Math.max(160, Math.min(Math.ceil(h), 520))}px`;
+          }
+        } else if (action === "ui/open-link") {
+          const rawUrl = typeof params.url === "string" ? params.url.trim() : "";
+          try {
+            const parsedUrl = new URL(rawUrl);
+            if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") {
+              window.open(parsedUrl.toString(), "_blank", "noopener,noreferrer");
+              reply(true, {});
+            } else {
+              reply(false, null, "Unsupported link URL");
+            }
+          } catch (_) {
+            reply(false, null, "Invalid link URL");
+          }
+        } else if (action === "ping") {
+          reply(true, {});
+        } else if ((action === "sendMessage" || action === "ui/message") && extractMessageText(params)) {
           // Ignore any iframe-supplied cascadeId; lock strictly to the embed's bound active conversation.
           if (!cardCascadeId || cardCascadeId !== activeCascadeId) {
             reply(false, null, "Cross-session message denied");
@@ -3390,10 +3512,10 @@
           try {
             await rpc?.("SendUserCascadeMessage", {
               cascadeId: cardCascadeId,
-              items: [{ text: String(params.text || params.message) }],
+              items: [{ text: extractMessageText(params) }],
               model: activeModel || undefined,
             });
-            reply(true, { ok: true });
+            reply(true, d.jsonrpc ? {} : { ok: true });
           } catch (err) {
             reply(false, null, err.message);
           }
@@ -3417,14 +3539,14 @@
             return;
           }
           const reqServer = params.serverName ? String(params.serverName).trim() : "";
-          if (reqServer && reqServer !== boundServer) {
+          if (reqServer && reqServer.toLowerCase() !== boundServer.toLowerCase()) {
             reply(false, null, "Cross-server MCP tool call denied");
             return;
           }
           const reqUri = params.appUri || params.uri ? String(params.appUri || params.uri).trim() : "";
           if (reqUri) {
             const reqNs = parseEmbedNs(reqUri);
-            if (!reqNs || (reqNs.serverName && reqNs.serverName !== boundServer)) {
+            if (!reqNs || (reqNs.explicitServerName && reqNs.explicitServerName.toLowerCase() !== boundServer.toLowerCase())) {
               reply(false, null, "Cross-app MCP URI denied");
               return;
             }
@@ -3439,10 +3561,19 @@
                 arguments: (params.arguments && typeof params.arguments === "object") ? params.arguments : {},
                 appUri: cardSrc,
                 serverName: boundServer,
+                cascadeId: cardCascadeId,
               }),
             });
             const payload = await res.json().catch(() => ({}));
-            reply(res.ok, payload, res.ok ? undefined : (payload.error || `HTTP ${res.status}`));
+            let resultPayload = payload;
+            if (res.ok && d.jsonrpc && payload && typeof payload === "object") {
+              if (payload.toolResult && typeof payload.toolResult === "object") {
+                resultPayload = payload.toolResult;
+              } else if (typeof payload.callToolResultJson === "string" && payload.callToolResultJson.trim()) {
+                try { resultPayload = JSON.parse(payload.callToolResultJson); } catch (_) {}
+              }
+            }
+            reply(res.ok, resultPayload, res.ok ? undefined : (payload.error || `HTTP ${res.status}`));
           } catch (err) {
             reply(false, null, err.message);
           }
@@ -3452,13 +3583,13 @@
             return;
           }
           const reqServer = params.serverName ? String(params.serverName).trim() : "";
-          if (reqServer && reqServer !== boundServer) {
+          if (reqServer && reqServer.toLowerCase() !== boundServer.toLowerCase()) {
             reply(false, null, "Cross-server MCP resource read denied");
             return;
           }
           const reqUri = String(params.uri).trim();
           const reqNs = parseEmbedNs(reqUri);
-          if (!reqNs || (reqNs.serverName && reqNs.serverName !== boundServer)) {
+          if (!reqNs || (reqNs.explicitServerName && reqNs.explicitServerName.toLowerCase() !== boundServer.toLowerCase())) {
             reply(false, null, "Invalid or cross-server MCP resource URI");
             return;
           }
@@ -3705,6 +3836,9 @@
       const isVietnamese = window.I18n?.isVi?.();
       const isKorean = window.I18n?.isKo?.();
       const isPtBR = window.I18n?.isPtBR?.();
+      const isRu = window.I18n?.isRu?.();
+      const isEs = window.I18n?.isEs?.();
+      const isDe = window.I18n?.isDe?.();
       const dayNames = isZhHantLang
         ? ["週日", "週一", "週二", "週三", "週四", "週五", "週六"]
         : (isZhHansLang
@@ -3719,27 +3853,33 @@
                   ? ["일", "월", "화", "수", "목", "금", "토"]
                   : (isPtBR
                     ? ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
-                    : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]))))));
+                    : (isRu
+                      ? ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"]
+                      : (isEs
+                        ? ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]
+                        : (isDe
+                          ? ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
+                          : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"])))))))));
       let label = expr;
       if (d.preset === "hourly") {
-        label = isZhHantLang ? "每小時" : (isZhHansLang ? "每小时" : (isJapanese ? "毎時" : (isTurkish ? "Saatlik" : (isVietnamese ? "Mỗi giờ" : (isKorean ? "매시간" : (isPtBR ? "A cada hora" : "Hourly"))))));
+        label = isZhHantLang ? "每小時" : (isZhHansLang ? "每小时" : (isJapanese ? "毎時" : (isTurkish ? "Saatlik" : (isVietnamese ? "Mỗi giờ" : (isKorean ? "매시간" : (isPtBR ? "A cada hora" : (isRu ? "Каждый час" : (isEs ? "Cada hora" : (isDe ? "Stündlich" : "Hourly")))))))));
       } else if (d.preset === "daily") {
-        label = (isZhHantLang || isZhHansLang) ? `每天 ${timeStr}` : (isJapanese ? `毎日 ${timeStr}` : (isTurkish ? `Her gün ${timeStr}` : (isVietnamese ? `Hằng ngày ${timeStr}` : (isKorean ? `매일 ${timeStr}` : (isPtBR ? `Diariamente ${timeStr}` : `Daily ${timeStr}`)))));
+        label = (isZhHantLang || isZhHansLang) ? `每天 ${timeStr}` : (isJapanese ? `毎日 ${timeStr}` : (isTurkish ? `Her gün ${timeStr}` : (isVietnamese ? `Hằng ngày ${timeStr}` : (isKorean ? `매일 ${timeStr}` : (isPtBR ? `Diariamente ${timeStr}` : (isRu ? `Ежедневно ${timeStr}` : (isEs ? `Diariamente ${timeStr}` : (isDe ? `Täglich ${timeStr}` : `Daily ${timeStr}`))))))));
       } else if (d.preset === "weekdays") {
-        label = (isZhHantLang || isZhHansLang) ? `工作日 ${timeStr}` : (isJapanese ? `平日 ${timeStr}` : (isTurkish ? `Hafta içi ${timeStr}` : (isVietnamese ? `Ngày làm việc ${timeStr}` : (isKorean ? `평일 ${timeStr}` : (isPtBR ? `Dias úteis ${timeStr}` : `Weekdays ${timeStr}`)))));
+        label = (isZhHantLang || isZhHansLang) ? `工作日 ${timeStr}` : (isJapanese ? `平日 ${timeStr}` : (isTurkish ? `Hafta içi ${timeStr}` : (isVietnamese ? `Ngày làm việc ${timeStr}` : (isKorean ? `평일 ${timeStr}` : (isPtBR ? `Dias úteis ${timeStr}` : (isRu ? `По будням ${timeStr}` : (isEs ? `Días laborables ${timeStr}` : (isDe ? `Werktags ${timeStr}` : `Weekdays ${timeStr}`))))))));
       } else if (d.preset === "weekly") {
         const wDay = d.weekday % 7;
         label = (isZhHantLang || isZhHansLang)
           ? `每${dayNames[wDay]} ${timeStr}`
-          : (isJapanese ? `毎週${dayNames[wDay]} ${timeStr}` : (isTurkish ? `Her ${dayNames[wDay]} ${timeStr}` : (isVietnamese ? `Mỗi ${dayNames[wDay]} ${timeStr}` : (isKorean ? `매주 ${dayNames[wDay]} ${timeStr}` : (isPtBR ? `${(wDay === 0 || wDay === 6) ? "Todo" : "Toda"} ${dayNames[wDay]} ${timeStr}` : `Every ${dayNames[wDay]} ${timeStr}`)))));
+          : (isJapanese ? `毎週${dayNames[wDay]} ${timeStr}` : (isTurkish ? `Her ${dayNames[wDay]} ${timeStr}` : (isVietnamese ? `Mỗi ${dayNames[wDay]} ${timeStr}` : (isKorean ? `매주 ${dayNames[wDay]} ${timeStr}` : (isPtBR ? `${(wDay === 0 || wDay === 6) ? "Todo" : "Toda"} ${dayNames[wDay]} ${timeStr}` : (isRu ? `По ${dayNames[wDay]} ${timeStr}` : (isEs ? `Cada ${dayNames[wDay].toLowerCase()} ${timeStr}` : (isDe ? `Jeden ${dayNames[wDay]} ${timeStr}` : `Every ${dayNames[wDay]} ${timeStr}`))))))));
       } else if (d.customKind === "every_hours") {
-        label = isZhHantLang ? `每 ${d.everyHours} 小時` : (isZhHansLang ? `每 ${d.everyHours} 小时` : (isJapanese ? `${d.everyHours} 時間ごと` : (isTurkish ? `Her ${d.everyHours} sa` : (isVietnamese ? `Mỗi ${d.everyHours} giờ` : (isKorean ? `${d.everyHours}시간마다` : (isPtBR ? `A cada ${d.everyHours}h` : `Every ${d.everyHours}h`))))));
+        label = isZhHantLang ? `每 ${d.everyHours} 小時` : (isZhHansLang ? `每 ${d.everyHours} 小时` : (isJapanese ? `${d.everyHours} 時間ごと` : (isTurkish ? `Her ${d.everyHours} sa` : (isVietnamese ? `Mỗi ${d.everyHours} giờ` : (isKorean ? `${d.everyHours}시간마다` : (isPtBR ? `A cada ${d.everyHours}h` : (isRu ? `Каждые ${d.everyHours} ч` : (isEs ? `Cada ${d.everyHours} h` : (isDe ? `Alle ${d.everyHours} Std.` : `Every ${d.everyHours}h`)))))))));
       } else if (d.customKind === "multi_days") {
         const sep = (isZhHantLang || isZhHansLang) ? "、" : (isJapanese ? "・" : ", ");
         const days = d.weekdays.map((x) => dayNames[x % 7]).join(sep);
         label = (isZhHantLang || isZhHansLang) ? `每${days} ${timeStr}` : (isJapanese ? `毎週${days} ${timeStr}` : (isKorean ? `매주 ${days} ${timeStr}` : `${days} ${timeStr}`));
       } else if (d.customKind === "monthly") {
-        label = (isZhHantLang || isZhHansLang) ? `每月 ${d.dayOfMonth} 日 ${timeStr}` : (isJapanese ? `毎月 ${d.dayOfMonth} 日 ${timeStr}` : (isTurkish ? `Her ayın ${d.dayOfMonth}. günü ${timeStr}` : (isVietnamese ? `Ngày ${d.dayOfMonth} hằng tháng ${timeStr}` : (isKorean ? `매월 ${d.dayOfMonth}일 ${timeStr}` : (isPtBR ? `Todo dia ${d.dayOfMonth} ${timeStr}` : `Monthly day ${d.dayOfMonth} ${timeStr}`)))));
+        label = (isZhHantLang || isZhHansLang) ? `每月 ${d.dayOfMonth} 日 ${timeStr}` : (isJapanese ? `毎月 ${d.dayOfMonth} 日 ${timeStr}` : (isTurkish ? `Her ayın ${d.dayOfMonth}. günü ${timeStr}` : (isVietnamese ? `Ngày ${d.dayOfMonth} hằng tháng ${timeStr}` : (isKorean ? `매월 ${d.dayOfMonth}일 ${timeStr}` : (isPtBR ? `Todo dia ${d.dayOfMonth} ${timeStr}` : (isRu ? `${d.dayOfMonth}-го числа ${timeStr}` : (isEs ? `Día ${d.dayOfMonth} cada mes ${timeStr}` : (isDe ? `Monatlich am ${d.dayOfMonth}. ${timeStr}` : `Monthly day ${d.dayOfMonth} ${timeStr}`))))))));
       } else {
         label = d.rawCron || expr;
       }
@@ -3763,6 +3903,9 @@
       const isVietnamese = window.I18n?.isVi?.();
       const isKorean = window.I18n?.isKo?.();
       const isPtBR = window.I18n?.isPtBR?.();
+      const isRu = window.I18n?.isRu?.();
+      const isEs = window.I18n?.isEs?.();
+      const isDe = window.I18n?.isDe?.();
       const dayLabels = isChinese
         ? ["日", "一", "二", "三", "四", "五", "六"]
         : (isJapanese
@@ -3775,7 +3918,13 @@
                 ? ["일", "월", "화", "수", "목", "금", "토"]
                 : (isPtBR
                   ? ["Do", "Se", "Te", "Qa", "Qi", "Sx", "Sá"]
-                  : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"])))));
+                  : (isRu
+                    ? ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"]
+                    : (isEs
+                      ? ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"]
+                      : (isDe
+                        ? ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
+                        : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]))))))));
       const rawCronPh = typeof t === "function" ? t("如 0 9 * * 1-5") : "如 0 9 * * 1-5";
       const tzPh = typeof t === "function" ? t("如 Asia/Shanghai") : "如 Asia/Shanghai";
       const needTime = draft.preset === "daily" || draft.preset === "weekdays" || draft.preset === "weekly" || (draft.preset === "custom" && (draft.customKind === "multi_days" || draft.customKind === "monthly"));

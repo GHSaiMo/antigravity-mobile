@@ -1703,7 +1703,7 @@ fun McpSkillsSheet(
                                             stopSingleTask(task)
                                         }
                                     },
-                                    onSelectSession = onSelectConversation?.let { cb ->
+                                    onSelectSession = onSelectConversation?.takeIf { task.conversationId.isNotBlank() }?.let { cb ->
                                         {
                                             haptic.light()
                                             onDismiss()
@@ -2329,7 +2329,8 @@ private fun McpServerCard(
             L10n.AppLang.TR -> "Eklenti"
             L10n.AppLang.VI -> "Plugin"
             L10n.AppLang.KO -> "플러그인"
-            L10n.AppLang.PT_BR, L10n.AppLang.EN -> "Plugin"
+            L10n.AppLang.RU -> "Плагин"
+            L10n.AppLang.PT_BR, L10n.AppLang.ES, L10n.AppLang.DE, L10n.AppLang.EN -> "Plugin"
         }
         val subtitleLine = when {
             pluginLabel.isNotEmpty() && endpointLabel.isNotEmpty() -> "$pluginSingular · $pluginLabel · $endpointLabel"

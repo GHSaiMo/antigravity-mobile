@@ -35,6 +35,10 @@ type FileContentResult struct {
 	Summary         string `json:"summary,omitempty"`
 	RequestFeedback bool   `json:"request_feedback,omitempty"`
 	UserFacing      bool   `json:"user_facing,omitempty"`
+	McpServerName   string `json:"mcp_server_name,omitempty"`
+	McpToolName     string `json:"mcp_tool_name,omitempty"`
+	McpToolInput    string `json:"mcp_tool_input,omitempty"`
+	McpToolResult   string `json:"mcp_tool_result,omitempty"`
 }
 
 // ArtifactMetadata represents the JSON metadata file generated alongside artifacts.
@@ -813,13 +817,122 @@ func hasPathPrefixForOS(goos, path, prefix, sep string) bool {
 	return strings.HasPrefix(path, prefix) || path+sep == prefix
 }
 
+var listWindowsNonSystemDrivesFn = defaultListWindowsNonSystemDrives
+
+// windowsSystemDriveLetter returns the uppercase Windows OS drive letter (preferring
+// SystemDrive, then home's drive letter, falling back to 'C').
+func windowsSystemDriveLetter(home string) byte {
+	for _, cand := range []string{strings.TrimSpace(os.Getenv("SystemDrive")), strings.TrimSpace(home)} {
+		if len(cand) >= 2 && isWindowsDriveLetter(cand[0]) && cand[1] == ':' {
+			b := cand[0]
+			if b >= 'a' && b <= 'z' {
+				b = b - 'a' + 'A'
+			}
+			return b
+		}
+	}
+	return 'C'
+}
+
+// isWindowsDriveRootPath reports whether p is a Windows drive root such as "D:", "D:\", or "D:/".
+// Unlike isDriveRoot, it returns false for Unix "/" or empty/dot paths.
+func isWindowsDriveRootPath(p string) bool {
+	trimmed := strings.TrimSpace(p)
+	stripped := strings.TrimRight(trimmed, "/\\")
+	return len(stripped) == 2 && isWindowsDriveLetter(stripped[0]) && stripped[1] == ':'
+}
+
+// normalizeWindowsDriveRoot returns canonical uppercase "X:\" for a Windows drive root path,
+// or "" when p is not a Windows drive root.
+func normalizeWindowsDriveRoot(p string) string {
+	if !isWindowsDriveRootPath(p) {
+		return ""
+	}
+	trimmed := strings.TrimSpace(p)
+	letter := trimmed[0]
+	if letter >= 'a' && letter <= 'z' {
+		letter = letter - 'a' + 'A'
+	}
+	return string([]byte{letter, ':', '\\'})
+}
+
+// isAllowedBrowsableDriveRootForOS reports whether resolved is a Windows drive root (e.g. D:\)
+// permitted by roots (via default non-system drive discovery or explicit ALLOWED_WORKSPACE_ROOTS).
+// Unix "/" and unallowlisted Windows system drives (e.g. C:\) always return false.
+func isAllowedBrowsableDriveRootForOS(goos, resolved string, roots []string) bool {
+	if goos != "windows" || !isWindowsDriveRootPath(resolved) {
+		return false
+	}
+	norm := normalizeWindowsDriveRoot(resolved)
+	if norm == "" {
+		return false
+	}
+	for _, root := range roots {
+		if strings.EqualFold(normalizeWindowsDriveRoot(root), norm) {
+			return true
+		}
+	}
+	return false
+}
+
+// isBrowsableDirAllowed reports whether p may be navigated to in the local directory browser
+// (or used as a parent directory for mkdir/clone). Regular directories must satisfy IsSafeFilePath;
+// Windows drive roots (e.g. D:\) are additionally allowed when permitted by AllowedWorkspaceRoots.
+func isBrowsableDirAllowed(p string) bool {
+	if !IsSafeFilePath(p) {
+		return false
+	}
+	if isDriveRoot(p) {
+		return isAllowedBrowsableDriveRootForOS(runtime.GOOS, p, AllowedWorkspaceRoots())
+	}
+	return true
+}
+
+// isBlockedWindowsSystemPath blocks Windows OS, recycle-bin, volume-metadata, and program
+// installation directories at the root of any drive letter (e.g. C:\Windows, D:\Program Files,
+// D:\$RECYCLE.BIN, D:\System Volume Information), while leaving nested project folders such as
+// D:\Projects\app\windows untouched.
+func isBlockedWindowsSystemPath(resolved string) bool {
+	slash := strings.ToLower(strings.TrimRight(strings.ReplaceAll(filepath.ToSlash(resolved), `\`, "/"), "/"))
+	if len(slash) < 3 || !isWindowsDriveLetter(slash[0]) || slash[1] != ':' {
+		return false
+	}
+	rest := slash[2:]
+	if rest == "" {
+		return false
+	}
+	for _, blocked := range []string{
+		"/windows",
+		"/programdata",
+		"/program files",
+		"/program files (x86)",
+		"/$recycle.bin",
+		"/system volume information",
+		"/recovery",
+		"/config.msi",
+		"/msocache",
+		"/perflogs",
+		"/$winreagent",
+		"/boot",
+		"/efi",
+		"/pagefile.sys",
+		"/hiberfil.sys",
+		"/swapfile.sys",
+	} {
+		if rest == blocked || strings.HasPrefix(rest, blocked+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func hasExplicitAllowedWorkspaceRoots() bool {
 	return strings.TrimSpace(os.Getenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS")) != "" ||
 		strings.TrimSpace(os.Getenv("ALLOWED_WORKSPACE_ROOTS")) != ""
 }
 
 func currentWorkspaceRootsEnvKey(home string) string {
-	return home + "|" + os.Getenv("APPDATA") + "|" + os.Getenv("ANTIGRAVITY_APP_DATA_DIR")
+	return home + "|" + os.Getenv("APPDATA") + "|" + os.Getenv("ANTIGRAVITY_APP_DATA_DIR") + "|" + os.Getenv("SystemDrive")
 }
 
 // isBlockedAutoWorkspaceRoot rejects system roots, broad OS directories, temp roots,
@@ -831,7 +944,7 @@ func isBlockedAutoWorkspaceRoot(resolved string) bool {
 	if isDriveRoot(resolved) {
 		return true
 	}
-	if hasSensitiveDirComponent(resolved) {
+	if hasSensitiveDirComponent(resolved) || isBlockedWindowsSystemPath(resolved) {
 		return true
 	}
 	slash := strings.ToLower(strings.TrimRight(strings.ReplaceAll(filepath.ToSlash(resolved), `\`, "/"), "/"))
@@ -845,17 +958,8 @@ func isBlockedAutoWorkspaceRoot(resolved string) bool {
 			return true
 		}
 	}
-	if len(slash) >= 3 && isWindowsDriveLetter(slash[0]) && slash[1] == ':' {
-		rest := slash[2:]
-		for _, winPrefix := range []string{"/windows", "/programdata"} {
-			if rest == winPrefix || strings.HasPrefix(rest, winPrefix+"/") {
-				return true
-			}
-		}
-		switch rest {
-		case "/users", "/program files", "/program files (x86)":
-			return true
-		}
+	if len(slash) >= 3 && isWindowsDriveLetter(slash[0]) && slash[1] == ':' && slash[2:] == "/users" {
+		return true
 	}
 	switch slash {
 	case "/var", "/private/var", "/tmp", "/private/tmp", "/usr", "/bin", "/sbin",
@@ -1086,6 +1190,15 @@ func allowedWorkspaceRootsWithSeq() ([]string, uint64) {
 		}
 	} else {
 		roots = appendNormalizedRootPrefix(roots, home)
+		// On Windows (default mode), automatically include accessible non-system drives
+		// (e.g. D:\, E:\) so users can browse, create directories, clone, and register
+		// workspaces outside C:\Users\<user>. Drive roots themselves remain rejected as
+		// workspaces by validateWorkspaceDir, while Windows OS & sensitive paths remain blocked.
+		for _, driveRoot := range listWindowsNonSystemDrivesFn(home) {
+			if strings.TrimSpace(driveRoot) != "" {
+				roots = appendNormalizedRootPrefix(roots, driveRoot)
+			}
+		}
 		// Automatically include local directories registered as Antigravity projects
 		// (outside $HOME, such as Windows D:\, macOS /Volumes, Linux /data, or symlinks).
 		for _, raw := range fetchAutoWorkspaceRootsFromGeminiConfig() {
@@ -1217,7 +1330,7 @@ func isSafePathUnderRoots(path string, roots []string) bool {
 	clean := filepath.Clean(path)
 	resolved := evalSymlinksExistingPrefix(clean)
 
-	if hasSensitiveDirComponent(resolved) {
+	if hasSensitiveDirComponent(resolved) || isBlockedWindowsSystemPath(resolved) {
 		return false
 	}
 	slashPath := strings.ToLower(filepath.ToSlash(resolved))
@@ -1292,16 +1405,31 @@ func isSafePathUnderRoots(path string, roots []string) bool {
 }
 
 // validateWorkspaceDir resolves symlinks and enforces that rawPath is an absolute directory
-// inside AllowedWorkspaceRoots() and passes IsSafeFilePath.
+// inside AllowedWorkspaceRoots() and passes IsSafeFilePath. Drive roots are always rejected.
 func validateWorkspaceDir(rawPath string, mustExist bool) (string, error) {
+	return validateDirPath(rawPath, mustExist, false)
+}
+
+// validateBrowsableDir validates a directory for browsing (/gateway/fs/dirs) or as a parent
+// folder for creating/cloning a subdirectory. Unlike validateWorkspaceDir, it permits navigating
+// allowed Windows drive roots (e.g. D:\) while still rejecting Unix "/" and system drive C:\.
+func validateBrowsableDir(rawPath string, mustExist bool) (string, error) {
+	return validateDirPath(rawPath, mustExist, true)
+}
+
+func validateDirPath(rawPath string, mustExist bool, allowBrowsableDriveRoot bool) (string, error) {
 	p := strings.TrimSpace(rawPath)
 	p = strings.Trim(p, `"'`)
 	p = strings.TrimSpace(p)
 	if p == "" || strings.ContainsRune(p, 0) {
 		return "", fmt.Errorf("无效的工作区路径")
 	}
-	if strings.HasPrefix(p, "file://") {
+	if len(p) >= len("file://") && strings.EqualFold(p[:len("file://")], "file://") {
 		p = uriToPath(p)
+	}
+	p = stripWindowsLeadingSlashForOS(runtime.GOOS, p)
+	if runtime.GOOS == "windows" && isWindowsDriveRootPath(p) {
+		p = normalizeWindowsDriveRoot(p)
 	}
 	if strings.HasPrefix(p, "-") {
 		return "", fmt.Errorf("非法的工作区路径")
@@ -1322,16 +1450,28 @@ func validateWorkspaceDir(rawPath string, mustExist bool) (string, error) {
 	}
 	clean := filepath.Clean(p)
 	if isDriveRoot(clean) {
-		return "", fmt.Errorf("不能将系统根目录作为工作区")
+		if !allowBrowsableDriveRoot || !isAllowedBrowsableDriveRootForOS(runtime.GOOS, clean, AllowedWorkspaceRoots()) {
+			return "", fmt.Errorf("不能将系统根目录作为工作区")
+		}
 	}
 	resolved := evalSymlinksExistingPrefix(clean)
-	if isDriveRoot(resolved) || strings.HasPrefix(resolved, "-") {
+	if strings.HasPrefix(resolved, "-") {
 		return "", fmt.Errorf("非法的工作区路径")
+	}
+	if isDriveRoot(resolved) {
+		if !allowBrowsableDriveRoot || !isAllowedBrowsableDriveRootForOS(runtime.GOOS, resolved, AllowedWorkspaceRoots()) {
+			return "", fmt.Errorf("非法的工作区路径")
+		}
+		if norm := normalizeWindowsDriveRoot(resolved); norm != "" {
+			resolved = norm
+		}
 	}
 	if !IsSafeFilePath(resolved) {
 		reason := "outside_allowed_roots"
 		if hasSensitiveDirComponent(resolved) {
 			reason = "sensitive_dir"
+		} else if isBlockedWindowsSystemPath(resolved) {
+			reason = "windows_system_dir"
 		}
 		roots := AllowedWorkspaceRoots()
 		if len(roots) > 12 {
@@ -1534,11 +1674,23 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 	// Transparently bridge MCP App ui:// resources into the standard file content endpoint
 	// so <agent-embed src="ui://..."> renders cleanly across all clients without extra UI.
 	if strings.HasPrefix(strings.ToLower(uri), "ui://") {
-		content, _, _, status, err := p.fetchMcpAppResourceHTML(r.Context(), uri, strings.TrimSpace(q.Get("serverName")))
+		explicitServer, _, cleanURI, stepIdx, hasStep := splitMcpAppURI(uri)
+		reqServer := strings.TrimSpace(q.Get("serverName"))
+		lookupServer := reqServer
+		if lookupServer == "" {
+			lookupServer = explicitServer
+		}
+		stepCtx, hasStepCtx := lookupMcpAppStepContext(cascadeID, lookupServer, cleanURI, stepIdx, hasStep)
+		fetchServer := reqServer
+		if fetchServer == "" && explicitServer == "" && hasStepCtx && stepCtx.ServerName != "" {
+			fetchServer = stepCtx.ServerName
+		}
+		content, _, _, status, err := p.fetchMcpAppResourceHTML(r.Context(), uri, fetchServer)
 		if err != nil {
 			if status < 400 {
 				status = http.StatusBadGateway
 			}
+			w.Header().Set(HeaderMgyError, "mcp_app_resource_failed")
 			errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.Header().Set("Content-Length", strconv.Itoa(len(errBytes)))
@@ -1547,18 +1699,27 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		name := "mcp_app.html"
-		if u, uErr := url.Parse(uri); uErr == nil {
+		if u, uErr := url.Parse(cleanURI); uErr == nil {
 			if base := strings.TrimSpace(filepath.Base(u.Path)); base != "" && base != "." && base != "/" {
 				name = base
 			} else if strings.TrimSpace(u.Host) != "" {
 				name = strings.TrimSpace(u.Host)
 			}
 		}
-		data, err := json.Marshal(&FileContentResult{
+		res := &FileContentResult{
 			URI:      uri,
 			Filename: name,
 			Content:  content,
-		})
+		}
+		if hasStepCtx {
+			res.McpServerName = stepCtx.ServerName
+			res.McpToolName = stepCtx.ToolName
+			res.McpToolInput = stepCtx.ArgumentsJSON
+			res.McpToolResult = stepCtx.ToolResultJSON
+		} else if lookupServer != "" {
+			res.McpServerName = lookupServer
+		}
+		data, err := json.Marshal(res)
 		if err != nil {
 			writeJSONError(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -1829,7 +1990,7 @@ func writeRelayResponseTooLarge(w http.ResponseWriter, r *http.Request, fileSize
 		"error":      "relay_response_too_large",
 		"sizeBytes":  fileSize,
 		"relayMaxMB": int(e2ee.MaxRelayResponseBytes / (1024 * 1024)),
-		"message": i18n.T8For(
+		"message": i18n.T11For(
 			uiLang,
 			"文件超过中继 64MB 限制：免费中继带宽由大家共享，为避免大文件占满通道影响消息响应，请切换局域网或 VPN 直连后预览或下载，感谢理解。",
 			"檔案超過中繼 64MB 限制：免費中繼頻寬由大家共享，為避免大檔案佔滿通道影響訊息回應，請切換區域網路或 VPN 直連後預覽或下載，感謝理解。",
@@ -1839,6 +2000,9 @@ func writeRelayResponseTooLarge(w http.ResponseWriter, r *http.Request, fileSize
 			"Tệp vượt giới hạn 64 MB của Relay. Băng thông Relay miễn phí được chia sẻ chung cho mọi người dùng—để giữ phản hồi mượt mà, vui lòng chuyển sang LAN trực tiếp hoặc VPN cá nhân (như Tailscale) để xem trước hoặc tải xuống. Cảm ơn bạn đã thông cảm.",
 			"파일이 릴레이 64MB 제한을 초과합니다. 무료 릴레이 대역폭은 모든 사용자가 함께 사용하므로 쾌적한 응답을 위해 직접 LAN 또는 개인 VPN(예: Tailscale)으로 전환하여 미리보기하거나 다운로드해 주세요. 양해 부탁드립니다.",
 			"O arquivo excede o limite de 64 MB do Relay. A largura de banda do Relay gratuito é compartilhada entre todos os usuários—para manter as respostas rápidas, mude para LAN direta ou VPN pessoal (ex.: Tailscale) para visualizar ou baixar. Obrigado pela compreensão.",
+			"Файл превышает лимит ретранслятора в 64 МБ. Пропускная способность бесплатного ретранслятора общая для всех пользователей — чтобы чаты оставались быстрыми, переключитесь на прямое подключение по локальной сети или личный VPN (например, Tailscale) для предпросмотра или загрузки. Спасибо за понимание.",
+			"El archivo supera el límite de 64 MB del Relay. El ancho de banda del Relay gratuito se comparte entre todos los usuarios; para mantener la fluidez de los chats, cambia a conexión directa por LAN o a una VPN personal (por ejemplo, Tailscale) para previsualizar o descargar. Gracias por tu comprensión.",
+			"Die Datei überschreitet das 64-MB-Relay-Limit. Die kostenlose Relay-Bandbreite wird von allen Nutzern geteilt — wechsle für Vorschau oder Download bitte auf direktes LAN oder ein persönliches VPN (z. B. Tailscale), damit Chats reaktionsschnell bleiben. Vielen Dank für dein Verständnis.",
 		),
 	})
 }
@@ -1867,7 +2031,7 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 					"error":        "preview_limit_exceeded",
 					"sizeBytes":    fileSize,
 					"maxPreviewMB": limits.MaxPreviewMB,
-					"message": i18n.Sprintf8For(
+					"message": i18n.Sprintf11For(
 						uiLang,
 						"文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。",
 						"檔案大小 (%d MB) 超過目前線上預覽上限 (%d MB)，已禁止預覽，請直接下載查看。",
@@ -1877,6 +2041,9 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 						"Kích thước tệp (%d MB) vượt giới hạn xem trước trực tuyến (%d MB). Vui lòng tải xuống để xem.",
 						"파일 크기(%d MB)가 현재 인라인 미리보기 한도(%d MB)를 초과합니다. 다운로드하여 확인해 주세요.",
 						"O tamanho do arquivo (%d MB) excede o limite de pré-visualização inline (%d MB). Baixe o arquivo para visualizar.",
+						"Размер файла (%d MB) превышает текущий лимит встроенного предпросмотра (%d MB). Предпросмотр отключён; скачайте файл для просмотра.",
+						"El tamaño del archivo (%d MB) supera el límite actual de vista previa en línea (%d MB). La vista previa está desactivada; descárgalo para verlo.",
+						"Die Dateigröße (%d MB) überschreitet das aktuelle Limit für die Inline-Vorschau (%d MB). Die Vorschau ist deaktiviert; bitte zum Ansehen herunterladen.",
 						sizeMB,
 						limits.MaxPreviewMB,
 					),
@@ -1896,7 +2063,7 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 				"error":        "preview_limit_exceeded",
 				"sizeBytes":    fileSize,
 				"maxPreviewMB": limits.MaxPreviewMB,
-				"message": i18n.Sprintf8For(
+				"message": i18n.Sprintf11For(
 					uiLang,
 					"文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。",
 					"檔案大小 (%d MB) 超過目前線上預覽上限 (%d MB)，已禁止預覽，請直接下載查看。",
@@ -1906,6 +2073,9 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 					"Kích thước tệp (%d MB) vượt giới hạn xem trước trực tuyến (%d MB). Vui lòng tải xuống để xem.",
 					"파일 크기(%d MB)가 현재 인라인 미리보기 한도(%d MB)를 초과합니다. 다운로드하여 확인해 주세요.",
 					"O tamanho do arquivo (%d MB) excede o limite de pré-visualização inline (%d MB). Baixe o arquivo para visualizar.",
+					"Размер файла (%d MB) превышает текущий лимит встроенного предпросмотра (%d MB). Предпросмотр отключён; скачайте файл для просмотра.",
+					"El tamaño del archivo (%d MB) supera el límite actual de vista previa en línea (%d MB). La vista previa está desactivada; descárgalo para verlo.",
+					"Die Dateigröße (%d MB) überschreitet das aktuelle Limit für die Inline-Vorschau (%d MB). Die Vorschau ist deaktiviert; bitte zum Ansehen herunterladen.",
 					sizeMB,
 					limits.MaxPreviewMB,
 				),
@@ -1926,7 +2096,7 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 					"error":         "download_limit_exceeded",
 					"sizeBytes":     fileSize,
 					"maxDownloadMB": limits.MaxDownloadMB,
-					"message": i18n.Sprintf8For(
+					"message": i18n.Sprintf11For(
 						uiLang,
 						"文件大小 (%d MB) 超过当前设置的单文件下载上限 (%d MB)，可在桌面端设置中心调高或设为不限制。",
 						"檔案大小 (%d MB) 超過目前設定的單檔下載上限 (%d MB)，可在桌面端設定中心調高或設為不限制。",
@@ -1936,6 +2106,9 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 						"Kích thước tệp (%d MB) vượt giới hạn tải mỗi tệp (%d MB). Bạn có thể tăng lên hoặc chọn không giới hạn trong Trung tâm Cài đặt Desktop.",
 						"파일 크기(%d MB)가 설정된 단일 파일 다운로드 한도(%d MB)를 초과해요. 데스크톱 설정 센터에서 한도를 높이거나 무제한으로 설정할 수 있어요.",
 						"O tamanho do arquivo (%d MB) excede o limite de download configurado (%d MB). Você pode aumentá-lo ou definir como ilimitado na Central de Configurações do Desktop.",
+						"Размер файла (%d MB) превышает настроенный лимит загрузки одного файла (%d MB). Его можно увеличить или снять ограничение в Центре настроек на компьютере.",
+						"El tamaño del archivo (%d MB) supera el límite configurado de descarga por archivo (%d MB). Puedes aumentarlo o dejarlo sin límite en el Centro de configuración de escritorio.",
+						"Die Dateigröße (%d MB) überschreitet das konfigurierte Download-Limit pro Datei (%d MB). Du kannst es im Desktop-Einstellungscenter erhöhen oder auf unbegrenzt setzen.",
 						sizeMB,
 						limits.MaxDownloadMB,
 					),
@@ -1952,7 +2125,7 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 					"error":         "download_limit_exceeded",
 					"sizeBytes":     fileSize,
 					"maxDownloadMB": limits.MaxDownloadMB,
-					"message": i18n.Sprintf8For(
+					"message": i18n.Sprintf11For(
 						uiLang,
 						"文件大小 (%d MB) 超过当前设置的单文件下载上限 (%d MB)，可在桌面端设置中心调高（中继最高 64 MB）。",
 						"檔案大小 (%d MB) 超過目前設定的單檔下載上限 (%d MB)，可在桌面端設定中心調高（中繼最高 64 MB）。",
@@ -1962,6 +2135,9 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 						"Kích thước tệp (%d MB) vượt giới hạn tải mỗi tệp (%d MB). Bạn có thể tăng lên trong Trung tâm Cài đặt Desktop (tối đa 64 MB qua relay).",
 						"파일 크기(%d MB)가 설정된 단일 파일 다운로드 한도(%d MB)를 초과해요. 데스크톱 설정 센터에서 한도를 높일 수 있어요(릴레이 최대 64 MB).",
 						"O tamanho do arquivo (%d MB) excede o limite de download configurado (%d MB). Você pode aumentá-lo na Central de Configurações do Desktop (até 64 MB via relay).",
+						"Размер файла (%d MB) превышает настроенный лимит загрузки одного файла (%d MB). Его можно увеличить в Центре настроек на компьютере (до 64 MB через ретранслятор).",
+						"El tamaño del archivo (%d MB) supera el límite configurado de descarga por archivo (%d MB). Puedes aumentarlo en el Centro de configuración de escritorio (hasta 64 MB por Relay).",
+						"Die Dateigröße (%d MB) überschreitet das konfigurierte Download-Limit pro Datei (%d MB). Du kannst es im Desktop-Einstellungscenter erhöhen (bis zu 64 MB über Relay).",
 						sizeMB,
 						limits.MaxDownloadMB,
 					),

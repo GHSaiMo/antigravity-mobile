@@ -839,6 +839,30 @@ public struct ChatActivityFloatingHubView: View {
                 return "Tarefas \(taskCount)"
             }
             return "Subagentes \(activeSubCount)"
+        case .ru:
+            if taskCount > 0 && activeSubCount > 0 {
+                return "Задачи \(taskCount) · Агенты \(activeSubCount)"
+            }
+            if taskCount > 0 {
+                return "Задачи \(taskCount)"
+            }
+            return "Субагенты \(activeSubCount)"
+        case .es:
+            if taskCount > 0 && activeSubCount > 0 {
+                return "Tareas \(taskCount) · Agentes \(activeSubCount)"
+            }
+            if taskCount > 0 {
+                return "Tareas \(taskCount)"
+            }
+            return "Subagentes \(activeSubCount)"
+        case .de:
+            if taskCount > 0 && activeSubCount > 0 {
+                return "Tasks \(taskCount) · Agenten \(activeSubCount)"
+            }
+            if taskCount > 0 {
+                return "Tasks \(taskCount)"
+            }
+            return "Subagenten \(activeSubCount)"
         case .en:
             if taskCount > 0 && activeSubCount > 0 {
                 return "Tasks \(taskCount) · Agents \(activeSubCount)"
@@ -1902,6 +1926,9 @@ public enum SubagentTypeLocalizer {
             case .vi: return "Trình duyệt"
             case .ko: return "브라우저"
             case .ptBR: return "Navegador"
+            case .ru: return "Браузер"
+            case .es: return "Navegador"
+            case .de: return "Browser"
             case .en: return raw
             }
         case "research":
@@ -1913,6 +1940,9 @@ public enum SubagentTypeLocalizer {
             case .vi: return "Nghiên cứu"
             case .ko: return "리서치"
             case .ptBR: return "Pesquisa"
+            case .ru: return "Поиск"
+            case .es: return "Estudio"
+            case .de: return "Recherche"
             case .en: return raw
             }
         case "self":
@@ -1924,6 +1954,9 @@ public enum SubagentTypeLocalizer {
             case .vi: return "Chung"
             case .ko: return "일반"
             case .ptBR: return "Geral"
+            case .ru: return "Общий"
+            case .es: return "General"
+            case .de: return "Allgemein"
             case .en: return raw
             }
         case "image-generator", "image_generator":
@@ -1935,6 +1968,9 @@ public enum SubagentTypeLocalizer {
             case .vi: return "Hình ảnh"
             case .ko: return "이미지"
             case .ptBR: return "Imagem"
+            case .ru: return "Фото"
+            case .es: return "Imagen"
+            case .de: return "Bild"
             case .en: return raw
             }
         default:

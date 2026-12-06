@@ -1123,8 +1123,27 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 	reqQueryAuto := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs?lang=auto", nil)
 	reqQueryAuto.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "zh"})
 	reqQueryAuto.Header.Set("Accept-Language", "de-DE,de;q=0.9,en;q=0.8")
-	if gotUI, gotNat := resolveRequestUILang(reqQueryAuto), resolveRequestNativeLocale(reqQueryAuto); gotUI != i18n.LangEn || gotNat != "de-DE" {
-		t.Fatalf("?lang=auto + de-DE: ui=%q native=%q, want en / de-DE", gotUI, gotNat)
+	if gotUI, gotNat := resolveRequestUILang(reqQueryAuto), resolveRequestNativeLocale(reqQueryAuto); gotUI != i18n.LangDe || gotNat != "de-DE" {
+		t.Fatalf("?lang=auto + de-DE: ui=%q native=%q, want de / de-DE", gotUI, gotNat)
+	}
+
+	reqQueryAutoIt := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs?lang=auto", nil)
+	reqQueryAutoIt.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "zh"})
+	reqQueryAutoIt.Header.Set("Accept-Language", "it-IT,it;q=0.9,en;q=0.8")
+	if gotUI, gotNat := resolveRequestUILang(reqQueryAutoIt), resolveRequestNativeLocale(reqQueryAutoIt); gotUI != i18n.LangEn || gotNat != "it-IT" {
+		t.Fatalf("?lang=auto + it-IT: ui=%q native=%q, want en / it-IT", gotUI, gotNat)
+	}
+
+	reqQueryRu := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs?lang=ru-RU", nil)
+	reqQueryRu.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "zh"})
+	if gotUI, gotNat := resolveRequestUILang(reqQueryRu), resolveRequestNativeLocale(reqQueryRu); gotUI != i18n.LangRu || gotNat != "ru-RU" {
+		t.Fatalf("?lang=ru-RU: ui=%q native=%q, want ru / ru-RU", gotUI, gotNat)
+	}
+
+	reqQueryEs := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs?lang=es-MX", nil)
+	reqQueryEs.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "zh"})
+	if gotUI, gotNat := resolveRequestUILang(reqQueryEs), resolveRequestNativeLocale(reqQueryEs); gotUI != i18n.LangEs || gotNat != "es-MX" {
+		t.Fatalf("?lang=es-MX: ui=%q native=%q, want es / es-MX", gotUI, gotNat)
 	}
 
 	// 2. GET /gateway/ai-assist/prefs resolves client native locale when TitleTranslateLang == "" (default OFF everywhere)
@@ -1143,6 +1162,10 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 		{"vi-VN,vi;q=0.9", "vi", "Vietnamese"},
 		{"ko-KR,ko;q=0.9", "ko", "Korean"},
 		{"pt-BR,pt;q=0.9", "pt-BR", "Brazilian Portuguese"},
+		{"ru-RU,ru;q=0.9", "ru", "Russian"},
+		{"es-ES,es;q=0.9", "es", "Spanish"},
+		{"es-MX,es;q=0.9", "es", "Spanish"},
+		{"de-DE,de;q=0.9", "de", "German"},
 		{"en-US,en;q=0.9", "en", "English"},
 		{"fr-FR,fr;q=0.9,en;q=0.8", "fr-FR", "French"},
 	} {
@@ -1359,6 +1382,23 @@ func TestAIAssistStepDetailTranslate_CancelSafetyValidationAndMultiLocale(t *tes
 	}
 	if stepDetailNeedsTranslation("handleCascadePermissions", "zh-Hans") {
 		t.Fatalf("expected bare camelCase identifier to be skipped")
+	}
+	// Cyrillic guard: already-Russian prose must NOT trigger redundant translation for ru/ru-RU,
+	// while English/Chinese/Japanese prose still requires translation into ru.
+	if stepDetailNeedsTranslation("Проверяем файл config.yaml и настройки шлюза.", "ru") {
+		t.Fatalf("expected already-Russian step detail to be skipped for ru")
+	}
+	if stepDetailNeedsTranslation("Анализируем логи и перезапускаем службу.", "ru-RU") {
+		t.Fatalf("expected already-Russian step detail to be skipped for ru-RU")
+	}
+	if !stepDetailNeedsTranslation("Checking gateway permissions and relay status.", "ru") {
+		t.Fatalf("expected English step detail to require translation into ru")
+	}
+	if !stepDetailNeedsTranslation("正在检查网关权限与中继连接状态", "ru") {
+		t.Fatalf("expected Chinese step detail to require translation into ru")
+	}
+	if !stepDetailNeedsTranslation("設定ファイルを確認します", "ru") {
+		t.Fatalf("expected Japanese step detail to require translation into ru")
 	}
 
 	// 2. Validator rejects echoed English & leaked markdown fences

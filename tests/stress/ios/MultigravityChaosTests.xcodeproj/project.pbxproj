@@ -1,0 +1,160 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		C00000012F99000100000001 /* ChaosStressUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000022F99000100000001 /* ChaosStressUITests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		C00000022F99000100000001 /* ChaosStressUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChaosStressUITests.swift; sourceTree = "<group>"; };
+		C00000032F99000100000001 /* MultigravityChaosUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MultigravityChaosUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C00000042F99000100000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C00000052F99000100000001 = {
+			isa = PBXGroup;
+			children = (
+				C00000022F99000100000001 /* ChaosStressUITests.swift */,
+				C00000062F99000100000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C00000062F99000100000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C00000032F99000100000001 /* MultigravityChaosUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C00000072F99000100000001 /* MultigravityChaosUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C00000082F99000100000001 /* Build configuration list for PBXNativeTarget "MultigravityChaosUITests" */;
+			buildPhases = (
+				C00000092F99000100000001 /* Sources */,
+				C00000042F99000100000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MultigravityChaosUITests;
+			productName = MultigravityChaosUITests;
+			productReference = C00000032F99000100000001 /* MultigravityChaosUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C000000A2F99000100000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = C000000B2F99000100000001 /* Build configuration list for PBXProject "MultigravityChaosTests" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = C00000052F99000100000001;
+			productRefGroup = C00000062F99000100000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C00000072F99000100000001 /* MultigravityChaosUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C00000092F99000100000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C00000012F99000100000001 /* ChaosStressUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		C000000C2F99000100000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C000000D2F99000100000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ghsaimo.antigravity.chaosuitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				USES_XCTRUNNER = YES;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C00000082F99000100000001 /* Build configuration list for PBXNativeTarget "MultigravityChaosUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C000000D2F99000100000001 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C000000B2F99000100000001 /* Build configuration list for PBXProject "MultigravityChaosTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C000000C2F99000100000001 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = C000000A2F99000100000001 /* Project object */;
+}

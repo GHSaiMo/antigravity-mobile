@@ -1095,3 +1095,68 @@ func TestAuthHandler_IgnoresPlaceholderCustomMgyURL(t *testing.T) {
 	}
 }
 
+func TestAuthHandler_DynamicLANURLRefreshAndHeader(t *testing.T) {
+	store, err := NewAuthStore(t.TempDir() + "/auth.json")
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	defer store.Close()
+
+	devToken := "lan-refresh-test-token"
+	if err := store.AddDevice(PairedDevice{
+		DeviceID:   "dev_lan_test",
+		DeviceName: "iPhone",
+		Platform:   "ios",
+		TokenHash:  HashToken(devToken),
+		CreatedAt:  time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	pm := NewPairingManager()
+	h := NewAuthHandler(store, pm, "192.168.50.9", 58900, false)
+	defer h.Close()
+	h.SetEndpoints("192.168.50.9", "")
+	h.SetCloudEndpoint("https://r-825a5a50.hk2.multigravity.app", "relay_v1")
+
+	currentIP := "192.168.50.9"
+	h.SetLANIPResolver(func() string { return currentIP })
+
+	if got := h.LANURL(); got != "http://192.168.50.9:58900" {
+		t.Fatalf("initial LANURL = %q, want http://192.168.50.9:58900", got)
+	}
+
+	// Simulate DHCP / interface switch and expired TTL
+	currentIP = "192.168.50.227"
+	h.mu.Lock()
+	h.lanHostRefreshedAt = time.Now().Add(-lanHostRefreshTTL - time.Second)
+	h.mu.Unlock()
+
+	if got := h.LANURL(); got != "http://192.168.50.227:58900" {
+		t.Fatalf("refreshed LANURL = %q, want http://192.168.50.227:58900", got)
+	}
+
+	// Authenticated /api/v1/auth/endpoints includes X-Antigravity-Lan-URL header & updated lan endpoint
+	reqAuthed := httptest.NewRequest(http.MethodGet, "/api/v1/auth/endpoints", nil)
+	reqAuthed.Header.Set("Authorization", "Bearer "+devToken)
+	reqAuthed.Header.Set("CF-Connecting-IP", "203.0.113.10")
+	rrAuthed := httptest.NewRecorder()
+	h.HandleEndpoints(rrAuthed, reqAuthed)
+	if got := rrAuthed.Header().Get("X-Antigravity-Lan-URL"); got != "http://192.168.50.227:58900" {
+		t.Fatalf("authed HandleEndpoints X-Antigravity-Lan-URL = %q, want http://192.168.50.227:58900", got)
+	}
+	if !strings.Contains(rrAuthed.Body.String(), `"http://192.168.50.227:58900"`) {
+		t.Fatalf("authed HandleEndpoints body missing refreshed LAN URL: %s", rrAuthed.Body.String())
+	}
+
+	// Unauthenticated external request must NOT receive X-Antigravity-Lan-URL
+	reqUnauth := httptest.NewRequest(http.MethodGet, "/api/v1/auth/endpoints", nil)
+	reqUnauth.Header.Set("CF-Connecting-IP", "203.0.113.10")
+	rrUnauth := httptest.NewRecorder()
+	h.HandleEndpoints(rrUnauth, reqUnauth)
+	if got := rrUnauth.Header().Get("X-Antigravity-Lan-URL"); got != "" {
+		t.Fatalf("unauthenticated HandleEndpoints leaked X-Antigravity-Lan-URL = %q", got)
+	}
+}
+
+

@@ -5,7 +5,13 @@
   <a href="../README_ZH_HANT.md">繁體中文 README</a> &nbsp;|&nbsp;
   <a href="../README_EN.md">English README</a> &nbsp;|&nbsp;
   <a href="../README_JA.md">日本語 README</a> &nbsp;|&nbsp;
-  <a href="../README_TR.md">Türkçe README</a>
+  <a href="../README_TR.md">Türkçe README</a> &nbsp;|&nbsp;
+  <a href="../README_VI.md">Tiếng Việt README</a> &nbsp;|&nbsp;
+  <a href="../README_KO.md">한국어 README</a> &nbsp;|&nbsp;
+  <a href="../README_PT_BR.md">Português (BR) README</a> &nbsp;|&nbsp;
+  <a href="../README_RU.md">Русский README</a> &nbsp;|&nbsp;
+  <a href="../README_ES.md">Español README</a> &nbsp;|&nbsp;
+  <a href="../README_DE.md">Deutsch README</a>
 </p>
 
 > Current stable release / 当前稳定版本 / 目前穩定版本 / 現行安定版 / Güncel kararlı sürüm：**`v1.3.0`** (Antigravity `2.36.0` baseline)

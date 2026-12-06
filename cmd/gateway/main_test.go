@@ -502,12 +502,13 @@ func TestCloudURLHeaderGatedOnAuth(t *testing.T) {
 	pm := auth.NewPairingManager()
 	authHandler := auth.NewAuthHandler(authStore, pm, "127.0.0.1", 58900, false)
 	t.Cleanup(authHandler.Close)
+	authHandler.SetEndpoints("192.168.50.9", "")
 	authHandler.SetCloudflareURL("https://secret-tunnel.example.com")
 	insp := inspector.NewInspector(10 * time.Second)
 	p := proxy.NewProxy(insp)
 	router := buildRouter(authStore, authHandler, p, insp, time.Now(), web.Handler(), auth.AuthPolicy{})
 
-	// 1. Unauthenticated request to whitelisted /healthz must NOT leak X-Antigravity-Cloud-URL (SEC-03)
+	// 1. Unauthenticated request to whitelisted /healthz must NOT leak X-Antigravity-Cloud-URL or X-Antigravity-Lan-URL (SEC-03)
 	unauthReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	unauthReq.RemoteAddr = "203.0.113.10:54321"
 	unauthRR := httptest.NewRecorder()
@@ -515,8 +516,11 @@ func TestCloudURLHeaderGatedOnAuth(t *testing.T) {
 	if got := unauthRR.Header().Get("X-Antigravity-Cloud-URL"); got != "" {
 		t.Errorf("unauthenticated response leaked X-Antigravity-Cloud-URL: %q", got)
 	}
+	if got := unauthRR.Header().Get("X-Antigravity-Lan-URL"); got != "" {
+		t.Errorf("unauthenticated response leaked X-Antigravity-Lan-URL: %q", got)
+	}
 
-	// 2. Authenticated request MUST receive X-Antigravity-Cloud-URL for self-healing
+	// 2. Authenticated request MUST receive X-Antigravity-Cloud-URL and X-Antigravity-Lan-URL for self-healing
 	authReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	authReq.RemoteAddr = "203.0.113.10:54321"
 	authReq.Header.Set("Authorization", "Bearer "+devToken)
@@ -524,6 +528,22 @@ func TestCloudURLHeaderGatedOnAuth(t *testing.T) {
 	router.ServeHTTP(authRR, authReq)
 	if got := authRR.Header().Get("X-Antigravity-Cloud-URL"); got != "https://secret-tunnel.example.com" {
 		t.Errorf("authenticated response missing X-Antigravity-Cloud-URL, got %q", got)
+	}
+	if got := authRR.Header().Get("X-Antigravity-Lan-URL"); got != "http://192.168.50.9:58900" {
+		t.Errorf("authenticated response missing X-Antigravity-Lan-URL, got %q", got)
+	}
+
+	// 3. Pairing endpoint must NOT emit cross-host endpoint self-healing headers even when request carries auth
+	pairReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/pair", strings.NewReader(`{}`))
+	pairReq.RemoteAddr = "192.168.50.20:54321"
+	pairReq.Header.Set("Authorization", "Bearer "+devToken)
+	pairRR := httptest.NewRecorder()
+	router.ServeHTTP(pairRR, pairReq)
+	if got := pairRR.Header().Get("X-Antigravity-Cloud-URL"); got != "" {
+		t.Errorf("pairing response unexpectedly emitted X-Antigravity-Cloud-URL: %q", got)
+	}
+	if got := pairRR.Header().Get("X-Antigravity-Lan-URL"); got != "" {
+		t.Errorf("pairing response unexpectedly emitted X-Antigravity-Lan-URL: %q", got)
 	}
 }
 
@@ -961,6 +981,9 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 		i18n.LangVi:   `<html lang="vi">`,
 		i18n.LangKo:   `<html lang="ko">`,
 		i18n.LangPtBR: `<html lang="pt-BR">`,
+		i18n.LangRu:   `<html lang="ru">`,
+		i18n.LangEs:   `<html lang="es">`,
+		i18n.LangDe:   `<html lang="de">`,
 	} {
 		got := renderDesktopPairingHTML(lang)
 		if !strings.Contains(got, wantHTML) {
@@ -971,6 +994,9 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 			`data-lang="vi">Tiếng Việt</button>`,
 			`data-lang="ko">한국어</button>`,
 			`data-lang="pt-BR">Português (BR)</button>`,
+			`data-lang="ru">Русский</button>`,
+			`data-lang="es">Español</button>`,
+			`data-lang="de">Deutsch</button>`,
 		} {
 			if !strings.Contains(got, btn) {
 				t.Errorf("pairing HTML for %q missing switcher button %q", lang, btn)
@@ -1027,6 +1053,9 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 		{"vi-VN,vi;q=0.9", "vi", "Ghép nối thiết bị này", "Đang kết nối tới Workbench…"},
 		{"ko-KR,ko;q=0.9", "ko", "이 기기 페어링", "워크벤치에 연결 중…"},
 		{"pt-BR,pt;q=0.9", "pt-BR", "Parear este dispositivo", "Conectando ao Workbench…"},
+		{"ru-RU,ru;q=0.9", "ru", "Сопрячь это устройство", "Подключение к Workbench…"},
+		{"es-ES,es;q=0.9", "es", "Vincular este dispositivo", "Conectando con Workbench…"},
+		{"de-DE,de;q=0.9", "de", "Dieses Gerät koppeln", "Verbindung zur Workbench…"},
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/desktop", nil)
 		r.Header.Set("Accept-Language", tc.accept)
@@ -1149,7 +1178,7 @@ func TestFormatCLIConflictBanner(t *testing.T) {
 		PID:                  4321,
 		ExternalConflictPIDs: []int{12345},
 	}
-	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR"} {
+	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de"} {
 		i18n.SetLang(lang)
 
 		desc := formatUpstreamBannerDesc(false, managedCur, "", conflictSt)

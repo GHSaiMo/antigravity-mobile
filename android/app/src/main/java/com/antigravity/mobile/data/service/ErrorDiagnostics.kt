@@ -153,7 +153,20 @@ object ErrorDiagnostics {
             lower.contains("hết thời gian") ||
             lower.contains("đã gửi tới máy chủ") ||
             lower.contains("đã đến máy chủ") ||
-            lower.contains("đã tới máy chủ")
+            lower.contains("đã tới máy chủ") ||
+            lower.contains("тайм-аут") ||
+            lower.contains("таймаут") ||
+            lower.contains("истекло время ожидания") ||
+            lower.contains("время ожидания истекло") ||
+            lower.contains("дошла до сервера") ||
+            lower.contains("доставлена на сервер") ||
+            lower.contains("доставлено на сервер") ||
+            lower.contains("tiempo de espera") ||
+            lower.contains("tiempo agotado") ||
+            lower.contains("llegó al servidor") ||
+            lower.contains("alcanzó el servidor") ||
+            lower.contains("zeitüberschreitung") ||
+            lower.contains("hat den server erreicht")
     }
     private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -514,6 +527,12 @@ object ErrorDiagnostics {
             lower.contains("antigravity chưa sẵn sàng") ||
             lower.contains("antigravity가 준비되지") ||
             lower.contains("antigravity não está pronto") ||
+            lower.contains("antigravity на компьютере не готов") ||
+            lower.contains("antigravity не готов") ||
+            lower.contains("antigravity de escritorio no está listo") ||
+            lower.contains("antigravity no está listo") ||
+            lower.contains("desktop-antigravity nicht bereit") ||
+            lower.contains("antigravity nicht bereit") ||
             lower.contains("权限隔离") ||
             lower.contains("權限隔離") ||
             lower.contains("privilege mismatch") ||
@@ -523,6 +542,16 @@ object ErrorDiagnostics {
             lower.contains("cách ly uac") ||
             lower.contains("uac 격리") ||
             lower.contains("isolamento uac") ||
+            lower.contains("конфликт прав") ||
+            lower.contains("повышенными правами") ||
+            lower.contains("изоляция uac") ||
+            lower.contains("diferencia de privilegios") ||
+            lower.contains("privilegios elevados") ||
+            lower.contains("aislamiento uac") ||
+            lower.contains("rechtekonflikt") ||
+            lower.contains("erhöhten rechten") ||
+            lower.contains("uac-isolierung") ||
+            lower.contains("uac-isolation") ||
             lower.contains("等待服务就绪") ||
             lower.contains("等待服務就緒") ||
             lower.contains("chờ dịch vụ cục bộ sẵn sàng") ||
@@ -531,6 +560,12 @@ object ErrorDiagnostics {
             lower.contains("서비스가 준비될 때까지") ||
             lower.contains("aguardando o serviço local ficar pronto") ||
             lower.contains("aguardando o serviço ficar pronto") ||
+            lower.contains("ожидание готовности локальной службы") ||
+            lower.contains("ожидание готовности сервиса") ||
+            lower.contains("esperando a que su servicio local esté listo") ||
+            lower.contains("esperando servicio") ||
+            lower.contains("der lokale dienst startet noch") ||
+            lower.contains("wartet auf dienst") ||
             lower.contains("antigravity upstream not connected") ||
             lower.contains("language_server is not connected") ||
             lower.contains("language_server not connected")
@@ -547,7 +582,17 @@ object ErrorDiagnostics {
                     lower.contains("uac yalıtımı") ||
                     lower.contains("cách ly uac") ||
                     lower.contains("uac 격리") ||
-                    lower.contains("isolamento uac") -> {
+                    lower.contains("isolamento uac") ||
+                    lower.contains("конфликт прав") ||
+                    lower.contains("повышенными правами") ||
+                    lower.contains("изоляция uac") ||
+                    lower.contains("diferencia de privilegios") ||
+                    lower.contains("privilegios elevados") ||
+                    lower.contains("aislamiento uac") ||
+                    lower.contains("rechtekonflikt") ||
+                    lower.contains("erhöhten rechten") ||
+                    lower.contains("uac-isolierung") ||
+                    lower.contains("uac-isolation") -> {
                     resolvedReason = "ls_access_denied"
                     listOf(
                         "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）".loc,
@@ -564,7 +609,13 @@ object ErrorDiagnostics {
                     lower.contains("로컬 서비스 준비를 기다리는") ||
                     lower.contains("서비스가 준비될 때까지") ||
                     lower.contains("aguardando o serviço local ficar pronto") ||
-                    lower.contains("aguardando o serviço ficar pronto") -> {
+                    lower.contains("aguardando o serviço ficar pronto") ||
+                    lower.contains("ожидание готовности локальной службы") ||
+                    lower.contains("ожидание готовности сервиса") ||
+                    lower.contains("esperando a que su servicio local esté listo") ||
+                    lower.contains("esperando servicio") ||
+                    lower.contains("der lokale dienst startet noch") ||
+                    lower.contains("wartet auf dienst") -> {
                     resolvedReason = "ls_not_ready"
                     listOf(
                         "已检测到电脑端 Antigravity 进程，服务仍在初始化中".loc,
@@ -670,6 +721,9 @@ object ErrorDiagnostics {
             (lower.contains("圖片") && (lower.contains("損壞") || lower.contains("截斷"))) ||
             (lower.contains("image") && (lower.contains("corrupt") || lower.contains("truncat"))) ||
             (lower.contains("画像") && lower.contains("破損")) ||
+            (lower.contains("изображен") && (lower.contains("поврежд") || lower.contains("обрез") || lower.contains("усеч"))) ||
+            (lower.contains("imagen") && (lower.contains("dañad") || lower.contains("corrupt") || lower.contains("truncad"))) ||
+            (lower.contains("bild") && (lower.contains("beschädig") || lower.contains("defekt") || lower.contains("abgeschnitt"))) ||
             lower.contains("invalid_attachments")
         ) {
             val summaryText = if (cleanRaw.isNotEmpty() && !cleanRaw.startsWith("HTTP ", ignoreCase = true)) {
@@ -754,7 +808,11 @@ object ErrorDiagnostics {
             lower.contains("组织管理员已禁用") ||
             lower.contains("組織管理員已停用") ||
             lower.contains("disabled by your organization administrator") ||
-            lower.contains("組織の管理者によりマーケットプレイスが無効化")
+            lower.contains("組織の管理者によりマーケットプレイスが無効化") ||
+            lower.contains("отключён администратором") ||
+            lower.contains("отключен администратором") ||
+            lower.contains("desactivado por el administrador") ||
+            lower.contains("organisationsadministrator deaktiviert")
         ) {
             return FriendlyErrorGuide(
                 category = ErrorCategory.REQUEST_REJECTED,
@@ -780,7 +838,15 @@ object ErrorDiagnostics {
                 lower.contains("file_access_restricted") ||
                 lower.contains("不在允许访问的目录") ||
                 lower.contains("不在允許存取的目錄") ||
-                lower.contains("path escapes allowlisted")
+                lower.contains("path escapes allowlisted") ||
+                lower.contains("доступ к файлу ограничен") ||
+                lower.contains("вне разрешённ") ||
+                lower.contains("вне разрешенн") ||
+                lower.contains("acceso al archivo está restringido") ||
+                lower.contains("fuera de los directorios permitidos") ||
+                lower.contains("dateizugriff eingeschränkt") ||
+                lower.contains("zugriff auf datei eingeschränkt") ||
+                lower.contains("außerhalb der erlaubten verzeichnisse")
             ))
         ) {
             return FriendlyErrorGuide(
@@ -858,14 +924,25 @@ object ErrorDiagnostics {
         }
 
         // 10. Payload too large (413)
-        val mentions64MB = lower.contains("64mb") || lower.contains("64 mb")
+        val mentions64MB = lower.contains("64mb") ||
+            lower.contains("64 mb") ||
+            lower.contains("64 мб") ||
+            lower.contains("64мб") ||
+            lower.contains("64-mb")
         val mentionsRelay = lower.contains("relay") ||
             lower.contains("中继") ||
             lower.contains("中繼") ||
             lower.contains("リレー") ||
             lower.contains("röle") ||
+            lower.contains("aktarım") ||
             lower.contains("chuyển tiếp") ||
-            lower.contains("릴레이")
+            lower.contains("릴레이") ||
+            lower.contains("ретранслятор") ||
+            lower.contains("ретрансляц") ||
+            lower.contains("реле") ||
+            lower.contains("лимит релея") ||
+            lower.contains("relé") ||
+            lower.contains("retransmis")
         val isRelay64Limit = code == "relay_response_too_large" ||
             lower.contains("relay_response_too_large") ||
             (mentions64MB && mentionsRelay)
@@ -990,7 +1067,12 @@ object ErrorDiagnostics {
             lower.contains("系統憑證庫") ||
             lower.contains("憑證庫") ||
             lower.contains("憑證管理員") ||
-            lower.contains("憑證管理器")
+            lower.contains("憑證管理器") ||
+            lower.contains("хранилище учетных данных") ||
+            lower.contains("хранилище учётных данных") ||
+            lower.contains("almacén de credenciales") ||
+            lower.contains("anmeldeinformationsverwaltung") ||
+            lower.contains("schlüsselbund")
         if (lower.contains("ssl") ||
             lower.contains("tls") ||
             lower.contains("certificate") ||
@@ -1001,13 +1083,17 @@ object ErrorDiagnostics {
             lower.contains("el sıkışma") ||
             lower.contains("bắt tay") ||
             lower.contains("핸드셰이크") ||
+            lower.contains("рукопожати") ||
+            lower.contains("protocolo de conexión segura") ||
             lower.contains("证书") ||
             (lower.contains("憑證") && !isCredentialStoreContext) ||
             lower.contains("証明書") ||
             lower.contains("sertifika") ||
             lower.contains("chứng chỉ") ||
             lower.contains("인증서") ||
-            lower.contains("certificado")
+            lower.contains("certificado") ||
+            lower.contains("сертификат") ||
+            lower.contains("zertifikat")
         ) {
             return FriendlyErrorGuide(
                 category = ErrorCategory.NETWORK_UNAVAILABLE,
@@ -1075,6 +1161,34 @@ object ErrorDiagnostics {
             lower.contains("não foi possível conectar") ||
             lower.contains("falha na conexão") ||
             lower.contains("conexão de rede interrompida") ||
+            lower.contains("тайм-аут") ||
+            lower.contains("таймаут") ||
+            lower.contains("истекло время ожидания") ||
+            lower.contains("время ожидания истекло") ||
+            lower.contains("не в сети") ||
+            lower.contains("нет сети") ||
+            lower.contains("ошибка сети") ||
+            lower.contains("не удалось подключиться") ||
+            lower.contains("нет подключения") ||
+            lower.contains("нет интернет") ||
+            lower.contains("сетевое соединение прервано") ||
+            lower.contains("tiempo de espera") ||
+            lower.contains("tiempo agotado") ||
+            lower.contains("sin conexión") ||
+            lower.contains("sin red") ||
+            lower.contains("sin internet") ||
+            lower.contains("error de red") ||
+            lower.contains("no se puede conectar") ||
+            lower.contains("no se pudo conectar") ||
+            lower.contains("conexión de red interrumpida") ||
+            lower.contains("zeitüberschreitung") ||
+            lower.contains("kein netzwerk") ||
+            lower.contains("netzwerkfehler") ||
+            lower.contains("keine verbindung") ||
+            lower.contains("keine internetverbindung") ||
+            lower.contains("verbindung fehlgeschlagen") ||
+            lower.contains("nicht erreichbar") ||
+            lower.contains("netzwerkverbindung unterbrochen") ||
             lower.contains("offline")
         )) {
             return FriendlyErrorGuide(

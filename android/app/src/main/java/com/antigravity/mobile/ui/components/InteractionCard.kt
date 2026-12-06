@@ -169,6 +169,9 @@ fun InteractionCard(
         L10n.AppLang.VI -> "Gửi"
         L10n.AppLang.KO -> "제출"
         L10n.AppLang.PT_BR -> "Enviar"
+        L10n.AppLang.RU -> "Отправить"
+        L10n.AppLang.ES -> "Enviar"
+        L10n.AppLang.DE -> "Senden"
         L10n.AppLang.EN -> "Submit"
     }
     val submitButtonLabel = if (isSingleMultiSelect && singleMultiSelectionCount > 0) {
@@ -927,13 +930,19 @@ fun InteractionCard(
                             haptic.light()
                             onIgnore()
                         },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = colors.textSecondary
                         ),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("忽略".loc, fontSize = 13.sp, maxLines = 1)
+                        Text(
+                            text = "忽略".loc,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -951,12 +960,19 @@ fun InteractionCard(
                         }
                     },
                     modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = colors.textSecondary
                     ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("跳过".loc)
+                    Text(
+                        text = "跳过".loc,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 Button(
@@ -1013,6 +1029,7 @@ fun InteractionCard(
                     },
                     enabled = canSubmit,
                     modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accentBlue,
                         contentColor = Color.White,
@@ -1021,7 +1038,13 @@ fun InteractionCard(
                     ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text(submitButtonLabel)
+                    Text(
+                        text = submitButtonLabel,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

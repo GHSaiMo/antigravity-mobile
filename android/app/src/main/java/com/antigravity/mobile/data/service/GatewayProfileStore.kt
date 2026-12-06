@@ -450,6 +450,29 @@ class GatewayProfileStore private constructor(
         }
     }
 
+    fun updateLanUrl(profileId: String, lanUrl: String) {
+        val clean = lanUrl.trim().trimEnd('/')
+        if (!ConnectionManager.isValidAdvertisedLanUrl(clean)) return
+        var isActive = false
+        synchronized(lock) {
+            val current = _profilesFlow.value.toMutableList()
+            val idx = current.indexOfFirst { it.id == profileId }
+            if (idx < 0) return
+            val existingLan = current[idx].lanServerUrl?.trim()?.trimEnd('/')
+            if (!existingLan.isNullOrBlank()) {
+                if (existingLan.equals(clean, ignoreCase = true)) return
+                if (ConnectionManager.isTailscaleHost(ConnectionManager.extractHost(existingLan))) return
+            }
+            current[idx] = current[idx].copy(lanServerUrl = clean)
+            _profilesFlow.value = current
+            persistLocked(current, _activeProfileIdFlow.value)
+            isActive = (_activeProfileIdFlow.value == profileId)
+        }
+        if (isActive) {
+            ConnectionManager.applyAdvertisedLanUrl(clean, prefs)
+        }
+    }
+
     fun markActiveE2eeHost(host: String) {
         val clean = ConnectionManager.extractHost(host)
         val aid = _activeProfileIdFlow.value ?: return

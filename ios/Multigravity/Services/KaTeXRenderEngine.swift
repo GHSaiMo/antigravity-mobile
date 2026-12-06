@@ -30,9 +30,13 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
 
     nonisolated(unsafe) private let cache: NSCache<NSString, RenderedMathCacheEntry> = {
         let c = NSCache<NSString, RenderedMathCacheEntry>()
-        c.countLimit = 400
+        c.countLimit = 180
+        c.totalCostLimit = 24 * 1024 * 1024 // 24 MB bitmap ceiling
         return c
     }()
+
+    private static let defaultStageSize = CGSize(width: 1200, height: 480)
+    private static let idleTeardownNanoseconds: UInt64 = 15_000_000_000
 
     private var webView: WKWebView?
     private var hostContainer: UIView?
@@ -41,6 +45,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     private var inFlightWaiters: [String: [CheckedContinuation<RenderedMathFormula?, Never>]] = [:]
     private var pendingQueue: [RenderJob] = []
     private var isProcessingQueue = false
+    private var idleTeardownTask: Task<Void, Never>?
     private var memoryWarningObserver: NSObjectProtocol?
 
     private struct RenderJob {
@@ -61,7 +66,37 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.cache.removeAllObjects()
+                self?.teardownWebViewIfIdle(force: true)
             }
+        }
+    }
+
+    private func scheduleIdleTeardown() {
+        idleTeardownTask?.cancel()
+        idleTeardownTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.idleTeardownNanoseconds)
+            guard !Task.isCancelled else { return }
+            self?.teardownWebViewIfIdle(force: false)
+        }
+    }
+
+    private func teardownWebViewIfIdle(force: Bool) {
+        guard force || (!isProcessingQueue && pendingQueue.isEmpty && inFlightWaiters.isEmpty) else {
+            return
+        }
+        idleTeardownTask?.cancel()
+        idleTeardownTask = nil
+        webView?.stopLoading()
+        webView?.navigationDelegate = nil
+        webView?.removeFromSuperview()
+        hostContainer?.removeFromSuperview()
+        webView = nil
+        hostContainer = nil
+        isPageLoaded = false
+        let waiters = pageReadyWaiters
+        pageReadyWaiters.removeAll()
+        for waiter in waiters {
+            waiter.resume(returning: false)
         }
     }
 
@@ -120,6 +155,8 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     private func processNextIfNeeded() {
         guard !isProcessingQueue else { return }
         guard !pendingQueue.isEmpty else { return }
+        idleTeardownTask?.cancel()
+        idleTeardownTask = nil
         isProcessingQueue = true
 
         Task { @MainActor [weak self] in
@@ -127,13 +164,18 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             while !self.pendingQueue.isEmpty {
                 let job = self.pendingQueue.removeFirst()
                 let result = await self.executeJob(job)
-                self.cache.setObject(RenderedMathCacheEntry(result), forKey: job.cacheKey as NSString)
+                let costBytes: Int = {
+                    guard let cg = result?.image.cgImage else { return 256 }
+                    return max(256, cg.width * cg.height * 4)
+                }()
+                self.cache.setObject(RenderedMathCacheEntry(result), forKey: job.cacheKey as NSString, cost: costBytes)
                 let waiters = self.inFlightWaiters.removeValue(forKey: job.cacheKey) ?? []
                 for waiter in waiters {
                     waiter.resume(returning: result)
                 }
             }
             self.isProcessingQueue = false
+            self.scheduleIdleTeardown()
         }
     }
 
@@ -266,12 +308,12 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
 
         let finalImage: UIImage
         if job.isMonochrome {
-            if let masked = Self.extractTemplateAlphaMask(fromWhiteBgImage: whiteSnap) {
+            if let masked = autoreleasepool(invoking: { Self.extractTemplateAlphaMask(fromWhiteBgImage: whiteSnap) }) {
                 finalImage = masked
             } else {
                 try? await Task.sleep(nanoseconds: 60_000_000)
                 guard let retrySnap = try? await wv.takeSnapshot(configuration: snapConfig),
-                      let maskedRetry = Self.extractTemplateAlphaMask(fromWhiteBgImage: retrySnap) else {
+                      let maskedRetry = autoreleasepool(invoking: { Self.extractTemplateAlphaMask(fromWhiteBgImage: retrySnap) }) else {
                     return nil
                 }
                 finalImage = maskedRetry
@@ -286,11 +328,19 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             wv.backgroundColor = .white
             wv.scrollView.backgroundColor = .white
             if let blackSnap,
-               let exact = Self.extractColoredTransparentImage(whiteBg: whiteSnap, blackBg: blackSnap) {
+               let exact = autoreleasepool(invoking: { Self.extractColoredTransparentImage(whiteBg: whiteSnap, blackBg: blackSnap) }) {
                 finalImage = exact
             } else {
                 finalImage = whiteSnap.withRenderingMode(.alwaysOriginal)
             }
+        }
+
+        // Shrink offscreen WebView stage back to compact default after any oversized formula
+        // so WebKit does not retain huge multi-tile Retina surfaces indefinitely.
+        if wv.frame.width > Self.defaultStageSize.width || wv.frame.height > Self.defaultStageSize.height {
+            let compactRect = CGRect(origin: .zero, size: Self.defaultStageSize)
+            wv.frame = compactRect
+            hostContainer?.frame = compactRect
         }
 
         return RenderedMathFormula(

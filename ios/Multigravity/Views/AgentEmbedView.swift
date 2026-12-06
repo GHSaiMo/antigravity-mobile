@@ -5,12 +5,42 @@ import WebKit
 
 // MARK: - In-Memory Cache for Agent Embed HTML Content
 
+public struct AgentEmbedMcpContext: Sendable, Equatable {
+    public let serverName: String
+    public let toolName: String
+    public let toolInput: String
+    public let toolResult: String
+
+    public init(
+        serverName: String = "",
+        toolName: String = "",
+        toolInput: String = "",
+        toolResult: String = ""
+    ) {
+        self.serverName = serverName
+        self.toolName = toolName
+        self.toolInput = toolInput
+        self.toolResult = toolResult
+    }
+
+    public var isEmpty: Bool {
+        serverName.isEmpty && toolName.isEmpty && toolInput.isEmpty && toolResult.isEmpty
+    }
+}
+
+private final class AgentEmbedMcpContextBox: NSObject {
+    let value: AgentEmbedMcpContext
+    init(_ value: AgentEmbedMcpContext) { self.value = value }
+}
+
 public final class AgentEmbedCache: @unchecked Sendable {
     public static let shared = AgentEmbedCache()
     private let cache = NSCache<NSString, NSString>()
+    private let mcpContextCache = NSCache<NSString, AgentEmbedMcpContextBox>()
     
     private init() {
         cache.countLimit = 100
+        mcpContextCache.countLimit = 100
     }
     
     public func content(for src: String) -> String? {
@@ -20,9 +50,22 @@ public final class AgentEmbedCache: @unchecked Sendable {
     public func insert(_ content: String, for src: String) {
         cache.setObject(content as NSString, forKey: src as NSString)
     }
+
+    public func mcpContext(for src: String) -> AgentEmbedMcpContext? {
+        mcpContextCache.object(forKey: src as NSString)?.value
+    }
+
+    public func insertMcpContext(_ context: AgentEmbedMcpContext?, for src: String) {
+        if let context, !context.isEmpty {
+            mcpContextCache.setObject(AgentEmbedMcpContextBox(context), forKey: src as NSString)
+        } else {
+            mcpContextCache.removeObject(forKey: src as NSString)
+        }
+    }
     
     public func remove(for src: String) {
         cache.removeObject(forKey: src as NSString)
+        mcpContextCache.removeObject(forKey: src as NSString)
     }
 }
 
@@ -32,6 +75,7 @@ public struct AgentEmbedView: View {
     public let src: String
     
     @State private var htmlContent: String? = nil
+    @State private var mcpContext: AgentEmbedMcpContext? = nil
     @State private var isLoading: Bool = false
     @State private var errorMessage: String? = nil
     @State private var embedHeight: CGFloat = 340
@@ -47,7 +91,13 @@ public struct AgentEmbedView: View {
     }
     
     private var defaultTitle: String {
-        let clean = src.trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
+        var clean = src.trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
+        if let hashIdx = clean.firstIndex(of: "#") {
+            clean = String(clean[..<hashIdx])
+        }
+        if let queryIdx = clean.firstIndex(of: "?") {
+            clean = String(clean[..<queryIdx])
+        }
         let filename = (clean as NSString).lastPathComponent
         let nameWithoutExt = (filename as NSString).deletingPathExtension
         if !nameWithoutExt.isEmpty && nameWithoutExt != "interactive_preview" && nameWithoutExt != "widget" {
@@ -165,6 +215,7 @@ public struct AgentEmbedView: View {
                         reloadKey: reloadKey,
                         embedSrc: src,
                         boundCascadeId: currentCascadeId ?? "",
+                        mcpContext: mcpContext,
                         onHeightChange: { height in
                             // Clamp inline height between 160 and 520
                             let target = max(160, min(height, 520))
@@ -235,7 +286,8 @@ public struct AgentEmbedView: View {
                     title: detectedTitle ?? defaultTitle,
                     baseURL: URL(string: "about:blank"),
                     embedSrc: src,
-                    boundCascadeId: currentCascadeId ?? ""
+                    boundCascadeId: currentCascadeId ?? "",
+                    mcpContext: mcpContext
                 )
             }
         }
@@ -244,6 +296,7 @@ public struct AgentEmbedView: View {
     private func loadHtmlContent() async {
         if let cached = AgentEmbedCache.shared.content(for: src) {
             self.htmlContent = cached
+            self.mcpContext = AgentEmbedCache.shared.mcpContext(for: src)
             self.errorMessage = nil
             return
         }
@@ -260,11 +313,27 @@ public struct AgentEmbedView: View {
         do {
             let resp = try await APIClient.shared.fetchFileContent(
                 uri: src,
+                cascadeId: currentCascadeId,
                 baseURL: baseURL
             )
+            let ctx = AgentEmbedMcpContext(
+                serverName: resp.mcpServerName ?? "",
+                toolName: resp.mcpToolName ?? "",
+                toolInput: resp.mcpToolInput ?? "",
+                toolResult: resp.mcpToolResult ?? ""
+            )
             AgentEmbedCache.shared.insert(resp.content, for: src)
+            AgentEmbedCache.shared.insertMcpContext(ctx.isEmpty ? nil : ctx, for: src)
             self.htmlContent = resp.content
+            self.mcpContext = ctx.isEmpty ? nil : ctx
             self.errorMessage = nil
+        } catch APIError.serverError(let code, let msg) where msg.contains("[mcp_app_resource_failed]") {
+            let detail = msg
+                .replacingOccurrences(of: "[mcp_app_resource_failed]", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            self.errorMessage = detail.isEmpty
+                ? APIError.serverError(statusCode: code, message: msg).localizedDescription
+                : detail
         } catch {
             self.errorMessage = error.localizedDescription
         }
@@ -274,34 +343,41 @@ public struct AgentEmbedView: View {
 // MARK: - MCP App Namespace Helper
 
 private enum AgentEmbedSecurityPolicy {
+    /// Extracts ONLY an explicit `?serverName=` or `?server=` override (never falls back to URI host).
+    static func extractExplicitMcpServer(from rawURI: String) -> String {
+        let trimmed = rawURI.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
+        guard !trimmed.isEmpty, let comps = URLComponents(string: trimmed) else { return "" }
+        if let sn = comps.queryItems?.first(where: { $0.name == "serverName" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines), !sn.isEmpty {
+            return sn
+        }
+        if let sn = comps.queryItems?.first(where: { $0.name == "server" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines), !sn.isEmpty {
+            return sn
+        }
+        if let nestedUri = comps.queryItems?.first(where: { $0.name == "uri" || $0.name == "appUri" })?.value {
+            return extractExplicitMcpServer(from: nestedUri)
+        }
+        return ""
+    }
+
     static func extractMcpServer(from rawURI: String) -> String {
+        let explicit = extractExplicitMcpServer(from: rawURI)
+        if !explicit.isEmpty { return explicit }
         let trimmed = rawURI.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
         guard !trimmed.isEmpty else { return "" }
         let lower = trimmed.lowercased()
         if lower.hasPrefix("ui://") || lower.hasPrefix("mcp://") {
             guard let comps = URLComponents(string: trimmed) else { return "" }
-            if let sn = comps.queryItems?.first(where: { $0.name == "serverName" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines), !sn.isEmpty {
-                return sn
-            }
-            if let sn = comps.queryItems?.first(where: { $0.name == "server" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines), !sn.isEmpty {
-                return sn
-            }
             if let host = comps.host?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty {
                 return host
             }
             return ""
         }
-        if let comps = URLComponents(string: trimmed) {
-            if let nestedUri = comps.queryItems?.first(where: { $0.name == "uri" || $0.name == "appUri" })?.value {
-                let nested = extractMcpServer(from: nestedUri)
-                if !nested.isEmpty { return nested }
-            }
-            if let sn = comps.queryItems?.first(where: { $0.name == "serverName" || $0.name == "server" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !sn.isEmpty,
-               comps.path.contains("/gateway/mcp/app/") {
-                return sn
-            }
+        if let comps = URLComponents(string: trimmed),
+           let nestedUri = comps.queryItems?.first(where: { $0.name == "uri" || $0.name == "appUri" })?.value {
+            let nested = extractMcpServer(from: nestedUri)
+            if !nested.isEmpty { return nested }
         }
         return ""
     }
@@ -337,6 +413,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
     public let reloadKey: Int
     public let embedSrc: String
     public let boundCascadeId: String
+    public let mcpContext: AgentEmbedMcpContext?
     public var onHeightChange: ((CGFloat) -> Void)? = nil
     public var onTitleDetected: ((String?) -> Void)? = nil
     
@@ -347,6 +424,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         reloadKey: Int = 0,
         embedSrc: String = "",
         boundCascadeId: String = "",
+        mcpContext: AgentEmbedMcpContext? = nil,
         onHeightChange: ((CGFloat) -> Void)? = nil,
         onTitleDetected: ((String?) -> Void)? = nil
     ) {
@@ -356,6 +434,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         self.reloadKey = reloadKey
         self.embedSrc = embedSrc
         self.boundCascadeId = boundCascadeId
+        self.mcpContext = mcpContext
         self.onHeightChange = onHeightChange
         self.onTitleDetected = onTitleDetected
     }
@@ -428,6 +507,11 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                 mode: .inlineEmbed
             )
             uiView.evaluateJavaScript(js, completionHandler: nil)
+            Coordinator.postBridgeNotification(
+                to: uiView,
+                method: "ui/notifications/host-context-changed",
+                params: Coordinator.mcpHostContext(isDark: isDark)
+            )
         }
     }
     
@@ -576,7 +660,10 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                         body,
                         webView: self.webView,
                         embedSrc: self.parent.embedSrc,
-                        boundCascadeId: self.parent.boundCascadeId
+                        boundCascadeId: self.parent.boundCascadeId,
+                        isDark: self.parent.isDark,
+                        mcpContext: self.parent.mcpContext,
+                        onHeightChange: self.parent.onHeightChange
                     )
                 }
             }
@@ -597,27 +684,143 @@ public struct AgentEmbedWebView: UIViewRepresentable {
             return .null
         }
 
+        static func mcpHostStyleVariables(isDark: Bool) -> [String: String] {
+            if isDark {
+                return [
+                    "--color-background-primary": "#0c0d10",
+                    "--color-background-secondary": "#16181e",
+                    "--color-background-tertiary": "#1f222a",
+                    "--color-text-primary": "#f3f4f6",
+                    "--color-text-secondary": "#9ca3af",
+                    "--color-text-tertiary": "#6b7280",
+                    "--color-border-primary": "rgba(255,255,255,0.12)",
+                    "--color-border-secondary": "rgba(255,255,255,0.08)",
+                    "--color-ring-primary": "#6366f1",
+                    "--font-sans": "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif"
+                ]
+            }
+            return [
+                "--color-background-primary": "#ffffff",
+                "--color-background-secondary": "#f8fafc",
+                "--color-background-tertiary": "#f1f5f9",
+                "--color-text-primary": "#111827",
+                "--color-text-secondary": "#4b5563",
+                "--color-text-tertiary": "#6b7280",
+                "--color-border-primary": "rgba(15,23,42,0.12)",
+                "--color-border-secondary": "rgba(15,23,42,0.08)",
+                "--color-ring-primary": "#4f46e5",
+                "--font-sans": "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif"
+            ]
+        }
+
+        static func mcpHostContext(isDark: Bool) -> [String: Any] {
+            [
+                "theme": isDark ? "dark" : "light",
+                "platform": "mobile",
+                "displayMode": "inline",
+                "locale": Locale.current.identifier,
+                "timeZone": TimeZone.current.identifier,
+                "containerDimensions": ["maxHeight": 520],
+                "styles": ["variables": mcpHostStyleVariables(isDark: isDark)]
+            ]
+        }
+
         @MainActor
-        private static func postBridgeReply(to webView: WKWebView?, id: Any?, jsonrpc: String?, ok: Bool, rawJSON: String? = nil, error: String? = nil) {
+        static func postBridgeNotification(to webView: WKWebView?, method: String, params: [String: Any]) {
             guard let webView else { return }
-            var envelope: [String: Any] = ["ok": ok]
+            let envelope: [String: Any] = [
+                "jsonrpc": "2.0",
+                "method": method,
+                "params": params
+            ]
+            guard let jsonData = try? JSONSerialization.data(withJSONObject: envelope),
+                  let jsonText = String(data: jsonData, encoding: .utf8) else { return }
+            let js = "window.dispatchEvent(new MessageEvent('message', { data: \(jsonText), source: window.parent }));"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+
+        private static func unwrapMcpToolResult(rawJSON: String?) -> Any? {
+            guard let rawJSON,
+                  let data = rawJSON.data(using: .utf8),
+                  let parsed = try? JSONSerialization.jsonObject(with: data) else {
+                return nil
+            }
+            if let dict = parsed as? [String: Any] {
+                if let toolResult = dict["toolResult"] {
+                    return toolResult
+                }
+                if let resStr = dict["callToolResultJson"] as? String,
+                   let resData = resStr.data(using: .utf8),
+                   let resObj = try? JSONSerialization.jsonObject(with: resData) {
+                    return resObj
+                }
+            }
+            return parsed
+        }
+
+        @MainActor
+        private static func postBridgeReply(
+            to webView: WKWebView?,
+            id: Any?,
+            jsonrpc: String?,
+            ok: Bool,
+            resultObject: Any? = nil,
+            rawJSON: String? = nil,
+            unwrapToolResult: Bool = false,
+            error: String? = nil
+        ) {
+            guard let webView else { return }
+            var envelope: [String: Any] = [:]
+            if let jsonrpc {
+                envelope["jsonrpc"] = jsonrpc
+            } else {
+                envelope["ok"] = ok
+            }
             if let id { envelope["id"] = id }
-            if let jsonrpc { envelope["jsonrpc"] = jsonrpc }
             if ok {
-                if let rawJSON,
-                   let data = rawJSON.data(using: .utf8),
-                   let parsed = try? JSONSerialization.jsonObject(with: data) {
+                if let resultObject {
+                    envelope["result"] = resultObject
+                } else if unwrapToolResult, let unwrapped = unwrapMcpToolResult(rawJSON: rawJSON) {
+                    envelope["result"] = unwrapped
+                } else if let rawJSON,
+                          let data = rawJSON.data(using: .utf8),
+                          let parsed = try? JSONSerialization.jsonObject(with: data) {
                     envelope["result"] = parsed
                 } else {
-                    envelope["result"] = ["ok": true]
+                    envelope["result"] = [String: Any]()
                 }
             } else {
-                envelope["error"] = error ?? "request failed"
+                let errMsg = error ?? "request failed"
+                if jsonrpc != nil {
+                    envelope["error"] = ["code": -32000, "message": errMsg]
+                } else {
+                    envelope["error"] = errMsg
+                }
             }
             guard let jsonData = try? JSONSerialization.data(withJSONObject: envelope),
                   let jsonText = String(data: jsonData, encoding: .utf8) else { return }
-            let js = "window.dispatchEvent(new MessageEvent('message', { data: \(jsonText) }));"
+            let js = "window.dispatchEvent(new MessageEvent('message', { data: \(jsonText), source: window.parent }));"
             webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+
+        private static func extractMessageText(from params: [String: Any]) -> String {
+            if let t = (params["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
+                return t
+            }
+            if let m = (params["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty {
+                return m
+            }
+            if let blocks = params["content"] as? [[String: Any]] {
+                let texts = blocks.compactMap { block -> String? in
+                    guard let txt = block["text"] as? String else { return nil }
+                    let trimmed = txt.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return trimmed.isEmpty ? nil : trimmed
+                }
+                if !texts.isEmpty {
+                    return texts.joined(separator: "\n")
+                }
+            }
+            return ""
         }
 
         @MainActor
@@ -625,19 +828,76 @@ public struct AgentEmbedWebView: UIViewRepresentable {
             _ body: [String: Any],
             webView: WKWebView?,
             embedSrc: String,
-            boundCascadeId: String
+            boundCascadeId: String,
+            isDark: Bool,
+            mcpContext: AgentEmbedMcpContext?,
+            onHeightChange: ((CGFloat) -> Void)?
         ) {
             let activeScheme = webView?.url?.scheme?.lowercased() ?? "about"
             guard activeScheme.isEmpty || activeScheme == "about" else { return }
-            guard let gwUrl = AppSettings.shared.gatewayURL else { return }
             let action = (body["method"] as? String) ?? (body["type"] as? String) ?? ""
             let params = (body["params"] as? [String: Any]) ?? body
             let reqId = body["id"]
             let jsonrpc = body["jsonrpc"] as? String
-            let boundServer = AgentEmbedSecurityPolicy.extractMcpServer(from: embedSrc)
+            let srcServer = AgentEmbedSecurityPolicy.extractMcpServer(from: embedSrc)
+            let boundServer = !(mcpContext?.serverName ?? "").isEmpty
+                ? (mcpContext?.serverName ?? "")
+                : srcServer
             switch action {
+            case "ui/initialize":
+                let reqProto = (params["protocolVersion"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
+                let initResult: [String: Any] = [
+                    "protocolVersion": (reqProto?.isEmpty == false ? reqProto! : "2026-01-26"),
+                    "hostInfo": ["name": "Multigravity", "version": version],
+                    "hostCapabilities": [
+                        "openLinks": [String: Any](),
+                        "serverTools": [String: Any](),
+                        "serverResources": [String: Any](),
+                        "message": ["text": [String: Any]()]
+                    ],
+                    "hostContext": mcpHostContext(isDark: isDark)
+                ]
+                postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc ?? "2.0", ok: true, resultObject: initResult)
+            case "ui/notifications/initialized":
+                if let ctx = mcpContext {
+                    if !ctx.toolInput.isEmpty,
+                       let data = ctx.toolInput.data(using: .utf8),
+                       let args = try? JSONSerialization.jsonObject(with: data) {
+                        postBridgeNotification(to: webView, method: "ui/notifications/tool-input", params: ["arguments": args])
+                    }
+                    if !ctx.toolResult.isEmpty,
+                       let data = ctx.toolResult.data(using: .utf8),
+                       let resObj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                        postBridgeNotification(to: webView, method: "ui/notifications/tool-result", params: resObj)
+                    }
+                }
+            case "ui/notifications/size-changed":
+                if let h = params["height"] as? CGFloat, h > 0 {
+                    onHeightChange?(h)
+                } else if let h = params["height"] as? Double, h > 0 {
+                    onHeightChange?(CGFloat(h))
+                } else if let h = params["height"] as? Int, h > 0 {
+                    onHeightChange?(CGFloat(h))
+                }
+            case "ui/open-link":
+                let rawURL = ((params["url"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if let url = URL(string: rawURL),
+                   let scheme = url.scheme?.lowercased(),
+                   (scheme == "http" || scheme == "https") {
+                    UIApplication.shared.open(url)
+                    postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: true, resultObject: [String: Any]())
+                } else {
+                    postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Unsupported link URL")
+                }
+            case "ping":
+                postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc ?? "2.0", ok: true, resultObject: [String: Any]())
             case "sendMessage", "ui/message":
-                let text = ((params["text"] as? String) ?? (params["message"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let gwUrl = AppSettings.shared.gatewayURL else {
+                    postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Gateway not configured")
+                    return
+                }
+                let text = extractMessageText(from: params)
                 // Always bind strictly to the current host conversation; ignore untrusted JS cascadeId.
                 let cid = !boundCascadeId.isEmpty ? boundCascadeId : ChatViewModel.activeCascadeId
                 guard !text.isEmpty, !cid.isEmpty else {
@@ -647,12 +907,16 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                 Task { @MainActor in
                     do {
                         try await APIClient.shared.sendMessage(cascadeId: cid, text: text, baseURL: gwUrl)
-                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: true)
+                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: true, resultObject: [String: Any]())
                     } catch {
                         postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: error.localizedDescription)
                     }
                 }
             case "callServerTool", "tools/call":
+                guard let gwUrl = AppSettings.shared.gatewayURL else {
+                    postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Gateway not configured")
+                    return
+                }
                 let toolName = ((params["name"] as? String) ?? (params["toolName"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let reqServer = ((params["serverName"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let reqAppUri = ((params["appUri"] as? String) ?? (params["uri"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -665,8 +929,8 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Cross-server MCP tool execution denied")
                     return
                 }
-                let reqUriServer = AgentEmbedSecurityPolicy.extractMcpServer(from: reqAppUri)
-                if !reqUriServer.isEmpty && reqUriServer.caseInsensitiveCompare(boundServer) != .orderedSame {
+                let reqUriExplicitServer = AgentEmbedSecurityPolicy.extractExplicitMcpServer(from: reqAppUri)
+                if !reqUriExplicitServer.isEmpty && reqUriExplicitServer.caseInsensitiveCompare(boundServer) != .orderedSame {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Cross-server MCP appUri denied")
                     return
                 }
@@ -676,6 +940,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                 }
                 let args = toJSONValue(params["arguments"])
                 let lockedAppUri = embedSrc.trimmingCharacters(in: .whitespacesAndNewlines)
+                let cid = !boundCascadeId.isEmpty ? boundCascadeId : ChatViewModel.activeCascadeId
                 Task { @MainActor in
                     do {
                         let raw = try await APIClient.shared.callMcpAppTool(
@@ -683,14 +948,26 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                             arguments: args,
                             appUri: lockedAppUri,
                             serverName: boundServer,
+                            cascadeId: cid,
                             baseURL: gwUrl
                         )
-                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: true, rawJSON: raw)
+                        postBridgeReply(
+                            to: webView,
+                            id: reqId,
+                            jsonrpc: jsonrpc,
+                            ok: true,
+                            rawJSON: raw,
+                            unwrapToolResult: jsonrpc != nil
+                        )
                     } catch {
                         postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: error.localizedDescription)
                     }
                 }
             case "resources/read":
+                guard let gwUrl = AppSettings.shared.gatewayURL else {
+                    postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Gateway not configured")
+                    return
+                }
                 let uri = ((params["uri"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let reqServer = ((params["serverName"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !uri.isEmpty else { return }
@@ -702,8 +979,8 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Cross-server MCP resource read denied")
                     return
                 }
-                let uriServer = AgentEmbedSecurityPolicy.extractMcpServer(from: uri)
-                if !uriServer.isEmpty && uriServer.caseInsensitiveCompare(boundServer) != .orderedSame {
+                let uriExplicitServer = AgentEmbedSecurityPolicy.extractExplicitMcpServer(from: uri)
+                if !uriExplicitServer.isEmpty && uriExplicitServer.caseInsensitiveCompare(boundServer) != .orderedSame {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Cross-server MCP resource URI denied")
                     return
                 }
@@ -734,6 +1011,7 @@ public struct AgentEmbedFullscreenViewer: View {
     public let baseURL: URL?
     public let embedSrc: String
     public let boundCascadeId: String
+    public let mcpContext: AgentEmbedMcpContext?
     
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -744,13 +1022,15 @@ public struct AgentEmbedFullscreenViewer: View {
         title: String,
         baseURL: URL?,
         embedSrc: String = "",
-        boundCascadeId: String = ""
+        boundCascadeId: String = "",
+        mcpContext: AgentEmbedMcpContext? = nil
     ) {
         self.htmlContent = htmlContent
         self.title = title
         self.baseURL = URL(string: "about:blank")
         self.embedSrc = embedSrc
         self.boundCascadeId = boundCascadeId
+        self.mcpContext = mcpContext
     }
     
     public var body: some View {
@@ -762,6 +1042,7 @@ public struct AgentEmbedFullscreenViewer: View {
                 reloadKey: reloadKey,
                 embedSrc: embedSrc,
                 boundCascadeId: boundCascadeId,
+                mcpContext: mcpContext,
                 onHeightChange: nil,
                 onTitleDetected: nil
             )

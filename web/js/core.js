@@ -499,6 +499,7 @@ const DraftManager = {
 // Active model & Image attachments state
 let activeModel = localStorage.getItem("agy_active_model") || (typeof getFavoriteModel === "function" ? getFavoriteModel(1) : "gemini-3.8-flash-high");
 let hasUserManuallySelectedModel = false;
+let hasResolvedSessionModel = false;
 let pendingImages = []; // [{ id, name, mimeType, base64Data, previewUrl }]
 let pendingAttachments = []; // [{ id, name, size, kind }]
 
@@ -568,11 +569,18 @@ async function applySelectedModel(nextModelId) {
   }
 
   try {
+    const extraHeaders = {};
+    if (typeof activeCascadeId !== "undefined" && activeCascadeId && !String(activeCascadeId).startsWith("draft_")) {
+      extraHeaders["X-Cascade-Id"] = activeCascadeId;
+    }
+    const writeModelValue = typeof modelWriteStateValueFor === "function"
+      ? modelWriteStateValueFor(activeModel)
+      : modelEnumFor(activeModel);
     await rpc("JetboxWriteState", {
       appState: {
-        lastSelectedAgentModel: modelEnumFor(activeModel)
+        lastSelectedAgentModel: writeModelValue
       }
-    });
+    }, extraHeaders);
   } catch (err) {
     console.warn("[Model] Failed to sync model to Language Server:", err);
   }
@@ -585,6 +593,21 @@ async function toggleModel() {
 async function selectModel(modelId) {
   if (!modelId || activeModel === modelId) return;
   await applySelectedModel(modelId);
+}
+
+// Prioritize the current conversation's resolved activeModel over the global desktopActiveModel
+// (aligned with iOS/Android). Only fall back to desktopActiveModel for non-draft sessions before
+// any session-specific model has been resolved.
+function resolveAlignedConversationModel(payload, { isDraft = false } = {}) {
+  const sessionModel = String(payload?.activeModel || "").trim();
+  if (sessionModel) {
+    hasResolvedSessionModel = true;
+    return sessionModel;
+  }
+  if (isDraft || hasResolvedSessionModel) {
+    return "";
+  }
+  return String(payload?.desktopActiveModel || "").trim();
 }
 
 function syncActiveModel(rawModel) {

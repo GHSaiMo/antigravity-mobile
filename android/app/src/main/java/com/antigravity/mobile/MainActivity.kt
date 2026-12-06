@@ -113,6 +113,32 @@ class MainActivity : ComponentActivity() {
 
         // Initialize Services
         prefs = PreferencesManager(applicationContext)
+        if (BuildConfig.DEBUG) {
+            if (intent?.getBooleanExtra("chaos_strict_mode", false) == true) {
+                android.os.StrictMode.setThreadPolicy(
+                    android.os.StrictMode.ThreadPolicy.Builder()
+                        .detectDiskReads()
+                        .detectDiskWrites()
+                        .detectNetwork()
+                        .penaltyLog()
+                        .build()
+                )
+                android.os.StrictMode.setVmPolicy(
+                    android.os.StrictMode.VmPolicy.Builder()
+                        .detectLeakedSqlLiteObjects()
+                        .detectLeakedClosableObjects()
+                        .detectLeakedRegistrationObjects()
+                        .detectActivityLeaks()
+                        .penaltyLog()
+                        .build()
+                )
+            }
+            if (savedInstanceState == null && intent?.getBooleanExtra("chaos_reset", false) == true) {
+                intent?.removeExtra("chaos_reset")
+                prefs.clear()
+                DemoGateway.isEnabled = false
+            }
+        }
         DemoGateway.isEnabled = prefs.isDemoMode
         if (prefs.isDemoMode) {
             DemoGateway.reset()
@@ -141,47 +167,48 @@ class MainActivity : ComponentActivity() {
             apiClient = apiClient
         )
 
-        // Initialize Coil SVG and Gateway Auth Header interceptor globally (sharing core connection pool)
-        val coilOkHttpClient = apiClient.okHttpClient.newBuilder()
-            .addInterceptor { chain ->
-                val request = chain.request()
-                val token = prefs.deviceToken
-                val path = request.url.encodedPath
-                val isGatewayPath = path.startsWith("/api/v1/files/raw") ||
-                    path.startsWith("/api/v1/files/zip-entry") ||
-                    path.startsWith("/api/v1/attachments/") ||
-                    path.startsWith("/static/")
-                val isTrustedGatewayOrigin = ApiClient.isConfiguredGatewayOrigin(request.url, prefs)
-                if (!token.isNullOrBlank() && isGatewayPath && isTrustedGatewayOrigin && request.header("Authorization") == null) {
-                    val newRequest = request.newBuilder()
-                        .header("Authorization", "Bearer $token")
-                        .header("x-device-token", token)
-                        .build()
-                    chain.proceed(newRequest)
-                } else {
-                    chain.proceed(request)
-                }
-            }
-            .addNetworkInterceptor { chain ->
-                val netReq = chain.request()
-                if (!ApiClient.isConfiguredGatewayOrigin(netReq.url, prefs) &&
-                    (netReq.header("Authorization") != null || netReq.header("x-device-token") != null)
-                ) {
-                    chain.proceed(
-                        netReq.newBuilder()
-                            .removeHeader("Authorization")
-                            .removeHeader("x-device-token")
-                            .build()
-                    )
-                } else {
-                    chain.proceed(netReq)
-                }
-            }
-            .build()
-
+        // Initialize Coil SVG and Gateway Auth Header interceptor lazily on Coil's background thread
+        // so MainActivity.onCreate() never triggers synchronous OkHttp/CacheDir disk I/O on Main.
         coil.Coil.setImageLoader(
             coil.ImageLoader.Builder(applicationContext)
-                .okHttpClient(coilOkHttpClient)
+                .okHttpClient {
+                    apiClient.okHttpClient.newBuilder()
+                        .addInterceptor { chain ->
+                            val request = chain.request()
+                            val token = prefs.deviceToken
+                            val path = request.url.encodedPath
+                            val isGatewayPath = path.startsWith("/api/v1/files/raw") ||
+                                path.startsWith("/api/v1/files/zip-entry") ||
+                                path.startsWith("/api/v1/attachments/") ||
+                                path.startsWith("/static/")
+                            val isTrustedGatewayOrigin = ApiClient.isConfiguredGatewayOrigin(request.url, prefs)
+                            if (!token.isNullOrBlank() && isGatewayPath && isTrustedGatewayOrigin && request.header("Authorization") == null) {
+                                val newRequest = request.newBuilder()
+                                    .header("Authorization", "Bearer $token")
+                                    .header("x-device-token", token)
+                                    .build()
+                                chain.proceed(newRequest)
+                            } else {
+                                chain.proceed(request)
+                            }
+                        }
+                        .addNetworkInterceptor { chain ->
+                            val netReq = chain.request()
+                            if (!ApiClient.isConfiguredGatewayOrigin(netReq.url, prefs) &&
+                                (netReq.header("Authorization") != null || netReq.header("x-device-token") != null)
+                            ) {
+                                chain.proceed(
+                                    netReq.newBuilder()
+                                        .removeHeader("Authorization")
+                                        .removeHeader("x-device-token")
+                                        .build()
+                                )
+                            } else {
+                                chain.proceed(netReq)
+                            }
+                        }
+                        .build()
+                }
                 .respectCacheHeaders(false)
                 .memoryCache {
                     coil.memory.MemoryCache.Builder(applicationContext)
@@ -303,9 +330,28 @@ class MainActivity : ComponentActivity() {
         // Handle DeepLink if opened from URL
         handleDeepLink(intent)
 
+        if (BuildConfig.DEBUG && savedInstanceState == null) {
+            val chaosUrl = intent?.getStringExtra("chaos_pair_url")?.trim()
+            if (!chaosUrl.isNullOrEmpty()) {
+                val chaosCode = intent?.getStringExtra("chaos_pair_code")?.trim()
+                    ?.takeIf { it.isNotEmpty() } ?: "CHAOS-000000"
+                intent?.removeExtra("chaos_pair_url")
+                intent?.removeExtra("chaos_pair_code")
+                val chaosInfo = PairingInfo.fromManualInput(
+                    rawHost = chaosUrl,
+                    rawPort = 58999,
+                    rawCode = chaosCode,
+                    ssl = chaosUrl.lowercase().startsWith("https://")
+                )
+                pairingViewModel.pairWithInfo(chaosInfo)
+            }
+        }
+
         // Files shared from other apps; skipped on recreation so the same intent is not staged twice.
         if (savedInstanceState == null) {
-            ShareInbox.cleanupStale(applicationContext)
+            lifecycleScope.launch(Dispatchers.IO) {
+                ShareInbox.cleanupStale(applicationContext)
+            }
             handleShareIntent(intent)
         }
 
@@ -535,9 +581,12 @@ class MainActivity : ComponentActivity() {
                                 conversationListViewModel.reloadFromCacheAsync()
                             },
                             onOpenSubagent = { sub ->
-                                val subTitle = URLEncoder.encode(sub.displayName, "UTF-8")
-                                val subStatus = if (sub.isRunning) "RUNNING" else "IDLE"
-                                navController.navigate("chat/${sub.conversationId}/$subTitle?isNew=false&isUnread=false&status=$subStatus")
+                                val cleanId = sub.conversationId.trim()
+                                if (cleanId.isNotEmpty()) {
+                                    val subTitle = URLEncoder.encode(sub.displayName.ifBlank { "会话详情".loc }, "UTF-8")
+                                    val subStatus = if (sub.isRunning) "RUNNING" else "IDLE"
+                                    navController.navigate("chat/$cleanId/$subTitle?isNew=false&isUnread=false&status=$subStatus")
+                                }
                             },
                             onOpenConversation = { targetId, targetTitle ->
                                 val cleanId = targetId.trim()

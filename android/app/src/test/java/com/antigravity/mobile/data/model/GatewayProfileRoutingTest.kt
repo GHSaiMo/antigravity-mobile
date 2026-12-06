@@ -174,4 +174,53 @@ class GatewayProfileRoutingTest {
         assertFalse(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("fe80::1")))
         assertFalse(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("ff02::1")))
     }
+
+    @Test
+    fun advertisedLanUrlValidationAcceptsOnlyRfc1918AndLocalOrigins() {
+        assertTrue(ConnectionManager.isValidAdvertisedLanUrl("http://192.168.50.9:58900"))
+        assertTrue(ConnectionManager.isValidAdvertisedLanUrl("http://10.0.0.12:58900"))
+        assertTrue(ConnectionManager.isValidAdvertisedLanUrl("http://172.16.5.20:58900"))
+        assertTrue(ConnectionManager.isValidAdvertisedLanUrl("http://mac-studio.local:58900"))
+
+        assertFalse(ConnectionManager.isValidAdvertisedLanUrl("http://127.0.0.1:58900"))
+        assertFalse(ConnectionManager.isValidAdvertisedLanUrl("http://localhost:58900"))
+        assertFalse(ConnectionManager.isValidAdvertisedLanUrl("http://169.254.13.123:58900"))
+        assertFalse(ConnectionManager.isValidAdvertisedLanUrl("http://100.88.12.34:58900"))
+        assertFalse(ConnectionManager.isValidAdvertisedLanUrl("https://r-825a5a50.hk2.multigravity.app"))
+        assertFalse(ConnectionManager.isValidAdvertisedLanUrl("http://user:pass@192.168.50.9:58900"))
+        assertFalse(ConnectionManager.isValidAdvertisedLanUrl("ftp://192.168.50.9:58900"))
+    }
+
+    @Test
+    fun gatewayRuntimeStateFlagsInactiveProfileGatewayIdForLegacyActiveHost() {
+        val legacyHost9 = GatewayProfile(
+            id = "legacy_primary",
+            gatewayId = null,
+            storageNamespace = "",
+            displayName = "Mac 9",
+            gatewayBaseUrl = "https://r-825a5a50.hk2.multigravity.app",
+            lanServerUrl = "http://192.168.50.99:58900",
+            primaryCloudUrl = "https://r-825a5a50.hk2.multigravity.app"
+        )
+        val mac99 = GatewayProfile(
+            id = "gw_mac99",
+            gatewayId = "gw_mac99",
+            storageNamespace = "gw_mac99",
+            displayName = "Mac 99",
+            gatewayBaseUrl = "http://192.168.50.99:58900",
+            lanServerUrl = "http://192.168.50.99:58900",
+            primaryCloudUrl = "https://r-eeb60324.hk2.multigravity.app"
+        )
+        GatewayRuntimeState.sync("legacy_primary", listOf(legacyHost9, mac99))
+        try {
+            assertTrue(GatewayRuntimeState.isGatewayIdOwnedByInactiveProfile("gw_mac99"))
+            assertFalse(GatewayRuntimeState.isGatewayIdOwnedByInactiveProfile("gw_host9"))
+            assertFalse(GatewayRuntimeState.isGatewayIdOwnedByInactiveProfile(null))
+
+            GatewayRuntimeState.sync("gw_mac99", listOf(legacyHost9, mac99))
+            assertFalse(GatewayRuntimeState.isGatewayIdOwnedByInactiveProfile("gw_mac99"))
+        } finally {
+            GatewayRuntimeState.sync(null, emptyList())
+        }
+    }
 }

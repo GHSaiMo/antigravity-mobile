@@ -51,6 +51,24 @@
             "state": "translated",
             "value": "Multigravity"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
         }
       }
     },
@@ -100,6 +118,24 @@
           }
         },
         "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity"
@@ -157,6 +193,24 @@
             "state": "translated",
             "value": "O Multigravity usa a câmera para escanear códigos QR de pareamento e tirar fotos para enviar ao seu agente."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity использует камеру для сканирования QR-кодов сопряжения и съёмки фото для отправки Агенту."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity usa la cámara para escanear códigos QR de vinculación y tomar fotos para enviar a tu agente."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity benötigt Kamerazugriff, um QR-Codes zum Koppeln zu scannen und Fotos an deinen Agent zu senden."
+          }
         }
       }
     },
@@ -209,6 +263,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "O Multigravity usa a rede local para se conectar diretamente ao gateway local do seu computador e sincronizar conversas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity использует локальную сеть для прямого подключения к шлюзу на компьютере и синхронизации чатов."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity usa la red local para conectarse directamente al gateway de tu computadora y sincronizar conversaciones."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity benötigt Zugriff auf das lokale Netzwerk, um sich direkt mit dem lokalen Gateway deines Computers zu verbinden und Chats zu synchronisieren."
           }
         }
       }
@@ -263,6 +335,24 @@
             "state": "translated",
             "value": "O Multigravity usa o microfone para mensagens de voz e conversas de voz em tempo real com o seu agente."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity использует микрофон для голосовых сообщений и голосового общения с Агентом в реальном времени."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity usa el micrófono para grabar mensajes de voz y mantener conversaciones de voz en tiempo real con tu agente."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity benötigt Mikrofonzugriff für Sprachnachrichten und Echtzeit-Sprachgespräche mit deinem Agent."
+          }
         }
       }
     },
@@ -315,6 +405,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "O Multigravity salva imagens e gráficos exportados das conversas na sua Fototeca."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity сохраняет длинные скриншоты и графики в Фото."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity guarda en tu fototeca las capturas de conversaciones y gráficas exportadas."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity speichert exportierte Chat-Bilder und Diagramme in deiner Fotomediathek."
           }
         }
       }
@@ -369,6 +477,24 @@
             "state": "translated",
             "value": "O Multigravity acessa sua Fototeca para que você possa anexar e enviar imagens nas conversas."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity использует доступ к Фото, чтобы вы могли прикреплять и отправлять изображения в чатах."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity accede a tu fototeca para que puedas adjuntar y enviar imágenes en las conversaciones."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity greift auf deine Fotomediathek zu, damit du Bilder anhängen und in Chats senden kannst."
+          }
         }
       }
     },
@@ -421,6 +547,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nova conversa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый чат"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo chat"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Chat"
           }
         }
       }
@@ -475,6 +619,24 @@
             "state": "translated",
             "value": "Nova conversa no Workspace"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чат в рабочей области"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo chat en espacio de trabajo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Workspace-Chat"
+          }
         }
       }
     },
@@ -528,6 +690,24 @@
             "state": "translated",
             "value": "Escanear documento"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сканировать"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escanear documento"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dokument scannen"
+          }
         }
       }
     },
@@ -580,6 +760,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tirar foto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сделать фото"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tomar foto"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto aufnehmen"
           }
         }
       }

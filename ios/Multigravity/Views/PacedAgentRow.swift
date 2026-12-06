@@ -7,6 +7,9 @@ import QuartzCore
 private final class PacedDisplayLinkDriver: NSObject {
     private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
+    var latestContent: String = ""
+    var targetUTF8: Int = 0
+    var byteCarry: Double = 0
     var onTick: ((Double) -> Void)?
 
     var isRunning: Bool {
@@ -58,9 +61,6 @@ struct PacedAgentRow<Content: View>: View {
     @ViewBuilder let content: (ChatMessage, Bool) -> Content
 
     @State private var shownUTF8: Int = -1
-    @State private var targetUTF8: Int = 0
-    @State private var latestContent: String = ""
-    @State private var byteCarry: Double = 0
     @State private var driver = PacedDisplayLinkDriver()
 
     /// 积压追平时间常数（秒）：越大越平缓；配合上下限速度曲线消除 250ms 网络分包导致的忽快忽慢。
@@ -83,25 +83,30 @@ struct PacedAgentRow<Content: View>: View {
             .onDisappear {
                 driver.onTick = nil
                 driver.stop()
+                driver.byteCarry = 0
+                driver.latestContent = ""
+                driver.targetUTF8 = 0
                 scrollHUD.isPacingActive = false
-                shownUTF8 = -1
-                byteCarry = 0
-                latestContent = ""
+                if shownUTF8 != -1 {
+                    shownUTF8 = -1
+                }
             }
     }
 
     private func sync(full: String, totalUTF8: Int, initial: Bool) {
-        latestContent = full
-        targetUTF8 = totalUTF8
+        driver.latestContent = full
+        driver.targetUTF8 = totalUTF8
         if initial || shownUTF8 < 0 {
             // 首次出现（含历史加载、列表回收后重现）直接显示完整内容，只对之后的增长做节奏控制。
-            shownUTF8 = totalUTF8
-            byteCarry = 0
+            if shownUTF8 != totalUTF8 {
+                shownUTF8 = totalUTF8
+            }
+            driver.byteCarry = 0
             return
         }
         if totalUTF8 < shownUTF8 {
             shownUTF8 = totalUTF8
-            byteCarry = 0
+            driver.byteCarry = 0
             return
         }
         guard shownUTF8 < totalUTF8 else { return }
@@ -109,15 +114,15 @@ struct PacedAgentRow<Content: View>: View {
 
         scrollHUD.isPacingActive = true
         driver.onTick = { dt in
-            let currentFull = latestContent
+            let currentFull = driver.latestContent
             let liveTarget = currentFull.utf8.count
-            targetUTF8 = liveTarget
+            driver.targetUTF8 = liveTarget
             let backlog = liveTarget - shownUTF8
             if backlog <= 0 {
                 driver.stop()
                 driver.onTick = nil
                 scrollHUD.isPacingActive = false
-                byteCarry = 0
+                driver.byteCarry = 0
                 return
             }
 
@@ -125,11 +130,11 @@ struct PacedAgentRow<Content: View>: View {
                 max(Double(backlog) / Self.catchUpHorizonSeconds, Self.minBytesPerSecond),
                 Self.maxBytesPerSecond
             )
-            byteCarry += bytesPerSec * dt
-            let stepBytes = Int(byteCarry.rounded(.down))
+            driver.byteCarry += bytesPerSec * dt
+            let stepBytes = Int(driver.byteCarry.rounded(.down))
             // 至少推进 3 字节（约 1 个完整中文字符），避免半字符原地空转
             guard stepBytes >= 3 || backlog <= 3 else { return }
-            byteCarry = max(0, byteCarry - Double(stepBytes))
+            driver.byteCarry = max(0, driver.byteCarry - Double(stepBytes))
 
             let effectiveStep = min(max(stepBytes, 3), backlog)
             let rawNext = min(shownUTF8 + effectiveStep, liveTarget)
@@ -145,7 +150,7 @@ struct PacedAgentRow<Content: View>: View {
                 driver.stop()
                 driver.onTick = nil
                 scrollHUD.isPacingActive = false
-                byteCarry = 0
+                driver.byteCarry = 0
             }
         }
         driver.start()

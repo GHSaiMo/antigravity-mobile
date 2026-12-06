@@ -17,36 +17,38 @@ public struct VoiceTroubleshootBubbleView: View {
     }
 
     @ViewBuilder
-    private var stepsContent: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func stepsContent(compact: Bool) -> some View {
+        let bodyFontSize: CGFloat = compact ? 13.5 : 14.5
+        let bodyLineSpacing: CGFloat = compact ? 1.5 : 2.5
+        VStack(alignment: .leading, spacing: compact ? 5 : 6) {
             Text("请先在电脑上依次检查：")
-                .font(.system(size: 14.5, weight: .medium))
+                .font(.system(size: bodyFontSize, weight: .medium))
                 .foregroundColor(.secondary)
 
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: compact ? 5 : 7) {
                 HStack(alignment: .top, spacing: 8) {
                     Text("1.")
-                        .font(.system(size: 14.5, weight: .bold, design: .monospaced))
+                        .font(.system(size: bodyFontSize, weight: .bold, design: .monospaced))
                         .foregroundColor(.orange)
                     Text("**重新登录**：退出桌面客户端账号，完全关闭后重新打开并登录，授权页勾选全部权限")
-                        .font(.system(size: 14.5))
-                        .lineSpacing(2.5)
+                        .font(.system(size: bodyFontSize))
+                        .lineSpacing(bodyLineSpacing)
                 }
                 HStack(alignment: .top, spacing: 8) {
                     Text("2.")
-                        .font(.system(size: 14.5, weight: .bold, design: .monospaced))
+                        .font(.system(size: bodyFontSize, weight: .bold, design: .monospaced))
                         .foregroundColor(.orange)
                     Text("**检查网络与代理**：确保 `*.googleapis.com` 长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）")
-                        .font(.system(size: 14.5))
-                        .lineSpacing(2.5)
+                        .font(.system(size: bodyFontSize))
+                        .lineSpacing(bodyLineSpacing)
                 }
                 HStack(alignment: .top, spacing: 8) {
                     Text("3.")
-                        .font(.system(size: 14.5, weight: .bold, design: .monospaced))
+                        .font(.system(size: bodyFontSize, weight: .bold, design: .monospaced))
                         .foregroundColor(.orange)
                     Text("**检查电脑麦克风**：系统麦克风权限已开启，默认录音设备正常且未被占用")
-                        .font(.system(size: 14.5))
-                        .lineSpacing(2.5)
+                        .font(.system(size: bodyFontSize))
+                        .lineSpacing(bodyLineSpacing)
                 }
             }
         }
@@ -55,7 +57,8 @@ public struct VoiceTroubleshootBubbleView: View {
 
     public var body: some View {
         let needsCompactScroll = (maxAvailableHeight ?? .infinity) < 440
-        VStack(alignment: .leading, spacing: 10) {
+        let compactMode = (maxAvailableHeight ?? .infinity) < 360
+        VStack(alignment: .leading, spacing: compactMode ? 8 : 10) {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundColor(.orange)
@@ -63,24 +66,31 @@ public struct VoiceTroubleshootBubbleView: View {
                 Text("当前无法连接语音")
                     .font(.system(size: 16.5, weight: .bold))
                     .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if needsCompactScroll {
+                let targetScrollHeight: CGFloat = {
+                    guard let avail = maxAvailableHeight else { return 150 }
+                    return max(88, min(190, avail - 148))
+                }()
                 ViewThatFits(in: .vertical) {
-                    stepsContent
+                    stepsContent(compact: compactMode)
                     ScrollView(.vertical, showsIndicators: true) {
-                        stepsContent
+                        stepsContent(compact: compactMode)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .frame(minHeight: targetScrollHeight, idealHeight: targetScrollHeight, maxHeight: .infinity)
                 }
+                .layoutPriority(1)
             } else {
-                stepsContent
+                stepsContent(compact: false)
             }
 
             Text("如果都不行，是否让智能体自动排查？")
-                .font(.system(size: 14.5, weight: .semibold))
+                .font(.system(size: compactMode ? 13.5 : 14.5, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
+                .padding(.top, compactMode ? 0 : 2)
 
             HStack(spacing: 12) {
                 Spacer()
@@ -108,7 +118,7 @@ public struct VoiceTroubleshootBubbleView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(16)
+        .padding(compactMode ? 13 : 16)
         .frame(maxHeight: maxAvailableHeight)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)

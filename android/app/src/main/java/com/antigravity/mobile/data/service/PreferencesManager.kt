@@ -49,6 +49,11 @@ class PreferencesManager(context: Context) {
     private val draftImageDiskExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "mgy-draft-img-io").apply { isDaemon = true }
     }
+    // In-memory index of non-empty draft-image safeKeys for the active storage namespace so
+    // Compose list rows calling hasDraftImages() never touch cacheDir / File.exists() on the UI thread.
+    private val draftImageIndexLock = Any()
+    private var draftImageIndexNamespace: String? = null
+    private var draftImageIndexedSafeKeys: MutableSet<String>? = null
     private val deletedTombstoneTTL = 600_000L
     private val roamingSyncScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
@@ -69,6 +74,7 @@ class PreferencesManager(context: Context) {
                 .putBoolean(KEY_DISPLAY_OPTIONS_MIGRATED_V1, true)
                 .apply()
         }
+        scheduleDraftImageIndexWarmup(currentNamespace())
     }
 
     @Volatile
@@ -100,6 +106,7 @@ class PreferencesManager(context: Context) {
         memMcpServers = null
         memSkills = null
         memDraftImages.evictAll()
+        invalidateAndWarmDraftImageIndex(namespace.trim())
         lastRemoteUIPrefsUpdatedAtMs = 0L
         _modelCatalogFlow.value = cachedModelCatalog
         _gatewayPlatformFlow.value = gatewayPlatform
@@ -202,6 +209,9 @@ class PreferencesManager(context: Context) {
             if (plat.isNullOrBlank()) editor.remove(KEY_GATEWAY_PLATFORM) else editor.putString(KEY_GATEWAY_PLATFORM, plat)
             editor.apply()
 
+            _gatewayBaseUrlFlow.value = profile.gatewayBaseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            _gatewayPlatformFlow.value = plat?.takeIf { it.isNotBlank() }
+
             switchStorageNamespace(profile.storageNamespace)
         } finally {
             isApplyingGatewayProfile = false
@@ -256,14 +266,16 @@ class PreferencesManager(context: Context) {
                     editor.remove(k)
                 }
             }
-            try {
-                java.io.File(appContext.filesDir, "draft_files").listFiles()?.forEach { f ->
-                    if (f.name != "profiles") f.deleteRecursively()
-                }
-                java.io.File(appContext.cacheDir, "draft_images").listFiles()?.forEach { f ->
-                    if (f.name != "profiles") f.deleteRecursively()
-                }
-            } catch (_: Exception) {}
+            draftImageDiskExecutor.execute {
+                try {
+                    java.io.File(appContext.filesDir, "draft_files").listFiles()?.forEach { f ->
+                        if (f.name != "profiles") f.deleteRecursively()
+                    }
+                    java.io.File(appContext.cacheDir, "draft_images").listFiles()?.forEach { f ->
+                        if (f.name != "profiles") f.deleteRecursively()
+                    }
+                } catch (_: Exception) {}
+            }
         } else {
             val prefix = "p_${ns}_"
             for (k in prefs.all.keys.toList()) {
@@ -271,10 +283,12 @@ class PreferencesManager(context: Context) {
                     editor.remove(k)
                 }
             }
-            try {
-                java.io.File(appContext.filesDir, "draft_files/profiles/$ns").deleteRecursively()
-                java.io.File(appContext.cacheDir, "draft_images/profiles/$ns").deleteRecursively()
-            } catch (_: Exception) {}
+            draftImageDiskExecutor.execute {
+                try {
+                    java.io.File(appContext.filesDir, "draft_files/profiles/$ns").deleteRecursively()
+                    java.io.File(appContext.cacheDir, "draft_images/profiles/$ns").deleteRecursively()
+                } catch (_: Exception) {}
+            }
         }
         editor.apply()
         if (ns == currentNamespace()) {
@@ -282,6 +296,10 @@ class PreferencesManager(context: Context) {
             memMcpServers = null
             memSkills = null
             memDraftImages.evictAll()
+            synchronized(draftImageIndexLock) {
+                draftImageIndexNamespace = ns
+                draftImageIndexedSafeKeys = mutableSetOf()
+            }
             _modelCatalogFlow.value = null
         }
     }
@@ -772,6 +790,9 @@ class PreferencesManager(context: Context) {
             clean == "vi" || clean == "vn" || clean.startsWith("vi-") -> "vi"
             clean == "ko" || clean == "kr" || clean.startsWith("ko-") -> "ko"
             clean == "pt" || clean.startsWith("pt-") -> "pt-BR"
+            clean == "ru" || clean.startsWith("ru-") -> "ru"
+            clean == "es" || clean.startsWith("es-") -> "es"
+            clean == "de" || clean.startsWith("de-") -> "de"
             clean == "zh-hant" || clean.startsWith("zh-hant-") || clean == "zh-tw" || clean == "zh-hk" || clean == "zh-mo" || clean == "hant" || clean == "traditional" -> "zh-Hant"
             clean == "zh" || clean == "zh-cn" || clean.startsWith("zh-hans") || clean == "zh-sg" -> "zh"
             else -> "system"
@@ -954,9 +975,11 @@ class PreferencesManager(context: Context) {
             if (remote.shareCardSkinId.isNotBlank() && shareCardSkinId != remote.shareCardSkinId) {
                 shareCardSkinId = remote.shareCardSkinId
             }
-            val normLang = normalizeAppLanguage(remote.appLanguage)
-            if (appLanguage != normLang) {
-                appLanguage = normLang
+            if (remote.appLanguage.isNotBlank()) {
+                val normLang = normalizeAppLanguage(remote.appLanguage)
+                if (appLanguage != normLang) {
+                    appLanguage = normLang
+                }
             }
         } finally {
             isApplyingRemoteUIPrefs = false
@@ -1484,12 +1507,58 @@ class PreferencesManager(context: Context) {
         }
     }
 
-    private fun draftImagesBaseDir(): java.io.File {
-        val ns = currentNamespace()
+    private fun draftImagesBaseDir(namespace: String = currentNamespace()): java.io.File {
+        val ns = namespace.trim()
         return if (ns.isEmpty()) {
             java.io.File(appContext.cacheDir, "draft_images")
         } else {
             java.io.File(appContext.cacheDir, "draft_images/profiles/$ns")
+        }
+    }
+
+    private fun scanDraftImageKeysOnDisk(namespace: String): MutableSet<String> {
+        val found = mutableSetOf<String>()
+        try {
+            val baseDir = draftImagesBaseDir(namespace)
+            val dirs = baseDir.listFiles() ?: return found
+            for (d in dirs) {
+                if (d.isDirectory && d.name != "profiles" && (d.listFiles()?.isNotEmpty() == true)) {
+                    found.add(d.name)
+                }
+            }
+        } catch (_: Exception) {}
+        return found
+    }
+
+    private fun invalidateAndWarmDraftImageIndex(namespace: String) {
+        synchronized(draftImageIndexLock) {
+            draftImageIndexNamespace = null
+            draftImageIndexedSafeKeys = null
+        }
+        scheduleDraftImageIndexWarmup(namespace)
+    }
+
+    private fun scheduleDraftImageIndexWarmup(namespace: String) {
+        val targetNs = namespace.trim()
+        draftImageDiskExecutor.execute {
+            val scanned = scanDraftImageKeysOnDisk(targetNs)
+            synchronized(draftImageIndexLock) {
+                if (currentNamespace() == targetNs && draftImageIndexedSafeKeys == null) {
+                    draftImageIndexNamespace = targetNs
+                    draftImageIndexedSafeKeys = scanned
+                }
+            }
+        }
+    }
+
+    private fun updateDraftImageIndexKey(namespace: String, safeKey: String, hasImages: Boolean) {
+        synchronized(draftImageIndexLock) {
+            if (draftImageIndexNamespace == namespace) {
+                val set = draftImageIndexedSafeKeys
+                if (set != null) {
+                    if (hasImages) set.add(safeKey) else set.remove(safeKey)
+                }
+            }
         }
     }
 
@@ -1544,15 +1613,16 @@ class PreferencesManager(context: Context) {
     fun saveDraftImages(cascadeId: String, images: List<ByteArray>) {
         if (cascadeId.isBlank()) return
         val snapshot = images.toList()
+        val ns = currentNamespace()
+        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
         memDraftImages.put(cascadeId, snapshot)
+        updateDraftImageIndexKey(ns, safeKey, snapshot.isNotEmpty())
         if (snapshot.isEmpty()) {
             clearDraftImageMetas(cascadeId)
         }
-        val baseDir = draftImagesBaseDir()
-        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
         draftImageDiskExecutor.execute {
             try {
-                val dir = java.io.File(baseDir, safeKey)
+                val dir = java.io.File(draftImagesBaseDir(ns), safeKey)
                 if (snapshot.isEmpty()) {
                     if (dir.exists()) {
                         dir.deleteRecursively()
@@ -1573,20 +1643,24 @@ class PreferencesManager(context: Context) {
         if (cascadeId.isBlank()) return emptyList()
         memDraftImages.get(cascadeId)?.let { return it }
         return try {
+            val ns = currentNamespace()
             val safeKey = cascadeId.replace('/', '_').replace(':', '_')
-            val dir = java.io.File(draftImagesBaseDir(), safeKey)
+            val dir = java.io.File(draftImagesBaseDir(ns), safeKey)
             if (!dir.exists()) {
                 memDraftImages.put(cascadeId, emptyList())
+                updateDraftImageIndexKey(ns, safeKey, false)
                 return emptyList()
             }
             val files = dir.listFiles()?.sortedBy { it.name } ?: run {
                 memDraftImages.put(cascadeId, emptyList())
+                updateDraftImageIndexKey(ns, safeKey, false)
                 return emptyList()
             }
             val loaded = files.mapNotNull {
                 try { it.readBytes() } catch (_: Exception) { null }
             }
             memDraftImages.put(cascadeId, loaded)
+            updateDraftImageIndexKey(ns, safeKey, loaded.isNotEmpty())
             loaded
         } catch (_: Exception) {
             emptyList()
@@ -1597,13 +1671,14 @@ class PreferencesManager(context: Context) {
         if (cascadeId.isBlank()) return
         // Store emptyList() in memory immediately so hasDraftImages/loadDraftImages never read
         // stale on-disk files before the queued FIFO background deletion completes.
-        memDraftImages.put(cascadeId, emptyList())
-        clearDraftImageMetas(cascadeId)
-        val baseDir = draftImagesBaseDir()
+        val ns = currentNamespace()
         val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        memDraftImages.put(cascadeId, emptyList())
+        updateDraftImageIndexKey(ns, safeKey, false)
+        clearDraftImageMetas(cascadeId)
         draftImageDiskExecutor.execute {
             try {
-                val dir = java.io.File(baseDir, safeKey)
+                val dir = java.io.File(draftImagesBaseDir(ns), safeKey)
                 if (dir.exists()) {
                     dir.deleteRecursively()
                 }
@@ -1744,13 +1819,36 @@ class PreferencesManager(context: Context) {
     fun hasDraftImages(cascadeId: String): Boolean {
         if (cascadeId.isBlank()) return false
         memDraftImages.get(cascadeId)?.let { return it.isNotEmpty() }
-        return try {
-            val safeKey = cascadeId.replace('/', '_').replace(':', '_')
-            val dir = java.io.File(draftImagesBaseDir(), safeKey)
-            dir.exists() && (dir.listFiles()?.isNotEmpty() == true)
-        } catch (_: Exception) {
-            false
+        val ns = currentNamespace()
+        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        val indexedResult: Boolean? = synchronized(draftImageIndexLock) {
+            if (draftImageIndexNamespace == ns) {
+                draftImageIndexedSafeKeys?.contains(safeKey)
+            } else {
+                null
+            }
         }
+        if (indexedResult != null) return indexedResult
+
+        // Avoid blocking the Compose UI thread on disk stat/listFiles during the first milliseconds
+        // before the background index scan finishes; trigger warmup and use SharedPreferences fallback.
+        val isMainThread = runCatching {
+            android.os.Looper.getMainLooper()?.isCurrentThread == true
+        }.getOrDefault(false)
+        if (isMainThread) {
+            scheduleDraftImageIndexWarmup(ns)
+            return prefs.contains(draftImageMetasKey(cascadeId))
+        }
+
+        // Off-main-thread callers (background sync / JVM tests) get exact synchronous truth and populate the index.
+        val scanned = scanDraftImageKeysOnDisk(ns)
+        synchronized(draftImageIndexLock) {
+            if (currentNamespace() == ns) {
+                draftImageIndexNamespace = ns
+                draftImageIndexedSafeKeys = scanned
+            }
+        }
+        return scanned.contains(safeKey)
     }
 
     fun getLocalDraftSessions(): List<LocalDraftSession> {
@@ -1944,6 +2042,11 @@ class PreferencesManager(context: Context) {
         memDeletedConversations = null
         memMcpServers = null
         memSkills = null
+        memDraftImages.evictAll()
+        synchronized(draftImageIndexLock) {
+            draftImageIndexNamespace = currentNamespace()
+            draftImageIndexedSafeKeys = mutableSetOf()
+        }
         lastRemoteUIPrefsUpdatedAtMs = 0L
         _appLanguageFlow.value = "system"
         com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")

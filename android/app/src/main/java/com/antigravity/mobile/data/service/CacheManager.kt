@@ -29,16 +29,18 @@ class CacheManager(context: Context) {
 
     private val json = JsonConfig.instance
 
-    private val cacheDir = File(appContext.cacheDir, "AntigravityCache").apply { mkdirs() }
-    private val mediaCacheDir = File(cacheDir, "media_cache").apply { mkdirs() }
-    private val mediaAliasFile = File(mediaCacheDir, "aliases.json")
+    // Lazily resolved on background IO calls so constructing CacheManager on the main thread
+    // never triggers synchronous ContextImpl.getCacheDir() / File.mkdirs() disk I/O.
+    private val cacheDir: File by lazy { File(appContext.cacheDir, "AntigravityCache") }
+    private val mediaCacheDir: File by lazy { File(cacheDir, "media_cache") }
+    private val mediaAliasFile: File by lazy { File(mediaCacheDir, "aliases.json") }
     private val mediaAliasMap = ConcurrentHashMap<String, String>()
     @Volatile
     private var mediaAliasesLoaded = false
     @Volatile
     private var storageNamespace: String = ""
-    @Volatile
-    private var sessionsDir: File = File(cacheDir, "sessions").apply { mkdirs() }
+    private val sessionsDir: File
+        get() = sessionsDirFor(storageNamespace)
 
     private fun sessionsDirFor(namespace: String): File {
         val clean = namespace.trim()
@@ -51,13 +53,34 @@ class CacheManager(context: Context) {
 
     fun switchStorageNamespace(namespace: String) {
         val clean = namespace.trim()
-        if (storageNamespace == clean && sessionsDir.exists()) return
-        flushPendingSessionWritesSync()
+        if (storageNamespace == clean) return
+        val previousNamespace = storageNamespace
+        val snapshot = if (pendingWrites.isNotEmpty()) pendingWrites.entries.map { it.key to it.value } else emptyList()
         storageNamespace = clean
-        sessionsDir = sessionsDirFor(clean).apply { mkdirs() }
         memSessions.evictAll()
         sessionTitleCache.clear()
         pendingWrites.clear()
+        if (snapshot.isNotEmpty()) {
+            ioScope.launch {
+                fileMutex.withLock {
+                    val dir = sessionsDirFor(previousNamespace).apply { if (!exists()) mkdirs() }
+                    for ((cascadeId, session) in snapshot) {
+                        if (!isValidCascadeId(cascadeId)) continue
+                        try {
+                            val diskSession = trimmedForDiskPersistence(session)
+                            val dataStr = json.encodeToString(diskSession)
+                            val targetFile = File(dir, "$cascadeId.json")
+                            val tempFile = File(dir, "$cascadeId.json.tmp")
+                            tempFile.writeText(dataStr, Charsets.UTF_8)
+                            if (tempFile.exists()) {
+                                if (targetFile.exists()) targetFile.delete()
+                                tempFile.renameTo(targetFile)
+                            }
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+        }
     }
 
     fun clearStorageForNamespace(namespace: String) {
@@ -67,10 +90,10 @@ class CacheManager(context: Context) {
             sessionTitleCache.clear()
             pendingWrites.clear()
         }
-        val targetDir = if (clean.isEmpty()) File(cacheDir, "sessions") else File(File(cacheDir, "profiles"), clean)
         ioScope.launch {
             fileMutex.withLock {
                 try {
+                    val targetDir = if (clean.isEmpty()) File(cacheDir, "sessions") else File(File(cacheDir, "profiles"), clean)
                     if (clean.isEmpty()) {
                         targetDir.listFiles()?.forEach { it.delete() }
                     } else {
@@ -98,7 +121,7 @@ class CacheManager(context: Context) {
     fun flushPendingSessionWritesSync() {
         val entries = pendingWrites.entries.toList()
         if (entries.isEmpty()) return
-        val dir = sessionsDir
+        val dir = sessionsDir.apply { if (!exists()) mkdirs() }
         for ((cascadeId, session) in entries) {
             pendingWrites.remove(cascadeId, session)
             if (!isValidCascadeId(cascadeId)) continue
@@ -436,10 +459,11 @@ class CacheManager(context: Context) {
         fileMutex.withLock {
             val session = pendingWrites.remove(cascadeId) ?: return
             try {
+                val dir = sessionsDir.apply { if (!exists()) mkdirs() }
                 val diskSession = trimmedForDiskPersistence(session)
                 val dataStr = json.encodeToString(diskSession)
-                val targetFile = File(sessionsDir, "$cascadeId.json")
-                val tempFile = File(sessionsDir, "$cascadeId.json.tmp")
+                val targetFile = File(dir, "$cascadeId.json")
+                val tempFile = File(dir, "$cascadeId.json.tmp")
                 tempFile.writeText(dataStr, Charsets.UTF_8)
                 if (tempFile.exists()) {
                     if (targetFile.exists()) {

@@ -25,11 +25,11 @@ func ResetAutoRefreshCooldown() {
 	schedulerMutex.Unlock()
 }
 
-// FormatCockpitAlert formats a Cockpit Tools offline or timeout alert in lang ("zh", "zh-Hant", "en", "ja", "tr").
+// FormatCockpitAlert formats a Cockpit Tools offline or timeout alert in lang ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de").
 func FormatCockpitAlert(lang string, port int, timedOut bool) (title, body string) {
 	resolved := i18n.ResolveLang(lang)
 	if timedOut {
-		return i18n.T8For(resolved,
+		return i18n.T11For(resolved,
 				"⚠️ 座舱助手响应超时",
 				"⚠️ 座艙助手回應逾時",
 				"⚠️ Cockpit Tools Timed Out",
@@ -38,8 +38,11 @@ func FormatCockpitAlert(lang string, port int, timedOut bool) (title, body strin
 				"⚠️ Cockpit Tools hết thời gian phản hồi",
 				"⚠️ Cockpit Tools 응답 시간 초과",
 				"⚠️ Tempo limite do Cockpit Tools",
+				"⚠️ Тайм-аут Cockpit Tools",
+				"⚠️ Tiempo agotado en Cockpit Tools",
+				"⚠️ Zeitüberschreitung bei Cockpit Tools",
 			),
-			i18n.Sprintf8For(resolved,
+			i18n.Sprintf11For(resolved,
 				"Cockpit Tools (127.0.0.1:%d) 连续响应超时，账号配额自动刷新已暂停。",
 				"Cockpit Tools (127.0.0.1:%d) 連續回應逾時，帳號額度自動重新整理已暫停。",
 				"Cockpit Tools (127.0.0.1:%d) repeatedly timed out; quota auto-refresh paused.",
@@ -48,10 +51,13 @@ func FormatCockpitAlert(lang string, port int, timedOut bool) (title, body strin
 				"Cockpit Tools (127.0.0.1:%d) liên tục hết thời gian phản hồi; đã tạm dừng tự động làm mới hạn mức.",
 				"Cockpit Tools (127.0.0.1:%d) 응답이 연속으로 시간 초과되었습니다. 할당량 자동 새로고침이 일시 중지되었습니다.",
 				"Cockpit Tools (127.0.0.1:%d) atingiu o tempo limite repetidamente; a atualização automática de cota foi pausada.",
+				"Cockpit Tools (127.0.0.1:%d) многократно превысил время ожидания; автообновление квот приостановлено.",
+				"Cockpit Tools (127.0.0.1:%d) agotó el tiempo de espera repetidamente; actualización automática de cuotas en pausa.",
+				"Zeitüberschreitung bei Cockpit Tools (127.0.0.1:%d); automatische Kontingentaktualisierung pausiert.",
 				port,
 			)
 	}
-	return i18n.T8For(resolved,
+	return i18n.T11For(resolved,
 			"⚠️ 座舱助手未能启动",
 			"⚠️ 座艙助手未能啟動",
 			"⚠️ Cockpit Tools Offline",
@@ -60,8 +66,11 @@ func FormatCockpitAlert(lang string, port int, timedOut bool) (title, body strin
 			"⚠️ Cockpit Tools ngoại tuyến",
 			"⚠️ Cockpit Tools 오프라인",
 			"⚠️ Cockpit Tools offline",
+			"⚠️ Cockpit Tools не в сети",
+			"⚠️ Cockpit Tools sin conexión",
+			"⚠️ Cockpit Tools offline",
 		),
-		i18n.Sprintf8For(resolved,
+		i18n.Sprintf11For(resolved,
 			"Cockpit Tools 自动拉起 2 轮后仍无法连接 (127.0.0.1:%d)，账号配额自动刷新已暂停。",
 			"Cockpit Tools 自動啟動 2 輪後仍無法連線 (127.0.0.1:%d)，帳號額度自動重新整理已暫停。",
 			"Cockpit Tools could not be reached after 2 relaunch attempts (127.0.0.1:%d); auto-refresh paused.",
@@ -70,6 +79,9 @@ func FormatCockpitAlert(lang string, port int, timedOut bool) (title, body strin
 			"Không thể kết nối Cockpit Tools sau 2 lần khởi động lại (127.0.0.1:%d); đã tạm dừng tự động làm mới hạn mức.",
 			"2회 재시작 후에도 Cockpit Tools에 연결할 수 없습니다 (127.0.0.1:%d). 할당량 자동 새로고침이 일시 중지되었습니다.",
 			"Não foi possível conectar ao Cockpit Tools após 2 tentativas (127.0.0.1:%d); a atualização automática de cota foi pausada.",
+			"Не удалось подключиться к Cockpit Tools после 2 перезапусков (127.0.0.1:%d); автообновление квот приостановлено.",
+			"No se pudo conectar con Cockpit Tools tras 2 reinicios (127.0.0.1:%d); la actualización automática de cuotas está en pausa.",
+			"Cockpit Tools war nach 2 Neustartversuchen nicht erreichbar (127.0.0.1:%d); automatische Kontingentaktualisierung pausiert.",
 			port,
 		)
 }

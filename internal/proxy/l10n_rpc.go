@@ -420,12 +420,224 @@ func translateRPCTextPtBR(s string) (string, bool) {
 	return "", false
 }
 
+var l10nRPCExactRu = map[string]string{
+	"Gemini Models":             "Модели Gemini",
+	"Claude and GPT models":     "Модели Claude и GPT",
+	"Weekly Limit Remaining":    "Остаток недельного лимита",
+	"Five Hour Limit Remaining": "Остаток 5-часового лимита",
+	"Notice":                    "Уведомление",
+	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Внутри каждой группы модели делят общий недельный и 5-часовой лимит. Квота расходуется пропорционально стоимости токенов, поэтому более короткие задачи или более экономичные модели позволяют расходовать лимит медленнее. 5-часовой лимит сглаживает общую нагрузку для справедливого распределения глобальных ресурсов, а недельный лимит напрямую зависит от вашего тарифа.",
+}
+
+var ruMonths = map[string]string{
+	"January": "января", "February": "февраля", "March": "марта", "April": "апреля", "May": "мая", "June": "июня",
+	"July": "июля", "August": "августа", "September": "сентября", "October": "октября", "November": "ноября", "December": "декабря",
+}
+
+func ruPlural(n int, one, few, many string) string {
+	n100 := n % 100
+	n10 := n % 10
+	if n100 >= 11 && n100 <= 19 {
+		return many
+	}
+	switch n10 {
+	case 1:
+		return one
+	case 2, 3, 4:
+		return few
+	default:
+		return many
+	}
+}
+
+func ruDuration(s string) string {
+	s = reDurUnit.ReplaceAllStringFunc(s, func(m string) string {
+		sub := reDurUnit.FindStringSubmatch(m)
+		n, _ := strconv.Atoi(sub[1])
+		switch sub[2] {
+		case "day":
+			return sub[1] + " " + ruPlural(n, "день", "дня", "дней")
+		case "hour":
+			return sub[1] + " " + ruPlural(n, "час", "часа", "часов")
+		case "minute":
+			return sub[1] + " " + ruPlural(n, "минуту", "минуты", "минут")
+		case "second":
+			return sub[1] + " " + ruPlural(n, "секунду", "секунды", "секунд")
+		default:
+			return m
+		}
+	})
+	return strings.NewReplacer(", and ", " ", ", ", " ", " and ", " ").Replace(s)
+}
+
+func ruDate(s string) string {
+	if m := reEnDate.FindStringSubmatch(s); m != nil {
+		if mon, ok := ruMonths[m[1]]; ok {
+			return m[2] + " " + mon + " " + m[3] + " г."
+		}
+	}
+	return s
+}
+
+func translateRPCTextRu(s string) (string, bool) {
+	if v, ok := l10nRPCExactRu[s]; ok {
+		return v, true
+	}
+	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
+		var usage string
+		if m[1] == "all" {
+			kind := map[string]string{"weekly": "недельный лимит", "5-hour": "5-часовой лимит"}[m[2]]
+			usage = "Вы исчерпали весь " + kind
+		} else {
+			kind := map[string]string{"weekly": "недельного лимита", "5-hour": "5-часового лимита"}[m[2]]
+			usage = "Вы использовали часть " + kind
+		}
+		return usage + "; он полностью обновится через " + ruDuration(m[3]) + ".", true
+	}
+	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
+		return "Модели в этой группе: " + m[1], true
+	}
+	if m := reModelAvail.FindStringSubmatch(s); m != nil {
+		return m[1] + " теперь доступна на платных тарифах Pro и Ultra. С " + ruDate(m[2]) + " доступ к сторонним моделям на вашем текущем тарифе будет прекращён.", true
+	}
+	if m := reModelRemove.FindStringSubmatch(s); m != nil {
+		return m[1] + " будет удалена из Antigravity " + ruDate(m[2]) + ".", true
+	}
+	return "", false
+}
+
+var l10nRPCExactEs = map[string]string{
+	"Gemini Models":             "Modelos Gemini",
+	"Claude and GPT models":     "Modelos Claude y GPT",
+	"Weekly Limit Remaining":    "Límite semanal restante",
+	"Five Hour Limit Remaining": "Límite de 5 horas restante",
+	"Notice":                    "Aviso",
+	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Dentro de cada grupo, los modelos comparten un límite semanal y un límite de 5 horas. La cuota se consume de forma proporcional al costo de los tokens, por lo que las tareas más cortas o los modelos más económicos hacen que el límite dure más. El límite de 5 horas equilibra la demanda global entre todos los usuarios, mientras que tu límite semanal está vinculado directamente a tu plan.",
+}
+
+var esMonths = map[string]string{
+	"January": "enero", "February": "febrero", "March": "marzo", "April": "abril", "May": "mayo", "June": "junio",
+	"July": "julio", "August": "agosto", "September": "septiembre", "October": "octubre", "November": "noviembre", "December": "diciembre",
+}
+
+var esDurUnit = map[string]string{"day": "día(s)", "hour": "h", "minute": "min", "second": "s"}
+
+func esDuration(s string) string {
+	s = reDurUnit.ReplaceAllStringFunc(s, func(m string) string {
+		sub := reDurUnit.FindStringSubmatch(m)
+		if sub[2] == "day" {
+			if sub[1] == "1" {
+				return "1 día"
+			}
+			return sub[1] + " días"
+		}
+		return sub[1] + esDurUnit[sub[2]]
+	})
+	return strings.NewReplacer(", and ", " ", ", ", " ", " and ", " ").Replace(s)
+}
+
+func esDate(s string) string {
+	if m := reEnDate.FindStringSubmatch(s); m != nil {
+		if mon, ok := esMonths[m[1]]; ok {
+			return m[2] + " de " + mon + " de " + m[3]
+		}
+	}
+	return s
+}
+
+func translateRPCTextEs(s string) (string, bool) {
+	if v, ok := l10nRPCExactEs[s]; ok {
+		return v, true
+	}
+	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
+		amount := map[string]string{"some": "parte de tu", "all": "todo tu"}[m[1]]
+		kind := map[string]string{"weekly": "límite semanal", "5-hour": "límite de 5 horas"}[m[2]]
+		return "Has usado " + amount + " " + kind + "; se restablecerá por completo en " + esDuration(m[3]) + ".", true
+	}
+	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
+		return "Modelos en este grupo: " + m[1], true
+	}
+	if m := reModelAvail.FindStringSubmatch(s); m != nil {
+		return m[1] + " ya está disponible en los planes pagos Pro y Ultra. A partir del " + esDate(m[2]) + ", tu plan actual dejará de tener acceso a modelos de terceros.", true
+	}
+	if m := reModelRemove.FindStringSubmatch(s); m != nil {
+		return m[1] + " se eliminará de Antigravity el " + esDate(m[2]) + ".", true
+	}
+	return "", false
+}
+
+var l10nRPCExactDe = map[string]string{
+	"Gemini Models":             "Gemini-Modelle",
+	"Claude and GPT models":     "Claude- und GPT-Modelle",
+	"Weekly Limit Remaining":    "Verbleibendes Wochenlimit",
+	"Five Hour Limit Remaining": "Verbleibendes 5-Stunden-Limit",
+	"Notice":                    "Hinweis",
+	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Innerhalb jeder Gruppe teilen sich die Modelle ein Wochenlimit und ein 5-Stunden-Limit. Das Kontingent wird proportional zu den Token-Kosten verbraucht; kürzere Aufgaben oder kosteneffizientere Modelle verlängern daher die Nutzungsdauer. Das 5-Stunden-Limit gleicht die Gesamtnachfrage fair über alle Nutzer aus, während dein Wochenlimit direkt an deinen Tarif gebunden ist.",
+}
+
+var deMonths = map[string]string{
+	"January": "Januar", "February": "Februar", "March": "März", "April": "April", "May": "Mai", "June": "Juni",
+	"July": "Juli", "August": "August", "September": "September", "October": "Oktober", "November": "November", "December": "Dezember",
+}
+
+var deDurUnit = map[string]string{"hour": "Std.", "minute": "Min.", "second": "Sek."}
+
+func deDuration(s string) string {
+	s = reDurUnit.ReplaceAllStringFunc(s, func(m string) string {
+		sub := reDurUnit.FindStringSubmatch(m)
+		if sub[2] == "day" {
+			if sub[1] == "1" {
+				return "1 Tag"
+			}
+			return sub[1] + " Tagen"
+		}
+		return sub[1] + " " + deDurUnit[sub[2]]
+	})
+	return strings.NewReplacer(", and ", " ", ", ", " ", " and ", " ").Replace(s)
+}
+
+func deDate(s string) string {
+	if m := reEnDate.FindStringSubmatch(s); m != nil {
+		if mon, ok := deMonths[m[1]]; ok {
+			return m[2] + ". " + mon + " " + m[3]
+		}
+	}
+	return s
+}
+
+func translateRPCTextDe(s string) (string, bool) {
+	if v, ok := l10nRPCExactDe[s]; ok {
+		return v, true
+	}
+	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
+		var usage string
+		if m[1] == "all" {
+			kind := map[string]string{"weekly": "Wochenlimit", "5-hour": "5-Stunden-Limit"}[m[2]]
+			usage = "Du hast dein gesamtes " + kind + " verbraucht"
+		} else {
+			kind := map[string]string{"weekly": "Wochenlimits", "5-hour": "5-Stunden-Limits"}[m[2]]
+			usage = "Du hast einen Teil deines " + kind + " verbraucht"
+		}
+		return usage + "; es wird in " + deDuration(m[3]) + " vollständig zurückgesetzt.", true
+	}
+	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
+		return "Modelle in dieser Gruppe: " + m[1], true
+	}
+	if m := reModelAvail.FindStringSubmatch(s); m != nil {
+		return m[1] + " ist jetzt in den kostenpflichtigen Pro- und Ultra-Tarifen verfügbar. Ab dem " + deDate(m[2]) + " steht der Zugriff auf Drittanbieter-Modelle in deinem aktuellen Tarif nicht mehr zur Verfügung.", true
+	}
+	if m := reModelRemove.FindStringSubmatch(s); m != nil {
+		return m[1] + " wird am " + deDate(m[2]) + " aus Antigravity entfernt.", true
+	}
+	return "", false
+}
+
 func isLocalizedRPCLang(norm string) bool {
-	return norm == i18n.LangZh || norm == i18n.LangZhHant || norm == i18n.LangJa || norm == i18n.LangTr || norm == i18n.LangVi || norm == i18n.LangKo || norm == i18n.LangPtBR
+	return norm == i18n.LangZh || norm == i18n.LangZhHant || norm == i18n.LangJa || norm == i18n.LangTr || norm == i18n.LangVi || norm == i18n.LangKo || norm == i18n.LangPtBR || norm == i18n.LangRu || norm == i18n.LangEs || norm == i18n.LangDe
 }
 
 // LocalizeRPCResponseForLang translates display strings of an allowlisted unary JSON RPC response
-// for lang ("zh" | "zh-Hant" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "en"). English and unsupported languages pass upstream English through verbatim.
+// for lang ("zh" | "zh-Hant" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "en"). English and unsupported languages pass upstream English through verbatim.
 func LocalizeRPCResponseForLang(path string, body []byte, lang string) []byte {
 	norm := i18n.NormalizeLang(lang)
 	if !isLocalizedRPCLang(norm) || !isL10nRPCPath(path) || len(body) == 0 || len(body) > 1<<20 {
@@ -448,6 +660,12 @@ func LocalizeRPCResponseForLang(path string, body []byte, lang string) []byte {
 			translated, ok = translateRPCTextKo(string(sub[2]))
 		case i18n.LangPtBR:
 			translated, ok = translateRPCTextPtBR(string(sub[2]))
+		case i18n.LangRu:
+			translated, ok = translateRPCTextRu(string(sub[2]))
+		case i18n.LangEs:
+			translated, ok = translateRPCTextEs(string(sub[2]))
+		case i18n.LangDe:
+			translated, ok = translateRPCTextDe(string(sub[2]))
 		default:
 			translated, ok = translateRPCText(string(sub[2]))
 		}

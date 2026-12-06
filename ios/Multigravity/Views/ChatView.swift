@@ -66,6 +66,7 @@ public struct ChatView: View {
     @State var jumpTransitionDimmed: Bool = false
     @State var activeTurnJumpTask: Task<Void, Never>? = nil
     @State var chatAreaHeight: CGFloat = 0
+    @State var swarmBannerHeight: CGFloat = 0
     @State var inputBarRowWidth: CGFloat = 0
     @State var outerBottomSafeArea: CGFloat = 0
     @State var isDockedKeyboardVisible: Bool = false
@@ -301,6 +302,14 @@ public struct ChatView: View {
             && (!viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning))
     }
 
+    var floatingActivityHubTopInset: CGFloat {
+        guard let brief = viewModel.swarmBrief, brief.active else { return 0 }
+        if swarmBannerHeight > 1 {
+            return swarmBannerHeight
+        }
+        return brief.phase.isEmpty ? 61 : 80
+    }
+
     @ViewBuilder
     private var rootChatLayout: some View {
         ZStack(alignment: .top) {
@@ -323,6 +332,13 @@ public struct ChatView: View {
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 6)
+                            .onGeometryChange(for: CGFloat.self) { proxy in
+                                proxy.size.height.rounded()
+                            } action: { newHeight in
+                                if newHeight > 0, abs(swarmBannerHeight - newHeight) > 0.5 {
+                                    swarmBannerHeight = newHeight
+                                }
+                            }
                             .zIndex(2)
                         }
                         contentArea
@@ -345,8 +361,13 @@ public struct ChatView: View {
                 .overlay(alignment: .topTrailing) {
                     if AppSettings.shared.useFloatingOverviewHub {
                         floatingActivityHub
-                            .padding(.top, viewModel.swarmBrief?.active == true ? 46 : 0)
+                            .padding(.top, floatingActivityHubTopInset)
                             .zIndex(isOverviewHubExpanded ? 60 : 45)
+                    }
+                }
+                .onChange(of: viewModel.swarmBrief?.active == true) { _, isActive in
+                    if !isActive && swarmBannerHeight != 0 {
+                        swarmBannerHeight = 0
                     }
                 }
                 .onChange(of: isInputExpanded) { _, expanded in
@@ -2367,10 +2388,11 @@ struct ContextAuditSheetView: View {
                 ProgressView(value: clampedPct, total: 100)
                     .tint(accentColor)
 
+                let secUnit = AppUILanguage.current == .ru ? " с" : "s"
                 HStack(spacing: 8) {
                     auditTile(title: String(localized: "输出速度"), value: (meter.tokensPerSecond ?? 0) > 0 ? String(format: "%.1f t/s", meter.tokensPerSecond ?? 0) : "--")
-                    auditTile(title: String(localized: "首字延迟 (TTFT)"), value: (meter.timeToFirstTokenSec ?? 0) > 0 ? String(format: "%.2fs", meter.timeToFirstTokenSec ?? 0) : "--")
-                    auditTile(title: String(localized: "流式耗时"), value: (meter.streamingDurationSec ?? 0) > 0 ? String(format: "%.1fs", meter.streamingDurationSec ?? 0) : "--")
+                    auditTile(title: String(localized: "首字延迟 (TTFT)"), value: (meter.timeToFirstTokenSec ?? 0) > 0 ? String(format: "%.2f%@", meter.timeToFirstTokenSec ?? 0, secUnit) : "--")
+                    auditTile(title: String(localized: "流式耗时"), value: (meter.streamingDurationSec ?? 0) > 0 ? String(format: "%.1f%@", meter.streamingDurationSec ?? 0, secUnit) : "--")
                 }
 
                 VStack(alignment: .leading, spacing: 8) {

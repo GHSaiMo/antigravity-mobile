@@ -34,6 +34,9 @@ func TestLocalizeMainJSCheckedPassesThroughAndTranslates(t *testing.T) {
 		{i18n.LangVi, `x="Đang suy nghĩ..."`},
 		{i18n.LangKo, `x="생각 중..."`},
 		{i18n.LangPtBR, `x="Pensando..."`},
+		{i18n.LangRu, `x="Размышляю..."`},
+		{i18n.LangEs, `x="Pensando..."`},
+		{i18n.LangDe, `x="Denkt nach..."`},
 	} {
 		got := localizeMainJSCheckedForLang(in, tc.lang)
 		if string(got) != tc.want {

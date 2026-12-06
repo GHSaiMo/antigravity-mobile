@@ -597,7 +597,7 @@ fun TokenModelBreakdownChartContent(
                             val medianTps = if (!slice.isOther) speedByModel[slice.name]?.medianTps ?: 0.0 else 0.0
                             if (medianTps > 0.1) {
                                 Text(
-                                    text = String.format(Locale.US, "%.0ft/s", medianTps),
+                                    text = String.format(com.antigravity.mobile.ui.util.L10n.numberLocale(), "%.0ft/s", medianTps),
                                     fontSize = 9.5.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = colors.textMuted,
@@ -612,7 +612,7 @@ fun TokenModelBreakdownChartContent(
                                 color = colors.textPrimary
                             )
                             Text(
-                                text = String.format(Locale.US, "%.1f%%", slice.percent),
+                                text = com.antigravity.mobile.ui.util.L10n.formatPercent(slice.percent, decimals = 1),
                                 fontSize = 10.5.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = colors.textSecondary,

@@ -1319,6 +1319,9 @@ export function renderDedicatedPortalHTML(sid, candidates) {
       <button type="button" data-lang="ko">한국어</button>
       <button type="button" data-lang="vi">VI</button>
       <button type="button" data-lang="pt-BR">PT-BR</button>
+      <button type="button" data-lang="ru">RU</button>
+      <button type="button" data-lang="es">ES</button>
+      <button type="button" data-lang="de">DE</button>
       <button type="button" data-lang="tr">TR</button>
       <button type="button" data-lang="zh">简中</button>
       <button type="button" data-lang="zh-Hant">繁中</button>
@@ -1477,6 +1480,48 @@ export function renderDedicatedPortalHTML(sid, candidates) {
       offDesc: "Nenhum túnel de relay E2EE ativo foi encontrado para este gateway. Confirme se o mgy está rodando no computador e tente novamente.",
       retryBtn: "Tentar conectar novamente",
     },
+    ru: {
+      loadTitle: "Подключение к шлюзу...",
+      loadDesc: "Поиск активного узла Relay с E2EE с нулевым разглашением для этого домена.",
+      pairTitle: "Сопряжение браузера",
+      pairDesc: "Канал Relay со сквозным шифрованием в сети. Введите код или ссылку сопряжения (agy://pair?...) с компьютера, чтобы открыть рабочую среду.",
+      placeholder: "Код / ссылка agy://pair",
+      pairBtn: "Сопрячь и открыть",
+      pairHint: "Выполните mgy pair на компьютере или создайте код в сопряжённом мобильном приложении.",
+      errEmpty: "Введите корректный код или ссылку сопряжения.",
+      errFail: "Ошибка сопряжения. Проверьте, не истёк ли срок действия кода.",
+      offTitle: "Шлюз не в сети",
+      offDesc: "Для этого шлюза не найден активный E2EE-туннель Relay. Убедитесь, что mgy запущен на компьютере, и повторите попытку.",
+      retryBtn: "Повторить подключение",
+    },
+    es: {
+      loadTitle: "Conectando a tu Gateway...",
+      loadDesc: "Buscando el nodo Relay E2EE de conocimiento cero activo para este dominio.",
+      pairTitle: "Vincular este navegador",
+      pairDesc: "El Relay con cifrado de extremo a extremo está en línea. Ingresa el código o enlace de vinculación (agy://pair?...) desde tu computadora para abrir el espacio de trabajo.",
+      placeholder: "Código / enlace agy://pair",
+      pairBtn: "Vincular y abrir",
+      pairHint: "Ejecuta mgy pair en tu computadora o genera un código desde la app móvil vinculada.",
+      errEmpty: "Ingresa un código o enlace de vinculación válido.",
+      errFail: "Error al vincular. Comprueba si el código venció.",
+      offTitle: "Gateway desconectado",
+      offDesc: "No se encontró ningún túnel Relay E2EE activo para este Gateway. Asegúrate de que mgy esté ejecutándose en tu computadora e intenta de nuevo.",
+      retryBtn: "Reintentar conexión",
+    },
+    de: {
+      loadTitle: "Verbinde mit deinem Gateway...",
+      loadDesc: "Suche den aktiven Zero-Knowledge-E2EE-Relay-Knoten für diese Domain.",
+      pairTitle: "Diesen Browser koppeln",
+      pairDesc: "Das Ende-zu-Ende-verschlüsselte Relay ist online. Gib den Kopplungscode oder Link (agy://pair?...) von deinem Computer ein, um loszulegen.",
+      placeholder: "Kopplungscode / agy://pair-Link",
+      pairBtn: "Koppeln & öffnen",
+      pairHint: "Führe mgy pair auf deinem Computer aus oder erstelle einen Code in der gekoppelten Mobile-App.",
+      errEmpty: "Bitte gib einen gültigen Kopplungscode oder Link ein.",
+      errFail: "Kopplung fehlgeschlagen. Prüfe, ob der Code abgelaufen ist.",
+      offTitle: "Gateway offline",
+      offDesc: "Kein aktiver E2EE-Relay-Tunnel für dieses Gateway gefunden. Stelle sicher, dass mgy auf deinem Computer läuft, und versuche es erneut.",
+      retryBtn: "Verbindung wiederholen",
+    },
   };
 
   function detectLang() {
@@ -1492,6 +1537,9 @@ export function renderDedicatedPortalHTML(sid, candidates) {
     if (nav.startsWith("vi")) return "vi";
     if (nav.startsWith("ko")) return "ko";
     if (nav.startsWith("pt")) return "pt-BR";
+    if (nav.startsWith("ru")) return "ru";
+    if (nav.startsWith("es")) return "es";
+    if (nav.startsWith("de")) return "de";
     return "en";
   }
 

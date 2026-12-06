@@ -59,6 +59,9 @@
     if (low === "vi" || low.startsWith("vi-")) return "vi";
     if (low === "ko" || low.startsWith("ko-")) return "ko";
     if (low === "pt" || low.startsWith("pt-")) return "pt-BR";
+    if (low === "ru" || low.startsWith("ru-")) return "ru";
+    if (low === "es" || low.startsWith("es-")) return "es";
+    if (low === "de" || low.startsWith("de-")) return "de";
     return "system";
   }
 

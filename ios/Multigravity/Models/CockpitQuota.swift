@@ -395,6 +395,25 @@ public struct CockpitQuotaBucket: Codable, Sendable {
         case estReliable = "est_reliable"
     }
 
+    /// Compact reset display for space-constrained single-line bars (e.g. top `QuotaStatusBarView`):
+    /// localizes status words (`已就绪` / `未知` / `配额充足`) while preserving universal compact
+    /// `d` / `h` / `m` countdown notation (`1h 36m`, `42m`, `<1m`) so the progress bar stays readable.
+    public static func compactResetFriendly(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return trimmed }
+        let lower = trimmed.lowercased()
+        if trimmed == "已就绪" || trimmed == "就绪" || trimmed == "已就緒" || trimmed == "就緒" || lower == "ready" {
+            return String(localized: "已就绪")
+        }
+        if trimmed == "未知" || lower == "unknown" {
+            return String(localized: "未知")
+        }
+        if trimmed == "配额充足" || trimmed == "配額充足" {
+            return String(localized: "配额充足")
+        }
+        return trimmed
+    }
+
     public static func localizedResetFriendly(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return trimmed }
@@ -444,6 +463,12 @@ public struct CockpitQuotaBucket: Codable, Sendable {
             case (.ko, "d"): localizedUnit = "일"
             case (.ko, "h"): localizedUnit = "시간"
             case (.ko, "m"): localizedUnit = "분"
+            case (.ru, "d"): localizedUnit = "д"
+            case (.ru, "h"): localizedUnit = "ч"
+            case (.ru, "m"): localizedUnit = "м"
+            case (.de, "d"): localizedUnit = "T"
+            case (.de, "h"): localizedUnit = "h"
+            case (.de, "m"): localizedUnit = "m"
             default: localizedUnit = unit
             }
             let replacement = "\(isLessThan ? "<" : "")\(num)\(localizedUnit)"
