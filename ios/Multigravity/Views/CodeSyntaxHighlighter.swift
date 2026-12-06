@@ -36,7 +36,15 @@ public enum CodeSyntaxHighlighter {
 
     nonisolated(unsafe) private static let cache: NSCache<NSString, Entry> = {
         let c = NSCache<NSString, Entry>()
-        c.countLimit = 256
+        c.countLimit = 128
+        c.totalCostLimit = 4 * 1024 * 1024
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: nil
+        ) { _ in
+            c.removeAllObjects()
+        }
         return c
     }()
 
@@ -193,7 +201,7 @@ public enum CodeSyntaxHighlighter {
         }
 
         let result = (try? AttributedString(nsAttr, including: \.uiKit)) ?? AttributedString(code)
-        cache.setObject(Entry(source: code, attributed: result), forKey: cacheKey)
+        cache.setObject(Entry(source: code, attributed: result), forKey: cacheKey, cost: max(64, utf16Len * 8))
         return result
     }
 

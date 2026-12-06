@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 public enum TableColumnAlignment: Sendable, Equatable {
     case leading
@@ -115,6 +116,7 @@ final class MarkdownBlockCache: @unchecked Sendable {
 
     private struct CacheEntry {
         let blocks: [MarkdownBlock]
+        let charCount: Int
         var generation: UInt64
     }
 
@@ -124,11 +126,34 @@ final class MarkdownBlockCache: @unchecked Sendable {
     }
 
     private let lock = NSLock()
-    private let maxEntries = 200
-    private let maxPrefixEntries = 32
+    private let maxEntries = 140
+    private let maxTotalChars = 500_000
+    private let maxSingleCacheChars = 140_000
+    private let maxPrefixCacheChars = 48_000
+    private let maxPrefixEntries = 24
+    private var totalCachedChars: Int = 0
     private var generationCounter: UInt64 = 0
     private var storage: [String: CacheEntry] = [:]
     private var prefixEntries: [PrefixEntry] = []
+    private var memoryWarningObserver: NSObjectProtocol?
+
+    private init() {
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.clearAll()
+        }
+    }
+
+    func clearAll() {
+        lock.lock()
+        storage.removeAll(keepingCapacity: false)
+        prefixEntries.removeAll(keepingCapacity: false)
+        totalCachedChars = 0
+        lock.unlock()
+    }
 
     func blocks(for text: String, cacheExactResult: Bool = true) -> [MarkdownBlock] {
         if text.isEmpty { return [] }
@@ -198,18 +223,24 @@ final class MarkdownBlockCache: @unchecked Sendable {
         }
 
         if cacheExactResult || updatedPrefixEntry != nil {
+            let textChars = text.utf16.count
             lock.lock()
-            if cacheExactResult {
-                if storage.count >= maxEntries, storage[text] == nil {
-                    if let oldestKey = storage.min(by: { $0.value.generation < $1.value.generation })?.key {
-                        storage.removeValue(forKey: oldestKey)
+            if cacheExactResult && textChars <= maxSingleCacheChars {
+                if let existing = storage[text] {
+                    totalCachedChars = max(0, totalCachedChars - existing.charCount)
+                }
+                while (storage.count >= maxEntries || totalCachedChars + textChars > maxTotalChars),
+                      let oldestKey = storage.min(by: { $0.value.generation < $1.value.generation })?.key {
+                    if let removed = storage.removeValue(forKey: oldestKey) {
+                        totalCachedChars = max(0, totalCachedChars - removed.charCount)
                     }
                 }
                 generationCounter &+= 1
-                storage[text] = CacheEntry(blocks: parsed, generation: generationCounter)
+                storage[text] = CacheEntry(blocks: parsed, charCount: textChars, generation: generationCounter)
+                totalCachedChars += textChars
             }
 
-            if let pEntry = updatedPrefixEntry {
+            if let pEntry = updatedPrefixEntry, pEntry.prefix.utf16.count <= maxPrefixCacheChars {
                 prefixEntries.removeAll { $0.prefix == pEntry.prefix }
                 prefixEntries.insert(pEntry, at: 0)
                 if prefixEntries.count > maxPrefixEntries {

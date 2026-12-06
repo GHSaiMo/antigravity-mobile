@@ -213,5 +213,14 @@ class PairingInfoTest {
         )
         assertFalse(wifi.lanOnlyOnCellular)
         assertEquals(mixed, wifi.candidates)
+
+        // Device loopback (e.g. USB adb reverse / emulator) remains reachable even on pure cellular
+        val pureCellLoopback = PairingInfo.selectPairingCandidates(
+            rawCandidates = listOf("http://127.0.0.1:58993"),
+            strictlyAvoidLan = true,
+            isCellular = true
+        )
+        assertFalse(pureCellLoopback.lanOnlyOnCellular)
+        assertEquals(listOf("http://127.0.0.1:58993"), pureCellLoopback.candidates)
     }
 }

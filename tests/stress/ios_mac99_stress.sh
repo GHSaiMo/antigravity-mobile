@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# Multigravity iOS Simulator High-Intensity Chaos & Stability Runner (on mac99)
+# Honors global rules:
+#   - Zero local iOS Simulator runtimes; all simulator builds/runs happen on mac99 /tmp
+#   - Strictly staggered against Android Emulator (kills any running Android emulator first)
+#   - Unconditionally shuts down simulators and cleans /tmp on mac99 on exit
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+MAC99_HOST="${MAC99_HOST:-mac99}"
+SEED="${CHAOS_SEED:-42}"
+MONKEY_STEPS="${CHAOS_MONKEY_STEPS:-50}"
+ENABLE_TSAN="${CHAOS_IOS_TSAN:-0}"
+SIM_DEVICE_NAME="${CHAOS_IOS_DEVICE:-iPhone 18 Pro}"
+CHAOS_PORT="${CHAOS_IOS_PORT:-58992}"
+REPORT_DIR="${CHAOS_REPORT_DIR:-/tmp/mgy-stress-report/ios}"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --seed) SEED="$2"; shift 2 ;;
+    --monkey-steps) MONKEY_STEPS="$2"; shift 2 ;;
+    --tsan) ENABLE_TSAN=1; shift ;;
+    --device) SIM_DEVICE_NAME="$2"; shift 2 ;;
+    --port) CHAOS_PORT="$2"; shift 2 ;;
+    --report-dir) REPORT_DIR="$2"; shift 2 ;;
+    *) echo "Unknown arg: $1" >&2; exit 2 ;;
+  esac
+done
+
+mkdir -p "$REPORT_DIR"
+REMOTE_SRC="/tmp/mgy-ios-stress-src"
+REMOTE_OUT="/tmp/mgy-ios-stress-out"
+
+cleanup_remote() {
+  ssh -o BatchMode=yes "$MAC99_HOST" '
+    pkill -f "/tmp/mgy-chaos-gateway-ios" >/dev/null 2>&1 || true
+    xcrun simctl shutdown all >/dev/null 2>&1 || true
+    rm -rf /tmp/mgy-ios-stress-src /tmp/mgy-ios-stress-dd /tmp/mgy-ios-uitest-dd /tmp/mgy-ios-stress-out /tmp/mgy-chaos-gateway-ios /tmp/mgy-ios-monkey-trace.log /tmp/mgy_ios_remote_run.sh
+  ' >/dev/null 2>&1 || true
+}
+trap cleanup_remote EXIT
+
+echo "[IOS-CHAOS] Probing $MAC99_HOST..."
+ssh -o BatchMode=yes -o ConnectTimeout=5 "$MAC99_HOST" 'echo OK' >/dev/null
+
+echo "[IOS-CHAOS] Syncing source to $MAC99_HOST:$REMOTE_SRC ..."
+rsync -az --delete \
+  --exclude '.git' \
+  --exclude 'DerivedData' \
+  --exclude 'build' \
+  --exclude 'node_modules' \
+  --exclude 'private-docs' \
+  --exclude 'android' \
+  --exclude 'images' \
+  --exclude 'dist' \
+  --exclude 'bin' \
+  --exclude 'logs' \
+  "$REPO_ROOT/" "$MAC99_HOST:$REMOTE_SRC/"
+
+echo "[IOS-CHAOS] Running iOS Simulator chaos suite on $MAC99_HOST (device='$SIM_DEVICE_NAME', seed=$SEED, steps=$MONKEY_STEPS, tsan=$ENABLE_TSAN)..."
+
+REMOTE_EXIT=0
+ssh -o BatchMode=yes "$MAC99_HOST" "cat > /tmp/mgy_ios_remote_run.sh" <<'EOF'
+set -euo pipefail
+source ~/.zshenv 2>/dev/null || true
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+export GOPROXY="http://192.168.50.39:10001,https://goproxy.cn,direct"
+export NO_PROXY="localhost,127.0.0.1,::1,192.168.50.0/24,192.168.50.39,192.168.50.99,*.local"
+export no_proxy="$NO_PROXY"
+
+mkdir -p "$REMOTE_OUT"
+
+# 16GB RAM stagger rule: ensure no Android Emulator is running before booting iOS Simulator
+adb emu kill >/dev/null 2>&1 || true
+xcrun simctl shutdown all >/dev/null 2>&1 || true
+
+# Resolve Simulator UDID dynamically (latest iOS runtime matching device name)
+SIM_ID="$(xcrun simctl list devices available | grep -E "^\s+${SIM_DEVICE_NAME} \(" | tail -1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')"
+if [[ -z "$SIM_ID" ]]; then
+  echo "[IOS-CHAOS] ERROR: Could not find available simulator '$SIM_DEVICE_NAME'" >&2
+  exit 10
+fi
+echo "[IOS-CHAOS] Selected simulator: $SIM_DEVICE_NAME ($SIM_ID)"
+
+# Build chaos-gateway binary on mac99
+echo "[IOS-CHAOS] Building chaos-gateway..."
+(cd "$REMOTE_SRC" && go build -o /tmp/mgy-chaos-gateway-ios ./cmd/chaos-gateway)
+
+# Start chaos-gateway in background
+/tmp/mgy-chaos-gateway-ios -host 127.0.0.1 -port "$CHAOS_PORT" -scenario baseline -seed "$SEED" >"$REMOTE_OUT/chaos_gateway.log" 2>&1 &
+GW_PID=$!
+trap 'kill "$GW_PID" >/dev/null 2>&1 || true' EXIT
+
+for _ in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:${CHAOS_PORT}/healthz" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.2
+done
+curl -fsS "http://127.0.0.1:${CHAOS_PORT}/healthz" >/dev/null
+
+# Build Multigravity.app for iOS Simulator (optional TSan)
+TSAN_ARGS=()
+if [[ "$ENABLE_TSAN" == "1" ]]; then
+  TSAN_ARGS=(-enableThreadSanitizer YES)
+  echo "[IOS-CHAOS] Building Multigravity.app WITH Thread Sanitizer (TSan)..."
+else
+  echo "[IOS-CHAOS] Building Multigravity.app for Simulator..."
+fi
+
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
+  -project "$REMOTE_SRC/ios/Multigravity.xcodeproj" \
+  -scheme Multigravity \
+  -sdk iphonesimulator \
+  -destination "platform=iOS Simulator,id=$SIM_ID" \
+  -derivedDataPath /tmp/mgy-ios-stress-dd \
+  ${TSAN_ARGS[@]+"${TSAN_ARGS[@]}"} \
+  build \
+  CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES AD_HOC_CODE_SIGNING_ALLOWED=YES \
+  >"$REMOTE_OUT/app_build.log" 2>&1 || { tail -n 60 "$REMOTE_OUT/app_build.log" >&2; exit 11; }
+
+# Boot Simulator & install Multigravity.app
+xcrun simctl boot "$SIM_ID" >/dev/null 2>&1 || true
+xcrun simctl bootstatus "$SIM_ID" -b
+xcrun simctl ui "$SIM_ID" appearance dark >/dev/null 2>&1 || true
+xcrun simctl uninstall "$SIM_ID" com.ghsaimo.antigravity >/dev/null 2>&1 || true
+xcrun simctl install "$SIM_ID" /tmp/mgy-ios-stress-dd/Build/Products/Debug-iphonesimulator/Multigravity.app
+
+# Mark baseline crash timestamp
+touch "$REMOTE_OUT/.crash_marker"
+
+# Background RSS memory sampler for Multigravity process on Simulator
+(
+  echo "ts_sec,rss_mb" > "$REMOTE_OUT/memory_samples.csv"
+  t0=$(date +%s)
+  while true; do
+    pid="$(pgrep -x Multigravity | head -1 || true)"
+    if [[ -n "$pid" ]]; then
+      rss_kb="$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ' || echo 0)"
+      rss_mb="$(awk "BEGIN{printf \"%.2f\", ${rss_kb:-0}/1024}")"
+      now=$(date +%s)
+      echo "$((now - t0)),$rss_mb" >> "$REMOTE_OUT/memory_samples.csv"
+    fi
+    sleep 2
+  done
+) &
+MEM_PID=$!
+
+# Run standalone XCUITest chaos suite against installed Multigravity.app
+echo "[IOS-CHAOS] Running ChaosStressUITests via xcodebuild test..."
+UITEST_EXIT=0
+TEST_RUNNER_CHAOS_URL="http://127.0.0.1:${CHAOS_PORT}" \
+TEST_RUNNER_CHAOS_CODE="CHAOS-000000" \
+TEST_RUNNER_CHAOS_SEED="$SEED" \
+TEST_RUNNER_CHAOS_MONKEY_STEPS="$MONKEY_STEPS" \
+TEST_RUNNER_CHAOS_TRACE_FILE="$REMOTE_OUT/monkey_trace.log" \
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
+  -project "$REMOTE_SRC/tests/stress/ios/MultigravityChaosTests.xcodeproj" \
+  -scheme MultigravityChaosTests \
+  -sdk iphonesimulator \
+  -destination "platform=iOS Simulator,id=$SIM_ID" \
+  -derivedDataPath /tmp/mgy-ios-uitest-dd \
+  CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+  >"$REMOTE_OUT/uitest.log" 2>&1 || UITEST_EXIT=$?
+
+kill "$MEM_PID" >/dev/null 2>&1 || true
+
+# Capture final screenshot, auto-pair diagnostic log, & chaos gateway stats
+cp /tmp/mgy-ios-autopair.log "$REMOTE_OUT/autopair.log" 2>/dev/null || true
+rm -f /tmp/mgy-ios-autopair.log 2>/dev/null || true
+xcrun simctl io "$SIM_ID" screenshot "$REMOTE_OUT/final_screen.png" >/dev/null 2>&1 || true
+curl -fsS "http://127.0.0.1:${CHAOS_PORT}/_chaos/state" > "$REMOTE_OUT/chaos_state.json" 2>/dev/null || echo '{}' > "$REMOTE_OUT/chaos_state.json"
+
+# Collect any newly generated Multigravity .ips crash/hang reports
+CRASH_COUNT=0
+mkdir -p "$REMOTE_OUT/crashes"
+while IFS= read -r f; do
+  cp "$f" "$REMOTE_OUT/crashes/" 2>/dev/null || true
+  CRASH_COUNT=$((CRASH_COUNT + 1))
+done < <(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name "Multigravity*.ips" -newer "$REMOTE_OUT/.crash_marker" 2>/dev/null || true)
+
+TSAN_WARNINGS="$(grep -c "WARNING: ThreadSanitizer" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
+MTC_WARNINGS="$(grep -c "Main Thread Checker" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
+TESTS_PASSED="$(grep -c "Test Case '.*' passed" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
+TESTS_FAILED="$(grep -c "Test Case '.*' failed" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
+
+# Compute memory min/peak/last
+MEM_SUMMARY="$(awk -F, 'NR>1 && $2+0>0 { if(s==""){s=$2} if($2+0>p){p=$2} e=$2; n++ } END { printf "{\"samples\":%d,\"startMB\":%.2f,\"peakMB\":%.2f,\"endMB\":%.2f}", n+0, s+0, p+0, e+0 }' "$REMOTE_OUT/memory_samples.csv")"
+
+cat > "$REMOTE_OUT/ios_chaos_report.json" <<JSON
+{
+  "platform": "ios-simulator",
+  "device": "$SIM_DEVICE_NAME",
+  "seed": $SEED,
+  "monkeySteps": $MONKEY_STEPS,
+  "tsanEnabled": $( [[ "$ENABLE_TSAN" == "1" ]] && echo true || echo false ),
+  "uitestExitCode": $UITEST_EXIT,
+  "testsPassed": ${TESTS_PASSED:-0},
+  "testsFailed": ${TESTS_FAILED:-0},
+  "crashReports": $CRASH_COUNT,
+  "tsanWarnings": ${TSAN_WARNINGS:-0},
+  "mainThreadCheckerWarnings": ${MTC_WARNINGS:-0},
+  "memory": $MEM_SUMMARY,
+  "passed": $( [[ "$UITEST_EXIT" == "0" && "$CRASH_COUNT" == "0" && "${TSAN_WARNINGS:-0}" == "0" ]] && echo true || echo false )
+}
+JSON
+
+echo "[IOS-CHAOS] Summary:"
+cat "$REMOTE_OUT/ios_chaos_report.json"
+if [[ "$UITEST_EXIT" != "0" ]]; then
+  echo "--- Last 60 lines of uitest.log ---"
+  tail -n 60 "$REMOTE_OUT/uitest.log"
+fi
+exit $( [[ "$UITEST_EXIT" == "0" && "$CRASH_COUNT" == "0" && "${TSAN_WARNINGS:-0}" == "0" ]] && echo 0 || echo 1 )
+EOF
+ssh -o BatchMode=yes "$MAC99_HOST" \
+  "SIM_DEVICE_NAME='$SIM_DEVICE_NAME' SEED='$SEED' MONKEY_STEPS='$MONKEY_STEPS' ENABLE_TSAN='$ENABLE_TSAN' CHAOS_PORT='$CHAOS_PORT' REMOTE_SRC='$REMOTE_SRC' REMOTE_OUT='$REMOTE_OUT' bash /tmp/mgy_ios_remote_run.sh" || REMOTE_EXIT=$?
+
+echo "[IOS-CHAOS] Pulling artifacts to $REPORT_DIR ..."
+scp -q -r "$MAC99_HOST:$REMOTE_OUT/." "$REPORT_DIR/" 2>/dev/null || true
+
+if [[ "$REMOTE_EXIT" -ne 0 ]] || [[ ! -f "$REPORT_DIR/ios_chaos_report.json" ]]; then
+  echo "[IOS-CHAOS] FAILED (exit=$REMOTE_EXIT). See $REPORT_DIR" >&2
+  exit $(( REMOTE_EXIT != 0 ? REMOTE_EXIT : 1 ))
+fi
+echo "[IOS-CHAOS] PASSED. Report saved to $REPORT_DIR/ios_chaos_report.json"

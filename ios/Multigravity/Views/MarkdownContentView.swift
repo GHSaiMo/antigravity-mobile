@@ -66,29 +66,46 @@ public struct MarkdownContentView: View {
         self.blocks = MarkdownBlockCache.shared.blocks(for: effectiveContent, cacheExactResult: !isStreaming)
     }
     
+    private var shouldUseLazyBlockStack: Bool {
+        !isShareExport && !isStreaming && (blocks.count > 12 || content.utf16.count > 16_000)
+    }
+
+    @ViewBuilder
+    private func renderAllBlocks(bodyScale: CGFloat, codeScale: CGFloat, lastBlockID: String?) -> some View {
+        ForEach(blocks) { block in
+            let isTailStreaming = (lastBlockID != nil && block.id == lastBlockID)
+            EquatableMarkdownBlock(
+                block: block,
+                isStreamingTail: isTailStreaming,
+                bodyScale: bodyScale,
+                codeScale: codeScale,
+                colorScheme: colorScheme,
+                isShareExport: isShareExport,
+                shareCardUseNord: shareCardUseNord,
+                shareCardThemeID: shareCardThemeID,
+                currentCascadeId: currentCascadeId,
+                markdownAvailableWidth: markdownAvailableWidth
+            ) {
+                renderBlock(block, isStreamingTail: isTailStreaming, bodyScale: bodyScale, codeScale: codeScale)
+            }
+            .equatable()
+        }
+    }
+
     public var body: some View {
         let activeFontScale = fontScale
         let bodyScale = activeFontScale.bodyScale * markdownFontScaleMultiplier
         let codeScale = activeFontScale.codeScale * markdownFontScaleMultiplier
         let lastBlockID = isStreaming ? blocks.last?.id : nil
-        VStack(alignment: .leading, spacing: markdownBlockSpacing) {
-            ForEach(blocks) { block in
-                let isTailStreaming = (lastBlockID != nil && block.id == lastBlockID)
-                EquatableMarkdownBlock(
-                    block: block,
-                    isStreamingTail: isTailStreaming,
-                    bodyScale: bodyScale,
-                    codeScale: codeScale,
-                    colorScheme: colorScheme,
-                    isShareExport: isShareExport,
-                    shareCardUseNord: shareCardUseNord,
-                    shareCardThemeID: shareCardThemeID,
-                    currentCascadeId: currentCascadeId,
-                    markdownAvailableWidth: markdownAvailableWidth
-                ) {
-                    renderBlock(block, isStreamingTail: isTailStreaming, bodyScale: bodyScale, codeScale: codeScale)
+        Group {
+            if shouldUseLazyBlockStack {
+                LazyVStack(alignment: .leading, spacing: markdownBlockSpacing) {
+                    renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
                 }
-                .equatable()
+            } else {
+                VStack(alignment: .leading, spacing: markdownBlockSpacing) {
+                    renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
+                }
             }
         }
         .modifier(OptionalInternalImageCoverModifier(

@@ -113,6 +113,29 @@ class MainActivity : ComponentActivity() {
 
         // Initialize Services
         prefs = PreferencesManager(applicationContext)
+        if (BuildConfig.DEBUG) {
+            if (intent?.getBooleanExtra("chaos_strict_mode", false) == true) {
+                android.os.StrictMode.setThreadPolicy(
+                    android.os.StrictMode.ThreadPolicy.Builder()
+                        .detectDiskReads()
+                        .detectDiskWrites()
+                        .detectNetwork()
+                        .penaltyLog()
+                        .build()
+                )
+                android.os.StrictMode.setVmPolicy(
+                    android.os.StrictMode.VmPolicy.Builder()
+                        .detectLeakedClosableObjects()
+                        .detectActivityLeaks()
+                        .penaltyLog()
+                        .build()
+                )
+            }
+            if (intent?.getBooleanExtra("chaos_reset", false) == true) {
+                prefs.clear()
+                DemoGateway.isEnabled = false
+            }
+        }
         DemoGateway.isEnabled = prefs.isDemoMode
         if (prefs.isDemoMode) {
             DemoGateway.reset()
@@ -302,6 +325,21 @@ class MainActivity : ComponentActivity() {
 
         // Handle DeepLink if opened from URL
         handleDeepLink(intent)
+
+        if (BuildConfig.DEBUG) {
+            val chaosUrl = intent?.getStringExtra("chaos_pair_url")?.trim()
+            if (!chaosUrl.isNullOrEmpty()) {
+                val chaosCode = intent?.getStringExtra("chaos_pair_code")?.trim()
+                    ?.takeIf { it.isNotEmpty() } ?: "CHAOS-000000"
+                val chaosInfo = PairingInfo.fromManualInput(
+                    rawHost = chaosUrl,
+                    rawPort = 58999,
+                    rawCode = chaosCode,
+                    ssl = chaosUrl.lowercase().startsWith("https://")
+                )
+                pairingViewModel.pairWithInfo(chaosInfo)
+            }
+        }
 
         // Files shared from other apps; skipped on recreation so the same intent is not staged twice.
         if (savedInstanceState == null) {
@@ -535,9 +573,12 @@ class MainActivity : ComponentActivity() {
                                 conversationListViewModel.reloadFromCacheAsync()
                             },
                             onOpenSubagent = { sub ->
-                                val subTitle = URLEncoder.encode(sub.displayName, "UTF-8")
-                                val subStatus = if (sub.isRunning) "RUNNING" else "IDLE"
-                                navController.navigate("chat/${sub.conversationId}/$subTitle?isNew=false&isUnread=false&status=$subStatus")
+                                val cleanId = sub.conversationId.trim()
+                                if (cleanId.isNotEmpty()) {
+                                    val subTitle = URLEncoder.encode(sub.displayName.ifBlank { "会话详情".loc }, "UTF-8")
+                                    val subStatus = if (sub.isRunning) "RUNNING" else "IDLE"
+                                    navController.navigate("chat/$cleanId/$subTitle?isNew=false&isUnread=false&status=$subStatus")
+                                }
                             },
                             onOpenConversation = { targetId, targetTitle ->
                                 val cleanId = targetId.trim()

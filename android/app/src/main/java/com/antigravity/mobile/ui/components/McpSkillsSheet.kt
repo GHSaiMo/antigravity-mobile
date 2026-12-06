@@ -1703,7 +1703,7 @@ fun McpSkillsSheet(
                                             stopSingleTask(task)
                                         }
                                     },
-                                    onSelectSession = onSelectConversation?.let { cb ->
+                                    onSelectSession = onSelectConversation?.takeIf { task.conversationId.isNotBlank() }?.let { cb ->
                                         {
                                             haptic.light()
                                             onDismiss()

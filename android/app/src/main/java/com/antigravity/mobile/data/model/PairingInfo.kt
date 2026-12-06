@@ -144,13 +144,19 @@ data class PairingInfo(
             strictlyAvoidLan: Boolean,
             isCellular: Boolean
         ): PairingCandidatePlan {
-            val privatePaths = rawCandidates.filter {
-                ConnectionManager.isPrivateOrTailscaleHost(ConnectionManager.extractHost(it))
+            fun isLoopbackUrl(u: String): Boolean {
+                val h = ConnectionManager.extractHost(u).lowercase()
+                return h == "127.0.0.1" || h == "localhost" || h == "::1"
             }
-            val publicPaths = rawCandidates.filterNot { it in privatePaths }
+            val loopbackPaths = rawCandidates.filter { isLoopbackUrl(it) }
+            val privatePaths = rawCandidates.filter {
+                !isLoopbackUrl(it) && ConnectionManager.isPrivateOrTailscaleHost(ConnectionManager.extractHost(it))
+            }
+            val publicPaths = rawCandidates.filterNot { it in privatePaths || it in loopbackPaths }
             if (strictlyAvoidLan) {
-                if (publicPaths.isNotEmpty()) {
-                    return PairingCandidatePlan(candidates = publicPaths)
+                val allowed = loopbackPaths + publicPaths
+                if (allowed.isNotEmpty()) {
+                    return PairingCandidatePlan(candidates = allowed)
                 }
                 return PairingCandidatePlan(
                     candidates = emptyList(),
@@ -159,7 +165,7 @@ data class PairingInfo(
                 )
             }
             if (isCellular) {
-                return PairingCandidatePlan(candidates = publicPaths + privatePaths)
+                return PairingCandidatePlan(candidates = loopbackPaths + publicPaths + privatePaths)
             }
             return PairingCandidatePlan(candidates = rawCandidates)
         }

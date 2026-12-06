@@ -8,6 +8,11 @@ struct MultigravityApp: App {
 
     init() {
         DiagnosticLogStore.shared.installCrashHandler()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-chaosReset") {
+            AppSettings.shared.unpair()
+        }
+        #endif
         // Bootstrap multi-gateway profile store FIRST so KeychainHelper.activeProfileId and
         // isolated cache namespaces are aligned BEFORE AppSettings.shared initializes.
         let store = GatewayProfileStore.shared
@@ -52,6 +57,9 @@ struct MultigravityApp: App {
                     AppReviewManager.shared.recordActiveDayIfEligible()
                     Task { await AIAssistManager.shared.fetchStatus() }
                     Task { await TipJarManager.shared.loadProductsIfNeeded() }
+                    #if DEBUG
+                    Self.applyChaosAutoPairIfRequested()
+                    #endif
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
@@ -69,4 +77,77 @@ struct MultigravityApp: App {
                 }
         }
     }
+
+    #if DEBUG
+    private static var didTriggerChaosAutoPair = false
+
+    private static func logChaosAutoPair(_ message: String) {
+        let line = "[ChaosAutoPair] \(ISO8601DateFormatter().string(from: Date())) \(message)\n"
+        print(line, terminator: "")
+        let path = "/tmp/mgy-ios-autopair.log"
+        if let data = line.data(using: .utf8) {
+            if FileManager.default.fileExists(atPath: path),
+               let fh = FileHandle(forWritingAtPath: path) {
+                fh.seekToEndOfFile()
+                fh.write(data)
+                try? fh.close()
+            } else {
+                try? data.write(to: URL(fileURLWithPath: path))
+            }
+        }
+    }
+
+    @MainActor
+    private static func applyChaosAutoPairIfRequested() {
+        guard !didTriggerChaosAutoPair else { return }
+        let args = ProcessInfo.processInfo.arguments
+        guard let urlIdx = args.firstIndex(of: "-chaosPairURL"),
+              urlIdx + 1 < args.count else {
+            return
+        }
+        let rawURL = args[urlIdx + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawURL.isEmpty else { return }
+        didTriggerChaosAutoPair = true
+
+        var code = "CHAOS-000000"
+        if let codeIdx = args.firstIndex(of: "-chaosPairCode"), codeIdx + 1 < args.count {
+            let trimmed = args[codeIdx + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { code = trimmed }
+        }
+        let info = PairingInfo.fromManualInput(
+            rawHost: rawURL,
+            rawPort: 58999,
+            rawCode: code,
+            ssl: rawURL.lowercased().hasPrefix("https://")
+        )
+        logChaosAutoPair("start url=\(rawURL) parsed=\(info.serverBaseURL) wifi=\(NetworkStatus.shared.isWifi) cell=\(NetworkStatus.shared.isCellular) avoidLan=\(NetworkStatus.shared.strictlyAvoidLan)")
+        if info.host == "127.0.0.1" || info.host.lowercased() == "localhost" || info.host == "::1" {
+            NetworkStatus.shared.isConnected = true
+            NetworkStatus.shared.isWifi = true
+            NetworkStatus.shared.isCellular = false
+        }
+        Task {
+            for attempt in 1...3 {
+                do {
+                    if info.host == "127.0.0.1" || info.host.lowercased() == "localhost" || info.host == "::1" {
+                        NetworkStatus.shared.isConnected = true
+                        NetworkStatus.shared.isWifi = true
+                        NetworkStatus.shared.isCellular = false
+                    }
+                    let res = try await PairingService.shared.pair(with: info)
+                    logChaosAutoPair("success attempt=\(attempt) deviceId=\(res.deviceId)")
+                    await MainActor.run {
+                        AppSettings.shared.refreshPairedState()
+                        ConnectionManager.shared.ensureStarted()
+                        NotificationCenter.default.post(name: .networkRoutingPreferenceChanged, object: nil)
+                    }
+                    return
+                } catch {
+                    logChaosAutoPair("attempt=\(attempt) failed: \(error.localizedDescription)")
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+            }
+        }
+    }
+    #endif
 }
