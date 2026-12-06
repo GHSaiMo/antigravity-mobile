@@ -89,9 +89,9 @@ func TestResolveDesktopLangPrecedence(t *testing.T) {
 	}
 
 	// 3b. Explicit unsupported ?lang= or cookie maps to en (never falls through to zh)
-	reqUnknownQuery := httptest.NewRequest(http.MethodGet, "/?lang=es-ES", nil)
+	reqUnknownQuery := httptest.NewRequest(http.MethodGet, "/?lang=it-IT", nil)
 	if got := ResolveDesktopLang(reqUnknownQuery); got != i18n.LangEn {
-		t.Fatalf("?lang=es-ES should fall back to en, got %q", got)
+		t.Fatalf("?lang=it-IT should fall back to en, got %q", got)
 	}
 	for _, tc := range []struct {
 		q    string
@@ -100,6 +100,10 @@ func TestResolveDesktopLangPrecedence(t *testing.T) {
 		{"vi-VN", i18n.LangVi},
 		{"ko-KR", i18n.LangKo},
 		{"pt-BR", i18n.LangPtBR},
+		{"ru-RU", i18n.LangRu},
+		{"es-ES", i18n.LangEs},
+		{"es-MX", i18n.LangEs},
+		{"de-DE", i18n.LangDe},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/?lang="+tc.q, nil)
 		if got := ResolveDesktopLang(req); got != tc.want {
@@ -107,9 +111,9 @@ func TestResolveDesktopLangPrecedence(t *testing.T) {
 		}
 	}
 	reqUnknownCookie := httptest.NewRequest(http.MethodGet, "/", nil)
-	reqUnknownCookie.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "de-DE"})
+	reqUnknownCookie.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "nl-NL"})
 	if got := ResolveDesktopLang(reqUnknownCookie); got != i18n.LangEn {
-		t.Fatalf("cookie de-DE should fall back to en, got %q", got)
+		t.Fatalf("cookie nl-NL should fall back to en, got %q", got)
 	}
 
 	// 4. Empty Accept-Language falls back to gateway active lang
@@ -164,7 +168,7 @@ func TestLocalizeMainJSForLang_Trilingual(t *testing.T) {
 		t.Fatalf("TR bundle must still apply runtime patches, got: %s", string(trOut))
 	}
 
-	// Vietnamese, Korean, Brazilian Portuguese: localized strings + runtime patches, zero Han leakage
+	// Vietnamese, Korean, Brazilian Portuguese, Russian, Spanish, German: localized strings + runtime patches, zero Han leakage
 	for _, tc := range []struct {
 		lang string
 		conv string
@@ -174,6 +178,9 @@ func TestLocalizeMainJSForLang_Trilingual(t *testing.T) {
 		{i18n.LangVi, `"Cuộc trò chuyện mới"`, `text: "Cài đặt"`, `"Máy tính này"`},
 		{i18n.LangKo, `"새 대화"`, `text: "설정"`, `"이 컴퓨터"`},
 		{i18n.LangPtBR, `"Nova Conversa"`, `text: "Configurações"`, `"Este Computador"`},
+		{i18n.LangRu, `"Новый диалог"`, `text: "Настройки"`, `"Этот компьютер"`},
+		{i18n.LangEs, `"Nueva conversación"`, `text: "Configuración"`, `"Este equipo"`},
+		{i18n.LangDe, `"Neue Unterhaltung"`, `text: "Einstellungen"`, `"Dieser Computer"`},
 	} {
 		out := LocalizeMainJSForLang(sample, tc.lang)
 		if containsHan(out) {
@@ -204,7 +211,7 @@ func TestLocalizeRPCResponseForLang(t *testing.T) {
 	}
 
 	// Empty or unsupported locale must also stay verbatim English (never fall back to Chinese)
-	for _, fallbackLang := range []string{"", "es-ES", "fr-FR"} {
+	for _, fallbackLang := range []string{"", "it-IT", "fr-FR"} {
 		out := LocalizeRPCResponseForLang(path, body, fallbackLang)
 		if string(out) != string(body) || containsHan(out) {
 			t.Fatalf("RPC response for %q should remain verbatim English, got: %s", fallbackLang, string(out))
@@ -222,6 +229,18 @@ func TestLocalizeRPCResponseForLang(t *testing.T) {
 	ptOut := LocalizeRPCResponseForLang(path, body, i18n.LangPtBR)
 	if !strings.Contains(string(ptOut), "Modelos Gemini") || containsHan(ptOut) {
 		t.Fatalf("PT-BR RPC response mismatch: %s", string(ptOut))
+	}
+	ruOut := LocalizeRPCResponseForLang(path, body, i18n.LangRu)
+	if !strings.Contains(string(ruOut), "Модели Gemini") || containsHan(ruOut) {
+		t.Fatalf("RU RPC response mismatch: %s", string(ruOut))
+	}
+	esOut := LocalizeRPCResponseForLang(path, body, i18n.LangEs)
+	if !strings.Contains(string(esOut), "Modelos Gemini") || containsHan(esOut) {
+		t.Fatalf("ES RPC response mismatch: %s", string(esOut))
+	}
+	deOut := LocalizeRPCResponseForLang(path, body, i18n.LangDe)
+	if !strings.Contains(string(deOut), "Gemini-Modelle") || containsHan(deOut) {
+		t.Fatalf("DE RPC response mismatch: %s", string(deOut))
 	}
 
 	jaOut := LocalizeRPCResponseForLang(path, body, i18n.LangJa)
@@ -261,16 +280,42 @@ func TestDesktopStaticTurkishHelpers(t *testing.T) {
 		t.Fatalf("TR text interceptor mismatch: %s", inter)
 	}
 	switcher := desktopLangSwitcherJS(i18n.LangTr, i18n.LangTr)
-	for _, want := range []string{`["tr", "Türkçe"]`, `"Otomatik"`, `"Dil"`, `Ayarlar`} {
+	for _, want := range []string{`["tr", "Türkçe"]`, `["ru", "Русский"]`, `["es", "Español"]`, `["de", "Deutsch"]`, `"Otomatik"`, `"Dil"`, `Ayarlar`, `Настройки`, `Configuración`, `Einstellungen`} {
 		if !strings.Contains(switcher, want) {
 			t.Fatalf("TR desktop switcher missing %q: %s", want, switcher)
+		}
+	}
+
+	for _, tc := range []struct {
+		lang          string
+		splashLangTag string
+		splashText    string
+		interPhrase   string
+		swAuto        string
+		swAria        string
+	}{
+		{i18n.LangRu, `<html lang="ru">`, "Запуск Multigravity...", `"Модели Gemini"`, `"Авто"`, `"Язык"`},
+		{i18n.LangEs, `<html lang="es">`, "Iniciando Multigravity...", `"Modelos Gemini"`, `"Automático"`, `"Idioma"`},
+		{i18n.LangDe, `<html lang="de">`, "Multigravity wird gestartet...", `"Gemini-Modelle"`, `"Automatisch"`, `"Sprache"`},
+	} {
+		sp := string(desktopConnectingSplashHTML(tc.lang))
+		if !strings.Contains(sp, tc.splashLangTag) || !strings.Contains(sp, tc.splashText) {
+			t.Fatalf("%s splash mismatch: %s", tc.lang, sp)
+		}
+		in := desktopTextInterceptorJS(tc.lang)
+		if !strings.Contains(in, tc.interPhrase) {
+			t.Fatalf("%s text interceptor missing %s", tc.lang, tc.interPhrase)
+		}
+		sw := desktopLangSwitcherJS(tc.lang, tc.lang)
+		if !strings.Contains(sw, tc.swAuto) || !strings.Contains(sw, tc.swAria) {
+			t.Fatalf("%s switcher missing %s or %s", tc.lang, tc.swAuto, tc.swAria)
 		}
 	}
 }
 
 func TestDesktopTextInterceptorSafetyAndThemePresetFix(t *testing.T) {
 	// T2-001: No createTextNode hijack, full ancestor closest() guard, no bare programming keywords in DOM interceptor dict
-	for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangJa, i18n.LangTr} {
+	for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe} {
 		js := desktopTextInterceptorJS(lang)
 		if strings.Contains(js, "Document.prototype.createTextNode") {
 			t.Fatalf("desktopTextInterceptorJS(%q) must NOT hijack Document.prototype.createTextNode (T2-001)", lang)
@@ -374,6 +419,9 @@ func TestHandleDesktopBundleAndIndexContracts(t *testing.T) {
 		{i18n.LangZhHant, false},
 		{i18n.LangJa, false},
 		{i18n.LangTr, false},
+		{i18n.LangRu, false},
+		{i18n.LangEs, false},
+		{i18n.LangDe, false},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/?lang="+tc.lang, nil)
 		rec := httptest.NewRecorder()
@@ -432,8 +480,11 @@ func TestDesktopAIAssistScriptContracts(t *testing.T) {
 		"syncTranslationObserver",
 		"translationObs.disconnect()",
 		"bootMountObs.disconnect()",
-		// 5-language Turkish support & Antigravity Built-in GetModelResponse quota notice
-		"const IS_TR = UI_LANG === \"tr\"",
+		// 11-language support & Antigravity Built-in GetModelResponse quota notice
+		`const IS_TR = UI_LANG === "tr"`,
+		`const IS_RU = UI_LANG === "ru"`,
+		`const IS_ES = UI_LANG === "es"`,
+		`const IS_DE = UI_LANG === "de"`,
 		"mgy-ai-builtin-notice",
 		"GetModelResponse",
 	} {

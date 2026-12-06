@@ -279,6 +279,9 @@ func TestInspectSelfUpdateCapabilityForLang_FourLocales(t *testing.T) {
 		{"zh", "开发版", "临时编译"},
 		{"ja", "開発ビルド", "一時ビルド"},
 		{"tr", "Geliştirme derlemesi", "Geçici derleme"},
+		{"ru", "сборка для разработки", "временной сборки"},
+		{"es", "compilación de desarrollo", "compilación temporal"},
+		{"de", "Entwicklungs-Build", "temporären Build"},
 		{"en", "development build", "temporary build"},
 		{"fr-FR", "development build", "temporary build"},
 	} {

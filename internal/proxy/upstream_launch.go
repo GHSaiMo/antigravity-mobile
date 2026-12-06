@@ -383,7 +383,7 @@ func classifyDesktopLaunchErrCode(err error) (int, string) {
 func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 	switch code {
 	case "pairing_required":
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"远程启动电脑端 Antigravity 需要先完成设备配对授权",
 			"遠端啟動電腦端 Antigravity 需要先完成裝置配對授權",
@@ -393,9 +393,12 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Cần ghép nối thiết bị trước khi khởi chạy Antigravity từ xa trên máy tính.",
 			"컴퓨터에서 Antigravity를 원격 실행하려면 먼저 기기 페어링이 필요합니다.",
 			"É necessário parear o dispositivo antes de iniciar o Antigravity remotamente no computador.",
+			"Перед удалённым запуском Antigravity на компьютере необходимо выполнить сопряжение устройства.",
+			"Se requiere vincular el dispositivo antes de iniciar Antigravity de forma remota en tu computadora.",
+			"Vor dem Fernstart von Antigravity auf Ihrem Computer ist eine Gerätekopplung erforderlich.",
 		)
 	case "remote_launch_disabled":
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"电脑端网关已禁用远程启动 Antigravity（MGY_ALLOW_REMOTE_LAUNCH=0）",
 			"電腦端閘道已停用遠端啟動 Antigravity（MGY_ALLOW_REMOTE_LAUNCH=0）",
@@ -405,9 +408,12 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Cổng máy tính đã tắt khởi chạy Antigravity từ xa (MGY_ALLOW_REMOTE_LAUNCH=0).",
 			"이 게이트웨이에서는 Antigravity 원격 실행이 비활성화되어 있습니다(MGY_ALLOW_REMOTE_LAUNCH=0).",
 			"A inicialização remota do Antigravity está desativada neste gateway (MGY_ALLOW_REMOTE_LAUNCH=0).",
+			"Удалённый запуск Antigravity отключён на этом шлюзе (MGY_ALLOW_REMOTE_LAUNCH=0).",
+			"El inicio remoto de Antigravity está desactivado en este gateway (MGY_ALLOW_REMOTE_LAUNCH=0).",
+			"Der Fernstart von Antigravity ist auf diesem Gateway deaktiviert (MGY_ALLOW_REMOTE_LAUNCH=0).",
 		)
 	case "headless_hub":
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"当前连接的是无头 Hub 节点，本机不包含可启动的桌面端 Antigravity",
 			"目前連線的是無頭 Hub 節點，本機不包含可啟動的桌面端 Antigravity",
@@ -417,9 +423,12 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Gateway này đang chạy ở chế độ Hub không giao diện, không có ứng dụng Antigravity cục bộ để khởi chạy.",
 			"이 게이트웨이는 헤드리스 Hub 모드로 실행 중이어서 실행할 로컬 Antigravity가 없습니다.",
 			"Este gateway está em modo Hub headless, sem instância local do Antigravity para iniciar.",
+			"Этот шлюз работает в автономном режиме Hub без локального экземпляра Antigravity для запуска.",
+			"Este gateway se ejecuta en modo Hub sin interfaz y no tiene una instancia local de Antigravity para iniciar.",
+			"Dieses Gateway läuft im Headless-Hub-Modus ohne lokale Antigravity-Instanz zum Starten.",
 		)
 	case inspector.LaunchReasonNonInteractiveSession:
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"Windows 后台服务当前处于非交互会话（Session 0），无法拉起桌面窗口；请改用 `mgy service install -logon-only` 或启用 `mgy -cli`",
 			"Windows 背景服務目前處於非互動工作階段（Session 0），無法啟動桌面視窗；請改用 `mgy service install -logon-only` 或啟用 `mgy -cli`",
@@ -429,9 +438,12 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Dịch vụ nền Windows đang chạy ở phiên không tương tác (Session 0) nên không thể mở cửa sổ desktop. Hãy cài lại bằng `mgy service install -logon-only` hoặc dùng `mgy -cli`.",
 			"Windows 백그라운드 서비스가 비대화형 세션(Session 0)에서 실행 중이어서 데스크톱 창을 열 수 없습니다. `mgy service install -logon-only`로 재설치하거나 `mgy -cli`를 사용하세요.",
 			"O serviço em segundo plano do Windows está em uma sessão não interativa (Session 0) e não pode abrir janelas. Reinstale com `mgy service install -logon-only` ou use `mgy -cli`.",
+			"Фоновая служба Windows работает в неинтерактивной сессии (Session 0) и не может открывать окна рабочего стола. Переустановите её с помощью `mgy service install -logon-only` или используйте `mgy -cli`.",
+			"El servicio en segundo plano de Windows se ejecuta en una sesión no interactiva (Session 0) y no puede abrir ventanas de escritorio. Reinstálalo con `mgy service install -logon-only` o usa `mgy -cli`.",
+			"Der Windows-Hintergrunddienst läuft in einer nicht interaktiven Sitzung (Session 0) und kann keine Desktop-Fenster öffnen. Installieren Sie ihn mit `mgy service install -logon-only` neu oder verwenden Sie `mgy -cli`.",
 		)
 	case inspector.LaunchReasonGUISessionUnavailable:
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"电脑当前缺少可用的图形桌面会话，无法拉起 Antigravity 窗口；请先登录电脑桌面或改用 `mgy -cli` 无头模式",
 			"電腦目前缺少可用的圖形桌面工作階段，無法啟動 Antigravity 視窗；請先登入電腦桌面或改用 `mgy -cli` 無頭模式",
@@ -441,9 +453,12 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Máy tính hiện không có phiên đồ họa hoạt động để mở cửa sổ Antigravity. Hãy đăng nhập màn hình desktop hoặc dùng chế độ không giao diện `mgy -cli`.",
 			"컴퓨터에 활성 그래픽 데스크톱 세션이 없어 Antigravity 창을 열 수 없습니다. 데스크톱에 로그인하거나 헤드리스 `mgy -cli`를 사용하세요.",
 			"Não há sessão gráfica ativa no computador para abrir o Antigravity. Faça login na área de trabalho ou use o modo headless `mgy -cli`.",
+			"На компьютере нет активной графической сессии рабочего стола для запуска Antigravity. Войдите в систему на рабочем столе или используйте режим без GUI `mgy -cli`.",
+			"No hay ninguna sesión gráfica de escritorio activa en la computadora para abrir Antigravity. Inicia sesión en el escritorio o usa el modo sin interfaz `mgy -cli`.",
+			"Auf dem Computer ist keine aktive grafische Desktop-Sitzung verfügbar, um Antigravity zu öffnen. Melden Sie sich am Desktop an oder verwenden Sie `mgy -cli` im Headless-Modus.",
 		)
 	case inspector.LaunchReasonAppNotFound:
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"未在电脑标准安装目录找到 Antigravity 桌面客户端（可在 .env 中配置 MGY_DESKTOP_APP_PATH 指定路径）",
 			"未在電腦標準安裝目錄找到 Antigravity 桌面用戶端（可在 .env 中設定 MGY_DESKTOP_APP_PATH 指定路徑）",
@@ -453,9 +468,12 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Không tìm thấy ứng dụng Antigravity desktop ở thư mục chuẩn (có thể đặt MGY_DESKTOP_APP_PATH trong .env).",
 			"표준 설치 경로에서 Antigravity 데스크톱 앱을 찾지 못했습니다(.env에서 MGY_DESKTOP_APP_PATH 설정 가능).",
 			"Aplicativo desktop Antigravity não encontrado nos caminhos padrão (você pode definir MGY_DESKTOP_APP_PATH no .env).",
+			"Настольное приложение Antigravity не найдено в стандартных каталогах установки (путь можно задать через MGY_DESKTOP_APP_PATH в .env).",
+			"No se encontró la aplicación de escritorio de Antigravity en las rutas de instalación estándar (puedes configurar MGY_DESKTOP_APP_PATH en .env).",
+			"Die Antigravity-Desktop-App wurde in den Standard-Installationspfaden nicht gefunden (Sie können MGY_DESKTOP_APP_PATH in .env festlegen).",
 		)
 	case "cli_binary_missing":
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"未找到 Antigravity CLI（agy），请先安装 agy 或在 .env 中设置 MGY_CLI_BINARY",
 			"未找到 Antigravity CLI（agy），請先安裝 agy 或在 .env 中設定 MGY_CLI_BINARY",
@@ -465,9 +483,12 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Không tìm thấy Antigravity CLI (agy). Hãy cài agy hoặc cấu hình MGY_CLI_BINARY trong .env.",
 			"Antigravity CLI(agy)를 찾지 못했습니다. agy를 설치하거나 .env에 MGY_CLI_BINARY를 설정하세요.",
 			"Binário do Antigravity CLI (agy) não encontrado. Instale o agy ou configure MGY_CLI_BINARY no .env.",
+			"Исполняемый файл Antigravity CLI (agy) не найден. Установите agy или задайте MGY_CLI_BINARY в .env.",
+			"No se encontró el binario de Antigravity CLI (agy). Instala agy o configura MGY_CLI_BINARY en .env.",
+			"Die Antigravity-CLI-Binärdatei (agy) wurde nicht gefunden. Installieren Sie agy oder konfigurieren Sie MGY_CLI_BINARY in .env.",
 		)
 	case inspector.ReasonLSAccessDenied:
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"检测到 Antigravity 与 mgy 运行权限不一致（如管理员权限隔离），无法通过远程拉起恢复，请统一使用普通权限重启",
 			"偵測到 Antigravity 與 mgy 執行權限不一致（如管理員權限隔離），無法透過遠端啟動恢復，請統一使用一般權限重新啟動",
@@ -477,9 +498,12 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Antigravity và mgy đang chạy ở mức quyền khác nhau (cách ly UAC). Hãy khởi động lại cả hai bằng quyền người dùng thường.",
 			"Antigravity와 mgy가 서로 다른 권한 수준(UAC 격리)으로 실행 중입니다. 둘 다 일반 사용자 권한으로 다시 시작하세요.",
 			"Antigravity e mgy estão rodando em níveis de privilégio diferentes (isolamento UAC). Reinicie ambos com privilégios normais.",
+			"Antigravity и mgy запущены с разными уровнями прав (изоляция UAC). Перезапустите оба процесса с обычными правами пользователя.",
+			"Antigravity y mgy se ejecutan con distintos niveles de privilegios (aislamiento UAC). Reinicia ambos con permisos de usuario estándar.",
+			"Antigravity und mgy laufen mit unterschiedlichen Berechtigungsstufen (UAC-Isolation). Starten Sie beide mit normalen Benutzerrechten neu.",
 		)
 	case inspector.ReasonCLIMissingCSRF:
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"检测到外部 agy 缺少 --csrf_token：请二选一避免双进程分脑——先停掉旧 agy 再改用 `mgy -cli` / MGY_AUTO_START_CLI=1，或由外部带随机 --csrf_token 启动 agy 并配置 MGY_AUTO_START_CLI=0",
 			"偵測到外部 agy 缺少 --csrf_token：請二選一避免雙行程分腦——先停掉舊 agy 再改用 `mgy -cli` / MGY_AUTO_START_CLI=1，或由外部帶隨機 --csrf_token 啟動 agy 並設定 MGY_AUTO_START_CLI=0",
@@ -489,9 +513,12 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Phát hiện tiến trình agy bên ngoài thiếu --csrf_token. Để tránh xung đột 2 tiến trình, hãy dừng agy cũ trước khi dùng `mgy -cli` / MGY_AUTO_START_CLI=1, hoặc chạy agy ngoài kèm --csrf_token ngẫu nhiên và đặt MGY_AUTO_START_CLI=0.",
 			"외부 agy 프로세스에 --csrf_token이 없습니다. 이중 프로세스 충돌을 피하려면 기존 agy를 중지한 뒤 `mgy -cli` / MGY_AUTO_START_CLI=1을 사용하거나, 외부 agy를 무작위 --csrf_token과 함께 실행하고 MGY_AUTO_START_CLI=0으로 설정하세요.",
 			"Foi detectado um processo agy externo sem --csrf_token. Para evitar conflito de processos, encerre o agy antigo antes de usar `mgy -cli` / MGY_AUTO_START_CLI=1, ou inicie o agy externo com um --csrf_token aleatório e defina MGY_AUTO_START_CLI=0.",
+			"У внешнего процесса agy отсутствует --csrf_token. Чтобы избежать конфликта двух процессов, остановите старый agy перед использованием `mgy -cli` / MGY_AUTO_START_CLI=1, либо запустите внешний agy со случайным --csrf_token и задайте MGY_AUTO_START_CLI=0.",
+			"A un proceso externo de agy le falta --csrf_token. Para evitar conflictos entre dos procesos, detén el agy anterior antes de usar `mgy -cli` / MGY_AUTO_START_CLI=1, o inicia agy externamente con un --csrf_token aleatorio y configura MGY_AUTO_START_CLI=0.",
+			"Bei einem externen agy-Prozess fehlt --csrf_token. Um Konflikte durch parallele Prozesse zu vermeiden, beenden Sie entweder den alten agy-Prozess vor der Nutzung von `mgy -cli` / MGY_AUTO_START_CLI=1 oder starten Sie den externen agy mit einem zufälligen --csrf_token und setzen Sie MGY_AUTO_START_CLI=0.",
 		)
 	case inspector.LaunchReasonUnsupportedOS:
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"当前宿主机操作系统暂不支持远程启动桌面端 Antigravity",
 			"目前主機作業系統暫不支援遠端啟動桌面端 Antigravity",
@@ -501,9 +528,12 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Hệ điều hành máy chủ hiện tại chưa hỗ trợ khởi chạy Antigravity từ xa.",
 			"현재 호스트 운영 체제에서는 데스크톱 Antigravity 원격 실행을 지원하지 않습니다.",
 			"A inicialização remota do desktop não é suportada neste sistema operacional.",
+			"Удалённый запуск настольного приложения не поддерживается в этой операционной системе.",
+			"El inicio remoto de la aplicación de escritorio no es compatible con este sistema operativo.",
+			"Der Fernstart der Desktop-App wird auf diesem Host-Betriebssystem nicht unterstützt.",
 		)
 	default:
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"尝试启动电脑端 Antigravity 失败，请确认电脑已解锁并在本地查看运行状态",
 			"嘗試啟動電腦端 Antigravity 失敗，請確認電腦已解鎖並在本地檢視執行狀態",
@@ -513,6 +543,9 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Không thể khởi chạy Antigravity trên máy tính. Hãy kiểm tra máy đã mở khóa và xem nhật ký gateway.",
 			"컴퓨터에서 Antigravity를 실행하지 못했습니다. 잠금이 해제되어 있는지 확인하고 게이트웨이 로그를 점검하세요.",
 			"Falha ao iniciar o Antigravity no computador. Verifique se ele está desbloqueado e consulte os logs do gateway.",
+			"Не удалось запустить Antigravity на компьютере. Убедитесь, что компьютер разблокирован, и проверьте журналы шлюза.",
+			"No se pudo iniciar Antigravity en tu computadora. Comprueba que esté desbloqueada y revisa los registros del gateway.",
+			"Antigravity konnte auf Ihrem Computer nicht gestartet werden. Prüfen Sie, ob der Computer entsperrt ist, und sehen Sie in die Gateway-Logs.",
 		)
 	}
 }
@@ -521,7 +554,7 @@ func formatUpstreamLaunchStatusMessage(uiLang, status, target string) string {
 	isCLI := target == "cli"
 	switch status {
 	case "already_running":
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"电脑端 Antigravity 已运行并连接就绪",
 			"電腦端 Antigravity 已執行並連線就緒",
@@ -531,9 +564,12 @@ func formatUpstreamLaunchStatusMessage(uiLang, status, target string) string {
 			"Antigravity đã chạy và kết nối sẵn sàng.",
 			"Antigravity가 이미 실행 중이며 연결되었습니다.",
 			"O Antigravity já está em execução e conectado.",
+			"Antigravity уже запущен и подключён.",
+			"Antigravity ya está en ejecución y conectado.",
+			"Antigravity läuft bereits und ist verbunden.",
 		)
 	case "already_starting":
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"电脑端 Antigravity 正在启动中，正在等待服务就绪...",
 			"電腦端 Antigravity 正在啟動中，正在等待服務就緒...",
@@ -543,9 +579,12 @@ func formatUpstreamLaunchStatusMessage(uiLang, status, target string) string {
 			"Antigravity đang khởi động, chờ dịch vụ cục bộ sẵn sàng...",
 			"Antigravity가 시작 중입니다. 로컬 서비스 준비를 기다리는 중...",
 			"O Antigravity já está iniciando; aguardando o serviço local ficar pronto...",
+			"Antigravity уже запускается; ожидание готовности локальной службы...",
+			"Antigravity ya se está iniciando; esperando a que el servicio local esté listo...",
+			"Antigravity wird bereits gestartet; warte auf die Bereitschaft des lokalen Dienstes...",
 		)
 	case "cooldown":
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"刚刚已触发过启动请求，请稍等片刻后重试连接",
 			"剛剛已觸發過啟動請求，請稍等片刻後重試連線",
@@ -555,10 +594,13 @@ func formatUpstreamLaunchStatusMessage(uiLang, status, target string) string {
 			"Yêu cầu khởi động vừa được gửi, vui lòng đợi một lát rồi kết nối lại.",
 			"방금 실행 요청을 보냈습니다. 잠시 후 다시 연결해 주세요.",
 			"Uma inicialização acabou de ser solicitada; aguarde um momento e tente novamente.",
+			"Запуск уже был запрошен мгновение назад; подождите немного и повторите попытку.",
+			"Se solicitó un inicio hace unos momentos; espera brevemente y vuelve a intentarlo.",
+			"Ein Start wurde gerade eben ausgelöst; bitte warten Sie einen Moment und versuchen Sie es erneut.",
 		)
 	default:
 		if isCLI {
-			return i18n.T8For(
+			return i18n.T11For(
 				uiLang,
 				"已唤醒电脑端 Antigravity CLI 服务，正在等待就绪...",
 				"已喚醒電腦端 Antigravity CLI 服務，正在等待就緒...",
@@ -568,9 +610,12 @@ func formatUpstreamLaunchStatusMessage(uiLang, status, target string) string {
 				"Đang đánh thức dịch vụ Antigravity CLI trên máy tính, chờ sẵn sàng...",
 				"컴퓨터의 Antigravity CLI 서비스를 깨우는 중입니다. 준비될 때까지 기다리는 중...",
 				"Ativando o serviço Antigravity CLI no computador; aguardando ficar pronto...",
+				"Запуск службы Antigravity CLI на компьютере; ожидание готовности...",
+				"Activando el servicio Antigravity CLI en tu computadora; esperando a que esté listo...",
+				"Antigravity CLI auf Ihrem Computer wird gestartet; warte auf Dienstbereitschaft...",
 			)
 		}
-		return i18n.T8For(
+		return i18n.T11For(
 			uiLang,
 			"已触发启动电脑端 Antigravity，正在等待服务就绪...",
 			"已觸發啟動電腦端 Antigravity，正在等待服務就緒...",
@@ -580,6 +625,9 @@ func formatUpstreamLaunchStatusMessage(uiLang, status, target string) string {
 			"Đang khởi chạy Antigravity trên máy tính, chờ dịch vụ sẵn sàng...",
 			"컴퓨터에서 Antigravity를 실행 중입니다. 서비스가 준비될 때까지 기다리는 중...",
 			"Iniciando o Antigravity no computador; aguardando o serviço ficar pronto...",
+			"Запуск Antigravity на компьютере; ожидание готовности службы...",
+			"Iniciando Antigravity en tu computadora; esperando a que el servicio esté listo...",
+			"Antigravity wird auf Ihrem Computer gestartet; warte auf Dienstbereitschaft...",
 		)
 	}
 }

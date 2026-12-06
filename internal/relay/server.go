@@ -1265,6 +1265,12 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
   const isZh = !isZhHant && nav.startsWith("zh");
   const isJa = nav.startsWith("ja");
   const isTr = nav.startsWith("tr");
+  const isVi = nav.startsWith("vi");
+  const isKo = nav.startsWith("ko");
+  const isPt = nav.startsWith("pt");
+  const isRu = nav.startsWith("ru");
+  const isEs = nav.startsWith("es");
+  const isDe = nav.startsWith("de");
   const copy = isZh ? {
     searching: "正在自动寻找新节点…",
     searchDesc: "检测到您的电脑可能已切换至更优中继节点，正在无感迁移连接（免重新配对）。",
@@ -1293,6 +1299,48 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
     offlineDesc: "Bu Gateway için aktif bir Relay düğümü bulunamadı. Bilgisayarınızda mgy'nin çalıştığını doğrulayıp tekrar deneyin.",
     retry: "Tekrar Dene",
     portal: "Kalıcı URL'yi Aç",
+  } : isVi ? {
+    searching: "Đang tìm nút Relay hoạt động…",
+    searchDesc: "Máy tính của bạn có thể đã chuyển sang nút Relay E2EE nhanh hơn. Đang tự động chuyển kết nối mà không cần ghép nối lại.",
+    offline: "Gateway ngoại tuyến",
+    offlineDesc: "Không tìm thấy nút Relay đang hoạt động cho Gateway này. Hãy kiểm tra mgy đang chạy trên máy tính rồi thử lại.",
+    retry: "Thử lại",
+    portal: "Mở URL cố định",
+  } : isKo ? {
+    searching: "활성 릴레이 노드를 찾는 중…",
+    searchDesc: "컴퓨터가 더 빠른 E2EE 릴레이 노드로 전환되었을 수 있습니다. 재페어링 없이 자동으로 이동합니다.",
+    offline: "게이트웨이 오프라인",
+    offlineDesc: "이 게이트웨이에 연결된 활성 릴레이 노드가 없습니다. 컴퓨터에서 mgy가 실행 중인지 확인한 뒤 다시 시도해 주세요.",
+    retry: "다시 시도",
+    portal: "고정 URL 열기",
+  } : isPt ? {
+    searching: "Localizando nó de relay ativo…",
+    searchDesc: "Seu computador pode ter mudado para um nó de relay E2EE mais rápido. Migrando automaticamente sem novo pareamento.",
+    offline: "Gateway offline",
+    offlineDesc: "Nenhum nó de relay ativo foi encontrado para este gateway. Verifique se o mgy está em execução no computador e tente novamente.",
+    retry: "Tentar novamente",
+    portal: "Abrir URL permanente",
+  } : isRu ? {
+    searching: "Поиск активного узла релея…",
+    searchDesc: "Ваш компьютер мог переключиться на более быстрый узел E2EE-релея. Переход выполняется автоматически без повторного сопряжения.",
+    offline: "Шлюз не в сети",
+    offlineDesc: "Активный узел релея для этого шлюза не найден. Убедитесь, что mgy запущен на компьютере, и повторите попытку.",
+    retry: "Повторить",
+    portal: "Открыть постоянный URL",
+  } : isEs ? {
+    searching: "Buscando nodo de relay activo…",
+    searchDesc: "Tu equipo puede haber cambiado a un nodo de relay E2EE más rápido. Migrando automáticamente sin volver a vincular.",
+    offline: "Gateway sin conexión",
+    offlineDesc: "No se encontró un nodo de relay activo para este gateway. Comprueba que mgy esté en ejecución en tu equipo e inténtalo de nuevo.",
+    retry: "Reintentar",
+    portal: "Abrir URL permanente",
+  } : isDe ? {
+    searching: "Aktiver Relay-Knoten wird gesucht…",
+    searchDesc: "Dein Computer hat möglicherweise zu einem schnelleren E2EE-Relay-Knoten gewechselt. Automatische Umstellung ohne erneute Kopplung.",
+    offline: "Gateway offline",
+    offlineDesc: "Für dieses Gateway wurde kein aktiver Relay-Knoten gefunden. Prüfe, ob mgy auf deinem Computer läuft, und versuche es erneut.",
+    retry: "Erneut versuchen",
+    portal: "Permanente URL öffnen",
   } : {
     searching: "Locating active relay node...",
     searchDesc: "Your computer may have switched to a faster E2EE relay node. Migrating automatically without re-pairing.",

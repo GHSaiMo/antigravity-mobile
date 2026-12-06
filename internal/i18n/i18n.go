@@ -16,6 +16,9 @@ const (
 	LangVi     = "vi"
 	LangKo     = "ko"
 	LangPtBR   = "pt-BR"
+	LangRu     = "ru"
+	LangEs     = "es"
+	LangDe     = "de"
 )
 
 var (
@@ -29,8 +32,9 @@ var (
 // 2. Environment variables: `MGY_LANG` or `MULTIGRAVITY_LANG`
 // 3. System locale auto-detection (macOS / Linux / Windows)
 // UI language defaults to LangEn unless explicitly configured or detected as Simplified Chinese (zh),
-// Traditional Chinese (zh-Hant), Japanese (ja), Turkish (tr), Vietnamese (vi), Korean (ko), or Brazilian Portuguese (pt-BR), while GetNativeLocale preserves the
-// host's real BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-TW", "tr-TR") for AI Assist.
+// Traditional Chinese (zh-Hant), Japanese (ja), Turkish (tr), Vietnamese (vi), Korean (ko),
+// Brazilian Portuguese (pt-BR), Russian (ru), Spanish (es), or German (de), while GetNativeLocale preserves the
+// host's real BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-TW", "tr-TR", "ru-RU", "es-MX", "de-DE") for AI Assist.
 func Init(override string) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -81,7 +85,7 @@ func Init(override string) {
 	activeLang = LangEn
 }
 
-// SetLang explicitly sets the active UI language ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", or "pt-BR") and aligns native locale.
+// SetLang explicitly sets the active UI language ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", or "de") and aligns native locale.
 func SetLang(lang string) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -96,8 +100,8 @@ func SetLang(lang string) {
 	}
 }
 
-// SetNativeLocale explicitly sets the host native BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-TW", "tr-TR")
-// and derives activeLang ("zh", "zh-Hant", "ja", "tr", "vi", "ko", "pt-BR", or "en" fallback) from it.
+// SetNativeLocale explicitly sets the host native BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-TW", "tr-TR", "ru-RU", "es-ES", "de-DE")
+// and derives activeLang ("zh", "zh-Hant", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", or "en" fallback) from it.
 func SetNativeLocale(locale string) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -113,7 +117,7 @@ func SetNativeLocale(locale string) {
 	}
 }
 
-// GetLang returns the current active UI language code ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", or "pt-BR").
+// GetLang returns the current active UI language code ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", or "de").
 func GetLang() string {
 	mu.RLock()
 	defer mu.RUnlock()
@@ -171,6 +175,21 @@ func IsKo() bool {
 // IsPtBR reports whether Brazilian Portuguese is the active language.
 func IsPtBR() bool {
 	return GetLang() == LangPtBR
+}
+
+// IsRu reports whether Russian is the active language.
+func IsRu() bool {
+	return GetLang() == LangRu
+}
+
+// IsEs reports whether Spanish is the active language.
+func IsEs() bool {
+	return GetLang() == LangEs
+}
+
+// IsDe reports whether German is the active language.
+func IsDe() bool {
+	return GetLang() == LangDe
 }
 
 // T returns zh if Simplified Chinese is active, or en otherwise.
@@ -319,6 +338,69 @@ func T8For(lang, zhHans, zhHant, en, ja, tr, vi, ko, ptBR string) string {
 	}
 }
 
+// T11 returns a localized string across all 11 supported UI languages
+// (zh, zh-Hant, en, ja, tr, vi, ko, pt-BR, ru, es, de).
+// Missing target strings fall back to English.
+func T11(zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de string) string {
+	return T11For(GetLang(), zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de)
+}
+
+// T11For returns a localized string for an explicit language code across all 11 supported UI languages.
+// Unsupported codes and missing target strings fall back to English.
+func T11For(lang, zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de string) string {
+	switch normalizeLang(lang) {
+	case LangZh:
+		return zhHans
+	case LangZhHant:
+		if zhHant != "" {
+			return zhHant
+		}
+		return en
+	case LangJa:
+		if ja != "" {
+			return ja
+		}
+		return en
+	case LangTr:
+		if tr != "" {
+			return tr
+		}
+		return en
+	case LangVi:
+		if vi != "" {
+			return vi
+		}
+		return en
+	case LangKo:
+		if ko != "" {
+			return ko
+		}
+		return en
+	case LangPtBR:
+		if ptBR != "" {
+			return ptBR
+		}
+		return en
+	case LangRu:
+		if ru != "" {
+			return ru
+		}
+		return en
+	case LangEs:
+		if es != "" {
+			return es
+		}
+		return en
+	case LangDe:
+		if de != "" {
+			return de
+		}
+		return en
+	default:
+		return en
+	}
+}
+
 // TMap selects a localized string from a language-keyed map for the active language, falling back to LangEn.
 func TMap(m map[string]string) string {
 	return TMapFor(GetLang(), m)
@@ -337,9 +419,10 @@ func TMapFor(lang string, m map[string]string) string {
 	return m[LangEn]
 }
 
-// ResolveLang resolves a caller/device language string into "zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", or "pt-BR".
-// Explicit non-empty locales other than Simplified Chinese, Traditional Chinese, Japanese, or Turkish
-// (e.g. "ko-KR", "fr-FR") always fall back to English ("en") rather than the gateway host language.
+// ResolveLang resolves a caller/device language string into
+// "zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", or "de".
+// Explicit non-empty unsupported locales (e.g. "fr-FR", "it-IT") always fall back to English ("en")
+// rather than the gateway host language.
 // Only an empty string falls back to GetLang() (which itself defaults to "en").
 func ResolveLang(lang string) string {
 	trimmed := strings.TrimSpace(lang)
@@ -400,8 +483,18 @@ func Sprintf8For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt, viFmt, koFmt, 
 	return fmt.Sprintf(T8For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt, viFmt, koFmt, ptBRFmt), a...)
 }
 
-// NormalizeLang normalizes a locale string (e.g. "ja_JP.UTF-8", "zh-CN", "zh-TW", "zh-Hant", "tr_TR.UTF-8", "en_US")
-// into "zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", or "".
+// Sprintf11 formats according to the active language's 11-language format string.
+func Sprintf11(zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt, viFmt, koFmt, ptBRFmt, ruFmt, esFmt, deFmt string, a ...any) string {
+	return fmt.Sprintf(T11(zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt, viFmt, koFmt, ptBRFmt, ruFmt, esFmt, deFmt), a...)
+}
+
+// Sprintf11For formats according to an explicit language code across all 11 supported UI languages.
+func Sprintf11For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt, viFmt, koFmt, ptBRFmt, ruFmt, esFmt, deFmt string, a ...any) string {
+	return fmt.Sprintf(T11For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt, viFmt, koFmt, ptBRFmt, ruFmt, esFmt, deFmt), a...)
+}
+
+// NormalizeLang normalizes a locale string (e.g. "ja_JP.UTF-8", "zh-CN", "zh-TW", "zh-Hant", "tr_TR.UTF-8", "ru_RU.UTF-8", "es-MX", "de-DE", "en_US")
+// into "zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", or "".
 func NormalizeLang(s string) string {
 	return normalizeLang(s)
 }
@@ -430,6 +523,12 @@ func normalizeLang(s string) string {
 		return LangKo
 	case "portuguese", "português", "portugues", "pt-br", "ptbr", "brazilian-portuguese":
 		return LangPtBR
+	case "rus", "russian", "русский":
+		return LangRu
+	case "spa", "spanish", "español", "espanol", "castellano":
+		return LangEs
+	case "deu", "ger", "german", "deutsch":
+		return LangDe
 	case "english":
 		return LangEn
 	}
@@ -464,6 +563,12 @@ func normalizeLang(s string) string {
 		return LangKo
 	case norm == "pt" || strings.HasPrefix(norm, "pt-"):
 		return LangPtBR
+	case norm == "ru" || strings.HasPrefix(norm, "ru-"):
+		return LangRu
+	case norm == "es" || strings.HasPrefix(norm, "es-"):
+		return LangEs
+	case norm == "de" || strings.HasPrefix(norm, "de-"):
+		return LangDe
 	case norm == "en" || strings.HasPrefix(norm, "en-"):
 		return LangEn
 	default:
@@ -475,7 +580,8 @@ func normalizeLang(s string) string {
 func windowsLangIDToLang(langID uint16) string {
 	primaryLangID := langID & 0x03FF
 	subLangID := langID >> 10
-	// 0x04 = LANG_CHINESE, 0x11 = LANG_JAPANESE, 0x1F = LANG_TURKISH in Windows WinNls.h
+	// 0x04 = LANG_CHINESE, 0x07 = LANG_GERMAN, 0x0A = LANG_SPANISH, 0x11 = LANG_JAPANESE,
+	// 0x12 = LANG_KOREAN, 0x16 = LANG_PORTUGUESE, 0x19 = LANG_RUSSIAN, 0x1F = LANG_TURKISH, 0x2A = LANG_VIETNAMESE in Windows WinNls.h
 	switch primaryLangID {
 	case 0x04:
 		// SUBLANG_CHINESE_TRADITIONAL (0x01 / 0x0404 TW),
@@ -488,12 +594,18 @@ func windowsLangIDToLang(langID uint16) string {
 		default:
 			return LangZh
 		}
+	case 0x07:
+		return LangDe
+	case 0x0A:
+		return LangEs
 	case 0x11:
 		return LangJa
 	case 0x12:
 		return LangKo
 	case 0x16:
 		return LangPtBR
+	case 0x19:
+		return LangRu
 	case 0x1F:
 		return LangTr
 	case 0x2A:

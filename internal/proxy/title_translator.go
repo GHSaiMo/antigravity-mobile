@@ -204,6 +204,12 @@ func normalizeTitleTargetLang(rawCode, rawName string) (string, string) {
 		return "ko", "Korean"
 	case lower == "pt-br" || strings.HasPrefix(lower, "pt-br-") || lower == "pt" || strings.HasPrefix(lower, "pt-") || lower == "portuguese":
 		return "pt-BR", "Brazilian Portuguese"
+	case lower == "ru" || strings.HasPrefix(lower, "ru-") || lower == "russian" || lower == "русский":
+		return "ru", "Russian"
+	case lower == "es" || strings.HasPrefix(lower, "es-") || lower == "spanish" || lower == "español" || lower == "espanol":
+		return "es", "Spanish"
+	case lower == "de" || strings.HasPrefix(lower, "de-") || lower == "german" || lower == "deutsch":
+		return "de", "German"
 	case lower == "en" || strings.HasPrefix(lower, "en-"):
 		return "en", "English"
 	}
@@ -264,6 +270,24 @@ func isUntitledPlaceholderTitle(title string) bool {
 		t == "Mevcut Sohbet" ||
 		t == "Mevcut Oturum" ||
 		t == "Yeni Sohbet" ||
+		t == "Без названия" ||
+		t == "Безымянная сессия" ||
+		t == "Текущая сессия" ||
+		t == "Текущий чат" ||
+		t == "Новый чат" ||
+		t == "Новый диалог" ||
+		t == "Sin título" ||
+		t == "Sesión sin título" ||
+		t == "Sesión actual" ||
+		t == "Chat actual" ||
+		t == "Nuevo chat" ||
+		t == "Nueva conversación" ||
+		t == "Unbenannt" ||
+		t == "Unbenannte Sitzung" ||
+		t == "Aktuelle Sitzung" ||
+		t == "Aktueller Chat" ||
+		t == "Neuer Chat" ||
+		t == "Neue Unterhaltung" ||
 		strings.EqualFold(t, "Untitled") ||
 		strings.EqualFold(t, "Untitled Session") ||
 		strings.EqualFold(t, "Current Session") ||
@@ -440,7 +464,13 @@ func isTranslationAcceptable(source, translated, targetLang string) bool {
 		}
 		return true
 	case "ru", "uk", "bg", "sr":
-		return trC.cyrillic >= 1
+		if trC.cyrillic == 0 {
+			return false
+		}
+		if strings.EqualFold(src, tr) && srcC.latin >= 3 && hasCommonEnglishGlueWord(src) {
+			return false
+		}
+		return true
 	case "ar", "fa":
 		return trC.arabic >= 1
 	case "th":
@@ -514,9 +544,12 @@ func titleNeedsTranslation(title, targetLang string) bool {
 		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0
 	case "ru", "uk", "bg", "sr":
 		if cyrillicCount >= 2 {
+			if latinCount >= 4 && hasCommonEnglishGlueWord(t) && cyrillicCount*3 < (cyrillicCount+latinCount) {
+				return true
+			}
 			return false
 		}
-		return latinCount >= 3 || hanCount >= 2
+		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0
 	case "ar", "fa":
 		if arabicCount >= 2 {
 			return false
@@ -533,7 +566,7 @@ func titleNeedsTranslation(title, targetLang string) bool {
 		}
 		return latinCount >= 3 || hanCount >= 2
 	default:
-		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0
+		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0
 	}
 }
 

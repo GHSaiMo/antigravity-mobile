@@ -129,6 +129,9 @@ func TestRenderPairingCardHTML(t *testing.T) {
 		{i18n.LangVi, `lang="vi"`, "Quét để ghép nối Multigravity"},
 		{i18n.LangKo, `lang="ko"`, "스캔하여 Multigravity 페어링"},
 		{i18n.LangPtBR, `lang="pt-BR"`, "Escaneie para parear o Multigravity"},
+		{i18n.LangRu, `lang="ru"`, "Сканируйте для сопряжения с Multigravity"},
+		{i18n.LangEs, `lang="es"`, "Escanea para vincular Multigravity"},
+		{i18n.LangDe, `lang="de"`, "Zum Koppeln mit Multigravity scannen"},
 		{i18n.LangEn, `lang="en"`, "Scan to Pair Multigravity"},
 	}
 

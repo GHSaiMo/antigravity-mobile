@@ -31,20 +31,20 @@ var reHasOnboardingScreens = regexp.MustCompile(`hasOnboardingScreens:[a-zA-Z0-9
 var reGoogleFontsImport = regexp.MustCompile(`@import\s+url\(\s*(?:'https://fonts\.googleapis\.com/[^'\r\n]*'|"https://fonts\.googleapis\.com/[^"\r\n]*"|\\'https://fonts\.googleapis\.com/[^'\r\n]*\\'|\\"https://fonts\.googleapis\.com/[^"\r\n]*\\"|https://fonts\.googleapis\.com/[^)\s\r\n]*)\s*\)\s*;?`)
 
 // Anti-flicker patches for Desktop Web conversation switching (language-independent):
-// 1. Expand initial slice from 50 -> 250 steps (and pagination batch 50 -> 250) so switching to a
-//    conversation loads the full visible history in one shot instead of 5-6 sequential waterfalls
-//    that leave content centered/mid-screen before jumping down to the bottom.
+//  1. Expand initial slice from 50 -> 250 steps (and pagination batch 50 -> 250) so switching to a
+//     conversation loads the full visible history in one shot instead of 5-6 sequential waterfalls
+//     that leave content centered/mid-screen before jumping down to the bottom.
 var reInitialStepsSlice = regexp.MustCompile(`(\{startIndex:)-50(\},[a-zA-Z0-9_$]+=\{startIndex:-1\},[a-zA-Z0-9_$]+=\{startIndex:0,endIndexExclusive:0\},[a-zA-Z0-9_$]+=\{expansion:\{)minBatchSize:15,multiplier:\.5,maxBatchSize:50(\})`)
 
-// 2. Stabilize toolGroupCollapsible React key when older steps prepend at r[0] (previously keyed
-//    by r[0], causing React to unmount/remount j4 on every pagination chunk and flash opacity 0->1).
+//  2. Stabilize toolGroupCollapsible React key when older steps prepend at r[0] (previously keyed
+//     by r[0], causing React to unmount/remount j4 on every pagination chunk and flash opacity 0->1).
 var reToolGroupKey = regexp.MustCompile(`(\w+)=(\w+)\((\w+)\[0\]\?\.metadata\);(\w+)\.push\(\{type:"toolGroupCollapsible",key:` + "`tools-\\$\\{\\w+>=0\\?\\w+:`pos\\$\\{(\\w+)\\}`\\}`" + `,steps:\w+,debugMode:(\w+),isActive:(\w+),isRunning:(\w+),focus:(\w+\.focus)\}\)`)
 
 // 3. Stabilize subagentGroupCollapsible React key by last step index instead of first step index.
 var reSubagentGroupKey = regexp.MustCompile(`(\w+)=(\w+)\((\w+)\[0\]\?\.metadata\);(\w+)\.push\(\{type:"subagentGroupCollapsible",key:\w+>=0\?` + "`subagent-group-\\$\\{\\w+\\}`" + `:` + "`subagent-group-pos-\\$\\{\\w+\\.length\\}`" + `,steps:\w+\}\)`)
 
-// 4. Initialize j4 collapsible expanded & opacity state from isActive on mount to eliminate
-//    the 1-frame opacity:0 + translateY(-6px) flash when opening an active conversation.
+//  4. Initialize j4 collapsible expanded & opacity state from isActive on mount to eliminate
+//     the 1-frame opacity:0 + translateY(-6px) flash when opening an active conversation.
 var reJ4InitState = regexp.MustCompile(`var \[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\((\w+)\);(\w+)=typeof \w+==="function"\?\w+\(\w+\):\w+;var (\w+)=(\w+)\?\?\(typeof \w+==="string"\?\w+:void 0\);\w+=\(0,\w+\.useRef\)\(\w+\);\w+&&\(\w+\.current=!0\);var \[(\w+),(\w+)\]=\(0,\w+\.useState\)\(!1\);(\w+)!==void 0&&\w+!==\w+&&\(\w+\(\w+\),\w+\(\w+\)\);`)
 var reJ4OpacityInit = regexp.MustCompile(`var \[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\((\w+)\);\(0,\w+\.useEffect\)\(\(\)=>\{(\w+)\?requestAnimationFrame\(\(\)=>\w+\(!0\)\):\w+\(!1\)\},\[\w+\]\);`)
 
@@ -352,7 +352,7 @@ func PatchMainJS(data []byte) []byte {
 	return data
 }
 
-// LocalizeMainJSForLang applies PatchMainJS and optional static UI localization for lang ("zh" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR").
+// LocalizeMainJSForLang applies PatchMainJS and optional static UI localization for lang ("zh" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de").
 // English ("en") returns patched native upstream English without text rewriting.
 func LocalizeMainJSForLang(data []byte, lang string) []byte {
 	data = PatchMainJS(data)
@@ -382,6 +382,15 @@ func LocalizeMainJSForLang(data []byte, lang string) []byte {
 	case i18n.LangPtBR:
 		data = applyL10nPatchesPtBR(data)
 		return translateStringLiteralsPtBR(data)
+	case i18n.LangRu:
+		data = applyL10nPatchesRu(data)
+		return translateStringLiteralsRu(data)
+	case i18n.LangEs:
+		data = applyL10nPatchesEs(data)
+		return translateStringLiteralsEs(data)
+	case i18n.LangDe:
+		data = applyL10nPatchesDe(data)
+		return translateStringLiteralsDe(data)
 	default:
 		return data
 	}

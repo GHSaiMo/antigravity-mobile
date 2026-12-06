@@ -122,15 +122,15 @@ func TestEnglishFirstFallbackPolicy(t *testing.T) {
 		t.Fatalf("expected en for Init(fr-FR), got %s", GetLang())
 	}
 
-	t.Setenv("MGY_LANG", "de-DE")
+	t.Setenv("MGY_LANG", "it-IT")
 	Init("")
 	if !IsEn() {
-		t.Fatalf("expected en for MGY_LANG=de-DE, got %s", GetLang())
+		t.Fatalf("expected en for MGY_LANG=it-IT, got %s", GetLang())
 	}
 
 	// 2. ResolveLang maps any explicit unsupported locale to en even when gateway activeLang is zh.
 	SetLang(LangZh)
-	for _, raw := range []string{"fr-FR", "de", "es-ES", "en-GB"} {
+	for _, raw := range []string{"fr-FR", "it", "nl-NL", "en-GB"} {
 		if got := ResolveLang(raw); got != LangEn {
 			t.Fatalf("ResolveLang(%q) under zh host = %q, want en", raw, got)
 		}
@@ -171,8 +171,14 @@ func TestGetNativeLocale_PreservesNonZhJaEnWhileUIFallsBackToEn(t *testing.T) {
 
 	t.Setenv("MGY_LANG", "es_MX.UTF-8")
 	Init("")
-	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangEn || gotNative != "es-MX" {
-		t.Fatalf("MGY_LANG=es_MX.UTF-8: ui=%q native=%q, want en / es-MX", gotUI, gotNative)
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangEs || gotNative != "es-MX" {
+		t.Fatalf("MGY_LANG=es_MX.UTF-8: ui=%q native=%q, want es / es-MX", gotUI, gotNative)
+	}
+
+	t.Setenv("MGY_LANG", "it_IT.UTF-8")
+	Init("")
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangEn || gotNative != "it-IT" {
+		t.Fatalf("MGY_LANG=it_IT.UTF-8: ui=%q native=%q, want en / it-IT", gotUI, gotNative)
 	}
 
 	t.Setenv("MGY_LANG", "")
@@ -196,8 +202,14 @@ func TestGetNativeLocale_PreservesNonZhJaEnWhileUIFallsBackToEn(t *testing.T) {
 
 	t.Setenv("LANG", "de_DE.UTF-8")
 	Init("")
-	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangEn || gotNative != "de-DE" {
-		t.Fatalf("LANG=de_DE.UTF-8: ui=%q native=%q, want en / de-DE", gotUI, gotNative)
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangDe || gotNative != "de-DE" {
+		t.Fatalf("LANG=de_DE.UTF-8: ui=%q native=%q, want de / de-DE", gotUI, gotNative)
+	}
+
+	t.Setenv("LANG", "pl_PL.UTF-8")
+	Init("")
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangEn || gotNative != "pl-PL" {
+		t.Fatalf("LANG=pl_PL.UTF-8: ui=%q native=%q, want en / pl-PL", gotUI, gotNative)
 	}
 
 	for _, tc := range []struct {
@@ -281,10 +293,16 @@ func TestTraditionalChineseWireContract(t *testing.T) {
 		{0x0804, LangZh},     // zh-CN
 		{0x1004, LangZh},     // zh-SG
 		{0x0004, LangZh},     // zh-Hans neutral
+		{0x0407, LangDe},     // de-DE
+		{0x0807, LangDe},     // de-CH -> de
+		{0x0C07, LangDe},     // de-AT -> de
+		{0x040A, LangEs},     // es-ES
+		{0x080A, LangEs},     // es-MX -> es
 		{0x0411, LangJa},     // ja-JP
 		{0x0412, LangKo},     // ko-KR
 		{0x0416, LangPtBR},   // pt-BR
 		{0x0816, LangPtBR},   // pt-PT -> pt-BR
+		{0x0419, LangRu},     // ru-RU
 		{0x041F, LangTr},     // tr-TR
 		{0x001F, LangTr},     // tr neutral
 		{0x042A, LangVi},     // vi-VN
@@ -471,5 +489,84 @@ func TestViKoPtBRWireContract(t *testing.T) {
 	}
 	if got := T8For("vi", "设置", "設定", "Settings", "設定", "Ayarlar", "", "설정", "Configurações"); got != "Settings" {
 		t.Fatalf("T8For missing vi should fallback to en, got %q", got)
+	}
+}
+
+func TestRuEsDeWireContract(t *testing.T) {
+	t.Cleanup(func() { SetLang(LangEn) })
+
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{"ru", LangRu},
+		{"RU", LangRu},
+		{"ru-RU", LangRu},
+		{"ru_RU.UTF-8", LangRu},
+		{"ru-BY", LangRu},
+		{"rus", LangRu},
+		{"russian", LangRu},
+		{"Русский", LangRu},
+		{"es", LangEs},
+		{"ES", LangEs},
+		{"es-ES", LangEs},
+		{"es-MX", LangEs},
+		{"es-419", LangEs},
+		{"es_AR.UTF-8", LangEs},
+		{"spa", LangEs},
+		{"spanish", LangEs},
+		{"Español", LangEs},
+		{"espanol", LangEs},
+		{"de", LangDe},
+		{"DE", LangDe},
+		{"de-DE", LangDe},
+		{"de-AT", LangDe},
+		{"de-CH", LangDe},
+		{"de_DE.UTF-8", LangDe},
+		{"deu", LangDe},
+		{"ger", LangDe},
+		{"german", LangDe},
+		{"Deutsch", LangDe},
+	} {
+		if got := NormalizeLang(tc.raw); got != tc.want {
+			t.Errorf("NormalizeLang(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+		if got := ResolveLang(tc.raw); got != tc.want {
+			t.Errorf("ResolveLang(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+
+	SetLang(LangRu)
+	if !IsRu() || IsEs() || IsDe() || IsEn() {
+		t.Fatalf("expected IsRu only, got %q", GetLang())
+	}
+	if got := T11("设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações", "Настройки", "Configuración", "Einstellungen"); got != "Настройки" {
+		t.Fatalf("T11(ru) = %q", got)
+	}
+	SetLang(LangEs)
+	if !IsEs() || IsRu() || IsDe() {
+		t.Fatalf("expected IsEs only, got %q", GetLang())
+	}
+	if got := T11("设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações", "Настройки", "Configuración", "Einstellungen"); got != "Configuración" {
+		t.Fatalf("T11(es) = %q", got)
+	}
+	SetLang(LangDe)
+	if !IsDe() || IsRu() || IsEs() {
+		t.Fatalf("expected IsDe only, got %q", GetLang())
+	}
+	if got := T11("设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações", "Настройки", "Configuración", "Einstellungen"); got != "Einstellungen" {
+		t.Fatalf("T11(de) = %q", got)
+	}
+	if got := Sprintf11For("ru-RU", "%d 步", "%d 步", "%d steps", "%d ステップ", "%d adım", "%d bước", "%d단계", "%d passos", "%d шагов", "%d pasos", "%d Schritte", 5); got != "5 шагов" {
+		t.Fatalf("Sprintf11For(ru-RU) = %q", got)
+	}
+	if got := Sprintf11For("es-MX", "%d 步", "%d 步", "%d steps", "%d ステップ", "%d adım", "%d bước", "%d단계", "%d passos", "%d шагов", "%d pasos", "%d Schritte", 5); got != "5 pasos" {
+		t.Fatalf("Sprintf11For(es-MX) = %q", got)
+	}
+	if got := Sprintf11For("de-CH", "%d 步", "%d 步", "%d steps", "%d ステップ", "%d adım", "%d bước", "%d단계", "%d passos", "%d шагов", "%d pasos", "%d Schritte", 5); got != "5 Schritte" {
+		t.Fatalf("Sprintf11For(de-CH) = %q", got)
+	}
+	if got := T11For("de", "设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações", "Настройки", "Configuración", ""); got != "Settings" {
+		t.Fatalf("T11For missing de should fallback to en, got %q", got)
 	}
 }

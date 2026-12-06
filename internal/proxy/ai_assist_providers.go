@@ -39,7 +39,7 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 	return []AIAssistProviderSpec{
 		{
 			ID:             AIAssistEngineOpenAI,
-			Name: i18n.T8For(lang, "OpenAI 兼容接口", "OpenAI 相容介面", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API", "API tương thích OpenAI", "OpenAI 호환 API", "API compatível com OpenAI"),
+			Name: i18n.T11For(lang, "OpenAI 兼容接口", "OpenAI 相容介面", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API", "API tương thích OpenAI", "OpenAI 호환 API", "API compatível com OpenAI", "OpenAI-совместимый API", "API compatible con OpenAI", "OpenAI-kompatible API"),
 			DefaultBaseURL: "https://api.openai.com/v1",
 			DefaultModel:   "gpt-6-luna",
 			KeyPlaceholder: "sk-...",
@@ -65,7 +65,7 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 		},
 		{
 			ID:             AIAssistEngineGemini,
-			Name: i18n.T8For(lang, "Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API"),
+			Name: i18n.T11For(lang, "Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API"),
 			DefaultBaseURL: "https://generativelanguage.googleapis.com",
 			DefaultModel:   "gemini-flash-lite-latest",
 			KeyPlaceholder: "AIzaSy...",
@@ -92,11 +92,11 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 		},
 		{
 			ID:                 AIAssistEngineBuiltin,
-			Name:               i18n.T8For(lang, "Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Dahili", "Antigravity tích hợp", "Antigravity 기본 내장", "Antigravity Integrado"),
+			Name:               i18n.T11For(lang, "Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Dahili", "Antigravity tích hợp", "Antigravity 기본 내장", "Antigravity Integrado", "Встроенный Antigravity", "Antigravity integrado", "Antigravity (integriert)"),
 			DefaultModel:       "gemini-3.5-flash-lite",
 			SupportsModelFetch: false,
 			RequiresAPIKey:     false,
-			Notice: i18n.T8For(lang,
+			Notice: i18n.T11For(lang,
 				"说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。",
 				"說明：Antigravity 內建引擎透過本機 language_server 的 GetModelResponse RPC 呼叫輕量模型執行翻譯／推理，會消耗少量 Antigravity 訂閱額度。如果您擔心額度或帳號風控風險，建議選擇 OpenAI 相容、Gemini 或 Anthropic 等自訂推理／翻譯引擎。",
 				"Note: Antigravity Built-in calls a lightweight model via the local language_server GetModelResponse RPC and consumes a small amount of your Antigravity subscription quota. If you are concerned about quota usage or account risk, choose a custom inference/translation engine (OpenAI-compatible, Gemini, or Anthropic).",
@@ -105,6 +105,9 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 				"Lưu ý: Antigravity tích hợp gọi mô hình gọn nhẹ qua RPC GetModelResponse của language_server cục bộ và tiêu thụ một phần nhỏ hạn mức gói Antigravity. Nếu bạn lo ngại mức tiêu thụ hạn mức hoặc rủi ro tài khoản, hãy chọn động cơ suy luận/dịch tùy chỉnh (tương thích OpenAI, Gemini hoặc Anthropic).",
 				"안내: Antigravity 기본 내장 엔진은 로컬 language_server의 GetModelResponse RPC를 통해 경량 모델을 호출하며 Antigravity 구독 할당량을 소량 사용합니다. 할당량 소모나 계정 리스크가 우려되면 OpenAI 호환, Gemini 또는 Anthropic 등 사용자 지정 추론/번역 엔진을 선택하세요.",
 				"Nota: O motor integrado do Antigravity chama um modelo leve via RPC GetModelResponse do language_server local e consome uma pequena parte da sua cota Antigravity. Se preferir evitar uso de cota ou risco à conta, escolha um motor personalizado (compatível com OpenAI, Gemini ou Anthropic).",
+				"Примечание: встроенный движок Antigravity вызывает лёгкую модель через локальный RPC GetModelResponse процесса language_server и расходует небольшой объём квоты вашей подписки Antigravity. Если вы хотите избежать расхода квоты или дополнительных рисков для учётной записи, выберите собственный движок вывода/перевода (OpenAI-совместимый, Gemini или Anthropic).",
+				"Nota: el motor integrado de Antigravity llama a un modelo ligero mediante el RPC GetModelResponse del language_server local y consume una pequeña parte de la cuota de tu suscripción de Antigravity. Si prefieres evitar consumo de cuota o riesgos para tu cuenta, elige un motor personalizado de inferencia/traducción (compatible con OpenAI, Gemini o Anthropic).",
+				"Hinweis: Die integrierte Antigravity-Engine ruft über den lokalen GetModelResponse-RPC des language_server ein leichtgewichtiges Modell auf und verbraucht einen kleinen Teil Ihres Antigravity-Kontingents. Wenn Sie Kontingentverbrauch oder Kontorisiken vermeiden möchten, wählen Sie eine eigene Inferenz-/Übersetzungs-Engine (OpenAI-kompatibel, Gemini oder Anthropic).",
 			),
 		},
 	}
@@ -569,7 +572,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
 			Source: "builtin",
-			Error:  i18n.T8For(uiLang, "请先选择外部 API 引擎", "請先選擇外部 API 引擎", "Please select an external API provider first", "先に外部 API プロバイダーを選択してください", "Lütfen önce harici bir API sağlayıcısı seçin", "Vui lòng chọn nhà cung cấp API bên ngoài trước", "먼저 외부 API 제공자를 선택하세요", "Selecione primeiro um provedor de API externo"),
+			Error:  i18n.T11For(uiLang, "请先选择外部 API 引擎", "請先選擇外部 API 引擎", "Please select an external API provider first", "先に外部 API プロバイダーを選択してください", "Lütfen önce harici bir API sağlayıcısı seçin", "Vui lòng chọn nhà cung cấp API bên ngoài trước", "먼저 외부 API 제공자를 선택하세요", "Selecione primeiro um provedor de API externo", "Сначала выберите внешнего поставщика API", "Primero selecciona un proveedor de API externo", "Bitte wählen Sie zuerst einen externen API-Anbieter aus"),
 		})
 		return
 	}
@@ -600,7 +603,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 	if apiKey == "" && !(mode == AIAssistEngineOpenAI && isLocalhostEndpointURL(baseURL)) {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
-			Error:  i18n.T8For(uiLang, "该域名尚未保存 API Key，请先输入 API Key", "此網域尚未儲存 API Key，請先輸入 API Key", "No saved API key for this host. Please enter an API key first", "このホストには保存済み API Key がありません。先に API Key を入力してください", "Bu ana bilgisayar için kayıtlı API Key yok. Lütfen önce bir API Key girin", "Chưa có API Key được lưu cho máy chủ này. Vui lòng nhập API Key trước", "이 호스트에 저장된 API 키가 없습니다. 먼저 API 키를 입력하세요", "Nenhuma chave de API salva para este host. Digite uma chave de API primeiro"),
+			Error:  i18n.T11For(uiLang, "该域名尚未保存 API Key，请先输入 API Key", "此網域尚未儲存 API Key，請先輸入 API Key", "No saved API key for this host. Please enter an API key first", "このホストには保存済み API Key がありません。先に API Key を入力してください", "Bu ana bilgisayar için kayıtlı API Key yok. Lütfen önce bir API Key girin", "Chưa có API Key được lưu cho máy chủ này. Vui lòng nhập API Key trước", "이 호스트에 저장된 API 키가 없습니다. 먼저 API 키를 입력하세요", "Nenhuma chave de API salva para este host. Digite uma chave de API primeiro", "Для этого хоста нет сохранённого API-ключа. Сначала введите API-ключ", "No hay ninguna clave de API guardada para este host. Introduce una clave de API primero", "Für diesen Host ist kein API-Schlüssel gespeichert. Bitte geben Sie zuerst einen API-Schlüssel ein"),
 		})
 		return
 	}

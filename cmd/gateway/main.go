@@ -329,15 +329,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		"アクティブな Antigravity セッション実行中のみホストのスリープを防止（既定: true、MGY_PREVENT_SLEEP=0 で無効化）",
 		"Yalnızca aktif Antigravity oturumları çalışırken bilgisayarın uyku moduna geçmesini engelle (varsayılan: true, kapatmak için MGY_PREVENT_SLEEP=0)",
 	))
-	langFlag := fs.String("lang", "", i18n.T8(
-		"界面与终端语言 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR，默认自适应系统)",
-		"介面與終端機語言 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR，預設自動偵測系統)",
-		"Interface and terminal language (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR, defaults to system locale)",
-		"表示およびターミナル言語 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR、既定はシステムロケール自動検出)",
-		"Arayüz ve terminal dili (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR, varsayılan olarak sistem dilini kullanır)",
-		"Ngôn ngữ giao diện và terminal (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR, mặc định theo hệ thống)",
-		"인터페이스 및 터미널 언어 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR, 기본값: 시스템 로케일)",
-		"Idioma da interface e do terminal (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR, padrão: idioma do sistema)",
+	langFlag := fs.String("lang", "", i18n.T11(
+		"界面与终端语言 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de，默认自适应系统)",
+		"介面與終端機語言 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de，預設自動偵測系統)",
+		"Interface and terminal language (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de, defaults to system locale)",
+		"表示およびターミナル言語 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de、既定はシステムロケール自動検出)",
+		"Arayüz ve terminal dili (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de, varsayılan olarak sistem dilini kullanır)",
+		"Ngôn ngữ giao diện và terminal (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de, mặc định theo hệ thống)",
+		"인터페이스 및 터미널 언어 (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de, 기본값: 시스템 로케일)",
+		"Idioma da interface e do terminal (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de, padrão: idioma do sistema)",
+		"Язык интерфейса и терминала (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de, по умолчанию язык системы)",
+		"Idioma de la interfaz y el terminal (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de, por defecto el del sistema)",
+		"Sprache für Oberfläche und Terminal (zh/zh-Hant/en/ja/tr/vi/ko/pt-BR/ru/es/de, Standard: Systemsprache)",
 	))
 	logFileFlag := fs.String("log-file", firstNonEmptyEnv("MULTIGRAVITY_LOG_FILE", "MGY_LOG_FILE"), i18n.T5(
 		"将运行日志追加写入指定文件（自动按 10MB 轮转，适合后台服务模式）",
@@ -1341,16 +1344,16 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 
 	deviceCount := len(authStore.ListDevices())
-	deviceDesc := i18n.T8("0 台", "0 台", "0 devices", "0 台", "0 cihaz", "0 thiết bị", "0대", "0 dispositivos")
+	deviceDesc := i18n.T11("0 台", "0 台", "0 devices", "0 台", "0 cihaz", "0 thiết bị", "0대", "0 dispositivos", "0 устройств", "0 dispositivos", "0 Geräte")
 	if deviceCount > 0 {
-		deviceDesc = i18n.Sprintf8("%d 台已配对", "%d 台已配對", "%d device(s) paired", "%d 台ペアリング済み", "%d cihaz eşleştirildi", "%d thiết bị đã ghép nối", "%d대 페어링됨", "%d dispositivo(s) pareado(s)", deviceCount)
+		deviceDesc = i18n.Sprintf11("%d 台已配对", "%d 台已配對", "%d device(s) paired", "%d 台ペアリング済み", "%d cihaz eşleştirildi", "%d thiết bị đã ghép nối", "%d대 페어링됨", "%d dispositivo(s) pareado(s)", "сопряжено: %d", "%d dispositivo(s) vinculado(s)", "%d gekoppelt", deviceCount)
 	}
 
 	// 打印清爽紧凑的启动看板
 	fmt.Println()
 	fmt.Printf("  Multigravity (mgy) v%s\n", Version)
 	fmt.Println("  --------------------------------------------------")
-	fmt.Print(i18n.Sprintf8(
+	fmt.Print(i18n.Sprintf11(
 		"  ➜  本地访问:   http://127.0.0.1:%d (免配对)\n",
 		"  ➜  本機存取:   http://127.0.0.1:%d (免配對)\n",
 		"  ➜  Local:        http://127.0.0.1:%d (No pairing needed)\n",
@@ -1359,11 +1362,14 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		"  ➜  Cục bộ:       http://127.0.0.1:%d (Không cần ghép nối)\n",
 		"  ➜  로컬:         http://127.0.0.1:%d (페어링 불필요)\n",
 		"  ➜  Local:        http://127.0.0.1:%d (Sem pareamento)\n",
+		"  ➜  Локально:     http://127.0.0.1:%d (без сопряжения)\n",
+		"  ➜  Local:        http://127.0.0.1:%d (Sin vinculación)\n",
+		"  ➜  Lokal:        http://127.0.0.1:%d (Ohne Kopplung)\n",
 		*port,
 	))
 	if lanURL != "-" {
 		if authPolicy.TrustLAN {
-			fmt.Print(i18n.Sprintf8(
+			fmt.Print(i18n.Sprintf11(
 				"  ➜  局域网络:   %s (已信任免配对)\n",
 				"  ➜  區域網路:   %s (已信任免配對)\n",
 				"  ➜  LAN:          %s (Trusted, no pairing needed)\n",
@@ -1372,10 +1378,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				"  ➜  Mạng LAN:     %s (Đáng tin cậy, không cần ghép nối)\n",
 				"  ➜  LAN:          %s (신뢰됨, 페어링 불필요)\n",
 				"  ➜  LAN:          %s (Confiável, sem pareamento)\n",
+				"  ➜  LAN:          %s (доверенная сеть, без сопряжения)\n",
+				"  ➜  LAN:          %s (De confianza, sin vinculación)\n",
+				"  ➜  LAN:          %s (Vertrauenswürdig, ohne Kopplung)\n",
 				lanURL,
 			))
 		} else {
-			fmt.Print(i18n.Sprintf8(
+			fmt.Print(i18n.Sprintf11(
 				"  ➜  局域网络:   %s (需配对码)\n",
 				"  ➜  區域網路:   %s (需配對碼)\n",
 				"  ➜  LAN:          %s (Pairing required)\n",
@@ -1384,12 +1393,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				"  ➜  Mạng LAN:     %s (Cần ghép nối)\n",
 				"  ➜  LAN:          %s (페어링 필요)\n",
 				"  ➜  LAN:          %s (Pareamento obrigatório)\n",
+				"  ➜  LAN:          %s (требуется сопряжение)\n",
+				"  ➜  LAN:          %s (Requiere vinculación)\n",
+				"  ➜  LAN:          %s (Kopplung erforderlich)\n",
 				lanURL,
 			))
 		}
 	}
 	if ipv6Active {
-		fmt.Print(i18n.Sprintf8(
+		fmt.Print(i18n.Sprintf11(
 			"  ➜  双栈监听:   IPv4 / IPv6 双栈已开启 (%s | 支持 Tailscale/反代/DDNS 直连)\n",
 			"  ➜  雙堆疊監聽: IPv4 / IPv6 雙堆疊已開啟 (%s | 支援 Tailscale/DDNS 直連)\n",
 			"  ➜  Listen Stack: IPv4 / IPv6 dual-stack enabled (%s | Tailscale/proxy/DDNS direct ready)\n",
@@ -1398,6 +1410,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  Nghe kép:     Đã bật IPv4 / IPv6 dual-stack (%s | Sẵn sàng Tailscale/proxy/DDNS trực tiếp)\n",
 			"  ➜  듀얼 스택:    IPv4 / IPv6 듀얼 스택 활성화 (%s | Tailscale/프록시/DDNS 직접 연결 지원)\n",
 			"  ➜  Pilha dupla:  IPv4 / IPv6 ativado (%s | Pronto para Tailscale/proxy/DDNS direto)\n",
+			"  ➜  Двойной стек: IPv4 / IPv6 включён (%s | готов для прямого доступа Tailscale/DDNS)\n",
+			"  ➜  Doble pila:   IPv4 / IPv6 activado (%s | listo para acceso directo Tailscale/DDNS)\n",
+			"  ➜  Dual-Stack:   IPv4 / IPv6 aktiv (%s | bereit für Tailscale/DDNS-Direktzugriff)\n",
 			listenAddr,
 		))
 	}
@@ -1415,7 +1430,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				tlsDisplayURL = "https://" + cleanDisplayHost
 			}
 		}
-		fmt.Print(i18n.Sprintf8(
+		fmt.Print(i18n.Sprintf11(
 			"  ➜  原生 HTTPS: %s (TLS 1.2+，证书自动热重载，监听 %s)\n",
 			"  ➜  原生 HTTPS: %s (TLS 1.2+，憑證自動熱重新載入，監聽 %s)\n",
 			"  ➜  Native HTTPS: %s (TLS 1.2+, auto-reload cert, listening on %s)\n",
@@ -1424,12 +1439,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  HTTPS gốc:    %s (TLS 1.2+, tự nạp lại chứng chỉ, đang nghe %s)\n",
 			"  ➜  기본 HTTPS:   %s (TLS 1.2+, 인증서 자동 리로드, 수신 %s)\n",
 			"  ➜  HTTPS nativo: %s (TLS 1.2+, recarga automática de cert, ouvindo %s)\n",
+			"  ➜  Нативный HTTPS: %s (TLS 1.2+, автоперезагрузка сертификата, порт %s)\n",
+			"  ➜  HTTPS nativo: %s (TLS 1.2+, recarga automática de cert., escuchando en %s)\n",
+			"  ➜  Natives HTTPS: %s (TLS 1.2+, automatisches Zertifikat-Reload, Port %s)\n",
 			tlsDisplayURL, tlsListenAddr,
 		))
 	}
 	bannerShownPortalURL := ""
 	if customRelayRes != nil {
-		fmt.Print(i18n.Sprintf8(
+		fmt.Print(i18n.Sprintf11(
 			"  ➜  云端穿透:   自建 E2EE 中继已就绪 (%s | 跳过公共调度器)\n",
 			"  ➜  雲端穿透:   自建 E2EE 中繼已就緒 (%s | 略過公共排程器)\n",
 			"  ➜  Cloud Tunnel: Self-hosted E2EE relay active (%s | BYO-Relay)\n",
@@ -1438,11 +1456,14 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  Cloud Tunnel: Relay E2EE tự lưu trữ đang hoạt động (%s | BYO-Relay)\n",
 			"  ➜  클라우드 터널: 자체 호스팅 E2EE 릴레이 활성화 (%s | BYO-Relay)\n",
 			"  ➜  Túnel na nuvem: Relay E2EE próprio ativo (%s | BYO-Relay)\n",
+			"  ➜  Облачный туннель: собственный E2EE-релей активен (%s | BYO-Relay)\n",
+			"  ➜  Túnel en la nube: relay E2EE propio activo (%s | BYO-Relay)\n",
+			"  ➜  Cloud-Tunnel: Eigenes E2EE-Relay aktiv (%s | BYO-Relay)\n",
 			customRelayRes.URL,
 		))
 	} else if cfDomain != "" {
 		if cfDomainMode == tunnel.ModeRelayV1 {
-			fmt.Print(i18n.T8(
+			fmt.Print(i18n.T11(
 				"  ➜  云端穿透:   E2EE 端到端加密专属多池已就绪 (强制配对)\n",
 				"  ➜  雲端穿透:   E2EE 端對端加密專屬多池已就緒 (強制配對)\n",
 				"  ➜  Cloud Tunnel: E2EE exclusive multi-node relay active (Pairing required)\n",
@@ -1451,10 +1472,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				"  ➜  Cloud Tunnel: Relay E2EE đa node riêng đang hoạt động (Cần ghép nối)\n",
 				"  ➜  클라우드 터널: E2EE 전용 멀티노드 릴레이 활성화 (페어링 필수)\n",
 				"  ➜  Túnel na nuvem: Relay E2EE multinó exclusivo ativo (Pareamento obrigatório)\n",
+				"  ➜  Облачный туннель: выделенный E2EE-релей активен (требуется сопряжение)\n",
+				"  ➜  Túnel en la nube: relay E2EE multinodo exclusivo activo (requiere vinculación)\n",
+				"  ➜  Cloud-Tunnel: Dediziertes E2EE-Multinode-Relay aktiv (Kopplung erforderlich)\n",
 			))
 			if portalURL := tunnel.OfficialRelayPortalURL(cfCfg.WorkerURL, cfDomain); portalURL != "" {
 				bannerShownPortalURL = portalURL
-				fmt.Print(i18n.Sprintf8(
+				fmt.Print(i18n.Sprintf11(
 					"  ➜  专属公网:   %s (PC/手机浏览器直达，切节点免重配)\n",
 					"  ➜  專屬公網:   %s (PC/手機瀏覽器直達，切節點免重配)\n",
 					"  ➜  Public Web:   %s (PC/Mobile browser, survives node switches)\n",
@@ -1463,11 +1487,14 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 					"  ➜  Web công khai: %s (Trình duyệt PC/di động, giữ kết nối khi đổi node)\n",
 					"  ➜  전용 웹:      %s (PC/모바일 브라우저 접속, 노드 전환 시 재페어링 불필요)\n",
 					"  ➜  Web pública:  %s (Navegador PC/móvel, mantém ao trocar de nó)\n",
+					"  ➜  Веб-доступ:   %s (браузер ПК/телефона, сохраняется при смене узла)\n",
+					"  ➜  Web pública:  %s (navegador PC/móvil, persiste al cambiar de nodo)\n",
+					"  ➜  Web-URL:      %s (PC-/Mobilbrowser, bleibt bei Knotenwechsel erhalten)\n",
 					portalURL,
 				))
 			}
 		} else {
-			fmt.Print(i18n.T8(
+			fmt.Print(i18n.T11(
 				"  ➜  云端穿透:   Cloudflare 专属域名已生成 (强制配对)\n",
 				"  ➜  雲端穿透:   Cloudflare 專屬網域已產生 (強制配對)\n",
 				"  ➜  Cloud Tunnel: Cloudflare exclusive HTTPS domain active (Pairing required)\n",
@@ -1476,10 +1503,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				"  ➜  Cloud Tunnel: Tên miền HTTPS riêng của Cloudflare đang hoạt động (Cần ghép nối)\n",
 				"  ➜  클라우드 터널: Cloudflare 전용 HTTPS 도메인 활성화 (페어링 필수)\n",
 				"  ➜  Túnel na nuvem: Domínio HTTPS exclusivo da Cloudflare ativo (Pareamento obrigatório)\n",
+				"  ➜  Облачный туннель: выделенный HTTPS-домен Cloudflare активен (требуется сопряжение)\n",
+				"  ➜  Túnel en la nube: dominio HTTPS exclusivo de Cloudflare activo (requiere vinculación)\n",
+				"  ➜  Cloud-Tunnel: Dedizierte Cloudflare-HTTPS-Domain aktiv (Kopplung erforderlich)\n",
 			))
 		}
 	} else if cfCfg.Enabled && cfCfg.Token != "" {
-		fmt.Print(i18n.T8(
+		fmt.Print(i18n.T11(
 			"  ➜  云端穿透:   自定义 Cloudflare Tunnel Token 已启用（建议同时配置 DDNS_HOST=<你的域名> 或 CF_TUNNEL_DOMAIN 以自动写入配对二维码）\n",
 			"  ➜  雲端穿透:   自訂 Cloudflare Tunnel Token 已啟用（建議同時設定 DDNS_HOST=<你的網域> 或 CF_TUNNEL_DOMAIN 以自動寫入配對 QR Code）\n",
 			"  ➜  Cloud Tunnel: Custom Cloudflare Tunnel token active (set DDNS_HOST or CF_TUNNEL_DOMAIN so pairing QR includes your public domain)\n",
@@ -1488,9 +1518,12 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  Cloud Tunnel: Token Cloudflare Tunnel tùy chỉnh đang hoạt động (hãy đặt DDNS_HOST hoặc CF_TUNNEL_DOMAIN để mã QR ghép nối có tên miền công khai)\n",
 			"  ➜  클라우드 터널: 사용자 지정 Cloudflare Tunnel 토큰 활성화 (페어링 QR에 공개 도메인을 포함하려면 DDNS_HOST 또는 CF_TUNNEL_DOMAIN을 설정하세요)\n",
 			"  ➜  Túnel na nuvem: Token personalizado do Cloudflare Tunnel ativo (defina DDNS_HOST ou CF_TUNNEL_DOMAIN para incluir seu domínio público no QR de pareamento)\n",
+			"  ➜  Облачный туннель: активен токен Cloudflare Tunnel (задайте DDNS_HOST или CF_TUNNEL_DOMAIN для включения домена в QR-код)\n",
+			"  ➜  Túnel en la nube: token personalizado de Cloudflare Tunnel activo (define DDNS_HOST o CF_TUNNEL_DOMAIN para incluir tu dominio en el QR)\n",
+			"  ➜  Cloud-Tunnel: Eigener Cloudflare-Tunnel-Token aktiv (DDNS_HOST oder CF_TUNNEL_DOMAIN setzen, um die Domain im QR-Code einzubetten)\n",
 		))
 	} else if cfCfg.Enabled {
-		fmt.Print(i18n.T8(
+		fmt.Print(i18n.T11(
 			"  ➜  云端穿透:   云端专属隧道后台连接中... (强制配对)\n",
 			"  ➜  雲端穿透:   雲端專屬通道背景連線中... (強制配對)\n",
 			"  ➜  Cloud Tunnel: Cloud exclusive HTTPS tunnel connecting in background... (Pairing required)\n",
@@ -1499,11 +1532,14 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  Cloud Tunnel: Đang kết nối đường hầm HTTPS riêng ở nền... (Cần ghép nối)\n",
 			"  ➜  클라우드 터널: 클라우드 전용 HTTPS 터널을 백그라운드에서 연결 중... (페어링 필수)\n",
 			"  ➜  Túnel na nuvem: Conectando túnel HTTPS exclusivo em segundo plano... (Pareamento obrigatório)\n",
+			"  ➜  Облачный туннель: фоновое подключение HTTPS-туннеля... (требуется сопряжение)\n",
+			"  ➜  Túnel en la nube: conectando túnel HTTPS exclusivo en segundo plano... (requiere vinculación)\n",
+			"  ➜  Cloud-Tunnel: Exklusiver HTTPS-Tunnel verbindet im Hintergrund... (Kopplung erforderlich)\n",
 		))
 	} else if *ddnsHost != "" {
 		_, _, _, resolvedDDNSURL, ok := auth.ResolveCustomDomainEndpoint(*ddnsHost, *port, false, nativeTLSPort)
 		if ok && resolvedDDNSURL != "" {
-			fmt.Print(i18n.Sprintf8(
+			fmt.Print(i18n.Sprintf11(
 				"  ➜  自定义域名: %s (已写入配对二维码，强制配对)\n",
 				"  ➜  自訂網域:   %s (已寫入配對 QR Code，強制配對)\n",
 				"  ➜  Custom URL:   %s (Included in pairing QR, pairing required)\n",
@@ -1512,10 +1548,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				"  ➜  URL tùy chỉnh: %s (Đã ghi vào mã QR ghép nối, cần ghép nối)\n",
 				"  ➜  사용자 URL:   %s (페어링 QR에 포함됨, 페어링 필수)\n",
 				"  ➜  URL personalizada: %s (Incluída no QR de pareamento, pareamento obrigatório)\n",
+				"  ➜  Свой URL:     %s (добавлен в QR-код, требуется сопряжение)\n",
+				"  ➜  URL propia:   %s (incluida en el QR, requiere vinculación)\n",
+				"  ➜  Eigene URL:   %s (im Kopplungs-QR enthalten, Kopplung erforderlich)\n",
 				resolvedDDNSURL,
 			))
 		} else {
-			fmt.Print(i18n.T8(
+			fmt.Print(i18n.T11(
 				"  ➜  云端穿透:   DDNS 专属域名已配置 (强制配对)\n",
 				"  ➜  雲端穿透:   DDNS 專屬網域已設定 (強制配對)\n",
 				"  ➜  Cloud Tunnel: DDNS domain configured (Pairing required)\n",
@@ -1524,6 +1563,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				"  ➜  Cloud Tunnel: Đã cấu hình tên miền DDNS (Cần ghép nối)\n",
 				"  ➜  클라우드 터널: DDNS 도메인 설정됨 (페어링 필수)\n",
 				"  ➜  Túnel na nuvem: Domínio DDNS configurado (Pareamento obrigatório)\n",
+				"  ➜  Облачный туннель: домен DDNS настроен (требуется сопряжение)\n",
+				"  ➜  Túnel en la nube: dominio DDNS configurado (requiere vinculación)\n",
+				"  ➜  Cloud-Tunnel: DDNS-Domain konfiguriert (Kopplung erforderlich)\n",
 			))
 		}
 	}
@@ -1542,7 +1584,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		secSuffix = " [" + strings.Join(secFlags, ", ") + "]"
 	}
 	if authPolicy.TrustLAN {
-		fmt.Print(i18n.Sprintf8(
+		fmt.Print(i18n.Sprintf11(
 			"  ➜  安全策略:   局域网已信任免密放行 (可通过 mgy lan 切换策略)%s\n",
 			"  ➜  安全原則:   區域網路已信任免密放行 (可透過 mgy lan 切換原則)%s\n",
 			"  ➜  Security:     LAN trusted without pairing (Switch policy via mgy lan)%s\n",
@@ -1551,10 +1593,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  Bảo mật:      Tin cậy LAN không cần ghép nối (Đổi chính sách qua mgy lan)%s\n",
 			"  ➜  보안 정책:    LAN 페어링 없이 신뢰됨 (mgy lan으로 변경 가능)%s\n",
 			"  ➜  Segurança:    LAN confiável sem pareamento (Altere via mgy lan)%s\n",
+			"  ➜  Безопасность: доверенная LAN без сопряжения (изменить: mgy lan)%s\n",
+			"  ➜  Seguridad:    LAN de confianza sin vinculación (cambiar con mgy lan)%s\n",
+			"  ➜  Sicherheit:   LAN vertrauenswürdig ohne Kopplung (ändern via mgy lan)%s\n",
 			secSuffix,
 		))
 	} else {
-		fmt.Print(i18n.Sprintf8(
+		fmt.Print(i18n.Sprintf11(
 			"  ➜  安全策略:   局域网标准安全配对 (可通过 mgy lan 切换策略)%s\n",
 			"  ➜  安全原則:   區域網路標準安全配對 (可透過 mgy lan 切換原則)%s\n",
 			"  ➜  Security:     LAN standard pairing (Switch policy via mgy lan)%s\n",
@@ -1563,10 +1608,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  Bảo mật:      Ghép nối chuẩn LAN (Đổi chính sách qua mgy lan)%s\n",
 			"  ➜  보안 정책:    LAN 표준 페어링 인증 (mgy lan으로 변경 가능)%s\n",
 			"  ➜  Segurança:    Pareamento padrão na LAN (Altere via mgy lan)%s\n",
+			"  ➜  Безопасность: стандартное сопряжение в LAN (изменить: mgy lan)%s\n",
+			"  ➜  Seguridad:    Vinculación estándar en LAN (cambiar con mgy lan)%s\n",
+			"  ➜  Sicherheit:   Standard-Kopplung im LAN (ändern via mgy lan)%s\n",
 			secSuffix,
 		))
 	}
-	fmt.Print(i18n.Sprintf8(
+	fmt.Print(i18n.Sprintf11(
 		"  ➜  目标实例:   %s\n",
 		"  ➜  目標實例:   %s\n",
 		"  ➜  Core Engine:  %s\n",
@@ -1575,9 +1623,12 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		"  ➜  Core Engine:  %s\n",
 		"  ➜  코어 엔진:    %s\n",
 		"  ➜  Motor Core:   %s\n",
+		"  ➜  Ядро:         %s\n",
+		"  ➜  Motor core:   %s\n",
+		"  ➜  Core Engine:  %s\n",
 		upstreamDesc,
 	))
-	fmt.Print(i18n.Sprintf8(
+	fmt.Print(i18n.Sprintf11(
 		"  ➜  远程推送:   %s\n",
 		"  ➜  遠端推播:   %s\n",
 		"  ➜  Remote Push:  %s\n",
@@ -1586,9 +1637,12 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		"  ➜  Đẩy từ xa:    %s\n",
 		"  ➜  원격 푸시:    %s\n",
 		"  ➜  Push remoto:  %s\n",
+		"  ➜  Push-канал:   %s\n",
+		"  ➜  Push remoto:  %s\n",
+		"  ➜  Remote-Push:  %s\n",
 		pushSummary,
 	))
-	fmt.Print(i18n.Sprintf8(
+	fmt.Print(i18n.Sprintf11(
 		"  ➜  已配设备:   %s\n",
 		"  ➜  已配裝置:   %s\n",
 		"  ➜  Paired:       %s\n",
@@ -1597,14 +1651,17 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		"  ➜  Đã ghép nối:  %s\n",
 		"  ➜  페어링 기기:  %s\n",
 		"  ➜  Pareados:     %s\n",
+		"  ➜  Устройства:   %s\n",
+		"  ➜  Vinculados:   %s\n",
+		"  ➜  Gekoppelt:    %s\n",
 		deviceDesc,
 	))
 	if hubMgr != nil {
-		hubModeLabel := i18n.T8("本机 + 局域网多机聚合", "本機 + 區域網路多機聚合", "Local + LAN Multi-Node", "ローカル + LAN マルチノード集約", "Yerel + Yerel Ağ Çoklu Düğüm", "Cục bộ + Đa máy chủ LAN", "로컬 + LAN 멀티노드", "Local + Multinó na LAN")
+		hubModeLabel := i18n.T11("本机 + 局域网多机聚合", "本機 + 區域網路多機聚合", "Local + LAN Multi-Node", "ローカル + LAN マルチノード集約", "Yerel + Yerel Ağ Çoklu Düğüm", "Cục bộ + Đa máy chủ LAN", "로컬 + LAN 멀티노드", "Local + Multinó na LAN", "Локально + мультиузловой LAN", "Local + multinodo en LAN", "Lokal + LAN-Multinode")
 		if hubMgr.Headless() {
-			hubModeLabel = i18n.T8("无头聚合 (Headless)", "無頭聚合 (Headless)", "Headless Aggregator", "ヘッドレス集約 (Headless)", "Headless Toplayıcı", "Tổng hợp Headless", "헤드리스 집계 (Headless)", "Agregador Headless")
+			hubModeLabel = i18n.T11("无头聚合 (Headless)", "無頭聚合 (Headless)", "Headless Aggregator", "ヘッドレス集約 (Headless)", "Headless Toplayıcı", "Tổng hợp Headless", "헤드리스 집계 (Headless)", "Agregador Headless", "Агрегатор без GUI (Headless)", "Agregador headless", "Headless-Aggregator")
 		}
-		fmt.Print(i18n.Sprintf8(
+		fmt.Print(i18n.Sprintf11(
 			"  ➜  Hub 模式:   %s (已存节点: %d | 加入码: %s)\n",
 			"  ➜  Hub 模式:   %s (已存節點: %d | 加入碼: %s)\n",
 			"  ➜  Hub Mode:     %s (Nodes: %d | Join Code: %s)\n",
@@ -1613,13 +1670,16 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  Chế độ Hub:   %s (Node: %d | Mã tham gia: %s)\n",
 			"  ➜  Hub 모드:     %s (노드: %d | 참여 코드: %s)\n",
 			"  ➜  Modo Hub:     %s (Nós: %d | Código: %s)\n",
+			"  ➜  Режим Hub:    %s (Узлы: %d | Код входа: %s)\n",
+			"  ➜  Modo Hub:     %s (Nodos: %d | Código: %s)\n",
+			"  ➜  Hub-Modus:    %s (Knoten: %d | Beitrittscode: %s)\n",
 			hubModeLabel, len(hubMgr.Store().ListNodes()), hubMgr.JoinCode(),
 		))
 		joinTarget := lanURL
 		if joinTarget == "-" {
 			joinTarget = fmt.Sprintf("http://127.0.0.1:%d", *port)
 		}
-		fmt.Print(i18n.Sprintf8(
+		fmt.Print(i18n.Sprintf11(
 			"  ➜  节点接入:   mgy node -hub %s -code %s\n",
 			"  ➜  節點接入:   mgy node -hub %s -code %s\n",
 			"  ➜  Join Node:    mgy node -hub %s -code %s\n",
@@ -1628,10 +1688,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  Thêm Node:    mgy node -hub %s -code %s\n",
 			"  ➜  노드 연결:    mgy node -hub %s -code %s\n",
 			"  ➜  Conectar nó:  mgy node -hub %s -code %s\n",
+			"  ➜  Добавить узел: mgy node -hub %s -code %s\n",
+			"  ➜  Unir nodo:    mgy node -hub %s -code %s\n",
+			"  ➜  Knoten verbinden: mgy node -hub %s -code %s\n",
 			joinTarget, hubMgr.JoinCode(),
 		))
 		if len(startupDiscovered) > 0 {
-			fmt.Print(i18n.Sprintf8(
+			fmt.Print(i18n.Sprintf11(
 				"  ➜  局域网发现: 扫到 %d 台待配对 mgy 设备（需 6 位确认码）:\n",
 				"  ➜  區域網路探索: 找到 %d 台待配對 mgy 裝置（需 6 位確認碼）:\n",
 				"  ➜  LAN Scan:     Found %d mgy host(s) awaiting pairing code:\n",
@@ -1640,13 +1703,16 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				"  ➜  Quét LAN:     Tìm thấy %d máy chủ mgy đang chờ mã ghép nối:\n",
 				"  ➜  LAN 탐색:     페어링 코드를 기다리는 mgy 호스트 %d대 발견:\n",
 				"  ➜  Busca LAN:    Encontrado(s) %d host(s) mgy aguardando código de pareamento:\n",
+				"  ➜  Поиск в LAN:  Найдено хостов mgy, ожидающих код сопряжения: %d:\n",
+				"  ➜  Escaneo LAN:  Se encontraron %d host(s) mgy esperando código de vinculación:\n",
+				"  ➜  LAN-Scan:     %d mgy-Host(s) warten auf Kopplungscode:\n",
 				len(startupDiscovered),
 			))
 			for _, d := range startupDiscovered {
 				fmt.Printf("       • %s (%s)  [mgy hub pair %s]\n", d.Name, d.BaseURL, d.Name)
 			}
 		} else if !disableDiscovery {
-			fmt.Print(i18n.T8(
+			fmt.Print(i18n.T11(
 				"  ➜  局域网发现: 暂未发现新的局域网 mgy（其他电脑运行 mgy 后可执行 mgy hub scan 或 mgy hub pair <名称/IP>）\n",
 				"  ➜  區域網路探索: 暫未發現新的區域網路 mgy（其他電腦執行 mgy 後可執行 mgy hub scan 或 mgy hub pair <名稱/IP>）\n",
 				"  ➜  LAN Scan:     No new LAN mgy hosts yet (run `mgy hub scan` or `mgy hub pair <name|IP>` anytime)\n",
@@ -1655,14 +1721,17 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				"  ➜  Quét LAN:     Chưa tìm thấy máy chủ mgy mới nào trên LAN (chạy `mgy hub scan` hoặc `mgy hub pair <tên|IP>` bất kỳ lúc nào)\n",
 				"  ➜  LAN 탐색:     새 LAN mgy 호스트가 아직 없어요 (언제든 `mgy hub scan` 또는 `mgy hub pair <이름|IP>` 실행 가능)\n",
 				"  ➜  Busca LAN:    Nenhum novo host mgy na LAN ainda (execute `mgy hub scan` ou `mgy hub pair <nome|IP>` quando quiser)\n",
+				"  ➜  Поиск в LAN:  Новые хосты mgy в LAN пока не найдены (`mgy hub scan` или `mgy hub pair <имя|IP>`)\n",
+				"  ➜  Escaneo LAN:  Aún no hay nuevos hosts mgy en LAN (ejecuta `mgy hub scan` o `mgy hub pair <nombre|IP>`)\n",
+				"  ➜  LAN-Scan:     Noch keine neuen mgy-Hosts im LAN (`mgy hub scan` oder `mgy hub pair <Name|IP>`)\n",
 			))
 		}
 	} else if hubCfg.Mode == modeNode && nodeAgent != nil {
 		hubTarget := nodeAgent.HubURL()
 		if hubTarget == "" {
-			hubTarget = i18n.T8("局域网自动发现中...", "區域網路自動探索中...", "LAN Auto-Discovering...", "LAN 自動検出中...", "Yerel ağda otomatik keşfediliyor...", "Đang tự động tìm trên LAN...", "LAN 자동 탐색 중...", "Descobrindo automaticamente na LAN...")
+			hubTarget = i18n.T11("局域网自动发现中...", "區域網路自動探索中...", "LAN Auto-Discovering...", "LAN 自動検出中...", "Yerel ağda otomatik keşfediliyor...", "Đang tự động tìm trên LAN...", "LAN 자동 탐색 중...", "Descobrindo automaticamente na LAN...", "Автопоиск в LAN...", "Autodescubrimiento en LAN...", "Automatische LAN-Erkennung...")
 		}
-		fmt.Print(i18n.Sprintf8(
+		fmt.Print(i18n.Sprintf11(
 			"  ➜  节点模式:   %s (%s) -> Hub: %s\n",
 			"  ➜  節點模式:   %s (%s) -> Hub: %s\n",
 			"  ➜  Node Mode:    %s (%s) -> Hub: %s\n",
@@ -1671,6 +1740,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  Chế độ Node:  %s (%s) -> Hub: %s\n",
 			"  ➜  노드 모드:    %s (%s) -> Hub: %s\n",
 			"  ➜  Modo Nó:      %s (%s) -> Hub: %s\n",
+			"  ➜  Режим узла:   %s (%s) -> Hub: %s\n",
+			"  ➜  Modo nodo:    %s (%s) -> Hub: %s\n",
+			"  ➜  Knotenmodus:  %s (%s) -> Hub: %s\n",
 			nodeAgent.NodeName(), nodeAgent.NodeID(), hubTarget,
 		))
 	} else if nodeAgent != nil && len(nodeAgent.ListHubLinks()) > 0 {
@@ -1679,7 +1751,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		for _, lk := range links {
 			names = append(names, lk.HubName)
 		}
-		fmt.Print(i18n.Sprintf8(
+		fmt.Print(i18n.Sprintf11(
 			"  ➜  已连 Hub:   %d 个 (%s | 可用 mgy hub links 管理)\n",
 			"  ➜  已連 Hub:   %d 個 (%s | 可用 mgy hub links 管理)\n",
 			"  ➜  Linked Hubs:  %d (%s | manage via mgy hub links)\n",
@@ -1688,6 +1760,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  Hub đã nối:   %d (%s | quản lý qua mgy hub links)\n",
 			"  ➜  연결된 Hub:   %d개 (%s | mgy hub links로 관리)\n",
 			"  ➜  Hubs ligados: %d (%s | gerencie com mgy hub links)\n",
+			"  ➜  Подкл. Hub:   %d (%s | управление: mgy hub links)\n",
+			"  ➜  Hubs unidos:  %d (%s | gestionar con mgy hub links)\n",
+			"  ➜  Verbundene Hubs: %d (%s | verwalten via mgy hub links)\n",
 			len(links), strings.Join(names, ", "),
 		))
 	}
@@ -2616,7 +2691,7 @@ func runHelpCmd() {
   -ddns <域名/IP>         公网 DDNS 域名或固定 IP 地址
   -trust-lan=<true|false> 是否信任局域网免配对访问 (默认: false, 环境变量: MULTIGRAVITY_TRUST_LAN)
   -prevent-sleep=<bool>   仅在活跃任务期阻止宿主机空闲休眠 (默认: true, 环境变量: MGY_PREVENT_SLEEP)
-  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR> 界面与终端语言 (默认: 自适应系统语言, 环境变量: MGY_LANG)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de> 界面与终端语言 (默认: 自适应系统语言, 环境变量: MGY_LANG)
   -log-file <文件路径>    追加写入运行日志并自动按 10MB 轮转 (环境变量: MULTIGRAVITY_LOG_FILE)
   -cli                    自动托管启动 Antigravity CLI (agy --csrf_token=<随机UUID> remote-control serve, 环境变量: MGY_AUTO_START_CLI=1)
 `, Version)
@@ -2653,7 +2728,7 @@ func runHelpCmd() {
   -ddns <網域/IP>             公網 DDNS 網域或固定 IP 位址
   -trust-lan=<true|false>     是否信任區域網路免配對存取 (預設: false, 環境變數: MULTIGRAVITY_TRUST_LAN)
   -prevent-sleep=<bool>       僅在活躍任務期間防止主機閒置休眠 (預設: true, 環境變數: MGY_PREVENT_SLEEP)
-  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR> 介面與終端機語言 (預設: 自動偵測系統語言, 環境變數: MGY_LANG)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de> 介面與終端機語言 (預設: 自動偵測系統語言, 環境變數: MGY_LANG)
   -log-file <檔案路徑>        附加寫入執行日誌並自動按 10MB 輪替 (環境變數: MULTIGRAVITY_LOG_FILE)
   -cli                        自動託管啟動 Antigravity CLI (agy --csrf_token=<隨機UUID> remote-control serve, 環境變數: MGY_AUTO_START_CLI=1)
 `, Version)
@@ -2690,7 +2765,7 @@ func runHelpCmd() {
   -ddns <ドメイン/IP>         公開 DDNS ドメインまたは固定 IP
   -trust-lan=<true|false>     LAN アクセスをペアリング不要で信頼 (既定: false, 環境変数: MULTIGRAVITY_TRUST_LAN)
   -prevent-sleep=<bool>       タスク実行中のみホストのスリープを防止 (既定: true, 環境変数: MGY_PREVENT_SLEEP)
-  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR> 表示およびターミナル言語 (既定: システムロケール自動検出, 環境変数: MGY_LANG)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de> 表示およびターミナル言語 (既定: システムロケール自動検出, 環境変数: MGY_LANG)
   -log-file <ファイルパス>    実行ログを追記出力し 10MB ごとに自動ローテーション (環境変数: MULTIGRAVITY_LOG_FILE)
   -cli                        Antigravity CLI (agy --csrf_token=<ランダムUUID> remote-control serve) を自動起動・管理 (環境変数: MGY_AUTO_START_CLI=1)
 `, Version)
@@ -2727,7 +2802,7 @@ Gateway Başlatma Bayrakları (mgy veya mgy run için):
   -ddns <alan-adı/IP>         Genel DDNS alan adı veya sabit IP adresi
   -trust-lan=<true|false>     Eşleştirme kodu olmadan yerel ağ erişimine güven (varsayılan: false, ortam: MULTIGRAVITY_TRUST_LAN)
   -prevent-sleep=<bool>       Yalnızca görevler çalışırken bilgisayarın uyku moduna geçmesini engelle (varsayılan: true, ortam: MGY_PREVENT_SLEEP)
-  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR> Arayüz ve terminal dili (varsayılan: sistem dilini otomatik algıla, ortam: MGY_LANG)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de> Arayüz ve terminal dili (varsayılan: sistem dilini otomatik algıla, ortam: MGY_LANG)
   -log-file <dosya-yolu>      Çalışma günlüklerini otomatik 10MB döndürme ile dosyaya ekle (ortam: MULTIGRAVITY_LOG_FILE)
   -cli                        Antigravity CLI'yi otomatik başlat ve yönet (agy --csrf_token=<rastgele-uuid> remote-control serve, ortam: MGY_AUTO_START_CLI=1)
 `, Version)
@@ -2764,7 +2839,7 @@ Gateway Startup Flags (for mgy or mgy run):
   -ddns <domain/IP>           Public DDNS domain or fixed IP address
   -trust-lan=<true|false>     Trust LAN access without pairing code (default: false, env: MULTIGRAVITY_TRUST_LAN)
   -prevent-sleep=<bool>       Prevent host idle sleep only while tasks run (default: true, env: MGY_PREVENT_SLEEP)
-  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR> Interface and terminal language (default: auto-detect system locale, env: MGY_LANG)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de> Interface and terminal language (default: auto-detect system locale, env: MGY_LANG)
   -log-file <file-path>       Append runtime logs with automatic 10MB rotation (env: MULTIGRAVITY_LOG_FILE)
   -cli                        Auto-launch & supervise Antigravity CLI (agy --csrf_token=<random-uuid> remote-control serve, env: MGY_AUTO_START_CLI=1)
 `, Version)
@@ -3999,7 +4074,7 @@ func buildRouterWithOptions(
 
 		// Embedded web files for mobile PWA
 		if path == "/style.css" || strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/i18n/") || path == "/mermaid.min.js" ||
-			path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/manifest-zh-hant.json" || path == "/manifest-tr.json" || path == "/manifest-vi.json" || path == "/manifest-ko.json" || path == "/manifest-pt-br.json" || path == "/sw.js" || path == "/favicon.ico" || strings.HasPrefix(path, "/icons/") {
+			path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/manifest-zh-hant.json" || path == "/manifest-tr.json" || path == "/manifest-vi.json" || path == "/manifest-ko.json" || path == "/manifest-pt-br.json" || path == "/manifest-ru.json" || path == "/manifest-es.json" || path == "/manifest-de.json" || path == "/sw.js" || path == "/favicon.ico" || strings.HasPrefix(path, "/icons/") {
 			webHandler.ServeHTTP(w, r)
 			return
 		}

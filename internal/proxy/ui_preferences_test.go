@@ -63,7 +63,7 @@ func TestHandleUIPreferences_PartialPatchAndPersistence(t *testing.T) {
 		t.Fatalf("reloaded prefs mismatch:\ngot:  %+v\nwant: %+v", reloaded, updated)
 	}
 
-	// 5. Turkish (tr), Vietnamese (vi), Korean (ko), and Brazilian Portuguese (pt-BR) appLanguage values are preserved
+	// 5. Turkish (tr), Vietnamese (vi), Korean (ko), Brazilian Portuguese (pt-BR), Russian (ru), Spanish (es), and German (de) appLanguage values are preserved
 	for _, tc := range []struct {
 		raw  string
 		want string
@@ -74,6 +74,15 @@ func TestHandleUIPreferences_PartialPatchAndPersistence(t *testing.T) {
 		{"pt-BR", "pt-BR"},
 		{"pt_PT", "pt-BR"},
 		{"pt", "pt-BR"},
+		{"ru", "ru"},
+		{"ru-RU", "ru"},
+		{"es", "es"},
+		{"es-ES", "es"},
+		{"es-MX", "es"},
+		{"es_419", "es"},
+		{"de", "de"},
+		{"de-DE", "de"},
+		{"de_AT", "de"},
 	} {
 		if got := normalizeAppLanguage(tc.raw); got != tc.want {
 			t.Fatalf("normalizeAppLanguage(%q) = %q, want %q", tc.raw, got, tc.want)
