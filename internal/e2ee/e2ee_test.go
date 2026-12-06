@@ -101,6 +101,7 @@ func TestRelayGuardMiddleware_BlocksPlaintextAPIsOnRelay(t *testing.T) {
 		{http.MethodGet, "/api/v1/e2ee/ws"},
 		{http.MethodGet, "/"},
 		{http.MethodGet, "/js/e2ee.js"},
+		{http.MethodGet, "/gateway/desktop-bundle.js"},
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, nil)
 		req = req.WithContext(WithRelayTransport(req.Context()))
@@ -1102,5 +1103,119 @@ func TestHandleRPC_CrossDeviceTokenBinding(t *testing.T) {
 				t.Fatalf("innerCalled = %v, want %v", gotInner, tc.wantInner)
 			}
 		})
+	}
+}
+
+func TestE2EE_HandleRPCAndWS_PropagateLocaleHeaders(t *testing.T) {
+	devID := "dev_locale_test"
+	devToken := "tok_locale_123456"
+	devKey := bytes.Repeat([]byte{0x42}, KeySize)
+
+	var gotAcceptLang, gotCookie string
+	wsUpgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	wsAcceptLangCh := make(chan string, 2)
+
+	innerMux := http.NewServeMux()
+	innerMux.HandleFunc("/desktop", func(w http.ResponseWriter, r *http.Request) {
+		gotAcceptLang = r.Header.Get("Accept-Language")
+		gotCookie = r.Header.Get("Cookie")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	innerMux.HandleFunc("/gateway/events", func(w http.ResponseWriter, r *http.Request) {
+		wsAcceptLangCh <- r.Header.Get("Accept-Language")
+		conn, err := wsUpgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		_ = conn.Close()
+	})
+	localSrv := httptest.NewServer(innerMux)
+	defer localSrv.Close()
+
+	h := &Handler{
+		LookupKey: func(id string) ([]byte, bool) {
+			if id == devID {
+				return devKey, true
+			}
+			return nil, false
+		},
+		ValidateToken: func(raw string) (string, bool) {
+			if raw == devToken {
+				return devID, true
+			}
+			return "", false
+		},
+		InnerHandler: innerMux,
+		LocalWSAddr:  func() string { return strings.TrimPrefix(localSrv.URL, "http://") },
+	}
+
+	// 1. When inner request omits Accept-Language, HandleRPC propagates outer browser Accept-Language.
+	plain1, _ := json.Marshal(InnerHTTPRequest{
+		Method:  http.MethodGet,
+		Path:    "/desktop",
+		Headers: map[string]string{"Authorization": "Bearer " + devToken},
+	})
+	enc1, _ := Encrypt(devKey, plain1, FrameAAD(devID, "c2s"))
+	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(enc1))
+	req1.Header.Set(HeaderDeviceID, devID)
+	req1.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+	rr1 := httptest.NewRecorder()
+	h.HandleRPC(rr1, req1)
+	if rr1.Code != http.StatusOK {
+		t.Fatalf("rpc1 status = %d, want 200", rr1.Code)
+	}
+	if gotAcceptLang != "zh-CN,zh;q=0.9,en;q=0.8" {
+		t.Fatalf("inner Accept-Language = %q, want outer zh-CN header", gotAcceptLang)
+	}
+
+	// 2. Explicit inner Accept-Language and Cookie: mgy_lang=zh take precedence over outer header.
+	plain2, _ := json.Marshal(InnerHTTPRequest{
+		Method: http.MethodGet,
+		Path:   "/desktop",
+		Headers: map[string]string{
+			"Authorization":   "Bearer " + devToken,
+			"Accept-Language": "ja-JP,ja;q=0.9",
+			"Cookie":          "mgy_lang=zh",
+		},
+	})
+	enc2, _ := Encrypt(devKey, plain2, FrameAAD(devID, "c2s"))
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(enc2))
+	req2.Header.Set(HeaderDeviceID, devID)
+	req2.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	rr2 := httptest.NewRecorder()
+	h.HandleRPC(rr2, req2)
+	if rr2.Code != http.StatusOK {
+		t.Fatalf("rpc2 status = %d, want 200", rr2.Code)
+	}
+	if gotAcceptLang != "ja-JP,ja;q=0.9" || gotCookie != "mgy_lang=zh" {
+		t.Fatalf("inner headers = (Accept-Language=%q, Cookie=%q), want (ja-JP,ja;q=0.9, mgy_lang=zh)", gotAcceptLang, gotCookie)
+	}
+
+	// 3. HandleWS also propagates outer Accept-Language when Frame 0 omits it.
+	outerWS := httptest.NewServer(http.HandlerFunc(h.HandleWS))
+	defer outerWS.Close()
+	wsURL := "ws" + strings.TrimPrefix(outerWS.URL, "http") + "?d=" + devID
+	dialHdr := http.Header{"Accept-Language": []string{"zh-CN,zh;q=0.9"}}
+	wsConn, _, err := websocket.DefaultDialer.Dial(wsURL, dialHdr)
+	if err != nil {
+		t.Fatalf("ws dial: %v", err)
+	}
+	defer wsConn.Close()
+	openJSON, _ := json.Marshal(WSOpenFrame{
+		Path:    "/gateway/events",
+		Headers: map[string]string{"Authorization": "Bearer " + devToken},
+	})
+	encOpen, _ := Encrypt(devKey, openJSON, FrameAAD(devID, "ws-open"))
+	if err := wsConn.WriteMessage(websocket.BinaryMessage, encOpen); err != nil {
+		t.Fatalf("write ws open: %v", err)
+	}
+	select {
+	case gotWSLang := <-wsAcceptLangCh:
+		if gotWSLang != "zh-CN,zh;q=0.9" {
+			t.Fatalf("inner WS Accept-Language = %q, want zh-CN,zh;q=0.9", gotWSLang)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for inner WS handshake")
 	}
 }

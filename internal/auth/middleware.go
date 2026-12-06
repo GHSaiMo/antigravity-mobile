@@ -105,7 +105,7 @@ func IsWhitelistedPath(path string) bool {
 		strings.HasPrefix(path, "/symbols-icons/") ||
 		path == "/main.js" || path == "/jetbox.css" || path == "/compiled_tailwind.css" ||
 		path == "/prism_bundle.js" || path == "/diff_worker.js" || path == "/audio_processor.js" ||
-		path == "/icon.png" {
+		path == "/icon.png" || path == "/gateway/desktop-bundle.js" {
 		return true
 	}
 

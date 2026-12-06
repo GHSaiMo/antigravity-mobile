@@ -755,10 +755,11 @@
         try {
           if (typeof document !== "undefined") {
             const cookieVal = (LOCALE_CONFIG[currentPreference] && LOCALE_CONFIG[currentPreference].cookie) || "";
+            const secureAttr = typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
             if (cookieVal) {
-              document.cookie = `mgy_lang=${cookieVal}; Path=/; Max-Age=31536000; SameSite=Lax`;
+              document.cookie = `mgy_lang=${cookieVal}; Path=/; Max-Age=31536000; SameSite=Lax${secureAttr}`;
             } else {
-              document.cookie = "mgy_lang=; Path=/; Max-Age=0; SameSite=Lax";
+              document.cookie = `mgy_lang=; Path=/; Max-Age=0; SameSite=Lax${secureAttr}`;
             }
           }
         } catch (_) {}

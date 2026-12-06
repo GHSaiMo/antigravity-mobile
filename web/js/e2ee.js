@@ -777,6 +777,67 @@
     return { method, headers: hdrs, bodyBytes, signal };
   }
 
+  function readMgyLangCookie() {
+    try {
+      if (typeof document === "undefined" || typeof document.cookie !== "string" || !document.cookie) {
+        return "";
+      }
+      const parts = document.cookie.split(";");
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i].trim();
+        if (!part.startsWith("mgy_lang=")) continue;
+        const val = decodeURIComponent(part.slice("mgy_lang=".length).trim());
+        if (/^[A-Za-z0-9_-]{1,24}$/.test(val)) return val;
+      }
+    } catch (_) {}
+    return "";
+  }
+
+  function buildBrowserAcceptLanguage() {
+    try {
+      if (typeof navigator === "undefined") return "";
+      const rawList = Array.isArray(navigator.languages) && navigator.languages.length > 0
+        ? navigator.languages
+        : (navigator.language ? [navigator.language] : []);
+      const clean = [];
+      for (let i = 0; i < rawList.length && clean.length < 6; i++) {
+        const tag = String(rawList[i] || "").trim();
+        if (!/^[A-Za-z0-9-]{2,24}$/.test(tag)) continue;
+        if (clean.includes(tag)) continue;
+        clean.push(tag);
+      }
+      if (clean.length === 0) return "";
+      return clean
+        .map((tag, idx) => (idx === 0 ? tag : `${tag};q=${Math.max(1, 10 - idx) / 10}`))
+        .join(",");
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function attachLocaleHeaders(headersObj) {
+    if (!headersObj || typeof headersObj !== "object") return;
+    let cookieKey = null;
+    let hasAcceptLang = false;
+    for (const k of Object.keys(headersObj)) {
+      const lk = k.toLowerCase();
+      if (lk === "cookie") cookieKey = k;
+      else if (lk === "accept-language") hasAcceptLang = true;
+    }
+    const mgyLang = readMgyLangCookie();
+    if (mgyLang) {
+      if (!cookieKey) {
+        headersObj["Cookie"] = "mgy_lang=" + mgyLang;
+      } else if (!/(?:^|;\s*)mgy_lang=/.test(String(headersObj[cookieKey] || ""))) {
+        headersObj[cookieKey] = String(headersObj[cookieKey]).replace(/;\s*$/, "") + "; mgy_lang=" + mgyLang;
+      }
+    }
+    if (!hasAcceptLang) {
+      const al = buildBrowserAcceptLanguage();
+      if (al) headersObj["Accept-Language"] = al;
+    }
+  }
+
   async function executeEncryptedRPC(parsedUrl, reqNorm, creds, retriedClockSkew) {
     const method = reqNorm.method || "GET";
     const pathWithQuery = (parsedUrl.pathname || "/") + (parsedUrl.search || "");
@@ -792,6 +853,7 @@
     if (!hasAuth && creds.bearer) {
       headersObj["Authorization"] = "Bearer " + creds.bearer;
     }
+    attachLocaleHeaders(headersObj);
 
     const bodyBytes = reqNorm.bodyBytes && ArrayBuffer.isView(reqNorm.bodyBytes)
       ? new Uint8Array(reqNorm.bodyBytes.buffer, reqNorm.bodyBytes.byteOffset, reqNorm.bodyBytes.byteLength)
@@ -970,6 +1032,7 @@
       pathname === "/diff_worker.js" ||
       pathname === "/audio_processor.js" ||
       pathname === "/icon.png" ||
+      pathname === "/gateway/desktop-bundle.js" ||
       pathname.startsWith("/js/") ||
       pathname.startsWith("/icons/") ||
       pathname.startsWith("/symbols-icons/") ||
@@ -1092,6 +1155,7 @@
             this._useSeq = serverCaps.has(CAP_WS_SEQ1);
             const openHeaders = {};
             if (creds.bearer) openHeaders["Authorization"] = "Bearer " + creds.bearer;
+            attachLocaleHeaders(openHeaders);
             if (protocols) {
               openHeaders["Sec-WebSocket-Protocol"] = Array.isArray(protocols)
                 ? protocols.join(", ")

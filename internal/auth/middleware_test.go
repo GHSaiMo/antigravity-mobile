@@ -927,3 +927,12 @@ func TestCookieWSOriginCheckBlocksSiblingSubdomainCSWSH(t *testing.T) {
 		t.Fatalf("expected 200 OK for same-origin cookie WS, got %d", okRR.Code)
 	}
 }
+
+func TestIsWhitelistedPath_DesktopBundleStaticAsset(t *testing.T) {
+	if !IsWhitelistedPath("/gateway/desktop-bundle.js") {
+		t.Fatal("expected /gateway/desktop-bundle.js to be whitelisted for E2EE relay Desktop Web loading")
+	}
+	if IsWhitelistedPath("/gateway/status") {
+		t.Fatal("expected /gateway/status to remain authenticated")
+	}
+}

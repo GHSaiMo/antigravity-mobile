@@ -5910,11 +5910,12 @@
         if (key === "appLanguage") {
           const cookieVal = val === "zh-CN" ? "zh" : (val === "system" ? "auto" : val);
           try {
+            const secureAttr = location.protocol === "https:" ? "; Secure" : "";
             if (cookieVal === "auto") {
-              document.cookie = "mgy_lang=; Path=/; Max-Age=0; SameSite=Lax";
+              document.cookie = "mgy_lang=; Path=/; Max-Age=0; SameSite=Lax" + secureAttr;
               localStorage.removeItem("antigravity_language");
             } else {
-              document.cookie = "mgy_lang=" + cookieVal + "; Path=/; Max-Age=31536000; SameSite=Lax";
+              document.cookie = "mgy_lang=" + cookieVal + "; Path=/; Max-Age=31536000; SameSite=Lax" + secureAttr;
               localStorage.setItem("antigravity_language", cookieVal === "zh" ? "zh-CN" : cookieVal);
             }
           } catch (_) {}

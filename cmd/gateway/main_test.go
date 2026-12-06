@@ -1025,14 +1025,15 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 		`Tarayıcıyı Yeniden Eşleştir`,
 		`var curLang = "tr";`,
 		`<script>window.__MGY_FORCE_E2EE__ = true;</script>`,
-		`<script src="/js/e2ee.js?v=6"></script>`,
+		`<script src="/js/e2ee.js?v=7"></script>`,
+		`readSavedLangCookie`,
 	} {
 		if !strings.Contains(trShell, want) {
 			t.Errorf("tr relay shell HTML missing %q", want)
 		}
 	}
-	if strings.Index(trShell, `window.__MGY_FORCE_E2EE__ = true;`) > strings.Index(trShell, `/js/e2ee.js?v=6`) {
-		t.Errorf("tr relay shell HTML must inject window.__MGY_FORCE_E2EE__ before e2ee.js?v=6")
+	if strings.Index(trShell, `window.__MGY_FORCE_E2EE__ = true;`) > strings.Index(trShell, `/js/e2ee.js?v=7`) {
+		t.Errorf("tr relay shell HTML must inject window.__MGY_FORCE_E2EE__ before e2ee.js?v=7")
 	}
 
 	// Verify Accept-Language: tr-TR resolves to Turkish desktop pairing page.

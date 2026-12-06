@@ -1,6 +1,8 @@
 package com.antigravity.mobile.ui.util
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.MutableContextWrapper
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -45,11 +47,25 @@ internal object WebViewSafety {
      */
     const val MAX_INLINE_HTML_PREVIEW_BYTES: Long = 8L * 1024L * 1024L
 
+    internal fun findActivity(context: Context): Activity? {
+        var cur: Context? = context
+        var depth = 0
+        while (cur is ContextWrapper && depth < 16) {
+            if (cur is Activity) return cur
+            val next = cur.baseContext
+            if (next === cur) break
+            cur = next
+            depth++
+        }
+        return null
+    }
+
     /**
      * Instantiates a [WebView] safely with visual-context wrapping, a single visual retry
-     * (mitigates Android 16 `ResourcesManager.redirectAllResourcesToNewImplLocked` first-init failure),
-     * and an `applicationContext` last-resort fallback. Returns `null` instead of crashing the host app
-     * when System WebView is unavailable, mid-update, or incompatible on the device.
+     * (preferring the unwrapped host [Activity] when [context] is a Dialog `ContextThemeWrapper`,
+     * mitigating Android 15/16 & ColorOS/HyperOS `ResourcesImpl` redirection failures inside
+     * `ModalBottomSheet` windows), and an `applicationContext` last-resort fallback. Returns `null`
+     * instead of crashing the host app when System WebView is unavailable, mid-update, or incompatible.
      */
     fun createSafeWebView(
         context: Context,
@@ -65,6 +81,9 @@ internal object WebViewSafety {
         context: Context,
         logTag: String,
         wrapVisual: (Context) -> Context = { SafeWebViewContextWrapper(it) },
+        resolveRetryContext: (Context) -> Context = { ctx ->
+            findActivity(ctx)?.takeIf { it !== ctx && !it.isFinishing && !it.isDestroyed } ?: ctx
+        },
         factory: (Context) -> T
     ): T? {
         val appContext = context.applicationContext ?: context
@@ -82,9 +101,11 @@ internal object WebViewSafety {
             firstAttempt
         )
 
-        // Retry once with visual wrapper: Android 16 Resources.registerResourcePaths often succeeds on retry.
+        // Retry once with visual wrapper (preferring the unwrapped host Activity when invoked from
+        // a ModalBottomSheet Dialog ContextThemeWrapper); also resolves Android 16 first-init races.
+        val retryVisualContext = runCatching { resolveRetryContext(context) }.getOrDefault(context)
         val secondAttempt = try {
-            return factory(wrapVisual(context))
+            return factory(wrapVisual(retryVisualContext))
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -96,7 +117,7 @@ internal object WebViewSafety {
             secondAttempt
         )
 
-        if (appContext !== context) {
+        if (appContext !== context && appContext !== retryVisualContext) {
             val thirdAttempt = try {
                 return factory(appContext)
             } catch (ce: CancellationException) {

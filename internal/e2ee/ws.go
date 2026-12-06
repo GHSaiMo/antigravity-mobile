@@ -186,6 +186,11 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		}
 		innerHeaders.Set(k, v)
 	}
+	if strings.TrimSpace(innerHeaders.Get("Accept-Language")) == "" {
+		if al := strings.TrimSpace(r.Header.Get("Accept-Language")); al != "" {
+			innerHeaders.Set("Accept-Language", al)
+		}
+	}
 	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
 		innerHeaders.Set("CF-Connecting-IP", cfIP)
 	}

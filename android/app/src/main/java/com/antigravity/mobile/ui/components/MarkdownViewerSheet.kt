@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +74,12 @@ fun MarkdownViewerSheet(
     val haptic = rememberHaptic()
     val colors = AntigravityTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val textToolbar = LocalTextToolbar.current
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { textToolbar.hide() }
+        }
+    }
 
     var snapshots by remember(cascadeId, data.uri) { mutableStateOf<List<ArtifactSnapshotItem>>(emptyList()) }
     var activeSnapshot by remember(cascadeId, data.uri) { mutableStateOf<ArtifactSnapshotItem?>(null) }
@@ -326,11 +333,20 @@ fun MarkdownViewerSheet(
                             }
                         }
                     }
-                    MarkdownContentView(
-                        content = displayedContent,
-                        urlResolver = urlResolver,
-                        onImageClick = onImageClick
-                    )
+                    if (displayedContent.isBlank() && !data.errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = data.errorMessage,
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(vertical = 24.dp)
+                        )
+                    } else {
+                        MarkdownContentView(
+                            content = displayedContent,
+                            urlResolver = urlResolver,
+                            onImageClick = onImageClick
+                        )
+                    }
 
                     // Scrolls to the sheet's bottom edge; this keeps the last line clear of the gesture bar.
                     Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp))

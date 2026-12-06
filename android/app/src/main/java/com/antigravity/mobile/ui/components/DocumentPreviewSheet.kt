@@ -1278,8 +1278,13 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
 
                         var sampleSize = 1
                         val targetWidth = 1440
-                        while (boundsOptions.outWidth / (sampleSize * 2) >= targetWidth) {
-                            sampleSize *= 2
+                        val targetHeight = 2560
+                        if (boundsOptions.outWidth > 0 && boundsOptions.outHeight > 0) {
+                            while (boundsOptions.outWidth / (sampleSize * 2) >= targetWidth ||
+                                boundsOptions.outHeight / (sampleSize * 2) >= targetHeight
+                            ) {
+                                sampleSize *= 2
+                            }
                         }
 
                         val decodeOptions = BitmapFactory.Options().apply {
@@ -1584,6 +1589,36 @@ private fun unescapeXml(text: String): String {
         .replace("&#39;", "'")
 }
 
+internal const val MAX_PDF_BITMAP_DIMENSION_PX = 3600
+internal const val MAX_PDF_BITMAP_PIXELS = 4_800_000L // ~19.2 MB ARGB_8888, safely below GPU texture & RecordingCanvas limits
+
+internal fun computeSafePdfBitmapSize(pageWidth: Int, pageHeight: Int, highRes: Boolean): Pair<Int, Int>? {
+    if (pageWidth <= 0 || pageHeight <= 0) return null
+    val scale = if (highRes) 2f else 1.35f
+    val aspect = pageHeight.toDouble() / pageWidth.toDouble()
+    var width = (pageWidth * scale).toInt().coerceIn(320, 1800)
+    var height = kotlin.math.round(width * aspect).toInt().coerceAtLeast(1)
+
+    if (height > MAX_PDF_BITMAP_DIMENSION_PX) {
+        val factor = MAX_PDF_BITMAP_DIMENSION_PX.toDouble() / height.toDouble()
+        height = MAX_PDF_BITMAP_DIMENSION_PX
+        width = kotlin.math.round(width * factor).toInt().coerceAtLeast(1)
+    }
+    if (width > MAX_PDF_BITMAP_DIMENSION_PX) {
+        val factor = MAX_PDF_BITMAP_DIMENSION_PX.toDouble() / width.toDouble()
+        width = MAX_PDF_BITMAP_DIMENSION_PX
+        height = kotlin.math.round(height * factor).toInt().coerceAtLeast(1)
+    }
+
+    val pixels = width.toLong() * height.toLong()
+    if (pixels > MAX_PDF_BITMAP_PIXELS) {
+        val factor = kotlin.math.sqrt(MAX_PDF_BITMAP_PIXELS.toDouble() / pixels.toDouble())
+        width = kotlin.math.round(width * factor).toInt().coerceAtLeast(1)
+        height = kotlin.math.round(height * factor).toInt().coerceAtLeast(1)
+    }
+    return Pair(width.coerceAtLeast(1), height.coerceAtLeast(1))
+}
+
 private class LazyPdfHolder(
     private val fileDescriptor: ParcelFileDescriptor,
     private val renderer: PdfRenderer
@@ -1592,27 +1627,42 @@ private class LazyPdfHolder(
     private val mutex = Mutex()
     @Volatile
     private var isClosed = false
+    private var resourcesClosed = false
     private val pageCache = object : android.util.LruCache<Int, Bitmap>(12) {}
+
+    private fun closeResourcesLocked() {
+        if (resourcesClosed) return
+        resourcesClosed = true
+        runCatching { renderer.close() }
+        runCatching { fileDescriptor.close() }
+    }
 
     suspend fun getOrRenderPage(index: Int, highRes: Boolean): Bitmap? = withContext(Dispatchers.IO) {
         if (isClosed) return@withContext null
         val cacheKey = if (highRes) index + 100_000 else index
         pageCache.get(cacheKey)?.let { if (!it.isRecycled) return@withContext it }
         mutex.withLock {
-            if (isClosed) return@withLock null
+            if (isClosed) {
+                closeResourcesLocked()
+                return@withLock null
+            }
             pageCache.get(cacheKey)?.let { if (!it.isRecycled) return@withLock it }
             if (index < 0 || index >= pageCount) return@withLock null
             try {
                 val page = renderer.openPage(index)
                 try {
-                    val scale = if (highRes) 2f else 1.35f
-                    val targetWidth = (page.width * scale).toInt().coerceIn(320, 1800)
-                    val targetHeight = (page.height * (targetWidth.toFloat() / page.width.coerceAtLeast(1))).toInt().coerceAtLeast(320)
+                    val (targetWidth, targetHeight) = computeSafePdfBitmapSize(page.width, page.height, highRes)
+                        ?: return@withLock null
                     val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
                     bitmap.eraseColor(android.graphics.Color.WHITE)
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    pageCache.put(cacheKey, bitmap)
-                    bitmap
+                    if (isClosed) {
+                        runCatching { bitmap.recycle() }
+                        null
+                    } else {
+                        pageCache.put(cacheKey, bitmap)
+                        bitmap
+                    }
                 } finally {
                     runCatching { page.close() }
                 }
@@ -1621,6 +1671,10 @@ private class LazyPdfHolder(
             } catch (t: Throwable) {
                 DiagnosticLogStore.recordError("DocumentPreviewSheet", "PDF page render failed (page=$index)", t)
                 null
+            } finally {
+                if (isClosed) {
+                    closeResourcesLocked()
+                }
             }
         }
     }
@@ -1629,14 +1683,10 @@ private class LazyPdfHolder(
         isClosed = true
         if (mutex.tryLock()) {
             try {
-                runCatching { renderer.close() }
-                runCatching { fileDescriptor.close() }
+                closeResourcesLocked()
             } finally {
                 mutex.unlock()
             }
-        } else {
-            runCatching { renderer.close() }
-            runCatching { fileDescriptor.close() }
         }
         pageCache.evictAll()
     }
@@ -1682,14 +1732,14 @@ private fun PdfDocumentViewer(file: File, colors: AppColors) {
         }
     }
 
+    val activeHolder = holder
     if (isLoading) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = colors.accentIndigo, modifier = Modifier.size(32.dp))
         }
     } else if (errorMessage != null) {
         OfficeDocumentFallback(file = file, colors = colors, customMessage = errorMessage)
-    } else if (holder != null) {
-        val activeHolder = holder!!
+    } else if (activeHolder != null) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
@@ -1728,9 +1778,10 @@ private fun PdfDocumentViewer(file: File, colors: AppColors) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        if (bitmap != null && !bitmap!!.isRecycled) {
+                        val pageBitmap = bitmap
+                        if (pageBitmap != null && !pageBitmap.isRecycled) {
                             Image(
-                                bitmap = bitmap!!.asImageBitmap(),
+                                bitmap = pageBitmap.asImageBitmap(),
                                 contentDescription = "Page ${index + 1}",
                                 contentScale = ContentScale.FillWidth,
                                 modifier = Modifier
@@ -1764,57 +1815,118 @@ private fun PdfDocumentViewer(file: File, colors: AppColors) {
     }
 }
 
-@Composable
-private fun TextDocumentViewer(file: File, colors: AppColors) {
-    val linesState by produceState<List<String>?>(initialValue = null, key1 = file) {
-        value = withContext(Dispatchers.IO) {
-            try {
-                val maxPreviewBytes = 8L * 1024L * 1024L
-                val result = ArrayList<String>(512)
-                var totalBytes = 0L
-                file.bufferedReader(Charsets.UTF_8).useLines { seq ->
-                    for (line in seq) {
-                        totalBytes += line.length * 2L
-                        if (totalBytes > maxPreviewBytes) {
-                            result.add("... [文件过大，已截断后续内容预览] ...".loc)
-                            break
-                        }
-                        result.add(line)
-                    }
-                }
-                if (result.isEmpty()) listOf("") else result
-            } catch (e: Exception) {
-                listOf("无法读取文件内容: %s".loc(e.message.orEmpty()))
+internal fun buildSafeTextPreviewChunks(
+    lines: Sequence<String>,
+    maxPreviewBytes: Long = 8L * 1024L * 1024L,
+    maxSingleLineChars: Int = 2048,
+    maxLinesPerChunk: Int = 40,
+    maxCharsPerChunk: Int = 8192,
+    truncatedNotice: String = "... [文件过大，已截断后续内容预览] ..."
+): List<String> {
+    val chunks = ArrayList<String>(64)
+    val currentChunk = StringBuilder(1024)
+    var linesInChunk = 0
+    var totalBytes = 0L
+    var truncated = false
+
+    fun flushChunk() {
+        if (currentChunk.isNotEmpty() || linesInChunk > 0) {
+            chunks.add(currentChunk.toString())
+            currentChunk.setLength(0)
+            linesInChunk = 0
+        }
+    }
+
+    fun appendSegment(segment: String) {
+        if (linesInChunk > 0 &&
+            (linesInChunk >= maxLinesPerChunk || currentChunk.length + segment.length + 1 > maxCharsPerChunk)
+        ) {
+            flushChunk()
+        }
+        if (linesInChunk > 0) {
+            currentChunk.append('\n')
+        }
+        currentChunk.append(segment)
+        linesInChunk++
+    }
+
+    for (line in lines) {
+        totalBytes += (line.length.toLong() + 1L) * 2L
+        if (totalBytes > maxPreviewBytes) {
+            truncated = true
+            break
+        }
+        if (line.length <= maxSingleLineChars) {
+            appendSegment(line)
+        } else {
+            var offset = 0
+            while (offset < line.length) {
+                val end = minOf(offset + maxSingleLineChars, line.length)
+                appendSegment(line.substring(offset, end))
+                offset = end
             }
         }
     }
-    val currentLines = linesState
-    if (currentLines == null) {
+    if (truncated) {
+        appendSegment(truncatedNotice)
+    }
+    flushChunk()
+    return if (chunks.isEmpty()) listOf("") else chunks
+}
+
+@Composable
+private fun TextDocumentViewer(file: File, colors: AppColors) {
+    val truncatedNotice = "... [文件过大，已截断后续内容预览] ...".loc
+    val readErrorFormat = "无法读取文件内容: %s".loc
+    val chunksState by produceState<List<String>?>(initialValue = null, key1 = file) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                file.bufferedReader(Charsets.UTF_8).useLines { seq ->
+                    buildSafeTextPreviewChunks(
+                        lines = seq,
+                        truncatedNotice = truncatedNotice
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError("DocumentPreviewSheet", "Failed to read text preview", t)
+                listOf(String.format(readErrorFormat, t.message.orEmpty()))
+            }
+        }
+    }
+    val currentChunks = chunksState
+    if (currentChunks == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = colors.accentIndigo)
         }
     } else {
         val horizScroll = rememberScrollState()
-        SelectionContainer {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .horizontalScroll(horizScroll),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                itemsIndexed(currentLines, key = { index, _ -> index }) { _, rawLine ->
-                    Text(
-                        text = rawLine,
-                        color = colors.textPrimary,
-                        fontSize = 12.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        lineHeight = 18.sp,
-                        softWrap = false
-                    )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(vertical = 12.dp)
+        ) {
+            itemsIndexed(currentChunks, key = { index, _ -> index }) { _, chunk ->
+                SelectionContainer {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(horizScroll)
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Text(
+                            text = chunk,
+                            color = colors.textPrimary,
+                            fontSize = 12.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            lineHeight = 18.sp,
+                            softWrap = false
+                        )
+                    }
                 }
-                item(key = "bottom_nav_spacer") {
-                    Spacer(modifier = Modifier.navigationBarsPadding().height(8.dp))
-                }
+            }
+            item(key = "bottom_nav_spacer") {
+                Spacer(modifier = Modifier.navigationBarsPadding().height(8.dp))
             }
         }
     }

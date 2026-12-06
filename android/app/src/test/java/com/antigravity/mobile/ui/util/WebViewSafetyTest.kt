@@ -120,4 +120,32 @@ class WebViewSafetyTest {
             throw CancellationException("cancelled")
         }
     }
+
+    @Test
+    fun `second visual attempt uses resolved retry host context when dialog wrapper fails`() {
+        val app = FakeAppContext()
+        val hostActivity = FakeActivityContext(app)
+        val dialogWrapper = FakeActivityContext(app)
+        val wrappedBases = mutableListOf<Context>()
+
+        val created = WebViewSafety.createWithVisualRetry(
+            context = dialogWrapper,
+            logTag = "Test",
+            wrapVisual = { base ->
+                wrappedBases += base
+                SafeWebViewContextWrapper(base)
+            },
+            resolveRetryContext = { hostActivity }
+        ) { _ ->
+            if (wrappedBases.size == 1) {
+                throw Resources.NotFoundException("dialog wrapper failed on ColorOS")
+            }
+            "webview-host-activity-ok"
+        }
+
+        assertEquals("webview-host-activity-ok", created)
+        assertEquals(2, wrappedBases.size)
+        assertSame(dialogWrapper, wrappedBases[0])
+        assertSame(hostActivity, wrappedBases[1])
+    }
 }

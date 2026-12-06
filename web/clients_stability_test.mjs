@@ -1189,3 +1189,90 @@ test("Web PWA prioritizes session activeModel over global desktopActiveModel and
     "web/js/chat.js must prioritize activeModel over desktopActiveModel"
   );
 });
+
+test("e2ee.js forwards mgy_lang cookie (never auth cookies) and browser Accept-Language inside encrypted RPC and bypasses /gateway/desktop-bundle.js", async () => {
+  const { webcrypto } = await import("node:crypto");
+  const rawKey = new Uint8Array(32).fill(0x33);
+  const keyB64 = Buffer.from(rawKey).toString("base64url");
+  const aesKey = await webcrypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+
+  const capturedInner = [];
+  const bypassCalls = [];
+
+  const storage = (() => {
+    const m = new Map([
+      ["agy_e2ee_device_id", "dev-lang-1"],
+      ["agy_e2ee_key_b64", keyB64],
+      ["agy_e2ee_bearer", "tok-lang-secret"],
+    ]);
+    return {
+      getItem: (k) => (m.has(k) ? m.get(k) : null),
+      setItem: (k, v) => m.set(k, String(v)),
+      removeItem: (k) => m.delete(k),
+    };
+  })();
+
+  const sandbox = {
+    console, Date, Math, JSON, URL, URLSearchParams, Headers, Request, Response, Uint8Array,
+    DataView, ArrayBuffer, TextEncoder, TextDecoder, EventTarget, Set, Map, Promise, Error,
+    setTimeout, clearTimeout,
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    crypto: webcrypto,
+    fetch: async (input, init = {}) => {
+      const u = typeof input === "string" ? input : input.url;
+      if (u === "/api/v1/e2ee/rpc") {
+        const frame = new Uint8Array(init.body);
+        const aad = new TextEncoder().encode("mgy-e2ee-v1:dev-lang-1:c2s");
+        const plain = new Uint8Array(
+          await webcrypto.subtle.decrypt({ name: "AES-GCM", iv: frame.slice(0, 12), additionalData: aad }, aesKey, frame.slice(12))
+        );
+        const decoded = JSON.parse(new TextDecoder().decode(plain));
+        capturedInner.push(decoded);
+
+        const respPlain = new TextEncoder().encode(JSON.stringify({ s: 200, h: { "Content-Type": "text/html" }, b: Buffer.from("<html></html>").toString("base64") }));
+        const iv = webcrypto.getRandomValues(new Uint8Array(12));
+        const s2cAad = new TextEncoder().encode("mgy-e2ee-v1:dev-lang-1:s2c");
+        const ct = new Uint8Array(await webcrypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: s2cAad }, aesKey, respPlain));
+        const out = new Uint8Array(12 + ct.length);
+        out.set(iv, 0);
+        out.set(ct, 12);
+        return new Response(out, { status: 200 });
+      }
+      bypassCalls.push(u);
+      return new Response("/*bundle*/", { status: 200 });
+    },
+    WebSocket: class {},
+    localStorage: storage,
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    location: {
+      protocol: "https:", hostname: "r-8e3080a9.hk2.multigravity.app", host: "r-8e3080a9.hk2.multigravity.app",
+      origin: "https://r-8e3080a9.hk2.multigravity.app", pathname: "/", search: "", hash: "",
+      href: "https://r-8e3080a9.hk2.multigravity.app/", replace: () => {},
+    },
+    history: { replaceState: () => {} },
+    navigator: { languages: ["zh-CN", "zh", "en-US"], language: "zh-CN" },
+    document: {
+      cookie: "agy_dt=must_never_leak; mgy_lang=zh; other=1",
+      querySelector: () => null,
+      documentElement: { getAttribute: () => "" },
+    },
+    __MGY_FORCE_E2EE__: true,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(e2eeSource, sandbox, { filename: "web/js/e2ee.js#locale-forward" });
+
+  const resp = await sandbox.fetch("/desktop", { headers: { Accept: "text/html" } });
+  assert.equal(resp.status, 200);
+  assert.equal(capturedInner.length, 1);
+  assert.equal(capturedInner[0].p, "/desktop");
+  assert.equal(capturedInner[0].h["Cookie"], "mgy_lang=zh", "only mgy_lang cookie must be forwarded");
+  assert.equal(capturedInner[0].h["Accept-Language"], "zh-CN,zh;q=0.9,en-US;q=0.8");
+  assert.equal(capturedInner[0].h["Authorization"], "Bearer tok-lang-secret");
+
+  // /gateway/desktop-bundle.js must bypass E2EE RPC just like /main.js
+  await sandbox.fetch("/gateway/desktop-bundle.js?v=abcd1234");
+  assert.equal(bypassCalls.length, 1);
+  assert.match(bypassCalls[0], /^\/gateway\/desktop-bundle\.js\?v=abcd1234$/);
+});

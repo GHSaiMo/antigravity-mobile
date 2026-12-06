@@ -233,7 +233,7 @@ func renderDesktopPairingHTML(lang string) string {
     if (b.getAttribute("data-lang") === curLang) b.classList.add("active");
     b.addEventListener("click", function () {
       var l = b.getAttribute("data-lang");
-      document.cookie = "mgy_lang=" + l + "; Path=/; Max-Age=31536000; SameSite=Lax";
+      document.cookie = "mgy_lang=" + l + "; Path=/; Max-Age=31536000; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
       try { localStorage.setItem("antigravity_language", l === "zh" ? "zh-CN" : l); } catch (_) {}
       location.reload();
     });
@@ -370,7 +370,7 @@ func renderDesktopRelayShellHTML(lang string) string {
 <title>%s</title>
 <link rel="icon" type="image/x-icon" href="/favicon.ico?v=4" />
 <script>window.__MGY_FORCE_E2EE__ = true;</script>
-<script src="/js/e2ee.js?v=6"></script>
+<script src="/js/e2ee.js?v=7"></script>
 <style>
   :root { color-scheme: light dark; --bg:#f5f6f8; --card:#fff; --fg:#18181b; --sub:#64748b; --line:#e2e8f0; --accent:#4f46e5; --err:#dc2626; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#171a21; --fg:#f1f5f9; --sub:#94a3b8; --line:#272c38; --accent:#6366f1; --err:#f87171; } }
@@ -504,11 +504,31 @@ func renderDesktopRelayShellHTML(lang string) string {
     } catch (_) {}
   }
 
+  function readSavedLangCookie() {
+    try {
+      var parts = (document.cookie || "").split(";");
+      for (var i = 0; i < parts.length; i++) {
+        var part = parts[i].trim();
+        if (part.indexOf("mgy_lang=") !== 0) continue;
+        var val = decodeURIComponent(part.slice(9).trim());
+        if (/^[A-Za-z0-9_-]{1,24}$/.test(val)) return val;
+      }
+    } catch (_) {}
+    return "";
+  }
+
   async function loadDesktopWorkbench() {
     showBoot();
     await ensureSWReady();
     try {
-      var target = "/desktop" + (location.search || "");
+      var reqQs = new URLSearchParams(location.search || "");
+      if (!reqQs.has("lang")) {
+        var savedLang = readSavedLangCookie();
+        if (savedLang && savedLang.toLowerCase() !== "auto" && savedLang.toLowerCase() !== "system") {
+          reqQs.set("lang", savedLang);
+        }
+      }
+      var target = "/desktop" + (reqQs.toString() ? ("?" + reqQs.toString()) : "");
       var r = await window.fetch(target, { headers: { "Accept": "text/html" } });
       if (r.status === 401 || r.status === 403) {
         if (window.__MGY_E2EE__ && window.__MGY_E2EE__.clearCreds) window.__MGY_E2EE__.clearCreds();

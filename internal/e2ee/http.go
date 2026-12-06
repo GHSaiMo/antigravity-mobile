@@ -406,7 +406,8 @@ func isRelayStaticWebPath(method, path string) bool {
 		case "/", "/index.html", "/desktop", "/pwa", "/style.css", "/sw.js", "/favicon.ico",
 			"/manifest.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-zh-hant.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/manifest-ru.json", "/manifest-es.json", "/manifest-de.json", "/mermaid.min.js",
 			"/main.js", "/jetbox.css", "/compiled_tailwind.css", "/prism_bundle.js",
-			"/diff_worker.js", "/audio_processor.js", "/icon.png":
+			"/diff_worker.js", "/audio_processor.js", "/icon.png",
+			"/gateway/desktop-bundle.js":
 			return true
 		}
 		if strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/i18n/") || strings.HasPrefix(path, "/icons/") || strings.HasPrefix(path, "/symbols-icons/") {
@@ -532,6 +533,11 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		innerReq.Header.Set(k, v)
 	}
 	innerReq.Header.Del("Accept-Encoding")
+	if strings.TrimSpace(innerReq.Header.Get("Accept-Language")) == "" {
+		if al := strings.TrimSpace(r.Header.Get("Accept-Language")); al != "" {
+			innerReq.Header.Set("Accept-Language", al)
+		}
+	}
 	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
 		innerReq.Header.Set("CF-Connecting-IP", cfIP)
 	}

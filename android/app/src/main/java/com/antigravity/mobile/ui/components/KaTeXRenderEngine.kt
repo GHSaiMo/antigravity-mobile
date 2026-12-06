@@ -24,6 +24,7 @@ import com.antigravity.mobile.data.service.DiagnosticLogStore
 import com.antigravity.mobile.data.service.MathSymbolProcessor
 import com.antigravity.mobile.ui.util.SafeWebViewContextWrapper
 import com.antigravity.mobile.ui.util.WebViewSafety
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -134,7 +135,10 @@ object KaTeXRenderEngine {
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            DiagnosticLogStore.recordError("KaTeXRenderEngine", "KaTeX render failed", t)
             null
         } finally {
             inFlight.remove(key)
@@ -227,28 +231,35 @@ object KaTeXRenderEngine {
                 return@withContext null
             }
 
-            val container = FrameLayout(appCtx).apply {
-                layoutParams = FrameLayout.LayoutParams(1, 1)
-                translationX = -20000f
-                clipChildren = true
-                clipToPadding = true
-                isClickable = false
-                isFocusable = false
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                addView(wv)
-            }
+            try {
+                val container = FrameLayout(appCtx).apply {
+                    layoutParams = FrameLayout.LayoutParams(1, 1)
+                    translationX = -20000f
+                    clipChildren = true
+                    clipToPadding = true
+                    isClickable = false
+                    isFocusable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    addView(wv)
+                }
 
-            webView = wv
-            hostContainer = container
-            attachToActivityDecorIfNeeded(context, wv)
-            wv.loadDataWithBaseURL(
-                "file:///android_asset/katex/",
-                RENDERER_HTML,
-                "text/html",
-                "UTF-8",
+                webView = wv
+                hostContainer = container
+                attachToActivityDecorIfNeeded(context, wv)
+                wv.loadDataWithBaseURL(
+                    "file:///android_asset/katex/",
+                    RENDERER_HTML,
+                    "text/html",
+                    "UTF-8",
+                    null
+                )
+                deferred
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError("KaTeXRenderEngine", "KaTeX WebView attach/load failed", t)
+                handleRendererCrashLocked(wv)
+                deferred.complete(false)
                 null
-            )
-            deferred
+            }
         } ?: return null
 
         val ok = withTimeoutOrNull(6000L) { ready.await() } == true
@@ -262,9 +273,11 @@ object KaTeXRenderEngine {
         val decor = activity.window?.decorView as? ViewGroup ?: return
         val currentHost = hostDecorRef?.get()
         if (currentHost === decor && container.parent === decor) return
-        (container.parent as? ViewGroup)?.removeView(container)
-        decor.addView(container, 0)
-        hostDecorRef = WeakReference(decor)
+        runCatching {
+            (container.parent as? ViewGroup)?.removeView(container)
+            decor.addView(container, 0)
+            hostDecorRef = WeakReference(decor)
+        }
     }
 
     /** Cleanly tears down a crashed offscreen WebView so the app process survives and next render recreates it. */
@@ -322,11 +335,16 @@ object KaTeXRenderEngine {
         pendingMeasures[reqId] = measureDeferred
 
         withContext(Dispatchers.Main) {
-            attachToActivityDecorIfNeeded(context, wv)
-            val jsLatex = JSONObject.quote(latex)
-            val jsColor = JSONObject.quote(colorHex)
-            val script = "window.__renderFormula($reqId, $jsLatex, $displayMode, $fontSizeSp, $jsColor);"
-            wv.evaluateJavascript(script, null)
+            runCatching {
+                attachToActivityDecorIfNeeded(context, wv)
+                val jsLatex = JSONObject.quote(latex)
+                val jsColor = JSONObject.quote(colorHex)
+                val script = "window.__renderFormula($reqId, $jsLatex, $displayMode, $fontSizeSp, $jsColor);"
+                wv.evaluateJavascript(script, null)
+            }.onFailure { t ->
+                DiagnosticLogStore.recordError("KaTeXRenderEngine", "KaTeX evaluateJavascript failed", t)
+                measureDeferred.complete(MeasureResult(false, 0f, 0f, 0f))
+            }
         }
 
         val measure = withTimeoutOrNull(4000L) { measureDeferred.await() }
