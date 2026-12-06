@@ -113,6 +113,7 @@ data class ChatUiState(
     /** 非空说明当前会话本身就是子代理，界面只读。 */
     val parentConversationId: String? = null,
     val subagentRole: String? = null,
+    val subagentModel: String? = null,
     val queuedMessages: List<QueuedMessageItem> = emptyList(),
     val queueDeliveryMode: String = "merge",
     val managedQueueEnabled: Boolean = false,

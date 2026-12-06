@@ -346,6 +346,8 @@ type ContextMeterItem struct {
 	CacheMissTokens        int64                    `json:"cacheMissTokens,omitempty"`
 	CacheStatus            string                   `json:"cacheStatus,omitempty"`
 	ModelName              string                   `json:"modelName,omitempty"`
+	RequestedModel         string                   `json:"requestedModel,omitempty"`
+	ResponseModel          string                   `json:"responseModel,omitempty"`
 	LastActivityAt         string                   `json:"lastActivityAt,omitempty"`
 	SessionSteps               int                      `json:"sessionSteps,omitempty"`
 	SessionInputTokens         int64                    `json:"sessionInputTokens,omitempty"`
@@ -464,6 +466,7 @@ type CascadeMessagesResponse struct {
 	HasRunningSubagents bool                  `json:"hasRunningSubagents,omitempty"`
 	ParentConversation string                 `json:"parentConversationId,omitempty"`
 	SubagentRole       string                 `json:"subagentRole,omitempty"`
+	SubagentModel      string                 `json:"subagentModel,omitempty"`
 	BranchOrigin       *SideQuestionOrigin    `json:"branchOrigin,omitempty"`
 	SideQuestions      []SideQuestionCardItem `json:"sideQuestions,omitempty"`
 	ActiveModel            string             `json:"activeModel,omitempty"`
@@ -1139,6 +1142,7 @@ type TrajectoryDetails struct {
 	HasRunningSubagents bool                  `json:"hasRunningSubagents,omitempty"`
 	ParentConversation string                 `json:"parentConversationId,omitempty"`
 	SubagentRole       string                 `json:"subagentRole,omitempty"`
+	SubagentModel      string                 `json:"subagentModel,omitempty"`
 	BranchOrigin       *SideQuestionOrigin    `json:"branchOrigin,omitempty"`
 	SideQuestions      []SideQuestionCardItem `json:"sideQuestions,omitempty"`
 	ActiveModel        string                 `json:"activeModel,omitempty"`

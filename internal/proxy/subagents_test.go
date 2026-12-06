@@ -442,3 +442,67 @@ func TestSubagentNestedGrandchildRunningPropagation(t *testing.T) {
 		t.Fatal("expected hasRunningSubagentDescendant(parent-1) = false once grand-1 is idle")
 	}
 }
+
+func TestEnrichSubagents_LiveRPCModelFallbackAndSubagentSessionModel(t *testing.T) {
+	ClearSubagentTokenCaches()
+	t.Cleanup(ClearSubagentTokenCaches)
+
+	origResolve := resolveSubagentRuntimeModel
+	resolveSubagentRuntimeModel = func(string) string { return "" }
+	t.Cleanup(func() { resolveSubagentRuntimeModel = origResolve })
+
+	var genMetaCalls int
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories":
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{
+				"child-live":{"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":4,"trajectoryMetadata":{"parentConversationId":"parent-live"}}
+			}}`))
+		case "/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata":
+			genMetaCalls++
+			_, _ = w.Write([]byte(`{"generatorMetadata":[{"chatModel":{"model":"MODEL_PLACEHOLDER_M669","responseModelFull":"gemini-flash-worker-agy","modelDisplayName":"Gemini 4 Hydrogen (Orchestrator)"}}]}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	enriched := p.enrichSubagents([]SubagentItem{{ConversationID: "child-live", Role: "Researcher", ModelTier: "inherit"}})
+	if len(enriched) != 1 {
+		t.Fatalf("expected 1 enriched subagent, got %d", len(enriched))
+	}
+	if enriched[0].RuntimeModel != "Gemini 4 Hydrogen (Orchestrator)" {
+		t.Fatalf("expected live RPC RuntimeModel, got %q", enriched[0].RuntimeModel)
+	}
+	if genMetaCalls != 1 {
+		t.Fatalf("expected 1 live RPC call, got %d", genMetaCalls)
+	}
+
+	// Second call within TTL must hit cache (0 additional RPCs).
+	enriched2 := p.enrichSubagents([]SubagentItem{{ConversationID: "child-live", Role: "Researcher", ModelTier: "inherit"}})
+	if enriched2[0].RuntimeModel != "Gemini 4 Hydrogen (Orchestrator)" || genMetaCalls != 1 {
+		t.Fatalf("expected cached RuntimeModel without extra RPC: model=%q calls=%d", enriched2[0].RuntimeModel, genMetaCalls)
+	}
+
+	// Subagent's own read-only session model prefers ContextMeter.ModelName > live cache > details.SubagentModel.
+	details := &TrajectoryDetails{
+		ParentConversation: "parent-live",
+		SubagentModel:      "Gemini 4 Neon (High)",
+		ContextMeter:       &ContextMeterItem{ModelName: "Gemini 4 Hydrogen (Orchestrator)"},
+	}
+	if got := resolveSubagentSessionModel("child-live", details); got != "Gemini 4 Hydrogen (Orchestrator)" {
+		t.Fatalf("resolveSubagentSessionModel with contextMeter got %q", got)
+	}
+	details.ContextMeter = nil
+	if got := resolveSubagentSessionModel("child-live", details); got != "Gemini 4 Hydrogen (Orchestrator)" {
+		t.Fatalf("resolveSubagentSessionModel with live cache got %q", got)
+	}
+
+	// Internal worker enum resolves cleanly in generatorModelOf.
+	step := TrajectoryStep{}
+	step.Metadata.GeneratorModel = "MODEL_PLACEHOLDER_M669"
+	id, name := generatorModelOf(step)
+	if id != "gemini-flash-worker-agy" || name != "Gemini 4 Hydrogen (Orchestrator)" {
+		t.Fatalf("generatorModelOf(M669) = (%q, %q), want (gemini-flash-worker-agy, Gemini 4 Hydrogen (Orchestrator))", id, name)
+	}
+}

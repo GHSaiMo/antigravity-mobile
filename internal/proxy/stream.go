@@ -65,6 +65,7 @@ type StreamUpdatePayload struct {
 	HasRunningSubagents     bool                   `json:"hasRunningSubagents,omitempty"`
 	ParentConversation      string                 `json:"parentConversationId,omitempty"`
 	SubagentRole            string                 `json:"subagentRole,omitempty"`
+	SubagentModel           string                 `json:"subagentModel,omitempty"`
 	BranchOrigin            *SideQuestionOrigin    `json:"branchOrigin,omitempty"`
 	SideQuestions           []SideQuestionCardItem `json:"sideQuestions,omitempty"`
 	IsFullSnapshot          bool                   `json:"isFullSnapshot"`
@@ -188,19 +189,25 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 	}
 	cmKey := "none"
 	if p.ContextMeter != nil {
-		cmKey = fmt.Sprintf("%d:%d:%d:%.1f:%d:%s:%s:%d:%d:%t:%d",
+		cmKey = fmt.Sprintf("%d:%d:%d:%.1f:%d:%s:%s:%s:%s:%s:%d:%d:%t:%d",
 			p.ContextMeter.UsedTokens,
 			p.ContextMeter.OutputTokens,
 			p.ContextMeter.CacheReadTokens,
 			p.ContextMeter.TokensPerSecond,
 			p.ContextMeter.CacheMissStreak,
 			p.ContextMeter.CacheStatus,
+			p.ContextMeter.ModelName,
+			p.ContextMeter.RequestedModel,
+			p.ContextMeter.ResponseModel,
 			p.ContextMeter.LastActivityAt,
 			p.ContextMeter.SessionSteps,
 			p.ContextMeter.SessionTotalTokens,
 			p.ContextMeter.Compacted,
 			p.ContextMeter.CheckpointCount,
 		)
+	}
+	if p.SubagentModel != "" {
+		cmKey += "|sam:" + p.SubagentModel
 	}
 	sugKey := fmt.Sprintf("%d:%s:%s", len(p.SuggestedResponses), p.SuggestedResponseSource, strings.Join(p.SuggestedResponses, "|"))
 	tpKey := ""
@@ -916,6 +923,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			HasRunningSubagents:     details.HasRunningSubagents,
 			ParentConversation:      details.ParentConversation,
 			SubagentRole:            details.SubagentRole,
+			SubagentModel:           resolveSubagentSessionModel(cascadeID, &details),
 			BranchOrigin:            details.BranchOrigin,
 			SideQuestions:           details.SideQuestions,
 			IsFullSnapshot:          !hasMore,

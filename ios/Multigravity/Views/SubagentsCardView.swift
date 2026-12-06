@@ -284,7 +284,15 @@ public struct SubagentsCardView: View {
                 }
             }
             HStack(spacing: 6) {
+                if let model = item.modelBadgeText, !model.isEmpty {
+                    Text(model)
+                        .foregroundColor(.indigo)
+                        .lineLimit(1)
+                }
                 if !item.statusText.isEmpty {
+                    if let model = item.modelBadgeText, !model.isEmpty {
+                        Text("·")
+                    }
                     Text(item.statusText)
                 }
                 if let n = item.stepCount, n > 0 {
@@ -293,6 +301,7 @@ public struct SubagentsCardView: View {
             }
             .font(.system(size: 11))
             .foregroundColor(.secondary)
+            .lineLimit(1)
             if let p = resolvedPrompt(for: item), !p.isEmpty {
                 Text(p)
                     .font(.system(size: 12))
@@ -308,6 +317,7 @@ public struct SubagentsCardView: View {
 /// 子代理会话顶部的只读提示条（替代输入栏）。
 public struct SubagentReadOnlyBar: View {
     public let role: String?
+    public let modelName: String?
     public let isRunning: Bool
     public let canStop: Bool
     public let bottomPadding: CGFloat
@@ -317,16 +327,27 @@ public struct SubagentReadOnlyBar: View {
 
     public init(
         role: String?,
+        modelName: String? = nil,
         isRunning: Bool,
         canStop: Bool,
         bottomPadding: CGFloat = 12,
         onStop: @escaping @MainActor @Sendable () -> Void
     ) {
         self.role = role
+        self.modelName = modelName
         self.isRunning = isRunning
         self.canStop = canStop
         self.bottomPadding = bottomPadding
         self.onStop = onStop
+    }
+
+    private var compactModelBadge: String? {
+        guard let raw = modelName?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        let compact = ModelDefaultsLogic.formatFullNameToCompact(raw)
+            .replacingOccurrences(of: "· Orchestrator", with: "· Orch")
+        return compact.isEmpty ? raw : compact
     }
 
     public var body: some View {
@@ -334,8 +355,21 @@ public struct SubagentReadOnlyBar: View {
             Image(systemName: "person.2.fill")
                 .foregroundColor(.secondary)
             VStack(alignment: .leading, spacing: 2) {
-                Text("子代理会话 · 只读")
-                    .font(.system(size: 13, weight: .semibold))
+                HStack(spacing: 6) {
+                    Text("子代理会话 · 只读")
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                    if let badge = compactModelBadge {
+                        Text(badge)
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .foregroundColor(.indigo)
+                            .lineLimit(1)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Color.indigo.opacity(0.13))
+                            .clipShape(Capsule())
+                    }
+                }
                 if let role, !role.isEmpty {
                     Text(role)
                         .font(.system(size: 12))
@@ -482,12 +516,23 @@ public struct SubagentGroupInlineCardView: View {
     private var statusSummary: String {
         let running = runningCount
         let done = items.filter { !$0.isRunning && !$0.isGone }.count
+        let base: String
         if running > 0 {
-            return done > 0
+            base = done > 0
                 ? String(localized: "\(running) 运行中 · \(done) 已完成")
                 : String(localized: "\(running) 运行中")
+        } else {
+            base = String(localized: "全部已完成")
         }
-        return String(localized: "全部已完成")
+        var seenModels: [String] = []
+        for sub in items {
+            if let m = sub.modelBadgeText, !m.isEmpty, !seenModels.contains(m) {
+                seenModels.append(m)
+            }
+        }
+        guard !seenModels.isEmpty else { return base }
+        let modelPart = seenModels.count <= 2 ? seenModels.joined(separator: " / ") : "\(seenModels[0]) +\(seenModels.count - 1)"
+        return "\(base) · \(modelPart)"
     }
 
     public var body: some View {

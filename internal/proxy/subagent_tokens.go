@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"antigravity-mobile/internal/cockpit"
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -25,14 +26,30 @@ var (
 
 	subagentLiveUsageMu    sync.Mutex
 	subagentLiveUsageCache = make(map[string]subagentLiveUsageEntry)
+
+	subagentLiveModelMu    sync.Mutex
+	subagentLiveModelCache = make(map[string]subagentLiveModelEntry)
 )
 
 type subagentLiveUsageEntry struct {
 	usage      *cockpit.ConversationSessionUsage
+	modelName  string
 	at         time.Time
 	nextOffset int
 	steps      []sessionStepUsage
 }
+
+type subagentLiveModelEntry struct {
+	model string
+	at    time.Time
+}
+
+const (
+	maxSubagentLiveModelRPCProbes    = 4
+	subagentLiveModelActiveTTL       = 3 * time.Second
+	subagentLiveModelIdleTTL         = 30 * time.Second
+	subagentLiveModelRPCTimeout      = 600 * time.Millisecond
+)
 
 const (
 	maxSubagentLinkParents     = 4096
@@ -53,6 +70,10 @@ func ClearSubagentTokenCaches() {
 	subagentLiveUsageMu.Lock()
 	subagentLiveUsageCache = make(map[string]subagentLiveUsageEntry)
 	subagentLiveUsageMu.Unlock()
+
+	subagentLiveModelMu.Lock()
+	subagentLiveModelCache = make(map[string]subagentLiveModelEntry)
+	subagentLiveModelMu.Unlock()
 }
 
 func registerSubagentLink(parentID, childID string) {
@@ -312,10 +333,12 @@ func (p *Proxy) fetchSubagentLiveUsage(subID string, port int, token string, fal
 	}
 
 	var resolved *cockpit.ConversationSessionUsage
+	var liveModelName string
 	var mergedSteps []sessionStepUsage
 	nextOffset := reqOffset
 	if ok && item != nil {
-		if strings.TrimSpace(item.ModelName) == "" {
+		liveModelName = strings.TrimSpace(item.ModelName)
+		if liveModelName == "" {
 			item.ModelName = fallbackModel
 		}
 		mergedSteps = mergeSessionStepUsages(prevSteps, reqOffset, sum.stepUsages)
@@ -345,11 +368,155 @@ func (p *Proxy) fetchSubagentLiveUsage(subID string, port int, token string, fal
 	}
 	subagentLiveUsageCache[subID] = subagentLiveUsageEntry{
 		usage:      resolved,
+		modelName:  liveModelName,
 		at:         time.Now(),
 		nextOffset: nextOffset,
 		steps:      mergedSteps,
 	}
 	subagentLiveUsageMu.Unlock()
+	if liveModelName != "" {
+		subagentLiveModelMu.Lock()
+		if len(subagentLiveModelCache) >= 1024 {
+			subagentLiveModelCache = make(map[string]subagentLiveModelEntry)
+		}
+		subagentLiveModelCache[subID] = subagentLiveModelEntry{model: liveModelName, at: time.Now()}
+		subagentLiveModelMu.Unlock()
+	}
+	return resolved
+}
+
+// peekSubagentLiveModel returns any already-cached live RPC runtime model for subID without
+// issuing network calls. Used by stream signatures and pure snapshot helpers.
+func peekSubagentLiveModel(subID string) string {
+	subID = strings.TrimSpace(subID)
+	if subID == "" {
+		return ""
+	}
+	subagentLiveModelMu.Lock()
+	if ent, ok := subagentLiveModelCache[subID]; ok && ent.model != "" {
+		m := ent.model
+		subagentLiveModelMu.Unlock()
+		return m
+	}
+	subagentLiveModelMu.Unlock()
+
+	subagentLiveUsageMu.Lock()
+	if ent, ok := subagentLiveUsageCache[subID]; ok && ent.modelName != "" {
+		m := ent.modelName
+		subagentLiveUsageMu.Unlock()
+		return m
+	}
+	subagentLiveUsageMu.Unlock()
+	return ""
+}
+
+// resolveSubagentRuntimeModelLive resolves the actual LLM model running a subagent conversation:
+//  1. Fast pure-Go SQLite + WAL gen_metadata lookup (zero RPCs);
+//  2. Cached live generator metadata from recent usage/model probes;
+//  3. Bounded live GetCascadeTrajectoryGeneratorMetadata RPC fallback when SQLite has not flushed yet.
+func (p *Proxy) resolveSubagentRuntimeModelLive(subID string, isRunning bool, allowRPC bool, rpcBudget *int) string {
+	subID = strings.TrimSpace(subID)
+	if subID == "" {
+		return ""
+	}
+	if m := strings.TrimSpace(resolveSubagentRuntimeModel(subID)); m != "" {
+		return m
+	}
+
+	ttl := subagentLiveModelIdleTTL
+	if isRunning || isSubagentMarkedRunning(subID) {
+		ttl = subagentLiveModelActiveTTL
+	}
+
+	var staleModel string
+	subagentLiveModelMu.Lock()
+	if ent, ok := subagentLiveModelCache[subID]; ok {
+		if time.Since(ent.at) < ttl {
+			m := ent.model
+			subagentLiveModelMu.Unlock()
+			return m
+		}
+		staleModel = ent.model
+	}
+	subagentLiveModelMu.Unlock()
+
+	subagentLiveUsageMu.Lock()
+	if ent, ok := subagentLiveUsageCache[subID]; ok && ent.modelName != "" {
+		if time.Since(ent.at) < ttl {
+			m := ent.modelName
+			subagentLiveUsageMu.Unlock()
+			return m
+		}
+		if staleModel == "" {
+			staleModel = ent.modelName
+		}
+	}
+	subagentLiveUsageMu.Unlock()
+
+	if !allowRPC || p == nil {
+		return staleModel
+	}
+	if rpcBudget != nil && *rpcBudget <= 0 {
+		return staleModel
+	}
+	port, token := p.ActiveUpstream()
+	if port <= 0 {
+		return staleModel
+	}
+	client := p.shortClient
+	if client == nil {
+		client = p.mediumClient
+	}
+	if client == nil {
+		return staleModel
+	}
+	if rpcBudget != nil {
+		*rpcBudget--
+	}
+
+	buf := GetSmallBuffer()
+	defer PutSmallBuffer(buf)
+	buf.WriteString(`{"cascadeId":`)
+	buf.WriteString(strconv.Quote(subID))
+	buf.WriteString(`,"generatorMetadataOffset":0,"includeMessages":false}`)
+
+	ctx, cancel := context.WithTimeout(context.Background(), subagentLiveModelRPCTimeout)
+	defer cancel()
+	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata", port)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, buf)
+	if err != nil {
+		return staleModel
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		req.Header.Set("x-codeium-csrf-token", token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return staleModel
+	}
+	defer resp.Body.Close()
+
+	resolved := ""
+	if resp.StatusCode == http.StatusOK {
+		if item, _ := parseGeneratorMetadataDetailedWithOffset(resp.Body, 0); item != nil {
+			resolved = strings.TrimSpace(item.ModelName)
+		}
+	}
+	if resolved == "" && staleModel != "" {
+		resolved = staleModel
+	}
+
+	subagentLiveModelMu.Lock()
+	if len(subagentLiveModelCache) >= 1024 {
+		subagentLiveModelCache = make(map[string]subagentLiveModelEntry)
+	}
+	subagentLiveModelCache[subID] = subagentLiveModelEntry{
+		model: resolved,
+		at:    time.Now(),
+	}
+	subagentLiveModelMu.Unlock()
 	return resolved
 }
 

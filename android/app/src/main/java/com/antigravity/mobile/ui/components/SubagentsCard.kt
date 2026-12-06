@@ -24,10 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.antigravity.mobile.data.model.ModelDefaults
 import com.antigravity.mobile.data.model.SubagentItem
 import com.antigravity.mobile.data.service.AIAssistCache
 import com.antigravity.mobile.data.service.AIAssistTranslateItem
@@ -319,12 +321,34 @@ private fun SubagentInfo(
                 }
             }
         }
-        val meta = buildString {
+        val modelBadge = item.modelBadgeText?.takeIf { it.isNotBlank() }
+        val restMeta = buildString {
             append(item.statusText)
             item.stepCount?.takeIf { it > 0 }?.let { if (isNotEmpty()) append(" · "); append("$it 步".loc) }
         }
-        if (meta.isNotEmpty()) {
-            Text(text = meta, color = colors.textSecondary, fontSize = 11.sp)
+        if (modelBadge != null || restMeta.isNotEmpty()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (modelBadge != null) {
+                    Text(
+                        text = modelBadge,
+                        color = colors.accentIndigo,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                if (modelBadge != null && restMeta.isNotEmpty()) {
+                    Text(text = "·", color = colors.textSecondary, fontSize = 11.sp)
+                }
+                if (restMeta.isNotEmpty()) {
+                    Text(text = restMeta, color = colors.textSecondary, fontSize = 11.sp, maxLines = 1)
+                }
+            }
         }
         prompt?.takeIf { it.isNotBlank() }?.let {
             Text(text = it, color = colors.textSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -350,6 +374,7 @@ private fun ConfirmStopSubagentDialog(name: String, onConfirm: () -> Unit, onDis
 @Composable
 fun SubagentReadOnlyBar(
     role: String?,
+    modelName: String? = null,
     isRunning: Boolean,
     canStop: Boolean,
     onStop: () -> Unit,
@@ -357,6 +382,12 @@ fun SubagentReadOnlyBar(
 ) {
     val colors = AntigravityTheme.colors
     var confirm by remember { mutableStateOf(false) }
+    val compactModelBadge = remember(modelName) {
+        val raw = modelName?.trim()?.takeIf { it.isNotEmpty() } ?: return@remember null
+        val compact = ModelDefaults.formatFullNameToCompact(raw)
+            .replace("· Orchestrator", "· Orch")
+        compact.ifEmpty { raw }
+    }
     Surface(color = colors.surface, shadowElevation = 4.dp, modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -367,7 +398,36 @@ fun SubagentReadOnlyBar(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("子代理会话 · 只读".loc, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "子代理会话 · 只读".loc,
+                        color = colors.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                    compactModelBadge?.let { badge ->
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.accentIndigo.copy(alpha = 0.13f))
+                                .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                        ) {
+                            Text(
+                                text = badge,
+                                color = colors.accentIndigo,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
                 role?.takeIf { it.isNotBlank() }?.let {
                     Text(it, color = colors.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -490,11 +550,24 @@ fun SubagentGroupInlineCard(
     var isExpanded by remember(items.first().conversationId) { mutableStateOf(false) }
     val runningCount = items.count { it.isRunning }
     val doneCount = items.count { !it.isRunning && !it.isGone }
-    val statusSummary = when {
+    val baseStatusSummary = when {
         runningCount > 0 && doneCount > 0 -> "%1\$d 运行中 · %2\$d 已完成".loc(runningCount, doneCount)
         runningCount > 0 -> "%d 运行中".loc(runningCount)
         else -> "全部已完成".loc
     }
+    val modelSummary = remember(items) {
+        val seen = LinkedHashSet<String>()
+        items.forEach { sa ->
+            sa.modelBadgeText?.takeIf { it.isNotBlank() }?.let { seen.add(it) }
+        }
+        val list = seen.toList()
+        when {
+            list.isEmpty() -> null
+            list.size <= 2 -> list.joinToString(" / ")
+            else -> "${list[0]} +${list.size - 1}"
+        }
+    }
+    val statusSummary = if (modelSummary != null) "$baseStatusSummary · $modelSummary" else baseStatusSummary
 
     Column(
         modifier = modifier

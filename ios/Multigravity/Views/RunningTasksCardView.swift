@@ -1744,7 +1744,15 @@ public struct ChatActivityFloatingHubView: View {
                     }
                 }
                 HStack(spacing: 5) {
+                    if let model = item.modelBadgeText, !model.isEmpty {
+                        Text(model)
+                            .foregroundColor(.indigo)
+                            .lineLimit(1)
+                    }
                     if !item.statusText.isEmpty {
+                        if let model = item.modelBadgeText, !model.isEmpty {
+                            Text("·")
+                        }
                         Text(item.statusText)
                     }
                     if let n = item.stepCount, n > 0 {
@@ -1753,6 +1761,7 @@ public struct ChatActivityFloatingHubView: View {
                 }
                 .font(.system(size: 10.5))
                 .foregroundColor(.secondary)
+                .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 

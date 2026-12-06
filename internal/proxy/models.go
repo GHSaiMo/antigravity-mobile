@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"antigravity-mobile/internal/cockpit"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -598,6 +599,9 @@ func (r *modelRegistry) displayName(idOrEnum string) string {
 		if strings.EqualFold(o.ID, key) || o.Enum == key {
 			return o.Name
 		}
+	}
+	if known := cockpit.LookupKnownModelDisplayName(key); known != "" {
+		return known
 	}
 	return ""
 }

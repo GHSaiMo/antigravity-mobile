@@ -50,6 +50,25 @@ func (p *Proxy) ParseTrajectoryDetails(rawResp *upstreamTrajectoryResp) Trajecto
 	runningTasks := buildRunningTasks(steps)
 	subagents := p.buildSubagents(steps)
 	parentID, subagentRole := subagentIdentity(rawResp)
+	subagentModel := ""
+	if parentID != "" {
+		if m := strings.TrimSpace(resolveSubagentRuntimeModel(rawResp.Trajectory.CascadeID)); m != "" {
+			subagentModel = m
+		} else if m := peekSubagentLiveModel(rawResp.Trajectory.CascadeID); m != "" {
+			subagentModel = m
+		}
+		if subagentModel == "" {
+			for i := len(steps) - 1; i >= 0; i-- {
+				if _, mn := generatorModelOf(steps[i]); mn != "" {
+					subagentModel = mn
+					break
+				}
+			}
+		}
+		if subagentModel == "" {
+			subagentModel = strings.TrimSpace(activeModelName)
+		}
+	}
 	registerTrajectorySubagentLinks(rawResp.Trajectory.CascadeID, parentID, subagents, allMessages)
 	finalStatus, latestTurnErrorText := resolveFinalStatus(rawResp.Status, steps, lastUserInputIdx)
 	hasError := finalStatus == "CASCADE_RUN_STATUS_ERROR"
@@ -75,6 +94,7 @@ func (p *Proxy) ParseTrajectoryDetails(rawResp *upstreamTrajectoryResp) Trajecto
 		Subagents:          subagents,
 		ParentConversation: parentID,
 		SubagentRole:       subagentRole,
+		SubagentModel:      subagentModel,
 		BranchOrigin:       branchOrigin,
 		ActiveModel:        activeModel,
 		ActiveModelName:    activeModelName,

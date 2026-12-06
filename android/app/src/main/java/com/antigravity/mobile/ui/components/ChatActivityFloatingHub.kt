@@ -1268,20 +1268,46 @@ fun ChatActivityFloatingHub(
                                                                 }
                                                             }
                                                         }
-                                                        val meta = buildString {
+                                                        val modelBadge = item.modelBadgeText?.takeIf { it.isNotBlank() }
+                                                        val restMeta = buildString {
                                                             append(item.statusText)
                                                             item.stepCount?.takeIf { it > 0 }?.let {
                                                                 if (isNotEmpty()) append(" · ")
                                                                 append("$it 步".loc)
                                                             }
                                                         }
-                                                        if (meta.isNotEmpty()) {
-                                                            Text(
-                                                                text = meta,
-                                                                color = colors.textSecondary,
-                                                                fontSize = 10.5.sp,
-                                                                maxLines = 1
-                                                            )
+                                                        if (modelBadge != null || restMeta.isNotEmpty()) {
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                            ) {
+                                                                if (modelBadge != null) {
+                                                                    Text(
+                                                                        text = modelBadge,
+                                                                        color = colors.accentIndigo,
+                                                                        fontSize = 10.5.sp,
+                                                                        fontWeight = FontWeight.Medium,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                        modifier = Modifier.weight(1f, fill = false)
+                                                                    )
+                                                                }
+                                                                if (modelBadge != null && restMeta.isNotEmpty()) {
+                                                                    Text(
+                                                                        text = "·",
+                                                                        color = colors.textSecondary,
+                                                                        fontSize = 10.5.sp
+                                                                    )
+                                                                }
+                                                                if (restMeta.isNotEmpty()) {
+                                                                    Text(
+                                                                        text = restMeta,
+                                                                        color = colors.textSecondary,
+                                                                        fontSize = 10.5.sp,
+                                                                        maxLines = 1
+                                                                    )
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                     if (!item.isGone) {

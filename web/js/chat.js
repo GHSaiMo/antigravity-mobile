@@ -4794,6 +4794,8 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
     const statusText = running > 0
       ? (done > 0 ? `${running} 运行中 · ${done} 已完成` : `${running} 运行中`)
       : "全部已完成";
+    const groupModels = typeof subagentGroupModelSummary === "function" ? subagentGroupModelSummary(subs) : "";
+    const metaText = groupModels ? `${statusText} · ${groupModels}` : statusText;
     const iconHtml = running > 0
       ? '<div class="ios-spinner subagent-icon-spin"></div>'
       : '<span class="subagent-icon done">✓</span>';
@@ -4803,7 +4805,7 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
           ${iconHtml}
           <span class="subagent-main">
             <span class="subagent-name">并行启动 ${subs.length} 个子代理</span>
-            <span class="subagent-meta">${escapeHtml(statusText)}</span>
+            <span class="subagent-meta">${escapeHtml(metaText)}</span>
           </span>
           <span class="subagent-arrow">⌄</span>
         </summary>
@@ -8374,6 +8376,14 @@ function updateContextMeterUI(meter, isRunning, hasPendingInteraction) {
     }
   }
 
+  if (typeof SubagentManager !== "undefined" && SubagentManager.parentId && meter.modelName) {
+    const m = String(meter.modelName).trim();
+    if (m && SubagentManager.model !== m) {
+      SubagentManager.model = m;
+      SubagentManager.applyReadOnly(currentContextIsRunning);
+    }
+  }
+
   // If audit modal is open, keep it fresh
   const sheet = document.getElementById("sheet-audit");
   if (sheet && !sheet.classList.contains("hidden")) {
@@ -8381,8 +8391,43 @@ function updateContextMeterUI(meter, isRunning, hasPendingInteraction) {
   }
 }
 
+function formatAuditModelRouteWeb(meter) {
+  const actual = String(meter?.modelName || "").trim();
+  if (!actual) return { text: "", isRouted: false, title: "" };
+  const requested = String(meter?.requestedModel || "").trim();
+  let configured = "";
+  if (!requested && typeof activeModel === "string" && activeModel && typeof modelDisplayName === "function") {
+    const dn = String(modelDisplayName(activeModel) || "").trim();
+    if (dn && dn !== activeModel) configured = dn;
+  }
+  const source = requested || configured;
+  const norm = (s) => s.toLowerCase().replace(/\s+/g, " ").trim();
+  const isRouted = Boolean(source && norm(source) !== norm(actual));
+  const compact = (s) => (typeof formatFullNameToCompact === "function"
+    ? formatFullNameToCompact(s).replace("· Orchestrator", "· Orch") || s
+    : s);
+  const text = isRouted ? `${compact(source)} → ${compact(actual)}` : actual;
+  const title = isRouted ? `${source} → ${actual}` : actual;
+  return { text, isRouted, title };
+}
+
 function renderAuditSheetContent(meter) {
   if (!meter) return;
+  const routeEl = document.getElementById("audit-model-route");
+  if (routeEl) {
+    const route = formatAuditModelRouteWeb(meter);
+    if (route.text) {
+      routeEl.textContent = route.text;
+      routeEl.title = route.title;
+      routeEl.classList.toggle("is-routed", route.isRouted);
+      routeEl.classList.remove("hidden");
+    } else {
+      routeEl.textContent = "";
+      routeEl.title = "";
+      routeEl.classList.remove("is-routed");
+      routeEl.classList.add("hidden");
+    }
+  }
   const usedEl = document.getElementById("audit-used-tokens");
   const maxEl = document.getElementById("audit-max-tokens");
   const fillEl = document.getElementById("audit-progress-fill");

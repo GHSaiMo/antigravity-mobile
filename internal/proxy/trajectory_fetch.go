@@ -2375,14 +2375,53 @@ func parseGeneratorMetadataDetailed(r io.Reader) (*ContextMeterItem, generatorMe
 	return parseGeneratorMetadataDetailedWithOffset(r, 0)
 }
 
+func resolveChatModelNames(displayName, respFull, respModel, reqModel string, customMeta map[string]string) (modelName, requestedModel, responseModel string) {
+	responseModel = strings.TrimSpace(respFull)
+	if responseModel == "" {
+		responseModel = strings.TrimSpace(respModel)
+	}
+	enumVal := ""
+	if customMeta != nil {
+		enumVal = strings.TrimSpace(customMeta["model_enum"])
+	}
+	if enumVal == "" {
+		enumVal = strings.TrimSpace(reqModel)
+	}
+
+	modelName = strings.TrimSpace(cockpit.ResolveModelDisplayName(displayName, responseModel, enumVal))
+	if modelName == "" || strings.HasPrefix(modelName, "MODEL_") {
+		if dn := strings.TrimSpace(liveModels.displayName(enumVal)); dn != "" {
+			modelName = dn
+		}
+	}
+	if strings.EqualFold(modelName, "default") {
+		modelName = ""
+	}
+
+	reqTrim := strings.TrimSpace(reqModel)
+	if reqTrim != "" && modelName != "" {
+		reqName := strings.TrimSpace(liveModels.displayName(reqTrim))
+		if reqName == "" {
+			reqName = strings.TrimSpace(cockpit.LookupKnownModelDisplayName(reqTrim))
+		}
+		if reqName != "" && !strings.EqualFold(reqName, modelName) {
+			requestedModel = reqName
+		}
+	}
+	return modelName, requestedModel, responseModel
+}
+
 func parseGeneratorMetadataDetailedWithOffset(r io.Reader, offset int) (*ContextMeterItem, generatorMetaSummary) {
 	var metaResp struct {
 		GeneratorMetadata []struct {
 			ChatModel struct {
-				Model             string `json:"model"`
-				ModelDisplayName  string `json:"modelDisplayName"`
-				TimeToFirstToken  string `json:"timeToFirstToken"`
-				StreamingDuration string `json:"streamingDuration"`
+				Model             string            `json:"model"`
+				ModelDisplayName  string            `json:"modelDisplayName"`
+				ResponseModel     string            `json:"responseModel"`
+				ResponseModelFull string            `json:"responseModelFull"`
+				CustomMetadata    map[string]string `json:"customMetadata"`
+				TimeToFirstToken  string            `json:"timeToFirstToken"`
+				StreamingDuration string            `json:"streamingDuration"`
 				ChatStartMetadata *struct {
 					ContextWindowMetadata *struct {
 						MaxContextTokens    flexInt64 `json:"maxContextTokens"`
@@ -2433,7 +2472,13 @@ func parseGeneratorMetadataDetailedWithOffset(r io.Reader, offset int) (*Context
 		stepCacheRead := int64(u.CacheReadTokens)
 		stepOut := int64(u.OutputTokens)
 		stepThink := int64(u.ThinkingOutputTokens)
-		stepModel := strings.TrimSpace(entry.ChatModel.ModelDisplayName)
+		stepModel, _, _ := resolveChatModelNames(
+			entry.ChatModel.ModelDisplayName,
+			entry.ChatModel.ResponseModelFull,
+			entry.ChatModel.ResponseModel,
+			entry.ChatModel.Model,
+			entry.ChatModel.CustomMetadata,
+		)
 		if stepModel == "" {
 			stepModel = strings.TrimSpace(entry.ChatModel.Model)
 		}
@@ -2465,7 +2510,7 @@ func parseGeneratorMetadataDetailedWithOffset(r io.Reader, offset int) (*Context
 	hasMetrics := false
 	for i := len(metaResp.GeneratorMetadata) - 1; i >= 0; i-- {
 		cm := metaResp.GeneratorMetadata[i].ChatModel
-		if cm.Usage != nil || cm.ChatStartMetadata != nil || cm.Model != "" {
+		if cm.Usage != nil || cm.ChatStartMetadata != nil || cm.Model != "" || cm.ModelDisplayName != "" || cm.ResponseModelFull != "" || cm.ResponseModel != "" {
 			selected = metaResp.GeneratorMetadata[i]
 			hasMetrics = cm.Usage != nil || cm.ChatStartMetadata != nil
 			break
@@ -2557,10 +2602,13 @@ func parseGeneratorMetadataDetailedWithOffset(r io.Reader, offset int) (*Context
 	}
 	errKind := ClassifyErrorKind(lastErr)
 
-	modelName := strings.TrimSpace(cm.ModelDisplayName)
-	if modelName == "" {
-		modelName = strings.TrimSpace(cm.Model)
-	}
+	modelName, requestedModel, responseModel := resolveChatModelNames(
+		cm.ModelDisplayName,
+		cm.ResponseModelFull,
+		cm.ResponseModel,
+		cm.Model,
+		cm.CustomMetadata,
+	)
 
 	item := &ContextMeterItem{
 		UsedTokens:        usedTokens,
@@ -2580,6 +2628,8 @@ func parseGeneratorMetadataDetailedWithOffset(r io.Reader, offset int) (*Context
 		CacheMissTokens:   cacheMissTokens,
 		CacheStatus:       cacheStatus,
 		ModelName:         modelName,
+		RequestedModel:    requestedModel,
+		ResponseModel:     responseModel,
 	}
 	if offset == 0 {
 		applySessionUsageTotals(item, stepUsages)

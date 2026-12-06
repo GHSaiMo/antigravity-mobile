@@ -503,6 +503,11 @@ extension ChatViewModel {
         if self.subagentRole != payload.subagentRole {
             self.subagentRole = payload.subagentRole
         }
+        let incomingSubModel = payload.subagentModel?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedSubModel = (incomingSubModel?.isEmpty == false) ? incomingSubModel : nil
+        if self.subagentModel != normalizedSubModel {
+            self.subagentModel = normalizedSubModel
+        }
         
         if let tasks = payload.runningTasks {
             if self.runningTasks != tasks { self.runningTasks = tasks }

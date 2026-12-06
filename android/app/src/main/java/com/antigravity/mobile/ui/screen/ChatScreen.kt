@@ -4025,8 +4025,12 @@ fun ChatScreen(
             // Bottom Control Area: Divider + Chips + Attached Images + Input Bar
             val isSubagentSession = !uiState.parentConversationId.isNullOrBlank()
             if (isSubagentSession) {
+                val effectiveSubModel = uiState.subagentModel?.takeIf { it.isNotBlank() }
+                    ?: uiState.contextMeter?.modelName?.takeIf { it.isNotBlank() }
+                    ?: uiState.activeModelName?.takeIf { it.isNotBlank() }
                 SubagentReadOnlyBar(
                     role = uiState.subagentRole,
+                    modelName = effectiveSubModel,
                     isRunning = uiState.isRunning,
                     canStop = compat.isAvailable(com.antigravity.mobile.data.model.GatewayFeature.SUBAGENTS),
                     onStop = { viewModel.stopSubagent(cascadeId) }
@@ -4863,6 +4867,7 @@ fun ChatScreen(
         uiState.contextMeter?.let { meter ->
             ContextAuditSheet(
                 meter = meter,
+                configuredModelName = uiState.activeModelName,
                 isRunning = isSessionRunning,
                 hasPendingInteraction = hasPendingApproval,
                 canCompact = !uiState.cascadeId.startsWith("local_draft_") && uiState.parentConversationId.isNullOrBlank(),

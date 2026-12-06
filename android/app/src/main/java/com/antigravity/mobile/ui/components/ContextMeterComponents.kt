@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -158,6 +160,7 @@ fun ContextRingCapsule(
 @Composable
 fun ContextAuditSheet(
     meter: ContextMeterItem,
+    configuredModelName: String? = null,
     isRunning: Boolean = false,
     hasPendingInteraction: Boolean = false,
     canCompact: Boolean,
@@ -233,7 +236,10 @@ fun ContextAuditSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -271,6 +277,35 @@ fun ContextAuditSheet(
                         fontFamily = FontFamily.Monospace,
                         color = colors.textSecondary
                     )
+                    meter.formattedModelRoute(configuredModelName)?.let { (routeText, isRouted) ->
+                        val pillFg = if (isRouted) colors.accentIndigo else colors.textSecondary
+                        val pillBg = if (isRouted) colors.accentIndigo.copy(alpha = 0.12f) else colors.surfaceVariant
+                        Row(
+                            modifier = Modifier
+                                .padding(top = 3.dp)
+                                .clip(CircleShape)
+                                .background(pillBg)
+                                .padding(horizontal = 7.dp, vertical = 2.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isRouted) Icons.Default.Hub else Icons.Default.Memory,
+                                contentDescription = null,
+                                tint = pillFg,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = routeText,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = FontFamily.Monospace,
+                                color = pillFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
                 Box(
                     modifier = Modifier

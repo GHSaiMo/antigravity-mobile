@@ -417,6 +417,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		Subagents:               details.Subagents,
 		ParentConversation:      details.ParentConversation,
 		SubagentRole:            details.SubagentRole,
+		SubagentModel:           resolveSubagentSessionModel(cascadeID, &details),
 		BranchOrigin:            details.BranchOrigin,
 		SideQuestions:           details.SideQuestions,
 		ActiveModel:             details.ActiveModel,

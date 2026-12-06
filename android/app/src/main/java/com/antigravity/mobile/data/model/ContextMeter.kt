@@ -43,6 +43,9 @@ data class ContextMeterItem(
     val cacheMissStreak: Int = 0,
     val cacheMissTokens: Long = 0,
     val cacheStatus: String? = null,
+    val modelName: String? = null,
+    val requestedModel: String? = null,
+    val responseModel: String? = null,
     val lastActivityAt: String? = null,
     val sessionSteps: Int = 0,
     val sessionInputTokens: Long = 0,
@@ -87,6 +90,25 @@ data class ContextMeterItem(
     fun hasSessionTotals(): Boolean =
         sessionSteps > 0 ||
             (sessionInputTokens + sessionOutputTokens + sessionCacheReadTokens + sessionThinkingTokens) > 0L
+
+    /** Formats the actual runtime model (and `configured → actual` routing path when routed/downgraded). */
+    fun formattedModelRoute(configuredModelName: String?): Pair<String, Boolean>? {
+        val actual = modelName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val req = requestedModel?.trim()?.takeIf { it.isNotEmpty() }
+        val cfg = configuredModelName?.trim()?.takeIf { it.isNotEmpty() }
+        val source = req ?: cfg
+        fun norm(s: String) = s.lowercase().replace(Regex("\\s+"), " ").trim()
+        fun compact(raw: String): String {
+            val c = ModelDefaults.formatFullNameToCompact(raw)
+                .replace("· Orchestrator", "· Orch")
+            return c.ifEmpty { raw }
+        }
+        return if (source != null && norm(source) != norm(actual)) {
+            "${compact(source)} → ${compact(actual)}" to true
+        } else {
+            actual to false
+        }
+    }
 
     fun effectiveSessionCacheHitRate(): Double? {
         sessionCacheHitRate?.let { return it.coerceIn(0.0, 100.0) }

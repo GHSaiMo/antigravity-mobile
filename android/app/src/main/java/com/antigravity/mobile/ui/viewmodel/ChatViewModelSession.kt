@@ -815,6 +815,8 @@ internal fun ChatViewModel.initSession(
                         swarmBrief = payload.swarm ?: _uiState.value.swarmBrief,
                         parentConversationId = payload.parentConversationId?.takeIf { it.isNotBlank() },
                         subagentRole = payload.subagentRole,
+                        subagentModel = payload.subagentModel?.takeIf { it.isNotBlank() }
+                            ?: if (payload.parentConversationId.isNullOrBlank()) null else _uiState.value.subagentModel,
                         queuedMessages = syncQueuedMessages(payload.queuedMessages, mergedMsgs),
                         queueDeliveryMode = payload.queueMode?.takeIf { it.isNotBlank() } ?: _uiState.value.queueDeliveryMode,
                         managedQueueEnabled = payload.managedQueueEnabled?.also { prefs?.managedQueueMergeEnabled = it } ?: (prefs?.managedQueueMergeEnabled ?: _uiState.value.managedQueueEnabled),
@@ -1280,6 +1282,8 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                     swarmBrief = payload.swarm ?: (if (payload.isFullSnapshot) null else _uiState.value.swarmBrief),
                     parentConversationId = payload.parentConversationId?.takeIf { it.isNotBlank() },
                     subagentRole = payload.subagentRole,
+                    subagentModel = payload.subagentModel?.takeIf { it.isNotBlank() }
+                        ?: if (payload.parentConversationId.isNullOrBlank()) null else _uiState.value.subagentModel,
                     queuedMessages = syncQueuedMessages(payload.queuedMessages, msgs),
                     queueDeliveryMode = payload.queueMode?.takeIf { it.isNotBlank() } ?: _uiState.value.queueDeliveryMode,
                     managedQueueEnabled = payload.managedQueueEnabled?.also { prefs?.managedQueueMergeEnabled = it } ?: (prefs?.managedQueueMergeEnabled ?: _uiState.value.managedQueueEnabled),
@@ -1443,6 +1447,8 @@ internal fun ChatViewModel.refresh(onComplete: (() -> Unit)? = null) {
                             subagents = payload.subagents.orEmpty(),
                             parentConversationId = payload.parentConversationId?.takeIf { it.isNotBlank() },
                             subagentRole = payload.subagentRole,
+                            subagentModel = payload.subagentModel?.takeIf { it.isNotBlank() }
+                            ?: if (payload.parentConversationId.isNullOrBlank()) null else _uiState.value.subagentModel,
                             queuedMessages = syncQueuedMessages(payload.queuedMessages, msgs),
                     queueDeliveryMode = payload.queueMode?.takeIf { it.isNotBlank() } ?: _uiState.value.queueDeliveryMode,
                     managedQueueEnabled = payload.managedQueueEnabled?.also { prefs?.managedQueueMergeEnabled = it } ?: (prefs?.managedQueueMergeEnabled ?: _uiState.value.managedQueueEnabled),

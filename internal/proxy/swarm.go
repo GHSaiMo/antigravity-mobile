@@ -1830,7 +1830,11 @@ func GetSwarmSnapshotPagedWithETagSuffix(cascadeID string, afterSeq, beforeSeq, 
 
 		memberModel := strings.TrimSpace(rm.Model)
 		if rm.ConversationID != "" && cascadeIDRe.MatchString(rm.ConversationID) {
-			if actual := strings.TrimSpace(resolveSubagentRuntimeModel(rm.ConversationID)); actual != "" {
+			actual := strings.TrimSpace(resolveSubagentRuntimeModel(rm.ConversationID))
+			if actual == "" {
+				actual = peekSubagentLiveModel(rm.ConversationID)
+			}
+			if actual != "" {
 				memberModel = actual
 			}
 		}
@@ -1995,6 +1999,22 @@ func (p *Proxy) HandleGetSwarm(w http.ResponseWriter, r *http.Request) {
 	if notModified {
 		w.WriteHeader(http.StatusNotModified)
 		return
+	}
+
+	if snap != nil {
+		rpcBudget := maxSubagentLiveModelRPCProbes
+		for i := range snap.Members {
+			m := &snap.Members[i]
+			if m.Killed || m.ConversationID == "" || !cascadeIDRe.MatchString(m.ConversationID) {
+				continue
+			}
+			curLower := strings.ToLower(strings.TrimSpace(m.Model))
+			if curLower == "" || curLower == "inherit" || curLower == "default" {
+				if actual := p.resolveSubagentRuntimeModelLive(m.ConversationID, m.Status == "working", true, &rpcBudget); actual != "" {
+					m.Model = actual
+				}
+			}
+		}
 	}
 
 	waitCap := swarmTranslateInitialWait

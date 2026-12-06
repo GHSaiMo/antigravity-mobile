@@ -449,3 +449,64 @@ func TestContextMeterSessionUsageAccumulationAndIncrementalMerge(t *testing.T) {
 		t.Fatalf("expected existing session totals preserved, got %+v", untouched)
 	}
 }
+
+func TestParseGeneratorMetadata_ResolvesRoutingAndWorkerModels(t *testing.T) {
+	// Orchestrator requested model routed to Hydrogen worker via responseModelFull / modelDisplayName
+	payload := `{
+		"generatorMetadata": [
+			{
+				"chatModel": {
+					"model": "MODEL_PLACEHOLDER_M537",
+					"modelDisplayName": "Gemini 4 Hydrogen (Orchestrator)",
+					"responseModelFull": "gemini-flash-worker-agy",
+					"customMetadata": {
+						"model_enum": "MODEL_PLACEHOLDER_M669"
+					},
+					"usage": {
+						"inputTokens": "12000",
+						"outputTokens": "900",
+						"responseId": "r-route-1"
+					}
+				}
+			}
+		]
+	}`
+	item := parseGeneratorMetadata(strings.NewReader(payload))
+	if item == nil {
+		t.Fatal("expected non-nil ContextMeterItem")
+	}
+	if item.ModelName != "Gemini 4 Hydrogen (Orchestrator)" {
+		t.Fatalf("ModelName = %q, want Gemini 4 Hydrogen (Orchestrator)", item.ModelName)
+	}
+	if item.RequestedModel != "Orchestrator (Neon)" {
+		t.Fatalf("RequestedModel = %q, want Orchestrator (Neon)", item.RequestedModel)
+	}
+	if item.ResponseModel != "gemini-flash-worker-agy" {
+		t.Fatalf("ResponseModel = %q, want gemini-flash-worker-agy", item.ResponseModel)
+	}
+
+	// Same requested & actual model -> RequestedModel stays omitted
+	samePayload := `{
+		"generatorMetadata": [
+			{
+				"chatModel": {
+					"model": "MODEL_PLACEHOLDER_M535",
+					"modelDisplayName": "Gemini 4 Neon (XHigh)",
+					"responseModelFull": "gemini-4-neon",
+					"usage": {
+						"inputTokens": "5000",
+						"outputTokens": "300",
+						"responseId": "r-same-1"
+					}
+				}
+			}
+		]
+	}`
+	sameItem := parseGeneratorMetadata(strings.NewReader(samePayload))
+	if sameItem == nil {
+		t.Fatal("expected non-nil ContextMeterItem")
+	}
+	if sameItem.ModelName != "Gemini 4 Neon (XHigh)" || sameItem.RequestedModel != "" || sameItem.ResponseModel != "gemini-4-neon" {
+		t.Fatalf("unexpected same-model parse: %+v", sameItem)
+	}
+}

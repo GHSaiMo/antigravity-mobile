@@ -598,6 +598,26 @@ func normalizeModelDisplayName(name string) string {
 	return n
 }
 
+// LookupKnownModelDisplayName returns the canonical human-readable display name for a known
+// model enum or slug (e.g. "MODEL_PLACEHOLDER_M669" / "gemini-flash-worker-agy" ->
+// "Gemini 4 Hydrogen (Orchestrator)"), or "" when unknown.
+func LookupKnownModelDisplayName(key string) string {
+	k := strings.ToLower(strings.TrimSpace(key))
+	if k == "" {
+		return ""
+	}
+	if mapped, ok := knownModelDisplayNames[k]; ok {
+		return mapped
+	}
+	return ""
+}
+
+// ResolveModelDisplayName resolves a human-readable model display name from GeneratorMetadata
+// displayName, responseModel slug, and model enum fields.
+func ResolveModelDisplayName(displayName, slug, modelEnum string) string {
+	return resolveGenMetadataModelName(displayName, slug, modelEnum)
+}
+
 func resolveGenMetadataModelName(displayName, slug, modelEnum string) string {
 	if dn := strings.TrimSpace(displayName); dn != "" {
 		return normalizeModelDisplayName(dn)
@@ -793,11 +813,16 @@ func ResolveConversationRuntimeModel(convID string) string {
 
 	var dbPath string
 	var fileSize, modTime int64
-	for _, cand := range conversationDBCandidates(convID, "desktop") {
-		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
-			dbPath = cand
-			fileSize = st.Size()
-			modTime = st.ModTime().UnixNano()
+	for _, src := range []string{"desktop", "cli"} {
+		for _, cand := range conversationDBCandidates(convID, src) {
+			if s, m, ok := statSQLiteWithWAL(cand); ok {
+				dbPath = cand
+				fileSize = s
+				modTime = m
+				break
+			}
+		}
+		if dbPath != "" {
 			break
 		}
 	}

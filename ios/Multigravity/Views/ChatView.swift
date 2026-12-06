@@ -385,6 +385,7 @@ public struct ChatView: View {
                 if viewModel.isSubagentSession || initialConversation?.isSubagent == true {
                     SubagentReadOnlyBar(
                         role: viewModel.subagentRole,
+                        modelName: viewModel.effectiveSubagentModel,
                         isRunning: viewModel.isRunning,
                         canStop: GatewayCompatStore.shared.isAvailable(GatewayFeature.subagents),
                         bottomPadding: chatBottomPadding,
@@ -1273,6 +1274,7 @@ public struct ChatView: View {
                     let hasPending = viewModel.pendingInteraction != nil || viewModel.canProceed
                     ContextAuditSheetView(
                         meter: meter,
+                        configuredModelName: viewModel.activeModelName,
                         isRunning: isRunning,
                         hasPendingInteraction: hasPending,
                         canCompact: !viewModel.cascadeId.hasPrefix("local_draft_") && !viewModel.isSubagentSession,
@@ -2220,6 +2222,7 @@ struct ContextAuditSheetView: View {
     @State private var collapsedDetentHeight: CGFloat
     @State private var selectedDetent: PresentationDetent
     let meter: ContextMeterItem
+    var configuredModelName: String? = nil
     var isRunning: Bool = false
     var hasPendingInteraction: Bool = false
     let canCompact: Bool
@@ -2229,6 +2232,7 @@ struct ContextAuditSheetView: View {
 
     init(
         meter: ContextMeterItem,
+        configuredModelName: String? = nil,
         isRunning: Bool = false,
         hasPendingInteraction: Bool = false,
         canCompact: Bool,
@@ -2237,6 +2241,7 @@ struct ContextAuditSheetView: View {
         onJumpToMessage: ((String) -> Void)? = nil
     ) {
         self.meter = meter
+        self.configuredModelName = configuredModelName
         self.isRunning = isRunning
         self.hasPendingInteraction = hasPendingInteraction
         self.canCompact = canCompact
@@ -2245,6 +2250,7 @@ struct ContextAuditSheetView: View {
         self.onJumpToMessage = onJumpToMessage
         let initialHeight = Self.estimatedCollapsedHeight(
             meter: meter,
+            configuredModelName: configuredModelName,
             isRunning: isRunning,
             hasPendingInteraction: hasPendingInteraction
         )
@@ -2259,6 +2265,7 @@ struct ContextAuditSheetView: View {
 
     private static func estimatedCollapsedHeight(
         meter: ContextMeterItem,
+        configuredModelName: String?,
         isRunning: Bool,
         hasPendingInteraction: Bool
     ) -> CGFloat {
@@ -2267,6 +2274,7 @@ struct ContextAuditSheetView: View {
             hasPendingInteraction: hasPendingInteraction
         ) || meter.isNearCompactionCeiling
         var height: CGFloat = 372
+        if meter.formattedModelRoute(configuredModelName: configuredModelName) != nil { height += 26 }
         if meter.hasSessionTotals { height += 78 }
         if hasNotice { height += 88 }
         if hasBreakdownContent(meter.breakdown) { height += 68 }
@@ -2373,6 +2381,22 @@ struct ContextAuditSheetView: View {
                             .font(.system(size: 12, design: .monospaced))
                             .monospacedDigit()
                             .foregroundColor(.secondary)
+                        if let route = meter.formattedModelRoute(configuredModelName: configuredModelName) {
+                            HStack(spacing: 4) {
+                                Image(systemName: route.isRouted ? "arrow.triangle.branch" : "cpu")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text(route.text)
+                                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            .foregroundColor(route.isRouted ? .indigo : .secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(route.isRouted ? Color.indigo.opacity(0.12) : Color(uiColor: .tertiarySystemFill))
+                            .clipShape(Capsule())
+                            .padding(.top, 2)
+                        }
                     }
                     Spacer()
                     Text(String(format: "%.1f%%", clampedPct))

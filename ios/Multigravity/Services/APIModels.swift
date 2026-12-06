@@ -291,6 +291,7 @@ public struct PaginatedMessagesResponse: Codable, Sendable {
     public let subagents: [SubagentItem]?
     public let parentConversationId: String?
     public let subagentRole: String?
+    public let subagentModel: String?
     public let suggestedResponses: [String]?
     public let suggestedResponseSource: String?
     public let activeFocus: String?
@@ -378,6 +379,7 @@ public struct FetchMessagesResult: Sendable {
     public let subagents: [SubagentItem]?
     public let parentConversationId: String?
     public let subagentRole: String?
+    public let subagentModel: String?
     public let suggestedResponses: [String]?
     public let suggestedResponseSource: String?
     public let activeFocus: String?

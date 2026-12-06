@@ -110,4 +110,23 @@ class SubagentItemTest {
         assertEquals("flash lite", fallback.requestedTierDisplay)
         assertEquals("Flash Lite", fallback.modelBadgeText)
     }
+
+    @Test
+    fun streamPayloadDecodesSubagentModelAndContextMeterFormatsRoute() {
+        val payload = json.decodeFromString<StreamUpdatePayload>(
+            """{"type":"init","cascadeId":"c-sub","parentConversationId":"p1","subagentRole":"Researcher","subagentModel":"Gemini 4 Hydrogen (Orchestrator)","contextMeter":{"usedTokens":40000,"maxTokens":200000,"percentage":20.0,"modelName":"Gemini 4 Hydrogen (Orchestrator)","requestedModel":"Orchestrator (Neon)","responseModel":"gemini-flash-worker-agy"}}"""
+        )
+        assertEquals("Gemini 4 Hydrogen (Orchestrator)", payload.subagentModel)
+        val meter = payload.contextMeter!!
+        assertEquals("Gemini 4 Hydrogen (Orchestrator)", meter.modelName)
+        assertEquals("Orchestrator (Neon)", meter.requestedModel)
+        assertEquals("gemini-flash-worker-agy", meter.responseModel)
+
+        val routed = meter.formattedModelRoute("Orchestrator (Neon)")
+        assertEquals("Orch Neon → Hydrogen · Orch" to true, routed)
+
+        val direct = ContextMeterItem(modelName = "Gemini 4 Neon (XHigh)")
+            .formattedModelRoute("Gemini 4 Neon (XHigh)")
+        assertEquals("Gemini 4 Neon (XHigh)" to false, direct)
+    }
 }

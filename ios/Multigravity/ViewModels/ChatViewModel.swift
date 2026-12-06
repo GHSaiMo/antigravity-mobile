@@ -555,7 +555,14 @@ public final class ChatViewModel {
     /// 非空说明当前会话本身就是子代理，界面只读。
     public var parentConversationId: String? = nil
     public var subagentRole: String? = nil
+    public var subagentModel: String? = nil
     public var isSubagentSession: Bool { !(parentConversationId ?? "").isEmpty }
+    public var effectiveSubagentModel: String? {
+        if let m = subagentModel?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty { return m }
+        if let m = contextMeter?.modelName?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty { return m }
+        if let m = activeModelName?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty { return m }
+        return nil
+    }
     public var isSending: Bool = false
     public var viewingMarkdownFile: MarkdownFileViewerData? = nil
     public var isDownloadingDocument: Bool = false
@@ -1708,6 +1715,9 @@ public final class ChatViewModel {
             }
             if let role = result.subagentRole {
                 self.subagentRole = role
+            }
+            if let model = result.subagentModel?.trimmingCharacters(in: .whitespacesAndNewlines), !model.isEmpty {
+                if self.subagentModel != model { self.subagentModel = model }
             }
             let incomingSuggestions = result.suggestedResponses ?? []
             if self.suggestedResponses != incomingSuggestions {

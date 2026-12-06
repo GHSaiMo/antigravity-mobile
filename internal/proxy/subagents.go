@@ -115,11 +115,12 @@ func (p *Proxy) enrichSubagentMessages(msgs []CascadeMessageItem) []CascadeMessa
 		return msgs
 	}
 	live := p.liveSummaries(ids)
+	rpcBudget := maxSubagentLiveModelRPCProbes
 	out := make([]CascadeMessageItem, len(msgs))
 	copy(out, msgs)
 	for _, i := range subIdxs {
 		it := *msgs[i].Subagent
-		applyLive(&it, live)
+		p.applyLiveWithBudget(&it, live, &rpcBudget)
 		out[i].Subagent = &it
 	}
 	for _, i := range wfIdxs {
@@ -131,7 +132,7 @@ func (p *Proxy) enrichSubagentMessages(msgs []CascadeMessageItem) []CascadeMessa
 				saCopy := make([]SubagentItem, len(ph.Subagents))
 				for sIdx, sa := range ph.Subagents {
 					if sa.ConversationID != "" {
-						applyLive(&sa, live)
+						p.applyLiveWithBudget(&sa, live, &rpcBudget)
 					}
 					saCopy[sIdx] = sa
 				}
@@ -159,6 +160,29 @@ func subagentIdentity(raw *upstreamTrajectoryResp) (parentID, role string) {
 		}
 	}
 	return parentID, role
+}
+
+// resolveSubagentSessionModel picks the best human-readable runtime model for a subagent's own
+// read-only conversation view (preferring live generator metadata over SQLite/step/config fallbacks).
+func resolveSubagentSessionModel(cascadeID string, details *TrajectoryDetails) string {
+	if details == nil || strings.TrimSpace(details.ParentConversation) == "" {
+		return ""
+	}
+	if details.ContextMeter != nil {
+		if m := strings.TrimSpace(details.ContextMeter.ModelName); m != "" {
+			return m
+		}
+	}
+	if m := strings.TrimSpace(resolveSubagentRuntimeModel(cascadeID)); m != "" {
+		return m
+	}
+	if m := peekSubagentLiveModel(cascadeID); m != "" {
+		return m
+	}
+	if m := strings.TrimSpace(details.SubagentModel); m != "" {
+		return m
+	}
+	return strings.TrimSpace(details.ActiveModelName)
 }
 
 // subagentLive is the slice of a list-snapshot entry we need.
@@ -324,10 +348,22 @@ func (p *Proxy) enrichSubagents(items []SubagentItem) []SubagentItem {
 		ids[i] = it.ConversationID
 	}
 	live := p.liveSummaries(ids)
+	rpcBudget := maxSubagentLiveModelRPCProbes
 	out := make([]SubagentItem, len(items))
+	// Populate status first, then prioritize running subagents for live RPC model probes.
 	for i, it := range items {
 		applyLive(&it, live)
 		out[i] = it
+	}
+	for i := range out {
+		if out[i].RuntimeModel == "" && out[i].Status == subagentStatusRunning && out[i].ConversationID != "" {
+			out[i].RuntimeModel = p.resolveSubagentRuntimeModelLive(out[i].ConversationID, true, true, &rpcBudget)
+		}
+	}
+	for i := range out {
+		if out[i].RuntimeModel == "" && out[i].Status == subagentStatusDone && out[i].ConversationID != "" {
+			out[i].RuntimeModel = p.resolveSubagentRuntimeModelLive(out[i].ConversationID, false, true, &rpcBudget)
+		}
 	}
 	return out
 }
@@ -355,6 +391,16 @@ func applyLive(it *SubagentItem, live map[string]subagentLive) {
 	}
 	if it.RuntimeModel == "" && it.ConversationID != "" {
 		it.RuntimeModel = strings.TrimSpace(resolveSubagentRuntimeModel(it.ConversationID))
+		if it.RuntimeModel == "" {
+			it.RuntimeModel = peekSubagentLiveModel(it.ConversationID)
+		}
+	}
+}
+
+func (p *Proxy) applyLiveWithBudget(it *SubagentItem, live map[string]subagentLive, rpcBudget *int) {
+	applyLive(it, live)
+	if it.RuntimeModel == "" && it.ConversationID != "" && it.Status != subagentStatusGone {
+		it.RuntimeModel = p.resolveSubagentRuntimeModelLive(it.ConversationID, it.Status == subagentStatusRunning, true, rpcBudget)
 	}
 }
 
@@ -379,10 +425,16 @@ func (p *Proxy) subagentLiveSignature(raw *upstreamTrajectoryResp) string {
 		return ""
 	}
 	live := p.liveSummaries(ids)
+	rpcBudget := maxSubagentLiveModelRPCProbes
 	var b strings.Builder
 	for _, id := range ids {
 		l, ok := live[id]
 		rtModel := strings.TrimSpace(resolveSubagentRuntimeModel(id))
+		if rtModel == "" && ok && l.Status == "CASCADE_RUN_STATUS_RUNNING" {
+			rtModel = p.resolveSubagentRuntimeModelLive(id, true, true, &rpcBudget)
+		} else if rtModel == "" {
+			rtModel = peekSubagentLiveModel(id)
+		}
 		fmt.Fprintf(&b, "%s:%t:%s:%d:%d:%d:%d:%s;", id, ok, l.Status, l.WaitingSteps, l.StepCount, l.RunningDescendants, l.DescendantSteps, rtModel)
 	}
 	return b.String()

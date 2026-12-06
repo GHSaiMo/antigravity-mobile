@@ -873,6 +873,9 @@ public struct ContextMeterItem: Codable, Sendable, Equatable {
     public let cacheMissStreak: Int?
     public let cacheMissTokens: Int64?
     public let cacheStatus: String?
+    public let modelName: String?
+    public let requestedModel: String?
+    public let responseModel: String?
     public let lastActivityAt: String?
     public let sessionSteps: Int?
     public let sessionInputTokens: Int64?
@@ -919,6 +922,9 @@ public struct ContextMeterItem: Codable, Sendable, Equatable {
         cacheMissStreak: Int? = nil,
         cacheMissTokens: Int64? = nil,
         cacheStatus: String? = nil,
+        modelName: String? = nil,
+        requestedModel: String? = nil,
+        responseModel: String? = nil,
         lastActivityAt: String? = nil,
         sessionSteps: Int? = nil,
         sessionInputTokens: Int64? = nil,
@@ -964,6 +970,9 @@ public struct ContextMeterItem: Codable, Sendable, Equatable {
         self.cacheMissStreak = cacheMissStreak
         self.cacheMissTokens = cacheMissTokens
         self.cacheStatus = cacheStatus
+        self.modelName = modelName
+        self.requestedModel = requestedModel
+        self.responseModel = responseModel
         self.lastActivityAt = lastActivityAt
         self.sessionSteps = sessionSteps
         self.sessionInputTokens = sessionInputTokens
@@ -997,6 +1006,28 @@ public struct ContextMeterItem: Codable, Sendable, Equatable {
     public var hasSessionTotals: Bool {
         (sessionSteps ?? 0) > 0 ||
             (sessionInputTokens ?? 0) + (sessionOutputTokens ?? 0) + (sessionCacheReadTokens ?? 0) + (sessionThinkingTokens ?? 0) > 0
+    }
+
+    /// Formats the actual runtime model (and `configured → actual` routing path when routed/downgraded).
+    public func formattedModelRoute(configuredModelName: String?) -> (text: String, isRouted: Bool)? {
+        guard let actual = modelName?.trimmingCharacters(in: .whitespacesAndNewlines), !actual.isEmpty else {
+            return nil
+        }
+        let req = requestedModel?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cfg = configuredModelName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = (req?.isEmpty == false ? req : (cfg?.isEmpty == false ? cfg : nil))
+        let normalize: (String) -> String = {
+            $0.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let compact: (String) -> String = { raw in
+            let c = ModelDefaultsLogic.formatFullNameToCompact(raw)
+                .replacingOccurrences(of: "· Orchestrator", with: "· Orch")
+            return c.isEmpty ? raw : c
+        }
+        if let source, normalize(source) != normalize(actual) {
+            return ("\(compact(source)) → \(compact(actual))", true)
+        }
+        return (actual, false)
     }
 
     public var effectiveSessionCacheHitRate: Double? {

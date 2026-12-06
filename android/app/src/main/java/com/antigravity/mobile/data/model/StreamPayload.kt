@@ -378,6 +378,7 @@ data class StreamUpdatePayload(
     /** 非空说明该会话本身是子代理。 */
     val parentConversationId: String? = null,
     val subagentRole: String? = null,
+    val subagentModel: String? = null,
     val isFullSnapshot: Boolean = false,
     val cascadeConfigRaw: String? = null,
     val canProceed: Boolean = false,

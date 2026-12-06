@@ -796,6 +796,8 @@ internal fun ChatViewModel.sendMessage(
                             subagents = payload.subagents.orEmpty(),
                             parentConversationId = payload.parentConversationId?.takeIf { it.isNotBlank() },
                             subagentRole = payload.subagentRole,
+                            subagentModel = payload.subagentModel?.takeIf { it.isNotBlank() }
+                                ?: if (payload.parentConversationId.isNullOrBlank()) null else _uiState.value.subagentModel,
                             queuedMessages = syncQueuedMessages(payload.queuedMessages, msgs),
                             isRunning = isRunning,
                             isAwaitingResponse = awaiting,
