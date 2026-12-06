@@ -64,6 +64,8 @@ type AuthHandler struct {
 	localHTTPPort        int
 	ssl                  bool
 	lanHost              string
+	lanIPResolver        func() string
+	lanHostRefreshedAt   time.Time
 	ddnsHost             string
 	nativeTLSPort        int
 	relayURL             string
@@ -117,7 +119,80 @@ func (h *AuthHandler) SetEndpoints(lanHost, ddnsHost string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.lanHost = strings.TrimSpace(lanHost)
+	h.lanHostRefreshedAt = time.Now()
 	h.ddnsHost = strings.TrimSpace(ddnsHost)
+}
+
+// SetLANIPResolver registers an optional live LAN IPv4 detector so long-running gateways
+// refresh their advertised LAN address automatically after DHCP renewals or Wi-Fi/Ethernet switches.
+func (h *AuthHandler) SetLANIPResolver(fn func() string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.lanIPResolver = fn
+	h.lanHostRefreshedAt = time.Now()
+}
+
+const lanHostRefreshTTL = 15 * time.Second
+
+func (h *AuthHandler) resolveLANHost() string {
+	h.mu.RLock()
+	lanHost := h.lanHost
+	resolver := h.lanIPResolver
+	refreshedAt := h.lanHostRefreshedAt
+	h.mu.RUnlock()
+
+	if resolver == nil || time.Since(refreshedAt) < lanHostRefreshTTL {
+		return lanHost
+	}
+
+	detected := strings.TrimSpace(resolver())
+	h.mu.Lock()
+	h.lanHostRefreshedAt = time.Now()
+	if detected != "" && detected != "127.0.0.1" && !strings.EqualFold(detected, "localhost") {
+		h.lanHost = detected
+	}
+	lanHost = h.lanHost
+	h.mu.Unlock()
+	return lanHost
+}
+
+// LANURL returns the gateway's current cleartext LAN HTTP URL (e.g. "http://192.168.50.9:58900")
+// for authenticated client self-healing, or "" when LAN HTTP is unavailable (e.g. standalone self-TLS).
+func (h *AuthHandler) LANURL() string {
+	lanHost := h.resolveLANHost()
+	h.mu.RLock()
+	host := h.host
+	port := h.port
+	localHTTPPort := h.localHTTPPort
+	ssl := h.ssl
+	cfURL := h.cfURL
+	dualRelayURL := h.relayCloudURL
+	h.mu.RUnlock()
+
+	if isPlaceholderCustomMgyURL(cfURL) {
+		cfURL = ""
+	}
+	if ssl && cfURL == "" && dualRelayURL == "" {
+		return ""
+	}
+	lan := lanHost
+	if lan == "" && !strings.Contains(host, ":") && host != "" && host != "127.0.0.1" && host != "localhost" && !strings.Contains(host, ".") {
+		lan = host
+	}
+	if lan == "" || lan == "127.0.0.1" || strings.EqualFold(lan, "localhost") {
+		return ""
+	}
+	lanPort := localHTTPPort
+	if lanPort <= 0 {
+		lanPort = port
+		if ssl && port == 443 {
+			lanPort = 58900
+		}
+	}
+	if lanPort <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("http://%s:%d", lan, lanPort)
 }
 
 // SetNativeTLSPort records the gateway's optional native HTTPS listener port (e.g. 58943)
@@ -522,12 +597,12 @@ func (h *AuthHandler) GetEndpoints() []EndpointInfo {
 // GetEndpointsForDevice returns candidate endpoint URLs tailored to the client's E2EE readiness.
 // When dual-track relay_v1 is active, E2EE-ready devices receive the relay_v1 endpoint first.
 func (h *AuthHandler) GetEndpointsForDevice(e2eeReady bool) []EndpointInfo {
+	lanHost := h.resolveLANHost()
 	h.mu.RLock()
 	host := h.host
 	port := h.port
 	localHTTPPort := h.localHTTPPort
 	ssl := h.ssl
-	lanHost := h.lanHost
 	ddnsHost := h.ddnsHost
 	nativeTLSPort := h.nativeTLSPort
 	relayURL := h.relayURL
@@ -690,6 +765,9 @@ func (h *AuthHandler) HandleEndpoints(w http.ResponseWriter, r *http.Request) {
 	cloudURL := h.CloudURLForRequest(r)
 	if cloudURL != "" && authed {
 		w.Header().Set("X-Antigravity-Cloud-URL", cloudURL)
+	}
+	if lanURL := h.LANURL(); lanURL != "" && authed {
+		w.Header().Set("X-Antigravity-Lan-URL", lanURL)
 	}
 
 	allEndpoints := h.GetEndpointsForDevice(e2eeReady)
@@ -1312,8 +1390,8 @@ func (h *AuthHandler) HandleNewPairingSession(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	lanHost := h.resolveLANHost()
 	h.mu.RLock()
-	lanHost := h.lanHost
 	primaryHost := h.host
 	port := h.port
 	localHTTPPort := h.localHTTPPort

@@ -152,6 +152,7 @@ class ConnectionManager(private val context: Context) {
     private val lanProbeLock = Any()
     @Volatile private var inFlightLanProbe: CompletableDeferred<Boolean>? = null
     @Volatile private var lastFailedLanProbeAtMs: Long = 0L
+    @Volatile private var lastLanEndpointHealAtMs: Long = 0L
     @Volatile private var verifiedLanEndpointKey: String? = null
     private val migrationLock = Any()
     @Volatile private var lastFailedMigrationOrigin: String? = null
@@ -250,6 +251,7 @@ class ConnectionManager(private val context: Context) {
     /** Clears recent LAN probe failure cooldown when returning to foreground so walking back onto home Wi-Fi or toggling VPN re-checks LAN immediately. */
     fun noteForegroundResume() {
         lastFailedLanProbeAtMs = 0L
+        lastLanEndpointHealAtMs = 0L
         opportunisticLanConsecutiveMisses = 0
     }
 
@@ -306,6 +308,7 @@ class ConnectionManager(private val context: Context) {
             lastFailedMigrationAtMs = 0L
         }
         lastFailedLanProbeAtMs = 0L
+        lastLanEndpointHealAtMs = 0L
         opportunisticLanConsecutiveMisses = 0
         clearVerifiedLanEndpoint()
         _endpointStatuses.value = emptyMap()
@@ -694,7 +697,10 @@ class ConnectionManager(private val context: Context) {
                             }
                     } catch (_: Exception) {}
                     val expected = expectedGatewayId?.trim()?.takeIf { it.isNotEmpty() }
-                    if (expected != null && !gatewayId.isNullOrBlank() && gatewayId != expected) {
+                    val mismatchWithExpected = (expected != null && !gatewayId.isNullOrBlank() && gatewayId != expected)
+                    val ownedByInactive = (expected == null && !gatewayId.isNullOrBlank() &&
+                        com.antigravity.mobile.data.model.GatewayRuntimeState.isGatewayIdOwnedByInactiveProfile(gatewayId))
+                    if (mismatchWithExpected || ownedByInactive) {
                         return@use EndpointHealthStatus(
                             urlString = urlString,
                             isReachable = false,
@@ -828,6 +834,22 @@ class ConnectionManager(private val context: Context) {
             if (switched || isSameEndpoint(prefs.gatewayBaseUrl, lan)) lan else null
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /**
+     * Called when an authenticated response from the active gateway advertises a refreshed LAN URL
+     * (e.g. via `X-Antigravity-Lan-URL`). Clears LAN failure cooldown and promotes to LAN on Wi-Fi
+     * once `/healthz` + `gateway_id` verifies reachability.
+     */
+    fun noteLanUrlHealedAndPromoteIfEligible(prefs: PreferencesManager) {
+        lastFailedLanProbeAtMs = 0L
+        lastLanEndpointHealAtMs = 0L
+        opportunisticLanConsecutiveMisses = 0
+        if (!isAppForeground || !isDirectWifi || _isProbing.value) return
+        val scope = monitoringScope ?: return
+        scope.launch {
+            probeLanFastIfNeeded(prefs, force = true)
         }
     }
 
@@ -1006,12 +1028,12 @@ class ConnectionManager(private val context: Context) {
             }
         }
 
-        val lan = prefs.lanServerUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+        var lan = prefs.lanServerUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
         val custom = prefs.customServerUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
         val cloud = prefs.primaryCloudUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
 
         addCandidateIfAllowed(lan)
-        val cleanLan = lan?.takeIf { ep ->
+        var cleanLan = lan?.takeIf { ep ->
             val key = normalizedEndpointKey(ep)
             key != null && seenKeys.contains(key)
         }
@@ -1076,7 +1098,7 @@ class ConnectionManager(private val context: Context) {
             _endpointStatuses.value = _endpointStatuses.value + map
             _lastProbeTime.value = System.currentTimeMillis()
 
-            val reachable = results.filter { it.isReachable }
+            val reachable = results.filter { it.isReachable }.toMutableList()
 
             // Extract and update gateway platform from reachable endpoints
             reachable.firstOrNull { !it.platform.isNullOrBlank() }?.platform?.let { plat ->
@@ -1125,16 +1147,46 @@ class ConnectionManager(private val context: Context) {
                 }
             }
 
-            // Self-heal: if primaryCloudUrl is missing, discover it from /api/v1/auth/endpoints on reachable gateway
-            if (prefs.primaryCloudUrl.isNullOrBlank() && reachable.isNotEmpty()) {
+            // Self-heal: discover missing primaryCloudUrl or stale/mismatched lanServerUrl from /api/v1/auth/endpoints
+            // on any reachable authenticated gateway (wrapping E2EE relay requests transparently).
+            val mismatchErr = "网关身份不匹配".loc
+            val lanProbeResult = cleanLan?.let { target ->
+                results.firstOrNull { isSameEndpoint(it.urlString, target) }
+            }
+            val lanFailed = (cleanLan != null && lanProbeResult?.isReachable != true)
+            val lanIdentityMismatch = (lanProbeResult?.errorMessage == mismatchErr)
+            val lanMissing = lan.isNullOrBlank()
+            val isTailscaleLan = !lan.isNullOrBlank() && isTailscaleHost(extractHost(lan!!))
+            val healCooldownElapsed = (lastLanEndpointHealAtMs == 0L) ||
+                ((System.currentTimeMillis() - lastLanEndpointHealAtMs) >= 60_000L)
+            val needsCloudHeal = prefs.primaryCloudUrl.isNullOrBlank()
+            val needsLanHeal = prefs.isPaired() &&
+                canProbeLanOnlyHost &&
+                !isTailscaleLan &&
+                (lanMissing || (lanFailed && (lanIdentityMismatch || forceLanProbe || healCooldownElapsed)))
+
+            if ((needsCloudHeal || needsLanHeal) && reachable.isNotEmpty()) {
+                if (needsLanHeal) {
+                    lastLanEndpointHealAtMs = System.currentTimeMillis()
+                }
                 val token = prefs.deviceToken?.trim()?.takeIf { it.isNotBlank() }
+                var discoveredLanUrl: String? = null
                 for (ep in reachable) {
                     if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
                         return@withContext null
                     }
                     val cleanBase = ep.urlString.trim().trimEnd('/')
                     val probeUrl = "$cleanBase/api/v1/auth/endpoints"
-                    val epClient = if (isLanHost(extractHost(cleanBase))) httpClient else publicProbeClient
+                    val baseHost = extractHost(cleanBase)
+                    val epClient = if (isLanHost(baseHost)) {
+                        httpClient
+                    } else if (E2eeCrypto.isReady(prefs)) {
+                        publicProbeClient.newBuilder()
+                            .addInterceptor(E2eeTransportInterceptor(prefs, this@ConnectionManager, context.cacheDir))
+                            .build()
+                    } else {
+                        publicProbeClient
+                    }
                     try {
                         val reqBuilder = Request.Builder().url(probeUrl).get()
                         if (token != null) {
@@ -1150,29 +1202,80 @@ class ConnectionManager(private val context: Context) {
                                     prefs = prefs,
                                     connectionManager = this@ConnectionManager
                                 )
-                                if (prefs.primaryCloudUrl.isNullOrBlank()) {
-                                    val bodyStr = resp.body?.string().orEmpty()
-                                    val json = JSONObject(bodyStr)
-                                    val eps = json.optJSONArray("endpoints")
-                                    if (eps != null) {
-                                        for (i in 0 until eps.length()) {
-                                            val item = eps.optJSONObject(i) ?: continue
-                                            val type = item.optString("type").trim().lowercase()
-                                            val epUrl = item.optString("url").trim().trimEnd('/')
-                                            if ((type == "cloudflare" || type == "relay") &&
-                                                isValidAdvertisedCloudUrl(epUrl, prefs)
-                                            ) {
-                                                prefs.primaryCloudUrl = epUrl
-                                                break
-                                            }
+                                resp.header("X-Antigravity-Lan-URL")?.trim()?.trimEnd('/')?.let { headerLan ->
+                                    if (needsLanHeal && discoveredLanUrl == null && isValidAdvertisedLanUrl(headerLan)) {
+                                        discoveredLanUrl = headerLan
+                                    }
+                                }
+                                val bodyStr = resp.body?.string().orEmpty()
+                                val json = JSONObject(bodyStr)
+                                val eps = json.optJSONArray("endpoints")
+                                if (eps != null) {
+                                    for (i in 0 until eps.length()) {
+                                        val item = eps.optJSONObject(i) ?: continue
+                                        val type = item.optString("type").trim().lowercase()
+                                        val epUrl = item.optString("url").trim().trimEnd('/')
+                                        if (prefs.primaryCloudUrl.isNullOrBlank() &&
+                                            (type == "cloudflare" || type == "relay") &&
+                                            isValidAdvertisedCloudUrl(epUrl, prefs)
+                                        ) {
+                                            prefs.primaryCloudUrl = epUrl
+                                        } else if (needsLanHeal &&
+                                            type == "lan" &&
+                                            discoveredLanUrl == null &&
+                                            isValidAdvertisedLanUrl(epUrl)
+                                        ) {
+                                            discoveredLanUrl = epUrl
                                         }
                                     }
                                 }
                             }
                         }
                     } catch (_: Exception) {}
-                    if (!prefs.primaryCloudUrl.isNullOrBlank()) {
+                    if ((!needsCloudHeal || !prefs.primaryCloudUrl.isNullOrBlank()) &&
+                        (!needsLanHeal || discoveredLanUrl != null)
+                    ) {
                         break
+                    }
+                }
+
+                val healedLan = discoveredLanUrl
+                if (healedLan != null &&
+                    !isSameEndpoint(healedLan, cleanLan) &&
+                    com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch
+                ) {
+                    val staleLan = lan
+                    applyAdvertisedLanUrl(healedLan, prefs)
+                    val healedOverride = if (!isDirectWifiNow && isLanHost(extractHost(healedLan))) vpnLanProbeClient else null
+                    val healedStatus = testSingleEndpoint(
+                        urlString = healedLan,
+                        overrideClient = healedOverride,
+                        expectedGatewayId = expectedGwId
+                    )
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+                        return@withContext null
+                    }
+                    val updatedMap = _endpointStatuses.value.toMutableMap()
+                    if (!staleLan.isNullOrBlank() && !isSameEndpoint(staleLan, healedLan)) {
+                        updatedMap.remove(staleLan)
+                    }
+                    updatedMap[healedStatus.urlString] = healedStatus
+                    _endpointStatuses.value = updatedMap
+                    lan = healedLan
+                    cleanLan = healedLan
+                    if (healedStatus.isReachable) {
+                        reachable.add(healedStatus)
+                        lastFailedLanProbeAtMs = 0L
+                        if (isLanHost(extractHost(healedLan))) {
+                            verifiedLanEndpointKey = normalizedEndpointKey(healedLan)
+                        }
+                        DiagnosticLogStore.record(
+                            tag = "Route",
+                            message = "Self-healed LAN endpoint -> ${extractHost(healedLan)}"
+                        )
+                    } else {
+                        lastFailedLanProbeAtMs = System.currentTimeMillis()
+                        clearVerifiedLanEndpoint()
                     }
                 }
             }
@@ -1638,6 +1741,55 @@ class ConnectionManager(private val context: Context) {
                 }
             }
             return false
+        }
+
+        /**
+         * Validates a gateway-advertised private LAN URL (from X-Antigravity-Lan-URL or /api/v1/auth/endpoints).
+         * Accepts only RFC1918 / ULA / .local HTTP(S) origins without credentials, rejecting loopback, link-local, and public hosts.
+         */
+        fun isValidAdvertisedLanUrl(raw: String): Boolean {
+            val trimmed = raw.trim().trimEnd('/')
+            if (trimmed.isEmpty()) return false
+            val uri = try {
+                URI(trimmed)
+            } catch (_: Exception) {
+                return false
+            }
+            val scheme = uri.scheme?.lowercase().orEmpty()
+            if (scheme != "http" && scheme != "https") return false
+            if (uri.userInfo != null) return false
+            val host = uri.host?.trim('[', ']')?.lowercase().orEmpty()
+            if (host.isEmpty() ||
+                host == "localhost" ||
+                host == "::1" ||
+                host.startsWith("127.") ||
+                host.startsWith("169.254.")
+            ) {
+                return false
+            }
+            return isLanHost(host)
+        }
+
+        /**
+         * Silently hot-updates lanServerUrl when the authenticated active gateway advertises a refreshed LAN IP.
+         * Never overwrites a user-configured Tailscale address stored in the LAN slot, and never forces
+         * gatewayBaseUrl blindly without /healthz + gateway_id verification.
+         */
+        fun applyAdvertisedLanUrl(
+            rawHeader: String?,
+            prefs: PreferencesManager,
+            connectionManager: ConnectionManager? = null
+        ): Boolean {
+            val clean = rawHeader?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return false
+            if (!isValidAdvertisedLanUrl(clean)) return false
+            val current = prefs.lanServerUrl?.trim()?.trimEnd('/')
+            if (!current.isNullOrBlank()) {
+                if (current.equals(clean, ignoreCase = true)) return false
+                if (isTailscaleHost(extractHost(current))) return false
+            }
+            prefs.lanServerUrl = clean
+            connectionManager?.noteLanUrlHealedAndPromoteIfEligible(prefs)
+            return true
         }
 
         /**

@@ -49,6 +49,19 @@ object GatewayRuntimeState {
 
     fun profile(id: String): GatewayProfile? = profilesMap[id]
 
+    fun isGatewayIdOwnedByInactiveProfile(rawGatewayId: String?): Boolean {
+        val target = rawGatewayId?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val aid = activeProfileId ?: return false
+        if (profilesMap.size <= 1) return false
+        val active = profilesMap[aid]
+        if (active != null && (active.gatewayId == target || active.id == target)) {
+            return false
+        }
+        return profilesMap.entries.any { (pid, prof) ->
+            pid != aid && (prof.gatewayId == target || prof.id == target)
+        }
+    }
+
     fun allProfilesSnapshot(): List<GatewayProfile> = profilesMap.values.toList()
 }
 

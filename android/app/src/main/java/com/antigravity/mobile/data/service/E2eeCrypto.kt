@@ -885,7 +885,9 @@ class E2eeTransportInterceptor(
                 if (k.equals("Content-Type", ignoreCase = true) && v.isNotBlank()) {
                     contentType = v
                 }
-                if (k.equals("X-Antigravity-Cloud-URL", ignoreCase = true) && v.isNotBlank()) {
+                val isPairingPath = original.url.encodedPath == "/api/v1/auth/pair" ||
+                    original.url.encodedPath == "/api/v1/e2ee/pair"
+                if (!isPairingPath && k.equals("X-Antigravity-Cloud-URL", ignoreCase = true) && v.isNotBlank()) {
                     if (explicitCtx != null) {
                         GatewayProfileStore.sharedOrNull()?.updateCloudUrl(explicitCtx.profileId, v)
                     } else if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == reqEpoch) {
@@ -893,6 +895,17 @@ class E2eeTransportInterceptor(
                             rawHeader = v,
                             prefs = prefs,
                             trustedByE2ee = true,
+                            connectionManager = connectionManager
+                        )
+                    }
+                }
+                if (!isPairingPath && k.equals("X-Antigravity-Lan-URL", ignoreCase = true) && v.isNotBlank()) {
+                    if (explicitCtx != null) {
+                        GatewayProfileStore.sharedOrNull()?.updateLanUrl(explicitCtx.profileId, v)
+                    } else if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == reqEpoch) {
+                        ConnectionManager.applyAdvertisedLanUrl(
+                            rawHeader = v,
+                            prefs = prefs,
                             connectionManager = connectionManager
                         )
                     }
