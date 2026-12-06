@@ -272,11 +272,16 @@ public struct ConversationListView: View {
             Color.clear
                 .allowsHitTesting(false)
                 .onGeometryChange(for: CGPoint.self) { proxy in
-                    proxy.frame(in: .global).origin
+                    let o = proxy.frame(in: .global).origin
+                    return CGPoint(x: o.x.rounded(), y: o.y.rounded())
                 } action: { newOrigin in
                     if !hasMeasuredHomeOverlayOrigin || abs(homeOverlayGlobalOrigin.y - newOrigin.y) > 0.5 || abs(homeOverlayGlobalOrigin.x - newOrigin.x) > 0.5 {
-                        homeOverlayGlobalOrigin = newOrigin
-                        hasMeasuredHomeOverlayOrigin = true
+                        DispatchQueue.main.async {
+                            if !hasMeasuredHomeOverlayOrigin || abs(homeOverlayGlobalOrigin.y - newOrigin.y) > 0.5 || abs(homeOverlayGlobalOrigin.x - newOrigin.x) > 0.5 {
+                                homeOverlayGlobalOrigin = newOrigin
+                                hasMeasuredHomeOverlayOrigin = true
+                            }
+                        }
                     }
                 }
 
@@ -318,7 +323,12 @@ public struct ConversationListView: View {
         .onGeometryChange(for: AdaptiveLayoutGeometry.self) { proxy in
             AdaptiveLayoutGeometry.measure(from: proxy)
         } action: { newGeometry in
-            layoutGeometry = newGeometry
+            guard layoutGeometry != newGeometry else { return }
+            DispatchQueue.main.async {
+                if layoutGeometry != newGeometry {
+                    layoutGeometry = newGeometry
+                }
+            }
         }
     }
 
@@ -485,7 +495,7 @@ public struct ConversationListView: View {
             }
         }
         .alert("请先配对电脑网关", isPresented: $showQuickActionUnpairedAlert) {
-            if AVCaptureDevice.authorizationStatus(for: .video) != .restricted {
+            if showQuickActionUnpairedAlert && AVCaptureDevice.authorizationStatus(for: .video) != .restricted {
                 Button("扫码配对") {
                     showQRScanner = true
                 }
@@ -1063,7 +1073,9 @@ public struct ConversationListView: View {
         }
         dismissHomeDiscoveryTooltips()
         if usesSplitLayout {
-            navigationPath = [item]
+            if !(navigationPath.count == 1 && navigationPath.first?.id == item.id) {
+                navigationPath = [item]
+            }
         } else if includeSideQuestionParent,
                   let parentItem = resolveParentConversationItem(for: item),
                   navigationPath.last?.id != parentItem.id {
@@ -4666,8 +4678,12 @@ public struct ConversationListView: View {
                                 .modifier(OptionalGlobalRectReporter(isEnabled: isTooltipAnchorCard) { newRect in
                                     guard newRect.width > 0 else { return }
                                     if abs(firstCardWorkspaceIconRect.minY - newRect.minY) > 1 || abs(firstCardWorkspaceIconRect.minX - newRect.minX) > 1 {
-                                        firstCardWorkspaceIconRect = newRect
-                                        scheduleHomeDiscoveryTooltipIfNeeded()
+                                        DispatchQueue.main.async {
+                                            if abs(firstCardWorkspaceIconRect.minY - newRect.minY) > 1 || abs(firstCardWorkspaceIconRect.minX - newRect.minX) > 1 {
+                                                firstCardWorkspaceIconRect = newRect
+                                                scheduleHomeDiscoveryTooltipIfNeeded()
+                                            }
+                                        }
                                     }
                                 })
                         }

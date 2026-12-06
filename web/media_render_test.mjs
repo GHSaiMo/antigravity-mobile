@@ -416,6 +416,16 @@ test("KaTeX renders display and inline LaTeX formulas offline including CJK text
   const matrixBlock = katexMedia.renderMarkdown("\\[\nA = \\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}\n\\]");
   assert.match(matrixBlock, /katex-rendered/);
   assert.match(matrixBlock, /mtable/);
+
+  // Regression: KaTeX SVG <path d="..."> strings contain newlines separating numeric coordinates
+  // (e.g. \vec{x} arrow path "12 5\n3.333" and "11\n10.667"). Flattening newlines to spaces instead
+  // of empty strings prevents corrupting adjacent numbers into invalid SVG path syntax.
+  const vecBlock = katexMedia.renderMarkdown("$$\n\\begin{bmatrix} 1 & 2 & 3 \\\\ 4 & 5 & 6 \\\\ 7 & 8 & 9 \\end{bmatrix} \\cdot \\vec{x} = \\lambda \\vec{x}\n$$");
+  assert.match(vecBlock, /katex-rendered/);
+  assert.ok(!vecBlock.includes("\n"), "flattened KaTeX HTML must not retain raw newlines");
+  assert.ok(vecBlock.includes("12 5 3.333"), "SVG path coordinates across newlines must stay space-separated");
+  assert.ok(vecBlock.includes("11 10.667"), "SVG path coordinates across newlines must stay space-separated");
+  assert.ok(!vecBlock.includes("12 53.333") && !vecBlock.includes("1110.667"), "SVG path coordinates must not concatenate");
 });
 
 test("inline math protects currency strings and code spans, and falls back gracefully on invalid LaTeX", () => {

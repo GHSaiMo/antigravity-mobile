@@ -319,7 +319,11 @@ public struct ChatView: View {
                     proxy.safeAreaInsets.bottom.rounded()
                 } action: { newInset in
                     if abs(outerBottomSafeArea - newInset) > 0.5 {
-                        outerBottomSafeArea = newInset
+                        DispatchQueue.main.async {
+                            if abs(outerBottomSafeArea - newInset) > 0.5 {
+                                outerBottomSafeArea = newInset
+                            }
+                        }
                     }
                 }
 
@@ -336,7 +340,11 @@ public struct ChatView: View {
                                 proxy.size.height.rounded()
                             } action: { newHeight in
                                 if newHeight > 0, abs(swarmBannerHeight - newHeight) > 0.5 {
-                                    swarmBannerHeight = newHeight
+                                    DispatchQueue.main.async {
+                                        if abs(swarmBannerHeight - newHeight) > 0.5 {
+                                            swarmBannerHeight = newHeight
+                                        }
+                                    }
                                 }
                             }
                             .zIndex(2)
@@ -376,10 +384,14 @@ public struct ChatView: View {
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
+                    proxy.size.height.rounded()
                 } action: { newHeight in
                     if newHeight > 0, abs(chatAreaHeight - newHeight) > 1 {
-                        chatAreaHeight = newHeight
+                        DispatchQueue.main.async {
+                            if abs(chatAreaHeight - newHeight) > 1 {
+                                chatAreaHeight = newHeight
+                            }
+                        }
                     }
                 }
                 if viewModel.isSubagentSession || initialConversation?.isSubagent == true {
@@ -404,19 +416,21 @@ public struct ChatView: View {
             .ignoresSafeArea(.container, edges: .bottom)
             .coordinateSpace(name: "chatRoot")
             .onGeometryChange(for: CGSize.self) { proxy in
-                proxy.size
+                CGSize(width: proxy.size.width.rounded(), height: proxy.size.height.rounded())
             } action: { newSize in
-                if modelPickerState.containerSize != newSize {
-                    modelPickerState.containerSize = newSize
-                }
-                if permissionPickerState.containerSize != newSize {
-                    permissionPickerState.containerSize = newSize
-                }
-                if workflowPickerState.containerSize != newSize {
-                    workflowPickerState.containerSize = newSize
-                }
-                if commitPickerState.containerSize != newSize {
-                    commitPickerState.containerSize = newSize
+                DispatchQueue.main.async {
+                    if modelPickerState.containerSize != newSize {
+                        modelPickerState.containerSize = newSize
+                    }
+                    if permissionPickerState.containerSize != newSize {
+                        permissionPickerState.containerSize = newSize
+                    }
+                    if workflowPickerState.containerSize != newSize {
+                        workflowPickerState.containerSize = newSize
+                    }
+                    if commitPickerState.containerSize != newSize {
+                        commitPickerState.containerSize = newSize
+                    }
                 }
             }
             .overlay {

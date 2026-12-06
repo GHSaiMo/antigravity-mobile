@@ -1828,9 +1828,12 @@ private struct SwarmBoardScrollContent<RowContent: View>: View {
                     let distanceFromBottom = (geo.contentSize.height + geo.contentInsets.bottom) - (geo.contentOffset.y + viewportHeight)
                     return distanceFromBottom > 80
                 } action: { _, shouldShow in
-                    if showScrollToBottom != shouldShow {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            showScrollToBottom = shouldShow
+                    guard showScrollToBottom != shouldShow else { return }
+                    DispatchQueue.main.async {
+                        if showScrollToBottom != shouldShow {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                showScrollToBottom = shouldShow
+                            }
                         }
                     }
                 }

@@ -373,6 +373,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
     let onUserTouchScrollBegan: () -> Void
     let onUserInterruptFollow: () -> Void
     let onNeedLazyBottomSync: () -> Void
+    let onScrollMetricsChange: (ChatScrollMetrics) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -386,7 +387,8 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             onAttachScrollView: onAttachScrollView,
             onUserTouchScrollBegan: onUserTouchScrollBegan,
             onUserInterruptFollow: onUserInterruptFollow,
-            onNeedLazyBottomSync: onNeedLazyBottomSync
+            onNeedLazyBottomSync: onNeedLazyBottomSync,
+            onScrollMetricsChange: onScrollMetricsChange
         )
     }
 
@@ -411,6 +413,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         coord.onUserTouchScrollBegan = onUserTouchScrollBegan
         coord.onUserInterruptFollow = onUserInterruptFollow
         coord.onNeedLazyBottomSync = onNeedLazyBottomSync
+        coord.onScrollMetricsChange = onScrollMetricsChange
         if coord.scrollView == nil {
             uiView.attachIfNeeded()
         }
@@ -418,11 +421,11 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             coord.stopAllAnimations()
         } else if scrollHUD.entryPhase == .anchoringTarget {
             coord.stopAllAnimations()
-            _ = coord.applyPendingAnchorIfReady()
+            coord.schedulePendingAnchorApply()
         } else if !scrollHUD.isAutoFollowing {
             coord.stopAllAnimations()
         } else {
-            coord.snapBottomDuringInitialSettleIfNeeded()
+            coord.scheduleEntryBottomPin()
         }
     }
 
@@ -469,11 +472,14 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         var onUserTouchScrollBegan: () -> Void
         var onUserInterruptFollow: () -> Void
         var onNeedLazyBottomSync: () -> Void
+        var onScrollMetricsChange: (ChatScrollMetrics) -> Void
         weak var scrollView: UIScrollView?
         weak var anchorView: UIView?
         private var timestampRevealPan: UIPanGestureRecognizer?
+        private var contentOffsetObservation: NSKeyValueObservation?
         private var contentSizeObservation: NSKeyValueObservation?
         private var boundsObservation: NSKeyValueObservation?
+        private var lastEmittedScrollMetrics: ChatScrollMetrics? = nil
         private var pendingBoundsPinWorkItem: DispatchWorkItem?
         private var pendingBoundsPinAllowsDecrease: Bool = false
         private var displayLink: CADisplayLink?
@@ -481,7 +487,8 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         private var isApplyingOffset = false
         private var lastTickTimestamp: CFTimeInterval = 0
         private var lastLazyBottomSyncAt: Date = .distantPast
-        private var isLazyEntryPinScheduled: Bool = false
+        private var isEntryPinScheduled: Bool = false
+        private var isAnchorApplyScheduled: Bool = false
 
         var isAnimatingFollow: Bool {
             displayLink != nil
@@ -502,7 +509,8 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             onAttachScrollView: @escaping () -> Void,
             onUserTouchScrollBegan: @escaping () -> Void,
             onUserInterruptFollow: @escaping () -> Void,
-            onNeedLazyBottomSync: @escaping () -> Void
+            onNeedLazyBottomSync: @escaping () -> Void,
+            onScrollMetricsChange: @escaping (ChatScrollMetrics) -> Void
         ) {
             self.scrollHUD = scrollHUD
             self.canPin = canPin
@@ -515,6 +523,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             self.onUserTouchScrollBegan = onUserTouchScrollBegan
             self.onUserInterruptFollow = onUserInterruptFollow
             self.onNeedLazyBottomSync = onNeedLazyBottomSync
+            self.onScrollMetricsChange = onScrollMetricsChange
         }
 
         func attach(to sv: UIScrollView, anchorView: UIView) {
@@ -535,9 +544,16 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             revealPan.maximumNumberOfTouches = 1
             sv.addGestureRecognizer(revealPan)
             timestampRevealPan = revealPan
+            contentOffsetObservation = sv.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
+                guard Thread.isMainThread else { return }
+                MainActor.assumeIsolated {
+                    self?.emitScrollMetricsIfChanged(for: scrollView)
+                }
+            }
             contentSizeObservation = sv.observe(\.contentSize, options: [.old, .new]) { [weak self] scrollView, change in
                 guard Thread.isMainThread, let oldSize = change.oldValue, let newSize = change.newValue else { return }
                 MainActor.assumeIsolated {
+                    self?.emitScrollMetricsIfChanged(for: scrollView)
                     self?.handleContentSizeChange(scrollView: scrollView, oldSize: oldSize, newSize: newSize)
                 }
             }
@@ -549,30 +565,45 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 let newH = newBounds.height
                 guard abs(newH - oldH) > 0.5 else { return }
                 MainActor.assumeIsolated {
+                    self?.emitScrollMetricsIfChanged(for: scrollView)
                     self?.handleBoundsHeightChange(scrollView: scrollView, oldHeight: oldH, newHeight: newH)
                 }
             }
+            DispatchQueue.main.async { [weak self, weak sv] in
+                guard let self, let sv else { return }
+                self.emitScrollMetricsIfChanged(for: sv)
+            }
 
             // 首帧挂接：按当前唯一进场状态单次原子落位（锚点优先；无锚点则贴底）。
+            // 统一延后一拍到下一主循环，避免在 updateUIView / didMoveToWindow 活跃布局事务内改写 contentOffset
+            // 触发 SwiftUI `<OnScrollGeometryChange Modifier> tried to update multiple times per frame`。
             if scrollHUD.entryPhase == .anchoringTarget {
-                _ = applyPendingAnchorIfReady()
-            } else if useLazyStack {
-                scheduleLazyEntryBottomPin()
+                schedulePendingAnchorApply()
             } else {
-                snapBottomDuringInitialSettleIfNeeded()
+                scheduleEntryBottomPin()
             }
         }
 
-        private func scheduleLazyEntryBottomPin() {
-            guard !isLazyEntryPinScheduled else { return }
-            isLazyEntryPinScheduled = true
-            // Defer LazyVStack entry pinning by one runloop tick so mutating `sv.contentOffset`
+        func scheduleEntryBottomPin() {
+            guard !isEntryPinScheduled else { return }
+            isEntryPinScheduled = true
+            // Defer entry pinning by one runloop tick so mutating `sv.contentOffset`
             // never re-enters SwiftUI's active layout pass and triggers `<OnScrollGeometryChange Modifier>`
             // multiple-times-per-frame faults.
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                self.isLazyEntryPinScheduled = false
+                self.isEntryPinScheduled = false
                 self.snapBottomDuringInitialSettleIfNeeded()
+            }
+        }
+
+        func schedulePendingAnchorApply() {
+            guard !isAnchorApplyScheduled else { return }
+            isAnchorApplyScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.isAnchorApplyScheduled = false
+                _ = self.applyPendingAnchorIfReady()
             }
         }
 
@@ -634,12 +665,21 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             }
 
             // 若是新未读 Agent 回复开头且该回复短到对齐后已自然触底，直接归位跟底态、不弹回底按钮
+            let targetNearBottom: Bool
             if anchor.isUnreadReplyStart && (maxY <= minY + 1 || maxY - clamped <= 24) {
                 scrollHUD.mode = .followingBottom
-                scrollHUD.isNearBottom = true
+                targetNearBottom = true
             } else {
                 scrollHUD.mode = .userBrowsing
-                scrollHUD.isNearBottom = (maxY <= minY + 1 || maxY - clamped <= 48)
+                targetNearBottom = (maxY <= minY + 1 || maxY - clamped <= 48)
+            }
+            if scrollHUD.isNearBottom != targetNearBottom {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    if self.scrollHUD.isNearBottom != targetNearBottom {
+                        self.scrollHUD.isNearBottom = targetNearBottom
+                    }
+                }
             }
 
             scrollHUD.hasAppliedEntryAnchorOnce = true
@@ -676,9 +716,38 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             }
         }
 
+        private func emitScrollMetricsIfChanged(for sv: UIScrollView) {
+            let vh = sv.bounds.height
+            let ch = sv.contentSize.height
+            let offsetY = sv.contentOffset.y
+            let topInset = sv.adjustedContentInset.top
+            let bottomInset = sv.adjustedContentInset.bottom
+            let minOffsetY = -topInset
+            let maxOffsetY = max(minOffsetY, ch - vh + bottomInset)
+            let dist: CGFloat = (maxOffsetY <= minOffsetY + 1) ? 0 : (maxOffsetY - offsetY)
+            let qDist = (dist / 8).rounded() * 8
+            let qOffsetY = (offsetY / 8).rounded() * 8
+            let overshoot: CGFloat = (maxOffsetY > minOffsetY + 1) ? max(0, -dist) : 0
+            let qOvershoot: CGFloat = overshoot > 64 ? (overshoot / 16).rounded() * 16 : 0
+            let metrics = ChatScrollMetrics(
+                quantizedDistanceFromBottom: qDist,
+                quantizedOffsetY: qOffsetY,
+                viewportHeight: (vh / 2).rounded() * 2,
+                contentHeight: (ch / 4).rounded() * 4,
+                overshoot: qOvershoot
+            )
+            guard metrics != lastEmittedScrollMetrics else { return }
+            lastEmittedScrollMetrics = metrics
+            onScrollMetricsChange(metrics)
+        }
+
         func detach() {
             stopAllAnimations()
-            isLazyEntryPinScheduled = false
+            isEntryPinScheduled = false
+            isAnchorApplyScheduled = false
+            lastEmittedScrollMetrics = nil
+            contentOffsetObservation?.invalidate()
+            contentOffsetObservation = nil
             contentSizeObservation?.invalidate()
             contentSizeObservation = nil
             boundsObservation?.invalidate()
@@ -793,7 +862,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             // 锚定期内视口高度就绪或变化时，只做锚点单步补偿，绝不拉回底部。
             if scrollHUD.entryPhase == .anchoringTarget {
                 if newHeight > 1 {
-                    _ = applyPendingAnchorIfReady()
+                    schedulePendingAnchorApply()
                 }
                 return
             }
@@ -804,29 +873,14 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             let newMaxY = max(minY, contentH - newHeight + bottomInset)
             let currentY = scrollView.contentOffset.y
 
-            // 进场落底稳定期内（含 waitingData 首帧）：同帧原子贴底，杜绝导航推入过程中看到顶部再向下滚动一次。
+            // 进场落底稳定期内（含 waitingData 首帧）：延后一拍合并贴底，避免在 bounds KVO / SwiftUI 布局事务内同帧重入。
             if scrollHUD.isAutoFollowing
                 && scrollHUD.pendingAnchor == nil
                 && (scrollHUD.entryPhase == .waitingData || scrollHUD.entryPhase == .settlingBottom)
                 && !scrollHUD.isPacingActive
                 && !scrollHUD.hasUserManuallyScrolledThisVisit
                 && newHeight > 1 {
-                if useLazyStack {
-                    scheduleLazyEntryBottomPin()
-                    return
-                }
-                if !useLazyStack || isBottomReady(for: scrollView) || newMaxY > minY + 1 {
-                    stopAllAnimations()
-                    if newMaxY > minY + 1 {
-                        if abs(currentY - newMaxY) >= 0.5 {
-                            applyOffsetY(newMaxY, on: scrollView)
-                        }
-                    } else if contentH > 1 && currentY > minY + 0.5 {
-                        applyOffsetY(minY, on: scrollView)
-                    }
-                } else if contentH > 1 && currentY > minY + 0.5 {
-                    applyOffsetY(minY, on: scrollView)
-                }
+                scheduleEntryBottomPin()
                 return
             }
 
@@ -1040,7 +1094,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             if scrollHUD.entryPhase == .anchoringTarget {
                 stopFollowAnimation()
                 if !scrollHUD.isUserDragging && !scrollView.isTracking && !scrollView.isDecelerating {
-                    _ = applyPendingAnchorIfReady()
+                    schedulePendingAnchorApply()
                 }
                 return
             }
@@ -1067,27 +1121,13 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             let newMaxY = max(minY, newH - boundsH + bottomInset)
             let currentY = scrollView.contentOffset.y
 
-            // 1. 进场落底稳定期（含 waitingData 首帧且非逐字流式播放）：首帧测高统一同帧原子贴底，零闪动。
+            // 1. 进场落底稳定期（含 waitingData 首帧且非逐字流式播放）：延后一拍合并贴底，
+            //    避免在 contentSize KVO（SwiftUI 活跃布局事务）内同步写 contentOffset 触发 OnScrollGeometryChange 同帧重入。
             if (scrollHUD.entryPhase == .waitingData || scrollHUD.entryPhase == .settlingBottom)
                 && scrollHUD.pendingAnchor == nil
                 && !scrollHUD.isPacingActive
                 && !scrollHUD.hasUserManuallyScrolledThisVisit {
-                if useLazyStack {
-                    scheduleLazyEntryBottomPin()
-                    return
-                }
-                if !useLazyStack || (canPin && isBottomReady(for: scrollView)) || newMaxY > minY + 1 {
-                    stopAllAnimations()
-                    if newMaxY > minY + 1 {
-                        if abs(currentY - newMaxY) >= 0.5 {
-                            applyOffsetY(newMaxY, on: scrollView)
-                        }
-                    } else if newH > 1 && currentY > minY + 0.5 {
-                        applyOffsetY(minY, on: scrollView)
-                    }
-                } else if newH > 1 && currentY > minY + 0.5 {
-                    applyOffsetY(minY, on: scrollView)
-                }
+                scheduleEntryBottomPin()
                 return
             }
 
@@ -1119,10 +1159,9 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             }
 
             // 3. 内容净收缩（如步骤卡片从清单折叠成胶囊、运行态提示行收起）：
-            //    逐字播放期间严格不回拉；非播放期间仅当偏移已越过底部边界形成空白时平滑收拢。
+            //    逐字播放期间严格不回拉；非播放期间仅当偏移已越过底部边界形成空白时延后一拍平滑收拢，避免 KVO 内同步写 offset。
             if !scrollHUD.isPacingActive && currentY > newMaxY + 4 {
-                stopFollowAnimation()
-                animateOffsetY(max(minY, newMaxY), duration: 0.2, options: .curveEaseOut, on: scrollView)
+                scheduleCoalescedBoundsPin(on: scrollView, allowDecrease: true)
             }
         }
 
@@ -1351,6 +1390,7 @@ struct ChatStickyCollapseEntry: Equatable {
 @MainActor
 final class ChatStickyCollapseTracker {
     @ObservationIgnored private var entries: [String: ChatStickyCollapseEntry] = [:]
+    @ObservationIgnored private var isRecomputeScheduled: Bool = false
     private(set) var activeEntry: ChatStickyCollapseEntry? = nil
 
     func update(
@@ -1377,18 +1417,29 @@ final class ChatStickyCollapseTracker {
         } else if entries.removeValue(forKey: id) == nil {
             return
         }
-        recomputeActive()
+        scheduleRecomputeActive()
     }
 
     func remove(id: String) {
         guard entries.removeValue(forKey: id) != nil else { return }
-        recomputeActive()
+        scheduleRecomputeActive()
     }
 
     func reset() {
+        isRecomputeScheduled = false
         guard !entries.isEmpty || activeEntry != nil else { return }
         entries.removeAll()
         activeEntry = nil
+    }
+
+    private func scheduleRecomputeActive() {
+        guard !isRecomputeScheduled else { return }
+        isRecomputeScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.isRecomputeScheduled = false
+            self.recomputeActive()
+        }
     }
 
     private func recomputeActive() {

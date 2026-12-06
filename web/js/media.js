@@ -647,7 +647,7 @@ function renderKatexMarkup(latex, displayMode) {
       output: "htmlAndMathml",
       maxSize: 50,
       maxExpand: 300
-    }).replace(/\r?\n/g, "");
+    }).replace(/\r?\n/g, " ");
     if (katexRenderCache.size >= KATEX_CACHE_LIMIT) {
       const oldestKey = katexRenderCache.keys().next().value;
       katexRenderCache.delete(oldestKey);

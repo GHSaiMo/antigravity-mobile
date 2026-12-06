@@ -412,13 +412,18 @@ struct MarkdownAutoTable<Content: View>: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
+            proxy.size.width.rounded()
         } action: { newWidth in
             guard newWidth > 0 else { return }
             let current = measuredWidth > 0 ? measuredWidth : (envAvailableWidth ?? 0)
             let threshold: CGFloat = isStreaming ? 8.0 : 1.5
             if abs(current - newWidth) > threshold {
-                measuredWidth = newWidth
+                DispatchQueue.main.async {
+                    let liveCurrent = measuredWidth > 0 ? measuredWidth : (envAvailableWidth ?? 0)
+                    if abs(liveCurrent - newWidth) > threshold {
+                        measuredWidth = newWidth
+                    }
+                }
             }
         }
     }

@@ -69,17 +69,21 @@ extension ChatView {
                             currentViewportHeight = geometry.size.height
                         }
                         .onChange(of: geometry.size.height) { oldHeight, newHeight in
-                            currentViewportHeight = newHeight
                             guard abs(newHeight - oldHeight) > 0.5 else { return }
-                            if !hasInitiallyAligned {
-                                commitEntryAlignmentIfNeeded(proxy: proxy)
-                                return
-                            }
-                            // 底层 UIScrollView 已挂接时，视口高度变化（键盘、多行输入、浮卡伸缩）统一由
-                            // ChatScrollBottomPinner.boundsObservation 独家控制，此处仅作未挂接时的兜底。
-                            guard scrollHUD.underlyingScrollView == nil else { return }
-                            if !scrollHUD.isUserDragging && (scrollHUD.isAutoFollowing || scrollHUD.isKeyboardPinningBottom) {
-                                scrollToBottom(proxy: proxy, animated: !scrollHUD.isSettlingInitialEntry)
+                            DispatchQueue.main.async {
+                                if abs(currentViewportHeight - newHeight) > 0.5 {
+                                    currentViewportHeight = newHeight
+                                }
+                                if !hasInitiallyAligned {
+                                    commitEntryAlignmentIfNeeded(proxy: proxy)
+                                    return
+                                }
+                                // 底层 UIScrollView 已挂接时，视口高度变化（键盘、多行输入、浮卡伸缩）统一由
+                                // ChatScrollBottomPinner.boundsObservation 独家控制，此处仅作未挂接时的兜底。
+                                guard scrollHUD.underlyingScrollView == nil else { return }
+                                if !scrollHUD.isUserDragging && (scrollHUD.isAutoFollowing || scrollHUD.isKeyboardPinningBottom) {
+                                    scrollToBottom(proxy: proxy, animated: !scrollHUD.isSettlingInitialEntry)
+                                }
                             }
                         }
                         .onChange(of: geometry.size.width) { oldWidth, newWidth in
@@ -370,6 +374,9 @@ extension ChatView {
                         },
                         onNeedLazyBottomSync: {
                             scrollToBottom(proxy: proxy, animated: !scrollHUD.isSettlingInitialEntry)
+                        },
+                        onScrollMetricsChange: { metrics in
+                            handleScrollMetricsChange(metrics, proxy: proxy)
                         }
                     )
                 )
@@ -411,7 +418,12 @@ extension ChatView {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: viewModel.turns.count) { _, _ in
-            updateCurrentVisibleTurn(viewportHeight: viewportHeight)
+            // Defer turn-index HUD sync out of the active SwiftUI frame so mutating
+            // `scrollHUD.currentVisibleTurnIndex` (observed by `ChatToolbarPrincipalView`)
+            // never re-enters `.toolbar` / `NavigationRequestObserver` in the same frame.
+            DispatchQueue.main.async {
+                updateCurrentVisibleTurn(viewportHeight: currentViewportHeight > 0 ? currentViewportHeight : viewportHeight)
+            }
         }
     }
 
@@ -496,175 +508,157 @@ extension ChatView {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            // 直接基于 ScrollView 几何状态计算距底距离与越界，避免 LazyVStack 中 BOTTOM_ANCHOR 离屏卸载后失灵
-            .onScrollGeometryChange(for: ChatScrollMetrics.self) { geo in
-                let vh = geo.containerSize.height
-                let ch = geo.contentSize.height
-                let offsetY = geo.contentOffset.y
-                let topInset = geo.contentInsets.top
-                let bottomInset = geo.contentInsets.bottom
-                let minOffsetY = -topInset
-                let maxOffsetY = max(minOffsetY, ch - vh + bottomInset)
-                let dist: CGFloat = (maxOffsetY <= minOffsetY + 1) ? 0 : (maxOffsetY - offsetY)
-                let qDist = (dist / 8).rounded() * 8
-                let qOffsetY = (offsetY / 8).rounded() * 8
-                let overshoot: CGFloat = (maxOffsetY > minOffsetY + 1) ? max(0, -dist) : 0
-                let qOvershoot: CGFloat = overshoot > 64 ? (overshoot / 16).rounded() * 16 : 0
-                return ChatScrollMetrics(
-                    quantizedDistanceFromBottom: qDist,
-                    quantizedOffsetY: qOffsetY,
-                    viewportHeight: (vh / 2).rounded() * 2,
-                    contentHeight: (ch / 4).rounded() * 4,
-                    overshoot: qOvershoot
-                )
-            } action: { _, metrics in
-                // Keep @ObservationIgnored tracking synchronous so bottomPinner sees drag direction immediately,
-                // and coalesce all SwiftUI-observed HUD / loadOlder mutations onto the next main runloop turn
-                // to prevent `<OnScrollGeometryChange Modifier> tried to update multiple times per frame`.
-                if metrics.contentHeight > 0 && abs(scrollHUD.messagesContentHeight - metrics.contentHeight) > 1 {
-                    scrollHUD.messagesContentHeight = metrics.contentHeight
-                }
-                var shouldWakeStepper = false
-                let prevOffsetY = scrollHUD.lastQuantizedOffsetY
-                let prevContentH = scrollHUD.lastKnownContentHeight
-                if prevOffsetY >= 0 && !scrollHUD.isRecentlyProgrammaticScrolling {
-                    let offsetDelta = metrics.quantizedOffsetY - prevOffsetY
-                    let isUserDrivenMotion = scrollHUD.isUserDragging
-                        || (scrollHUD.isScrollMoving && scrollHUD.hasUserManuallyScrolledThisVisit)
-                    // 仅识别真实状态栏点击回顶（内容总高未变，偏移从深处直接回到顶边）
-                    let isStatusBarScrollToTop = scrollHUD.entryPhase == .settled
-                        && metrics.quantizedOffsetY <= 8
-                        && prevOffsetY > 120
-                        && prevContentH > 0
-                        && abs(metrics.contentHeight - prevContentH) < 6
-                    if isStatusBarScrollToTop && metrics.quantizedDistanceFromBottom > 48 {
-                        let wasFollowing = scrollHUD.isAutoFollowing
-                        scrollHUD.enterUserBrowsing()
-                        if wasFollowing {
-                            shouldWakeStepper = true
-                        }
-                    } else if abs(offsetDelta) >= 8 && abs(offsetDelta) < 1200 {
-                        // 排除滑到底端时的橡皮筋过冲回弹（dist 从负值弹回 0）：
-                        // 回弹瞬间 offsetDelta < 0 且仍处于 .decelerating，若不排除会误把 hasUserInteracted 锁死为 true。
-                        let isBottomOverscrollBounceBack = scrollHUD.lastQuantizedDistanceFromBottom < 0
-                            && metrics.quantizedDistanceFromBottom <= 8
-                        if offsetDelta < 0
-                            && isUserDrivenMotion
-                            && metrics.quantizedDistanceFromBottom > 0
-                            && !isBottomOverscrollBounceBack {
-                            let wasFollowing = scrollHUD.isAutoFollowing
-                            scrollHUD.enterUserBrowsing()
-                            if wasFollowing && metrics.quantizedDistanceFromBottom >= 72 {
-                                shouldWakeStepper = true
-                            }
-                        } else if offsetDelta > 0 && isUserDrivenMotion {
-                            scrollHUD.wasScrollingDownward = true
-                        }
-                    }
-                }
-                scrollHUD.lastQuantizedOffsetY = metrics.quantizedOffsetY
-                scrollHUD.lastQuantizedDistanceFromBottom = metrics.quantizedDistanceFromBottom
-                if metrics.contentHeight > 0 {
-                    scrollHUD.lastKnownContentHeight = metrics.contentHeight
-                }
-
-                scrollHUD.pendingGeometryMetrics = metrics
-                if shouldWakeStepper {
-                    scrollHUD.pendingGeometryWakeStepper = true
-                }
-                guard !scrollHUD.hasScheduledGeometryCommit else { return }
-                scrollHUD.hasScheduledGeometryCommit = true
-                DispatchQueue.main.async {
-                    scrollHUD.hasScheduledGeometryCommit = false
-                    guard let latest = scrollHUD.pendingGeometryMetrics else { return }
-                    scrollHUD.pendingGeometryMetrics = nil
-                    let wakeNeeded = scrollHUD.pendingGeometryWakeStepper
-                    scrollHUD.pendingGeometryWakeStepper = false
-
-                    if wakeNeeded {
-                        wakeStepper()
-                    }
-                    scheduleOvershootHeal(overshoot: latest.overshoot, proxy: proxy)
-                    guard latest.viewportHeight > 0, latest.contentHeight > 0 else { return }
-
-                    // Reverse infinite scroll: automatically load earlier messages when user scrolls near the top
-                    // while locking UIScrollView contentSize KVO compensation so viewport never jumps.
-                    if hasInitiallyAligned,
-                       viewModel.hasMore,
-                       !viewModel.isLoadingOlder,
-                       !viewModel.isLoading,
-                       !scrollHUD.isAutoFollowing,
-                       latest.quantizedOffsetY <= 140 {
-                        triggerAutoLoadOlderMessages()
-                    }
-                    let effectiveVH = currentViewportHeight > 0 ? currentViewportHeight : latest.viewportHeight
-                    let anchorMaxY = effectiveVH + latest.quantizedDistanceFromBottom
-                    let isContentFitting = latest.contentHeight <= effectiveVH
-                    // 必须确认最后一行或底部锚点已实际挂载，排除 LazyVStack 卸载超长行引起的负值假贴底；
-                    // 同时纳入 BOTTOM_ANCHOR 挂载态，避免末尾为合并子代理卡片或思考气泡时误判未贴底。
-                    let isLastRowReady = scrollHUD.isBottomAnchorMaterialized
-                        || scrollHUD.isLastRowMaterialized(
-                            lastMessageId: viewModel.messages.last?.id,
-                            useLazyStack: useLazyMessagesStack
-                        )
-                    let isAtTrueBottom = isContentFitting || (
-                        isLastRowReady
-                        && latest.quantizedDistanceFromBottom >= -32
-                        && latest.quantizedDistanceFromBottom <= 24
-                    )
-                    // 视觉「已在底部」阈值（<= 64pt，含底端橡皮筋回弹负值）：
-                    // 无论是否曾中断自动跟底，只要处于最底部区间就绝不显示回底按钮
-                    let isVisuallyAtBottom = isContentFitting || (
-                        isLastRowReady
-                        && latest.quantizedDistanceFromBottom <= 64
-                    )
-                    // 仅当用户主动手动向下滑回真正最底端（<= 24pt）时，才恢复自动跟底；绝不在上滑/停驻时误重置
-                    if isAtTrueBottom
-                        && !isContentFitting
-                        && scrollHUD.hasUserInteracted
-                        && scrollHUD.hasUserManuallyScrolledThisVisit
-                        && scrollHUD.wasScrollingDownward
-                        && !scrollHUD.isRecentlyProgrammaticScrolling
-                        && (scrollHUD.isUserDragging || scrollHUD.isScrollMoving) {
-                        scrollHUD.enterFollowingBottom()
-                        ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
-                    }
-                    let suppressNearBottomDropForKeyboard = scrollHUD.isKeyboardPinningBottom
-                        && !scrollHUD.isUserDragging
-                        && !isVisuallyAtBottom
-                    let suppressNearBottomDropForProgrammaticBottom = scrollHUD.isAutoFollowing
-                        && scrollHUD.isRecentlyProgrammaticScrolling
-                        && !scrollHUD.isUserDragging
-                        && !isVisuallyAtBottom
-                    let suppressNearBottomDrop = suppressNearBottomDropForKeyboard || suppressNearBottomDropForProgrammaticBottom
-                    let didNearBottomChange = !suppressNearBottomDrop && isVisuallyAtBottom != scrollHUD.isNearBottom
-                    if didNearBottomChange {
-                        scrollHUD.isNearBottom = isVisuallyAtBottom
-                    }
-                    if isVisuallyAtBottom {
-                        hideStepperImmediately()
-                    }
-                    if didNearBottomChange || abs(latest.quantizedOffsetY - scrollHUD.lastTurnCheckOffsetY) >= 32 {
-                        scrollHUD.lastTurnCheckOffsetY = latest.quantizedOffsetY
-                        updateCurrentVisibleTurn(viewportHeight: effectiveVH)
-                    }
-                    if scrollHUD.midScrollBlankHealTask != nil
-                        && (scrollHUD.isAutoFollowing ? isLastRowReady : !scrollHUD.materializedMessageIds.isEmpty) {
-                        scrollHUD.midScrollBlankHealTask?.cancel()
-                        scrollHUD.midScrollBlankHealTask = nil
-                    }
-                    handleStepperScrollProgress(anchorMaxY: anchorMaxY, isNear: suppressNearBottomDrop ? true : isVisuallyAtBottom)
-                }
-            }
             .refreshable {
                 await viewModel.loadMessages()
             }
             .onAppear {
                 ensureFreshVisitPrepared()
                 if !viewModel.messages.isEmpty {
-                    commitEntryAlignmentIfNeeded(proxy: proxy)
+                    DispatchQueue.main.async {
+                        commitEntryAlignmentIfNeeded(proxy: proxy)
+                    }
                 }
             }
+    }
+
+    /// Driven directly from `ChatScrollBottomPinner`'s UIKit `UIScrollView` KVO (instead of SwiftUI's
+    /// `.onScrollGeometryChange`, which emits `<OnScrollGeometryChange Modifier> tried to update multiple times per frame`
+    /// whenever `LazyVStack` resolves estimated row heights within a single layout pass).
+    private func handleScrollMetricsChange(_ metrics: ChatScrollMetrics, proxy: ScrollViewProxy) {
+        if metrics.contentHeight > 0 && abs(scrollHUD.messagesContentHeight - metrics.contentHeight) > 1 {
+            scrollHUD.messagesContentHeight = metrics.contentHeight
+        }
+        var shouldWakeStepper = false
+        let prevOffsetY = scrollHUD.lastQuantizedOffsetY
+        let prevContentH = scrollHUD.lastKnownContentHeight
+        if prevOffsetY >= 0 && !scrollHUD.isRecentlyProgrammaticScrolling {
+            let offsetDelta = metrics.quantizedOffsetY - prevOffsetY
+            let isUserDrivenMotion = scrollHUD.isUserDragging
+                || (scrollHUD.isScrollMoving && scrollHUD.hasUserManuallyScrolledThisVisit)
+            // 仅识别真实状态栏点击回顶（内容总高未变，偏移从深处直接回到顶边）
+            let isStatusBarScrollToTop = scrollHUD.entryPhase == .settled
+                && metrics.quantizedOffsetY <= 8
+                && prevOffsetY > 120
+                && prevContentH > 0
+                && abs(metrics.contentHeight - prevContentH) < 6
+            if isStatusBarScrollToTop && metrics.quantizedDistanceFromBottom > 48 {
+                let wasFollowing = scrollHUD.isAutoFollowing
+                scrollHUD.enterUserBrowsing()
+                if wasFollowing {
+                    shouldWakeStepper = true
+                }
+            } else if abs(offsetDelta) >= 8 && abs(offsetDelta) < 1200 {
+                // 排除滑到底端时的橡皮筋过冲回弹（dist 从负值弹回 0）：
+                // 回弹瞬间 offsetDelta < 0 且仍处于 .decelerating，若不排除会误把 hasUserInteracted 锁死为 true。
+                let isBottomOverscrollBounceBack = scrollHUD.lastQuantizedDistanceFromBottom < 0
+                    && metrics.quantizedDistanceFromBottom <= 8
+                if offsetDelta < 0
+                    && isUserDrivenMotion
+                    && metrics.quantizedDistanceFromBottom > 0
+                    && !isBottomOverscrollBounceBack {
+                    let wasFollowing = scrollHUD.isAutoFollowing
+                    scrollHUD.enterUserBrowsing()
+                    if wasFollowing && metrics.quantizedDistanceFromBottom >= 72 {
+                        shouldWakeStepper = true
+                    }
+                } else if offsetDelta > 0 && isUserDrivenMotion {
+                    scrollHUD.wasScrollingDownward = true
+                }
+            }
+        }
+        scrollHUD.lastQuantizedOffsetY = metrics.quantizedOffsetY
+        scrollHUD.lastQuantizedDistanceFromBottom = metrics.quantizedDistanceFromBottom
+        if metrics.contentHeight > 0 {
+            scrollHUD.lastKnownContentHeight = metrics.contentHeight
+        }
+
+        scrollHUD.pendingGeometryMetrics = metrics
+        if shouldWakeStepper {
+            scrollHUD.pendingGeometryWakeStepper = true
+        }
+        guard !scrollHUD.hasScheduledGeometryCommit else { return }
+        scrollHUD.hasScheduledGeometryCommit = true
+        DispatchQueue.main.async {
+            scrollHUD.hasScheduledGeometryCommit = false
+            guard let latest = scrollHUD.pendingGeometryMetrics else { return }
+            scrollHUD.pendingGeometryMetrics = nil
+            let wakeNeeded = scrollHUD.pendingGeometryWakeStepper
+            scrollHUD.pendingGeometryWakeStepper = false
+
+            if wakeNeeded {
+                wakeStepper()
+            }
+            scheduleOvershootHeal(overshoot: latest.overshoot, proxy: proxy)
+            guard latest.viewportHeight > 0, latest.contentHeight > 0 else { return }
+
+            // Reverse infinite scroll: automatically load earlier messages when user scrolls near the top
+            // while locking UIScrollView contentSize KVO compensation so viewport never jumps.
+            if hasInitiallyAligned,
+               viewModel.hasMore,
+               !viewModel.isLoadingOlder,
+               !viewModel.isLoading,
+               !scrollHUD.isAutoFollowing,
+               latest.quantizedOffsetY <= 140 {
+                triggerAutoLoadOlderMessages()
+            }
+            let effectiveVH = currentViewportHeight > 0 ? currentViewportHeight : latest.viewportHeight
+            let anchorMaxY = effectiveVH + latest.quantizedDistanceFromBottom
+            let isContentFitting = latest.contentHeight <= effectiveVH
+            // 必须确认最后一行或底部锚点已实际挂载，排除 LazyVStack 卸载超长行引起的负值假贴底；
+            // 同时纳入 BOTTOM_ANCHOR 挂载态，避免末尾为合并子代理卡片或思考气泡时误判未贴底。
+            let isLastRowReady = scrollHUD.isBottomAnchorMaterialized
+                || scrollHUD.isLastRowMaterialized(
+                    lastMessageId: viewModel.messages.last?.id,
+                    useLazyStack: useLazyMessagesStack
+                )
+            let isAtTrueBottom = isContentFitting || (
+                isLastRowReady
+                && latest.quantizedDistanceFromBottom >= -32
+                && latest.quantizedDistanceFromBottom <= 24
+            )
+            // 视觉「已在底部」阈值（<= 64pt，含底端橡皮筋回弹负值）：
+            // 无论是否曾中断自动跟底，只要处于最底部区间就绝不显示回底按钮
+            let isVisuallyAtBottom = isContentFitting || (
+                isLastRowReady
+                && latest.quantizedDistanceFromBottom <= 64
+            )
+            // 仅当用户主动手动向下滑回真正最底端（<= 24pt）时，才恢复自动跟底；绝不在上滑/停驻时误重置
+            if isAtTrueBottom
+                && !isContentFitting
+                && scrollHUD.hasUserInteracted
+                && scrollHUD.hasUserManuallyScrolledThisVisit
+                && scrollHUD.wasScrollingDownward
+                && !scrollHUD.isRecentlyProgrammaticScrolling
+                && (scrollHUD.isUserDragging || scrollHUD.isScrollMoving) {
+                scrollHUD.enterFollowingBottom()
+                ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
+            }
+            let suppressNearBottomDropForKeyboard = scrollHUD.isKeyboardPinningBottom
+                && !scrollHUD.isUserDragging
+                && !isVisuallyAtBottom
+            let suppressNearBottomDropForProgrammaticBottom = scrollHUD.isAutoFollowing
+                && scrollHUD.isRecentlyProgrammaticScrolling
+                && !scrollHUD.isUserDragging
+                && !isVisuallyAtBottom
+            let suppressNearBottomDrop = suppressNearBottomDropForKeyboard || suppressNearBottomDropForProgrammaticBottom
+            let didNearBottomChange = !suppressNearBottomDrop && isVisuallyAtBottom != scrollHUD.isNearBottom
+            if didNearBottomChange {
+                scrollHUD.isNearBottom = isVisuallyAtBottom
+            }
+            if isVisuallyAtBottom {
+                hideStepperImmediately()
+            }
+            if didNearBottomChange || abs(latest.quantizedOffsetY - scrollHUD.lastTurnCheckOffsetY) >= 32 {
+                scrollHUD.lastTurnCheckOffsetY = latest.quantizedOffsetY
+                updateCurrentVisibleTurn(viewportHeight: effectiveVH)
+            }
+            if scrollHUD.midScrollBlankHealTask != nil
+                && (scrollHUD.isAutoFollowing ? isLastRowReady : !scrollHUD.materializedMessageIds.isEmpty) {
+                scrollHUD.midScrollBlankHealTask?.cancel()
+                scrollHUD.midScrollBlankHealTask = nil
+            }
+            handleStepperScrollProgress(anchorMaxY: anchorMaxY, isNear: suppressNearBottomDrop ? true : isVisuallyAtBottom)
+        }
     }
 
     private func applyScrollLoadingAndTriggerHandlers<Content: View>(_ content: Content, proxy: ScrollViewProxy) -> some View {
@@ -691,24 +685,33 @@ extension ChatView {
             }
             .onChange(of: initialLoadCompletedTick) { _, _ in
                 guard !viewModel.messages.isEmpty else { return }
-                if !hasInitiallyAligned && !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages) {
-                    useLazyMessagesStack = true
-                    DispatchQueue.main.async {
+                let needsLazy = !hasInitiallyAligned && !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages)
+                DispatchQueue.main.async {
+                    if needsLazy && !hasInitiallyAligned && !useLazyMessagesStack {
+                        useLazyMessagesStack = true
+                        DispatchQueue.main.async {
+                            commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: true)
+                        }
+                    } else {
                         commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: true)
                     }
-                } else {
-                    commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: true)
                 }
             }
             .onChange(of: viewModel.isLoading) { _, loading in
                 if !loading {
-                    if !hasInitiallyAligned && !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages) {
-                        useLazyMessagesStack = true
+                    let needsLazy = !hasInitiallyAligned && !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages)
+                    let hasMessages = !viewModel.messages.isEmpty
+                    if needsLazy || hasMessages {
                         DispatchQueue.main.async {
-                            commitEntryAlignmentIfNeeded(proxy: proxy)
+                            if needsLazy && !hasInitiallyAligned && !useLazyMessagesStack {
+                                useLazyMessagesStack = true
+                                DispatchQueue.main.async {
+                                    commitEntryAlignmentIfNeeded(proxy: proxy)
+                                }
+                            } else if !viewModel.messages.isEmpty {
+                                commitEntryAlignmentIfNeeded(proxy: proxy)
+                            }
                         }
-                    } else if !viewModel.messages.isEmpty {
-                        commitEntryAlignmentIfNeeded(proxy: proxy)
                     }
                     if canScheduleAutoFocus {
                         scheduleAutoFocus(delay: 0.2)
@@ -754,12 +757,14 @@ extension ChatView {
                 scrollHUD.enterFollowingBottom(clearEntrySettle: true)
                 scrollHUD.lockedTurnIndex = nil
                 ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
-                if !scrollHUD.isNearBottom {
-                    scrollHUD.isNearBottom = true
+                DispatchQueue.main.async {
+                    if !scrollHUD.isNearBottom {
+                        scrollHUD.isNearBottom = true
+                    }
+                    hideStepperImmediately()
+                    updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
+                    scrollToBottom(proxy: proxy, animated: true)
                 }
-                hideStepperImmediately()
-                updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
-                scrollToBottom(proxy: proxy, animated: true)
             }
     }
 
@@ -768,14 +773,17 @@ extension ChatView {
             .onChange(of: viewModel.messages.last?.id) { _, lastId in
                 guard lastId != nil else { return }
                 if !hasInitiallyAligned {
-                    if !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages) {
-                        useLazyMessagesStack = true
-                        DispatchQueue.main.async {
+                    let needsLazy = !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages)
+                    DispatchQueue.main.async {
+                        if needsLazy && !hasInitiallyAligned && !useLazyMessagesStack {
+                            useLazyMessagesStack = true
+                            DispatchQueue.main.async {
+                                commitEntryAlignmentIfNeeded(proxy: proxy)
+                            }
+                        } else if !hasInitiallyAligned {
                             commitEntryAlignmentIfNeeded(proxy: proxy)
                         }
-                        return
                     }
-                    commitEntryAlignmentIfNeeded(proxy: proxy)
                     return
                 }
                 guard scrollHUD.isAutoFollowing else { return }
@@ -783,7 +791,9 @@ extension ChatView {
                 // 正常会话中新消息到达时，VStack 由唯一控制器 smooth 追底，LazyVStack 仅在未挂载时补锚点。
                 if scrollHUD.isSettlingInitialEntry {
                     if useLazyMessagesStack {
-                        scrollToBottom(proxy: proxy, animated: false)
+                        DispatchQueue.main.async {
+                            scrollToBottom(proxy: proxy, animated: false)
+                        }
                     }
                     return
                 }
@@ -793,7 +803,9 @@ extension ChatView {
                     }
                 } else {
                     let isStreamingAgent = viewModel.messages.last?.isAgent == true && viewModel.isActivelyRunning
-                    scrollToBottom(proxy: proxy, animated: !isStreamingAgent)
+                    DispatchQueue.main.async {
+                        scrollToBottom(proxy: proxy, animated: !isStreamingAgent)
+                    }
                 }
             }
             .onChange(of: isInputFocused) { _, focused in
@@ -1147,8 +1159,14 @@ extension ChatView {
                 .onAppear {
                     scrollHUD.isBottomAnchorMaterialized = true
                     if liveDistanceFromBottom() <= 72 {
-                        scrollHUD.isNearBottom = true
-                        hideStepperImmediately()
+                        DispatchQueue.main.async {
+                            if scrollHUD.isBottomAnchorMaterialized && liveDistanceFromBottom() <= 72 {
+                                if !scrollHUD.isNearBottom {
+                                    scrollHUD.isNearBottom = true
+                                }
+                                hideStepperImmediately()
+                            }
+                        }
                     }
                 }
                 .onDisappear {
@@ -1341,11 +1359,13 @@ extension ChatView {
                     && dist >= -32 && dist <= 24 {
                     scrollHUD.enterFollowingBottom()
                     ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
-                    if !scrollHUD.isNearBottom {
-                        scrollHUD.isNearBottom = true
-                        updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
+                    DispatchQueue.main.async {
+                        if !scrollHUD.isNearBottom {
+                            scrollHUD.isNearBottom = true
+                            updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
+                        }
+                        hideStepperImmediately()
                     }
-                    hideStepperImmediately()
                 }
             }
         }
@@ -1366,8 +1386,13 @@ extension ChatView {
         if scrollHUD.entryPhase == .anchoringTarget,
            scrollHUD.pendingAnchor?.messageId == messageId,
            !scrollHUD.hasUserManuallyScrolledThisVisit {
-            if scrollHUD.bottomPinner?.applyPendingAnchorIfReady(using: span) == true {
-                syncPostEntryVisualState()
+            DispatchQueue.main.async {
+                if scrollHUD.entryPhase == .anchoringTarget,
+                   scrollHUD.pendingAnchor?.messageId == messageId,
+                   !scrollHUD.hasUserManuallyScrolledThisVisit,
+                   scrollHUD.bottomPinner?.applyPendingAnchorIfReady(using: span) == true {
+                    syncPostEntryVisualState()
+                }
             }
         }
     }

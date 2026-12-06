@@ -76,10 +76,10 @@ extension ChatViewModel {
         }
     }
 
-    /// Coalesce high-frequency streaming `update` frames to at most once per display frame (~16ms)
-    /// while flushing initial snapshots, retries, errors, interactions, and completion frames immediately.
-    /// Prevents multiple `messages` mutations in the same CATransaction (which triggers SwiftUI
-    /// `onChange(of: Int)` re-entrancy faults under 25Hz+ burst traffic).
+    /// Coalesce high-frequency streaming `update` frames to at most once per 50ms (~20Hz; `PacedAgentRow`
+    /// already interpolates text at 60Hz via CADisplayLink) and never apply two payloads inside the same
+    /// main runloop turn, preventing multiple `messages` mutations in one CATransaction (which triggers
+    /// SwiftUI `onChange(of: Int)` re-entrancy faults under 25Hz+ burst traffic or slow TSan frames).
     func enqueueStreamPayload(_ payload: StreamUpdatePayload) {
         let isUrgent = payload.type != "update"
             || payload.hasError == true
@@ -93,19 +93,19 @@ extension ChatViewModel {
             merged.messages = prevMessages
         }
 
+        let coalesceInterval: CFTimeInterval = 0.05
         let now = CACurrentMediaTime()
-        if isUrgent || (streamCoalesceTask == nil && (now - lastStreamApplyAt) >= 0.016) {
+        if !hasAppliedStreamPayloadThisTurn && (isUrgent || (streamCoalesceTask == nil && (now - lastStreamApplyAt) >= coalesceInterval)) {
             streamCoalesceTask?.cancel()
             streamCoalesceTask = nil
             pendingStreamPayload = nil
-            lastStreamApplyAt = now
-            handleStreamPayload(merged)
+            applyStreamPayloadGuarded(merged)
             return
         }
 
         pendingStreamPayload = merged
         guard streamCoalesceTask == nil else { return }
-        let remainingSec = max(0.004, 0.016 - (now - lastStreamApplyAt))
+        let remainingSec = isUrgent ? 0.008 : max(0.016, coalesceInterval - (now - lastStreamApplyAt))
         let delayNs = UInt64(remainingSec * 1_000_000_000)
         streamCoalesceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: delayNs)
@@ -113,9 +113,17 @@ extension ChatViewModel {
             self.streamCoalesceTask = nil
             guard let latest = self.pendingStreamPayload else { return }
             self.pendingStreamPayload = nil
-            self.lastStreamApplyAt = CACurrentMediaTime()
-            self.handleStreamPayload(latest)
+            self.applyStreamPayloadGuarded(latest)
         }
+    }
+
+    private func applyStreamPayloadGuarded(_ payload: StreamUpdatePayload) {
+        hasAppliedStreamPayloadThisTurn = true
+        lastStreamApplyAt = CACurrentMediaTime()
+        DispatchQueue.main.async { [weak self] in
+            self?.hasAppliedStreamPayloadThisTurn = false
+        }
+        handleStreamPayload(payload)
     }
 
     func handleStreamPayload(_ payload: StreamUpdatePayload) {

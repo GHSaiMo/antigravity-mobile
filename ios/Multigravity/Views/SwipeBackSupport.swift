@@ -72,6 +72,10 @@ final class SwipeBackHookView: UIView {
     }
     
     func configure() {
+        // In iPad split detail mode the chat sits at the root of its own NavigationStack
+        // (no back button and no interactive pop stack), so skip UIKit navBar/gesture mutations
+        // that can contend with SwiftUI's NavigationRequestObserver during split column switches.
+        guard !isSplitDetail else { return }
         guard !isConfigureScheduled else { return }
         isConfigureScheduled = true
         // Coalesce UIKit navigationBar / gesture-delegate updates onto the next main runloop turn
@@ -160,6 +164,7 @@ struct SwipeBackEnabler: UIViewRepresentable {
         uiView.coordinator = context.coordinator
         uiView.isSplitDetail = isSplitDetail
         uiView.onPushTransitionComplete = onPushTransitionComplete
+        guard !isSplitDetail else { return }
         if let nav = context.coordinator.navigationController {
             guard nav.topViewController === uiView.nearestViewController else { return }
             let edgeNeedsFix = nav.interactivePopGestureRecognizer?.delegate !== context.coordinator

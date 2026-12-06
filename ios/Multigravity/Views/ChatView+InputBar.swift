@@ -386,10 +386,14 @@ extension ChatView {
                 .padding(.bottom, 2)
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.width
+                proxy.size.width.rounded()
             } action: { newWidth in
                 if newWidth > 0, abs(inputBarRowWidth - newWidth) > 0.5 {
-                    inputBarRowWidth = newWidth
+                    DispatchQueue.main.async {
+                        if abs(inputBarRowWidth - newWidth) > 0.5 {
+                            inputBarRowWidth = newWidth
+                        }
+                    }
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: viewModel.isLatestMessageError)
@@ -886,10 +890,14 @@ extension ChatView {
             .padding(.horizontal, 12)
             .padding(.bottom, chatBottomPadding)
             .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.width
+                proxy.size.width.rounded()
             } action: { newWidth in
                 if newWidth > 0, abs(inputBarRowWidth - newWidth) > 0.5 {
-                    inputBarRowWidth = newWidth
+                    DispatchQueue.main.async {
+                        if abs(inputBarRowWidth - newWidth) > 0.5 {
+                            inputBarRowWidth = newWidth
+                        }
+                    }
                 }
             }
             .animation(.easeInOut(duration: 0.15), value: viewModel.selectedSlashCommands)

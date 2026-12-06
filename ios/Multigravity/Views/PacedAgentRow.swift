@@ -10,6 +10,8 @@ private final class PacedDisplayLinkDriver: NSObject {
     var latestContent: String = ""
     var targetUTF8: Int = 0
     var byteCarry: Double = 0
+    var isSnapScheduled: Bool = false
+    var isDisappeared: Bool = false
     var onTick: ((Double) -> Void)?
 
     var isRunning: Bool {
@@ -81,6 +83,8 @@ struct PacedAgentRow<Content: View>: View {
             .onAppear { sync(full: full, totalUTF8: totalUTF8, initial: true) }
             .onChange(of: totalUTF8) { _, newTotal in sync(full: message.content, totalUTF8: newTotal, initial: false) }
             .onDisappear {
+                driver.isDisappeared = true
+                driver.isSnapScheduled = false
                 driver.onTick = nil
                 driver.stop()
                 driver.byteCarry = 0
@@ -88,24 +92,46 @@ struct PacedAgentRow<Content: View>: View {
                 driver.targetUTF8 = 0
                 scrollHUD.isPacingActive = false
                 if shownUTF8 != -1 {
-                    shownUTF8 = -1
+                    DispatchQueue.main.async {
+                        if driver.isDisappeared && shownUTF8 != -1 {
+                            shownUTF8 = -1
+                        }
+                    }
                 }
             }
     }
 
+    private func scheduleSnapShownToTarget() {
+        guard !driver.isSnapScheduled else { return }
+        driver.isSnapScheduled = true
+        // Coalesce @State `shownUTF8` resets onto the next main runloop turn so high-frequency
+        // `.onChange(of: totalUTF8)` updates never mutate `@State` synchronously inside SwiftUI's
+        // AttributeGraph pass and trigger `onChange(of: Int) action tried to update multiple times per frame`.
+        DispatchQueue.main.async {
+            driver.isSnapScheduled = false
+            guard !driver.isDisappeared else { return }
+            let target = driver.targetUTF8
+            if shownUTF8 != target {
+                shownUTF8 = target
+            }
+        }
+    }
+
     private func sync(full: String, totalUTF8: Int, initial: Bool) {
+        driver.isDisappeared = false
         driver.latestContent = full
         driver.targetUTF8 = totalUTF8
         if initial || shownUTF8 < 0 {
             // 首次出现（含历史加载、列表回收后重现）直接显示完整内容，只对之后的增长做节奏控制。
+            // 注意：`shownUTF8 < 0` 时 `isPacing` 已为 false，首帧直接渲染全文，无需同帧同步写 `@State`。
             if shownUTF8 != totalUTF8 {
-                shownUTF8 = totalUTF8
+                scheduleSnapShownToTarget()
             }
             driver.byteCarry = 0
             return
         }
         if totalUTF8 < shownUTF8 {
-            shownUTF8 = totalUTF8
+            scheduleSnapShownToTarget()
             driver.byteCarry = 0
             return
         }

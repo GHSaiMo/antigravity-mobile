@@ -142,6 +142,7 @@ extension ChatViewModel {
         streamCoalesceTask?.cancel()
         streamCoalesceTask = nil
         pendingStreamPayload = nil
+        hasAppliedStreamPayloadThisTurn = false
         streamClient.disconnect(intentional: true)
         stopPollingFallback()
     }
