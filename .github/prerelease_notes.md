@@ -2,39 +2,47 @@
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（仅面向尝鲜与测试用户，**不会推送给正式版用户**；`mgy update`、Android 应用内检查更新、Homebrew 与 WinGet 均自动跳过测试版）。
 > - **桌面网关更新至最新测试版**：
->   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.3` 正式版后运行 `mgy update` 即可无缝升回正式版）
+>   - 已安装用户：`mgy update --beta`（如已安装旧版 `v1.3.3-beta.1` 需覆盖刷新，执行 `mgy update --beta -force`；后续发布 `v1.3.3` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.3-beta.1.apk` 覆盖安装（使用与正式版相同的私有签名密钥，`versionCode=65`，正式版发布后应用内更新将自动平滑拉回正式版）。
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.3-beta.1.apk` 覆盖安装（使用与正式版相同的私有签名密钥，`versionCode=66`，正式版发布后应用内更新将自动平滑拉回正式版）。
 > - **iOS 测试与自签安装**：
->   - **推荐**：直接加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（当前已同步上线 `1.3.3 Build 81`，国区可用，完整支持远程 APNs 推送与灵动岛实时活动）；
+>   - **推荐**：直接加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（当前同步构建 `1.3.3 Build 82`，国区可用，完整支持远程 APNs 推送与灵动岛实时活动）；
 >   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.3-beta.1-unsigned.ipa`（今后未签名 IPA 仅在 Beta 测试通道提供，正式版 iOS 统一走 Apple App Store；自签包不含官方远程 APNs 推送）。
 
 ---
 
 ## ✨ 简体中文更新亮点 (`v1.3.3-beta.1`)
 
-- **全端扩展至 11 种原生语言**：在原有 8 语种基础上新增**俄语（Русский）、西班牙语（Español）、德语（Deutsch）**完整端到端本地化（覆盖 Go 网关、Web PWA、iOS、Android 与全部说明文档），同步完善越南语、韩语与巴西葡萄牙语排版细节。
+- **Antigravity 云端对话（Cloud Conversations）全端打通**：支持跨 Go 网关与 Web / iOS / Android 同步、阅读并发起 Antigravity 云端会话。
+- **子代理实时模型与活跃模型路由展示**：全端（Go / Web / iOS / Android）实时透出运行中子代理所使用的模型与当前会话活跃模型路由信息。
+- **结构化 `.md` 诊断报告与全链路崩溃/卡顿采集**：支持一键导出结构化 Markdown 诊断包，补齐移动端崩溃/卡顿捕获、文件传输日志与网关崩溃归档，大幅提升远程排障效率。
+- **Linux `systemd` 日志轮转与 `journald` 支持**（感谢 `@NuyohaUUwa` #74）：`mgy service install` 在 Linux 下默认启用内置 10 MiB 轮转 `-log-file`（`0600` 权限）并接入 `journald`，防止 `service.log` 无限膨胀的同时支持 `journalctl --user -u mgy.service` 查看。
+- **全端扩展至 11 种原生语言与第二轮精校**：在原有 8 语种基础上新增**俄语（Русский）、西班牙语（Español）、德语（Deutsch）**完整端到端本地化并完成全端第二轮术语、复数与排版精校。
 - **双轨发布通道上线**：正式启用常驻测试通道 `releases/tag/beta`、新增 `mgy update --beta` 与安装脚本 `MGY_CHANNEL=beta`（带防降级自动回切正式版保护）；未签名 iOS IPA 归口至测试通道，正式版聚焦稳定交付。
-- **iOS 系统分享扩展（ShareExtension）与液态玻璃细节**：支持从其他 App 直接分享链接、文本、图片及多文件到会话；统一锁屏实时活动纯透明液态玻璃样式，修复顶部粘性分组磨砂遮挡与浮动终端胶囊位置对齐。
-- **消息时间戳与差速左滑（方案 C）**：全端支持消息发送时间、AI 回复耗时、对话大纲时间及聊天流同步差速左滑显时。
-- **MCP Apps、多宿主机与账号额度深度修复**：
-  - 完整对齐 MCP Apps（SEP-1865）嵌入式交互桥接与 RPC 鉴权提示；
-  - 修复多宿主机局域网 IP 串号污染与失效 LAN 路由自动自愈、自定义域名 QR / DDNS 解析及 Windows 非系统盘工作区支持；
-  - 修复双源账号额度新鲜度判定（`quota_summary_groups`）与静默切号失效问题；
-  - Android 端消除 StrictMode 主线程 I/O、OkHttp 缓存与录音/协程泄漏，全端完成高并发混沌压力测试与防草稿覆盖加固。
+- **iOS / Android 体验与稳定性深度加固**：
+  - iOS：新增系统分享扩展（ShareExtension），修复 `AudioRecorder` 主线程死锁、SwiftUI 重入故障、iPad 分栏导航目标、SwarmGraph 速度菜单换行及锁屏液态玻璃样式；
+  - Android：加固 WebView 附件与文档预览器（规避 HyperOS / Android 14–16 崩溃并卸载下载 I/O）、消除 StrictMode 主线程 I/O 与 OkHttp/录音/协程泄漏；
+  - 双端顶部 5h 额度栏统一保持紧凑 `5h / 1h 36m` 格式，修复 E2EE 中继语言透传与 `desktop-bundle` 放行。
+- **消息时间戳、MCP Apps 与多宿主机加固**：全端支持消息时间戳与方案 C 差速左滑、完整对齐 MCP Apps（SEP-1865）嵌入式交互桥接、修复多宿主机局域网 IP 串号与双源账号额度新鲜度判定。
 
 ---
 
 ## ✨ What's New in `v1.3.3-beta.1` (English)
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — isolated from Stable (`/releases/latest`, Homebrew, WinGet, and in-app stable updaters).
-> - **Gateway CLI**: run `mgy update --beta` (or install with `MGY_CHANNEL=beta`); run `mgy update` when `v1.3.3` Stable ships to return seamlessly to Stable.
-> - **Android**: install `Multigravity-v1.3.3-beta.1.apk` below (signed with the same private release keystore, `versionCode=65`, upgrades seamlessly back to Stable).
-> - **iOS**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** (`1.3.3 Build 81` live with full APNs & Live Activities), or sideload `Multigravity-v1.3.3-beta.1-unsigned.ipa` below (unsigned IPAs now ship exclusively in the Beta channel).
+> - **Gateway CLI**: run `mgy update --beta` (or `mgy update --beta -force` to refresh an existing `v1.3.3-beta.1` install; install fresh with `MGY_CHANNEL=beta`); run `mgy update` when `v1.3.3` Stable ships to return seamlessly to Stable.
+> - **Android**: install `Multigravity-v1.3.3-beta.1.apk` below (signed with the same private release keystore, `versionCode=66`, upgrades seamlessly back to Stable).
+> - **iOS**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** (`1.3.3 Build 82` with full APNs & Live Activities), or sideload `Multigravity-v1.3.3-beta.1-unsigned.ipa` below (unsigned IPAs now ship exclusively in the Beta channel).
 
-- **11-Language Native Localization**: Added complete **Russian (`ru`), Spanish (`es`), and German (`de`)** localization across Go gateway, Web PWA, iOS, and Android, alongside Vietnamese, Korean, and Brazilian Portuguese polish.
-- **Dual-Track Release Architecture**: Introduced the permanent rolling Beta channel (`releases/tag/beta`), `mgy update --beta` with anti-downgrade auto-switch to Stable, and `MGY_CHANNEL=beta` installer support; moved unsigned iOS IPAs exclusively to the Beta channel.
-- **iOS Share Extension & Liquid Glass Refinements**: Share URLs, text, media, and multiple files directly from other iOS apps into chats; unified Lock Screen Live Activities with clear Liquid Glass and fixed sticky header frosting and floating terminal capsule alignment.
-- **Message Timestamps & Scheme C Left-Swipe**: Cross-platform message timestamps, AI reply duration, outline turn timing, and synchronized differential left-swipe reveal.
-- **MCP Apps, Multi-Host LAN & Stability Hardening**: Completed SEP-1865 MCP Apps embed bridge, prevented cross-host LAN IP contamination with stale route self-healing, resolved dual-source account quota freshness (`quota_summary_groups`), fixed non-system drive Windows workspaces, and eliminated Android StrictMode main-thread I/O and audio/OkHttp/coroutine leaks.
+- **Antigravity Cloud Conversations**: Sync, read, and start Antigravity cloud conversations end-to-end across the Go gateway, Web PWA, iOS, and Android.
+- **Live Subagent Models & Active Model Routing**: Surface live subagent model badges and active model routing across Go, Web, iOS, and Android.
+- **Structured `.md` Diagnostic Export & Crash/Hang Capture**: Export structured Markdown diagnostic reports with full crash/hang capture, file transfer logs, and gateway crash archival.
+- **Linux `systemd` Rotating Logs & `journald`** (thanks `@NuyohaUUwa` #74): Linux user units now use `mgy`'s built-in 10 MiB rotating `-log-file` (`0600`) with `StandardOutput/StandardError=journal` so logs stay bounded while `journalctl --user -u mgy.service` works cleanly.
+- **11-Language Native Localization (Round-2 Polish)**: Complete **Russian (`ru`), Spanish (`es`), and German (`de`)** localization across Go gateway, Web PWA, iOS, and Android with Round-2 terminology, pluralization, and layout refinements.
+- **Dual-Track Release Architecture**: Permanent rolling Beta channel (`releases/tag/beta`), `mgy update --beta` with anti-downgrade auto-switch to Stable, and `MGY_CHANNEL=beta` installer support; unsigned iOS IPAs ship exclusively in Beta.
+- **iOS & Android Stability Hardening**:
+  - iOS: Added Share Extension, resolved `AudioRecorder` main-thread deadlock, SwiftUI re-entrancy faults, iPad split navigation destination, SwarmGraph menu wrapping, and Lock Screen Liquid Glass alignment;
+  - Android: Hardened WebView attachment & document previewers against HyperOS / Android 14–16 crashes, offloaded download I/O, and eliminated StrictMode main-thread I/O and audio/OkHttp/coroutine leaks;
+  - Kept the top 5h quota bar in compact `5h / 1h 36m` format across locales and preserved client locale / `desktop-bundle` over E2EE relay.
+- **Message Timestamps, MCP Apps & Multi-Host LAN**: Cross-platform Scheme C left-swipe timestamps & AI reply duration, SEP-1865 MCP Apps embed bridge, multi-host LAN IP contamination fix with stale route self-healing, and dual-source account quota freshness (`quota_summary_groups`).
