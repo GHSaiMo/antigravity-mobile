@@ -154,10 +154,15 @@ public struct AudioRecordingActivityWidget: Widget {
     }
 }
 
-// MARK: - Lock Screen Live Activity View
+// MARK: - Lock Screen Live Activity View (Unified Pure Liquid Glass)
 
 public struct AudioRecordingLockScreenView: View {
     let context: ActivityViewContext<AudioRecordingActivityAttributes>
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+
+    private var textShadowColor: Color {
+        Color.black.opacity(0.28)
+    }
     
     public init(context: ActivityViewContext<AudioRecordingActivityAttributes>) {
         self.context = context
@@ -169,10 +174,10 @@ public struct AudioRecordingLockScreenView: View {
             HStack(alignment: .center, spacing: 10) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.white.opacity(0.12))
+                        .fill(Color.black.opacity(0.28))
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(Color.white.opacity(0.1), lineWidth: 0.8)
+                                .stroke(Color.white.opacity(0.18), lineWidth: 0.8)
                         )
                     Image("AppLogoTransparent")
                         .renderingMode(.original)
@@ -185,8 +190,9 @@ public struct AudioRecordingLockScreenView: View {
                 let hideTitle = QuotaWidgetStore.shared.loadLiveActivitySummaryVisibility().hidesLockScreenDetails
                 Text(hideTitle ? String(localized: "录音中") : resolvedRecordingTitle(context.state.conversationTitle))
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(.white)
+                    .foregroundColor(isLuminanceReduced ? Color.white.opacity(0.88) : .white)
                     .lineLimit(1)
+                    .shadow(color: textShadowColor, radius: 1.5, x: 0, y: 0.5)
                 
                 Spacer(minLength: 8)
                 
@@ -194,16 +200,18 @@ public struct AudioRecordingLockScreenView: View {
                     Text(formatRecordingDuration(context.state.pausedDuration))
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundColor(.orange)
+                        .foregroundColor(Color(red: 1.0, green: 0.78, blue: 0.42))
+                        .shadow(color: textShadowColor, radius: 1.5, x: 0, y: 0.5)
                 } else {
                     Text(context.state.recordingStartDate, style: .timer)
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundColor(Color.white.opacity(0.9))
+                        .foregroundColor(isLuminanceReduced ? Color.white.opacity(0.82) : Color.white.opacity(0.95))
+                        .shadow(color: textShadowColor, radius: 1.5, x: 0, y: 0.5)
                 }
             }
             
-            // Bottom Row: Two buttons side by side
+            // Bottom Row: Two buttons side by side (Dark-glass + Indigo-glass capsules for crisp Clear Liquid Glass legibility)
             HStack(spacing: 12) {
                 Link(destination: URL(string: "antigravity://recording?action=stop&cascadeId=\(context.state.cascadeId)")!) {
                     HStack(spacing: 6) {
@@ -215,7 +223,11 @@ public struct AudioRecordingLockScreenView: View {
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
-                    .background(Color.white.opacity(0.18))
+                    .background(Color.black.opacity(0.32))
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.white.opacity(0.20), lineWidth: 0.8)
+                    )
                     .clipShape(Capsule())
                 }
                 
@@ -229,15 +241,19 @@ public struct AudioRecordingLockScreenView: View {
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
-                    .background(Color.white.opacity(0.24))
+                    .background(Color(red: 0.22, green: 0.42, blue: 0.94).opacity(0.76))
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.white.opacity(0.24), lineWidth: 0.8)
+                    )
                     .clipShape(Capsule())
                 }
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .activityBackgroundTint(Color(red: 0.12, green: 0.12, blue: 0.13))
-        .activitySystemActionForegroundColor(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .mgyLiveActivityLiquidGlassPlatter()
     }
 }
 

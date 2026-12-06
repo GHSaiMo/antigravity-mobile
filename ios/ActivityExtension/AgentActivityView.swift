@@ -544,80 +544,42 @@ private struct AgentSmallActivityView: View {
     }
 }
 
-// MARK: - Lock Screen Live Activity View (JD-Style Layout & Adaptive Contrast)
+// MARK: - Lock Screen Live Activity View (Unified Pure Liquid Glass)
 
 struct AgentLockScreenView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
     private var shouldHideSummary: Bool {
         currentLiveActivitySummaryVisibility().hidesLockScreenDetails
     }
 
-    private var appearancePreference: LiveActivityAppearancePreference {
-        currentLiveActivityAppearancePreference()
-    }
+    /// Always uses the high-contrast luminous dark-glass foreground palette over
+    /// `.activityBackgroundTint(.clear)` Liquid Glass (iOS 26+) / translucent dark frosted
+    /// platter (iOS 18), ensuring Light, Dark, and Always-On `chronod` archives are 100%
+    /// identical and never leak a white platter edge in collapsed Lock Screen stacks.
+    private var isDark: Bool { true }
 
-    /// Resolves Lock Screen appearance deterministically from SwiftUI's environment (never
-    /// `UITraitCollection.current`, which stays frozen at the extension process launch trait
-    /// across `chronod`'s dual Light/Dark archive passes) plus the user's in-app theme override.
-    /// Both the card surface and every foreground token MUST derive from this single `isDark`
-    /// source of truth: passing an Asset Catalog color (`Color("LiveActivityBackground")`) to
-    /// `.activityBackgroundTint` hits Apple FB15148099 where the platter tint falls back to its
-    /// Light (`Any`) white variant while the view body renders in `.dark`, causing white-on-white
-    /// unreadable text.
-    private var isDark: Bool {
-        switch appearancePreference {
-        case .dark:
-            return true
-        case .light:
-            return isLuminanceReduced
-        case .system:
-            return colorScheme == .dark || isLuminanceReduced
-        }
-    }
+    // MARK: - Semantic Colors (Tuned for Clear Liquid Glass over Light & Dark Wallpapers)
 
-    private var backgroundTintColor: Color {
-        isDark
-            ? Color(red: 0.110, green: 0.110, blue: 0.118)
-            : Color.white
-    }
-
-    private var systemActionColor: Color {
-        isDark
-            ? Color.white
-            : Color(red: 0.10, green: 0.10, blue: 0.12)
-    }
-    
-    // MARK: - Semantic Colors (Adaptive for Light and Dark)
-    
-    // Primary title text: High contrast dark charcoal in light mode, crisp white in dark mode
     private var titleColor: Color {
-        isDark
-            ? Color(red: 0.98, green: 0.98, blue: 0.99)
-            : Color(red: 0.08, green: 0.09, blue: 0.12)
+        isLuminanceReduced ? Color.white.opacity(0.88) : Color.white
     }
-    
-    // Main action text (e.g. "已思考并执行 53 项操作"): Deep readable slate in light mode
+
     private var actionTextColor: Color {
-        isDark
-            ? Color(red: 0.90, green: 0.91, blue: 0.93)
-            : Color(red: 0.22, green: 0.24, blue: 0.28)
+        isLuminanceReduced ? Color.white.opacity(0.80) : Color.white.opacity(0.94)
     }
-    
-    // Accent / Brand color (sparkles, step counter): Deep vibrant tech blue in light mode
+
     private var accentColor: Color {
-        isDark
-            ? Color(red: 0.52, green: 0.68, blue: 1.0)
-            : Color(red: 0.14, green: 0.35, blue: 0.88)
+        Color(red: 0.62, green: 0.80, blue: 1.0)
     }
-    
-    // Secondary metadata text (elapsed time, separators, sub-labels)
+
     private var secondaryTextColor: Color {
-        isDark
-            ? Color(red: 0.62, green: 0.65, blue: 0.70)
-            : Color(red: 0.38, green: 0.41, blue: 0.46)
+        isLuminanceReduced ? Color.white.opacity(0.62) : Color.white.opacity(0.76)
+    }
+
+    private var textShadowColor: Color {
+        Color.black.opacity(0.28)
     }
     
     var body: some View {
@@ -633,6 +595,7 @@ struct AgentLockScreenView: View {
                         .font(.system(size: 16, weight: .bold))
                         .foregroundColor(titleColor)
                         .lineLimit(1)
+                        .shadow(color: textShadowColor, radius: 1.5, x: 0, y: 0.5)
                     
                     Spacer(minLength: 6)
                     
@@ -651,6 +614,7 @@ struct AgentLockScreenView: View {
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(secondaryTextColor)
                             .lineLimit(1)
+                            .shadow(color: textShadowColor, radius: 1.2, x: 0, y: 0.5)
                     }
                     .padding(.vertical, 2)
                 } else if context.state.runningTaskCount > 0 {
@@ -667,6 +631,7 @@ struct AgentLockScreenView: View {
                             .font(.system(size: 13.5, weight: .medium))
                             .lineLimit(2)
                             .lineSpacing(2)
+                            .shadow(color: textShadowColor, radius: 1.2, x: 0, y: 0.5)
                     }
                     .padding(.vertical, 1)
                 }
@@ -678,6 +643,7 @@ struct AgentLockScreenView: View {
                         .foregroundColor(accentColor)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
+                        .shadow(color: textShadowColor, radius: 1.2, x: 0, y: 0.5)
                     
                     Text("·")
                         .font(.system(size: 11.5))
@@ -688,6 +654,7 @@ struct AgentLockScreenView: View {
                         .foregroundColor(secondaryTextColor)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
+                        .shadow(color: textShadowColor, radius: 1.2, x: 0, y: 0.5)
                     
                     if context.state.runningTaskCount > 0 {
                         Text("·")
@@ -697,6 +664,7 @@ struct AgentLockScreenView: View {
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundColor(secondaryTextColor)
                             .lineLimit(1)
+                            .shadow(color: textShadowColor, radius: 1.2, x: 0, y: 0.5)
                     }
                     
                     Spacer(minLength: 4)
@@ -712,10 +680,10 @@ struct AgentLockScreenView: View {
                             }
                             .fixedSize(horizontal: true, vertical: false)
                             .layoutPriority(2)
-                            .foregroundColor(isDark ? Color.orange : Color(red: 0.78, green: 0.42, blue: 0.0))
+                            .foregroundColor(Color(red: 1.0, green: 0.78, blue: 0.42))
                             .padding(.horizontal, 9)
                             .padding(.vertical, 3.5)
-                            .background(Color.orange.opacity(isDark ? 0.22 : 0.14))
+                            .background(Color(red: 0.28, green: 0.14, blue: 0.02).opacity(0.60))
                             .clipShape(Capsule())
                         } else {
                             let stepIdx = context.state.pendingStepIndex ?? -1
@@ -738,10 +706,10 @@ struct AgentLockScreenView: View {
                                         .font(.system(size: 11, weight: .bold))
                                         .lineLimit(1)
                                         .fixedSize(horizontal: true, vertical: false)
-                                        .foregroundColor(isDark ? Color(red: 1.0, green: 0.55, blue: 0.55) : Color(red: 0.78, green: 0.14, blue: 0.14))
+                                        .foregroundColor(Color(red: 1.0, green: 0.64, blue: 0.64))
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 3.5)
-                                        .background(isDark ? Color.red.opacity(0.24) : Color(red: 1.0, green: 0.90, blue: 0.90))
+                                        .background(Color(red: 0.32, green: 0.06, blue: 0.08).opacity(0.64))
                                         .clipShape(Capsule())
                                 }
                                 .buttonStyle(.plain)
@@ -759,10 +727,10 @@ struct AgentLockScreenView: View {
                                     .lineLimit(1)
                             }
                             .fixedSize(horizontal: true, vertical: false)
-                            .foregroundColor(isDark ? Color(red: 1.0, green: 0.55, blue: 0.55) : Color(red: 0.78, green: 0.14, blue: 0.14))
+                            .foregroundColor(Color(red: 1.0, green: 0.64, blue: 0.64))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(isDark ? Color.red.opacity(0.20) : Color(red: 1.0, green: 0.92, blue: 0.92))
+                            .background(Color(red: 0.32, green: 0.06, blue: 0.08).opacity(0.62))
                             .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -774,10 +742,7 @@ struct AgentLockScreenView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(backgroundTintColor)
-        .environment(\.colorScheme, isDark ? .dark : .light)
-        .activityBackgroundTint(backgroundTintColor)
-        .activitySystemActionForegroundColor(systemActionColor)
+        .mgyLiveActivityLiquidGlassPlatter()
     }
     
     // MARK: - Avatar Badge (Frameless Floating Logo)
@@ -788,18 +753,19 @@ struct AgentLockScreenView: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 26))
                     .foregroundColor(.orange)
+                    .shadow(color: textShadowColor, radius: 2, x: 0, y: 1)
             } else if context.state.status == "COMPLETED" {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 26))
-                    .foregroundColor(
-                        isDark ? Color(red: 0.45, green: 0.90, blue: 0.55) : Color(red: 0.08, green: 0.55, blue: 0.25)
-                    )
+                    .foregroundColor(Color(red: 0.48, green: 0.96, blue: 0.60))
+                    .shadow(color: textShadowColor, radius: 2, x: 0, y: 1)
             } else {
                 Image("AppLogoTransparent")
                     .renderingMode(.original)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 40, height: 26)
+                    .shadow(color: Color.black.opacity(0.22), radius: 2, x: 0, y: 1)
             }
         }
         .frame(width: 44, height: 44)
@@ -811,26 +777,18 @@ struct AgentLockScreenView: View {
         if context.state.hasPendingAction {
             Text("待审批")
                 .font(.system(size: 11.5, weight: .bold))
-                .foregroundColor(
-                    isDark ? Color(red: 1.0, green: 0.70, blue: 0.40) : Color(red: 0.78, green: 0.28, blue: 0.0)
-                )
+                .foregroundColor(Color(red: 1.0, green: 0.78, blue: 0.42))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(
-                    isDark ? Color.orange.opacity(0.22) : Color(red: 1.0, green: 0.93, blue: 0.86)
-                )
+                .background(Color(red: 0.28, green: 0.14, blue: 0.02).opacity(0.58))
                 .cornerRadius(5)
         } else if context.state.runningTaskCount > 0 {
             Text("\(context.state.runningTaskCount) 任务运行中")
                 .font(.system(size: 11, weight: .bold))
-                .foregroundColor(
-                    isDark ? Color(red: 0.20, green: 0.78, blue: 1.0) : Color(red: 0.0, green: 0.44, blue: 0.75)
-                )
+                .foregroundColor(Color(red: 0.42, green: 0.88, blue: 1.0))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(
-                    isDark ? Color.cyan.opacity(0.22) : Color(red: 0.88, green: 0.95, blue: 1.0)
-                )
+                .background(Color(red: 0.04, green: 0.20, blue: 0.30).opacity(0.58))
                 .cornerRadius(5)
         } else {
             let isRunning = context.state.status == "RUNNING"
@@ -838,15 +796,15 @@ struct AgentLockScreenView: View {
                 .font(.system(size: 11.5, weight: .bold))
                 .foregroundColor(
                     isRunning
-                        ? (isDark ? Color(red: 0.62, green: 0.74, blue: 1.0) : Color(red: 0.16, green: 0.30, blue: 0.82))
-                        : (isDark ? Color(red: 0.45, green: 0.90, blue: 0.55) : Color(red: 0.08, green: 0.55, blue: 0.25))
+                        ? Color(red: 0.68, green: 0.80, blue: 1.0)
+                        : Color(red: 0.48, green: 0.96, blue: 0.60)
                 )
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(
                     isRunning
-                        ? (isDark ? Color.indigo.opacity(0.22) : Color(red: 0.91, green: 0.93, blue: 1.0))
-                        : (isDark ? Color.green.opacity(0.22) : Color(red: 0.89, green: 0.96, blue: 0.91))
+                        ? Color(red: 0.10, green: 0.14, blue: 0.34).opacity(0.58)
+                        : Color(red: 0.04, green: 0.22, blue: 0.11).opacity(0.58)
                 )
                 .cornerRadius(5)
         }
@@ -860,14 +818,14 @@ struct AgentLockScreenView: View {
         let extraCount = max(0, context.state.runningTaskCount - 1)
         
         VStack(alignment: .leading, spacing: 3.5) {
-            // Row 1: Compact Task Chip
+            // Row 1: Compact Task Chip (Dark-tinted glass recess for crisp command legibility on Clear Liquid Glass)
             HStack(spacing: 5) {
                 Image(systemName: displayedTask.isWaiting ? "hourglass" : "terminal.fill")
                     .font(.system(size: 9.5))
                     .foregroundColor(
                         displayedTask.isWaiting
-                            ? (isDark ? Color.orange : Color(red: 0.85, green: 0.35, blue: 0.0))
-                            : (isDark ? Color(red: 0.20, green: 0.78, blue: 1.0) : Color(red: 0.0, green: 0.44, blue: 0.75))
+                            ? Color(red: 1.0, green: 0.78, blue: 0.42)
+                            : Color(red: 0.42, green: 0.88, blue: 1.0)
                     )
                 
                 if let cmd = displayedTask.command, !cmd.isEmpty {
@@ -887,10 +845,10 @@ struct AgentLockScreenView: View {
                 if extraCount > 0 {
                     Text("+\(extraCount)")
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundColor(secondaryTextColor)
+                        .foregroundColor(Color.white.opacity(0.88))
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
-                        .background(isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+                        .background(Color.white.opacity(0.14))
                         .cornerRadius(3)
                 }
                 
@@ -900,29 +858,24 @@ struct AgentLockScreenView: View {
                     .fixedSize(horizontal: true, vertical: false)
                     .foregroundColor(
                         displayedTask.isWaiting
-                            ? (isDark ? Color(red: 1.0, green: 0.70, blue: 0.40) : Color(red: 0.78, green: 0.28, blue: 0.0))
-                            : (isDark ? Color(red: 0.20, green: 0.78, blue: 1.0) : Color(red: 0.0, green: 0.44, blue: 0.75))
+                            ? Color(red: 1.0, green: 0.78, blue: 0.42)
+                            : Color(red: 0.42, green: 0.88, blue: 1.0)
                     )
                     .padding(.horizontal, 4.5)
                     .padding(.vertical, 1.5)
                     .background(
                         displayedTask.isWaiting
-                            ? (isDark ? Color.orange.opacity(0.18) : Color(red: 1.0, green: 0.93, blue: 0.86))
-                            : (isDark ? Color.cyan.opacity(0.18) : Color(red: 0.88, green: 0.95, blue: 1.0))
+                            ? Color(red: 0.30, green: 0.16, blue: 0.02).opacity(0.62)
+                            : Color(red: 0.04, green: 0.22, blue: 0.32).opacity(0.62)
                     )
                     .cornerRadius(3)
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 3.5)
-            .background(
-                isDark ? Color.white.opacity(0.08) : Color(red: 0.94, green: 0.95, blue: 0.97)
-            )
+            .background(Color.black.opacity(0.28))
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(
-                        isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.06),
-                        lineWidth: 0.6
-                    )
+                    .stroke(Color.white.opacity(0.18), lineWidth: 0.6)
             )
             .cornerRadius(6)
             
@@ -936,9 +889,34 @@ struct AgentLockScreenView: View {
                     Text(renderMarkdownText(context.state.latestAction, defaultColor: actionTextColor, isDark: isDark))
                         .font(.system(size: 12, weight: .medium))
                         .lineLimit(1)
+                        .shadow(color: textShadowColor, radius: 1.2, x: 0, y: 0.5)
                 }
                 .padding(.leading, 2)
             }
+        }
+    }
+}
+
+// MARK: - Shared Liquid Glass Platter Modifier
+
+extension View {
+    /// Unified Lock Screen Live Activity platter shared by Agent & Audio Recording activities:
+    /// - iOS 26+: Pure native Liquid Glass (`.activityBackgroundTint(.clear)`, system-managed action foreground)
+    ///   with zero opaque inner background so Light, Dark, and Always-On `chronod` archives are 100% identical
+    ///   and collapsed Lock Screen stacks never leak a white platter behind dark cards.
+    /// - iOS 18 fallback: Unified translucent dark frosted platter so text remains legible without Liquid Glass.
+    @ViewBuilder
+    func mgyLiveActivityLiquidGlassPlatter() -> some View {
+        if #available(iOS 26.0, *) {
+            self
+                .environment(\.colorScheme, .dark)
+                .activityBackgroundTint(.clear)
+                .activitySystemActionForegroundColor(nil)
+        } else {
+            self
+                .environment(\.colorScheme, .dark)
+                .activityBackgroundTint(Color(red: 0.08, green: 0.09, blue: 0.12).opacity(0.68))
+                .activitySystemActionForegroundColor(.white)
         }
     }
 }
@@ -947,10 +925,6 @@ struct AgentLockScreenView: View {
 
 private func currentLiveActivitySummaryVisibility() -> LiveActivitySummaryVisibility {
     QuotaWidgetStore.shared.loadLiveActivitySummaryVisibility()
-}
-
-private func currentLiveActivityAppearancePreference() -> LiveActivityAppearancePreference {
-    QuotaWidgetStore.shared.loadAppThemeMode()
 }
 
 private func hiddenLiveActivitySummaryText(
@@ -1058,8 +1032,8 @@ private func renderMarkdownText(_ rawText: String, defaultColor: Color, isDark: 
         return fallback
     }
     
-    let codeBgColor = isDark ? Color(white: 0.22) : Color(red: 0.92, green: 0.93, blue: 0.96)
-    let codeFgColor = isDark ? Color(red: 1.0, green: 0.82, blue: 0.45) : Color(red: 0.75, green: 0.40, blue: 0.05)
+    let codeBgColor = isDark ? Color.black.opacity(0.32) : Color(red: 0.92, green: 0.93, blue: 0.96)
+    let codeFgColor = isDark ? Color(red: 1.0, green: 0.85, blue: 0.50) : Color(red: 0.75, green: 0.40, blue: 0.05)
     let boldFgColor = isDark ? Color(red: 0.98, green: 0.98, blue: 1.0) : Color(red: 0.05, green: 0.06, blue: 0.08)
     
     for run in attr.runs {
