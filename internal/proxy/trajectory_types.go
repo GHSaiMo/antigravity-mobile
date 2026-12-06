@@ -491,6 +491,7 @@ type CascadeMessagesResponse struct {
 	ActivePlan           *StepPlanItem          `json:"activePlan,omitempty"`
 	LiveTextTranslations map[string]string      `json:"liveTextTranslations,omitempty"`
 	IsScheduledTask      bool                   `json:"isScheduledTask,omitempty"`
+	IsCloud              bool                   `json:"isCloud,omitempty"`
 }
 
 type TrajectoryMediaItem struct {
@@ -1161,4 +1162,5 @@ type TrajectoryDetails struct {
 	ActiveFocusStarted string               `json:"activeFocusStartedAt,omitempty"`
 	ActivePlan         *StepPlanItem        `json:"activePlan,omitempty"`
 	IsScheduledTask    bool                 `json:"isScheduledTask,omitempty"`
+	IsCloud            bool                 `json:"isCloud,omitempty"`
 }

@@ -60,6 +60,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LiveHelp
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -179,7 +180,9 @@ fun ConversationListScreen(
     LaunchedEffect(Unit) {
         com.antigravity.mobile.data.service.DiagnosticLogStore.setCurrentScreen("ConversationList")
         textToolbar.hide()
-        com.antigravity.mobile.data.service.DiscoveryTooltipManager.ensureFirstLaunchRecorded(screenContext)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.antigravity.mobile.data.service.DiscoveryTooltipManager.ensureFirstLaunchRecorded(screenContext)
+        }
         if (AppUpdateInstaller.isSupported) {
             AppUpdateInstaller.checkInBackgroundIfNeeded(screenContext)
         }
@@ -376,14 +379,18 @@ fun ConversationListScreen(
         if (hasBlockingHomeOverlay || searchQuery.isNotEmpty() || selectedWorkspaceFilter != null) {
             return@LaunchedEffect
         }
-        val canShowWs = com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowWorkspaceFilterTip(screenContext) &&
-            firstCardWorkspaceIconBoundsInRoot.width > 0f &&
-            firstCardWorkspaceIconBoundsInRoot.top > 120f
+        val canShowWs = firstCardWorkspaceIconBoundsInRoot.width > 0f &&
+            firstCardWorkspaceIconBoundsInRoot.top > 120f &&
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowWorkspaceFilterTip(screenContext)
+            }
         if (canShowWs) {
-            com.antigravity.mobile.data.service.DiscoveryTooltipManager.markWorkspaceFilterTipSeen(
-                context = screenContext,
-                markSessionShown = true
-            )
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.antigravity.mobile.data.service.DiscoveryTooltipManager.markWorkspaceFilterTipSeen(
+                    context = screenContext,
+                    markSessionShown = true
+                )
+            }
             showWorkspaceFilterTip = true
             kotlinx.coroutines.delay(5500L)
             showWorkspaceFilterTip = false
@@ -1612,7 +1619,7 @@ fun ConversationListScreen(
             onSelectProject = { project ->
                 showNewConvSheet = false
                 val draftSession = viewModel.createLocalDraftSession(project)
-                val title = if (project.isPureChat) "新对话".loc else project.displayName
+                val title = if (project.isPureChat) (if (project.isCloud) "云端对话".loc else "新对话".loc) else project.displayName
                 onSelectConversation(draftSession.id, title, true, false, com.antigravity.mobile.data.model.ConversationStatus.IDLE, null)
             },
             onEditProjectAlias = { project ->
@@ -2831,6 +2838,9 @@ private fun ConversationListContent(
                                 L10n.AppLang.VI -> "$hiddenPendingApprovalCount phê duyệt đang chờ ở Workspace khác"
                                 L10n.AppLang.KO -> "다른 워크스페이스에 승인 대기 ${hiddenPendingApprovalCount}건"
                                 L10n.AppLang.PT_BR -> if (hiddenPendingApprovalCount == 1) "1 aprovação pendente em outros workspaces" else "$hiddenPendingApprovalCount aprovações pendentes em outros workspaces"
+                                L10n.AppLang.RU -> if (hiddenPendingApprovalCount == 1) "1 запрос на одобрение в других проектах" else "Ожидают одобрения в других проектах: $hiddenPendingApprovalCount"
+                                L10n.AppLang.ES -> if (hiddenPendingApprovalCount == 1) "1 aprobación pendiente en otros workspaces" else "$hiddenPendingApprovalCount aprobaciones pendientes en otros workspaces"
+                                L10n.AppLang.DE -> if (hiddenPendingApprovalCount == 1) "1 Freigabe in anderen Workspaces" else "$hiddenPendingApprovalCount Freigaben in anderen Workspaces"
                                 L10n.AppLang.ZH_HANT -> "其他工作區有 $hiddenPendingApprovalCount 個待審核"
                                 L10n.AppLang.ZH -> "其他工作区有 $hiddenPendingApprovalCount 个待审批"
                             },
@@ -2849,6 +2859,9 @@ private fun ConversationListContent(
                                 L10n.AppLang.VI -> "Xem ›"
                                 L10n.AppLang.KO -> "보기 ›"
                                 L10n.AppLang.PT_BR -> "Ver ›"
+                                L10n.AppLang.RU -> "Открыть ›"
+                                L10n.AppLang.ES -> "Ver ›"
+                                L10n.AppLang.DE -> "Zeigen ›"
                                 L10n.AppLang.ZH_HANT -> "檢視 ›"
                                 L10n.AppLang.ZH -> "查看 ›"
                             },
@@ -4788,34 +4801,45 @@ fun ConversationCard(
                 }
 
                 val hasPrimaryMain = conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled || conversation.isUnread
-                if (hasPrimaryMain) {
+                val showCloudIcon = conversation.isCloud
+                if (showCloudIcon || hasPrimaryMain || hasDraft || conversation.isDraft || conversation.attentionDismissed) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (hasDraft || conversation.isDraft) {
-                            DraftBadge()
+                        if (showCloudIcon) {
+                            Icon(
+                                imageVector = Icons.Outlined.Cloud,
+                                contentDescription = "云端对话".loc,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(14.dp)
+                            )
                         }
-                        if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled) {
-                            StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks, actionKind = conversation.actionKind)
-                        } else if (conversation.isUnread) {
-                            UnreadDot()
+                        if (hasPrimaryMain) {
+                            if (hasDraft || conversation.isDraft) {
+                                DraftBadge()
+                            }
+                            if (conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled) {
+                                StatusBadge(status = conversation.status, hasRunningTasks = conversation.hasRunningTasks, actionKind = conversation.actionKind)
+                            } else if (conversation.isUnread) {
+                                UnreadDot()
+                            }
+                        } else if (hasDraft || conversation.isDraft) {
+                            DraftBadge()
+                        } else if (conversation.attentionDismissed) {
+                            Text(
+                                text = "已忽略".loc,
+                                color = colors.textSecondary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(colors.border.copy(alpha = 0.45f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
                         }
                     }
-                } else if (hasDraft || conversation.isDraft) {
-                    DraftBadge()
-                } else if (conversation.attentionDismissed) {
-                    Text(
-                        text = "已忽略".loc,
-                        color = colors.textSecondary,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.border.copy(alpha = 0.45f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
                 }
             }
 

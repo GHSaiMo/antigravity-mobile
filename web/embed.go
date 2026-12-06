@@ -21,7 +21,7 @@ import (
 )
 
 //go:generate python3 ../scripts/sync-web-i18n-gz.py
-//go:embed index.html style.css js i18n/*.json.gz manifest.json manifest-zh-hant.json manifest-en.json manifest-ja.json manifest-tr.json manifest-vi.json manifest-ko.json manifest-pt-br.json sw.js icons mermaid.min.js favicon.ico
+//go:embed index.html style.css js i18n/*.json.gz manifest.json manifest-zh-hant.json manifest-en.json manifest-ja.json manifest-tr.json manifest-vi.json manifest-ko.json manifest-pt-br.json manifest-ru.json manifest-es.json manifest-de.json sw.js icons mermaid.min.js favicon.ico
 var staticFiles embed.FS
 
 var gzipPool = sync.Pool{

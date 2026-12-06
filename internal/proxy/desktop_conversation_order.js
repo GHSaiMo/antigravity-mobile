@@ -1099,6 +1099,18 @@ const mgyDesktopConversationOrder = ((language) => {
       title: "Ordem da lista de conversas", activity: "Atividade recente", creation: "Data de criação",
       description: "Sincronizado entre Web e celular. A ordem das pastas existentes é preservada; novas pastas aparecem no topo, salvo se movidas manualmente.",
     },
+    ru: {
+      title: "Порядок списка диалогов", activity: "Последняя активность", creation: "Время создания",
+      description: "Автосинхронизация между веб-версией и телефоном. Порядок существующих папок сохраняется; новые папки появляются сверху, если не переместить их вручную.",
+    },
+    es: {
+      title: "Orden de la lista de conversaciones", activity: "Actividad reciente", creation: "Fecha de creación",
+      description: "Sincronizado entre Web y móvil. Se conserva el orden de las carpetas existentes; las nuevas aparecen arriba salvo que las muevas manualmente.",
+    },
+    de: {
+      title: "Reihenfolge der Unterhaltungsliste", activity: "Letzte Aktivität", creation: "Erstellungszeit",
+      description: "Automatisch zwischen Web und Mobilgerät synchronisiert. Bestehende Ordnerreihenfolge bleibt erhalten; neue Ordner erscheinen oben, sofern nicht manuell verschoben.",
+    },
   };
   const labels = translations[language] ?? translations.en;
 

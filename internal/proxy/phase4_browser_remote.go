@@ -207,7 +207,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "获取浏览器标签失败", "取得瀏覽器分頁失敗", "Failed to list browser tabs", "ブラウザタブの取得に失敗しました", "Tarayıcı sekmeleri listelenemedi", "Tải danh sách tab trình duyệt thất bại", "브라우저 탭 목록을 가져오지 못했습니다", "Falha ao listar abas do navegador")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "获取浏览器标签失败", "取得瀏覽器分頁失敗", "Failed to list browser tabs", "ブラウザタブの取得に失敗しました", "Tarayıcı sekmeleri listelenemedi", "Tải danh sách tab trình duyệt thất bại", "브라우저 탭 목록을 가져오지 못했습니다", "Falha ao listar abas do navegador", "Не удалось получить список вкладок браузера", "No se pudieron listar las pestañas del navegador", "Browser-Tabs konnten nicht aufgelistet werden")))
 			return
 		}
 		var up map[string]interface{}
@@ -232,7 +232,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			OfferSDP           string `json:"offerSdp"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
 			return
 		}
 		payload := map[string]interface{}{}
@@ -253,7 +253,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "打开浏览器视图失败", "開啟瀏覽器檢視失敗", "Failed to open browser view", "ブラウザビューを開けませんでした", "Tarayıcı görünümü açılamadı", "Mở chế độ xem trình duyệt thất bại", "브라우저 뷰를 열지 못했습니다", "Falha ao abrir a visualização do navegador")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "打开浏览器视图失败", "開啟瀏覽器檢視失敗", "Failed to open browser view", "ブラウザビューを開けませんでした", "Tarayıcı görünümü açılamadı", "Mở chế độ xem trình duyệt thất bại", "브라우저 뷰를 열지 못했습니다", "Falha ao abrir a visualização do navegador", "Не удалось открыть окно браузера", "No se pudo abrir la vista del navegador", "Browser-Ansicht konnte nicht geöffnet werden")))
 			return
 		}
 		var up map[string]interface{}
@@ -318,7 +318,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "读取浏览器画面失败", "讀取瀏覽器畫面失敗", "Failed to read browser frame", "ブラウザフレームの取得に失敗しました", "Tarayıcı karesi okunamadı", "Đọc khung hình trình duyệt thất bại", "브라우저 화면을 읽지 못했습니다", "Falha ao ler quadro do navegador")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "读取浏览器画面失败", "讀取瀏覽器畫面失敗", "Failed to read browser frame", "ブラウザフレームの取得に失敗しました", "Tarayıcı karesi okunamadı", "Đọc khung hình trình duyệt thất bại", "브라우저 화면을 읽지 못했습니다", "Falha ao ler quadro do navegador", "Не удалось получить кадр браузера", "No se pudo leer el fotograma del navegador", "Browser-Bild konnte nicht gelesen werden")))
 			return
 		}
 		var up map[string]interface{}
@@ -340,7 +340,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			TabID              string `json:"tabId"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
 			return
 		}
 		payload := map[string]interface{}{}
@@ -361,7 +361,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "接管浏览器控制权失败", "接管瀏覽器控制權失敗", "Failed to take browser control", "ブラウザ操作権の取得に失敗しました", "Tarayıcı kontrolü devralınamadı", "Chiếm quyền điều khiển trình duyệt thất bại", "브라우저 제어권을 가져오지 못했습니다", "Falha ao assumir o controle do navegador")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "接管浏览器控制权失败", "接管瀏覽器控制權失敗", "Failed to take browser control", "ブラウザ操作権の取得に失敗しました", "Tarayıcı kontrolü devralınamadı", "Chiếm quyền điều khiển trình duyệt thất bại", "브라우저 제어권을 가져오지 못했습니다", "Falha ao assumir o controle do navegador", "Не удалось перехватить управление браузером", "No se pudo tomar el control del navegador", "Browser-Steuerung konnte nicht übernommen werden")))
 			return
 		}
 		var up map[string]interface{}
@@ -388,7 +388,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			InputEvents        []map[string]interface{} `json:"inputEvents"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
 			return
 		}
 		rootID := firstNonEmpty(strings.TrimSpace(req.RootConversationID), strings.TrimSpace(req.CascadeID))
@@ -396,7 +396,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 		// Support batched input events (e.g. pointer_down + pointer_up for a tap) in one mobile round-trip.
 		if len(req.InputEvents) > 0 {
 			if len(req.InputEvents) > 32 {
-				writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "单次最多发送 32 个输入事件", "單次最多傳送 32 個輸入事件", "At most 32 input events per request", "1回のリクエストで送信できる入力イベントは最大32件です", "İstek başına en fazla 32 giriş olayı gönderilebilir", "Tối đa 32 sự kiện nhập mỗi yêu cầu", "요청당 최대 32개의 입력 이벤트만 전송할 수 있습니다", "No máximo 32 eventos de entrada por solicitação"))
+				writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "单次最多发送 32 个输入事件", "單次最多傳送 32 個輸入事件", "At most 32 input events per request", "1回のリクエストで送信できる入力イベントは最大32件です", "İstek başına en fazla 32 giriş olayı gönderilebilir", "Tối đa 32 sự kiện nhập mỗi yêu cầu", "요청당 최대 32개의 입력 이벤트만 전송할 수 있습니다", "No máximo 32 eventos de entrada por solicitação", "Не более 32 событий ввода за один запрос", "Como máximo 32 eventos de entrada por solicitud", "Höchstens 32 Eingabeereignisse pro Anfrage"))
 				return
 			}
 			var lastUp map[string]interface{}
@@ -425,7 +425,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				if status != http.StatusOK {
-					writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "浏览器控制操作失败", "瀏覽器控制操作失敗", "Browser control action failed", "ブラウザ操作に失敗しました", "Tarayıcı kontrol işlemi başarısız", "Thao tác điều khiển trình duyệt thất bại", "브라우저 제어 작업에 실패했습니다", "Falha na ação de controle do navegador")))
+					writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "浏览器控制操作失败", "瀏覽器控制操作失敗", "Browser control action failed", "ブラウザ操作に失敗しました", "Tarayıcı kontrol işlemi başarısız", "Thao tác điều khiển trình duyệt thất bại", "브라우저 제어 작업에 실패했습니다", "Falha na ação de controle do navegador", "Ошибка управления браузером", "Error en la acción de control del navegador", "Browser-Steuerungsaktion fehlgeschlagen")))
 					return
 				}
 				_ = json.Unmarshal(body, &lastUp)
@@ -467,7 +467,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "浏览器控制操作失败", "瀏覽器控制操作失敗", "Browser control action failed", "ブラウザ操作に失敗しました", "Tarayıcı kontrol işlemi başarısız", "Thao tác điều khiển trình duyệt thất bại", "브라우저 제어 작업에 실패했습니다", "Falha na ação de controle do navegador")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "浏览器控制操作失败", "瀏覽器控制操作失敗", "Browser control action failed", "ブラウザ操作に失敗しました", "Tarayıcı kontrol işlemi başarısız", "Thao tác điều khiển trình duyệt thất bại", "브라우저 제어 작업에 실패했습니다", "Falha na ação de controle do navegador", "Ошибка управления браузером", "Error en la acción de control del navegador", "Browser-Steuerungsaktion fehlgeschlagen")))
 			return
 		}
 		var up map[string]interface{}
@@ -511,7 +511,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "释放控制权失败", "釋放控制權失敗", "Failed to release browser control", "ブラウザ操作権の解放に失敗しました", "Tarayıcı kontrolü bırakılamadı", "Nhả quyền điều khiển trình duyệt thất bại", "브라우저 제어권 해제에 실패했습니다", "Falha ao liberar o controle do navegador")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "释放控制权失败", "釋放控制權失敗", "Failed to release browser control", "ブラウザ操作権の解放に失敗しました", "Tarayıcı kontrolü bırakılamadı", "Nhả quyền điều khiển trình duyệt thất bại", "브라우저 제어권 해제에 실패했습니다", "Falha ao liberar o controle do navegador", "Не удалось освободить управление браузером", "No se pudo liberar el control del navegador", "Browser-Steuerung konnte nicht freigegeben werden")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -526,7 +526,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req)
 		if strings.TrimSpace(req.SessionID) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少 sessionId", "缺少 sessionId", "Missing sessionId", "sessionId が指定されていません", "sessionId eksik", "Thiếu sessionId", "sessionId가 누락되었습니다", "sessionId ausente"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "缺少 sessionId", "缺少 sessionId", "Missing sessionId", "sessionId が指定されていません", "sessionId eksik", "Thiếu sessionId", "sessionId가 누락되었습니다", "sessionId ausente", "Отсутствует sessionId", "Falta sessionId", "sessionId fehlt"))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
@@ -539,7 +539,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "续期浏览器会话失败", "續期瀏覽器連線階段失敗", "Failed to renew browser view", "ブラウザセッションの更新に失敗しました", "Tarayıcı görünümü yenilenemedi", "Gia hạn phiên trình duyệt thất bại", "브라우저 뷰 갱신에 실패했습니다", "Falha ao renovar a visualização do navegador")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "续期浏览器会话失败", "續期瀏覽器連線階段失敗", "Failed to renew browser view", "ブラウザセッションの更新に失敗しました", "Tarayıcı görünümü yenilenemedi", "Gia hạn phiên trình duyệt thất bại", "브라우저 뷰 갱신에 실패했습니다", "Falha ao renovar a visualização do navegador", "Не удалось продлить сессию браузера", "No se pudo renovar la vista del navegador", "Browser-Ansicht konnte nicht verlängert werden")))
 			return
 		}
 		var up map[string]interface{}
@@ -614,12 +614,12 @@ func (j *remoteConnectJob) getSnapshotForLang(lang string) RemoteConnectJobSnaps
 	cp := j.snapshot
 	switch j.msgKind {
 	case "connecting":
-		cp.Message = i18n.T8For(lang, "正在建立 SSH 连接...", "正在建立 SSH 連線...", "Establishing SSH connection...", "SSH 接続を確立中...", "SSH bağlantısı kuruluyor...", "Đang thiết lập kết nối SSH...", "SSH 연결을 설정하는 중...", "Estabelecendo conexão SSH...")
+		cp.Message = i18n.T11For(lang, "正在建立 SSH 连接...", "正在建立 SSH 連線...", "Establishing SSH connection...", "SSH 接続を確立中...", "SSH bağlantısı kuruluyor...", "Đang thiết lập kết nối SSH...", "SSH 연결을 설정하는 중...", "Estabelecendo conexão SSH...", "Установка SSH-соединения...", "Estableciendo conexión SSH...", "SSH-Verbindung wird hergestellt...")
 	case "auth_submitted":
-		cp.Message = i18n.T8For(lang, "已提交认证，正在继续连接...", "已送出驗證，正在繼續連線...", "Authentication submitted, continuing connection...", "認証を送信しました。接続を続行中...", "Kimlik doğrulama gönderildi, bağlantı sürdürülüyor...", "Đã gửi xác thực, đang tiếp tục kết nối...", "인증을 제출했습니다. 연결을 계속하는 중...", "Autenticação enviada, continuando conexão...")
+		cp.Message = i18n.T11For(lang, "已提交认证，正在继续连接...", "已送出驗證，正在繼續連線...", "Authentication submitted, continuing connection...", "認証を送信しました。接続を続行中...", "Kimlik doğrulama gönderildi, bağlantı sürdürülüyor...", "Đã gửi xác thực, đang tiếp tục kết nối...", "인증을 제출했습니다. 연결을 계속하는 중...", "Autenticação enviada, continuando conexão...", "Данные аутентификации отправлены, продолжение подключения...", "Autenticación enviada, continuando conexión...", "Authentifizierung übermittelt, Verbindung wird fortgesetzt...")
 	}
 	if j.errKind == "ssh_failed" {
-		cp.Error = i18n.T8For(lang, "SSH 连接失败", "SSH 連線失敗", "SSH connection failed", "SSH 接続に失敗しました", "SSH bağlantısı başarısız", "Kết nối SSH thất bại", "SSH 연결에 실패했습니다", "Falha na conexão SSH")
+		cp.Error = i18n.T11For(lang, "SSH 连接失败", "SSH 連線失敗", "SSH connection failed", "SSH 接続に失敗しました", "SSH bağlantısı başarısız", "Kết nối SSH thất bại", "SSH 연결에 실패했습니다", "Falha na conexão SSH", "Ошибка SSH-соединения", "Error de conexión SSH", "SSH-Verbindung fehlgeschlagen")
 	}
 	if j.snapshot.Prompt != nil {
 		p := *j.snapshot.Prompt
@@ -966,12 +966,12 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			RemoteMultiHop interface{} `json:"remoteMultiHop"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 128*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
 			return
 		}
 		multiHop := buildRemoteMultiHopFromReq(req.RemoteMultiHop, req.Name, req.Host, req.User, req.Port)
 		if multiHop == nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少远端主机配置", "缺少遠端主機設定", "Missing remote host configuration", "リモートホスト設定が不足しています", "Uzak ana bilgisayar yapılandırması eksik", "Thiếu cấu hình máy chủ từ xa", "원격 호스트 구성이 누락되었습니다", "Configuração de host remoto ausente"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "缺少远端主机配置", "缺少遠端主機設定", "Missing remote host configuration", "リモートホスト設定が不足しています", "Uzak ana bilgisayar yapılandırması eksik", "Thiếu cấu hình máy chủ từ xa", "원격 호스트 구성이 누락되었습니다", "Configuração de host remoto ausente", "Отсутствует конфигурация удалённого хоста", "Falta la configuración del host remoto", "Konfiguration des Remote-Hosts fehlt"))
 			return
 		}
 		jobID := newRandomJobID("ssh")
@@ -984,7 +984,7 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 				JobID:     jobID,
 				Name:      firstNonEmpty(strings.TrimSpace(req.Name), strings.TrimSpace(req.Host)),
 				Status:    "connecting",
-				Message:   i18n.T8For(uiLang, "正在建立 SSH 连接...", "正在建立 SSH 連線...", "Establishing SSH connection...", "SSH 接続を確立中...", "SSH bağlantısı kuruluyor...", "Đang thiết lập kết nối SSH...", "SSH 연결을 설정하는 중...", "Estabelecendo conexão SSH..."),
+				Message:   i18n.T11For(uiLang, "正在建立 SSH 连接...", "正在建立 SSH 連線...", "Establishing SSH connection...", "SSH 接続を確立中...", "SSH bağlantısı kuruluyor...", "Đang thiết lập kết nối SSH...", "SSH 연결을 설정하는 중...", "Estabelecendo conexão SSH...", "Установка SSH-соединения...", "Estableciendo conexión SSH...", "SSH-Verbindung wird hergestellt..."),
 				UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 			},
 		}
@@ -1006,14 +1006,14 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 	case "/gateway/remotes/connect/status":
 		jobID := strings.TrimSpace(r.URL.Query().Get("jobId"))
 		if jobID == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少 jobId", "缺少 jobId", "Missing jobId", "jobId が指定されていません", "jobId eksik", "Thiếu jobId", "jobId가 누락되었습니다", "jobId ausente"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "缺少 jobId", "缺少 jobId", "Missing jobId", "jobId が指定されていません", "jobId eksik", "Thiếu jobId", "jobId가 누락되었습니다", "jobId ausente", "Отсутствует jobId", "Falta jobId", "jobId fehlt"))
 			return
 		}
 		p.remoteJobsMu.Lock()
 		job := p.remoteJobs[jobID]
 		p.remoteJobsMu.Unlock()
 		if job == nil {
-			writeRPCError(w, http.StatusNotFound, i18n.T8For(uiLang, "连接任务不存在或已过期", "連線任務不存在或已過期", "Connection job not found or expired", "接続ジョブが存在しないか期限切れです", "Bağlantı işi bulunamadı veya süresi doldu", "Tác vụ kết nối không tồn tại hoặc đã hết hạn", "연결 작업이 없거나 만료되었습니다", "Tarefa de conexão não encontrada ou expirada"))
+			writeRPCError(w, http.StatusNotFound, i18n.T11For(uiLang, "连接任务不存在或已过期", "連線任務不存在或已過期", "Connection job not found or expired", "接続ジョブが存在しないか期限切れです", "Bağlantı işi bulunamadı veya süresi doldu", "Tác vụ kết nối không tồn tại hoặc đã hết hạn", "연결 작업이 없거나 만료되었습니다", "Tarefa de conexão não encontrada ou expirada", "Задача подключения не найдена или истекла", "La tarea de conexión no existe o ha expirado", "Verbindungsauftrag nicht gefunden oder abgelaufen"))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
@@ -1032,7 +1032,7 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			Response string `json:"response"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
 			return
 		}
 		remoteID := strings.TrimSpace(req.RemoteID)
@@ -1044,7 +1044,7 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			p.remoteJobsMu.Unlock()
 		}
 		if remoteID == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少 remoteId", "缺少 remoteId", "Missing remoteId", "remoteId が指定されていません", "remoteId eksik", "Thiếu remoteId", "remoteId가 누락되었습니다", "remoteId ausente"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "缺少 remoteId", "缺少 remoteId", "Missing remoteId", "remoteId が指定されていません", "remoteId eksik", "Thiếu remoteId", "remoteId가 누락되었습니다", "remoteId ausente", "Отсутствует remoteId", "Falta remoteId", "remoteId fehlt"))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -1058,7 +1058,7 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "提交认证响应失败", "送出驗證回應失敗", "Failed to submit authentication response", "認証応答の送信に失敗しました", "Kimlik doğrulama yanıtı gönderilemedi", "Gửi phản hồi xác thực thất bại", "인증 응답 제출에 실패했습니다", "Falha ao enviar resposta de autenticação")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "提交认证响应失败", "送出驗證回應失敗", "Failed to submit authentication response", "認証応答の送信に失敗しました", "Kimlik doğrulama yanıtı gönderilemedi", "Gửi phản hồi xác thực thất bại", "인증 응답 제출에 실패했습니다", "Falha ao enviar resposta de autenticação", "Не удалось отправить ответ аутентификации", "No se pudo enviar la respuesta de autenticación", "Authentifizierungsantwort konnte nicht gesendet werden")))
 			return
 		}
 		if strings.TrimSpace(req.JobID) != "" {
@@ -1069,7 +1069,7 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 				if job.snapshot.Status == "prompt" {
 					job.snapshot.Status = "connecting"
 					job.msgKind = "auth_submitted"
-					job.snapshot.Message = i18n.T8For(uiLang, "已提交认证，正在继续连接...", "已送出驗證，正在繼續連線...", "Authentication submitted, continuing connection...", "認証を送信しました。接続を続行中...", "Kimlik doğrulama gönderildi, bağlantı sürdürülüyor...", "Đã gửi xác thực, đang tiếp tục kết nối...", "인증을 제출했습니다. 연결을 계속하는 중...", "Autenticação enviada, continuando conexão...")
+					job.snapshot.Message = i18n.T11For(uiLang, "已提交认证，正在继续连接...", "已送出驗證，正在繼續連線...", "Authentication submitted, continuing connection...", "認証を送信しました。接続を続行中...", "Kimlik doğrulama gönderildi, bağlantı sürdürülüyor...", "Đã gửi xác thực, đang tiếp tục kết nối...", "인증을 제출했습니다. 연결을 계속하는 중...", "Autenticação enviada, continuando conexão...", "Данные аутентификации отправлены, продолжение подключения...", "Autenticación enviada, continuando conexión...", "Authentifizierung übermittelt, Verbindung wird fortgesetzt...")
 				}
 				job.snapshot.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 				job.mu.Unlock()
@@ -1087,11 +1087,11 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			RemoteID string `json:"remoteId"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
 			return
 		}
 		if strings.TrimSpace(req.RemoteID) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少 remoteId", "缺少 remoteId", "Missing remoteId", "remoteId が指定されていません", "remoteId eksik", "Thiếu remoteId", "remoteId가 누락되었습니다", "remoteId ausente"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "缺少 remoteId", "缺少 remoteId", "Missing remoteId", "remoteId が指定されていません", "remoteId eksik", "Thiếu remoteId", "remoteId가 누락되었습니다", "remoteId ausente", "Отсутствует remoteId", "Falta remoteId", "remoteId fehlt"))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -1104,7 +1104,7 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "断开远端连接失败", "中斷遠端連線失敗", "Failed to disconnect remote host", "リモート接続の切断に失敗しました", "Uzak ana bilgisayar bağlantısı kesilemedi", "Ngắt kết nối máy chủ từ xa thất bại", "원격 호스트 연결 해제에 실패했습니다", "Falha ao desconectar host remoto")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "断开远端连接失败", "中斷遠端連線失敗", "Failed to disconnect remote host", "リモート接続の切断に失敗しました", "Uzak ana bilgisayar bağlantısı kesilemedi", "Ngắt kết nối máy chủ từ xa thất bại", "원격 호스트 연결 해제에 실패했습니다", "Falha ao desconectar host remoto", "Не удалось отключить удалённый хост", "No se pudo desconectar el host remoto", "Remote-Host konnte nicht getrennt werden")))
 			return
 		}
 		p.invalidateProjectsCache()
@@ -1125,12 +1125,12 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			RemoteMultiHop interface{} `json:"remoteMultiHop"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 128*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
 			return
 		}
 		multiHop := buildRemoteMultiHopFromReq(req.RemoteMultiHop, req.Name, req.Host, req.User, req.Port)
 		if multiHop == nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少主机名或地址", "缺少主機名稱或位址", "Missing host name or address", "ホスト名またはアドレスが指定されていません", "Ana bilgisayar adı veya adresi eksik", "Thiếu tên máy chủ hoặc địa chỉ", "호스트 이름 또는 주소가 누락되었습니다", "Nome de host ou endereço ausente"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "缺少主机名或地址", "缺少主機名稱或位址", "Missing host name or address", "ホスト名またはアドレスが指定されていません", "Ana bilgisayar adı veya adresi eksik", "Thiếu tên máy chủ hoặc địa chỉ", "호스트 이름 또는 주소가 누락되었습니다", "Nome de host ou endereço ausente", "Отсутствует имя хоста или адрес", "Falta el nombre de host o la dirección", "Hostname oder Adresse fehlt"))
 			return
 		}
 		desc := map[string]interface{}{
@@ -1151,7 +1151,7 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "保存远端主机失败", "儲存遠端主機失敗", "Failed to save remote host", "リモートホストの保存に失敗しました", "Uzak ana bilgisayar kaydedilemedi", "Lưu máy chủ từ xa thất bại", "원격 호스트 저장에 실패했습니다", "Falha ao salvar host remoto")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "保存远端主机失败", "儲存遠端主機失敗", "Failed to save remote host", "リモートホストの保存に失敗しました", "Uzak ana bilgisayar kaydedilemedi", "Lưu máy chủ từ xa thất bại", "원격 호스트 저장에 실패했습니다", "Falha ao salvar host remoto", "Не удалось сохранить удалённый хост", "No se pudo guardar el host remoto", "Remote-Host konnte nicht gespeichert werden")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -1165,11 +1165,11 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			RemoteID string `json:"remoteId"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
 			return
 		}
 		if strings.TrimSpace(req.RemoteID) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "缺少 remoteId", "缺少 remoteId", "Missing remoteId", "remoteId が指定されていません", "remoteId eksik", "Thiếu remoteId", "remoteId가 누락되었습니다", "remoteId ausente"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "缺少 remoteId", "缺少 remoteId", "Missing remoteId", "remoteId が指定されていません", "remoteId eksik", "Thiếu remoteId", "remoteId가 누락되었습니다", "remoteId ausente", "Отсутствует remoteId", "Falta remoteId", "remoteId fehlt"))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -1182,7 +1182,7 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "删除远端主机失败", "刪除遠端主機失敗", "Failed to delete remote host", "リモートホストの削除に失敗しました", "Uzak ana bilgisayar silinemedi", "Xóa máy chủ từ xa thất bại", "원격 호스트 삭제에 실패했습니다", "Falha ao excluir host remoto")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "删除远端主机失败", "刪除遠端主機失敗", "Failed to delete remote host", "リモートホストの削除に失敗しました", "Uzak ana bilgisayar silinemedi", "Xóa máy chủ từ xa thất bại", "원격 호스트 삭제에 실패했습니다", "Falha ao excluir host remoto", "Не удалось удалить удалённый хост", "No se pudo eliminar el host remoto", "Remote-Host konnte nicht gelöscht werden")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -1196,7 +1196,7 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T8For(uiLang, "获取环境列表失败", "取得環境清單失敗", "Failed to list environments", "環境一覧の取得に失敗しました", "Ortamlar listelenemedi", "Tải danh sách môi trường thất bại", "환경 목록을 불러오지 못했습니다", "Falha ao listar ambientes")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "获取环境列表失败", "取得環境清單失敗", "Failed to list environments", "環境一覧の取得に失敗しました", "Ortamlar listelenemedi", "Tải danh sách môi trường thất bại", "환경 목록을 불러오지 못했습니다", "Falha ao listar ambientes", "Не удалось получить список окружений", "No se pudieron listar los entornos", "Umgebungen konnten nicht aufgelistet werden")))
 			return
 		}
 		var up map[string]interface{}

@@ -64,6 +64,9 @@ type GatewayStatus struct {
 	UnifiedCursor         *UnifiedCursor          `json:"unified_cursor,omitempty"`
 	// Compat tells the apps which features the running Antigravity still supports.
 	Compat *Compatibility `json:"compat,omitempty"`
+	// CloudConversations reports whether the connected upstream has an active cloud conversation backend.
+	CloudConversations bool   `json:"cloud_conversations,omitempty"`
+	CloudBackend       string `json:"cloud_backend,omitempty"`
 }
 
 // NotificationSink receives real-time trajectory status updates.
@@ -1702,6 +1705,11 @@ func (p *Proxy) handleStatus(w http.ResponseWriter, r *http.Request) {
 		summary = p.computeGatewaySummary(r.Context(), wantSummary)
 	}
 
+	cloudBackend := ""
+	if status == "connected" {
+		cloudBackend = p.CloudBackend()
+	}
+
 	data, err := json.Marshal(GatewayStatus{
 		Status:                status,
 		OS:                    runtime.GOOS,
@@ -1719,6 +1727,8 @@ func (p *Proxy) handleStatus(w http.ResponseWriter, r *http.Request) {
 		Timestamp:             time.Now(),
 		UnifiedCursor:         p.ArbitrateCursor(),
 		Compat:                p.currentCompatibility(cur),
+		CloudConversations:    cloudBackend != "",
+		CloudBackend:          cloudBackend,
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

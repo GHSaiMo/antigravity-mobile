@@ -266,14 +266,16 @@ class PreferencesManager(context: Context) {
                     editor.remove(k)
                 }
             }
-            try {
-                java.io.File(appContext.filesDir, "draft_files").listFiles()?.forEach { f ->
-                    if (f.name != "profiles") f.deleteRecursively()
-                }
-                java.io.File(appContext.cacheDir, "draft_images").listFiles()?.forEach { f ->
-                    if (f.name != "profiles") f.deleteRecursively()
-                }
-            } catch (_: Exception) {}
+            draftImageDiskExecutor.execute {
+                try {
+                    java.io.File(appContext.filesDir, "draft_files").listFiles()?.forEach { f ->
+                        if (f.name != "profiles") f.deleteRecursively()
+                    }
+                    java.io.File(appContext.cacheDir, "draft_images").listFiles()?.forEach { f ->
+                        if (f.name != "profiles") f.deleteRecursively()
+                    }
+                } catch (_: Exception) {}
+            }
         } else {
             val prefix = "p_${ns}_"
             for (k in prefs.all.keys.toList()) {
@@ -281,10 +283,12 @@ class PreferencesManager(context: Context) {
                     editor.remove(k)
                 }
             }
-            try {
-                java.io.File(appContext.filesDir, "draft_files/profiles/$ns").deleteRecursively()
-                java.io.File(appContext.cacheDir, "draft_images/profiles/$ns").deleteRecursively()
-            } catch (_: Exception) {}
+            draftImageDiskExecutor.execute {
+                try {
+                    java.io.File(appContext.filesDir, "draft_files/profiles/$ns").deleteRecursively()
+                    java.io.File(appContext.cacheDir, "draft_images/profiles/$ns").deleteRecursively()
+                } catch (_: Exception) {}
+            }
         }
         editor.apply()
         if (ns == currentNamespace()) {
@@ -786,6 +790,9 @@ class PreferencesManager(context: Context) {
             clean == "vi" || clean == "vn" || clean.startsWith("vi-") -> "vi"
             clean == "ko" || clean == "kr" || clean.startsWith("ko-") -> "ko"
             clean == "pt" || clean.startsWith("pt-") -> "pt-BR"
+            clean == "ru" || clean.startsWith("ru-") -> "ru"
+            clean == "es" || clean.startsWith("es-") -> "es"
+            clean == "de" || clean.startsWith("de-") -> "de"
             clean == "zh-hant" || clean.startsWith("zh-hant-") || clean == "zh-tw" || clean == "zh-hk" || clean == "zh-mo" || clean == "hant" || clean == "traditional" -> "zh-Hant"
             clean == "zh" || clean == "zh-cn" || clean.startsWith("zh-hans") || clean == "zh-sg" -> "zh"
             else -> "system"
@@ -968,9 +975,11 @@ class PreferencesManager(context: Context) {
             if (remote.shareCardSkinId.isNotBlank() && shareCardSkinId != remote.shareCardSkinId) {
                 shareCardSkinId = remote.shareCardSkinId
             }
-            val normLang = normalizeAppLanguage(remote.appLanguage)
-            if (appLanguage != normLang) {
-                appLanguage = normLang
+            if (remote.appLanguage.isNotBlank()) {
+                val normLang = normalizeAppLanguage(remote.appLanguage)
+                if (appLanguage != normLang) {
+                    appLanguage = normLang
+                }
             }
         } finally {
             isApplyingRemoteUIPrefs = false

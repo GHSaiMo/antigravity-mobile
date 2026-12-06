@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -214,5 +215,229 @@ func TestV234_GitStatusCacheAndInvalidation(t *testing.T) {
 	}
 	if st3.Clean || len(st3.Files) != 1 || st3.Files[0].Path != "b.txt" {
 		t.Fatalf("expected b.txt after invalidation, got %+v", st3.Files)
+	}
+}
+
+func TestMcpApp_StripsSyntheticServerNameQueryAndHydratesStepContext(t *testing.T) {
+	var seenURIs []string
+	var seenServers []string
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if strings.HasSuffix(r.URL.Path, "/GetMcpAppResource") {
+			u := stringField(body["uri"])
+			s := stringField(body["serverName"])
+			seenURIs = append(seenURIs, u)
+			seenServers = append(seenServers, s)
+			// Real MCP servers reject synthetic ?serverName= query parameters with an error -> HTTP 500.
+			if strings.Contains(u, "serverName=") {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"code":"internal","message":"resource not found: ` + u + `"}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"html":"<h1>Actions Dashboard</h1>","mimeType":"text/html;profile=mcp-app"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+
+	// 1. Parse trajectory containing an MCP App tool step (exact shape of TestFlight feedback).
+	raw := &upstreamTrajectoryResp{}
+	raw.Trajectory.CascadeID = "cid-actions-1"
+	raw.Trajectory.Steps = []TrajectoryStep{
+		{
+			Type:   "CORTEX_STEP_TYPE_MCP_TOOL",
+			Status: "CORTEX_STEP_STATUS_DONE",
+			McpTool: &struct {
+				ServerName    string `json:"serverName,omitempty"`
+				ToolName      string `json:"toolName,omitempty"`
+				ArgumentsJson string `json:"argumentsJson,omitempty"`
+				ToolCall      *struct {
+					ID            string `json:"id,omitempty"`
+					Name          string `json:"name,omitempty"`
+					ArgumentsJson string `json:"argumentsJson,omitempty"`
+				} `json:"toolCall,omitempty"`
+				ResultString string `json:"resultString,omitempty"`
+				AppView      *struct {
+					ResourceURI        string `json:"resourceUri,omitempty"`
+					CallToolResultJSON string `json:"callToolResultJson,omitempty"`
+				} `json:"appView,omitempty"`
+			}{
+				ServerName: "github_plugin",
+				ToolCall: &struct {
+					ID            string `json:"id,omitempty"`
+					Name          string `json:"name,omitempty"`
+					ArgumentsJson string `json:"argumentsJson,omitempty"`
+				}{
+					ID:            "call-1",
+					Name:          "open_actions",
+					ArgumentsJson: `{"repo":"owner/app"}`,
+				},
+				AppView: &struct {
+					ResourceURI        string `json:"resourceUri,omitempty"`
+					CallToolResultJSON string `json:"callToolResultJson,omitempty"`
+				}{
+					ResourceURI:        "ui://github/actions.html",
+					CallToolResultJSON: `{"content":[{"type":"text","text":"ok"}],"structuredContent":{"runs":3}}`,
+				},
+			},
+		},
+	}
+	details := p.ParseTrajectoryDetails(raw)
+	if len(details.AllMessages) == 0 || !strings.Contains(details.AllMessages[0].Text, `src="ui://github/actions.html?serverName=github_plugin"`) {
+		t.Fatalf("unexpected embed message: %+v", details.AllMessages)
+	}
+
+	// 2. Request /api/v1/files/content with the synthesized ?serverName= embed URI.
+	embedURI := "ui://github/actions.html?serverName=github_plugin"
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?uri="+url.QueryEscape(embedURI)+"&cascade_id=cid-actions-1", nil)
+	rec := httptest.NewRecorder()
+	p.HandleFileContent(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("HandleFileContent status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var fc FileContentResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &fc); err != nil {
+		t.Fatalf("unmarshal FileContentResult: %v", err)
+	}
+	if fc.Filename != "actions.html" {
+		t.Fatalf("Filename = %q, want actions.html", fc.Filename)
+	}
+	if fc.Content != "<h1>Actions Dashboard</h1>" {
+		t.Fatalf("Content = %q, want <h1>Actions Dashboard</h1>", fc.Content)
+	}
+	if fc.McpServerName != "github_plugin" || fc.McpToolName != "open_actions" || fc.McpToolInput != `{"repo":"owner/app"}` || !strings.Contains(fc.McpToolResult, `"runs":3`) {
+		t.Fatalf("expected hydrated MCP context, got %+v", fc)
+	}
+	if len(seenURIs) != 1 || seenURIs[0] != "ui://github/actions.html" || seenServers[0] != "github_plugin" {
+		t.Fatalf("upstream received uri=%v server=%v, want ui://github/actions.html + github_plugin", seenURIs, seenServers)
+	}
+
+	// 3. Preserve legitimate non-synthetic query parameters while stripping serverName.
+	embedWithParam := "ui://github/actions.html?tab=runs&serverName=github_plugin"
+	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?uri="+url.QueryEscape(embedWithParam), nil)
+	rec2 := httptest.NewRecorder()
+	p.HandleFileContent(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("HandleFileContent with tab param status=%d body=%s", rec2.Code, rec2.Body.String())
+	}
+	if seenURIs[len(seenURIs)-1] != "ui://github/actions.html?tab=runs" {
+		t.Fatalf("expected preserved tab query param, got %q", seenURIs[len(seenURIs)-1])
+	}
+}
+
+func TestMcpApp_NamespaceMismatchFallbackAndProtoTranslation(t *testing.T) {
+	var callBodies []map[string]interface{}
+	var launchBodies []map[string]interface{}
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetMcpAppResource"):
+			srv := stringField(body["serverName"])
+			u := stringField(body["uri"])
+			if srv == "analytics" && u == "ui://chart/main" {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"html":"<div>Chart</div>","mimeType":"text/html;profile=mcp-app"}`))
+				return
+			}
+			if srv == "tasks_tasks" && u == "ui://tasks/actions.html" {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"html":"<div>Tasks</div>","mimeType":"text/html;profile=mcp-app"}`))
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"code":"internal","message":"mcp server not found"}`))
+		case strings.HasSuffix(r.URL.Path, "/GetMcpServerStates"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"states":[{"spec":{"serverName":"tasks_tasks","pluginName":"tasks"},"tools":[{"name":"open_tasks","_meta":{"ui":{"resourceUri":"ui://tasks/actions.html"}}}]}]}`))
+		case strings.HasSuffix(r.URL.Path, "/CallMcpAppTool"):
+			callBodies = append(callBodies, body)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"callToolResultJson":"{\"content\":[{\"type\":\"text\",\"text\":\"saved\"}],\"structuredContent\":{\"ok\":true}}"}`))
+		case strings.HasSuffix(r.URL.Path, "/LaunchMcpApp"):
+			launchBodies = append(launchBodies, body)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"callToolResultJson":"{}"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	// 1. /gateway/mcp/app/resource must allow ui:// host ("chart") != serverName ("analytics").
+	req1 := httptest.NewRequest(http.MethodPost, "/gateway/mcp/app/resource", strings.NewReader(`{"uri":"ui://chart/main","serverName":"analytics"}`))
+	rec1 := httptest.NewRecorder()
+	p.HandleMcpApp(rec1, req1)
+	var m1 map[string]interface{}
+	if rec1.Code != http.StatusOK || json.Unmarshal(rec1.Body.Bytes(), &m1) != nil || stringField(m1["content"]) != "<div>Chart</div>" {
+		t.Fatalf("expected 200 for host!=serverName, got %d body=%s", rec1.Code, rec1.Body.String())
+	}
+
+	// 2. Explicit ?serverName= mismatch must still be blocked with 403.
+	req2 := httptest.NewRequest(http.MethodPost, "/gateway/mcp/app/resource", strings.NewReader(`{"uri":"ui://chart/main?serverName=evil","serverName":"analytics"}`))
+	rec2 := httptest.NewRecorder()
+	p.HandleMcpApp(rec2, req2)
+	if rec2.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for explicit serverName mismatch, got %d body=%s", rec2.Code, rec2.Body.String())
+	}
+
+	// 3. Bare ui://tasks/actions.html without ?serverName= discovers plugin server tasks_tasks via GetMcpServerStates.
+	req3 := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?uri="+url.QueryEscape("ui://tasks/actions.html"), nil)
+	rec3 := httptest.NewRecorder()
+	p.HandleFileContent(rec3, req3)
+	var fc3 FileContentResult
+	if rec3.Code != http.StatusOK || json.Unmarshal(rec3.Body.Bytes(), &fc3) != nil || fc3.Content != "<div>Tasks</div>" {
+		t.Fatalf("expected fallback server discovery to succeed, got %d body=%s", rec3.Code, rec3.Body.String())
+	}
+
+	// 4. Genuine missing resource normalizes upstream 500 "not found" -> 404 + X-Mgy-Error: mcp_app_resource_failed.
+	req4 := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?uri="+url.QueryEscape("ui://missing/none.html?serverName=missing_srv"), nil)
+	rec4 := httptest.NewRecorder()
+	p.HandleFileContent(rec4, req4)
+	if rec4.Code != http.StatusNotFound || rec4.Header().Get(HeaderMgyError) != "mcp_app_resource_failed" {
+		t.Fatalf("expected 404 + mcp_app_resource_failed, got %d hdr=%q body=%s", rec4.Code, rec4.Header().Get(HeaderMgyError), rec4.Body.String())
+	}
+
+	// 5. /gateway/mcp/app/call translates arguments -> argumentsJson and appUri -> clean appResourceUri.
+	req5 := httptest.NewRequest(http.MethodPost, "/gateway/mcp/app/call", strings.NewReader(`{"toolName":"save_board","arguments":{"id":42},"appUri":"ui://tasks/actions.html?serverName=tasks_tasks","serverName":"tasks_tasks","cascadeId":"cid-9"}`))
+	rec5 := httptest.NewRecorder()
+	p.HandleMcpApp(rec5, req5)
+	if rec5.Code != http.StatusOK {
+		t.Fatalf("HandleMcpApp call status=%d body=%s", rec5.Code, rec5.Body.String())
+	}
+	if len(callBodies) != 1 {
+		t.Fatalf("expected 1 CallMcpAppTool call, got %d", len(callBodies))
+	}
+	cb := callBodies[0]
+	if _, hasBad := cb["arguments"]; hasBad {
+		t.Fatalf("CallMcpAppTool must not send raw 'arguments' field: %+v", cb)
+	}
+	if _, hasBad := cb["appUri"]; hasBad {
+		t.Fatalf("CallMcpAppTool must not send unknown 'appUri' field: %+v", cb)
+	}
+	if stringField(cb["argumentsJson"]) != `{"id":42}` || stringField(cb["appResourceUri"]) != "ui://tasks/actions.html" || stringField(cb["cascadeId"]) != "cid-9" || stringField(cb["serverName"]) != "tasks_tasks" {
+		t.Fatalf("unexpected CallMcpAppTool payload: %+v", cb)
+	}
+	var callResp map[string]interface{}
+	if err := json.Unmarshal(rec5.Body.Bytes(), &callResp); err != nil {
+		t.Fatalf("unmarshal call resp: %v", err)
+	}
+	if _, hasTR := callResp["toolResult"]; !hasTR {
+		t.Fatalf("expected normalized toolResult in CallMcpAppTool response, got %+v", callResp)
+	}
+
+	// 6. /gateway/mcp/app/launch translates arguments -> argumentsJson and omits unknown uri field.
+	req6 := httptest.NewRequest(http.MethodPost, "/gateway/mcp/app/launch", strings.NewReader(`{"serverName":"tasks_tasks","toolName":"open_tasks","uri":"ui://tasks/actions.html","arguments":{"view":"all"},"cascadeId":"cid-9"}`))
+	rec6 := httptest.NewRecorder()
+	p.HandleMcpApp(rec6, req6)
+	if rec6.Code != http.StatusOK || len(launchBodies) != 1 {
+		t.Fatalf("HandleMcpApp launch status=%d count=%d body=%s", rec6.Code, len(launchBodies), rec6.Body.String())
+	}
+	if _, hasURI := launchBodies[0]["uri"]; hasURI {
+		t.Fatalf("LaunchMcpApp must not send unknown 'uri' field: %+v", launchBodies[0])
+	}
+	if stringField(launchBodies[0]["argumentsJson"]) != `{"view":"all"}` || stringField(launchBodies[0]["toolName"]) != "open_tasks" {
+		t.Fatalf("unexpected LaunchMcpApp payload: %+v", launchBodies[0])
 	}
 }

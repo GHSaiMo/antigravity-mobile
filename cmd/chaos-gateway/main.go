@@ -906,31 +906,64 @@ func (s *ChaosServer) handleCascadeInteraction(w http.ResponseWriter, r *http.Re
 }
 
 func (s *ChaosServer) handleDrafts(w http.ResponseWriter, r *http.Request) {
+	nowMs := time.Now().UnixMilli()
 	switch r.Method {
 	case http.MethodGet:
+		scopeParam := strings.TrimSpace(r.URL.Query().Get("scopeKey"))
 		s.mu.RLock()
-		items := make([]map[string]any, 0, len(s.drafts))
-		for _, v := range s.drafts {
-			items = append(items, v)
-		}
 		rev := s.rev
+		if scopeParam != "" {
+			d := s.drafts[scopeParam]
+			s.mu.RUnlock()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"globalRev":             rev,
+				"rev":                   rev,
+				"serverTimeMs":          nowMs,
+				"cloudDraftSend":        true,
+				"btwMediaAttachmentIds": true,
+				"draft":                 d,
+			})
+			return
+		}
+		items := make(map[string]map[string]any, len(s.drafts))
+		for k, v := range s.drafts {
+			items[k] = v
+		}
 		s.mu.RUnlock()
-		writeJSON(w, http.StatusOK, map[string]any{"rev": rev, "drafts": items})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"globalRev":             rev,
+			"rev":                   rev,
+			"serverTimeMs":          nowMs,
+			"cloudDraftSend":        true,
+			"btwMediaAttachmentIds": true,
+			"drafts":                items,
+		})
 	case http.MethodPut, http.MethodPost:
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body == nil {
+			body = map[string]any{}
+		}
 		scope, _ := body["scopeKey"].(string)
 		if scope == "" {
 			scope = "default"
 		}
 		s.mu.Lock()
 		s.rev++
+		body["scopeKey"] = scope
 		body["rev"] = s.rev
-		body["updatedAtMs"] = time.Now().UnixMilli()
+		body["globalRev"] = s.rev
+		body["updatedAtMs"] = nowMs
 		s.drafts[scope] = body
 		rev := s.rev
 		s.mu.Unlock()
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rev": rev, "draft": body})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"globalRev":    rev,
+			"rev":          rev,
+			"serverTimeMs": nowMs,
+			"draft":        body,
+		})
 	case http.MethodDelete:
 		scope := r.URL.Query().Get("scopeKey")
 		s.mu.Lock()
@@ -938,7 +971,12 @@ func (s *ChaosServer) handleDrafts(w http.ResponseWriter, r *http.Request) {
 		s.rev++
 		rev := s.rev
 		s.mu.Unlock()
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rev": rev})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"globalRev":    rev,
+			"rev":          rev,
+			"serverTimeMs": nowMs,
+		})
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}

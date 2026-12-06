@@ -23,6 +23,7 @@ func (p *Proxy) ParseTrajectoryDetails(rawResp *upstreamTrajectoryResp) Trajecto
 	totalSteps := len(steps)
 
 	allMessages, totalToolsCount := buildTrajectoryMessages(steps)
+	cacheMcpAppStepContexts(rawResp.Trajectory.CascadeID, steps)
 	turnOutline := buildTurnOutline(allMessages)
 	duration := trajectoryDuration(steps)
 

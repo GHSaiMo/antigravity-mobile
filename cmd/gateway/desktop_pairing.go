@@ -115,6 +115,45 @@ func desktopPairingCopyFor(lang string) desktopPairingCopy {
 			errHttpPrefix: "Falha no pareamento (HTTP ",
 			errExpired:    "Falha no pareamento. Verifique se o código expirou.",
 		}
+	case i18n.LangRu:
+		return desktopPairingCopy{
+			htmlLang:      "ru",
+			pageTitle:     "Multigravity - Сопряжение устройства",
+			heading:       "Сопрячь это устройство",
+			desc:          `В шлюзе включена аутентификация для LAN / удалённого доступа. Введите код или ссылку сопряжения (<code>agy://pair?...&amp;code=...</code>), чтобы перейти к рабочему пространству.`,
+			placeholder:   "Код / ссылка сопряжения",
+			submit:        "Сопрячь и продолжить",
+			hint:          "Код сопряжения показан в терминале с запущенным mgy (под QR-кодом), либо его можно создать в уже сопряжённом мобильном приложении.",
+			errEmpty:      "Введите действительный код или ссылку сопряжения",
+			errHttpPrefix: "Ошибка сопряжения (HTTP ",
+			errExpired:    "Ошибка сопряжения. Проверьте, не истёк ли срок действия кода.",
+		}
+	case i18n.LangEs:
+		return desktopPairingCopy{
+			htmlLang:      "es",
+			pageTitle:     "Multigravity - Vinculación de dispositivo",
+			heading:       "Vincular este dispositivo",
+			desc:          `La autenticación LAN / remota del gateway está activada. Introduce un código o enlace de vinculación (<code>agy://pair?...&amp;code=...</code>) para continuar al workbench de escritorio.`,
+			placeholder:   "Código / enlace de vinculación",
+			submit:        "Vincular y continuar",
+			hint:          "Encuentra el código en el terminal que ejecuta mgy (debajo del código QR) o genera uno desde una app móvil ya vinculada.",
+			errEmpty:      "Introduce un código o enlace de vinculación válido",
+			errHttpPrefix: "Error de vinculación (HTTP ",
+			errExpired:    "Error de vinculación. Comprueba si el código ha caducado.",
+		}
+	case i18n.LangDe:
+		return desktopPairingCopy{
+			htmlLang:      "de",
+			pageTitle:     "Multigravity - Gerätekopplung",
+			heading:       "Dieses Gerät koppeln",
+			desc:          `Die LAN-/Fernzugriffs-Authentifizierung des Gateways ist aktiv. Gib einen Kopplungscode oder -link (<code>agy://pair?...&amp;code=...</code>) ein, um zur Desktop-Workbench fortzufahren.`,
+			placeholder:   "Kopplungscode / -link",
+			submit:        "Koppeln & fortfahren",
+			hint:          "Den Kopplungscode findest du im Terminal von mgy (unter dem QR-Code) oder kannst ihn in einer gekoppelten Mobil-App erzeugen.",
+			errEmpty:      "Bitte einen gültigen Kopplungscode oder -link eingeben",
+			errHttpPrefix: "Kopplung fehlgeschlagen (HTTP ",
+			errExpired:    "Kopplung fehlgeschlagen. Prüfe, ob der Code abgelaufen ist.",
+		}
 	default:
 		return desktopPairingCopy{
 			htmlLang:      "en",
@@ -173,6 +212,9 @@ func renderDesktopPairingHTML(lang string) string {
     <button type="button" data-lang="ko">한국어</button>
     <button type="button" data-lang="vi">Tiếng Việt</button>
     <button type="button" data-lang="pt-BR">Português (BR)</button>
+    <button type="button" data-lang="es">Español</button>
+    <button type="button" data-lang="de">Deutsch</button>
+    <button type="button" data-lang="ru">Русский</button>
     <button type="button" data-lang="tr">Türkçe</button>
     <button type="button" data-lang="zh">简体中文</button>
     <button type="button" data-lang="zh-Hant">繁體中文</button>
@@ -302,6 +344,21 @@ func renderDesktopRelayShellHTML(lang string) string {
 		loadingDesc = "Carregando o workbench desktop pelo canal Relay com criptografia de ponta a ponta (E2EE)."
 		retryLabel = "Tentar novamente"
 		repairLabel = "Parear navegador novamente"
+	case i18n.LangRu:
+		loadingTitle = "Подключение к Workbench…"
+		loadingDesc = "Загрузка настольного рабочего пространства по сквозному зашифрованному (E2EE) каналу релея."
+		retryLabel = "Повторить"
+		repairLabel = "Повторно сопрячь браузер"
+	case i18n.LangEs:
+		loadingTitle = "Conectando con Workbench…"
+		loadingDesc = "Cargando el workbench de escritorio mediante tu canal relay cifrado de extremo a extremo (E2EE)."
+		retryLabel = "Reintentar"
+		repairLabel = "Volver a vincular navegador"
+	case i18n.LangDe:
+		loadingTitle = "Verbindung zur Workbench…"
+		loadingDesc = "Desktop-Workbench wird über den Ende-zu-Ende-verschlüsselten (E2EE) Relay-Kanal geladen."
+		retryLabel = "Erneut versuchen"
+		repairLabel = "Browser neu koppeln"
 	}
 
 	return fmt.Sprintf(`<!DOCTYPE html>
@@ -349,6 +406,9 @@ func renderDesktopRelayShellHTML(lang string) string {
     <button type="button" data-lang="ko">한국어</button>
     <button type="button" data-lang="vi">Tiếng Việt</button>
     <button type="button" data-lang="pt-BR">Português (BR)</button>
+    <button type="button" data-lang="es">Español</button>
+    <button type="button" data-lang="de">Deutsch</button>
+    <button type="button" data-lang="ru">Русский</button>
     <button type="button" data-lang="tr">Türkçe</button>
     <button type="button" data-lang="zh">简体中文</button>
     <button type="button" data-lang="zh-Hant">繁體中文</button>

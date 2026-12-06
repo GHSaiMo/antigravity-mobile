@@ -1007,11 +1007,12 @@ func parseAttachmentLineMeta(line string) (category, displayName, canonicalBase 
 }
 
 type mergedAttachmentTagSpec struct {
-	img string
-	vid string
-	aud string
-	doc string
-	sep string
+	img    string
+	vid    string
+	aud    string
+	doc    string
+	sep    string
+	numSep string
 }
 
 func mergedAttachmentTagsForLang(lang string) mergedAttachmentTagSpec {
@@ -1030,20 +1031,26 @@ func mergedAttachmentTagsForLang(lang string) mergedAttachmentTagSpec {
 		return mergedAttachmentTagSpec{img: "이미지", vid: "동영상", aud: "오디오", doc: "문서", sep: ", "}
 	case i18n.LangPtBR:
 		return mergedAttachmentTagSpec{img: "Imagem", vid: "Vídeo", aud: "Áudio", doc: "Documento", sep: ", "}
+	case i18n.LangRu:
+		return mergedAttachmentTagSpec{img: "Изображение", vid: "Видео", aud: "Аудио", doc: "Документ", sep: ", ", numSep: " "}
+	case i18n.LangEs:
+		return mergedAttachmentTagSpec{img: "Imagen", vid: "Video", aud: "Audio", doc: "Documento", sep: ", ", numSep: " "}
+	case i18n.LangDe:
+		return mergedAttachmentTagSpec{img: "Bild", vid: "Video", aud: "Audio", doc: "Dokument", sep: ", ", numSep: " "}
 	default:
 		return mergedAttachmentTagSpec{img: "图片", vid: "视频", aud: "音频", doc: "文档", sep: "、"}
 	}
 }
 
-func formatCompactNumberedSeries(noun, sep string, nums []int) string {
+func formatCompactNumberedSeries(noun, sep, numSep string, nums []int) string {
 	if len(nums) == 0 {
 		return ""
 	}
 	if len(nums) == 1 {
-		return fmt.Sprintf("%s%d", noun, nums[0])
+		return fmt.Sprintf("%s%s%d", noun, numSep, nums[0])
 	}
 	if len(nums) == 2 {
-		return fmt.Sprintf("%s%d%s%s%d", noun, nums[0], sep, noun, nums[1])
+		return fmt.Sprintf("%s%s%d%s%s%s%d", noun, numSep, nums[0], sep, noun, numSep, nums[1])
 	}
 	contiguous := true
 	for i := 1; i < len(nums); i++ {
@@ -1053,11 +1060,11 @@ func formatCompactNumberedSeries(noun, sep string, nums []int) string {
 		}
 	}
 	if contiguous {
-		return fmt.Sprintf("%s%d-%d", noun, nums[0], nums[len(nums)-1])
+		return fmt.Sprintf("%s%s%d-%d", noun, numSep, nums[0], nums[len(nums)-1])
 	}
 	parts := make([]string, len(nums))
 	for i, n := range nums {
-		parts[i] = fmt.Sprintf("%s%d", noun, n)
+		parts[i] = fmt.Sprintf("%s%s%d", noun, numSep, n)
 	}
 	return strings.Join(parts, sep)
 }
@@ -1194,23 +1201,23 @@ func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interfa
 				nextImgIdx++
 			case "video":
 				if dispName != "" {
-					namedTags = append(namedTags, fmt.Sprintf("%s%d: %s", tagSpec.vid, nextVidIdx, dispName))
+					namedTags = append(namedTags, fmt.Sprintf("%s%s%d: %s", tagSpec.vid, tagSpec.numSep, nextVidIdx, dispName))
 				} else {
-					namedTags = append(namedTags, fmt.Sprintf("%s%d", tagSpec.vid, nextVidIdx))
+					namedTags = append(namedTags, fmt.Sprintf("%s%s%d", tagSpec.vid, tagSpec.numSep, nextVidIdx))
 				}
 				nextVidIdx++
 			case "audio":
 				if dispName != "" {
-					namedTags = append(namedTags, fmt.Sprintf("%s%d: %s", tagSpec.aud, nextAudIdx, dispName))
+					namedTags = append(namedTags, fmt.Sprintf("%s%s%d: %s", tagSpec.aud, tagSpec.numSep, nextAudIdx, dispName))
 				} else {
-					namedTags = append(namedTags, fmt.Sprintf("%s%d", tagSpec.aud, nextAudIdx))
+					namedTags = append(namedTags, fmt.Sprintf("%s%s%d", tagSpec.aud, tagSpec.numSep, nextAudIdx))
 				}
 				nextAudIdx++
 			default:
 				if dispName != "" {
-					namedTags = append(namedTags, fmt.Sprintf("%s%d: %s", tagSpec.doc, nextDocIdx, dispName))
+					namedTags = append(namedTags, fmt.Sprintf("%s%s%d: %s", tagSpec.doc, tagSpec.numSep, nextDocIdx, dispName))
 				} else {
-					namedTags = append(namedTags, fmt.Sprintf("%s%d", tagSpec.doc, nextDocIdx))
+					namedTags = append(namedTags, fmt.Sprintf("%s%s%d", tagSpec.doc, tagSpec.numSep, nextDocIdx))
 				}
 				nextDocIdx++
 			}
@@ -1242,23 +1249,23 @@ func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interfa
 					nextImgIdx++
 				case "video":
 					if dispName != "" {
-						namedTags = append(namedTags, fmt.Sprintf("%s%d: %s", tagSpec.vid, nextVidIdx, dispName))
+						namedTags = append(namedTags, fmt.Sprintf("%s%s%d: %s", tagSpec.vid, tagSpec.numSep, nextVidIdx, dispName))
 					} else {
-						namedTags = append(namedTags, fmt.Sprintf("%s%d", tagSpec.vid, nextVidIdx))
+						namedTags = append(namedTags, fmt.Sprintf("%s%s%d", tagSpec.vid, tagSpec.numSep, nextVidIdx))
 					}
 					nextVidIdx++
 				case "audio":
 					if dispName != "" {
-						namedTags = append(namedTags, fmt.Sprintf("%s%d: %s", tagSpec.aud, nextAudIdx, dispName))
+						namedTags = append(namedTags, fmt.Sprintf("%s%s%d: %s", tagSpec.aud, tagSpec.numSep, nextAudIdx, dispName))
 					} else {
-						namedTags = append(namedTags, fmt.Sprintf("%s%d", tagSpec.aud, nextAudIdx))
+						namedTags = append(namedTags, fmt.Sprintf("%s%s%d", tagSpec.aud, tagSpec.numSep, nextAudIdx))
 					}
 					nextAudIdx++
 				default:
 					if dispName != "" {
-						namedTags = append(namedTags, fmt.Sprintf("%s%d: %s", tagSpec.doc, nextDocIdx, dispName))
+						namedTags = append(namedTags, fmt.Sprintf("%s%s%d: %s", tagSpec.doc, tagSpec.numSep, nextDocIdx, dispName))
 					} else {
-						namedTags = append(namedTags, fmt.Sprintf("%s%d", tagSpec.doc, nextDocIdx))
+						namedTags = append(namedTags, fmt.Sprintf("%s%s%d", tagSpec.doc, tagSpec.numSep, nextDocIdx))
 					}
 					nextDocIdx++
 				}
@@ -1266,7 +1273,7 @@ func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interfa
 		}
 
 		var badgeParts []string
-		if imgPart := formatCompactNumberedSeries(tagSpec.img, tagSpec.sep, imgNums); imgPart != "" {
+		if imgPart := formatCompactNumberedSeries(tagSpec.img, tagSpec.sep, tagSpec.numSep, imgNums); imgPart != "" {
 			badgeParts = append(badgeParts, imgPart)
 		}
 		badgeParts = append(badgeParts, namedTags...)

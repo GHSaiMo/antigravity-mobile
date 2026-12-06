@@ -10,7 +10,10 @@
   const IS_VI = UI_LANG === "vi";
   const IS_KO = UI_LANG === "ko";
   const IS_PT_BR = UI_LANG === "pt-BR";
-  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR;
+  const IS_RU = UI_LANG === "ru";
+  const IS_ES = UI_LANG === "es";
+  const IS_DE = UI_LANG === "de";
+  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE;
 
   const L = IS_EN ? {
     btnLabel: "AI Translate",
@@ -332,6 +335,198 @@
     hookReady: "Hook pronto",
     hookPending: "Hook inativo",
     peekTip: "Clique duas vezes para alternar original / traduzido"
+  } : IS_RU ? {
+    btnLabel: "ИИ-перевод",
+    modalTitle: "ИИ-ассистент и журнал переводов",
+    tabSettings: "Настройки и движок",
+    tabLogs: "Журнал переводов",
+    secToggles: "Переключатели перевода и помощи",
+    tTitle: "Автоперевод заголовков новых диалогов",
+    tTitleSub: "В фоне переводит новые английские заголовки диалогов (существующая история не меняется).",
+    tStepPlan: "Живой перевод плана шагов",
+    tStepPlanSub: "Автоматически переводит английские пункты чек-листа в окне диалога.",
+    tFocus: "Живой перевод статуса / фокуса",
+    tFocusSub: "Переводит текст текущего статуса активности агента в реальном времени.",
+    tDetail: "Перевод размышлений и сводок инструментов по требованию",
+    tDetailSub: "Переводит блоки размышлений только при раскрытии и заголовки групп инструментов. Вывод инструментов никогда не переводится автоматически.",
+    tChapter: "Перевод глав структуры диалога",
+    tChapterSub: "Создаёт и переводит названия разделов в панели структуры диалога.",
+    tSwarm: "Перевод доски Swarm",
+    tSwarmSub: "Переводит английские заголовки, цели, ветки, статусы и сообщения Swarm в мобильном и веб-интерфейсе.",
+    tNextPrompt: "Подсказки следующего промпта",
+    tNextPromptSub: "Показывает над полем ввода чипы с предсказанием следующего вопроса после завершения хода.",
+    tRehydrate: "Восстановление контекста после сжатия",
+    tRehydrateSub: "Устанавливает лёгкий локальный хук PreInvocation, который один раз после /compact восстанавливает недавние цели, изменённые файлы и открытые задачи.",
+    tLang: "Целевой язык перевода",
+    secEngine: "Каналы инференса (перевод и подсказки)",
+    engineTabTranslate: "Движок перевода",
+    engineTabNextPrompt: "Движок подсказок",
+    optInheritTranslate: "Как у движка перевода",
+    provider: "Провайдер",
+    builtinNotice: "Примечание: встроенный режим Antigravity вызывает лёгкую модель через локальный RPC GetModelResponse в language_server и расходует небольшую часть квоты подписки Antigravity. Если вы предпочитаете не расходовать основную квоту, выберите свой движок инференса/перевода (OpenAI-совместимый, Gemini или Anthropic).",
+    presets: "Быстрые пресеты",
+    baseUrl: "Base URL",
+    apiKey: "API-ключ",
+    apiKeySaved: "Сохранён: ",
+    apiKeyClear: "Очистить ключ",
+    modelId: "ID модели",
+    fetchModels: "Загрузить список моделей",
+    fetching: "Загрузка...",
+    saveBtn: "Сохранить настройки",
+    testBtn: "Проверить перевод",
+    testPromptBtn: "Проверить движок подсказок",
+    testing: "Проверка...",
+    savedOk: "Сохранено",
+    logsFilterAll: "Все модули",
+    logsStatusAll: "Все статусы",
+    logsStatusErr: "Только ошибки",
+    logsStatusCache: "Из кэша",
+    logsRefresh: "Обновить",
+    logsClear: "Очистить журнал",
+    logsEmpty: "Записей о переводах пока нет.",
+    logsNote: "Записывает клиент, модуль, провайдер/модель, задержку, попадания в кэш, ошибки и примеры оригинал -> перевод (API-ключи никогда не сохраняются).",
+    pillTranslate: "Перевести",
+    pillTranslating: "Перевод...",
+    pillOriginal: "Оригинал",
+    pillTranslated: "Перевод",
+    close: "Закрыть",
+    langAuto: "Системный / Авто",
+    curEnginePrefix: "Активный движок: ",
+    targetLangPrefix: "Язык: ",
+    noTranslationReturned: "Перевод не получен — подробности во вкладке журнала.",
+    loadingLogs: "Загрузка журнала...",
+    logMetaTr: (tr, req, cacheHits) => `Переведено ${tr}/${req}` + (cacheHits ? ` (кэш: ${cacheHits})` : ""),
+    hookReady: "Хук активен",
+    hookPending: "Хук не активен",
+    peekTip: "Двойной клик — переключить оригинал / перевод"
+  } : IS_ES ? {
+    btnLabel: "Traducir IA",
+    modalTitle: "Asistente IA y registros de traducción",
+    tabSettings: "Ajustes y motor",
+    tabLogs: "Registros de traducción",
+    secToggles: "Opciones de traducción y asistencia",
+    tTitle: "Traducir automáticamente títulos nuevos",
+    tTitleSub: "Traduce en segundo plano los títulos nuevos en inglés (el historial existente no se modifica).",
+    tStepPlan: "Traducción en vivo del plan de pasos",
+    tStepPlanSub: "Traduce automáticamente los pasos de lista en inglés en la vista de conversación.",
+    tFocus: "Traducción en vivo de enfoque / estado",
+    tFocusSub: "Traduce en tiempo real el texto de estado de actividad del agente.",
+    tDetail: "Traducción bajo demanda de pensamiento y resumen de herramientas",
+    tDetailSub: "Traduce bloques de pensamiento solo al expandirlos y encabezados de grupos de herramientas. La salida de herramientas nunca se traduce automáticamente.",
+    tChapter: "Traducción de capítulos del esquema",
+    tChapterSub: "Genera y traduce títulos de capítulos en el panel de esquema de conversación.",
+    tSwarm: "Traducción del tablero Swarm",
+    tSwarmSub: "Traduce títulos, objetivos, hilos, estados y publicaciones en inglés del tablero Swarm en móvil y web.",
+    tNextPrompt: "Sugerencias del siguiente prompt",
+    tNextPromptSub: "Muestra chips de seguimiento sugeridos por IA sobre el campo de entrada al finalizar cada turno.",
+    tRehydrate: "Rehidratación de contexto tras /compact",
+    tRehydrateSub: "Instala un hook local PreInvocation ligero que restaura objetivos recientes, archivos editados y pendientes una vez después de /compact.",
+    tLang: "Idioma de destino",
+    secEngine: "Canales de inferencia (traducción y sugerencias)",
+    engineTabTranslate: "Motor de traducción",
+    engineTabNextPrompt: "Motor de sugerencias",
+    optInheritTranslate: "Usar motor de traducción",
+    provider: "Proveedor",
+    builtinNotice: "Nota: Antigravity integrado llama a un modelo ligero mediante el RPC GetModelResponse del language_server local y consume una pequeña parte de tu cuota de Antigravity. Si prefieres evitar consumo de cuota, elige un motor personalizado (compatible con OpenAI, Gemini o Anthropic).",
+    presets: "Preajustes rápidos",
+    baseUrl: "Base URL",
+    apiKey: "Clave API",
+    apiKeySaved: "Guardada: ",
+    apiKeyClear: "Borrar clave",
+    modelId: "ID del modelo",
+    fetchModels: "Obtener modelos remotos",
+    fetching: "Obteniendo...",
+    saveBtn: "Guardar ajustes",
+    testBtn: "Probar traducción ahora",
+    testPromptBtn: "Probar motor de sugerencias",
+    testing: "Probando...",
+    savedOk: "Guardado correctamente",
+    logsFilterAll: "Todos los módulos",
+    logsStatusAll: "Todos los estados",
+    logsStatusErr: "Solo errores",
+    logsStatusCache: "Aciertos de caché",
+    logsRefresh: "Actualizar",
+    logsClear: "Borrar registros",
+    logsEmpty: "Aún no hay registros de traducción.",
+    logsNote: "Registra cliente, módulo origen, proveedor/modelo, latencia, aciertos de caché, errores y muestras original -> traducción (nunca guarda claves API).",
+    pillTranslate: "Traducir",
+    pillTranslating: "Traduciendo...",
+    pillOriginal: "Original",
+    pillTranslated: "Traducido",
+    close: "Cerrar",
+    langAuto: "Sistema / Automático",
+    curEnginePrefix: "Motor activo: ",
+    targetLangPrefix: "Destino: ",
+    noTranslationReturned: "No se recibió traducción; revisa la pestaña de registros.",
+    loadingLogs: "Cargando registros...",
+    logMetaTr: (tr, req, cacheHits) => `${tr}/${req} traducidos` + (cacheHits ? ` (${cacheHits} en caché)` : ""),
+    hookReady: "Hook listo",
+    hookPending: "Hook inactivo",
+    peekTip: "Doble clic para alternar original / traducido"
+  } : IS_DE ? {
+    btnLabel: "KI-Übersetzung",
+    modalTitle: "KI-Assistent & Übersetzungsprotokolle",
+    tabSettings: "Einstellungen & Engine",
+    tabLogs: "Übersetzungsprotokolle",
+    secToggles: "Übersetzungs- & Assistenz-Schalter",
+    tTitle: "Neue Unterhaltungstitel automatisch übersetzen",
+    tTitleSub: "Übersetzt neu erstellte englische Unterhaltungstitel im Hintergrund (bestehender Verlauf bleibt unverändert).",
+    tStepPlan: "Live-Übersetzung des Schrittplans",
+    tStepPlanSub: "Übersetzt englische Checklisten-Schritte automatisch in der Unterhaltungsansicht.",
+    tFocus: "Live-Übersetzung von Fokus / Status",
+    tFocusSub: "Übersetzt den Echtzeit-Aktivitätsstatus des Agenten.",
+    tDetail: "Bedarfsübersetzung für Denkvorgang & Tool-Übersicht",
+    tDetailSub: "Übersetzt Denkblöcke erst beim Aufklappen sowie Tool-Gruppenkopfzeilen. Tool-Ausgaben werden niemals automatisch übersetzt.",
+    tChapter: "Kapiteltitel der Gliederung übersetzen",
+    tChapterSub: "Erzeugt und übersetzt Kapiteltitel in der Unterhaltungsgliederung.",
+    tSwarm: "Swarm-Board-Übersetzung",
+    tSwarmSub: "Übersetzt englische Swarm-Titel, Ziele, Threads, Statuszeilen und Board-Beiträge mobil und im Web.",
+    tNextPrompt: "Vorschläge für nächsten Prompt",
+    tNextPromptSub: "Zeigt nach jedem Zug KI-Vorschläge für Folge-Prompts über dem Eingabefeld an.",
+    tRehydrate: "Kontext-Wiederherstellung nach /compact",
+    tRehydrateSub: "Installiert einen schlanken lokalen PreInvocation-Hook, der nach /compact einmalig aktuelle Ziele, geänderte Dateien und offene Punkte wiederherstellt.",
+    tLang: "Zielsprache der Übersetzung",
+    secEngine: "Inferenzkanäle (Übersetzung & Folge-Prompt)",
+    engineTabTranslate: "Übersetzungs-Engine",
+    engineTabNextPrompt: "Prompt-Vorschlags-Engine",
+    optInheritTranslate: "Übersetzungs-Engine übernehmen",
+    provider: "Anbieter",
+    builtinNotice: "Hinweis: Antigravity Integriert nutzt ein schlankes Modell über den lokalen language_server-RPC GetModelResponse und verbraucht einen kleinen Teil deines Antigravity-Kontingents. Wenn du dein Kontingent schonen möchtest, wähle eine eigene Engine (OpenAI-kompatibel, Gemini oder Anthropic).",
+    presets: "Schnellvorlagen",
+    baseUrl: "Base URL",
+    apiKey: "API-Schlüssel",
+    apiKeySaved: "Gespeichert: ",
+    apiKeyClear: "Schlüssel löschen",
+    modelId: "Modell-ID",
+    fetchModels: "Remote-Modelle abrufen",
+    fetching: "Wird abgerufen...",
+    saveBtn: "Einstellungen speichern",
+    testBtn: "Übersetzung jetzt testen",
+    testPromptBtn: "Prompt-Engine testen",
+    testing: "Wird getestet...",
+    savedOk: "Erfolgreich gespeichert",
+    logsFilterAll: "Alle Module",
+    logsStatusAll: "Alle Status",
+    logsStatusErr: "Nur Fehler",
+    logsStatusCache: "Cache-Treffer",
+    logsRefresh: "Aktualisieren",
+    logsClear: "Protokolle löschen",
+    logsEmpty: "Noch keine Übersetzungsprotokolle vorhanden.",
+    logsNote: "Erfasst Client, auslösendes Modul, Anbieter/Modell, Latenz, Cache-Treffer, Fehler und Beispiele Original -> Übersetzung (speichert niemals API-Schlüssel).",
+    pillTranslate: "Übersetzen",
+    pillTranslating: "Übersetzt...",
+    pillOriginal: "Original",
+    pillTranslated: "Übersetzt",
+    close: "Schließen",
+    langAuto: "System / Automatisch",
+    curEnginePrefix: "Aktive Engine: ",
+    targetLangPrefix: "Ziel: ",
+    noTranslationReturned: "Keine Übersetzung erhalten — Details im Protokoll-Tab.",
+    loadingLogs: "Protokolle werden geladen...",
+    logMetaTr: (tr, req, cacheHits) => `${tr}/${req} übersetzt` + (cacheHits ? ` (${cacheHits} im Cache)` : ""),
+    hookReady: "Hook aktiv",
+    hookPending: "Hook inaktiv",
+    peekTip: "Doppelklick zum Wechseln zwischen Original und Übersetzung"
   } : IS_JA ? {
     btnLabel: "AI 翻訳",
     modalTitle: "AI アシスト・翻訳ログ",
@@ -697,32 +892,38 @@
     const prose = stripNonProseTokens(t);
     if (!prose) return false;
 
-    let han = 0, kana = 0, hangul = 0, latin = 0;
+    let han = 0, kana = 0, hangul = 0, cyrillic = 0, latin = 0;
     for (let i = 0; i < prose.length; i++) {
       const c = prose.charCodeAt(i);
       if ((c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf)) han++;
       else if (c >= 0x3040 && c <= 0x30ff) kana++;
       else if ((c >= 0xac00 && c <= 0xd7a3) || (c >= 0x1100 && c <= 0x11ff) || (c >= 0x3130 && c <= 0x318f)) hangul++;
+      else if (c >= 0x0400 && c <= 0x04ff) cyrillic++;
       else if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) latin++;
     }
     const base = String(targetLang || "").toLowerCase().split("-")[0];
     if (base === "zh") {
-      if (kana >= 2 || hangul >= 2) return true;
+      if (kana >= 2 || hangul >= 2 || cyrillic >= 2) return true;
       if (han > 0 && han * 3 >= (han + latin)) return false;
       if (han >= 2 && !RE_GLUE_WORDS.test(prose)) return false;
       return latin >= 4;
     }
     if (base === "ja") {
-      if (hangul >= 2) return true;
+      if (hangul >= 2 || cyrillic >= 2) return true;
       if (kana >= 2 && (kana + han) * 3 >= (kana + han + latin)) return false;
       return latin >= 4 || han >= 2;
     }
     if (base === "ko") {
-      if (kana >= 2) return true;
+      if (kana >= 2 || cyrillic >= 2) return true;
       if (hangul >= 2 && hangul * 3 >= (hangul + latin)) return false;
       return latin >= 4 || han >= 2;
     }
-    return latin >= 4 || han >= 2 || kana >= 2 || hangul >= 2;
+    if (base === "ru") {
+      if (kana >= 2 || hangul >= 2) return true;
+      if (cyrillic >= 2 && cyrillic * 3 >= (cyrillic + latin)) return false;
+      return latin >= 4 || han >= 2;
+    }
+    return latin >= 4 || han >= 2 || kana >= 2 || hangul >= 2 || cyrillic >= 2;
   }
 
   function isInsideProtectedTag(node) {
@@ -1250,6 +1451,33 @@
       Analyzing: "Analisando", Analyzed: "Analisou", Checking: "Verificando", Checked: "Verificou",
       "Running command": "Executando comando", "Exploring": "Explorando", "Explored": "Explorou",
       "Working": "Trabalhando", "Thinking": "Pensando", "Compacting": "Compactando"
+    },
+    "ru": {
+      Reading: "Чтение", Read: "Прочитано", Editing: "Редактирование", Edited: "Изменено",
+      Writing: "Запись", Wrote: "Записано", Creating: "Создание", Created: "Создано",
+      Deleting: "Удаление", Deleted: "Удалено", Viewing: "Просмотр", Viewed: "Просмотрено",
+      Listing: "Список", Listed: "Получен список", Searching: "Поиск", Searched: "Найдено",
+      Analyzing: "Анализ", Analyzed: "Проанализировано", Checking: "Проверка", Checked: "Проверено",
+      "Running command": "Выполнение команды", "Exploring": "Изучение", "Explored": "Изучено",
+      "Working": "Работает", "Thinking": "Думает", "Compacting": "Сжатие"
+    },
+    "es": {
+      Reading: "Leyendo", Read: "Leído", Editing: "Editando", Edited: "Editado",
+      Writing: "Escribiendo", Wrote: "Escrito", Creating: "Creando", Created: "Creado",
+      Deleting: "Eliminando", Deleted: "Eliminado", Viewing: "Viendo", Viewed: "Visto",
+      Listing: "Listando", Listed: "Listado", Searching: "Buscando", Searched: "Buscado",
+      Analyzing: "Analizando", Analyzed: "Analizado", Checking: "Comprobando", Checked: "Comprobado",
+      "Running command": "Ejecutando comando", "Exploring": "Explorando", "Explored": "Explorado",
+      "Working": "Trabajando", "Thinking": "Pensando", "Compacting": "Compactando"
+    },
+    "de": {
+      Reading: "Liest", Read: "Gelesen", Editing: "Bearbeitet", Edited: "Bearbeitet",
+      Writing: "Schreibt", Wrote: "Geschrieben", Creating: "Erstellt", Created: "Erstellt",
+      Deleting: "Löscht", Deleted: "Gelöscht", Viewing: "Zeigt an", Viewed: "Angesehen",
+      Listing: "Listet auf", Listed: "Aufgelistet", Searching: "Sucht", Searched: "Gesucht",
+      Analyzing: "Analysiert", Analyzed: "Analysiert", Checking: "Prüft", Checked: "Geprüft",
+      "Running command": "Befehl wird ausgeführt", "Exploring": "Erkundet", "Explored": "Erkundet",
+      "Working": "Arbeitet", "Thinking": "Denkt nach", "Compacting": "Komprimiert"
     }
   };
 
@@ -1269,7 +1497,13 @@
               ? "vi"
               : (lowerLang.startsWith("ko")
                 ? "ko"
-                : (lowerLang.startsWith("pt") ? "pt-br" : ""))))));
+                : (lowerLang.startsWith("pt")
+                  ? "pt-br"
+                  : (lowerLang.startsWith("ru")
+                    ? "ru"
+                    : (lowerLang.startsWith("es")
+                      ? "es"
+                      : (lowerLang.startsWith("de") ? "de" : "")))))))));
     if (!mapKey) return null;
     const dict = LOCAL_VERB_MAPS[mapKey];
     if (dict[t]) return dict[t];
@@ -2012,6 +2246,39 @@
     engineOff: "Desativado",
     engineUnset: "Não definido",
     engineBuiltin: "Integrado"
+  } : IS_RU ? {
+    title: "Квота моделей",
+    titleShort: "Квота",
+    refresh: "Обновить квоту",
+    loading: "Загрузка квоты...",
+    unavailable: "Квота недоступна",
+    w5h: "5ч",
+    wWeek: "Нед.",
+    engineOff: "Выкл.",
+    engineUnset: "Не задан",
+    engineBuiltin: "Встроен."
+  } : IS_ES ? {
+    title: "Cuota de modelos",
+    titleShort: "Cuota",
+    refresh: "Actualizar cuota",
+    loading: "Cargando cuota...",
+    unavailable: "Cuota no disponible",
+    w5h: "5h",
+    wWeek: "Sem.",
+    engineOff: "Desact.",
+    engineUnset: "Sin config.",
+    engineBuiltin: "Integrado"
+  } : IS_DE ? {
+    title: "Modellkontingent",
+    titleShort: "Kontingent",
+    refresh: "Kontingent aktualisieren",
+    loading: "Kontingent wird geladen...",
+    unavailable: "Kontingent nicht verfügbar",
+    w5h: "5 Std.",
+    wWeek: "Woche",
+    engineOff: "Aus",
+    engineUnset: "Nicht konfig.",
+    engineBuiltin: "Integriert"
   } : IS_JA ? {
     title: "残りクォータ",
     titleShort: "残枠",
@@ -2106,9 +2373,9 @@
     const days = Math.floor(diffSec / 86400);
     const hours = Math.floor((diffSec % 86400) / 3600);
     const mins = Math.floor((diffSec % 3600) / 60);
-    const uDay = (IS_EN || IS_PT_BR) ? "d" : (IS_TR ? "g" : (IS_VI ? "ng" : (IS_KO ? "일" : (IS_JA ? "日" : "天"))));
-    const uHour = (IS_EN || IS_PT_BR) ? "h" : (IS_TR ? "sa" : (IS_VI ? "g" : (IS_KO ? "시간" : (IS_JA ? "時間" : (IS_ZH_HANT ? "時" : "时")))));
-    const uMin = IS_EN ? "m" : (IS_PT_BR ? "min" : (IS_TR ? "dk" : (IS_VI ? "p" : (IS_KO ? "분" : "分"))));
+    const uDay = (IS_EN || IS_PT_BR || IS_ES) ? "d" : (IS_RU ? "д" : (IS_DE ? "T" : (IS_TR ? "g" : (IS_VI ? "ng" : (IS_KO ? "일" : (IS_JA ? "日" : "天"))))));
+    const uHour = (IS_EN || IS_PT_BR || IS_ES || IS_DE) ? "h" : (IS_RU ? "ч" : (IS_TR ? "sa" : (IS_VI ? "g" : (IS_KO ? "시간" : (IS_JA ? "時間" : (IS_ZH_HANT ? "時" : "时"))))));
+    const uMin = (IS_EN || IS_DE) ? "m" : ((IS_PT_BR || IS_ES) ? "min" : (IS_RU ? "м" : (IS_TR ? "dk" : (IS_VI ? "p" : (IS_KO ? "분" : "分")))));
     if (days > 0) return days + uDay + (hours > 0 ? (hours + uHour) : "");
     if (hours > 0) return hours + uHour + (mins > 0 ? (mins + uMin) : "");
     return mins + uMin;
@@ -2655,7 +2922,7 @@
     btn.id = "mgy-desktop-ai-btn";
     btn.type = "button";
 
-    const settingsCenterLabel = IS_EN ? "Multigravity Center" : (IS_TR ? "Multigravity Merkezi" : (IS_VI ? "Trung tâm Multigravity" : (IS_KO ? "Multigravity 센터" : (IS_PT_BR ? "Central Multigravity" : (IS_JA ? "Multigravity 設定" : (IS_ZH_HANT ? "Multigravity 設定中心" : "Multigravity 设置中心"))))));
+    const settingsCenterLabel = IS_EN ? "Multigravity Center" : (IS_TR ? "Multigravity Merkezi" : (IS_VI ? "Trung tâm Multigravity" : (IS_KO ? "Multigravity 센터" : (IS_PT_BR ? "Central Multigravity" : (IS_RU ? "Центр Multigravity" : (IS_ES ? "Centro Multigravity" : (IS_DE ? "Multigravity-Zentrale" : (IS_JA ? "Multigravity 設定" : (IS_ZH_HANT ? "Multigravity 設定中心" : "Multigravity 设置中心")))))))));
     const leftWrap = document.createElement("span");
     leftWrap.style.cssText = "display:inline-flex;align-items:center;gap:8px;min-width:0;";
     leftWrap.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;opacity:0.78;"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>`;
@@ -2968,12 +3235,12 @@
             }
           }
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
           }
         } catch (_) {
           sw.setAttribute("aria-checked", prevVal ? "true" : "false");
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_RU ? "Ошибка сохранения" : IS_ES ? "Error al guardar" : IS_DE ? "Speichern fehlgeschlagen" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
           }
         }
       });
@@ -2999,6 +3266,9 @@
       ["ko", "한국어 (ko)"],
       ["vi", "Tiếng Việt (vi)"],
       ["pt-BR", "Português (Brasil) (pt-BR)"],
+      ["ru", "Русский (ru)"],
+      ["es", "Español (es)"],
+      ["de", "Deutsch (de)"],
       ["tr", "Türkçe (tr)"],
       ["en", "English (en)"]
     ].forEach(([val, label]) => {
@@ -3015,12 +3285,12 @@
         state.cache.clear();
         scheduleDomScan();
         if (typeof window.__mgyFlashCenterSyncPill === "function") {
-          window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+          window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
         }
       } catch (_) {
         langSel.value = prevLang;
         if (typeof window.__mgyFlashCenterSyncPill === "function") {
-          window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
+          window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_RU ? "Ошибка сохранения" : IS_ES ? "Error al guardar" : IS_DE ? "Speichern fehlgeschlagen" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
         }
       }
     });
@@ -3063,10 +3333,10 @@
 
       const isNP = state.engineTarget === "next_prompt";
       const baseProviders = state.providers.length ? state.providers : [
-        { id: "openai", name: IS_EN ? "OpenAI-Compatible API" : (IS_TR ? "OpenAI Uyumlu API" : (IS_VI ? "API tương thích OpenAI" : (IS_KO ? "OpenAI 호환 API" : (IS_PT_BR ? "API compatível com OpenAI" : (IS_JA ? "OpenAI 互換 API" : (IS_ZH_HANT ? "OpenAI 相容介面" : "OpenAI 兼容接口")))))), defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
+        { id: "openai", name: IS_EN ? "OpenAI-Compatible API" : (IS_TR ? "OpenAI Uyumlu API" : (IS_VI ? "API tương thích OpenAI" : (IS_KO ? "OpenAI 호환 API" : (IS_PT_BR ? "API compatível com OpenAI" : (IS_RU ? "OpenAI-совместимый API" : (IS_ES ? "API compatible con OpenAI" : (IS_DE ? "OpenAI-kompatible API" : (IS_JA ? "OpenAI 互換 API" : (IS_ZH_HANT ? "OpenAI 相容介面" : "OpenAI 兼容接口"))))))))), defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
           { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-chat" }
         ] },
-        { id: "builtin", name: IS_EN ? "Antigravity Built-in" : (IS_TR ? "Antigravity Dahili" : (IS_VI ? "Antigravity tích hợp" : (IS_KO ? "Antigravity 기본 내장" : (IS_PT_BR ? "Antigravity Integrado" : (IS_JA ? "Antigravity 内蔵" : (IS_ZH_HANT ? "Antigravity 內建" : "Antigravity 内置")))))), defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false, notice: L.builtinNotice }
+        { id: "builtin", name: IS_EN ? "Antigravity Built-in" : (IS_TR ? "Antigravity Dahili" : (IS_VI ? "Antigravity tích hợp" : (IS_KO ? "Antigravity 기본 내장" : (IS_PT_BR ? "Antigravity Integrado" : (IS_RU ? "Встроенный Antigravity" : (IS_ES ? "Antigravity integrado" : (IS_DE ? "Antigravity Integriert" : (IS_JA ? "Antigravity 内蔵" : (IS_ZH_HANT ? "Antigravity 內建" : "Antigravity 内置"))))))))), defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false, notice: L.builtinNotice }
       ];
       const providers = isNP
         ? [{ id: "inherit", name: L.optInheritTranslate, requiresApiKey: false }].concat(baseProviders)
@@ -3373,7 +3643,7 @@
           if (data.error) {
             remoteModelsWrap.innerHTML = `<span style="color:var(--mgy-red,#f87171);font-size:11.5px;">${escHtml(data.error)}</span>`;
           } else if (!models.length) {
-            remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub" style="margin-top:0;">${IS_EN ? "No models returned" : (IS_TR ? "Model dönmedi" : (IS_VI ? "Không có mô hình nào trả về" : (IS_KO ? "반환된 모델 없음" : (IS_PT_BR ? "Nenhum modelo retornado" : (IS_JA ? "モデルが返されませんでした" : (IS_ZH_HANT ? "未傳回模型" : "未返回模型"))))))}</span>`;
+            remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub" style="margin-top:0;">${IS_EN ? "No models returned" : (IS_TR ? "Model dönmedi" : (IS_VI ? "Không có mô hình nào trả về" : (IS_KO ? "반환된 모델 없음" : (IS_PT_BR ? "Nenhum modelo retornado" : (IS_RU ? "Модели не найдены" : (IS_ES ? "No se devolvieron modelos" : (IS_DE ? "Keine Modelle zurückgegeben" : (IS_JA ? "モデルが返されませんでした" : (IS_ZH_HANT ? "未傳回模型" : "未返回模型")))))))))}</span>`;
           } else {
             const shown = models.slice(0, 60);
             const cap = document.createElement("div");
@@ -3381,7 +3651,7 @@
             cap.style.cssText = "margin-top:0;font-size:11px;opacity:0.72;";
             cap.textContent = IS_EN
               ? `Fetched models (${models.length})`
-              : (IS_TR ? `Alınan modeller (${models.length})` : (IS_VI ? `Mô hình đã lấy (${models.length})` : (IS_KO ? `가져온 모델 (${models.length})` : (IS_PT_BR ? `Modelos obtidos (${models.length})` : (IS_JA ? `取得したモデル (${models.length})` : (IS_ZH_HANT ? `已取得的模型 (${models.length})` : `已获取的模型 (${models.length})`))))));
+              : (IS_TR ? `Alınan modeller (${models.length})` : (IS_VI ? `Mô hình đã lấy (${models.length})` : (IS_KO ? `가져온 모델 (${models.length})` : (IS_PT_BR ? `Modelos obtidos (${models.length})` : (IS_RU ? `Загруженные модели (${models.length})` : (IS_ES ? `Modelos obtenidos (${models.length})` : (IS_DE ? `Abgerufene Modelle (${models.length})` : (IS_JA ? `取得したモデル (${models.length})` : (IS_ZH_HANT ? `已取得的模型 (${models.length})` : `已获取的模型 (${models.length})`)))))))));
             const listBox = document.createElement("div");
             listBox.className = "mgy-ai-chips";
             listBox.style.cssText = "max-height:132px;overflow-y:auto;padding-top:2px;";
@@ -3477,7 +3747,7 @@
           feedback.style.color = "var(--mgy-green,#22c55e)";
           feedback.textContent = "✓ " + L.savedOk + (effName ? (" (" + effName + ")") : "");
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
           }
           if (!isNP) scheduleDomScan();
         } catch (err) {
@@ -3783,6 +4053,42 @@
     cancel: "Cancelar",
     emptyErr: "Digite um nome para a pasta.",
     failed: "Falha ao criar a pasta."
+  } : IS_RU ? {
+    btn: "Новая папка",
+    pickerBtn: "+ Новая папка здесь",
+    parentLabel: "Родительская папка",
+    nameLabel: "Название новой папки",
+    namePh: "напр., my-new-project",
+    createAndAdd: "Создать и добавить",
+    createAndSelect: "Создать и выбрать",
+    creating: "Создание...",
+    cancel: "Отмена",
+    emptyErr: "Введите название папки.",
+    failed: "Не удалось создать папку."
+  } : IS_ES ? {
+    btn: "Nueva carpeta",
+    pickerBtn: "+ Nueva carpeta aquí",
+    parentLabel: "Carpeta superior",
+    nameLabel: "Nombre de la nueva carpeta",
+    namePh: "p. ej., my-new-project",
+    createAndAdd: "Crear y agregar",
+    createAndSelect: "Crear y seleccionar",
+    creating: "Creando...",
+    cancel: "Cancelar",
+    emptyErr: "Ingresa un nombre para la carpeta.",
+    failed: "No se pudo crear la carpeta."
+  } : IS_DE ? {
+    btn: "Neuer Ordner",
+    pickerBtn: "+ Neuer Ordner hier",
+    parentLabel: "Übergeordneter Ordner",
+    nameLabel: "Name des neuen Ordners",
+    namePh: "z. B. my-new-project",
+    createAndAdd: "Erstellen & hinzufügen",
+    createAndSelect: "Erstellen & auswählen",
+    creating: "Wird erstellt...",
+    cancel: "Abbrechen",
+    emptyErr: "Bitte gib einen Ordnernamen ein.",
+    failed: "Ordner konnte nicht erstellt werden."
   } : IS_JA ? {
     btn: "新規フォルダ",
     pickerBtn: "+ この場所に新規フォルダを作成",

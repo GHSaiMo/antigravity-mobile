@@ -527,7 +527,7 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 		Preset    string `json:"preset"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T8For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
 		return
 	}
 
@@ -543,7 +543,7 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	}
 	normMode, isInherit, ok := parseCascadePermissionMode(rawTarget)
 	if !ok {
-		writeRPCError(w, http.StatusBadRequest, i18n.T8For(
+		writeRPCError(w, http.StatusBadRequest, i18n.T11For(
 			uiLang,
 			"无效的权限模式: "+rawTarget,
 			"無效的權限模式: "+rawTarget,
@@ -553,13 +553,16 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 			"Chế độ quyền không hợp lệ: "+rawTarget,
 			"유효하지 않은 권한 모드: "+rawTarget,
 			"Modo de permissão inválido: "+rawTarget,
+			"Недопустимый режим разрешений: "+rawTarget,
+			"Modo de permisos no válido: "+rawTarget,
+			"Ungültiger Berechtigungsmodus: "+rawTarget,
 		))
 		return
 	}
 
 	port, _ := p.ActiveUpstream()
 	if port <= 0 {
-		writeRPCError(w, http.StatusServiceUnavailable, i18n.T8For(
+		writeRPCError(w, http.StatusServiceUnavailable, i18n.T11For(
 			uiLang,
 			"电脑端 Antigravity 未连接，无法同步单会话权限",
 			"電腦端 Antigravity 未連線，無法同步單對話權限",
@@ -569,6 +572,9 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 			"Antigravity trên máy tính đang ngoại tuyến; không thể đồng bộ quyền theo cuộc trò chuyện",
 			"데스크톱 Antigravity가 오프라인이어서 대화별 권한을 동기화할 수 없습니다",
 			"Antigravity desktop offline; não é possível sincronizar permissões por conversa",
+			"Настольный Antigravity не в сети; невозможно синхронизировать разрешения для отдельного чата",
+			"Antigravity de escritorio está sin conexión; no se pueden sincronizar los permisos por conversación",
+			"Desktop-Antigravity ist offline; Berechtigungen pro Unterhaltung können nicht synchronisiert werden",
 		))
 		return
 	}

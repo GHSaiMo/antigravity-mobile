@@ -2940,6 +2940,9 @@
     "用时 %s": "took %s",
     "复制时间": "Copy time",
     "已复制时间": "Time copied",
+    "云端对话": "Cloud Conversation",
+    "云端": "Cloud",
+    "在云端环境运行": "Runs in a cloud environment",
     "正在生成诊断报告...": "Generating diagnostic report...",
     "已导出诊断报告 (.md)": "Diagnostic Report Exported (.md)"
   },
@@ -2949,12 +2952,24 @@
       "Load $1 earlier steps"
     ],
     [
+      "^1\\s*个附件$",
+      "1 attachment"
+    ],
+    [
       "^(\\d+)\\s*个附件$",
       "$1 attachments"
     ],
     [
+      "^1\\s*张图片$",
+      "1 image"
+    ],
+    [
       "^(\\d+)\\s*张图片$",
       "$1 images"
+    ],
+    [
+      "^1\\s*个文件$",
+      "1 file"
     ],
     [
       "^(\\d+)\\s*个文件$",
@@ -2993,6 +3008,10 @@
       "$1 background tasks running ($2 daemons)"
     ],
     [
+      "^1\\s*个后台任务运行中$",
+      "1 background task running"
+    ],
+    [
       "^(\\d+)\\s*个后台任务运行中$",
       "$1 background tasks running"
     ],
@@ -3021,12 +3040,24 @@
       "$1 workspaces"
     ],
     [
+      "^1\\s*个产物$",
+      "1 artifact"
+    ],
+    [
       "^(\\d+)\\s*个产物$",
       "$1 artifacts"
     ],
     [
+      "^1\\s*个文件变更$",
+      "1 file changed"
+    ],
+    [
       "^(\\d+)\\s*个文件变更$",
       "$1 files changed"
+    ],
+    [
+      "^1\\s*轮交互$",
+      "1 turn"
     ],
     [
       "^(\\d+)\\s*轮交互$",
@@ -3209,6 +3240,10 @@
       "$1 chats"
     ],
     [
+      "^1\\s*步$",
+      "1 step"
+    ],
+    [
       "^(\\d+)\\s*步$",
       "$1 steps"
     ],
@@ -3231,6 +3266,10 @@
     [
       "^查看\\s*Python\\s*编排脚本\\s*\\((\\d+)\\s*行\\)$",
       "View Python orchestration script ($1 lines)"
+    ],
+    [
+      "^需要确认规格\\s*\\(1\\s*个问题\\)$",
+      "Clarification needed (1 question)"
     ],
     [
       "^需要确认规格\\s*\\((\\d+)\\s*个问题\\)$",
@@ -3365,6 +3404,10 @@
       "Agent Permission Presets (applies next turn)"
     ],
     [
+      "^1\\s*个工具$",
+      "1 tool"
+    ],
+    [
       "^(\\d+)\\s*个工具$",
       "$1 tools"
     ],
@@ -3455,6 +3498,10 @@
     [
       "^动态:\\s*(.+)$",
       "Activity: $1"
+    ],
+    [
+      "^1\\s*次协作交流$",
+      "1 interaction"
     ],
     [
       "^(\\d+)\\s*次协作交流$",
@@ -3661,6 +3708,10 @@
       "[$1 img · $2 files]"
     ],
     [
+      "^1 条消息$",
+      "1 msg"
+    ],
+    [
       "^(\\d+) 条消息$",
       "$1 msg"
     ],
@@ -3675,6 +3726,10 @@
     [
       "^(\\d+) 节点 · (\\d+) 链路$",
       "$1 nodes · $2 links"
+    ],
+    [
+      "^1 次协作$",
+      "1 interaction"
     ],
     [
       "^(\\d+) 次协作$",
@@ -3705,12 +3760,24 @@
       "Load more archived chats ($1/$2)"
     ],
     [
+      "^展开其余\\s*1\\s*个会话$",
+      "Show 1 more chat"
+    ],
+    [
       "^展开其余\\s*(\\d+)\\s*个会话$",
       "Show $1 more chats"
     ],
     [
       "^缓存命中率\\s+(\\d+%)$",
       "Cache Hit Rate $1"
+    ],
+    [
+      "^(\\d+)\\s*MB(\\s*\\((?:LAN|Relay)\\))?$",
+      "$1 MB$2"
+    ],
+    [
+      "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
+      "$1 GB$2"
     ]
   ]
 }

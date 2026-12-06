@@ -134,16 +134,16 @@ func FetchLiveQuota(client *http.Client, baseURL, token string) (*AccountQuota, 
 			for _, g := range qs.Response.Groups {
 				groupHasGemini := false
 				for _, b := range g.Buckets {
-					switch b.BucketID {
-					case "gemini-5h", "gemini_5h":
+					switch classifyQuotaBucket(b.BucketID, "", "") {
+					case bucketGemini5h:
 						groupHasGemini = true
 						acc.Gemini5h = makeMetric(b.RemainingFraction, b.ResetTime)
-					case "gemini-weekly", "gemini_weekly":
+					case bucketGeminiWeekly:
 						groupHasGemini = true
 						acc.GeminiWeekly = makeMetric(b.RemainingFraction, b.ResetTime)
-					case "3p-5h", "claude-5h", "claude_5h":
+					case bucketClaude5h:
 						acc.Claude5h = makeMetric(b.RemainingFraction, b.ResetTime)
-					case "3p-weekly", "claude-weekly", "claude_weekly":
+					case bucketClaudeWeekly:
 						acc.ClaudeWeekly = makeMetric(b.RemainingFraction, b.ResetTime)
 					default:
 						if isArgonModelOrBucket(b.BucketID) && b.RemainingFraction != nil {

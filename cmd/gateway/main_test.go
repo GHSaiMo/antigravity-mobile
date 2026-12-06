@@ -981,6 +981,9 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 		i18n.LangVi:   `<html lang="vi">`,
 		i18n.LangKo:   `<html lang="ko">`,
 		i18n.LangPtBR: `<html lang="pt-BR">`,
+		i18n.LangRu:   `<html lang="ru">`,
+		i18n.LangEs:   `<html lang="es">`,
+		i18n.LangDe:   `<html lang="de">`,
 	} {
 		got := renderDesktopPairingHTML(lang)
 		if !strings.Contains(got, wantHTML) {
@@ -991,6 +994,9 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 			`data-lang="vi">Tiếng Việt</button>`,
 			`data-lang="ko">한국어</button>`,
 			`data-lang="pt-BR">Português (BR)</button>`,
+			`data-lang="ru">Русский</button>`,
+			`data-lang="es">Español</button>`,
+			`data-lang="de">Deutsch</button>`,
 		} {
 			if !strings.Contains(got, btn) {
 				t.Errorf("pairing HTML for %q missing switcher button %q", lang, btn)
@@ -1047,6 +1053,9 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 		{"vi-VN,vi;q=0.9", "vi", "Ghép nối thiết bị này", "Đang kết nối tới Workbench…"},
 		{"ko-KR,ko;q=0.9", "ko", "이 기기 페어링", "워크벤치에 연결 중…"},
 		{"pt-BR,pt;q=0.9", "pt-BR", "Parear este dispositivo", "Conectando ao Workbench…"},
+		{"ru-RU,ru;q=0.9", "ru", "Сопрячь это устройство", "Подключение к Workbench…"},
+		{"es-ES,es;q=0.9", "es", "Vincular este dispositivo", "Conectando con Workbench…"},
+		{"de-DE,de;q=0.9", "de", "Dieses Gerät koppeln", "Verbindung zur Workbench…"},
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/desktop", nil)
 		r.Header.Set("Accept-Language", tc.accept)
@@ -1169,7 +1178,7 @@ func TestFormatCLIConflictBanner(t *testing.T) {
 		PID:                  4321,
 		ExternalConflictPIDs: []int{12345},
 	}
-	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR"} {
+	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de"} {
 		i18n.SetLang(lang)
 
 		desc := formatUpstreamBannerDesc(false, managedCur, "", conflictSt)

@@ -144,6 +144,9 @@ object DemoGateway {
             L10n.AppLang.VI -> "vi"
             L10n.AppLang.KO -> "ko"
             L10n.AppLang.PT_BR -> "pt-BR"
+            L10n.AppLang.RU -> "ru"
+            L10n.AppLang.ES -> "es"
+            L10n.AppLang.DE -> "de"
             L10n.AppLang.EN -> "en"
         }
 
@@ -155,7 +158,10 @@ object DemoGateway {
         tr: String = en,
         vi: String = en,
         ko: String = en,
-        ptBR: String = en
+        ptBR: String = en,
+        ru: String = en,
+        es: String = en,
+        de: String = en
     ): String =
         when (currentLangKey()) {
             "zh" -> zh
@@ -165,6 +171,9 @@ object DemoGateway {
             "vi" -> vi
             "ko" -> ko
             "pt-BR" -> ptBR
+            "ru" -> ru
+            "es" -> es
+            "de" -> de
             else -> en
         }
 
@@ -646,7 +655,7 @@ object DemoGateway {
                 put("gatewayVersion", "1.3.1")
                 put("os", "darwin")
                 put("platform", "macos")
-                put("hostname", t("演示模式（本地离线）", "Demo Mode (Offline)", "デモモード（オフライン）", zhHant = "演示模式（本機離線）", tr = "Demo Modu (Çevrimdışı)", vi = "Chế độ Demo (Ngoại tuyến)", ko = "데모 모드 (오프라인)", ptBR = "Modo Demo (Offline)"))
+                put("hostname", t("演示模式（本地离线）", "Demo Mode (Offline)", "デモモード（オフライン）", zhHant = "演示模式（本機離線）", tr = "Demo Modu (Çevrimdışı)", vi = "Chế độ Demo (Ngoại tuyến)", ko = "데모 모드 (오프라인)", ptBR = "Modo Demo (Offline)", ru = "Демо-режим (офлайн)", es = "Modo Demo (sin conexión)", de = "Demo-Modus (Offline)"))
                 put("upstream", "antigravity")
                 put("upstreamConnected", true)
                 put("capabilities", buildJsonArray {
@@ -1151,7 +1160,7 @@ object DemoGateway {
         val ultra = buildJsonObject {
             put("id", "demo-ultra-1")
             put("email", "alex.dev@example.com")
-            put("name", t("主力号 (演示)", "Alex (Demo)", "メイン (デモ)", zhHant = "主力帳號 (演示)", tr = "Ana Hesap (Demo)", vi = "Tài khoản chính (Demo)", ko = "메인 계정 (데모)", ptBR = "Conta Principal (Demo)"))
+            put("name", t("主力号 (演示)", "Alex (Demo)", "メイン (デモ)", zhHant = "主力帳號 (演示)", tr = "Ana Hesap (Demo)", vi = "Tài khoản chính (Demo)", ko = "메인 계정 (데모)", ptBR = "Conta Principal (Demo)", ru = "Основной (Демо)", es = "Principal (Demo)", de = "Hauptkonto (Demo)"))
             put("subscription_tier", "ULTRA")
             put("is_current", activeAccountId == "demo-ultra-1")
             put("gemini_5h", buildJsonObject {
@@ -1181,7 +1190,7 @@ object DemoGateway {
             put("banked_resets", buildJsonArray {
                 add(buildJsonObject {
                     put("reset_id", "demo-reset-ultra-all")
-                    put("display_label", t("额度重置卡", "Quota Reset", "クォータリセット", zhHant = "額度重設卡", tr = "Kota Sıfırlama", vi = "Đặt lại hạn mức", ko = "할당량 초기화", ptBR = "Redefinição de Cota"))
+                    put("display_label", t("额度重置卡", "Quota Reset", "クォータリセット", zhHant = "額度重設卡", tr = "Kota Sıfırlama", vi = "Đặt lại hạn mức", ko = "할당량 초기화", ptBR = "Redefinição de Cota", ru = "Сброс квоты", es = "Reinicio de cuota", de = "Kontingent-Reset"))
                     put("expire_time", isoNowOffset(14L * 24L * 60L))
                     put("claimable", true)
                     put("remaining_count", 2)
@@ -1198,14 +1207,14 @@ object DemoGateway {
         val pro = buildJsonObject {
             put("id", "demo-pro-2")
             put("email", "ci.backup@example.com")
-            put("name", t("备用号 Pro (演示)", "Backup Pro (Demo)", "予備 Pro (デモ)", zhHant = "備用帳號 Pro (演示)", tr = "Yedek Pro (Demo)", vi = "Dự phòng Pro (Demo)", ko = "예비 Pro (데모)", ptBR = "Backup Pro (Demo)"))
+            put("name", t("备用号 Pro (演示)", "Backup Pro (Demo)", "予備 Pro (デモ)", zhHant = "備用帳號 Pro (演示)", tr = "Yedek Pro (Demo)", vi = "Dự phòng Pro (Demo)", ko = "예비 Pro (데모)", ptBR = "Backup Pro (Demo)", ru = "Резервный Pro (Демо)", es = "Respaldo Pro (Demo)", de = "Backup Pro (Demo)"))
             put("subscription_tier", "PRO")
             put("is_current", activeAccountId == "demo-pro-2")
             put("gemini_5h", buildJsonObject {
                 put("remaining_fraction", 1.0)
                 put("remaining_percent", 100.0)
                 put("reset_time", isoNowOffset(300))
-                put("reset_friendly", t("已就绪", "Ready", "準備完了", zhHant = "已就緒", tr = "Hazır", vi = "Sẵn sàng", ko = "준비됨", ptBR = "Pronto"))
+                put("reset_friendly", t("已就绪", "Ready", "準備完了", zhHant = "已就緒", tr = "Hazır", vi = "Sẵn sàng", ko = "준비됨", ptBR = "Pronto", ru = "Готово", es = "Listo", de = "Bereit"))
             })
             put("gemini_weekly", buildJsonObject {
                 put("remaining_fraction", 0.94)
@@ -1228,7 +1237,7 @@ object DemoGateway {
             put("banked_resets", buildJsonArray {
                 add(buildJsonObject {
                     put("reset_id", "demo-reset-pro-all")
-                    put("display_label", t("额度重置卡", "Quota Reset", "クォータリセット", zhHant = "額度重設卡", tr = "Kota Sıfırlama", vi = "Đặt lại hạn mức", ko = "할당량 초기화", ptBR = "Redefinição de Cota"))
+                    put("display_label", t("额度重置卡", "Quota Reset", "クォータリセット", zhHant = "額度重設卡", tr = "Kota Sıfırlama", vi = "Đặt lại hạn mức", ko = "할당량 초기화", ptBR = "Redefinição de Cota", ru = "Сброс квоты", es = "Reinicio de cuota", de = "Kontingent-Reset"))
                     put("expire_time", isoNowOffset(9L * 24L * 60L))
                     put("claimable", false)
                     put("ineligible_reason", "USAGE_BELOW_THRESHOLD")

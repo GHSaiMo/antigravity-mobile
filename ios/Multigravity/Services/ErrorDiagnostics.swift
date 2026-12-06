@@ -437,6 +437,11 @@ public enum ErrorDiagnostics {
             lower.contains("antigravity chưa được mở") ||
             lower.contains("antigravity가 열려 있지") ||
             lower.contains("antigravity não está aberto") ||
+            lower.contains("antigravity не запущен") ||
+            lower.contains("antigravity не открыт") ||
+            lower.contains("antigravity no está abierto") ||
+            lower.contains("antigravity ist nicht geöffnet") ||
+            lower.contains("antigravity läuft nicht") ||
             lower.contains("权限隔离") ||
             lower.contains("權限隔離") ||
             lower.contains("privilege") ||
@@ -452,6 +457,12 @@ public enum ErrorDiagnostics {
             lower.contains("권한 격리") ||
             lower.contains("isolamento de privilégio") ||
             lower.contains("privilégio") ||
+            lower.contains("изоляция прав") ||
+            lower.contains("несовпадение прав") ||
+            lower.contains("aislamiento de privilegios") ||
+            lower.contains("privilegios") ||
+            lower.contains("rechteisolation") ||
+            lower.contains("berechtigungsisolation") ||
             lower.contains("等待服务就绪") ||
             lower.contains("等待服務就緒") ||
             lower.contains("servisin hazır olması bekleniyor") ||
@@ -459,19 +470,25 @@ public enum ErrorDiagnostics {
             lower.contains("서비스 준비 대기") ||
             lower.contains("aguardando o serviço") ||
             lower.contains("aguardando serviço") ||
+            lower.contains("ожидание готовности сервиса") ||
+            lower.contains("ожидание запуска сервиса") ||
+            lower.contains("esperando a que el servicio") ||
+            lower.contains("esperando servicio") ||
+            lower.contains("warte auf dienst") ||
+            lower.contains("dienst startet") ||
             lower.contains("antigravity upstream not connected") ||
             lower.contains("language_server is not connected") ||
             lower.contains("language_server not connected") {
             let checks: [String]
             let resolvedReason: String
-            if reason == "ls_access_denied" || lower.contains("ls_access_denied") || lower.contains("权限隔离") || lower.contains("權限隔離") || lower.contains("privilege") || lower.contains("権限分離") || lower.contains("権限の分離") || lower.contains("権限隔離") || lower.contains("権限不一致") || lower.contains("権限の不一致") || lower.contains("実行権限が一致していません") || lower.contains("分離実行") || lower.contains("yetki izolasyonu") || lower.contains("cách ly quyền") || lower.contains("권한 격리") || lower.contains("isolamento de privilégio") || lower.contains("privilégio") {
+            if reason == "ls_access_denied" || lower.contains("ls_access_denied") || lower.contains("权限隔离") || lower.contains("權限隔離") || lower.contains("privilege") || lower.contains("権限分離") || lower.contains("権限の分離") || lower.contains("権限隔離") || lower.contains("権限不一致") || lower.contains("権限の不一致") || lower.contains("実行権限が一致していません") || lower.contains("分離実行") || lower.contains("yetki izolasyonu") || lower.contains("cách ly quyền") || lower.contains("권한 격리") || lower.contains("isolamento de privilégio") || lower.contains("privilégio") || lower.contains("изоляция прав") || lower.contains("несовпадение прав") || lower.contains("aislamiento de privilegios") || lower.contains("privilegios") || lower.contains("rechteisolation") || lower.contains("berechtigungsisolation") {
                 resolvedReason = "ls_access_denied"
                 checks = [
                     String(localized: "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）"),
                     String(localized: "请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关"),
                     String(localized: "重启完成后点击下方「重试」即可恢复")
                 ]
-            } else if reason == "ls_not_ready" || lower.contains("ls_not_ready") || lower.contains("等待服务就绪") || lower.contains("等待服務就緒") || lower.contains("warming up") || lower.contains("waiting for service") || lower.contains("起動処理") || lower.contains("servisin hazır olması") || lower.contains("chờ dịch vụ") || lower.contains("서비스 준비 대기") || lower.contains("aguardando o serviço") || lower.contains("aguardando serviço") {
+            } else if reason == "ls_not_ready" || lower.contains("ls_not_ready") || lower.contains("等待服务就绪") || lower.contains("等待服務就緒") || lower.contains("warming up") || lower.contains("waiting for service") || lower.contains("起動処理") || lower.contains("servisin hazır olması") || lower.contains("chờ dịch vụ") || lower.contains("서비스 준비 대기") || lower.contains("aguardando o serviço") || lower.contains("aguardando serviço") || lower.contains("ожидание готовности сервиса") || lower.contains("ожидание запуска сервиса") || lower.contains("esperando a que el servicio") || lower.contains("esperando servicio") || lower.contains("warte auf dienst") || lower.contains("dienst startet") {
                 resolvedReason = "ls_not_ready"
                 checks = [
                     String(localized: "已检测到电脑端 Antigravity 进程，服务仍在初始化中"),
@@ -772,6 +789,16 @@ public enum ErrorDiagnostics {
             lower.contains("64mb上限") ||
             lower.contains("64mb sınırı") ||
             lower.contains("64 mb sınırı") ||
+            lower.contains("лимит relay 64") ||
+            lower.contains("лимит релея") ||
+            lower.contains("лимит 64 мб") ||
+            lower.contains("превышает 64") ||
+            lower.contains("límite de 64") ||
+            lower.contains("supera los 64") ||
+            (lower.contains("64") && (lower.contains("реле") || lower.contains("ретрансляц") || lower.contains("relé") || lower.contains("retransmis"))) ||
+            lower.contains("64-mb-limit") ||
+            lower.contains("64 mb-limit") ||
+            lower.contains("64mb-limit") ||
             lower.contains("relay 64mb")
         if isRelay64Limit {
             return FriendlyErrorGuide(
@@ -892,7 +919,10 @@ public enum ErrorDiagnostics {
             lower.contains("sertifika") ||
             lower.contains("chứng chỉ") ||
             lower.contains("인증서") ||
-            lower.contains("certificado") {
+            lower.contains("certificado") ||
+            lower.contains("сертификат") ||
+            lower.contains("рукопожати") ||
+            lower.contains("zertifikat") {
             return FriendlyErrorGuide(
                 category: .networkUnavailable,
                 severity: .critical,
@@ -945,7 +975,16 @@ public enum ErrorDiagnostics {
             lower.contains("tempo esgotado") ||
             lower.contains("tempo limite") ||
             lower.contains("sem conexão") ||
-            lower.contains("não foi possível conectar") {
+            lower.contains("não foi possível conectar") ||
+            lower.contains("время ожидания") ||
+            lower.contains("нет подключения") ||
+            lower.contains("не удалось подключиться") ||
+            lower.contains("tiempo agotado") ||
+            lower.contains("sin conexión") ||
+            lower.contains("no se pudo conectar") ||
+            lower.contains("zeitüberschreitung") ||
+            lower.contains("keine verbindung") ||
+            lower.contains("verbindung fehlgeschlagen") {
             return FriendlyErrorGuide(
                 category: .networkUnavailable,
                 severity: .critical,

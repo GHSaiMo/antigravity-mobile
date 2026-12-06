@@ -236,26 +236,48 @@ internal object WorkflowTemplateLocalCache {
     private const val KEY_GUIDE_DISMISSED = "agy_wf_quick_guide_dismissed_v1"
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    @Volatile
+    private var cachedTemplates: List<WorkflowTemplateRecord>? = null
+
+    @Volatile
+    private var cachedGuideDismissed: Boolean? = null
+
+    fun cachedOrDefaults(): List<WorkflowTemplateRecord> =
+        cachedTemplates ?: WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.all)
+
+    fun cachedGuideDismissedOrFalse(): Boolean = cachedGuideDismissed ?: false
+
     fun load(context: Context): List<WorkflowTemplateRecord> {
-        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_LIST, null) ?: return WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.all)
-        return runCatching {
-            WorkflowTemplateDefaults.partition(json.decodeFromString<List<WorkflowTemplateRecord>>(raw))
-        }.getOrElse { WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.all) }
+        val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_LIST, null)
+        val resolved = if (raw == null) {
+            WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.all)
+        } else {
+            runCatching {
+                WorkflowTemplateDefaults.partition(json.decodeFromString<List<WorkflowTemplateRecord>>(raw))
+            }.getOrElse { WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.all) }
+        }
+        cachedTemplates = resolved
+        return resolved
     }
 
     fun save(context: Context, list: List<WorkflowTemplateRecord>) {
         val partitioned = WorkflowTemplateDefaults.partition(list)
-        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        cachedTemplates = partitioned
+        val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_LIST, json.encodeToString(partitioned)).apply()
     }
 
-    fun isGuideDismissed(context: Context): Boolean =
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+    fun isGuideDismissed(context: Context): Boolean {
+        val dismissed = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_GUIDE_DISMISSED, false)
+        cachedGuideDismissed = dismissed
+        return dismissed
+    }
 
     fun setGuideDismissed(context: Context, dismissed: Boolean) {
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        cachedGuideDismissed = dismissed
+        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_GUIDE_DISMISSED, dismissed).apply()
     }
 }
@@ -289,13 +311,13 @@ fun WorkflowTemplateSheet(
         )
     }
 
-    var templates by remember { mutableStateOf(WorkflowTemplateLocalCache.load(context)) }
+    var templates by remember { mutableStateOf(WorkflowTemplateLocalCache.cachedOrDefaults()) }
     var isEditing by remember(initialEditing) { mutableStateOf(initialEditing) }
     var editorDraft by remember { mutableStateOf<WorkflowEditorDraft?>(null) }
     var syncError by remember { mutableStateOf<String?>(null) }
     var showResetDialog by remember { mutableStateOf(false) }
     var swipedId by remember { mutableStateOf<String?>(null) }
-    var guideDismissed by remember { mutableStateOf(WorkflowTemplateLocalCache.isGuideDismissed(context)) }
+    var guideDismissed by remember { mutableStateOf(WorkflowTemplateLocalCache.cachedGuideDismissedOrFalse()) }
 
     // Cross-section drag-and-drop state
     val density = LocalDensity.current
@@ -409,16 +431,20 @@ fun WorkflowTemplateSheet(
     fun persistAndSync(nextList: List<WorkflowTemplateRecord>) {
         val partitioned = WorkflowTemplateDefaults.partition(nextList)
         templates = partitioned
-        WorkflowTemplateLocalCache.save(context, partitioned)
         onTemplatesChanged(partitioned)
         syncError = null
         scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                WorkflowTemplateLocalCache.save(context, partitioned)
+            }
             apiClient.saveWorkflowTemplates(partitioned)
                 .onSuccess { resp ->
                     val serverPartitioned = WorkflowTemplateDefaults.partition(resp.templates)
                     if (serverPartitioned != templates) {
                         templates = serverPartitioned
-                        WorkflowTemplateLocalCache.save(context, serverPartitioned)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            WorkflowTemplateLocalCache.save(context, serverPartitioned)
+                        }
                         onTemplatesChanged(serverPartitioned)
                     }
                 }
@@ -429,12 +455,19 @@ fun WorkflowTemplateSheet(
     }
 
     LaunchedEffect(Unit) {
+        val (cachedList, cachedDismissed) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            WorkflowTemplateLocalCache.load(context) to WorkflowTemplateLocalCache.isGuideDismissed(context)
+        }
+        templates = cachedList
+        guideDismissed = cachedDismissed
         apiClient.fetchWorkflowTemplates()
             .onSuccess { resp ->
                 val partitioned = WorkflowTemplateDefaults.partition(resp.templates)
                 if (partitioned != templates) {
                     templates = partitioned
-                    WorkflowTemplateLocalCache.save(context, partitioned)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        WorkflowTemplateLocalCache.save(context, partitioned)
+                    }
                     onTemplatesChanged(partitioned)
                 }
                 syncError = null
@@ -686,8 +719,10 @@ fun WorkflowTemplateSheet(
                                 },
                                 onDismiss = {
                                     haptic.light()
-                                    WorkflowTemplateLocalCache.setGuideDismissed(context, true)
                                     guideDismissed = true
+                                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                        WorkflowTemplateLocalCache.setGuideDismissed(context, true)
+                                    }
                                 }
                             )
                         }
@@ -844,15 +879,19 @@ fun WorkflowTemplateSheet(
                         showResetDialog = false
                         val defaults = WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.all)
                         templates = defaults
-                        WorkflowTemplateLocalCache.save(context, defaults)
                         onTemplatesChanged(defaults)
                         syncError = null
                         scope.launch {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                WorkflowTemplateLocalCache.save(context, defaults)
+                            }
                             apiClient.resetWorkflowTemplates()
                                 .onSuccess { resp ->
                                     val partitioned = WorkflowTemplateDefaults.partition(resp.templates)
                                     templates = partitioned
-                                    WorkflowTemplateLocalCache.save(context, partitioned)
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        WorkflowTemplateLocalCache.save(context, partitioned)
+                                    }
                                     onTemplatesChanged(partitioned)
                                 }
                                 .onFailure { err ->

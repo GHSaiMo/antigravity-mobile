@@ -178,6 +178,18 @@ class ApiClient(
          * Strictly verifies that [url]'s `(scheme, host, port)` matches one of the explicitly paired
          * gateway endpoints stored in [prefs], preventing Bearer/device-token leakage to third-party origins.
          */
+        @Volatile
+        private var sharedHttpCache: Cache? = null
+        private val sharedConnectionPool = ConnectionPool()
+
+        private fun getOrCreateSharedHttpCache(appContext: Context): Cache {
+            return sharedHttpCache ?: synchronized(this) {
+                sharedHttpCache ?: Cache(File(appContext.cacheDir, "http_cache"), 10L * 1024L * 1024L).also {
+                    sharedHttpCache = it
+                }
+            }
+        }
+
         fun isConfiguredGatewayOrigin(url: HttpUrl, prefs: PreferencesManager?): Boolean {
             if (DemoGateway.isEnabled && DemoGateway.isDemoUrl(url)) return true
             if (prefs == null) return false
@@ -232,22 +244,27 @@ class ApiClient(
         runCatching { connectionPool.evictAll() }
     }
 
-    private val connectionPool = ConnectionPool()
+    private val connectionPool: ConnectionPool
+        get() = sharedConnectionPool
 
-    private val client = OkHttpClient.Builder()
-        .connectionPool(connectionPool)
-        .dns(CloudflareOptimizedDns)
-        .cache(Cache(File(context.cacheDir, "http_cache"), 10L * 1024L * 1024L))
-        .addInterceptor(DemoModeInterceptor())
-        .addInterceptor(RouteFailoverInterceptor(prefs, connectionManager))
-        .addInterceptor(E2eeTransportInterceptor(prefs, connectionManager, context.cacheDir))
-        .addInterceptor(CloudflareEdgeFallbackInterceptor(connectionPool))
-        .addInterceptor(LanCleartextSecurityInterceptor())
-        .retryOnConnectionFailure(true)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient by lazy {
+        val appCtx = context.applicationContext
+        val appCacheDir = appCtx.cacheDir
+        OkHttpClient.Builder()
+            .connectionPool(connectionPool)
+            .dns(CloudflareOptimizedDns)
+            .cache(getOrCreateSharedHttpCache(appCtx))
+            .addInterceptor(DemoModeInterceptor())
+            .addInterceptor(RouteFailoverInterceptor(prefs, connectionManager))
+            .addInterceptor(E2eeTransportInterceptor(prefs, connectionManager, appCacheDir))
+            .addInterceptor(CloudflareEdgeFallbackInterceptor(connectionPool))
+            .addInterceptor(LanCleartextSecurityInterceptor())
+            .retryOnConnectionFailure(true)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val messagesEtagCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, StreamUpdatePayload>>()
@@ -1005,7 +1022,9 @@ class ApiClient(
         workspaceUri: String,
         prompt: String,
         model: String? = null,
-        projectId: String? = null
+        projectId: String? = null,
+        cloud: Boolean = false,
+        backend: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/gateway/cascade/new"
@@ -1015,6 +1034,10 @@ class ApiClient(
             put("prompt", prompt)
             model?.let { put("model", it) }
             projectId?.let { put("projectId", it) }
+            if (cloud) {
+                put("cloud", true)
+                backend?.takeIf { it.isNotBlank() }?.let { put("backend", it) }
+            }
         }
 
         try {

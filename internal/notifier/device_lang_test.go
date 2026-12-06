@@ -67,7 +67,7 @@ func TestPushDeviceStore_LanguagePersistence(t *testing.T) {
 		t.Fatalf("expected tr-TR to persist as Lang=tr, got %+v", targets)
 	}
 
-	// Vietnamese, Korean, and Brazilian Portuguese locale tags must persist as canonical codes.
+	// Vietnamese, Korean, Brazilian Portuguese, Russian, Spanish, and German locale tags must persist as canonical codes.
 	for _, tc := range []struct {
 		raw  string
 		want string
@@ -76,6 +76,11 @@ func TestPushDeviceStore_LanguagePersistence(t *testing.T) {
 		{"ko-KR", i18n.LangKo},
 		{"pt-BR", i18n.LangPtBR},
 		{"pt-PT", i18n.LangPtBR},
+		{"ru-RU", i18n.LangRu},
+		{"es-ES", i18n.LangEs},
+		{"es-MX", i18n.LangEs},
+		{"de-DE", i18n.LangDe},
+		{"de-CH", i18n.LangDe},
 	} {
 		if err := reloaded.UpdateLanguage("dev-ja", tc.raw); err != nil {
 			t.Fatalf("UpdateLanguage(%s): %v", tc.raw, err)
@@ -493,5 +498,36 @@ func TestNotifyCockpitStatus_FourLanguages(t *testing.T) {
 	}
 	if hasHanRune(byToken[tokTr].Title) || hasHanRune(byToken[tokTr].Body) || !strings.Contains(byToken[tokTr].Title, "Zaman Aşımı") || !strings.Contains(byToken[tokTr].Body, "18082") {
 		t.Errorf("tr cockpit timeout mismatch: %+v", byToken[tokTr])
+	}
+}
+
+func TestRuEsDeNotificationsAndLiveActivity(t *testing.T) {
+	now := time.Date(2026, 11, 25, 1, 0, 0, 0, time.UTC)
+	details := &proxy.TrajectoryDetails{
+		CascadeID:          "c-ru-es-de",
+		Title:              "Session",
+		Status:             "CASCADE_RUN_STATUS_RUNNING",
+		PendingInteraction: &proxy.PendingInteraction{Type: "run_command", Target: "go test", StepIndex: 2},
+	}
+	for _, tc := range []struct {
+		lang       string
+		wantAction string
+		wantEnd    string
+		wantTitle  string
+	}{
+		{i18n.LangRu, "Подтверждение: go test", "Задача выполнена", "Подтвердите команду в терминале"},
+		{i18n.LangEs, "Aprobación: go test", "Tarea completada", "Confirmar comando de terminal"},
+		{i18n.LangDe, "Freigabe: go test", "Aufgabe abgeschlossen", "Terminalbefehl bestätigen"},
+	} {
+		st := BuildContentStateForLang(details, now, tc.lang)
+		if st.LatestAction != tc.wantAction || hasHanRune(st.LatestAction) {
+			t.Errorf("%s LiveActivity LatestAction = %q, want %q", tc.lang, st.LatestAction, tc.wantAction)
+		}
+		if gotEnd := liveActivityEndSummary(tc.lang, "COMPLETED", false); gotEnd != tc.wantEnd {
+			t.Errorf("%s liveActivityEndSummary = %q, want %q", tc.lang, gotEnd, tc.wantEnd)
+		}
+		if gotTitle := msgTitleRunCommandFor(tc.lang); !strings.Contains(gotTitle, tc.wantTitle) {
+			t.Errorf("%s msgTitleRunCommandFor = %q, want substring %q", tc.lang, gotTitle, tc.wantTitle)
+		}
 	}
 }

@@ -249,7 +249,7 @@ func isLocalAdminCaller(r *http.Request) bool {
 func defaultPrintHubPairPrompt(hubName, requesterIP, formattedCode string) {
 	fmt.Println()
 	fmt.Println("  ==================================================================")
-	fmt.Print(i18n.Sprintf8(
+	fmt.Print(i18n.Sprintf11(
 		"    🔐 局域网 Hub 请求接入本机\n    Hub 名称: %s (%s)\n    请在 Hub 端输入确认码:  %s   (2 分钟内有效，限试 3 次)\n",
 		"    🔐 區域網路 Hub 請求連線至本機\n    Hub 名稱: %s (%s)\n    請在 Hub 端輸入確認碼:  %s   (2 分鐘內有效，限試 3 次)\n",
 		"    🔐 LAN Hub Pairing Request\n    Hub Name: %s (%s)\n    Enter confirmation code on Hub:  %s   (Valid 2 mins, max 3 tries)\n",
@@ -258,6 +258,9 @@ func defaultPrintHubPairPrompt(hubName, requesterIP, formattedCode string) {
 		"    🔐 Yêu cầu ghép nối Hub qua mạng LAN\n    Tên Hub: %s (%s)\n    Nhập mã xác nhận trên Hub:  %s   (Có hiệu lực 2 phút, tối đa 3 lần thử)\n",
 		"    🔐 LAN Hub 연결 요청\n    Hub 이름: %s (%s)\n    Hub에서 확인 코드를 입력해 주세요:  %s   (2분간 유효, 최대 3회)\n",
 		"    🔐 Solicitação de pareamento do Hub na LAN\n    Nome do Hub: %s (%s)\n    Digite o código de confirmação no Hub:  %s   (Válido por 2 min, máx. 3 tentativas)\n",
+		"    🔐 Запрос сопряжения LAN Hub\n    Имя Hub: %s (%s)\n    Введите код подтверждения на Hub:  %s   (действует 2 мин, макс. 3 попытки)\n",
+		"    🔐 Solicitud de vinculación del Hub en LAN\n    Nombre del Hub: %s (%s)\n    Introduce el código de confirmación en el Hub:  %s   (válido 2 min, máx. 3 intentos)\n",
+		"    🔐 LAN-Hub-Kopplungsanfrage\n    Hub-Name: %s (%s)\n    Bestätigungscode am Hub eingeben:  %s   (2 Min. gültig, max. 3 Versuche)\n",
 		hubName, requesterIP, formattedCode,
 	))
 	fmt.Println("  ==================================================================")
@@ -265,7 +268,7 @@ func defaultPrintHubPairPrompt(hubName, requesterIP, formattedCode string) {
 }
 
 func defaultPrintHubPairApproved(hubName, hubID string) {
-	fmt.Print(i18n.Sprintf8(
+	fmt.Print(i18n.Sprintf11(
 		"  ✅ 已授权 Hub「%s」(%s) 接入本机（可随时通过 `mgy hub links` 查看或 `mgy hub unlink` 吊销）\n",
 		"  ✅ 已授權 Hub「%s」(%s) 連線至本機（可隨時透過 `mgy hub links` 檢視或 `mgy hub unlink` 撤銷）\n",
 		"  ✅ Authorized Hub %q (%s) to connect (inspect via `mgy hub links`, revoke via `mgy hub unlink`)\n",
@@ -274,6 +277,9 @@ func defaultPrintHubPairApproved(hubName, hubID string) {
 		"  ✅ Đã cấp quyền kết nối cho Hub %q (%s) (xem bằng `mgy hub links`, thu hồi bằng `mgy hub unlink`)\n",
 		"  ✅ Hub %q (%s) 연결을 승인했어요 (`mgy hub links`로 확인, `mgy hub unlink`로 해제)\n",
 		"  ✅ Hub %q (%s) autorizado a conectar (veja com `mgy hub links` ou revogue com `mgy hub unlink`)\n",
+		"  ✅ Подключение Hub %q (%s) разрешено (просмотр: `mgy hub links`, отзыв: `mgy hub unlink`)\n",
+		"  ✅ Se autorizó la conexión del Hub %q (%s) (ver con `mgy hub links`, revocar con `mgy hub unlink`)\n",
+		"  ✅ Hub %q (%s) zur Verbindung autorisiert (`mgy hub links` zum Anzeigen, `mgy hub unlink` zum Widerrufen)\n",
 		hubName, hubID,
 	))
 }

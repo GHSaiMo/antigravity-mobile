@@ -514,36 +514,48 @@ public struct ConversationListView: View {
         .onChange(of: navigationPath) { oldPath, newPath in
             let viewingId = newPath.last?.id
             PushNotificationManager.shared.activeViewingCascadeId = viewingId
-            if !usesSplitLayout {
-                if !newPath.isEmpty {
-                    // Compact iPhone pushed into ChatView: pause the home list's /gateway/events WS & safety poll
-                    // so only the active conversation's /gateway/cascade/stream WS keeps the radio awake.
-                    viewModel.stopAutoRefresh()
-                } else if !oldPath.isEmpty && settings.isPaired {
-                    viewModel.startAutoRefresh()
-                    Task { await viewModel.fetchConversations(isBackgroundPoll: true) }
-                }
-            }
             if let viewingId, !viewingId.isEmpty {
-                suppressNextReturnedHighlight = false
-                lastReturnedConversationID = nil
-                dismissHomeDiscoveryTooltips()
                 PushNotificationManager.shared.clearDeliveredNotifications(for: viewingId)
-            } else if !oldPath.isEmpty {
-                if suppressNextReturnedHighlight {
-                    suppressNextReturnedHighlight = false
-                } else if !usesSplitLayout, !viewModel.isGroupedByWorkspace, let popped = oldPath.last {
-                    let promotedId = chatSessionStore.peek(sessionKey: popped.id)?.viewModel.cascadeId
-                    let candidate = (promotedId?.isEmpty == false ? promotedId : nil) ?? popped.id
-                    if !candidate.isEmpty {
-                        lastReturnedConversationID = candidate
+            }
+            // Defer ConversationListView @State / ViewModel mutations out of the same frame as
+            // `NavigationStack(path: $navigationPath)` updates to prevent SwiftUI
+            // `Update NavigationRequestObserver tried to update multiple times per frame` faults.
+            DispatchQueue.main.async {
+                guard navigationPath.last?.id == viewingId else { return }
+                if !usesSplitLayout {
+                    if !newPath.isEmpty {
+                        // Compact iPhone pushed into ChatView: pause the home list's /gateway/events WS & safety poll
+                        // so only the active conversation's /gateway/cascade/stream WS keeps the radio awake.
+                        viewModel.stopAutoRefresh()
+                    } else if !oldPath.isEmpty && settings.isPaired {
+                        viewModel.startAutoRefresh()
+                        Task { await viewModel.fetchConversations(isBackgroundPoll: true) }
                     }
                 }
-                if !hasBlockingModalPresented {
-                    DiagnosticLogStore.shared.setCurrentScreen("ConversationList")
-                    // 用户看完刚跑完的会话后心满意足返回列表页：顺势承接未过期的爽点窗口
-                    AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
-                    scheduleHomeDiscoveryTooltipIfNeeded()
+                if let viewingId, !viewingId.isEmpty {
+                    if suppressNextReturnedHighlight {
+                        suppressNextReturnedHighlight = false
+                    }
+                    if lastReturnedConversationID != nil {
+                        lastReturnedConversationID = nil
+                    }
+                    dismissHomeDiscoveryTooltips()
+                } else if !oldPath.isEmpty {
+                    if suppressNextReturnedHighlight {
+                        suppressNextReturnedHighlight = false
+                    } else if !usesSplitLayout, !viewModel.isGroupedByWorkspace, let popped = oldPath.last {
+                        let promotedId = chatSessionStore.peek(sessionKey: popped.id)?.viewModel.cascadeId
+                        let candidate = (promotedId?.isEmpty == false ? promotedId : nil) ?? popped.id
+                        if !candidate.isEmpty && lastReturnedConversationID != candidate {
+                            lastReturnedConversationID = candidate
+                        }
+                    }
+                    if !hasBlockingModalPresented {
+                        DiagnosticLogStore.shared.setCurrentScreen("ConversationList")
+                        // 用户看完刚跑完的会话后心满意足返回列表页：顺势承接未过期的爽点窗口
+                        AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
+                        scheduleHomeDiscoveryTooltipIfNeeded()
+                    }
                 }
             }
         }
@@ -1043,6 +1055,13 @@ public struct ConversationListView: View {
     }
 
     private func openConversation(_ item: ConversationItem, includeSideQuestionParent: Bool = false) {
+        if lastReturnedConversationID != nil {
+            lastReturnedConversationID = nil
+        }
+        if suppressNextReturnedHighlight {
+            suppressNextReturnedHighlight = false
+        }
+        dismissHomeDiscoveryTooltips()
         if usesSplitLayout {
             navigationPath = [item]
         } else if includeSideQuestionParent,
@@ -1740,7 +1759,7 @@ public struct ConversationListView: View {
                 }
             }
             NavigationStack {
-                Group {
+                ZStack {
                     if let item = navigationPath.last {
                         chatDestination(for: item)
                             .id(item.id)
@@ -1755,6 +1774,9 @@ public struct ConversationListView: View {
                         }
                     }
                 }
+                .navigationDestination(for: ConversationItem.self) { pushedItem in
+                    chatDestination(for: pushedItem, forceNonSplitDetail: true)
+                }
                 .toolbar {
                     SidebarToggleToolbarItem(isShown: showSidebar) {
                         withAnimation(.easeInOut(duration: 0.25)) { showSidebar.toggle() }
@@ -1766,7 +1788,7 @@ public struct ConversationListView: View {
     }
     
     @ViewBuilder
-    private func chatDestination(for item: ConversationItem) -> some View {
+    private func chatDestination(for item: ConversationItem, forceNonSplitDetail: Bool = false) -> some View {
         ChatView(
             conversation: item,
             isNewConversation: item.isDraft || item.stepCount == 0,
@@ -1778,7 +1800,7 @@ public struct ConversationListView: View {
             }
         )
             .id(item.id)
-            .environment(\.isSplitDetail, usesSplitLayout)
+            .environment(\.isSplitDetail, forceNonSplitDetail ? false : usesSplitLayout)
             .onAppear {
                 guard !item.isDraft else { return }
                 if let url = AppSettings.shared.gatewayURL {
@@ -1793,8 +1815,10 @@ public struct ConversationListView: View {
                 }
             }
             .onDisappear {
-                draftsVersion += 1
-                viewModel.reloadFromCache()
+                DispatchQueue.main.async {
+                    draftsVersion += 1
+                    viewModel.reloadFromCache()
+                }
             }
     }
     
@@ -4464,6 +4488,14 @@ public struct ConversationListView: View {
                     .foregroundColor(.primary)
                 
                 Spacer(minLength: 4)
+
+                if item.isCloud {
+                    Image(systemName: "cloud")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.secondary)
+                        .fixedSize()
+                        .accessibilityLabel(String(localized: "云端对话"))
+                }
                 
                 let hasPrimaryBadge = item.status.needsAction || item.status.isError || item.isWorking || isRecording || item.status == .cancelled || item.isUnread
                 if hasDraft && hasPrimaryBadge {
@@ -5206,6 +5238,8 @@ private final class NavigationBarHookView: UIView {
     private weak var observedNavBar: UINavigationBar?
     private var boundsObservation: NSKeyValueObservation?
     private var lastReportedCollapsed: Bool? = nil
+    private var isConfigureScheduled: Bool = false
+    private var isCollapseEvalScheduled: Bool = false
     var lastHandledScrollToTopToken: Int = 0
     var lastHandledScrollToTopAnimatedToken: Int = 0
     var lastHandledScrollToBottomToken: Int = 0
@@ -5248,8 +5282,11 @@ private final class NavigationBarHookView: UIView {
                 return
             }
         }
+        guard !isConfigureScheduled else { return }
+        isConfigureScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
+            self.isConfigureScheduled = false
             guard let nav = self.nearestNavigationController else { return }
             let navBar = nav.navigationBar
             let recognizers = navBar.gestureRecognizers ?? []
@@ -5289,13 +5326,23 @@ private final class NavigationBarHookView: UIView {
                 self.boundsObservation?.invalidate()
                 self.observedNavBar = navBar
                 self.boundsObservation = navBar.observe(\.bounds, options: [.initial, .new]) { [weak self, weak nav] bar, _ in
-                    DispatchQueue.main.async {
-                        guard let self, let nav else { return }
+                    guard let self, !self.isCollapseEvalScheduled else { return }
+                    self.isCollapseEvalScheduled = true
+                    DispatchQueue.main.async { [weak self, weak nav, weak bar] in
+                        guard let self else { return }
+                        self.isCollapseEvalScheduled = false
+                        guard let nav, let bar else { return }
                         self.evaluateCollapsedState(nav: nav, navBar: bar)
                     }
                 }
-            } else {
-                self.evaluateCollapsedState(nav: nav, navBar: navBar)
+            } else if !self.isCollapseEvalScheduled {
+                self.isCollapseEvalScheduled = true
+                DispatchQueue.main.async { [weak self, weak nav, weak navBar] in
+                    guard let self else { return }
+                    self.isCollapseEvalScheduled = false
+                    guard let nav, let navBar else { return }
+                    self.evaluateCollapsedState(nav: nav, navBar: navBar)
+                }
             }
         }
     }
@@ -6672,6 +6719,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Cần xác nhận"
         case .ko: return "확인 필요"
         case .ptBR: return "Ação necessária"
+        case .ru: return "Нужно действие"
+        case .es: return "Acción requerida"
+        case .de: return "Aktion nötig"
         case .en: return "Action required"
         }
     }
@@ -6685,6 +6735,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Duyệt"
         case .ko: return "확인"
         case .ptBR: return "Ação"
+        case .ru: return "Действие"
+        case .es: return "Acción"
+        case .de: return "Aktion"
         case .en: return "Action"
         }
     }
@@ -6698,6 +6751,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Lỗi"
         case .ko: return "오류"
         case .ptBR: return "Erro"
+        case .ru: return "Ошибка"
+        case .es: return "Error"
+        case .de: return "Fehler"
         case .en: return "Error"
         }
     }
@@ -6711,6 +6767,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Đang chạy"
         case .ko: return "실행 중"
         case .ptBR: return "Em execução"
+        case .ru: return "В работе"
+        case .es: return "En curso"
+        case .de: return "Aktiv"
         case .en: return "Working"
         }
     }
@@ -6724,6 +6783,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Đang chạy lệnh"
         case .ko: return "명령 실행 중"
         case .ptBR: return "Executando comando"
+        case .ru: return "Выполняет команду"
+        case .es: return "Ejecutando comando"
+        case .de: return "Befehl läuft"
         case .en: return "Running command"
         }
     }
@@ -6736,6 +6798,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "NHÁP"
         case .ko: return "초안"
         case .ptBR: return "RASCUNHO"
+        case .ru: return "ЧЕРНОВИК"
+        case .es: return "BORRADOR"
+        case .de: return "ENTWURF"
         case .en: return "DRAFT"
         }
     }
@@ -6748,6 +6813,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Đã bỏ qua"
         case .ko: return "무시됨"
         case .ptBR: return "Ignorado"
+        case .ru: return "Пропущено"
+        case .es: return "Ignorado"
+        case .de: return "Ignoriert"
         case .en: return "Ignored"
         }
     }
@@ -6760,6 +6828,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Đã dừng"
         case .ko: return "중단됨"
         case .ptBR: return "Parado"
+        case .ru: return "Остановлено"
+        case .es: return "Detenido"
+        case .de: return "Gestoppt"
         case .en: return "Stopped"
         }
     }
@@ -6773,6 +6844,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .vi: return "Hàng đợi \(count)"
         case .ko: return "대기열 \(count)"
         case .ptBR: return "Fila \(count)"
+        case .ru: return "Очередь \(count)"
+        case .es: return "Cola \(count)"
+        case .de: return "Wartend \(count)"
         case .en: return "Queue \(count)"
         }
     }
@@ -6788,6 +6862,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .vi: return "Phê duyệt"
             case .ko: return "승인"
             case .ptBR: return "Aprovar"
+            case .ru: return "Одобрить"
+            case .es: return "Aprobar"
+            case .de: return "Freigeben"
             case .en: return "Approve"
             }
         case "question":
@@ -6798,6 +6875,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .vi: return "Câu hỏi"
             case .ko: return "질문"
             case .ptBR: return "Pergunta"
+            case .ru: return "Вопрос"
+            case .es: return "Pregunta"
+            case .de: return "Frage"
             case .en: return "Question"
             }
         case "proceed":
@@ -6809,6 +6889,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .vi: return "Xem kế hoạch"
             case .ko: return "계획 확인"
             case .ptBR: return "Revisar plano"
+            case .ru: return short ? "План" : "Проверить план"
+            case .es: return short ? "Plan" : "Revisar plan"
+            case .de: return short ? "Plan" : "Plan prüfen"
             case .en: return "Review Plan"
             }
         default:
@@ -7184,8 +7267,27 @@ private struct ListScrollMetrics: Equatable {
 private final class ListEdgeJumpState {
     private(set) var jumpToTopActive: Bool = false
     private(set) var opacity: Double = 0.0
+    @ObservationIgnored private var pendingPair: (old: ListScrollMetrics, new: ListScrollMetrics)? = nil
+    @ObservationIgnored private var isCommitScheduled: Bool = false
 
     func update(oldMetrics: ListScrollMetrics, newMetrics: ListScrollMetrics) {
+        if let existing = pendingPair {
+            pendingPair = (existing.old, newMetrics)
+        } else {
+            pendingPair = (oldMetrics, newMetrics)
+        }
+        guard !isCommitScheduled else { return }
+        isCommitScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.isCommitScheduled = false
+            guard let pair = self.pendingPair else { return }
+            self.pendingPair = nil
+            self.commit(oldMetrics: pair.old, newMetrics: pair.new)
+        }
+    }
+
+    private func commit(oldMetrics: ListScrollMetrics, newMetrics: ListScrollMetrics) {
         let canScroll = newMetrics.maxScroll >= 140
         var nextJumpToTop = jumpToTopActive
         if newMetrics.distFromTop <= 24 {

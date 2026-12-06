@@ -9,22 +9,30 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 class AudioRecorderManager(private val context: Context) {
+    private val appContext = context.applicationContext
+    private val stateLock = Any()
     private var mediaRecorder: MediaRecorder? = null
     private var currentFile: File? = null
     private var timerJob: Job? = null
-    private val scope = CoroutineScope(Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @Volatile private var sessionGeneration: Long = 0L
+    @Volatile private var isStarting: Boolean = false
+    @Volatile private var isDisposed: Boolean = false
 
     private val _isRecording = MutableStateFlow(false)
     val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
@@ -38,20 +46,17 @@ class AudioRecorderManager(private val context: Context) {
     private val _soundLevels = MutableStateFlow(List(16) { 0.12f })
     val soundLevels: StateFlow<List<Float>> = _soundLevels.asStateFlow()
 
-    fun startRecording(): Boolean {
-        return try {
-            val dir = File(context.cacheDir, "audio_records").apply { mkdirs() }
-            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val file = File(dir, "录音_${timeStamp}.m4a")
-            currentFile = file
-
-            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
-            }
-
+    private fun createAndStartRecorder(): Pair<MediaRecorder, File> {
+        val dir = File(appContext.cacheDir, "audio_records").apply { mkdirs() }
+        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val file = File(dir, "录音_${timeStamp}.m4a")
+        val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(appContext)
+        } else {
+            @Suppress("DEPRECATION")
+            MediaRecorder()
+        }
+        try {
             recorder.apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
                 setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
@@ -63,8 +68,52 @@ class AudioRecorderManager(private val context: Context) {
                 prepare()
                 start()
             }
+            return recorder to file
+        } catch (e: Exception) {
+            runCatching { recorder.reset() }
+            runCatching { recorder.release() }
+            runCatching { file.delete() }
+            throw e
+        }
+    }
 
-            mediaRecorder = recorder
+    private fun stopAndReleaseRecorder(recorder: MediaRecorder?): Boolean {
+        if (recorder == null) return false
+        var stoppedCleanly = false
+        try {
+            recorder.stop()
+            stoppedCleanly = true
+        } catch (e: Exception) {
+            Log.e("AudioRecorderManager", "Error stopping recorder", e)
+        } finally {
+            runCatching { recorder.reset() }
+            runCatching { recorder.release() }
+        }
+        return stoppedCleanly
+    }
+
+    fun startRecording(): Boolean {
+        if (isDisposed) return false
+        synchronized(stateLock) {
+            if (_isRecording.value || mediaRecorder != null || isStarting) return true
+            sessionGeneration += 1L
+        }
+        return try {
+            val (recorder, file) = createAndStartRecorder()
+            val cancelled = synchronized(stateLock) {
+                if (isDisposed) {
+                    true
+                } else {
+                    mediaRecorder = recorder
+                    currentFile = file
+                    false
+                }
+            }
+            if (cancelled) {
+                stopAndReleaseRecorder(recorder)
+                runCatching { file.delete() }
+                return false
+            }
             _isRecording.value = true
             _isPaused.value = false
             _durationSeconds.value = 0
@@ -72,6 +121,52 @@ class AudioRecorderManager(private val context: Context) {
             startMonitoring()
             true
         } catch (e: Exception) {
+            Log.e("AudioRecorderManager", "Failed to start recording", e)
+            cleanup()
+            false
+        }
+    }
+
+    /** Starts audio recording on Dispatchers.IO to avoid blocking the main thread with disk/hardware I/O. */
+    suspend fun startRecordingAsync(): Boolean {
+        if (isDisposed) return false
+        val gen = synchronized(stateLock) {
+            if (_isRecording.value || mediaRecorder != null || isStarting) return true
+            isStarting = true
+            sessionGeneration += 1L
+            sessionGeneration
+        }
+        return try {
+            val (recorder, file) = withContext(Dispatchers.IO) {
+                createAndStartRecorder()
+            }
+            val stillValid = synchronized(stateLock) {
+                isStarting = false
+                if (isDisposed || gen != sessionGeneration) {
+                    false
+                } else {
+                    mediaRecorder = recorder
+                    currentFile = file
+                    true
+                }
+            }
+            if (!stillValid) {
+                withContext(Dispatchers.IO) {
+                    stopAndReleaseRecorder(recorder)
+                    runCatching { file.delete() }
+                }
+                return false
+            }
+            _isRecording.value = true
+            _isPaused.value = false
+            _durationSeconds.value = 0
+            _soundLevels.value = List(16) { 0.12f }
+            startMonitoring()
+            true
+        } catch (e: Exception) {
+            synchronized(stateLock) {
+                if (gen == sessionGeneration) isStarting = false
+            }
             Log.e("AudioRecorderManager", "Failed to start recording", e)
             cleanup()
             false
@@ -89,7 +184,7 @@ class AudioRecorderManager(private val context: Context) {
                     if (counter % 20 == 0) {
                         _durationSeconds.value += 1
                     }
-                    val recorder = mediaRecorder
+                    val recorder = synchronized(stateLock) { mediaRecorder }
                     val amp = try {
                         recorder?.maxAmplitude ?: 0
                     } catch (_: Exception) { 0 }
@@ -106,7 +201,7 @@ class AudioRecorderManager(private val context: Context) {
     }
 
     fun togglePause() {
-        val recorder = mediaRecorder ?: return
+        val recorder = synchronized(stateLock) { mediaRecorder } ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try {
                 if (_isPaused.value) {
@@ -122,26 +217,16 @@ class AudioRecorderManager(private val context: Context) {
         }
     }
 
-    fun stopRecording(): Uri? {
-        timerJob?.cancel()
-        timerJob = null
-        try {
-            mediaRecorder?.apply {
-                stop()
-                release()
-            }
-        } catch (e: Exception) {
-            Log.e("AudioRecorderManager", "Error stopping recorder", e)
+    private fun resolveRecordedUri(file: File?, stoppedCleanly: Boolean): Uri? {
+        if (file == null) return null
+        if (!stoppedCleanly || !file.isFile || file.length() <= 0L) {
+            runCatching { file.delete() }
+            return null
         }
-        mediaRecorder = null
-        _isRecording.value = false
-        _isPaused.value = false
-
-        val file = currentFile ?: return null
         return try {
             FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
+                appContext,
+                "${appContext.packageName}.fileprovider",
                 file
             )
         } catch (e: Exception) {
@@ -150,23 +235,85 @@ class AudioRecorderManager(private val context: Context) {
         }
     }
 
+    fun stopRecording(): Uri? {
+        timerJob?.cancel()
+        timerJob = null
+        val recorder: MediaRecorder?
+        val file: File?
+        synchronized(stateLock) {
+            sessionGeneration += 1L
+            isStarting = false
+            recorder = mediaRecorder
+            mediaRecorder = null
+            file = currentFile
+            currentFile = null
+        }
+        _isRecording.value = false
+        _isPaused.value = false
+
+        val stoppedCleanly = stopAndReleaseRecorder(recorder)
+        return resolveRecordedUri(file, stoppedCleanly)
+    }
+
+    /** Stops and finalizes audio recording on Dispatchers.IO without blocking the main thread. */
+    suspend fun stopRecordingAsync(): Uri? {
+        timerJob?.cancel()
+        timerJob = null
+        val recorder: MediaRecorder?
+        val file: File?
+        synchronized(stateLock) {
+            sessionGeneration += 1L
+            isStarting = false
+            recorder = mediaRecorder
+            mediaRecorder = null
+            file = currentFile
+            currentFile = null
+        }
+        _isRecording.value = false
+        _isPaused.value = false
+
+        return withContext(Dispatchers.IO) {
+            val stoppedCleanly = stopAndReleaseRecorder(recorder)
+            resolveRecordedUri(file, stoppedCleanly)
+        }
+    }
+
     fun cancelRecording() {
         cleanup()
+    }
+
+    fun dispose() {
+        isDisposed = true
+        cleanup()
+        scope.cancel()
     }
 
     private fun cleanup() {
         timerJob?.cancel()
         timerJob = null
-        try {
-            mediaRecorder?.apply {
-                stop()
-                release()
-            }
-        } catch (_: Exception) {}
-        mediaRecorder = null
+        val recorder: MediaRecorder?
+        val file: File?
+        synchronized(stateLock) {
+            sessionGeneration += 1L
+            isStarting = false
+            recorder = mediaRecorder
+            mediaRecorder = null
+            file = currentFile
+            currentFile = null
+        }
         _isRecording.value = false
         _isPaused.value = false
-        currentFile?.delete()
-        currentFile = null
+        if (recorder != null || file != null) {
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                // Offload blocking native MediaRecorder.stop()/release() & file deletion from main thread.
+                CoroutineScope(Dispatchers.IO).launch {
+                    stopAndReleaseRecorder(recorder)
+                    runCatching { file?.delete() }
+                }
+            } else {
+                stopAndReleaseRecorder(recorder)
+                runCatching { file?.delete() }
+            }
+        }
     }
 }

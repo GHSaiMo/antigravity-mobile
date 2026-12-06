@@ -360,6 +360,7 @@ internal fun formatClock(raw: String): String {
     return raw
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReplayControlsBar(
     total: Int,
@@ -481,18 +482,24 @@ private fun ReplayControlsBar(
                         .background(if (isLive) SwarmColors.liveGreen(isDark) else SwarmColors.faint(isDark))
                 )
                 Text(
-                    text = "Live",
+                    text = when (L10n.currentLang) {
+                        L10n.AppLang.RU -> "В эфире"
+                        L10n.AppLang.ES -> "En vivo"
+                        else -> "Live"
+                    },
                     fontSize = 11.5.sp,
                     fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isLive) SwarmColors.ink(isDark) else SwarmColors.muted(isDark)
+                    color = if (isLive) SwarmColors.ink(isDark) else SwarmColors.muted(isDark),
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (currentMsg != null) {
                 Text(
@@ -502,11 +509,19 @@ private fun ReplayControlsBar(
                     color = SwarmColors.muted(isDark),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .padding(end = 6.dp)
                 )
             } else {
                 val span = SwarmHiveEngine.formatSpanDuration(firstMsg?.time, lastMsg?.time)
-                Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .padding(end = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         text = if (total == 1) "1 条消息".loc else "%d 条消息".loc(total),
                         fontSize = 12.sp,
@@ -521,12 +536,17 @@ private fun ReplayControlsBar(
                             fontSize = 12.sp,
                             color = SwarmColors.muted(isDark),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false
                         )
                     }
                 }
             }
 
+            Row(
+                modifier = Modifier.align(Alignment.CenterVertically),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             // Segmented Hive | Mentions Pill
             Row(
                 modifier = Modifier
@@ -619,6 +639,7 @@ private fun ReplayControlsBar(
                         DropdownMenuItem(text = { Text(speedFmt(sp), color = SwarmColors.ink(isDark)) }, onClick = { onSpeedChange(sp); showSpeedMenu = false })
                     }
                 }
+            }
             }
         }
     }

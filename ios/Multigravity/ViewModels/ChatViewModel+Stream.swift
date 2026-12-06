@@ -8,24 +8,18 @@ extension ChatViewModel {
     
     func setupStreamClient() {
         streamClient.onUpdate = { [weak self] payload in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.handleStreamPayload(payload)
-            }
+            guard let self else { return }
+            self.enqueueStreamPayload(payload)
         }
         
         streamClient.onProgress = { [weak self] payload in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.handleStreamProgress(payload)
-            }
+            guard let self else { return }
+            self.handleStreamProgress(payload)
         }
         
         streamClient.onStatusChange = { [weak self] status in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.handleStreamStatusChange(status)
-            }
+            guard let self else { return }
+            self.handleStreamStatusChange(status)
         }
         
         NotificationCenter.default.addObserver(
@@ -79,6 +73,48 @@ extension ChatViewModel {
         } else if let bytes = payload.bytesLoaded, bytes >= 512 * 1024 {
             let mb = Double(bytes) / (1024.0 * 1024.0)
             self.loadingStepDetail = String(format: "%.1f MB", mb)
+        }
+    }
+
+    /// Coalesce high-frequency streaming `update` frames to at most once per display frame (~16ms)
+    /// while flushing initial snapshots, retries, errors, interactions, and completion frames immediately.
+    /// Prevents multiple `messages` mutations in the same CATransaction (which triggers SwiftUI
+    /// `onChange(of: Int)` re-entrancy faults under 25Hz+ burst traffic).
+    func enqueueStreamPayload(_ payload: StreamUpdatePayload) {
+        let isUrgent = payload.type != "update"
+            || payload.hasError == true
+            || payload.status == "CASCADE_RUN_STATUS_ERROR"
+            || payload.pendingInteraction != nil
+            || payload.status != "CASCADE_RUN_STATUS_RUNNING"
+            || self.messages.isEmpty
+
+        var merged = payload
+        if merged.messages == nil, let prevMessages = pendingStreamPayload?.messages {
+            merged.messages = prevMessages
+        }
+
+        let now = CACurrentMediaTime()
+        if isUrgent || (streamCoalesceTask == nil && (now - lastStreamApplyAt) >= 0.016) {
+            streamCoalesceTask?.cancel()
+            streamCoalesceTask = nil
+            pendingStreamPayload = nil
+            lastStreamApplyAt = now
+            handleStreamPayload(merged)
+            return
+        }
+
+        pendingStreamPayload = merged
+        guard streamCoalesceTask == nil else { return }
+        let remainingSec = max(0.004, 0.016 - (now - lastStreamApplyAt))
+        let delayNs = UInt64(remainingSec * 1_000_000_000)
+        streamCoalesceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard let self, !Task.isCancelled else { return }
+            self.streamCoalesceTask = nil
+            guard let latest = self.pendingStreamPayload else { return }
+            self.pendingStreamPayload = nil
+            self.lastStreamApplyAt = CACurrentMediaTime()
+            self.handleStreamPayload(latest)
         }
     }
 

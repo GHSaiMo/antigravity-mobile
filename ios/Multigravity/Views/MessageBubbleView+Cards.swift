@@ -123,6 +123,8 @@ extension MessageBubbleView {
                     Text("建议立即压缩历史对话或开启新会话继续工作")
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 

@@ -22,7 +22,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -36,6 +38,7 @@ class AudioDictationManager(private val apiClient: ApiClient) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val stateLock = Any()
     private var audioRecord: AudioRecord? = null
+    private var audioRecordReleased = AtomicBoolean(true)
     private var captureJob: Job? = null
     private var finalizeJob: Job? = null
     private var webSocket: WebSocket? = null
@@ -107,12 +110,16 @@ class AudioDictationManager(private val apiClient: ApiClient) {
             return
         }
 
+        val releasedFlag = AtomicBoolean(false)
+        synchronized(stateLock) {
+            audioRecord = record
+            audioRecordReleased = releasedFlag
+        }
         _isDictating.value = true
         _isFinalizing.value = false
-        audioRecord = record
 
         val req = apiClient.buildAuthorizedRequest(wsUrl).build()
-        webSocket = apiClient.openWebSocket(req, object : WebSocketListener() {
+        val openedWs = apiClient.openWebSocket(req, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (gen != sessionGeneration) return
                 try {
@@ -165,6 +172,13 @@ class AudioDictationManager(private val apiClient: ApiClient) {
                 }
             }
         })
+        synchronized(stateLock) {
+            if (gen == sessionGeneration) {
+                webSocket = openedWs
+            } else {
+                runCatching { openedWs.close(1000, "stale") }
+            }
+        }
 
         try {
             record.startRecording()
@@ -174,28 +188,61 @@ class AudioDictationManager(private val apiClient: ApiClient) {
             return
         }
 
-        captureJob = scope.launch {
+        val job = scope.launch {
             val buf = ByteArray(3200)
-            while (isActive && _isDictating.value && gen == sessionGeneration) {
-                val read = record.read(buf, 0, buf.size)
-                if (read > 0) {
-                    webSocket?.send(buf.toByteString(0, read))
+            try {
+                while (isActive && _isDictating.value && gen == sessionGeneration) {
+                    val read = try {
+                        record.read(buf, 0, buf.size)
+                    } catch (_: Exception) {
+                        break
+                    }
+                    if (read > 0) {
+                        val ws = synchronized(stateLock) { webSocket }
+                        ws?.send(buf.toByteString(0, read))
+                    } else if (read < 0) {
+                        break
+                    }
                 }
+            } finally {
+                // Release native AudioRecord only after read() has exited to avoid native read/release races.
+                if (releasedFlag.compareAndSet(false, true)) {
+                    runCatching { record.stop() }
+                    runCatching { record.release() }
+                }
+            }
+        }
+        synchronized(stateLock) {
+            if (gen == sessionGeneration) {
+                captureJob = job
+            } else {
+                job.cancel()
             }
         }
     }
 
     private fun stopAudioCaptureOnly() {
         _isDictating.value = false
-        captureJob?.cancel()
-        captureJob = null
-        try {
-            audioRecord?.stop()
-        } catch (_: Exception) {}
-        try {
-            audioRecord?.release()
-        } catch (_: Exception) {}
-        audioRecord = null
+        val rec: AudioRecord?
+        val releasedFlag: AtomicBoolean
+        val job: Job?
+        synchronized(stateLock) {
+            rec = audioRecord
+            audioRecord = null
+            releasedFlag = audioRecordReleased
+            job = captureJob
+            captureJob = null
+        }
+        job?.cancel()
+        // Calling stop() unblocks any in-flight AudioRecord.read(); release() runs once after read exits.
+        if (rec != null) {
+            runCatching { rec.stop() }
+            if (job == null || job.isCompleted) {
+                if (releasedFlag.compareAndSet(false, true)) {
+                    runCatching { rec.release() }
+                }
+            }
+        }
     }
 
     private fun forceCleanup(flushInterim: Boolean, expectedGen: Long? = null): String {
@@ -299,10 +346,13 @@ class AudioDictationManager(private val apiClient: ApiClient) {
 }
 
 class NarrationAudioPlayer(private val context: Context, private val apiClient: ApiClient) {
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var mediaPlayer: MediaPlayer? = null
+    private var currentTempFile: File? = null
     private var tts: TextToSpeech? = null
     private var playJob: Job? = null
+    @Volatile private var playGeneration: Long = 0L
 
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
@@ -314,43 +364,86 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
         val cleaned = text.trim()
         if (cleaned.isEmpty()) return
         stop()
+        val gen = ++playGeneration
         _isPlaying.value = true
         _statusLabel.value = "正在合成语音…".loc
         playJob = scope.launch {
             val res = apiClient.synthesizeNarrationAudio(cleaned)
+            if (gen != playGeneration) return@launch
             res.onSuccess { bytes ->
+                var tmpFile: File? = null
+                var mp: MediaPlayer? = null
                 try {
-                    val tmpFile = File.createTempFile("narration_", ".m4a", context.cacheDir)
-                    tmpFile.writeBytes(bytes)
-                    val mp = MediaPlayer().apply {
-                        setDataSource(tmpFile.absolutePath)
-                        setOnCompletionListener {
-                            tmpFile.delete()
-                            stop()
+                    val prepared = withContext(Dispatchers.IO) {
+                        val file = File.createTempFile("narration_", ".m4a", appContext.cacheDir)
+                        file.writeBytes(bytes)
+                        val player = MediaPlayer().apply {
+                            setDataSource(file.absolutePath)
+                            prepare()
                         }
-                        setOnErrorListener { _, _, _ ->
-                            tmpFile.delete()
-                            speakWithSystemTts(cleaned)
-                            true
-                        }
-                        prepare()
-                        start()
+                        file to player
                     }
+                    tmpFile = prepared.first
+                    mp = prepared.second
+                    if (gen != playGeneration) {
+                        runCatching { mp.release() }
+                        withContext(Dispatchers.IO) { runCatching { tmpFile.delete() } }
+                        return@launch
+                    }
+                    mp.setOnCompletionListener {
+                        if (gen == playGeneration) stop()
+                    }
+                    mp.setOnErrorListener { _, _, _ ->
+                        if (gen == playGeneration) {
+                            releaseMediaOnly()
+                            speakWithSystemTts(cleaned, gen)
+                        }
+                        true
+                    }
+                    currentTempFile = tmpFile
                     mediaPlayer = mp
+                    mp.start()
                     _statusLabel.value = "语音播报中".loc
                 } catch (_: Exception) {
-                    speakWithSystemTts(cleaned)
+                    runCatching { mp?.release() }
+                    val orphanFile = tmpFile
+                    if (orphanFile != null) {
+                        withContext(Dispatchers.IO) { runCatching { orphanFile.delete() } }
+                    }
+                    if (gen == playGeneration) {
+                        speakWithSystemTts(cleaned, gen)
+                    }
                 }
             }.onFailure {
-                speakWithSystemTts(cleaned)
+                if (gen == playGeneration) {
+                    speakWithSystemTts(cleaned, gen)
+                }
             }
         }
     }
 
-    private fun speakWithSystemTts(text: String) {
+    private fun releaseMediaOnly() {
+        val mp = mediaPlayer
+        mediaPlayer = null
+        val tmp = currentTempFile
+        currentTempFile = null
+        runCatching { mp?.stop() }
+        runCatching { mp?.release() }
+        if (tmp != null) {
+            scope.launch(Dispatchers.IO) { runCatching { tmp.delete() } }
+        }
+    }
+
+    private fun speakWithSystemTts(text: String, expectedGen: Long) {
+        if (expectedGen != playGeneration) return
         _statusLabel.value = "系统朗读中".loc
         var engine: TextToSpeech? = null
-        engine = TextToSpeech(context) { status ->
+        engine = TextToSpeech(appContext) { status ->
+            if (expectedGen != playGeneration) {
+                runCatching { engine?.stop() }
+                runCatching { engine?.shutdown() }
+                return@TextToSpeech
+            }
             if (status == TextToSpeech.SUCCESS) {
                 engine?.language = when (L10n.currentLang) {
                     L10n.AppLang.ZH -> Locale.SIMPLIFIED_CHINESE
@@ -360,6 +453,9 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
                     L10n.AppLang.VI -> Locale.forLanguageTag("vi-VN")
                     L10n.AppLang.KO -> Locale.KOREA
                     L10n.AppLang.PT_BR -> Locale.forLanguageTag("pt-BR")
+                    L10n.AppLang.RU -> Locale.forLanguageTag("ru-RU")
+                    L10n.AppLang.ES -> Locale.forLanguageTag("es")
+                    L10n.AppLang.DE -> Locale.GERMANY
                     L10n.AppLang.EN -> Locale.US
                 }
                 engine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "narration")
@@ -371,15 +467,10 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
     }
 
     fun stop() {
+        playGeneration += 1L
         playJob?.cancel()
         playJob = null
-        try {
-            mediaPlayer?.stop()
-        } catch (_: Exception) {}
-        try {
-            mediaPlayer?.release()
-        } catch (_: Exception) {}
-        mediaPlayer = null
+        releaseMediaOnly()
         try {
             tts?.stop()
             tts?.shutdown()

@@ -389,3 +389,123 @@ func TestRefreshBackupAccountsViaWSImpl_WireProtocol(t *testing.T) {
 		t.Fatalf("unexpected serial order: %v", seenAccountIDs)
 	}
 }
+
+func TestRefreshBackupQuotas_LazyCooldownUsesStoredAccountQuota(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_LAZY_REFRESH_COOLDOWN_SEC", "600")
+	InvalidateQuotaCache()
+	ResetRefreshStateForTest()
+
+	origWS := refreshBackupAccountsViaWS
+	origNow := cockpitNowFunc
+	origManualDebounce := manualRefreshDebounce
+	t.Cleanup(func() {
+		refreshBackupAccountsViaWS = origWS
+		cockpitNowFunc = origNow
+		manualRefreshDebounce = origManualDebounce
+		ResetRefreshStateForTest()
+		InvalidateQuotaCache()
+	})
+	manualRefreshDebounce = 0
+
+	accountsJSON := `{
+		"current_account_id": "acc-main",
+		"accounts": [
+			{"id": "acc-main", "email": "main@example.com", "name": "Main"},
+			{"id": "acc-b1", "email": "b1@example.com", "name": "Backup 1"}
+		]
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, "accounts.json"), []byte(accountsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accDir := filepath.Join(tmpDir, "accounts")
+	if err := os.MkdirAll(accDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	writeStoredQuota := func(id, email string, lastUpdatedSec int64, gemini5hPct int, stale bool) {
+		doc := map[string]any{
+			"id":    id,
+			"email": email,
+			"quota": map[string]any{
+				"subscription_tier":        "g1-pro-tier",
+				"last_updated":             lastUpdatedSec,
+				"quota_summary_updated_at": lastUpdatedSec,
+				"quota_data_stale":         stale,
+				"quota_summary_groups": []any{
+					map[string]any{
+						"id":   "gemini",
+						"name": "Gemini Models",
+						"windows": []any{
+							map[string]any{"id": "gemini-5h", "period": "5h", "percentage": gemini5hPct, "reset_time": "2026-12-06T20:00:00Z"},
+							map[string]any{"id": "gemini-weekly", "period": "weekly", "percentage": 80, "reset_time": "2026-12-12T20:00:00Z"},
+						},
+					},
+				},
+			},
+		}
+		b, _ := json.Marshal(doc)
+		if err := os.WriteFile(filepath.Join(accDir, id+".json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	baseNow := time.Date(2026, 12, 6, 18, 30, 0, 0, time.UTC)
+	cockpitNowFunc = func() time.Time { return baseNow }
+
+	// No legacy cache/quota_api_v1_desktop/authorized/ exists at all.
+	// Backup account was refreshed in accounts/acc-b1.json 2 minutes ago -> must hit cooldown!
+	writeStoredQuota("acc-main", "main@example.com", baseNow.Add(-1*time.Minute).Unix(), 50, false)
+	writeStoredQuota("acc-b1", "b1@example.com", baseNow.Add(-2*time.Minute).Unix(), 42, false)
+
+	var wsCalls int32
+	refreshBackupAccountsViaWS = func(ids []string) (int, bool, error) {
+		atomic.AddInt32(&wsCalls, 1)
+		// Simulate Cockpit Tools v1.5.9 writing fresh quota ONLY to accounts/acc-b1.json.
+		writeStoredQuota("acc-b1", "b1@example.com", cockpitNowFunc().Unix(), 37, false)
+		return len(ids), true, nil
+	}
+
+	quotas1, out1 := RefreshBackupQuotas(RefreshModeLazy, "main@example.com")
+	if out1.Status != RefreshStatusCooldown {
+		t.Fatalf("recent stored account quota should trigger cooldown, got status=%q (wsCalls=%d)", out1.Status, wsCalls)
+	}
+	if out1.CooldownRemainingSec < 460 || out1.CooldownRemainingSec > 490 {
+		t.Fatalf("expected ~480s remaining cooldown, got %d", out1.CooldownRemainingSec)
+	}
+	if atomic.LoadInt32(&wsCalls) != 0 {
+		t.Fatalf("expected 0 WS calls during cooldown, got %d", wsCalls)
+	}
+	if quotas1 == nil || len(quotas1.Accounts) != 2 || quotas1.Accounts[1].Gemini5h == nil || quotas1.Accounts[1].Gemini5h.RemainingPercent != 42.0 {
+		t.Fatalf("expected backup real stored quota 42%% during cooldown, got %+v", quotas1)
+	}
+
+	// Advance past 10m cooldown -> WS refresh runs and updates ONLY accounts/acc-b1.json -> GetQuotas returns 37%!
+	cockpitNowFunc = func() time.Time { return baseNow.Add(9 * time.Minute) }
+	quotas2, out2 := RefreshBackupQuotas(RefreshModeLazy, "main@example.com")
+	if out2.Status != RefreshStatusRefreshed {
+		t.Fatalf("after cooldown expiry expected refreshed, got %q (err=%v)", out2.Status, out2.Err)
+	}
+	if atomic.LoadInt32(&wsCalls) != 1 {
+		t.Fatalf("expected 1 WS call after cooldown expiry, got %d", wsCalls)
+	}
+	if quotas2 == nil || len(quotas2.Accounts) != 2 || quotas2.Accounts[1].Gemini5h == nil || quotas2.Accounts[1].Gemini5h.RemainingPercent != 37.0 {
+		t.Fatalf("expected updated backup quota 37%% from accounts/acc-b1.json after refresh, got %+v", quotas2)
+	}
+
+	// Verify quota_data_stale=true does NOT suppress lazy refresh after a fresh restart (zero in-memory state).
+	ResetRefreshStateForTest()
+	InvalidateQuotaCache()
+	cockpitNowFunc = func() time.Time { return baseNow.Add(30 * time.Minute) }
+	writeStoredQuota("acc-b1", "b1@example.com", cockpitNowFunc().Add(-1*time.Minute).Unix(), 37, true)
+	_, out3 := RefreshBackupQuotas(RefreshModeLazy, "main@example.com")
+	if out3.Status != RefreshStatusRefreshed {
+		t.Fatalf("stale stored quota must not trigger cooldown, got %q", out3.Status)
+	}
+	if atomic.LoadInt32(&wsCalls) != 2 {
+		t.Fatalf("expected 2nd WS call when stored quota is stale, got %d", wsCalls)
+	}
+}
+

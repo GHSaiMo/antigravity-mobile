@@ -25,6 +25,9 @@ internal fun mergedQueueAttachmentLabels(lang: L10n.AppLang = L10n.currentLang):
         L10n.AppLang.VI -> MergedQueueAttachmentLabels("Ảnh", "Video", "Âm thanh", "Tài liệu", ", ", true)
         L10n.AppLang.KO -> MergedQueueAttachmentLabels("이미지", "동영상", "오디오", "문서", ", ", true)
         L10n.AppLang.PT_BR -> MergedQueueAttachmentLabels("Imagem", "Vídeo", "Áudio", "Documento", ", ", true)
+        L10n.AppLang.RU -> MergedQueueAttachmentLabels("Изображение", "Видео", "Аудио", "Документ", ", ", true)
+        L10n.AppLang.ES -> MergedQueueAttachmentLabels("Imagen", "Video", "Audio", "Documento", ", ", true)
+        L10n.AppLang.DE -> MergedQueueAttachmentLabels("Bild", "Video", "Audio", "Dokument", ", ", true)
         L10n.AppLang.EN -> MergedQueueAttachmentLabels("Image", "Video", "Audio", "Document", ", ", true)
     }
 

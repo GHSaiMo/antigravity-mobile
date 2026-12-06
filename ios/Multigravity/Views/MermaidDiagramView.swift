@@ -41,7 +41,7 @@ public struct MermaidDiagramView: View {
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                         .foregroundColor(.secondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 
                 Spacer(minLength: 4)

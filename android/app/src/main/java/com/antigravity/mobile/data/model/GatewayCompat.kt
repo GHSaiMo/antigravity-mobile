@@ -6,6 +6,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 
 /** 网关用这些 ID 标记「依赖的 language_server 接口缺失」的功能；改名需与网关 capabilities.go 同步。 */
 object GatewayFeature {
@@ -31,7 +36,9 @@ data class GatewayCompat(
     val checked: Boolean = false,
     val coreOk: Boolean = true,
     val unavailable: List<String> = emptyList(),
-    val missingRpcs: List<String> = emptyList()
+    val missingRpcs: List<String> = emptyList(),
+    val cloudConversations: Boolean = false,
+    val cloudBackend: String? = null
 ) {
     fun isAvailable(featureId: String): Boolean = !(checked && unavailable.contains(featureId))
 
@@ -48,12 +55,22 @@ data class GatewayCompat(
     companion object {
         private val parser = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
-        /** 从 /gateway/status 响应体取 compat；缺失或格式不对返回放行的默认值。 */
+        /** 从 /gateway/status 响应体取 compat 及云端能力标志；缺失或格式不对返回放行的默认值。 */
         fun fromStatusJson(body: String): GatewayCompat {
             return try {
-                val root = parser.parseToJsonElement(body)
-                val compat = (root as? kotlinx.serialization.json.JsonObject)?.get("compat") ?: return GatewayCompat()
-                parser.decodeFromJsonElement(GatewayCompat.serializer(), compat)
+                val root = parser.parseToJsonElement(body) as? JsonObject ?: return GatewayCompat()
+                val cloudConversations = (root["cloud_conversations"] as? JsonPrimitive)?.booleanOrNull == true
+                val cloudBackend = (root["cloud_backend"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                val compatEl = root["compat"]
+                val base = if (compatEl != null && compatEl !is JsonNull) {
+                    parser.decodeFromJsonElement(GatewayCompat.serializer(), compatEl)
+                } else {
+                    GatewayCompat()
+                }
+                base.copy(
+                    cloudConversations = cloudConversations,
+                    cloudBackend = cloudBackend
+                )
             } catch (_: Exception) {
                 GatewayCompat()
             }

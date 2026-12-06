@@ -237,14 +237,14 @@ test("Scheme A message timestamps: smart dividers, AI duration, action copy-time
   assert.equal(mt.resolveDurationMs({ type: "agent", timestamp: over1hLater }, t1), null, "fallback > 1h must be suppressed");
   assert.equal(mt.resolveDurationMs({ type: "agent", timestamp: over1hLater, durationMs: 7_200_000 }, t1), 7_200_000, "explicit durationMs up to <24h must still work");
 
-  // P2-6 Desktop canonical 8-lang tookFmt & copied parity
+  // P2-6 Desktop canonical 11-lang tookFmt & copied parity
   assert.ok(
-    desktopToolsSrc.includes('tookFmt: pick8("用时 %s", "耗時 %s", "took %s", "所要 %s", "%s sürdü", "mất %s", "소요 %s", "levou %s")'),
-    "desktop MGY_TIME_I18N.tookFmt must match canonical 8-language table"
+    desktopToolsSrc.includes('tookFmt: pick11("用时 %s", "耗時 %s", "took %s", "所要 %s", "%s sürdü", "mất %s", "소요 %s", "levou %s", "заняло %s", "tardó %s", "dauerte %s")'),
+    "desktop MGY_TIME_I18N.tookFmt must match canonical 11-language table"
   );
   assert.ok(
-    desktopToolsSrc.includes('copied: pick8("已复制时间", "已複製時間", "Time copied", "時刻をコピーしました", "Zaman kopyalandı", "Đã sao chép thời gian", "시간을 복사했습니다", "Horário copiado")'),
-    "desktop MGY_TIME_I18N.copied must match canonical 8-language table"
+    desktopToolsSrc.includes('copied: pick11("已复制时间", "已複製時間", "Time copied", "時刻をコピーしました", "Zaman kopyalandı", "Đã sao chép thời gian", "시간을 복사했습니다", "Horário copiado", "Время скопировано", "Hora copiada", "Zeit kopiert")'),
+    "desktop MGY_TIME_I18N.copied must match canonical 11-language table"
   );
 });
 

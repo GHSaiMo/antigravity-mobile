@@ -50,6 +50,8 @@ import com.antigravity.mobile.ui.theme.AppColors
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -57,18 +59,38 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 
+data class AgentEmbedMcpContext(
+    val serverName: String = "",
+    val toolName: String = "",
+    val toolInput: String = "",
+    val toolResult: String = ""
+) {
+    val isEmpty: Boolean
+        get() = serverName.isBlank() && toolName.isBlank() && toolInput.isBlank() && toolResult.isBlank()
+}
+
 /**
  * In-memory cache for loaded Agent Embed HTML content.
  */
 object AgentEmbedCache {
     private val cache = LruCache<String, String>(100)
+    private val mcpContextCache = LruCache<String, AgentEmbedMcpContext>(100)
 
     fun get(src: String): String? = cache.get(src)
     fun put(src: String, content: String) {
         cache.put(src, content)
     }
+    fun getMcpContext(src: String): AgentEmbedMcpContext? = mcpContextCache.get(src)
+    fun putMcpContext(src: String, ctx: AgentEmbedMcpContext?) {
+        if (ctx != null && !ctx.isEmpty) {
+            mcpContextCache.put(src, ctx)
+        } else {
+            mcpContextCache.remove(src)
+        }
+    }
     fun remove(src: String) {
         cache.remove(src)
+        mcpContextCache.remove(src)
     }
 }
 
@@ -90,6 +112,7 @@ fun AgentEmbedView(
     modifier: Modifier = Modifier
 ) {
     var htmlContent by remember { mutableStateOf<String?>(null) }
+    var mcpContext by remember { mutableStateOf<AgentEmbedMcpContext?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var detectedTitle by remember { mutableStateOf<String?>(null) }
@@ -104,6 +127,8 @@ fun AgentEmbedView(
 
     val defaultTitle = remember(src) {
         val clean = src.trim('`', '"', '\'', '(', ')', '[', ']', '<', '>')
+            .substringBefore('#')
+            .substringBefore('?')
         val fileName = clean.substringAfterLast('/')
         val nameWithoutExt = fileName.substringBeforeLast('.')
         if (nameWithoutExt.isNotBlank() && nameWithoutExt != "interactive_preview" && nameWithoutExt != "widget") {
@@ -117,6 +142,7 @@ fun AgentEmbedView(
         val cached = AgentEmbedCache.get(src)
         if (cached != null) {
             htmlContent = cached
+            mcpContext = AgentEmbedCache.getMcpContext(src)
             errorMessage = null
             return@LaunchedEffect
         }
@@ -127,14 +153,26 @@ fun AgentEmbedView(
         // Try primary ApiClient instance first
         val clientInstance = ApiClient.defaultInstance
         if (clientInstance != null) {
-            val result: Result<FileContentResponse> = clientInstance.fetchFileContent(src)
+            val result: Result<FileContentResponse> = clientInstance.fetchFileContent(
+                uri = src,
+                cascadeId = hostCascadeId.ifBlank { null }
+            )
             isLoading = false
             result.onSuccess { resp ->
+                val ctx = AgentEmbedMcpContext(
+                    serverName = resp.mcpServerName.orEmpty(),
+                    toolName = resp.mcpToolName.orEmpty(),
+                    toolInput = resp.mcpToolInput.orEmpty(),
+                    toolResult = resp.mcpToolResult.orEmpty()
+                ).takeUnless { it.isEmpty }
                 AgentEmbedCache.put(src, resp.content)
+                AgentEmbedCache.putMcpContext(src, ctx)
                 htmlContent = resp.content
+                mcpContext = ctx
                 errorMessage = null
             }.onFailure { err ->
-                errorMessage = err.localizedMessage ?: "加载失败".loc
+                val raw = err.localizedMessage ?: "加载失败".loc
+                errorMessage = raw.replace("[mcp_app_resource_failed]", "").trim().ifBlank { raw }
             }
         } else if (urlResolver != null) {
             // Fallback via resolved media raw/content URL
@@ -223,6 +261,9 @@ fun AgentEmbedView(
                             L10n.AppLang.VI -> "TƯƠNG TÁC"
                             L10n.AppLang.KO -> "대화형"
                             L10n.AppLang.PT_BR -> "INTERATIVO"
+                            L10n.AppLang.RU -> "ИНТЕРАКТИВ"
+                            L10n.AppLang.ES -> "INTERACTIVO"
+                            L10n.AppLang.DE -> "INTERAKTIV"
                             L10n.AppLang.EN -> "INTERACTIVE"
                         },
                         color = colors.accentIndigo,
@@ -344,6 +385,7 @@ fun AgentEmbedView(
                         isDark = isDark,
                         embedSrc = src,
                         boundCascadeId = hostCascadeId,
+                        mcpContext = mcpContext,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(embedHeightDp),
@@ -473,6 +515,7 @@ fun AgentEmbedView(
                         isDark = isDark,
                         embedSrc = src,
                         boundCascadeId = hostCascadeId,
+                        mcpContext = mcpContext,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
@@ -488,15 +531,29 @@ fun AgentEmbedView(
 private data class LoadedHtmlState(val url: String, val rawHtml: String, val isDark: Boolean)
 
 private object AgentEmbedSecurityPolicy {
+    /** Extracts ONLY an explicit ?serverName= or ?server= override (never falls back to URI host). */
+    fun extractExplicitMcpServer(rawUri: String): String {
+        val clean = rawUri.trim().trim('`', '"', '\'', '(', ')', '[', ']', '<', '>')
+        if (clean.isEmpty()) return ""
+        val parsed = runCatching { Uri.parse(clean) }.getOrNull() ?: return ""
+        val qServer = parsed.getQueryParameter("serverName")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: parsed.getQueryParameter("server")?.trim()?.takeIf { it.isNotEmpty() }
+        if (qServer != null) return qServer
+        val nested = parsed.getQueryParameter("uri") ?: parsed.getQueryParameter("appUri")
+        if (!nested.isNullOrBlank()) {
+            return extractExplicitMcpServer(nested)
+        }
+        return ""
+    }
+
     fun extractMcpServer(rawUri: String): String {
+        val explicit = extractExplicitMcpServer(rawUri)
+        if (explicit.isNotEmpty()) return explicit
         val clean = rawUri.trim().trim('`', '"', '\'', '(', ')', '[', ']', '<', '>')
         if (clean.isEmpty()) return ""
         val lower = clean.lowercase()
         if (lower.startsWith("ui://") || lower.startsWith("mcp://")) {
             val parsed = runCatching { Uri.parse(clean) }.getOrNull() ?: return ""
-            val qServer = parsed.getQueryParameter("serverName")?.trim()?.takeIf { it.isNotEmpty() }
-                ?: parsed.getQueryParameter("server")?.trim()?.takeIf { it.isNotEmpty() }
-            if (qServer != null) return qServer
             return parsed.host?.trim().orEmpty()
         }
         val parsed = runCatching { Uri.parse(clean) }.getOrNull() ?: return ""
@@ -504,10 +561,6 @@ private object AgentEmbedSecurityPolicy {
         if (!nested.isNullOrBlank()) {
             val extracted = extractMcpServer(nested)
             if (extracted.isNotEmpty()) return extracted
-        }
-        if (parsed.path?.contains("/gateway/mcp/app/") == true) {
-            return (parsed.getQueryParameter("serverName") ?: parsed.getQueryParameter("server"))
-                ?.trim().orEmpty()
         }
         return ""
     }
@@ -549,6 +602,7 @@ private fun AgentEmbedWebViewContainer(
     isDark: Boolean,
     embedSrc: String,
     boundCascadeId: String,
+    mcpContext: AgentEmbedMcpContext? = null,
     modifier: Modifier = Modifier,
     onHeightMeasured: ((Int) -> Unit)? = null,
     onTitleDetected: ((String) -> Unit)? = null
@@ -560,14 +614,20 @@ private fun AgentEmbedWebViewContainer(
     val targetBaseUrl = "about:blank"
     val latestSrc by rememberUpdatedState(embedSrc)
     val latestCascadeId by rememberUpdatedState(boundCascadeId)
+    val latestIsDark by rememberUpdatedState(isDark)
+    val latestMcpContext by rememberUpdatedState(mcpContext)
     val latestOnHeight by rememberUpdatedState(onHeightMeasured)
     val latestOnTitle by rememberUpdatedState(onTitleDetected)
     val isReleased = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var bridgeScope by remember { mutableStateOf<CoroutineScope?>(null) }
 
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
             isReleased.set(false)
+            bridgeScope?.cancel()
+            val activeBridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            bridgeScope = activeBridgeScope
             // Use applicationContext so Android 14 Chromium UiModeManager listeners never retain MainActivity.
             WebView(ctx.applicationContext).apply {
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -641,26 +701,118 @@ private fun AgentEmbedWebViewContainer(
 
                 addJavascriptInterface(
                     object {
-                        private fun dispatchBridgeReply(reqId: Any?, jsonrpc: String?, ok: Boolean, rawJson: String? = null, error: String? = null) {
-                            val env = JSONObject()
-                            env.put("ok", ok)
-                            if (reqId != null && reqId != JSONObject.NULL) env.put("id", reqId)
-                            if (!jsonrpc.isNullOrBlank()) env.put("jsonrpc", jsonrpc)
-                            if (ok) {
-                                val parsed = rawJson?.let {
-                                    runCatching { JSONObject(it) }.getOrNull()
-                                } ?: JSONObject().put("ok", true)
-                                env.put("result", parsed)
+                        private fun mcpHostContextJson(dark: Boolean): JSONObject {
+                            val vars = JSONObject()
+                            if (dark) {
+                                vars.put("--color-background-primary", "#0c0d10")
+                                vars.put("--color-background-secondary", "#16181e")
+                                vars.put("--color-background-tertiary", "#1f222a")
+                                vars.put("--color-text-primary", "#f3f4f6")
+                                vars.put("--color-text-secondary", "#9ca3af")
+                                vars.put("--color-text-tertiary", "#6b7280")
+                                vars.put("--color-border-primary", "rgba(255,255,255,0.12)")
+                                vars.put("--color-border-secondary", "rgba(255,255,255,0.08)")
+                                vars.put("--color-ring-primary", "#6366f1")
                             } else {
-                                env.put("error", error ?: "request failed")
+                                vars.put("--color-background-primary", "#ffffff")
+                                vars.put("--color-background-secondary", "#f8fafc")
+                                vars.put("--color-background-tertiary", "#f1f5f9")
+                                vars.put("--color-text-primary", "#111827")
+                                vars.put("--color-text-secondary", "#4b5563")
+                                vars.put("--color-text-tertiary", "#6b7280")
+                                vars.put("--color-border-primary", "rgba(15,23,42,0.12)")
+                                vars.put("--color-border-secondary", "rgba(15,23,42,0.08)")
+                                vars.put("--color-ring-primary", "#4f46e5")
                             }
-                            val js = "window.dispatchEvent(new MessageEvent('message', { data: ${env} }));"
+                            vars.put("--font-sans", "Roboto, system-ui, sans-serif")
+                            return JSONObject().apply {
+                                put("theme", if (dark) "dark" else "light")
+                                put("platform", "mobile")
+                                put("displayMode", "inline")
+                                put("locale", java.util.Locale.getDefault().toLanguageTag())
+                                put("timeZone", java.util.TimeZone.getDefault().id)
+                                put("containerDimensions", JSONObject().put("maxHeight", 520))
+                                put("styles", JSONObject().put("variables", vars))
+                            }
+                        }
+
+                        private fun dispatchBridgeEnvelope(env: JSONObject) {
+                            val js = "window.dispatchEvent(new MessageEvent('message', { data: $env, source: window.parent }));"
                             if (isReleased.get()) return
                             Handler(Looper.getMainLooper()).post {
                                 if (!isReleased.get()) {
                                     runCatching { selfWebView.evaluateJavascript(js, null) }
                                 }
                             }
+                        }
+
+                        private fun dispatchBridgeNotification(method: String, params: Any) {
+                            val env = JSONObject().apply {
+                                put("jsonrpc", "2.0")
+                                put("method", method)
+                                put("params", params)
+                            }
+                            dispatchBridgeEnvelope(env)
+                        }
+
+                        private fun unwrapMcpToolResult(rawJson: String?): Any? {
+                            val rawObj = rawJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+                            rawObj.opt("toolResult")?.takeIf { it != JSONObject.NULL }?.let { return it }
+                            val resStr = rawObj.optString("callToolResultJson").trim()
+                            if (resStr.isNotEmpty()) {
+                                runCatching { org.json.JSONTokener(resStr).nextValue() }.getOrNull()?.let { return it }
+                            }
+                            return rawObj
+                        }
+
+                        private fun dispatchBridgeReply(
+                            reqId: Any?,
+                            jsonrpc: String?,
+                            ok: Boolean,
+                            resultObj: Any? = null,
+                            rawJson: String? = null,
+                            unwrapToolResult: Boolean = false,
+                            error: String? = null
+                        ) {
+                            val env = JSONObject()
+                            if (!jsonrpc.isNullOrBlank()) {
+                                env.put("jsonrpc", jsonrpc)
+                            } else {
+                                env.put("ok", ok)
+                            }
+                            if (reqId != null && reqId != JSONObject.NULL) env.put("id", reqId)
+                            if (ok) {
+                                val parsed = resultObj
+                                    ?: (if (unwrapToolResult) unwrapMcpToolResult(rawJson) else null)
+                                    ?: rawJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                                    ?: JSONObject()
+                                env.put("result", parsed)
+                            } else {
+                                val errMsg = error ?: "request failed"
+                                if (!jsonrpc.isNullOrBlank()) {
+                                    env.put("error", JSONObject().put("code", -32000).put("message", errMsg))
+                                } else {
+                                    env.put("error", errMsg)
+                                }
+                            }
+                            dispatchBridgeEnvelope(env)
+                        }
+
+                        private fun extractMessageText(payload: JSONObject): String {
+                            val direct = payload.optString("text").ifBlank { payload.optString("message") }.trim()
+                            if (direct.isNotEmpty()) return direct
+                            val contentVal = payload.opt("content")
+                            if (contentVal is String && contentVal.isNotBlank()) return contentVal.trim()
+                            if (contentVal is org.json.JSONArray) {
+                                val parts = mutableListOf<String>()
+                                for (i in 0 until contentVal.length()) {
+                                    val block = contentVal.optJSONObject(i) ?: continue
+                                    val txt = block.optString("text").trim()
+                                    if (txt.isNotEmpty()) parts.add(txt)
+                                }
+                                if (parts.isNotEmpty()) return parts.joinToString("\n")
+                            }
+                            return ""
                         }
 
                         @JavascriptInterface
@@ -692,24 +844,85 @@ private fun AgentEmbedWebViewContainer(
                             if (isReleased.get() || !activeMainOriginIsAbout.get()) return
                             try {
                                 val obj = JSONObject(jsonStr)
-                                val kind = obj.optString("type").ifBlank { obj.optString("method") }
-                                val payload = obj.optJSONObject("payload") ?: obj.optJSONObject("params") ?: obj
+                                val kind = obj.optString("method").ifBlank { obj.optString("type") }
+                                val payload = obj.optJSONObject("params") ?: obj.optJSONObject("payload") ?: obj
                                 val reqId = obj.opt("id")
                                 val jsonrpc = obj.optString("jsonrpc").takeIf { it.isNotBlank() }
-                                val inst = ApiClient.defaultInstance ?: return
                                 val srcSnapshot = latestSrc
                                 val cascadeSnapshot = latestCascadeId
-                                val boundServer = AgentEmbedSecurityPolicy.extractMcpServer(srcSnapshot)
+                                val mcpCtxSnapshot = latestMcpContext
+                                val boundServer = mcpCtxSnapshot?.serverName?.takeIf { it.isNotBlank() }
+                                    ?: AgentEmbedSecurityPolicy.extractMcpServer(srcSnapshot)
                                 when (kind) {
+                                    "ui/initialize" -> {
+                                        val reqProto = payload.optString("protocolVersion").trim().ifBlank { "2026-01-26" }
+                                        val initRes = JSONObject().apply {
+                                            put("protocolVersion", reqProto)
+                                            put("hostInfo", JSONObject().put("name", "Multigravity").put("version", "1.0"))
+                                            put(
+                                                "hostCapabilities",
+                                                JSONObject()
+                                                    .put("openLinks", JSONObject())
+                                                    .put("serverTools", JSONObject())
+                                                    .put("serverResources", JSONObject())
+                                                    .put("message", JSONObject().put("text", JSONObject()))
+                                            )
+                                            put("hostContext", mcpHostContextJson(latestIsDark))
+                                        }
+                                        dispatchBridgeReply(reqId, jsonrpc ?: "2.0", ok = true, resultObj = initRes)
+                                    }
+                                    "ui/notifications/initialized" -> {
+                                        if (mcpCtxSnapshot != null) {
+                                            if (mcpCtxSnapshot.toolInput.isNotBlank()) {
+                                                runCatching { org.json.JSONTokener(mcpCtxSnapshot.toolInput).nextValue() }.getOrNull()?.let { parsedArgs ->
+                                                    dispatchBridgeNotification("ui/notifications/tool-input", JSONObject().put("arguments", parsedArgs))
+                                                }
+                                            }
+                                            if (mcpCtxSnapshot.toolResult.isNotBlank()) {
+                                                runCatching { JSONObject(mcpCtxSnapshot.toolResult) }.getOrNull()?.let { parsedRes ->
+                                                    dispatchBridgeNotification("ui/notifications/tool-result", parsedRes)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    "ui/notifications/size-changed" -> {
+                                        val h = payload.optDouble("height", 0.0)
+                                        if (h > 0.0) {
+                                            Handler(Looper.getMainLooper()).post {
+                                                if (!isReleased.get()) {
+                                                    latestOnHeight?.invoke(h.toInt())
+                                                }
+                                            }
+                                        }
+                                    }
+                                    "ui/open-link" -> {
+                                        val rawUrl = payload.optString("url").trim()
+                                        val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull()
+                                        val scheme = parsed?.scheme?.lowercase().orEmpty()
+                                        if (rawUrl.isNotEmpty() && (scheme == "http" || scheme == "https")) {
+                                            Handler(Looper.getMainLooper()).post {
+                                                if (!isReleased.get()) {
+                                                    com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(ctx, rawUrl)
+                                                }
+                                            }
+                                            dispatchBridgeReply(reqId, jsonrpc, ok = true, resultObj = JSONObject())
+                                        } else {
+                                            dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Unsupported link URL")
+                                        }
+                                    }
+                                    "ping" -> {
+                                        dispatchBridgeReply(reqId, jsonrpc ?: "2.0", ok = true, resultObj = JSONObject())
+                                    }
                                     "sendMessage", "send_message", "ui/message" -> {
-                                        val msg = payload.optString("text").ifBlank { payload.optString("message") }.ifBlank { payload.optString("content") }.trim()
+                                        val inst = ApiClient.defaultInstance ?: return
+                                        val msg = extractMessageText(payload)
                                         // Ignore JS-supplied cascadeId; bind strictly to host conversation.
                                         val cid = cascadeSnapshot.ifBlank { ApiClient.currentCascadeId.orEmpty() }
                                         if (msg.isNotBlank() && cid.isNotBlank()) {
-                                            CoroutineScope(Dispatchers.IO).launch {
+                                            activeBridgeScope.launch {
                                                 val res = runCatching { inst.sendMessage(cid, msg) }
                                                 if (res.isSuccess) {
-                                                    dispatchBridgeReply(reqId, jsonrpc, ok = true)
+                                                    dispatchBridgeReply(reqId, jsonrpc, ok = true, resultObj = JSONObject())
                                                 } else {
                                                     dispatchBridgeReply(reqId, jsonrpc, ok = false, error = res.exceptionOrNull()?.message)
                                                 }
@@ -719,7 +932,8 @@ private fun AgentEmbedWebViewContainer(
                                         }
                                     }
                                     "callServerTool", "tools/call" -> {
-                                        val tool = payload.optString("toolName").ifBlank { payload.optString("name") }.trim()
+                                        val inst = ApiClient.defaultInstance ?: return
+                                        val tool = payload.optString("name").ifBlank { payload.optString("toolName") }.trim()
                                         val argsRaw = payload.opt("arguments")?.toString()
                                         val reqServer = payload.optString("serverName").trim()
                                         val reqAppUri = payload.optString("appUri").ifBlank { payload.optString("uri") }.trim()
@@ -732,8 +946,8 @@ private fun AgentEmbedWebViewContainer(
                                             dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Cross-server MCP tool execution denied")
                                             return
                                         }
-                                        val reqUriServer = AgentEmbedSecurityPolicy.extractMcpServer(reqAppUri)
-                                        if (reqUriServer.isNotEmpty() && !reqUriServer.equals(boundServer, ignoreCase = true)) {
+                                        val reqUriExplicitServer = AgentEmbedSecurityPolicy.extractExplicitMcpServer(reqAppUri)
+                                        if (reqUriExplicitServer.isNotEmpty() && !reqUriExplicitServer.equals(boundServer, ignoreCase = true)) {
                                             dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Cross-server MCP appUri denied")
                                             return
                                         }
@@ -743,16 +957,24 @@ private fun AgentEmbedWebViewContainer(
                                         }
                                         val argsEl = argsRaw?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }
                                         val lockedAppUri = srcSnapshot.trim()
-                                        CoroutineScope(Dispatchers.IO).launch {
-                                            val res = inst.callMcpAppTool(tool, argsEl, lockedAppUri, boundServer)
+                                        val cid = cascadeSnapshot.ifBlank { ApiClient.currentCascadeId.orEmpty() }
+                                        activeBridgeScope.launch {
+                                            val res = inst.callMcpAppTool(tool, argsEl, lockedAppUri, boundServer, cid)
                                             res.onSuccess { raw ->
-                                                dispatchBridgeReply(reqId, jsonrpc, ok = true, rawJson = raw)
+                                                dispatchBridgeReply(
+                                                    reqId,
+                                                    jsonrpc,
+                                                    ok = true,
+                                                    rawJson = raw,
+                                                    unwrapToolResult = !jsonrpc.isNullOrBlank()
+                                                )
                                             }.onFailure { err ->
                                                 dispatchBridgeReply(reqId, jsonrpc, ok = false, error = err.message)
                                             }
                                         }
                                     }
                                     "resources/read" -> {
+                                        val inst = ApiClient.defaultInstance ?: return
                                         val uri = payload.optString("uri").trim()
                                         val reqServer = payload.optString("serverName").trim()
                                         if (uri.isBlank()) return
@@ -764,12 +986,12 @@ private fun AgentEmbedWebViewContainer(
                                             dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Cross-server MCP resource read denied")
                                             return
                                         }
-                                        val uriServer = AgentEmbedSecurityPolicy.extractMcpServer(uri)
-                                        if (uriServer.isNotEmpty() && !uriServer.equals(boundServer, ignoreCase = true)) {
+                                        val uriExplicitServer = AgentEmbedSecurityPolicy.extractExplicitMcpServer(uri)
+                                        if (uriExplicitServer.isNotEmpty() && !uriExplicitServer.equals(boundServer, ignoreCase = true)) {
                                             dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Cross-server MCP resource URI denied")
                                             return
                                         }
-                                        CoroutineScope(Dispatchers.IO).launch {
+                                        activeBridgeScope.launch {
                                             val res = inst.getMcpAppResource(uri, boundServer)
                                             res.onSuccess { raw ->
                                                 dispatchBridgeReply(reqId, jsonrpc, ok = true, rawJson = raw)
@@ -813,11 +1035,22 @@ private fun AgentEmbedWebViewContainer(
                         GenerativeUIHtmlHelper.liveThemeUpdateJs(isDark, GenerativeUIHtmlHelper.RenderMode.INLINE_EMBED),
                         null
                     )
+                    val ctxTheme = JSONObject().put("theme", if (isDark) "dark" else "light")
+                    val notif = JSONObject()
+                        .put("jsonrpc", "2.0")
+                        .put("method", "ui/notifications/host-context-changed")
+                        .put("params", ctxTheme)
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new MessageEvent('message', { data: $notif, source: window.parent }));",
+                        null
+                    )
                 }
             }
         },
         onRelease = { webView ->
             isReleased.set(true)
+            bridgeScope?.cancel()
+            bridgeScope = null
             runCatching {
                 webView.stopLoading()
                 webView.removeJavascriptInterface("AndroidAgentEmbedBridge")

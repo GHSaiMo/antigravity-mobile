@@ -2940,6 +2940,9 @@
     "用时 %s": "%s sürdü",
     "复制时间": "Zamanı kopyala",
     "已复制时间": "Zaman kopyalandı",
+    "云端对话": "Bulut Sohbeti",
+    "云端": "Bulut",
+    "在云端环境运行": "Bulut ortamında çalışır",
     "正在生成诊断报告...": "Tanılama raporu oluşturuluyor...",
     "已导出诊断报告 (.md)": "Tanılama Raporu Dışa Aktarıldı (.md)"
   },
@@ -2949,12 +2952,24 @@
       "Önceki $1 adımı yükle"
     ],
     [
+      "^1\\s*个附件$",
+      "1 ek"
+    ],
+    [
       "^(\\d+)\\s*个附件$",
       "$1 ek"
     ],
     [
+      "^1\\s*张图片$",
+      "1 görsel"
+    ],
+    [
       "^(\\d+)\\s*张图片$",
       "$1 görsel"
+    ],
+    [
+      "^1\\s*个文件$",
+      "1 dosya"
     ],
     [
       "^(\\d+)\\s*个文件$",
@@ -2993,6 +3008,10 @@
       "$1 arka plan görevi çalışıyor ($2 daemon)"
     ],
     [
+      "^1\\s*个后台任务运行中$",
+      "1 arka plan görevi çalışıyor"
+    ],
+    [
       "^(\\d+)\\s*个后台任务运行中$",
       "$1 arka plan görevi çalışıyor"
     ],
@@ -3021,12 +3040,24 @@
       "$1 çalışma alanı"
     ],
     [
+      "^1\\s*个产物$",
+      "1 çıktı"
+    ],
+    [
       "^(\\d+)\\s*个产物$",
       "$1 artifact"
     ],
     [
+      "^1\\s*个文件变更$",
+      "1 dosya değişti"
+    ],
+    [
       "^(\\d+)\\s*个文件变更$",
       "$1 dosya değişti"
+    ],
+    [
+      "^1\\s*轮交互$",
+      "1 tur"
     ],
     [
       "^(\\d+)\\s*轮交互$",
@@ -3209,6 +3240,10 @@
       "$1 sohbet"
     ],
     [
+      "^1\\s*步$",
+      "1 adım"
+    ],
+    [
       "^(\\d+)\\s*步$",
       "$1 adım"
     ],
@@ -3231,6 +3266,10 @@
     [
       "^查看\\s*Python\\s*编排脚本\\s*\\((\\d+)\\s*行\\)$",
       "Python orkestrasyon betiğini görüntüle ($1 satır)"
+    ],
+    [
+      "^需要确认规格\\s*\\(1\\s*个问题\\)$",
+      "Netleştirme gerekli (1 soru)"
     ],
     [
       "^需要确认规格\\s*\\((\\d+)\\s*个问题\\)$",
@@ -3365,6 +3404,10 @@
       "Agent İzin Ön Ayarları (sonraki turda geçerli)"
     ],
     [
+      "^1\\s*个工具$",
+      "1 araç"
+    ],
+    [
       "^(\\d+)\\s*个工具$",
       "$1 araç"
     ],
@@ -3455,6 +3498,10 @@
     [
       "^动态:\\s*(.+)$",
       "Etkinlik: $1"
+    ],
+    [
+      "^1\\s*次协作交流$",
+      "1 etkileşim"
     ],
     [
       "^(\\d+)\\s*次协作交流$",
@@ -3661,6 +3708,10 @@
       "[$1 görsel · $2 ek]"
     ],
     [
+      "^1 条消息$",
+      "1 msj"
+    ],
+    [
       "^(\\d+) 条消息$",
       "$1 mesaj"
     ],
@@ -3675,6 +3726,10 @@
     [
       "^(\\d+) 节点 · (\\d+) 链路$",
       "$1 düğüm · $2 bağlantı"
+    ],
+    [
+      "^1 次协作$",
+      "1 etkileşim"
     ],
     [
       "^(\\d+) 次协作$",
@@ -3705,12 +3760,24 @@
       "Daha fazla arşivlenmiş sohbet yükle ($1/$2)"
     ],
     [
+      "^展开其余\\s*1\\s*个会话$",
+      "1 sohbet daha göster"
+    ],
+    [
       "^展开其余\\s*(\\d+)\\s*个会话$",
       "Diğer $1 sohbeti göster"
     ],
     [
       "^缓存命中率\\s+(\\d+%)$",
       "Önbellek İsabet Oranı $1"
+    ],
+    [
+      "^(\\d+)\\s*MB(\\s*\\((?:LAN|Relay)\\))?$",
+      "$1 MB$2"
+    ],
+    [
+      "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
+      "$1 GB$2"
     ]
   ]
 }

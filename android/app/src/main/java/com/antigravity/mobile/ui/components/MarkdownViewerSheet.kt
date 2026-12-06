@@ -276,7 +276,9 @@ fun MarkdownViewerSheet(
                         colors = colors,
                         onClick = {
                             haptic.medium()
-                            shareMarkdown(context, displayFilename.ifBlank { "$displayTitle.md" }, effectiveContent)
+                            coroutineScope.launch {
+                                shareMarkdown(context, displayFilename.ifBlank { "$displayTitle.md" }, effectiveContent)
+                            }
                         }
                     )
                 }
@@ -457,17 +459,20 @@ private suspend fun saveMarkdownToDownloads(context: Context, filename: String, 
     }
 }
 
-private fun shareMarkdown(context: Context, filename: String, content: String) {
+private suspend fun shareMarkdown(context: Context, filename: String, content: String) {
     try {
-        val safeName = if (filename.endsWith(".md", ignoreCase = true)) filename else "$filename.md"
-        val cacheFile = File(context.cacheDir, safeName)
-        cacheFile.writeText(content, Charsets.UTF_8)
-
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            cacheFile
-        )
+        val baseName = filename.substringAfterLast('/').substringAfterLast('\\').ifBlank { "document.md" }
+        val safeName = if (baseName.endsWith(".md", ignoreCase = true)) baseName else "$baseName.md"
+        val uri = withContext(Dispatchers.IO) {
+            val appCtx = context.applicationContext
+            val cacheFile = File(appCtx.cacheDir, safeName)
+            cacheFile.writeText(content, Charsets.UTF_8)
+            FileProvider.getUriForFile(
+                appCtx,
+                "${appCtx.packageName}.fileprovider",
+                cacheFile
+            )
+        }
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/markdown"
             putExtra(Intent.EXTRA_STREAM, uri)

@@ -802,9 +802,13 @@ function initApp() {
     if (!el || typeof PersistentStepsCache === "undefined") return;
     const days = PersistentStepsCache.getRetentionDays();
     const mb = PersistentStepsCache.getMediaMaxMB();
-    const sizeLabel = mb >= 1024 ? `${(mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 1)} GB` : `${mb} MB`;
+    const gbUnit = window.I18n?.isRu?.() ? "ГБ" : "GB";
+    const mbUnit = window.I18n?.isRu?.() ? "МБ" : "MB";
+    const gbNum = (mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 1);
+    const fmtGb = (window.I18n?.isRu?.() || window.I18n?.isEs?.() || window.I18n?.isDe?.()) ? gbNum.replace(".", ",") : gbNum;
+    const sizeLabel = mb >= 1024 ? `${fmtGb} ${gbUnit}` : `${mb} ${mbUnit}`;
     const dayUnit = window.I18n?.pick
-      ? window.I18n.pick(`${days} 天`, `${days} 天`, `${days}d`, `${days}日`, `${days} gün`, `${days} ngày`, `${days}일`, `${days}d`)
+      ? window.I18n.pick(`${days} 天`, `${days} 天`, `${days}d`, `${days}日`, `${days} gün`, `${days} ngày`, `${days}일`, `${days}d`, `${days} дн.`, `${days} d`, `${days} T.`)
       : `${days} 天`;
     el.textContent = `${dayUnit} · ${sizeLabel}`;
   };
@@ -925,7 +929,7 @@ function initApp() {
     });
   }
 
-  // Language Selector in Settings (supports system / zh-CN / zh-Hant / en / ja / tr / vi / ko / pt-BR)
+  // Language Selector in Settings (supports system / zh-CN / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de)
   const langSelect = document.getElementById("settings-language-select");
   if (langSelect && window.I18n) {
     langSelect.value = window.I18n.getPreference ? window.I18n.getPreference() : "system";
@@ -1116,8 +1120,8 @@ function initApp() {
 
   const syncWorkbenchUI = () => {
     const tr = (s) => (typeof t === "function" ? t(s) : s);
-    const pick4 = (zhHans, zhHant, en, ja, trL, vi, ko, ptBR) => window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, trL, vi, ko, ptBR)
+    const pick4 = (zhHans, zhHant, en, ja, trL, vi, ko, ptBR, ru, es, de) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja, trL, vi, ko, ptBR, ru, es, de)
       : zhHans;
     const fc = window.WorkbenchPrefs.folderCollapse();
     const fo = window.WorkbenchPrefs.filterOverflow();
@@ -1132,7 +1136,7 @@ function initApp() {
       const cnt = [fc, fo, fl].filter(Boolean).length;
       if (cnt === 0) wbSummaryEl.textContent = tr("已关闭");
       else if (cnt === 3) wbSummaryEl.textContent = tr("已开启");
-      else wbSummaryEl.textContent = pick4(`已开 ${cnt}/3`, `已開 ${cnt}/3`, `${cnt}/3 On`, `${cnt}/3 オン`, `${cnt}/3 Açık`, `Bật ${cnt}/3`, `${cnt}/3 켜짐`, `${cnt}/3 ativos`);
+      else wbSummaryEl.textContent = pick4(`已开 ${cnt}/3`, `已開 ${cnt}/3`, `${cnt}/3 On`, `${cnt}/3 オン`, `${cnt}/3 Açık`, `Bật ${cnt}/3`, `${cnt}/3 켜짐`, `${cnt}/3 ativos`, `Вкл. ${cnt}/3`, `${cnt}/3 activos`, `${cnt}/3 aktiv`);
     }
   };
 
@@ -1151,9 +1155,9 @@ function initApp() {
 
   const syncCompactUI = () => {
     const tr = (s) => (typeof t === "function" ? t(s) : s);
-    const pick4 = (zhHans, zhHant, en, ja, trL, vi, ko, ptBR) => window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, trL, vi, ko, ptBR)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (trL || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : en)))))));
+    const pick4 = (zhHans, zhHant, en, ja, trL, vi, ko, ptBR, ru, es, de) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja, trL, vi, ko, ptBR, ru, es, de)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (trL || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : (window.I18n?.isRu?.() ? (ru || en) : (window.I18n?.isEs?.() ? (es || en) : (window.I18n?.isDe?.() ? (de || en) : en))))))))));
     const showTools = window.CompactModePrefs.showToolDetails();
     const showTasks = window.CompactModePrefs.showRunningTasksExpanded();
     const showAlwaysCtx = window.CompactModePrefs.showAlwaysContextMeter();
@@ -1191,7 +1195,7 @@ function initApp() {
         } else if (count === 0) {
           kmSummary.textContent = tr("全部关闭");
         } else {
-          kmSummary.textContent = pick4(`已开 ${count}/5`, `已開 ${count}/5`, `${count}/5 On`, `${count}/5 オン`, `${count}/5 Açık`, `Bật ${count}/5`, `${count}/5 켜짐`, `${count}/5 ativos`);
+          kmSummary.textContent = pick4(`已开 ${count}/5`, `已開 ${count}/5`, `${count}/5 On`, `${count}/5 オン`, `${count}/5 Açık`, `Bật ${count}/5`, `${count}/5 켜짐`, `${count}/5 ativos`, `Вкл. ${count}/5`, `${count}/5 act.`, `${count}/5 ein`);
         }
       }
     }
@@ -1416,9 +1420,9 @@ function initApp() {
   };
 
   const syncAlertPrefsUI = (errorText = "") => {
-    const p4 = (zhHans, zhHant, en, ja, tr, vi, ko, ptBR) => window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : en)))))));
+    const p4 = (zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : (window.I18n?.isRu?.() ? (ru || en) : (window.I18n?.isEs?.() ? (es || en) : (window.I18n?.isDe?.() ? (de || en) : en))))))))));
     const isCacheMissLive = String(currentAlertPrefs.cache_miss_mode || "shadow").toLowerCase() === "live";
     const cacheMissRow = document.getElementById("settings-alert-cache-miss-row");
     if (cacheMissRow) {
@@ -1438,11 +1442,11 @@ function initApp() {
     const summaryEl = document.getElementById("settings-alerts-summary");
     if (summaryEl) {
       if (enabled === visibleAlertKeys.length) {
-        summaryEl.textContent = p4("全部开启", "全部開啟", "All On", "すべてオン", "Tümü Açık", "Bật tất cả", "모두 켜짐", "Tudo ativado");
+        summaryEl.textContent = p4("全部开启", "全部開啟", "All On", "すべてオン", "Tümü Açık", "Bật tất cả", "모두 켜짐", "Tudo ativado", "Все вкл.", "Todo activado", "Alle ein");
       } else if (enabled === 0) {
-        summaryEl.textContent = p4("全部关闭", "全部關閉", "All Off", "すべてオフ", "Tümü Kapalı", "Tắt tất cả", "모두 꺼짐", "Tudo desativado");
+        summaryEl.textContent = p4("全部关闭", "全部關閉", "All Off", "すべてオフ", "Tümü Kapalı", "Tắt tất cả", "모두 꺼짐", "Tudo desativado", "Все выкл.", "Todo desactivado", "Alle aus");
       } else {
-        summaryEl.textContent = p4(`已开 ${enabled}/${visibleAlertKeys.length}`, `已開 ${enabled}/${visibleAlertKeys.length}`, `${enabled}/${visibleAlertKeys.length} On`, `${enabled}/${visibleAlertKeys.length} オン`, `${enabled}/${visibleAlertKeys.length} Açık`, `Bật ${enabled}/${visibleAlertKeys.length}`, `${enabled}/${visibleAlertKeys.length} 켜짐`, `${enabled}/${visibleAlertKeys.length} ativos`);
+        summaryEl.textContent = p4(`已开 ${enabled}/${visibleAlertKeys.length}`, `已開 ${enabled}/${visibleAlertKeys.length}`, `${enabled}/${visibleAlertKeys.length} On`, `${enabled}/${visibleAlertKeys.length} オン`, `${enabled}/${visibleAlertKeys.length} Açık`, `Bật ${enabled}/${visibleAlertKeys.length}`, `${enabled}/${visibleAlertKeys.length} 켜짐`, `${enabled}/${visibleAlertKeys.length} ativos`, `Вкл. ${enabled}/${visibleAlertKeys.length}`, `${enabled}/${visibleAlertKeys.length} act.`, `${enabled}/${visibleAlertKeys.length} ein`);
       }
     }
     const stallDesc = document.getElementById("settings-alert-stall-desc");
@@ -1456,7 +1460,10 @@ function initApp() {
         `${mins} dk boyunca yeni çıktı veya adım ilerlemesi olmazsa bildir`,
         `Thông báo sau ${mins} phút không có đầu ra mới hoặc tiến triển bước`,
         `${mins}분 동안 새 출력이나 단계 진행이 없으면 알림`,
-        `Notificar após ${mins} min sem nova saída ou progresso de etapas`
+        `Notificar após ${mins} min sem nova saída ou progresso de etapas`,
+        `Уведомлять, если нет вывода или прогресса ${mins} мин`,
+        `Notificar tras ${mins} min sin nueva salida ni avance de pasos`,
+        `Benachrichtigen nach ${mins} Min. ohne neue Ausgabe oder Fortschritt`
       );
     }
     const cacheMissDesc = document.getElementById("settings-alert-cache-miss-desc");
@@ -1469,7 +1476,10 @@ function initApp() {
         "Büyük bağlamda art arda 3 adımda cache isabetsizliği olursa bildir",
         "Thông báo sau 3 bước liên tiếp trượt bộ nhớ đệm với ngữ cảnh lớn",
         "대규모 컨텍스트에서 3단계 연속 캐시 미스 시 알림",
-        "Notificar após 3 falhas consecutivas de cache em contexto grande"
+        "Notificar após 3 falhas consecutivas de cache em contexto grande",
+        "Уведомлять после 3 промахов кэша подряд при большом контексте",
+        "Notificar tras 3 fallos consecutivos de caché en contexto grande",
+        "Benachrichtigen nach 3 Cache-Misses in Folge bei großem Kontext"
       );
     }
     const footerEl = document.getElementById("settings-alerts-footer");
@@ -1484,7 +1494,10 @@ function initApp() {
           "Ayarlar yerel ağ geçidine anında senkronize edilir ve tüm eşleştirilmiş cihazlarda geçerli olur.",
           "Cài đặt đồng bộ trực tiếp tới Gateway cục bộ trên tất cả thiết bị đã ghép nối.",
           "설정은 로컬 게이트웨이에 실시간 동기화되어 연결된 모든 기기에 적용돼요.",
-          "As opções sincronizam em tempo real com o gateway local em todos os dispositivos pareados."
+          "As opções sincronizam em tempo real com o gateway local em todos os dispositivos pareados.",
+          "Переключатели мгновенно синхронизируются с локальным шлюзом на всех устройствах.",
+          "Los ajustes se sincronizan en tiempo real con el gateway local en todos los dispositivos vinculados.",
+          "Einstellungen werden live mit dem lokalen Gateway über alle gekoppelten Geräte synchronisiert."
         );
     }
   };
@@ -1515,7 +1528,7 @@ function initApp() {
         if (!resp || !resp.ok) {
           currentAlertPrefs = prev;
           const errMsg = window.I18n?.pick
-            ? window.I18n.pick("同步失败，请检查网关连接", "同步失敗，請檢查閘道連線", "Sync failed. Check gateway connection.", "同期に失敗しました。接続を確認してください。", "Senkronizasyon başarısız. Ağ geçidi bağlantısını kontrol edin.", "Đồng bộ thất bại. Hãy kiểm tra kết nối Gateway.", "동기화에 실패했어요. 게이트웨이 연결을 확인해 주세요.", "Falha na sincronização. Verifique a conexão com o gateway.")
+            ? window.I18n.pick("同步失败，请检查网关连接", "同步失敗，請檢查閘道連線", "Sync failed. Check gateway connection.", "同期に失敗しました。接続を確認してください。", "Senkronizasyon başarısız. Ağ geçidi bağlantısını kontrol edin.", "Đồng bộ thất bại. Hãy kiểm tra kết nối Gateway.", "동기화에 실패했어요. 게이트웨이 연결을 확인해 주세요.", "Falha na sincronização. Verifique a conexão com o gateway.", "Ошибка синхронизации. Проверьте подключение к шлюзу.", "Error de sincronización. Verifica la conexión con el Gateway.", "Synchronisierung fehlgeschlagen. Prüfe die Gateway-Verbindung.")
             : (typeof t === "function" ? t("同步失败，请检查网关连接") : "同步失败，请检查网关连接");
           syncAlertPrefsUI(errMsg);
           return;
@@ -1712,19 +1725,19 @@ function initApp() {
     return String(raw || "").split(/\n\n+/).map((s) => s.trim()).filter(Boolean);
   }
 
-  function stepDetailP4(zhHans, zhHant, en, ja, tr, vi, ko, ptBR) {
+  function stepDetailP4(zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de) {
     return window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : en)))))));
+      ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : (window.I18n?.isRu?.() ? (ru || en) : (window.I18n?.isEs?.() ? (es || en) : (window.I18n?.isDe?.() ? (de || en) : en))))))))));
   }
 
   function buildStepTrPillInnerHtml(isLoading, hasTr, showOrig) {
     if (isLoading) {
-      return `<span class="step-tr-spin" aria-hidden="true"></span><span>${stepDetailP4("翻译中", "翻譯中", "Translating", "翻訳中", "Çevriliyor", "Đang dịch", "번역 중", "Traduzindo")}</span>`;
+      return `<span class="step-tr-spin" aria-hidden="true"></span><span>${stepDetailP4("翻译中", "翻譯中", "Translating", "翻訳中", "Çevriliyor", "Đang dịch", "번역 중", "Traduzindo", "Перевод…", "Traduciendo", "Übersetzt…")}</span>`;
     }
     const label = hasTr
-      ? (showOrig ? stepDetailP4("看译文", "看譯文", "Translated", "翻訳を見る", "Çeviri", "Xem bản dịch", "번역 보기", "Traduzido") : stepDetailP4("原文", "原文", "Original", "原文", "Orijinal", "Bản gốc", "원문", "Original"))
-      : stepDetailP4("翻译", "翻譯", "Translate", "翻訳", "Çevir", "Dịch", "번역", "Traduzir");
+      ? (showOrig ? stepDetailP4("看译文", "看譯文", "Translated", "翻訳を見る", "Çeviri", "Xem bản dịch", "번역 보기", "Traduzido", "Перевод", "Traducido", "Übersetzt") : stepDetailP4("原文", "原文", "Original", "原文", "Orijinal", "Bản gốc", "원문", "Original", "Оригинал", "Original", "Original"))
+      : stepDetailP4("翻译", "翻譯", "Translate", "翻訳", "Çevir", "Dịch", "번역", "Traduzir", "Перевести", "Traducir", "Übersetzen");
     return `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg><span>${label}</span>`;
   }
 
@@ -2071,6 +2084,9 @@ function initApp() {
     if (pref === "vi") return { kind: "vi", bcp47: "vi", englishName: "Vietnamese", isEnglish: false };
     if (pref === "ko") return { kind: "ko", bcp47: "ko", englishName: "Korean", isEnglish: false };
     if (pref === "pt-BR") return { kind: "pt-BR", bcp47: "pt-BR", englishName: "Brazilian Portuguese", isEnglish: false };
+    if (pref === "ru") return { kind: "ru", bcp47: "ru", englishName: "Russian", isEnglish: false };
+    if (pref === "es") return { kind: "es", bcp47: "es", englishName: "Spanish", isEnglish: false };
+    if (pref === "de") return { kind: "de", bcp47: "de", englishName: "German", isEnglish: false };
 
     const raw = (
       (navigator.languages && navigator.languages[0]) ||
@@ -2102,6 +2118,15 @@ function initApp() {
     if (lower === "pt" || lower.startsWith("pt-")) {
       return { kind: "pt-BR", bcp47: "pt-BR", englishName: "Brazilian Portuguese", isEnglish: false };
     }
+    if (lower === "ru" || lower.startsWith("ru-")) {
+      return { kind: "ru", bcp47: "ru", englishName: "Russian", isEnglish: false };
+    }
+    if (lower === "es" || lower.startsWith("es-")) {
+      return { kind: "es", bcp47: "es", englishName: "Spanish", isEnglish: false };
+    }
+    if (lower === "de" || lower.startsWith("de-")) {
+      return { kind: "de", bcp47: "de", englishName: "German", isEnglish: false };
+    }
     const base = lower.split("-")[0] || lower;
     let displayName = raw;
     try {
@@ -2116,22 +2141,22 @@ function initApp() {
     return { kind: "other", bcp47: raw || base, englishName: displayName || raw, isEnglish: false };
   }
 
-  function p4AI(zhHans, zhHant, en, ja, tr, vi, ko, ptBR) {
+  function p4AI(zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de) {
     return window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : en)))))));
+      ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : (window.I18n?.isRu?.() ? (ru || en) : (window.I18n?.isEs?.() ? (es || en) : (window.I18n?.isDe?.() ? (de || en) : en))))))))));
   }
 
   function localizeAIAssistProviderNameWeb(spec) {
     const id = String(spec?.id || "").trim().toLowerCase();
     if (id === "builtin") {
-      return p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Yerleşik", "Tích hợp Antigravity", "Antigravity 내장", "Integrado ao Antigravity");
+      return p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Yerleşik", "Tích hợp Antigravity", "Antigravity 내장", "Integrado ao Antigravity", "Встроенный Antigravity", "Integrado en Antigravity", "Antigravity integriert");
     }
     if (id === "gemini") {
-      return p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API");
+      return p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API");
     }
     if (id === "openai") {
-      return p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API", "API tương thích OpenAI", "OpenAI 호환 API", "API compatível com OpenAI");
+      return p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API", "API tương thích OpenAI", "OpenAI 호환 API", "API compatível com OpenAI", "OpenAI-совместимый API", "API compatible con OpenAI", "OpenAI-kompatible API");
     }
     if (id === "anthropic") {
       return "Anthropic Claude API";
@@ -2146,7 +2171,7 @@ function initApp() {
     return [
       {
         id: "openai",
-        name: p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API", "API tương thích OpenAI", "OpenAI 호환 API", "API compatível com OpenAI"),
+        name: p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API", "API tương thích OpenAI", "OpenAI 호환 API", "API compatível com OpenAI", "OpenAI-совместимый API", "API compatible con OpenAI", "OpenAI-kompatible API"),
         defaultBaseUrl: "https://api.openai.com/v1",
         defaultModel: "gpt-6-luna",
         keyPlaceholder: "sk-...",
@@ -2157,7 +2182,7 @@ function initApp() {
       },
       {
         id: "gemini",
-        name: p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API"),
+        name: p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API"),
         defaultBaseUrl: "https://generativelanguage.googleapis.com",
         defaultModel: "gemini-flash-lite-latest",
         keyPlaceholder: "AIza...",
@@ -2179,7 +2204,7 @@ function initApp() {
       },
       {
         id: "builtin",
-        name: p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Yerleşik", "Tích hợp Antigravity", "Antigravity 내장", "Integrado ao Antigravity"),
+        name: p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Yerleşik", "Tích hợp Antigravity", "Antigravity 내장", "Integrado ao Antigravity", "Встроенный Antigravity", "Integrado en Antigravity", "Antigravity integriert"),
         defaultBaseUrl: "",
         defaultModel: "",
         keyPlaceholder: "",
@@ -2272,12 +2297,12 @@ function initApp() {
     if (aiAssistState.usingCustomEngine) {
       const m = String(aiAssistState.prefs.customModel || "").trim();
       if (m) return m;
-      return aiAssistState.modelName || p4AI("自有 API", "自訂 API", "Custom API", "カスタム API", "Özel API", "API tùy chỉnh", "사용자 지정 API", "API própria");
+      return aiAssistState.modelName || p4AI("自有 API", "自訂 API", "Custom API", "カスタム API", "Özel API", "API tùy chỉnh", "사용자 지정 API", "API própria", "Свой API", "API propia", "Eigene API");
     }
     if (String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() === "builtin") {
-      return p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Yerleşik", "Tích hợp Antigravity", "Antigravity 내장", "Integrado ao Antigravity");
+      return p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Yerleşik", "Tích hợp Antigravity", "Antigravity 내장", "Integrado ao Antigravity", "Встроенный Antigravity", "Integrado en Antigravity", "Antigravity integriert");
     }
-    return p4AI("未配置 API", "未設定 API", "API Not Configured", "API 未設定", "API Yapılandırılmadı", "Chưa cấu hình API", "API 미설정", "API não configurada");
+    return p4AI("未配置 API", "未設定 API", "API Not Configured", "API 未設定", "API Yapılandırılmadı", "Chưa cấu hình API", "API 미설정", "API não configurada", "API не настроен", "API sin configurar", "API nicht konfiguriert");
   }
 
   function applyAIAssistStatusResponse(data) {
@@ -2321,25 +2346,25 @@ function initApp() {
       const nextOn = Boolean(p.nextPromptEnabled);
       const rehydrateOn = Boolean(p.postCompactRehydrateEnabled);
       const count = [titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, nextOn, rehydrateOn].filter(Boolean).length;
-      let label = p4("已关闭", "已關閉", "Off", "オフ", "Kapalı", "Tắt", "꺼짐", "Desativado");
+      let label = p4("已关闭", "已關閉", "Off", "オフ", "Kapalı", "Tắt", "꺼짐", "Desativado", "Выкл.", "Desactivado", "Aus");
       if (count >= 2) {
-        label = p4(`已开启 ${count} 项`, `已開啟 ${count} 項`, `${count} Enabled`, `${count} 件有効`, `${count} Etkin`, `Đã bật ${count} mục`, `${count}개 켜짐`, `${count} ativos`);
+        label = p4(`已开启 ${count} 项`, `已開啟 ${count} 項`, `${count} Enabled`, `${count} 件有効`, `${count} Etkin`, `Đã bật ${count} mục`, `${count}개 켜짐`, `${count} ativos`, `Вкл.: ${count}`, `${count} activados`, `${count} aktiv`);
       } else if (titleOn) {
-        label = p4("标题翻译", "標題翻譯", "Title Translation", "タイトル翻訳", "Başlık Çevirisi", "Dịch tiêu đề", "제목 번역", "Tradução de títulos");
+        label = p4("标题翻译", "標題翻譯", "Title Translation", "タイトル翻訳", "Başlık Çevirisi", "Dịch tiêu đề", "제목 번역", "Tradução de títulos", "Перевод заголовков", "Traducción de títulos", "Titelübersetzung");
       } else if (chapterOn) {
-        label = p4("导轨翻译", "大綱翻譯", "Outline Translation", "アウトライン翻訳", "Anahat Çevirisi", "Dịch mục lục", "개요 번역", "Tradução do resumo");
+        label = p4("导轨翻译", "大綱翻譯", "Outline Translation", "アウトライン翻訳", "Anahat Çevirisi", "Dịch mục lục", "개요 번역", "Tradução do resumo", "Перевод разделов", "Traducción de esquema", "Gliederung übersetzen");
       } else if (liveStatusOn) {
-        label = p4("状态翻译", "狀態翻譯", "Status Translation", "ステータス翻訳", "Durum Çevirisi", "Dịch trạng thái", "상태 번역", "Tradução de status");
+        label = p4("状态翻译", "狀態翻譯", "Status Translation", "ステータス翻訳", "Durum Çevirisi", "Dịch trạng thái", "상태 번역", "Tradução de status", "Перевод статуса", "Traducción de estado", "Statusübersetzung");
       } else if (detailOn) {
-        label = p4("步骤翻译", "步驟翻譯", "Step Translation", "ステップ翻訳", "Adım Çevirisi", "Dịch bước", "단계 번역", "Tradução de etapas");
+        label = p4("步骤翻译", "步驟翻譯", "Step Translation", "ステップ翻訳", "Adım Çevirisi", "Dịch bước", "단계 번역", "Tradução de etapas", "Перевод шагов", "Traducción de pasos", "Schrittübersetzung");
       } else if (swarmOn) {
-        label = p4("蜂群翻译", "蜂群翻譯", "Swarm Translation", "スウォーム翻訳", "Swarm Çevirisi", "Dịch Swarm", "Swarm 번역", "Tradução Swarm");
+        label = p4("蜂群翻译", "蜂群翻譯", "Swarm Translation", "スウォーム翻訳", "Swarm Çevirisi", "Dịch Swarm", "Swarm 번역", "Tradução Swarm", "Перевод Swarm", "Traducción de Swarm", "Swarm-Übersetzung");
       } else if (nextOn) {
-        label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案", "İstem Önerileri", "Gợi ý prompt", "프롬프트 추천", "Sugestões de prompt");
+        label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案", "İstem Önerileri", "Gợi ý prompt", "프롬프트 추천", "Sugestões de prompt", "Подсказки промптов", "Sugerencias de prompt", "Prompt-Vorschläge");
       } else if (rehydrateOn) {
-        label = p4("压缩后回灌", "壓縮後回填", "Context Rehydration", "圧縮後コンテキスト復元", "Bağlam Yenileme", "Nạp lại ngữ cảnh", "컨텍스트 복원", "Restauração de contexto");
+        label = p4("压缩后回灌", "壓縮後回填", "Context Rehydration", "圧縮後コンテキスト復元", "Bağlam Yenileme", "Nạp lại ngữ cảnh", "컨텍스트 복원", "Restauração de contexto", "Восстановление контекста", "Restauración de contexto", "Kontext-Wiederherstellung");
       } else if (aiAssistState.usingCustomEngine) {
-        label = p4("自有 API", "自訂 API", "Custom API", "カスタム API", "Özel API", "API tùy chỉnh", "사용자 지정 API", "API própria");
+        label = p4("自有 API", "自訂 API", "Custom API", "カスタム API", "Özel API", "API tùy chỉnh", "사용자 지정 API", "API própria", "Свой API", "API propia", "Eigene API");
       }
       summaryEl.textContent = label;
     }
@@ -2453,6 +2478,45 @@ function initApp() {
         if (swarmLbl) swarmLbl.textContent = "Tradução da Interface Swarm";
         if (swarmDesc) swarmDesc.textContent = "Traduz títulos, metas, fluxos, status e mensagens do painel Swarm para português";
         if (footer) footer.textContent = "A tradução de títulos afeta apenas novas conversas após ser ativada. As demais traduções são apenas para exibição local.";
+      } else if (dev.kind === "ru") {
+        if (hdr) hdr.textContent = "Умный перевод";
+        if (titleLbl) titleLbl.textContent = "Перевод заголовков чатов";
+        if (titleDesc) titleDesc.textContent = "Автоматически переводит английские заголовки новых чатов на русский";
+        if (chapterLbl) chapterLbl.textContent = "Перевод разделов оглавления";
+        if (chapterDesc) chapterDesc.textContent = "Переводит английские названия разделов на русский при открытии оглавления";
+        if (liveStatusLbl) liveStatusLbl.textContent = "Перевод текущего статуса";
+        if (liveStatusDesc) liveStatusDesc.textContent = "Переводит сводки статуса и списки шагов во время работы на русский";
+        if (detailLbl) detailLbl.textContent = "Перевод шагов выполнения";
+        if (detailDesc) detailDesc.textContent = "Переводит детали шагов и ход размышлений при раскрытии блока";
+        if (swarmLbl) swarmLbl.textContent = "Перевод интерфейса Swarm";
+        if (swarmDesc) swarmDesc.textContent = "Переводит заголовки, цели, потоки, статусы и сообщения доски Swarm на русский";
+        if (footer) footer.textContent = "Перевод заголовков применяется только к новым чатам после включения. Остальные переводы отображаются локально без изменения исходных данных.";
+      } else if (dev.kind === "es") {
+        if (hdr) hdr.textContent = "Traducción inteligente";
+        if (titleLbl) titleLbl.textContent = "Traducción de títulos";
+        if (titleDesc) titleDesc.textContent = "Traduce automáticamente al español los títulos en inglés de nuevos chats";
+        if (chapterLbl) chapterLbl.textContent = "Traducción del esquema";
+        if (chapterDesc) chapterDesc.textContent = "Traduce los títulos de capítulos en inglés al abrir el esquema de la conversación";
+        if (liveStatusLbl) liveStatusLbl.textContent = "Traducción de estado en vivo";
+        if (liveStatusDesc) liveStatusDesc.textContent = "Traduce los resúmenes de estado y listas de pasos en curso al español";
+        if (detailLbl) detailLbl.textContent = "Traducción de pasos de ejecución";
+        if (detailDesc) detailDesc.textContent = "Traduce los pasos y el razonamiento en inglés al expandir el bloque";
+        if (swarmLbl) swarmLbl.textContent = "Traducción de interfaz Swarm";
+        if (swarmDesc) swarmDesc.textContent = "Traduce títulos, objetivos, flujos, estados y mensajes del tablero Swarm al español";
+        if (footer) footer.textContent = "La traducción de títulos solo se aplica a nuevos chats tras activarla. Las demás traducciones son solo visuales y no modifican el registro original.";
+      } else if (dev.kind === "de") {
+        if (hdr) hdr.textContent = "Smarte Übersetzung";
+        if (titleLbl) titleLbl.textContent = "Chat-Titel übersetzen";
+        if (titleDesc) titleDesc.textContent = "Übersetzt englische Titel neuer Chats automatisch ins Deutsche";
+        if (chapterLbl) chapterLbl.textContent = "Gliederung übersetzen";
+        if (chapterDesc) chapterDesc.textContent = "Übersetzt englische Kapiteltitel beim Öffnen der Gliederung ins Deutsche";
+        if (liveStatusLbl) liveStatusLbl.textContent = "Live-Status übersetzen";
+        if (liveStatusDesc) liveStatusDesc.textContent = "Übersetzt laufende englische Statusmeldungen und Schrittlisten ins Deutsche";
+        if (detailLbl) detailLbl.textContent = "Ausführungsschritte übersetzen";
+        if (detailDesc) detailDesc.textContent = "Übersetzt englische Schrittdetails und Denkschritte beim Aufklappen ins Deutsche";
+        if (swarmLbl) swarmLbl.textContent = "Swarm-Ansicht übersetzen";
+        if (swarmDesc) swarmDesc.textContent = "Übersetzt englische Swarm-Titel, Ziele, Stränge, Status und Board-Beiträge ins Deutsche";
+        if (footer) footer.textContent = "Die Titelübersetzung gilt nur für neue Chats ab Aktivierung. Alle anderen Übersetzungen dienen nur der Anzeige auf dem Gerät.";
       } else {
         const targetName = dev.englishName;
         if (hdr) hdr.textContent = "Smart Translation";
@@ -2516,7 +2580,10 @@ function initApp() {
           "hooks.json içine PreInvocation kancası kuruldu",
           "Hook PreInvocation đã đăng ký trong hooks.json",
           "로컬 hooks.json에 PreInvocation 훅이 등록되었어요",
-          "Hook PreInvocation instalado em hooks.json"
+          "Hook PreInvocation instalado em hooks.json",
+          "Хук PreInvocation установлен в hooks.json",
+          "Hook PreInvocation instalado en hooks.json",
+          "PreInvocation-Hook in hooks.json installiert"
         );
       } else {
         rehydrateDesc.textContent = p4(
@@ -2527,7 +2594,10 @@ function initApp() {
           "Sıkıştırma sonrası son bağlamı ve düzenlenen dosyaları koru",
           "Giữ lại ngữ cảnh gần đây và các tệp đã sửa sau khi nén",
           "압축 후 최근 컨텍스트와 편집한 파일 요점을 유지해요",
-          "Preserva o contexto recente e arquivos editados após compactar"
+          "Preserva o contexto recente e arquivos editados após compactar",
+          "Сохраняет недавний контекст и изменённые файлы после сжатия",
+          "Conserva el contexto reciente y los archivos editados tras comprimir",
+          "Bewahrt aktuellen Kontext und bearbeitete Dateien nach dem Komprimieren"
         );
       }
     }
@@ -2543,7 +2613,7 @@ function initApp() {
       if (syncErrorText) {
         engFooter.textContent = syncErrorText;
       } else if (aiAssistState.usingCustomEngine) {
-        const activeName = aiAssistState.modelName || p4("自定义引擎", "自訂引擎", "Custom", "カスタム", "Özel", "Tùy chỉnh", "사용자 지정", "Personalizado");
+        const activeName = aiAssistState.modelName || p4("自定义引擎", "自訂引擎", "Custom", "カスタム", "Özel", "Tùy chỉnh", "사용자 지정", "Personalizado", "Свой движок", "Personalizado", "Eigene API");
         engFooter.textContent = p4(
           `当前已切换至自有 API 通道（${activeName}），由本机网关直连执行，不占用 Antigravity 额度。`,
           `目前已切換至自訂 API 通道（${activeName}），由本機閘道直連執行，不佔用 Antigravity 額度。`,
@@ -2552,7 +2622,10 @@ function initApp() {
           `Özel API motorunuz (${activeName}) kullanılıyor. Antigravity kotasını harcamadan yerel ağ geçidi üzerinden çalışır.`,
           `Đang dùng động cơ API tùy chỉnh (${activeName}) qua Gateway cục bộ, không tiêu tốn hạn mức Antigravity.`,
           `사용자 지정 API 엔진(${activeName})을 사용 중이에요. Antigravity 할당량을 쓰지 않고 로컬 게이트웨이로 실행돼요.`,
-          `Usando sua API própria (${activeName}) via gateway local, sem consumir cota do Antigravity.`
+          `Usando sua API própria (${activeName}) via gateway local, sem consumir cota do Antigravity.`,
+          `Используется ваш API-движок (${activeName}) через локальный шлюз, без расхода квоты Antigravity.`,
+          `Usando tu motor de API propia (${activeName}) vía Gateway local, sin consumir cuota de Antigravity.`,
+          `Nutzt deine eigene API (${activeName}) über das lokale Gateway, ohne Antigravity-Kontingent zu verbrauchen.`
         );
       } else if (!aiAssistState.available) {
         const isBuiltinExplicit = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() === "builtin";
@@ -2565,7 +2638,10 @@ function initApp() {
             "Bu Antigravity sürümü yerleşik GetModelResponse desteklemiyor. Kendi API anahtarınızı yapılandırmak için yukarı dokunun.",
             "Phiên bản Antigravity này không hỗ trợ GetModelResponse gốc. Nhấn ở trên để cấu hình API Key riêng.",
             "현재 Antigravity 버전은 기본 GetModelResponse를 지원하지 않아요. 위에서 직접 API 키를 설정해 보세요.",
-            "Esta versão do Antigravity não suporta GetModelResponse nativo. Toque acima para configurar sua própria API Key."
+            "Esta versão do Antigravity não suporta GetModelResponse nativo. Toque acima para configurar sua própria API Key.",
+            "Эта версия Antigravity не поддерживает встроенный GetModelResponse. Нажмите выше, чтобы настроить свой API-ключ.",
+            "Esta versión de Antigravity no admite GetModelResponse nativo. Toca arriba para configurar tu propia API Key.",
+            "Diese Antigravity-Version unterstützt kein natives GetModelResponse. Tippe oben, um deinen eigenen API-Key einzurichten."
           )
           : p4(
             "请先点进上方配置自有 API Key 后开启智能翻译（除非手动选择 Antigravity 内置通道，否则不会使用内置接口）。",
@@ -2575,7 +2651,10 @@ function initApp() {
             "Önce kendi API anahtarınızı yapılandırmak için yukarı dokunun. Açıkça seçilmedikçe Antigravity Yerleşik kullanılmaz.",
             "Nhấn ở trên để cấu hình API Key riêng trước khi bật Dịch thông minh (không tự dùng kênh tích hợp trừ khi bạn chọn thủ công).",
             "먼저 위에서 직접 API 키를 설정해 주세요. Antigravity 내장은 직접 선택하지 않으면 사용되지 않아요.",
-            "Toque acima para configurar sua API Key primeiro. O modo integrado ao Antigravity só é usado se selecionado manualmente."
+            "Toque acima para configurar sua API Key primeiro. O modo integrado ao Antigravity só é usado se selecionado manualmente.",
+            "Сначала нажмите выше и настройте свой API-ключ для умного перевода (встроенный канал Antigravity не используется без явного выбора).",
+            "Toca arriba para configurar tu propia API Key primero. El canal integrado de Antigravity solo se usa si lo seleccionas manualmente.",
+            "Tippe zuerst oben, um deinen eigenen API-Key einzurichten. Der integrierte Antigravity-Kanal wird nur bei manueller Auswahl genutzt."
           );
       } else {
         engFooter.textContent = p4(
@@ -2586,7 +2665,10 @@ function initApp() {
           "Açıkça seçilen Antigravity Yerleşik kanalı kullanılıyor. Özel Gemini / OpenAI / Anthropic API anahtarı için yukarı dokunun.",
           "Đang dùng kênh tích hợp Antigravity bạn đã chọn. Nhấn ở trên để chuyển sang API Key Gemini / OpenAI / Anthropic riêng.",
           "수동으로 선택한 Antigravity 내장 채널을 사용 중이에요. 위에서 Gemini / OpenAI / Anthropic API 키로 전환할 수 있어요.",
-          "Usando o canal integrado ao Antigravity selecionado manualmente. Toque acima para mudar para sua API Key Gemini / OpenAI / Anthropic."
+          "Usando o canal integrado ao Antigravity selecionado manualmente. Toque acima para mudar para sua API Key Gemini / OpenAI / Anthropic.",
+          "Вручную выбран встроенный канал Antigravity. Нажмите выше, чтобы переключиться на свой API-ключ Gemini / OpenAI / Anthropic.",
+          "Usando el canal integrado de Antigravity seleccionado manualmente. Toca arriba para cambiar a tu API Key de Gemini / OpenAI / Anthropic.",
+          "Der manuell gewählte integrierte Antigravity-Kanal ist aktiv. Tippe oben, um auf deinen eigenen Gemini-, OpenAI- oder Anthropic-API-Key zu wechseln."
         );
       }
     }
@@ -2612,15 +2694,15 @@ function initApp() {
     const titleEl = document.getElementById("ai-models-dialog-title");
     const refreshBtn = document.getElementById("btn-ai-remote-models-refresh");
     const searchInput = document.getElementById("ai-remote-models-search");
-    if (titleEl) titleEl.textContent = p4AI("选择可用模型", "選擇可用模型", "Select Model", "モデルを選択", "Model Seç", "Chọn mô hình", "모델 선택", "Selecionar modelo");
+    if (titleEl) titleEl.textContent = p4AI("选择可用模型", "選擇可用模型", "Select Model", "モデルを選択", "Model Seç", "Chọn mô hình", "모델 선택", "Selecionar modelo", "Выбор модели", "Seleccionar modelo", "Modell wählen");
     if (refreshBtn) {
       refreshBtn.textContent = aiAssistState.isFetchingModels
-        ? p4AI("拉取中...", "取得中...", "Fetching...", "取得中...", "Getiriliyor...", "Đang tải...", "불러오는 중...", "Buscando...")
-        : p4AI("刷新", "重新整理", "Refresh", "更新", "Yenile", "Làm mới", "새로고침", "Atualizar");
+        ? p4AI("拉取中...", "取得中...", "Fetching...", "取得中...", "Getiriliyor...", "Đang tải...", "불러오는 중...", "Buscando...", "Загрузка...", "Obteniendo...", "Lädt...")
+        : p4AI("刷新", "重新整理", "Refresh", "更新", "Yenile", "Làm mới", "새로고침", "Atualizar", "Обновить", "Actualizar", "Aktualisieren");
       refreshBtn.disabled = aiAssistState.isFetchingModels;
     }
     if (searchInput) {
-      searchInput.placeholder = p4AI("搜索模型 ID...", "搜尋模型 ID...", "Search model ID...", "モデル ID を検索...", "Model ID ara...", "Tìm ID mô hình...", "모델 ID 검색...", "Buscar ID do modelo...");
+      searchInput.placeholder = p4AI("搜索模型 ID...", "搜尋模型 ID...", "Search model ID...", "モデル ID を検索...", "Model ID ara...", "Tìm ID mô hình...", "모델 ID 검색...", "Buscar ID do modelo...", "Поиск ID модели...", "Buscar ID de modelo...", "Modell-ID suchen...");
     }
     if (statusEl) {
       statusEl.textContent = aiAssistState.remoteModelsError || "";
@@ -2638,8 +2720,8 @@ function initApp() {
       const empty = document.createElement("div");
       empty.className = "ai-models-empty";
       empty.textContent = aiAssistState.isFetchingModels
-        ? p4AI("正在拉取模型列表...", "正在取得模型清單...", "Fetching models...", "モデル一覧を取得中...", "Modeller getiriliyor...", "Đang tải danh sách mô hình...", "모델 목록을 불러오는 중...", "Buscando modelos...")
-        : p4AI("无匹配模型", "無符合的模型", "No matching models", "一致するモデルがありません", "Eşleşen model yok", "Không có mô hình khớp", "일치하는 모델이 없어요", "Nenhum modelo encontrado");
+        ? p4AI("正在拉取模型列表...", "正在取得模型清單...", "Fetching models...", "モデル一覧を取得中...", "Modeller getiriliyor...", "Đang tải danh sách mô hình...", "모델 목록을 불러오는 중...", "Buscando modelos...", "Загрузка списка моделей...", "Obteniendo modelos...", "Modelle werden geladen...")
+        : p4AI("无匹配模型", "無符合的模型", "No matching models", "一致するモデルがありません", "Eşleşen model yok", "Không có mô hình khớp", "일치하는 모델이 없어요", "Nenhum modelo encontrado", "Подходящих моделей нет", "No hay modelos coincidentes", "Keine passenden Modelle");
       listEl.appendChild(empty);
       return;
     }
@@ -2726,7 +2808,7 @@ function initApp() {
         aiAssistState.remoteModels = Array.isArray(data.models) ? data.models : [];
         aiAssistState.remoteModelsSlotKey = targetSlot;
         aiAssistState.remoteModelsError = data?.error || (aiAssistState.remoteModels.length === 0
-          ? p4AI("未获取到可用模型", "未取得可用模型", "No models returned", "利用可能なモデルが見つかりませんでした", "Kullanılabilir model bulunamadı", "Không tìm thấy mô hình khả dụng", "사용 가능한 모델을 찾지 못했어요", "Nenhum modelo retornado")
+          ? p4AI("未获取到可用模型", "未取得可用模型", "No models returned", "利用可能なモデルが見つかりませんでした", "Kullanılabilir model bulunamadı", "Không tìm thấy mô hình khả dụng", "사용 가능한 모델을 찾지 못했어요", "Nenhum modelo retornado", "Модели не найдены", "No se devolvieron modelos", "Keine Modelle zurückgegeben")
           : "");
         if (openDialogOnSuccess && aiAssistState.remoteModels.length > 0) {
           const dlg = document.getElementById("dialog-ai-remote-models");
@@ -2740,7 +2822,7 @@ function initApp() {
       if (controller.signal.aborted) return;
       aiAssistState.isFetchingModels = false;
       aiAssistState.fetchModelsController = null;
-      aiAssistState.remoteModelsError = err?.message || p4AI("拉取模型列表失败", "取得模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました", "Modeller getirilemedi", "Không thể tải danh sách mô hình", "모델 목록을 불러오지 못했어요", "Falha ao buscar modelos");
+      aiAssistState.remoteModelsError = err?.message || p4AI("拉取模型列表失败", "取得模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました", "Modeller getirilemedi", "Không thể tải danh sách mô hình", "모델 목록을 불러오지 못했어요", "Falha ao buscar modelos", "Не удалось загрузить модели", "No se pudieron obtener los modelos", "Modelle konnten nicht geladen werden");
     }
     renderAIAssistEngineSubpage();
     renderRemoteModelsDialogList();
@@ -2791,7 +2873,10 @@ function initApp() {
           "Not: Antigravity Dahili motoru, yerel language_server üzerindeki GetModelResponse RPC çağrısıyla hafif bir model kullanır ve Antigravity abonelik kotanızdan az miktarda tüketir. Kota tüketimi veya hesap riski konusunda endişeliyseniz OpenAI uyumlu, Gemini veya Anthropic gibi özel bir çıkarım/çeviri motoru seçebilirsiniz.",
           "Lưu ý: Động cơ tích hợp Antigravity gọi mô hình nhẹ qua GetModelResponse RPC cục bộ và tiêu tốn một phần nhỏ hạn mức Antigravity. Nếu bạn lo ngại hạn mức hoặc rủi ro tài khoản, hãy chọn động cơ API tùy chỉnh (tương thích OpenAI, Gemini hoặc Anthropic).",
           "안내: Antigravity 내장 엔진은 로컬 language_server의 GetModelResponse RPC로 경량 모델을 호출해 Antigravity 구독 할당량을 소량 사용해요. 할당량 소모나 계정 리스크가 걱정되면 OpenAI 호환, Gemini, Anthropic 같은 사용자 지정 엔진을 선택해 보세요.",
-          "Nota: O motor integrado ao Antigravity chama um modelo leve via GetModelResponse RPC local e consome uma pequena parte da sua cota Antigravity. Se preferir evitar uso de cota ou risco à conta, escolha uma API personalizada (compatível com OpenAI, Gemini ou Anthropic)."
+          "Nota: O motor integrado ao Antigravity chama um modelo leve via GetModelResponse RPC local e consome uma pequena parte da sua cota Antigravity. Se preferir evitar uso de cota ou risco à conta, escolha uma API personalizada (compatível com OpenAI, Gemini ou Anthropic).",
+          "Примечание: встроенный движок Antigravity вызывает лёгкую модель через локальный GetModelResponse RPC и расходует небольшую часть квоты Antigravity. Если вы хотите экономить квоту, выберите свой API (OpenAI-совместимый, Gemini или Anthropic).",
+          "Nota: el motor integrado en Antigravity usa un modelo ligero mediante GetModelResponse RPC local y consume una pequeña parte de tu cuota de Antigravity. Si prefieres no consumir cuota, elige un motor de API propio (compatible con OpenAI, Gemini o Anthropic).",
+          "Hinweis: Antigravity integriert nutzt ein leichtes Modell über den lokalen GetModelResponse-RPC und verbraucht einen kleinen Teil deines Antigravity-Kontingents. Für volle Kontrolle kannst du eine eigene API (OpenAI-kompatibel, Gemini oder Anthropic) wählen."
         );
       }
     }
@@ -2804,7 +2889,7 @@ function initApp() {
     }
     if (switchBtn) {
       switchBtn.disabled = draft.busy;
-      switchBtn.textContent = p4AI("切换为 Antigravity 内置通道", "切換為 Antigravity 內建通道", "Use Antigravity Built-in", "Antigravity 内蔵を使用する", "Antigravity Yerleşik Kullan", "Dùng kênh tích hợp Antigravity", "Antigravity 내장 사용", "Usar integrado ao Antigravity");
+      switchBtn.textContent = p4AI("切换为 Antigravity 内置通道", "切換為 Antigravity 內建通道", "Use Antigravity Built-in", "Antigravity 内蔵を使用する", "Antigravity Yerleşik Kullan", "Dùng kênh tích hợp Antigravity", "Antigravity 내장 사용", "Usar integrado ao Antigravity", "Использовать встроенный Antigravity", "Usar integrado en Antigravity", "Antigravity integriert nutzen");
     }
 
     const draftNoteEl = document.getElementById("settings-ai-engine-draft-note");
@@ -2817,7 +2902,10 @@ function initApp() {
         "Sağlayıcı değiştirmek yalnızca yerel taslağı düzenler, otomatik kaydetmez. Uygulamak için aşağıdan Kaydet'e tıklayın.",
         "Chuyển nhà cung cấp chỉ chỉnh sửa bản nháp cục bộ, không tự động lưu. Nhấn Lưu bên dưới để áp dụng.",
         "제공업체를 바꿔도 로컬 초안만 수정되고 자동 저장되지 않아요. 적용하려면 아래 저장 버튼을 눌러 주세요.",
-        "Trocar o provedor edita apenas o rascunho local e não salva automaticamente. Clique em Salvar abaixo para aplicar."
+        "Trocar o provedor edita apenas o rascunho local e não salva automaticamente. Clique em Salvar abaixo para aplicar.",
+        "Смена провайдера изменяет только локальный черновик. Нажмите «Сохранить» ниже, чтобы применить.",
+        "Cambiar de proveedor solo edita tu borrador local y no guarda automáticamente. Toca Guardar abajo para aplicar.",
+        "Ein Anbieterwechsel ändert nur deinen lokalen Entwurf. Tippe unten auf Speichern, um ihn anzuwenden."
       );
     }
 
@@ -2862,19 +2950,19 @@ function initApp() {
     const keyClearBtn = document.getElementById("btn-ai-engine-key-clear");
     if (keyBadge) {
       if (slotMasked) {
-        keyBadge.textContent = p4AI(`已保存 ${slotMasked}`, `已儲存 ${slotMasked}`, `Saved ${slotMasked}`, `保存済み ${slotMasked}`, `Kayıtlı ${slotMasked}`, `Đã lưu ${slotMasked}`, `저장됨 ${slotMasked}`, `Salvo ${slotMasked}`);
+        keyBadge.textContent = p4AI(`已保存 ${slotMasked}`, `已儲存 ${slotMasked}`, `Saved ${slotMasked}`, `保存済み ${slotMasked}`, `Kayıtlı ${slotMasked}`, `Đã lưu ${slotMasked}`, `저장됨 ${slotMasked}`, `Salvo ${slotMasked}`, `Сохранено ${slotMasked}`, `Guardado ${slotMasked}`, `Gespeichert ${slotMasked}`);
         keyBadge.classList.add("is-saved");
       } else {
         keyBadge.textContent = spec?.requiresApiKey === false
-          ? p4AI("可选", "選填", "Optional", "任意", "İsteğe bağlı", "Tùy chọn", "선택 사항", "Opcional")
-          : p4AI("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存", "Bu host için kayıtlı değil", "Chưa lưu cho máy chủ này", "이 호스트에 미저장", "Não salvo para este host");
+          ? p4AI("可选", "選填", "Optional", "任意", "İsteğe bağlı", "Tùy chọn", "선택 사항", "Opcional", "Необязательно", "Opcional", "Optional")
+          : p4AI("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存", "Bu host için kayıtlı değil", "Chưa lưu cho máy chủ này", "이 호스트에 미저장", "Não salvo para este host", "Не сохранено для хоста", "No guardado para este host", "Für Host nicht gespeichert");
         keyBadge.classList.remove("is-saved");
       }
     }
     if (keyClearBtn) {
       keyClearBtn.classList.toggle("hidden", !slotMasked);
       keyClearBtn.disabled = draft.busy;
-      keyClearBtn.textContent = p4AI("清除", "清除", "Clear", "消去", "Temizle", "Xóa", "지우기", "Limpar");
+      keyClearBtn.textContent = p4AI("清除", "清除", "Clear", "消去", "Temizle", "Xóa", "지우기", "Limpar", "Очистить", "Borrar", "Löschen");
     }
 
     const keyInput = document.getElementById("settings-ai-api-key");
@@ -2884,16 +2972,16 @@ function initApp() {
         keyInput.value = draft.apiKey;
       }
       keyInput.placeholder = slotMasked
-        ? p4AI("已保存在本机网关，留空仅在同域名复用", "已儲存在本機閘道，留空僅於同網域沿用", "Saved locally; leave blank for same host", "保存済み（同一ホストは空欄で再利用）", "Yerelde kayıtlı; aynı host için boş bırakın", "Đã lưu cục bộ; để trống để dùng lại cùng máy chủ", "로컬에 저장됨; 같은 호스트는 비워 두면 재사용돼요", "Salvo localmente; deixe em branco para o mesmo host")
+        ? p4AI("已保存在本机网关，留空仅在同域名复用", "已儲存在本機閘道，留空僅於同網域沿用", "Saved locally; leave blank for same host", "保存済み（同一ホストは空欄で再利用）", "Yerelde kayıtlı; aynı host için boş bırakın", "Đã lưu cục bộ; để trống để dùng lại cùng máy chủ", "로컬에 저장됨; 같은 호스트는 비워 두면 재사용돼요", "Salvo localmente; deixe em branco para o mesmo host", "Сохранено локально; оставьте пустым для этого хоста", "Guardado localmente; déjalo vacío para el mismo host", "Lokal gespeichert; für denselben Host leer lassen")
         : (spec?.requiresApiKey === false
-          ? p4AI("可选（本地服务通常无需 Key）", "選填（本機服務通常無需 Key）", "Optional for local endpoints", "任意（ローカルサービスでは通常不要）", "Yerel uç noktalar için isteğe bağlı", "Tùy chọn cho dịch vụ cục bộ", "로컬 서비스는 보통 키가 필요 없어요", "Opcional para endpoints locais")
+          ? p4AI("可选（本地服务通常无需 Key）", "選填（本機服務通常無需 Key）", "Optional for local endpoints", "任意（ローカルサービスでは通常不要）", "Yerel uç noktalar için isteğe bağlı", "Tùy chọn cho dịch vụ cục bộ", "로컬 서비스는 보통 키가 필요 없어요", "Opcional para endpoints locais", "Необязательно для локальных сервисов", "Opcional para endpoints locales", "Optional für lokale Endpunkte")
           : (spec?.keyPlaceholder || "sk-..."));
     }
     const keyToggleBtn = document.getElementById("btn-ai-key-toggle");
     if (keyToggleBtn) {
       keyToggleBtn.textContent = draft.showKey
-        ? p4AI("隐藏", "隱藏", "Hide", "隠す", "Gizle", "Ẩn", "숨기기", "Ocultar")
-        : p4AI("显示", "顯示", "Show", "表示", "Göster", "Hiện", "표시", "Mostrar");
+        ? p4AI("隐藏", "隱藏", "Hide", "隠す", "Gizle", "Ẩn", "숨기기", "Ocultar", "Скрыть", "Ocultar", "Ausblenden")
+        : p4AI("显示", "顯示", "Show", "表示", "Göster", "Hiện", "표시", "Mostrar", "Показать", "Mostrar", "Anzeigen");
     }
 
     const urlInput = document.getElementById("settings-ai-base-url");
@@ -2917,7 +3005,7 @@ function initApp() {
       fetchBtn.classList.toggle("hidden", !spec?.supportsModelFetch);
       fetchBtn.disabled = aiAssistState.isFetchingModels;
       if (aiAssistState.isFetchingModels) {
-        fetchBtn.textContent = p4AI("拉取中...", "取得中...", "Fetching...", "取得中...", "Getiriliyor...", "Đang tải...", "불러오는 중...", "Buscando...");
+        fetchBtn.textContent = p4AI("拉取中...", "取得中...", "Fetching...", "取得中...", "Getiriliyor...", "Đang tải...", "불러오는 중...", "Buscando...", "Загрузка...", "Obteniendo...", "Lädt...");
       } else if (hasCachedForSlot) {
         fetchBtn.textContent = p4AI(
           `选择模型 (${aiAssistState.remoteModels.length})`,
@@ -2927,10 +3015,13 @@ function initApp() {
           `Model Seç (${aiAssistState.remoteModels.length})`,
           `Chọn mô hình (${aiAssistState.remoteModels.length})`,
           `모델 선택 (${aiAssistState.remoteModels.length})`,
-          `Escolher modelo (${aiAssistState.remoteModels.length})`
+          `Escolher modelo (${aiAssistState.remoteModels.length})`,
+          `Выбрать модель (${aiAssistState.remoteModels.length})`,
+          `Elegir modelo (${aiAssistState.remoteModels.length})`,
+          `Modell wählen (${aiAssistState.remoteModels.length})`
         );
       } else {
-        fetchBtn.textContent = p4AI("拉取可用模型", "取得可用模型", "Fetch Models", "モデル一覧を取得", "Modelleri Getir", "Tải danh sách mô hình", "모델 목록 불러오기", "Buscar modelos");
+        fetchBtn.textContent = p4AI("拉取可用模型", "取得可用模型", "Fetch Models", "モデル一覧を取得", "Modelleri Getir", "Tải danh sách mô hình", "모델 목록 불러오기", "Buscar modelos", "Загрузить модели", "Obtener modelos", "Modelle laden");
       }
     }
 
@@ -2966,13 +3057,13 @@ function initApp() {
     const saveTestBtn = document.getElementById("btn-ai-engine-save-test");
     if (saveBtn) {
       saveBtn.disabled = draft.busy;
-      saveBtn.textContent = p4AI("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet", "Lưu", "저장", "Salvar");
+      saveBtn.textContent = p4AI("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet", "Lưu", "저장", "Salvar", "Сохранить", "Guardar", "Speichern");
     }
     if (saveTestBtn) {
       saveTestBtn.disabled = draft.busy;
       saveTestBtn.textContent = draft.busy
-        ? p4AI("测试中...", "測試中...", "Testing...", "テスト中...", "Test ediliyor...", "Đang kiểm tra...", "테스트 중...", "Testando...")
-        : p4AI("保存并测试", "儲存並測試", "Save & Test", "保存してテスト", "Kaydet ve Test Et", "Lưu & Kiểm tra", "저장 및 테스트", "Salvar e testar");
+        ? p4AI("测试中...", "測試中...", "Testing...", "テスト中...", "Test ediliyor...", "Đang kiểm tra...", "테스트 중...", "Testando...", "Проверка...", "Probando...", "Teste...")
+        : p4AI("保存并测试", "儲存並測試", "Save & Test", "保存してテスト", "Kaydet ve Test Et", "Lưu & Kiểm tra", "저장 및 테스트", "Salvar e testar", "Сохранить и тест", "Guardar y probar", "Speichern & testen");
     }
 
     const subFooter = document.getElementById("settings-ai-engine-sub-footer");
@@ -2985,7 +3076,10 @@ function initApp() {
         "API anahtarları yalnızca yerel ağ geçidi dosyasında (~/.multigravity/ai_assist_prefs.json, chmod 0600) sağlayıcı ve host bazında izole saklanır, açık metin olarak geri gönderilmez.",
         "API Key chỉ lưu cục bộ trong tệp Gateway (~/.multigravity/ai_assist_prefs.json, quyền 0600), tách biệt theo nhà cung cấp và tên miền, không bao giờ gửi lại dạng văn bản thuần.",
         "API 키는 로컬 게이트웨이 파일(~/.multigravity/ai_assist_prefs.json, 권한 0600)에 제공업체·호스트별로 분리 저장되며 평문으로 반환되지 않아요.",
-        "As API Keys ficam salvas apenas no gateway local (~/.multigravity/ai_assist_prefs.json, chmod 0600), isoladas por provedor e host, sem retorno em texto puro."
+        "As API Keys ficam salvas apenas no gateway local (~/.multigravity/ai_assist_prefs.json, chmod 0600), isoladas por provedor e host, sem retorno em texto puro.",
+        "API-ключи хранятся только локально в файле шлюза (~/.multigravity/ai_assist_prefs.json, chmod 0600), изолированно по провайдеру и хосту, и никогда не возвращаются в открытом виде.",
+        "Las claves API se guardan solo en el archivo local del gateway (~/.multigravity/ai_assist_prefs.json, chmod 0600), aisladas por proveedor y host, y nunca se devuelven en texto plano.",
+        "API-Schlüssel werden nur lokal im Gateway (~/.multigravity/ai_assist_prefs.json, chmod 0600) getrennt nach Anbieter und Host gespeichert und nie im Klartext zurückgegeben."
       );
     }
 
@@ -3026,16 +3120,16 @@ function initApp() {
         draft.feedbackLatencyMs = Number(res.data.testLatencyMs) || 0;
         draft.feedbackMsg = res.data.testMessage || (
           res.data.testOk
-            ? p4AI("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました", "Bağlantı doğrulandı", "Kiểm tra kết nối thành công", "연결 테스트에 성공했어요", "Conexão verificada")
-            : p4AI("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました", "Bağlantı testi başarısız", "Kiểm tra kết nối thất bại", "연결 테스트에 실패했어요", "Falha no teste de conexão")
+            ? p4AI("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました", "Bağlantı doğrulandı", "Kiểm tra kết nối thành công", "연결 테스트에 성공했어요", "Conexão verificada", "Подключение проверено", "Conexión verificada", "Verbindung erfolgreich")
+            : p4AI("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました", "Bağlantı testi başarısız", "Kiểm tra kết nối thất bại", "연결 테스트에 실패했어요", "Falha no teste de conexão", "Ошибка проверки подключения", "Falló la prueba de conexión", "Verbindungstest fehlgeschlagen")
         );
       } else {
         draft.feedbackOk = true;
-        draft.feedbackMsg = p4AI("配置已保存到本机网关", "設定已儲存至本機閘道", "Saved to local gateway", "ローカルゲートウェイに保存しました", "Yerel ağ geçidine kaydedildi", "Đã lưu cấu hình vào Gateway cục bộ", "로컬 게이트웨이에 저장했어요", "Salvo no gateway local");
+        draft.feedbackMsg = p4AI("配置已保存到本机网关", "設定已儲存至本機閘道", "Saved to local gateway", "ローカルゲートウェイに保存しました", "Yerel ağ geçidine kaydedildi", "Đã lưu cấu hình vào Gateway cục bộ", "로컬 게이트웨이에 저장했어요", "Salvo no gateway local", "Сохранено в локальном шлюзе", "Guardado en el gateway local", "Im lokalen Gateway gespeichert");
       }
     } else {
       draft.feedbackOk = false;
-      draft.feedbackMsg = res.error || p4AI("保存失败，请检查网关连接", "儲存失敗，請檢查閘道連線", "Save failed. Check gateway connection.", "保存に失敗しました。ゲートウェイ接続を確認してください。", "Kaydetme başarısız. Ağ geçidi bağlantısını kontrol edin.", "Lưu thất bại. Hãy kiểm tra kết nối Gateway.", "저장에 실패했어요. 게이트웨이 연결을 확인해 주세요.", "Falha ao salvar. Verifique a conexão com o gateway.");
+      draft.feedbackMsg = res.error || p4AI("保存失败，请检查网关连接", "儲存失敗，請檢查閘道連線", "Save failed. Check gateway connection.", "保存に失敗しました。ゲートウェイ接続を確認してください。", "Kaydetme başarısız. Ağ geçidi bağlantısını kontrol edin.", "Lưu thất bại. Hãy kiểm tra kết nối Gateway.", "저장에 실패했어요. 게이트웨이 연결을 확인해 주세요.", "Falha ao salvar. Verifique a conexão com o gateway.", "Не удалось сохранить. Проверьте подключение к шлюзу.", "Error al guardar. Comprueba la conexión con el gateway.", "Speichern fehlgeschlagen. Gateway-Verbindung prüfen.");
     }
     renderAIAssistEngineSubpage();
   }

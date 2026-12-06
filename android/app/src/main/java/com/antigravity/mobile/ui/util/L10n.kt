@@ -4,28 +4,35 @@ import android.content.Context
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * 全局统一本地化引擎，支持简体中文 / 繁體中文 / 英文 / 日语 / 土耳其语 / 越南语 / 韩语 / 巴西葡萄牙语并跟随系统语言。
+ * 全局统一本地化引擎，支持简体中文 / 繁體中文 / 英文 / 日语 / 土耳其语 / 越南语 / 韩语 / 巴西葡萄牙语 / 俄语 / 西班牙语 / 德语并跟随系统语言。
  * 规则：zh-Hant / zh-TW / zh-HK / zh-MO -> 繁體中文；其余 zh* -> 简体中文；ja* -> 日语；tr* -> 土耳其语；
- * vi* -> 越南语；ko* -> 韩语；pt* -> 巴西葡萄牙语；其余所有语言 -> 英文。
+ * vi* -> 越南语；ko* -> 韩语；pt* -> 巴西葡萄牙语；ru* -> 俄语；es* -> 西班牙语；de* -> 德语；其余所有语言 -> 英文。
  *
  * 翻译字典已与 Kotlin 代码解耦，按语种存放于 `assets/i18n/<lang>.json`，运行时仅按需加载当前生效语种
  * （简体中文零 IO；其余语种懒加载单文件，并预留 `filesDir/i18n/<lang>.json` 本地覆盖层以支持未来按需热更新）。
  */
 object L10n {
-    enum class AppLang { ZH, ZH_HANT, EN, JA, TR, VI, KO, PT_BR }
+    enum class AppLang { ZH, ZH_HANT, EN, JA, TR, VI, KO, PT_BR, RU, ES, DE }
 
     private val TURKISH_LOCALE: Locale = Locale.forLanguageTag("tr")
     private val VIETNAMESE_LOCALE: Locale = Locale.forLanguageTag("vi-VN")
     private val PORTUGUESE_BR_LOCALE: Locale = Locale.forLanguageTag("pt-BR")
+    private val RUSSIAN_LOCALE: Locale = Locale.forLanguageTag("ru-RU")
+    private val SPANISH_LOCALE: Locale = Locale.forLanguageTag("es")
+    private val GERMAN_LOCALE: Locale = Locale.forLanguageTag("de-DE")
 
     @Volatile
     private var appContext: Context? = null
@@ -37,17 +44,63 @@ object L10n {
     val currentLangFlow: StateFlow<String> = _currentLangFlow.asStateFlow()
 
     private val loadedDicts = ConcurrentHashMap<AppLang, Map<String, String>>()
+    private val prewarmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
+    private var overrideDirScanned: Boolean = false
+    @Volatile
+    private var overrideCodes: Set<String> = emptySet()
 
     /**
      * 绑定 ApplicationContext，供运行时按需从 `assets/i18n/<lang>.json`（或 `filesDir/i18n/<lang>.json` 覆盖层）
-     * 读取语言包。本方法仅保存引用，不做任何同步 IO。
+     * 读取语言包。本方法仅保存引用并在后台 IO 线程预热当前语种，不在主线程做同步磁盘 IO。
      */
     fun init(context: Context) {
-        appContext = context.applicationContext ?: context
+        val ctx = context.applicationContext ?: context
+        appContext = ctx
+        prewarmScope.launch {
+            scanOverrideDir(ctx)
+            val lang = currentLang
+            val code = assetCodeFor(lang)
+            if (code != null) {
+                val hasOverride = code in overrideCodes
+                if (hasOverride || !loadedDicts.containsKey(lang)) {
+                    val raw = readLocalePackRaw(code) ?: return@launch
+                    val parsed = runCatching { parseLocaleJson(raw) }.getOrNull() ?: return@launch
+                    if (parsed.isNotEmpty()) {
+                        if (hasOverride) {
+                            loadedDicts[lang] = parsed
+                        } else {
+                            loadedDicts.putIfAbsent(lang, parsed)
+                        }
+                    }
+                }
+            }
+        }
     }
+
+    private fun scanOverrideDir(ctx: Context) {
+        val found = runCatching {
+            val dir = File(ctx.filesDir, "i18n")
+            if (!dir.isDirectory) emptySet()
+            else dir.listFiles()
+                ?.asSequence()
+                ?.filter { it.isFile && it.name.endsWith(".json") }
+                ?.map { it.name.removeSuffix(".json") }
+                ?.toSet()
+                ?: emptySet()
+        }.getOrDefault(emptySet())
+        overrideCodes = found
+        overrideDirScanned = true
+    }
+
+    private fun isOnAndroidMainThread(): Boolean = runCatching {
+        android.os.Looper.myLooper() != null &&
+            android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+    }.getOrDefault(false)
 
     /** 清理已缓存的语言包（例如未来热更新写入 `filesDir/i18n/<lang>.json` 后触发重载）。 */
     fun clearPackCache(lang: AppLang? = null) {
+        overrideDirScanned = false
         if (lang == null) {
             loadedDicts.clear()
         } else {
@@ -65,17 +118,25 @@ object L10n {
         AppLang.VI -> "vi"
         AppLang.KO -> "ko"
         AppLang.PT_BR -> "pt-BR"
+        AppLang.RU -> "ru"
+        AppLang.ES -> "es"
+        AppLang.DE -> "de"
         AppLang.ZH -> null
     }
 
     private fun readLocalePackRaw(code: String): String? {
         val ctx = appContext
         if (ctx != null) {
-            // 1. Optional local override cache (future dynamic CDN/hotfix pack hook)
-            runCatching {
-                val overrideFile = File(File(ctx.filesDir, "i18n"), "$code.json")
-                if (overrideFile.isFile && overrideFile.canRead()) {
-                    return overrideFile.readText(Charsets.UTF_8)
+            // 1. Optional local override cache (future dynamic CDN/hotfix pack hook).
+            // Avoid synchronous ContextImpl.getFilesDir()/File.isFile() on the main thread when
+            // no local override has been detected during background prewarm.
+            val checkOverrideNow = !isOnAndroidMainThread() || (overrideDirScanned && code in overrideCodes)
+            if (checkOverrideNow) {
+                runCatching {
+                    val overrideFile = File(File(ctx.filesDir, "i18n"), "$code.json")
+                    if (overrideFile.isFile && overrideFile.canRead()) {
+                        return overrideFile.readText(Charsets.UTF_8)
+                    }
                 }
             }
             // 2. Bundled APK/AAB asset
@@ -128,15 +189,18 @@ object L10n {
 
     private fun normalizePref(pref: String): String {
         val clean = pref.trim().replace('_', '-').lowercase(Locale.ROOT)
-        return when (clean) {
-            "en", "en-us", "en-gb" -> "en"
-            "ja", "ja-jp" -> "ja"
-            "tr", "tr-tr", "tr-cy" -> "tr"
-            "vi", "vi-vn", "vn" -> "vi"
-            "ko", "ko-kr", "kr" -> "ko"
-            "pt", "pt-br", "pt-pt" -> "pt-BR"
-            "zh-hant", "zh-tw", "zh-hk", "zh-mo", "hant", "traditional" -> "zh-Hant"
-            "zh", "zh-hans", "zh-cn", "zh-sg" -> "zh"
+        return when {
+            clean in setOf("en", "en-us", "en-gb") -> "en"
+            clean in setOf("ja", "ja-jp") -> "ja"
+            clean in setOf("tr", "tr-tr", "tr-cy") -> "tr"
+            clean in setOf("vi", "vi-vn", "vn") -> "vi"
+            clean in setOf("ko", "ko-kr", "kr") -> "ko"
+            clean in setOf("pt", "pt-br", "pt-pt") -> "pt-BR"
+            clean == "ru" || clean.startsWith("ru-") -> "ru"
+            clean == "es" || clean.startsWith("es-") -> "es"
+            clean == "de" || clean.startsWith("de-") -> "de"
+            clean in setOf("zh-hant", "zh-tw", "zh-hk", "zh-mo", "hant", "traditional") -> "zh-Hant"
+            clean in setOf("zh", "zh-hans", "zh-cn", "zh-sg") -> "zh"
             else -> "system"
         }
     }
@@ -157,6 +221,9 @@ object L10n {
             "vi" -> AppLang.VI
             "ko" -> AppLang.KO
             "pt-BR" -> AppLang.PT_BR
+            "ru" -> AppLang.RU
+            "es" -> AppLang.ES
+            "de" -> AppLang.DE
             "zh-Hant" -> AppLang.ZH_HANT
             "zh" -> AppLang.ZH
             else -> {
@@ -182,6 +249,9 @@ object L10n {
                     lang.startsWith("vi") -> AppLang.VI
                     lang.startsWith("ko") -> AppLang.KO
                     lang.startsWith("pt") -> AppLang.PT_BR
+                    lang.startsWith("ru") -> AppLang.RU
+                    lang.startsWith("es") -> AppLang.ES
+                    lang.startsWith("de") -> AppLang.DE
                     else -> AppLang.EN
                 }
             }
@@ -213,15 +283,67 @@ object L10n {
 
     fun isPtBR(): Boolean = isPortugueseBR
 
+    val isRussian: Boolean
+        get() = currentLang == AppLang.RU
+
+    fun isRu(): Boolean = isRussian
+
+    val isSpanish: Boolean
+        get() = currentLang == AppLang.ES
+
+    fun isEs(): Boolean = isSpanish
+
+    val isGerman: Boolean
+        get() = currentLang == AppLang.DE
+
+    fun isDe(): Boolean = isGerman
+
     fun uppercaseUi(text: String): String =
         text.uppercase(if (isTurkish) TURKISH_LOCALE else Locale.ROOT)
+
+    fun numberLocale(lang: AppLang = currentLang): Locale = when (lang) {
+        AppLang.PT_BR -> PORTUGUESE_BR_LOCALE
+        AppLang.RU -> RUSSIAN_LOCALE
+        AppLang.ES -> SPANISH_LOCALE
+        AppLang.DE -> GERMAN_LOCALE
+        else -> Locale.US
+    }
+
+    fun formatDecimal(value: Double, decimals: Int = 1, lang: AppLang = currentLang): String =
+        String.format(numberLocale(lang), "%.${decimals}f", value)
+
+    fun formatLatencyMs(ms: Long, lang: AppLang = currentLang): String =
+        if (lang == AppLang.RU) "$ms мс" else "$ms ms"
+
+    fun formatShortFileSize(bytes: Long, lang: AppLang = currentLang): String {
+        val safe = bytes.coerceAtLeast(0L)
+        val (b, kb, mb, gb) = if (lang == AppLang.RU) {
+            arrayOf("Б", "КБ", "МБ", "ГБ")
+        } else {
+            arrayOf("B", "KB", "MB", "GB")
+        }
+        val loc = numberLocale(lang)
+        return when {
+            safe < 1000L -> "$safe $b"
+            safe < 1_000_000L -> {
+                val v = safe / 1000.0
+                if (v >= 10.0 || safe % 1000L == 0L) String.format(loc, "%.0f %s", v, kb)
+                else String.format(loc, "%.1f %s", v, kb)
+            }
+            safe < 1_000_000_000L -> {
+                val v = safe / 1_000_000.0
+                if (v >= 100.0) String.format(loc, "%.0f %s", v, mb)
+                else String.format(loc, "%.1f %s", v, mb)
+            }
+            else -> String.format(loc, "%.2f %s", safe / 1_000_000_000.0, gb)
+        }
+    }
 
     fun formatPercent(value: Double, decimals: Int = 0): String {
         val num = if (decimals <= 0) {
             value.toInt().toString()
         } else {
-            val locale = if (currentLang == AppLang.PT_BR) PORTUGUESE_BR_LOCALE else Locale.US
-            String.format(locale, "%.${decimals}f", value)
+            String.format(numberLocale(), "%.${decimals}f", value)
         }
         return if (isTurkish) "%$num" else "$num%"
     }
@@ -234,7 +356,9 @@ object L10n {
             AppLang.TR -> "Gemini · 5 sa"
             AppLang.VI -> "Gemini · 5 giờ"
             AppLang.KO -> "Gemini · 5시간"
-            AppLang.PT_BR, AppLang.EN -> "Gemini · 5h"
+            AppLang.RU -> "Gemini · 5 ч"
+            AppLang.DE -> "Gemini · 5 Std."
+            AppLang.ES, AppLang.PT_BR, AppLang.EN -> "Gemini · 5h"
         }
         "Claude · 5h" -> when (currentLang) {
             AppLang.ZH -> "Claude · 5小时"
@@ -243,7 +367,9 @@ object L10n {
             AppLang.TR -> "Claude · 5 sa"
             AppLang.VI -> "Claude · 5 giờ"
             AppLang.KO -> "Claude · 5시간"
-            AppLang.PT_BR, AppLang.EN -> "Claude · 5h"
+            AppLang.RU -> "Claude · 5 ч"
+            AppLang.DE -> "Claude · 5 Std."
+            AppLang.ES, AppLang.PT_BR, AppLang.EN -> "Claude · 5h"
         }
         "Gemini · Weekly" -> when (currentLang) {
             AppLang.ZH -> "Gemini · 每周"
@@ -252,7 +378,9 @@ object L10n {
             AppLang.TR -> "Gemini · Haftalık"
             AppLang.VI -> "Gemini · Hàng tuần"
             AppLang.KO -> "Gemini · 주간"
-            AppLang.PT_BR -> "Gemini · Semanal"
+            AppLang.PT_BR, AppLang.ES -> "Gemini · Semanal"
+            AppLang.RU -> "Gemini · Неделя"
+            AppLang.DE -> "Gemini · Woche"
             AppLang.EN -> "Gemini · Weekly"
         }
         "Claude · Weekly" -> when (currentLang) {
@@ -262,7 +390,9 @@ object L10n {
             AppLang.TR -> "Claude · Haftalık"
             AppLang.VI -> "Claude · Hàng tuần"
             AppLang.KO -> "Claude · 주간"
-            AppLang.PT_BR -> "Claude · Semanal"
+            AppLang.PT_BR, AppLang.ES -> "Claude · Semanal"
+            AppLang.RU -> "Claude · Неделя"
+            AppLang.DE -> "Claude · Woche"
             AppLang.EN -> "Claude · Weekly"
         }
         "5h" -> when (currentLang) {
@@ -272,7 +402,9 @@ object L10n {
             AppLang.TR -> "5 sa"
             AppLang.VI -> "5 giờ"
             AppLang.KO -> "5시간"
-            AppLang.PT_BR, AppLang.EN -> "5h"
+            AppLang.RU -> "5 ч"
+            AppLang.DE -> "5 Std."
+            AppLang.ES, AppLang.PT_BR, AppLang.EN -> "5h"
         }
         else -> raw
     }
@@ -307,6 +439,15 @@ object L10n {
                 AppLang.PT_BR to "d" -> "d"
                 AppLang.PT_BR to "h" -> "h"
                 AppLang.PT_BR to "m" -> "m"
+                AppLang.RU to "d" -> "д"
+                AppLang.RU to "h" -> "ч"
+                AppLang.RU to "m" -> "м"
+                AppLang.ES to "d" -> "d"
+                AppLang.ES to "h" -> "h"
+                AppLang.ES to "m" -> "m"
+                AppLang.DE to "d" -> " T"
+                AppLang.DE to "h" -> " Std."
+                AppLang.DE to "m" -> " Min."
                 AppLang.ZH to "d" -> "天"
                 AppLang.ZH to "h" -> "小时"
                 AppLang.ZH to "m" -> "分"
@@ -834,6 +975,240 @@ object L10n {
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Visualizando snapshot v${m.groupValues[1]}" }
     )
 
+    fun ruPlural(n: Int, one: String, few: String, many: String): String =
+        ruPlural(n.toString(), one, few, many)
+
+    fun ruPlural(n: String, one: String, few: String, many: String): String {
+        val v = n.toLongOrNull()?.let { kotlin.math.abs(it) } ?: 0L
+        val mod100 = v % 100
+        val mod10 = v % 10
+        val form = when {
+            mod10 == 1L && mod100 != 11L -> one
+            mod10 in 2L..4L && mod100 !in 12L..14L -> few
+            else -> many
+        }
+        return "$n $form"
+    }
+
+    private val patternRulesRu: List<PatternRule> = listOf(
+        // 步骤清单进度胶囊
+        PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} шаг." },
+        PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} с ошибкой" },
+        PatternRule(Regex("""^(\d+)\s*跳过$""")) { m -> "${m.groupValues[1]} пропущено" },
+        // 时间相对描述
+        PatternRule(Regex("""^(\d+)\s*秒前$""")) { m -> "${m.groupValues[1]} с назад" },
+        PatternRule(Regex("""^(\d+)\s*分钟前$""")) { m -> "${m.groupValues[1]} мин назад" },
+        PatternRule(Regex("""^(\d+)\s*小时前$""")) { m -> "${m.groupValues[1]} ч назад" },
+        PatternRule(Regex("""^(\d+)\s*天前$""")) { m -> "${m.groupValues[1]} д назад" },
+
+        // 数量与实体
+        PatternRule(Regex("""^(\d+)\s*个文件待投递 · 选择去向$""")) { m -> "${ruPlural(m.groupValues[1], "файл готов", "файла готовы", "файлов готовы")} · Выберите цель" },
+        PatternRule(Regex("""^(\d+)\s*个文件$""")) { m -> ruPlural(m.groupValues[1], "файл", "файла", "файлов") },
+        PatternRule(Regex("""^(\d+)\s*个工作区$""")) { m -> ruPlural(m.groupValues[1], "рабочая область", "рабочие области", "рабочих областей") },
+        PatternRule(Regex("""^(\d+)\s*个子代理运行中$""")) { m -> "${ruPlural(m.groupValues[1], "субагент", "субагента", "субагентов")} в работе" },
+        PatternRule(Regex("""^(\d+)\s*个子代理$""")) { m -> ruPlural(m.groupValues[1], "субагент", "субагента", "субагентов") },
+        PatternRule(Regex("""^(\d+)\s*个后台任务运行中（(\d+) 个常驻）$""")) { m -> "${ruPlural(m.groupValues[1], "фоновая задача", "фоновые задачи", "фоновых задач")} (${ruPlural(m.groupValues[2], "демон", "демона", "демонов")})" },
+        PatternRule(Regex("""^(\d+)\s*个后台任务运行中$""")) { m -> "${ruPlural(m.groupValues[1], "фоновая задача", "фоновые задачи", "фоновых задач")} в работе" },
+        PatternRule(Regex("""^(\d+)\s*个任务正在执行$""")) { m -> "${ruPlural(m.groupValues[1], "задача", "задачи", "задач")} в работе" },
+        PatternRule(Regex("""^(\d+)\s*个产物$""")) { m -> ruPlural(m.groupValues[1], "артефакт", "артефакта", "артефактов") },
+        PatternRule(Regex("""^(\d+)\s*次工具调用$""")) { m -> ruPlural(m.groupValues[1], "вызов инструмента", "вызова инструментов", "вызовов инструментов") },
+        PatternRule(Regex("""^(\d+)\s*步骤 · (.*)$""")) { m -> "${ruPlural(m.groupValues[1], "шаг", "шага", "шагов")} · ${m.groupValues[2]}" },
+        PatternRule(Regex("""^(\d+)\s*步骤$""")) { m -> ruPlural(m.groupValues[1], "шаг", "шага", "шагов") },
+        PatternRule(Regex("""^(\d+)\s*步$""")) { m -> ruPlural(m.groupValues[1], "шаг", "шага", "шагов") },
+        PatternRule(Regex("""^(\d+)\s*轮$""")) { m -> ruPlural(m.groupValues[1], "раунд", "раунда", "раундов") },
+        PatternRule(Regex("""^(\d+)\s*轮采样$""")) { m -> ruPlural(m.groupValues[1], "замер", "замера", "замеров") },
+        PatternRule(Regex("""^(\d+)\s*款模型$""")) { m -> ruPlural(m.groupValues[1], "модель", "модели", "моделей") },
+        PatternRule(Regex("""^峰值\s+(.+)$""")) { m -> "Пик ${m.groupValues[1]}" },
+        PatternRule(Regex("""^(\d+)\s*活跃日$""")) { m -> ruPlural(m.groupValues[1], "активный день", "активных дня", "активных дней") },
+        PatternRule(Regex("""^(\d+)\s*会话$""")) { m -> ruPlural(m.groupValues[1], "чат", "чата", "чатов") },
+        PatternRule(Regex("""^(\d+)\s*参数$""")) { m -> ruPlural(m.groupValues[1], "параметр", "параметра", "параметров") },
+        PatternRule(Regex("""^(\d+)\s*处$""")) { m -> ruPlural(m.groupValues[1], "совпадение", "совпадения", "совпадений") },
+        PatternRule(Regex("""^(\d+)/(\d+)\s*活跃$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} актив." },
+        PatternRule(Regex("""^(\d+)\s*待关注$""")) { m -> ruPlural(m.groupValues[1], "требует внимания", "требуют внимания", "требуют внимания") },
+
+        // 前缀与后缀
+        PatternRule(Regex("""^#(.*?)\s*看板$""")) { m -> "Доска #${m.groupValues[1].trim()}" },
+        PatternRule(Regex("""^(.*?)\s*· 上传中$""")) { m -> "${m.groupValues[1].trim()} · Загрузка" },
+        PatternRule(Regex("""^(.*?)\s*用量明细$""")) { m -> "${m.groupValues[1].trim()} · Расход" },
+        PatternRule(Regex("""^(.*?)\s*消耗节奏分析$""")) { m -> "${m.groupValues[1].trim()} · Анализ темпа" },
+        PatternRule(Regex("""^(.*?)\s*\(分支\)$""")) { m -> "${m.groupValues[1].trim()} (ветка)" },
+        PatternRule(Regex("""^Live · 共 (\d+) 条消息$""")) { m -> "В эфире · ${ruPlural(m.groupValues[1], "сообщение", "сообщения", "сообщений")}" },
+        PatternRule(Regex("""^\[包含 (\d+) 张图片\]$""")) { m -> "[${ruPlural(m.groupValues[1], "изображение", "изображения", "изображений")}]" },
+        PatternRule(Regex("""^已重试 (\d+) 次$""")) { m -> "повторено ${ruPlural(m.groupValues[1], "раз", "раза", "раз")}" },
+        PatternRule(Regex("""^\(已重试 (\d+) 次\)$""")) { m -> "(повторено ${ruPlural(m.groupValues[1], "раз", "раза", "раз")})" },
+        PatternRule(Regex("""^尝试 (\d+)/(\d+)$""")) { m -> "Попытка ${m.groupValues[1]}/${m.groupValues[2]}" },
+        PatternRule(Regex("""^第 (\d+) 章节$""")) { m -> "Глава ${m.groupValues[1]}" },
+        PatternRule(Regex("""^第 (\d+) 段$""")) { m -> "Часть ${m.groupValues[1]}" },
+        PatternRule(Regex("""^第 (\d+) 步$""")) { m -> "Шаг ${m.groupValues[1]}" },
+        PatternRule(Regex("""^第 (\d+) 轮$""")) { m -> "Раунд ${m.groupValues[1]}" },
+        PatternRule(Regex("""^正在执行第 (\d+) 步\.\.\.$""")) { m -> "Выполнение шага ${m.groupValues[1]}..." },
+        PatternRule(Regex("""^正在执行后台任务 \((\d+)\)\.\.\.$""")) { m -> "Выполнение фоновых задач (${m.groupValues[1]})..." },
+        PatternRule(Regex("""^正在执行:\s*(.*)$""")) { m -> "Выполнение: ${m.groupValues[1]}" },
+        PatternRule(Regex("""^当前会话任务 \((\d+)\)$""")) { m -> "Текущий чат (${m.groupValues[1]})" },
+        PatternRule(Regex("""^其他会话任务 \((\d+)\)$""")) { m -> "Другие чаты (${m.groupValues[1]})" },
+        PatternRule(Regex("""^\((\d+) 行\)$""")) { m -> "(${ruPlural(m.groupValues[1], "строка", "строки", "строк")})" },
+        PatternRule(Regex("""^(\d+) 行$""")) { m -> ruPlural(m.groupValues[1], "строка", "строки", "строк") },
+        // 配额消耗节奏分析
+        PatternRule(Regex("""^当前额度已消耗 (.+?)，低于或符合 (.+?)时间匀速基准线 \((.+?)\)。剩余额度充足，无需担心断粮。$""")) { m ->
+            "Израсходовано ${m.groupValues[1]} — в пределах или ниже равномерного темпа за ${m.groupValues[2]} (${m.groupValues[3]}). Запас квоты комфортный."
+        },
+        PatternRule(Regex("""^当前额度已消耗 (.+?)，快于 (.+?)时间匀速基准线 \((.+?)\)。若保持此速率可能在周期结束前提前耗尽。$""")) { m ->
+            "Израсходовано ${m.groupValues[1]} — быстрее равномерного темпа за ${m.groupValues[2]} (${m.groupValues[3]}). При таком темпе квота может закончиться до сброса."
+        },
+        PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "Ожидаемый остаток (${m.groupValues[1]})" },
+        PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "Базовый темп (${m.groupValues[1]})" },
+        PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Просмотр снимка v${m.groupValues[1]}" }
+    )
+
+    fun esPlural(n: Int, singular: String, plural: String): String =
+        esPlural(n.toString(), singular, plural)
+
+    fun esPlural(n: String, singular: String, plural: String): String =
+        if (n == "1") "$n $singular" else "$n $plural"
+
+    private val patternRulesEs: List<PatternRule> = listOf(
+        // 步骤清单进度胶囊
+        PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} pasos" },
+        PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> esPlural(m.groupValues[1], "fallido", "fallidos") },
+        PatternRule(Regex("""^(\d+)\s*跳过$""")) { m -> esPlural(m.groupValues[1], "omitido", "omitidos") },
+        // 时间相对描述
+        PatternRule(Regex("""^(\d+)\s*秒前$""")) { m -> "hace ${m.groupValues[1]}s" },
+        PatternRule(Regex("""^(\d+)\s*分钟前$""")) { m -> "hace ${m.groupValues[1]} min" },
+        PatternRule(Regex("""^(\d+)\s*小时前$""")) { m -> "hace ${m.groupValues[1]}h" },
+        PatternRule(Regex("""^(\d+)\s*天前$""")) { m -> "hace ${m.groupValues[1]}d" },
+
+        // 数量与实体
+        PatternRule(Regex("""^(\d+)\s*个文件待投递 · 选择去向$""")) { m -> "${esPlural(m.groupValues[1], "archivo listo", "archivos listos")} · Elige destino" },
+        PatternRule(Regex("""^(\d+)\s*个文件$""")) { m -> esPlural(m.groupValues[1], "archivo", "archivos") },
+        PatternRule(Regex("""^(\d+)\s*个工作区$""")) { m -> esPlural(m.groupValues[1], "espacio de trabajo", "espacios de trabajo") },
+        PatternRule(Regex("""^(\d+)\s*个子代理运行中$""")) { m -> "${esPlural(m.groupValues[1], "subagente", "subagentes")} en ejecución" },
+        PatternRule(Regex("""^(\d+)\s*个子代理$""")) { m -> esPlural(m.groupValues[1], "subagente", "subagentes") },
+        PatternRule(Regex("""^(\d+)\s*个后台任务运行中（(\d+) 个常驻）$""")) { m -> "${esPlural(m.groupValues[1], "tarea en segundo plano", "tareas en segundo plano")} (${esPlural(m.groupValues[2], "daemon", "daemons")})" },
+        PatternRule(Regex("""^(\d+)\s*个后台任务运行中$""")) { m -> "${esPlural(m.groupValues[1], "tarea en segundo plano", "tareas en segundo plano")} en ejecución" },
+        PatternRule(Regex("""^(\d+)\s*个任务正在执行$""")) { m -> "${esPlural(m.groupValues[1], "tarea", "tareas")} en ejecución" },
+        PatternRule(Regex("""^(\d+)\s*个产物$""")) { m -> esPlural(m.groupValues[1], "artefacto", "artefactos") },
+        PatternRule(Regex("""^(\d+)\s*次工具调用$""")) { m -> esPlural(m.groupValues[1], "llamada de herramienta", "llamadas de herramienta") },
+        PatternRule(Regex("""^(\d+)\s*步骤 · (.*)$""")) { m -> "${esPlural(m.groupValues[1], "paso", "pasos")} · ${m.groupValues[2]}" },
+        PatternRule(Regex("""^(\d+)\s*步骤$""")) { m -> esPlural(m.groupValues[1], "paso", "pasos") },
+        PatternRule(Regex("""^(\d+)\s*步$""")) { m -> esPlural(m.groupValues[1], "paso", "pasos") },
+        PatternRule(Regex("""^(\d+)\s*轮$""")) { m -> esPlural(m.groupValues[1], "turno", "turnos") },
+        PatternRule(Regex("""^(\d+)\s*轮采样$""")) { m -> esPlural(m.groupValues[1], "muestra", "muestras") },
+        PatternRule(Regex("""^(\d+)\s*款模型$""")) { m -> esPlural(m.groupValues[1], "modelo", "modelos") },
+        PatternRule(Regex("""^峰值\s+(.+)$""")) { m -> "Pico ${m.groupValues[1]}" },
+        PatternRule(Regex("""^(\d+)\s*活跃日$""")) { m -> esPlural(m.groupValues[1], "día activo", "días activos") },
+        PatternRule(Regex("""^(\d+)\s*会话$""")) { m -> esPlural(m.groupValues[1], "chat", "chats") },
+        PatternRule(Regex("""^(\d+)\s*参数$""")) { m -> esPlural(m.groupValues[1], "parámetro", "parámetros") },
+        PatternRule(Regex("""^(\d+)\s*处$""")) { m -> esPlural(m.groupValues[1], "coincidencia", "coincidencias") },
+        PatternRule(Regex("""^(\d+)/(\d+)\s*活跃$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} activos" },
+        PatternRule(Regex("""^(\d+)\s*待关注$""")) { m -> "${m.groupValues[1]} atención" },
+
+        // 前缀与后缀
+        PatternRule(Regex("""^#(.*?)\s*看板$""")) { m -> "Tablero #${m.groupValues[1].trim()}" },
+        PatternRule(Regex("""^(.*?)\s*· 上传中$""")) { m -> "${m.groupValues[1].trim()} · Subiendo" },
+        PatternRule(Regex("""^(.*?)\s*用量明细$""")) { m -> "Detalles de uso · ${m.groupValues[1].trim()}" },
+        PatternRule(Regex("""^(.*?)\s*消耗节奏分析$""")) { m -> "Análisis de ritmo · ${m.groupValues[1].trim()}" },
+        PatternRule(Regex("""^(.*?)\s*\(分支\)$""")) { m -> "${m.groupValues[1].trim()} (rama)" },
+        PatternRule(Regex("""^Live · 共 (\d+) 条消息$""")) { m -> "En vivo · ${esPlural(m.groupValues[1], "mensaje", "mensajes")}" },
+        PatternRule(Regex("""^\[包含 (\d+) 张图片\]$""")) { m -> "[${esPlural(m.groupValues[1], "imagen incluida", "imágenes incluidas")}]" },
+        PatternRule(Regex("""^已重试 (\d+) 次$""")) { m -> "reintentado ${esPlural(m.groupValues[1], "vez", "veces")}" },
+        PatternRule(Regex("""^\(已重试 (\d+) 次\)$""")) { m -> "(reintentado ${esPlural(m.groupValues[1], "vez", "veces")})" },
+        PatternRule(Regex("""^尝试 (\d+)/(\d+)$""")) { m -> "Intento ${m.groupValues[1]}/${m.groupValues[2]}" },
+        PatternRule(Regex("""^第 (\d+) 章节$""")) { m -> "Capítulo ${m.groupValues[1]}" },
+        PatternRule(Regex("""^第 (\d+) 段$""")) { m -> "Parte ${m.groupValues[1]}" },
+        PatternRule(Regex("""^第 (\d+) 步$""")) { m -> "Paso ${m.groupValues[1]}" },
+        PatternRule(Regex("""^第 (\d+) 轮$""")) { m -> "Turno ${m.groupValues[1]}" },
+        PatternRule(Regex("""^正在执行第 (\d+) 步\.\.\.$""")) { m -> "Ejecutando paso ${m.groupValues[1]}..." },
+        PatternRule(Regex("""^正在执行后台任务 \((\d+)\)\.\.\.$""")) { m -> "Ejecutando tareas en segundo plano (${m.groupValues[1]})..." },
+        PatternRule(Regex("""^正在执行:\s*(.*)$""")) { m -> "Ejecutando: ${m.groupValues[1]}" },
+        PatternRule(Regex("""^当前会话任务 \((\d+)\)$""")) { m -> "Esta sesión (${m.groupValues[1]})" },
+        PatternRule(Regex("""^其他会话任务 \((\d+)\)$""")) { m -> "Otras sesiones (${m.groupValues[1]})" },
+        PatternRule(Regex("""^\((\d+) 行\)$""")) { m -> "(${esPlural(m.groupValues[1], "línea", "líneas")})" },
+        PatternRule(Regex("""^(\d+) 行$""")) { m -> esPlural(m.groupValues[1], "línea", "líneas") },
+        // 配额消耗节奏分析
+        PatternRule(Regex("""^当前额度已消耗 (.+?)，低于或符合 (.+?)时间匀速基准线 \((.+?)\)。剩余额度充足，无需担心断粮。$""")) { m ->
+            "Usado ${m.groupValues[1]}, en línea o por debajo de la base de ${m.groupValues[2]} (${m.groupValues[3]}). Margen restante holgado."
+        },
+        PatternRule(Regex("""^当前额度已消耗 (.+?)，快于 (.+?)时间匀速基准线 \((.+?)\)。若保持此速率可能在周期结束前提前耗尽。$""")) { m ->
+            "Usado ${m.groupValues[1]}, más rápido que la base de ${m.groupValues[2]} (${m.groupValues[3]}). Podría agotarse antes del reinicio a este ritmo."
+        },
+        PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "Restante esperado (${m.groupValues[1]})" },
+        PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "Referencia de uso (${m.groupValues[1]})" },
+        PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Viendo instantánea v${m.groupValues[1]}" }
+    )
+
+    private fun dePlural(n: String, singular: String, plural: String): String =
+        if (n == "1") "$n $singular" else "$n $plural"
+
+    private val patternRulesDe: List<PatternRule> = listOf(
+        // 步骤清单进度胶囊
+        PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} Schr." },
+        PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} fehlgeschl." },
+        PatternRule(Regex("""^(\d+)\s*跳过$""")) { m -> "${m.groupValues[1]} überspr." },
+        // 时间相对描述
+        PatternRule(Regex("""^(\d+)\s*秒前$""")) { m -> "vor ${m.groupValues[1]} Sek." },
+        PatternRule(Regex("""^(\d+)\s*分钟前$""")) { m -> "vor ${m.groupValues[1]} Min." },
+        PatternRule(Regex("""^(\d+)\s*小时前$""")) { m -> "vor ${m.groupValues[1]} Std." },
+        PatternRule(Regex("""^(\d+)\s*天前$""")) { m -> "vor ${m.groupValues[1]} T." },
+
+        // 数量与实体
+        PatternRule(Regex("""^(\d+)\s*个文件待投递 · 选择去向$""")) { m -> "${dePlural(m.groupValues[1], "Datei bereit", "Dateien bereit")} · Ziel wählen" },
+        PatternRule(Regex("""^(\d+)\s*个文件$""")) { m -> dePlural(m.groupValues[1], "Datei", "Dateien") },
+        PatternRule(Regex("""^(\d+)\s*个工作区$""")) { m -> dePlural(m.groupValues[1], "Workspace", "Workspaces") },
+        PatternRule(Regex("""^(\d+)\s*个子代理运行中$""")) { m -> "${dePlural(m.groupValues[1], "Subagent", "Subagenten")} aktiv" },
+        PatternRule(Regex("""^(\d+)\s*个子代理$""")) { m -> dePlural(m.groupValues[1], "Subagent", "Subagenten") },
+        PatternRule(Regex("""^(\d+)\s*个后台任务运行中（(\d+) 个常驻）$""")) { m -> "${dePlural(m.groupValues[1], "Hintergrund-Task", "Hintergrund-Tasks")} (${dePlural(m.groupValues[2], "Daemon", "Daemons")})" },
+        PatternRule(Regex("""^(\d+)\s*个后台任务运行中$""")) { m -> "${dePlural(m.groupValues[1], "Hintergrund-Task", "Hintergrund-Tasks")} aktiv" },
+        PatternRule(Regex("""^(\d+)\s*个任务正在执行$""")) { m -> "${dePlural(m.groupValues[1], "Aufgabe", "Aufgaben")} aktiv" },
+        PatternRule(Regex("""^(\d+)\s*个产物$""")) { m -> dePlural(m.groupValues[1], "Artefakt", "Artefakte") },
+        PatternRule(Regex("""^(\d+)\s*次工具调用$""")) { m -> dePlural(m.groupValues[1], "Tool-Aufruf", "Tool-Aufrufe") },
+        PatternRule(Regex("""^(\d+)\s*步骤 · (.*)$""")) { m -> "${dePlural(m.groupValues[1], "Schritt", "Schritte")} · ${m.groupValues[2]}" },
+        PatternRule(Regex("""^(\d+)\s*步骤$""")) { m -> dePlural(m.groupValues[1], "Schritt", "Schritte") },
+        PatternRule(Regex("""^(\d+)\s*步$""")) { m -> dePlural(m.groupValues[1], "Schritt", "Schritte") },
+        PatternRule(Regex("""^(\d+)\s*轮$""")) { m -> dePlural(m.groupValues[1], "Runde", "Runden") },
+        PatternRule(Regex("""^(\d+)\s*轮采样$""")) { m -> dePlural(m.groupValues[1], "Messwert", "Messwerte") },
+        PatternRule(Regex("""^(\d+)\s*款模型$""")) { m -> dePlural(m.groupValues[1], "Modell", "Modelle") },
+        PatternRule(Regex("""^峰值\s+(.+)$""")) { m -> "Spitze ${m.groupValues[1]}" },
+        PatternRule(Regex("""^(\d+)\s*活跃日$""")) { m -> dePlural(m.groupValues[1], "aktiver Tag", "aktive Tage") },
+        PatternRule(Regex("""^(\d+)\s*会话$""")) { m -> dePlural(m.groupValues[1], "Chat", "Chats") },
+        PatternRule(Regex("""^(\d+)\s*参数$""")) { m -> dePlural(m.groupValues[1], "Parameter", "Parameter") },
+        PatternRule(Regex("""^(\d+)\s*处$""")) { m -> dePlural(m.groupValues[1], "Treffer", "Treffer") },
+        PatternRule(Regex("""^(\d+)/(\d+)\s*活跃$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} aktiv" },
+        PatternRule(Regex("""^(\d+)\s*待关注$""")) { m -> "${m.groupValues[1]} prüfen" },
+
+        // 前缀与后缀
+        PatternRule(Regex("""^#(.*?)\s*看板$""")) { m -> "#${m.groupValues[1].trim()}-Board" },
+        PatternRule(Regex("""^(.*?)\s*· 上传中$""")) { m -> "${m.groupValues[1].trim()} · Upload" },
+        PatternRule(Regex("""^(.*?)\s*用量明细$""")) { m -> "${m.groupValues[1].trim()} · Verbrauch" },
+        PatternRule(Regex("""^(.*?)\s*消耗节奏分析$""")) { m -> "${m.groupValues[1].trim()} · Tempoanalyse" },
+        PatternRule(Regex("""^(.*?)\s*\(分支\)$""")) { m -> "${m.groupValues[1].trim()} (Branch)" },
+        PatternRule(Regex("""^Live · 共 (\d+) 条消息$""")) { m -> "Live · ${dePlural(m.groupValues[1], "Nachricht", "Nachrichten")}" },
+        PatternRule(Regex("""^\[包含 (\d+) 张图片\]$""")) { m -> "[${dePlural(m.groupValues[1], "Bild", "Bilder")} enthalten]" },
+        PatternRule(Regex("""^已重试 (\d+) 次$""")) { m -> "${m.groupValues[1]}× wiederholt" },
+        PatternRule(Regex("""^\(已重试 (\d+) 次\)$""")) { m -> "(${m.groupValues[1]}× wiederholt)" },
+        PatternRule(Regex("""^尝试 (\d+)/(\d+)$""")) { m -> "Versuch ${m.groupValues[1]}/${m.groupValues[2]}" },
+        PatternRule(Regex("""^第 (\d+) 章节$""")) { m -> "Kapitel ${m.groupValues[1]}" },
+        PatternRule(Regex("""^第 (\d+) 段$""")) { m -> "Teil ${m.groupValues[1]}" },
+        PatternRule(Regex("""^第 (\d+) 步$""")) { m -> "Schritt ${m.groupValues[1]}" },
+        PatternRule(Regex("""^第 (\d+) 轮$""")) { m -> "Runde ${m.groupValues[1]}" },
+        PatternRule(Regex("""^正在执行第 (\d+) 步\.\.\.$""")) { m -> "Schritt ${m.groupValues[1]} wird ausgeführt..." },
+        PatternRule(Regex("""^正在执行后台任务 \((\d+)\)\.\.\.$""")) { m -> "Hintergrund-Tasks laufen (${m.groupValues[1]})..." },
+        PatternRule(Regex("""^正在执行:\s*(.*)$""")) { m -> "Ausführung: ${m.groupValues[1]}" },
+        PatternRule(Regex("""^当前会话任务 \((\d+)\)$""")) { m -> "Dieser Chat (${m.groupValues[1]})" },
+        PatternRule(Regex("""^其他会话任务 \((\d+)\)$""")) { m -> "Andere Chats (${m.groupValues[1]})" },
+        PatternRule(Regex("""^\((\d+) 行\)$""")) { m -> "(${dePlural(m.groupValues[1], "Zeile", "Zeilen")})" },
+        PatternRule(Regex("""^(\d+) 行$""")) { m -> dePlural(m.groupValues[1], "Zeile", "Zeilen") },
+        // 配额消耗节奏分析
+        PatternRule(Regex("""^当前额度已消耗 (.+?)，低于或符合 (.+?)时间匀速基准线 \((.+?)\)。剩余额度充足，无需担心断粮。$""")) { m ->
+            "${m.groupValues[1]} verbraucht — im oder unter dem ${m.groupValues[2]}-Sollwert (${m.groupValues[3]}). Ausreichend Restkontingent."
+        },
+        PatternRule(Regex("""^当前额度已消耗 (.+?)，快于 (.+?)时间匀速基准线 \((.+?)\)。若保持此速率可能在周期结束前提前耗尽。$""")) { m ->
+            "${m.groupValues[1]} verbraucht — schneller als der ${m.groupValues[2]}-Sollwert (${m.groupValues[3]}). Bei diesem Tempo vor Reset aufgebraucht."
+        },
+        PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "Soll-Rest (${m.groupValues[1]})" },
+        PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "Soll-Verbrauch (${m.groupValues[1]})" },
+        PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Snapshot v${m.groupValues[1]} wird angezeigt" }
+    )
+
     internal fun dictEnForTest(): Map<String, String> = loadDictFor(AppLang.EN)
     internal fun dictJaForTest(): Map<String, String> = loadDictFor(AppLang.JA)
     internal fun dictZhHantForTest(): Map<String, String> = loadDictFor(AppLang.ZH_HANT)
@@ -841,6 +1216,9 @@ object L10n {
     internal fun dictViForTest(): Map<String, String> = loadDictFor(AppLang.VI)
     internal fun dictKoForTest(): Map<String, String> = loadDictFor(AppLang.KO)
     internal fun dictPtBRForTest(): Map<String, String> = loadDictFor(AppLang.PT_BR)
+    internal fun dictRuForTest(): Map<String, String> = loadDictFor(AppLang.RU)
+    internal fun dictEsForTest(): Map<String, String> = loadDictFor(AppLang.ES)
+    internal fun dictDeForTest(): Map<String, String> = loadDictFor(AppLang.DE)
 
     private val jsonEntryKeyRegex = Regex("""^\s*("(?:[^"\\]|\\.)*")\s*:""")
 
@@ -866,6 +1244,9 @@ object L10n {
         AppLang.VI -> patternRulesVi.size
         AppLang.KO -> patternRulesKo.size
         AppLang.PT_BR -> patternRulesPtBR.size
+        AppLang.RU -> patternRulesRu.size
+        AppLang.ES -> patternRulesEs.size
+        AppLang.DE -> patternRulesDe.size
         AppLang.ZH_HANT -> patternRulesZhHant.size
         AppLang.ZH -> 0
     }
@@ -902,7 +1283,13 @@ object L10n {
         koDict: Map<String, String>? = null,
         koRules: List<PatternRule> = patternRulesKo,
         ptBRDict: Map<String, String>? = null,
-        ptBRRules: List<PatternRule> = patternRulesPtBR
+        ptBRRules: List<PatternRule> = patternRulesPtBR,
+        ruDict: Map<String, String>? = null,
+        ruRules: List<PatternRule> = patternRulesRu,
+        esDict: Map<String, String>? = null,
+        esRules: List<PatternRule> = patternRulesEs,
+        deDict: Map<String, String>? = null,
+        deRules: List<PatternRule> = patternRulesDe
     ): String {
         if (lang == AppLang.ZH || chinese.isEmpty()) return chinese
 
@@ -925,6 +1312,15 @@ object L10n {
         }
         if (lang == AppLang.PT_BR) {
             lookupIn(chinese, ptBRDict ?: loadDictFor(AppLang.PT_BR), ptBRRules)?.let { return it }
+        }
+        if (lang == AppLang.RU) {
+            lookupIn(chinese, ruDict ?: loadDictFor(AppLang.RU), ruRules)?.let { return it }
+        }
+        if (lang == AppLang.ES) {
+            lookupIn(chinese, esDict ?: loadDictFor(AppLang.ES), esRules)?.let { return it }
+        }
+        if (lang == AppLang.DE) {
+            lookupIn(chinese, deDict ?: loadDictFor(AppLang.DE), deRules)?.let { return it }
         }
         // English-first fallback: EN and any untranslated non-Chinese key/pattern fall back to English, never Chinese.
         lookupIn(chinese, loadDictFor(AppLang.EN), patternRulesEn)?.let { return it }
@@ -962,7 +1358,11 @@ object L10n {
         "展开执行日志 (%d 行)" to "Show execution logs (%d line)",
         "每 %d 小时" to "Every %d hour",
         "%d 字" to "%d char",
-        "正在运行的后台任务 (%d)" to "Running background task (%d)"
+        "正在运行的后台任务 (%d)" to "Running background task (%d)",
+        "%d 个问题" to "%d question",
+        "推送 %d 个未推送的提交" to "Push %d unpushed commit",
+        "%d 项卡住" to "%d stuck",
+        "%1\$d 项等待 @%2\$s" to "%1\$d waiting on @%2\$s"
     )
 
     private val ptBRSingularFormats: Map<String, String> = mapOf(
@@ -993,18 +1393,176 @@ object L10n {
         "展开执行日志 (%d 行)" to "Exibir logs de execução (%d linha)",
         "每 %d 小时" to "A cada %d hora",
         "%d 字" to "%d caractere",
-        "正在运行的后台任务 (%d)" to "Tarefa em segundo plano em execução (%d)"
+        "正在运行的后台任务 (%d)" to "Tarefa em segundo plano em execução (%d)",
+        "%d 个问题" to "%d pergunta",
+        "推送 %d 个未推送的提交" to "Enviar %d commit pendente",
+        "%d 项卡住" to "%d travada",
+        "%1\$d 项等待 @%2\$s" to "%1\$d aguardando @%2\$s"
+    )
+
+    private val ruOneFormats: Map<String, String> = mapOf(
+        "工作区共有 %d 个后台任务运行中" to "%d фоновая задача в рабочих областях",
+        "共 %d 轮问答步骤" to "%d раунд диалога",
+        "%d 个工作区" to "%d рабочая область",
+        "展开其余 %d 个会话" to "Показать ещё %d",
+        "%d 个会话" to "%d чат",
+        "%d 个附件" to "%d вложение",
+        "%d 个话题进行中" to "%d открытая тема",
+        "%d 只工蜂" to "%d пчела",
+        "%d 条消息" to "%d сообщение",
+        "共 %d 页 · 按需懒加载" to "%d стр. · загрузка по запросу",
+        "需要确认规格 (%d 个问题)" to "Требуется подтверждение (%d вопрос)",
+        "已配置 %d 个服务" to "Настроен %d сервер",
+        "执行遇到错误 (已重试 %d 次)" to "Ошибка выполнения (повторено %d раз)",
+        "已完成 %d 项检索与命令操作" to "Выполнена %d операция",
+        "投递文本与 %d 个文件到…" to "Отправить текст и %d файл в…",
+        "投递 %d 个文件到…" to "Отправить %d файл в…",
+        "文本与 %d 个文件待投递 · 选择去向" to "Текст и %d файл готовы · Выберите цель",
+        "代码回退变更 (%d 个文件)" to "Откат изменений (%d файл)",
+        "代码块（%d 行），请在 App 中查看" to "Блок кода (%d строка) — открыть в приложении",
+        "图片轮播（%d 张），请在 App 中查看" to "Карусель изображений (%d шт.) — открыть в приложении",
+        "YAML 配置 / 元数据 (%d 行)" to "YAML / метаданные (%d строка)",
+        "• %d 步" to "• %d шаг",
+        "并行启动 %d 个子代理" to "Запущен %d субагент параллельно",
+        "⚡ 已思考并执行 %d 项操作" to "⚡ Обдумано и выполнено %d действие",
+        "展开执行日志 (%d 行)" to "Показать журнал (%d строка)",
+        "每 %d 小时" to "Каждый %d час",
+        "%d 字" to "%d симв.",
+        "正在运行的后台任务 (%d)" to "Фоновая задача (%d)",
+        "%d 个问题" to "%d вопрос",
+        "推送 %d 个未推送的提交" to "Отправить %d коммит",
+        "%d 项卡住" to "%d застряла",
+        "%1\$d 项等待 @%2\$s" to "%1\$d ждёт @%2\$s"
+    )
+
+    private val ruFewFormats: Map<String, String> = mapOf(
+        "工作区共有 %d 个后台任务运行中" to "%d фоновые задачи в рабочих областях",
+        "共 %d 轮问答步骤" to "%d раунда диалога",
+        "%d 个工作区" to "%d рабочие области",
+        "展开其余 %d 个会话" to "Показать ещё %d",
+        "%d 个会话" to "%d чата",
+        "%d 个附件" to "%d вложения",
+        "%d 个话题进行中" to "%d открытые темы",
+        "%d 只工蜂" to "%d пчелы",
+        "%d 条消息" to "%d сообщения",
+        "共 %d 页 · 按需懒加载" to "%d стр. · загрузка по запросу",
+        "需要确认规格 (%d 个问题)" to "Требуется подтверждение (%d вопроса)",
+        "已配置 %d 个服务" to "Настроено %d сервера",
+        "执行遇到错误 (已重试 %d 次)" to "Ошибка выполнения (повторено %d раза)",
+        "已完成 %d 项检索与命令操作" to "Выполнено %d операции",
+        "投递文本与 %d 个文件到…" to "Отправить текст и %d файла в…",
+        "投递 %d 个文件到…" to "Отправить %d файла в…",
+        "文本与 %d 个文件待投递 · 选择去向" to "Текст и %d файла готовы · Выберите цель",
+        "代码回退变更 (%d 个文件)" to "Откат изменений (%d файла)",
+        "代码块（%d 行），请在 App 中查看" to "Блок кода (%d строки) — открыть в приложении",
+        "图片轮播（%d 张），请在 App 中查看" to "Карусель изображений (%d шт.) — открыть в приложении",
+        "YAML 配置 / 元数据 (%d 行)" to "YAML / метаданные (%d строки)",
+        "• %d 步" to "• %d шага",
+        "并行启动 %d 个子代理" to "Запущено %d субагента параллельно",
+        "⚡ 已思考并执行 %d 项操作" to "⚡ Обдумано и выполнено %d действия",
+        "展开执行日志 (%d 行)" to "Показать журнал (%d строки)",
+        "每 %d 小时" to "Каждые %d часа",
+        "%d 字" to "%d симв.",
+        "正在运行的后台任务 (%d)" to "Фоновые задачи (%d)",
+        "%d 个问题" to "%d вопроса",
+        "推送 %d 个未推送的提交" to "Отправить %d коммита",
+        "%d 项卡住" to "%d застряли",
+        "%1\$d 项等待 @%2\$s" to "%1\$d ждут @%2\$s"
+    )
+
+    private val esSingularFormats: Map<String, String> = mapOf(
+        "工作区共有 %d 个后台任务运行中" to "%d tarea en segundo plano en los espacios de trabajo",
+        "共 %d 轮问答步骤" to "%d turno de conversación",
+        "%d 个工作区" to "%d espacio de trabajo",
+        "展开其余 %d 个会话" to "Mostrar %d más",
+        "%d 个会话" to "%d chat",
+        "%d 个附件" to "%d archivo adjunto",
+        "%d 个话题进行中" to "%d hilo abierto",
+        "%d 只工蜂" to "%d agente",
+        "%d 条消息" to "%d mensaje",
+        "共 %d 页 · 按需懒加载" to "%d página · carga diferida",
+        "需要确认规格 (%d 个问题)" to "Confirmación necesaria (%d pregunta)",
+        "已配置 %d 个服务" to "%d servidor configurado",
+        "执行遇到错误 (已重试 %d 次)" to "Error de ejecución (reintentado %d vez)",
+        "已完成 %d 项检索与命令操作" to "%d búsqueda o comando completado",
+        "投递文本与 %d 个文件到…" to "Enviar texto y %d archivo a…",
+        "投递 %d 个文件到…" to "Enviar %d archivo a…",
+        "文本与 %d 个文件待投递 · 选择去向" to "Texto y %d archivo listos · Elige destino",
+        "代码回退变更 (%d 个文件)" to "Cambios de reversión de código (%d archivo)",
+        "代码块（%d 行），请在 App 中查看" to "Bloque de código (%d línea) — ver en la app",
+        "图片轮播（%d 张），请在 App 中查看" to "Carrusel de imágenes (%d elemento) — ver en la app",
+        "YAML 配置 / 元数据 (%d 行)" to "Config YAML / Metadatos (%d línea)",
+        "• %d 步" to "• %d paso",
+        "并行启动 %d 个子代理" to "%d subagente iniciado en paralelo",
+        "⚡ 已思考并执行 %d 项操作" to "⚡ Pensó y ejecutó %d acción",
+        "展开执行日志 (%d 行)" to "Mostrar registros de ejecución (%d línea)",
+        "每 %d 小时" to "Cada %d hora",
+        "%d 字" to "%d carácter",
+        "正在运行的后台任务 (%d)" to "Tarea en segundo plano (%d)",
+        "%d 个问题" to "%d pregunta",
+        "推送 %d 个未推送的提交" to "Hacer push de %d commit pendiente",
+        "%d 项卡住" to "%d atascada",
+        "%1\$d 项等待 @%2\$s" to "%1\$d esperando a @%2\$s"
+    )
+
+    private val deSingularFormats: Map<String, String> = mapOf(
+        "工作区共有 %d 个后台任务运行中" to "%d Hintergrund-Task läuft in Workspaces",
+        "共 %d 轮问答步骤" to "%d Gesprächsrunde",
+        "%d 个工作区" to "%d Workspace",
+        "展开其余 %d 个会话" to "%d weiteren anzeigen",
+        "%d 个会话" to "%d Chat",
+        "%d 个附件" to "%d Anhang",
+        "%d 个话题进行中" to "%d offenes Thema",
+        "%d 只工蜂" to "%d Biene",
+        "%d 条消息" to "%d Beitrag",
+        "共 %d 页 · 按需懒加载" to "%d Seite · Lazy-Loading",
+        "需要确认规格 (%d 个问题)" to "Bestätigung erforderlich (%d Frage)",
+        "已配置 %d 个服务" to "%d Server konfiguriert",
+        "执行遇到错误 (已重试 %d 次)" to "Ausführungsfehler (%d× wiederholt)",
+        "已完成 %d 项检索与命令操作" to "%d Suche/Befehl abgeschlossen",
+        "投递文本与 %d 个文件到…" to "Text & %d Datei senden an…",
+        "投递 %d 个文件到…" to "%d Datei senden an…",
+        "文本与 %d 个文件待投递 · 选择去向" to "Text & %d Datei bereit · Ziel wählen",
+        "代码回退变更 (%d 个文件)" to "Rollback-Änderungen (%d Datei)",
+        "代码块（%d 行），请在 App 中查看" to "Codeblock (%d Zeile) — in der App ansehen",
+        "图片轮播（%d 张），请在 App 中查看" to "Bildkarussell (%d Bild) — in der App ansehen",
+        "YAML 配置 / 元数据 (%d 行)" to "YAML-Konfig / Metadaten (%d Zeile)",
+        "• %d 步" to "• %d Schritt",
+        "并行启动 %d 个子代理" to "%d Subagent parallel gestartet",
+        "⚡ 已思考并执行 %d 项操作" to "⚡ Gedacht & %d Aktion ausgeführt",
+        "展开执行日志 (%d 行)" to "Protokolle anzeigen (%d Zeile)",
+        "每 %d 小时" to "Jede Stunde",
+        "%d 字" to "%d Zeichen",
+        "正在运行的后台任务 (%d)" to "Laufender Hintergrund-Task (%d)",
+        "%d 个问题" to "%d Frage",
+        "推送 %d 个未推送的提交" to "%d lokalen Commit pushen",
+        "%d 项卡住" to "%d blockiert",
+        "%1\$d 项等待 @%2\$s" to "%1\$d wartet auf @%2\$s"
     )
 
     fun format(chinese: String, vararg args: Any): String {
-        val isSingular = args.size == 1 && (args[0] as? Number)?.toLong() == 1L
+        val primaryCount = if (args.isNotEmpty()) (args[0] as? Number)?.toLong() else null
+        val isSingular = primaryCount == 1L
+        val lang = currentLang
         val translated = when {
-            isSingular && currentLang == AppLang.EN -> enSingularFormats[chinese] ?: t(chinese)
-            isSingular && currentLang == AppLang.PT_BR -> ptBRSingularFormats[chinese] ?: t(chinese)
+            isSingular && lang == AppLang.EN -> enSingularFormats[chinese] ?: t(chinese)
+            isSingular && lang == AppLang.PT_BR -> ptBRSingularFormats[chinese] ?: t(chinese)
+            isSingular && lang == AppLang.ES -> esSingularFormats[chinese] ?: t(chinese)
+            isSingular && lang == AppLang.DE -> deSingularFormats[chinese] ?: t(chinese)
+            primaryCount != null && lang == AppLang.RU -> {
+                val absN = kotlin.math.abs(primaryCount)
+                val mod100 = absN % 100
+                val mod10 = absN % 10
+                when {
+                    mod10 == 1L && mod100 != 11L -> ruOneFormats[chinese] ?: t(chinese)
+                    mod10 in 2L..4L && mod100 !in 12L..14L -> ruFewFormats[chinese] ?: t(chinese)
+                    else -> t(chinese)
+                }
+            }
             else -> t(chinese)
         }
         return if (args.isNotEmpty()) {
-            val fmtLocale = when (currentLang) {
+            val fmtLocale = when (lang) {
                 AppLang.ZH -> Locale.SIMPLIFIED_CHINESE
                 AppLang.ZH_HANT -> Locale.TRADITIONAL_CHINESE
                 AppLang.JA -> Locale.JAPANESE
@@ -1012,6 +1570,9 @@ object L10n {
                 AppLang.VI -> VIETNAMESE_LOCALE
                 AppLang.KO -> Locale.KOREA
                 AppLang.PT_BR -> PORTUGUESE_BR_LOCALE
+                AppLang.RU -> RUSSIAN_LOCALE
+                AppLang.ES -> SPANISH_LOCALE
+                AppLang.DE -> GERMAN_LOCALE
                 AppLang.EN -> Locale.US
             }
             try {

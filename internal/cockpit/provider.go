@@ -455,15 +455,493 @@ func normalizeBankedResets(raw []quotaSummaryBankedReset) []BankedQuotaReset {
 	return out
 }
 
+type storedQuotaSummaryWindow struct {
+	ID               string   `json:"id"`
+	Period           string   `json:"period"`
+	Percentage       *float64 `json:"percentage"`
+	ResetTime        string   `json:"reset_time"`
+	SummaryExhausted *bool    `json:"summary_exhausted,omitempty"`
+}
+
+type storedQuotaSummaryGroup struct {
+	ID      string                     `json:"id"`
+	Name    string                     `json:"name"`
+	Models  []string                   `json:"models,omitempty"`
+	Windows []storedQuotaSummaryWindow `json:"windows"`
+}
+
+type storedAccountModelQuota struct {
+	Name             string   `json:"name"`
+	DisplayName      string   `json:"display_name"`
+	Percentage       *float64 `json:"percentage"`
+	ResetTime        string   `json:"reset_time"`
+	SummaryExhausted *bool    `json:"summary_exhausted,omitempty"`
+}
+
 type storedAccountQuota struct {
-	SubscriptionTier string `json:"subscription_tier"`
-	IsForbidden      bool   `json:"is_forbidden"`
-	Models           []struct {
-		Name        string `json:"name"`
-		DisplayName string `json:"display_name"`
-		Percentage  *int   `json:"percentage"`
-		ResetTime   string `json:"reset_time"`
-	} `json:"models"`
+	SubscriptionTier      string                    `json:"subscription_tier"`
+	TierID                string                    `json:"tier_id"`
+	IsForbidden           bool                      `json:"is_forbidden"`
+	LastUpdated           int64                     `json:"last_updated"`
+	QuotaSummaryUpdatedAt int64                     `json:"quota_summary_updated_at"`
+	QuotaSummaryStale     bool                      `json:"quota_summary_stale"`
+	QuotaDataStale        bool                      `json:"quota_data_stale"`
+	QueriedWithAgy        *bool                     `json:"queried_with_agy,omitempty"`
+	QuotaSummaryGroups    []storedQuotaSummaryGroup `json:"quota_summary_groups,omitempty"`
+	Models                []storedAccountModelQuota `json:"models"`
+}
+
+type quotaBucketKind uint8
+
+const (
+	bucketUnknown quotaBucketKind = iota
+	bucketGemini5h
+	bucketGeminiWeekly
+	bucketClaude5h
+	bucketClaudeWeekly
+)
+
+func classifyQuotaBucket(rawID, groupID, period string) quotaBucketKind {
+	switch strings.ToLower(strings.TrimSpace(rawID)) {
+	case "gemini-5h", "gemini_5h", "gemini:5h":
+		return bucketGemini5h
+	case "gemini-weekly", "gemini_weekly", "gemini:weekly":
+		return bucketGeminiWeekly
+	case "3p-5h", "3p_5h", "3p:5h", "claude-5h", "claude_5h", "claude:5h":
+		return bucketClaude5h
+	case "3p-weekly", "3p_weekly", "3p:weekly", "claude-weekly", "claude_weekly", "claude:weekly":
+		return bucketClaudeWeekly
+	}
+	g := strings.ToLower(strings.TrimSpace(groupID))
+	p := strings.ToLower(strings.TrimSpace(period))
+	switch {
+	case g == "gemini" && p == "5h":
+		return bucketGemini5h
+	case g == "gemini" && p == "weekly":
+		return bucketGeminiWeekly
+	case (g == "claude" || g == "3p") && p == "5h":
+		return bucketClaude5h
+	case (g == "claude" || g == "3p") && p == "weekly":
+		return bucketClaudeWeekly
+	}
+	return bucketUnknown
+}
+
+func isDisabledModelKey(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return lower == "" || strings.HasSuffix(lower, "-disabled") || strings.HasSuffix(lower, "_disabled")
+}
+
+func storedPercentFraction(pct *float64, summaryExhausted *bool) *float64 {
+	if pct != nil {
+		f := *pct / 100.0
+		return &f
+	}
+	if summaryExhausted != nil && *summaryExhausted {
+		zero := 0.0
+		return &zero
+	}
+	return nil
+}
+
+func storedQuotaUpdatedAt(sq *storedAccountQuota) time.Time {
+	if sq == nil {
+		return time.Time{}
+	}
+	tLast := parseCacheUpdatedAt(sq.LastUpdated)
+	tSummary := parseCacheUpdatedAt(sq.QuotaSummaryUpdatedAt)
+	if tSummary.After(tLast) {
+		return tSummary
+	}
+	return tLast
+}
+
+func storedQuotaSubscriptionTier(sq *storedAccountQuota) string {
+	if sq == nil {
+		return ""
+	}
+	if tier := normalizeSubscriptionTier(sq.SubscriptionTier); tier != "" {
+		return tier
+	}
+	return normalizeSubscriptionTier(sq.TierID)
+}
+
+func hasStoredQuotaData(sq *storedAccountQuota) bool {
+	if sq == nil {
+		return false
+	}
+	for _, g := range sq.QuotaSummaryGroups {
+		for _, w := range g.Windows {
+			if storedPercentFraction(w.Percentage, w.SummaryExhausted) != nil {
+				return true
+			}
+		}
+	}
+	for _, m := range sq.Models {
+		if storedPercentFraction(m.Percentage, m.SummaryExhausted) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+type parsedQuotaSnapshot struct {
+	updatedAt                time.Time
+	updatedAtMs              int64
+	gemini5h                 *QuotaMetric
+	geminiWeekly             *QuotaMetric
+	claude5h                 *QuotaMetric
+	claudeWeekly             *QuotaMetric
+	gemini4Argon             *QuotaMetric
+	bankedResets             []BankedQuotaReset
+	hasDedicatedArgonBucket  bool
+	argonMergedInGeminiGroup bool
+	hasModels                bool
+	hasAnyQuotaData          bool
+}
+
+var (
+	preferredClaudeModelKeys = []string{
+		"claude-opus-5-5-high", "claude-sonnet-5-5-high",
+		"claude-opus-5.5-(high)", "claude-sonnet-5.5-(high)",
+		"claude-opus-4-6-thinking", "claude-sonnet-4-6",
+	}
+	preferredGeminiWeeklyModelKeys = []string{
+		"gemini-4-hydrogen-high", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-(high)",
+		"gemini-4-carbon-high", "gemini-4-carbon-(high)",
+		"gemini-3.8-flash-high", "gemini-3.8-flash-medium",
+		"gemini-3-flash", "gemini-2.5-pro",
+	}
+	preferredGemini5hModelKeys = []string{
+		"gemini-4-neon-high", "gemini-4-neon-(high)",
+		"gemini-4-carbon-high", "gemini-4-carbon-(high)",
+		"gemini-4-hydrogen-high", "gemini-4-hydrogen-(high)",
+		"gemini-3.8-flash-high", "gemini-2.5-pro",
+	}
+	preferredArgonModelKeys = []string{
+		"gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low", "gemini-4-argon",
+		"gemini-4-argon-(high)", "gemini-4-argon-(medium)",
+	}
+)
+
+func finalizeParsedQuotaSnapshot(snap *parsedQuotaSnapshot) {
+	if snap == nil {
+		return
+	}
+	tmp := AccountQuota{
+		Gemini5h:     snap.gemini5h,
+		GeminiWeekly: snap.geminiWeekly,
+		Gemini4Argon: snap.gemini4Argon,
+	}
+	if isArgonMergedIntoGemini(&tmp, snap.hasDedicatedArgonBucket, snap.argonMergedInGeminiGroup) {
+		snap.gemini4Argon = nil
+	}
+}
+
+func parseCachePayloadSnapshot(cp cachePayload, isFree bool) parsedQuotaSnapshot {
+	var snap parsedQuotaSnapshot
+	if ts := parseCacheUpdatedAt(cp.UpdatedAt); !ts.IsZero() {
+		snap.updatedAt = ts
+		snap.updatedAtMs = ts.UnixMilli()
+	}
+	snap.hasModels = len(cp.Payload.Models) > 0
+
+	// 1. Structured QuotaSummary buckets first.
+	for _, g := range cp.Payload.QuotaSummary.Groups {
+		groupHasGemini := false
+		for _, b := range g.Buckets {
+			switch classifyQuotaBucket(b.BucketID, "", "") {
+			case bucketGemini5h:
+				groupHasGemini = true
+				if !isFree && b.RemainingFraction != nil {
+					snap.gemini5h = makeMetric(b.RemainingFraction, b.ResetTime)
+					snap.hasAnyQuotaData = true
+				}
+			case bucketGeminiWeekly:
+				groupHasGemini = true
+				if b.RemainingFraction != nil {
+					snap.geminiWeekly = makeMetric(b.RemainingFraction, b.ResetTime)
+					snap.hasAnyQuotaData = true
+				}
+			case bucketClaude5h:
+				if !isFree && b.RemainingFraction != nil {
+					snap.claude5h = makeMetric(b.RemainingFraction, b.ResetTime)
+					snap.hasAnyQuotaData = true
+				}
+			case bucketClaudeWeekly:
+				if b.RemainingFraction != nil {
+					snap.claudeWeekly = makeMetric(b.RemainingFraction, b.ResetTime)
+					snap.hasAnyQuotaData = true
+				}
+			default:
+				if snap.gemini4Argon == nil && isArgonModelOrBucket(b.BucketID) && b.RemainingFraction != nil {
+					snap.gemini4Argon = makeMetric(b.RemainingFraction, b.ResetTime)
+					snap.hasDedicatedArgonBucket = true
+					snap.hasAnyQuotaData = true
+				}
+			}
+		}
+		if groupHasGemini && groupMentionsArgon(g.DisplayName, g.Description) {
+			snap.argonMergedInGeminiGroup = true
+		}
+	}
+	if len(cp.Payload.QuotaSummary.BankedResets) > 0 {
+		snap.bankedResets = normalizeBankedResets(cp.Payload.QuotaSummary.BankedResets)
+	} else if len(cp.Payload.QuotaSummary.BankedResetsSnake) > 0 {
+		snap.bankedResets = normalizeBankedResets(cp.Payload.QuotaSummary.BankedResetsSnake)
+	}
+
+	// 2. Fallback to model-level quotaInfo if base buckets were not populated.
+	pickModelByKeys := func(keys []string) *QuotaMetric {
+		for _, k := range keys {
+			if m, ok := cp.Payload.Models[k]; ok && m.QuotaInfo.RemainingFraction != nil {
+				return makeMetric(m.QuotaInfo.RemainingFraction, m.QuotaInfo.ResetTime)
+			}
+		}
+		return nil
+	}
+	pickModelMatching := func(match func(lowerKey string) bool) *QuotaMetric {
+		for k, m := range cp.Payload.Models {
+			if m.QuotaInfo.RemainingFraction == nil || isDisabledModelKey(k) || classifyQuotaBucket(k, "", "") != bucketUnknown {
+				continue
+			}
+			if match(strings.ToLower(k)) {
+				return makeMetric(m.QuotaInfo.RemainingFraction, m.QuotaInfo.ResetTime)
+			}
+		}
+		return nil
+	}
+
+	if isFree {
+		// Free accounts strictly only have Weekly quotas, no 5h rolling window.
+		snap.claude5h = nil
+		snap.gemini5h = nil
+		if snap.claudeWeekly == nil {
+			if m := pickModelByKeys(preferredClaudeModelKeys); m != nil {
+				snap.claudeWeekly = m
+				snap.hasAnyQuotaData = true
+			} else if m := pickModelMatching(func(lk string) bool { return strings.Contains(lk, "claude") || strings.Contains(lk, "gpt") }); m != nil {
+				snap.claudeWeekly = m
+				snap.hasAnyQuotaData = true
+			}
+		}
+		if snap.geminiWeekly == nil {
+			if m := pickModelByKeys(preferredGeminiWeeklyModelKeys); m != nil {
+				snap.geminiWeekly = m
+				snap.hasAnyQuotaData = true
+			} else if m := pickModelMatching(func(lk string) bool { return strings.Contains(lk, "gemini") && !isArgonModelOrBucket(lk) }); m != nil {
+				snap.geminiWeekly = m
+				snap.hasAnyQuotaData = true
+			}
+		}
+	} else {
+		if snap.claude5h == nil {
+			if m := pickModelByKeys(preferredClaudeModelKeys); m != nil {
+				snap.claude5h = m
+				snap.hasAnyQuotaData = true
+			} else if m := pickModelMatching(func(lk string) bool { return strings.Contains(lk, "claude") || strings.Contains(lk, "gpt") }); m != nil {
+				snap.claude5h = m
+				snap.hasAnyQuotaData = true
+			}
+		}
+		if snap.gemini5h == nil {
+			if m := pickModelByKeys(preferredGemini5hModelKeys); m != nil {
+				snap.gemini5h = m
+				snap.hasAnyQuotaData = true
+			} else if m := pickModelMatching(func(lk string) bool { return strings.Contains(lk, "gemini") && !isArgonModelOrBucket(lk) }); m != nil {
+				snap.gemini5h = m
+				snap.hasAnyQuotaData = true
+			}
+		}
+	}
+
+	if !snap.argonMergedInGeminiGroup && snap.gemini4Argon == nil && len(cp.Payload.Models) > 0 {
+		if m := pickModelByKeys(preferredArgonModelKeys); m != nil {
+			snap.gemini4Argon = m
+			snap.hasAnyQuotaData = true
+		} else if m := pickModelMatching(isArgonModelOrBucket); m != nil {
+			snap.gemini4Argon = m
+			snap.hasAnyQuotaData = true
+		}
+	}
+
+	finalizeParsedQuotaSnapshot(&snap)
+	return snap
+}
+
+func parseStoredQuotaSnapshot(sq *storedAccountQuota, isFree bool) parsedQuotaSnapshot {
+	var snap parsedQuotaSnapshot
+	if sq == nil {
+		return snap
+	}
+	if ts := storedQuotaUpdatedAt(sq); !ts.IsZero() {
+		snap.updatedAt = ts
+		snap.updatedAtMs = ts.UnixMilli()
+	}
+
+	// 1. Cockpit Tools v1.5+ authoritative quota_summary_groups (covers both agy CLI and fallback API).
+	for _, g := range sq.QuotaSummaryGroups {
+		groupHasGemini := false
+		for _, w := range g.Windows {
+			frac := storedPercentFraction(w.Percentage, w.SummaryExhausted)
+			if frac == nil {
+				continue
+			}
+			switch classifyQuotaBucket(w.ID, g.ID, w.Period) {
+			case bucketGemini5h:
+				groupHasGemini = true
+				if !isFree {
+					snap.gemini5h = makeMetric(frac, w.ResetTime)
+					snap.hasAnyQuotaData = true
+				}
+			case bucketGeminiWeekly:
+				groupHasGemini = true
+				snap.geminiWeekly = makeMetric(frac, w.ResetTime)
+				snap.hasAnyQuotaData = true
+			case bucketClaude5h:
+				if !isFree {
+					snap.claude5h = makeMetric(frac, w.ResetTime)
+					snap.hasAnyQuotaData = true
+				}
+			case bucketClaudeWeekly:
+				snap.claudeWeekly = makeMetric(frac, w.ResetTime)
+				snap.hasAnyQuotaData = true
+			default:
+				if snap.gemini4Argon == nil && isArgonModelOrBucket(w.ID) {
+					snap.gemini4Argon = makeMetric(frac, w.ResetTime)
+					snap.hasDedicatedArgonBucket = true
+					snap.hasAnyQuotaData = true
+				}
+			}
+		}
+		if groupHasGemini && groupMentionsArgon(g.Name, strings.Join(g.Models, ", ")) {
+			snap.argonMergedInGeminiGroup = true
+		}
+	}
+
+	// 2. Synthetic bucket entries in models[] (e.g. gemini-5h, gemini-weekly, 3p-5h, 3p-weekly)
+	// plus index non-bucket models for fallback.
+	modelByLower := make(map[string]storedAccountModelQuota, len(sq.Models))
+	nonBucketModels := make([]storedAccountModelQuota, 0, len(sq.Models))
+	for _, m := range sq.Models {
+		frac := storedPercentFraction(m.Percentage, m.SummaryExhausted)
+		if frac == nil {
+			continue
+		}
+		if kind := classifyQuotaBucket(m.Name, "", ""); kind != bucketUnknown {
+			switch kind {
+			case bucketGemini5h:
+				if !isFree && snap.gemini5h == nil {
+					snap.gemini5h = makeMetric(frac, m.ResetTime)
+					snap.hasAnyQuotaData = true
+				}
+			case bucketGeminiWeekly:
+				if snap.geminiWeekly == nil {
+					snap.geminiWeekly = makeMetric(frac, m.ResetTime)
+					snap.hasAnyQuotaData = true
+				}
+			case bucketClaude5h:
+				if !isFree && snap.claude5h == nil {
+					snap.claude5h = makeMetric(frac, m.ResetTime)
+					snap.hasAnyQuotaData = true
+				}
+			case bucketClaudeWeekly:
+				if snap.claudeWeekly == nil {
+					snap.claudeWeekly = makeMetric(frac, m.ResetTime)
+					snap.hasAnyQuotaData = true
+				}
+			}
+			continue
+		}
+		if isDisabledModelKey(m.Name) {
+			continue
+		}
+		lk := strings.ToLower(strings.TrimSpace(m.Name))
+		if _, exists := modelByLower[lk]; !exists {
+			modelByLower[lk] = m
+		}
+		nonBucketModels = append(nonBucketModels, m)
+		snap.hasModels = true
+	}
+
+	// 3. Model-level fallback (essential for FREE accounts where quota_summary_groups is absent).
+	pickModelByKeys := func(keys []string) *QuotaMetric {
+		for _, k := range keys {
+			if m, ok := modelByLower[k]; ok {
+				if frac := storedPercentFraction(m.Percentage, m.SummaryExhausted); frac != nil {
+					return makeMetric(frac, m.ResetTime)
+				}
+			}
+		}
+		return nil
+	}
+	pickModelMatching := func(match func(lowerName string) bool) *QuotaMetric {
+		for _, m := range nonBucketModels {
+			lk := strings.ToLower(strings.TrimSpace(m.Name))
+			if !match(lk) {
+				continue
+			}
+			if frac := storedPercentFraction(m.Percentage, m.SummaryExhausted); frac != nil {
+				return makeMetric(frac, m.ResetTime)
+			}
+		}
+		return nil
+	}
+
+	if isFree {
+		snap.claude5h = nil
+		snap.gemini5h = nil
+		if snap.claudeWeekly == nil {
+			if m := pickModelByKeys(preferredClaudeModelKeys); m != nil {
+				snap.claudeWeekly = m
+				snap.hasAnyQuotaData = true
+			} else if m := pickModelMatching(func(lk string) bool { return strings.Contains(lk, "claude") || strings.Contains(lk, "gpt") }); m != nil {
+				snap.claudeWeekly = m
+				snap.hasAnyQuotaData = true
+			}
+		}
+		if snap.geminiWeekly == nil {
+			if m := pickModelByKeys(preferredGeminiWeeklyModelKeys); m != nil {
+				snap.geminiWeekly = m
+				snap.hasAnyQuotaData = true
+			} else if m := pickModelMatching(func(lk string) bool { return strings.Contains(lk, "gemini") && !isArgonModelOrBucket(lk) }); m != nil {
+				snap.geminiWeekly = m
+				snap.hasAnyQuotaData = true
+			}
+		}
+	} else {
+		if snap.claude5h == nil {
+			if m := pickModelByKeys(preferredClaudeModelKeys); m != nil {
+				snap.claude5h = m
+				snap.hasAnyQuotaData = true
+			} else if m := pickModelMatching(func(lk string) bool { return strings.Contains(lk, "claude") || strings.Contains(lk, "gpt") }); m != nil {
+				snap.claude5h = m
+				snap.hasAnyQuotaData = true
+			}
+		}
+		if snap.gemini5h == nil {
+			if m := pickModelByKeys(preferredGemini5hModelKeys); m != nil {
+				snap.gemini5h = m
+				snap.hasAnyQuotaData = true
+			} else if m := pickModelMatching(func(lk string) bool { return strings.Contains(lk, "gemini") && !isArgonModelOrBucket(lk) }); m != nil {
+				snap.gemini5h = m
+				snap.hasAnyQuotaData = true
+			}
+		}
+	}
+
+	if !snap.argonMergedInGeminiGroup && snap.gemini4Argon == nil && len(nonBucketModels) > 0 {
+		if m := pickModelByKeys(preferredArgonModelKeys); m != nil {
+			snap.gemini4Argon = m
+			snap.hasAnyQuotaData = true
+		} else if m := pickModelMatching(isArgonModelOrBucket); m != nil {
+			snap.gemini4Argon = m
+			snap.hasAnyQuotaData = true
+		}
+	}
+
+	finalizeParsedQuotaSnapshot(&snap)
+	return snap
 }
 
 func extractStoredAccountQuota(raw any) *storedAccountQuota {
@@ -768,6 +1246,7 @@ type quotaCacheEntry struct {
 
 type decryptedQuotaCacheEntry struct {
 	modTime int64
+	size    int64
 	quota   *storedAccountQuota
 }
 
@@ -881,9 +1360,10 @@ func getCachedStoredAccountQuota(dataDir, accountID string) *storedAccountQuota 
 		return nil
 	}
 	mtime := fi.ModTime().UnixNano()
+	sz := fi.Size()
 
 	quotaCacheMu.RLock()
-	if cached, ok := decryptedQuotaCache[accountID]; ok && cached.modTime == mtime {
+	if cached, ok := decryptedQuotaCache[accountFilePath]; ok && cached.modTime == mtime && cached.size == sz {
 		quotaCacheMu.RUnlock()
 		return cached.quota
 	}
@@ -899,8 +1379,9 @@ func getCachedStoredAccountQuota(dataDir, accountID string) *storedAccountQuota 
 	if len(decryptedQuotaCache) > 64 {
 		decryptedQuotaCache = make(map[string]decryptedQuotaCacheEntry)
 	}
-	decryptedQuotaCache[accountID] = decryptedQuotaCacheEntry{
+	decryptedQuotaCache[accountFilePath] = decryptedQuotaCacheEntry{
 		modTime: mtime,
+		size:    sz,
 		quota:   sq,
 	}
 	quotaCacheMu.Unlock()
@@ -1011,167 +1492,85 @@ func GetQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 			IsCurrent: acc.ID == resolvedCurrentID,
 		}
 
-		// 1. Read account detail from ~/.cockpit_tools/accounts/<id>.json first
-		// to determine subscription_tier and have model percentage fallback ready (cached by mtime).
+		// 1. Read both Cockpit Tools' encrypted account storage (~/.cockpit_tools/accounts/<id>.json,
+		// authoritative on Cockpit Tools v1.5+ / agy CLI) and legacy desktop cache
+		// (~/.cockpit_tools/cache/quota_api_v1_desktop/authorized/<sha256(email)>.json).
 		sq := getCachedStoredAccountQuota(dataDir, acc.ID)
-		if sq != nil && sq.SubscriptionTier != "" {
-			item.SubscriptionTier = normalizeSubscriptionTier(sq.SubscriptionTier)
+		if tier := storedQuotaSubscriptionTier(sq); tier != "" {
+			item.SubscriptionTier = tier
+		}
+		cp, hasCache := loadCachedQuotaPayloadFile(cachePath)
+		if hasCache && item.SubscriptionTier == "" && cp.Payload.SubscriptionTier != "" {
+			item.SubscriptionTier = normalizeSubscriptionTier(cp.Payload.SubscriptionTier)
 		}
 
-		argonMergedInGeminiGroup := false
-		hasCacheModels := false
-		if cp, ok := loadCachedQuotaPayloadFile(cachePath); ok {
-			{
-				item.UpdatedAt = cp.UpdatedAt
-				if cp.UpdatedAt > maxUpdatedAt {
-					maxUpdatedAt = cp.UpdatedAt
-				}
-				if item.SubscriptionTier == "" && cp.Payload.SubscriptionTier != "" {
-					item.SubscriptionTier = normalizeSubscriptionTier(cp.Payload.SubscriptionTier)
-				}
+		isFree := item.SubscriptionTier == "FREE"
+		storedSnap := parseStoredQuotaSnapshot(sq, isFree)
+		var cacheSnap parsedQuotaSnapshot
+		if hasCache {
+			cacheSnap = parseCachePayloadSnapshot(cp, isFree)
+		}
 
-				isFree := item.SubscriptionTier == "FREE"
-				hasDedicatedArgonBucket := false
-				hasCacheModels = len(cp.Payload.Models) > 0
+		// Pick the fresher source as primary:
+		// - Cockpit Tools v1.5+ (including agy CLI) writes fresh quota exclusively to accounts/<id>.json
+		//   and leaves cache/quota_api_v1_desktop/authorized/ empty or frozen.
+		// - Older Cockpit Tools / extension / direct fetcher may update the desktop cache with higher
+		//   floating-point precision and banked_resets; prefer it whenever cache is >= accounts/<id>.json.
+		useStoredPrimary := false
+		switch {
+		case !hasCache || !cacheSnap.hasAnyQuotaData:
+			useStoredPrimary = storedSnap.hasAnyQuotaData
+		case !storedSnap.hasAnyQuotaData:
+			useStoredPrimary = false
+		case !storedSnap.updatedAt.IsZero() && (cacheSnap.updatedAt.IsZero() || storedSnap.updatedAt.After(cacheSnap.updatedAt)):
+			useStoredPrimary = true
+		}
 
-				// 2. Check QuotaSummary buckets first
-				for _, g := range cp.Payload.QuotaSummary.Groups {
-					groupHasGemini := false
-					for _, b := range g.Buckets {
-						switch b.BucketID {
-						case "gemini-5h", "gemini_5h":
-							groupHasGemini = true
-							if !isFree {
-								item.Gemini5h = makeMetric(b.RemainingFraction, b.ResetTime)
-							}
-						case "gemini-weekly", "gemini_weekly":
-							groupHasGemini = true
-							item.GeminiWeekly = makeMetric(b.RemainingFraction, b.ResetTime)
-						case "3p-5h", "claude-5h", "claude_5h":
-							if !isFree {
-								item.Claude5h = makeMetric(b.RemainingFraction, b.ResetTime)
-							}
-						case "3p-weekly", "claude-weekly", "claude_weekly":
-							item.ClaudeWeekly = makeMetric(b.RemainingFraction, b.ResetTime)
-						default:
-							if item.Gemini4Argon == nil && isArgonModelOrBucket(b.BucketID) && b.RemainingFraction != nil {
-								item.Gemini4Argon = makeMetric(b.RemainingFraction, b.ResetTime)
-								hasDedicatedArgonBucket = true
-							}
-						}
-					}
-					if groupHasGemini && groupMentionsArgon(g.DisplayName, g.Description) {
-						argonMergedInGeminiGroup = true
-					}
-				}
-				if len(cp.Payload.QuotaSummary.BankedResets) > 0 {
-					item.BankedResets = normalizeBankedResets(cp.Payload.QuotaSummary.BankedResets)
-				} else if len(cp.Payload.QuotaSummary.BankedResetsSnake) > 0 {
-					item.BankedResets = normalizeBankedResets(cp.Payload.QuotaSummary.BankedResetsSnake)
-				}
+		if useStoredPrimary {
+			item.UpdatedAt = storedSnap.updatedAtMs
+			item.Gemini5h = storedSnap.gemini5h
+			item.GeminiWeekly = storedSnap.geminiWeekly
+			item.Claude5h = storedSnap.claude5h
+			item.ClaudeWeekly = storedSnap.claudeWeekly
+			item.Gemini4Argon = storedSnap.gemini4Argon
+		} else if hasCache {
+			item.UpdatedAt = cacheSnap.updatedAtMs
+			item.Gemini5h = cacheSnap.gemini5h
+			item.GeminiWeekly = cacheSnap.geminiWeekly
+			item.Claude5h = cacheSnap.claude5h
+			item.ClaudeWeekly = cacheSnap.claudeWeekly
+			item.Gemini4Argon = cacheSnap.gemini4Argon
+			item.BankedResets = cacheSnap.bankedResets
 
-				// 3. Fallbacks to model-level quotaInfo if bucket was not populated
-				if isFree {
-					// Free accounts strictly only have Weekly quotas, no 5h rolling window
-					item.Claude5h = nil
-					item.Gemini5h = nil
-					if item.ClaudeWeekly == nil {
-						for _, k := range []string{"claude-opus-5-5-high", "claude-sonnet-5-5-high", "claude-opus-4-6-thinking", "claude-sonnet-4-6"} {
-							if m, ok := cp.Payload.Models[k]; ok && m.QuotaInfo.RemainingFraction != nil {
-								item.ClaudeWeekly = makeMetric(m.QuotaInfo.RemainingFraction, m.QuotaInfo.ResetTime)
-								break
-							}
-						}
-						if item.ClaudeWeekly == nil {
-							for k, m := range cp.Payload.Models {
-								lk := strings.ToLower(k)
-								if (strings.Contains(lk, "claude") || strings.Contains(lk, "gpt")) && m.QuotaInfo.RemainingFraction != nil {
-									item.ClaudeWeekly = makeMetric(m.QuotaInfo.RemainingFraction, m.QuotaInfo.ResetTime)
-									break
-								}
-							}
-						}
-					}
-					if item.GeminiWeekly == nil {
-						for _, k := range []string{"gemini-4-hydrogen-high", "gemini-4-hydrogen-medium", "gemini-4-carbon-high", "gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3-flash", "gemini-2.5-pro"} {
-							if m, ok := cp.Payload.Models[k]; ok && m.QuotaInfo.RemainingFraction != nil {
-								item.GeminiWeekly = makeMetric(m.QuotaInfo.RemainingFraction, m.QuotaInfo.ResetTime)
-								break
-							}
-						}
-						if item.GeminiWeekly == nil {
-							for k, m := range cp.Payload.Models {
-								lk := strings.ToLower(k)
-								if strings.Contains(lk, "gemini") && !isArgonModelOrBucket(lk) && m.QuotaInfo.RemainingFraction != nil {
-									item.GeminiWeekly = makeMetric(m.QuotaInfo.RemainingFraction, m.QuotaInfo.ResetTime)
-									break
-								}
-							}
-						}
-					}
-				} else {
-					if item.Claude5h == nil {
-						for _, k := range []string{"claude-opus-5-5-high", "claude-sonnet-5-5-high", "claude-opus-4-6-thinking", "claude-sonnet-4-6"} {
-							if m, ok := cp.Payload.Models[k]; ok && m.QuotaInfo.RemainingFraction != nil {
-								item.Claude5h = makeMetric(m.QuotaInfo.RemainingFraction, m.QuotaInfo.ResetTime)
-								break
-							}
-						}
-					}
+			// Fill missing base buckets from accounts/<id>.json when stored quota is not older than cache.
+			if storedSnap.hasAnyQuotaData && (storedSnap.updatedAt.IsZero() || !storedSnap.updatedAt.Before(cacheSnap.updatedAt)) {
+				if !isFree {
 					if item.Gemini5h == nil {
-						for _, k := range []string{"gemini-4-neon-high", "gemini-4-carbon-high", "gemini-4-hydrogen-high", "gemini-3.8-flash-high", "gemini-2.5-pro"} {
-							if m, ok := cp.Payload.Models[k]; ok && m.QuotaInfo.RemainingFraction != nil {
-								item.Gemini5h = makeMetric(m.QuotaInfo.RemainingFraction, m.QuotaInfo.ResetTime)
-								break
-							}
-						}
-						if item.Gemini5h == nil {
-							for k, m := range cp.Payload.Models {
-								lk := strings.ToLower(k)
-								if strings.Contains(lk, "gemini") && !isArgonModelOrBucket(lk) && m.QuotaInfo.RemainingFraction != nil {
-									item.Gemini5h = makeMetric(m.QuotaInfo.RemainingFraction, m.QuotaInfo.ResetTime)
-									break
-								}
-							}
-						}
+						item.Gemini5h = storedSnap.gemini5h
+					}
+					if item.Claude5h == nil {
+						item.Claude5h = storedSnap.claude5h
 					}
 				}
-
-				if !argonMergedInGeminiGroup && item.Gemini4Argon == nil && len(cp.Payload.Models) > 0 {
-					for _, key := range []string{"gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low", "gemini-4-argon"} {
-						if m, ok := cp.Payload.Models[key]; ok && m.QuotaInfo.RemainingFraction != nil {
-							item.Gemini4Argon = makeMetric(m.QuotaInfo.RemainingFraction, m.QuotaInfo.ResetTime)
-							break
-						}
-					}
-					if item.Gemini4Argon == nil {
-						for k, m := range cp.Payload.Models {
-							if isArgonModelOrBucket(k) && m.QuotaInfo.RemainingFraction != nil {
-								item.Gemini4Argon = makeMetric(m.QuotaInfo.RemainingFraction, m.QuotaInfo.ResetTime)
-								break
-							}
-						}
-					}
+				if item.GeminiWeekly == nil {
+					item.GeminiWeekly = storedSnap.geminiWeekly
 				}
-
-				if isArgonMergedIntoGemini(&item, hasDedicatedArgonBucket, argonMergedInGeminiGroup) {
-					item.Gemini4Argon = nil
+				if item.ClaudeWeekly == nil {
+					item.ClaudeWeekly = storedSnap.claudeWeekly
 				}
 			}
+			// Fallback Argon from sq only when desktop cache didn't already supply model quotas or confirm merge.
+			if !cacheSnap.argonMergedInGeminiGroup && !cacheSnap.hasModels && item.Gemini4Argon == nil && storedSnap.gemini4Argon != nil {
+				if !isQuotaMetricMirrored(storedSnap.gemini4Argon, item.Gemini5h) && !isQuotaMetricMirrored(storedSnap.gemini4Argon, item.GeminiWeekly) {
+					item.Gemini4Argon = storedSnap.gemini4Argon
+				}
+			}
+		} else if storedSnap.updatedAtMs > 0 {
+			item.UpdatedAt = storedSnap.updatedAtMs
 		}
 
-		// Fallback argon from sq only when desktop cache didn't already supply model quotas or confirm merge.
-		if !argonMergedInGeminiGroup && !hasCacheModels && sq != nil && item.Gemini4Argon == nil {
-			for _, m := range sq.Models {
-				if isArgonModelOrBucket(m.Name) && m.Percentage != nil {
-					frac := float64(*m.Percentage) / 100.0
-					cand := makeMetric(&frac, m.ResetTime)
-					if !isQuotaMetricMirrored(cand, item.Gemini5h) && !isQuotaMetricMirrored(cand, item.GeminiWeekly) {
-						item.Gemini4Argon = cand
-					}
-					break
-				}
-			}
+		if item.UpdatedAt > maxUpdatedAt {
+			maxUpdatedAt = item.UpdatedAt
 		}
 
 		// Ensure fallback defaults for base buckets so UI doesn't crash if an account is brand new or unprobed.
@@ -1312,17 +1711,29 @@ func selectBackupAccountsForRefresh(activeEmail string) ([]string, time.Time, er
 			continue
 		}
 
-		// Skip explicitly disabled or forbidden accounts when detail file is readable.
+		// Skip explicitly disabled or forbidden accounts when detail file is readable,
+		// and track the freshest stored quota timestamp for Cockpit Tools v1.5+ (which no
+		// longer writes cache/quota_api_v1_desktop/authorized/).
+		var storedUpdatedAt time.Time
 		if detail, dErr := DecryptAccountByExactID(acc.ID); dErr == nil && detail != nil {
 			if detail.Disabled {
 				continue
 			}
-			if sq := extractStoredAccountQuota(detail.Quota); sq != nil && sq.IsForbidden {
-				continue
+			if sq := extractStoredAccountQuota(detail.Quota); sq != nil {
+				if sq.IsForbidden {
+					continue
+				}
+				if hasStoredQuotaData(sq) && !sq.QuotaDataStale {
+					storedUpdatedAt = storedQuotaUpdatedAt(sq)
+				}
 			}
 		}
 
 		backupIDs = append(backupIDs, acc.ID)
+
+		if storedUpdatedAt.After(newestCacheAt) {
+			newestCacheAt = storedUpdatedAt
+		}
 
 		if emailNorm != "" {
 			h := sha256.Sum256([]byte(emailNorm))

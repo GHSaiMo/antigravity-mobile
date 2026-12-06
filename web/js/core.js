@@ -1567,19 +1567,30 @@ const GATEWAY_FEATURE = {
   VOICE_CALL: "voice_call",
 };
 
-let gatewayCompat = { version: "", checked: false, coreOk: true, unavailable: [] };
+let gatewayCompat = { version: "", checked: false, coreOk: true, unavailable: [], cloudConversations: false, cloudBackend: "" };
 let lastCompatRefreshAt = 0;
 
 function parseGatewayCompat(data) {
   const c = data && typeof data === "object" ? data.compat : null;
-  if (!c || typeof c !== "object") return { version: "", checked: false, coreOk: true, unavailable: [] };
+  const cloudConversations = Boolean(data && typeof data === "object" && data.cloud_conversations === true);
+  const cloudBackend = (data && typeof data === "object" && typeof data.cloud_backend === "string") ? data.cloud_backend : "";
+  if (!c || typeof c !== "object") {
+    return { version: "", checked: false, coreOk: true, unavailable: [], cloudConversations, cloudBackend };
+  }
   return {
     version: typeof c.version === "string" ? c.version : "",
     checked: c.checked === true,
     coreOk: c.coreOk !== false,
     unavailable: Array.isArray(c.unavailable) ? c.unavailable.filter((x) => typeof x === "string") : [],
+    cloudConversations,
+    cloudBackend,
   };
 }
+
+function isCloudConversationsAvailable() {
+  return Boolean(gatewayCompat && gatewayCompat.cloudConversations);
+}
+window.isCloudConversationsAvailable = isCloudConversationsAvailable;
 
 function isFeatureAvailable(featureId) {
   return !(gatewayCompat.checked && gatewayCompat.unavailable.includes(featureId));

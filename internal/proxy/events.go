@@ -501,7 +501,7 @@ func extractAlertMetaFromDetails(kind string, details *TrajectoryDetails) (convT
 				summary = stripMarkdownForAlertSummary(pi.Questions[0].Question, 140)
 			}
 		} else if details.CanProceed && !details.ProceedDismissed {
-			summary = i18n.T8(
+			summary = i18n.T11(
 				"方案已就绪，等待确认 Proceed 继续执行",
 				"方案已就緒，等待確認 Proceed 繼續執行",
 				"Plan is ready — waiting for Proceed confirmation",
@@ -510,6 +510,9 @@ func extractAlertMetaFromDetails(kind string, details *TrajectoryDetails) (convT
 				"Kế hoạch đã sẵn sàng — đang chờ xác nhận Tiếp tục",
 				"계획이 준비되었습니다 — 계속 진행 확인 대기 중",
 				"Plano pronto — aguardando confirmação para Prosseguir",
+				"План готов — ожидается подтверждение Proceed для продолжения",
+				"El plan está listo — esperando confirmación de Proceed para continuar",
+				"Plan ist bereit — warte auf Proceed-Bestätigung zum Fortfahren",
 			)
 		}
 	case "error":

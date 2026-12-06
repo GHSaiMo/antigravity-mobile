@@ -686,7 +686,8 @@ public final class ChatViewModel {
         case .zhHans, .zhHant: return "提交"
         case .ja: return "コミット"
         case .ko: return "커밋"
-        case .en, .tr, .vi, .ptBR: return "Commit"
+        case .ru: return "Коммит"
+        case .en, .tr, .vi, .ptBR, .es, .de: return "Commit"
         }
     }()
     public var hasSessionChanges: Bool = false
@@ -1118,6 +1119,9 @@ public final class ChatViewModel {
     @ObservationIgnored var lastConnectedRouteURL: String? = nil
     @ObservationIgnored var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored var backgroundDisconnectTask: Task<Void, Never>? = nil
+    @ObservationIgnored var pendingStreamPayload: StreamUpdatePayload? = nil
+    @ObservationIgnored var streamCoalesceTask: Task<Void, Never>? = nil
+    @ObservationIgnored var lastStreamApplyAt: CFTimeInterval = 0
     @ObservationIgnored var decodedStreamMediaCache: [String: (rawMedia: [String], decoded: [Data])] = [:]
     @ObservationIgnored var lastUserCancelledAt: Date = .distantPast
     @ObservationIgnored var currentTurnHadRemoteApproval: Bool = false
