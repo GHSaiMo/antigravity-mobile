@@ -367,8 +367,89 @@ func TestHandleFileRawChineseFilename(t *testing.T) {
 	if !strings.Contains(disp, "filename*=UTF-8''") {
 		t.Errorf("expected RFC 5987 UTF-8 Content-Disposition header, got: %s", disp)
 	}
+	for i := 0; i < len(disp); i++ {
+		if disp[i] < 0x20 || disp[i] > 0x7e {
+			t.Fatalf("Content-Disposition must be strictly printable US-ASCII, found byte 0x%02x at %d in %q", disp[i], i, disp)
+		}
+	}
+	if idx := strings.Index(disp, "filename*=UTF-8''"); idx >= 0 {
+		decoded, err := url.PathUnescape(disp[idx+len("filename*=UTF-8''"):])
+		if err != nil || decoded != chineseFileName {
+			t.Errorf("filename* decoded=%q (err=%v), want %q", decoded, err, chineseFileName)
+		}
+	}
 	if rr.Body.String() != string(content) {
 		t.Errorf("expected body to match written content")
+	}
+}
+
+func TestFormatContentDisposition_StrictASCIIAndRFC5987(t *testing.T) {
+	cases := []struct {
+		name             string
+		disposition      string
+		fileName         string
+		wantDisp         string
+		wantASCII        string
+		wantDecodedUTF8  string
+	}{
+		{
+			name:            "mixed chinese html",
+			disposition:     "attachment",
+			fileName:        "Article_80_雷电9_Antigravity_0刀开通GeminiPro教程.html",
+			wantDisp:        "attachment",
+			wantASCII:       "Article_80_9_Antigravity_0_GeminiPro.html",
+			wantDecodedUTF8: "Article_80_雷电9_Antigravity_0刀开通GeminiPro教程.html",
+		},
+		{
+			name:            "pure chinese pptx",
+			disposition:     "inline",
+			fileName:        "五矿证券转训课件测试.pptx",
+			wantDisp:        "inline",
+			wantASCII:       "file.pptx",
+			wantDecodedUTF8: "五矿证券转训课件测试.pptx",
+		},
+		{
+			name:            "pure ascii preserved",
+			disposition:     "inline",
+			fileName:        "discovered_cubes_full.json",
+			wantDisp:        "inline",
+			wantASCII:       "discovered_cubes_full.json",
+			wantDecodedUTF8: "discovered_cubes_full.json",
+		},
+		{
+			name:            "quotes semicolons and crlf sanitized",
+			disposition:     "attachment",
+			fileName:        "bad\"name;semi\r\n.html",
+			wantDisp:        "attachment",
+			wantASCII:       "bad_name_semi.html",
+			wantDecodedUTF8: "bad\"name;semi.html",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := formatContentDisposition(tc.disposition, tc.fileName)
+			for i := 0; i < len(got); i++ {
+				if got[i] < 0x20 || got[i] > 0x7e {
+					t.Fatalf("non-ASCII or control byte 0x%02x at %d in %q", got[i], i, got)
+				}
+			}
+			wantPrefix := tc.wantDisp + `; filename="` + tc.wantASCII + `"; filename*=UTF-8''`
+			if !strings.HasPrefix(got, wantPrefix) {
+				t.Fatalf("got %q, want prefix %q", got, wantPrefix)
+			}
+			encoded := strings.TrimPrefix(got, wantPrefix)
+			if strings.ContainsAny(encoded, ";\"' ") {
+				t.Fatalf("filename* contains unescaped unsafe char in %q", encoded)
+			}
+			decoded, err := url.PathUnescape(encoded)
+			if err != nil {
+				t.Fatalf("PathUnescape(%q) failed: %v", encoded, err)
+			}
+			if decoded != tc.wantDecodedUTF8 {
+				t.Fatalf("decoded=%q, want %q", decoded, tc.wantDecodedUTF8)
+			}
+		})
 	}
 }
 

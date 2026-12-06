@@ -1883,9 +1883,8 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		}
 		if previewBytes, ok := getOrBuildImagePreview(filePath, ext, fi, f, previewMode); ok {
 			previewName := strings.TrimSuffix(fileName, filepath.Ext(fileName)) + ".jpg"
-			encodedPreviewName := url.PathEscape(previewName)
 			w.Header().Set("Content-Type", "image/jpeg")
-			w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q; filename*=UTF-8''%s", previewName, encodedPreviewName))
+			w.Header().Set("Content-Disposition", formatContentDisposition("inline", previewName))
 			w.Header().Set("ETag", previewETag)
 			w.Header().Set("Cache-Control", "private, no-cache")
 			http.ServeContent(w, r, previewName, fi.ModTime(), bytes.NewReader(previewBytes))
@@ -1992,7 +1991,6 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	}
 
-	encodedName := url.PathEscape(fileName)
 	// Force download for potentially dangerous file types to prevent stored XSS (SEC-04)
 	disposition := "inline"
 	if forceDownload {
@@ -2003,7 +2001,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 			disposition = "attachment"
 		}
 	}
-	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", disposition, fileName, encodedName))
+	w.Header().Set("Content-Disposition", formatContentDisposition(disposition, fileName))
 
 	etag := buildFileRawETag(filePath, fi, imagePreviewNone)
 	w.Header().Set("ETag", etag)
@@ -2020,6 +2018,102 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	if elapsed := time.Since(startedAt); elapsed >= slowFileTransferThreshold {
 		slog.Warn("[Files] raw slow", "file", fileLabel, "bytes", fi.Size(), "relay", relay, "ms", elapsed.Milliseconds())
 	}
+}
+
+// formatContentDisposition builds an RFC 6266 / RFC 5987 compliant Content-Disposition header
+// whose entire value is strictly printable US-ASCII (0x20..0x7E).
+//
+// Putting unescaped UTF-8 into legacy filename="..." violates RFC 6266 / RFC 9110 and causes
+// strict clients (e.g. Android OkHttp Headers.Builder.add over E2EE and browser Fetch Headers.set)
+// to reject or drop the header.
+func formatContentDisposition(disposition, fileName string) string {
+	disp := strings.ToLower(strings.TrimSpace(disposition))
+	if disp != "inline" && disp != "attachment" {
+		disp = "attachment"
+	}
+	cleanName := sanitizeContentDispositionFilename(fileName)
+	asciiFallback := asciiContentDispositionFallback(cleanName)
+	encodedName := encodeRFC5987ValueChars(cleanName)
+	return fmt.Sprintf(`%s; filename="%s"; filename*=UTF-8''%s`, disp, asciiFallback, encodedName)
+}
+
+func sanitizeContentDispositionFilename(name string) string {
+	var b strings.Builder
+	b.Grow(len(name))
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	out := strings.TrimSpace(b.String())
+	if out == "" {
+		return "file"
+	}
+	return out
+}
+
+func asciiContentDispositionFallback(cleanName string) string {
+	ext := ""
+	stem := cleanName
+	if idx := strings.LastIndexByte(cleanName, '.'); idx > 0 && idx < len(cleanName)-1 {
+		rawExt := cleanName[idx:]
+		var eb strings.Builder
+		eb.WriteByte('.')
+		for i := 1; i < len(rawExt); i++ {
+			c := rawExt[i]
+			if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+				eb.WriteByte(c)
+			}
+		}
+		if eb.Len() > 1 && eb.Len() <= 16 {
+			ext = eb.String()
+			stem = cleanName[:idx]
+		}
+	}
+
+	var sb strings.Builder
+	sb.Grow(len(stem))
+	prevReplaced := false
+	for _, r := range stem {
+		if r >= 0x20 && r <= 0x7e && r != '"' && r != '\\' && r != '/' && r != ';' {
+			sb.WriteByte(byte(r))
+			prevReplaced = false
+		} else if !prevReplaced {
+			if sb.Len() > 0 && sb.String()[sb.Len()-1] != '_' {
+				sb.WriteByte('_')
+			}
+			prevReplaced = true
+		}
+	}
+	safeStem := strings.Trim(sb.String(), " _.")
+	if safeStem == "" {
+		safeStem = "file"
+	}
+	return safeStem + ext
+}
+
+// encodeRFC5987ValueChars percent-encodes UTF-8 bytes outside RFC 5987 attr-char.
+func encodeRFC5987ValueChars(s string) string {
+	const hexDigits = "0123456789ABCDEF"
+	var b strings.Builder
+	b.Grow(len(s) * 2)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAttrChar := (c >= 'a' && c <= 'z') ||
+			(c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') ||
+			c == '!' || c == '#' || c == '$' || c == '&' || c == '+' || c == '-' || c == '.' ||
+			c == '^' || c == '_' || c == '`' || c == '|' || c == '~'
+		if isAttrChar {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('%')
+			b.WriteByte(hexDigits[c>>4])
+			b.WriteByte(hexDigits[c&0x0f])
+		}
+	}
+	return b.String()
 }
 
 func writeRelayResponseTooLarge(w http.ResponseWriter, r *http.Request, fileSize int64) {

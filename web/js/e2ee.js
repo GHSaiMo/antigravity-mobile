@@ -977,9 +977,20 @@
       for (const [k, v] of Object.entries(decodedHeaders)) {
         const lower = k.toLowerCase();
         if (lower === "set-cookie" || lower === "content-length" || lower === "transfer-encoding") continue;
+        const valStr = String(v);
         try {
-          respHeaders.set(k, String(v));
-        } catch (_) {}
+          respHeaders.set(k, valStr);
+        } catch (_) {
+          // Legacy gateways (<= v1.3.2) emitted unescaped UTF-8 inside Content-Disposition
+          // filename="...". Fetch Headers.set throws TypeError on code points > 0xFF; sanitize
+          // non-ASCII/control characters so filename*=UTF-8''... is preserved instead of dropped.
+          try {
+            const safeAscii = valStr
+              .replace(/[\r\n\u0000]/g, "")
+              .replace(/[^\x20-\x7e\t]/g, "_");
+            if (safeAscii) respHeaders.set(k, safeAscii);
+          } catch (_) {}
+        }
       }
     }
     if (status === 401) {

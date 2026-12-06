@@ -4,7 +4,9 @@ import android.util.Base64
 import android.util.Log
 import okhttp3.Headers
 import okhttp3.Interceptor
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -90,6 +92,8 @@ object E2eeCrypto {
                 }
             }
             return out.toByteArray()
+        } catch (e: java.util.zip.DataFormatException) {
+            throw IOException("E2EE inflate failed: ${e.message}", e)
         } finally {
             inflater.end()
         }
@@ -571,7 +575,7 @@ class E2eeTransportInterceptor(
             E2eeCrypto.shouldEncrypt(url.scheme, url.host, url.encodedPath, prefs)
         }
         if (shouldEnc) {
-            return executeEncrypted(chain, original, forceLegacyJson = false, explicitCtx = ctx, reqEpoch = reqEpoch)
+            return executeEncryptedGuarded(chain, original, forceLegacyJson = false, explicitCtx = ctx, reqEpoch = reqEpoch)
         }
         val resp = chain.proceed(original)
         E2eeCrypto.observeServerCapabilities(resp, url.host)
@@ -588,9 +592,33 @@ class E2eeTransportInterceptor(
                 E2eeCrypto.markHostRequiresE2ee(url.host)
                 GatewayProfileStore.sharedOrNull()?.markActiveE2eeHost(url.host)
             }
-            return executeEncrypted(chain, original, forceLegacyJson = false, explicitCtx = ctx, reqEpoch = reqEpoch)
+            return executeEncryptedGuarded(chain, original, forceLegacyJson = false, explicitCtx = ctx, reqEpoch = reqEpoch)
         }
         return resp
+    }
+
+    private fun executeEncryptedGuarded(
+        chain: Interceptor.Chain,
+        original: Request,
+        forceLegacyJson: Boolean,
+        explicitCtx: com.antigravity.mobile.data.model.GatewayRequestContext? = null,
+        reqEpoch: Long = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+    ): Response {
+        return try {
+            executeEncrypted(
+                chain = chain,
+                original = original,
+                forceLegacyJson = forceLegacyJson,
+                explicitCtx = explicitCtx,
+                reqEpoch = reqEpoch
+            )
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            // OkHttp's AsyncCall rethrows non-IOException Throwables uncaught on Dispatcher worker
+            // threads, killing the app process. Always uphold Interceptor's IOException contract.
+            throw IOException("E2EE transport error: ${e.message ?: e.javaClass.simpleName}", e)
+        }
     }
 
     private fun executeEncrypted(
@@ -874,19 +902,15 @@ class E2eeTransportInterceptor(
             } ?: ByteArray(0)
         }
 
-        val respHeadersBuilder = Headers.Builder()
-        var contentType = "application/json; charset=utf-8"
+        val headerEntries = ArrayList<Pair<String, String>>()
         headersObj?.let { hObj ->
             val keys = hObj.keys()
+            val isPairingPath = original.url.encodedPath == "/api/v1/auth/pair" ||
+                original.url.encodedPath == "/api/v1/e2ee/pair"
             while (keys.hasNext()) {
                 val k = keys.next()
                 val v = hObj.optString(k)
-                respHeadersBuilder.add(k, v)
-                if (k.equals("Content-Type", ignoreCase = true) && v.isNotBlank()) {
-                    contentType = v
-                }
-                val isPairingPath = original.url.encodedPath == "/api/v1/auth/pair" ||
-                    original.url.encodedPath == "/api/v1/e2ee/pair"
+                headerEntries.add(k to v)
                 if (!isPairingPath && k.equals("X-Antigravity-Cloud-URL", ignoreCase = true) && v.isNotBlank()) {
                     if (explicitCtx != null) {
                         GatewayProfileStore.sharedOrNull()?.updateCloudUrl(explicitCtx.profileId, v)
@@ -913,14 +937,62 @@ class E2eeTransportInterceptor(
             }
         }
 
-        return Response.Builder()
-            .request(original)
-            .protocol(if (protocol == Protocol.HTTP_1_0) Protocol.HTTP_1_1 else protocol)
-            .code(statusCode)
-            .message(if (statusCode in 200..299) "OK" else "HTTP $statusCode")
-            .headers(respHeadersBuilder.build())
-            .body(respBodyBytes.toResponseBody(contentType.toMediaType()))
-            .build()
+        return buildDecryptedResponse(
+            original = original,
+            protocol = protocol,
+            statusCode = statusCode,
+            headerEntries = headerEntries,
+            respBodyBytes = respBodyBytes,
+            fallbackMediaType = octetMediaType
+        )
+    }
+
+    internal companion object {
+        internal fun addDecryptedHeader(builder: Headers.Builder, rawName: String, rawValue: String) {
+            val name = rawName.trim()
+            if (name.isEmpty()) return
+            // Legacy gateways (<= v1.3.2) emitted unescaped UTF-8 inside Content-Disposition
+            // filename="...". Strip CR/LF/NUL control chars and use addUnsafeNonAscii so OkHttp
+            // never throws IllegalArgumentException on non-ASCII response header values.
+            val sanitizedValue = buildString(rawValue.length) {
+                for (ch in rawValue) {
+                    if (ch == '\r' || ch == '\n' || ch == '\u0000') continue
+                    append(ch)
+                }
+            }
+            try {
+                builder.addUnsafeNonAscii(name, sanitizedValue)
+            } catch (_: IllegalArgumentException) {
+                // Skip malformed header names rather than failing or crashing the whole response.
+            }
+        }
+
+        internal fun buildDecryptedResponse(
+            original: Request,
+            protocol: Protocol,
+            statusCode: Int,
+            headerEntries: List<Pair<String, String>>,
+            respBodyBytes: ByteArray,
+            fallbackMediaType: MediaType
+        ): Response {
+            val respHeadersBuilder = Headers.Builder()
+            var contentType = "application/json; charset=utf-8"
+            for ((k, v) in headerEntries) {
+                addDecryptedHeader(respHeadersBuilder, k, v)
+                if (k.equals("Content-Type", ignoreCase = true) && v.isNotBlank()) {
+                    contentType = v
+                }
+            }
+            val mediaType = contentType.toMediaTypeOrNull() ?: fallbackMediaType
+            return Response.Builder()
+                .request(original)
+                .protocol(if (protocol == Protocol.HTTP_1_0) Protocol.HTTP_1_1 else protocol)
+                .code(statusCode)
+                .message(if (statusCode in 200..299) "OK" else "HTTP $statusCode")
+                .headers(respHeadersBuilder.build())
+                .body(respBodyBytes.toResponseBody(mediaType))
+                .build()
+        }
     }
 }
 

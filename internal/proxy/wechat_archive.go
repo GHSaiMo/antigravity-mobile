@@ -12,7 +12,6 @@ import (
 	"hash/fnv"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -893,9 +892,9 @@ func (p *Proxy) HandleZipEntry(w http.ResponseWriter, r *http.Request) {
 	switch ext {
 	case ".html", ".htm", ".svg", ".xml", ".xhtml", ".mhtml":
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q; filename*=UTF-8''%s", baseName, url.PathEscape(baseName)))
+		w.Header().Set("Content-Disposition", formatContentDisposition("attachment", baseName))
 	default:
-		w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q; filename*=UTF-8''%s", baseName, url.PathEscape(baseName)))
+		w.Header().Set("Content-Disposition", formatContentDisposition("inline", baseName))
 	}
 	w.Header().Set("Cache-Control", "private, max-age=604800, must-revalidate")
 

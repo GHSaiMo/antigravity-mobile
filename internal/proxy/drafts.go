@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -2027,7 +2026,7 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 		if previewBytes, ok := getOrBuildImagePreview(att.Path, ext, fi, f, previewMode); ok {
 			previewName := att.Name + ".jpg"
 			w.Header().Set("Content-Type", "image/jpeg")
-			w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q; filename*=UTF-8''%s", previewName, url.PathEscape(previewName)))
+			w.Header().Set("Content-Disposition", formatContentDisposition("inline", previewName))
 			w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'none'; script-src 'none'; sandbox")
 			w.Header().Set("ETag", previewETag)
 			w.Header().Set("Cache-Control", "private, max-age=172800, immutable")
@@ -2063,7 +2062,7 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 		disposition = "inline"
 		csp = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'none'; script-src 'none'; sandbox"
 	}
-	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", disposition, att.Name, url.PathEscape(att.Name)))
+	w.Header().Set("Content-Disposition", formatContentDisposition(disposition, att.Name))
 	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "private, max-age=172800, immutable")

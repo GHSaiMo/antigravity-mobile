@@ -2,12 +2,17 @@ package com.antigravity.mobile.data.service
 
 import com.antigravity.mobile.data.model.AttachmentFile
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 
 class AttachmentRelayAndE2eeTest {
@@ -143,5 +148,79 @@ class AttachmentRelayAndE2eeTest {
                 payloadByteCount = ApiClient.LARGE_PAYLOAD_TIMEOUT_BYTE_THRESHOLD - 1
             )
         )
+    }
+
+    @Test
+    fun buildDecryptedResponse_acceptsLegacyNonAsciiContentDispositionWithoutThrowing() {
+        val originalReq = Request.Builder()
+            .url("https://r-2b6ce1ef.hk2.multigravity.app/api/v1/files/raw?uri=file:///tmp/test.html")
+            .build()
+        val legacyDisposition =
+            "attachment; filename=\"Article_80_雷电9_Antigravity_0刀开通GeminiPro教程.html\"; " +
+                "filename*=UTF-8''Article_80_%E9%9B%B7%E7%94%B59_Antigravity_0%E5%88%80%E5%BC%80%E9%80%9AGeminiPro%E6%95%99%E7%A8%8B.html"
+        val htmlBytes = "<html><body>测试</body></html>".toByteArray(Charsets.UTF_8)
+
+        val resp = E2eeTransportInterceptor.buildDecryptedResponse(
+            original = originalReq,
+            protocol = Protocol.HTTP_2,
+            statusCode = 200,
+            headerEntries = listOf(
+                "Content-Type" to "text/html; charset=utf-8",
+                "Content-Disposition" to legacyDisposition,
+                "ETag" to "\"abc123\""
+            ),
+            respBodyBytes = htmlBytes,
+            fallbackMediaType = "application/octet-stream".toMediaType()
+        )
+
+        resp.use {
+            assertEquals(200, it.code)
+            assertEquals(legacyDisposition, it.header("Content-Disposition"))
+            assertEquals("\"abc123\"", it.header("ETag"))
+            assertEquals("text/html; charset=utf-8", it.header("Content-Type"))
+            assertArrayEquals(htmlBytes, it.body?.bytes())
+        }
+    }
+
+    @Test
+    fun buildDecryptedResponse_sanitizesControlCharsInvalidHeaderNamesAndMalformedContentType() {
+        val originalReq = Request.Builder()
+            .url("https://r-2b6ce1ef.hk2.multigravity.app/api/v1/files/raw")
+            .build()
+        val fallback = "application/octet-stream".toMediaType()
+
+        val resp = E2eeTransportInterceptor.buildDecryptedResponse(
+            original = originalReq,
+            protocol = Protocol.HTTP_1_0,
+            statusCode = 200,
+            headerEntries = listOf(
+                "" to "ignored",
+                "Bad Header Name" to "ignored",
+                "中文头" to "ignored",
+                "X-Test-Header" to "ok\r\nInjected: bad\u0000value",
+                "Content-Type" to "not-a-valid-mime-type"
+            ),
+            respBodyBytes = "hello".toByteArray(Charsets.UTF_8),
+            fallbackMediaType = fallback
+        )
+
+        resp.use {
+            assertEquals(Protocol.HTTP_1_1, it.protocol)
+            assertNull(it.header("Bad Header Name"))
+            assertEquals("okInjected: badvalue", it.header("X-Test-Header"))
+            assertEquals(fallback, it.body?.contentType())
+            assertEquals("hello", it.body?.string())
+        }
+    }
+
+    @Test
+    fun inflateRaw_wrapsCorruptDeflateInIOException() {
+        val corrupt = byteArrayOf(0x78, 0x01, 0xFF.toByte(), 0xFF.toByte(), 0x00, 0x11, 0x22)
+        try {
+            E2eeCrypto.inflateRaw(corrupt)
+            fail("Expected IOException for corrupt raw-deflate payload")
+        } catch (_: IOException) {
+            // Expected: DataFormatException must be wrapped as IOException for OkHttp interceptors.
+        }
     }
 }

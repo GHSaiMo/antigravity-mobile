@@ -1276,3 +1276,83 @@ test("e2ee.js forwards mgy_lang cookie (never auth cookies) and browser Accept-L
   assert.equal(bypassCalls.length, 1);
   assert.match(bypassCalls[0], /^\/gateway\/desktop-bundle\.js\?v=abcd1234$/);
 });
+
+test("e2ee.js preserves Content-Disposition filename*=UTF-8'' when legacy gateway sends non-ASCII filename", async () => {
+  const { webcrypto } = await import("node:crypto");
+  const rawKey = new Uint8Array(32).fill(0x55);
+  const keyB64 = Buffer.from(rawKey).toString("base64url");
+  const aesKey = await webcrypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+
+  const legacyDisp =
+    'attachment; filename="Article_80_雷电9_Antigravity_0刀开通GeminiPro教程.html"; ' +
+    "filename*=UTF-8''Article_80_%E9%9B%B7%E7%94%B59_Antigravity_0%E5%88%80%E5%BC%80%E9%80%9AGeminiPro%E6%95%99%E7%A8%8B.html";
+
+  const storage = (() => {
+    const m = new Map([
+      ["agy_e2ee_device_id", "dev-cd-1"],
+      ["agy_e2ee_key_b64", keyB64],
+      ["agy_e2ee_bearer", "tok-cd-secret"],
+    ]);
+    return {
+      getItem: (k) => (m.has(k) ? m.get(k) : null),
+      setItem: (k, v) => m.set(k, String(v)),
+      removeItem: (k) => m.delete(k),
+    };
+  })();
+
+  const sandbox = {
+    console, Date, Math, JSON, URL, URLSearchParams, Headers, Request, Response, Uint8Array,
+    DataView, ArrayBuffer, TextEncoder, TextDecoder, EventTarget, Set, Map, Promise, Error,
+    setTimeout, clearTimeout,
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    crypto: webcrypto,
+    fetch: async (input) => {
+      const u = typeof input === "string" ? input : input.url;
+      assert.equal(u, "/api/v1/e2ee/rpc");
+      const respPlain = new TextEncoder().encode(
+        JSON.stringify({
+          s: 200,
+          h: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Disposition": legacyDisp,
+          },
+          b: Buffer.from("<html><body>ok</body></html>").toString("base64"),
+        })
+      );
+      const iv = webcrypto.getRandomValues(new Uint8Array(12));
+      const s2cAad = new TextEncoder().encode("mgy-e2ee-v1:dev-cd-1:s2c");
+      const ct = new Uint8Array(await webcrypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: s2cAad }, aesKey, respPlain));
+      const out = new Uint8Array(12 + ct.length);
+      out.set(iv, 0);
+      out.set(ct, 12);
+      return new Response(out, { status: 200 });
+    },
+    WebSocket: class {},
+    localStorage: storage,
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    location: {
+      protocol: "https:", hostname: "r-2b6ce1ef.hk2.multigravity.app", host: "r-2b6ce1ef.hk2.multigravity.app",
+      origin: "https://r-2b6ce1ef.hk2.multigravity.app", pathname: "/", search: "", hash: "",
+      href: "https://r-2b6ce1ef.hk2.multigravity.app/", replace: () => {},
+    },
+    history: { replaceState: () => {} },
+    navigator: { languages: ["zh-CN"], language: "zh-CN" },
+    document: { cookie: "", querySelector: () => null, documentElement: { getAttribute: () => "" } },
+    __MGY_FORCE_E2EE__: true,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(e2eeSource, sandbox, { filename: "web/js/e2ee.js#non-ascii-cd" });
+
+  const resp = await sandbox.fetch("/api/v1/files/raw?uri=file:///tmp/test.html");
+  assert.equal(resp.status, 200);
+  const cd = resp.headers.get("Content-Disposition");
+  assert.ok(cd, "Content-Disposition header must not be dropped");
+  assert.ok(cd.startsWith("attachment;"), `expected attachment prefix, got ${cd}`);
+  assert.ok(
+    cd.includes("filename*=UTF-8''Article_80_%E9%9B%B7%E7%94%B59_Antigravity_0%E5%88%80%E5%BC%80%E9%80%9AGeminiPro%E6%95%99%E7%A8%8B.html"),
+    `expected RFC 5987 filename* preserved, got ${cd}`
+  );
+  assert.equal(await resp.text(), "<html><body>ok</body></html>");
+});
