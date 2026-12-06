@@ -93,8 +93,11 @@ public struct DiffViewerSheet: View {
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.size.width.rounded()
                     } action: { newWidth in
-                        if newWidth > 0 {
-                            viewportWidth = newWidth
+                        guard newWidth > 0, abs(viewportWidth - newWidth) > 1 else { return }
+                        DispatchQueue.main.async {
+                            if abs(viewportWidth - newWidth) > 1 {
+                                viewportWidth = newWidth
+                            }
                         }
                     }
                     .background(Color(uiColor: .systemBackground))

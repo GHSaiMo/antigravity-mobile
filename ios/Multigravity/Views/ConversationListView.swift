@@ -44,7 +44,7 @@ public struct ConversationListView: View {
     @State private var easterEggTapCount: Int = 0
     @State private var lastEasterEggTapTime: Date = .distantPast
     @State private var showEasterEgg = false
-    @State private var firstCardPeekOffset: CGFloat = 0
+    @State private var firstCardPeekState = FirstCardPeekState()
     @State private var firstCardWorkspaceIconRect: CGRect = .zero
     @State private var homeOverlayGlobalOrigin: CGPoint = .zero
     @State private var hasMeasuredHomeOverlayOrigin: Bool = false
@@ -833,7 +833,7 @@ public struct ConversationListView: View {
     @ViewBuilder
     private func reorderableConversationCard(
         _ item: ConversationItem,
-        peekOffset: CGFloat,
+        isFirstPeekCard: Bool,
         isInWorkspaceFolder: Bool,
         hasDraft: Bool,
         peerIndex: Int,
@@ -841,7 +841,7 @@ public struct ConversationListView: View {
     ) -> some View {
         let canManualMove = !item.isSideQuestion && !item.isDraft && viewModel.canReorderConversations && peerCount >= 2
         let card = conversationCard(for: item, isInWorkspaceFolder: isInWorkspaceFolder, precomputedHasDraft: hasDraft)
-            .offset(x: peekOffset)
+            .modifier(FirstCardPeekOffsetModifier(state: firstCardPeekState, isEnabled: isFirstPeekCard))
             .contentShape(Rectangle())
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
             .onTapGesture {
@@ -2321,7 +2321,7 @@ public struct ConversationListView: View {
                         let canMoveConv = viewModel.canDragReorderConversations && !item.isDraft && peerCount >= 2
                         reorderableConversationCard(
                             item,
-                            peekOffset: item.id == firstConversationId ? firstCardPeekOffset : 0,
+                            isFirstPeekCard: item.id == firstConversationId,
                             isInWorkspaceFolder: isInWorkspaceFolder,
                             hasDraft: activeDraftIDs.contains(item.id),
                             peerIndex: peerIndex,
@@ -2529,18 +2529,9 @@ public struct ConversationListView: View {
         .refreshable {
             await viewModel.pullToRefresh()
         }
-        .onScrollGeometryChange(for: ListScrollMetrics.self) { geo in
-            let minY = -geo.contentInsets.top
-            let visibleH = geo.visibleRect.height
-            let maxY = max(minY, geo.contentSize.height + geo.contentInsets.bottom - visibleH)
-            let rawY = geo.contentOffset.y
-            let distTop = max(0, ((rawY - minY) / 4).rounded() * 4)
-            let distBottom = max(0, ((maxY - rawY) / 4).rounded() * 4)
-            let maxS = max(0, ((maxY - minY) / 4).rounded() * 4)
-            return ListScrollMetrics(distFromTop: distTop, distFromBottom: distBottom, maxScroll: maxS)
-        } action: { oldMetrics, newMetrics in
-            listEdgeJumpState.update(oldMetrics: oldMetrics, newMetrics: newMetrics)
-        }
+        .background(
+            ListScrollMetricsBridge(state: listEdgeJumpState)
+        )
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ListBottomFloatingOverlayView(
                 tracker: overflowCollapseBarState,
@@ -2712,13 +2703,9 @@ public struct ConversationListView: View {
             DiscoveryTooltipStore.shared.markHomeTipShownThisSession()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                 guard !viewModel.filteredConversations.isEmpty else { return }
-                withAnimation(.spring(response: 0.36, dampingFraction: 0.72)) {
-                    firstCardPeekOffset = -24
-                }
+                firstCardPeekState.offset = -24
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
-                    withAnimation(.spring(response: 0.42, dampingFraction: 0.76)) {
-                        firstCardPeekOffset = 0
-                    }
+                    firstCardPeekState.offset = 0
                     UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
                 }
             }
@@ -5263,7 +5250,7 @@ private final class NavigationBarHookView: UIView {
     private var boundsObservation: NSKeyValueObservation?
     private var lastReportedCollapsed: Bool? = nil
     private var isConfigureScheduled: Bool = false
-    private var isCollapseEvalScheduled: Bool = false
+    private var collapseEvalWorkItem: DispatchWorkItem?
     var lastHandledScrollToTopToken: Int = 0
     var lastHandledScrollToTopAnimatedToken: Int = 0
     var lastHandledScrollToBottomToken: Int = 0
@@ -5273,6 +5260,8 @@ private final class NavigationBarHookView: UIView {
         if window != nil {
             configure()
         } else {
+            collapseEvalWorkItem?.cancel()
+            collapseEvalWorkItem = nil
             boundsObservation?.invalidate()
             boundsObservation = nil
             observedNavBar = nil
@@ -5287,7 +5276,22 @@ private final class NavigationBarHookView: UIView {
     }
 
     deinit {
+        collapseEvalWorkItem?.cancel()
         boundsObservation?.invalidate()
+    }
+
+    private func scheduleCollapseEvaluation(nav: UINavigationController, navBar: UINavigationBar) {
+        collapseEvalWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self, weak nav, weak navBar] in
+            guard let self else { return }
+            self.collapseEvalWorkItem = nil
+            guard let nav, let navBar else { return }
+            self.evaluateCollapsedState(nav: nav, navBar: navBar)
+        }
+        collapseEvalWorkItem = work
+        // Debounce rapid UINavigationBar bounds changes (e.g. iOS 27 Liquid Glass `.searchable`
+        // activation or slow TSan frames) so `.toolbar` / `glassEffect()` never updates twice per frame.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
     }
     
     func configure() {
@@ -5350,23 +5354,11 @@ private final class NavigationBarHookView: UIView {
                 self.boundsObservation?.invalidate()
                 self.observedNavBar = navBar
                 self.boundsObservation = navBar.observe(\.bounds, options: [.initial, .new]) { [weak self, weak nav] bar, _ in
-                    guard let self, !self.isCollapseEvalScheduled else { return }
-                    self.isCollapseEvalScheduled = true
-                    DispatchQueue.main.async { [weak self, weak nav, weak bar] in
-                        guard let self else { return }
-                        self.isCollapseEvalScheduled = false
-                        guard let nav, let bar else { return }
-                        self.evaluateCollapsedState(nav: nav, navBar: bar)
-                    }
+                    guard let self, let nav else { return }
+                    self.scheduleCollapseEvaluation(nav: nav, navBar: bar)
                 }
-            } else if !self.isCollapseEvalScheduled {
-                self.isCollapseEvalScheduled = true
-                DispatchQueue.main.async { [weak self, weak nav, weak navBar] in
-                    guard let self else { return }
-                    self.isCollapseEvalScheduled = false
-                    guard let nav, let navBar else { return }
-                    self.evaluateCollapsedState(nav: nav, navBar: navBar)
-                }
+            } else {
+                self.scheduleCollapseEvaluation(nav: nav, navBar: navBar)
             }
         }
     }
@@ -7225,18 +7217,40 @@ fileprivate enum BranchAggregateStatus: Equatable {
     case none
 }
 
+@Observable
+@MainActor
+private final class FirstCardPeekState {
+    var offset: CGFloat = 0
+}
+
+private struct FirstCardPeekOffsetModifier: ViewModifier {
+    let state: FirstCardPeekState
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content
+                .offset(x: state.offset)
+                .animation(.spring(response: 0.38, dampingFraction: 0.74), value: state.offset)
+        } else {
+            content
+        }
+    }
+}
+
 /// 隔离追踪「展开较早会话」行可见性：仅由底部悬浮条观察，绝不触发 `ConversationListView.body` 重绘，保持 120Hz 满帧滚动。
 @Observable
 @MainActor
 private final class OverflowCollapseBarState {
-    private var visibleOverflowRows: [String: Set<String>] = [:]
+    @ObservationIgnored private var visibleOverflowRows: [String: Set<String>] = [:]
+    @ObservationIgnored private var isRecomputeScheduled: Bool = false
     private(set) var activeFolderID: String? = nil
 
     func rowAppeared(folderID: String, rowID: String) {
         var set = visibleOverflowRows[folderID] ?? []
         guard set.insert(rowID).inserted else { return }
         visibleOverflowRows[folderID] = set
-        recomputeActive()
+        scheduleRecomputeActive()
     }
 
     func rowDisappeared(folderID: String, rowID: String) {
@@ -7247,18 +7261,32 @@ private final class OverflowCollapseBarState {
         } else {
             visibleOverflowRows[folderID] = set
         }
-        recomputeActive()
+        scheduleRecomputeActive()
     }
 
     func clear(folderID: String) {
         guard visibleOverflowRows.removeValue(forKey: folderID) != nil else { return }
-        recomputeActive()
+        scheduleRecomputeActive()
     }
 
     func clearAll() {
+        isRecomputeScheduled = false
         guard !visibleOverflowRows.isEmpty || activeFolderID != nil else { return }
         visibleOverflowRows.removeAll()
-        activeFolderID = nil
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.visibleOverflowRows.isEmpty, self.activeFolderID != nil else { return }
+            self.activeFolderID = nil
+        }
+    }
+
+    private func scheduleRecomputeActive() {
+        guard !isRecomputeScheduled else { return }
+        isRecomputeScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.isRecomputeScheduled = false
+            self.recomputeActive()
+        }
     }
 
     private func recomputeActive() {
@@ -7292,6 +7320,192 @@ private struct ListScrollMetrics: Equatable {
     let maxScroll: CGFloat
 }
 
+/// UIKit `UIScrollView` KVO bridge for the sidebar/home `List`, replacing SwiftUI's
+/// `.onScrollGeometryChange` so animated split-column resizes and collection-view self-sizing
+/// never trigger `Geometry action is cycling between duplicate values.` or per-frame faults.
+private struct ListScrollMetricsBridge: UIViewRepresentable {
+    let state: ListEdgeJumpState
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(state: state)
+    }
+
+    func makeUIView(context: Context) -> BridgeView {
+        let view = BridgeView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ uiView: BridgeView, context: Context) {
+        context.coordinator.state = state
+        uiView.coordinator = context.coordinator
+        uiView.scheduleAttachIfNeeded()
+    }
+
+    static func dismantleUIView(_ uiView: BridgeView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class BridgeView: UIView {
+        weak var coordinator: Coordinator?
+        private var isAttachScheduled = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                scheduleAttachIfNeeded()
+            } else {
+                coordinator?.detach()
+            }
+        }
+
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            if superview != nil && window != nil {
+                scheduleAttachIfNeeded()
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if coordinator?.needsAttach == true && window != nil {
+                scheduleAttachIfNeeded()
+            }
+        }
+
+        func scheduleAttachIfNeeded() {
+            guard window != nil, coordinator?.needsAttach == true, !isAttachScheduled else { return }
+            isAttachScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.isAttachScheduled = false
+                guard self.window != nil, let coordinator = self.coordinator else { return }
+                if let sv = self.resolveListScrollView() {
+                    coordinator.attach(to: sv)
+                }
+            }
+        }
+
+        private func resolveListScrollView() -> UIScrollView? {
+            var cursor = superview
+            while let current = cursor {
+                if let sv = current as? UIScrollView, sv.isScrollEnabled, sv.bounds.height > 120 {
+                    return sv
+                }
+                cursor = current.superview
+            }
+            guard let rootView = nearestViewController?.view else { return nil }
+            if let cv = Self.findCollectionView(in: rootView) {
+                return cv
+            }
+            return Self.findVerticalScrollView(in: rootView)
+        }
+
+        private static func findCollectionView(in view: UIView) -> UICollectionView? {
+            if let cv = view as? UICollectionView, cv.isScrollEnabled, cv.bounds.height > 120 {
+                return cv
+            }
+            for sub in view.subviews {
+                if let found = findCollectionView(in: sub) {
+                    return found
+                }
+            }
+            return nil
+        }
+
+        private static func findVerticalScrollView(in view: UIView) -> UIScrollView? {
+            if let sv = view as? UIScrollView, sv.isScrollEnabled, sv.bounds.height > 120 {
+                return sv
+            }
+            for sub in view.subviews {
+                if let found = findVerticalScrollView(in: sub) {
+                    return found
+                }
+            }
+            return nil
+        }
+    }
+
+    @MainActor
+    final class Coordinator {
+        var state: ListEdgeJumpState
+        private weak var scrollView: UIScrollView?
+        private var contentOffsetObs: NSKeyValueObservation?
+        private var contentSizeObs: NSKeyValueObservation?
+        private var boundsObs: NSKeyValueObservation?
+        private var lastMetrics: ListScrollMetrics? = nil
+
+        init(state: ListEdgeJumpState) {
+            self.state = state
+        }
+
+        var needsAttach: Bool {
+            scrollView == nil || scrollView?.window == nil
+        }
+
+        func attach(to sv: UIScrollView) {
+            if scrollView === sv {
+                emitMetrics(from: sv)
+                return
+            }
+            detach()
+            scrollView = sv
+            contentOffsetObs = sv.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
+                guard Thread.isMainThread else { return }
+                MainActor.assumeIsolated {
+                    self?.emitMetrics(from: scrollView)
+                }
+            }
+            contentSizeObs = sv.observe(\.contentSize, options: [.new]) { [weak self] scrollView, _ in
+                guard Thread.isMainThread else { return }
+                MainActor.assumeIsolated {
+                    self?.emitMetrics(from: scrollView)
+                }
+            }
+            boundsObs = sv.observe(\.bounds, options: [.new]) { [weak self] scrollView, _ in
+                guard Thread.isMainThread else { return }
+                MainActor.assumeIsolated {
+                    self?.emitMetrics(from: scrollView)
+                }
+            }
+            emitMetrics(from: sv)
+        }
+
+        func detach() {
+            contentOffsetObs?.invalidate()
+            contentSizeObs?.invalidate()
+            boundsObs?.invalidate()
+            contentOffsetObs = nil
+            contentSizeObs = nil
+            boundsObs = nil
+            scrollView = nil
+            lastMetrics = nil
+        }
+
+        private func emitMetrics(from sv: UIScrollView) {
+            let visibleH = sv.bounds.height
+            guard visibleH > 1 else { return }
+            let minY = -sv.adjustedContentInset.top
+            let maxY = max(minY, sv.contentSize.height + sv.adjustedContentInset.bottom - visibleH)
+            let rawY = sv.contentOffset.y
+            let distTop = max(0, ((rawY - minY) / 4).rounded() * 4)
+            let distBottom = max(0, ((maxY - rawY) / 4).rounded() * 4)
+            let maxS = max(0, ((maxY - minY) / 4).rounded() * 4)
+            let next = ListScrollMetrics(distFromTop: distTop, distFromBottom: distBottom, maxScroll: maxS)
+            if let prev = lastMetrics {
+                guard prev != next else { return }
+                lastMetrics = next
+                state.update(oldMetrics: prev, newMetrics: next)
+            } else {
+                lastMetrics = next
+                state.update(oldMetrics: next, newMetrics: next)
+            }
+        }
+    }
+}
+
 /// 隔离追踪首页列表滚动距离与方向：仅由右下角「回到顶部/直达底部」悬浮按钮观察，
 /// 绝不触发 `ConversationListView.body` 重绘，保持 120Hz 满帧滚动。
 @Observable
@@ -7300,7 +7514,8 @@ private final class ListEdgeJumpState {
     private(set) var jumpToTopActive: Bool = false
     private(set) var opacity: Double = 0.0
     @ObservationIgnored private var pendingPair: (old: ListScrollMetrics, new: ListScrollMetrics)? = nil
-    @ObservationIgnored private var isCommitScheduled: Bool = false
+    @ObservationIgnored private var commitWorkItem: DispatchWorkItem? = nil
+    @ObservationIgnored private var lastCommitAt: CFTimeInterval = 0
 
     func update(oldMetrics: ListScrollMetrics, newMetrics: ListScrollMetrics) {
         if let existing = pendingPair {
@@ -7308,15 +7523,19 @@ private final class ListEdgeJumpState {
         } else {
             pendingPair = (oldMetrics, newMetrics)
         }
-        guard !isCommitScheduled else { return }
-        isCommitScheduled = true
-        DispatchQueue.main.async { [weak self] in
+        guard commitWorkItem == nil else { return }
+        let elapsed = CACurrentMediaTime() - lastCommitAt
+        let delay = max(0.016, 0.05 - elapsed)
+        let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            self.isCommitScheduled = false
+            self.commitWorkItem = nil
             guard let pair = self.pendingPair else { return }
             self.pendingPair = nil
+            self.lastCommitAt = CACurrentMediaTime()
             self.commit(oldMetrics: pair.old, newMetrics: pair.new)
         }
+        commitWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func commit(oldMetrics: ListScrollMetrics, newMetrics: ListScrollMetrics) {
@@ -7980,7 +8199,13 @@ private struct OptionalGlobalRectReporter: ViewModifier {
                 Color.clear
                     .allowsHitTesting(false)
                     .onGeometryChange(for: CGRect.self) { proxy in
-                        proxy.frame(in: .global)
+                        let r = proxy.frame(in: .global)
+                        return CGRect(
+                            x: r.origin.x.rounded(),
+                            y: r.origin.y.rounded(),
+                            width: r.size.width.rounded(),
+                            height: r.size.height.rounded()
+                        )
                     } action: { newRect in
                         onChange(newRect)
                     }

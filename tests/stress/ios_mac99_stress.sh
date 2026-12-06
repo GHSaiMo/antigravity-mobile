@@ -222,8 +222,12 @@ done < <(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name "Multigra
 
 TSAN_WARNINGS="$( (grep -h "WARNING: ThreadSanitizer" "$REMOTE_OUT/tsan_reports.txt" "$REMOTE_OUT/sim_app.log" "$REMOTE_OUT/uitest.log" 2>/dev/null || true) | wc -l | tr -d ' ' )"
 MTC_WARNINGS="$( (grep -h "Main Thread Checker" "$REMOTE_OUT/sim_app.log" "$REMOTE_OUT/uitest.log" 2>/dev/null || true) | wc -l | tr -d ' ' )"
-(grep -hE "com\.apple\.SwiftUI:Invalid Configuration|multiple times per frame|Modifying state during view update|Publishing changes from background|AttributeGraph.*cycle" "$REMOTE_OUT/sim_app.log" "$REMOTE_OUT/uitest.log" 2>/dev/null || true) > "$REMOTE_OUT/swiftui_faults.txt"
+SWIFTUI_FAULT_PATTERN="com\.apple\.SwiftUI:Invalid Configuration|multiple times per frame|Modifying state during view update|Publishing changes from background|AttributeGraph.*cycle"
+(grep -hE "$SWIFTUI_FAULT_PATTERN" "$REMOTE_OUT/sim_app.log" "$REMOTE_OUT/uitest.log" 2>/dev/null || true) > "$REMOTE_OUT/swiftui_faults.txt"
 SWIFTUI_FAULTS="$(wc -l < "$REMOTE_OUT/swiftui_faults.txt" | tr -d ' ')"
+if [[ "${SWIFTUI_FAULTS:-0}" -gt 0 ]]; then
+  (grep -n -C 20 -E "$SWIFTUI_FAULT_PATTERN" "$REMOTE_OUT/sim_app.log" 2>/dev/null | head -n 240 || true) > "$REMOTE_OUT/swiftui_faults_context.txt"
+fi
 TESTS_PASSED="$(grep -c "Test Case '.*' passed" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
 TESTS_FAILED="$(grep -c "Test Case '.*' failed" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
 

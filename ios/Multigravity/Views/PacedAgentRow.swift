@@ -1,5 +1,35 @@
 import SwiftUI
 import QuartzCore
+import UIKit
+
+/// Zero-size UIKit bridge replacing `.onChange(of: totalUTF8)` on `PacedAgentRow`, so
+/// rapid streaming length updates never register a SwiftUI `onChange(of: Int)` AttributeGraph
+/// node that can fault under burst traffic or delayed UI frames.
+private struct PacedAgentSyncBridge: UIViewRepresentable {
+    let full: String
+    let totalUTF8: Int
+    let onGrowSync: (String, Int) -> Void
+
+    final class ProbeView: UIView {
+        var lastUTF8: Int = -1
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView(frame: .zero)
+        view.isHidden = true
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        if uiView.lastUTF8 < 0 {
+            uiView.lastUTF8 = totalUTF8
+        } else if uiView.lastUTF8 != totalUTF8 {
+            uiView.lastUTF8 = totalUTF8
+            onGrowSync(full, totalUTF8)
+        }
+    }
+}
 
 /// 对齐屏幕 VSync（60Hz）的时间驱动节拍器，替代不稳定的 `Task.sleep(33ms)`，
 /// 按真实经过时间 `dt` 积分推进字符，避免 120Hz ProMotion 屏幕上的拍点漂移与顿挫。
@@ -81,7 +111,13 @@ struct PacedAgentRow<Content: View>: View {
         }()
         content(visible, isActive || isPacing)
             .onAppear { sync(full: full, totalUTF8: totalUTF8, initial: true) }
-            .onChange(of: totalUTF8) { _, newTotal in sync(full: message.content, totalUTF8: newTotal, initial: false) }
+            .background(
+                PacedAgentSyncBridge(full: full, totalUTF8: totalUTF8) { newFull, newTotal in
+                    sync(full: newFull, totalUTF8: newTotal, initial: false)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            )
             .onDisappear {
                 driver.isDisappeared = true
                 driver.isSnapScheduled = false

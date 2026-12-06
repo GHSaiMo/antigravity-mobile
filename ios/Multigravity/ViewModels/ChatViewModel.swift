@@ -89,11 +89,20 @@ public final class ChatViewModel {
     var isInitializing: Bool = true
     
     public var messages: [ChatMessage] = [] {
-        didSet { messagesRevision &+= 1 }
+        didSet {
+            messagesRevision &+= 1
+            syncTurnsCountIfNeeded()
+        }
     }
     public var turnOutline: [TurnOutlineItem] = [] {
-        didSet { turnOutlineRevision &+= 1 }
+        didSet {
+            turnOutlineRevision &+= 1
+            syncTurnsCountIfNeeded()
+        }
     }
+    /// Stored turn count updated only when the count actually changes so toolbar / HUD observers
+    /// (e.g. `ChatToolbarPrincipalView` inside `.toolbar`) do not re-evaluate on every streaming token.
+    public private(set) var turnsCount: Int = 0
     
     /// messages / turnOutline / chapterTitles 每次赋值（含整体替换与原地修改）都会递增的版本号，
     /// 用作 turns / chapters 缓存键：O(1) 比较，且不会漏掉列表中间消息或同名章节标题的变化。
@@ -156,23 +165,34 @@ public final class ChatViewModel {
         return resolvedFirstId == msg.id
     }
 
-    public var turns: [ConversationTurn] {
-        // 读取 messages 与 turnOutline 以保留 Observation 依赖追踪，版本号本身不被观察
-        let currentMessages = messages
-        let currentOutline = turnOutline
+    private func syncTurnsCountIfNeeded() {
+        let count = computeCachedTurns().count
+        if turnsCount != count {
+            turnsCount = count
+        }
+    }
+
+    private func computeCachedTurns() -> [ConversationTurn] {
         let key = "\(messagesRevision)|\(turnOutlineRevision)|\(isRunning)|\(isAwaitingResponse)"
         if key == _cachedTurnsKey {
             return _cachedTurns
         }
         let built = ConversationTurnBuilder.buildTurns(
-            from: currentMessages,
-            outline: currentOutline.isEmpty ? nil : currentOutline,
+            from: messages,
+            outline: turnOutline.isEmpty ? nil : turnOutline,
             isRunning: isRunning,
             isAwaitingResponse: isAwaitingResponse
         )
         _cachedTurnsKey = key
         _cachedTurns = built
         return built
+    }
+
+    public var turns: [ConversationTurn] {
+        // 读取 messages 与 turnOutline 以保留 Observation 依赖追踪，版本号本身不被观察
+        _ = messages
+        _ = turnOutline
+        return computeCachedTurns()
     }
     
     /// 超长会话自动拆分的章节列表（合并 Antigravity 2.30.0 GetChapterTitles 语义标题）
@@ -1126,10 +1146,7 @@ public final class ChatViewModel {
     @ObservationIgnored var lastConnectedRouteURL: String? = nil
     @ObservationIgnored var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored var backgroundDisconnectTask: Task<Void, Never>? = nil
-    @ObservationIgnored var pendingStreamPayload: StreamUpdatePayload? = nil
-    @ObservationIgnored var streamCoalesceTask: Task<Void, Never>? = nil
-    @ObservationIgnored var lastStreamApplyAt: CFTimeInterval = 0
-    @ObservationIgnored var hasAppliedStreamPayloadThisTurn: Bool = false
+    @ObservationIgnored let streamFrameFence = StreamDisplayLinkFence()
     @ObservationIgnored var decodedStreamMediaCache: [String: (rawMedia: [String], decoded: [Data])] = [:]
     @ObservationIgnored var lastUserCancelledAt: Date = .distantPast
     @ObservationIgnored var currentTurnHadRemoteApproval: Bool = false

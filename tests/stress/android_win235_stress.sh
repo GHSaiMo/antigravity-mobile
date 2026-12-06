@@ -253,7 +253,8 @@ boot_emu() {
   return 1
 }
 
-if ! boot_emu swiftshader_indirect; then
+GPU_PREF="${CHAOS_WIN235_GPU_MODE:-swiftshader_indirect}"
+if ! boot_emu "$GPU_PREF"; then
   "$ADB" emu kill >/dev/null 2>&1 || true
   taskkill.exe //F //IM qemu-system-x86_64-headless.exe >/dev/null 2>&1 || true
   taskkill.exe //F //IM qemu-system-x86_64.exe >/dev/null 2>&1 || true
@@ -270,6 +271,34 @@ fi
 adbe() {
   MSYS_NO_PATHCONV=1 "$ADB" -s "$EMU_SERIAL" "$@"
 }
+
+# Wait for cold-boot post-boot I/O burst (dexopt / GMS / MediaProvider on cold WoL boot) to settle
+wait_post_boot_settle() {
+  local t0 now elapsed pm_ok io_line some10 full10 settled=0
+  t0="$(date +%s)"
+  sleep 6
+  for _ in $(seq 1 17); do
+    pm_ok="$(adbe shell pm path android 2>/dev/null | tr -d '\r\n' || true)"
+    io_line="$(adbe shell cat /proc/pressure/io 2>/dev/null | tr -d '\r' || true)"
+    some10="$(printf '%s\n' "$io_line" | awk '/^some / {for(i=1;i<=NF;i++) if($i~/^avg10=/) {sub("avg10=","",$i); print $i; exit}}')"
+    full10="$(printf '%s\n' "$io_line" | awk '/^full / {for(i=1;i<=NF;i++) if($i~/^avg10=/) {sub("avg10=","",$i); print $i; exit}}')"
+    some10="${some10:-0}"
+    full10="${full10:-0}"
+    if [[ "$pm_ok" == package:* ]] && awk "BEGIN{exit !($full10 < 15.0 && $some10 < 35.0)}"; then
+      now="$(date +%s)"
+      elapsed=$((now - t0))
+      echo "[ANDROID-WIN235] Post-boot I/O settled in ${elapsed}s (io_some10=${some10}%, io_full10=${full10}%)"
+      settled=1
+      break
+    fi
+    sleep 2
+  done
+  if [[ "$settled" != "1" ]]; then
+    now="$(date +%s)"
+    echo "[ANDROID-WIN235] Post-boot settle cap reached after $((now - t0))s (io_some10=${some10:-?}%, io_full10=${full10:-?}%), proceeding..."
+  fi
+}
+wait_post_boot_settle
 
 # Reverse loopback port so Android connects cleanly to 127.0.0.1:$CHAOS_PORT
 adbe reverse "tcp:${CHAOS_PORT}" "tcp:${CHAOS_PORT}"
@@ -484,7 +513,25 @@ sleep 0.5
 
 # ---- Oracles: Parse logcat, gfxinfo, memory ----
 FATAL_COUNT="$(grep -cE "FATAL EXCEPTION|AndroidRuntime: FATAL|OutOfMemoryError" "$REMOTE_OUT/logcat.txt" 2>/dev/null || true)"
-ANR_COUNT="$(grep -cE "ANR in ${PKG}|Application Not Responding.*${PKG}" "$REMOTE_OUT/logcat.txt" 2>/dev/null || true)"
+# Count unique ANR events via ActivityManager's canonical "ANR in <pkg>" header to avoid inflating 1 ANR into 4 via SystemUI dialog lines
+ANR_IN_COUNT="$(grep -cE "ANR in ${PKG}([[:space:]]|$|\()" "$REMOTE_OUT/logcat.txt" 2>/dev/null || true)"
+if [[ "${ANR_IN_COUNT:-0}" -gt 0 ]]; then
+  ANR_COUNT="$ANR_IN_COUNT"
+else
+  ANR_COUNT="$(grep -cE "Application Not Responding.*${PKG}" "$REMOTE_OUT/logcat.txt" 2>/dev/null || true)"
+fi
+if [[ "${ANR_COUNT:-0}" -gt 0 ]]; then
+  {
+    echo "=== dumpsys dropbox --print data_app_anr ==="
+    adbe shell dumpsys dropbox --print data_app_anr 2>/dev/null | tail -n 250 || true
+    echo "=== /data/anr latest trace ==="
+    LATEST_ANR="$(adbe shell "ls -t /data/anr 2>/dev/null | head -n 1" | tr -d '\r\n' || true)"
+    if [[ -n "$LATEST_ANR" ]]; then
+      echo "file: /data/anr/$LATEST_ANR"
+      adbe shell "head -n 220 '/data/anr/$LATEST_ANR'" 2>/dev/null || true
+    fi
+  } > "$REMOTE_OUT/anr_traces.txt" 2>/dev/null || true
+fi
 APP_PIDS="$(grep -oE "Start proc [0-9]+:${PKG}" "$REMOTE_OUT/logcat.txt" | awk '{split($3,a,":"); print a[1]}' | sort -u | tr '\n' '|' | sed 's/|$//')"
 if [[ -n "$APP_PIDS" ]]; then
   grep -E "StrictMode\([[:space:]]*(${APP_PIDS})\):" "$REMOTE_OUT/logcat.txt" > "$REMOTE_OUT/strictmode_full.txt" 2>/dev/null || true
@@ -554,7 +601,8 @@ chmod +x /d/Android/tmp/mgy-stress/run.sh
 REMOTE_UPLOAD_EOF
 
 REMOTE_EXIT=0
-ssh -o BatchMode=yes "$WIN235_HOST" "\"$GIT_BASH\" -c 'AVD_NAME=\"$AVD_NAME\" TABLET_MODE=\"$TABLET_MODE\" SEED=\"$SEED\" MONKEY_EVENTS=\"$MONKEY_EVENTS\" CHAOS_PORT=\"$CHAOS_PORT\" /d/Android/tmp/mgy-stress/run.sh'" || REMOTE_EXIT=$?
+GPU_MODE_ENV="${CHAOS_WIN235_GPU_MODE:-swiftshader_indirect}"
+ssh -o BatchMode=yes "$WIN235_HOST" "\"$GIT_BASH\" -c 'AVD_NAME=\"$AVD_NAME\" TABLET_MODE=\"$TABLET_MODE\" SEED=\"$SEED\" MONKEY_EVENTS=\"$MONKEY_EVENTS\" CHAOS_PORT=\"$CHAOS_PORT\" CHAOS_WIN235_GPU_MODE=\"$GPU_MODE_ENV\" /d/Android/tmp/mgy-stress/run.sh'" || REMOTE_EXIT=$?
 
 echo "[ANDROID-WIN235] Pulling artifacts to $REPORT_DIR ..."
 ssh -o BatchMode=yes "$WIN235_HOST" "\"$GIT_BASH\" -c 'if [ -d $REMOTE_OUT ]; then tar -czf - -C $REMOTE_OUT .; fi'" \

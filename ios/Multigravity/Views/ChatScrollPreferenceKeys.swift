@@ -44,6 +44,13 @@ enum ChatEntryScrollTarget: Equatable {
     case bookmark(ChatScrollBookmark)
 }
 
+final class WeakUIViewBox {
+    weak var view: UIView?
+    init(_ view: UIView) {
+        self.view = view
+    }
+}
+
 /// 消息行在 ScrollView 内容坐标系 (`ChatScrollContentSpace`) 内的静态纵向区间。
 /// 常规滚动过程中不变化，零 SwiftUI 重绘开销，用于亚像素级书签保存与单步恢复。
 nonisolated struct RowVerticalSpan: Equatable, Sendable {
@@ -99,6 +106,28 @@ final class ChatScrollHUDState {
     @ObservationIgnored var hasUserManuallyScrolledThisVisit: Bool = false
     /// 各消息行在 `ChatScrollContentSpace` 内的精确纵向坐标。
     @ObservationIgnored var rowFramesInContent: [String: RowVerticalSpan] = [:]
+    /// 各消息行挂载的轻量 UIKit 位置探针：按需直接用 `UIView.convert(_:to:)` 读取坐标，
+    /// 彻底避免在 `LazyVStack` 每一行挂载 SwiftUI `.onGeometryChange` 引发同帧几何循环告警。
+    @ObservationIgnored var rowProbeViews: [String: WeakUIViewBox] = [:]
+
+    func liveRowSpan(for messageId: String) -> RowVerticalSpan? {
+        if let probe = rowProbeViews[messageId]?.view,
+           probe.window != nil,
+           let sv = underlyingScrollView,
+           sv.window != nil {
+            let originY = bottomPinner?.contentOriginYInScrollView() ?? 0
+            let rect = probe.convert(probe.bounds, to: sv)
+            if rect.height > 0 || rect.minY != 0 {
+                let span = RowVerticalSpan(
+                    minY: (rect.minY - originY).rounded(),
+                    maxY: (rect.maxY - originY).rounded()
+                )
+                rowFramesInContent[messageId] = span
+                return span
+            }
+        }
+        return rowFramesInContent[messageId]
+    }
     @ObservationIgnored var isUserDragging: Bool = false
     @ObservationIgnored var isScrollMoving: Bool = false
     @ObservationIgnored var lastRowMaterialized: Bool = false
@@ -146,6 +175,7 @@ final class ChatScrollHUDState {
         isBottomAnchorMaterialized = false
         materializedMessageIds.removeAll()
         rowFramesInContent.removeAll()
+        rowProbeViews.removeAll()
         lastKnownVisibleMessageId = nil
         lastTurnCheckOffsetY = -.greatestFiniteMagnitude
         timestampReveal.reset()
@@ -343,6 +373,7 @@ final class ChatScrollHUDState {
         isBottomAnchorMaterialized = false
         materializedMessageIds.removeAll()
         rowFramesInContent.removeAll()
+        rowProbeViews.removeAll()
         messagesContentHeight = 0
         lastKnownContentHeight = 0
         lastKnownVisibleMessageId = nil
@@ -650,7 +681,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 return false
             }
 
-            guard let span = spanOverride ?? scrollHUD.rowFramesInContent[anchor.messageId] else {
+            guard let span = spanOverride ?? scrollHUD.liveRowSpan(for: anchor.messageId) else {
                 return false
             }
 
@@ -1370,6 +1401,96 @@ struct ChatScrollMetrics: Equatable {
     let overshoot: CGFloat
 }
 
+/// 零 SwiftUI AttributeGraph 几何开销的消息行位置探针：
+/// 替代挂在每条 `LazyVStack` 消息行上的 `.onGeometryChange(for: RowVerticalSpan.self)`，
+/// 杜绝 `proxy.scrollTo` 书签落位与多行并发测高时触发 SwiftUI `Geometry action is cycling between duplicate values.`。
+struct ChatRowFrameProbe: UIViewRepresentable {
+    let messageId: String
+    let scrollHUD: ChatScrollHUDState
+    let onPendingAnchorReady: (RowVerticalSpan) -> Void
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        view.messageId = messageId
+        view.scrollHUD = scrollHUD
+        view.onPendingAnchorReady = onPendingAnchorReady
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        if uiView.messageId != messageId {
+            uiView.unregister()
+            uiView.messageId = messageId
+        }
+        uiView.scrollHUD = scrollHUD
+        uiView.onPendingAnchorReady = onPendingAnchorReady
+        uiView.registerAndNotifyAnchorIfNeeded()
+    }
+
+    static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {
+        uiView.unregister()
+    }
+
+    final class ProbeView: UIView {
+        var messageId: String = ""
+        weak var scrollHUD: ChatScrollHUDState?
+        var onPendingAnchorReady: ((RowVerticalSpan) -> Void)?
+        private var isAnchorNotifyScheduled = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                registerAndNotifyAnchorIfNeeded()
+            } else {
+                unregister()
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if window != nil {
+                registerAndNotifyAnchorIfNeeded()
+            }
+        }
+
+        func registerAndNotifyAnchorIfNeeded() {
+            guard window != nil, !messageId.isEmpty, let hud = scrollHUD else { return }
+            if hud.rowProbeViews[messageId]?.view !== self {
+                hud.rowProbeViews[messageId] = WeakUIViewBox(self)
+            }
+            guard hud.entryPhase == .anchoringTarget,
+                  hud.pendingAnchor?.messageId == messageId,
+                  !hud.hasUserManuallyScrolledThisVisit,
+                  !isAnchorNotifyScheduled else {
+                return
+            }
+            isAnchorNotifyScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.isAnchorNotifyScheduled = false
+                guard self.window != nil,
+                      let hud = self.scrollHUD,
+                      hud.entryPhase == .anchoringTarget,
+                      hud.pendingAnchor?.messageId == self.messageId,
+                      !hud.hasUserManuallyScrolledThisVisit,
+                      let span = hud.liveRowSpan(for: self.messageId) else {
+                    return
+                }
+                self.onPendingAnchorReady?(span)
+            }
+        }
+
+        func unregister() {
+            guard !messageId.isEmpty, let hud = scrollHUD else { return }
+            if hud.rowProbeViews[messageId]?.view === self {
+                hud.rowProbeViews.removeValue(forKey: messageId)
+            }
+        }
+    }
+}
+
 // MARK: - Sticky Top Collapse Tracker for Expanded Tool / Thinking Blocks
 
 struct ChatStickyCollapseEntry: Equatable {
@@ -1464,6 +1585,12 @@ extension EnvironmentValues {
     }
 }
 
+private nonisolated struct StickyCollapsibleGeometry: Equatable, Sendable {
+    let shouldPin: Bool
+    let quantizedMinY: CGFloat
+    let quantizedMaxY: CGFloat
+}
+
 struct ChatStickyCollapsibleModifier: ViewModifier {
     @Environment(\.chatStickyCollapseTracker) private var tracker
     let id: String
@@ -1481,17 +1608,37 @@ struct ChatStickyCollapsibleModifier: ViewModifier {
                 if isExpanded {
                     Color.clear
                         .allowsHitTesting(false)
-                        .onGeometryChange(for: CGRect.self) { proxy in
-                            proxy.frame(in: .named("ChatScrollViewportSpace"))
-                        } action: { rect in
-                            tracker?.update(
-                                id: id,
-                                title: title,
-                                scrollAnchorID: scrollAnchorID,
-                                depth: depth,
-                                rectInViewport: rect,
-                                onCollapse: onCollapse
+                        .onGeometryChange(for: StickyCollapsibleGeometry.self) { proxy in
+                            let rect = proxy.frame(in: .named("ChatScrollViewportSpace"))
+                            let shouldPin = rect.height > 72
+                                && rect.minY < -8
+                                && rect.maxY > 56
+                            guard shouldPin else {
+                                return StickyCollapsibleGeometry(shouldPin: false, quantizedMinY: 0, quantizedMaxY: 0)
+                            }
+                            return StickyCollapsibleGeometry(
+                                shouldPin: true,
+                                quantizedMinY: (rect.minY / 4).rounded() * 4,
+                                quantizedMaxY: (rect.maxY / 4).rounded() * 4
                             )
+                        } action: { geom in
+                            if geom.shouldPin {
+                                tracker?.update(
+                                    id: id,
+                                    title: title,
+                                    scrollAnchorID: scrollAnchorID,
+                                    depth: depth,
+                                    rectInViewport: CGRect(
+                                        x: 0,
+                                        y: geom.quantizedMinY,
+                                        width: 100,
+                                        height: max(80, geom.quantizedMaxY - geom.quantizedMinY)
+                                    ),
+                                    onCollapse: onCollapse
+                                )
+                            } else {
+                                tracker?.remove(id: id)
+                            }
                         }
                 }
             }

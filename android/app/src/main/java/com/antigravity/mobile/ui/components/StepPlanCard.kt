@@ -296,21 +296,47 @@ private object StepPlanCollapseMemory {
     private const val KEY_LIST = "collapsed_keys"
     private const val MAX_KEYS = 200
     private val lock = Any()
-    private var loaded = false
+    private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "mgy-step-plan-collapse-io").apply { isDaemon = true }
+    }
+    @Volatile
+    private var loadScheduled = false
     private val orderedKeys = ArrayDeque<String>()
     private val keySet = HashSet<String>()
+    private val _collapsedKeys = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+    val collapsedKeysFlow: kotlinx.coroutines.flow.StateFlow<Set<String>> = _collapsedKeys
 
-    private fun ensureLoaded(context: Context) {
-        if (loaded) return
-        loaded = true
-        val raw = context.applicationContext
-            .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_LIST, null)
-            .orEmpty()
-        if (raw.isNotBlank()) {
-            raw.split('\u001F').filter { it.isNotBlank() }.forEach { k ->
-                if (keySet.add(k)) orderedKeys.addLast(k)
+    fun preloadAsync(context: Context) {
+        if (loadScheduled) return
+        val appCtx = context.applicationContext
+        synchronized(lock) {
+            if (loadScheduled) return
+            loadScheduled = true
+        }
+        ioExecutor.execute {
+            val raw = appCtx
+                .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_LIST, null)
+                .orEmpty()
+            val snapshot: Set<String> = synchronized(lock) {
+                if (raw.isNotBlank()) {
+                    val existing = orderedKeys.toList()
+                    orderedKeys.clear()
+                    keySet.clear()
+                    raw.split('\u001F').filter { it.isNotBlank() }.forEach { k ->
+                        if (keySet.add(k)) orderedKeys.addLast(k)
+                    }
+                    existing.forEach { k ->
+                        if (keySet.add(k)) orderedKeys.addLast(k)
+                    }
+                    while (orderedKeys.size > MAX_KEYS) {
+                        val dropped = orderedKeys.removeFirst()
+                        keySet.remove(dropped)
+                    }
+                }
+                keySet.toSet()
             }
+            _collapsedKeys.value = snapshot
         }
     }
 
@@ -319,35 +345,46 @@ private object StepPlanCollapseMemory {
         return if (cid.isNotEmpty()) "$cid#$anchorStepIndex" else "plan#$anchorStepIndex"
     }
 
-    fun isCollapsed(context: Context, key: String): Boolean = synchronized(lock) {
-        ensureLoaded(context)
-        keySet.contains(key)
+    fun isCollapsed(context: Context, key: String): Boolean {
+        preloadAsync(context)
+        return synchronized(lock) { keySet.contains(key) }
     }
 
-    fun setCollapsed(context: Context, key: String, collapsed: Boolean) = synchronized(lock) {
-        ensureLoaded(context)
-        var changed = false
-        if (collapsed) {
-            if (keySet.add(key)) {
-                orderedKeys.addLast(key)
-                while (orderedKeys.size > MAX_KEYS) {
-                    val dropped = orderedKeys.removeFirst()
-                    keySet.remove(dropped)
+    fun setCollapsed(context: Context, key: String, collapsed: Boolean) {
+        preloadAsync(context)
+        val appCtx = context.applicationContext
+        val serialized: String? = synchronized(lock) {
+            var changed = false
+            if (collapsed) {
+                if (keySet.add(key)) {
+                    orderedKeys.addLast(key)
+                    while (orderedKeys.size > MAX_KEYS) {
+                        val dropped = orderedKeys.removeFirst()
+                        keySet.remove(dropped)
+                    }
+                    changed = true
                 }
-                changed = true
+            } else {
+                if (keySet.remove(key)) {
+                    orderedKeys.remove(key)
+                    changed = true
+                }
             }
-        } else {
-            if (keySet.remove(key)) {
-                orderedKeys.remove(key)
-                changed = true
+            if (changed) {
+                _collapsedKeys.value = keySet.toSet()
+                orderedKeys.joinToString("\u001F")
+            } else {
+                null
             }
         }
-        if (changed) {
-            context.applicationContext
-                .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putString(KEY_LIST, orderedKeys.joinToString("\u001F"))
-                .apply()
+        if (serialized != null) {
+            ioExecutor.execute {
+                appCtx
+                    .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_LIST, serialized)
+                    .apply()
+            }
         }
     }
 }
@@ -374,6 +411,8 @@ fun StepPlanCard(
     val memoryKey = remember(currentCascadeId, plan.anchorStepIndex) {
         StepPlanCollapseMemory.key(currentCascadeId.orEmpty(), plan.anchorStepIndex)
     }
+    val persistedCollapsedKeys by StepPlanCollapseMemory.collapsedKeysFlow.collectAsState()
+    LaunchedEffect(Unit) { StepPlanCollapseMemory.preloadAsync(context) }
     var isManuallyExpanded by remember(plan.anchorStepIndex) { mutableStateOf(false) }
     var isManuallyCollapsedWhenActive by remember(memoryKey) {
         mutableStateOf(StepPlanCollapseMemory.isCollapsed(context, memoryKey))
@@ -416,11 +455,11 @@ fun StepPlanCard(
         }
     }
 
-    LaunchedEffect(isActivePlan, memoryKey) {
+    LaunchedEffect(isActivePlan, memoryKey, persistedCollapsedKeys) {
         if (!isActivePlan) {
             isManuallyExpanded = false
         } else {
-            isManuallyCollapsedWhenActive = StepPlanCollapseMemory.isCollapsed(context, memoryKey)
+            isManuallyCollapsedWhenActive = memoryKey in persistedCollapsedKeys
         }
     }
 

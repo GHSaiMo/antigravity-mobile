@@ -1,12 +1,106 @@
 import Foundation
 import Observation
+import QuartzCore
 import UIKit
 import SwiftUI
+
+/// Frame-fenced coalescer backed by `CADisplayLink` so `ChatViewModel` applies at most ONE
+/// streaming WebSocket snapshot per rendered display frame (and at most ~20Hz for routine deltas),
+/// even when keyboard input, scrolling, or XCTest AX queries stall the main thread past 50ms.
+@MainActor
+final class StreamDisplayLinkFence {
+    private final class WeakProxy: NSObject {
+        weak var owner: StreamDisplayLinkFence?
+        init(_ owner: StreamDisplayLinkFence) { self.owner = owner }
+        @objc func handleVSync(_ link: CADisplayLink) {
+            if let owner {
+                MainActor.assumeIsolated {
+                    owner.onVSync(link)
+                }
+            } else {
+                link.invalidate()
+            }
+        }
+    }
+
+    private var displayLink: CADisplayLink?
+    private var isFrameLocked: Bool = false
+    private var lastApplyAt: CFTimeInterval = 0
+    private var pendingPayload: StreamUpdatePayload?
+    private var pendingUrgent: Bool = false
+    private let coalesceInterval: CFTimeInterval = 0.05
+    var onApply: ((StreamUpdatePayload) -> Void)?
+
+    func enqueue(_ payload: StreamUpdatePayload, isUrgent: Bool) {
+        var merged = payload
+        if merged.messages == nil, let prevMessages = pendingPayload?.messages {
+            merged.messages = prevMessages
+        }
+        let now = CACurrentMediaTime()
+        if !isFrameLocked && pendingPayload == nil && (isUrgent || (now - lastApplyAt) >= coalesceInterval) {
+            applyLocked(merged, now: now)
+            return
+        }
+        pendingPayload = merged
+        pendingUrgent = pendingUrgent || isUrgent
+        ensureDisplayLink()
+    }
+
+    func reset() {
+        displayLink?.invalidate()
+        displayLink = nil
+        isFrameLocked = false
+        pendingPayload = nil
+        pendingUrgent = false
+    }
+
+    deinit {
+        displayLink?.invalidate()
+    }
+
+    private func applyLocked(_ payload: StreamUpdatePayload, now: CFTimeInterval) {
+        isFrameLocked = true
+        lastApplyAt = now
+        ensureDisplayLink()
+        onApply?(payload)
+    }
+
+    private func ensureDisplayLink() {
+        guard displayLink == nil else { return }
+        let proxy = WeakProxy(self)
+        let link = CADisplayLink(target: proxy, selector: #selector(WeakProxy.handleVSync(_:)))
+        if #available(iOS 15.0, *) {
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 60, preferred: 60)
+        }
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    private func onVSync(_ link: CADisplayLink) {
+        isFrameLocked = false
+        guard let next = pendingPayload else {
+            link.invalidate()
+            if displayLink === link {
+                displayLink = nil
+            }
+            return
+        }
+        let now = CACurrentMediaTime()
+        if pendingUrgent || (now - lastApplyAt) >= coalesceInterval {
+            pendingPayload = nil
+            pendingUrgent = false
+            applyLocked(next, now: now)
+        }
+    }
+}
 
 extension ChatViewModel {
     // MARK: - WebSocket Stream Integration
     
     func setupStreamClient() {
+        streamFrameFence.onApply = { [weak self] payload in
+            self?.handleStreamPayload(payload)
+        }
         streamClient.onUpdate = { [weak self] payload in
             guard let self else { return }
             self.enqueueStreamPayload(payload)
@@ -77,53 +171,22 @@ extension ChatViewModel {
     }
 
     /// Coalesce high-frequency streaming `update` frames to at most once per 50ms (~20Hz; `PacedAgentRow`
-    /// already interpolates text at 60Hz via CADisplayLink) and never apply two payloads inside the same
-    /// main runloop turn, preventing multiple `messages` mutations in one CATransaction (which triggers
-    /// SwiftUI `onChange(of: Int)` re-entrancy faults under 25Hz+ burst traffic or slow TSan frames).
+    /// already interpolates text at 60Hz via CADisplayLink) and strictly at most once per CoreAnimation
+    /// VSync display frame via `StreamDisplayLinkFence`, preventing multiple `messages` mutations in one
+    /// frame (which triggers SwiftUI `onChange(of: Int)` / `NavigationRequestObserver` re-entrancy faults).
     func enqueueStreamPayload(_ payload: StreamUpdatePayload) {
+        if streamFrameFence.onApply == nil {
+            streamFrameFence.onApply = { [weak self] latest in
+                self?.handleStreamPayload(latest)
+            }
+        }
         let isUrgent = payload.type != "update"
             || payload.hasError == true
             || payload.status == "CASCADE_RUN_STATUS_ERROR"
             || payload.pendingInteraction != nil
             || payload.status != "CASCADE_RUN_STATUS_RUNNING"
             || self.messages.isEmpty
-
-        var merged = payload
-        if merged.messages == nil, let prevMessages = pendingStreamPayload?.messages {
-            merged.messages = prevMessages
-        }
-
-        let coalesceInterval: CFTimeInterval = 0.05
-        let now = CACurrentMediaTime()
-        if !hasAppliedStreamPayloadThisTurn && (isUrgent || (streamCoalesceTask == nil && (now - lastStreamApplyAt) >= coalesceInterval)) {
-            streamCoalesceTask?.cancel()
-            streamCoalesceTask = nil
-            pendingStreamPayload = nil
-            applyStreamPayloadGuarded(merged)
-            return
-        }
-
-        pendingStreamPayload = merged
-        guard streamCoalesceTask == nil else { return }
-        let remainingSec = isUrgent ? 0.008 : max(0.016, coalesceInterval - (now - lastStreamApplyAt))
-        let delayNs = UInt64(remainingSec * 1_000_000_000)
-        streamCoalesceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: delayNs)
-            guard let self, !Task.isCancelled else { return }
-            self.streamCoalesceTask = nil
-            guard let latest = self.pendingStreamPayload else { return }
-            self.pendingStreamPayload = nil
-            self.applyStreamPayloadGuarded(latest)
-        }
-    }
-
-    private func applyStreamPayloadGuarded(_ payload: StreamUpdatePayload) {
-        hasAppliedStreamPayloadThisTurn = true
-        lastStreamApplyAt = CACurrentMediaTime()
-        DispatchQueue.main.async { [weak self] in
-            self?.hasAppliedStreamPayloadThisTurn = false
-        }
-        handleStreamPayload(payload)
+        streamFrameFence.enqueue(payload, isUrgent: isUrgent)
     }
 
     func handleStreamPayload(_ payload: StreamUpdatePayload) {
@@ -253,9 +316,7 @@ extension ChatViewModel {
         if let title = payload.title?.trimmingCharacters(in: .whitespacesAndNewlines),
            !title.isEmpty, title != "未命名会话" {
             if self.currentTitle != title && !(payload.messages?.isEmpty == true) {
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    self.currentTitle = title
-                }
+                self.currentTitle = title
                 self.cacheManager.updateConversationTitle(cascadeId: self.cascadeId, newTitle: title)
             }
         }

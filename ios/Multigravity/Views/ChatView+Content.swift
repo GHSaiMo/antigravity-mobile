@@ -49,7 +49,7 @@ extension ChatView {
                             // 浮动快速定位导航条 (Prompt Jump Stepper)
                             ChatStepperOverlayView(
                                 scrollHUD: scrollHUD,
-                                totalTurns: viewModel.turns.count,
+                                totalTurns: viewModel.turnsCount,
                                 isInputFocused: isInputFocused,
                                 onJumpPrevious: {
                                     wakeStepper()
@@ -417,7 +417,7 @@ extension ChatView {
             .animation(.snappy(duration: 0.24), value: viewModel.hasActiveSendDelivery)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: viewModel.turns.count) { _, _ in
+        .onChange(of: viewModel.turnsCount) { _, _ in
             // Defer turn-index HUD sync out of the active SwiftUI frame so mutating
             // `scrollHUD.currentVisibleTurnIndex` (observed by `ChatToolbarPrincipalView`)
             // never re-enters `.toolbar` / `NavigationRequestObserver` in the same frame.
@@ -1100,15 +1100,11 @@ extension ChatView {
                                 .padding(.horizontal, 12)
                         )
                             .id(message.id)
-                            .onGeometryChange(for: RowVerticalSpan.self) { geo in
-                                let f = geo.frame(in: .named("ChatScrollContentSpace"))
-                                return RowVerticalSpan(
-                                    minY: (f.minY * 2).rounded() / 2,
-                                    maxY: (f.maxY * 2).rounded() / 2
-                                )
-                            } action: { span in
-                                recordRowContentSpan(span, for: message.id)
-                            }
+                            .background(
+                                ChatRowFrameProbe(messageId: message.id, scrollHUD: scrollHUD) { span in
+                                    handlePendingAnchorSpan(span, for: message.id)
+                                }
+                            )
                             .onAppear {
                                 scrollHUD.materializedMessageIds.insert(message.id)
                             }
@@ -1116,6 +1112,7 @@ extension ChatView {
                                 scrollHUD.materializedMessageIds.remove(message.id)
                                 if useLazyMessagesStack {
                                     scrollHUD.rowFramesInContent.removeValue(forKey: message.id)
+                                    scrollHUD.rowProbeViews.removeValue(forKey: message.id)
                                 }
                             }
                     } else {
@@ -1336,16 +1333,12 @@ extension ChatView {
                 && !(settledMessageIds?.contains(message.id) ?? true)
                 && !(settledMessageIds?.contains(message.stableRenderId) ?? true)
         ))
-        .background(Color.clear.id(message.id))
-        .onGeometryChange(for: RowVerticalSpan.self) { geo in
-            let f = geo.frame(in: .named("ChatScrollContentSpace"))
-            return RowVerticalSpan(
-                minY: (f.minY * 2).rounded() / 2,
-                maxY: (f.maxY * 2).rounded() / 2
-            )
-        } action: { span in
-            recordRowContentSpan(span, for: message.id)
-        }
+        .background(
+            ChatRowFrameProbe(messageId: message.id, scrollHUD: scrollHUD) { span in
+                handlePendingAnchorSpan(span, for: message.id)
+            }
+            .id(message.id)
+        )
         .onAppear {
             scrollHUD.materializedMessageIds.insert(message.id)
             if isLast {
@@ -1373,6 +1366,7 @@ extension ChatView {
             scrollHUD.materializedMessageIds.remove(message.id)
             if useLazyMessagesStack {
                 scrollHUD.rowFramesInContent.removeValue(forKey: message.id)
+                scrollHUD.rowProbeViews.removeValue(forKey: message.id)
             }
             scrollHUD.lastRowMaterialized = scrollHUD.isLastRowMaterialized(
                 lastMessageId: viewModel.messages.last?.id,
@@ -1381,19 +1375,12 @@ extension ChatView {
         }
     }
 
-    private func recordRowContentSpan(_ span: RowVerticalSpan, for messageId: String) {
-        scrollHUD.rowFramesInContent[messageId] = span
+    private func handlePendingAnchorSpan(_ span: RowVerticalSpan, for messageId: String) {
         if scrollHUD.entryPhase == .anchoringTarget,
            scrollHUD.pendingAnchor?.messageId == messageId,
-           !scrollHUD.hasUserManuallyScrolledThisVisit {
-            DispatchQueue.main.async {
-                if scrollHUD.entryPhase == .anchoringTarget,
-                   scrollHUD.pendingAnchor?.messageId == messageId,
-                   !scrollHUD.hasUserManuallyScrolledThisVisit,
-                   scrollHUD.bottomPinner?.applyPendingAnchorIfReady(using: span) == true {
-                    syncPostEntryVisualState()
-                }
-            }
+           !scrollHUD.hasUserManuallyScrolledThisVisit,
+           scrollHUD.bottomPinner?.applyPendingAnchorIfReady(using: span) == true {
+            syncPostEntryVisualState()
         }
     }
     
@@ -1424,7 +1411,7 @@ extension ChatView {
             if onlyMaterialized && !scrollHUD.materializedMessageIds.contains(msg.id) {
                 continue
             }
-            guard let span = scrollHUD.rowFramesInContent[msg.id] else { continue }
+            guard let span = scrollHUD.liveRowSpan(for: msg.id) else { continue }
             let viewMinY = span.minY - visibleTopContentY
             let viewMaxY = span.maxY - visibleTopContentY
             if viewMaxY > minVisibleY && viewMinY < maxVisibleY {
@@ -1446,7 +1433,7 @@ extension ChatView {
         }
         // 刚挂载尚未回报静态几何坐标的行视为有效，避免首帧误触发空白自愈
         let hasRecordedAnyMaterialized = scrollHUD.materializedMessageIds.contains {
-            scrollHUD.rowFramesInContent[$0] != nil
+            scrollHUD.liveRowSpan(for: $0) != nil
         }
         return !hasRecordedAnyMaterialized
     }

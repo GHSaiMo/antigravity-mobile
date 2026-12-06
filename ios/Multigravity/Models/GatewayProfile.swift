@@ -408,7 +408,16 @@ public final class GatewayProfileStore {
     private static let profilesKey = "antigravity.gateway_profiles_v1"
     private static let activeProfileIdKey = "antigravity.active_gateway_profile_id_v1"
 
-    public private(set) var profiles: [GatewayProfile] = []
+    public private(set) var profiles: [GatewayProfile] = [] {
+        didSet {
+            if profileCount != profiles.count {
+                profileCount = profiles.count
+            }
+        }
+    }
+    /// Stored profile count updated only when profiles are added or removed, so toolbar observers
+    /// checking `hasMultipleGateways` do not re-evaluate on metadata-only profile refreshes.
+    public private(set) var profileCount: Int = 0
     public private(set) var activeProfileId: String? = nil
     public private(set) var summaries: [String: GatewaySummarySnapshot] = [:]
 
@@ -421,12 +430,12 @@ public final class GatewayProfileStore {
     }
 
     public var hasMultipleGateways: Bool {
-        profiles.count > 1
+        profileCount > 1
     }
 
     /// True when at least one non-active paired gateway currently reports pending user approvals.
     public var hasInactivePendingAction: Bool {
-        guard profiles.count > 1 else { return false }
+        guard profileCount > 1 else { return false }
         let currentActiveId = activeProfile?.id
         return summaries.contains { profileId, snap in
             profileId != currentActiveId && snap.actionCount > 0
@@ -777,6 +786,7 @@ public final class GatewayProfileStore {
         if !p.isCustomName, p.displayName.isEmpty {
             p.displayName = p.defaultPlatformLabel
         }
+        guard profiles[idx] != p else { return }
         profiles[idx] = p
         persistToDisk()
     }

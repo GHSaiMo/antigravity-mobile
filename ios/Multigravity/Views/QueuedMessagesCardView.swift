@@ -285,8 +285,11 @@ public struct QueuedMessagesCardView: View {
                         .onGeometryChange(for: CGFloat.self) { proxy in
                             proxy.size.height.rounded(.up)
                         } action: { h in
-                            if h > 1, abs(measuredListContentHeight - h) > 0.5 {
-                                measuredListContentHeight = h
+                            guard h > 1, abs(measuredListContentHeight - h) > 1 else { return }
+                            DispatchQueue.main.async {
+                                if abs(measuredListContentHeight - h) > 1 {
+                                    measuredListContentHeight = h
+                                }
                             }
                         }
                     }

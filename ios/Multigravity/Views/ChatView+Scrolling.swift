@@ -125,7 +125,7 @@ extension ChatView {
             if useLazyMessagesStack && !scrollHUD.materializedMessageIds.contains(msg.id) {
                 continue
             }
-            guard let span = scrollHUD.rowFramesInContent[msg.id] else { continue }
+            guard let span = scrollHUD.liveRowSpan(for: msg.id) else { continue }
             if span.maxY > visibleTopContentY + 4 {
                 if let existing = topAnchor {
                     if span.minY < existing.span.minY {

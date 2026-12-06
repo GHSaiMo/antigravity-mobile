@@ -129,6 +129,12 @@ struct MultigravityApp: App {
             NetworkStatus.shared.isWifi = true
             NetworkStatus.shared.isCellular = false
         }
+        let targetNorm = info.serverBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        let currentNorm = AppSettings.shared.serverURL?.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        if AppSettings.shared.isPaired && !AppSettings.shared.isDemoMode && currentNorm == targetNorm {
+            logChaosAutoPair("already paired to \(info.serverBaseURL), skipping redundant re-pair")
+            return
+        }
         Task {
             for attempt in 1...3 {
                 do {

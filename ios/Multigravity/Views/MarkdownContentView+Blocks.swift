@@ -416,7 +416,8 @@ struct MarkdownAutoTable<Content: View>: View {
         } action: { newWidth in
             guard newWidth > 0 else { return }
             let current = measuredWidth > 0 ? measuredWidth : (envAvailableWidth ?? 0)
-            let threshold: CGFloat = isStreaming ? 8.0 : 1.5
+            let hasEnvWidth = (envAvailableWidth ?? 0) > 0
+            let threshold: CGFloat = isStreaming ? 8.0 : (hasEnvWidth ? 4.0 : 1.5)
             if abs(current - newWidth) > threshold {
                 DispatchQueue.main.async {
                     let liveCurrent = measuredWidth > 0 ? measuredWidth : (envAvailableWidth ?? 0)

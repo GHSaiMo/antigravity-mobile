@@ -210,10 +210,13 @@ struct SlashCommandPickerView: View {
                         }
                     }
                     .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.height
+                        proxy.size.height.rounded()
                     } action: { newHeight in
-                        if newHeight > 0 && abs(contentHeight - newHeight) > 0.5 {
-                            contentHeight = newHeight
+                        guard newHeight > 0, abs(contentHeight - newHeight) > 1 else { return }
+                        DispatchQueue.main.async {
+                            if abs(contentHeight - newHeight) > 1 {
+                                contentHeight = newHeight
+                            }
                         }
                     }
                 }

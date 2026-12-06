@@ -173,6 +173,21 @@ if ! boot_emu host; then
   boot_emu swiftshader_indirect
 fi
 
+# Wait briefly for cold-boot post-boot I/O burst to settle before Phase 1
+sleep 3
+for _ in $(seq 1 10); do
+  pm_ok="$(adb shell pm path android 2>/dev/null | tr -d '\r\n' || true)"
+  io_line="$(adb shell cat /proc/pressure/io 2>/dev/null | tr -d '\r' || true)"
+  some10="$(printf '%s\n' "$io_line" | awk '/^some / {for(i=1;i<=NF;i++) if($i~/^avg10=/) {sub("avg10=","",$i); print $i; exit}}')"
+  full10="$(printf '%s\n' "$io_line" | awk '/^full / {for(i=1;i<=NF;i++) if($i~/^avg10=/) {sub("avg10=","",$i); print $i; exit}}')"
+  some10="${some10:-0}"
+  full10="${full10:-0}"
+  if [[ "$pm_ok" == package:* ]] && awk "BEGIN{exit !($full10 < 15.0 && $some10 < 35.0)}"; then
+    break
+  fi
+  sleep 2
+done
+
 # Reverse loopback port so Android connects cleanly to 127.0.0.1:$CHAOS_PORT
 adb reverse "tcp:${CHAOS_PORT}" "tcp:${CHAOS_PORT}"
 
@@ -381,7 +396,24 @@ sleep 0.5
 
 # ---- Oracles: Parse logcat, gfxinfo, memory ----
 FATAL_COUNT="$(grep -cE "FATAL EXCEPTION|AndroidRuntime: FATAL|OutOfMemoryError" "$REMOTE_OUT/logcat.txt" 2>/dev/null || true)"
-ANR_COUNT="$(grep -cE "ANR in ${PKG}|Application Not Responding.*${PKG}" "$REMOTE_OUT/logcat.txt" 2>/dev/null || true)"
+ANR_IN_COUNT="$(grep -cE "ANR in ${PKG}([[:space:]]|$|\()" "$REMOTE_OUT/logcat.txt" 2>/dev/null || true)"
+if [[ "${ANR_IN_COUNT:-0}" -gt 0 ]]; then
+  ANR_COUNT="$ANR_IN_COUNT"
+else
+  ANR_COUNT="$(grep -cE "Application Not Responding.*${PKG}" "$REMOTE_OUT/logcat.txt" 2>/dev/null || true)"
+fi
+if [[ "${ANR_COUNT:-0}" -gt 0 ]]; then
+  {
+    echo "=== dumpsys dropbox --print data_app_anr ==="
+    adb shell dumpsys dropbox --print data_app_anr 2>/dev/null | tail -n 250 || true
+    echo "=== /data/anr latest trace ==="
+    LATEST_ANR="$(adb shell "ls -t /data/anr 2>/dev/null | head -n 1" | tr -d '\r\n' || true)"
+    if [[ -n "$LATEST_ANR" ]]; then
+      echo "file: /data/anr/$LATEST_ANR"
+      adb shell "head -n 220 '/data/anr/$LATEST_ANR'" 2>/dev/null || true
+    fi
+  } > "$REMOTE_OUT/anr_traces.txt" 2>/dev/null || true
+fi
 # Count StrictMode violations, severe Choreographer frame skips, and runtime errors attributable to our app PIDs
 APP_PIDS="$(grep -oE "Start proc [0-9]+:${PKG}" "$REMOTE_OUT/logcat.txt" | awk '{split($3,a,":"); print a[1]}' | sort -u | tr '\n' '|' | sed 's/|$//')"
 if [[ -n "$APP_PIDS" ]]; then

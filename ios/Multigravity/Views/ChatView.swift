@@ -2671,9 +2671,14 @@ struct ContextAuditSheetView: View {
             } action: { newHeight in
                 guard !isBreakdownExpanded, selectedDetent != .large, newHeight > 100 else { return }
                 let target = max(newHeight, 280)
-                guard abs(target - collapsedDetentHeight) >= 1 else { return }
-                collapsedDetentHeight = target
-                selectedDetent = .height(target)
+                guard abs(target - collapsedDetentHeight) >= 2 else { return }
+                DispatchQueue.main.async {
+                    guard !isBreakdownExpanded, selectedDetent != .large else { return }
+                    if abs(target - collapsedDetentHeight) >= 2 {
+                        collapsedDetentHeight = target
+                        selectedDetent = .height(target)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -2816,7 +2821,7 @@ private struct ChatToolbarPrincipalView: View {
                     }
                 }
             }
-        } else if viewModel.turns.count >= 2 {
+        } else if viewModel.turnsCount >= 2 {
             VStack(spacing: 2) {
                 Button(action: onOpenNavigator) {
                     Text(viewModel.currentTitle)
@@ -2829,7 +2834,7 @@ private struct ChatToolbarPrincipalView: View {
                 HStack(spacing: 10) {
                     Button(action: onOpenNavigator) {
                         HStack(spacing: 3) {
-                            Text("第 \(scrollHUD.currentVisibleTurnIndex)/\(viewModel.turns.count) 轮")
+                            Text("第 \(scrollHUD.currentVisibleTurnIndex)/\(viewModel.turnsCount) 轮")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundColor(.indigo)
                                 .lineLimit(1)
@@ -2844,7 +2849,7 @@ private struct ChatToolbarPrincipalView: View {
                         .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("当前第 \(scrollHUD.currentVisibleTurnIndex) 轮，共 \(viewModel.turns.count) 轮，点击打开步骤大纲")
+                    .accessibilityLabel("当前第 \(scrollHUD.currentVisibleTurnIndex) 轮，共 \(viewModel.turnsCount) 轮，点击打开步骤大纲")
 
                     if let meter = viewModel.contextMeter,
                        settings.shouldShowContextMeter(meter, isRunning: isRunning, hasPendingInteraction: hasPending) {

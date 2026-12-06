@@ -87,7 +87,7 @@ struct ConversationOrderDrop<Card: View>: View {
         card
             .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
             .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.height
+                proxy.size.height.rounded()
             } action: { newHeight in
                 if abs(rowHeightBox.value - newHeight) > 0.5 {
                     rowHeightBox.value = newHeight
@@ -183,7 +183,7 @@ struct WorkspaceFolderOrderDrop<Header: View>: View {
         if let folderSource = source {
             styledHeader
                 .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
+                    proxy.size.height.rounded()
                 } action: { newHeight in
                     if abs(headerHeightBox.value - newHeight) > 0.5 {
                         headerHeightBox.value = newHeight

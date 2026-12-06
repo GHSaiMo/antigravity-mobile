@@ -1250,7 +1250,10 @@ public final class AppSettings {
     
     public func refreshPairedState() {
         let token = KeychainHelper.shared.read(key: .deviceToken)
-        self.isPaired = isDemoMode || (token != nil && !token!.isEmpty)
+        let nextPaired = isDemoMode || (token != nil && !token!.isEmpty)
+        if self.isPaired != nextPaired {
+            self.isPaired = nextPaired
+        }
         syncWidgetConfiguration()
     }
     
@@ -1262,7 +1265,10 @@ public final class AppSettings {
         primaryCloud: String? = nil
     ) {
         let token = KeychainHelper.shared.read(key: .deviceToken)
-        self.isPaired = isDemoMode || (token != nil && !token!.isEmpty)
+        let nextPaired = isDemoMode || (token != nil && !token!.isEmpty)
+        if self.isPaired != nextPaired {
+            self.isPaired = nextPaired
+        }
         if let lan = lan, !lan.isEmpty {
             self.lanServerURL = lan
         }
@@ -1398,20 +1404,22 @@ public final class AppSettings {
 
         DemoGateway.isEnabled = false
         UserDefaults.standard.removeObject(forKey: demoModeKey)
-        self.isDemoMode = false
-        self.rawServerURL = profile.rawServerURL
-        self.primaryCloudURL = profile.primaryCloudURL
-        self.lanServerURL = profile.lanServerURL
-        self.relayServerURL = profile.relayServerURL
-        self.customServerURL = profile.customServerURL
-        self.activeServerURL = profile.activeServerURL ?? (profile.rawServerURL.isEmpty ? nil : profile.rawServerURL)
-        self.gatewayPlatform = profile.platform
-        self.workspaceNotes = profile.workspaceNotes
-        self.cachedPermissionPreset = profile.cachedPermissionPreset
-        self.lastRemoteUIPrefsUpdatedAtMs = 0
+        if self.isDemoMode != false { self.isDemoMode = false }
+        if self.rawServerURL != profile.rawServerURL { self.rawServerURL = profile.rawServerURL }
+        if self.primaryCloudURL != profile.primaryCloudURL { self.primaryCloudURL = profile.primaryCloudURL }
+        if self.lanServerURL != profile.lanServerURL { self.lanServerURL = profile.lanServerURL }
+        if self.relayServerURL != profile.relayServerURL { self.relayServerURL = profile.relayServerURL }
+        if self.customServerURL != profile.customServerURL { self.customServerURL = profile.customServerURL }
+        let nextActiveURL = profile.activeServerURL ?? (profile.rawServerURL.isEmpty ? nil : profile.rawServerURL)
+        if self.activeServerURL != nextActiveURL { self.activeServerURL = nextActiveURL }
+        if self.gatewayPlatform != profile.platform { self.gatewayPlatform = profile.platform }
+        if self.workspaceNotes != profile.workspaceNotes { self.workspaceNotes = profile.workspaceNotes }
+        if self.cachedPermissionPreset != profile.cachedPermissionPreset { self.cachedPermissionPreset = profile.cachedPermissionPreset }
+        if self.lastRemoteUIPrefsUpdatedAtMs != 0 { self.lastRemoteUIPrefsUpdatedAtMs = 0 }
 
         let token = KeychainHelper.shared.read(key: .deviceToken, profileId: profile.id)
-        self.isPaired = (token != nil && !token!.isEmpty)
+        let nextPaired = (token != nil && !token!.isEmpty)
+        if self.isPaired != nextPaired { self.isPaired = nextPaired }
     }
 
     public func unpair() {
@@ -1525,16 +1533,21 @@ public final class AppSettings {
             isDemoMode: isDemoMode,
             isPaired: isPaired
         )
-        QuotaWidgetStore.shared.saveConfig(config)
-        if isDemoMode {
-            let now = Date()
-            QuotaWidgetStore.shared.saveSnapshot(QuotaWidgetSnapshot.demoPlaceholder(now: now))
-            QuotaWidgetStore.shared.saveConversationsSnapshot(AgentConversationsWidgetSnapshot.demoPlaceholder(now: now))
-        }
-        if reloadWidget {
-            QuotaWidgetStore.shared.reloadWidgetTimelines()
+        let demoMode = isDemoMode
+        Self.widgetSyncQueue.async {
+            QuotaWidgetStore.shared.saveConfig(config)
+            if demoMode {
+                let now = Date()
+                QuotaWidgetStore.shared.saveSnapshot(QuotaWidgetSnapshot.demoPlaceholder(now: now))
+                QuotaWidgetStore.shared.saveConversationsSnapshot(AgentConversationsWidgetSnapshot.demoPlaceholder(now: now))
+            }
+            if reloadWidget {
+                QuotaWidgetStore.shared.reloadWidgetTimelines()
+            }
         }
     }
+
+    private static let widgetSyncQueue = DispatchQueue(label: "com.multigravity.widget_config_sync", qos: .utility)
     
     public init() {
         // Clean up legacy keys
