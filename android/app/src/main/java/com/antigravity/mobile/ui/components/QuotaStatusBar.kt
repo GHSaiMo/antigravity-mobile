@@ -48,8 +48,8 @@ fun QuotaStatusBar(
     val bucket = resolved.second
     val titleText = when (resolvedKind) {
         QuotaBucketKind.AUTO -> "自动最紧".loc
-        QuotaBucketKind.GEMINI_5H -> L10n.localizeQuotaTitle("Gemini · 5h")
-        QuotaBucketKind.CLAUDE_5H -> L10n.localizeQuotaTitle("Claude · 5h")
+        QuotaBucketKind.GEMINI_5H -> "Gemini · 5h"
+        QuotaBucketKind.CLAUDE_5H -> "Claude · 5h"
         QuotaBucketKind.GEMINI_WEEKLY -> "Gemini"
         QuotaBucketKind.CLAUDE_WEEKLY -> "Claude"
     }
@@ -159,9 +159,9 @@ fun QuotaStatusBar(
                 bucket.formattedResetClockTime
                     ?: bucket.resetFriendly
                         ?.let { L10n.localizeResetFriendly(it) }
-                        ?.takeIf { it == "已就绪".loc || it == "未知".loc }
+                        ?.takeIf { it == "已就绪".loc || it == "未知".loc || it == "配额充足".loc }
             } else {
-                bucket.resetCountdownDisplay
+                bucket.compactResetCountdownDisplay
             }
             countdownText?.let { countdown ->
                 Text(

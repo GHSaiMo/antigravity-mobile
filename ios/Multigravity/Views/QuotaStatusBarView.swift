@@ -31,8 +31,8 @@ public struct QuotaStatusBarView: View {
     private var titleText: String {
         switch resolvedKind {
         case .auto: return String(localized: "自动最紧")
-        case .gemini5h: return String(localized: "Gemini · 5h")
-        case .claude5h: return String(localized: "Claude · 5h")
+        case .gemini5h: return "Gemini · 5h"
+        case .claude5h: return "Claude · 5h"
         case .geminiWeekly: return "Gemini"
         case .claudeWeekly: return "Claude"
         }
@@ -96,17 +96,27 @@ public struct QuotaStatusBarView: View {
         return "(\(outputFormatter.string(from: validDate)))"
     }
     
+    private static func isStatusResetFriendly(_ raw: String, resolved: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        return trimmed == "已就绪" || trimmed == "就绪" || trimmed == "已就緒" || trimmed == "就緒"
+            || lower == "ready"
+            || trimmed == "未知" || lower == "unknown"
+            || trimmed == "配额充足" || trimmed == "配額充足"
+            || resolved == String(localized: "已就绪")
+            || resolved == String(localized: "未知")
+            || resolved == String(localized: "配额充足")
+    }
+
     private var resetCountdownDisplay: String? {
         if isWeekly {
             if let clock = formattedResetClockTime {
                 return clock
             }
             if let friendly = bucket?.resetFriendly {
-                let lower = friendly.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                if friendly == "已就绪" || friendly == "就绪" || lower == "ready"
-                    || friendly == "未知" || lower == "unknown"
-                    || friendly == "配额充足" {
-                    return CockpitQuotaBucket.localizedResetFriendly(friendly)
+                let compact = CockpitQuotaBucket.compactResetFriendly(friendly)
+                if Self.isStatusResetFriendly(friendly, resolved: compact) {
+                    return compact
                 }
             }
             return nil
@@ -114,17 +124,14 @@ public struct QuotaStatusBarView: View {
         guard let friendly = bucket?.resetFriendly, !friendly.isEmpty else {
             return nil
         }
-        let localized = CockpitQuotaBucket.localizedResetFriendly(friendly)
-        let lower = friendly.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if friendly == "已就绪" || friendly == "就绪" || lower == "ready"
-            || friendly == "未知" || lower == "unknown"
-            || friendly == "配额充足" {
-            return localized
+        let compact = CockpitQuotaBucket.compactResetFriendly(friendly)
+        if Self.isStatusResetFriendly(friendly, resolved: compact) {
+            return compact
         }
         if let clock = formattedResetClockTime {
-            return "\(localized) \(clock)"
+            return "\(compact) \(clock)"
         }
-        return localized
+        return compact
     }
     
     public var body: some View {

@@ -51,6 +51,31 @@ data class CockpitQuotaBucket(
             return if (clock != null) "$localizedFriendly $clock" else localizedFriendly
         }
 
+    /**
+     * Compact countdown for space-constrained single-line bars (e.g. top `QuotaStatusBar`):
+     * localizes status keywords (`已就绪` / `未知` / `配额充足`) while keeping numeric durations in
+     * universal compact `d / h / m` notation (`1h 36m`, `42m`, `<1m`) so the progress bar stays wide.
+     */
+    val compactResetCountdownDisplay: String?
+        get() {
+            val trimmed = resetFriendly?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val readyLoc = "已就绪".loc
+            val unknownLoc = "未知".loc
+            val sufficientLoc = "配额充足".loc
+            if (
+                trimmed == "已就绪" || trimmed == "就绪" || trimmed == "已就緒" || trimmed == "就緒" ||
+                trimmed.equals("ready", ignoreCase = true) || trimmed == readyLoc
+            ) return readyLoc
+            if (trimmed == "未知" || trimmed.equals("unknown", ignoreCase = true) || trimmed == unknownLoc) {
+                return unknownLoc
+            }
+            if (trimmed == "配额充足" || trimmed == "配額充足" || trimmed == sufficientLoc) {
+                return sufficientLoc
+            }
+            val clock = formattedResetClockTime
+            return if (clock != null) "$trimmed $clock" else trimmed
+        }
+
     fun calculateWeeklyPace(totalWindowHours: Double = 168.0): WeeklyPaceInfo? {
         return calculatePace(totalWindowHours)
     }

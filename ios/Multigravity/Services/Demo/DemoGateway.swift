@@ -922,13 +922,18 @@ final class DemoGateway: @unchecked Sendable {
     }
 
     private func friendlyCountdown(from now: Date, to target: Date) -> String {
-        let secs = max(60, Int(target.timeIntervalSince(now)))
-        let days = secs / 86400
-        let hours = (secs % 86400) / 3600
-        let mins = (secs % 3600) / 60
-        if days > 0 { return Self.t("\(days)天\(hours)小时", "\(days)天\(hours)小時", "\(days)d \(hours)h", "\(days)日\(hours)時間", "\(days)g \(hours)sa") }
-        if hours > 0 { return Self.t("\(hours)小时\(mins)分", "\(hours)小時\(mins)分", "\(hours)h \(mins)m", "\(hours)時間\(mins)分", "\(hours)sa \(mins)dk") }
-        return Self.t("\(mins)分钟", "\(mins)分鐘", "\(mins)m", "\(mins)分", "\(mins)dk")
+        let secs = Int(target.timeIntervalSince(now))
+        if secs <= 0 { return "已就绪" }
+        let totalMins = secs / 60
+        if totalMins <= 0 { return "<1m" }
+        let days = totalMins / (24 * 60)
+        let hours = (totalMins % (24 * 60)) / 60
+        let mins = totalMins % 60
+        var parts: [String] = []
+        if days > 0 { parts.append("\(days)d") }
+        if hours > 0 { parts.append("\(hours)h") }
+        if mins > 0 { parts.append("\(mins)m") }
+        return parts.isEmpty ? "<1m" : parts.joined(separator: " ")
     }
 
     func tokenHistoryPayload() -> Data {
