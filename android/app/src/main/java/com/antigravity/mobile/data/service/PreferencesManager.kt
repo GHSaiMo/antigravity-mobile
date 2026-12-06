@@ -656,8 +656,8 @@ class PreferencesManager(context: Context) {
         _gatewayPlatformFlow.value = gatewayPlatform
         _gatewayBaseUrlFlow.value = gatewayBaseUrl
         val savedLang = normalizeAppLanguage(prefs.getString(KEY_APP_LANGUAGE, "system"))
-        _appLanguageFlow.value = savedLang
         com.antigravity.mobile.ui.util.L10n.setLanguagePreference(savedLang)
+        _appLanguageFlow.value = savedLang
     }
 
     var gatewayPlatform: String?
@@ -808,8 +808,10 @@ class PreferencesManager(context: Context) {
             } else {
                 prefs.edit().putString(KEY_APP_LANGUAGE, normalized).apply()
             }
-            _appLanguageFlow.value = normalized
+            // Update L10n BEFORE emitting on _appLanguageFlow so Compose observers always
+            // read the newly selected locale during recomposition.
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference(normalized)
+            _appLanguageFlow.value = normalized
             val wireLang = if (normalized == "zh") "zh-CN" else normalized
             pushRoamingPref { it.updateUIPreferences(appLanguage = wireLang) }
         }
@@ -2048,8 +2050,8 @@ class PreferencesManager(context: Context) {
             draftImageIndexedSafeKeys = mutableSetOf()
         }
         lastRemoteUIPrefsUpdatedAtMs = 0L
-        _appLanguageFlow.value = "system"
         com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")
+        _appLanguageFlow.value = "system"
         _themeModeFlow.value = "system"
         _fontSizeScaleFlow.value = "standard"
         _enableVoiceModeFlow.value = false

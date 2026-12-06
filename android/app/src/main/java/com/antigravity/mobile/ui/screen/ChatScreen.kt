@@ -127,8 +127,10 @@ import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.viewmodel.ChatViewModel
 import com.antigravity.mobile.ui.viewmodel.handleAppBackgrounded
 import com.antigravity.mobile.ui.viewmodel.handleAppForegrounded
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
@@ -288,8 +290,11 @@ fun ChatScreen(
         uiState.messages.lastOrNull { it.isStepPlan }?.id
     }
     val coroutineScope = rememberCoroutineScope()
-    var adaptiveScrollJob by remember { mutableStateOf<Job?>(null) }
-    var isProgrammaticScrolling by remember { mutableStateOf(false) }
+    var adaptiveScrollJob by remember(cascadeId) { mutableStateOf<Job?>(null) }
+    var viewportShrinkScrollJob by remember(cascadeId) { mutableStateOf<Job?>(null) }
+    val lastImeIncreaseAtMs = remember(cascadeId) { longArrayOf(0L) }
+    val programmaticScrollGuard = remember(cascadeId) { ProgrammaticScrollGuard() }
+    val isProgrammaticScrolling = programmaticScrollGuard.isActive
     var isInputFocused by remember { mutableStateOf(false) }
     var isExpandedInputFocused by remember { mutableStateOf(false) }
     val isImeVisible = WindowInsets.isImeVisible
@@ -600,6 +605,7 @@ fun ChatScreen(
 
     val latestMessagesEmpty by rememberUpdatedState(uiState.messages.isEmpty())
     val latestInputFocused by rememberUpdatedState(isInputFocused)
+    val latestIsImeVisible by rememberUpdatedState(isImeVisible)
     // 毫秒级捕获用户手指滑动方向：一旦向上翻看前文（手指向下拉内容 available.y > 4），立即中断自动跟底
     val userScrollInterruptConnection = remember(cascadeId) {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
@@ -615,6 +621,7 @@ fun ChatScreen(
                         hasUserInteracted = true
                         wasUserScrollingDown = false
                         adaptiveScrollJob?.cancel()
+                        viewportShrinkScrollJob?.cancel()
                         if (!latestMessagesEmpty) {
                             stepperAlphaTarget = if (latestInputFocused) 0.92f else 1.0f
                         }
@@ -743,55 +750,55 @@ fun ChatScreen(
     fun jumpToTurn(turn: com.antigravity.mobile.data.model.ConversationTurn) {
         activeTurnJumpJob?.cancel()
         adaptiveScrollJob?.cancel()
+        viewportShrinkScrollJob?.cancel()
         lockedTurnIndex = turn.turnIndex
         hasUserInteracted = true
         hasUserManuallyScrolledThisVisit = true
         activeTurnJumpJob = coroutineScope.launch {
-            isProgrammaticScrolling = true
-            try {
-                val currentState = viewModel.uiState.value
-                val branchPrefix = if (currentState.branchOrigin != null) 1 else 0
-                val existingIdx = currentState.messages.indexOfFirst { it.id == turn.firstMessageId }
-                if (existingIdx >= 0) {
+            programmaticScrollGuard.run(settleDelayMs = 50L) {
+                try {
+                    val currentState = viewModel.uiState.value
+                    val branchPrefix = if (currentState.branchOrigin != null) 1 else 0
+                    val existingIdx = currentState.messages.indexOfFirst { it.id == turn.firstMessageId }
+                    if (existingIdx >= 0) {
+                        jumpTransitionDimmed = false
+                        jumpingToTurnIndex = null
+                        val hasHeader = if (currentState.hasMore) 1 else 0
+                        val scrollIdx = existingIdx + hasHeader + branchPrefix
+                        val distance = kotlin.math.abs(listState.firstVisibleItemIndex - scrollIdx)
+                        if (distance > 30) {
+                            listState.scrollToItem(scrollIdx)
+                        } else {
+                            listState.animateScrollToItem(scrollIdx)
+                        }
+                        highlightedTurnMessageId = turn.firstMessageId
+                        return@run
+                    }
+
+                    jumpingToTurnIndex = turn.turnIndex
+                    jumpTransitionDimmed = true
+                    viewModel.loadMessagesThrough(turn.firstMessageId, turn.messageOffset)
+                    val updatedState = viewModel.uiState.value
+                    val updatedMsgs = updatedState.messages
+                    if (updatedMsgs.isNotEmpty()) {
+                        val targetIdx = updatedMsgs.indexOfFirst { it.id == turn.firstMessageId }
+                            .takeIf { it >= 0 }
+                            ?: turn.startStepIndex?.let { s -> updatedMsgs.indexOfFirst { it.stepIndex == s } }?.takeIf { it >= 0 }
+                            ?: 0
+                        val hasHeader = if (updatedState.hasMore) 1 else 0
+                        val updatedBranchPrefix = if (updatedState.branchOrigin != null) 1 else 0
+                        val scrollIdx = targetIdx + hasHeader + updatedBranchPrefix
+                        for (delayMs in longArrayOf(40L, 100L, 180L)) {
+                            delay(delayMs)
+                            if (listState.isScrollInProgress) break
+                            listState.scrollToItem(scrollIdx, 0)
+                        }
+                        highlightedTurnMessageId = updatedMsgs.getOrNull(targetIdx)?.id ?: turn.firstMessageId
+                    }
+                } finally {
                     jumpTransitionDimmed = false
                     jumpingToTurnIndex = null
-                    val hasHeader = if (currentState.hasMore) 1 else 0
-                    val scrollIdx = existingIdx + hasHeader + branchPrefix
-                    val distance = kotlin.math.abs(listState.firstVisibleItemIndex - scrollIdx)
-                    if (distance > 30) {
-                        listState.scrollToItem(scrollIdx)
-                    } else {
-                        listState.animateScrollToItem(scrollIdx)
-                    }
-                    highlightedTurnMessageId = turn.firstMessageId
-                    return@launch
                 }
-
-                jumpingToTurnIndex = turn.turnIndex
-                jumpTransitionDimmed = true
-                viewModel.loadMessagesThrough(turn.firstMessageId, turn.messageOffset)
-                val updatedState = viewModel.uiState.value
-                val updatedMsgs = updatedState.messages
-                if (updatedMsgs.isNotEmpty()) {
-                    val targetIdx = updatedMsgs.indexOfFirst { it.id == turn.firstMessageId }
-                        .takeIf { it >= 0 }
-                        ?: turn.startStepIndex?.let { s -> updatedMsgs.indexOfFirst { it.stepIndex == s } }?.takeIf { it >= 0 }
-                        ?: 0
-                    val hasHeader = if (updatedState.hasMore) 1 else 0
-                    val updatedBranchPrefix = if (updatedState.branchOrigin != null) 1 else 0
-                    val scrollIdx = targetIdx + hasHeader + updatedBranchPrefix
-                    for (delayMs in longArrayOf(40L, 100L, 180L)) {
-                        delay(delayMs)
-                        if (listState.isScrollInProgress) break
-                        listState.scrollToItem(scrollIdx, 0)
-                    }
-                    highlightedTurnMessageId = updatedMsgs.getOrNull(targetIdx)?.id ?: turn.firstMessageId
-                }
-            } finally {
-                jumpTransitionDimmed = false
-                jumpingToTurnIndex = null
-                delay(50L)
-                isProgrammaticScrolling = false
             }
         }
     }
@@ -805,51 +812,58 @@ fun ChatScreen(
             return
         }
         adaptiveScrollJob?.cancel()
+        viewportShrinkScrollJob?.cancel()
         adaptiveScrollJob = coroutineScope.launch {
-            isProgrammaticScrolling = true
-            try {
+            programmaticScrollGuard.run(settleDelayMs = 50L) {
                 val total = listState.layoutInfo.totalItemsCount
-                if (total <= 0) return@launch
+                if (total <= 0) return@run
 
                 // 阶段 1: 立即使用弹性动画启动滚动，卡片展开向上弹起，卡片折叠直接贴着卡片边缘回弹
                 try {
                     if (!hasUserInteracted) listState.animateScrollToItem(total - 1)
+                } catch (ce: CancellationException) {
+                    if (!isActive) throw ce
                 } catch (_: Exception) {}
 
                 // 阶段 2: 80ms 连续多阶段布局微调吸附
                 delay(80)
-                if (hasUserInteracted) return@launch
+                if (hasUserInteracted) return@run
                 try {
                     val t1 = listState.layoutInfo.totalItemsCount
                     if (t1 > 0) listState.animateScrollToItem(t1 - 1)
+                } catch (ce: CancellationException) {
+                    if (!isActive) throw ce
                 } catch (_: Exception) {}
 
                 // 阶段 3: 200ms (80 + 120ms) 布局中间态贴边
                 delay(120)
-                if (hasUserInteracted) return@launch
+                if (hasUserInteracted) return@run
                 try {
                     val t2 = listState.layoutInfo.totalItemsCount
                     if (t2 > 0) listState.animateScrollToItem(t2 - 1)
+                } catch (ce: CancellationException) {
+                    if (!isActive) throw ce
                 } catch (_: Exception) {}
 
                 // 阶段 4: 360ms (200 + 160ms) 接近终态吸附
                 delay(160)
-                if (hasUserInteracted) return@launch
+                if (hasUserInteracted) return@run
                 try {
                     val t3 = listState.layoutInfo.totalItemsCount
                     if (t3 > 0) listState.animateScrollToItem(t3 - 1)
+                } catch (ce: CancellationException) {
+                    if (!isActive) throw ce
                 } catch (_: Exception) {}
 
                 // 阶段 5: 480ms (360 + 120ms) 消除折叠卡片后的悬空留白，终态贴边回弹
                 delay(120)
-                if (hasUserInteracted) return@launch
+                if (hasUserInteracted) return@run
                 try {
                     val t4 = listState.layoutInfo.totalItemsCount
                     if (t4 > 0) listState.scrollToItem(t4 - 1)
+                } catch (ce: CancellationException) {
+                    if (!isActive) throw ce
                 } catch (_: Exception) {}
-            } finally {
-                delay(50)
-                isProgrammaticScrolling = false
             }
         }
     }
@@ -1529,16 +1543,12 @@ fun ChatScreen(
             conversationStatus = initialStatus
         )
         if (returningFromChild) {
-            isProgrammaticScrolling = true
-            try {
+            programmaticScrollGuard.run(settleDelayMs = 50L) {
                 withTimeoutOrNull(1500) {
                     snapshotFlow { uiState.cascadeId == cascadeId && uiState.messages.isNotEmpty() }.first { it }
                 }
                 previousMessageCount = uiState.messages.size
                 listState.scrollToItem(savedScrollIndex, savedScrollOffset)
-            } finally {
-                delay(50)
-                isProgrammaticScrolling = false
             }
             delay(1500)
             preserveScrollOnReturn = false
@@ -1731,8 +1741,7 @@ fun ChatScreen(
         val fallbackLastIndex = maxOf(0, renderedMessages.size + (if (state.hasMore) 1 else 0) + (if (state.branchOrigin != null) 1 else 0))
         val defaultBottomIndex = if (totalCount > 0) totalCount - 1 else fallbackLastIndex
 
-        isProgrammaticScrolling = true
-        try {
+        programmaticScrollGuard.run(settleDelayMs = 50L) {
             when (target) {
                 is EntryScrollTarget.Bottom -> {
                     if (entryBookmark != null && isPostNetworkRefresh) {
@@ -1775,9 +1784,6 @@ fun ChatScreen(
                     }
                 }
             }
-        } finally {
-            delay(50)
-            isProgrammaticScrolling = false
         }
     }
 
@@ -1795,12 +1801,8 @@ fun ChatScreen(
                     if (!hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
                         val total = listState.layoutInfo.totalItemsCount
                         if (total > 0) {
-                            isProgrammaticScrolling = true
-                            try {
+                            programmaticScrollGuard.run(settleDelayMs = 50L) {
                                 listState.scrollToItem(total - 1, 0)
-                            } finally {
-                                delay(50)
-                                isProgrammaticScrolling = false
                             }
                         }
                     }
@@ -1824,12 +1826,8 @@ fun ChatScreen(
                 if (!hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
                     val total = listState.layoutInfo.totalItemsCount
                     if (total > 0) {
-                        isProgrammaticScrolling = true
-                        try {
+                        programmaticScrollGuard.run(settleDelayMs = 50L) {
                             listState.scrollToItem(total - 1, 0)
-                        } finally {
-                            delay(50)
-                            isProgrammaticScrolling = false
                         }
                     }
                 }
@@ -1846,12 +1844,8 @@ fun ChatScreen(
             if (!hasUserManuallyScrolledThisVisit && entryBookmark == null && !preserveScrollOnReturn) {
                 val total = listState.layoutInfo.totalItemsCount
                 if (total > 0) {
-                    isProgrammaticScrolling = true
-                    try {
+                    programmaticScrollGuard.run(settleDelayMs = 60L) {
                         listState.animateScrollToItem(total - 1)
-                    } finally {
-                        delay(60)
-                        isProgrammaticScrolling = false
                     }
                 }
             }
@@ -1885,17 +1879,13 @@ fun ChatScreen(
                 if (hasUserInteracted) return@LaunchedEffect
                 val total = listState.layoutInfo.totalItemsCount
                 if (total > 0) {
-                    isProgrammaticScrolling = true
-                    try {
+                    programmaticScrollGuard.run(settleDelayMs = 50L) {
                         // 新 Agent 气泡进入流式传输时无动画贴底，避免与 rememberPacedMessage 的生长跟随冲突抖动
                         if (msgSizeChanged && uiState.isRunning && uiState.messages.lastOrNull()?.isAgent == true) {
                             listState.scrollToItem(total - 1)
                         } else {
                             listState.animateScrollToItem(total - 1)
                         }
-                    } finally {
-                        delay(50)
-                        isProgrammaticScrolling = false
                     }
                 }
             }
@@ -1922,15 +1912,14 @@ fun ChatScreen(
             if (delta == 0) return@collect
             if (!hasInitiallyAligned || preserveScrollOnReturn || hasUserInteracted) return@collect
             if (delta > 0) {
+                lastImeIncreaseAtMs[0] = android.os.SystemClock.uptimeMillis()
                 shrinkSettleJob?.cancel()
+                viewportShrinkScrollJob?.cancel()
                 if (!listState.isScrollInProgress) {
                     val total = listState.layoutInfo.totalItemsCount
                     if (total > 0) {
-                        isProgrammaticScrolling = true
-                        try {
+                        programmaticScrollGuard.run {
                             listState.scrollToItem(total - 1, Int.MAX_VALUE)
-                        } finally {
-                            isProgrammaticScrolling = false
                         }
                     }
                 }
@@ -1977,13 +1966,30 @@ fun ChatScreen(
         }
     }
 
-    // Auto-dismiss keyboard when user manually scrolls through messages
+    // Auto-dismiss keyboard ONLY on genuine user touch drags (DragInteraction.Start).
+    // Never dismiss from generic listState.isScrollInProgress, which can fire during programmatic
+    // scrolls or IME/viewport relayout animations and collapse the keyboard mid-typing.
+    LaunchedEffect(listState.interactionSource) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) {
+                hasUserManuallyScrolledThisVisit = true
+                adaptiveScrollJob?.cancel()
+                viewportShrinkScrollJob?.cancel()
+                // 仅在软键盘显示或输入框聚焦时收起软键盘，绝不在此处清除全局焦点，确保选中的文字选框 (SelectionContainer) 在移动屏幕时稳稳保留
+                if (shouldDismissKeyboardOnListDrag(
+                        isUserDragStart = true,
+                        isImeVisible = latestIsImeVisible,
+                        isInputFocused = latestInputFocused
+                    )
+                ) {
+                    keyboardController?.hide()
+                }
+            }
+        }
+    }
+
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress && !isProgrammaticScrolling) {
-            // 仅在软键盘显示或输入框聚焦时收起软键盘，绝不在此处清除全局焦点，确保选中的文字选框 (SelectionContainer) 在移动屏幕时稳稳保留
-            if (isImeVisible || isInputFocused) {
-                keyboardController?.hide()
-            }
             if (hasInitiallyAligned && hasUserManuallyScrolledThisVisit && !isNearBottom) {
                 hasUserInteracted = true
             }
@@ -2752,17 +2758,28 @@ fun ChatScreen(
                                 .onGloballyPositioned { coords ->
                                     chatStickyCollapseState.viewportTopY = coords.positionInWindow().y
                                     val newHeightPx = coords.size.height
-                                    if (lastMeasuredViewportHeightPx > 0 && newHeightPx > 0 && newHeightPx < lastMeasuredViewportHeightPx - 2) {
+                                    val nowUptimeMs = android.os.SystemClock.uptimeMillis()
+                                    if (shouldTriggerViewportShrinkScroll(
+                                            lastMeasuredHeightPx = lastMeasuredViewportHeightPx,
+                                            newHeightPx = newHeightPx,
+                                            nowUptimeMs = nowUptimeMs,
+                                            lastImeIncreaseUptimeMs = lastImeIncreaseAtMs[0]
+                                        )
+                                    ) {
                                         if (hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress) {
                                             val total = listState.layoutInfo.totalItemsCount
                                             if (total > 0) {
-                                                coroutineScope.launch {
-                                                    isProgrammaticScrolling = true
-                                                    try {
-                                                        listState.scrollToItem(total - 1, Int.MAX_VALUE / 2)
-                                                    } catch (_: Exception) {
-                                                    } finally {
-                                                        isProgrammaticScrolling = false
+                                                viewportShrinkScrollJob?.cancel()
+                                                viewportShrinkScrollJob = coroutineScope.launch {
+                                                    programmaticScrollGuard.run(settleDelayMs = 40L) {
+                                                        try {
+                                                            if (!hasUserInteracted) {
+                                                                listState.scrollToItem(total - 1, Int.MAX_VALUE / 2)
+                                                            }
+                                                        } catch (ce: CancellationException) {
+                                                            throw ce
+                                                        } catch (_: Exception) {
+                                                        }
                                                     }
                                                 }
                                             }
@@ -2993,7 +3010,9 @@ fun ChatScreen(
                                         it.stableRenderKey == anchorKey || it.id == anchorKey
                                     }
                                     if (msgIdx >= 0) {
-                                        listState.scrollToItem(prefixCount + msgIdx, pendingPrependAnchorOffset.coerceAtLeast(0))
+                                        programmaticScrollGuard.run(settleDelayMs = 40L) {
+                                            listState.scrollToItem(prefixCount + msgIdx, pendingPrependAnchorOffset.coerceAtLeast(0))
+                                        }
                                     }
                                     pendingPrependAnchorKey = null
                                 }
@@ -3302,14 +3321,10 @@ fun ChatScreen(
                                                             if (hasUserInteracted || listState.isScrollInProgress) return@launch
                                                             val total = listState.layoutInfo.totalItemsCount
                                                             if (total > 0) {
-                                                                isProgrammaticScrolling = true
-                                                                try {
+                                                                programmaticScrollGuard.run(settleDelayMs = 30L) {
                                                                     if (!hasUserInteracted) {
                                                                         listState.scrollToItem(total - 1)
                                                                     }
-                                                                } finally {
-                                                                    delay(30)
-                                                                    isProgrammaticScrolling = false
                                                                 }
                                                             }
                                                         }
@@ -3642,11 +3657,8 @@ fun ChatScreen(
                                 coroutineScope.launch {
                                     val total = listState.layoutInfo.totalItemsCount
                                     if (total > 0) {
-                                        isProgrammaticScrolling = true
-                                        try {
+                                        programmaticScrollGuard.run(settleDelayMs = 40L) {
                                             listState.animateScrollToItem(total - 1)
-                                        } finally {
-                                            isProgrammaticScrolling = false
                                         }
                                     }
                                 }
@@ -3663,11 +3675,8 @@ fun ChatScreen(
                             coroutineScope.launch {
                                 val total = listState.layoutInfo.totalItemsCount
                                 if (total > 0) {
-                                    isProgrammaticScrolling = true
-                                    try {
+                                    programmaticScrollGuard.run(settleDelayMs = 40L) {
                                         listState.animateScrollToItem(total - 1)
-                                    } finally {
-                                        isProgrammaticScrolling = false
                                     }
                                 }
                             }
@@ -4834,11 +4843,8 @@ fun ChatScreen(
                 } else {
                     lockedTurnIndex = 1
                     coroutineScope.launch {
-                        isProgrammaticScrolling = true
-                        try {
+                        programmaticScrollGuard.run(settleDelayMs = 40L) {
                             listState.animateScrollToItem(0)
-                        } finally {
-                            isProgrammaticScrolling = false
                         }
                     }
                 }
@@ -4850,11 +4856,8 @@ fun ChatScreen(
                 coroutineScope.launch {
                     val total = listState.layoutInfo.totalItemsCount
                     if (total > 0) {
-                        isProgrammaticScrolling = true
-                        try {
+                        programmaticScrollGuard.run(settleDelayMs = 40L) {
                             listState.animateScrollToItem(total - 1)
-                        } finally {
-                            isProgrammaticScrolling = false
                         }
                     }
                 }
@@ -4878,8 +4881,7 @@ fun ChatScreen(
                     activeTurnJumpJob?.cancel()
                     hasUserInteracted = true
                     activeTurnJumpJob = coroutineScope.launch {
-                        isProgrammaticScrolling = true
-                        try {
+                        programmaticScrollGuard.run(settleDelayMs = 50L) {
                             val currentState = viewModel.uiState.value
                             val existingIdx = currentState.messages.indexOfFirst { it.id == targetMsgId }
                             if (existingIdx >= 0) {
@@ -4898,9 +4900,6 @@ fun ChatScreen(
                                     highlightedTurnMessageId = targetMsgId
                                 }
                             }
-                        } finally {
-                            delay(50L)
-                            isProgrammaticScrolling = false
                         }
                     }
                 },

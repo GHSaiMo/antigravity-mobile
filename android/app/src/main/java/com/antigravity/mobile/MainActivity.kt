@@ -358,8 +358,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val themeMode by prefs.themeModeFlow.collectAsState()
             val appLanguage by prefs.appLanguageFlow.collectAsState()
-            androidx.compose.runtime.key(appLanguage) {
-                AntigravityTheme(themeMode = themeMode) {
+            AntigravityTheme(themeMode = themeMode) {
                 val navController = rememberNavController()
                 activeNavController = navController
                 val dismissModalsTrigger by dismissModalsTriggerFlow.collectAsState()
@@ -379,7 +378,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val startDestination = if (prefs.isPaired()) "conversations" else "pair"
+                // Keep startDestination stable across theme/language recompositions; explicit
+                // navController.navigate(...) handles pairing/unpairing transitions.
+                val startDestination = remember { if (prefs.isPaired()) "conversations" else "pair" }
                 var chatQuotaSheetTab by remember { mutableStateOf<Int?>(null) }
                 var showChatWorkspaceSwitcher by remember { mutableStateOf(false) }
                 var showChatSettingsSheet by remember { mutableStateOf(false) }
@@ -440,6 +441,7 @@ class MainActivity : ComponentActivity() {
                     }
                 ) {
                     composable("pair") {
+                        androidx.compose.runtime.key(appLanguage) {
                         PairingScreen(
                             viewModel = pairingViewModel,
                             onLaunchScanner = { launchScannerOrFallback() },
@@ -461,12 +463,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
+                        }
                     }
 
                     composable("conversations") {
                         androidx.activity.compose.BackHandler(enabled = suppressRootBackAfterChatPop) {
                             // Swallow accidental duplicate Back presses while ChatScreen's popExitTransition settles.
                         }
+                        androidx.compose.runtime.key(appLanguage) {
                         ConversationListScreen(
                             viewModel = conversationListViewModel,
                             onSelectConversation = { cascadeId, title, isNew, isUnread, status, lastModifiedTime ->
@@ -531,6 +535,7 @@ class MainActivity : ComponentActivity() {
                                 navController.navigate("chat/$sideId/$encodedSideTitle?isNew=false&isUnread=false&status=${sideStatus.name}")
                             }
                         )
+                        }
                     }
 
                     composable(
@@ -562,6 +567,7 @@ class MainActivity : ComponentActivity() {
                         } catch (_: Exception) { null }
                         val title = URLDecoder.decode(rawTitle, "UTF-8")
 
+                        androidx.compose.runtime.key(appLanguage) {
                         ChatScreen(
                             cascadeId = cascadeId,
                             initialTitle = title,
@@ -685,8 +691,10 @@ class MainActivity : ComponentActivity() {
                             },
                             dismissModalsTrigger = dismissModalsTrigger
                         )
+                        }
                     }
                 }
+                androidx.compose.runtime.key(appLanguage) {
                 ShareOverlay(navController)
 
                 chatQuotaSheetTab?.let { initialTab ->
@@ -869,7 +877,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 }
-            }
+                }
             }
         }
     }
