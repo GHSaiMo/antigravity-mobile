@@ -352,16 +352,15 @@ public struct QueuedMessagesCardView: View {
 
             // Stationary Bottom Header Row — in compact keyboard mode, exposes 1-tap mode switch & inline send pill
             // so users get full control while dedicating maximum screen height to queued message text!
-            HStack(spacing: 6) {
+            HStack(spacing: isCompactForKeyboard ? 5 : 6) {
                 Button(action: toggleExpandState) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: isCompactForKeyboard ? 5 : 6) {
                         Text("队列")
                             .font(.system(size: isCompactForKeyboard ? 13 : 14, weight: .semibold))
                             .foregroundColor(.primary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+                            .minimumScaleFactor(0.78)
                             .allowsTightening(true)
-                            .layoutPriority(1)
                         
                         // Count Badge
                         Text("\(items.count)")
@@ -372,6 +371,7 @@ public struct QueuedMessagesCardView: View {
                             .padding(.vertical, 2)
                             .background(Color(uiColor: .tertiarySystemFill))
                             .clipShape(Capsule())
+                            .fixedSize()
 
                         if managedQueueEnabled && !(isExpanded && isCompactForKeyboard && (onSelectQueueMode != nil || onToggleQueueMode != nil)) {
                             HStack(spacing: 3) {
@@ -420,16 +420,17 @@ public struct QueuedMessagesCardView: View {
                                 .allowsTightening(true)
                         }
                         .foregroundColor(isMergeMode ? Color.accentColor : .secondary)
-                        .padding(.horizontal, 7.5)
+                        .padding(.horizontal, 6.5)
                         .padding(.vertical, 3.5)
                         .background(isMergeMode ? Color.accentColor.opacity(0.14) : Color(uiColor: .tertiarySystemFill))
                         .clipShape(Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("mgy.queueCompactModeToggle")
                 }
 
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
                     .contentShape(Rectangle())
                     .onTapGesture { toggleExpandState() }
 
@@ -441,12 +442,13 @@ public struct QueuedMessagesCardView: View {
                             Text(String(localized: "立即发送"))
                                 .font(.system(size: 11, weight: .semibold))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.85)
+                                .minimumScaleFactor(0.82)
                         }
                         .foregroundColor(.white)
-                        .padding(.horizontal, 8.5)
+                        .padding(.horizontal, 7.5)
                         .padding(.vertical, 4)
                         .background(Color.accentColor, in: Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("mgy.queueMergeSendAllButton")
@@ -454,22 +456,26 @@ public struct QueuedMessagesCardView: View {
 
                 Button(action: toggleExpandState) {
                     HStack(spacing: 3.5) {
-                        Text(isExpanded ? String(localized: "收起") : String(localized: "展开"))
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
+                        if !isCompactForKeyboard {
+                            Text(isExpanded ? String(localized: "收起") : String(localized: "展开"))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
                         Image(systemName: "chevron.down")
                             .font(.system(size: 10.5, weight: .bold))
                             .rotationEffect(.degrees(isExpanded ? 0 : 180))
                     }
                     .foregroundColor(.secondary)
-                    .padding(.horizontal, 8.5)
-                    .padding(.vertical, isCompactForKeyboard ? 3.5 : 4.5)
+                    .padding(.horizontal, isCompactForKeyboard ? 7.5 : 8.5)
+                    .padding(.vertical, isCompactForKeyboard ? 4.5 : 4.5)
                     .background(Color(uiColor: .tertiarySystemFill))
                     .clipShape(Capsule())
+                    .fixedSize()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("mgy.queuedHeaderToggle")
+                .accessibilityLabel(isExpanded ? String(localized: "收起") : String(localized: "展开"))
                 .accessibilityHint(isExpanded ? String(localized: "折叠队列") : String(localized: "展开队列"))
             }
             .zIndex(10)

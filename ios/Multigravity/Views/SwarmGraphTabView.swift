@@ -317,7 +317,7 @@ struct SwarmGraphTabView: View {
             }
 
             // Row 2: Post span summary + Hive/Mentions segmented control + Pacing & Speed menus
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 if let cur = currentReplayMessage {
                     let clock = SwarmHelpers.formatClock(cur.time)
                     Text("\(currentPos)/\(total) · #\(cur.seq) · \(clock)")
@@ -325,7 +325,6 @@ struct SwarmGraphTabView: View {
                         .foregroundColor(SwarmTheme.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
-                        .layoutPriority(1)
                 } else {
                     let span = SwarmHelpers.formatSpanDuration(from: allMessages.first?.time, to: allMessages.last?.time)
                     let postsLabel = total == 1 ? String(localized: "1 post") : String(localized: "\(total) posts")
@@ -342,7 +341,6 @@ struct SwarmGraphTabView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .allowsTightening(true)
-                    .layoutPriority(1)
                 }
 
                 Spacer(minLength: 2)
@@ -362,7 +360,7 @@ struct SwarmGraphTabView: View {
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .foregroundColor(selected ? SwarmTheme.ink : SwarmTheme.muted)
-                                .padding(.horizontal, 7.5)
+                                .padding(.horizontal, 6.5)
                                 .padding(.vertical, 4.5)
                                 .background(
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -397,7 +395,7 @@ struct SwarmGraphTabView: View {
                     }
                     .fixedSize(horizontal: true, vertical: false)
                     .foregroundColor(SwarmTheme.muted)
-                    .padding(.horizontal, 7)
+                    .padding(.horizontal, 6)
                     .padding(.vertical, 5)
                     .background(SwarmTheme.fieldBg.opacity(0.75))
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -417,11 +415,13 @@ struct SwarmGraphTabView: View {
                     HStack(spacing: 3) {
                         Text(formatSpeed(replaySpeed))
                             .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                            .lineLimit(1)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 8.5, weight: .semibold))
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundColor(SwarmTheme.muted)
-                    .padding(.horizontal, 6.5)
+                    .padding(.horizontal, 5.5)
                     .padding(.vertical, 5)
                     .background(SwarmTheme.fieldBg.opacity(0.75))
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))

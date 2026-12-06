@@ -15958,7 +15958,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Равномерно"
+            "value": "Равн."
           }
         },
         "es": {
@@ -25976,13 +25976,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "за %@"
+            "value": "· %@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "en %@"
+            "value": "· %@"
           }
         },
         "de": {
