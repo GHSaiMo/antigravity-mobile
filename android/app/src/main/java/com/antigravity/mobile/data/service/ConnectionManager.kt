@@ -1171,71 +1171,106 @@ class ConnectionManager(private val context: Context) {
                 }
                 val token = prefs.deviceToken?.trim()?.takeIf { it.isNotBlank() }
                 var discoveredLanUrl: String? = null
-                for (ep in reachable) {
-                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
-                        return@withContext null
-                    }
-                    val cleanBase = ep.urlString.trim().trimEnd('/')
-                    val probeUrl = "$cleanBase/api/v1/auth/endpoints"
-                    val baseHost = extractHost(cleanBase)
-                    val epClient = if (isLanHost(baseHost)) {
-                        httpClient
-                    } else if (E2eeCrypto.isReady(prefs)) {
-                        publicProbeClient.newBuilder()
-                            .addInterceptor(E2eeTransportInterceptor(prefs, this@ConnectionManager, context.cacheDir))
-                            .build()
-                    } else {
-                        publicProbeClient
-                    }
-                    try {
-                        val reqBuilder = Request.Builder().url(probeUrl).get()
-                        if (token != null) {
-                            reqBuilder.header("Authorization", "Bearer $token")
+                if (token != null) {
+                    val isE2eeReadyNow = E2eeCrypto.isReady(prefs)
+                    for (ep in reachable) {
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+                            return@withContext null
                         }
-                        epClient.newCall(reqBuilder.build()).execute().use { resp ->
-                            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
-                                return@withContext null
-                            }
-                            if (resp.isSuccessful) {
-                                applyAdvertisedCloudUrl(
-                                    rawHeader = resp.header("X-Antigravity-Cloud-URL"),
-                                    prefs = prefs,
-                                    connectionManager = this@ConnectionManager
-                                )
-                                resp.header("X-Antigravity-Lan-URL")?.trim()?.trimEnd('/')?.let { headerLan ->
-                                    if (needsLanHeal && discoveredLanUrl == null && isValidAdvertisedLanUrl(headerLan)) {
-                                        discoveredLanUrl = headerLan
-                                    }
+                        val cleanBase = ep.urlString.trim().trimEnd('/')
+                        val probeUrl = "$cleanBase/api/v1/auth/endpoints"
+                        val baseHost = extractHost(cleanBase)
+                        val isRelayTarget = E2eeCrypto.isRelayHost(baseHost)
+                        // Never trust cleartext endpoint advertisements from an E2EE/relay host.
+                        if (isRelayTarget && !isE2eeReadyNow) {
+                            continue
+                        }
+                        val useE2eeClient = !isLanHost(baseHost) && isE2eeReadyNow
+                        val epClient = if (isLanHost(baseHost)) {
+                            httpClient
+                        } else if (useE2eeClient) {
+                            publicProbeClient.newBuilder()
+                                .addInterceptor(E2eeTransportInterceptor(prefs, this@ConnectionManager, context.cacheDir))
+                                .build()
+                        } else {
+                            publicProbeClient
+                        }
+                        val expectedE2eeDecrypted = useE2eeClient &&
+                            E2eeCrypto.shouldEncrypt(
+                                scheme = if (cleanBase.startsWith("https://", ignoreCase = true)) "https" else "http",
+                                host = baseHost,
+                                path = "/api/v1/auth/endpoints",
+                                prefs = prefs
+                            )
+                        if (isRelayTarget && !expectedE2eeDecrypted) {
+                            continue
+                        }
+                        try {
+                            val reqBuilder = Request.Builder()
+                                .url(probeUrl)
+                                .header("Authorization", "Bearer $token")
+                                .get()
+                            epClient.newCall(reqBuilder.build()).execute().use { resp ->
+                                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+                                    return@withContext null
                                 }
-                                val bodyStr = resp.body?.string().orEmpty()
-                                val json = JSONObject(bodyStr)
-                                val eps = json.optJSONArray("endpoints")
-                                if (eps != null) {
-                                    for (i in 0 until eps.length()) {
-                                        val item = eps.optJSONObject(i) ?: continue
-                                        val type = item.optString("type").trim().lowercase()
-                                        val epUrl = item.optString("url").trim().trimEnd('/')
-                                        if (prefs.primaryCloudUrl.isNullOrBlank() &&
-                                            (type == "cloudflare" || type == "relay") &&
-                                            isValidAdvertisedCloudUrl(epUrl, prefs)
-                                        ) {
-                                            prefs.primaryCloudUrl = epUrl
-                                        } else if (needsLanHeal &&
-                                            type == "lan" &&
-                                            discoveredLanUrl == null &&
-                                            isValidAdvertisedLanUrl(epUrl)
-                                        ) {
-                                            discoveredLanUrl = epUrl
+                                if (resp.code in 200..299) {
+                                    // For E2EE relay targets, E2eeTransportInterceptor already decrypted and
+                                    // consumed inner headers with trustedByE2ee = true.
+                                    if (!isRelayTarget) {
+                                        applyAdvertisedCloudUrl(
+                                            rawHeader = resp.header("X-Antigravity-Cloud-URL"),
+                                            prefs = prefs,
+                                            trustedByE2ee = false,
+                                            connectionManager = this@ConnectionManager
+                                        )
+                                    }
+                                    resp.header("X-Antigravity-Lan-URL")?.trim()?.trimEnd('/')?.let { headerLan ->
+                                        if (needsLanHeal && discoveredLanUrl == null && isValidAdvertisedLanUrl(headerLan)) {
+                                            discoveredLanUrl = headerLan
+                                        }
+                                    }
+                                    val bodyStr = resp.body?.string().orEmpty()
+                                    val json = JSONObject(bodyStr)
+                                    val eps = json.optJSONArray("endpoints")
+                                    if (eps != null) {
+                                        val existingE2eeEndpoints = listOfNotNull(
+                                            prefs.gatewayBaseUrl,
+                                            prefs.primaryCloudUrl,
+                                            prefs.relayServerUrl
+                                        )
+                                        for (i in 0 until eps.length()) {
+                                            val item = eps.optJSONObject(i) ?: continue
+                                            val type = item.optString("type").trim().lowercase()
+                                            val epUrl = item.optString("url").trim().trimEnd('/')
+                                            if (prefs.primaryCloudUrl.isNullOrBlank() &&
+                                                (type == "cloudflare" || type == "relay") &&
+                                                isValidAdvertisedCloudUrl(epUrl, prefs, trustedByE2ee = expectedE2eeDecrypted) &&
+                                                !wouldDowngradeE2eeRoute(
+                                                    advertisedHost = extractHost(epUrl),
+                                                    existingEndpoints = existingE2eeEndpoints,
+                                                    isE2eeReady = isE2eeReadyNow,
+                                                    trustedByE2ee = expectedE2eeDecrypted
+                                                )
+                                            ) {
+                                                prefs.primaryCloudUrl = epUrl
+                                            } else if (needsLanHeal &&
+                                                type == "lan" &&
+                                                discoveredLanUrl == null &&
+                                                isValidAdvertisedLanUrl(epUrl)
+                                            ) {
+                                                discoveredLanUrl = epUrl
+                                            }
                                         }
                                     }
                                 }
                             }
+                        } catch (_: Exception) {}
+                        if ((!needsCloudHeal || !prefs.primaryCloudUrl.isNullOrBlank()) &&
+                            (!needsLanHeal || discoveredLanUrl != null)
+                        ) {
+                            break
                         }
-                    } catch (_: Exception) {}
-                    if ((!needsCloudHeal || !prefs.primaryCloudUrl.isNullOrBlank()) &&
-                        (!needsLanHeal || discoveredLanUrl != null)
-                    ) {
-                        break
                     }
                 }
 
@@ -1594,19 +1629,44 @@ class ConnectionManager(private val context: Context) {
             return (firstHextet and 0xFE00) == 0xFC00 || (firstHextet and 0xFFC0) == 0xFE80
         }
 
+        internal fun parseStrictIpv4Octets(host: String): IntArray? {
+            if (host.isEmpty()) return null
+            val parts = host.split('.')
+            if (parts.size != 4) return null
+            val octets = IntArray(4)
+            for (i in 0 until 4) {
+                val p = parts[i]
+                if (p.isEmpty() || p.length > 3) return null
+                // Reject octal/leading-zero ambiguity (e.g. "010") and non-ASCII digits/signs.
+                if (p.length > 1 && p[0] == '0') return null
+                var value = 0
+                for (ch in p) {
+                    if (ch !in '0'..'9') return null
+                    value = value * 10 + (ch - '0')
+                }
+                if (value !in 0..255) return null
+                octets[i] = value
+            }
+            return octets
+        }
+
         fun isLanHost(host: String): Boolean {
             val clean = host.trim().trim('[', ']').lowercase()
-            if (clean == "127.0.0.1" || clean == "localhost" || clean == "::1" || clean.endsWith(".local")) {
+            if (clean == "localhost" ||
+                clean == "::1" ||
+                (clean.endsWith(".local") && clean.length > ".local".length)
+            ) {
                 return true
             }
-            if (clean.startsWith("192.168.") || clean.startsWith("10.") || clean.startsWith("127.")) {
-                return true
-            }
-            if (clean.startsWith("172.")) {
-                val parts = clean.split(".")
-                if (parts.size >= 2) {
-                    val second = parts[1].toIntOrNull() ?: 0
-                    if (second in 16..31) return true
+            val octets = parseStrictIpv4Octets(clean)
+            if (octets != null) {
+                val first = octets[0]
+                val second = octets[1]
+                return when (first) {
+                    10, 127 -> true
+                    172 -> second in 16..31
+                    192 -> second == 168
+                    else -> false
                 }
             }
             if (isPrivateLanIpv6(clean)) {
@@ -1626,12 +1686,9 @@ class ConnectionManager(private val context: Context) {
         fun isTailscaleHost(host: String): Boolean {
             val clean = host.trim().trim('[', ']').lowercase()
             if (clean == "ts.net" || clean.endsWith(".ts.net")) return true
-            if (clean.startsWith("100.")) {
-                val parts = clean.split(".")
-                if (parts.size == 4 && parts.all { p -> p.toIntOrNull()?.let { it in 0..255 } == true }) {
-                    val second = parts[1].toIntOrNull() ?: -1
-                    if (second in 64..127) return true
-                }
+            val octets = parseStrictIpv4Octets(clean)
+            if (octets != null && octets[0] == 100 && octets[1] in 64..127) {
+                return true
             }
             if (isTailscaleIpv6(clean)) return true
             return false
@@ -1688,6 +1745,43 @@ class ConnectionManager(private val context: Context) {
             return url1.trim().trimEnd('/') == url2.trim().trimEnd('/')
         }
 
+        private val EXCLUDED_ENDPOINT_HEAL_PATHS = setOf(
+            "/healthz",
+            "/readyz",
+            "/api/v1/auth/pair",
+            "/api/v1/e2ee/pair"
+        )
+
+        private val SHARED_MULTI_TENANT_DOMAINS = setOf(
+            "trycloudflare.com",
+            "multigravity.app",
+            "jiuge.space"
+        )
+
+        internal fun isExcludedEndpointHealPath(encodedPath: String?): Boolean {
+            val clean = encodedPath?.trim()?.lowercase()?.trimEnd('/')?.ifEmpty { "/" } ?: return true
+            return clean in EXCLUDED_ENDPOINT_HEAL_PATHS
+        }
+
+        internal fun isRequestAuthenticated(request: Request): Boolean {
+            val auth = request.header("Authorization")?.trim()
+            if (!auth.isNullOrEmpty() && auth.startsWith("Bearer ", ignoreCase = true) && auth.length > 7) {
+                return true
+            }
+            if (!request.header("x-device-token").isNullOrBlank()) {
+                return true
+            }
+            return false
+        }
+
+        private fun isSharedMultiTenantDomain(host: String): Boolean {
+            val clean = host.trim().trimEnd('.').lowercase()
+            if (clean.isEmpty()) return false
+            return SHARED_MULTI_TENANT_DOMAINS.any { suffix ->
+                clean == suffix || clean.endsWith(".$suffix")
+            } || RelayPoolResolver.isPoolDomainHost(clean)
+        }
+
         /**
          * Validates an advertised public cloud/relay URL (from X-Antigravity-Cloud-URL or /api/v1/auth/endpoints),
          * mirroring iOS NetworkTransport.isValidAdvertisedCloudURL to prevent untrusted origin hijacking.
@@ -1695,6 +1789,29 @@ class ConnectionManager(private val context: Context) {
         fun isValidAdvertisedCloudUrl(
             raw: String,
             prefs: PreferencesManager?,
+            trustedByE2ee: Boolean = false
+        ): Boolean {
+            val configuredEndpoints = if (prefs != null) {
+                listOfNotNull(
+                    prefs.gatewayBaseUrl,
+                    prefs.primaryCloudUrl,
+                    prefs.lanServerUrl,
+                    prefs.customServerUrl,
+                    prefs.relayServerUrl
+                )
+            } else {
+                emptyList()
+            }
+            return isValidAdvertisedCloudUrl(
+                raw = raw,
+                configuredEndpoints = configuredEndpoints,
+                trustedByE2ee = trustedByE2ee
+            )
+        }
+
+        internal fun isValidAdvertisedCloudUrl(
+            raw: String,
+            configuredEndpoints: Collection<String>,
             trustedByE2ee: Boolean = false
         ): Boolean {
             val trimmed = raw.trim().trimEnd('/')
@@ -1709,38 +1826,77 @@ class ConnectionManager(private val context: Context) {
             val host = uri.host?.trim('[', ']')?.lowercase().orEmpty()
             if (host.isEmpty() || isLanHost(host) || isTailscaleHost(host)) return false
 
-            if (trustedByE2ee || RelayPoolResolver.isPoolDomainHost(host)) {
-                return true
-            }
-            if (host.endsWith(".trycloudflare.com") || host.endsWith(".multigravity.app") || host.endsWith(".jiuge.space")) {
+            if (trustedByE2ee) {
                 return true
             }
 
             val configuredHosts = buildSet {
-                if (prefs != null) {
-                    listOfNotNull(
-                        prefs.gatewayBaseUrl,
-                        prefs.primaryCloudUrl,
-                        prefs.lanServerUrl,
-                        prefs.customServerUrl,
-                        prefs.relayServerUrl
-                    ).forEach { rawEp ->
-                        val h = extractHost(rawEp)
-                        if (h.isNotEmpty()) add(h)
-                    }
+                configuredEndpoints.forEach { rawEp ->
+                    val h = extractHost(rawEp)
+                    if (h.isNotEmpty()) add(h)
                 }
             }
             if (configuredHosts.contains(host)) {
                 return true
             }
+
+            // On official managed/pool multi-tenant suffixes, never accept arbitrary subdomains when
+            // not authenticated via E2EE — require an exact SID match against an existing paired gateway.
+            val isOfficialManagedHost = host.endsWith(".multigravity.app") ||
+                host.endsWith(".jiuge.space") ||
+                RelayPoolResolver.isPoolDomainHost(host)
+            if (isOfficialManagedHost) {
+                val candidateSid = RelayPoolResolver.extractSid(host) ?: return false
+                val pairedSids = configuredHosts.asSequence()
+                    .filter { h ->
+                        !isLanHost(h) &&
+                            !isTailscaleHost(h) &&
+                            (RelayPoolResolver.isOfficialOrPoolHost(h) || E2eeCrypto.isRelayHost(h))
+                    }
+                    .mapNotNull { RelayPoolResolver.extractSid(it) }
+                    .toSet()
+                return candidateSid in pairedSids
+            }
+
+            // Block wildcard sibling-subdomain matching on shared multi-tenant suffixes (e.g. trycloudflare.com).
+            if (isSharedMultiTenantDomain(host)) {
+                return false
+            }
+
             val parts = host.split(".")
             if (parts.size >= 3) {
-                val parentSuffix = "." + parts.drop(1).joinToString(".")
-                if (configuredHosts.any { it.endsWith(parentSuffix) }) {
+                val parentDomain = parts.drop(1).joinToString(".")
+                if (isSharedMultiTenantDomain(parentDomain)) {
+                    return false
+                }
+                val parentSuffix = ".$parentDomain"
+                if (configuredHosts.any { h ->
+                        !isLanHost(h) && !isTailscaleHost(h) && h.endsWith(parentSuffix)
+                    }
+                ) {
                     return true
                 }
             }
             return false
+        }
+
+        /**
+         * Returns true if applying [advertisedHost] from a non-E2EE-authenticated header would
+         * downgrade an E2EE-ready device from an existing E2EE route to a non-E2EE cloud URL.
+         */
+        internal fun wouldDowngradeE2eeRoute(
+            advertisedHost: String,
+            existingEndpoints: Collection<String>,
+            isE2eeReady: Boolean,
+            trustedByE2ee: Boolean
+        ): Boolean {
+            if (trustedByE2ee || !isE2eeReady) return false
+            val hasExistingE2eeRoute = existingEndpoints.any { raw ->
+                val h = extractHost(raw)
+                h.isNotEmpty() && E2eeCrypto.isRelayHost(h)
+            }
+            if (!hasExistingE2eeRoute) return false
+            return !E2eeCrypto.isRelayHost(advertisedHost)
         }
 
         /**
@@ -1759,12 +1915,11 @@ class ConnectionManager(private val context: Context) {
             if (scheme != "http" && scheme != "https") return false
             if (uri.userInfo != null) return false
             val host = uri.host?.trim('[', ']')?.lowercase().orEmpty()
-            if (host.isEmpty() ||
-                host == "localhost" ||
-                host == "::1" ||
-                host.startsWith("127.") ||
-                host.startsWith("169.254.")
-            ) {
+            if (host.isEmpty() || host == "localhost" || host == "::1") {
+                return false
+            }
+            val ipv4 = parseStrictIpv4Octets(host)
+            if (ipv4 != null && (ipv4[0] == 127 || (ipv4[0] == 169 && ipv4[1] == 254))) {
                 return false
             }
             return isLanHost(host)
@@ -1806,6 +1961,20 @@ class ConnectionManager(private val context: Context) {
             val clean = rawHeader?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return
             if (!isValidAdvertisedCloudUrl(clean, prefs, trustedByE2ee = trustedByE2ee)) return
             val host = extractHost(clean)
+            val isE2eeReady = E2eeCrypto.isReady(prefs)
+            if (wouldDowngradeE2eeRoute(
+                    advertisedHost = host,
+                    existingEndpoints = listOfNotNull(
+                        prefs.gatewayBaseUrl,
+                        prefs.primaryCloudUrl,
+                        prefs.relayServerUrl
+                    ),
+                    isE2eeReady = isE2eeReady,
+                    trustedByE2ee = trustedByE2ee
+                )
+            ) {
+                return
+            }
             if (host.startsWith("r-")) {
                 E2eeCrypto.markHostRequiresE2ee(host)
                 if (prefs.relayServerUrl?.trim()?.trimEnd('/') != clean) {
@@ -1826,8 +1995,8 @@ class ConnectionManager(private val context: Context) {
                         !active.equals(custom, ignoreCase = true) &&
                         (isRelayHost(activeHost) || RelayPoolResolver.isOfficialOrPoolHost(activeHost)))
                 if (isUsingOldCloud) {
-                    val newRequiresE2ee = isRelayHost(host)
-                    if (!newRequiresE2ee || E2eeCrypto.isReady(prefs)) {
+                    val newRequiresE2ee = E2eeCrypto.isRelayHost(host)
+                    if (!newRequiresE2ee || isE2eeReady) {
                         prefs.gatewayBaseUrl = clean
                         connectionManager?.notifyRouteChanged(clean)
                     }

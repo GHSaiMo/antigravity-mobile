@@ -201,9 +201,26 @@ internal object GenerativeUIHtmlHelper {
     private val selfDefinesBackgroundRegex = Regex("""--background\s*:""", RegexOption.IGNORE_CASE)
     private val selfDefinesForegroundRegex = Regex("""--foreground\s*:""", RegexOption.IGNORE_CASE)
     private val viewportMetaRegex = Regex("""<meta\s+[^>]*?name\s*=\s*["']viewport["'][^>]*>""", RegexOption.IGNORE_CASE)
-    private val htmlTagRegex = Regex("""<html\b([^>]*)>""", RegexOption.IGNORE_CASE)
     private val classAttrRegex = Regex("""(\bclass\s*=\s*)(["'])([^"']*)\2""", RegexOption.IGNORE_CASE)
-    private val headWithOptionalCharsetRegex = Regex("""<head\b[^>]*>(?:\s*<meta\s+[^>]*charset[^>]*>)?""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Defense-in-depth subresource allowlist for sandboxed `about:blank` WebViews
+     * (`AgentEmbedView` and `DocumentPreviewSheet`). Allows only `about:`, `data:`, `blob:`,
+     * and the exact Tailwind CDN script explicitly allowlisted in [STRICT_CSP_META_TAG].
+     */
+    fun isAllowedSandboxedSubresource(url: String?, scheme: String?): Boolean {
+        val cleanScheme = scheme?.trim()?.lowercase().orEmpty()
+        if (cleanScheme == "about" || cleanScheme == "data" || cleanScheme == "blob") {
+            return true
+        }
+        if (cleanScheme == "https") {
+            val cleanUrl = url?.trim().orEmpty()
+            if (cleanUrl == ALLOWED_TAILWIND_CDN_URL) {
+                return true
+            }
+        }
+        return false
+    }
 
     /**
      * Detects whether an HTML document relies on Antigravity Generative UI host-injected theme variables
@@ -387,14 +404,186 @@ internal object GenerativeUIHtmlHelper {
         return injectIntoHead(modified, injection, darkClass)
     }
 
+    private data class DocumentPrologueScan(
+        val doctypeEnd: Int?,
+        val htmlTagRange: IntRange?,
+        val headTagRange: IntRange?
+    )
+
+    private fun isAsciiLetter(ch: Char): Boolean = ch in 'a'..'z' || ch in 'A'..'Z'
+    private fun isTagNameBoundary(ch: Char): Boolean = ch.isWhitespace() || ch == '>' || ch == '/'
+
+    private fun findTagEnd(html: String, startAfterName: Int): Int {
+        var i = startAfterName
+        val len = html.length
+        var quote = '\u0000'
+        while (i < len) {
+            val ch = html[i]
+            if (quote != '\u0000') {
+                if (ch == quote) quote = '\u0000'
+            } else {
+                when (ch) {
+                    '"', '\'' -> quote = ch
+                    '>' -> return i
+                }
+            }
+            i++
+        }
+        return -1
+    }
+
     /**
-     * Safely sets `dark` or `light` ONLY on the opening `<html ...>` tag without altering descendant `class="..."` attributes.
+     * Scans only the HTML5 document prologue (before `<head>`), skipping comments (`<!-- ... -->`),
+     * CDATA sections, and declarations, and stopping as soon as any non-`<html>`/`<head>` element
+     * (including raw-text tags `<script>`, `<style>`, `<title>`, `<textarea>`, or `<body>`/flow tags)
+     * appears so fake `<head>` tags inside comments or raw-text tags can never trap CSP injection.
+     */
+    private fun scanDocumentPrologue(html: String): DocumentPrologueScan {
+        val len = html.length
+        var i = 0
+        var doctypeEnd: Int? = null
+        var htmlTagRange: IntRange? = null
+        var headTagRange: IntRange? = null
+
+        while (i < len) {
+            val lt = html.indexOf('<', i)
+            if (lt < 0 || lt + 1 >= len) break
+
+            // Non-whitespace text before <head> implicitly opens <body> in HTML5; stop scanning so
+            // CSP is prepended ahead of the text rather than injected into a later ignored <head>.
+            var textPos = i
+            while (textPos < lt) {
+                val ch = html[textPos]
+                if (!ch.isWhitespace() && !(textPos == 0 && ch == '\uFEFF')) {
+                    return DocumentPrologueScan(
+                        doctypeEnd = doctypeEnd,
+                        htmlTagRange = htmlTagRange,
+                        headTagRange = null
+                    )
+                }
+                textPos++
+            }
+
+            // 1. HTML comment: <!-- ... --> (plus HTML5 abrupt closing comments <!--> / <!--->)
+            if (html.startsWith("<!--", lt)) {
+                if (lt + 4 < len && html[lt + 4] == '>') {
+                    i = lt + 5
+                    continue
+                }
+                if (lt + 5 < len && html[lt + 4] == '-' && html[lt + 5] == '>') {
+                    i = lt + 6
+                    continue
+                }
+                val closeComment = html.indexOf("-->", lt + 4)
+                i = if (closeComment >= 0) closeComment + 3 else len
+                continue
+            }
+
+            // 2. CDATA section: <![CDATA[ ... ]]>
+            if (html.regionMatches(lt, "<![CDATA[", 0, 9, ignoreCase = true)) {
+                val closeCdata = html.indexOf("]]>", lt + 9)
+                i = if (closeCdata >= 0) closeCdata + 3 else len
+                continue
+            }
+
+            // 3. DOCTYPE declaration: <!DOCTYPE ...>
+            if (html.regionMatches(lt, "<!DOCTYPE", 0, 9, ignoreCase = true) &&
+                (lt + 9 == len || isTagNameBoundary(html[lt + 9]))
+            ) {
+                val gt = findTagEnd(html, lt + 9)
+                if (gt < 0) break
+                if (doctypeEnd == null && htmlTagRange == null) {
+                    doctypeEnd = gt + 1
+                }
+                i = gt + 1
+                continue
+            }
+
+            // 4. Other declarations / processing instructions (<!..., <?...)
+            val nextCh = html[lt + 1]
+            if (nextCh == '!' || nextCh == '?') {
+                val gt = html.indexOf('>', lt + 2)
+                i = if (gt >= 0) gt + 1 else len
+                continue
+            }
+
+            // 5. Stray closing tags </...>
+            if (nextCh == '/') {
+                val gt = html.indexOf('>', lt + 2)
+                i = if (gt >= 0) gt + 1 else len
+                continue
+            }
+
+            // 6. Opening tag <tagName ...>
+            if (!isAsciiLetter(nextCh)) {
+                i = lt + 1
+                continue
+            }
+            var nameEnd = lt + 1
+            while (nameEnd < len &&
+                (isAsciiLetter(html[nameEnd]) || html[nameEnd] in '0'..'9' || html[nameEnd] == '-' || html[nameEnd] == ':')
+            ) {
+                nameEnd++
+            }
+            if (nameEnd < len && !isTagNameBoundary(html[nameEnd])) {
+                break
+            }
+            val tagName = html.substring(lt + 1, nameEnd).lowercase()
+            val gt = findTagEnd(html, nameEnd)
+            if (gt < 0) break
+
+            when (tagName) {
+                "html" -> {
+                    if (htmlTagRange == null) {
+                        htmlTagRange = lt..gt
+                    }
+                    i = gt + 1
+                }
+                "head" -> {
+                    headTagRange = lt..gt
+                    break
+                }
+                else -> {
+                    // Any other tag (including <script>, <style>, <title>, <textarea>, <body>,
+                    // <div>, etc.) implicitly opens head/body in HTML5; stop scanning so we inject
+                    // <head> BEFORE this tag rather than matching anything inside or after it.
+                    break
+                }
+            }
+        }
+
+        return DocumentPrologueScan(
+            doctypeEnd = doctypeEnd,
+            htmlTagRange = htmlTagRange,
+            headTagRange = headTagRange
+        )
+    }
+
+    private fun findImmediateCharsetMetaEnd(html: String, startPos: Int): Int? {
+        var i = startPos
+        val len = html.length
+        while (i < len && html[i].isWhitespace()) i++
+        if (!html.regionMatches(i, "<meta", 0, 5, ignoreCase = true)) return null
+        if (i + 5 >= len || !html[i + 5].isWhitespace()) return null
+        val gt = findTagEnd(html, i + 5)
+        if (gt < 0) return null
+        val tagText = html.substring(i, gt + 1)
+        return if (tagText.contains("charset", ignoreCase = true)) gt + 1 else null
+    }
+
+    /**
+     * Safely sets `dark` or `light` ONLY on the real opening `<html ...>` tag (ignoring comments
+     * and raw-text tags) without altering descendant `class="..."` attributes.
      */
     fun applyHtmlRootThemeClass(html: String, isDark: Boolean): String {
         val darkClass = if (isDark) "dark" else "light"
         val oppositeClass = if (isDark) "light" else "dark"
-        val match = htmlTagRegex.find(html) ?: return html
-        val attrs = match.groupValues[1]
+        val range = scanDocumentPrologue(html).htmlTagRange ?: return html
+        val rawTag = html.substring(range.first, range.last + 1)
+        if (rawTag.length < 6 || !rawTag.startsWith("<html", ignoreCase = true) || !rawTag.endsWith(">")) {
+            return html
+        }
+        val attrs = rawTag.substring(5, rawTag.length - 1)
         val classMatch = classAttrRegex.find(attrs)
         val updatedTag = if (classMatch != null) {
             val prefix = classMatch.groupValues[1]
@@ -407,26 +596,38 @@ internal object GenerativeUIHtmlHelper {
         } else {
             "<html class=\"$darkClass\"$attrs>"
         }
-        return html.replaceRange(match.range, updatedTag)
+        return html.replaceRange(range, updatedTag)
     }
 
     /**
-     * Inserts [injection] at the beginning of `<head>` (after an immediate `<meta charset=...>` tag if present,
-     * preserving HTML5 1024-byte charset prescan while remaining ahead of page `<style>`/`<script>` tags).
+     * Inserts [injection] at the beginning of the real `<head>` (after an immediate `<meta charset=...>`
+     * tag if present, preserving HTML5 1024-byte charset prescan while remaining ahead of page
+     * `<style>`/`<script>` tags). Skips HTML comments and stops before raw-text/body tags so
+     * `<!-- <head> -->` or `<title><head></title>` cannot trap CSP injection.
      */
     fun injectIntoHead(html: String, injection: String, rootThemeClass: String?): String {
         val block = "\n$injection\n"
-        val headMatch = headWithOptionalCharsetRegex.find(html)
-        if (headMatch != null) {
-            val insertPos = headMatch.range.last + 1
+        val scan = scanDocumentPrologue(html)
+        val headRange = scan.headTagRange
+        if (headRange != null) {
+            val headEnd = headRange.last + 1
+            val insertPos = findImmediateCharsetMetaEnd(html, headEnd) ?: headEnd
             return html.substring(0, insertPos) + block + html.substring(insertPos)
         }
-        val htmlMatch = htmlTagRegex.find(html)
-        if (htmlMatch != null) {
-            val insertPos = htmlMatch.range.last + 1
+        val htmlRange = scan.htmlTagRange
+        if (htmlRange != null) {
+            val insertPos = htmlRange.last + 1
             return html.substring(0, insertPos) + "<head><meta charset=\"UTF-8\">$block</head>" + html.substring(insertPos)
         }
+        val doctypeEnd = scan.doctypeEnd
+        if (doctypeEnd != null) {
+            return html.substring(0, doctypeEnd) + "<head>$block</head>" + html.substring(doctypeEnd)
+        }
         val classAttr = if (!rootThemeClass.isNullOrBlank()) " class=\"$rootThemeClass\"" else ""
-        return "<!DOCTYPE html><html$classAttr><head><meta charset=\"UTF-8\">$block</head><body>$html</body></html>"
+        return if (classAttr.isNotEmpty()) {
+            "<!DOCTYPE html><html$classAttr><head><meta charset=\"UTF-8\">$block</head><body>$html</body></html>"
+        } else {
+            "<head>$block</head>$html"
+        }
     }
 }

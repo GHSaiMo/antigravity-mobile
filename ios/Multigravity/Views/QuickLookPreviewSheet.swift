@@ -1,6 +1,7 @@
 import SwiftUI
 import QuickLook
 import QuickLookThumbnailing
+import SafariServices
 import WebKit
 import Photos
 import LinkPresentation
@@ -1177,6 +1178,14 @@ enum MGYWebViewClipboardBridge {
             state = .failed
         }
 
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+            super.pressesBegan(presses, with: event)
+            if !presses.isEmpty, let wv = trackedWebView {
+                MGYWebViewClipboardBridge.recordUserTouch(on: wv)
+            }
+            state = .failed
+        }
+
         func gestureRecognizer(
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
@@ -1204,7 +1213,7 @@ enum MGYWebViewClipboardBridge {
     }
 
     @MainActor
-    private static func hasRecentUserTouch(on webView: WKWebView?) -> Bool {
+    static func hasRecentUserTouch(on webView: WKWebView?) -> Bool {
         guard let webView else { return false }
         guard let lastTouch = lastUserTouchByWebView[ObjectIdentifier(webView)] else { return false }
         return (CFAbsoluteTimeGetCurrent() - lastTouch) <= userTouchWindowSeconds
@@ -1481,6 +1490,61 @@ enum MGYWebViewClipboardBridge {
         })
         presenter.present(alert, animated: true)
     }
+
+    /// Presents an external HTTP(S) link in an in-app SFSafariViewController so untrusted HTML
+    /// cannot silently trigger arbitrary Universal Links to external apps.
+    @MainActor
+    @discardableResult
+    static func presentSafariLink(from webView: WKWebView, url: URL) -> Bool {
+        let safeURL = MarkdownContentView.canonicalWebURL(url)
+        guard let scheme = safeURL.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = safeURL.host, !host.isEmpty else {
+            return false
+        }
+        guard allowDialogPresentation(), let presenter = safePresenter(for: webView) else {
+            return false
+        }
+        let configuration = SFSafariViewController.Configuration()
+        configuration.entersReaderIfAvailable = false
+        configuration.barCollapsingEnabled = true
+        let safariVC = SFSafariViewController(url: safeURL, configuration: configuration)
+        safariVC.preferredControlTintColor = UIColor.systemIndigo
+        safariVC.dismissButtonStyle = .done
+        presenter.present(safariVC, animated: true)
+        return true
+    }
+
+    /// Presents an on-demand native confirmation alert showing the exact prompt text before an
+    /// embedded widget is allowed to dispatch a chat message to the active conversation.
+    @MainActor
+    static func presentSendMessageConfirmation(
+        from webView: WKWebView,
+        messageText: String,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        let once = OneShotCompletion(completionHandler, fallback: false)
+        guard allowDialogPresentation(), let presenter = safePresenter(for: webView) else {
+            once.resolve(false)
+            return
+        }
+        let trimmed = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let preview: String
+        if trimmed.count > 400 {
+            preview = String(trimmed.prefix(400)) + "… (\(trimmed.count))"
+        } else {
+            preview = trimmed
+        }
+        let title = "\(String(localized: "网页内容提示")) · \(String(localized: "发送消息"))"
+        let alert = UIAlertController(title: title, message: preview, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "取消"), style: .cancel) { _ in
+            once.resolve(false)
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "发送"), style: .default) { _ in
+            once.resolve(true)
+        })
+        presenter.present(alert, animated: true)
+    }
 }
 
 public struct HTMLWebViewRepresentable: UIViewRepresentable {
@@ -1503,24 +1567,31 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
             guard let targetURL = navigationAction.request.url else {
                 return .cancel
             }
+            let lowerAbsolute = targetURL.absoluteString.lowercased()
             let scheme = targetURL.scheme?.lowercased() ?? ""
-            if targetURL.absoluteString == "about:blank" || scheme == "about" {
+            let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+            if lowerAbsolute == "about:blank" || lowerAbsolute == "about:srcdoc" {
                 return .allow
             }
             if scheme == "file" || targetURL.isFileURL {
-                if let lastURL, targetURL.standardizedFileURL == lastURL.standardizedFileURL {
+                if isMainFrame, let lastURL, targetURL.standardizedFileURL == lastURL.standardizedFileURL {
                     return .allow
                 }
                 return .cancel
             }
-            let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
             if isMainFrame {
-                if navigationAction.navigationType == .linkActivated && (scheme == "http" || scheme == "https") {
-                    await UIApplication.shared.open(targetURL)
+                if navigationAction.navigationType == .linkActivated,
+                   (scheme == "http" || scheme == "https") {
+                    await MainActor.run {
+                        if MGYWebViewClipboardBridge.hasRecentUserTouch(on: webView) {
+                            _ = MGYWebViewClipboardBridge.presentSafariLink(from: webView, url: targetURL)
+                        }
+                    }
                 }
                 return .cancel
             }
-            if scheme == "http" || scheme == "https" || scheme == "data" || scheme == "blob" {
+            // Subframe lock: deny all external http/https subframes; allow only inline data:/blob: frames.
+            if scheme == "data" || scheme == "blob" {
                 return .allow
             }
             return .cancel
@@ -1609,7 +1680,10 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
     private func loadDocument(into webView: WKWebView, coordinator: Coordinator) {
         coordinator.lastURL = url
         coordinator.lastIsDark = isDark
-        if let rawHTML = try? String(contentsOf: url, encoding: .utf8) {
+        var detectedEncoding: String.Encoding = .utf8
+        let rawHTML = (try? String(contentsOf: url, encoding: .utf8))
+            ?? (try? String(contentsOf: url, usedEncoding: &detectedEncoding))
+        if let rawHTML {
             let prepared = AntigravityHTMLThemeHelper.prepareStandaloneHTML(rawHTML, isDark: isDark)
             coordinator.isGenerativeUI = prepared.isGenerativeUI
             applyWebViewBackground(webView, isGenerativeUI: prepared.isGenerativeUI, isDark: isDark)

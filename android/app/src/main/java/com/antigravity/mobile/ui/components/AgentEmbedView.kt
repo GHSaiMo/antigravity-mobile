@@ -25,8 +25,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -538,6 +540,15 @@ fun AgentEmbedView(
 
 private data class LoadedHtmlState(val url: String, val rawHtml: String, val isDark: Boolean)
 
+private data class PendingEmbedMessageConfirmation(
+    val cascadeId: String,
+    val message: String,
+    val onConfirm: () -> Unit,
+    val onCancel: () -> Unit
+)
+
+private const val EMBED_USER_GESTURE_WINDOW_MS = 2_500L
+
 private object AgentEmbedSecurityPolicy {
     /** Extracts ONLY an explicit ?serverName= or ?server= override (never falls back to URI host). */
     fun extractExplicitMcpServer(rawUri: String): String {
@@ -631,6 +642,9 @@ private fun AgentEmbedWebViewContainer(
     var reloadGeneration by remember(htmlContent) { mutableIntStateOf(0) }
     val isReleased = remember(htmlContent, reloadGeneration) { java.util.concurrent.atomic.AtomicBoolean(false) }
     var bridgeScope by remember { mutableStateOf<CoroutineScope?>(null) }
+    var pendingMessageConfirmation by remember(htmlContent, reloadGeneration) {
+        mutableStateOf<PendingEmbedMessageConfirmation?>(null)
+    }
 
     if (renderCrashed) {
         Box(
@@ -735,12 +749,14 @@ private fun AgentEmbedWebViewContainer(
                     }
 
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                        val scheme = request?.url?.scheme?.lowercase()
-                        val isExternalSubframe = request != null && !request.isForMainFrame &&
-                            (scheme == "http" || scheme == "https") &&
-                            (request.requestHeaders?.get("Sec-Fetch-Dest")?.equals("iframe", ignoreCase = true) == true ||
-                                request.requestHeaders?.get("Sec-Fetch-Dest")?.equals("document", ignoreCase = true) == true)
-                        if (AgentEmbedSecurityPolicy.isBlockedSubresourceScheme(scheme) || isExternalSubframe) {
+                        val reqUrl = request?.url
+                        val scheme = reqUrl?.scheme?.lowercase()
+                        val allowed = !AgentEmbedSecurityPolicy.isBlockedSubresourceScheme(scheme) &&
+                            GenerativeUIHtmlHelper.isAllowedSandboxedSubresource(
+                                url = reqUrl?.toString(),
+                                scheme = scheme
+                            )
+                        if (!allowed) {
                             return WebResourceResponse(
                                 "text/plain",
                                 "UTF-8",
@@ -759,6 +775,7 @@ private fun AgentEmbedWebViewContainer(
                             "Embed WebView render process gone (didCrash=${detail?.didCrash()}, priority=${detail?.rendererPriorityAtExit()})",
                             null
                         )
+                        pendingMessageConfirmation = null
                         if (isReleased.compareAndSet(false, true)) {
                             bridgeScope?.cancel()
                             bridgeScope = null
@@ -774,6 +791,10 @@ private fun AgentEmbedWebViewContainer(
                     }
                 }
                 val lastEmbedTouchAtMs = java.util.concurrent.atomic.AtomicLong(0L)
+                fun hasRecentEmbedTouch(): Boolean {
+                    val t = lastEmbedTouchAtMs.get()
+                    return t > 0L && (android.os.SystemClock.uptimeMillis() - t) <= EMBED_USER_GESTURE_WINDOW_MS
+                }
                 setOnTouchListener { _, event ->
                     if (event != null && (event.actionMasked == android.view.MotionEvent.ACTION_DOWN || event.actionMasked == android.view.MotionEvent.ACTION_UP)) {
                         lastEmbedTouchAtMs.set(android.os.SystemClock.uptimeMillis())
@@ -978,6 +999,10 @@ private fun AgentEmbedWebViewContainer(
                                         }
                                     }
                                     "ui/open-link" -> {
+                                        if (!hasRecentEmbedTouch()) {
+                                            dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "User gesture required")
+                                            return
+                                        }
                                         val rawUrl = payload.optString("url").trim()
                                         val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull()
                                         val scheme = parsed?.scheme?.lowercase().orEmpty()
@@ -996,18 +1021,48 @@ private fun AgentEmbedWebViewContainer(
                                         dispatchBridgeReply(reqId, jsonrpc ?: "2.0", ok = true, resultObj = JSONObject())
                                     }
                                     "sendMessage", "send_message", "ui/message" -> {
-                                        val inst = ApiClient.defaultInstance ?: return
+                                        if (!hasRecentEmbedTouch()) {
+                                            dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "User gesture required")
+                                            return
+                                        }
+                                        val inst = ApiClient.defaultInstance
+                                        if (inst == null) {
+                                            dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Gateway client unavailable")
+                                            return
+                                        }
                                         val msg = extractMessageText(payload)
                                         // Ignore JS-supplied cascadeId; bind strictly to host conversation.
                                         val cid = cascadeSnapshot.ifBlank { ApiClient.currentCascadeId.orEmpty() }
                                         if (msg.isNotBlank() && cid.isNotBlank()) {
-                                            activeBridgeScope.launch {
-                                                val res = runCatching { inst.sendMessage(cid, msg) }
-                                                if (res.isSuccess) {
-                                                    dispatchBridgeReply(reqId, jsonrpc, ok = true, resultObj = JSONObject())
-                                                } else {
-                                                    dispatchBridgeReply(reqId, jsonrpc, ok = false, error = res.exceptionOrNull()?.message)
+                                            Handler(Looper.getMainLooper()).post {
+                                                if (isReleased.get()) return@post
+                                                if (pendingMessageConfirmation != null) {
+                                                    dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Confirmation already pending")
+                                                    return@post
                                                 }
+                                                pendingMessageConfirmation = PendingEmbedMessageConfirmation(
+                                                    cascadeId = cid,
+                                                    message = msg,
+                                                    onConfirm = {
+                                                        pendingMessageConfirmation = null
+                                                        if (!isReleased.get()) {
+                                                            activeBridgeScope.launch {
+                                                                val res = runCatching { inst.sendMessage(cid, msg) }
+                                                                if (res.isSuccess) {
+                                                                    dispatchBridgeReply(reqId, jsonrpc, ok = true, resultObj = JSONObject())
+                                                                } else {
+                                                                    dispatchBridgeReply(reqId, jsonrpc, ok = false, error = res.exceptionOrNull()?.message)
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                    onCancel = {
+                                                        pendingMessageConfirmation = null
+                                                        if (!isReleased.get() && reqId != null && reqId != JSONObject.NULL) {
+                                                            dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "User cancelled")
+                                                        }
+                                                    }
+                                                )
                                             }
                                         } else {
                                             dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "No active conversation bound")
@@ -1145,6 +1200,7 @@ private fun AgentEmbedWebViewContainer(
             }
         },
         onRelease = { container ->
+            pendingMessageConfirmation = null
             if (!isReleased.compareAndSet(false, true)) return@AndroidView
             bridgeScope?.cancel()
             bridgeScope = null
@@ -1157,6 +1213,65 @@ private fun AgentEmbedWebViewContainer(
             runCatching { container.removeAllViews() }
         }
     )
+    }
+
+    pendingMessageConfirmation?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { pending.onCancel() },
+            containerColor = colors.surface,
+            title = {
+                Text(
+                    text = "确认发送消息".loc,
+                    color = colors.textPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "交互组件请求向当前对话发送以下消息，请确认内容无误后再发送：".loc,
+                        color = colors.textSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceVariant)
+                            .border(0.7.dp, colors.border, RoundedCornerShape(8.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = pending.message,
+                            color = colors.textPrimary,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pending.onConfirm() }) {
+                    Text(
+                        text = "发送".loc,
+                        color = colors.accentIndigo,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pending.onCancel() }) {
+                    Text(
+                        text = "取消".loc,
+                        color = colors.textSecondary
+                    )
+                }
+            }
+        )
     }
 }
 

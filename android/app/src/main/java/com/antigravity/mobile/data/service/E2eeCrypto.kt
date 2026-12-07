@@ -812,6 +812,11 @@ class E2eeTransportInterceptor(
             runCatching { tempEncFile?.delete() }
         }
         if (outerResp.code != 200) {
+            if (outerResp.code in 201..299) {
+                val badCode = outerResp.code
+                outerResp.close()
+                throw IOException("Unexpected unencrypted E2EE outer status: $badCode")
+            }
             if (!retriedClockSkew && outerResp.code == 401) {
                 val snippet = try {
                     outerResp.peekBody(512).string()
@@ -905,13 +910,13 @@ class E2eeTransportInterceptor(
         val headerEntries = ArrayList<Pair<String, String>>()
         headersObj?.let { hObj ->
             val keys = hObj.keys()
-            val isPairingPath = original.url.encodedPath == "/api/v1/auth/pair" ||
-                original.url.encodedPath == "/api/v1/e2ee/pair"
+            val canConsumeAdvertisedHeaders = statusCode in 200..299 &&
+                !ConnectionManager.isExcludedEndpointHealPath(original.url.encodedPath)
             while (keys.hasNext()) {
                 val k = keys.next()
                 val v = hObj.optString(k)
                 headerEntries.add(k to v)
-                if (!isPairingPath && k.equals("X-Antigravity-Cloud-URL", ignoreCase = true) && v.isNotBlank()) {
+                if (canConsumeAdvertisedHeaders && k.equals("X-Antigravity-Cloud-URL", ignoreCase = true) && v.isNotBlank()) {
                     if (explicitCtx != null) {
                         GatewayProfileStore.sharedOrNull()?.updateCloudUrl(explicitCtx.profileId, v)
                     } else if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == reqEpoch) {
@@ -923,7 +928,7 @@ class E2eeTransportInterceptor(
                         )
                     }
                 }
-                if (!isPairingPath && k.equals("X-Antigravity-Lan-URL", ignoreCase = true) && v.isNotBlank()) {
+                if (canConsumeAdvertisedHeaders && k.equals("X-Antigravity-Lan-URL", ignoreCase = true) && v.isNotBlank()) {
                     if (explicitCtx != null) {
                         GatewayProfileStore.sharedOrNull()?.updateLanUrl(explicitCtx.profileId, v)
                     } else if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == reqEpoch) {

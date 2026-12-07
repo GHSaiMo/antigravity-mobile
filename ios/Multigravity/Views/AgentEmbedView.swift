@@ -547,21 +547,28 @@ public struct AgentEmbedWebView: UIViewRepresentable {
             guard let targetURL = navigationAction.request.url else {
                 return .cancel
             }
+            let lowerAbsolute = targetURL.absoluteString.lowercased()
             let scheme = targetURL.scheme?.lowercased() ?? ""
-            if targetURL.absoluteString == "about:blank" || scheme == "about" {
+            let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+            if lowerAbsolute == "about:blank" || lowerAbsolute == "about:srcdoc" {
                 return .allow
             }
             if scheme == "file" || targetURL.isFileURL {
                 return .cancel
             }
-            let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
             if isMainFrame {
-                if navigationAction.navigationType == .linkActivated && (scheme == "http" || scheme == "https") {
-                    await UIApplication.shared.open(targetURL)
+                if navigationAction.navigationType == .linkActivated,
+                   (scheme == "http" || scheme == "https") {
+                    await MainActor.run {
+                        if MGYWebViewClipboardBridge.hasRecentUserTouch(on: webView) {
+                            _ = MGYWebViewClipboardBridge.presentSafariLink(from: webView, url: targetURL)
+                        }
+                    }
                 }
                 return .cancel
             }
-            if scheme == "http" || scheme == "https" || scheme == "data" || scheme == "blob" {
+            // Subframe lock: deny all external http/https subframes; allow only inline data:/blob: frames.
+            if scheme == "data" || scheme == "blob" {
                 return .allow
             }
             return .cancel
@@ -803,6 +810,36 @@ public struct AgentEmbedWebView: UIViewRepresentable {
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
+        private enum BridgeRequestID: Sendable {
+            case string(String)
+            case int(Int)
+            case double(Double)
+
+            init?(raw: Any?) {
+                guard let raw else { return nil }
+                if let num = raw as? NSNumber, CFGetTypeID(num) == CFBooleanGetTypeID() {
+                    return nil
+                }
+                if let s = raw as? String {
+                    self = .string(s)
+                } else if let i = raw as? Int {
+                    self = .int(i)
+                } else if let d = raw as? Double {
+                    self = .double(d)
+                } else {
+                    return nil
+                }
+            }
+
+            var jsonValue: Any {
+                switch self {
+                case .string(let s): return s
+                case .int(let i): return i
+                case .double(let d): return d
+                }
+            }
+        }
+
         private static func extractMessageText(from params: [String: Any]) -> String {
             if let t = (params["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
                 return t
@@ -881,18 +918,47 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                     onHeightChange?(CGFloat(h))
                 }
             case "ui/open-link":
+                guard let webView, MGYWebViewClipboardBridge.hasRecentUserTouch(on: webView) else {
+                    if reqId != nil {
+                        postBridgeReply(
+                            to: webView,
+                            id: reqId,
+                            jsonrpc: jsonrpc,
+                            ok: false,
+                            error: "User interaction required"
+                        )
+                    }
+                    return
+                }
                 let rawURL = ((params["url"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 if let url = URL(string: rawURL),
                    let scheme = url.scheme?.lowercased(),
-                   (scheme == "http" || scheme == "https") {
-                    UIApplication.shared.open(url)
-                    postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: true, resultObject: [String: Any]())
+                   (scheme == "http" || scheme == "https"),
+                   let host = url.host, !host.isEmpty {
+                    let presented = MGYWebViewClipboardBridge.presentSafariLink(from: webView, url: url)
+                    if presented {
+                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: true, resultObject: [String: Any]())
+                    } else if reqId != nil {
+                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Unable to present link")
+                    }
                 } else {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Unsupported link URL")
                 }
             case "ping":
                 postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc ?? "2.0", ok: true, resultObject: [String: Any]())
             case "sendMessage", "ui/message":
+                guard let webView, MGYWebViewClipboardBridge.hasRecentUserTouch(on: webView) else {
+                    if reqId != nil {
+                        postBridgeReply(
+                            to: webView,
+                            id: reqId,
+                            jsonrpc: jsonrpc,
+                            ok: false,
+                            error: "User interaction required"
+                        )
+                    }
+                    return
+                }
                 guard let gwUrl = AppSettings.shared.gatewayURL else {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Gateway not configured")
                     return
@@ -904,12 +970,43 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "No active conversation bound")
                     return
                 }
-                Task { @MainActor in
-                    do {
-                        try await APIClient.shared.sendMessage(cascadeId: cid, text: text, baseURL: gwUrl)
-                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: true, resultObject: [String: Any]())
-                    } catch {
-                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: error.localizedDescription)
+                let safeReqId = BridgeRequestID(raw: reqId)
+                let hasReqId = (reqId != nil)
+                MGYWebViewClipboardBridge.presentSendMessageConfirmation(
+                    from: webView,
+                    messageText: text
+                ) { [weak webView] confirmed in
+                    Task { @MainActor in
+                        guard confirmed else {
+                            if hasReqId {
+                                postBridgeReply(
+                                    to: webView,
+                                    id: safeReqId?.jsonValue,
+                                    jsonrpc: jsonrpc,
+                                    ok: false,
+                                    error: "User cancelled"
+                                )
+                            }
+                            return
+                        }
+                        do {
+                            try await APIClient.shared.sendMessage(cascadeId: cid, text: text, baseURL: gwUrl)
+                            postBridgeReply(
+                                to: webView,
+                                id: safeReqId?.jsonValue,
+                                jsonrpc: jsonrpc,
+                                ok: true,
+                                resultObject: [String: Any]()
+                            )
+                        } catch {
+                            postBridgeReply(
+                                to: webView,
+                                id: safeReqId?.jsonValue,
+                                jsonrpc: jsonrpc,
+                                ok: false,
+                                error: error.localizedDescription
+                            )
+                        }
                     }
                 }
             case "callServerTool", "tools/call":
@@ -1085,6 +1182,9 @@ internal struct AntigravityPreparedHTML {
 
 internal enum AntigravityHTMLThemeHelper {
     static let styleElementID = "antigravity-theme-vars"
+    static let allowedTailwindCDNURL = "https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"
+    static let strictCSPMetaTag =
+        #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">"#
 
     static func darkBackgroundUIColor(isDark: Bool) -> UIColor {
         isDark
@@ -1264,25 +1364,238 @@ internal enum AntigravityHTMLThemeHelper {
         if isGenUI {
             modified = applyHtmlRootThemeClass(modified, isDark: isDark)
         }
-        let injection = [viewportTag, styleTag].filter { !$0.isEmpty }.joined(separator: "\n")
+        let injection = [strictCSPMetaTag, viewportTag, styleTag].filter { !$0.isEmpty }.joined(separator: "\n")
         modified = injectIntoHead(modified, injection: injection, rootThemeClass: isGenUI ? (isDark ? "dark" : "light") : nil)
         return AntigravityPreparedHTML(html: modified, isGenerativeUI: isGenUI)
     }
 
-    /// Safely adds `dark` or `light` ONLY to the opening `<html ...>` tag without touching descendant `class="..."` attributes.
+    private struct HTMLPrologueScan {
+        var htmlOpenTagRange: Range<String.UnicodeScalarView.Index>?
+        var headOpenTagRange: Range<String.UnicodeScalarView.Index>?
+        var pureCharsetMetaAfterHeadEnd: String.UnicodeScalarView.Index?
+    }
+
+    private static func asciiLower(_ scalar: UnicodeScalar) -> UInt32 {
+        (scalar.value >= 0x41 && scalar.value <= 0x5A) ? (scalar.value + 32) : scalar.value
+    }
+
+    private static func skipWhitespaceAndBOM(
+        in scalars: String.UnicodeScalarView,
+        from start: String.UnicodeScalarView.Index
+    ) -> String.UnicodeScalarView.Index {
+        var idx = start
+        while idx < scalars.endIndex {
+            let s = scalars[idx]
+            if s.value == 0x20 || s.value == 0x09 || s.value == 0x0A || s.value == 0x0C
+                || s.value == 0x0D || s.value == 0xFEFF || s.properties.isWhitespace {
+                idx = scalars.index(after: idx)
+            } else {
+                break
+            }
+        }
+        return idx
+    }
+
+    private static func hasASCIIPrefixCI(
+        _ scalars: String.UnicodeScalarView,
+        at start: String.UnicodeScalarView.Index,
+        prefix: String
+    ) -> Bool {
+        var si = start
+        for ps in prefix.unicodeScalars {
+            guard si < scalars.endIndex, asciiLower(scalars[si]) == asciiLower(ps) else {
+                return false
+            }
+            si = scalars.index(after: si)
+        }
+        return true
+    }
+
+    private static func findHTMLCommentEnd(
+        in scalars: String.UnicodeScalarView,
+        commentStart: String.UnicodeScalarView.Index
+    ) -> String.UnicodeScalarView.Index? {
+        guard let bodyStart = scalars.index(commentStart, offsetBy: 4, limitedBy: scalars.endIndex) else {
+            return nil
+        }
+        // HTML5 abrupt-closing comments: <!--> and <!--->
+        if bodyStart < scalars.endIndex && scalars[bodyStart].value == 0x3E {
+            return scalars.index(after: bodyStart)
+        }
+        if hasASCIIPrefixCI(scalars, at: bodyStart, prefix: "->"),
+           let end = scalars.index(bodyStart, offsetBy: 2, limitedBy: scalars.endIndex) {
+            return end
+        }
+        var idx = bodyStart
+        while idx < scalars.endIndex {
+            if hasASCIIPrefixCI(scalars, at: idx, prefix: "-->"),
+               let end = scalars.index(idx, offsetBy: 3, limitedBy: scalars.endIndex) {
+                return end
+            }
+            if hasASCIIPrefixCI(scalars, at: idx, prefix: "--!>"),
+               let end = scalars.index(idx, offsetBy: 4, limitedBy: scalars.endIndex) {
+                return end
+            }
+            idx = scalars.index(after: idx)
+        }
+        return nil
+    }
+
+    private static func findCDATABlockEnd(
+        in scalars: String.UnicodeScalarView,
+        cdataStart: String.UnicodeScalarView.Index
+    ) -> String.UnicodeScalarView.Index? {
+        guard var idx = scalars.index(cdataStart, offsetBy: 9, limitedBy: scalars.endIndex) else {
+            return nil
+        }
+        while idx < scalars.endIndex {
+            if hasASCIIPrefixCI(scalars, at: idx, prefix: "]]>"),
+               let end = scalars.index(idx, offsetBy: 3, limitedBy: scalars.endIndex) {
+                return end
+            }
+            idx = scalars.index(after: idx)
+        }
+        return nil
+    }
+
+    private static func findTagEnd(
+        in scalars: String.UnicodeScalarView,
+        openBracket: String.UnicodeScalarView.Index
+    ) -> String.UnicodeScalarView.Index? {
+        guard openBracket < scalars.endIndex, scalars[openBracket].value == 0x3C else { return nil }
+        var idx = scalars.index(after: openBracket)
+        var quote: UInt32 = 0
+        while idx < scalars.endIndex {
+            let v = scalars[idx].value
+            if quote != 0 {
+                if v == quote {
+                    quote = 0
+                }
+            } else {
+                if v == 0x22 || v == 0x27 {
+                    quote = v
+                } else if v == 0x3E {
+                    return scalars.index(after: idx)
+                }
+            }
+            idx = scalars.index(after: idx)
+        }
+        return nil
+    }
+
+    private static func readOpenTagName(
+        in scalars: String.UnicodeScalarView,
+        openBracket: String.UnicodeScalarView.Index
+    ) -> String? {
+        guard openBracket < scalars.endIndex, scalars[openBracket].value == 0x3C else { return nil }
+        var idx = scalars.index(after: openBracket)
+        let nameStart = idx
+        while idx < scalars.endIndex {
+            let v = scalars[idx].value
+            if (v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A) || (v >= 0x30 && v <= 0x39) {
+                idx = scalars.index(after: idx)
+            } else {
+                break
+            }
+        }
+        guard idx > nameStart else { return nil }
+        if idx < scalars.endIndex {
+            let next = scalars[idx]
+            let isBoundary = next.value == 0x3E || next.value == 0x2F
+                || next.value == 0x20 || next.value == 0x09 || next.value == 0x0A
+                || next.value == 0x0C || next.value == 0x0D || next.properties.isWhitespace
+            guard isBoundary else { return nil }
+        }
+        return String(scalars[nameStart..<idx]).lowercased()
+    }
+
+    /// Scans the HTML prologue (skipping BOM, whitespace, HTML comments `<!-- ... -->`,
+    /// CDATA sections, `<!DOCTYPE ...>`, and `<? ... ?>`) to locate the genuine leading `<html>`
+    /// and `<head>` tags. Stops immediately upon encountering any other element (e.g. `<script>`,
+    /// `<style>`, `<title>`, `<body>`, etc.) or text node so neither comments (`<!-- <head> -->`)
+    /// nor raw-text elements nor pre-`<head>` tags can bypass CSP injection.
+    private static func scanHTMLPrologue(_ html: String) -> HTMLPrologueScan {
+        let scalars = html.unicodeScalars
+        var scan = HTMLPrologueScan()
+        var i = scalars.startIndex
+        while i < scalars.endIndex {
+            i = skipWhitespaceAndBOM(in: scalars, from: i)
+            guard i < scalars.endIndex, scalars[i].value == 0x3C else {
+                break
+            }
+            if hasASCIIPrefixCI(scalars, at: i, prefix: "<!--") {
+                guard let commentEnd = findHTMLCommentEnd(in: scalars, commentStart: i) else {
+                    break
+                }
+                i = commentEnd
+                continue
+            }
+            if hasASCIIPrefixCI(scalars, at: i, prefix: "<![cdata[") {
+                guard let cdataEnd = findCDATABlockEnd(in: scalars, cdataStart: i) else {
+                    break
+                }
+                i = cdataEnd
+                continue
+            }
+            if hasASCIIPrefixCI(scalars, at: i, prefix: "<!doctype") || hasASCIIPrefixCI(scalars, at: i, prefix: "<?") {
+                guard let declEnd = findTagEnd(in: scalars, openBracket: i) else {
+                    break
+                }
+                i = declEnd
+                continue
+            }
+            guard let tagName = readOpenTagName(in: scalars, openBracket: i) else {
+                break
+            }
+            if tagName == "html" && scan.htmlOpenTagRange == nil && scan.headOpenTagRange == nil {
+                guard let tagEnd = findTagEnd(in: scalars, openBracket: i) else {
+                    break
+                }
+                scan.htmlOpenTagRange = i..<tagEnd
+                i = tagEnd
+                continue
+            }
+            if tagName == "head" {
+                guard let tagEnd = findTagEnd(in: scalars, openBracket: i) else {
+                    break
+                }
+                scan.headOpenTagRange = i..<tagEnd
+                // Preserve an immediately-following pure `<meta charset=...>` ahead of our injected CSP
+                // so HTML5's 1024-byte charset prescan succeeds while rejecting any `http-equiv` tag.
+                let afterHead = skipWhitespaceAndBOM(in: scalars, from: tagEnd)
+                if afterHead < scalars.endIndex,
+                   scalars[afterHead].value == 0x3C,
+                   readOpenTagName(in: scalars, openBracket: afterHead) == "meta",
+                   let metaEnd = findTagEnd(in: scalars, openBracket: afterHead) {
+                    let metaLower = String(scalars[afterHead..<metaEnd]).lowercased()
+                    if metaLower.contains("charset") && !metaLower.contains("http-equiv") {
+                        scan.pureCharsetMetaAfterHeadEnd = metaEnd
+                    }
+                }
+                break
+            }
+            break
+        }
+        return scan
+    }
+
+    /// Safely adds `dark` or `light` ONLY to the real leading `<html ...>` tag (ignoring HTML comments)
+    /// without touching descendant `class="..."` attributes.
     static func applyHtmlRootThemeClass(_ html: String, isDark: Bool) -> String {
         let darkClass = isDark ? "dark" : "light"
         let oppositeClass = isDark ? "light" : "dark"
-        guard let htmlTagRegex = try? NSRegularExpression(pattern: #"<html\b([^>]*)>"#, options: [.caseInsensitive]) else {
+        let scalars = html.unicodeScalars
+        guard let tagRange = scanHTMLPrologue(html).htmlOpenTagRange else {
             return html
         }
-        let fullRange = NSRange(html.startIndex..<html.endIndex, in: html)
-        guard let match = htmlTagRegex.firstMatch(in: html, options: [], range: fullRange),
-              let tagRange = Range(match.range, in: html),
-              let attrsRange = Range(match.range(at: 1), in: html) else {
+        let rawTag = String(scalars[tagRange])
+        let rawScalars = rawTag.unicodeScalars
+        guard rawScalars.count >= 6, rawScalars.last?.value == 0x3E else {
             return html
         }
-        let attrs = String(html[attrsRange])
+        let attrsStart = rawScalars.index(rawScalars.startIndex, offsetBy: 5)
+        let attrsEnd = rawScalars.index(before: rawScalars.endIndex)
+        let attrs = String(rawScalars[attrsStart..<attrsEnd])
         let updatedTag: String
         if let classRegex = try? NSRegularExpression(pattern: #"(\bclass\s*=\s*)(["'])([^"']*)(\2)"#, options: [.caseInsensitive]),
            let classMatch = classRegex.firstMatch(in: attrs, options: [], range: NSRange(attrs.startIndex..<attrs.endIndex, in: attrs)),
@@ -1302,28 +1615,23 @@ internal enum AntigravityHTMLThemeHelper {
         } else {
             updatedTag = "<html class=\"\(darkClass)\"\(attrs)>"
         }
-        var result = html
-        result.replaceSubrange(tagRange, with: updatedTag)
-        return result
+        return String(scalars[..<tagRange.lowerBound]) + updatedTag + String(scalars[tagRange.upperBound...])
     }
 
-    /// Inserts `injection` at the beginning of `<head>` (right after `<meta charset=...>` if immediately present,
-    /// preserving HTML5 1024-byte charset prescan while staying before page `<style>`/`<script>` tags).
+    /// Inserts `injection` at the beginning of the real `<head>` (skipping comments and raw-text blocks;
+    /// right after an immediate pure `<meta charset=...>` if present, preserving HTML5 1024-byte charset
+    /// prescan while guaranteeing CSP is always parsed before any page `<script>`/`<style>` tags).
     static func injectIntoHead(_ html: String, injection: String, rootThemeClass: String?) -> String {
         let block = "\n\(injection)\n"
-        if let headRegex = try? NSRegularExpression(pattern: #"<head\b[^>]*>(?:\s*<meta\s+[^>]*charset[^>]*>)?"#, options: [.caseInsensitive]),
-           let match = headRegex.firstMatch(in: html, options: [], range: NSRange(html.startIndex..<html.endIndex, in: html)),
-           let range = Range(match.range, in: html) {
-            var result = html
-            result.insert(contentsOf: block, at: range.upperBound)
-            return result
+        let scalars = html.unicodeScalars
+        let scan = scanHTMLPrologue(html)
+        if let headRange = scan.headOpenTagRange {
+            let insertPos = scan.pureCharsetMetaAfterHeadEnd ?? headRange.upperBound
+            return String(scalars[..<insertPos]) + block + String(scalars[insertPos...])
         }
-        if let htmlRegex = try? NSRegularExpression(pattern: #"<html\b[^>]*>"#, options: [.caseInsensitive]),
-           let match = htmlRegex.firstMatch(in: html, options: [], range: NSRange(html.startIndex..<html.endIndex, in: html)),
-           let range = Range(match.range, in: html) {
-            var result = html
-            result.insert(contentsOf: "<head><meta charset=\"UTF-8\">\(block)</head>", at: range.upperBound)
-            return result
+        if let htmlRange = scan.htmlOpenTagRange {
+            let insertPos = htmlRange.upperBound
+            return String(scalars[..<insertPos]) + "<head><meta charset=\"UTF-8\">\(block)</head>" + String(scalars[insertPos...])
         }
         let classAttr = rootThemeClass.map { " class=\"\($0)\"" } ?? ""
         return "<!DOCTYPE html><html\(classAttr)><head><meta charset=\"UTF-8\">\(block)</head><body>\(html)</body></html>"
@@ -1418,7 +1726,12 @@ private enum AgentEmbedHTMLBuilder {
         
         let darkClass = isDark ? "dark" : "light"
         modified = AntigravityHTMLThemeHelper.applyHtmlRootThemeClass(modified, isDark: isDark)
-        let injections = viewportMeta + "\n" + themeCSS + "\n" + reporterScript
+        let injections = [
+            AntigravityHTMLThemeHelper.strictCSPMetaTag,
+            viewportMeta,
+            themeCSS,
+            reporterScript
+        ].joined(separator: "\n")
         return AntigravityHTMLThemeHelper.injectIntoHead(modified, injection: injections, rootThemeClass: darkClass)
     }
 }

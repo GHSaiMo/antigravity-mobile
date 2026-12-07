@@ -693,7 +693,7 @@ public final class E2EECrypto: Sendable {
                 if NetworkTransport.isValidAdvertisedCloudURL(cleanCloud, trustedByE2EE: true) {
                     await MainActor.run {
                         guard GatewayRuntimeState.shared.epoch == reqEpoch else { return }
-                        AppSettings.shared.applyAdvertisedCloudURL(cleanCloud, syncWidget: false)
+                        AppSettings.shared.applyAdvertisedCloudURL(cleanCloud, syncWidget: false, trustedByE2EE: true)
                         AppSettings.shared.syncWidgetConfiguration(reloadWidget: false)
                     }
                 } else {

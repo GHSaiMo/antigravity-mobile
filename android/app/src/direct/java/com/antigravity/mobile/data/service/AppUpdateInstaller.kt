@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
+import com.antigravity.mobile.BuildConfig
 import com.antigravity.mobile.ui.util.loc
 import java.io.BufferedOutputStream
 import java.io.File
@@ -57,6 +58,68 @@ object AppUpdateInstaller {
     private const val KEY_LAST_CHECK_MS = "app_update_last_check_ms"
     private const val BACKGROUND_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours
     private const val UPDATES_SUBDIR = "updates"
+
+    // Pinned official Multigravity Android Release signing certificate SHA-256 (AGENTS.md Rule 2).
+    internal const val OFFICIAL_RELEASE_CERT_SHA256 =
+        "79d815b505c18144ae72e730380243a65bfdc63d5e134e7770eb3d902d355ca9"
+
+    private val SHA256_HEX_REGEX = Regex("^[0-9a-f]{64}$")
+
+    internal data class ArchiveSignatureVerification(
+        val isTrusted: Boolean,
+        val signatureDiffersFromInstalled: Boolean,
+        val reason: String? = null
+    )
+
+    internal fun normalizeValidSha256Hex(raw: String?): String? {
+        val clean = raw?.trim()?.lowercase() ?: return null
+        return clean.takeIf { SHA256_HEX_REGEX.matches(it) }
+    }
+
+    /**
+     * Fail-closed signing certificate pinning evaluation:
+     * - Empty / unreadable archive signers always fail closed.
+     * - Release builds strictly require [OFFICIAL_RELEASE_CERT_SHA256].
+     * - Debug builds additionally allow matching the currently installed debug cert for local testing.
+     * - [ArchiveSignatureVerification.signatureDiffersFromInstalled] is ONLY true when the archive
+     *   is verified signed by [OFFICIAL_RELEASE_CERT_SHA256] AND differs from a legacy installed cert.
+     */
+    internal fun evaluateArchiveSigningCertificates(
+        archiveDigests: Set<String>,
+        installedDigests: Set<String>,
+        isDebugBuild: Boolean
+    ): ArchiveSignatureVerification {
+        val normalizedArchive = archiveDigests.mapNotNull { normalizeValidSha256Hex(it) }.toSet()
+        if (normalizedArchive.isEmpty()) {
+            return ArchiveSignatureVerification(
+                isTrusted = false,
+                signatureDiffersFromInstalled = false,
+                reason = "Archive signing certificate missing or unreadable"
+            )
+        }
+        val normalizedInstalled = installedDigests.mapNotNull { normalizeValidSha256Hex(it) }.toSet()
+        val signedByOfficial = normalizedArchive.contains(OFFICIAL_RELEASE_CERT_SHA256)
+        val allowedDebugMatch = isDebugBuild &&
+            normalizedInstalled.isNotEmpty() &&
+            normalizedInstalled.intersect(normalizedArchive).isNotEmpty()
+
+        if (!signedByOfficial && !allowedDebugMatch) {
+            return ArchiveSignatureVerification(
+                isTrusted = false,
+                signatureDiffersFromInstalled = false,
+                reason = "Archive signing certificate does not match pinned official release key"
+            )
+        }
+
+        val differsFromInstalled = signedByOfficial &&
+            normalizedInstalled.isNotEmpty() &&
+            normalizedInstalled.intersect(normalizedArchive).isEmpty()
+
+        return ArchiveSignatureVerification(
+            isTrusted = true,
+            signatureDiffersFromInstalled = differsFromInstalled
+        )
+    }
 
     // Racing & stall-watchdog parameters for smooth downloads across both Mainland China and overseas.
     private const val RACE_PROLOGUE_BYTES = 64 * 1024 // 64 KB real APK bytes proves actual bandwidth
@@ -207,11 +270,35 @@ object AppUpdateInstaller {
             val nextState: AppUpdateState = result.fold(
                 onSuccess = { release ->
                     if (AppUpdateParser.isNewerVersion(release.versionName, installedVersion)) {
-                        // Reuse already-downloaded verified APK if present in cache.
+                        // Reuse already-downloaded verified APK ONLY if fail-closed SHA-256,
+                        // package name, and pinned release signing certificate all verify.
                         val cachedApk = File(File(appContext.cacheDir, UPDATES_SUBDIR), release.apkFileName)
-                        if (cachedApk.exists() && verifyApkIntegrity(appContext, cachedApk, release.expectedSha256)) {
-                            val sigDiff = doesApkSignatureDiffer(appContext, cachedApk)
-                            AppUpdateState.ReadyToInstall(release, cachedApk.absolutePath, sigDiff)
+                        if (cachedApk.exists()) {
+                            val expectedSha = normalizeValidSha256Hex(release.expectedSha256)
+                            if (expectedSha == null || !verifyApkIntegrity(appContext, cachedApk, expectedSha)) {
+                                Log.e(TAG, "Cached APK failed SHA-256/package verification; deleting ${cachedApk.name}")
+                                cachedApk.delete()
+                                AppUpdateState.Error(
+                                    message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
+                                    release = release
+                                )
+                            } else {
+                                val sigCheck = verifyArchiveSigningCertificate(appContext, cachedApk)
+                                if (!sigCheck.isTrusted) {
+                                    Log.e(TAG, "Cached APK failed signing certificate pinning: ${sigCheck.reason}")
+                                    cachedApk.delete()
+                                    AppUpdateState.Error(
+                                        message = "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载".loc,
+                                        release = release
+                                    )
+                                } else {
+                                    AppUpdateState.ReadyToInstall(
+                                        release = release,
+                                        apkFilePath = cachedApk.absolutePath,
+                                        signatureDiffers = sigCheck.signatureDiffersFromInstalled
+                                    )
+                                }
+                            }
                         } else {
                             AppUpdateState.Available(release)
                         }
@@ -254,7 +341,15 @@ object AppUpdateInstaller {
             var lastError: Throwable? = null
             var checksumMismatchCount = 0
             var downloadedSha256: String? = null
-            val expectedHash = release.expectedSha256?.lowercase()
+            val expectedHash = normalizeValidSha256Hex(release.expectedSha256)
+            if (expectedHash == null) {
+                Log.e(TAG, "Refusing APK download: release ${release.versionName} missing valid 64-char SHA-256")
+                _state.value = AppUpdateState.Error(
+                    message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
+                    release = release
+                )
+                return@launch
+            }
 
             while (failedUrls.size < allCandidates.size) {
                 val remaining = allCandidates.filter { it.url !in failedUrls }
@@ -295,7 +390,7 @@ object AppUpdateInstaller {
                         release = release,
                         hasBackupCandidates = hasBackupCandidates
                     )
-                    if (!expectedHash.isNullOrBlank() && sha256 != expectedHash) {
+                    if (!sha256.equals(expectedHash, ignoreCase = true)) {
                         Log.e(
                             TAG,
                             "APK SHA-256 mismatch from ${raced.candidate.url}! expected=$expectedHash actual=$sha256"
@@ -354,9 +449,20 @@ object AppUpdateInstaller {
                 return@launch
             }
 
-            val signatureDiffers = doesApkSignatureDiffer(appContext, targetFile)
+            // 3. Fail-closed signing certificate pinning verification.
+            val sigVerification = verifyArchiveSigningCertificate(appContext, targetFile)
+            if (!sigVerification.isTrusted) {
+                Log.e(TAG, "Downloaded APK failed signing certificate pinning: ${sigVerification.reason}")
+                targetFile.delete()
+                _state.value = AppUpdateState.Error(
+                    message = "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载".loc,
+                    release = release
+                )
+                return@launch
+            }
+            val signatureDiffers = sigVerification.signatureDiffersFromInstalled
 
-            // 3. Check Android unknown-sources permission before triggering system installer.
+            // 4. Check Android unknown-sources permission before triggering system installer.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 !appContext.packageManager.canRequestPackageInstalls()
             ) {
@@ -401,8 +507,9 @@ object AppUpdateInstaller {
     }
 
     fun resumePendingInstall(context: Context): Boolean {
+        val appContext = context.applicationContext
         val cur = _state.value
-        val (release, path, sigDiff) = when (cur) {
+        val (release, path, _) = when (cur) {
             is AppUpdateState.ReadyToInstall -> Triple(cur.release, cur.apkFilePath, cur.signatureDiffers)
             is AppUpdateState.NeedsInstallPermission -> Triple(cur.release, cur.apkFilePath, cur.signatureDiffers)
             else -> return false
@@ -412,13 +519,32 @@ object AppUpdateInstaller {
             _state.value = AppUpdateState.Available(release)
             return false
         }
+        if (!verifyApkIntegrity(appContext, apkFile, release.expectedSha256)) {
+            Log.e(TAG, "Pending APK failed fail-closed integrity verification before install; deleting ${apkFile.name}")
+            apkFile.delete()
+            _state.value = AppUpdateState.Error(
+                message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
+                release = release
+            )
+            return false
+        }
+        val sigCheck = verifyArchiveSigningCertificate(appContext, apkFile)
+        if (!sigCheck.isTrusted) {
+            Log.e(TAG, "Pending APK failed signing certificate pinning before install: ${sigCheck.reason}")
+            apkFile.delete()
+            _state.value = AppUpdateState.Error(
+                message = "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载".loc,
+                release = release
+            )
+            return false
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
         ) {
             openInstallPermissionSettings(context)
             return false
         }
-        _state.value = AppUpdateState.ReadyToInstall(release, path, sigDiff)
+        _state.value = AppUpdateState.ReadyToInstall(release, path, sigCheck.signatureDiffersFromInstalled)
         return launchSystemInstaller(context, apkFile)
     }
 
@@ -480,13 +606,17 @@ object AppUpdateInstaller {
                 val body = resp.body?.string().orEmpty()
                 val (release, checksumsUrl) = AppUpdateParser.parseGitHubRelease(body)
                     ?: error("No APK asset in latest release")
-                if (!release.expectedSha256.isNullOrBlank()) {
+                val resolved = if (normalizeValidSha256Hex(release.expectedSha256) != null) {
                     release
                 } else {
                     val sha256 = checksumsUrl?.let { fetchTextOrNull(it) }
                         ?.let { AppUpdateParser.parseApkChecksum(it)?.second }
                     release.copy(expectedSha256 = sha256)
                 }
+                if (normalizeValidSha256Hex(resolved.expectedSha256) == null) {
+                    error("Latest GitHub release missing valid SHA-256 checksum")
+                }
+                resolved
             }
         }
         if (directResult.isSuccess) return directResult
@@ -498,6 +628,9 @@ object AppUpdateInstaller {
             } ?: error("Mirror checksums unavailable")
             val parsedBase = AppUpdateParser.buildReleaseFromChecksums(checksumsText)
                 ?: error("Could not parse APK release from mirror checksums")
+            if (normalizeValidSha256Hex(parsedBase.expectedSha256) == null) {
+                error("Mirror checksums missing valid SHA-256")
+            }
             val notesText = fetchFirstText(AppUpdateParser.buildReleaseNotesMirrorUrls(parsedBase.tagName)) { text ->
                 text.isNotBlank() && !text.trimStart().startsWith("<!DOCTYPE", ignoreCase = true)
             }.orEmpty()
@@ -887,21 +1020,20 @@ object AppUpdateInstaller {
 
     private fun verifyApkIntegrity(context: Context, apkFile: File, expectedSha256: String?): Boolean {
         if (!apkFile.exists() || apkFile.length() < 1024L) return false
-        if (!expectedSha256.isNullOrBlank()) {
-            val actual = runCatching {
-                val digest = MessageDigest.getInstance("SHA-256")
-                apkFile.inputStream().use { input ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val r = input.read(buf)
-                        if (r < 0) break
-                        if (r > 0) digest.update(buf, 0, r)
-                    }
+        val expectedHex = normalizeValidSha256Hex(expectedSha256) ?: return false
+        val actual = runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            apkFile.inputStream().use { input ->
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val r = input.read(buf)
+                    if (r < 0) break
+                    if (r > 0) digest.update(buf, 0, r)
                 }
-                digest.digest().joinToString("") { "%02x".format(it) }
-            }.getOrNull() ?: return false
-            if (!actual.equals(expectedSha256, ignoreCase = true)) return false
-        }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }.getOrNull() ?: return false
+        if (!actual.equals(expectedHex, ignoreCase = true)) return false
         return verifyApkPackageMatches(context, apkFile)
     }
 
@@ -910,13 +1042,22 @@ object AppUpdateInstaller {
         return archiveInfo.packageName == context.packageName
     }
 
-    private fun doesApkSignatureDiffer(context: Context, apkFile: File): Boolean {
+    private fun verifyArchiveSigningCertificate(context: Context, apkFile: File): ArchiveSignatureVerification {
         return runCatching {
-            val installedDigests = getInstalledCertSha256Set(context)
             val archiveDigests = getArchiveCertSha256Set(context, apkFile)
-            if (installedDigests.isEmpty() || archiveDigests.isEmpty()) return false
-            installedDigests.intersect(archiveDigests).isEmpty()
-        }.getOrDefault(false)
+            val installedDigests = runCatching { getInstalledCertSha256Set(context) }.getOrDefault(emptySet())
+            evaluateArchiveSigningCertificates(
+                archiveDigests = archiveDigests,
+                installedDigests = installedDigests,
+                isDebugBuild = BuildConfig.DEBUG
+            )
+        }.getOrElse { err ->
+            ArchiveSignatureVerification(
+                isTrusted = false,
+                signatureDiffersFromInstalled = false,
+                reason = "Failed to extract archive signing certificate: ${err.message}"
+            )
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -968,13 +1109,9 @@ object AppUpdateInstaller {
     private fun extractCertSha256Set(info: PackageInfo): Set<String> {
         val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val signingInfo = info.signingInfo
-            if (signingInfo == null) {
-                emptyArray()
-            } else if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners
-            } else {
-                signingInfo.signingCertificateHistory
-            }
+            val currentSigners = signingInfo?.apkContentsSigners?.takeIf { it.isNotEmpty() }
+            val historySigners = signingInfo?.signingCertificateHistory?.takeIf { it.isNotEmpty() }
+            currentSigners ?: historySigners ?: emptyArray()
         } else {
             info.signatures ?: emptyArray()
         }

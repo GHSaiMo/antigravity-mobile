@@ -71,10 +71,31 @@ class DualDomainSupportTest {
                 "https://r-a1b2c3d4.jp1.jiuge.space"
             )
         )
+        assertFalse(
+            ConnectionManager.isValidAdvertisedCloudUrl(
+                "https://r-a1b2c3d4.hk1.multigravity.app",
+                prefs = null,
+                trustedByE2ee = false
+            )
+        )
         assertTrue(
             ConnectionManager.isValidAdvertisedCloudUrl(
                 "https://r-a1b2c3d4.hk1.multigravity.app",
                 prefs = null,
+                trustedByE2ee = true
+            )
+        )
+        assertTrue(
+            ConnectionManager.isValidAdvertisedCloudUrl(
+                raw = "https://r-a1b2c3d4.hk1.multigravity.app",
+                configuredEndpoints = listOf("https://r-a1b2c3d4.jp1.jiuge.space"),
+                trustedByE2ee = false
+            )
+        )
+        assertFalse(
+            ConnectionManager.isValidAdvertisedCloudUrl(
+                raw = "https://r-deadbeef.hk1.multigravity.app",
+                configuredEndpoints = listOf("https://r-a1b2c3d4.jp1.jiuge.space"),
                 trustedByE2ee = false
             )
         )

@@ -4566,6 +4566,47 @@ class RouteFailoverInterceptor(
         return snippet.contains("gateway_offline") || snippet.contains("relay_capacity_full")
     }
 
+    companion object {
+        /**
+         * Determines whether cleartext outer `X-Antigravity-Cloud-URL` / `X-Antigravity-Lan-URL`
+         * response headers may be consumed outside `E2eeTransportInterceptor`.
+         *
+         * Security policy:
+         * - Only HTTP 200..299 responses
+         * - Excludes `/healthz`, `/readyz`, `/api/v1/auth/pair`, `/api/v1/e2ee/pair`
+         * - Request must carry authentication (`Authorization: Bearer ...` or `x-device-token`)
+         * - NEVER consumes cleartext outer headers when targeting an E2EE/relay host
+         *   (decrypted E2EE headers are already applied with `trustedByE2ee = true` inside `E2eeCrypto.kt`)
+         */
+        internal fun shouldConsumeOuterAdvertisedHeaders(
+            request: Request,
+            statusCode: Int,
+            configuredRelayServerUrl: String? = null
+        ): Boolean {
+            if (statusCode !in 200..299) return false
+            if (ConnectionManager.isExcludedEndpointHealPath(request.url.encodedPath)) return false
+            if (!ConnectionManager.isRequestAuthenticated(request)) return false
+            val targetHost = request.url.host
+            if (E2eeCrypto.isRelayHost(targetHost)) return false
+            val configuredRelayHost = configuredRelayServerUrl
+                ?.let { ConnectionManager.extractHost(it) }
+                .orEmpty()
+            if (configuredRelayHost.isNotEmpty() && configuredRelayHost.equals(targetHost, ignoreCase = true)) {
+                return false
+            }
+            return true
+        }
+    }
+
+    private fun shouldConsumeOuterAdvertisedHeaders(
+        request: Request,
+        response: okhttp3.Response
+    ): Boolean = shouldConsumeOuterAdvertisedHeaders(
+        request = request,
+        statusCode = response.code,
+        configuredRelayServerUrl = prefs.relayServerUrl
+    )
+
     private fun originOf(url: HttpUrl): String {
         val defaultPort = if (url.isHttps) 443 else 80
         return if (url.port == defaultPort) {
@@ -4612,12 +4653,11 @@ class RouteFailoverInterceptor(
         if ((fallbackResponse.isSuccessful || fallbackResponse.code < 500) &&
             GatewayRuntimeState.epoch == reqEpoch
         ) {
-            val isPairingPath = request.url.encodedPath == "/api/v1/auth/pair" ||
-                request.url.encodedPath == "/api/v1/e2ee/pair"
-            if (!isPairingPath) {
+            if (shouldConsumeOuterAdvertisedHeaders(fallbackRequest, fallbackResponse)) {
                 ConnectionManager.applyAdvertisedCloudUrl(
                     rawHeader = fallbackResponse.header("X-Antigravity-Cloud-URL"),
                     prefs = prefs,
+                    trustedByE2ee = false,
                     connectionManager = connectionManager
                 )
                 ConnectionManager.applyAdvertisedLanUrl(
@@ -4666,12 +4706,13 @@ class RouteFailoverInterceptor(
 
         if (response != null) {
             if (response.code < 500) {
-                val isPairingPath = originalUrl.encodedPath == "/api/v1/auth/pair" ||
-                    originalUrl.encodedPath == "/api/v1/e2ee/pair"
-                if (!isPairingPath && GatewayRuntimeState.epoch == reqEpoch) {
+                if (GatewayRuntimeState.epoch == reqEpoch &&
+                    shouldConsumeOuterAdvertisedHeaders(request, response)
+                ) {
                     ConnectionManager.applyAdvertisedCloudUrl(
                         rawHeader = response.header("X-Antigravity-Cloud-URL"),
                         prefs = prefs,
+                        trustedByE2ee = false,
                         connectionManager = connectionManager
                     )
                     ConnectionManager.applyAdvertisedLanUrl(

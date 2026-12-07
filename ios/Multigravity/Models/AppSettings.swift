@@ -1311,16 +1311,36 @@ public final class AppSettings {
     /// Silently hot-updates `primaryCloudURL` (and `relayServerURL` for `r-*` hosts) when a paired gateway
     /// advertises a migrated cloud/relay endpoint, and switches `activeServerURL` when the device is currently
     /// pinned to the previous cloud/official tunnel route (never clobbering active LAN, Tailscale, or custom routes).
+    /// Never allows a non-E2EE (`trustedByE2EE == false`) update to downgrade an E2EE-paired device or existing
+    /// E2EE route to a non-E2EE cloud URL.
     @MainActor
-    public func applyAdvertisedCloudURL(_ rawCloudURL: String, syncWidget: Bool = true) {
+    public func applyAdvertisedCloudURL(
+        _ rawCloudURL: String,
+        syncWidget: Bool = true,
+        trustedByE2EE: Bool = false
+    ) {
         let clean = rawCloudURL
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard !clean.isEmpty,
+              NetworkTransport.isValidAdvertisedCloudURL(clean, trustedByE2EE: trustedByE2EE),
               let parsed = URL(string: clean),
               let newHost = parsed.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased(),
               !newHost.isEmpty,
               !NetworkTransport.isLocalOrPrivateHost(newHost) else {
+            return
+        }
+
+        // Prevent non-E2EE downgrade of an E2EE-paired device or active E2EE route to a non-E2EE cloud host.
+        let existingRelayHost = relayServerURL.map { NetworkTransport.extractHost(from: $0) } ?? ""
+        let existingCloudHost = primaryCloudURL.map { NetworkTransport.extractHost(from: $0) } ?? ""
+        let existingActiveHost = activeServerURL.map { NetworkTransport.extractHost(from: $0) } ?? ""
+        let hasExistingE2EERoute = E2EECrypto.shared.isReady
+            || (!existingRelayHost.isEmpty && E2EECrypto.shared.isRelayHost(existingRelayHost))
+            || (!existingCloudHost.isEmpty && E2EECrypto.shared.isRelayHost(existingCloudHost))
+            || (!existingActiveHost.isEmpty && E2EECrypto.shared.isRelayHost(existingActiveHost))
+        let newIsE2EEHost = newHost.hasPrefix("r-") || E2EECrypto.shared.isRelayHost(newHost)
+        if !trustedByE2EE && hasExistingE2EERoute && !newIsE2EEHost {
             return
         }
 

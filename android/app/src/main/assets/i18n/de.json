@@ -2898,5 +2898,8 @@
   "导出诊断报告 (.md)": "Diagnosebericht exportieren (.md)",
   "已导出诊断报告": "Diagnosebericht exportiert",
   "长按设置导出诊断报告": "Einstellungen gedrückt halten für Diagnoseexport",
-  "短按首页左上角齿轮打开设置；长按可一键生成脱敏的 .md 诊断报告（含近期崩溃与主线程卡死栈、文件传输记录、客户端与网关日志）并调起分享转发排障。": "Tippe oben links auf das Zahnrad für Einstellungen; gedrückt halten erstellt einen bereinigten .md-Diagnosebericht (aktuelle Abstürze, Hänger im Hauptthread, Dateiübertragungsprotokolle sowie Client- und Gateway-Logs) und öffnet direkt das Teilen-Menü."
+  "短按首页左上角齿轮打开设置；长按可一键生成脱敏的 .md 诊断报告（含近期崩溃与主线程卡死栈、文件传输记录、客户端与网关日志）并调起分享转发排障。": "Tippe oben links auf das Zahnrad für Einstellungen; gedrückt halten erstellt einen bereinigten .md-Diagnosebericht (aktuelle Abstürze, Hänger im Hauptthread, Dateiübertragungsprotokolle sowie Client- und Gateway-Logs) und öffnet direkt das Teilen-Menü.",
+  "确认发送消息": "Nachricht wirklich senden?",
+  "交互组件请求向当前对话发送以下消息，请确认内容无误后再发送：": "Eine interaktive Komponente möchte folgende Nachricht an diesen Chat senden. Bitte prüfe den Inhalt vor dem Senden:",
+  "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "Die Signaturprüfung der APK ist fehlgeschlagen. Die Datei wurde gelöscht und die Installation abgebrochen; bitte lade sie über die offiziellen GitHub Releases herunter."
 }

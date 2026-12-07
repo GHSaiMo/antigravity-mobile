@@ -6,6 +6,8 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -14,6 +16,8 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import com.antigravity.mobile.data.service.DiagnosticLogStore
 import com.antigravity.mobile.ui.util.WebViewSafety
+import java.io.ByteArrayInputStream
+import java.util.Locale
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
@@ -50,7 +54,6 @@ import com.antigravity.mobile.ui.theme.AppColors
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
-import org.json.JSONObject
 
 enum class MermaidViewMode {
     DIAGRAM,
@@ -471,6 +474,7 @@ private fun MermaidWebViewContainer(
                 return@AndroidView container
             }
             try {
+            val appContext = ctx.applicationContext
             created.apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -481,6 +485,52 @@ private fun MermaidWebViewContainer(
                 isHorizontalScrollBarEnabled = true
 
                 webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                        // Block all external and script-initiated navigations inside the Mermaid renderer.
+                        return true
+                    }
+
+                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                        val reqUrl = request?.url
+                        val scheme = reqUrl?.scheme?.lowercase().orEmpty()
+                        val host = reqUrl?.host?.lowercase().orEmpty()
+                        val path = reqUrl?.path.orEmpty()
+                        if (scheme == "https" && host == MERMAID_SYNTHETIC_HOST && path == MERMAID_ASSET_PATH) {
+                            return try {
+                                val stream = appContext.assets.open("mermaid.min.js")
+                                WebResourceResponse(
+                                    "application/javascript",
+                                    "UTF-8",
+                                    200,
+                                    "OK",
+                                    mapOf("Cache-Control" to "no-store"),
+                                    stream
+                                )
+                            } catch (t: Throwable) {
+                                DiagnosticLogStore.recordError("MermaidDiagramView", "Failed to load bundled mermaid.min.js", t)
+                                WebResourceResponse(
+                                    "text/plain",
+                                    "UTF-8",
+                                    404,
+                                    "Not Found",
+                                    emptyMap(),
+                                    ByteArrayInputStream(ByteArray(0))
+                                )
+                            }
+                        }
+                        if (scheme == "data" || scheme == "blob") {
+                            return super.shouldInterceptRequest(view, request)
+                        }
+                        return WebResourceResponse(
+                            "text/plain",
+                            "UTF-8",
+                            403,
+                            "Forbidden",
+                            emptyMap(),
+                            ByteArrayInputStream(ByteArray(0))
+                        )
+                    }
+
                     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                         DiagnosticLogStore.recordError(
                             "MermaidDiagramView",
@@ -499,13 +549,20 @@ private fun MermaidWebViewContainer(
 
                 settings.apply {
                     javaScriptEnabled = true
-                    domStorageEnabled = true
-                    allowFileAccess = true
+                    domStorageEnabled = false
+                    databaseEnabled = false
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    @Suppress("DEPRECATION")
+                    allowFileAccessFromFileURLs = false
+                    @Suppress("DEPRECATION")
+                    allowUniversalAccessFromFileURLs = false
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     loadWithOverviewMode = true
                     useWideViewPort = true
                     builtInZoomControls = true
                     displayZoomControls = false
-                    cacheMode = WebSettings.LOAD_DEFAULT
+                    cacheMode = WebSettings.LOAD_NO_CACHE
                 }
 
                 addJavascriptInterface(
@@ -534,7 +591,7 @@ private fun MermaidWebViewContainer(
                 )
 
                 tag = htmlContent
-                loadDataWithBaseURL("file:///android_asset/", htmlContent, "text/html", "UTF-8", null)
+                loadDataWithBaseURL(MERMAID_BASE_URL, htmlContent, "text/html", "UTF-8", null)
             }
             container.addView(created)
             } catch (t: Throwable) {
@@ -550,7 +607,7 @@ private fun MermaidWebViewContainer(
                 if (webView.tag != htmlContent) {
                     runCatching {
                         webView.tag = htmlContent
-                        webView.loadDataWithBaseURL("file:///android_asset/", htmlContent, "text/html", "UTF-8", null)
+                        webView.loadDataWithBaseURL(MERMAID_BASE_URL, htmlContent, "text/html", "UTF-8", null)
                     }
                 }
             }
@@ -566,17 +623,61 @@ private fun MermaidWebViewContainer(
     }
 }
 
+private const val MERMAID_SYNTHETIC_HOST = "appassets.androidplatform.net"
+private const val MERMAID_BASE_ORIGIN = "https://$MERMAID_SYNTHETIC_HOST"
+internal const val MERMAID_BASE_URL = "$MERMAID_BASE_ORIGIN/"
+private const val MERMAID_ASSET_PATH = "/assets/mermaid.min.js"
+internal const val MERMAID_SCRIPT_URL = "$MERMAID_BASE_ORIGIN$MERMAID_ASSET_PATH"
+internal const val MERMAID_STRICT_CSP_META_TAG =
+    """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://appassets.androidplatform.net; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;">"""
+
 /**
- * Builds HTML template bundling Mermaid.js from assets.
+ * Serializes [value] as a JS/JSON double-quoted string literal safe to embed inside an inline
+ * HTML `<script>` tag. Escapes `<` as `\u003c`, `>` as `\u003e`, plus `\u2028` and `\u2029` so
+ * untrusted Mermaid code containing `</script>` cannot break out of the script element.
  */
-private fun buildMermaidHtml(code: String, isDark: Boolean, isFullscreen: Boolean): String {
-    val escapedCodeJson = JSONObject.quote(code)
+internal fun escapeJsStringForInlineScript(value: String): String {
+    val sb = StringBuilder(value.length + 16)
+    sb.append('"')
+    for (ch in value) {
+        when (ch) {
+            '\\' -> sb.append("\\\\")
+            '"' -> sb.append("\\\"")
+            '\b' -> sb.append("\\b")
+            '\u000C' -> sb.append("\\f")
+            '\n' -> sb.append("\\n")
+            '\r' -> sb.append("\\r")
+            '\t' -> sb.append("\\t")
+            '<' -> sb.append("\\u003c")
+            '>' -> sb.append("\\u003e")
+            '\u2028' -> sb.append("\\u2028")
+            '\u2029' -> sb.append("\\u2029")
+            else -> {
+                if (ch.code < 0x20) {
+                    sb.append(String.format(Locale.US, "\\u%04x", ch.code))
+                } else {
+                    sb.append(ch)
+                }
+            }
+        }
+    }
+    sb.append('"')
+    return sb.toString()
+}
+
+/**
+ * Builds HTML template bundling Mermaid.js served over a synthetic HTTPS origin via `shouldInterceptRequest`.
+ */
+internal fun buildMermaidHtml(code: String, isDark: Boolean, isFullscreen: Boolean): String {
+    val escapedCodeJson = escapeJsStringForInlineScript(code)
+    val escapedLoadErrorJson = escapeJsStringForInlineScript("未能加载 mermaid.min.js 引擎".loc)
 
     return """
         <!DOCTYPE html>
         <html>
         <head>
           <meta charset="utf-8">
+          $MERMAID_STRICT_CSP_META_TAG
           <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
           <style>
             :root {
@@ -620,7 +721,7 @@ private fun buildMermaidHtml(code: String, isDark: Boolean, isFullscreen: Boolea
             }
             ${if (isFullscreen) "body.fullscreen svg { max-width: 95vw; }" else ""}
           </style>
-          <script src="mermaid.min.js"></script>
+          <script src="$MERMAID_SCRIPT_URL"></script>
         </head>
         <body class="${if (isFullscreen) "fullscreen" else ""}">
           <div id="wrapper">
@@ -643,7 +744,7 @@ private fun buildMermaidHtml(code: String, isDark: Boolean, isFullscreen: Boolea
               }
 
               if (typeof mermaid === 'undefined') {
-                reportError("${"未能加载 mermaid.min.js 引擎".loc}");
+                reportError($escapedLoadErrorJson);
                 return;
               }
 

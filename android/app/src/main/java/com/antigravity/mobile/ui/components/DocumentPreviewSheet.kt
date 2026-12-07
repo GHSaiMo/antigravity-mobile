@@ -780,6 +780,105 @@ private sealed interface HtmlPreviewPrepState {
     data class Fallback(val message: String) : HtmlPreviewPrepState
 }
 
+/**
+ * Prepares Marp slide deck HTML for mobile preview while enforcing [GenerativeUIHtmlHelper.STRICT_CSP_META_TAG]
+ * through the comment- and raw-text-aware [GenerativeUIHtmlHelper.injectIntoHead], preventing `<!-- marpit -->`
+ * or `<!-- <head> -->` from bypassing CSP.
+ */
+internal fun prepareMarpHtmlForPreview(rawHtml: String): String {
+    val mobileSlideStyle = """
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
+        <style id="agy-mobile-slide-adapt">
+        @media screen {
+            html, body {
+                overflow-y: auto !important;
+                overflow-x: hidden !important;
+                height: auto !important;
+                min-height: 100% !important;
+                background-color: #f4f5f7 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                -webkit-overflow-scrolling: touch !important;
+            }
+            div#\:\${'$'}p, .bespoke-marp-parent {
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: center !important;
+                padding: 16px 12px !important;
+                gap: 16px !important;
+                position: static !important;
+                inset: auto !important;
+                height: auto !important;
+                overflow: visible !important;
+            }
+            svg[data-marpit-svg], svg.bespoke-marp-slide {
+                display: block !important;
+                width: 100% !important;
+                max-width: 680px !important;
+                height: auto !important;
+                opacity: 1 !important;
+                visibility: visible !important;
+                content-visibility: visible !important;
+                position: static !important;
+                box-shadow: 0 4px 14px rgba(0,0,0,0.08) !important;
+                border-radius: 10px !important;
+                background: #ffffff !important;
+                margin: 0 auto !important;
+                transform: none !important;
+                filter: none !important;
+            }
+            svg.bespoke-marp-slide * {
+                visibility: visible !important;
+            }
+            [data-bespoke-marp-fragment] {
+                visibility: visible !important;
+                opacity: 1 !important;
+            }
+            .bespoke-marp-osc, .bespoke-progress-parent, .bespoke-marp-overview-header {
+                display: none !important;
+            }
+        }
+        </style>
+        <script id="agy-mobile-guard">
+        try {
+            const noop = () => {};
+            window.history.replaceState = noop;
+            window.history.pushState = noop;
+        } catch (_) {}
+        const activateAll = () => {
+            try {
+                document.querySelectorAll("svg[data-marpit-svg], svg.bespoke-marp-slide").forEach(s => {
+                    s.classList.add("bespoke-marp-active");
+                    s.removeAttribute("aria-hidden");
+                });
+                document.querySelectorAll("[data-bespoke-marp-fragment]").forEach(f => {
+                    f.setAttribute("data-bespoke-marp-fragment", "active");
+                });
+            } catch (_) {}
+        };
+        activateAll();
+        window.addEventListener("DOMContentLoaded", activateAll);
+        window.addEventListener("load", () => {
+            activateAll();
+            setTimeout(activateAll, 100);
+            setTimeout(activateAll, 500);
+        });
+        </script>
+    """.trimIndent()
+
+    val marpInjection = listOf(
+        GenerativeUIHtmlHelper.STRICT_CSP_META_TAG,
+        mobileSlideStyle,
+        GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_SCRIPT_TAG
+    ).joinToString("\n")
+
+    return GenerativeUIHtmlHelper.injectIntoHead(
+        html = rawHtml,
+        injection = marpInjection,
+        rootThemeClass = null
+    )
+}
+
 @Composable
 private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.colors) {
     val context = LocalContext.current
@@ -817,92 +916,7 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                     htmlContent.contains("marpit", ignoreCase = true)
 
                 val preparedDoc = if (isMarp) {
-                    val mobileSlideStyle = """
-                        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
-                        <style id="agy-mobile-slide-adapt">
-                        @media screen {
-                            html, body {
-                                overflow-y: auto !important;
-                                overflow-x: hidden !important;
-                                height: auto !important;
-                                min-height: 100% !important;
-                                background-color: #f4f5f7 !important;
-                                margin: 0 !important;
-                                padding: 0 !important;
-                                -webkit-overflow-scrolling: touch !important;
-                            }
-                            div#\:\${'$'}p, .bespoke-marp-parent {
-                                display: flex !important;
-                                flex-direction: column !important;
-                                align-items: center !important;
-                                padding: 16px 12px !important;
-                                gap: 16px !important;
-                                position: static !important;
-                                inset: auto !important;
-                                height: auto !important;
-                                overflow: visible !important;
-                            }
-                            svg[data-marpit-svg], svg.bespoke-marp-slide {
-                                display: block !important;
-                                width: 100% !important;
-                                max-width: 680px !important;
-                                height: auto !important;
-                                opacity: 1 !important;
-                                visibility: visible !important;
-                                content-visibility: visible !important;
-                                position: static !important;
-                                box-shadow: 0 4px 14px rgba(0,0,0,0.08) !important;
-                                border-radius: 10px !important;
-                                background: #ffffff !important;
-                                margin: 0 auto !important;
-                                transform: none !important;
-                                filter: none !important;
-                            }
-                            svg.bespoke-marp-slide * {
-                                visibility: visible !important;
-                            }
-                            [data-bespoke-marp-fragment] {
-                                visibility: visible !important;
-                                opacity: 1 !important;
-                            }
-                            .bespoke-marp-osc, .bespoke-progress-parent, .bespoke-marp-overview-header {
-                                display: none !important;
-                            }
-                        }
-                        </style>
-                        <script id="agy-mobile-guard">
-                        try {
-                            const noop = () => {};
-                            window.history.replaceState = noop;
-                            window.history.pushState = noop;
-                        } catch (_) {}
-                        const activateAll = () => {
-                            try {
-                                document.querySelectorAll("svg[data-marpit-svg], svg.bespoke-marp-slide").forEach(s => {
-                                    s.classList.add("bespoke-marp-active");
-                                    s.removeAttribute("aria-hidden");
-                                });
-                                document.querySelectorAll("[data-bespoke-marp-fragment]").forEach(f => {
-                                    f.setAttribute("data-bespoke-marp-fragment", "active");
-                                });
-                            } catch (_) {}
-                        };
-                        activateAll();
-                        window.addEventListener("DOMContentLoaded", activateAll);
-                        window.addEventListener("load", () => {
-                            activateAll();
-                            setTimeout(activateAll, 100);
-                            setTimeout(activateAll, 500);
-                        });
-                        </script>
-                    """.trimIndent()
-
-                    val marpInjection = "$mobileSlideStyle\n${GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_SCRIPT_TAG}"
-                    htmlContent = if (htmlContent.contains("</head>", ignoreCase = true)) {
-                        htmlContent.replaceFirst("</head>", "$marpInjection</head>", ignoreCase = true)
-                    } else {
-                        "$marpInjection$htmlContent"
-                    }
+                    htmlContent = prepareMarpHtmlForPreview(htmlContent)
                     PreparedHtmlDocument(
                         html = htmlContent,
                         isMarp = true,
@@ -1036,12 +1050,12 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                                         }
 
                                         override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                                            val scheme = request?.url?.scheme?.lowercase().orEmpty()
-                                            val isExternalSubframe = request != null && !request.isForMainFrame &&
-                                                (scheme == "http" || scheme == "https") &&
-                                                (request.requestHeaders?.get("Sec-Fetch-Dest")?.equals("iframe", ignoreCase = true) == true ||
-                                                    request.requestHeaders?.get("Sec-Fetch-Dest")?.equals("document", ignoreCase = true) == true)
-                                            if (scheme == "file" || scheme == "content" || scheme == "intent" || isExternalSubframe) {
+                                            val reqUrl = request?.url
+                                            val allowed = GenerativeUIHtmlHelper.isAllowedSandboxedSubresource(
+                                                url = reqUrl?.toString(),
+                                                scheme = reqUrl?.scheme
+                                            )
+                                            if (!allowed) {
                                                 return WebResourceResponse(
                                                     "text/plain",
                                                     "UTF-8",
