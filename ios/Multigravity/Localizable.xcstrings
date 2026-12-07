@@ -259274,6 +259274,358 @@
           }
         }
       }
+    },
+    "已开启「待审批也一起静默」，人在电脑前时审批与提问也会暂停推送，锁屏或离席后自动恢复。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开启「待审批也一起静默」，人在电脑前时审批与提问也会暂停推送，锁屏或离席后自动恢复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已開啟「待審批也一起靜音」，人在電腦前時審批與提問也會暫停推播，鎖屏或離席後自動恢復。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Mute approval requests too” is on—approval and question alerts also pause while you are at your computer, and resume when locked or away."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「承認リクエストもミュート」がオンのため、PC操作中は承認・質問通知も一時停止し、ロックまたは離席で自動再開します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "'승인 요청도 함께 음소거'가 켜져 있어 PC 앞에 있을 때 승인 및 질문 푸시도 일시 중지되며, 잠금 또는 자리 비움 시 자동 재개됩니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Freigabeanfragen ebenfalls stummschalten“ ist aktiv – Freigaben und Fragen pausieren am Computer ebenfalls und starten bei Sperre oder Abwesenheit wieder."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Silenciar también aprobaciones» está activado: las aprobaciones y preguntas también se pausan mientras usas el equipo y se reanudan al bloquearlo o ausentarte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Couper aussi les approbations » est activé : les alertes d’approbation et de question sont aussi mises en pause devant l’ordinateur, puis reprennent au verrouillage ou en cas d’absence."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Silenciar aprovações também” está ativado: alertas de aprovação e perguntas também pausam enquanto você está no computador e retornam ao bloquear ou se ausentar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включена опция «Скрывать также запросы одобрения» — запросы одобрения и вопросы также приостанавливаются за ПК и возобновляются при блокировке или простое."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Onay isteklerini de sessize al” açık: Bilgisayar başındayken onay ve soru bildirimleri de duraklatılır; kilitlenince veya uzaklaşınca otomatik devam eder."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật “Tắt tiếng cả yêu cầu phê duyệt”: thông báo phê duyệt và câu hỏi cũng tạm dừng khi bạn ngồi trước máy tính, rồi tự bật lại khi khóa máy hoặc rời đi."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Bisukan permintaan persetujuan juga” aktif: peringatan persetujuan dan pertanyaan juga dijeda saat di depan komputer, lalu aktif kembali saat terkunci atau tidak aktif."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เปิดใช้ “ปิดเสียงคำขออนุมัติด้วย” อยู่ การแจ้งเตือนคำขออนุมัติและคำถามจะหยุดชั่วคราวเมื่ออยู่หน้าคอมพิวเตอร์ และกลับมาแจ้งเตือนเมื่อล็อกหรือไม่อยู่ที่เครื่อง"
+          }
+        }
+      }
+    },
+    "当前宿主机不支持桌面活跃检测（如无头 Linux 服务器），开启后将自动保持正常推送。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前宿主机不支持桌面活跃检测（如无头 Linux 服务器），开启后将自动保持正常推送。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前宿主機不支援桌面活躍偵測（例如無頭 Linux 伺服器），開啟後將自動維持正常推播。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This host does not support desktop activity detection (for example, a headless Linux server). Pushes will remain delivered normally."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在のホストはデスクトップ操作の検知に対応していません（ヘッドレス Linux サーバーなど）。通知は通常どおり配信されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 호스트는 데스크톱 활성 감지를 지원하지 않습니다(예: 헤드리스 Linux 서버). 푸시 알림은 평소대로 정상 전달됩니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Host unterstützt keine Desktop-Aktivitätserkennung (z. B. ein Headless-Linux-Server). Push-Benachrichtigungen werden weiterhin normal zugestellt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este equipo no admite la detección de actividad de escritorio (por ejemplo, un servidor Linux sin entorno gráfico). Las notificaciones se enviarán con normalidad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet hôte ne prend pas en charge la détection d’activité du bureau (par exemple un serveur Linux sans interface graphique). Les notifications restent envoyées normalement."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este host não oferece suporte à detecção de atividade no computador (por exemplo, servidor Linux headless). As notificações continuarão sendo entregues normalmente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот хост не поддерживает определение активности рабочего стола (например, Linux-сервер без GUI). Уведомления будут приходить как обычно."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu ana bilgisayar masaüstü etkinlik algılamayı desteklemiyor (ör. arayüzsüz Linux sunucusu). Bildirimler normal şekilde iletilmeye devam eder."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máy chủ hiện tại không hỗ trợ phát hiện hoạt động màn hình (ví dụ: máy chủ Linux không giao diện). Thông báo vẫn sẽ được gửi bình thường."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host ini tidak mendukung deteksi aktivitas desktop (misalnya server Linux headless). Notifikasi akan tetap dikirim secara normal."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โฮสต์นี้ไม่รองรับการตรวจจับการใช้งานเดสก์ท็อป (เช่น เซิร์ฟเวอร์ Linux แบบไม่มีหน้าจอ) ระบบจะยังคงส่งการแจ้งเตือนตามปกติ"
+          }
+        }
+      }
+    },
+    "当前网关版本暂不支持此选项，请升级网关": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前网关版本暂不支持此选项，请升级网关"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前閘道版本暫不支援此選項，請升級閘道"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your gateway version does not support this option yet. Please update the gateway."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在のゲートウェイはこの設定に対応していません。ゲートウェイを更新してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 게이트웨이 버전에서는 이 옵션을 지원하지 않습니다. 게이트웨이를 업데이트해 주세요."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Gateway-Version unterstützt diese Option noch nicht. Bitte aktualisiere das Gateway."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu versión del Gateway aún no admite esta opción. Actualiza el Gateway."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre version du Gateway ne prend pas encore en charge cette option. Veuillez mettre à jour le Gateway."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A versão atual do Gateway ainda não oferece suporte a esta opção. Atualize o Gateway."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущая версия шлюза пока не поддерживает эту опцию. Обновите шлюз."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mevcut ağ geçidi sürümü bu seçeneği henüz desteklemiyor. Lütfen ağ geçidini güncelleyin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phiên bản Gateway hiện tại chưa hỗ trợ tùy chọn này. Vui lòng cập nhật Gateway."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versi Gateway Anda belum mendukung opsi ini. Silakan perbarui Gateway."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เวอร์ชัน Gateway ปัจจุบันยังไม่รองรับตัวเลือกนี้ โปรดอัปเดต Gateway"
+          }
+        }
+      }
+    },
+    "%lld 秒": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 秒"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 秒"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sec"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 秒"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld초"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Sek."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld s"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld s"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld s"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld сек"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sn"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld giây"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld dtk"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld วินาที"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

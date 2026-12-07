@@ -1657,56 +1657,55 @@ private struct NotificationAlertsSettingsView: View {
     @State private var pushManager = PushNotificationManager.shared
     @State private var settings = AppSettings.shared
 
+    private static let presetDesktopIdleSeconds: [Int] = [30, 60, 120, 300, 600]
+
     private var stallThresholdMinutes: Int {
         let m = pushManager.alertPreferences.stallMinutes
         return m > 0 ? m : 8
     }
 
+    private var effectiveDesktopIdleSeconds: Int {
+        let s = pushManager.alertPreferences.desktopIdleSeconds
+        return s > 0 ? s : 60
+    }
+
+    private var desktopIdleOptions: [Int] {
+        let current = effectiveDesktopIdleSeconds
+        if Self.presetDesktopIdleSeconds.contains(current) {
+            return Self.presetDesktopIdleSeconds
+        }
+        return (Self.presetDesktopIdleSeconds + [current]).sorted()
+    }
+
+    private var isDesktopMuteHostUnsupported: Bool {
+        !settings.isDemoMode && !pushManager.alertPreferences.desktopPresenceSupported
+    }
+
+    private func desktopIdleLabel(for seconds: Int) -> String {
+        switch seconds {
+        case 30: return String(localized: "30 秒")
+        case 60: return String(localized: "1 分钟")
+        case 120: return String(localized: "2 分钟")
+        case 300: return String(localized: "5 分钟")
+        case 600: return String(localized: "10 分钟")
+        default:
+            if seconds >= 60 && seconds % 60 == 0 {
+                let mins = seconds / 60
+                return String(localized: "\(mins) 分钟")
+            }
+            return String(localized: "\(seconds) 秒")
+        }
+    }
+
     var body: some View {
         Form {
             Section(
-                header: Text(String(localized: "电脑在席静音")),
-                footer: Text(String(localized: "电脑未锁屏且最近有键鼠操作时自动静默；锁屏或离开超时后自动恢复。"))
-            ) {
-                alertToggleRow(
-                    title: String(localized: "电脑活跃时静默手机推送"),
-                    subtitle: String(localized: "人在电脑前时暂停手机推送"),
-                    key: "desktop_active_mute",
-                    isOn: pushManager.alertPreferences.desktopActiveMute
-                )
-
-                if pushManager.alertPreferences.desktopActiveMute {
-                    Picker(
-                        String(localized: "离开判定时长"),
-                        selection: Binding(
-                            get: { pushManager.alertPreferences.desktopIdleSeconds },
-                            set: { newValue in
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                Task {
-                                    await pushManager.updateAlertPreference(key: "desktop_idle_seconds", intValue: newValue)
-                                }
-                            }
-                        )
-                    ) {
-                        Text(String(localized: "30 秒")).tag(30)
-                        Text(String(localized: "1 分钟")).tag(60)
-                        Text(String(localized: "2 分钟")).tag(120)
-                        Text(String(localized: "5 分钟")).tag(300)
-                        Text(String(localized: "10 分钟")).tag(600)
-                    }
-
-                    alertToggleRow(
-                        title: String(localized: "待审批也一起静默"),
-                        subtitle: String(localized: "开启后全部静默；关闭则仍会推送待审批提醒"),
-                        key: "desktop_active_mute_approvals",
-                        isOn: pushManager.alertPreferences.desktopActiveMuteApprovals
-                    )
-                }
-            }
-
-            Section(
                 header: Text("任务与会话提醒"),
-                footer: Text("审批请求与 Agent 提问在推送开启时始终提醒，确保离席不漏批。")
+                footer: Text(
+                    (pushManager.alertPreferences.desktopActiveMute && pushManager.alertPreferences.desktopActiveMuteApprovals)
+                        ? String(localized: "已开启「待审批也一起静默」，人在电脑前时审批与提问也会暂停推送，锁屏或离席后自动恢复。")
+                        : String(localized: "审批请求与 Agent 提问在推送开启时始终提醒，确保离席不漏批。")
+                )
             ) {
                 alertToggleRow(
                     title: String(localized: "任务完成与失败"),
@@ -1757,6 +1756,52 @@ private struct NotificationAlertsSettingsView: View {
                     key: "quota_anomaly",
                     isOn: pushManager.alertPreferences.quotaAnomaly
                 )
+            }
+
+            if settings.isDemoMode || pushManager.alertPreferences.supportsDesktopActiveMute {
+                Section(
+                    header: Text(String(localized: "电脑在席静音")),
+                    footer: Text(
+                        pushManager.alertPreferencesSyncError
+                            ?? (isDesktopMuteHostUnsupported
+                                ? String(localized: "当前宿主机不支持桌面活跃检测（如无头 Linux 服务器），开启后将自动保持正常推送。")
+                                : String(localized: "电脑未锁屏且最近有键鼠操作时自动静默；锁屏或离开超时后自动恢复。"))
+                    )
+                ) {
+                    alertToggleRow(
+                        title: String(localized: "电脑活跃时静默手机推送"),
+                        subtitle: String(localized: "人在电脑前时暂停手机推送"),
+                        key: "desktop_active_mute",
+                        isOn: pushManager.alertPreferences.desktopActiveMute
+                    )
+                    .disabled(isDesktopMuteHostUnsupported && !pushManager.alertPreferences.desktopActiveMute)
+
+                    if pushManager.alertPreferences.desktopActiveMute {
+                        Picker(
+                            String(localized: "离开判定时长"),
+                            selection: Binding(
+                                get: { effectiveDesktopIdleSeconds },
+                                set: { newValue in
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    Task {
+                                        await pushManager.updateAlertPreference(key: "desktop_idle_seconds", intValue: newValue)
+                                    }
+                                }
+                            )
+                        ) {
+                            ForEach(desktopIdleOptions, id: \.self) { seconds in
+                                Text(desktopIdleLabel(for: seconds)).tag(seconds)
+                            }
+                        }
+
+                        alertToggleRow(
+                            title: String(localized: "待审批也一起静默"),
+                            subtitle: String(localized: "开启后全部静默；关闭则仍会推送待审批提醒"),
+                            key: "desktop_active_mute_approvals",
+                            isOn: pushManager.alertPreferences.desktopActiveMuteApprovals
+                        )
+                    }
+                }
             }
 
             Section(

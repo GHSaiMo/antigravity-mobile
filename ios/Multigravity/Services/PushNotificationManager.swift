@@ -18,6 +18,8 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
     public var desktopActiveMute: Bool
     public var desktopIdleSeconds: Int
     public var desktopActiveMuteApprovals: Bool
+    public var supportsDesktopActiveMute: Bool
+    public var desktopPresenceSupported: Bool
 
     public static let defaultValue = GatewayAlertPreferences(
         taskCompletion: true,
@@ -30,7 +32,9 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         stallMinutes: 8,
         desktopActiveMute: false,
         desktopIdleSeconds: 60,
-        desktopActiveMuteApprovals: false
+        desktopActiveMuteApprovals: false,
+        supportsDesktopActiveMute: true,
+        desktopPresenceSupported: true
     )
 
     public var isCacheMissLive: Bool {
@@ -82,6 +86,7 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         case desktopActiveMute = "desktop_active_mute"
         case desktopIdleSeconds = "desktop_idle_seconds"
         case desktopActiveMuteApprovals = "desktop_active_mute_approvals"
+        case desktopPresenceSupported = "desktop_presence_supported"
     }
 
     public init(
@@ -95,7 +100,9 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         stallMinutes: Int = 8,
         desktopActiveMute: Bool = false,
         desktopIdleSeconds: Int = 60,
-        desktopActiveMuteApprovals: Bool = false
+        desktopActiveMuteApprovals: Bool = false,
+        supportsDesktopActiveMute: Bool = true,
+        desktopPresenceSupported: Bool = true
     ) {
         self.taskCompletion = taskCompletion
         self.taskStall = taskStall
@@ -108,6 +115,8 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         self.desktopActiveMute = desktopActiveMute
         self.desktopIdleSeconds = desktopIdleSeconds
         self.desktopActiveMuteApprovals = desktopActiveMuteApprovals
+        self.supportsDesktopActiveMute = supportsDesktopActiveMute
+        self.desktopPresenceSupported = desktopPresenceSupported
     }
 
     public init(from decoder: Decoder) throws {
@@ -120,9 +129,28 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         self.quotaBonusReset = try c.decodeIfPresent(Bool.self, forKey: .quotaBonusReset) ?? true
         self.quotaAnomaly = try c.decodeIfPresent(Bool.self, forKey: .quotaAnomaly) ?? true
         self.stallMinutes = try c.decodeIfPresent(Int.self, forKey: .stallMinutes) ?? 8
+        let hasDesktopMuteKey = c.contains(.desktopActiveMute)
+        self.supportsDesktopActiveMute = hasDesktopMuteKey
         self.desktopActiveMute = try c.decodeIfPresent(Bool.self, forKey: .desktopActiveMute) ?? false
         self.desktopIdleSeconds = try c.decodeIfPresent(Int.self, forKey: .desktopIdleSeconds) ?? 60
         self.desktopActiveMuteApprovals = try c.decodeIfPresent(Bool.self, forKey: .desktopActiveMuteApprovals) ?? false
+        self.desktopPresenceSupported = try c.decodeIfPresent(Bool.self, forKey: .desktopPresenceSupported) ?? hasDesktopMuteKey
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(taskCompletion, forKey: .taskCompletion)
+        try c.encode(taskStall, forKey: .taskStall)
+        try c.encode(cacheMiss, forKey: .cacheMiss)
+        try c.encode(cacheMissMode, forKey: .cacheMissMode)
+        try c.encode(quotaLow, forKey: .quotaLow)
+        try c.encode(quotaBonusReset, forKey: .quotaBonusReset)
+        try c.encode(quotaAnomaly, forKey: .quotaAnomaly)
+        try c.encode(stallMinutes, forKey: .stallMinutes)
+        try c.encode(desktopActiveMute, forKey: .desktopActiveMute)
+        try c.encode(desktopIdleSeconds, forKey: .desktopIdleSeconds)
+        try c.encode(desktopActiveMuteApprovals, forKey: .desktopActiveMuteApprovals)
+        try c.encode(desktopPresenceSupported, forKey: .desktopPresenceSupported)
     }
 }
 
@@ -901,53 +929,32 @@ public final class PushNotificationManager: NSObject {
     }
 
     public func updateAlertPreference(key: String, value: Bool) async {
-        let previous = self.alertPreferences
-        var optimistic = previous
-        optimistic.apply(key: key, value: value)
-        self.alertPreferences = optimistic
-        self.alertPreferencesSyncError = nil
-
-        let settings = AppSettings.shared
-        guard settings.isPaired, !settings.isDemoMode, let baseURL = settings.serverURL else { return }
-
-        guard let data = try? JSONSerialization.data(withJSONObject: [key: value]) else { return }
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/push/preferences"))
-        request.httpMethod = "POST"
-        request.timeoutInterval = 8.0
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let authTok = KeychainHelper.shared.read(key: .deviceToken) ?? settings.deviceToken, !authTok.isEmpty {
-            request.setValue("Bearer \(authTok)", forHTTPHeaderField: "Authorization")
-            request.setValue(authTok, forHTTPHeaderField: "x-device-token")
-        }
-        request.httpBody = data
-
-        do {
-            let (respData, response) = try await NetworkTransport.shared.send(request: request)
-            if let httpResp = response as? HTTPURLResponse, (200...299).contains(httpResp.statusCode) {
-                if let decoded = try? JSONDecoder().decode(GatewayAlertPreferences.self, from: respData) {
-                    self.alertPreferences = decoded
-                }
-            } else {
-                self.alertPreferences = previous
-                self.alertPreferencesSyncError = String(localized: "同步失败，请稍后重试")
-            }
-        } catch {
-            self.alertPreferences = previous
-            self.alertPreferencesSyncError = String(localized: "同步失败，请检查网关连接")
+        await postAlertPreferencePatch(key: key, jsonValue: value) { prefs in
+            prefs.apply(key: key, value: value)
         }
     }
 
     public func updateAlertPreference(key: String, intValue: Int) async {
+        await postAlertPreferencePatch(key: key, jsonValue: intValue) { prefs in
+            prefs.apply(key: key, intValue: intValue)
+        }
+    }
+
+    private func postAlertPreferencePatch(
+        key: String,
+        jsonValue: Any,
+        apply: (inout GatewayAlertPreferences) -> Void
+    ) async {
         let previous = self.alertPreferences
         var optimistic = previous
-        optimistic.apply(key: key, intValue: intValue)
+        apply(&optimistic)
         self.alertPreferences = optimistic
         self.alertPreferencesSyncError = nil
 
         let settings = AppSettings.shared
         guard settings.isPaired, !settings.isDemoMode, let baseURL = settings.serverURL else { return }
 
-        guard let data = try? JSONSerialization.data(withJSONObject: [key: intValue]) else { return }
+        guard let data = try? JSONSerialization.data(withJSONObject: [key: jsonValue]) else { return }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/push/preferences"))
         request.httpMethod = "POST"
         request.timeoutInterval = 8.0
@@ -962,6 +969,11 @@ public final class PushNotificationManager: NSObject {
             let (respData, response) = try await NetworkTransport.shared.send(request: request)
             if let httpResp = response as? HTTPURLResponse, (200...299).contains(httpResp.statusCode) {
                 if let decoded = try? JSONDecoder().decode(GatewayAlertPreferences.self, from: respData) {
+                    if key.hasPrefix("desktop_") && !decoded.supportsDesktopActiveMute {
+                        self.alertPreferences = previous
+                        self.alertPreferencesSyncError = String(localized: "当前网关版本暂不支持此选项，请升级网关")
+                        return
+                    }
                     self.alertPreferences = decoded
                 }
             } else {

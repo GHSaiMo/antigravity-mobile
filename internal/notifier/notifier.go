@@ -181,6 +181,29 @@ func (n *Notifier) shouldSuppressForDesktopActive(payload PushPayload) (bool, ti
 	return true, idle, thresholdSec
 }
 
+// DesktopPresenceSupported reports whether the host OS currently supports desktop activity probing.
+func (n *Notifier) DesktopPresenceSupported() bool {
+	if n == nil {
+		return false
+	}
+	n.mu.RLock()
+	detector := n.desktopPresence
+	n.mu.RUnlock()
+	if detector == nil {
+		return false
+	}
+	return detector.IsSupported()
+}
+
+// AlertPreferencesWithCapabilities returns active preferences augmented with host capability flags
+// for API responses without invoking OS presence probes on routine notification dispatch checks.
+func (n *Notifier) AlertPreferencesWithCapabilities() AlertPreferences {
+	prefs := n.AlertPreferences()
+	supported := n.DesktopPresenceSupported()
+	prefs.DesktopPresenceSupported = &supported
+	return prefs
+}
+
 // AlertPreferences returns the active push alert category switches.
 func (n *Notifier) AlertPreferences() AlertPreferences {
 	if n == nil {
@@ -663,16 +686,14 @@ func (n *Notifier) sendToAll(ctx context.Context, payload PushPayload) error {
 	gwName := n.gatewayName
 	redacted := n.cfg.PushRedact
 	webSink := n.webAlertSink
-	senders := make([]NotificationSender, 0, len(n.senders)+1)
+	mobileSenders := make([]NotificationSender, 0, len(n.senders)+1)
 	if n.cfg.Enabled || (n.pushStore != nil && n.pushStore.HasFCMTargets()) {
-		senders = append(senders, n.senders...)
+		mobileSenders = append(mobileSenders, n.senders...)
 	}
 	if n.apns != nil && n.apns.HasAlertTargets() {
-		senders = append(senders, n.apns)
+		mobileSenders = append(mobileSenders, n.apns)
 	}
-	if n.hubRelaySender != nil {
-		senders = append(senders, n.hubRelaySender)
-	}
+	relaySender := n.hubRelaySender
 	n.mu.RUnlock()
 
 	if webSink != nil && !payload.Silent {
@@ -702,28 +723,40 @@ func (n *Notifier) sendToAll(ctx context.Context, payload PushPayload) error {
 		payload.URL = appendGatewayQueryParam(payload.URL, payload.GatewayID)
 	}
 
-	if len(senders) == 0 {
+	if len(mobileSenders) == 0 && relaySender == nil {
 		if webSink != nil {
 			return nil
 		}
 		return fmt.Errorf("no notification senders configured")
 	}
 
-	if suppressed, idle, thresholdSec := n.shouldSuppressForDesktopActive(payload); suppressed {
-		slog.Info(
-			"[Notifier] 🔇 Desktop active; suppressed mobile push",
-			"category", payload.Category,
-			"cascade_id", payload.CascadeID,
-			"idle_s", int(idle.Seconds()),
-			"threshold_s", thresholdSec,
-		)
+	// Only suppress direct mobile push senders (APNs/FCM) when desktop is active;
+	// keep Hub relay forwarding intact so upstream Hub web sinks and cluster policies still receive events.
+	dispatchSenders := make([]NotificationSender, 0, len(mobileSenders)+1)
+	if len(mobileSenders) > 0 {
+		if suppressed, idle, thresholdSec := n.shouldSuppressForDesktopActive(payload); suppressed {
+			slog.Info(
+				"[Notifier] 🔇 Desktop active; suppressed mobile push",
+				"category", payload.Category,
+				"cascade_id", payload.CascadeID,
+				"idle_s", int(idle.Seconds()),
+				"threshold_s", thresholdSec,
+			)
+		} else {
+			dispatchSenders = append(dispatchSenders, mobileSenders...)
+		}
+	}
+	if relaySender != nil {
+		dispatchSenders = append(dispatchSenders, relaySender)
+	}
+	if len(dispatchSenders) == 0 {
 		return nil
 	}
 
 	var wg sync.WaitGroup
-	errCh := make(chan error, len(senders))
+	errCh := make(chan error, len(dispatchSenders))
 
-	for _, s := range senders {
+	for _, s := range dispatchSenders {
 		wg.Add(1)
 		go func(sender NotificationSender) {
 			defer wg.Done()
@@ -741,7 +774,7 @@ func (n *Notifier) sendToAll(ctx context.Context, payload PushPayload) error {
 		errs = append(errs, err)
 	}
 
-	if len(errs) > 0 && len(errs) == len(senders) {
+	if len(errs) > 0 && len(errs) == len(dispatchSenders) {
 		return fmt.Errorf("all notification senders failed: %w", errs[0])
 	}
 	return nil

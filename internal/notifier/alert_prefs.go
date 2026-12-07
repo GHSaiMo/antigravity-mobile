@@ -31,6 +31,7 @@ type AlertPreferences struct {
 	DesktopActiveMute          bool   `json:"desktop_active_mute"`
 	DesktopIdleSeconds         int    `json:"desktop_idle_seconds,omitempty"`
 	DesktopActiveMuteApprovals bool   `json:"desktop_active_mute_approvals"`
+	DesktopPresenceSupported   *bool  `json:"desktop_presence_supported,omitempty"`
 }
 
 // AlertPreferencesPatch supports partial updates from mobile/web settings clients.

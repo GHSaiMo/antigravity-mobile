@@ -1,8 +1,17 @@
 package notifier
 
 import (
+	"regexp"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
+)
+
+var (
+	reHIDIdleTime     = regexp.MustCompile(`"HIDIdleTime"\s*=\s*(\d+)`)
+	reIOConsoleLocked = regexp.MustCompile(`"IOConsoleLocked"\s*=\s*(Yes|No|true|false)`)
+	reCGScreenLocked  = regexp.MustCompile(`"CGSSessionScreenIsLocked"\s*=\s*(Yes|No|true|false|1|0)`)
 )
 
 const (
@@ -62,10 +71,13 @@ func (d *DesktopPresenceDetector) Snapshot() DesktopPresenceSnapshot {
 	now := nowFn()
 
 	d.mu.Lock()
-	if d.hasCache && d.cacheTTL > 0 && now.Sub(d.cached.CheckedAt) < d.cacheTTL {
-		snap := d.cached
-		d.mu.Unlock()
-		return snap
+	if d.hasCache && d.cacheTTL > 0 && !d.cached.CheckedAt.IsZero() {
+		elapsed := now.Sub(d.cached.CheckedAt)
+		if elapsed >= 0 && elapsed < d.cacheTTL {
+			snap := d.cached
+			d.mu.Unlock()
+			return snap
+		}
 	}
 	probeFn := d.probe
 	d.mu.Unlock()
@@ -80,6 +92,14 @@ func (d *DesktopPresenceDetector) Snapshot() DesktopPresenceSnapshot {
 	d.hasCache = true
 	d.mu.Unlock()
 	return snap
+}
+
+// IsSupported reports whether the host OS currently supports desktop activity probing.
+func (d *DesktopPresenceDetector) IsSupported() bool {
+	if d == nil {
+		return false
+	}
+	return d.Snapshot().Supported
 }
 
 // IsDesktopActive reports whether the host desktop is unlocked and has received user input
@@ -110,4 +130,42 @@ func clampDesktopIdleSeconds(sec int) int {
 		return maxDesktopIdleSeconds
 	}
 	return sec
+}
+
+func parseDarwinHIDIdleTime(raw string) (time.Duration, bool) {
+	m := reHIDIdleTime.FindStringSubmatch(raw)
+	if len(m) < 2 {
+		return 0, false
+	}
+	ns, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil || ns < 0 {
+		return 0, false
+	}
+	return time.Duration(ns), true
+}
+
+func parseDarwinScreenLocked(raw string) bool {
+	if m := reIOConsoleLocked.FindStringSubmatch(raw); len(m) >= 2 {
+		v := strings.ToLower(strings.TrimSpace(m[1]))
+		if v == "yes" || v == "true" {
+			return true
+		}
+	}
+	if m := reCGScreenLocked.FindStringSubmatch(raw); len(m) >= 2 {
+		v := strings.ToLower(strings.TrimSpace(m[1]))
+		if v == "yes" || v == "true" || v == "1" {
+			return true
+		}
+	}
+	return false
+}
+
+// parseWindowsDesktopNameLocked treats any named input desktop other than "Default"
+// (for example "Winlogon" or "Screen-saver") as locked / non-active.
+func parseWindowsDesktopNameLocked(name string) bool {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return false
+	}
+	return !strings.EqualFold(trimmed, "Default")
 }

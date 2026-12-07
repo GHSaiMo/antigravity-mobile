@@ -4938,7 +4938,7 @@ func buildRouterWithOptions(
 	// Smart notification alert preferences (task completion, stall, cache miss, quota alerts)
 	rootMux.HandleFunc("GET /api/v1/push/preferences", func(w http.ResponseWriter, r *http.Request) {
 		if sink, ok := p.NotificationSink().(*notifier.Notifier); ok && sink != nil {
-			writeJSON(w, http.StatusOK, sink.AlertPreferences())
+			writeJSON(w, http.StatusOK, sink.AlertPreferencesWithCapabilities())
 			return
 		}
 		writeJSON(w, http.StatusOK, notifier.DefaultAlertPreferences())
@@ -4966,6 +4966,8 @@ func buildRouterWithOptions(
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		supported := sink.DesktopPresenceSupported()
+		updated.DesktopPresenceSupported = &supported
 		slog.Info("[PushPrefs] Updated notification alert preferences",
 			"task_completion", updated.TaskCompletion,
 			"task_stall", updated.TaskStall,
@@ -4974,6 +4976,10 @@ func buildRouterWithOptions(
 			"quota_low", updated.QuotaLow,
 			"quota_bonus_reset", updated.QuotaBonusReset,
 			"quota_anomaly", updated.QuotaAnomaly,
+			"desktop_active_mute", updated.DesktopActiveMute,
+			"desktop_idle_seconds", updated.DesktopIdleSeconds,
+			"desktop_active_mute_approvals", updated.DesktopActiveMuteApprovals,
+			"desktop_presence_supported", supported,
 		)
 		writeJSON(w, http.StatusOK, updated)
 	})

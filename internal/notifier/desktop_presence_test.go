@@ -2,6 +2,8 @@ package notifier
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -29,6 +31,10 @@ func (r *presenceRecordingSender) count() int {
 }
 
 func TestDesktopActiveMutePreferencesPersistence(t *testing.T) {
+	t.Setenv("MGY_DESKTOP_ACTIVE_MUTE", "")
+	t.Setenv("MGY_DESKTOP_IDLE_SECONDS", "")
+	t.Setenv("MGY_DESKTOP_ACTIVE_MUTE_APPROVALS", "")
+
 	path := filepath.Join(t.TempDir(), "notification_prefs.json")
 	store := NewAlertPreferencesStore(path)
 
@@ -62,12 +68,130 @@ func TestDesktopActiveMutePreferencesPersistence(t *testing.T) {
 	if !reloaded.DesktopActiveMute || reloaded.DesktopIdleSeconds != 180 || !reloaded.DesktopActiveMuteApprovals {
 		t.Fatalf("expected persisted desktop mute prefs, got %+v", reloaded)
 	}
+
+	// Ensure runtime-only desktop_presence_supported is never persisted to disk.
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile failed: %v", err)
+	}
+	var diskMap map[string]any
+	if err := json.Unmarshal(raw, &diskMap); err != nil {
+		t.Fatalf("Unmarshal persisted prefs failed: %v", err)
+	}
+	if _, exists := diskMap["desktop_presence_supported"]; exists {
+		t.Fatalf("expected desktop_presence_supported omitted from disk JSON, got %s", string(raw))
+	}
+}
+
+func TestDesktopIdleSecondsClamping(t *testing.T) {
+	cases := []struct {
+		in   int
+		want int
+	}{
+		{-100, defaultDesktopIdleSeconds},
+		{0, defaultDesktopIdleSeconds},
+		{1, minDesktopIdleSeconds},
+		{9, minDesktopIdleSeconds},
+		{10, 10},
+		{45, 45},
+		{3600, 3600},
+		{9999, maxDesktopIdleSeconds},
+	}
+	for _, tc := range cases {
+		if got := clampDesktopIdleSeconds(tc.in); got != tc.want {
+			t.Errorf("clampDesktopIdleSeconds(%d) = %d, want %d", tc.in, got, tc.want)
+		}
+	}
+
+	t.Setenv("MGY_DESKTOP_IDLE_SECONDS", "5")
+	if got := DefaultDesktopIdleSeconds(); got != minDesktopIdleSeconds {
+		t.Fatalf("DefaultDesktopIdleSeconds(5) = %d, want %d", got, minDesktopIdleSeconds)
+	}
+	t.Setenv("MGY_DESKTOP_IDLE_SECONDS", "99999")
+	if got := DefaultDesktopIdleSeconds(); got != maxDesktopIdleSeconds {
+		t.Fatalf("DefaultDesktopIdleSeconds(99999) = %d, want %d", got, maxDesktopIdleSeconds)
+	}
+	t.Setenv("MGY_DESKTOP_IDLE_SECONDS", "not-a-number")
+	if got := DefaultDesktopIdleSeconds(); got != defaultDesktopIdleSeconds {
+		t.Fatalf("DefaultDesktopIdleSeconds(invalid) = %d, want %d", got, defaultDesktopIdleSeconds)
+	}
+}
+
+func TestDesktopPresenceParsersAndCacheTTL(t *testing.T) {
+	// Darwin HIDIdleTime parser
+	if d, ok := parseDarwinHIDIdleTime(`    | | "HIDIdleTime" = 4250000000`); !ok || d != 4250*time.Millisecond {
+		t.Fatalf("parseDarwinHIDIdleTime valid failed: (%v, %v)", d, ok)
+	}
+	if _, ok := parseDarwinHIDIdleTime(`no idle time here`); ok {
+		t.Fatalf("expected parseDarwinHIDIdleTime to fail on missing key")
+	}
+
+	// Darwin lock parsers (both IOConsoleLocked and IOConsoleUsers/CGSSessionScreenIsLocked)
+	if !parseDarwinScreenLocked(`"IOConsoleLocked" = Yes`) {
+		t.Fatalf("expected IOConsoleLocked=Yes to report locked")
+	}
+	if !parseDarwinScreenLocked(`"IOConsoleUsers" = ({"CGSSessionScreenIsLocked"=Yes})`) {
+		t.Fatalf("expected CGSSessionScreenIsLocked=Yes to report locked")
+	}
+	if !parseDarwinScreenLocked(`"CGSSessionScreenIsLocked" = 1`) {
+		t.Fatalf("expected CGSSessionScreenIsLocked=1 to report locked")
+	}
+	if parseDarwinScreenLocked(`"IOConsoleLocked" = No\n"IOConsoleUsers" = ({"kCGSSessionOnConsoleKey"=Yes})`) {
+		t.Fatalf("expected unlocked Root snippet to report unlocked")
+	}
+
+	// Windows input desktop name lock classifier
+	if parseWindowsDesktopNameLocked("Default") || parseWindowsDesktopNameLocked("default") || parseWindowsDesktopNameLocked("") {
+		t.Fatalf("expected Default/empty desktop name to report unlocked")
+	}
+	if !parseWindowsDesktopNameLocked("Winlogon") || !parseWindowsDesktopNameLocked("Screen-saver") {
+		t.Fatalf("expected Winlogon/Screen-saver desktop names to report locked")
+	}
+
+	// Cache TTL behavior
+	cur := time.Date(2026, 12, 7, 14, 0, 0, 0, time.UTC)
+	calls := 0
+	det := &DesktopPresenceDetector{
+		probe: func() DesktopPresenceSnapshot {
+			calls++
+			return DesktopPresenceSnapshot{Supported: true, IdleDuration: time.Duration(calls) * time.Second}
+		},
+		now:      func() time.Time { return cur },
+		cacheTTL: 3 * time.Second,
+	}
+
+	s1 := det.Snapshot()
+	if calls != 1 || s1.IdleDuration != 1*time.Second {
+		t.Fatalf("first snapshot unexpected: calls=%d snap=%+v", calls, s1)
+	}
+	cur = cur.Add(2 * time.Second)
+	s2 := det.Snapshot()
+	if calls != 1 || s2.IdleDuration != 1*time.Second {
+		t.Fatalf("expected cached snapshot within TTL: calls=%d snap=%+v", calls, s2)
+	}
+	cur = cur.Add(2 * time.Second) // total 4s >= 3s TTL
+	s3 := det.Snapshot()
+	if calls != 2 || s3.IdleDuration != 2*time.Second {
+		t.Fatalf("expected refreshed snapshot after TTL: calls=%d snap=%+v", calls, s3)
+	}
 }
 
 func TestDesktopActivePushSuppressionBehavior(t *testing.T) {
+	t.Setenv("MGY_DESKTOP_ACTIVE_MUTE", "")
+	t.Setenv("MGY_DESKTOP_IDLE_SECONDS", "")
+	t.Setenv("MGY_DESKTOP_ACTIVE_MUTE_APPROVALS", "")
+
 	cfg := config.NotificationConfig{Enabled: true}
 	sender := &presenceRecordingSender{}
 	n := NewNotifierWithSender(cfg, sender)
+
+	var webEvents []string
+	n.SetWebAlertSink(func(kind, cascadeID, title, body string) {
+		webEvents = append(webEvents, kind+":"+title)
+	})
+
+	relaySender := &presenceRecordingSender{}
+	n.EnableHubRelay(relaySender, nil, nil)
 
 	var snap DesktopPresenceSnapshot
 	n.SetDesktopPresenceDetector(NewDesktopPresenceDetectorWithProbe(func() DesktopPresenceSnapshot {
@@ -85,7 +209,8 @@ func TestDesktopActivePushSuppressionBehavior(t *testing.T) {
 		t.Fatalf("UpdateAlertPreferences failed: %v", err)
 	}
 
-	// 1. Desktop active (idle 5s < 60s, unlocked) -> suppresses completion & approval, keeps silent dismiss.
+	// 1. Desktop active (idle 5s < 60s, unlocked) -> suppresses mobile completion & approval,
+	// keeps silent dismiss, web alert sink, and Hub relay forwarding intact.
 	snap = DesktopPresenceSnapshot{Supported: true, ScreenLocked: false, IdleDuration: 5 * time.Second}
 	if err := n.sendToAll(context.Background(), PushPayload{Category: "antigravity_complete", Title: "Done"}); err != nil {
 		t.Fatalf("sendToAll complete err: %v", err)
@@ -94,7 +219,13 @@ func TestDesktopActivePushSuppressionBehavior(t *testing.T) {
 		t.Fatalf("sendToAll action err: %v", err)
 	}
 	if sender.count() != 0 {
-		t.Fatalf("expected 0 pushes while desktop active, got %d", sender.count())
+		t.Fatalf("expected 0 mobile pushes while desktop active, got %d", sender.count())
+	}
+	if len(webEvents) != 2 {
+		t.Fatalf("expected web alert sink to receive both events while mobile muted, got %v", webEvents)
+	}
+	if relaySender.count() != 2 {
+		t.Fatalf("expected hubRelaySender to stay exempt from local mobile mute, got %d", relaySender.count())
 	}
 	if err := n.sendToAll(context.Background(), PushPayload{Category: "dismiss_approval", Silent: true}); err != nil {
 		t.Fatalf("sendToAll silent err: %v", err)
@@ -130,10 +261,20 @@ func TestDesktopActivePushSuppressionBehavior(t *testing.T) {
 		t.Fatalf("expected push delivered when desktop idle >= threshold, got total=%d", sender.count())
 	}
 
-	// 5. Unsupported / headless host -> fail-open, delivers all pushes.
+	// 5. Unsupported / headless host -> fail-open, delivers all pushes and reports capability false.
 	snap = DesktopPresenceSnapshot{Supported: false}
 	_ = n.sendToAll(context.Background(), PushPayload{Category: "antigravity_complete", Title: "Headless"})
 	if sender.count() != 5 {
 		t.Fatalf("expected fail-open push on unsupported host, got total=%d", sender.count())
+	}
+	apiPrefs := n.AlertPreferencesWithCapabilities()
+	if apiPrefs.DesktopPresenceSupported == nil || *apiPrefs.DesktopPresenceSupported {
+		t.Fatalf("expected DesktopPresenceSupported=false on unsupported host, got %v", apiPrefs.DesktopPresenceSupported)
+	}
+
+	snap = DesktopPresenceSnapshot{Supported: true, IdleDuration: 5 * time.Second}
+	apiPrefs = n.AlertPreferencesWithCapabilities()
+	if apiPrefs.DesktopPresenceSupported == nil || !*apiPrefs.DesktopPresenceSupported {
+		t.Fatalf("expected DesktopPresenceSupported=true on supported host, got %v", apiPrefs.DesktopPresenceSupported)
 	}
 }
