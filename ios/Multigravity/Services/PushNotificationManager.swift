@@ -1052,6 +1052,46 @@ public final class PushNotificationManager: NSObject {
         return nil
     }
 
+    nonisolated private static func parseNonNegativeStepIndex(_ raw: Any?) -> Int? {
+        guard let raw else { return nil }
+        if raw is Bool { return nil }
+        if let intVal = raw as? Int {
+            return intVal >= 0 ? intVal : nil
+        }
+        if let numVal = raw as? NSNumber {
+            if CFGetTypeID(numVal) == CFBooleanGetTypeID() { return nil }
+            let intVal = numVal.intValue
+            guard numVal.doubleValue == Double(intVal), intVal >= 0 else { return nil }
+            return intVal
+        }
+        if let strVal = raw as? String {
+            let trimmed = strVal.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, let intVal = Int(trimmed), intVal >= 0 else { return nil }
+            return intVal
+        }
+        return nil
+    }
+
+    nonisolated public static func extractExpectedStepIndex(from userInfo: [AnyHashable: Any]) -> Int? {
+        for key in ["expectedStepIndex", "stepIndex", "step_index", "step"] {
+            if let parsed = parseNonNegativeStepIndex(userInfo[key]) {
+                return parsed
+            }
+        }
+        for urlKey in ["url", "deeplink"] {
+            if let urlStr = userInfo[urlKey] as? String,
+               let url = URL(string: urlStr.trimmingCharacters(in: .whitespacesAndNewlines)),
+               let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+               let item = comps.queryItems?.first(where: {
+                   $0.name == "step" || $0.name == "stepIndex" || $0.name == "expectedStepIndex" || $0.name == "step_index"
+               }),
+               let parsed = parseNonNegativeStepIndex(item.value) {
+                return parsed
+            }
+        }
+        return nil
+    }
+
     nonisolated private static func extractNotificationRoute(
         from userInfo: [AnyHashable: Any],
         categoryIdentifier: String
@@ -1078,7 +1118,12 @@ public final class PushNotificationManager: NSObject {
         return nil
     }
     @MainActor
-    fileprivate func handleQuickAction(actionIdentifier: String, cascadeId: String, gatewayId: String? = nil) async {
+    fileprivate func handleQuickAction(
+        actionIdentifier: String,
+        cascadeId: String,
+        gatewayId: String? = nil,
+        expectedStepIndex: Int? = nil
+    ) async {
         let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cid.isEmpty else { return }
         guard !AppSettings.shared.isDemoMode else {
@@ -1112,6 +1157,18 @@ public final class PushNotificationManager: NSObject {
             let snap = try await api.fetchMessages(cascadeId: cid, limit: 5, context: targetCtx)
             if actionIdentifier == Self.actionApproveId {
                 if let interaction = snap.pendingInteraction {
+                    // Guard against TOCTOU step drift between push dispatch and lock-screen action tap.
+                    if let expected = expectedStepIndex, interaction.stepIndex != expected {
+                        await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
+                        await postLocalQuickActionNotice(
+                            cascadeId: cid,
+                            gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
+                            title: String(localized: "⚠️ Antigravity 需要审批"),
+                            body: String(localized: "审批内容已更新，请重新确认"),
+                            categoryIdentifier: Self.categoryActionHigh
+                        )
+                        return
+                    }
                     let kind = interaction.type.lowercased()
                     let isHighRisk = interaction.approvalPreview?.riskLevel?.lowercased() == "high"
                     let requiresInAppReview = isHighRisk
@@ -1138,6 +1195,7 @@ public final class PushNotificationManager: NSObject {
                         cascadeId: cid,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
+                        expectedStepIndex: expectedStepIndex,
                         type: interaction.type,
                         optionId: optId,
                         scope: scopeVal,
@@ -1165,11 +1223,24 @@ public final class PushNotificationManager: NSObject {
                 }
             } else if actionIdentifier == Self.actionDenyId {
                 if let interaction = snap.pendingInteraction {
+                    // Guard against TOCTOU step drift before blindly denying a newer step.
+                    if let expected = expectedStepIndex, interaction.stepIndex != expected {
+                        await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
+                        await postLocalQuickActionNotice(
+                            cascadeId: cid,
+                            gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
+                            title: String(localized: "⚠️ Antigravity 需要审批"),
+                            body: String(localized: "审批内容已更新，请重新确认"),
+                            categoryIdentifier: Self.categoryActionHigh
+                        )
+                        return
+                    }
                     let denyOpt = interaction.options.first(where: { $0.isDeny == true || $0.id == "5" })
                     try await api.submitInteraction(
                         cascadeId: cid,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
+                        expectedStepIndex: expectedStepIndex,
                         type: interaction.type,
                         optionId: denyOpt?.id ?? "",
                         scope: denyOpt?.scope ?? 1,
@@ -1286,6 +1357,7 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
         let content = response.notification.request.content
         let actionId = response.actionIdentifier
         let gwId = Self.extractGatewayId(from: content.userInfo)
+        let expectedStepIndex = Self.extractExpectedStepIndex(from: content.userInfo)
         if (actionId == Self.actionApproveId || actionId == Self.actionDenyId),
            let cid = Self.extractCascadeId(from: content.userInfo) {
             DispatchQueue.main.async {
@@ -1293,7 +1365,8 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
                     await PushNotificationManager.shared.handleQuickAction(
                         actionIdentifier: actionId,
                         cascadeId: cid,
-                        gatewayId: gwId
+                        gatewayId: gwId,
+                        expectedStepIndex: expectedStepIndex
                     )
                     completionHandler()
                 }

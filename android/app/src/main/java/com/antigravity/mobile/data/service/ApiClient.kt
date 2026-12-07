@@ -2170,7 +2170,8 @@ class ApiClient(
         writeInResponse: String = "",
         skipped: Boolean = false,
         target: String? = null,
-        questionResponses: List<QuestionResponse>? = null
+        questionResponses: List<QuestionResponse>? = null,
+        expectedStepIndex: Int? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/gateway/cascade/interaction"
@@ -2179,6 +2180,7 @@ class ApiClient(
             cascadeId = cascadeId,
             trajectoryId = trajectoryId,
             stepIndex = stepIndex,
+            expectedStepIndex = expectedStepIndex,
             type = type,
             optionId = optionId,
             scope = scope,
@@ -2188,7 +2190,7 @@ class ApiClient(
             target = target,
             questionResponses = questionResponses
         )
-        val bodyStr = json.encodeToString(reqObj)
+        val bodyStr = reqObj.toWireJson(json)
 
         try {
             val req = buildAuthorizedRequest(url)
@@ -3512,25 +3514,25 @@ class ApiClient(
         skipped: Boolean = false,
         target: String? = null,
         questionResponses: List<QuestionResponse>? = null,
+        expectedStepIndex: Int? = null,
         context: GatewayRequestContext
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val candidates = candidateUrlsFor(context)
         if (candidates.isEmpty()) return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
-        val bodyStr = json.encodeToString(
-            InteractionSubmitRequest(
-                cascadeId = cascadeId,
-                trajectoryId = trajectoryId,
-                stepIndex = stepIndex,
-                type = type,
-                optionId = optionId,
-                scope = scope,
-                allow = allow,
-                writeInResponse = writeInResponse,
-                skipped = skipped,
-                target = target,
-                questionResponses = questionResponses
-            )
-        )
+        val bodyStr = InteractionSubmitRequest(
+            cascadeId = cascadeId,
+            trajectoryId = trajectoryId,
+            stepIndex = stepIndex,
+            expectedStepIndex = expectedStepIndex,
+            type = type,
+            optionId = optionId,
+            scope = scope,
+            allow = allow,
+            writeInResponse = writeInResponse,
+            skipped = skipped,
+            target = target,
+            questionResponses = questionResponses
+        ).toWireJson(json)
         var lastErr: Exception? = null
         for (base in candidates) {
             try {
