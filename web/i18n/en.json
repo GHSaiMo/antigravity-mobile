@@ -2946,7 +2946,17 @@
     "在云端环境运行": "Runs in a cloud environment",
     "正在生成诊断报告...": "Generating diagnostic report...",
     "已导出诊断报告 (.md)": "Diagnostic Report Exported (.md)",
-    "虚拟项目 · 无关联本地目录": "Virtual project · No local folder"
+    "虚拟项目 · 无关联本地目录": "Virtual project · No local folder",
+    "生效范围": "Project Scope",
+    "全部项目": "All Projects",
+    "仅选中项目": "Selected Only",
+    "排除选中项目": "Exclude Selected",
+    "未勾选任何项目时将暂停所有会话的压缩回灌。": "When none are selected, post-compact rehydration is paused for all sessions.",
+    "未勾选任何项目时对所有本地项目生效。": "When none are selected, rehydration applies to all local projects.",
+    "正在加载项目列表…": "Loading projects…",
+    "加载项目列表失败": "Failed to load projects",
+    "重试加载": "Retry",
+    "暂无本地工作区项目": "No local workspace projects"
   },
   "rules": [
     [
@@ -3781,15 +3791,5 @@
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 GB$2"
     ]
-  ],
-  "生效范围": "Project Scope",
-  "全部项目": "All Projects",
-  "仅选中项目": "Selected Only",
-  "排除选中项目": "Exclude Selected",
-  "未勾选任何项目时将暂停所有会话的压缩回灌。": "When none are selected, post-compact rehydration is paused for all sessions.",
-  "未勾选任何项目时对所有本地项目生效。": "When none are selected, rehydration applies to all local projects.",
-  "正在加载项目列表…": "Loading projects…",
-  "加载项目列表失败": "Failed to load projects",
-  "重试加载": "Retry",
-  "暂无本地工作区项目": "No local workspace projects"
+  ]
 }

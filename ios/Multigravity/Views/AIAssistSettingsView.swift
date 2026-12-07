@@ -1634,6 +1634,14 @@ private struct RehydrateScopeSettingsView: View {
                 .labelsHidden()
             }
 
+            if let syncErr = manager.syncError, !syncErr.isEmpty {
+                Section {
+                    Label(syncErr, systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundColor(.red)
+                }
+            }
+
             if currentScope != "all" {
                 Section(
                     header: Text(currentScope == "include" ? String(localized: "允许自动回灌的项目") : String(localized: "跳过自动回灌的项目")),
@@ -1648,8 +1656,13 @@ private struct RehydrateScopeSettingsView: View {
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                         }
-                    } else if let loadError, projects.isEmpty && orphanSelectedPaths.isEmpty {
+                    }
+
+                    if let loadError, !isLoading {
                         VStack(alignment: .leading, spacing: 6) {
+                            Text(String(localized: "加载项目列表失败"))
+                                .font(.subheadline.weight(.medium))
+                                .foregroundColor(.primary)
                             Text(loadError)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
@@ -1658,7 +1671,9 @@ private struct RehydrateScopeSettingsView: View {
                             }
                             .font(.caption.weight(.medium))
                         }
-                    } else if projects.isEmpty && orphanSelectedPaths.isEmpty {
+                    }
+
+                    if !isLoading && loadError == nil && projects.isEmpty && orphanSelectedPaths.isEmpty {
                         Text(String(localized: "暂无本地工作区项目"))
                             .font(.subheadline)
                             .foregroundColor(.secondary)
@@ -1667,7 +1682,7 @@ private struct RehydrateScopeSettingsView: View {
                             projectToggleRow(title: item.displayName, path: item.path)
                         }
                         ForEach(orphanSelectedPaths, id: \.self) { path in
-                            projectToggleRow(title: (path as NSString).lastPathComponent, path: path)
+                            projectToggleRow(title: Self.orphanDisplayTitle(for: path), path: path)
                         }
                     }
                 }
@@ -1676,6 +1691,26 @@ private struct RehydrateScopeSettingsView: View {
         .navigationTitle(String(localized: "回灌生效范围"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadProjects() }
+    }
+
+    private static func isRemoteHubProject(_ item: ProjectItem) -> Bool {
+        if let rawId = item.rawId, rawId.hasPrefix("mgy-node:") {
+            return true
+        }
+        if !item.uri.isEmpty,
+           let comps = URLComponents(string: item.uri),
+           comps.queryItems?.contains(where: { $0.name == "mgy_node" && !($0.value ?? "").isEmpty }) == true {
+            return true
+        }
+        return item.uri.contains("?mgy_node=") || item.uri.contains("&mgy_node=")
+    }
+
+    private static func orphanDisplayTitle(for path: String) -> String {
+        let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/\\"))
+        if let last = trimmed.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last, !last.isEmpty {
+            return String(last)
+        }
+        return path
     }
 
     @ViewBuilder
@@ -1721,7 +1756,12 @@ private struct RehydrateScopeSettingsView: View {
             let fetched = try await APIClient.shared.fetchProjects(baseURL: baseURL)
             var seen = Set<String>()
             projects = fetched.filter { item in
-                !item.isCloud && !item.isVirtual && !item.path.isEmpty && seen.insert(item.path).inserted
+                !item.isCloud
+                    && !item.isVirtual
+                    && !item.isPureChat
+                    && !Self.isRemoteHubProject(item)
+                    && !item.path.isEmpty
+                    && seen.insert(item.path).inserted
             }
         } catch {
             loadError = error.localizedDescription

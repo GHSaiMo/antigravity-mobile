@@ -3057,7 +3057,8 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .ios-cell:last-child,
-.ios-cell:has(+ .ios-cell.hidden:last-child) {
+.ios-cell:has(+ .ios-cell.hidden:last-child),
+.ios-cell:not(:has(~ :not(.hidden))) {
   border-bottom: none;
 }
 

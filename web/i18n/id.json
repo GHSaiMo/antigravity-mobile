@@ -2946,7 +2946,17 @@
     "在云端环境运行": "Berjalan di lingkungan cloud",
     "正在生成诊断报告...": "Membuat laporan diagnostik...",
     "已导出诊断报告 (.md)": "Laporan Diagnostik Diekspor (.md)",
-    "虚拟项目 · 无关联本地目录": "Proyek virtual · Tanpa folder lokal"
+    "虚拟项目 · 无关联本地目录": "Proyek virtual · Tanpa folder lokal",
+    "生效范围": "Cakupan proyek",
+    "全部项目": "Semua proyek",
+    "仅选中项目": "Hanya yang dipilih",
+    "排除选中项目": "Kecualikan yang dipilih",
+    "未勾选任何项目时将暂停所有会话的压缩回灌。": "Jika tidak ada yang dipilih, pemulihan pasca-pemadatan dijeda untuk semua sesi.",
+    "未勾选任何项目时对所有本地项目生效。": "Jika tidak ada yang dipilih, berlaku untuk semua proyek lokal.",
+    "正在加载项目列表…": "Memuat proyek…",
+    "加载项目列表失败": "Gagal memuat proyek",
+    "重试加载": "Coba lagi",
+    "暂无本地工作区项目": "Belum ada proyek lokal"
   },
   "rules": [
     [
@@ -3781,15 +3791,5 @@
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 GB$2"
     ]
-  ],
-  "生效范围": "Cakupan proyek",
-  "全部项目": "Semua proyek",
-  "仅选中项目": "Hanya yang dipilih",
-  "排除选中项目": "Kecualikan yang dipilih",
-  "未勾选任何项目时将暂停所有会话的压缩回灌。": "Jika tidak ada yang dipilih, pemulihan pasca-pemadatan dijeda untuk semua sesi.",
-  "未勾选任何项目时对所有本地项目生效。": "Jika tidak ada yang dipilih, berlaku untuk semua proyek lokal.",
-  "正在加载项目列表…": "Memuat proyek…",
-  "加载项目列表失败": "Gagal memuat proyek",
-  "重试加载": "Coba lagi",
-  "暂无本地工作区项目": "Belum ada proyek lokal"
+  ]
 }

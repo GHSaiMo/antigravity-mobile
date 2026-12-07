@@ -314,6 +314,11 @@ test("all 13 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
     assert.equal(zlib.gunzipSync(gzBytes).toString("utf8"), raw, `web/i18n/${lang}.json.gz is out of sync with ${lang}.json`);
 
     const pack = JSON.parse(raw);
+    assert.deepEqual(
+      Object.keys(pack).sort(),
+      ["dict", "rules"],
+      `web/i18n/${lang}.json must only have top-level "dict" and "rules" keys (no misplaced root translations)`
+    );
     assert.deepEqual(Object.keys(pack.dict), enKeys, `${lang}.json dict keys must match en.json`);
     for (const [k, v] of Object.entries(pack.dict)) {
       assert.equal(
@@ -440,4 +445,20 @@ test("all 13 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   assert.equal(I18n.t("12/20 过期"), "หมดอายุ 12/20");
   assert.equal(I18n.t("20 MB"), "20 MB");
   assert.equal(I18n.t("1 GB"), "1 GB");
+
+  // Post-compact rehydration scope picker keys must resolve inside pack.dict across locales
+  await I18n.setLanguage("en");
+  assert.equal(I18n.t("生效范围"), "Project Scope");
+  assert.equal(I18n.t("全部项目"), "All Projects");
+  assert.equal(I18n.t("仅选中项目"), "Selected Only");
+  assert.equal(I18n.t("排除选中项目"), "Exclude Selected");
+  assert.equal(I18n.t("重试加载"), "Retry");
+
+  await I18n.setLanguage("ja");
+  assert.equal(I18n.t("生效范围"), "対象範囲");
+  assert.equal(I18n.t("仅选中项目"), "選択したプロジェクトのみ");
+
+  await I18n.setLanguage("de");
+  assert.equal(I18n.t("生效范围"), "Projektbereich");
+  assert.equal(I18n.t("排除选中项目"), "Ausgewählte ausschließen");
 });

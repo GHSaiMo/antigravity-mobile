@@ -2946,7 +2946,17 @@
     "在云端环境运行": "S'exécute dans un environnement cloud",
     "正在生成诊断报告...": "Génération du rapport de diagnostic...",
     "已导出诊断报告 (.md)": "Rapport de diagnostic exporté (.md)",
-    "虚拟项目 · 无关联本地目录": "Projet virtuel · Aucun dossier local"
+    "虚拟项目 · 无关联本地目录": "Projet virtuel · Aucun dossier local",
+    "生效范围": "Portée des projets",
+    "全部项目": "Tous les projets",
+    "仅选中项目": "Sélection uniquement",
+    "排除选中项目": "Exclure la sélection",
+    "未勾选任何项目时将暂停所有会话的压缩回灌。": "Si aucun projet n'est sélectionné, la réinjection après compactage est mise en pause pour toutes les sessions.",
+    "未勾选任何项目时对所有本地项目生效。": "Si aucun projet n'est sélectionné, la réinjection s'applique à tous les projets locaux.",
+    "正在加载项目列表…": "Chargement des projets…",
+    "加载项目列表失败": "Échec du chargement des projets",
+    "重试加载": "Réessayer",
+    "暂无本地工作区项目": "Aucun projet local"
   },
   "rules": [
     [
@@ -3781,15 +3791,5 @@
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 Go$2"
     ]
-  ],
-  "生效范围": "Portée des projets",
-  "全部项目": "Tous les projets",
-  "仅选中项目": "Sélection uniquement",
-  "排除选中项目": "Exclure la sélection",
-  "未勾选任何项目时将暂停所有会话的压缩回灌。": "Si aucun projet n'est sélectionné, la réinjection après compactage est mise en pause pour toutes les sessions.",
-  "未勾选任何项目时对所有本地项目生效。": "Si aucun projet n'est sélectionné, la réinjection s'applique à tous les projets locaux.",
-  "正在加载项目列表…": "Chargement des projets…",
-  "加载项目列表失败": "Échec du chargement des projets",
-  "重试加载": "Réessayer",
-  "暂无本地工作区项目": "Aucun projet local"
+  ]
 }

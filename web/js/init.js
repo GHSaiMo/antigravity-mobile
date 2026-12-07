@@ -1623,6 +1623,9 @@ function initApp() {
     rehydrateProjectsCache: null,
     rehydrateProjectsLoading: false,
     rehydrateProjectsError: false,
+    rehydrateScopeFlushing: false,
+    rehydrateScopePending: null,
+    rehydrateScopeCommitted: null,
     hasCustomApiKey: false,
     maskedApiKey: "",
     savedKeySlots: {},
@@ -3521,14 +3524,91 @@ function initApp() {
     const paths = Array.isArray(aiAssistState.prefs.postCompactRehydratePaths)
       ? aiAssistState.prefs.postCompactRehydratePaths
       : [];
-    window.AIAssist.patch({ postCompactRehydrateScope: scope, postCompactRehydratePaths: paths });
-  });
-  window.addEventListener("mgy:languagechange", () => {
-    renderRehydrateScopeWeb(aiAssistState.prefs);
+    queueRehydrateScopePatchWeb(scope, paths);
   });
 
   function webI18nT(s) {
     return window.I18n && typeof window.I18n.t === "function" ? window.I18n.t(s) : s;
+  }
+
+  function isRemoteHubProjectWeb(it) {
+    if (!it || typeof it !== "object") return false;
+    if (typeof it.id === "string" && it.id.startsWith("mgy-node:")) return true;
+    if (typeof it.uri === "string" && /[?&]mgy_node=[^&]+/.test(it.uri)) return true;
+    return false;
+  }
+
+  function renderRehydrateLoadingNoticeWeb(list) {
+    list.textContent = "";
+    const loadingEl = document.createElement("div");
+    loadingEl.className = "compact-subdesc";
+    loadingEl.textContent = webI18nT("正在加载项目列表…");
+    list.appendChild(loadingEl);
+  }
+
+  async function queueRehydrateScopePatchWeb(rawScope, rawPaths) {
+    const scope = rawScope === "include" || rawScope === "exclude" ? rawScope : "all";
+    const paths = Array.isArray(rawPaths) ? Array.from(rawPaths) : [];
+    if (!aiAssistState.rehydrateScopeFlushing) {
+      aiAssistState.rehydrateScopeCommitted = {
+        postCompactRehydrateScope: typeof aiAssistState.prefs.postCompactRehydrateScope === "string"
+          ? aiAssistState.prefs.postCompactRehydrateScope
+          : "",
+        postCompactRehydratePaths: Array.isArray(aiAssistState.prefs.postCompactRehydratePaths)
+          ? [...aiAssistState.prefs.postCompactRehydratePaths]
+          : [],
+      };
+    }
+    aiAssistState.prefs = {
+      ...aiAssistState.prefs,
+      postCompactRehydrateScope: scope === "all" ? "" : scope,
+      postCompactRehydratePaths: paths,
+    };
+    syncAIAssistUI();
+    aiAssistState.rehydrateScopePending = {
+      postCompactRehydrateScope: scope,
+      postCompactRehydratePaths: paths,
+    };
+    if (aiAssistState.rehydrateScopeFlushing) return;
+    aiAssistState.rehydrateScopeFlushing = true;
+    try {
+      while (aiAssistState.rehydrateScopePending) {
+        const payload = aiAssistState.rehydrateScopePending;
+        aiAssistState.rehydrateScopePending = null;
+        const res = await window.AIAssist.patch(payload, { optimistic: false });
+        if (!res || !res.ok) {
+          if (!aiAssistState.rehydrateScopePending && aiAssistState.rehydrateScopeCommitted) {
+            aiAssistState.prefs = {
+              ...aiAssistState.prefs,
+              ...aiAssistState.rehydrateScopeCommitted,
+            };
+            syncAIAssistUI(res?.error || webI18nT("同步失败，请稍后重试"));
+          }
+          if (!aiAssistState.rehydrateScopePending) break;
+          continue;
+        }
+        aiAssistState.rehydrateScopeCommitted = {
+          postCompactRehydrateScope: typeof aiAssistState.prefs.postCompactRehydrateScope === "string"
+            ? aiAssistState.prefs.postCompactRehydrateScope
+            : "",
+          postCompactRehydratePaths: Array.isArray(aiAssistState.prefs.postCompactRehydratePaths)
+            ? [...aiAssistState.prefs.postCompactRehydratePaths]
+            : [],
+        };
+        if (aiAssistState.rehydrateScopePending) {
+          const queued = aiAssistState.rehydrateScopePending;
+          aiAssistState.prefs = {
+            ...aiAssistState.prefs,
+            postCompactRehydrateScope: queued.postCompactRehydrateScope === "all" ? "" : queued.postCompactRehydrateScope,
+            postCompactRehydratePaths: queued.postCompactRehydratePaths,
+          };
+          syncAIAssistUI();
+        }
+      }
+    } finally {
+      aiAssistState.rehydrateScopeFlushing = false;
+      aiAssistState.rehydrateScopeCommitted = null;
+    }
   }
 
   async function ensureRehydrateProjectsLoadedWeb(force) {
@@ -3547,7 +3627,7 @@ function initApp() {
       const arr = Array.isArray(data) ? data : (Array.isArray(data?.projects) ? data.projects : []);
       const seen = new Set();
       aiAssistState.rehydrateProjectsCache = arr.filter((it) => {
-        if (!it || it.isCloud || it.isVirtual || typeof it.path !== "string" || !it.path.trim()) return false;
+        if (!it || it.isCloud || it.isVirtual || isRemoteHubProjectWeb(it) || typeof it.path !== "string" || !it.path.trim()) return false;
         if (seen.has(it.path)) return false;
         seen.add(it.path);
         return true;
@@ -3569,16 +3649,16 @@ function initApp() {
     if (!scopeRow || !scopeSel || !wrap || !list) return;
 
     const enabled = Boolean(p?.postCompactRehydrateEnabled);
-    scopeRow.style.display = enabled ? "" : "none";
+    scopeRow.classList.toggle("hidden", !enabled);
     const rawScope = String(p?.postCompactRehydrateScope || "").trim().toLowerCase();
     const scope = rawScope === "include" || rawScope === "exclude" ? rawScope : "all";
     scopeSel.value = scope;
 
     if (!enabled || scope === "all") {
-      wrap.style.display = "none";
+      wrap.classList.add("hidden");
       return;
     }
-    wrap.style.display = "flex";
+    wrap.classList.remove("hidden");
     if (hint) {
       hint.textContent = webI18nT(
         scope === "include"
@@ -3602,14 +3682,14 @@ function initApp() {
         retryBtn.style.cssText = "font-size:12px;color:var(--accent-color, #2563eb);background:none;border:none;cursor:pointer;padding:2px 6px;";
         retryBtn.textContent = webI18nT("重试加载");
         retryBtn.addEventListener("click", () => {
-          list.textContent = webI18nT("正在加载项目列表…");
+          renderRehydrateLoadingNoticeWeb(list);
           ensureRehydrateProjectsLoadedWeb(true);
         });
         errWrap.appendChild(errText);
         errWrap.appendChild(retryBtn);
         list.appendChild(errWrap);
       } else {
-        list.textContent = webI18nT("正在加载项目列表…");
+        renderRehydrateLoadingNoticeWeb(list);
         ensureRehydrateProjectsLoadedWeb(false);
       }
       return;
@@ -3651,10 +3731,9 @@ function initApp() {
         );
         if (cb.checked) nextSet.add(it.path);
         else nextSet.delete(it.path);
-        window.AIAssist.patch({
-          postCompactRehydrateScope: scope,
-          postCompactRehydratePaths: Array.from(nextSet),
-        });
+        const rawCur = String(aiAssistState.prefs.postCompactRehydrateScope || "").trim().toLowerCase();
+        const activeScope = rawCur === "include" || rawCur === "exclude" ? rawCur : scope;
+        queueRehydrateScopePatchWeb(activeScope, Array.from(nextSet));
       });
       const textWrap = document.createElement("div");
       textWrap.style.cssText = "display:flex;flex-direction:column;min-width:0;flex:1;";

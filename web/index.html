@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=1"></script>
+  <script src="/js/boot.js?v=2"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=101" />
+  <link rel="stylesheet" href="/style.css?v=102" />
 </head>
 <body>
   <div id="app">
@@ -1116,7 +1116,7 @@
                 </div>
                 <input type="checkbox" id="settings-ai-rehydrate" class="ios-switch-input" />
               </label>
-              <div id="settings-ai-rehydrate-scope-row" class="ios-cell between" style="display: none;">
+              <div id="settings-ai-rehydrate-scope-row" class="ios-cell between hidden">
                 <span id="settings-ai-rehydrate-scope-label" class="cell-label">生效范围</span>
                 <select id="settings-ai-rehydrate-scope" class="ai-engine-select" aria-labelledby="settings-ai-rehydrate-scope-label">
                   <option value="all">全部项目</option>
@@ -1124,7 +1124,7 @@
                   <option value="exclude">排除选中项目</option>
                 </select>
               </div>
-              <div id="settings-ai-rehydrate-projects-wrap" class="compact-subcell-page" style="display: none; flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 16px 12px;">
+              <div id="settings-ai-rehydrate-projects-wrap" class="compact-subcell-page hidden" style="display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 16px 12px;">
                 <div id="settings-ai-rehydrate-projects-hint" class="compact-subdesc"></div>
                 <div id="settings-ai-rehydrate-projects-list" style="display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto;"></div>
               </div>
@@ -1867,7 +1867,7 @@
     </div>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=40"></script>
+  <script defer src="/js/i18n.js?v=41"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=4"></script>
   <script defer src="/js/shared/browser_alerts.js?v=5"></script>
   <script defer src="/js/shared/events_bus.js?v=1"></script>
@@ -1903,6 +1903,6 @@
   <script defer src="/js/v233.js?v=21"></script>
   <script defer src="/js/phase4.js?v=7"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=77"></script>
+  <script defer src="/js/init.js?v=78"></script>
 </body>
 </html>
