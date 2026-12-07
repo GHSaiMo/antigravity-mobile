@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -198,5 +199,104 @@ func TestExtractClientIP_RelayTransport(t *testing.T) {
 		"CF-Connecting-IP": "9.9.9.9",
 	}, true)); got != "198.51.100.20" {
 		t.Fatalf("relay with bare CF-Connecting-IP must not trust it, got %s", got)
+	}
+}
+
+func TestIsVirtualNetworkInterface(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{name: "br-a1b2c3d4e5f6", want: true},
+		{name: "veth8a91c0f", want: true},
+		{name: "virbr0", want: true},
+		{name: "lxcbr0", want: true},
+		{name: "incusbr0", want: true},
+		{name: "cni0", want: true},
+		{name: "flannel.1", want: true},
+		{name: "calico123", want: true},
+		{name: "cilium_host", want: true},
+		{name: "podman0", want: true},
+		{name: "docker0", want: true},
+		{name: "tailscale0", want: true},
+		{name: "utun4", want: true},
+		{name: "eth0", want: false},
+		{name: "en0", want: false},
+		{name: "wlan0", want: false},
+		{name: "enp0s18", want: false},
+	}
+
+	for _, tc := range tests {
+		if got := isVirtualNetworkInterface(tc.name); got != tc.want {
+			t.Errorf("isVirtualNetworkInterface(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestSelectLANIPv4(t *testing.T) {
+	upRunning := net.FlagUp | net.FlagRunning | net.FlagBroadcast
+	upNoCarrier := net.FlagUp | net.FlagBroadcast
+
+	tests := []struct {
+		name       string
+		candidates []lanInterfaceCandidate
+		want       string
+	}{
+		{
+			name: "public VPS with docker compose bridges returns empty",
+			candidates: []lanInterfaceCandidate{
+				{name: "lo", flags: net.FlagUp | net.FlagRunning | net.FlagLoopback, ips: []net.IP{net.ParseIP("127.0.0.1")}},
+				{name: "eth0", flags: upRunning, ips: []net.IP{net.ParseIP("203.0.113.10")}},
+				{name: "br-a1b2c3d4e5f6", flags: upNoCarrier, ips: []net.IP{net.ParseIP("192.168.96.1")}},
+				{name: "br-112233445566", flags: upRunning, ips: []net.IP{net.ParseIP("192.168.64.1")}},
+				{name: "docker0", flags: upNoCarrier, ips: []net.IP{net.ParseIP("172.17.0.1")}},
+				{name: "tailscale0", flags: upRunning, ips: []net.IP{net.ParseIP("100.64.0.43")}},
+			},
+			want: "",
+		},
+		{
+			name: "skips NO-CARRIER physical NIC in favor of running Wi-Fi",
+			candidates: []lanInterfaceCandidate{
+				{name: "eth0", flags: upNoCarrier, ips: []net.IP{net.ParseIP("192.168.1.10")}},
+				{name: "wlan0", flags: upRunning, ips: []net.IP{net.ParseIP("192.168.50.22")}},
+			},
+			want: "192.168.50.22",
+		},
+		{
+			name: "prefers running physical NIC over non-physical NIC",
+			candidates: []lanInterfaceCandidate{
+				{name: "enp0s18", flags: upRunning, ips: []net.IP{net.ParseIP("10.0.0.5")}},
+				{name: "en0", flags: upRunning, ips: []net.IP{net.ParseIP("192.168.1.88")}},
+			},
+			want: "192.168.1.88",
+		},
+		{
+			name: "ignores APIPA and proxy fake-IP addresses",
+			candidates: []lanInterfaceCandidate{
+				{name: "en0", flags: upRunning, ips: []net.IP{net.ParseIP("169.254.1.2"), net.ParseIP("198.18.0.1"), net.ParseIP("192.168.2.9")}},
+			},
+			want: "192.168.2.9",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := selectLANIPv4(tc.candidates); got != tc.want {
+				t.Errorf("selectLANIPv4() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDetectNetworkAddresses_EnvOverride(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_LAN_IPV4", "100.64.0.10")
+	t.Setenv("LAN_IPV4", "192.168.1.5")
+	if got := DetectNetworkAddresses().LANIPv4; got != "100.64.0.10" {
+		t.Fatalf("expected MULTIGRAVITY_LAN_IPV4 override, got %q", got)
+	}
+
+	t.Setenv("MULTIGRAVITY_LAN_IPV4", "")
+	if got := DetectNetworkAddresses().LANIPv4; got != "192.168.1.5" {
+		t.Fatalf("expected LAN_IPV4 fallback override, got %q", got)
 	}
 }
