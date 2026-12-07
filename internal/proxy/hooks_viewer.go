@@ -324,6 +324,30 @@ type rawHookMatcherGroup struct {
 	Hooks   []rawHookHandler `json:"hooks"`
 }
 
+func truncateHookCommandHead(s string, maxRunes int) string {
+	clean := redactSensitiveForAI(s)
+	runes := []rune(clean)
+	if len(runes) <= maxRunes {
+		return clean
+	}
+	return strings.TrimSpace(string(runes[:maxRunes])) + "…"
+}
+
+// marshalHooksJSON encodes v to JSON without HTML-escaping shell operators (<, >, &),
+// keeping git-tracked workspace hooks.json files readable and diff-friendly.
+func marshalHooksJSON(v any, indent string) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if indent != "" {
+		enc.SetIndent("", indent)
+	}
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
 // sanitizeHookCommandPreview redacts credentials in hook shell commands (aligned with
 // internal/notifier/sanitize.go, covering Bearer/Basic, URL userinfo, space-separated CLI flags,
 // PEM blocks, JWTs, OAuth/provider tokens, and key=val / key:val assignments).
@@ -354,7 +378,7 @@ func sanitizeHookCommandPreview(cmd string) string {
 	s = redactRehydrateText(s)
 	s = strings.ReplaceAll(s, "\r", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
-	return truncateRunesTail(strings.TrimSpace(s), 240)
+	return truncateHookCommandHead(strings.TrimSpace(s), 240)
 }
 
 func classifyHookWarning(scope, sourceDir, filePath string, err error) HookWarning {
@@ -543,17 +567,16 @@ func toggleExistingHookEnabled(anchor, filePath, hookName string, enabled bool) 
 	}
 	enabledRaw, _ := json.Marshal(enabled)
 	entry["enabled"] = enabledRaw
-	updatedEntry, err := json.Marshal(entry)
+	updatedEntry, err := marshalHooksJSON(entry, "")
 	if err != nil {
 		return err
 	}
-	root[hookName] = updatedEntry
+	root[hookName] = json.RawMessage(bytes.TrimSpace(updatedEntry))
 
-	encoded, err := json.MarshalIndent(root, "", "  ")
+	encoded, err := marshalHooksJSON(root, "  ")
 	if err != nil {
 		return err
 	}
-	encoded = append(encoded, '\n')
 
 	// Re-verify no symlink was introduced between read and atomic rename.
 	if anchor == "" {

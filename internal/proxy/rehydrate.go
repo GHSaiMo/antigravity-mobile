@@ -95,13 +95,14 @@ func isSymlinkPath(p string) bool {
 // has the mgy-post-compact-rehydrate PreInvocation hook enabled.
 func IsPostCompactRehydrateHookInstalled() bool {
 	p, err := hooksConfigPath()
-	if err != nil || isSymlinkPath(p) {
-		return false
-	}
-	raw, err := os.ReadFile(p)
 	if err != nil {
 		return false
 	}
+	raw, err := readGlobalHooksRawBytes(p)
+	if err != nil {
+		return false
+	}
+	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return false
@@ -150,11 +151,17 @@ func SyncPostCompactRehydrateHook(enabled bool) error {
 
 	root := make(map[string]any)
 	raw, readErr := readGlobalHooksRawBytes(p)
-	if readErr == nil && len(bytes.TrimSpace(raw)) > 0 {
-		if err := json.Unmarshal(raw, &root); err != nil {
-			return fmt.Errorf("failed to parse existing hooks.json: %w", err)
+	if readErr == nil {
+		trimmed := bytes.TrimSpace(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}))
+		if len(trimmed) > 0 {
+			if err := json.Unmarshal(trimmed, &root); err != nil {
+				return fmt.Errorf("failed to parse existing hooks.json: %w", err)
+			}
+			if root == nil {
+				return errors.New("hooks.json root must be a JSON object")
+			}
 		}
-	} else if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+	} else if !errors.Is(readErr, os.ErrNotExist) {
 		return readErr
 	}
 
@@ -186,11 +193,10 @@ func SyncPostCompactRehydrateHook(enabled bool) error {
 	if err := ensureNoSymlinkInGlobalHooksPath(p); err != nil {
 		return err
 	}
-	encoded, err := json.MarshalIndent(root, "", "  ")
+	encoded, err := marshalHooksJSON(root, "  ")
 	if err != nil {
 		return err
 	}
-	encoded = append(encoded, '\n')
 	return writeFileAtomicSync(p, encoded, 0o600)
 }
 

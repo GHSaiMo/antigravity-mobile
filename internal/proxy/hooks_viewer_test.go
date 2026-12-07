@@ -20,6 +20,7 @@ func TestHandleLifecycleHooks_ReadStrongRedactionAndSafeToggle(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", filepath.Join(home, ".multigravity"))
 	globalHooks := filepath.Join(home, ".gemini", "config", "hooks.json")
 	t.Setenv("MGY_HOOKS_CONFIG_PATH", globalHooks)
 	if err := os.MkdirAll(filepath.Dir(globalHooks), 0o700); err != nil {
@@ -64,7 +65,7 @@ func TestHandleLifecycleHooks_ReadStrongRedactionAndSafeToggle(t *testing.T) {
     "PostToolUse": [
       {
         "matcher": "edit_file|write_file",
-        "hooks": [{"command": "npm run lint -- api_key=supersecret999999 Bearer bearerSecret888"}]
+        "hooks": [{"command": "npm run lint && echo ok 2>&1 >/dev/null -- api_key=supersecret999999 Bearer bearerSecret888"}]
       }
     ],
     "Stop": [
@@ -128,11 +129,17 @@ func TestHandleLifecycleHooks_ReadStrongRedactionAndSafeToggle(t *testing.T) {
 	if !strings.Contains(string(diskAfter), "supersecret999999") {
 		t.Fatalf("toggle must preserve original unredacted command on disk: %s", string(diskAfter))
 	}
+	if !strings.Contains(string(diskAfter), "npm run lint && echo ok 2>&1 >/dev/null") {
+		t.Fatalf("toggle must preserve shell operators without HTML escaping: %s", string(diskAfter))
+	}
+	if strings.Contains(string(diskAfter), `\u0026`) || strings.Contains(string(diskAfter), `\u003e`) || strings.Contains(string(diskAfter), `\u003c`) {
+		t.Fatalf("toggle must not HTML-escape shell operators: %s", string(diskAfter))
+	}
 	if !strings.Contains(string(diskAfter), `"enabled": true`) {
 		t.Fatalf("expected enabled:true persisted: %s", string(diskAfter))
 	}
 
-	// 3. Toggling global hook preserves unknown JSON fields and syncs managed rehydrate pref.
+	// 3. Toggling global hook preserves unknown JSON fields; toggling managed rehydrate hook syncs pref.
 	toggleGlobal, _ := json.Marshal(map[string]any{
 		"scope":   "global",
 		"name":    "audit-cmd",
@@ -146,6 +153,40 @@ func TestHandleLifecycleHooks_ReadStrongRedactionAndSafeToggle(t *testing.T) {
 	globalDisk, _ := os.ReadFile(globalHooks)
 	if !strings.Contains(string(globalDisk), `"customMeta": "keep-me"`) {
 		t.Fatalf("unknown field lost on global toggle: %s", string(globalDisk))
+	}
+
+	toggleManagedOff, _ := json.Marshal(map[string]any{
+		"scope":   "global",
+		"name":    rehydrateHookKey,
+		"enabled": false,
+	})
+	recManagedOff := httptest.NewRecorder()
+	p.HandleLifecycleHooks(recManagedOff, httptest.NewRequest(http.MethodPost, "/gateway/hooks/toggle", bytes.NewReader(toggleManagedOff)))
+	if recManagedOff.Code != http.StatusOK {
+		t.Fatalf("POST managed toggle off failed: %d %s", recManagedOff.Code, recManagedOff.Body.String())
+	}
+	if p.AIAssistPrefs().PostCompactRehydrateEnabled {
+		t.Fatalf("expected PostCompactRehydrateEnabled=false after toggling managed hook off")
+	}
+	if IsPostCompactRehydrateHookInstalled() {
+		t.Fatalf("expected IsPostCompactRehydrateHookInstalled=false after toggling managed hook off")
+	}
+
+	toggleManagedOn, _ := json.Marshal(map[string]any{
+		"scope":   "global",
+		"name":    rehydrateHookKey,
+		"enabled": true,
+	})
+	recManagedOn := httptest.NewRecorder()
+	p.HandleLifecycleHooks(recManagedOn, httptest.NewRequest(http.MethodPost, "/gateway/hooks/toggle", bytes.NewReader(toggleManagedOn)))
+	if recManagedOn.Code != http.StatusOK {
+		t.Fatalf("POST managed toggle on failed: %d %s", recManagedOn.Code, recManagedOn.Body.String())
+	}
+	if !p.AIAssistPrefs().PostCompactRehydrateEnabled {
+		t.Fatalf("expected PostCompactRehydrateEnabled=true after toggling managed hook on")
+	}
+	if !IsPostCompactRehydrateHookInstalled() {
+		t.Fatalf("expected IsPostCompactRehydrateHookInstalled=true after toggling managed hook on")
 	}
 
 	// 4. Invalid toggle payloads are rejected with appropriate HTTP status codes.
@@ -241,10 +282,66 @@ func TestHandleLifecycleHooks_WarningsAndAncestorSymlinkRejection(t *testing.T) 
 			if err := SyncPostCompactRehydrateHook(true); err == nil {
 				t.Fatalf("expected SyncPostCompactRehydrateHook to reject symlinked ancestor dir")
 			}
+			if IsPostCompactRehydrateHookInstalled() {
+				t.Fatalf("expected IsPostCompactRehydrateHookInstalled to reject symlinked ancestor dir")
+			}
 			if err := toggleExistingHookEnabled(resolveGlobalHooksAnchor(symGlobal), symGlobal, "evil", false); err == nil {
 				t.Fatalf("expected toggleExistingHookEnabled to reject symlinked global ancestor dir")
 			}
 		}
+	}
+}
+
+func TestSanitizeHookCommandPreview_HeadTruncationAndRehydrateHardening(t *testing.T) {
+	// 1. Long shell commands must truncate from the tail, keeping the executable/script prefix intact.
+	longCmd := "./scripts/verify-workspace.sh --strict --mode=ci " + strings.Repeat("--flag=value ", 30)
+	preview := sanitizeHookCommandPreview(longCmd)
+	if !strings.HasPrefix(preview, "./scripts/verify-workspace.sh --strict --mode=ci ") {
+		t.Fatalf("expected head truncation preserving command prefix, got: %q", preview)
+	}
+	if !strings.HasSuffix(preview, "…") {
+		t.Fatalf("expected trailing ellipsis on truncated preview, got: %q", preview)
+	}
+	if len([]rune(preview)) > 241 {
+		t.Fatalf("preview exceeded rune cap: got %d runes (%q)", len([]rune(preview)), preview)
+	}
+
+	// 2. SyncPostCompactRehydrateHook rejects literal null JSON without panicking and preserves shell operators.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	globalHooks := filepath.Join(home, ".gemini", "config", "hooks.json")
+	t.Setenv("MGY_HOOKS_CONFIG_PATH", globalHooks)
+	if err := os.MkdirAll(filepath.Dir(globalHooks), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(globalHooks, []byte("null\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SyncPostCompactRehydrateHook(true); err == nil {
+		t.Fatalf("expected error on literal null hooks.json")
+	}
+
+	// Valid UTF-8 BOM + shell operators preserved unescaped after SyncPostCompactRehydrateHook.
+	bomSeed := append([]byte{0xEF, 0xBB, 0xBF}, []byte(`{"shell-hook":{"enabled":true,"Stop":[{"command":"make test && echo done 2>&1 >/dev/null"}]}}`)...)
+	if err := os.WriteFile(globalHooks, bomSeed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SyncPostCompactRehydrateHook(true); err != nil {
+		t.Fatalf("SyncPostCompactRehydrateHook(true) with BOM failed: %v", err)
+	}
+	if !IsPostCompactRehydrateHookInstalled() {
+		t.Fatalf("expected IsPostCompactRehydrateHookInstalled=true after SyncPostCompactRehydrateHook(true)")
+	}
+	after, err := os.ReadFile(globalHooks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(after), "make test && echo done 2>&1 >/dev/null") {
+		t.Fatalf("SyncPostCompactRehydrateHook escaped or altered shell operators: %s", string(after))
+	}
+	if strings.Contains(string(after), `\u0026`) || strings.Contains(string(after), `\u003e`) {
+		t.Fatalf("SyncPostCompactRehydrateHook must not HTML-escape shell operators: %s", string(after))
 	}
 }
 
