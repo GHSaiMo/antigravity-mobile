@@ -257150,6 +257150,1074 @@
           }
         }
       }
+    },
+    "已配对主机": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配对主机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配對主機"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paired Hosts"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリング済みホスト"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "페어링된 호스트"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gekoppelte Hosts"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Equipos vinculados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hôtes jumelés"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hosts pareados"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключённые хосты"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eşleştirilen Sunucular"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máy chủ đã ghép nối"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host Terhubung"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โฮสต์ที่จับคู่แล้ว"
+          }
+        }
+      }
+    },
+    "已配对主机（%lld）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配对主机（%lld）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配對主機（%lld）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paired Hosts (%lld)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリング済みホスト（%lld）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "페어링된 호스트 (%lld)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gekoppelte Hosts (%lld)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Equipos vinculados (%lld)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hôtes jumelés (%lld)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hosts pareados (%lld)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключённые хосты (%lld)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eşleştirilen Sunucular (%lld)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máy chủ đã ghép nối (%lld)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host Terhubung (%lld)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โฮสต์ที่จับคู่แล้ว (%lld)"
+          }
+        }
+      }
+    },
+    "添加新主机": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加新主机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增主機"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add New Host"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいホストを追加"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 호스트 추가"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuen Host hinzufügen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agregar nuevo equipo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter un hôte"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar novo host"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить новый хост"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni Sunucu Ekle"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm máy chủ mới"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tambah Host Baru"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เพิ่มโฮสต์ใหม่"
+          }
+        }
+      }
+    },
+    "扫码或链接配对": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫码或链接配对"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掃碼或連結配對"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan QR or Link"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR またはリンクで接続"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR 또는 링크 페어링"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR-Code oder Link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR o enlace"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR code ou lien"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR Code ou link"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR-код или ссылка"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR veya Bağlantı"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quét QR hoặc liên kết"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindai QR atau tautan"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สแกน QR หรือลิงก์"
+          }
+        }
+      }
+    },
+    "复制设备 ID": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制设备 ID"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製裝置 ID"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Device ID"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイス ID をコピー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기 ID 복사"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geräte-ID kopieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar ID de dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier l'ID de l'appareil"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar ID do dispositivo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопировать ID устройства"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cihaz Kimliğini Kopyala"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép ID thiết bị"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salin ID Perangkat"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คัดลอกรหัสอุปกรณ์"
+          }
+        }
+      }
+    },
+    "已复制设备 ID": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制设备 ID"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已複製裝置 ID"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Device ID Copied"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイス ID をコピーしました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기 ID를 복사했습니다"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geräte-ID kopiert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID de dispositivo copiado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID de l'appareil copié"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID do dispositivo copiado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID устройства скопирован"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cihaz Kimliği Kopyalandı"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao chép ID thiết bị"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID Perangkat disalin"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คัดลอกรหัสอุปกรณ์แล้ว"
+          }
+        }
+      }
+    },
+    "管理当前设备与「%@」的配对状态。点击上方可查看设备 ID、切换或添加更多电脑主机。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理当前设备与「%@」的配对状态。点击上方可查看设备 ID、切换或添加更多电脑主机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理目前裝置與「%@」的配對狀態。點擊上方可查看裝置 ID、切換或新增更多電腦主機。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage pairing with \"%@\". Tap above to view Device ID, switch, or add more computers."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」とのペアリング状態を管理します。上をタップするとデバイス ID の確認、ホストの切り替え、新しい PC の追加ができます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\"와의 페어링 상태를 관리합니다. 위를 탭해 기기 ID 확인, 전환 또는 새 컴퓨터를 추가할 수 있습니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwalte die Kopplung mit „%@“. Oben tippen, um Geräte-ID anzuzeigen, zu wechseln oder weitere Computer hinzuzufügen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Administra la vinculación con «%@». Toca arriba para ver el ID de dispositivo, cambiar o agregar más equipos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gérez le jumelage avec « %@ ». Touchez ci-dessus pour voir l'ID de l'appareil, changer d'hôte ou ajouter d'autres ordinateurs."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerencie o pareamento com \"%@\". Toque acima para ver o ID do dispositivo, alternar ou adicionar mais computadores."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Управление сопряжением с «%@». Нажмите выше, чтобы посмотреть ID устройства, переключить или добавить компьютеры."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" ile eşleştirme durumunu yönetin. Cihaz kimliğini görmek, sunucu değiştirmek veya yeni bilgisayar eklemek için yukarıya dokunun."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quản lý ghép nối với \"%@\". Chạm vào mục trên để xem ID thiết bị, chuyển đổi hoặc thêm máy tính khác."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kelola pemasangan dengan \"%@\". Ketuk di atas untuk melihat ID perangkat, beralih, atau menambahkan komputer lain."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "จัดการการจับคู่กับ \"%@\" แตะด้านบนเพื่อดูรหัสอุปกรณ์ สลับ หรือเพิ่มคอมพิวเตอร์อื่น"
+          }
+        }
+      }
+    },
+    "已配对 %lld 台主机，当前连接「%@」。点击上方可查看设备 ID、切换或添加更多电脑主机。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配对 %lld 台主机，当前连接「%@」。点击上方可查看设备 ID、切换或添加更多电脑主机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配對 %lld 台主機，目前連線「%@」。點擊上方可查看裝置 ID、切換或新增更多電腦主機。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld hosts paired, currently connected to \"%@\". Tap above to view Device ID, switch, or add more computers."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台のホストとペアリング済み（現在「%@」に接続中）。上をタップするとデバイス ID の確認、切り替え、ホスト追加ができます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "호스트 %lld대 페어링됨, 현재 \"%@\"에 연결됨. 위를 탭해 기기 ID 확인, 전환 또는 호스트를 추가할 수 있습니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Hosts gekoppelt, aktuell verbunden mit „%@“. Oben tippen, um Geräte-ID anzuzeigen, zu wechseln oder weitere Computer hinzuzufügen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld equipos vinculados, conectado actualmente a «%@». Toca arriba para ver el ID de dispositivo, cambiar o agregar más equipos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld hôtes jumelés, actuellement connecté à « %@ ». Touchez ci-dessus pour voir l'ID, changer d'hôte ou ajouter des ordinateurs."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld hosts pareados, conectado a \"%@\". Toque acima para ver o ID do dispositivo, alternar ou adicionar mais computadores."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключено хостов: %lld, активный — «%@». Нажмите выше, чтобы посмотреть ID устройства, переключить или добавить компьютеры."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sunucu eşleştirildi, şu an \"%@\" bağlı. Cihaz kimliğini görmek, değiştirmek veya yeni bilgisayar eklemek için yukarıya dokunun."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã ghép nối %lld máy chủ, đang kết nối \"%@\". Chạm vào mục trên để xem ID thiết bị, chuyển đổi hoặc thêm máy tính."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld host terhubung, saat ini tersambung ke \"%@\". Ketuk di atas untuk melihat ID perangkat, beralih, atau menambahkan komputer lain."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "จับคู่แล้ว %lld โฮสต์ กำลังเชื่อมต่อ \"%@\" แตะด้านบนเพื่อดูรหัสอุปกรณ์ สลับ หรือเพิ่มคอมพิวเตอร์อื่น"
+          }
+        }
+      }
+    },
+    "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前已連線此電腦。點擊右側「⋯」可重新命名主機或複製裝置 ID。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Currently connected to this computer. Tap \"⋯\" on the right to rename the host or copy its Device ID."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在このコンピューターに接続しています。右側の「⋯」をタップするとホスト名の変更やデバイス ID のコピーができます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 이 컴퓨터에 연결되어 있습니다. 오른쪽의 \"⋯\"을 탭해 호스트 이름을 변경하거나 기기 ID를 복사할 수 있습니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktuell mit diesem Computer verbunden. Tippe rechts auf „⋯“, um den Host umzubenennen oder die Geräte-ID zu kopieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado actualmente a este equipo. Toca «⋯» a la derecha para renombrar el equipo o copiar su ID de dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actuellement connecté à cet ordinateur. Touchez « ⋯ » à droite pour renommer l'hôte ou copier l'ID de l'appareil."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado a este computador. Toque em \"⋯\" à direita para renomear o host ou copiar o ID do dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущее подключение к этому компьютеру. Нажмите «⋯» справа, чтобы переименовать хост или скопировать ID устройства."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şu anda bu bilgisayara bağlısınız. Sunucuyu yeniden adlandırmak veya cihaz kimliğini kopyalamak için sağdaki \"⋯\" simgesine dokunun."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiện đang kết nối với máy tính này. Chạm \"⋯\" ở bên phải để đổi tên máy chủ hoặc sao chép ID thiết bị."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat ini terhubung ke komputer ini. Ketuk \"⋯\" di sebelah kanan untuk mengganti nama host atau menyalin ID perangkat."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กำลังเชื่อมต่อกับคอมพิวเตอร์เครื่องนี้ แตะ \"⋯\" ด้านขวาเพื่อเปลี่ยนชื่อโฮสต์หรือคัดลอกรหัสอุปกรณ์"
+          }
+        }
+      }
+    },
+    "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點主機即可切換目前連線；點擊右側「⋯」可重新命名、複製裝置 ID 或移除該主機。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap a host to switch the active connection. Tap \"⋯\" on the right to rename, copy Device ID, or remove it."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホストをタップすると接続先を切り替えられます。右側の「⋯」から名前変更、デバイス ID のコピー、削除ができます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "호스트를 탭하면 현재 연결을 전환합니다. 오른쪽 \"⋯\"을 탭해 이름 변경, 기기 ID 복사 또는 호스트 제거를 할 수 있습니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippe auf einen Host, um die Verbindung zu wechseln. Über „⋯“ rechts kannst du ihn umbenennen, die Geräte-ID kopieren oder entfernen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca un equipo para cambiar la conexión activa. Toca «⋯» a la derecha para renombrar, copiar el ID de dispositivo o eliminarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez un hôte pour basculer la connexion. Touchez « ⋯ » à droite pour renommer, copier l'ID ou supprimer cet hôte."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em um host para alternar a conexão. Toque em \"⋯\" à direita para renomear, copiar o ID do dispositivo ou removê-lo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите на хост, чтобы переключить подключение. Нажмите «⋯» справа для переименования, копирования ID или удаления."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktif bağlantıyı değiştirmek için bir sunucuya dokunun. Yeniden adlandırmak, cihaz kimliğini kopyalamak veya kaldırmak için \"⋯\" simgesine dokunun."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm vào máy chủ để chuyển kết nối hiện tại; chạm \"⋯\" ở bên phải để đổi tên, sao chép ID thiết bị hoặc gỡ máy chủ."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketuk host untuk beralih koneksi aktif; ketuk \"⋯\" di sebelah kanan untuk mengganti nama, menyalin ID perangkat, atau menghapus host."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แตะโฮสต์เพื่อสลับการเชื่อมต่อปัจจุบัน แตะ \"⋯\" ด้านขวาเพื่อเปลี่ยนชื่อ คัดลอกรหัสอุปกรณ์ หรือลบโฮสต์นี้"
+          }
+        }
+      }
+    },
+    "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一台手機可同時配對多台電腦。新增第 2 台主機後，在首頁長按或左右輕掃頂部標題即可快速切換。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pair multiple computers with one phone. After adding a second host, long-press or swipe the home title bar left/right to switch quickly."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 台のスマートフォンで複数のコンピューターとペアリングできます。2 台目を追加すると、ホーム上部タイトルの長押しや左右スワイプで素早く切り替えられます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "한 대의 휴대폰에 여러 컴퓨터를 페어링할 수 있습니다. 두 번째 호스트를 추가하면 홈 상단 제목을 길게 누르거나 좌우로 스와이프해 빠르게 전환할 수 있습니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopple mehrere Computer mit einem Smartphone. Nach dem Hinzufügen eines zweiten Hosts kannst du auf der Startseite den Titel gedrückt halten oder nach links/rechts wischen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vincula varios equipos con un solo teléfono. Tras agregar un segundo equipo, mantén pulsado o desliza el título superior en Inicio para cambiar rápido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jumelez plusieurs ordinateurs sur un même téléphone. Après avoir ajouté un 2e hôte, appuyez longuement ou balayez le titre de l'accueil pour basculer rapidement."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pareie vários computadores em um único celular. Após adicionar um 2º host, pressione e segure ou deslize o título superior na tela inicial para alternar rápido."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Можно привязать несколько компьютеров к одному телефону. После добавления второго хоста удерживайте или смахивайте заголовок на главном экране для быстрого переключения."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir telefonla birden fazla bilgisayarı eşleştirebilirsiniz. 2. sunucuyu ekledikten sonra ana sayfa üst başlığına basılı tutarak veya sağa/sola kaydırarak hızlıca geçiş yapın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Một điện thoại có thể ghép nối nhiều máy tính. Sau khi thêm máy chủ thứ 2, nhấn giữ hoặc vuốt ngang tiêu đề trên cùng ở trang chủ để chuyển nhanh."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satu ponsel dapat terhubung ke beberapa komputer. Setelah menambahkan host ke-2, tekan lama atau geser judul atas di beranda untuk beralih cepat."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โทรศัพท์หนึ่งเครื่องจับคู่คอมพิวเตอร์ได้หลายเครื่อง หลังเพิ่มโฮสต์ที่ 2 สามารถกดค้างหรือปัดชื่อด้านบนหน้าแรกซ้าย/ขวาเพื่อสลับอย่างรวดเร็ว"
+          }
+        }
+      }
+    },
+    "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "綁定多台主機後，在首頁長按或左右輕掃頂部標題也可快速切換主機。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With multiple hosts paired, you can also long-press or swipe the home title bar left/right to switch hosts quickly."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複数のホストを登録している場合、ホーム上部タイトルの長押しや左右スワイプでも素早く切り替えられます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여러 호스트가 연결된 경우 홈 상단 제목을 길게 누르거나 좌우로 스와이프해서도 빠르게 전환할 수 있습니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei mehreren gekoppelten Hosts kannst du auch auf der Startseite den oberen Titel gedrückt halten oder nach links/rechts wischen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con varios equipos vinculados, también puedes mantener pulsado o deslizar el título superior en Inicio para cambiar rápido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avec plusieurs hôtes jumelés, vous pouvez aussi appuyer longuement ou balayer le titre de l'accueil pour basculer rapidement."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com vários hosts pareados, você também pode pressionar e segurar ou deslizar o título superior na tela inicial para alternar rápido."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если привязано несколько хостов, вы также можете быстро переключаться долгим нажатием или смахиванием заголовка на главном экране."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Birden fazla sunucu bağlıyken ana sayfa üst başlığına basılı tutarak veya sağa/sola kaydırarak da hızlıca sunucu değiştirebilirsiniz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi đã gắn nhiều máy chủ, bạn cũng có thể nhấn giữ hoặc vuốt ngang tiêu đề trên cùng ở trang chủ để chuyển nhanh."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dengan beberapa host terpasang, Anda juga dapat menekan lama atau menggeser judul atas di beranda untuk beralih cepat."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อจับคู่หลายโฮสต์แล้ว คุณยังสามารถกดค้างหรือปัดชื่อด้านบนหน้าแรกซ้าย/ขวาเพื่อสลับโฮสต์ได้อย่างรวดเร็ว"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

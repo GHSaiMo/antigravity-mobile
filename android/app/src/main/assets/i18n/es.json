@@ -2902,5 +2902,17 @@
   "确认发送消息": "Confirmar envío del mensaje",
   "交互组件请求向当前对话发送以下消息，请确认内容无误后再发送：": "Un componente interactivo solicitó enviar el siguiente mensaje a esta conversación. Revísalo antes de enviarlo:",
   "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "Falló la verificación de firma del APK. Se eliminó el paquete y se canceló la instalación; descárgalo desde GitHub Releases oficial.",
-  "虚拟项目 · 无关联本地目录": "Proyecto virtual · Sin carpeta local"
+  "虚拟项目 · 无关联本地目录": "Proyecto virtual · Sin carpeta local",
+  "已配对主机": "Equipos vinculados",
+  "已配对主机（%d）": "Equipos vinculados (%d)",
+  "添加新主机": "Agregar nuevo equipo",
+  "扫码或链接配对": "QR o enlace",
+  "复制设备 ID": "Copiar ID de dispositivo",
+  "已复制设备 ID": "ID de dispositivo copiado",
+  "管理当前设备与「%s」的配对状态。点击上方可查看设备 ID、切换或添加更多电脑主机。": "Administra la vinculación con «%s». Toca arriba para ver el ID de dispositivo, cambiar o agregar más equipos.",
+  "已配对 %d 台主机，当前连接「%s」。点击上方可查看设备 ID、切换或添加更多电脑主机。": "%d equipos vinculados, conectado actualmente a «%s». Toca arriba para ver el ID de dispositivo, cambiar o agregar más equipos.",
+  "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。": "Conectado actualmente a este equipo. Toca «⋯» a la derecha para renombrar el equipo o copiar su ID de dispositivo.",
+  "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。": "Toca un equipo para cambiar la conexión activa. Toca «⋯» a la derecha para renombrar, copiar el ID de dispositivo o eliminarlo.",
+  "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。": "Vincula varios equipos con un solo teléfono. Tras agregar un segundo equipo, mantén pulsado o desliza el título superior en Inicio para cambiar rápido.",
+  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Con varios equipos vinculados, también puedes mantener pulsado o deslizar el título superior en Inicio para cambiar rápido."
 }

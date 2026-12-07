@@ -2902,5 +2902,17 @@
   "确认发送消息": "Confirmer l'envoi du message",
   "交互组件请求向当前对话发送以下消息，请确认内容无误后再发送：": "Un composant interactif souhaite envoyer le message suivant dans cette conversation. Vérifiez-le avant d'envoyer :",
   "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "Échec de la vérification de la signature de l'APK. Le fichier a été supprimé ; veuillez le télécharger depuis les releases officielles sur GitHub.",
-  "虚拟项目 · 无关联本地目录": "Projet virtuel · Aucun dossier local"
+  "虚拟项目 · 无关联本地目录": "Projet virtuel · Aucun dossier local",
+  "已配对主机": "Hôtes jumelés",
+  "已配对主机（%d）": "Hôtes jumelés (%d)",
+  "添加新主机": "Ajouter un hôte",
+  "扫码或链接配对": "QR code ou lien",
+  "复制设备 ID": "Copier l'ID de l'appareil",
+  "已复制设备 ID": "ID de l'appareil copié",
+  "管理当前设备与「%s」的配对状态。点击上方可查看设备 ID、切换或添加更多电脑主机。": "Gérez le jumelage avec « %s ». Touchez ci-dessus pour voir l'ID de l'appareil, changer d'hôte ou ajouter d'autres ordinateurs.",
+  "已配对 %d 台主机，当前连接「%s」。点击上方可查看设备 ID、切换或添加更多电脑主机。": "%d hôtes jumelés, actuellement connecté à « %s ». Touchez ci-dessus pour voir l'ID, changer d'hôte ou ajouter des ordinateurs.",
+  "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。": "Actuellement connecté à cet ordinateur. Touchez « ⋯ » à droite pour renommer l'hôte ou copier l'ID de l'appareil.",
+  "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。": "Touchez un hôte pour basculer la connexion. Touchez « ⋯ » à droite pour renommer, copier l'ID ou supprimer cet hôte.",
+  "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。": "Jumelez plusieurs ordinateurs sur un même téléphone. Après avoir ajouté un 2e hôte, appuyez longuement ou balayez le titre de l'accueil pour basculer rapidement.",
+  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Avec plusieurs hôtes jumelés, vous pouvez aussi appuyer longuement ou balayer le titre de l'accueil pour basculer rapidement."
 }

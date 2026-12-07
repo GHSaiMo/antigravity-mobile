@@ -2902,5 +2902,17 @@
   "确认发送消息": "Konfirmasi Kirim Pesan",
   "交互组件请求向当前对话发送以下消息，请确认内容无误后再发送：": "Komponen interaktif meminta untuk mengirim pesan berikut ke percakapan ini. Periksa terlebih dahulu sebelum mengirim:",
   "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "Verifikasi sertifikat tanda tangan APK gagal. Paket telah dihapus; silakan unduh dari GitHub Releases resmi.",
-  "虚拟项目 · 无关联本地目录": "Proyek virtual · Tanpa folder lokal"
+  "虚拟项目 · 无关联本地目录": "Proyek virtual · Tanpa folder lokal",
+  "已配对主机": "Host Terhubung",
+  "已配对主机（%d）": "Host Terhubung (%d)",
+  "添加新主机": "Tambah Host Baru",
+  "扫码或链接配对": "Pindai QR atau tautan",
+  "复制设备 ID": "Salin ID Perangkat",
+  "已复制设备 ID": "ID Perangkat disalin",
+  "管理当前设备与「%s」的配对状态。点击上方可查看设备 ID、切换或添加更多电脑主机。": "Kelola pemasangan dengan \"%s\". Ketuk di atas untuk melihat ID perangkat, beralih, atau menambahkan komputer lain.",
+  "已配对 %d 台主机，当前连接「%s」。点击上方可查看设备 ID、切换或添加更多电脑主机。": "%d host terhubung, saat ini tersambung ke \"%s\". Ketuk di atas untuk melihat ID perangkat, beralih, atau menambahkan komputer lain.",
+  "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。": "Saat ini terhubung ke komputer ini. Ketuk \"⋯\" di sebelah kanan untuk mengganti nama host atau menyalin ID perangkat.",
+  "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。": "Ketuk host untuk beralih koneksi aktif; ketuk \"⋯\" di sebelah kanan untuk mengganti nama, menyalin ID perangkat, atau menghapus host.",
+  "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。": "Satu ponsel dapat terhubung ke beberapa komputer. Setelah menambahkan host ke-2, tekan lama atau geser judul atas di beranda untuk beralih cepat.",
+  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Dengan beberapa host terpasang, Anda juga dapat menekan lama atau menggeser judul atas di beranda untuk beralih cepat."
 }

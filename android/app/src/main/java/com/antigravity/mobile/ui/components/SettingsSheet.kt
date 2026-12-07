@@ -175,7 +175,8 @@ fun SettingsSheet(
     onRunLinkProbe: (suspend () -> List<DiagnosticHopResult>)? = null,
     onCreateAutomationWithPrompt: (() -> Unit)? = null,
     onLoadModels: suspend () -> Result<ModelsResponse> = { Result.failure(IllegalStateException("未提供模型目录".loc)) },
-    onSaveFavoriteModels: ((String, String) -> Unit)? = null
+    onSaveFavoriteModels: ((String, String) -> Unit)? = null,
+    onAddGateway: (() -> Unit)? = null
 ) {
     var showUnpairAlert by remember { mutableStateOf(false) }
     var showClearCacheAlert by remember { mutableStateOf(false) }
@@ -593,6 +594,7 @@ fun SettingsSheet(
                                             desktopUpdateStatus = desktopUpdateStatus,
                                             gatewayUpdateStatus = gatewayUpdateStatus,
                                             onThemeModeChange = onThemeModeChange,
+                                            onOpenPairedHosts = { openSubpage(SettingsSubpage.PAIRED_HOSTS) },
                                             onOpenNetworkDiagnostics = { openSubpage(SettingsSubpage.NETWORK_DIAGNOSTICS) },
                                             onOpenCompactSettings = { openSubpage(SettingsSubpage.COMPACT) },
                                             onOpenFilesAndStorage = { openSubpage(SettingsSubpage.FILES_AND_STORAGE) },
@@ -637,6 +639,19 @@ fun SettingsSheet(
                                             onOpenMcpSkills = { showMcpSkillsSheet = true },
                                             onLoadModels = onLoadModels,
                                             onSaveFavoriteModels = onSaveFavoriteModels
+                                        )
+                                        SettingsSubpage.PAIRED_HOSTS -> PairedHostsSubpageContent(
+                                            prefs = prefs,
+                                            onAddGateway = {
+                                                onAddGateway?.invoke() ?: dismissWithAnimation()
+                                            },
+                                            onSwitchDone = {
+                                                onDismiss()
+                                            },
+                                            onUnpairActive = {
+                                                onDismiss()
+                                                onUnpair()
+                                            }
                                         )
                                         SettingsSubpage.NETWORK_DIAGNOSTICS -> NetworkDiagnosticsSubpageContent(
                                             prefs = prefs,
@@ -999,6 +1014,7 @@ private fun MainSettingsContent(
     desktopUpdateStatus: com.antigravity.mobile.data.model.DesktopUpdateStatus?,
     gatewayUpdateStatus: com.antigravity.mobile.data.model.GatewaySelfUpdateStatus?,
     onThemeModeChange: (String) -> Unit,
+    onOpenPairedHosts: () -> Unit,
     onOpenNetworkDiagnostics: () -> Unit,
     onOpenCompactSettings: () -> Unit,
     onOpenFilesAndStorage: () -> Unit,
@@ -1160,13 +1176,16 @@ private fun MainSettingsContent(
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // MARK: - 1. 设备配对与鉴权 (1:1 iOS 对齐)
+        // MARK: - 1. 设备配对与鉴权 (方案 B · 1:1 iOS 对齐)
+        val hostCount = gwProfiles.size
+        val canManageHosts = isPaired && !isDemoMode
         SettingsSection(
             title = "设备配对".loc,
             footer = when {
                 isDemoMode -> "当前为演示模式，数据均为模拟，不会连接任何电脑。".loc
-                hasMultipleGateways -> "管理当前设备与「%s」的配对状态。".loc(activeHostLabel)
-                else -> "管理当前设备与 %s的配对状态。".loc(gatewayDesc)
+                canManageHosts && hostCount > 1 -> "已配对 %d 台主机，当前连接「%s」。点击上方可查看设备 ID、切换或添加更多电脑主机。".loc(hostCount, activeHostLabel)
+                canManageHosts -> "管理当前设备与「%s」的配对状态。点击上方可查看设备 ID、切换或添加更多电脑主机。".loc(activeHostLabel)
+                else -> "请先完成与电脑端网关的扫码或手动配对。".loc
             }
         ) {
             Column(
@@ -1176,22 +1195,27 @@ private fun MainSettingsContent(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                // 配对状态
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(text = "配对状态".loc, color = colors.textPrimary, fontSize = 15.sp)
-                    Spacer(modifier = Modifier.width(12.dp))
+                if (canManageHosts) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenPairedHosts() }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.weight(1f, fill = false)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        if (isPaired) {
+                        Text(
+                            text = "已配对主机".loc,
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = "Paired",
@@ -1199,24 +1223,34 @@ private fun MainSettingsContent(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = when {
-                                    isDemoMode -> "演示模式".loc
-                                    hasMultipleGateways -> "已配对 · %s".loc(activeHostLabel)
-                                    else -> "已配对".loc
-                                },
+                                text = activeHostLabel,
                                 color = colors.textSecondary,
                                 fontSize = 14.sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
-                        } else {
-                            Text(text = "未配对".loc, color = colors.textSecondary, fontSize = 14.sp)
+                            if (hostCount > 1) {
+                                Text(
+                                    text = "$hostCount",
+                                    color = colors.textSecondary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(colors.textPrimary.copy(alpha = 0.08f))
+                                        .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
-                }
-
-                if (isPaired && !isDemoMode && deviceId.isNotBlank()) {
-                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1224,29 +1258,47 @@ private fun MainSettingsContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "设备 ID".loc, color = colors.textPrimary, fontSize = 15.sp)
-                        Text(
-                            text = if (deviceId.length > 20) deviceId.take(8) + "..." + deviceId.takeLast(6) else deviceId,
-                            color = colors.textSecondary,
-                            fontSize = 13.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
+                        Text(text = "配对状态".loc, color = colors.textPrimary, fontSize = 15.sp)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        if (isPaired) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "Paired",
+                                    tint = colors.accentGreen,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "演示模式".loc,
+                                    color = colors.textSecondary,
+                                    fontSize = 14.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        } else {
+                            Text(text = "未配对".loc, color = colors.textSecondary, fontSize = 14.sp)
+                        }
                     }
                 }
 
-                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onPromptUnpair() }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isDemoMode) "退出演示模式".loc else "解除设备配对".loc,
-                        color = colors.accentRed,
-                        fontSize = 15.sp
-                    )
+                if (isPaired) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPromptUnpair() }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isDemoMode) "退出演示模式".loc else "解除设备配对".loc,
+                            color = colors.accentRed,
+                            fontSize = 15.sp
+                        )
+                    }
                 }
             }
         }
@@ -8250,6 +8302,532 @@ private fun NetworkDiagKeyValueRow(
             maxLines = maxValueLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false)
+        )
+    }
+}
+
+private fun pairedHostPlatformIcon(platform: String?): ImageVector = when (platform?.lowercase()) {
+    "windows", "win" -> Icons.Default.DesktopWindows
+    "linux" -> Icons.Default.Dns
+    "darwin", "macos", "mac" -> Icons.Default.LaptopMac
+    else -> Icons.Default.Computer
+}
+
+private fun pairedHostSubtitle(profile: com.antigravity.mobile.data.model.GatewayProfile): String {
+    val platformLabel = when (profile.platform?.lowercase()) {
+        "darwin", "macos", "mac" -> "macOS"
+        "windows", "win" -> "Windows"
+        "linux" -> "Linux"
+        else -> ""
+    }
+    val hostText = listOf(
+        profile.lanServerUrl,
+        profile.customServerUrl,
+        profile.gatewayBaseUrl,
+        profile.primaryCloudUrl
+    ).firstNotNullOfOrNull { raw ->
+        val clean = raw?.trim()?.takeIf { it.isNotBlank() } ?: return@firstNotNullOfOrNull null
+        ConnectionManager.extractHost(clean).takeIf { it.isNotBlank() }
+    }.orEmpty()
+    return when {
+        platformLabel.isNotBlank() && hostText.isNotBlank() -> "$platformLabel · $hostText"
+        platformLabel.isNotBlank() -> platformLabel
+        else -> hostText
+    }
+}
+
+private fun abbreviatePairedDeviceId(raw: String): String {
+    return if (raw.length > 18) "${raw.take(10)}...${raw.takeLast(4)}" else raw
+}
+
+@Composable
+private fun PairedHostsSubpageContent(
+    prefs: PreferencesManager,
+    onAddGateway: () -> Unit,
+    onSwitchDone: () -> Unit,
+    onUnpairActive: () -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val context = LocalContext.current
+    val haptic = rememberHaptic()
+    val gwStore = remember { com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull() }
+    val emptyProfiles = remember { kotlinx.coroutines.flow.MutableStateFlow<List<com.antigravity.mobile.data.model.GatewayProfile>>(emptyList()) }
+    val emptyActiveId = remember { kotlinx.coroutines.flow.MutableStateFlow<String?>(null) }
+    val emptySummaries = remember { kotlinx.coroutines.flow.MutableStateFlow<Map<String, com.antigravity.mobile.data.model.GatewaySummarySnapshot>>(emptyMap()) }
+    val profiles by (gwStore?.profilesFlow ?: emptyProfiles).collectAsState()
+    val activeId by (gwStore?.activeProfileIdFlow ?: emptyActiveId).collectAsState()
+    val summaries by (gwStore?.summariesFlow ?: emptySummaries).collectAsState()
+
+    var renamingTarget by remember { mutableStateOf<com.antigravity.mobile.data.model.GatewayProfile?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var removingTarget by remember { mutableStateOf<com.antigravity.mobile.data.model.GatewayProfile?>(null) }
+
+    LaunchedEffect(profiles.size) {
+        if (profiles.size > 1) {
+            gwStore?.refreshInactiveSummaries(force = false, minIntervalMs = 20_000L)
+        }
+    }
+
+    val isMulti = profiles.size > 1
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        SettingsSection(
+            title = if (isMulti) "已配对主机（%d）".loc(profiles.size) else "已配对主机".loc,
+            footer = if (isMulti) {
+                "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。".loc
+            } else {
+                "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。".loc
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                if (profiles.isEmpty() && prefs.isPaired()) {
+                    val fallbackDevId = prefs.deviceId?.takeIf { it.isNotBlank() }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.accentIndigo.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = pairedHostPlatformIcon(prefs.gatewayPlatform),
+                                contentDescription = null,
+                                tint = colors.accentIndigo,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = when (prefs.gatewayPlatform?.lowercase()) {
+                                    "windows", "win" -> "Windows 网关".loc
+                                    "darwin", "macos", "mac" -> "Mac 网关".loc
+                                    "linux" -> "Linux 网关".loc
+                                    else -> "电脑网关".loc
+                                },
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (fallbackDevId != null) {
+                                Text(
+                                    text = "${"设备 ID".loc}: ${abbreviatePairedDeviceId(fallbackDevId)}",
+                                    color = colors.textSecondary,
+                                    fontSize = 11.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        if (fallbackDevId != null) {
+                            IconButton(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Device ID", fallbackDevId))
+                                    Toast.makeText(context, "已复制设备 ID".loc, Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = "复制设备 ID".loc,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    profiles.forEachIndexed { idx, profile ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                        }
+                        val isActive = profile.id == activeId
+                        val summary = summaries[profile.id]
+                        val devId = remember(profile.id, isActive, prefs.deviceId) {
+                            prefs.readProfileDeviceId(profile.id)?.takeIf { it.isNotBlank() }
+                                ?: if (isActive) prefs.deviceId?.takeIf { it.isNotBlank() } else null
+                        }
+                        val subtitle = remember(profile) { pairedHostSubtitle(profile) }
+                        var menuExpanded by remember(profile.id) { mutableStateOf(false) }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isActive) {
+                                    haptic.light()
+                                    val switched = com.antigravity.mobile.data.service.GatewaySwitcher.switchTo(
+                                        profileId = profile.id,
+                                        showToast = true
+                                    )
+                                    if (switched) {
+                                        onSwitchDone()
+                                    }
+                                }
+                                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (isActive) colors.accentIndigo.copy(alpha = 0.16f)
+                                        else colors.textPrimary.copy(alpha = 0.06f)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = pairedHostPlatformIcon(profile.platform),
+                                    contentDescription = null,
+                                    tint = if (isActive) colors.accentIndigo else colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.5.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text(
+                                        text = profile.resolvedDisplayName,
+                                        color = colors.textPrimary,
+                                        fontSize = 15.5.sp,
+                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (isActive) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = colors.accentIndigo,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                                if (subtitle.isNotBlank()) {
+                                    Text(
+                                        text = subtitle,
+                                        color = colors.textSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (!devId.isNullOrBlank()) {
+                                    Text(
+                                        text = "${"设备 ID".loc}: ${abbreviatePairedDeviceId(devId)}",
+                                        color = colors.textSecondary.copy(alpha = 0.85f),
+                                        fontSize = 11.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            if (isActive) {
+                                Text(
+                                    text = "当前".loc,
+                                    color = colors.accentGreen,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(colors.accentGreen.copy(alpha = 0.14f))
+                                        .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                                )
+                            } else if (summary != null) {
+                                when {
+                                    !summary.isReachable -> {
+                                        Text(
+                                            text = "离线".loc,
+                                            color = colors.textSecondary,
+                                            fontSize = 11.sp,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(colors.textPrimary.copy(alpha = 0.06f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    summary.actionCount > 0 -> {
+                                        Text(
+                                            text = "%d 待确认".loc(summary.actionCount),
+                                            color = colors.accentOrange,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(colors.accentOrange.copy(alpha = 0.14f))
+                                                .padding(horizontal = 6.dp, vertical = 2.5.dp)
+                                        )
+                                    }
+                                    summary.runningCount > 0 -> {
+                                        Text(
+                                            text = "%d 工作中".loc(summary.runningCount),
+                                            color = colors.accentBlue,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(colors.accentBlue.copy(alpha = 0.14f))
+                                                .padding(horizontal = 6.dp, vertical = 2.5.dp)
+                                        )
+                                    }
+                                    summary.unreadCount > 0 -> {
+                                        Text(
+                                            text = "%d 未读".loc(summary.unreadCount),
+                                            color = colors.accentIndigo,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(colors.accentIndigo.copy(alpha = 0.14f))
+                                                .padding(horizontal = 6.dp, vertical = 2.5.dp)
+                                        )
+                                    }
+                                    summary.updatedAtMs > 0L -> {
+                                        Text(
+                                            text = "空闲".loc,
+                                            color = colors.textSecondary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                            }
+
+                            Box {
+                                IconButton(
+                                    onClick = { menuExpanded = true },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreHoriz,
+                                        contentDescription = "更多操作".loc,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                    containerColor = colors.surface
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("重命名主机".loc, color = colors.textPrimary) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = null,
+                                                tint = colors.textSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            renamingTarget = profile
+                                            renameText = profile.resolvedDisplayName
+                                        }
+                                    )
+                                    if (!devId.isNullOrBlank()) {
+                                        DropdownMenuItem(
+                                            text = { Text("复制设备 ID".loc, color = colors.textPrimary) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.ContentCopy,
+                                                    contentDescription = null,
+                                                    tint = colors.textSecondary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                menuExpanded = false
+                                                haptic.light()
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                clipboard?.setPrimaryClip(ClipData.newPlainText("Device ID", devId))
+                                                Toast.makeText(context, "已复制设备 ID".loc, Toast.LENGTH_SHORT).show()
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("移除此主机".loc, color = colors.accentRed) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteOutline,
+                                                contentDescription = null,
+                                                tint = colors.accentRed,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            removingTarget = profile
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        SettingsSection(
+            title = "",
+            footer = if (isMulti) {
+                "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。".loc
+            } else {
+                "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。".loc
+            }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                    .clickable {
+                        haptic.light()
+                        onAddGateway()
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AddCircle,
+                    contentDescription = null,
+                    tint = colors.accentIndigo,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "添加新主机".loc,
+                    color = colors.accentIndigo,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = "扫码或链接配对".loc,
+                    color = colors.textSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 1
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    renamingTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renamingTarget = null },
+            title = { Text("重命名主机".loc, color = colors.textPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    placeholder = { Text("输入主机名称".loc, color = colors.textSecondary) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.surface,
+                        unfocusedContainerColor = colors.surface,
+                        focusedBorderColor = colors.accentIndigo,
+                        unfocusedBorderColor = colors.border,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (renameText.isNotBlank()) {
+                            gwStore?.renameProfile(target.id, renameText)
+                        }
+                        renamingTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo)
+                ) {
+                    Text("保存".loc)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { renamingTarget = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.textSecondary)
+                ) {
+                    Text("取消".loc)
+                }
+            },
+            containerColor = colors.surface
+        )
+    }
+
+    removingTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { removingTarget = null },
+            title = { Text("移除主机".loc, color = colors.textPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "确定移除「%s」吗？将通知该网关解绑此设备并清除该主机的本地缓存。".loc(target.resolvedDisplayName),
+                    color = colors.textSecondary,
+                    fontSize = 14.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        removingTarget = null
+                        haptic.medium()
+                        if (target.id == activeId) {
+                            onUnpairActive()
+                        } else {
+                            gwStore?.removeProfile(target.id)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentRed)
+                ) {
+                    Text("移除".loc)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { removingTarget = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.textSecondary)
+                ) {
+                    Text("取消".loc)
+                }
+            },
+            containerColor = colors.surface
         )
     }
 }

@@ -5,6 +5,7 @@ import com.antigravity.mobile.ui.util.loc
 
 internal enum class SettingsSubpage {
     MAIN,
+    PAIRED_HOSTS,
     NETWORK_DIAGNOSTICS,
     COMPACT,
     WORKBENCH_MODE,
@@ -22,6 +23,7 @@ internal enum class SettingsSubpage {
     val title: String
         get() = when (this) {
             MAIN -> "设置".loc
+            PAIRED_HOSTS -> "已配对主机".loc
             NETWORK_DIAGNOSTICS -> "网络连接与诊断".loc
             COMPACT -> "界面显示".loc
             WORKBENCH_MODE -> "工作台模式".loc

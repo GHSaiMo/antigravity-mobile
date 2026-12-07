@@ -65,6 +65,7 @@ public struct ConversationListView: View {
     @State private var showGatewayRenameAlert = false
     @State private var gatewayToRemove: GatewayProfile? = nil
     @State private var showGatewayRemoveAlert = false
+    @State private var pendingAddGatewayAfterSettings = false
     @State private var copyToastMessage: String? = nil
     @State private var copyToastTask: Task<Void, Never>? = nil
     @State private var isExportingDiagnosticLogs: Bool = false
@@ -346,9 +347,16 @@ public struct ConversationListView: View {
                 startPairing(info: info)
             }
         }
-        .sheet(isPresented: $showSettings) {
-            SettingsSheet(linkMonitor: viewModel.linkMonitor)
-                .presentationDragIndicator(.visible)
+        .sheet(isPresented: $showSettings, onDismiss: {
+            if pendingAddGatewayAfterSettings {
+                pendingAddGatewayAfterSettings = false
+                openAddGatewayFlow()
+            }
+        }) {
+            SettingsSheet(linkMonitor: viewModel.linkMonitor, onAddGateway: {
+                pendingAddGatewayAfterSettings = true
+            })
+            .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showNewConversation, onDismiss: {
             if let item = pendingCreatedConversation {
@@ -668,6 +676,10 @@ public struct ConversationListView: View {
     @ViewBuilder
     private func applyShareAndRoutingModifiers<Content: View>(_ content: Content) -> some View {
         content
+        .onReceive(NotificationCenter.default.publisher(for: .requestAddGatewayFromSettings)) { _ in
+            guard settings.isPaired && !settings.isDemoMode else { return }
+            openAddGatewayFlow()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .startAutomationPromptSession)) { _ in
             let hadModal = dismissAllModals()
             NotificationCenter.default.post(name: .dismissAllPresentedModals, object: nil)

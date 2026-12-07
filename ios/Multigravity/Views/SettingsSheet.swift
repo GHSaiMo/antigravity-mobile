@@ -1,4 +1,5 @@
 import ActivityKit
+import AVFoundation
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -7,6 +8,7 @@ public struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var settings = AppSettings.shared
+    @State private var gatewayStore = GatewayProfileStore.shared
     @State private var connectionManager = ConnectionManager.shared
     @State private var pushManager = PushNotificationManager.shared
     @State private var aiAssist = AIAssistManager.shared
@@ -35,65 +37,106 @@ public struct SettingsSheet: View {
     @State private var maxDownloadMB: Int = 0
     @State private var localCacheBytes: Int64? = nil
     public let linkMonitor: ConversationEventsClient?
+    public let onAddGateway: (() -> Void)?
     
-    public init(linkMonitor: ConversationEventsClient? = nil) {
+    public init(
+        linkMonitor: ConversationEventsClient? = nil,
+        onAddGateway: (() -> Void)? = nil
+    ) {
         self.linkMonitor = linkMonitor
+        self.onAddGateway = onAddGateway
     }
     
     public var body: some View {
         NavigationStack {
             Form {
                 // MARK: - 1. 设备配对与鉴权
-                let gwStore = GatewayProfileStore.shared
-                let showHostInSettings = settings.isPaired && !settings.isDemoMode && gwStore.hasMultipleGateways
+                let gwStore = gatewayStore
+                let hostCount = gwStore.profiles.count
                 let activeHostLabel = gwStore.activeProfile?.resolvedDisplayName ?? settings.gatewayPlatformDisplayName
+                let canManageHosts = settings.isPaired && !settings.isDemoMode
                 Section(
                     header: Text("设备配对"),
-                    footer: Text(settings.isDemoMode
-                                 ? String(localized: "当前为演示模式，数据均为模拟，不会连接任何电脑。")
-                                 : (showHostInSettings
-                                    ? String(localized: "管理当前设备与「\(activeHostLabel)」的配对状态。")
-                                    : String(localized: "管理当前设备与 \(settings.gatewayPlatformDisplayName) 的配对状态。")))
+                    footer: Text(
+                        settings.isDemoMode
+                            ? String(localized: "当前为演示模式，数据均为模拟，不会连接任何电脑。")
+                            : (canManageHosts
+                                ? (hostCount > 1
+                                    ? String(localized: "已配对 \(hostCount) 台主机，当前连接「\(activeHostLabel)」。点击上方可查看设备 ID、切换或添加更多电脑主机。")
+                                    : String(localized: "管理当前设备与「\(activeHostLabel)」的配对状态。点击上方可查看设备 ID、切换或添加更多电脑主机。"))
+                                : String(localized: "请先完成与电脑端网关的扫码或手动配对。"))
+                    )
                 ) {
-                    HStack {
-                        Text("配对状态")
-                        Spacer()
-                        if settings.isPaired {
-                            HStack(spacing: 4) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                    .font(.system(size: 14))
-                                Text(settings.isDemoMode
-                                     ? String(localized: "演示模式")
-                                     : (showHostInSettings
-                                        ? String(localized: "已配对 · \(activeHostLabel)")
-                                        : String(localized: "已配对")))
-                                    .foregroundColor(.secondary)
+                    if canManageHosts {
+                        NavigationLink {
+                            PairedHostsSettingsView(
+                                onAddGateway: {
+                                    if let onAddGateway {
+                                        onAddGateway()
+                                        dismiss()
+                                    } else {
+                                        dismiss()
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                            NotificationCenter.default.post(name: .requestAddGatewayFromSettings, object: nil)
+                                        }
+                                    }
+                                },
+                                onDismissSettings: {
+                                    dismiss()
+                                }
+                            )
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text("已配对主机")
                                     .lineLimit(1)
-                                    .truncationMode(.tail)
+                                    .layoutPriority(1)
+                                Spacer(minLength: 8)
+                                HStack(spacing: 5) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(.green)
+                                        .font(.system(size: 14))
+                                    Text(activeHostLabel)
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                    if hostCount > 1 {
+                                        Text("\(hostCount)")
+                                            .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                                            .foregroundColor(.secondary)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1.5)
+                                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                            .fixedSize()
+                                    }
+                                }
                             }
-                        } else {
-                            Text("未配对")
-                                .foregroundColor(.secondary)
                         }
-                    }
-                    
-                    if let id = settings.deviceID {
+                    } else {
                         HStack {
-                            Text("设备 ID")
+                            Text("配对状态")
                             Spacer()
-                            Text(id)
-                                .font(.system(size: 13, design: .monospaced))
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                            if settings.isPaired {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(.green)
+                                        .font(.system(size: 14))
+                                    Text("演示模式")
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                }
+                            } else {
+                                Text("未配对")
+                                    .foregroundColor(.secondary)
+                            }
                         }
                     }
-                    
-                    Button(role: .destructive, action: {
-                        showUnpairAlert = true
-                    }) {
-                        Text(settings.isDemoMode ? String(localized: "退出演示模式") : String(localized: "解除设备配对"))
+
+                    if settings.isPaired {
+                        Button(role: .destructive, action: {
+                            showUnpairAlert = true
+                        }) {
+                            Text(settings.isDemoMode ? String(localized: "退出演示模式") : String(localized: "解除设备配对"))
+                        }
                     }
                 }
                 
@@ -2805,6 +2848,422 @@ private struct AgentPermissionSettingsView: View {
             }
         } message: {
             Text("开启后 Agent 将关闭终端沙箱并自动执行命令与工作区外写入（同步作用于桌面端全部会话）。日常离席推荐改用「智能自动 (沙箱)」。")
+        }
+    }
+}
+
+// MARK: - 已配对主机二级管理页
+
+private struct PairedHostsSettingsView: View {
+    @State private var store = GatewayProfileStore.shared
+    @State private var settings = AppSettings.shared
+    let onAddGateway: () -> Void
+    let onDismissSettings: () -> Void
+
+    @State private var gatewayToRename: GatewayProfile? = nil
+    @State private var gatewayRenameText: String = ""
+    @State private var showRenameAlert: Bool = false
+    @State private var gatewayToRemove: GatewayProfile? = nil
+    @State private var showRemoveAlert: Bool = false
+    @State private var copiedToastText: String? = nil
+    @State private var toastTask: Task<Void, Never>? = nil
+
+    private var cameraRestricted: Bool {
+        AVCaptureDevice.authorizationStatus(for: .video) == .restricted
+    }
+
+    var body: some View {
+        let profiles = store.profiles
+        let isMulti = profiles.count > 1
+
+        Form {
+            Section(
+                header: Text(isMulti ? String(localized: "已配对主机（\(profiles.count)）") : String(localized: "已配对主机")),
+                footer: Text(
+                    isMulti
+                        ? String(localized: "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。")
+                        : String(localized: "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。")
+                )
+            ) {
+                if profiles.isEmpty && settings.isPaired {
+                    legacySingleHostRow
+                } else {
+                    ForEach(profiles) { profile in
+                        hostRow(profile: profile)
+                    }
+                }
+            }
+
+            Section(
+                footer: Text(
+                    isMulti
+                        ? String(localized: "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。")
+                        : String(localized: "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。")
+                )
+            ) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onAddGateway()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(.indigo)
+                        Text("添加新主机")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.indigo)
+                        Spacer(minLength: 8)
+                        Text(cameraRestricted ? String(localized: "链接配对") : String(localized: "扫码或链接配对"))
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
+                }
+            }
+        }
+        .navigationTitle("已配对主机")
+        .navigationBarTitleDisplayMode(.inline)
+        .overlay(alignment: .bottom) {
+            if let toast = copiedToastText {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.green)
+                    Text(toast)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.primary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.primary.opacity(0.1), lineWidth: 0.75)
+                )
+                .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
+                .padding(.bottom, 22)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: copiedToastText)
+        .onAppear {
+            if store.profiles.count > 1 {
+                store.refreshInactiveSummaries(force: false, minInterval: 20.0)
+            }
+        }
+        .onDisappear {
+            toastTask?.cancel()
+            toastTask = nil
+        }
+        .alert("重命名主机", isPresented: $showRenameAlert) {
+            TextField("输入主机名称", text: $gatewayRenameText)
+            Button("取消", role: .cancel) {
+                gatewayToRename = nil
+            }
+            Button("保存") {
+                if let target = gatewayToRename {
+                    store.renameProfile(id: target.id, newName: gatewayRenameText)
+                }
+                gatewayToRename = nil
+            }
+        }
+        .alert("移除主机", isPresented: $showRemoveAlert) {
+            Button("取消", role: .cancel) {
+                gatewayToRemove = nil
+            }
+            Button("移除", role: .destructive) {
+                if let target = gatewayToRemove {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    if target.id == store.activeProfileId {
+                        let hasRemaining = settings.unpairActiveProfile()
+                        if !hasRemaining {
+                            CacheManager.shared.clearCache()
+                            DocumentCacheManager.shared.clearCache()
+                            NotificationCenter.default.post(
+                                name: .deviceTokenRevoked,
+                                object: nil,
+                                userInfo: ["epoch": GatewayRuntimeState.shared.epoch]
+                            )
+                            onDismissSettings()
+                        }
+                    } else {
+                        store.removeProfile(id: target.id)
+                    }
+                }
+                gatewayToRemove = nil
+            }
+        } message: {
+            if let target = gatewayToRemove {
+                Text(String(localized: "确定移除「\(target.resolvedDisplayName)」吗？将通知该网关解绑此设备并清除该主机的本地缓存。"))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func hostRow(profile: GatewayProfile) -> some View {
+        let isActive = store.activeProfileId == profile.id
+        let summary = store.summaries[profile.id]
+        let devId = resolvedDeviceId(for: profile, isActive: isActive)
+        let subtitle = hostSubtitle(for: profile)
+
+        HStack(spacing: 10) {
+            Button {
+                guard !isActive else { return }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                let switched = GatewaySwitcher.shared.switchTo(profileId: profile.id, showToast: true)
+                if switched {
+                    onDismissSettings()
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(isActive ? Color.indigo.opacity(0.16) : Color.primary.opacity(0.06))
+                            .frame(width: 34, height: 34)
+                        Image(systemName: profile.platformIconName)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(isActive ? .indigo : .secondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 5) {
+                            Text(profile.resolvedDisplayName)
+                                .font(.system(size: 15.5, weight: isActive ? .semibold : .medium))
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            if isActive {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(.indigo)
+                            }
+                        }
+                        if !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        if let devId, !devId.isEmpty {
+                            Text("\(String(localized: "设备 ID")): \(abbreviatedDeviceId(devId))")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundColor(.secondary.opacity(0.85))
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if isActive {
+                        Text("当前")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.green)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(Capsule().fill(Color.green.opacity(0.14)))
+                            .fixedSize()
+                    } else {
+                        inactiveStatusView(summary: summary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.secondary)
+                .frame(width: 28, height: 32)
+                .accessibilityHidden(true)
+                .overlay {
+                    Menu {
+                        Button {
+                            gatewayToRename = profile
+                            gatewayRenameText = profile.resolvedDisplayName
+                            showRenameAlert = true
+                        } label: {
+                            Label(String(localized: "重命名主机"), systemImage: "pencil")
+                        }
+
+                        if let devId, !devId.isEmpty {
+                            Button {
+                                copyDeviceId(devId)
+                            } label: {
+                                Label(String(localized: "复制设备 ID"), systemImage: "doc.on.doc")
+                            }
+                        }
+
+                        Divider()
+
+                        Button(role: .destructive) {
+                            gatewayToRemove = profile
+                            showRemoveAlert = true
+                        } label: {
+                            Label(String(localized: "移除此主机"), systemImage: "trash")
+                        }
+                    } label: {
+                        Color.primary.opacity(0.001)
+                            .frame(width: 28, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: 28, height: 32)
+                    .accessibilityLabel(String(localized: "更多操作"))
+                }
+                .frame(width: 28, height: 32)
+                .fixedSize()
+                .layoutPriority(1)
+        }
+        .padding(.vertical, 3)
+    }
+
+    @ViewBuilder
+    private var legacySingleHostRow: some View {
+        let devId = settings.deviceID
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.indigo.opacity(0.16))
+                    .frame(width: 34, height: 34)
+                Image(systemName: "desktopcomputer")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.indigo)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(settings.gatewayPlatformDisplayName)
+                    .font(.system(size: 15.5, weight: .semibold))
+                    .foregroundColor(.primary)
+                if let devId, !devId.isEmpty {
+                    Text("\(String(localized: "设备 ID")): \(abbreviatedDeviceId(devId))")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundColor(.secondary.opacity(0.85))
+                        .lineLimit(1)
+                }
+            }
+            Spacer()
+            if let devId, !devId.isEmpty {
+                Button {
+                    copyDeviceId(devId)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(String(localized: "复制设备 ID"))
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    @ViewBuilder
+    private func inactiveStatusView(summary: GatewaySummarySnapshot?) -> some View {
+        if let summary {
+            if !summary.isReachable {
+                Text("离线")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.primary.opacity(0.06)))
+                    .fixedSize()
+            } else if summary.isRefreshing && summary.updatedAt == .distantPast {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(.secondary)
+            } else if summary.actionCount > 0 {
+                Text(String(localized: "\(summary.actionCount) 待确认"))
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundColor(.orange)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(Color.orange.opacity(0.14)))
+                    .fixedSize()
+            } else if summary.runningCount > 0 {
+                Text(String(localized: "\(summary.runningCount) 工作中"))
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundColor(.blue)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(Color.blue.opacity(0.14)))
+                    .fixedSize()
+            } else if summary.unreadCount > 0 {
+                Text(String(localized: "\(summary.unreadCount) 未读"))
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundColor(.indigo)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(Color.indigo.opacity(0.14)))
+                    .fixedSize()
+            } else if summary.updatedAt != .distantPast {
+                Text("空闲")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .fixedSize()
+            }
+        }
+    }
+
+    private func resolvedDeviceId(for profile: GatewayProfile, isActive: Bool) -> String? {
+        if let id = KeychainHelper.shared.read(key: .deviceID, profileId: profile.id), !id.isEmpty {
+            return id
+        }
+        return isActive ? settings.deviceID : nil
+    }
+
+    private func abbreviatedDeviceId(_ raw: String) -> String {
+        guard raw.count > 18 else { return raw }
+        return "\(raw.prefix(10))...\(raw.suffix(4))"
+    }
+
+    private func hostSubtitle(for profile: GatewayProfile) -> String {
+        let platformLabel: String = {
+            switch profile.platform?.lowercased() {
+            case "darwin", "macos", "mac": return "macOS"
+            case "windows", "win": return "Windows"
+            case "linux": return "Linux"
+            default: return ""
+            }
+        }()
+        let hostText: String = {
+            let candidates = [
+                profile.lanServerURL,
+                profile.customServerURL,
+                profile.activeServerURL,
+                profile.primaryCloudURL,
+                profile.rawServerURL
+            ]
+            for raw in candidates {
+                guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !trimmed.isEmpty,
+                      let url = AppSettings.normalize(raw: trimmed),
+                      let host = url.host,
+                      !host.isEmpty else {
+                    continue
+                }
+                return host
+            }
+            return ""
+        }()
+        if !platformLabel.isEmpty && !hostText.isEmpty {
+            return "\(platformLabel) · \(hostText)"
+        }
+        return !platformLabel.isEmpty ? platformLabel : hostText
+    }
+
+    private func copyDeviceId(_ id: String) {
+        UIPasteboard.general.string = id
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        toastTask?.cancel()
+        copiedToastText = String(localized: "已复制设备 ID")
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard !Task.isCancelled else { return }
+            copiedToastText = nil
         }
     }
 }

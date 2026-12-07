@@ -2902,5 +2902,17 @@
   "确认发送消息": "Confirmar envio de mensagem",
   "交互组件请求向当前对话发送以下消息，请确认内容无误后再发送：": "Um componente interativo solicitou o envio da mensagem abaixo para esta conversa. Revise antes de enviar:",
   "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "A verificação da assinatura do APK falhou. O pacote foi removido e a instalação cancelada; baixe pela página oficial do GitHub Releases.",
-  "虚拟项目 · 无关联本地目录": "Projeto virtual · Sem pasta local"
+  "虚拟项目 · 无关联本地目录": "Projeto virtual · Sem pasta local",
+  "已配对主机": "Hosts pareados",
+  "已配对主机（%d）": "Hosts pareados (%d)",
+  "添加新主机": "Adicionar novo host",
+  "扫码或链接配对": "QR Code ou link",
+  "复制设备 ID": "Copiar ID do dispositivo",
+  "已复制设备 ID": "ID do dispositivo copiado",
+  "管理当前设备与「%s」的配对状态。点击上方可查看设备 ID、切换或添加更多电脑主机。": "Gerencie o pareamento com \"%s\". Toque acima para ver o ID do dispositivo, alternar ou adicionar mais computadores.",
+  "已配对 %d 台主机，当前连接「%s」。点击上方可查看设备 ID、切换或添加更多电脑主机。": "%d hosts pareados, conectado a \"%s\". Toque acima para ver o ID do dispositivo, alternar ou adicionar mais computadores.",
+  "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。": "Conectado a este computador. Toque em \"⋯\" à direita para renomear o host ou copiar o ID do dispositivo.",
+  "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。": "Toque em um host para alternar a conexão. Toque em \"⋯\" à direita para renomear, copiar o ID do dispositivo ou removê-lo.",
+  "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。": "Pareie vários computadores em um único celular. Após adicionar um 2º host, pressione e segure ou deslize o título superior na tela inicial para alternar rápido.",
+  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Com vários hosts pareados, você também pode pressionar e segurar ou deslizar o título superior na tela inicial para alternar rápido."
 }

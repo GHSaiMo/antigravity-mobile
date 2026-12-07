@@ -6,6 +6,8 @@ public extension Notification.Name {
     /// Posted on the main actor right after `GatewaySwitcher` atomically commits a gateway switch.
     /// `object` is the newly activated `profileId` (`String`).
     static let didSwitchGatewayProfile = Notification.Name("antigravity.did_switch_gateway_profile")
+    /// Posted when the user taps "添加新主机" inside Settings opened from a pushed screen (e.g. ChatView).
+    static let requestAddGatewayFromSettings = Notification.Name("antigravity.request_add_gateway_from_settings")
 }
 
 /// Orchestrates atomic switching between decoupled gateway profiles while preventing stale

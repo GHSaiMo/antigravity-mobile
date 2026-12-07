@@ -2902,5 +2902,17 @@
   "确认发送消息": "Xác nhận gửi tin nhắn",
   "交互组件请求向当前对话发送以下消息，请确认内容无误后再发送：": "Tiện ích tương tác muốn gửi tin nhắn sau vào cuộc trò chuyện hiện tại. Vui lòng kiểm tra kỹ trước khi gửi:",
   "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "Xác minh chữ ký APK thất bại. Gói cài đặt đã bị xóa và hủy cài đặt; vui lòng tải từ trang GitHub Releases chính thức.",
-  "虚拟项目 · 无关联本地目录": "Dự án ảo · Không có thư mục cục bộ"
+  "虚拟项目 · 无关联本地目录": "Dự án ảo · Không có thư mục cục bộ",
+  "已配对主机": "Máy chủ đã ghép nối",
+  "已配对主机（%d）": "Máy chủ đã ghép nối (%d)",
+  "添加新主机": "Thêm máy chủ mới",
+  "扫码或链接配对": "Quét QR hoặc liên kết",
+  "复制设备 ID": "Sao chép ID thiết bị",
+  "已复制设备 ID": "Đã sao chép ID thiết bị",
+  "管理当前设备与「%s」的配对状态。点击上方可查看设备 ID、切换或添加更多电脑主机。": "Quản lý ghép nối với \"%s\". Chạm vào mục trên để xem ID thiết bị, chuyển đổi hoặc thêm máy tính khác.",
+  "已配对 %d 台主机，当前连接「%s」。点击上方可查看设备 ID、切换或添加更多电脑主机。": "Đã ghép nối %d máy chủ, đang kết nối \"%s\". Chạm vào mục trên để xem ID thiết bị, chuyển đổi hoặc thêm máy tính.",
+  "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。": "Hiện đang kết nối với máy tính này. Chạm \"⋯\" ở bên phải để đổi tên máy chủ hoặc sao chép ID thiết bị.",
+  "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。": "Chạm vào máy chủ để chuyển kết nối hiện tại; chạm \"⋯\" ở bên phải để đổi tên, sao chép ID thiết bị hoặc gỡ máy chủ.",
+  "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。": "Một điện thoại có thể ghép nối nhiều máy tính. Sau khi thêm máy chủ thứ 2, nhấn giữ hoặc vuốt ngang tiêu đề trên cùng ở trang chủ để chuyển nhanh.",
+  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Khi đã gắn nhiều máy chủ, bạn cũng có thể nhấn giữ hoặc vuốt ngang tiêu đề trên cùng ở trang chủ để chuyển nhanh."
 }

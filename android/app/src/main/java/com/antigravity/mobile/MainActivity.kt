@@ -792,9 +792,17 @@ class MainActivity : ComponentActivity() {
                             },
                             onUnpair = {
                                 showChatSettingsSheet = false
-                                navController.navigate("pair") {
-                                    popUpTo(0) { inclusive = true }
+                                wsClient.disconnect(intentional = true)
+                                pairingViewModel.resetState()
+                                conversationListViewModel.unpairActiveGateway {
+                                    navController.navigate("pair") {
+                                        popUpTo(0) { inclusive = true }
+                                    }
                                 }
+                            },
+                            onAddGateway = {
+                                showChatSettingsSheet = false
+                                launchScannerOrFallback()
                             },
                             onDismiss = { showChatSettingsSheet = false },
                             onLoadModels = { conversationListViewModel.loadModelCatalog(force = true) },

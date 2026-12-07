@@ -48,6 +48,7 @@ public struct ChatView: View {
     @State var showWorkflowTemplateSheet = false
     @State var showDraftWorkspaceSwitcher = false
     @State var showSettingsSheet = false
+    @State var pendingAddGatewayAfterSettings = false
     @State var showAutoPermissionConfirm = false
     @State var showStopTaskConfirmAlert = false
     @State var workflowSheetStartInEditMode = false
@@ -1242,8 +1243,15 @@ public struct ChatView: View {
                     }
                 )
             }
-            .sheet(isPresented: $showSettingsSheet) {
-                SettingsSheet(linkMonitor: linkMonitor)
+            .sheet(isPresented: $showSettingsSheet, onDismiss: {
+                if pendingAddGatewayAfterSettings {
+                    pendingAddGatewayAfterSettings = false
+                    NotificationCenter.default.post(name: .requestAddGatewayFromSettings, object: nil)
+                }
+            }) {
+                SettingsSheet(linkMonitor: linkMonitor, onAddGateway: {
+                    pendingAddGatewayAfterSettings = true
+                })
             }
             .sheet(isPresented: $showMcpSkillsSheet, onDismiss: {
                 mcpSkillsInitialTabOverride = nil
