@@ -7015,6 +7015,11 @@ private struct ArchivedConversationsModalSheet: View {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let all = viewModel.archivedConversations
         guard !q.isEmpty else { return all }
+        // Avoid hiding valid server-matched items (e.g. matched on summary/projectId/workspaceUri/disk title)
+        // once the paginated endpoint has returned results for this query.
+        if viewModel.isArchivedSearchServerMatched(for: q) {
+            return all
+        }
         return all.filter { item in
             item.title.lowercased().contains(q)
                 || item.workspaceName.lowercased().contains(q)
@@ -7064,7 +7069,8 @@ private struct ArchivedConversationsModalSheet: View {
                                     .lineLimit(2)
                                 Spacer(minLength: 4)
                                 Button(String(localized: "重试")) {
-                                    Task { await viewModel.loadArchivedConversationsPage(reset: false, queryOverride: searchText) }
+                                    let shouldResetRetry = !viewModel.archivedHasMore || viewModel.archivedPageItems.isEmpty
+                                    Task { await viewModel.loadArchivedConversationsPage(reset: shouldResetRetry, queryOverride: searchText) }
                                 }
                                 .font(.caption.weight(.semibold))
                             }
@@ -7164,13 +7170,18 @@ private struct ArchivedConversationsModalSheet: View {
             }
             .task(id: searchText) {
                 let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard viewModel.serverArchivedCount != nil else {
+                    viewModel.clearArchivedError()
+                    return
+                }
                 if !q.isEmpty {
                     try? await Task.sleep(nanoseconds: 220_000_000)
                     guard !Task.isCancelled else { return }
                 }
-                if viewModel.archivedConversations.isEmpty || viewModel.serverArchivedCount != nil || !q.isEmpty {
-                    await viewModel.loadArchivedConversationsPage(reset: true, queryOverride: q)
-                }
+                await viewModel.loadArchivedConversationsPage(reset: true, queryOverride: q)
+            }
+            .onDisappear {
+                viewModel.clearArchivedError()
             }
             .confirmationDialog(
                 String(localized: "确定永久删除此归档会话吗？"),

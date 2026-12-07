@@ -178,6 +178,8 @@ public final class ConversationListViewModel {
     public var archivedHasMore: Bool = false
     public var isLoadingArchivedPage: Bool = false
     public var archivedErrorMessage: String? = nil
+    /// Normalized query string for which `archivedPageItems` currently reflects authoritative server filtering.
+    public var archivedCompletedQuery: String = ""
     @ObservationIgnored private var archivedNextOffset: Int = 0
     @ObservationIgnored private var archivedLoadedQuery: String = ""
     @ObservationIgnored private var archivedLoadedSort: AppSettings.ConversationListOrder = .recentActivity
@@ -461,8 +463,27 @@ public final class ConversationListViewModel {
     }
 
     @MainActor
+    public func clearArchivedError() {
+        archivedErrorMessage = nil
+    }
+
+    public func isArchivedSearchServerMatched(for query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, serverArchivedCount != nil else { return false }
+        return archivedCompletedQuery.caseInsensitiveCompare(q) == .orderedSame
+    }
+
+    @MainActor
     public func loadArchivedConversationsPage(reset: Bool = false, queryOverride: String? = nil) async {
         guard settings.isPaired, !settings.isDemoMode, let url = settings.serverURL else { return }
+        // Legacy gateways (<= v1.3.2) do not support X-Exclude-Archived or /gateway/conversations/archived;
+        // archived chats are already present locally in `conversations`, so never fire a doomed 404 request.
+        guard serverArchivedCount != nil else {
+            archivedErrorMessage = nil
+            archivedHasMore = false
+            isLoadingArchivedPage = false
+            return
+        }
         let query = (queryOverride ?? searchQuery).trimmingCharacters(in: .whitespacesAndNewlines)
         let sortOrder = settings.conversationListOrder
         let shouldReset = reset || query != archivedLoadedQuery || sortOrder != archivedLoadedSort
@@ -511,9 +532,22 @@ public final class ConversationListViewModel {
                 self.archivedTotalCount = page.total
                 self.archivedHasMore = page.hasMore
                 self.archivedNextOffset = page.nextOffset
+                self.archivedCompletedQuery = query
                 if query.isEmpty {
                     self.serverArchivedCount = page.total
                 }
+                self.isLoadingArchivedPage = false
+            } catch let APIError.serverError(statusCode, _) where statusCode == 404 {
+                guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                // Legacy gateway without /gateway/conversations/archived: silently degrade to local archived list.
+                self.serverArchivedCount = nil
+                self.archivedPageItems = []
+                self.archivedTotalCount = 0
+                self.archivedHasMore = false
+                self.archivedNextOffset = 0
+                self.archivedLoadedQuery = ""
+                self.archivedCompletedQuery = ""
+                self.archivedErrorMessage = nil
                 self.isLoadingArchivedPage = false
             } catch {
                 guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch else { return }
@@ -2560,6 +2594,7 @@ public final class ConversationListViewModel {
         archivedHasMore = false
         archivedNextOffset = 0
         archivedLoadedQuery = ""
+        archivedCompletedQuery = ""
         isLoadingArchivedPage = false
         archivedErrorMessage = nil
         archivedFetchTask?.cancel()
@@ -2719,8 +2754,12 @@ public final class ConversationListViewModel {
                 conversationsListETag = etag
                 if let archivedCount {
                     self.serverArchivedCount = archivedCount
-                } else if settings.isDemoMode {
+                } else {
+                    // Full 200 payload without archivedCount means Demo Mode or legacy gateway (<= v1.3.2).
                     self.serverArchivedCount = nil
+                    self.archivedErrorMessage = nil
+                    self.archivedHasMore = false
+                    self.archivedCompletedQuery = ""
                 }
                 items = loadedItems
                 if !partialNodes.isEmpty {
@@ -2788,8 +2827,32 @@ public final class ConversationListViewModel {
                let retryURL = URL(string: elected), retryURL != url {
                 do {
                     let retryStartedAt = Date()
-                    let items = try await apiClient.fetchConversations(baseURL: retryURL)
+                    let retryResult = try await apiClient.fetchConversationsConditional(
+                        baseURL: retryURL,
+                        ifNoneMatch: nil,
+                        excludeArchived: !settings.isDemoMode
+                    )
                     guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                    let items: [ConversationItem]
+                    var retryPartialNodes: [String] = []
+                    switch retryResult {
+                    case .loaded(let loadedItems, let etag, let partialNodes, let archivedCount):
+                        self.conversationsListETag = etag
+                        retryPartialNodes = partialNodes
+                        if let archivedCount {
+                            self.serverArchivedCount = archivedCount
+                        } else {
+                            self.serverArchivedCount = nil
+                            self.archivedErrorMessage = nil
+                            self.archivedHasMore = false
+                            self.archivedCompletedQuery = ""
+                        }
+                        items = loadedItems
+                    case .notModified(let etag, let archivedCount):
+                        if let etag { self.conversationsListETag = etag }
+                        if let archivedCount { self.serverArchivedCount = archivedCount }
+                        items = self.conversations
+                    }
                     purgeExpiredTombstones()
                     let cleaned = items.filter { item in
                         !item.isSubagent &&
@@ -2838,9 +2901,12 @@ public final class ConversationListViewModel {
                     self.isSyncingLive = false
                     self.isRetryingSync = false
                     self.errorMessage = nil
-                    self.syncWarningMessage = nil
-                    self.triggerJustSyncedPillIfNeeded(wasVisible: wasRetryVisible)
-                    self.conversationsListETag = nil
+                    if !retryPartialNodes.isEmpty {
+                        self.syncWarningMessage = String(localized: "部分节点响应较慢（\(retryPartialNodes.joined(separator: ", "))），列表可能不完整")
+                    } else {
+                        self.syncWarningMessage = nil
+                        self.triggerJustSyncedPillIfNeeded(wasVisible: wasRetryVisible)
+                    }
                     self.lastNotifiedRouteURL = self.normalizedCurrentRouteURL()
                     self.eventsClient.reconnect(onlyIfStarted: true)
                     self.refreshAuxiliaryHomeData(baseURL: retryURL)

@@ -2046,7 +2046,75 @@ func isHubSummaryArchived(summary map[string]any) bool {
 			return archived
 		}
 	}
+	if archived, ok := summary["archived"].(bool); ok {
+		return archived
+	}
 	return false
+}
+
+func isHubSummarySubagent(summary map[string]any) bool {
+	if summary == nil {
+		return false
+	}
+	if isSQ, _ := summary["isSideQuestion"].(bool); isSQ {
+		return false
+	}
+	if parent, _ := summary["parentConversationId"].(string); strings.TrimSpace(parent) != "" {
+		return true
+	}
+	if depth, ok := summary["nestingDepth"].(float64); ok && depth > 0 {
+		return true
+	}
+	if meta, ok := summary["trajectoryMetadata"].(map[string]any); ok && meta != nil {
+		if parent, _ := meta["parentConversationId"].(string); strings.TrimSpace(parent) != "" {
+			return true
+		}
+		if fork, _ := meta["isBattleModeFork"].(bool); fork {
+			return true
+		}
+		if depth, ok := meta["nestingDepth"].(float64); ok && depth > 0 {
+			return true
+		}
+		if meta["subagentSpec"] != nil || meta["agentScript"] != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesHubArchivedFilters(cid string, summary map[string]any, searchQueryLower, wsFilterLower string) bool {
+	var title, summaryText, wsName, projectID, wsURI string
+	if ann, ok := summary["annotations"].(map[string]any); ok && ann != nil {
+		title, _ = ann["title"].(string)
+	}
+	summaryText, _ = summary["summary"].(string)
+	wsName, _ = summary["workspaceName"].(string)
+	if meta, ok := summary["trajectoryMetadata"].(map[string]any); ok && meta != nil {
+		projectID, _ = meta["projectId"].(string)
+		if uris, ok := meta["workspaceUris"].([]any); ok && len(uris) > 0 {
+			wsURI, _ = uris[0].(string)
+		}
+	}
+	if wsURI == "" {
+		if wss, ok := summary["workspaces"].([]any); ok && len(wss) > 0 {
+			if wm, ok := wss[0].(map[string]any); ok {
+				wsURI, _ = wm["workspaceFolderAbsoluteUri"].(string)
+			}
+		}
+	}
+	if wsFilterLower != "" {
+		if strings.ToLower(strings.TrimSpace(wsName)) != wsFilterLower &&
+			strings.ToLower(strings.TrimSpace(projectID)) != wsFilterLower {
+			return false
+		}
+	}
+	if searchQueryLower != "" {
+		haystack := strings.ToLower(title + "\n" + summaryText + "\n" + wsName + "\n" + projectID + "\n" + wsURI + "\n" + cid)
+		if !strings.Contains(haystack, searchQueryLower) {
+			return false
+		}
+	}
+	return true
 }
 
 func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *http.Request, local http.Handler) {
@@ -2094,25 +2162,91 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 			unprefixedWSFilter = strings.TrimSpace(rawWSFilter[closeIdx+2:])
 		}
 	}
-	fanQuery := url.Values{}
-	fanQuery.Set("limit", strconv.Itoa(perNodeLimit))
-	fanQuery.Set("offset", "0")
-	if sv := strings.TrimSpace(q.Get("q")); sv != "" {
-		fanQuery.Set("q", sv)
+	searchQueryRaw := strings.TrimSpace(q.Get("q"))
+	searchQueryLower := strings.ToLower(searchQueryRaw)
+	unprefixedWSLower := strings.ToLower(unprefixedWSFilter)
+
+	buildFanQuery := func(pageLimit, pageOffset int) string {
+		fq := url.Values{}
+		fq.Set("limit", strconv.Itoa(pageLimit))
+		fq.Set("offset", strconv.Itoa(pageOffset))
+		if searchQueryRaw != "" {
+			fq.Set("q", searchQueryRaw)
+		}
+		if unprefixedWSFilter != "" {
+			fq.Set("workspace", unprefixedWSFilter)
+		}
+		if sortMode != "" {
+			fq.Set("sort", sortMode)
+		}
+		return fq.Encode()
 	}
-	if unprefixedWSFilter != "" {
-		fanQuery.Set("workspace", unprefixedWSFilter)
+
+	type archivedPageEnvelope struct {
+		TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
+		Total               int                       `json:"total"`
+		HasMore             bool                      `json:"hasMore"`
+		NextOffset          int                       `json:"nextOffset"`
 	}
-	if sortMode != "" {
-		fanQuery.Set("sort", sortMode)
-	}
-	encodedFanQuery := fanQuery.Encode()
 
 	type archivedSourceResult struct {
 		nodeID    string
 		nodeName  string
 		summaries map[string]map[string]any
 		total     int
+	}
+
+	// Single-node HandleGetArchivedConversations clamps limit to 200, so fetch in <=200 slices
+	// when merged Hub pagination needs deeper offsets.
+	const maxNodePageSize = 200
+	fetchPaged := func(fetchSlice func(pageLimit, pageOffset int) (int, []byte, error)) (map[string]map[string]any, int, int, bool) {
+		collected := make(map[string]map[string]any)
+		reportedTotal := 0
+		curOffset := 0
+		for len(collected) < perNodeLimit {
+			need := perNodeLimit - len(collected)
+			if need > maxNodePageSize {
+				need = maxNodePageSize
+			}
+			code, body, err := fetchSlice(need, curOffset)
+			if err != nil {
+				if curOffset == 0 {
+					return nil, 0, 0, false
+				}
+				break
+			}
+			if code != http.StatusOK {
+				if curOffset == 0 {
+					return nil, 0, code, false
+				}
+				break
+			}
+			var env archivedPageEnvelope
+			if json.Unmarshal(body, &env) != nil {
+				if curOffset == 0 {
+					return nil, 0, code, false
+				}
+				break
+			}
+			if curOffset == 0 || env.Total > reportedTotal {
+				reportedTotal = env.Total
+			}
+			if len(env.TrajectorySummaries) == 0 {
+				break
+			}
+			for cid, summary := range env.TrajectorySummaries {
+				collected[cid] = summary
+			}
+			if !env.HasMore {
+				break
+			}
+			nextOffset := env.NextOffset
+			if nextOffset <= curOffset {
+				nextOffset = curOffset + len(env.TrajectorySummaries)
+			}
+			curOffset = nextOffset
+		}
+		return collected, reportedTotal, http.StatusOK, true
 	}
 
 	remoteNodes := h.filteredRemoteNodes()
@@ -2128,26 +2262,22 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			req := r.Clone(r.Context())
-			u := *r.URL
-			u.RawQuery = encodedFanQuery
-			req.URL = &u
-			rec := httptest.NewRecorder()
-			local.ServeHTTP(rec, req)
-			if rec.Code != http.StatusOK {
-				return
-			}
-			var env struct {
-				TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
-				Total               int                       `json:"total"`
-			}
-			if json.Unmarshal(rec.Body.Bytes(), &env) == nil {
+			summaries, total, _, ok := fetchPaged(func(pageLimit, pageOffset int) (int, []byte, error) {
+				req := r.Clone(r.Context())
+				u := *r.URL
+				u.RawQuery = buildFanQuery(pageLimit, pageOffset)
+				req.URL = &u
+				rec := httptest.NewRecorder()
+				local.ServeHTTP(rec, req)
+				return rec.Code, rec.Body.Bytes(), nil
+			})
+			if ok {
 				mu.Lock()
 				results = append(results, archivedSourceResult{
 					nodeID:    LocalNodeID,
 					nodeName:  h.localNodeDisplayName(),
-					summaries: env.TrajectorySummaries,
-					total:     env.Total,
+					summaries: summaries,
+					total:     total,
 				})
 				mu.Unlock()
 			}
@@ -2163,24 +2293,51 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 			defer wg.Done()
 			ctx, cancel := context.WithTimeout(r.Context(), h.listTimeout)
 			defer cancel()
-			code, _, respBody, reqErr := h.doNodeRequest(
-				ctx, h.listClient, node, http.MethodGet,
-				"/gateway/conversations/archived", encodedFanQuery, nil, "",
-			)
-			if reqErr != nil || code != http.StatusOK {
-				return
+			summaries, total, code, ok := fetchPaged(func(pageLimit, pageOffset int) (int, []byte, error) {
+				c, _, body, reqErr := h.doNodeRequest(
+					ctx, h.listClient, node, http.MethodGet,
+					"/gateway/conversations/archived", buildFanQuery(pageLimit, pageOffset), nil, "",
+				)
+				return c, body, reqErr
+			})
+			if !ok && code == http.StatusNotFound {
+				// Legacy remote node (<= v1.3.2) without /gateway/conversations/archived:
+				// fall back to GetAllCascadeTrajectories and filter archived sessions locally.
+				c, _, respBody, reqErr := h.doNodeRequest(
+					ctx, h.listClient, node, http.MethodPost,
+					"/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", "", []byte("{}"), "application/json",
+				)
+				if reqErr == nil && c == http.StatusOK {
+					var env struct {
+						TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
+					}
+					if json.Unmarshal(respBody, &env) == nil {
+						legacyArchived := make(map[string]map[string]any)
+						for cid, summary := range env.TrajectorySummaries {
+							if summary == nil || !isHubSummaryArchived(summary) || isHubSummarySubagent(summary) {
+								continue
+							}
+							if isSQ, _ := summary["isSideQuestion"].(bool); isSQ {
+								continue
+							}
+							if !matchesHubArchivedFilters(cid, summary, searchQueryLower, unprefixedWSLower) {
+								continue
+							}
+							legacyArchived[cid] = summary
+						}
+						summaries = legacyArchived
+						total = len(legacyArchived)
+						ok = true
+					}
+				}
 			}
-			var env struct {
-				TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
-				Total               int                       `json:"total"`
-			}
-			if json.Unmarshal(respBody, &env) == nil {
+			if ok {
 				mu.Lock()
 				results = append(results, archivedSourceResult{
 					nodeID:    node.ID,
 					nodeName:  node.Name,
-					summaries: env.TrajectorySummaries,
-					total:     env.Total,
+					summaries: summaries,
+					total:     total,
 				})
 				mu.Unlock()
 			}

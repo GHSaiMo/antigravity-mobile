@@ -624,6 +624,12 @@ class ConversationListViewModel(
     private val _isLoadingArchivedPage = MutableStateFlow(false)
     val isLoadingArchivedPage: StateFlow<Boolean> = _isLoadingArchivedPage.asStateFlow()
 
+    private val _usesServerArchivedPagination = MutableStateFlow(false)
+    val usesServerArchivedPagination: StateFlow<Boolean> = _usesServerArchivedPagination.asStateFlow()
+
+    private val _archivedCompletedQuery = MutableStateFlow("")
+    val archivedCompletedQuery: StateFlow<String> = _archivedCompletedQuery.asStateFlow()
+
     private var serverArchivedCount: Int? = null
     private var archivedPageItems: List<ConversationItem> = emptyList()
     private var archivedNextOffset: Int = 0
@@ -1705,15 +1711,23 @@ class ConversationListViewModel(
             if (res.etag != null) conversationsListETag = res.etag
             res.archivedCount?.let {
                 serverArchivedCount = it
+                _usesServerArchivedPagination.value = true
                 _archivedCount.value = it
             }
             _syncWarningMessage.value = null
             return
         }
         conversationsListETag = res.etag
-        res.archivedCount?.let {
-            serverArchivedCount = it
-            _archivedCount.value = it
+        if (res.archivedCount != null) {
+            serverArchivedCount = res.archivedCount
+            _usesServerArchivedPagination.value = true
+            _archivedCount.value = res.archivedCount
+        } else {
+            // Full 200 payload without archivedCount means a legacy gateway (<= v1.3.2).
+            serverArchivedCount = null
+            _usesServerArchivedPagination.value = false
+            _archivedHasMore.value = false
+            _archivedCompletedQuery.value = ""
         }
         _syncWarningMessage.value = if (res.partialNodes.isNotEmpty()) {
             "部分节点响应超时（%s），列表可能不完整".loc(res.partialNodes.joinToString(", "))
@@ -1735,6 +1749,7 @@ class ConversationListViewModel(
     private fun applySummariesDelta(delta: SummariesDeltaEvent) {
         delta.archivedCount?.let {
             serverArchivedCount = it
+            _usesServerArchivedPagination.value = true
             _archivedCount.value = it
         }
         if (rawConversations.isEmpty()) {
@@ -2045,10 +2060,12 @@ class ConversationListViewModel(
         archivedFetchJob?.cancel()
         archivedFetchJob = null
         serverArchivedCount = null
+        _usesServerArchivedPagination.value = false
         archivedPageItems = emptyList()
         _archivedConversations.value = emptyList()
         archivedNextOffset = 0
         archivedLoadedQuery = ""
+        _archivedCompletedQuery.value = ""
         _archivedHasMore.value = false
         _isLoadingArchivedPage.value = false
 
@@ -3350,6 +3367,13 @@ class ConversationListViewModel(
 
     fun loadArchivedConversationsPage(reset: Boolean = false, queryOverride: String? = null) {
         if (!prefs.isPaired()) return
+        // Legacy gateways (<= v1.3.2) do not support X-Exclude-Archived or /gateway/conversations/archived;
+        // archived chats are already present locally in rawConversations.
+        if (serverArchivedCount == null) {
+            _archivedHasMore.value = false
+            _isLoadingArchivedPage.value = false
+            return
+        }
         val query = (queryOverride ?: _searchQuery.value).trim()
         val sortParam = if (prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED) "created" else "activity"
         val shouldReset = reset || query != archivedLoadedQuery
@@ -3371,11 +3395,26 @@ class ConversationListViewModel(
                         _archivedConversations.value = archivedPageItems
                         archivedNextOffset = page.nextOffset
                         _archivedHasMore.value = page.hasMore
+                        _archivedCompletedQuery.value = query
+                        _usesServerArchivedPagination.value = true
                         if (query.isEmpty()) {
                             serverArchivedCount = page.total
                             _archivedCount.value = page.total
                         }
                         applyFilter()
+                    }
+                    .onFailure { err ->
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onFailure
+                        if (err is ApiClient.ArchivedEndpointUnsupportedException) {
+                            serverArchivedCount = null
+                            _usesServerArchivedPagination.value = false
+                            archivedPageItems = emptyList()
+                            archivedNextOffset = 0
+                            archivedLoadedQuery = ""
+                            _archivedCompletedQuery.value = ""
+                            _archivedHasMore.value = false
+                            applyFilter()
+                        }
                     }
             } finally {
                 if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {

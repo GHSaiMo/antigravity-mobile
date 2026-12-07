@@ -747,6 +747,8 @@ class ApiClient(
         }
     }
 
+    class ArchivedEndpointUnsupportedException : RuntimeException("archived endpoint unsupported (HTTP 404)")
+
     /**
      * Fetch paginated archived conversations on demand via GET /gateway/conversations/archived.
      */
@@ -777,6 +779,9 @@ class ApiClient(
         try {
             val req = buildAuthorizedRequest(url).get().build()
             client.newCall(req).await().use { response ->
+                if (response.code == 404) {
+                    return@withContext Result.failure(ArchivedEndpointUnsupportedException())
+                }
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(RuntimeException(formatHttpError(response, "获取归档会话失败".loc)))
                 }
