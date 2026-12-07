@@ -3781,5 +3781,15 @@
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 GB$2"
     ]
-  ]
+  ],
+  "生效范围": "Phạm vi dự án",
+  "全部项目": "Tất cả dự án",
+  "仅选中项目": "Chỉ dự án đã chọn",
+  "排除选中项目": "Loại trừ dự án đã chọn",
+  "未勾选任何项目时将暂停所有会话的压缩回灌。": "Khi chưa chọn dự án nào, tính năng nạp lại sau nén sẽ tạm dừng cho mọi phiên.",
+  "未勾选任何项目时对所有本地项目生效。": "Khi chưa chọn dự án nào, tính năng áp dụng cho mọi dự án cục bộ.",
+  "正在加载项目列表…": "Đang tải danh sách dự án…",
+  "加载项目列表失败": "Không thể tải danh sách dự án",
+  "重试加载": "Thử lại",
+  "暂无本地工作区项目": "Chưa có dự án cục bộ"
 }

@@ -1116,6 +1116,18 @@
                 </div>
                 <input type="checkbox" id="settings-ai-rehydrate" class="ios-switch-input" />
               </label>
+              <div id="settings-ai-rehydrate-scope-row" class="ios-cell between" style="display: none;">
+                <span id="settings-ai-rehydrate-scope-label" class="cell-label">生效范围</span>
+                <select id="settings-ai-rehydrate-scope" class="ai-engine-select" aria-labelledby="settings-ai-rehydrate-scope-label">
+                  <option value="all">全部项目</option>
+                  <option value="include">仅选中项目</option>
+                  <option value="exclude">排除选中项目</option>
+                </select>
+              </div>
+              <div id="settings-ai-rehydrate-projects-wrap" class="compact-subcell-page" style="display: none; flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 16px 12px;">
+                <div id="settings-ai-rehydrate-projects-hint" class="compact-subdesc"></div>
+                <div id="settings-ai-rehydrate-projects-list" style="display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto;"></div>
+              </div>
             </div>
             <div class="settings-note" style="margin: 6px 4px 14px;">在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求与改动文件（仅注入一次，不额外消耗模型调用）。</div>
 

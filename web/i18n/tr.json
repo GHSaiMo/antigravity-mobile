@@ -3781,5 +3781,15 @@
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 GB$2"
     ]
-  ]
+  ],
+  "生效范围": "Proje Kapsamı",
+  "全部项目": "Tüm Projeler",
+  "仅选中项目": "Yalnızca Seçilenler",
+  "排除选中项目": "Seçilenleri Hariç Tut",
+  "未勾选任何项目时将暂停所有会话的压缩回灌。": "Hiçbiri seçilmezse tüm oturumlar için sıkıştırma sonrası yenileme duraklatılır.",
+  "未勾选任何项目时对所有本地项目生效。": "Hiçbiri seçilmezse tüm yerel projelerde geçerli olur.",
+  "正在加载项目列表…": "Projeler yükleniyor…",
+  "加载项目列表失败": "Projeler yüklenemedi",
+  "重试加载": "Yeniden dene",
+  "暂无本地工作区项目": "Yerel çalışma alanı projesi yok"
 }
