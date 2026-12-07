@@ -881,6 +881,7 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 	basePrefix := "/gateway/sidecar-ui/" + matchedID
 
 	rp := httputil.NewSingleHostReverseProxy(&proxyTarget)
+	rp.FlushInterval = -1
 	origDirector := rp.Director
 	rp.Director = func(req *http.Request) {
 		clientQuery := req.URL.Query()
