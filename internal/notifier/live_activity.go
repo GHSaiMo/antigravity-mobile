@@ -112,10 +112,48 @@ type LiveActivityDispatcher struct {
 	members             map[string]*liveActivityMember // cascades admitted to hold a card (cap MaxLiveActivityCards)
 	coalesceMu          sync.Mutex
 	pendingLatest       map[string]*proxy.TrajectoryDetails
-	detailsPreprocessor func(ctx context.Context, details *proxy.TrajectoryDetails, fallbackLang string)
-	activeStreamCheck   func(deviceID, cascadeID string) bool
-	coalesceInFlight    map[string]bool
-	coalesceWorkers     int
+	detailsPreprocessor   func(ctx context.Context, details *proxy.TrajectoryDetails, fallbackLang string)
+	activeStreamCheck     func(deviceID, cascadeID string) bool
+	desktopMuteStartCheck func(hasPendingAction bool) (bool, time.Duration, int)
+	desktopMuteLoggedAt   map[string]time.Time
+	coalesceInFlight      map[string]bool
+	coalesceWorkers       int
+}
+
+// SetDesktopMuteStartChecker registers a callback reporting whether Push-to-Start Live Activities
+// should be suppressed because the user is currently active at the desktop. Already-started Live
+// Activities continue receiving update and end events so lock-screen cards never stall.
+func (d *LiveActivityDispatcher) SetDesktopMuteStartChecker(fn func(hasPendingAction bool) (bool, time.Duration, int)) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	d.desktopMuteStartCheck = fn
+	d.mu.Unlock()
+}
+
+func (d *LiveActivityDispatcher) logDesktopMuteStart(cascadeID string, idle time.Duration, thresholdSec int, now time.Time) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	if d.desktopMuteLoggedAt == nil {
+		d.desktopMuteLoggedAt = make(map[string]time.Time)
+	}
+	last, ok := d.desktopMuteLoggedAt[cascadeID]
+	shouldLog := !ok || now.Sub(last) >= time.Minute
+	if shouldLog {
+		d.desktopMuteLoggedAt[cascadeID] = now
+	}
+	d.mu.Unlock()
+	if shouldLog {
+		slog.Info(
+			"[LiveActivity] 🔇 Desktop active; suppressed Push-to-Start",
+			"cascade_id", shortID(cascadeID),
+			"idle_s", int(idle.Seconds()),
+			"threshold_s", thresholdSec,
+		)
+	}
 }
 
 // SetActiveStreamChecker registers a callback reporting whether deviceID is actively streaming cascadeID
@@ -688,6 +726,34 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 		baseState = BuildContentState(details, now)
 	}
 
+	hasStartTarget := false
+	for _, t := range targets {
+		if t.IsStart {
+			hasStartTarget = true
+			break
+		}
+	}
+	if hasStartTarget {
+		d.mu.Lock()
+		muteCheck := d.desktopMuteStartCheck
+		d.mu.Unlock()
+		if muteCheck != nil {
+			if suppressed, idle, thresholdSec := muteCheck(baseState.HasPendingAction); suppressed {
+				filtered := targets[:0]
+				for _, t := range targets {
+					if !t.IsStart {
+						filtered = append(filtered, t)
+					}
+				}
+				targets = filtered
+				d.logDesktopMuteStart(cascadeID, idle, thresholdSec, now)
+				if len(targets) == 0 {
+					return
+				}
+			}
+		}
+	}
+
 	d.mu.Lock()
 	allowed, victim, vm := d.admitLocked(cascadeID, baseState.HasPendingAction, baseState.ConversationTitle, baseState.StepCount, now)
 	if !allowed {
@@ -936,6 +1002,7 @@ func (d *LiveActivityDispatcher) EndSession(ctx context.Context, cascadeID, titl
 	d.mu.Lock()
 	delete(d.tracks, cascadeID)
 	delete(d.members, cascadeID)
+	delete(d.desktopMuteLoggedAt, cascadeID)
 	d.endedAt[cascadeID] = now
 	d.mu.Unlock()
 
@@ -965,6 +1032,7 @@ func (d *LiveActivityDispatcher) EndSessionImmediate(ctx context.Context, cascad
 	d.mu.Lock()
 	delete(d.tracks, cascadeID)
 	delete(d.members, cascadeID)
+	delete(d.desktopMuteLoggedAt, cascadeID)
 	d.endedAt[cascadeID] = now
 	d.mu.Unlock()
 

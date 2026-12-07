@@ -160,11 +160,22 @@ func (n *Notifier) shouldSuppressForDesktopActive(payload PushPayload) (bool, ti
 	if n == nil || payload.Silent {
 		return false, 0, 0
 	}
+	return n.shouldSuppressDesktopPush(isApprovalPushCategory(payload.Category))
+}
+
+func (n *Notifier) shouldSuppressLiveActivityStart(hasPendingAction bool) (bool, time.Duration, int) {
+	return n.shouldSuppressDesktopPush(hasPendingAction)
+}
+
+func (n *Notifier) shouldSuppressDesktopPush(isApproval bool) (bool, time.Duration, int) {
+	if n == nil {
+		return false, 0, 0
+	}
 	prefs := n.AlertPreferences()
 	if !prefs.DesktopActiveMute {
 		return false, 0, 0
 	}
-	if isApprovalPushCategory(payload.Category) && !prefs.DesktopActiveMuteApprovals {
+	if isApproval && !prefs.DesktopActiveMuteApprovals {
 		return false, 0, 0
 	}
 	n.mu.RLock()
@@ -479,6 +490,7 @@ func (n *Notifier) AttachAPNsClient(client *APNsRelayClient, liveActivityEnabled
 		la := NewLiveActivityDispatcher(client, liveActivityEnabled)
 		la.SetGatewayIdentity(n.gatewayID, n.gatewayName)
 		la.SetRedact(n.cfg.PushRedact)
+		la.SetDesktopMuteStartChecker(n.shouldSuppressLiveActivityStart)
 		n.liveActivity = la
 	} else {
 		n.liveActivity = nil
