@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=2"></script>
+  <script src="/js/boot.js?v=3"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -1128,6 +1128,13 @@
                 <div id="settings-ai-rehydrate-projects-hint" class="compact-subdesc"></div>
                 <div id="settings-ai-rehydrate-projects-list" style="display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto;"></div>
               </div>
+              <button id="btn-open-lifecycle-hooks" class="ios-cell-button between settings-nav-row" type="button">
+                <span class="cell-label">生命周期 Hooks</span>
+                <span class="settings-nav-trailing">
+                  <span class="cell-value">查看与启停</span>
+                  <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </span>
+              </button>
             </div>
             <div class="settings-note" style="margin: 6px 4px 14px;">在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求与改动文件（仅注入一次，不额外消耗模型调用）。</div>
 
@@ -1156,6 +1163,31 @@
             </div>
             <div id="settings-ai-engine-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">请点进上方配置自有 API Key 后使用智能翻译；除非手动选择 Antigravity 内置通道，否则不会使用内置接口。</div>
           </div>
+          <div id="settings-sub-hooks" class="hidden">
+            <div class="ios-grouped-section">
+              <div class="ios-cell between">
+                <span id="settings-hooks-ws-label" class="cell-label">工作区筛选</span>
+                <select id="settings-hooks-workspace" class="ai-engine-select" aria-labelledby="settings-hooks-ws-label"></select>
+              </div>
+              <button id="btn-settings-hooks-refresh" class="ios-cell-button" type="button">
+                <span>刷新 Hooks 列表</span>
+              </button>
+            </div>
+            <div class="settings-note" style="margin: 6px 4px 12px;">仅检查全局与工作区根目录 hooks.json（不含插件内置 Hooks）。为保障本机安全，仅支持查看与启停已有 Hook，不支持远程修改 Shell 命令；凭据参数已自动脱敏。</div>
+            <div id="settings-hooks-error" class="settings-note" style="display: none; color: var(--ios-orange-text, #d97706); margin: 4px 4px 10px;"></div>
+            <div id="settings-hooks-warnings-section" style="display: none;">
+              <div class="quota-section-header" style="margin: 8px 4px 6px;">扫描告警</div>
+              <div id="settings-hooks-warnings-list" class="ios-grouped-section"></div>
+            </div>
+            <div class="quota-section-header" style="margin: 8px 4px 6px;">全局 Hooks</div>
+            <div id="settings-hooks-global-list" class="ios-grouped-section"></div>
+            <div id="settings-hooks-global-path" class="settings-note" style="font-family: monospace; margin: 4px 4px 12px;" data-i18n-skip="1"></div>
+            <div id="settings-hooks-ws-section" style="display: none;">
+              <div class="quota-section-header" style="margin: 8px 4px 6px;">项目 Hooks</div>
+              <div id="settings-hooks-ws-list" class="ios-grouped-section"></div>
+            </div>
+          </div>
+
           <div id="settings-sub-ai-assist-engine" class="hidden">
             <div class="quota-section-header" style="margin: 6px 4px 6px;">服务商协议</div>
             <div class="ios-grouped-section">
@@ -1867,7 +1899,7 @@
     </div>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=41"></script>
+  <script defer src="/js/i18n.js?v=42"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=4"></script>
   <script defer src="/js/shared/browser_alerts.js?v=5"></script>
   <script defer src="/js/shared/events_bus.js?v=1"></script>
@@ -1900,9 +1932,9 @@
   <script defer src="/js/swarm.js?v=10"></script>
   <script defer src="/js/egg.js?v=2"></script>
   <script defer src="/js/phase3.js?v=26"></script>
-  <script defer src="/js/v233.js?v=21"></script>
+  <script defer src="/js/v233.js?v=22"></script>
   <script defer src="/js/phase4.js?v=7"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=78"></script>
+  <script defer src="/js/init.js?v=79"></script>
 </body>
 </html>
