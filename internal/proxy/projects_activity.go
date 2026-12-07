@@ -108,8 +108,12 @@ func (s *ProjectActivityStore) scheduleFlushLocked() {
 	if s.flushTimer != nil {
 		return
 	}
+	expectedPath := s.loadedPath
+	if expectedPath == "" {
+		expectedPath = s.resolvePathLocked()
+	}
 	s.flushTimer = time.AfterFunc(projectActivityFlushDelay, func() {
-		_ = s.Flush()
+		_ = s.flushIfPathMatches(expectedPath)
 	})
 }
 
@@ -138,6 +142,10 @@ func pruneTimeMapLocked(m map[string]time.Time, limit int) {
 
 // Flush immediately persists pending project activity timestamps atomically (0600) to disk.
 func (s *ProjectActivityStore) Flush() error {
+	return s.flushIfPathMatches("")
+}
+
+func (s *ProjectActivityStore) flushIfPathMatches(expectedPath string) error {
 	s.flushMu.Lock()
 	defer s.flushMu.Unlock()
 
@@ -150,7 +158,17 @@ func (s *ProjectActivityStore) Flush() error {
 		s.mu.Unlock()
 		return nil
 	}
-	path := s.resolvePathLocked()
+	currentPath := s.resolvePathLocked()
+	if expectedPath != "" && currentPath != expectedPath {
+		// Active data dir changed before the debounced timer fired (e.g. test cleanup restored HOME);
+		// drop stale timer without writing into the new directory.
+		s.mu.Unlock()
+		return nil
+	}
+	path := s.loadedPath
+	if path == "" {
+		path = currentPath
+	}
 	pruneTimeMapLocked(s.byProjectID, maxProjectActivityEntries)
 	pruneTimeMapLocked(s.byUnassignedURI, maxProjectActivityEntries)
 

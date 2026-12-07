@@ -465,3 +465,30 @@ func TestProjectActivity_PrunesToCapacity(t *testing.T) {
 		t.Errorf("expected newest entry %s to remain", newest)
 	}
 }
+
+func TestProjectActivity_DebouncedFlushIgnoresStalePath(t *testing.T) {
+	dirA := filepath.Join(t.TempDir(), "data-a")
+	dirB := filepath.Join(t.TempDir(), "data-b")
+	pathA := filepath.Join(dirA, projectActivityFilename)
+	pathB := filepath.Join(dirB, projectActivityFilename)
+
+	store := newProjectActivityStore()
+	store.ResetForTest(pathA)
+	t.Cleanup(func() { store.ResetForTest("") })
+
+	store.RecordProject("stale-proj-id", nil, time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC))
+	// Simulate active path changing before the debounced flush runs.
+	store.mu.Lock()
+	store.customPath = pathB
+	store.mu.Unlock()
+
+	if err := store.flushIfPathMatches(pathA); err != nil {
+		t.Fatalf("flushIfPathMatches returned error: %v", err)
+	}
+	if _, err := os.Stat(pathB); !os.IsNotExist(err) {
+		t.Fatalf("stale debounced flush must not write into new path %s", pathB)
+	}
+	if _, err := os.Stat(pathA); !os.IsNotExist(err) {
+		t.Fatalf("stale debounced flush must not write into old path %s after path switch", pathA)
+	}
+}
