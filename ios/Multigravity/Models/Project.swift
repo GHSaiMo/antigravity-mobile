@@ -11,6 +11,7 @@ public struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
     public let uri: String
     public let path: String
     public let isWorkspace: Bool
+    public let isVirtual: Bool
     public let isCloud: Bool
     public let backend: String?
     public let sessionCount: Int
@@ -18,7 +19,7 @@ public struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
     
     enum CodingKeys: String, CodingKey {
         case rawId = "id"
-        case name, alias, uri, path, isWorkspace, isCloud, backend, sessionCount, lastActive
+        case name, alias, uri, path, isWorkspace, isVirtual, isCloud, backend, sessionCount, lastActive
     }
     
     public init(
@@ -28,6 +29,7 @@ public struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
         uri: String,
         path: String,
         isWorkspace: Bool,
+        isVirtual: Bool = false,
         isCloud: Bool = false,
         backend: String? = nil,
         sessionCount: Int = 0,
@@ -39,6 +41,7 @@ public struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
         self.uri = uri
         self.path = path
         self.isWorkspace = isWorkspace
+        self.isVirtual = isVirtual
         self.isCloud = isCloud
         self.backend = backend
         self.sessionCount = sessionCount
@@ -47,13 +50,18 @@ public struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.rawId = try c.decodeIfPresent(String.self, forKey: .rawId)
+        let decodedRawId = try c.decodeIfPresent(String.self, forKey: .rawId)
+        let decodedURI = try c.decodeIfPresent(String.self, forKey: .uri) ?? ""
+        let decodedIsCloud = try c.decodeIfPresent(Bool.self, forKey: .isCloud) ?? false
+        self.rawId = decodedRawId
         self.name = try c.decode(String.self, forKey: .name)
         self.alias = try c.decodeIfPresent(String.self, forKey: .alias)
-        self.uri = try c.decodeIfPresent(String.self, forKey: .uri) ?? ""
+        self.uri = decodedURI
         self.path = try c.decodeIfPresent(String.self, forKey: .path) ?? ""
         self.isWorkspace = try c.decodeIfPresent(Bool.self, forKey: .isWorkspace) ?? false
-        self.isCloud = try c.decodeIfPresent(Bool.self, forKey: .isCloud) ?? false
+        self.isVirtual = try c.decodeIfPresent(Bool.self, forKey: .isVirtual)
+            ?? (decodedURI.isEmpty && !decodedIsCloud && decodedRawId != nil && decodedRawId != "" && decodedRawId != "outside-of-project")
+        self.isCloud = decodedIsCloud
         self.backend = try c.decodeIfPresent(String.self, forKey: .backend)
         self.sessionCount = try c.decodeIfPresent(Int.self, forKey: .sessionCount) ?? 0
         self.lastActive = try c.decodeIfPresent(Date.self, forKey: .lastActive)
@@ -101,7 +109,10 @@ public struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
     }
     
     public var isPureChat: Bool {
-        rawId == "outside-of-project" || name == "Chat" || (uri.isEmpty && (path.contains("不关联任何工作区") || path == String(localized: "新对话 · 不关联任何工作区")))
+        if let rawId, !rawId.isEmpty, rawId != "outside-of-project" {
+            return false
+        }
+        return rawId == "outside-of-project" || name == "Chat" || (uri.isEmpty && (path.contains("不关联任何工作区") || path == String(localized: "新对话 · 不关联任何工作区")))
     }
 }
 

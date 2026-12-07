@@ -1348,8 +1348,9 @@ public struct ConversationListView: View {
             rawId: section.projectID,
             name: section.workspaceName,
             uri: section.workspaceURI ?? "",
-            path: (section.workspaceURI.flatMap { URL(string: $0)?.path(percentEncoded: false) }) ?? section.workspaceName,
-            isWorkspace: true
+            path: (section.workspaceURI.flatMap { URL(string: $0)?.path(percentEncoded: false) }) ?? "",
+            isWorkspace: section.workspaceURI != nil,
+            isVirtual: section.workspaceURI == nil && section.projectID != nil
         ) : nil)
 
         if let project = matched {
@@ -1382,6 +1383,17 @@ public struct ConversationListView: View {
                 openConversation(session.toConversationItem())
             } else if let draftProj = viewModel.workspaceFilteredConversations.compactMap(\.draftProject).first(where: { !$0.isPureChat }) {
                 let session = CacheManager.shared.createLocalDraftSession(project: draftProj)
+                openConversation(session.toConversationItem())
+            } else if let sample = viewModel.workspaceFilteredConversations.first(where: { !$0.isPureChat && (($0.projectID?.isEmpty == false && $0.projectID != "outside-of-project") || ($0.workspaceURI?.isEmpty == false)) }) {
+                let synthProject = ProjectItem(
+                    rawId: sample.projectID,
+                    name: sample.workspaceName,
+                    uri: sample.workspaceURI ?? "",
+                    path: (sample.workspaceURI.flatMap { URL(string: $0)?.path(percentEncoded: false) }) ?? "",
+                    isWorkspace: sample.workspaceURI != nil,
+                    isVirtual: sample.workspaceURI == nil && sample.projectID != nil
+                )
+                let session = CacheManager.shared.createLocalDraftSession(project: synthProject)
                 openConversation(session.toConversationItem())
             } else {
                 showNewConversation = true

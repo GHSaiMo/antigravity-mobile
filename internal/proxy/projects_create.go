@@ -140,6 +140,12 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	if isCloudCreate && (strings.HasPrefix(wsURI, "cloud://") || isCloudSandboxHomeURI(wsURI)) {
 		wsURI = ""
 	}
+	if strings.HasPrefix(wsURI, "project://") {
+		if projectID == "" {
+			projectID = strings.TrimSpace(strings.TrimPrefix(wsURI, "project://"))
+		}
+		wsURI = ""
+	}
 	var validWSPath string
 	if !isCloudCreate && wsURI != "" && wsURI != "file://" {
 		if isRemoteURI(wsURI) {
