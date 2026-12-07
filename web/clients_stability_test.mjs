@@ -1584,3 +1584,387 @@ test("sidecar HTML runtime shim preserves blob/external CSP boundary, clamps rel
   assert.ok(events.includes("abort") && events.includes("loadend") && !events.includes("load"), `unexpected XHR events: ${events}`);
   assert.ok(abortReject !== null);
 });
+
+test("sidecar HTML runtime shim delegates relay EventSource and GET SSE fetch to parent E2EE stream bridge while preserving external CSP", async () => {
+  const goSrc = fs.readFileSync(path.join(__dirname, "../internal/proxy/phase3_mcp_sidecar_git.go"), "utf8");
+  const m = goSrc.match(/shimCode := `([^`]+)` \+ quotedPrefix \+ `([^`]+)`/);
+  assert.ok(m, "expected shimCode template in phase3_mcp_sidecar_git.go");
+  const shimSource = m[1] + JSON.stringify("/gateway/sidecar-ui/sse-demo/live") + m[2];
+
+  const parentFetches = [];
+  const parentStreamFetches = [];
+  const parentES = [];
+  const localES = [];
+
+  class FakeLocalES {
+    constructor(u, o) {
+      this.url = u;
+      this.opts = o;
+      localES.push({ u, o });
+    }
+  }
+  FakeLocalES.CONNECTING = 0;
+  FakeLocalES.OPEN = 1;
+  FakeLocalES.CLOSED = 2;
+
+  const parentWin = {
+    __MGY_E2EE__: {
+      isRelayOrigin: () => true,
+      fetchSidecarStream: (u, opts, ownerWin) => {
+        parentStreamFetches.push({ u, opts, ownerWin });
+        return Promise.resolve(new Response("data: ok\n\n", { status: 200, headers: { "Content-Type": "text/event-stream" } }));
+      },
+      createSidecarEventSource: (u, opts, ownerWin) => {
+        const fake = { bridged: true, url: u, opts, ownerWin };
+        parentES.push(fake);
+        return fake;
+      },
+    },
+    fetch: (u, opts) => {
+      parentFetches.push({ u, opts });
+      return Promise.resolve(new Response('{"ok":true}', { status: 200 }));
+    },
+    WebSocket: class {},
+  };
+
+  const childSandbox = {
+    console, URL, URLSearchParams, Headers, Request, Response, Uint8Array, Event, EventTarget, AbortController,
+    location: {
+      href: "https://r-demo.multigravity.app/gateway/sidecar-ui/sse-demo/live/index.html",
+      origin: "https://r-demo.multigravity.app",
+      host: "r-demo.multigravity.app",
+      pathname: "/gateway/sidecar-ui/sse-demo/live/index.html",
+      search: "",
+    },
+    fetch: () => Promise.resolve(new Response("local")),
+    EventSource: FakeLocalES,
+    WebSocket: class {},
+    parent: parentWin,
+  };
+  childSandbox.window = childSandbox;
+  vm.createContext(childSandbox);
+  vm.runInContext(shimSource, childSandbox, { filename: "sidecar-shim-sse.js" });
+
+  const childGlobalWin = vm.runInContext("window", childSandbox);
+
+  // 1. Same-origin EventSource delegates to parent.__MGY_E2EE__.createSidecarEventSource with child window ref.
+  const es1 = new childSandbox.EventSource("/events?channel=1", { withCredentials: true });
+  assert.equal(es1.bridged, true);
+  assert.equal(es1.url, "/gateway/sidecar-ui/sse-demo/live/events?channel=1");
+  assert.equal(es1.ownerWin, childGlobalWin);
+  assert.equal(childSandbox.EventSource.OPEN, 1);
+
+  // 2. External EventSource stays on iframe's local EventSource (never bypasses CSP via parent).
+  new childSandbox.EventSource("https://external.example/sse");
+  assert.equal(localES.length, 1);
+  assert.equal(localES[0].u, "https://external.example/sse");
+  assert.equal(parentES.length, 1);
+
+  // 3. GET fetch with Accept: text/event-stream delegates to fetchSidecarStream; POST SSE and normal GET stay on parent.fetch.
+  await childSandbox.fetch("/events?k=2", { headers: { accept: "text/event-stream" } });
+  await childSandbox.fetch(new Request("https://r-demo.multigravity.app/events?k=3", { headers: { Accept: "text/event-stream" } }));
+  await childSandbox.fetch("/api/chat", { method: "POST", headers: { Accept: "text/event-stream" }, body: "{}" });
+  await childSandbox.fetch("/api/state");
+
+  assert.equal(parentStreamFetches.length, 2);
+  assert.equal(parentStreamFetches[0].u, "/gateway/sidecar-ui/sse-demo/live/events?k=2");
+  assert.equal(parentStreamFetches[0].ownerWin, childGlobalWin);
+  assert.equal(parentStreamFetches[1].u, "/gateway/sidecar-ui/sse-demo/live/events?k=3");
+  assert.equal(parentFetches.length, 2);
+  assert.equal(parentFetches[0].u, "/gateway/sidecar-ui/sse-demo/live/api/chat");
+  assert.equal(parentFetches[1].u, "/gateway/sidecar-ui/sse-demo/live/api/state");
+});
+
+test("e2ee.js SidecarEventSource & fetchSidecarStream tunnel SSE over dedicated E2EE rpc-mux WS with UTF-8 split, Last-Event-ID, 307 redirect, cancel, and leak guard", async () => {
+  const { webcrypto } = await import("node:crypto");
+  const rawKey = webcrypto.getRandomValues(new Uint8Array(32));
+  const keyB64 = Buffer.from(rawKey).toString("base64url");
+  const aesKey = await webcrypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const openedWSPaths = [];
+  const receivedMuxOpens = [];
+  const receivedMuxCancels = [];
+  let streamOpenCount = 0;
+
+  function buildMuxFrame(type, id, payload) {
+    const body = payload || new Uint8Array(0);
+    const out = new Uint8Array(5 + body.length);
+    out[0] = type;
+    new DataView(out.buffer).setUint32(1, id >>> 0, false);
+    if (body.length > 0) out.set(body, 5);
+    return out;
+  }
+
+  class MockEncryptedRelayWS extends EventTarget {
+    constructor(url) {
+      super();
+      this.url = url;
+      this.readyState = 0;
+      this.binaryType = "arraybuffer";
+      this._openParsed = false;
+      this._c2sSeq = 0;
+      this._s2cSeq = 0;
+      this._useSeq = false;
+      this._chain = Promise.resolve();
+      setTimeout(() => {
+        this.readyState = 1;
+        this.dispatchEvent(new Event("open"));
+      }, 0);
+    }
+    _sendS2C(muxFrame) {
+      this._chain = this._chain.then(async () => {
+        if (this.readyState !== 1) return;
+        const plain = new Uint8Array(1 + muxFrame.length);
+        plain[0] = 2; // binary WS frame
+        plain.set(muxFrame, 1);
+        const iv = webcrypto.getRandomValues(new Uint8Array(12));
+        const aadStr = this._useSeq
+          ? `mgy-e2ee-v1:dev-sse-1:ws-s2c:${this._s2cSeq++}`
+          : "mgy-e2ee-v1:dev-sse-1:ws-s2c";
+        const ct = new Uint8Array(
+          await webcrypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aadStr) }, aesKey, plain)
+        );
+        const out = new Uint8Array(12 + ct.length);
+        out.set(iv, 0);
+        out.set(ct, 12);
+        this.dispatchEvent(new MessageEvent("message", { data: out.buffer }));
+      });
+    }
+    send(frame) {
+      const u8 = new Uint8Array(frame);
+      this._chain = this._chain.then(async () => {
+        if (!this._openParsed) {
+          this._openParsed = true;
+          const openPlain = new Uint8Array(
+            await webcrypto.subtle.decrypt(
+              { name: "AES-GCM", iv: u8.subarray(0, 12), additionalData: enc.encode("mgy-e2ee-v1:dev-sse-1:ws-open") },
+              aesKey,
+              u8.subarray(12)
+            )
+          );
+          const openMeta = JSON.parse(dec.decode(openPlain));
+          this._useSeq = openMeta.seq === "v1";
+          openedWSPaths.push(openMeta.path);
+          return;
+        }
+        const aadStr = this._useSeq
+          ? `mgy-e2ee-v1:dev-sse-1:ws-c2s:${this._c2sSeq++}`
+          : "mgy-e2ee-v1:dev-sse-1:ws-c2s";
+        const plain = new Uint8Array(
+          await webcrypto.subtle.decrypt(
+            { name: "AES-GCM", iv: u8.subarray(0, 12), additionalData: enc.encode(aadStr) },
+            aesKey,
+            u8.subarray(12)
+          )
+        );
+        const mux = plain.subarray(1);
+        const typ = mux[0];
+        const id = new DataView(mux.buffer, mux.byteOffset).getUint32(1, false);
+        const payload = mux.subarray(5);
+        if (typ === 3) {
+          receivedMuxCancels.push(id);
+          return;
+        }
+        if (typ !== 1) return;
+        const metaLen = new DataView(payload.buffer, payload.byteOffset).getUint32(0, false);
+        const meta = JSON.parse(dec.decode(payload.subarray(4, 4 + metaLen)));
+        receivedMuxOpens.push({ id, meta });
+
+        if (meta.path === "/gateway/sidecar-ui/demo/old-events?channel=1") {
+          this._sendS2C(buildMuxFrame(4, id, enc.encode(JSON.stringify({
+            status: 307,
+            headers: { Location: "/gateway/sidecar-ui/demo/events?channel=1" },
+          }))));
+          this._sendS2C(buildMuxFrame(6, id, null));
+          return;
+        }
+        if (meta.path === "/gateway/sidecar-ui/demo/events?channel=1") {
+          streamOpenCount++;
+          this._sendS2C(buildMuxFrame(4, id, enc.encode(JSON.stringify({
+            status: 200,
+            headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+          }))));
+          if (streamOpenCount === 1) {
+            // Split multi-byte UTF-8 ("你好🚀") and \r\n across two chunks, plus retry clamp & custom event.
+            const full = Buffer.from("\uFEFF: keepalive\r\nretry: 50\nid: evt-7\nevent: status\ndata: 你好🚀\r\ndata: line2\r\n\r\n", "utf8");
+            const splitAt = full.indexOf(Buffer.from("🚀", "utf8")) + 2; // cut mid-emoji
+            this._sendS2C(buildMuxFrame(5, id, new Uint8Array(full.subarray(0, splitAt))));
+            this._sendS2C(buildMuxFrame(5, id, new Uint8Array(full.subarray(splitAt))));
+            // End stream to trigger automatic reconnect carrying Last-Event-ID: evt-7
+            this._sendS2C(buildMuxFrame(6, id, null));
+          } else {
+            this._sendS2C(buildMuxFrame(5, id, enc.encode("data: reconnected\n\n")));
+          }
+          return;
+        }
+        if (meta.path === "/gateway/sidecar-ui/demo/legacy-err") {
+          this._sendS2C(buildMuxFrame(7, id, enc.encode("path not allowed")));
+          return;
+        }
+        if (meta.path === "/gateway/sidecar-ui/demo/no-content") {
+          this._sendS2C(buildMuxFrame(4, id, enc.encode(JSON.stringify({ status: 204, headers: {} }))));
+          this._sendS2C(buildMuxFrame(6, id, null));
+          return;
+        }
+        if (meta.path === "/gateway/sidecar-ui/demo/raw-fetch") {
+          this._sendS2C(buildMuxFrame(4, id, enc.encode(JSON.stringify({
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          }))));
+          this._sendS2C(buildMuxFrame(5, id, enc.encode("data: chunk-a\n\n")));
+          return;
+        }
+      });
+    }
+    close() {
+      this.readyState = 3;
+      this.dispatchEvent(new CloseEvent("close", { code: 1000, reason: "", wasClean: true }));
+    }
+  }
+  MockEncryptedRelayWS.CONNECTING = 0;
+  MockEncryptedRelayWS.OPEN = 1;
+  MockEncryptedRelayWS.CLOSING = 2;
+  MockEncryptedRelayWS.CLOSED = 3;
+
+  const storageMap = new Map([
+    ["agy_e2ee_device_id", "dev-sse-1"],
+    ["agy_e2ee_key_b64", keyB64],
+    ["agy_e2ee_bearer", "tok-sse-1"],
+  ]);
+  const sandbox = {
+    console, Date, Math, JSON, URL, URLSearchParams, Headers, Request, Response, ReadableStream,
+    AbortController, DOMException, Uint8Array, DataView, ArrayBuffer, TextEncoder, TextDecoder,
+    EventTarget, Event, MessageEvent,
+    CloseEvent: typeof CloseEvent !== "undefined" ? CloseEvent : class extends Event {},
+    Set, Map, Promise, Error, Blob, setTimeout, clearTimeout,
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    crypto: webcrypto,
+    fetch: async () => new Response("ok"),
+    WebSocket: MockEncryptedRelayWS,
+    localStorage: {
+      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(k, String(v)),
+      removeItem: (k) => storageMap.delete(k),
+    },
+    sessionStorage: { getItem: () => "ws-seq1", setItem: () => {}, removeItem: () => {} },
+    location: {
+      protocol: "https:", hostname: "r-2b6ce1ef.hk2.multigravity.app", host: "r-2b6ce1ef.hk2.multigravity.app",
+      origin: "https://r-2b6ce1ef.hk2.multigravity.app", pathname: "/", search: "", hash: "",
+      href: "https://r-2b6ce1ef.hk2.multigravity.app/", replace: () => {},
+    },
+    history: { replaceState: () => {} },
+    navigator: { languages: ["en"], language: "en" },
+    document: { cookie: "", querySelector: () => null, documentElement: { getAttribute: () => "" } },
+    __MGY_FORCE_E2EE__: true,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(e2eeSource, sandbox, { filename: "web/js/e2ee.js#sidecar-sse" });
+
+  // Fake child iframe window for leak guard + cross-realm event checks
+  const fakeFrameEl = { isConnected: true };
+  const fakeChildDoc = {};
+  const fakeChildWin = new EventTarget();
+  fakeChildWin.closed = false;
+  fakeChildWin.frameElement = fakeFrameEl;
+  fakeChildWin.document = fakeChildDoc;
+  fakeChildWin.Event = Event;
+  fakeChildWin.MessageEvent = MessageEvent;
+
+  // 1. SidecarEventSource with mgy_node, 307 redirect, UTF-8 split, custom event, retry clamp, and Last-Event-ID reconnect.
+  const receivedStatus = [];
+  const receivedMessages = [];
+  const es = sandbox.__MGY_E2EE__.createSidecarEventSource(
+    "/gateway/sidecar-ui/demo/old-events?channel=1&mgy_node=mac2",
+    {},
+    fakeChildWin
+  );
+  es.addEventListener("status", (ev) => receivedStatus.push({ data: ev.data, id: ev.lastEventId }));
+  es.onmessage = (ev) => receivedMessages.push({ data: ev.data, id: ev.lastEventId });
+
+  await new Promise((r) => setTimeout(r, 1250));
+  assert.deepEqual(openedWSPaths, ["/gateway/rpc-mux?mgy_node=mac2"], "WS must target mgy_node and strip it from inner path");
+  assert.equal(receivedStatus.length, 1);
+  assert.equal(receivedStatus[0].data, "你好🚀\nline2");
+  assert.equal(receivedStatus[0].id, "evt-7");
+  assert.equal(receivedMessages.length, 1);
+  assert.equal(receivedMessages[0].data, "reconnected");
+  // Verify the reconnect sent Last-Event-ID: evt-7
+  const reconnectOpen = receivedMuxOpens.find((x) => x.meta.path === "/gateway/sidecar-ui/demo/events?channel=1" && x.meta.headers["Last-Event-ID"] === "evt-7");
+  assert.ok(reconnectOpen, "expected reconnect muxOpen to carry Last-Event-ID: evt-7");
+
+  // Close EventSource and verify immediate MUX_CANCEL frame.
+  const cancelsBeforeClose = receivedMuxCancels.length;
+  es.close();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(es.readyState, 2);
+  assert.ok(receivedMuxCancels.length > cancelsBeforeClose, "expected MUX_CANCEL immediately on es.close()");
+
+  // 2. Legacy gateway path-not-allowed and 204 permanent failures must close without retrying.
+  let legacyErrors = 0;
+  const esLegacy = sandbox.__MGY_E2EE__.createSidecarEventSource("/gateway/sidecar-ui/demo/legacy-err", {}, fakeChildWin);
+  esLegacy.onerror = () => { legacyErrors++; };
+  let noContentErrors = 0;
+  const es204 = sandbox.__MGY_E2EE__.createSidecarEventSource("/gateway/sidecar-ui/demo/no-content", {}, fakeChildWin);
+  es204.onerror = () => { noContentErrors++; };
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(esLegacy.readyState, 2);
+  assert.equal(legacyErrors, 1);
+  assert.equal(es204.readyState, 2);
+  assert.equal(noContentErrors, 1);
+
+  // 3. fetchSidecarStream returns streaming Response and sends MUX_CANCEL when reader cancels.
+  const streamResp = await sandbox.__MGY_E2EE__.fetchSidecarStream(
+    "/gateway/sidecar-ui/demo/raw-fetch",
+    { method: "GET", headers: { Accept: "text/event-stream" } },
+    fakeChildWin
+  );
+  assert.equal(streamResp.status, 200);
+  const reader = streamResp.body.getReader();
+  const first = await reader.read();
+  assert.equal(dec.decode(first.value), "data: chunk-a\n\n");
+  const cancelsBeforeReaderCancel = receivedMuxCancels.length;
+  await reader.cancel();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(receivedMuxCancels.length > cancelsBeforeReaderCancel, "expected MUX_CANCEL on reader.cancel()");
+
+  // 4. Orphaned iframe removal (pagehide) automatically cancels active EventSource stream.
+  const orphanWin = new EventTarget();
+  orphanWin.closed = false;
+  orphanWin.frameElement = { isConnected: true };
+  orphanWin.document = {};
+  orphanWin.Event = Event;
+  orphanWin.MessageEvent = MessageEvent;
+  const esOrphan = sandbox.__MGY_E2EE__.createSidecarEventSource("/gateway/sidecar-ui/demo/raw-fetch", {}, orphanWin);
+  await new Promise((r) => setTimeout(r, 40));
+  const cancelsBeforeUnload = receivedMuxCancels.length;
+  orphanWin.dispatchEvent(new Event("pagehide"));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(esOrphan.readyState, 2);
+  assert.ok(receivedMuxCancels.length > cancelsBeforeUnload, "expected MUX_CANCEL on iframe pagehide");
+});
+
+test("sw.js skips Accept: text/event-stream on /gateway/sidecar-ui/ so SSE never hangs in unary /api/v1/e2ee/rpc", () => {
+  const swSource = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
+  const m = swSource.match(/function shouldBridgeRelayE2EEPath\([\s\S]*?\n\}/);
+  assert.ok(m, "expected shouldBridgeRelayE2EEPath in web/sw.js");
+  const sandbox = { Headers };
+  vm.createContext(sandbox);
+  vm.runInContext(m[0], sandbox, { filename: "web/sw.js#bridge-check" });
+
+  assert.equal(
+    sandbox.shouldBridgeRelayE2EEPath("/gateway/sidecar-ui/demo/events", "GET", {
+      headers: new Headers({ Accept: "text/event-stream" }),
+    }),
+    false
+  );
+  assert.equal(
+    sandbox.shouldBridgeRelayE2EEPath("/gateway/sidecar-ui/demo/app.js", "GET", {
+      headers: new Headers({ Accept: "*/*" }),
+    }),
+    true
+  );
+});
