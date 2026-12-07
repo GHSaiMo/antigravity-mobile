@@ -60,6 +60,7 @@ public struct ConversationListView: View {
     @State private var scrollToTopAnimatedToken: Int = 0
     @State private var scrollToBottomToken: Int = 0
     @State private var listEdgeJumpState = ListEdgeJumpState()
+    @State private var workbenchChromePinState = WorkbenchChromePinState()
     @State private var gatewayToRename: GatewayProfile? = nil
     @State private var gatewayRenameText = ""
     @State private var showGatewayRenameAlert = false
@@ -627,6 +628,7 @@ public struct ConversationListView: View {
             chatSessionStore.clearAll()
             AIAssistManager.shared.resetForGatewaySwitch()
             viewModel.resetForGatewaySwitch()
+            workbenchChromePinState.reset()
             scrollToTopToken += 1
             Task {
                 async let projects = ProjectCacheManager.shared.fetchAndCacheProjects()
@@ -2139,8 +2141,28 @@ public struct ConversationListView: View {
 
         return ScrollViewReader { listScrollProxy in
         List {
-            // Section 1: Scrolls away naturally (Quota bar, active workspace filter capsule, sync warnings, background tasks)
+            // Section 1: Scrolls away naturally (Workbench chrome inline row, Quota bar, active workspace filter capsule, sync warnings, background tasks)
+            // Keep the workbench toolbar inside Section 1 instead of `List.safeAreaInset(edge: .top)`:
+            // on iOS 26/27 `UIKit.NavigationBarLargeTitleView` is pulled downward inside the scroll view
+            // during pull-to-refresh, so any top `safeAreaInset` / `safeAreaBar` stays fixed while the
+            // large title slides behind/below it and slices the vertical scroll indicator in half.
+            // Once scrolled past the collapsed navigation bar, `PinnedWorkbenchChromeOverlay` pins it cleanly.
             Section {
+                if showPinnedWorkbenchChrome {
+                    InlineWorkbenchChromeRow(pinState: workbenchChromePinState) {
+                        workbenchChromeContent(
+                            showWorkbenchToolbar: showWorkbenchToolbar,
+                            showStatusFilter: showStatusFilter,
+                            headerSections: headerSections,
+                            statusCounts: statusCounts
+                        )
+                    }
+                    .id("inline-workbench-chrome")
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                }
+
                 if viewModel.quotaResponse?.currentAccount?.resolvedQuotaDisplay(preferred: AppSettings.shared.selectedQuotaBucket) != nil {
                     QuotaStatusBarView(account: viewModel.quotaResponse?.currentAccount, linkMonitor: viewModel.linkMonitor) {
                         showAccountQuota = true
@@ -2544,29 +2566,15 @@ public struct ConversationListView: View {
         .listRowSpacing(0)
         .listSectionSpacing(0)
         .environment(\.defaultMinListRowHeight, 0)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .overlay(alignment: .top) {
             if showPinnedWorkbenchChrome {
-                VStack(alignment: .leading, spacing: 8) {
-                    if showWorkbenchToolbar {
-                        workspaceSectionsToolbar(sections: headerSections)
-                    }
-                    if showStatusFilter {
-                        statusQuickFilterBar(counts: statusCounts)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-                .padding(.bottom, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Do NOT ignore top safe area — on iOS 26/27 `_UINavigationBarLargeTitleView` is
-                // reparented inside the List's collection view below safeAreaInset in z-order, so
-                // a default `.background(...)` (which ignores all safe-area edges) would paint over
-                // the expanded large title.
-                .background(Color(uiColor: .systemBackground), ignoresSafeAreaEdges: .horizontal)
-                .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.06))
-                        .frame(height: 0.5)
+                PinnedWorkbenchChromeOverlay(pinState: workbenchChromePinState) {
+                    workbenchChromeContent(
+                        showWorkbenchToolbar: showWorkbenchToolbar,
+                        showStatusFilter: showStatusFilter,
+                        headerSections: headerSections,
+                        statusCounts: statusCounts
+                    )
                 }
             }
         }
@@ -2575,7 +2583,10 @@ public struct ConversationListView: View {
             await viewModel.pullToRefresh()
         }
         .background(
-            ListScrollMetricsBridge(state: listEdgeJumpState)
+            ListScrollMetricsBridge(
+                state: listEdgeJumpState,
+                workbenchPinState: workbenchChromePinState
+            )
         )
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ListBottomFloatingOverlayView(
@@ -2609,17 +2620,54 @@ public struct ConversationListView: View {
         .onChange(of: viewModel.selectedStatusFilter) { _, _ in
             overflowCollapseBarState.clearAll()
         }
+        .onChange(of: showPinnedWorkbenchChrome) { _, isShown in
+            if !isShown {
+                workbenchChromePinState.reset()
+            }
+        }
         .onChange(of: pendingFolderScrollTargetID) { _, targetID in
             guard let targetID else { return }
             let anchor = pendingFolderScrollAnchor
+            let shouldClearPinnedBar = (anchor == .top) && showPinnedWorkbenchChrome
+            let isFirstSection = workspaceSections.first?.id == targetID
+            let pinnedBarHeight: CGFloat = (showWorkbenchToolbar && showStatusFilter) ? 84 : 44
+            let availableH = max(360, (layoutGeometry.height > 0 ? layoutGeometry.height : 700) - 200)
+            let resolvedAnchor: UnitPoint = shouldClearPinnedBar
+                ? UnitPoint(x: 0.5, y: min(0.24, max(0.06, pinnedBarHeight / availableH)))
+                : anchor
             DispatchQueue.main.async {
                 withAnimation(.snappy(duration: 0.32, extraBounce: 0)) {
-                    listScrollProxy.scrollTo("ws-header-\(targetID)", anchor: anchor)
+                    if shouldClearPinnedBar && isFirstSection {
+                        listScrollProxy.scrollTo("inline-workbench-chrome", anchor: .top)
+                    } else {
+                        listScrollProxy.scrollTo("ws-header-\(targetID)", anchor: resolvedAnchor)
+                    }
                 }
                 pendingFolderScrollTargetID = nil
             }
         }
         }
+    }
+
+    @ViewBuilder
+    private func workbenchChromeContent(
+        showWorkbenchToolbar: Bool,
+        showStatusFilter: Bool,
+        headerSections: [ConversationListViewModel.WorkspaceSection],
+        statusCounts: ConversationListViewModel.StatusFilterCounts
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if showWorkbenchToolbar {
+                workspaceSectionsToolbar(sections: headerSections)
+            }
+            if showStatusFilter {
+                statusQuickFilterBar(counts: statusCounts)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func presentRowConfirmation(_ confirmation: ConversationRowConfirmation, delay: TimeInterval = 0) {
@@ -2827,6 +2875,7 @@ public struct ConversationListView: View {
         isPairingInProgress = false
         navTitleState.isCollapsed = false
         navTitleState.isPressed = false
+        workbenchChromePinState.reset()
         viewModel.stopAutoRefresh()
         viewModel.conversations.removeAll()
         viewModel.resetBranchExpansionState()
@@ -7566,9 +7615,10 @@ private struct ListScrollMetrics: Equatable {
 /// never trigger `Geometry action is cycling between duplicate values.` or per-frame faults.
 private struct ListScrollMetricsBridge: UIViewRepresentable {
     let state: ListEdgeJumpState
+    let workbenchPinState: WorkbenchChromePinState
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(state: state)
+        Coordinator(state: state, workbenchPinState: workbenchPinState)
     }
 
     func makeUIView(context: Context) -> BridgeView {
@@ -7581,6 +7631,7 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
 
     func updateUIView(_ uiView: BridgeView, context: Context) {
         context.coordinator.state = state
+        context.coordinator.workbenchPinState = workbenchPinState
         uiView.coordinator = context.coordinator
         uiView.scheduleAttachIfNeeded()
     }
@@ -7672,14 +7723,19 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
     @MainActor
     final class Coordinator {
         var state: ListEdgeJumpState
+        var workbenchPinState: WorkbenchChromePinState
         private weak var scrollView: UIScrollView?
+        private weak var observedNavBar: UINavigationBar?
         private var contentOffsetObs: NSKeyValueObservation?
         private var contentSizeObs: NSKeyValueObservation?
         private var boundsObs: NSKeyValueObservation?
+        private var navBarBoundsObs: NSKeyValueObservation?
         private var lastMetrics: ListScrollMetrics? = nil
+        private var lastPinned: Bool = false
 
-        init(state: ListEdgeJumpState) {
+        init(state: ListEdgeJumpState, workbenchPinState: WorkbenchChromePinState) {
             self.state = state
+            self.workbenchPinState = workbenchPinState
         }
 
         var needsAttach: Bool {
@@ -7688,6 +7744,7 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
 
         func attach(to sv: UIScrollView) {
             if scrollView === sv {
+                attachNavBarIfNeeded(for: sv)
                 emitMetrics(from: sv)
                 return
             }
@@ -7711,18 +7768,38 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
                     self?.emitMetrics(from: scrollView)
                 }
             }
+            attachNavBarIfNeeded(for: sv)
             emitMetrics(from: sv)
+        }
+
+        private func attachNavBarIfNeeded(for sv: UIScrollView) {
+            guard let navBar = sv.nearestViewController?.navigationController?.navigationBar else { return }
+            guard observedNavBar !== navBar else { return }
+            navBarBoundsObs?.invalidate()
+            observedNavBar = navBar
+            navBarBoundsObs = navBar.observe(\.bounds, options: [.new]) { [weak self] _, _ in
+                guard Thread.isMainThread else { return }
+                MainActor.assumeIsolated {
+                    guard let self, let sv = self.scrollView else { return }
+                    self.emitMetrics(from: sv)
+                }
+            }
         }
 
         func detach() {
             contentOffsetObs?.invalidate()
             contentSizeObs?.invalidate()
             boundsObs?.invalidate()
+            navBarBoundsObs?.invalidate()
             contentOffsetObs = nil
             contentSizeObs = nil
             boundsObs = nil
+            navBarBoundsObs = nil
+            observedNavBar = nil
             scrollView = nil
             lastMetrics = nil
+            lastPinned = false
+            workbenchPinState.reset()
         }
 
         private func emitMetrics(from sv: UIScrollView) {
@@ -7731,6 +7808,9 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
             let minY = -sv.adjustedContentInset.top
             let maxY = max(minY, sv.contentSize.height + sv.adjustedContentInset.bottom - visibleH)
             let rawY = sv.contentOffset.y
+
+            updateWorkbenchPinState(for: sv, rawY: rawY, minY: minY)
+
             let distTop = max(0, ((rawY - minY) / 4).rounded() * 4)
             let distBottom = max(0, ((maxY - rawY) / 4).rounded() * 4)
             let maxS = max(0, ((maxY - minY) / 4).rounded() * 4)
@@ -7743,6 +7823,119 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
                 lastMetrics = next
                 state.update(oldMetrics: next, newMetrics: next)
             }
+        }
+
+        private func updateWorkbenchPinState(for sv: UIScrollView, rawY: CGFloat, minY: CGFloat) {
+            attachNavBarIfNeeded(for: sv)
+            let isNavBarCollapsed: Bool
+            if let navBar = observedNavBar ?? sv.nearestViewController?.navigationController?.navigationBar,
+               navBar.bounds.height > 1 {
+                let contentRowMaxY = navBar.agy_topContentRowMaxY()
+                let effectiveHeight = navBar.agy_effectiveTitleBarHeight()
+                let largeTitleVisible = navBar.agy_visibleLargeTitleContainerFrame(minY: contentRowMaxY) != nil
+                isNavBarCollapsed = !largeTitleVisible && effectiveHeight <= contentRowMaxY + 6
+            } else {
+                isNavBarCollapsed = true
+            }
+
+            let firstRowTopY: CGFloat
+            if let cv = sv as? UICollectionView,
+               cv.numberOfSections > 0,
+               cv.numberOfItems(inSection: 0) > 0,
+               let attrs = cv.layoutAttributesForItem(at: IndexPath(item: 0, section: 0)) {
+                firstRowTopY = attrs.frame.minY
+            } else {
+                firstRowTopY = 0
+            }
+
+            // Position of Section 1 Row 0 relative to `sv`'s top safe area (where the pinned overlay sits).
+            // Negative means the inline row has scrolled above the collapsed navigation bar's bottom edge.
+            let inlineTopRelativeToSafeTop = firstRowTopY - (rawY - minY)
+            let nextPinned: Bool
+            if lastPinned {
+                nextPinned = isNavBarCollapsed && inlineTopRelativeToSafeTop <= 0.5
+            } else {
+                nextPinned = isNavBarCollapsed && inlineTopRelativeToSafeTop < -0.5
+            }
+
+            if nextPinned != lastPinned {
+                lastPinned = nextPinned
+                workbenchPinState.update(isPinned: nextPinned)
+            }
+        }
+    }
+}
+
+/// Isolated pin state for the home workbench chrome (workspace toolbar + optional status filter).
+/// Only observed by `InlineWorkbenchChromeRow` and `PinnedWorkbenchChromeOverlay` so scrolling
+/// never triggers `ConversationListView.body` recomputation.
+@Observable
+@MainActor
+private final class WorkbenchChromePinState {
+    private(set) var isPinned: Bool = false
+    @ObservationIgnored private var pendingPinned: Bool? = nil
+    @ObservationIgnored private var commitWorkItem: DispatchWorkItem? = nil
+
+    func update(isPinned next: Bool) {
+        if pendingPinned == next { return }
+        if pendingPinned == nil && isPinned == next { return }
+        pendingPinned = next
+        guard commitWorkItem == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.commitWorkItem = nil
+            guard let target = self.pendingPinned else { return }
+            self.pendingPinned = nil
+            if self.isPinned != target {
+                self.isPinned = target
+            }
+        }
+        commitWorkItem = work
+        DispatchQueue.main.async(execute: work)
+    }
+
+    func reset() {
+        commitWorkItem?.cancel()
+        commitWorkItem = nil
+        pendingPinned = nil
+        if isPinned {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.pendingPinned == nil else { return }
+                self.isPinned = false
+            }
+        }
+    }
+}
+
+private struct InlineWorkbenchChromeRow<Content: View>: View {
+    let pinState: WorkbenchChromePinState
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .opacity(pinState.isPinned ? 0 : 1)
+            .allowsHitTesting(!pinState.isPinned)
+            .accessibilityHidden(pinState.isPinned)
+    }
+}
+
+private struct PinnedWorkbenchChromeOverlay<Content: View>: View {
+    let pinState: WorkbenchChromePinState
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if pinState.isPinned {
+            content()
+                // Safe to extend behind the collapsed navigation bar because this overlay only
+                // mounts after the large title has collapsed (`pinState.isPinned == true`).
+                // Extending `.top` prevents scrolled cards from bleeding behind iOS 26/27's
+                // translucent Liquid Glass navigation buttons above the pinned bar.
+                .background(Color(uiColor: .systemBackground), ignoresSafeAreaEdges: [.top, .horizontal])
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.08))
+                        .frame(height: 0.5)
+                }
         }
     }
 }
