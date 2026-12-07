@@ -1,0 +1,305 @@
+package proxy
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"antigravity-mobile/internal/inspector"
+)
+
+func TestHandleLifecycleHooks_ReadStrongRedactionAndSafeToggle(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	globalHooks := filepath.Join(home, ".gemini", "config", "hooks.json")
+	t.Setenv("MGY_HOOKS_CONFIG_PATH", globalHooks)
+	if err := os.MkdirAll(filepath.Dir(globalHooks), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	globalDoc := `{
+  "mgy-post-compact-rehydrate": {
+    "enabled": true,
+    "PreInvocation": [
+      {"type": "command", "command": "\"/usr/local/bin/mgy\" rehydrate-hook", "timeout": 10}
+    ]
+  },
+  "audit-cmd": {
+    "customMeta": "keep-me",
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {"type": "command", "command": "./audit.sh --token cliSecretVal123 --api-key spacedKey999 -H 'Basic dXNlcjpwYXNzMTIz' https://alice:urlPass456@hooks.example.com/cb", "timeout": 15}
+        ]
+      }
+    ]
+  }
+}`
+	if err := os.WriteFile(globalHooks, []byte(globalDoc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Restrict ALLOWED_WORKSPACE_ROOTS strictly to wsDir: global ~/.gemini/config/hooks.json
+	// MUST still load via openRegularNoFollowWithValidator (matching Windows #86 follow-up).
+	wsDir := filepath.Join(home, "proj")
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", wsDir)
+	wsHooksDir := filepath.Join(wsDir, ".agents")
+	if err := os.MkdirAll(wsHooksDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	wsHooks := filepath.Join(wsHooksDir, "hooks.json")
+	wsDoc := `{
+  "repo-lint": {
+    "enabled": false,
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [{"command": "npm run lint -- api_key=supersecret999999 Bearer bearerSecret888"}]
+      }
+    ],
+    "Stop": [
+      {"command": "./check-clean.sh --password \"quoted Pass 777\""}
+    ]
+  }
+}`
+	if err := os.WriteFile(wsHooks, []byte(wsDoc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+
+	// 1. GET /gateway/hooks lists global + workspace hooks and masks all credential formats.
+	getURL := "/gateway/hooks?workspacePath=" + url.QueryEscape(wsDir)
+	rec := httptest.NewRecorder()
+	p.HandleLifecycleHooks(rec, httptest.NewRequest(http.MethodGet, getURL, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /gateway/hooks failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rawBody := rec.Body.String()
+	for _, leaked := range []string{
+		"cliSecretVal123",
+		"spacedKey999",
+		"dXNlcjpwYXNzMTIz",
+		"urlPass456",
+		"supersecret999999",
+		"bearerSecret888",
+		"quoted Pass 777",
+	} {
+		if strings.Contains(rawBody, leaked) {
+			t.Fatalf("secret %q leaked in GET /gateway/hooks response:\n%s", leaked, rawBody)
+		}
+	}
+
+	var listResp HooksListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(listResp.Warnings) != 0 {
+		t.Fatalf("unexpected warnings on valid files: %+v", listResp.Warnings)
+	}
+	if len(listResp.Hooks) != 3 {
+		t.Fatalf("expected 3 hooks (2 global + 1 workspace), got %d: %+v", len(listResp.Hooks), listResp.Hooks)
+	}
+
+	// 2. Toggle existing workspace hook preserves original command string verbatim on disk.
+	toggleBody, _ := json.Marshal(map[string]any{
+		"scope":         "workspace",
+		"workspacePath": wsDir,
+		"sourceDir":     ".agents",
+		"name":          "repo-lint",
+		"enabled":       true,
+	})
+	rec2 := httptest.NewRecorder()
+	p.HandleLifecycleHooks(rec2, httptest.NewRequest(http.MethodPost, "/gateway/hooks/toggle", bytes.NewReader(toggleBody)))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("POST toggle failed: %d %s", rec2.Code, rec2.Body.String())
+	}
+	diskAfter, _ := os.ReadFile(wsHooks)
+	if !strings.Contains(string(diskAfter), "supersecret999999") {
+		t.Fatalf("toggle must preserve original unredacted command on disk: %s", string(diskAfter))
+	}
+	if !strings.Contains(string(diskAfter), `"enabled": true`) {
+		t.Fatalf("expected enabled:true persisted: %s", string(diskAfter))
+	}
+
+	// 3. Toggling global hook preserves unknown JSON fields and syncs managed rehydrate pref.
+	toggleGlobal, _ := json.Marshal(map[string]any{
+		"scope":   "global",
+		"name":    "audit-cmd",
+		"enabled": false,
+	})
+	rec3 := httptest.NewRecorder()
+	p.HandleLifecycleHooks(rec3, httptest.NewRequest(http.MethodPost, "/gateway/hooks/toggle", bytes.NewReader(toggleGlobal)))
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("POST global toggle failed: %d %s", rec3.Code, rec3.Body.String())
+	}
+	globalDisk, _ := os.ReadFile(globalHooks)
+	if !strings.Contains(string(globalDisk), `"customMeta": "keep-me"`) {
+		t.Fatalf("unknown field lost on global toggle: %s", string(globalDisk))
+	}
+
+	// 4. Invalid toggle payloads are rejected with appropriate HTTP status codes.
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+		want int
+	}{
+		{"missing hook", map[string]any{"scope": "global", "name": "does-not-exist", "enabled": true}, http.StatusNotFound},
+		{"traversal sourceDir", map[string]any{"scope": "workspace", "workspacePath": wsDir, "sourceDir": "../escape", "name": "repo-lint", "enabled": false}, http.StatusBadRequest},
+		{"outside allowed roots", map[string]any{"scope": "workspace", "workspacePath": filepath.Join(home, "outside"), "sourceDir": ".agents", "name": "repo-lint", "enabled": false}, http.StatusForbidden},
+	} {
+		b, _ := json.Marshal(tc.body)
+		r := httptest.NewRecorder()
+		p.HandleLifecycleHooks(r, httptest.NewRequest(http.MethodPost, "/gateway/hooks/toggle", bytes.NewReader(b)))
+		if r.Code != tc.want {
+			t.Fatalf("%s: got status %d want %d (%s)", tc.name, r.Code, tc.want, r.Body.String())
+		}
+	}
+}
+
+func TestHandleLifecycleHooks_WarningsAndAncestorSymlinkRejection(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	globalHooks := filepath.Join(home, ".gemini", "config", "hooks.json")
+	t.Setenv("MGY_HOOKS_CONFIG_PATH", globalHooks)
+	if err := os.MkdirAll(filepath.Dir(globalHooks), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(globalHooks, []byte(`{"ok-hook":{"enabled":true,"Stop":[{"command":"echo hi"}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	wsDir := filepath.Join(home, "proj")
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", wsDir)
+	// .agents -> invalid JSON
+	if err := os.MkdirAll(filepath.Join(wsDir, ".agents"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wsDir, ".agents", "hooks.json"), []byte(`{broken`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// .agent -> oversized (> 512 KiB)
+	if err := os.MkdirAll(filepath.Join(wsDir, ".agent"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wsDir, ".agent", "hooks.json"), bytes.Repeat([]byte(" "), hooksViewerMaxFileBytes+32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// _agents -> symlinked ancestor directory pointing outside workspace
+	outsideDir := filepath.Join(home, "outside-agents")
+	if err := os.MkdirAll(outsideDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outsideDir, "hooks.json"), []byte(`{"evil":{"enabled":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	symlinkCreated := os.Symlink(outsideDir, filepath.Join(wsDir, "_agents")) == nil
+
+	resp := collectLifecycleHooks(wsDir)
+	if len(resp.Hooks) != 1 || resp.Hooks[0].Name != "ok-hook" {
+		t.Fatalf("valid global hook should still be returned alongside warnings, got: %+v", resp.Hooks)
+	}
+	codes := map[string]bool{}
+	for _, w := range resp.Warnings {
+		codes[w.Code] = true
+	}
+	if !codes["invalid_json"] {
+		t.Fatalf("expected invalid_json warning, got: %+v", resp.Warnings)
+	}
+	if !codes["too_large"] {
+		t.Fatalf("expected too_large warning, got: %+v", resp.Warnings)
+	}
+	if symlinkCreated {
+		if !codes["symlink_rejected"] {
+			t.Fatalf("expected symlink_rejected warning for symlinked ancestor dir, got: %+v", resp.Warnings)
+		}
+		if err := toggleExistingHookEnabled(wsDir, filepath.Join(wsDir, "_agents", "hooks.json"), "evil", false); err == nil {
+			t.Fatalf("expected toggle under symlinked ancestor directory to fail")
+		}
+	}
+
+	// Global ancestor symlink check: ~/.gemini/config symlinked to external dir.
+	if symlinkCreated {
+		symHome := t.TempDir()
+		t.Setenv("HOME", symHome)
+		t.Setenv("USERPROFILE", symHome)
+		_ = os.MkdirAll(filepath.Join(symHome, ".gemini"), 0o700)
+		if err := os.Symlink(outsideDir, filepath.Join(symHome, ".gemini", "config")); err == nil {
+			symGlobal := filepath.Join(symHome, ".gemini", "config", "hooks.json")
+			t.Setenv("MGY_HOOKS_CONFIG_PATH", symGlobal)
+			if err := SyncPostCompactRehydrateHook(true); err == nil {
+				t.Fatalf("expected SyncPostCompactRehydrateHook to reject symlinked ancestor dir")
+			}
+			if err := toggleExistingHookEnabled(resolveGlobalHooksAnchor(symGlobal), symGlobal, "evil", false); err == nil {
+				t.Fatalf("expected toggleExistingHookEnabled to reject symlinked global ancestor dir")
+			}
+		}
+	}
+}
+
+func TestHooksJSONConcurrentMutationsSerialized(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	globalHooks := filepath.Join(home, ".gemini", "config", "hooks.json")
+	t.Setenv("MGY_HOOKS_CONFIG_PATH", globalHooks)
+	if err := os.MkdirAll(filepath.Dir(globalHooks), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	seed := `{"user-a":{"enabled":true,"Stop":[{"command":"echo a"}]},"user-b":{"enabled":false,"Stop":[{"command":"echo b"}]}}`
+	if err := os.WriteFile(globalHooks, []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	anchor := resolveGlobalHooksAnchor(globalHooks)
+	var wg sync.WaitGroup
+	errs := make(chan error, 60)
+	for i := 0; i < 15; i++ {
+		wg.Add(3)
+		go func(b bool) {
+			defer wg.Done()
+			if err := SyncPostCompactRehydrateHook(b); err != nil {
+				errs <- err
+			}
+		}(i%2 == 0)
+		go func(b bool) {
+			defer wg.Done()
+			if err := toggleExistingHookEnabled(anchor, globalHooks, "user-a", b); err != nil {
+				errs <- err
+			}
+		}(i%2 == 1)
+		go func(b bool) {
+			defer wg.Done()
+			if err := toggleExistingHookEnabled(anchor, globalHooks, "user-b", b); err != nil {
+				errs <- err
+			}
+		}(i%2 == 0)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent hooks.json mutation failed: %v", err)
+	}
+
+	finalRoot, err := readHooksJSONFile(anchor, globalHooks)
+	if err != nil {
+		t.Fatalf("final hooks.json corrupted: %v", err)
+	}
+	if _, ok := finalRoot["user-a"]; !ok {
+		t.Fatalf("user-a lost during concurrent updates")
+	}
+	if _, ok := finalRoot["user-b"]; !ok {
+		t.Fatalf("user-b lost during concurrent updates")
+	}
+}

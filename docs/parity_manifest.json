@@ -757,6 +757,22 @@
       "android": "supported",
       "note": "Desktop Web has native GitHub PR integration."
     },
+    "/gateway/hooks": {
+      "category": "ai_assist",
+      "desktop_web": "native_upstream",
+      "web_pwa": "planned",
+      "ios": "planned",
+      "android": "planned",
+      "note": "Read-only Antigravity lifecycle hooks inspector (global + workspace-root hooks.json, excluding plugin-bundled hooks; command previews redacted). Refs #92; iOS/Web UI follows in PR 2."
+    },
+    "/gateway/hooks/toggle": {
+      "category": "ai_assist",
+      "desktop_web": "native_upstream",
+      "web_pwa": "planned",
+      "ios": "planned",
+      "android": "planned",
+      "note": "Boolean-only enabled toggle on existing global/workspace-root hooks.json entries (no remote command editing). Refs #92; iOS/Web UI follows in PR 2."
+    },
     "/gateway/hub/filter": {
       "category": "hub",
       "desktop_web": "exempt",
