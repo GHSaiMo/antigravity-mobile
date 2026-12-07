@@ -1155,3 +1155,68 @@ test("KaTeX renders Windows CRLF display blocks, paragraph-embedded multiline $$
   assert.ok(mixedHtml.includes("句中公式 "), `expected surrounding prose intact, got: ${mixedHtml}`);
   assert.ok(mixedHtml.includes(" 成立。"), `expected trailing prose intact, got: ${mixedHtml}`);
 });
+
+test("math font commands (\\mathcal, \\mathscr, \\mathbb, \\mathfrak, \\cal) render in KaTeX and clean Unicode fallback", () => {
+  const katexMedia = loadMediaRuntimeWithKatex();
+
+  // 1. Online/offline KaTeX rendering with bundled KaTeX_Caligraphic/Script/AMS/Fraktur classes
+  const inlineKatex = katexMedia.renderMarkdown(
+    "定义 $\\mathcal{L}$、$\\mathcal L$、$\\mathcal{AB}$、$\\mathcal{L_{total}}$、$\\mathscr F$、$\\mathbb R$、$\\mathbbm 1$、$\\mathds{1}$、$\\mathfrak{sl}_2$、${\\cal L}$ 与 $\\mathbfcal{L}$。"
+  );
+  const inlineMatches = inlineKatex.match(/<span class="math-inline katex-inline"><span class="katex">/g) || [];
+  assert.equal(inlineMatches.length, 11, `expected all 11 math-font formulas to render via KaTeX, got: ${inlineKatex}`);
+  assert.ok(!inlineKatex.includes("katex-error"), `math-font formulas must not produce katex-error: ${inlineKatex}`);
+  assert.ok(inlineKatex.includes("mord mathcal"), "expected KaTeX mathcal class for KaTeX_Caligraphic rendering");
+  assert.ok(inlineKatex.includes("mord mathscr"), "expected KaTeX mathscr class");
+  assert.ok(inlineKatex.includes("mord mathbb"), "expected KaTeX mathbb class");
+  assert.ok(inlineKatex.includes("mord mathfrak"), "expected KaTeX mathfrak class");
+
+  // 2. Unicode fallback without KaTeX runtime (cleanMathExpr + processBareLatexSymbols)
+  assert.equal(media.cleanMathExpr("\\mathcal{L}"), "ℒ");
+  assert.equal(media.cleanMathExpr("\\mathcal L"), "ℒ");
+  assert.equal(media.cleanMathExpr("\\mathcal {L}"), "ℒ");
+  assert.equal(media.cleanMathExpr("\\mathcal{ L }"), "ℒ");
+  assert.equal(media.cleanMathExpr("\\mathcal O(n \\log n)"), "𝒪(n log n)");
+  assert.equal(media.cleanMathExpr("\\mathcal{AB}"), "𝒜ℬ");
+  assert.equal(media.cleanMathExpr("\\mathcal{Loss}"), "ℒℴ𝓈𝓈");
+  assert.equal(media.cleanMathExpr("\\mathcal{a}"), "𝒶");
+  assert.equal(media.cleanMathExpr("\\mathcal{L_{total}}"), "ℒₜₒₜₐₗ");
+  assert.equal(media.cleanMathExpr("\\mathcal{L^{2}}"), "ℒ²");
+  assert.equal(media.cleanMathExpr("\\mathcal{L_1}"), "ℒ₁");
+  assert.equal(media.cleanMathExpr("\\mathcal{A_{\\mathcal{B}}}"), "𝒜₍ℬ₎");
+  assert.equal(media.cleanMathExpr("\\mathcal{\\hat{L}}"), "ℒ\u0302");
+  assert.equal(media.cleanMathExpr("\\hat{\\mathcal{L}}"), "ℒ\u0302");
+  assert.equal(media.cleanMathExpr("\\mathcal \\hat{L}"), "ℒ\u0302");
+  assert.equal(media.cleanMathExpr("\\boldsymbol{\\mathcal{L}}"), "ℒ");
+  assert.equal(media.cleanMathExpr("\\mathcal{\\text{L}}"), "ℒ");
+  assert.equal(media.cleanMathExpr("x_\\mathcal{L}"), "x₍ℒ₎");
+  assert.equal(media.cleanMathExpr("x_\\mathcal L"), "x₍ℒ₎");
+  assert.equal(media.cleanMathExpr("\\mathcal{A \\cup B}"), "𝒜 ∪ ℬ");
+  assert.equal(media.cleanMathExpr("\\mathcal \\alpha"), "α");
+  assert.equal(media.cleanMathExpr("\\mathscr F"), "ℱ");
+  assert.equal(media.cleanMathExpr("\\mathbb R^n"), "ℝⁿ");
+  assert.equal(media.cleanMathExpr("\\mathbbm{1}"), "𝟙");
+  assert.equal(media.cleanMathExpr("\\mathbbm 1"), "𝟙");
+  assert.equal(media.cleanMathExpr("\\mathds{1}"), "𝟙");
+  assert.equal(media.cleanMathExpr("\\mathds 1"), "𝟙");
+  assert.equal(media.cleanMathExpr("\\mathfrak{sl}_2(\\mathbb{C})"), "𝔰𝔩₂(ℂ)");
+  assert.equal(media.cleanMathExpr("{\\cal L}"), "ℒ");
+  assert.equal(media.cleanMathExpr("\\cal L"), "ℒ");
+  assert.equal(media.cleanMathExpr("\\mathcal{}"), "");
+
+  // 3. Bare prose safety: convert real symbols, leave prose mentions untouched
+  assert.equal(
+    media.processBareLatexSymbols("其中 \\mathcal L 与 \\mathcal{AB} 属于 \\mathbb R，且 \\mathbbm 1 有效"),
+    "其中 ℒ 与 𝒜ℬ 属于 ℝ，且 𝟙 有效"
+  );
+  assert.equal(media.processBareLatexSymbols("关于 \\mathcal 这个命令"), "关于 \\mathcal 这个命令");
+  assert.equal(
+    media.processBareLatexSymbols("\\mathcal This type of latex compilation issue"),
+    "\\mathcal This type of latex compilation issue"
+  );
+
+  // Fallback HTML rendering (without KaTeX loaded) must never leak raw \mathcal text
+  const fallbackHtml = media.renderMarkdown("公式 $\\mathcal L$、$\\mathcal{AB}$ 与 $\\mathcal{L_{total}}$");
+  assert.ok(!fallbackHtml.includes("\\mathcal"), `fallback HTML must not leak raw \\mathcal: ${fallbackHtml}`);
+  assert.ok(fallbackHtml.includes("ℒ") && fallbackHtml.includes("𝒜ℬ") && fallbackHtml.includes("ℒₜₒₜₐₗ"), `unexpected fallback HTML: ${fallbackHtml}`);
+});

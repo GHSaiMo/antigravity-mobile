@@ -116,50 +116,8 @@ function resolveFileIcon(nameOrUrl) {
 }
 
 const latexSymbolLookup = {
-  // Blackboard bold (\mathbb & \mathbbm)
-  "mathbb{A}": "𝔸", "mathbb{B}": "𝔹", "mathbb{C}": "ℂ", "mathbf{C}": "ℂ",
-  "mathbb{D}": "𝔻", "mathbb{E}": "𝔼", "mathbb{F}": "𝔽", "mathbb{G}": "𝔾",
-  "mathbb{H}": "ℍ", "mathbb{I}": "𝕀", "mathbb{J}": "𝕁", "mathbb{K}": "𝕂",
-  "mathbb{L}": "𝕃", "mathbb{M}": "𝕄", "mathbb{N}": "ℕ", "mathbf{N}": "ℕ",
-  "mathbb{O}": "𝕆", "mathbb{P}": "ℙ", "mathbb{Q}": "ℚ", "mathbf{Q}": "ℚ",
-  "mathbb{R}": "ℝ", "mathbf{R}": "ℝ", "mathbb{S}": "𝕊", "mathbb{T}": "𝕋",
-  "mathbb{U}": "𝕌", "mathbb{V}": "𝕍", "mathbb{W}": "𝕎", "mathbb{X}": "𝕏",
-  "mathbb{Y}": "𝕐", "mathbb{Z}": "ℤ", "mathbf{Z}": "ℤ",
-  "mathbb{0}": "𝟘", "mathbb{1}": "𝟙", "mathbbm{1}": "𝟙", "mathbb{k}": "𝕜",
-
-  // Calligraphic (\mathcal) - full A..Z
-  "mathcal{A}": "𝒜", "mathcal{B}": "ℬ", "mathcal{C}": "𝒞", "mathcal{D}": "𝒟",
-  "mathcal{E}": "ℰ", "mathcal{F}": "ℱ", "mathcal{G}": "𝒢", "mathcal{H}": "ℋ",
-  "mathcal{I}": "ℐ", "mathcal{J}": "𝒥", "mathcal{K}": "𝒦", "mathcal{L}": "ℒ",
-  "mathcal{M}": "ℳ", "mathcal{N}": "𝒩", "mathcal{O}": "𝒪", "mathcal{P}": "𝒫",
-  "mathcal{Q}": "𝒬", "mathcal{R}": "ℛ", "mathcal{S}": "𝒮", "mathcal{T}": "𝒯",
-  "mathcal{U}": "𝒰", "mathcal{V}": "𝒱", "mathcal{W}": "𝒲", "mathcal{X}": "𝒳",
-  "mathcal{Y}": "𝒴", "mathcal{Z}": "𝒵",
-
-  // Script (\mathscr) - full A..Z
-  "mathscr{A}": "𝒜", "mathscr{B}": "ℬ", "mathscr{C}": "𝒞", "mathscr{D}": "𝒟",
-  "mathscr{E}": "ℰ", "mathscr{F}": "ℱ", "mathscr{G}": "𝒢", "mathscr{H}": "ℋ",
-  "mathscr{I}": "ℐ", "mathscr{J}": "𝒥", "mathscr{K}": "𝒦", "mathscr{L}": "ℒ",
-  "mathscr{M}": "ℳ", "mathscr{N}": "𝒩", "mathscr{O}": "𝒪", "mathscr{P}": "𝒫",
-  "mathscr{Q}": "𝒬", "mathscr{R}": "ℛ", "mathscr{S}": "𝒮", "mathscr{T}": "𝒯",
-  "mathscr{U}": "𝒰", "mathscr{V}": "𝒱", "mathscr{W}": "𝒲", "mathscr{X}": "𝒳",
-  "mathscr{Y}": "𝒴", "mathscr{Z}": "𝒵",
-
-  // Fraktur (\mathfrak) - A..Z, a..z
-  "mathfrak{A}": "𝔄", "mathfrak{B}": "𝔅", "mathfrak{C}": "ℭ", "mathfrak{D}": "𝔇",
-  "mathfrak{E}": "𝔈", "mathfrak{F}": "𝔉", "mathfrak{G}": "𝔊", "mathfrak{H}": "ℌ",
-  "mathfrak{I}": "ℑ", "mathfrak{J}": "𝔍", "mathfrak{K}": "𝔎", "mathfrak{L}": "𝔏",
-  "mathfrak{M}": "𝔐", "mathfrak{N}": "𝔑", "mathfrak{O}": "𝔒", "mathfrak{P}": "𝔓",
-  "mathfrak{Q}": "𝔔", "mathfrak{R}": "ℜ", "mathfrak{S}": "𝔖", "mathfrak{T}": "𝔗",
-  "mathfrak{U}": "𝔘", "mathfrak{V}": "𝔙", "mathfrak{W}": "𝔚", "mathfrak{X}": "𝔛",
-  "mathfrak{Y}": "𝔜", "mathfrak{Z}": "ℨ",
-  "mathfrak{a}": "𝔞", "mathfrak{b}": "𝔟", "mathfrak{c}": "𝔠", "mathfrak{d}": "𝔡",
-  "mathfrak{e}": "𝔢", "mathfrak{f}": "𝔣", "mathfrak{g}": "𝔤", "mathfrak{h}": "𝔥",
-  "mathfrak{i}": "𝔦", "mathfrak{j}": "𝔧", "mathfrak{k}": "𝔨", "mathfrak{l}": "𝔩",
-  "mathfrak{m}": "𝔪", "mathfrak{n}": "𝔫", "mathfrak{o}": "𝔬", "mathfrak{p}": "𝔭",
-  "mathfrak{q}": "𝔮", "mathfrak{r}": "𝔯", "mathfrak{s}": "𝔰", "mathfrak{t}": "𝔱",
-  "mathfrak{u}": "𝔲", "mathfrak{v}": "𝔳", "mathfrak{w}": "𝔴", "mathfrak{x}": "𝔵",
-  "mathfrak{y}": "𝔶", "mathfrak{z}": "𝔷",
+  // Math alphabet commands (\mathcal, \mathscr, \mathbb, \mathbbm, \mathds, \mathfrak, \mathbfcal,
+  // \cal, \Bbb, \frak) are handled by replaceMathFontCommands.
 
   // Delimiters, Brackets & Norms
   "langle": "⟨", "rangle": "⟩",
@@ -279,6 +237,323 @@ const wordBoundaryCommands = new Set([
   "log", "ln", "lg", "sin", "cos", "tan", "cot", "sec", "csc", "Pr"
 ]);
 
+const MATH_FONT_MAPS = {
+  script: {
+    A: "𝒜", B: "ℬ", C: "𝒞", D: "𝒟", E: "ℰ", F: "ℱ", G: "𝒢", H: "ℋ",
+    I: "ℐ", J: "𝒥", K: "𝒦", L: "ℒ", M: "ℳ", N: "𝒩", O: "𝒪", P: "𝒫",
+    Q: "𝒬", R: "ℛ", S: "𝒮", T: "𝒯", U: "𝒰", V: "𝒱", W: "𝒲", X: "𝒳",
+    Y: "𝒴", Z: "𝒵",
+    a: "𝒶", b: "𝒷", c: "𝒸", d: "𝒹", e: "ℯ", f: "𝒻", g: "ℊ", h: "𝒽",
+    i: "𝒾", j: "𝒿", k: "𝓀", l: "𝓁", m: "𝓂", n: "𝓃", o: "ℴ", p: "𝓅",
+    q: "𝓆", r: "𝓇", s: "𝓈", t: "𝓉", u: "𝓊", v: "𝓋", w: "𝓌", x: "𝓍",
+    y: "𝓎", z: "𝓏"
+  },
+  blackboard: {
+    A: "𝔸", B: "𝔹", C: "ℂ", D: "𝔻", E: "𝔼", F: "𝔽", G: "𝔾", H: "ℍ",
+    I: "𝕀", J: "𝕁", K: "𝕂", L: "𝕃", M: "𝕄", N: "ℕ", O: "𝕆", P: "ℙ",
+    Q: "ℚ", R: "ℝ", S: "𝕊", T: "𝕋", U: "𝕌", V: "𝕍", W: "𝕎", X: "𝕏",
+    Y: "𝕐", Z: "ℤ",
+    a: "𝕒", b: "𝕓", c: "𝕔", d: "𝕕", e: "𝕖", f: "𝕗", g: "𝕘", h: "𝕙",
+    i: "𝕚", j: "𝕛", k: "𝕜", l: "𝕝", m: "𝕞", n: "𝕟", o: "𝕠", p: "𝕡",
+    q: "𝕢", r: "𝕣", s: "𝕤", t: "𝕥", u: "𝕦", v: "𝕧", w: "𝕨", x: "𝕩",
+    y: "𝕪", z: "𝕫",
+    "0": "𝟘", "1": "𝟙", "2": "𝟚", "3": "𝟛", "4": "𝟜", "5": "𝟝", "6": "𝟞", "7": "𝟟",
+    "8": "𝟠", "9": "𝟡"
+  },
+  fraktur: {
+    A: "𝔄", B: "𝔅", C: "ℭ", D: "𝔇", E: "𝔈", F: "𝔉", G: "𝔊", H: "ℌ",
+    I: "ℑ", J: "𝔍", K: "𝔎", L: "𝔏", M: "𝔐", N: "𝔑", O: "𝔒", P: "𝔓",
+    Q: "𝔔", R: "ℜ", S: "𝔖", T: "𝔗", U: "𝔘", V: "𝔙", W: "𝔚", X: "𝔛",
+    Y: "𝔜", Z: "ℨ",
+    a: "𝔞", b: "𝔟", c: "𝔠", d: "𝔡", e: "𝔢", f: "𝔣", g: "𝔤", h: "𝔥",
+    i: "𝔦", j: "𝔧", k: "𝔨", l: "𝔩", m: "𝔪", n: "𝔫", o: "𝔬", p: "𝔭",
+    q: "𝔮", r: "𝔯", s: "𝔰", t: "𝔱", u: "𝔲", v: "𝔳", w: "𝔴", x: "𝔵",
+    y: "𝔶", z: "𝔷"
+  }
+};
+
+function getMathFontStyle(cmdName) {
+  switch (cmdName) {
+    case "mathcal":
+    case "mathscr":
+    case "mathbfcal":
+    case "cal":
+      return "script";
+    case "mathbb":
+    case "mathbbm":
+    case "mathbbmss":
+    case "mathbbmtt":
+    case "mathds":
+    case "Bbb":
+      return "blackboard";
+    case "mathfrak":
+    case "frak":
+      return "fraktur";
+    default:
+      return null;
+  }
+}
+
+function isGroupSwitchFontCmd(cmdName) {
+  return cmdName === "cal" || cmdName === "Bbb" || cmdName === "frak";
+}
+
+function isMathAsciiLetterCode(c) {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+}
+
+function isMathAsciiAlphaNumCode(c) {
+  return isMathAsciiLetterCode(c) || (c >= 48 && c <= 57);
+}
+
+function isMathCombiningMarkCode(c) {
+  return (c >= 0x0300 && c <= 0x036F) ||
+    (c >= 0x1AB0 && c <= 0x1AFF) ||
+    (c >= 0x1DC0 && c <= 0x1DFF) ||
+    (c >= 0x20D0 && c <= 0x20FF) ||
+    (c >= 0xFE20 && c <= 0xFE2F);
+}
+
+function nextMathGraphemeEnd(str, start) {
+  const n = str.length;
+  if (start >= n) return n;
+  const cp = str.codePointAt(start);
+  let end = start + (cp > 0xFFFF ? 2 : 1);
+  while (end < n && isMathCombiningMarkCode(str.charCodeAt(end))) {
+    end++;
+  }
+  return end;
+}
+
+function findMathCloseBrace(str, openIdx) {
+  const n = str.length;
+  if (openIdx < 0 || openIdx >= n || str[openIdx] !== "{") return -1;
+  let depth = 0;
+  for (let k = openIdx; k < n; k++) {
+    const ch = str[k];
+    if (ch === "\\" && k + 1 < n) {
+      k++;
+      continue;
+    }
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) return k;
+    }
+  }
+  return -1;
+}
+
+function styleMathFontText(inner, style) {
+  if (!inner) return "";
+  const map = MATH_FONT_MAPS[style];
+  if (!map) return inner;
+  const n = inner.length;
+  let out = "";
+  let k = 0;
+  while (k < n) {
+    const ch = inner[k];
+    if (ch === "\\") {
+      if (k + 1 < n && isMathAsciiLetterCode(inner.charCodeAt(k + 1))) {
+        let end = k + 1;
+        while (end < n && isMathAsciiLetterCode(inner.charCodeAt(end))) end++;
+        out += inner.slice(k, end);
+        k = end;
+      } else if (k + 1 < n) {
+        out += ch + inner[k + 1];
+        k += 2;
+      } else {
+        out += ch;
+        k++;
+      }
+      continue;
+    }
+    if (ch === "_" || ch === "^") {
+      out += ch;
+      k++;
+      while (k < n && (inner[k] === " " || inner[k] === "\t")) {
+        out += inner[k];
+        k++;
+      }
+      if (k < n && inner[k] === "{") {
+        const closeIdx = findMathCloseBrace(inner, k);
+        if (closeIdx !== -1) {
+          out += inner.slice(k, closeIdx + 1);
+          k = closeIdx + 1;
+          continue;
+        }
+      } else if (k < n) {
+        if (inner[k] === "\\" && k + 1 < n && isMathAsciiLetterCode(inner.charCodeAt(k + 1))) {
+          let end = k + 1;
+          while (end < n && isMathAsciiLetterCode(inner.charCodeAt(end))) end++;
+          out += inner.slice(k, end);
+          k = end;
+        } else {
+          const nextK = nextMathGraphemeEnd(inner, k);
+          out += inner.slice(k, nextK);
+          k = nextK;
+        }
+        continue;
+      }
+      continue;
+    }
+    out += Object.prototype.hasOwnProperty.call(map, ch) ? map[ch] : ch;
+    k++;
+  }
+  return out;
+}
+
+function replaceMathFontCommands(str, isMathMode, depth = 0) {
+  if (!str || !str.includes("\\") || depth >= 8) return str;
+  const n = str.length;
+  let out = "";
+  let i = 0;
+
+  while (i < n) {
+    const ch = str[i];
+    // Group-switch form: {\cal L}, {\Bbb R}, {\frak g}
+    if (ch === "{") {
+      let p = i + 1;
+      while (p < n && (str[p] === " " || str[p] === "\t")) p++;
+      if (p < n && str[p] === "\\" && p + 1 < n && isMathAsciiLetterCode(str.charCodeAt(p + 1))) {
+        let cmdEnd = p + 1;
+        while (cmdEnd < n && isMathAsciiLetterCode(str.charCodeAt(cmdEnd))) cmdEnd++;
+        const switchCmd = str.slice(p + 1, cmdEnd);
+        const style = isGroupSwitchFontCmd(switchCmd) ? getMathFontStyle(switchCmd) : null;
+        if (style && (cmdEnd >= n || str[cmdEnd] !== "{")) {
+          const closeIdx = findMathCloseBrace(str, i);
+          if (closeIdx !== -1) {
+            let contentStart = cmdEnd;
+            while (contentStart < closeIdx && (str[contentStart] === " " || str[contentStart] === "\t")) {
+              contentStart++;
+            }
+            let contentEnd = closeIdx;
+            while (contentEnd > contentStart && (str[contentEnd - 1] === " " || str[contentEnd - 1] === "\t")) {
+              contentEnd--;
+            }
+            const rawInner = contentStart < contentEnd ? str.slice(contentStart, contentEnd) : "";
+            const resolvedInner = rawInner.includes("\\")
+              ? replaceMathFontCommands(rawInner, isMathMode, depth + 1)
+              : rawInner;
+            const styled = styleMathFontText(resolvedInner, style);
+            if (isMathMode && i > 0 && (str[i - 1] === "_" || str[i - 1] === "^")) {
+              out += "{" + styled + "}";
+            } else {
+              out += styled;
+            }
+            i = closeIdx + 1;
+            continue;
+          }
+        }
+      }
+      out += ch;
+      i++;
+      continue;
+    }
+
+    if (ch === "\\" && i + 1 < n) {
+      if (!isMathAsciiLetterCode(str.charCodeAt(i + 1))) {
+        out += ch + str[i + 1];
+        i += 2;
+        continue;
+      }
+      let j = i + 1;
+      while (j < n && isMathAsciiLetterCode(str.charCodeAt(j))) j++;
+      const cmdName = str.slice(i + 1, j);
+      const style = getMathFontStyle(cmdName);
+      if (!style) {
+        out += str.slice(i, j);
+        i = j;
+        continue;
+      }
+
+      let argStart = j;
+      while (argStart < n && (str[argStart] === " " || str[argStart] === "\t")) argStart++;
+      if (argStart >= n) {
+        out += str.slice(i, j);
+        i = j;
+        continue;
+      }
+
+      if (str[argStart] === "{") {
+        const closeIdx = findMathCloseBrace(str, argStart);
+        if (closeIdx !== -1) {
+          let contentStart = argStart + 1;
+          while (contentStart < closeIdx && (str[contentStart] === " " || str[contentStart] === "\t")) {
+            contentStart++;
+          }
+          let contentEnd = closeIdx;
+          while (contentEnd > contentStart && (str[contentEnd - 1] === " " || str[contentEnd - 1] === "\t")) {
+            contentEnd--;
+          }
+          const rawInner = contentStart < contentEnd ? str.slice(contentStart, contentEnd) : "";
+          const resolvedInner = rawInner.includes("\\")
+            ? replaceMathFontCommands(rawInner, isMathMode, depth + 1)
+            : rawInner;
+          const styled = styleMathFontText(resolvedInner, style);
+          if (isMathMode && i > 0 && (str[i - 1] === "_" || str[i - 1] === "^")) {
+            out += "{" + styled + "}";
+          } else {
+            out += styled;
+          }
+          i = closeIdx + 1;
+          continue;
+        }
+        out += str.slice(i, j);
+        i = j;
+        continue;
+      }
+
+      const argChar = str[argStart];
+      if (argChar === "\\" || argChar === "}" || argChar === "\n" || argChar === "\r") {
+        out += str.slice(i, j);
+        i = j;
+        continue;
+      }
+
+      if (isMathAsciiAlphaNumCode(str.charCodeAt(argStart))) {
+        const tokenEnd = nextMathGraphemeEnd(str, argStart);
+        if (!isMathMode && tokenEnd < n && isMathAsciiLetterCode(str.charCodeAt(tokenEnd))) {
+          out += str.slice(i, j);
+          i = j;
+          continue;
+        }
+        const map = MATH_FONT_MAPS[style];
+        const mapped = Object.prototype.hasOwnProperty.call(map, argChar) ? map[argChar] : argChar;
+        const trailingMarks = tokenEnd > argStart + 1 ? str.slice(argStart + 1, tokenEnd) : "";
+        const styled = mapped + trailingMarks;
+        if (isMathMode && i > 0 && (str[i - 1] === "_" || str[i - 1] === "^")) {
+          out += "{" + styled + "}";
+        } else {
+          out += styled;
+        }
+        i = tokenEnd;
+        continue;
+      }
+
+      if (isMathMode && !/\s/.test(argChar) && argChar !== "_" && argChar !== "^") {
+        const tokenEnd = nextMathGraphemeEnd(str, argStart);
+        const styled = str.slice(argStart, tokenEnd);
+        if (i > 0 && (str[i - 1] === "_" || str[i - 1] === "^")) {
+          out += "{" + styled + "}";
+        } else {
+          out += styled;
+        }
+        i = tokenEnd;
+        continue;
+      }
+
+      out += str.slice(i, j);
+      i = j;
+      continue;
+    }
+
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
 function replaceSymbolsSinglePass(str) {
   if (!str || !str.includes("\\")) return str;
   let out = "";
@@ -347,10 +622,10 @@ const subMap = {
 
 function unwrapTextAndFontCommands(str) {
   if (!str || !str.includes("\\")) return str;
-  str = str.replace(/([_^])\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|mathbbm|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g, "$1{$2}");
+  str = str.replace(/([_^])\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g, "$1{$2}");
   str = str.replace(/\\(?:textcolor|color)\{[^{}]*\}\{([^{}]*)\}|\\color\{[^{}]*\}/g, "$1");
   for (let pass = 0; pass < 4; pass++) {
-    const next = str.replace(/\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|mathbbm|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox|ce|pu)\{([^{}]*)\}/g, "$1");
+    const next = str.replace(/\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox|ce|pu)\{([^{}]*)\}/g, "$1");
     if (next === str) break;
     str = next;
   }
@@ -381,7 +656,10 @@ function replaceUnderOverBraces(str) {
 
 function cleanArrowLabel(label) {
   let s = unwrapTextAndFontCommands((label || "").trim());
+  s = replaceMathFontCommands(s, true);
+  if (s.includes("\\")) s = unwrapTextAndFontCommands(s);
   s = replaceSymbolsSinglePass(s);
+  if (s.includes("\\")) s = replaceMathFontCommands(s, true);
   return s.replace(/[{}]/g, "").replace(/[ \t]+/g, " ").trim();
 }
 
@@ -590,16 +868,22 @@ function cleanMathExpr(str) {
   str = formatMatrixAndCasesEnvs(str);
   str = str.replace(/\\\\/g, "\n");
   str = unwrapTextAndFontCommands(str);
+  str = replaceMathFontCommands(str, true);
+  if (str.includes("\\")) {
+    str = unwrapTextAndFontCommands(str);
+  }
   str = replaceUnderOverBraces(str);
   str = replaceExtensibleArrows(str);
   str = str.replace(/\\tag\*?\{([^{}]*)\}/g, " ($1)");
-  str = str.replace(/\\label\{([^{}]*)\}/g, "");
+  str = str.replace(/[ \t]*\\label\s*\{([^{}]*)\}/g, "");
   str = str.replace(/\\(?:begin|end)\{(?:aligned|align\*?|matrix|bmatrix|pmatrix|vmatrix|Vmatrix|Bmatrix|cases|split|gather\*?|multline\*?|array|equation\*?|subequations)\}(?:\{[^{}]*\})?/g, "");
   str = str.replace(/\\&/g, "\uE001").replace(/&\s*=/g, "=").replace(/&/g, " ").replace(/\uE001/g, "&");
   str = replaceStructuralMathCommands(str);
   str = cleanSizingAndDelimiters(str, true);
   str = replaceSymbolsSinglePass(str);
-  str = str.replace(/\\(?:mathcal|mathscr|mathbb|mathfrak|mathbbm)\{([^{}]*)\}/g, "$1");
+  if (str.includes("\\")) {
+    str = replaceMathFontCommands(str, true);
+  }
   str = str.replace(/\^\{([^{}]+)\}/g, (_, chars) => convertSupGroup(chars));
   str = str.replace(/\^([0-9a-zA-Z+\-*⊤∘′∗])/g, (_, c) => supMap[c] || `⁽${c}⁾`);
   str = str.replace(/_\{([^{}]+)\}/g, (_, chars) => convertSubGroup(chars));
@@ -610,12 +894,18 @@ function cleanMathExpr(str) {
 function processBareLatexSymbols(text) {
   if (!text || !text.includes("\\")) return text;
   text = unwrapTextAndFontCommands(text);
+  text = replaceMathFontCommands(text, false);
+  if (text.includes("\\")) {
+    text = unwrapTextAndFontCommands(text);
+  }
   text = replaceUnderOverBraces(text);
   text = replaceExtensibleArrows(text);
   text = replaceStructuralMathCommands(text);
   text = cleanSizingAndDelimiters(text, false);
   text = replaceSymbolsSinglePass(text);
-  text = text.replace(/\\(?:mathcal|mathscr|mathbb|mathfrak|mathbbm)\{([^{}]*)\}/g, "$1");
+  if (text.includes("\\")) {
+    text = replaceMathFontCommands(text, false);
+  }
   text = replaceBareOperatorLimits(text);
   return text;
 }
@@ -715,8 +1005,11 @@ function sanitizeLatexForKatex(latex) {
     s = s.replace(/\\begin\{eqnarray\*?\}/g, "\\begin{aligned}")
       .replace(/\\end\{eqnarray\*?\}/g, "\\end{aligned}");
   }
-  if (s.includes("\\mathbbm")) {
-    s = s.replace(/\\mathbbm\{/g, "\\mathbb{");
+  if (s.includes("\\mathbbm") || s.includes("\\mathds")) {
+    s = s.replace(/\\(?:mathbbm(?:ss|tt)?|mathds)(?![A-Za-z])/g, "\\mathbb");
+  }
+  if (s.includes("\\mathbfcal")) {
+    s = s.replace(/\\mathbfcal(?![A-Za-z])/g, "\\mathcal");
   }
   if (s.includes("\\eqref")) {
     s = s.replace(/\\eqref\{([^{}]*)\}/g, "(\\text{$1})");

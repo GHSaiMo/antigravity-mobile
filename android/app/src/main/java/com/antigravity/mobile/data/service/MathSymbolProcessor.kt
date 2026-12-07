@@ -35,53 +35,9 @@ object MathSymbolProcessor {
         'β' to "ᵦ", 'γ' to "ᵧ", 'ρ' to "ᵨ", 'φ' to "ᵩ", 'χ' to "ᵪ"
     )
 
-    // Symbol dictionary
+    // Symbol dictionary (math alphabet commands \mathcal, \mathscr, \mathbb, \mathbbm, \mathds,
+    // \mathfrak, \mathbfcal, \cal, \Bbb, \frak are handled by replaceMathFontCommands)
     private val symbols = listOf(
-        // Blackboard bold (\mathbb & \mathbbm)
-        "\\mathbb{A}" to "𝔸", "\\mathbb{B}" to "𝔹", "\\mathbb{C}" to "ℂ", "\\mathbf{C}" to "ℂ",
-        "\\mathbb{D}" to "𝔻", "\\mathbb{E}" to "𝔼", "\\mathbb{F}" to "𝔽", "\\mathbb{G}" to "𝔾",
-        "\\mathbb{H}" to "ℍ", "\\mathbb{I}" to "𝕀", "\\mathbb{J}" to "𝕁", "\\mathbb{K}" to "𝕂",
-        "\\mathbb{L}" to "𝕃", "\\mathbb{M}" to "𝕄", "\\mathbb{N}" to "ℕ", "\\mathbf{N}" to "ℕ",
-        "\\mathbb{O}" to "𝕆", "\\mathbb{P}" to "ℙ", "\\mathbb{Q}" to "ℚ", "\\mathbf{Q}" to "ℚ",
-        "\\mathbb{R}" to "ℝ", "\\mathbf{R}" to "ℝ", "\\mathbb{S}" to "𝕊", "\\mathbb{T}" to "𝕋",
-        "\\mathbb{U}" to "𝕌", "\\mathbb{V}" to "𝕍", "\\mathbb{W}" to "𝕎", "\\mathbb{X}" to "𝕏",
-        "\\mathbb{Y}" to "𝕐", "\\mathbb{Z}" to "ℤ", "\\mathbf{Z}" to "ℤ",
-        "\\mathbb{0}" to "𝟘", "\\mathbb{1}" to "𝟙", "\\mathbbm{1}" to "𝟙", "\\mathbb{k}" to "𝕜",
-
-        // Calligraphic (\mathcal) - full A..Z
-        "\\mathcal{A}" to "𝒜", "\\mathcal{B}" to "ℬ", "\\mathcal{C}" to "𝒞", "\\mathcal{D}" to "𝒟",
-        "\\mathcal{E}" to "ℰ", "\\mathcal{F}" to "ℱ", "\\mathcal{G}" to "𝒢", "\\mathcal{H}" to "ℋ",
-        "\\mathcal{I}" to "ℐ", "\\mathcal{J}" to "𝒥", "\\mathcal{K}" to "𝒦", "\\mathcal{L}" to "ℒ",
-        "\\mathcal{M}" to "ℳ", "\\mathcal{N}" to "𝒩", "\\mathcal{O}" to "𝒪", "\\mathcal{P}" to "𝒫",
-        "\\mathcal{Q}" to "𝒬", "\\mathcal{R}" to "ℛ", "\\mathcal{S}" to "𝒮", "\\mathcal{T}" to "𝒯",
-        "\\mathcal{U}" to "𝒰", "\\mathcal{V}" to "𝒱", "\\mathcal{W}" to "𝒲", "\\mathcal{X}" to "𝒳",
-        "\\mathcal{Y}" to "𝒴", "\\mathcal{Z}" to "𝒵",
-
-        // Script (\mathscr) - full A..Z
-        "\\mathscr{A}" to "𝒜", "\\mathscr{B}" to "ℬ", "\\mathscr{C}" to "𝒞", "\\mathscr{D}" to "𝒟",
-        "\\mathscr{E}" to "ℰ", "\\mathscr{F}" to "ℱ", "\\mathscr{G}" to "𝒢", "\\mathscr{H}" to "ℋ",
-        "\\mathscr{I}" to "ℐ", "\\mathscr{J}" to "𝒥", "\\mathscr{K}" to "𝒦", "\\mathscr{L}" to "ℒ",
-        "\\mathscr{M}" to "ℳ", "\\mathscr{N}" to "𝒩", "\\mathscr{O}" to "𝒪", "\\mathscr{P}" to "𝒫",
-        "\\mathscr{Q}" to "𝒬", "\\mathscr{R}" to "ℛ", "\\mathscr{S}" to "𝒮", "\\mathscr{T}" to "𝒯",
-        "\\mathscr{U}" to "𝒰", "\\mathscr{V}" to "𝒱", "\\mathscr{W}" to "𝒲", "\\mathscr{X}" to "𝒳",
-        "\\mathscr{Y}" to "𝒴", "\\mathscr{Z}" to "𝒵",
-
-        // Fraktur (\mathfrak) - A..Z, a..z
-        "\\mathfrak{A}" to "𝔄", "\\mathfrak{B}" to "𝔅", "\\mathfrak{C}" to "ℭ", "\\mathfrak{D}" to "𝔇",
-        "\\mathfrak{E}" to "𝔈", "\\mathfrak{F}" to "𝔉", "\\mathfrak{G}" to "𝔊", "\\mathfrak{H}" to "ℌ",
-        "\\mathfrak{I}" to "ℑ", "\\mathfrak{J}" to "𝔍", "\\mathfrak{K}" to "𝔎", "\\mathfrak{L}" to "𝔏",
-        "\\mathfrak{M}" to "𝔐", "\\mathfrak{N}" to "𝔑", "\\mathfrak{O}" to "𝔒", "\\mathfrak{P}" to "𝔓",
-        "\\mathfrak{Q}" to "𝔔", "\\mathfrak{R}" to "ℜ", "\\mathfrak{S}" to "𝔖", "\\mathfrak{T}" to "𝔗",
-        "\\mathfrak{U}" to "𝔘", "\\mathfrak{V}" to "𝔙", "\\mathfrak{W}" to "𝔚", "\\mathfrak{X}" to "𝔛",
-        "\\mathfrak{Y}" to "𝔜", "\\mathfrak{Z}" to "ℨ",
-        "\\mathfrak{a}" to "𝔞", "\\mathfrak{b}" to "𝔟", "\\mathfrak{c}" to "𝔠", "\\mathfrak{d}" to "𝔡",
-        "\\mathfrak{e}" to "𝔢", "\\mathfrak{f}" to "𝔣", "\\mathfrak{g}" to "𝔤", "\\mathfrak{h}" to "𝔥",
-        "\\mathfrak{i}" to "𝔦", "\\mathfrak{j}" to "𝔧", "\\mathfrak{k}" to "𝔨", "\\mathfrak{l}" to "𝔩",
-        "\\mathfrak{m}" to "𝔪", "\\mathfrak{n}" to "𝔫", "\\mathfrak{o}" to "𝔬", "\\mathfrak{p}" to "𝔭",
-        "\\mathfrak{q}" to "𝔮", "\\mathfrak{r}" to "𝔯", "\\mathfrak{s}" to "𝔰", "\\mathfrak{t}" to "𝔱",
-        "\\mathfrak{u}" to "𝔲", "\\mathfrak{v}" to "𝔳", "\\mathfrak{w}" to "𝔴", "\\mathfrak{x}" to "𝔵",
-        "\\mathfrak{y}" to "𝔶", "\\mathfrak{z}" to "𝔷",
-
         // Delimiters, Brackets & Norms
         "\\langle" to "⟨",
         "\\rangle" to "⟩",
@@ -407,9 +363,8 @@ object MathSymbolProcessor {
         "\\chi" to "χ", "\\psi" to "ψ", "\\omega" to "ω"
     )
 
-    private val subSupTextWrapperRegex = Regex("""([_^])\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|mathbbm|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}""")
-    private val textWrapperRegex = Regex("""\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|mathbbm|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox|ce|pu)\{([^{}]*)\}""")
-    private val fontFallbackRegex = Regex("""\\(?:mathcal|mathscr|mathbb|mathfrak|mathbbm)\{([^{}]*)\}""")
+    private val subSupTextWrapperRegex = Regex("""([_^])\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}""")
+    private val textWrapperRegex = Regex("""\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox|ce|pu)\{([^{}]*)\}""")
     private val colorWrapperRegex = Regex("""\\(?:textcolor|color)\{[^{}]*\}\{([^{}]*)\}|\\color\{[^{}]*\}""")
     private val cancelRegex = Regex("""\\(?:cancel|bcancel|xcancel|sout)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}""")
     private val pmodRegex = Regex("""\\pmod\{([^{}]*)\}""")
@@ -435,6 +390,8 @@ object MathSymbolProcessor {
 
     private val subequationsEnvRegex = Regex("""\\(?:begin|end)\{subequations\}""")
     private val eqrefRegex = Regex("""\\eqref\{([^{}]*)\}""")
+    private val mathbbAliasRegex = Regex("""\\(?:mathbbm(?:ss|tt)?|mathds)(?![A-Za-z])""")
+    private val mathbfcalAliasRegex = Regex("""\\mathbfcal(?![A-Za-z])""")
 
     /** Strips KaTeX-unsupported equation metadata and normalizes common AMS environments before KaTeX rendering. */
     fun sanitizeForKaTeX(latex: String): String {
@@ -464,8 +421,11 @@ object MathSymbolProcessor {
                 .replace("\\begin{eqnarray}", "\\begin{aligned}")
                 .replace("\\end{eqnarray}", "\\end{aligned}")
         }
-        if (s.contains("\\mathbbm")) {
-            s = s.replace("\\mathbbm{", "\\mathbb{")
+        if (s.contains("\\mathbbm") || s.contains("\\mathds")) {
+            s = mathbbAliasRegex.replace(s, "\\\\mathbb")
+        }
+        if (s.contains("\\mathbfcal")) {
+            s = mathbfcalAliasRegex.replace(s, "\\\\mathcal")
         }
         if (s.contains("\\eqref")) {
             s = eqrefRegex.replace(s, "(\\\\text{$1})")
@@ -497,6 +457,324 @@ object MathSymbolProcessor {
         "arg", "det", "dim", "ker", "hom", "deg", "gcd", "lcm", "exp",
         "log", "ln", "lg", "sin", "cos", "tan", "cot", "sec", "csc", "Pr"
     )
+
+    private enum class MathFontStyle {
+        SCRIPT,
+        BLACKBOARD,
+        FRAKTUR
+    }
+
+    private val calligraphicCharMap: Map<Char, String> = mapOf(
+        'A' to "𝒜", 'B' to "ℬ", 'C' to "𝒞", 'D' to "𝒟", 'E' to "ℰ", 'F' to "ℱ", 'G' to "𝒢", 'H' to "ℋ",
+        'I' to "ℐ", 'J' to "𝒥", 'K' to "𝒦", 'L' to "ℒ", 'M' to "ℳ", 'N' to "𝒩", 'O' to "𝒪", 'P' to "𝒫",
+        'Q' to "𝒬", 'R' to "ℛ", 'S' to "𝒮", 'T' to "𝒯", 'U' to "𝒰", 'V' to "𝒱", 'W' to "𝒲", 'X' to "𝒳",
+        'Y' to "𝒴", 'Z' to "𝒵",
+        'a' to "𝒶", 'b' to "𝒷", 'c' to "𝒸", 'd' to "𝒹", 'e' to "ℯ", 'f' to "𝒻", 'g' to "ℊ", 'h' to "𝒽",
+        'i' to "𝒾", 'j' to "𝒿", 'k' to "𝓀", 'l' to "𝓁", 'm' to "𝓂", 'n' to "𝓃", 'o' to "ℴ", 'p' to "𝓅",
+        'q' to "𝓆", 'r' to "𝓇", 's' to "𝓈", 't' to "𝓉", 'u' to "𝓊", 'v' to "𝓋", 'w' to "𝓌", 'x' to "𝓍",
+        'y' to "𝓎", 'z' to "𝓏"
+    )
+
+    private val blackboardCharMap: Map<Char, String> = mapOf(
+        'A' to "𝔸", 'B' to "𝔹", 'C' to "ℂ", 'D' to "𝔻", 'E' to "𝔼", 'F' to "𝔽", 'G' to "𝔾", 'H' to "ℍ",
+        'I' to "𝕀", 'J' to "𝕁", 'K' to "𝕂", 'L' to "𝕃", 'M' to "𝕄", 'N' to "ℕ", 'O' to "𝕆", 'P' to "ℙ",
+        'Q' to "ℚ", 'R' to "ℝ", 'S' to "𝕊", 'T' to "𝕋", 'U' to "𝕌", 'V' to "𝕍", 'W' to "𝕎", 'X' to "𝕏",
+        'Y' to "𝕐", 'Z' to "ℤ",
+        'a' to "𝕒", 'b' to "𝕓", 'c' to "𝕔", 'd' to "𝕕", 'e' to "𝕖", 'f' to "𝕗", 'g' to "𝕘", 'h' to "𝕙",
+        'i' to "𝕚", 'j' to "𝕛", 'k' to "𝕜", 'l' to "𝕝", 'm' to "𝕞", 'n' to "𝕟", 'o' to "𝕠", 'p' to "𝕡",
+        'q' to "𝕢", 'r' to "𝕣", 's' to "𝕤", 't' to "𝕥", 'u' to "𝕦", 'v' to "𝕧", 'w' to "𝕨", 'x' to "𝕩",
+        'y' to "𝕪", 'z' to "𝕫",
+        '0' to "𝟘", '1' to "𝟙", '2' to "𝟚", '3' to "𝟛", '4' to "𝟜", '5' to "𝟝", '6' to "𝟞", '7' to "𝟟",
+        '8' to "𝟠", '9' to "𝟡"
+    )
+
+    private val frakturCharMap: Map<Char, String> = mapOf(
+        'A' to "𝔄", 'B' to "𝔅", 'C' to "ℭ", 'D' to "𝔇", 'E' to "𝔈", 'F' to "𝔉", 'G' to "𝔊", 'H' to "ℌ",
+        'I' to "ℑ", 'J' to "𝔍", 'K' to "𝔎", 'L' to "𝔏", 'M' to "𝔐", 'N' to "𝔑", 'O' to "𝔒", 'P' to "𝔓",
+        'Q' to "𝔔", 'R' to "ℜ", 'S' to "𝔖", 'T' to "𝔗", 'U' to "𝔘", 'V' to "𝔙", 'W' to "𝔚", 'X' to "𝔛",
+        'Y' to "𝔜", 'Z' to "ℨ",
+        'a' to "𝔞", 'b' to "𝔟", 'c' to "𝔠", 'd' to "𝔡", 'e' to "𝔢", 'f' to "𝔣", 'g' to "𝔤", 'h' to "𝔥",
+        'i' to "𝔦", 'j' to "𝔧", 'k' to "𝔨", 'l' to "𝔩", 'm' to "𝔪", 'n' to "𝔫", 'o' to "𝔬", 'p' to "𝔭",
+        'q' to "𝔮", 'r' to "𝔯", 's' to "𝔰", 't' to "𝔱", 'u' to "𝔲", 'v' to "𝔳", 'w' to "𝔴", 'x' to "𝔵",
+        'y' to "𝔶", 'z' to "𝔷"
+    )
+
+    private fun mathFontStyle(cmdName: String): MathFontStyle? = when (cmdName) {
+        "mathcal", "mathscr", "mathbfcal", "cal" -> MathFontStyle.SCRIPT
+        "mathbb", "mathbbm", "mathbbmss", "mathbbmtt", "mathds", "Bbb" -> MathFontStyle.BLACKBOARD
+        "mathfrak", "frak" -> MathFontStyle.FRAKTUR
+        else -> null
+    }
+
+    private fun isGroupSwitchFontCommand(cmdName: String): Boolean =
+        cmdName == "cal" || cmdName == "Bbb" || cmdName == "frak"
+
+    private fun isAsciiLetter(ch: Char): Boolean = (ch in 'a'..'z') || (ch in 'A'..'Z')
+
+    private fun isAsciiAlphaNum(ch: Char): Boolean = isAsciiLetter(ch) || (ch in '0'..'9')
+
+    private fun isCombiningMark(ch: Char): Boolean {
+        val t = Character.getType(ch)
+        return t == Character.NON_SPACING_MARK.toInt() ||
+            t == Character.COMBINING_SPACING_MARK.toInt() ||
+            t == Character.ENCLOSING_MARK.toInt()
+    }
+
+    private fun nextGraphemeEnd(input: String, start: Int): Int {
+        val n = input.length
+        if (start >= n) return n
+        val cp = Character.codePointAt(input, start)
+        var end = start + Character.charCount(cp)
+        while (end < n && isCombiningMark(input[end])) {
+            end++
+        }
+        return end
+    }
+
+    private fun mapAsciiCharForMathFont(ch: Char, style: MathFontStyle): String = when (style) {
+        MathFontStyle.SCRIPT -> calligraphicCharMap[ch] ?: ch.toString()
+        MathFontStyle.BLACKBOARD -> blackboardCharMap[ch] ?: ch.toString()
+        MathFontStyle.FRAKTUR -> frakturCharMap[ch] ?: ch.toString()
+    }
+
+    private fun findMatchingCloseBrace(input: String, openIdx: Int): Int {
+        val n = input.length
+        if (openIdx < 0 || openIdx >= n || input[openIdx] != '{') return -1
+        var depth = 0
+        var k = openIdx
+        while (k < n) {
+            val ch = input[k]
+            if (ch == '\\' && k + 1 < n) {
+                k += 2
+                continue
+            }
+            if (ch == '{') {
+                depth++
+            } else if (ch == '}') {
+                depth--
+                if (depth == 0) return k
+            }
+            k++
+        }
+        return -1
+    }
+
+    private fun styleMathFontText(inner: String, style: MathFontStyle): String {
+        if (inner.isEmpty()) return ""
+        val n = inner.length
+        val sb = StringBuilder(n * 2)
+        var k = 0
+        while (k < n) {
+            val ch = inner[k]
+            if (ch == '\\') {
+                if (k + 1 < n && isAsciiLetter(inner[k + 1])) {
+                    var end = k + 1
+                    while (end < n && isAsciiLetter(inner[end])) end++
+                    sb.append(inner, k, end)
+                    k = end
+                } else if (k + 1 < n) {
+                    sb.append(ch)
+                    sb.append(inner[k + 1])
+                    k += 2
+                } else {
+                    sb.append(ch)
+                    k++
+                }
+                continue
+            }
+            if (ch == '_' || ch == '^') {
+                sb.append(ch)
+                k++
+                while (k < n && (inner[k] == ' ' || inner[k] == '\t')) {
+                    sb.append(inner[k])
+                    k++
+                }
+                if (k < n && inner[k] == '{') {
+                    val closeIdx = findMatchingCloseBrace(inner, k)
+                    if (closeIdx != -1) {
+                        sb.append(inner, k, closeIdx + 1)
+                        k = closeIdx + 1
+                        continue
+                    }
+                } else if (k < n) {
+                    if (inner[k] == '\\' && k + 1 < n && isAsciiLetter(inner[k + 1])) {
+                        var end = k + 1
+                        while (end < n && isAsciiLetter(inner[end])) end++
+                        sb.append(inner, k, end)
+                        k = end
+                    } else {
+                        val nextK = nextGraphemeEnd(inner, k)
+                        sb.append(inner, k, nextK)
+                        k = nextK
+                    }
+                    continue
+                }
+                continue
+            }
+            if (isAsciiAlphaNum(ch)) {
+                sb.append(mapAsciiCharForMathFont(ch, style))
+            } else {
+                sb.append(ch)
+            }
+            k++
+        }
+        return sb.toString()
+    }
+
+    private fun replaceMathFontCommands(input: String, isMathMode: Boolean, depth: Int = 0): String {
+        if (!input.contains('\\') || depth >= 8) return input
+        val n = input.length
+        val sb = StringBuilder(n)
+        var i = 0
+
+        while (i < n) {
+            val ch = input[i]
+            // Group-switch form: {\cal L}, {\Bbb R}, {\frak g}
+            if (ch == '{') {
+                var p = i + 1
+                while (p < n && (input[p] == ' ' || input[p] == '\t')) p++
+                if (p < n && input[p] == '\\' && p + 1 < n && isAsciiLetter(input[p + 1])) {
+                    var cmdEnd = p + 1
+                    while (cmdEnd < n && isAsciiLetter(input[cmdEnd])) cmdEnd++
+                    val switchCmd = input.substring(p + 1, cmdEnd)
+                    val style = if (isGroupSwitchFontCommand(switchCmd)) mathFontStyle(switchCmd) else null
+                    if (style != null && (cmdEnd >= n || input[cmdEnd] != '{')) {
+                        val closeIdx = findMatchingCloseBrace(input, i)
+                        if (closeIdx != -1) {
+                            var contentStart = cmdEnd
+                            while (contentStart < closeIdx && (input[contentStart] == ' ' || input[contentStart] == '\t')) {
+                                contentStart++
+                            }
+                            var contentEnd = closeIdx
+                            while (contentEnd > contentStart && (input[contentEnd - 1] == ' ' || input[contentEnd - 1] == '\t')) {
+                                contentEnd--
+                            }
+                            val rawInner = if (contentStart < contentEnd) input.substring(contentStart, contentEnd) else ""
+                            val resolvedInner = if (rawInner.contains('\\')) {
+                                replaceMathFontCommands(rawInner, isMathMode, depth + 1)
+                            } else {
+                                rawInner
+                            }
+                            val styled = styleMathFontText(resolvedInner, style)
+                            if (isMathMode && i > 0 && (input[i - 1] == '_' || input[i - 1] == '^')) {
+                                sb.append('{').append(styled).append('}')
+                            } else {
+                                sb.append(styled)
+                            }
+                            i = closeIdx + 1
+                            continue
+                        }
+                    }
+                }
+                sb.append(ch)
+                i++
+                continue
+            }
+
+            if (ch == '\\' && i + 1 < n) {
+                if (!isAsciiLetter(input[i + 1])) {
+                    sb.append(ch)
+                    sb.append(input[i + 1])
+                    i += 2
+                    continue
+                }
+                var j = i + 1
+                while (j < n && isAsciiLetter(input[j])) j++
+                val cmdName = input.substring(i + 1, j)
+                val style = mathFontStyle(cmdName)
+                if (style == null) {
+                    sb.append(input, i, j)
+                    i = j
+                    continue
+                }
+
+                var argStart = j
+                while (argStart < n && (input[argStart] == ' ' || input[argStart] == '\t')) argStart++
+                if (argStart >= n) {
+                    sb.append(input, i, j)
+                    i = j
+                    continue
+                }
+
+                if (input[argStart] == '{') {
+                    val closeIdx = findMatchingCloseBrace(input, argStart)
+                    if (closeIdx != -1) {
+                        var contentStart = argStart + 1
+                        while (contentStart < closeIdx && (input[contentStart] == ' ' || input[contentStart] == '\t')) {
+                            contentStart++
+                        }
+                        var contentEnd = closeIdx
+                        while (contentEnd > contentStart && (input[contentEnd - 1] == ' ' || input[contentEnd - 1] == '\t')) {
+                            contentEnd--
+                        }
+                        val rawInner = if (contentStart < contentEnd) input.substring(contentStart, contentEnd) else ""
+                        val resolvedInner = if (rawInner.contains('\\')) {
+                            replaceMathFontCommands(rawInner, isMathMode, depth + 1)
+                        } else {
+                            rawInner
+                        }
+                        val styled = styleMathFontText(resolvedInner, style)
+                        if (isMathMode && i > 0 && (input[i - 1] == '_' || input[i - 1] == '^')) {
+                            sb.append('{').append(styled).append('}')
+                        } else {
+                            sb.append(styled)
+                        }
+                        i = closeIdx + 1
+                        continue
+                    }
+                    sb.append(input, i, j)
+                    i = j
+                    continue
+                }
+
+                val argChar = input[argStart]
+                if (argChar == '\\' || argChar == '}' || argChar == '\n' || argChar == '\r') {
+                    sb.append(input, i, j)
+                    i = j
+                    continue
+                }
+
+                if (isAsciiAlphaNum(argChar)) {
+                    val tokenEnd = nextGraphemeEnd(input, argStart)
+                    if (!isMathMode && tokenEnd < n && isAsciiLetter(input[tokenEnd])) {
+                        sb.append(input, i, j)
+                        i = j
+                        continue
+                    }
+                    val mapped = mapAsciiCharForMathFont(argChar, style)
+                    val trailingMarks = if (tokenEnd > argStart + 1) input.substring(argStart + 1, tokenEnd) else ""
+                    val styled = mapped + trailingMarks
+                    if (isMathMode && i > 0 && (input[i - 1] == '_' || input[i - 1] == '^')) {
+                        sb.append('{').append(styled).append('}')
+                    } else {
+                        sb.append(styled)
+                    }
+                    i = tokenEnd
+                    continue
+                }
+
+                if (isMathMode && !argChar.isWhitespace() && argChar != '_' && argChar != '^') {
+                    val tokenEnd = nextGraphemeEnd(input, argStart)
+                    val styled = input.substring(argStart, tokenEnd)
+                    if (i > 0 && (input[i - 1] == '_' || input[i - 1] == '^')) {
+                        sb.append('{').append(styled).append('}')
+                    } else {
+                        sb.append(styled)
+                    }
+                    i = tokenEnd
+                    continue
+                }
+
+                sb.append(input, i, j)
+                i = j
+                continue
+            }
+
+            sb.append(ch)
+            i++
+        }
+        return sb.toString()
+    }
 
     private fun replaceSymbolsSinglePass(input: String): String {
         if (!input.contains('\\')) return input
@@ -789,7 +1067,10 @@ object MathSymbolProcessor {
 
     private fun cleanArrowLabel(label: String): String {
         var s = unwrapTextAndFontCommands(label.trim())
+        s = replaceMathFontCommands(s, isMathMode = true)
+        if (s.contains('\\')) s = unwrapTextAndFontCommands(s)
         s = replaceSymbolsSinglePass(s)
+        if (s.contains('\\')) s = replaceMathFontCommands(s, isMathMode = true)
         s = s.replace("{", "").replace("}", "").replace(Regex("[ \\t]+"), " ")
         return s.trim()
     }
@@ -851,8 +1132,12 @@ object MathSymbolProcessor {
     fun cleanMathExpression(input: String): String {
         var str = input
 
-        // 1. Unwrap \text{...}, \mathrm{...}, \mathbf{...}, \textcolor{...}{...}
+        // 1. Unwrap \text{...}, \mathrm{...}, \mathbf{...}, \textcolor{...}{...} and resolve math alphabet commands
         str = unwrapTextAndFontCommands(str)
+        str = replaceMathFontCommands(str, isMathMode = true)
+        if (str.contains('\\')) {
+            str = unwrapTextAndFontCommands(str)
+        }
 
         // 2. Underbrace & Overbrace: \underbrace{a}_{b} -> a〔b〕
         str = replaceUnderOverBraces(str)
@@ -881,9 +1166,11 @@ object MathSymbolProcessor {
         // 6. Bracket & sizing cleanups
         str = cleanSizingAndDelimiters(str, isMathMode = true)
 
-        // 7. Replace LaTeX symbols (single-pass scanner)
+        // 7. Replace LaTeX symbols (single-pass scanner), then clean any remaining math font commands
         str = replaceSymbolsSinglePass(str)
-        str = fontFallbackRegex.replace(str, "$1")
+        if (str.contains('\\')) {
+            str = replaceMathFontCommands(str, isMathMode = true)
+        }
 
         // 8. Convert superscripts
         if (str.contains("^")) {
@@ -1036,11 +1323,16 @@ object MathSymbolProcessor {
         "\\argmax_", "\\argmin_", "\\bigcup_", "\\bigcap_", "\\bigoplus_", "\\bigotimes_"
     )
 
+    private val richMathFontCommandRegex = Regex("""\\(?:mathcal|mathscr|mathbbm?(?:ss|tt)?|mathds|mathfrak|mathbfcal|cal|Bbb|frak)(?![A-Za-z])""")
+
     fun needsRichMathRendering(latex: String): Boolean {
         val trimmed = latex.trim()
         if (trimmed.isEmpty()) return false
         for (cmd in complexMathCommands) {
             if (trimmed.contains(cmd)) return true
+        }
+        if (trimmed.contains('\\') && richMathFontCommandRegex.containsMatchIn(trimmed)) {
+            return true
         }
         if (trimmed.contains('_') && trimmed.contains('^')) return true
         if (trimmed.contains("_\\text") || trimmed.contains("_{\\text") || trimmed.contains("^\\text") || trimmed.contains("^{\\text") ||
@@ -1093,12 +1385,18 @@ object MathSymbolProcessor {
     fun processBareLatex(text: String): String {
         if (!text.contains('\\')) return text
         var out = unwrapTextAndFontCommands(text)
+        out = replaceMathFontCommands(out, isMathMode = false)
+        if (out.contains('\\')) {
+            out = unwrapTextAndFontCommands(out)
+        }
         out = replaceUnderOverBraces(out)
         out = replaceExtensibleArrows(out)
         out = replaceStructuralMathCommands(out)
         out = cleanSizingAndDelimiters(out, isMathMode = false)
         out = replaceSymbolsSinglePass(out)
-        out = fontFallbackRegex.replace(out, "$1")
+        if (out.contains('\\')) {
+            out = replaceMathFontCommands(out, isMathMode = false)
+        }
         out = replaceBareOperatorLimits(out)
         return out
     }
