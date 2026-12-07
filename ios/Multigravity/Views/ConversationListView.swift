@@ -6746,6 +6746,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .ru: return "Нужно действие"
         case .es: return "Acción requerida"
         case .de: return "Aktion nötig"
+        case .fr: return "Action requise"
+        case .id: return "Perlu tindakan"
+        case .th: return "ต้องดำเนินการ"
         case .en: return "Action required"
         }
     }
@@ -6762,6 +6765,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .ru: return "Действие"
         case .es: return "Acción"
         case .de: return "Aktion"
+        case .fr: return "Action"
+        case .id: return "Tindakan"
+        case .th: return "รอยืนยัน"
         case .en: return "Action"
         }
     }
@@ -6778,6 +6784,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .ru: return "Ошибка"
         case .es: return "Error"
         case .de: return "Fehler"
+        case .fr: return "Erreur"
+        case .id: return "Error"
+        case .th: return "ผิดพลาด"
         case .en: return "Error"
         }
     }
@@ -6794,6 +6803,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .ru: return "В работе"
         case .es: return "En curso"
         case .de: return "Aktiv"
+        case .fr: return "En cours"
+        case .id: return "Berjalan"
+        case .th: return "กำลังทำงาน"
         case .en: return "Working"
         }
     }
@@ -6810,6 +6822,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .ru: return "Выполняет команду"
         case .es: return "Ejecutando comando"
         case .de: return "Befehl läuft"
+        case .fr: return "Commande en cours"
+        case .id: return "Menjalankan perintah"
+        case .th: return "กำลังรันคำสั่ง"
         case .en: return "Running command"
         }
     }
@@ -6825,6 +6840,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .ru: return "ЧЕРНОВИК"
         case .es: return "BORRADOR"
         case .de: return "ENTWURF"
+        case .fr: return "BROUILLON"
+        case .id: return "DRAF"
+        case .th: return "ฉบับร่าง"
         case .en: return "DRAFT"
         }
     }
@@ -6840,6 +6858,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .ru: return "Пропущено"
         case .es: return "Ignorado"
         case .de: return "Ignoriert"
+        case .fr: return "Ignoré"
+        case .id: return "Diabaikan"
+        case .th: return "ละเว้นแล้ว"
         case .en: return "Ignored"
         }
     }
@@ -6855,6 +6876,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .ru: return "Остановлено"
         case .es: return "Detenido"
         case .de: return "Gestoppt"
+        case .fr: return "Arrêté"
+        case .id: return "Dihentikan"
+        case .th: return "หยุดแล้ว"
         case .en: return "Stopped"
         }
     }
@@ -6871,6 +6895,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .ru: return "Очередь \(count)"
         case .es: return "Cola \(count)"
         case .de: return "Wartend \(count)"
+        case .fr: return "File \(count)"
+        case .id: return "Antrean \(count)"
+        case .th: return "คิว \(count)"
         case .en: return "Queue \(count)"
         }
     }
@@ -6889,6 +6916,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .ru: return "Одобрить"
             case .es: return "Aprobar"
             case .de: return "Freigeben"
+            case .fr: return "Approuver"
+            case .id: return "Setujui"
+            case .th: return "อนุมัติ"
             case .en: return "Approve"
             }
         case "question":
@@ -6902,6 +6932,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .ru: return "Вопрос"
             case .es: return "Pregunta"
             case .de: return "Frage"
+            case .fr: return "Question"
+            case .id: return "Pertanyaan"
+            case .th: return "คำถาม"
             case .en: return "Question"
             }
         case "proceed":
@@ -6916,6 +6949,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .ru: return short ? "План" : "Проверить план"
             case .es: return short ? "Plan" : "Revisar plan"
             case .de: return short ? "Plan" : "Plan prüfen"
+            case .fr: return short ? "Plan" : "Voir le plan"
+            case .id: return short ? "Rencana" : "Tinjau rencana"
+            case .th: return short ? "แผน" : "ตรวจแผน"
             case .en: return "Review Plan"
             }
         default:

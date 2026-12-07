@@ -20,7 +20,7 @@ extension DemoGateway {
                 name: "Chat",
                 alias: nil,
                 workspaceUri: "",
-                path: Self.t("新对话 · 不关联任何工作区", "新對話 · 未關聯任何工作區", "New Chat · No Workspace Attached", "新規チャット · ワークスペース未指定", "Yeni Sohbet · Çalışma Alanı Bağlı Değil", vi: "Trò chuyện mới · Không gắn dự án", ko: "새 채팅 · 워크스페이스 미연결", ptBR: "Novo Chat · Sem Workspace", ru: "Новый чат · Без проекта", es: "Nuevo chat · Sin workspace", de: "Neuer Chat · Kein Workspace"),
+                path: Self.t("新对话 · 不关联任何工作区", "新對話 · 未關聯任何工作區", "New Chat · No Workspace Attached", "新規チャット · ワークスペース未指定", "Yeni Sohbet · Çalışma Alanı Bağlı Değil", vi: "Trò chuyện mới · Không gắn dự án", ko: "새 채팅 · 워크스페이스 미연결", ptBR: "Novo Chat · Sem Workspace", ru: "Новый чат · Без проекта", es: "Nuevo chat · Sin workspace", de: "Neuer Chat · Kein Workspace", fr: "Nouveau chat · Sans espace", id: "Obrolan Baru · Tanpa Workspace", th: "แชทใหม่ · ไม่ผูก Workspace"),
                 isWorkspace: false
             ),
             Project(
@@ -34,7 +34,7 @@ extension DemoGateway {
             Project(
                 id: "proj-risk",
                 name: "risk-engine",
-                alias: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine"),
+                alias: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine", fr: "Moteur de risque", id: "Mesin Risiko", th: "ระบบบริหารความเสี่ยง"),
                 workspaceUri: "file:///Users/demo/Projects/risk-engine",
                 path: "/Users/demo/Projects/risk-engine",
                 isWorkspace: true
@@ -42,7 +42,7 @@ extension DemoGateway {
             Project(
                 id: "proj-analytics",
                 name: "data-analytics",
-                alias: Self.t("数据分析台", "資料分析中心", "Analytics Hub", "データ分析ハブ", "Veri Analiz Merkezi", vi: "Trung tâm Phân tích", ko: "데이터 분석 허브", ptBR: "Central de Análise", ru: "Центр аналитики", es: "Centro de Análisis", de: "Analyse-Hub"),
+                alias: Self.t("数据分析台", "資料分析中心", "Analytics Hub", "データ分析ハブ", "Veri Analiz Merkezi", vi: "Trung tâm Phân tích", ko: "데이터 분석 허브", ptBR: "Central de Análise", ru: "Центр аналитики", es: "Centro de Análisis", de: "Analyse-Hub", fr: "Centre analytique", id: "Pusat Analitik", th: "ศูนย์วิเคราะห์ข้อมูล"),
                 workspaceUri: "file:///Users/demo/Projects/data-analytics",
                 path: "/Users/demo/Projects/data-analytics",
                 isWorkspace: true
@@ -50,7 +50,7 @@ extension DemoGateway {
             Project(
                 id: "proj-deploy",
                 name: "deploy-scripts",
-                alias: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理", "Dağıtım Betikleri", vi: "Kịch bản Triển khai", ko: "배포 스크립트", ptBR: "Scripts de Deploy", ru: "Скрипты деплоя", es: "Scripts de despliegue", de: "Deploy-Skripte"),
+                alias: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理", "Dağıtım Betikleri", vi: "Kịch bản Triển khai", ko: "배포 스크립트", ptBR: "Scripts de Deploy", ru: "Скрипты деплоя", es: "Scripts de despliegue", de: "Deploy-Skripte", fr: "Scripts de déploiement", id: "Skrip Deploy", th: "สคริปต์ดีพลอย"),
                 workspaceUri: "file:///Users/demo/Projects/deploy-scripts",
                 path: "/Users/demo/Projects/deploy-scripts",
                 isWorkspace: true
@@ -76,7 +76,7 @@ extension DemoGateway {
                 bankedResets: [
                     DemoBankedReset(
                         resetId: "demo-reset-ultra-all",
-                        displayLabel: Self.t("额度重置卡", "額度重設卡", "Quota Reset", "クォータリセット", "Kota Sıfırlama", vi: "Đặt lại hạn mức", ko: "할당량 초기화", ptBR: "Redefinir Cota", ru: "Сброс квоты", es: "Reiniciar cuota", de: "Kontingent-Reset"),
+                        displayLabel: Self.t("额度重置卡", "額度重設卡", "Quota Reset", "クォータリセット", "Kota Sıfırlama", vi: "Đặt lại hạn mức", ko: "할당량 초기화", ptBR: "Redefinir Cota", ru: "Сброс квоты", es: "Reiniciar cuota", de: "Kontingent-Reset", fr: "Réinitialisation quota", id: "Reset Kuota", th: "รีเซ็ตโควตา"),
                         expireOffsetDays: 14.0,
                         claimable: true,
                         ineligibleReason: nil,
@@ -102,7 +102,7 @@ extension DemoGateway {
                 bankedResets: [
                     DemoBankedReset(
                         resetId: "demo-reset-pro-all",
-                        displayLabel: Self.t("额度重置卡", "額度重設卡", "Quota Reset", "クォータリセット", "Kota Sıfırlama", vi: "Đặt lại hạn mức", ko: "할당량 초기화", ptBR: "Redefinir Cota", ru: "Сброс квоты", es: "Reiniciar cuota", de: "Kontingent-Reset"),
+                        displayLabel: Self.t("额度重置卡", "額度重設卡", "Quota Reset", "クォータリセット", "Kota Sıfırlama", vi: "Đặt lại hạn mức", ko: "할당량 초기화", ptBR: "Redefinir Cota", ru: "Сброс квоты", es: "Reiniciar cuota", de: "Kontingent-Reset", fr: "Réinitialisation quota", id: "Reset Kuota", th: "รีเซ็ตโควตา"),
                         expireOffsetDays: 9.0,
                         claimable: false,
                         ineligibleReason: "USAGE_BELOW_THRESHOLD",
@@ -426,8 +426,8 @@ extension DemoGateway {
         // MARK: Subagent Conversations (clickable inside demo-0011-workflow)
         let sub1 = Conversation(
             id: "demo-subagent-audit-1",
-            title: Self.t("安全扫描：SQL 注入与越权", "安全掃描：SQL 注入與越權", "Security Scan: SQL Injection & AuthZ", "セキュリティスキャン：SQLi ＆ 認可検証", "Güvenlik Taraması: SQL Injection ve Yetkilendirme", vi: "Quét bảo mật: SQL Injection & AuthZ", ko: "보안 스캔: SQL 인젝션 및 권한 검증", ptBR: "Varredura: SQL Injection e AuthZ", ru: "Проверка: SQL-инъекции и AuthZ", es: "Escaneo: SQL Injection y AuthZ", de: "Sicherheitsscan: SQLi & AuthZ"),
-            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine"),
+            title: Self.t("安全扫描：SQL 注入与越权", "安全掃描：SQL 注入與越權", "Security Scan: SQL Injection & AuthZ", "セキュリティスキャン：SQLi ＆ 認可検証", "Güvenlik Taraması: SQL Injection ve Yetkilendirme", vi: "Quét bảo mật: SQL Injection & AuthZ", ko: "보안 스캔: SQL 인젝션 및 권한 검증", ptBR: "Varredura: SQL Injection e AuthZ", ru: "Проверка: SQL-инъекции и AuthZ", es: "Escaneo: SQL Injection y AuthZ", de: "Sicherheitsscan: SQLi & AuthZ", fr: "Audit sécurité : SQLi & AuthZ", id: "Pindai Keamanan: SQLi & AuthZ", th: "สแกนความปลอดภัย: SQLi และ AuthZ"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine", fr: "Moteur de risque", id: "Mesin Risiko", th: "ระบบบริหารความเสี่ยง"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_IDLE",
             duration: Self.t("14秒", "14秒", "14s", "14秒", "14 sn"),
@@ -528,8 +528,8 @@ extension DemoGateway {
 
         let sub2 = Conversation(
             id: "demo-subagent-perf-2",
-            title: Self.t("压测分析：P99 延迟定位", "壓測分析：P99 延遲定位", "Load Profile: P99 Latency Hotspots", "負荷解析：P99 レイテンシ特定", "Yük Profili: P99 Gecikme Darboğazları", vi: "Đo tải: Điểm nghẽn độ trễ P99", ko: "부하 분석: P99 지연 병목 추적", ptBR: "Perfil de carga: gargalos P99", ru: "Нагрузка: узкие места P99", es: "Carga: cuellos de botella P99", de: "Lastprofil: P99-Latenz-Hotspots"),
-            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine"),
+            title: Self.t("压测分析：P99 延迟定位", "壓測分析：P99 延遲定位", "Load Profile: P99 Latency Hotspots", "負荷解析：P99 レイテンシ特定", "Yük Profili: P99 Gecikme Darboğazları", vi: "Đo tải: Điểm nghẽn độ trễ P99", ko: "부하 분석: P99 지연 병목 추적", ptBR: "Perfil de carga: gargalos P99", ru: "Нагрузка: узкие места P99", es: "Carga: cuellos de botella P99", de: "Lastprofil: P99-Latenz-Hotspots", fr: "Charge : pics de latence P99", id: "Profil Beban: Bottleneck Latensi P99", th: "วิเคราะห์โหลด: จุดคอขวด P99"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine", fr: "Moteur de risque", id: "Mesin Risiko", th: "ระบบบริหารความเสี่ยง"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_IDLE",
             duration: Self.t("11秒", "11秒", "11s", "11秒", "11 sn"),
@@ -614,8 +614,8 @@ extension DemoGateway {
 
         let sub3 = Conversation(
             id: "demo-subagent-live-3",
-            title: Self.t("边界单测自动补全", "邊界單元測試自動補齊", "Edge-Case Unit Test Authoring", "境界値ユニットテスト自動補完", "Uç Durum Birim Testi Yazımı", vi: "Tự động viết unit test biên", ko: "경계값 단위 테스트 자동 작성", ptBR: "Testes unitários de casos de borda", ru: "Юнит-тесты для крайних случаев", es: "Pruebas unitarias de casos límite", de: "Unit-Tests für Grenzfälle"),
-            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine"),
+            title: Self.t("边界单测自动补全", "邊界單元測試自動補齊", "Edge-Case Unit Test Authoring", "境界値ユニットテスト自動補完", "Uç Durum Birim Testi Yazımı", vi: "Tự động viết unit test biên", ko: "경계값 단위 테스트 자동 작성", ptBR: "Testes unitários de casos de borda", ru: "Юнит-тесты для крайних случаев", es: "Pruebas unitarias de casos límite", de: "Unit-Tests für Grenzfälle", fr: "Tests unitaires des cas limites", id: "Penulisan Unit Test Kasus Tepi", th: "เขียน Unit Test กรณีขอบเขตอัตโนมัติ"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine", fr: "Moteur de risque", id: "Mesin Risiko", th: "ระบบบริหารความเสี่ยง"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_RUNNING",
             duration: Self.t("运行中", "執行中", "Running", "実行中", "Çalışıyor"),
@@ -672,8 +672,8 @@ extension DemoGateway {
         // 1. Pinned Command Approval (triggers Lock Screen Live Activity & Dynamic Island Allow/Deny buttons!)
         let c17CmdApproval = Conversation(
             id: "demo-0017-cmd-approval",
-            title: Self.t("生产集群灰度发布与缓存清理", "正式叢集金絲雀發布與快取清理", "Canary rollout & Redis TTL cleanup", "本番カナリア配信とRedisキャッシュ掃除", "Canary dağıtım ve Redis TTL temizliği", vi: "Triển khai canary & dọn dẹp Redis TTL", ko: "카나리 배포 및 Redis TTL 정리", ptBR: "Rollout canário e limpeza de TTL do Redis", ru: "Канареечный релиз и очистка Redis TTL", es: "Despliegue canario y limpieza Redis TTL", de: "Canary-Rollout & Redis-TTL-Bereinigung"),
-            workspaceName: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理", "Dağıtım Betikleri", vi: "Kịch bản Triển khai", ko: "배포 스크립트", ptBR: "Scripts de Deploy", ru: "Скрипты деплоя", es: "Scripts de despliegue", de: "Deploy-Skripte"),
+            title: Self.t("生产集群灰度发布与缓存清理", "正式叢集金絲雀發布與快取清理", "Canary rollout & Redis TTL cleanup", "本番カナリア配信とRedisキャッシュ掃除", "Canary dağıtım ve Redis TTL temizliği", vi: "Triển khai canary & dọn dẹp Redis TTL", ko: "카나리 배포 및 Redis TTL 정리", ptBR: "Rollout canário e limpeza de TTL do Redis", ru: "Канареечный релиз и очистка Redis TTL", es: "Despliegue canario y limpieza Redis TTL", de: "Canary-Rollout & Redis-TTL-Bereinigung", fr: "Déploiement canari et nettoyage Redis TTL", id: "Rollout canary & pembersihan Redis TTL", th: "ปล่อยเวอร์ชัน Canary และล้างแคช Redis TTL"),
+            workspaceName: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理", "Dağıtım Betikleri", vi: "Kịch bản Triển khai", ko: "배포 스크립트", ptBR: "Scripts de Deploy", ru: "Скрипты деплоя", es: "Scripts de despliegue", de: "Deploy-Skripte", fr: "Scripts de déploiement", id: "Skrip Deploy", th: "สคริปต์ดีพลอย"),
             workspaceUri: "file:///Users/demo/Projects/deploy-scripts",
             status: "CASCADE_RUN_STATUS_RUNNING",
             duration: Self.t("等待审批", "等待審批", "Needs Approval", "承認待ち", "Onay Bekliyor"),
@@ -797,7 +797,7 @@ extension DemoGateway {
         // 2. Pinned Streaming Attachment Upload + Running Task + Queued Message (Multigravity)
         let c01Upload = Conversation(
             id: "demo-0001-upload",
-            title: Self.t("附件流式上传与 SHA-256 校验", "附件串流上傳與 SHA-256 驗證", "Streaming attachment upload & SHA-256", "添付ファイルのストリーム送信とSHA-256検証", "Akışlı ek yükleme ve SHA-256 doğrulama", vi: "Tải lên tệp đính kèm dạng luồng & kiểm tra SHA-256", ko: "첨부 파일 스트리밍 업로드 및 SHA-256 검증", ptBR: "Envio de anexo em streaming e SHA-256", ru: "Потоковая загрузка файлов и SHA-256", es: "Carga de adjuntos en streaming y SHA-256", de: "Streaming-Anhang-Upload & SHA-256"),
+            title: Self.t("附件流式上传与 SHA-256 校验", "附件串流上傳與 SHA-256 驗證", "Streaming attachment upload & SHA-256", "添付ファイルのストリーム送信とSHA-256検証", "Akışlı ek yükleme ve SHA-256 doğrulama", vi: "Tải lên tệp đính kèm dạng luồng & kiểm tra SHA-256", ko: "첨부 파일 스트리밍 업로드 및 SHA-256 검증", ptBR: "Envio de anexo em streaming e SHA-256", ru: "Потоковая загрузка файлов и SHA-256", es: "Carga de adjuntos en streaming y SHA-256", de: "Streaming-Anhang-Upload & SHA-256", fr: "Envoi en streaming des pièces jointes et SHA-256", id: "Unggah lampiran streaming & verifikasi SHA-256", th: "อัปโหลดไฟล์แนบแบบสตรีมและตรวจ SHA-256"),
             workspaceName: "Multigravity",
             workspaceUri: "file:///Users/demo/Projects/antigravity-mobile",
             status: "CASCADE_RUN_STATUS_RUNNING",
@@ -971,7 +971,7 @@ extension DemoGateway {
         // 3. Multi-turn Refactor + Chapters TOC + TurnOutline + Changes + PR #412
         let c10Turns = Conversation(
             id: "demo-0010-turns",
-            title: Self.t("移动端网络重试与断线重连优化", "行動端網路重試與斷線重連優化", "Mobile retry backoff & SSE reconnect", "モバイル通信リトライとSSE即時再接続", "Mobil yeniden deneme ve SSE yeniden bağlanma", vi: "Thử lại mạng di động & kết nối lại SSE", ko: "모바일 재시도 백오프 및 SSE 재연결", ptBR: "Backoff móvel e reconexão SSE", ru: "Повторы сети и переподключение SSE", es: "Reintentos móviles y reconexión SSE", de: "Mobiles Retry-Backoff & SSE-Reconnect"),
+            title: Self.t("移动端网络重试与断线重连优化", "行動端網路重試與斷線重連優化", "Mobile retry backoff & SSE reconnect", "モバイル通信リトライとSSE即時再接続", "Mobil yeniden deneme ve SSE yeniden bağlanma", vi: "Thử lại mạng di động & kết nối lại SSE", ko: "모바일 재시도 백오프 및 SSE 재연결", ptBR: "Backoff móvel e reconexão SSE", ru: "Повторы сети и переподключение SSE", es: "Reintentos móviles y reconexión SSE", de: "Mobiles Retry-Backoff & SSE-Reconnect", fr: "Reconnexion SSE et backoff mobile", id: "Retry backoff seluler & sambung ulang SSE", th: "ปรับปรุง retry เครือข่ายและต่อ SSE อัตโนมัติ"),
             workspaceName: "Multigravity",
             workspaceUri: "file:///Users/demo/Projects/antigravity-mobile",
             status: "CASCADE_RUN_STATUS_IDLE",
@@ -1174,8 +1174,8 @@ extension DemoGateway {
         // 4. Dynamic Workflow + Clickable Subagents
         let c11Workflow = Conversation(
             id: "demo-0011-workflow",
-            title: Self.t("风控引擎发布前并行质量门禁", "風控引擎發布前並行品質把關", "Risk engine pre-release quality gates", "リスクエンジン本番前並列品質ゲート", "Risk motoru sürüm öncesi kalite kapıları", vi: "Kiểm định phát hành hệ thống rủi ro", ko: "리스크 엔진 출시 전 병렬 품질 게이트", ptBR: "Validação pré-release do Motor de Risco", ru: "Предрелизные проверки движка рисков", es: "Control de calidad previo del Motor de Riesgo", de: "Vorab-Qualitätsprüfung Risiko-Engine"),
-            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine"),
+            title: Self.t("风控引擎发布前并行质量门禁", "風控引擎發布前並行品質把關", "Risk engine pre-release quality gates", "リスクエンジン本番前並列品質ゲート", "Risk motoru sürüm öncesi kalite kapıları", vi: "Kiểm định phát hành hệ thống rủi ro", ko: "리스크 엔진 출시 전 병렬 품질 게이트", ptBR: "Validação pré-release do Motor de Risco", ru: "Предрелизные проверки движка рисков", es: "Control de calidad previo del Motor de Riesgo", de: "Vorab-Qualitätsprüfung Risiko-Engine", fr: "Contrôles qualité pré-version du moteur de risque", id: "Gerbang kualitas pra-rilis mesin risiko", th: "ตรวจคุณภาพแบบขนานก่อนปล่อยระบบความเสี่ยง"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine", fr: "Moteur de risque", id: "Mesin Risiko", th: "ระบบบริหารความเสี่ยง"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_RUNNING",
             duration: Self.t("运行中", "執行中", "Running", "実行中", "Çalışıyor"),
@@ -1249,7 +1249,7 @@ extension DemoGateway {
                             Self.t("Phase 1 完成（2/2 子代理通过），正在推进 Phase 2...", "Phase 1 完成（2/2 子代理通過），正在推進 Phase 2...", "Phase 1 completed (2/2 passed); running Phase 2...", "Phase 1 完了（2/2 サブエージェント通過）、Phase 2 を進行中...", "Aşama 1 tamamlandı (2/2 geçti); Aşama 2 çalışıyor...")
                         ],
                         "status": "running",
-                        "duration": Self.t("进行中 · 25秒", "進行中 · 25秒", "Running · 25s", "実行中 · 25秒", "Çalışıyor · 25 sn", vi: "25 giây", ko: "25초", ptBR: "25s", ru: "25с", es: "25s", de: "25s")
+                        "duration": Self.t("进行中 · 25秒", "進行中 · 25秒", "Running · 25s", "実行中 · 25秒", "Çalışıyor · 25 sn", vi: "25 giây", ko: "25초", ptBR: "25s", ru: "25с", es: "25s", de: "25s", fr: "25s", id: "25 dtk", th: "25 วิ")
                     ]
                 ),
                 Self.subagentMsg(
@@ -1317,7 +1317,7 @@ extension DemoGateway {
                     "stepIndex": 2,
                     "status": "completed",
                     "stepCount": 3,
-                    "title": Self.t("安全扫描：SQL 注入与越权", "安全掃描：SQL 注入與越權", "Security Scan: SQL Injection & AuthZ", "セキュリティスキャン：SQLi ＆ 認可検証", "Güvenlik Taraması: SQL Injection ve Yetkilendirme", vi: "Quét bảo mật: SQL Injection & AuthZ", ko: "보안 스캔: SQL 인젝션 및 권한 검증", ptBR: "Varredura: SQL Injection e AuthZ", ru: "Проверка: SQL-инъекции и AuthZ", es: "Escaneo: SQL Injection y AuthZ", de: "Sicherheitsscan: SQLi & AuthZ")
+                    "title": Self.t("安全扫描：SQL 注入与越权", "安全掃描：SQL 注入與越權", "Security Scan: SQL Injection & AuthZ", "セキュリティスキャン：SQLi ＆ 認可検証", "Güvenlik Taraması: SQL Injection ve Yetkilendirme", vi: "Quét bảo mật: SQL Injection & AuthZ", ko: "보안 스캔: SQL 인젝션 및 권한 검증", ptBR: "Varredura: SQL Injection e AuthZ", ru: "Проверка: SQL-инъекции и AuthZ", es: "Escaneo: SQL Injection y AuthZ", de: "Sicherheitsscan: SQLi & AuthZ", fr: "Audit sécurité : SQLi & AuthZ", id: "Pindai Keamanan: SQLi & AuthZ", th: "สแกนความปลอดภัย: SQLi และ AuthZ")
                 ],
                 [
                     "conversationId": "demo-subagent-perf-2",
@@ -1328,7 +1328,7 @@ extension DemoGateway {
                     "stepIndex": 3,
                     "status": "completed",
                     "stepCount": 3,
-                    "title": Self.t("压测分析：P99 延迟定位", "壓測分析：P99 延遲定位", "Load Profile: P99 Latency Hotspots", "負荷解析：P99 レイテンシ特定", "Yük Profili: P99 Gecikme Darboğazları", vi: "Đo tải: Điểm nghẽn độ trễ P99", ko: "부하 분석: P99 지연 병목 추적", ptBR: "Perfil de carga: gargalos P99", ru: "Нагрузка: узкие места P99", es: "Carga: cuellos de botella P99", de: "Lastprofil: P99-Latenz-Hotspots")
+                    "title": Self.t("压测分析：P99 延迟定位", "壓測分析：P99 延遲定位", "Load Profile: P99 Latency Hotspots", "負荷解析：P99 レイテンシ特定", "Yük Profili: P99 Gecikme Darboğazları", vi: "Đo tải: Điểm nghẽn độ trễ P99", ko: "부하 분석: P99 지연 병목 추적", ptBR: "Perfil de carga: gargalos P99", ru: "Нагрузка: узкие места P99", es: "Carga: cuellos de botella P99", de: "Lastprofil: P99-Latenz-Hotspots", fr: "Charge : pics de latence P99", id: "Profil Beban: Bottleneck Latensi P99", th: "วิเคราะห์โหลด: จุดคอขวด P99")
                 ],
                 [
                     "conversationId": "demo-subagent-live-3",
@@ -1339,7 +1339,7 @@ extension DemoGateway {
                     "stepIndex": 4,
                     "status": "running",
                     "stepCount": 3,
-                    "title": Self.t("边界单测自动补全", "邊界單元測試自動補齊", "Edge-Case Unit Test Authoring", "境界値ユニットテスト自動補完", "Uç Durum Birim Testi Yazımı", vi: "Tự động viết unit test biên", ko: "경계값 단위 테스트 자동 작성", ptBR: "Testes unitários de casos de borda", ru: "Юнит-тесты для крайних случаев", es: "Pruebas unitarias de casos límite", de: "Unit-Tests für Grenzfälle")
+                    "title": Self.t("边界单测自动补全", "邊界單元測試自動補齊", "Edge-Case Unit Test Authoring", "境界値ユニットテスト自動補完", "Uç Durum Birim Testi Yazımı", vi: "Tự động viết unit test biên", ko: "경계값 단위 테스트 자동 작성", ptBR: "Testes unitários de casos de borda", ru: "Юнит-тесты для крайних случаев", es: "Pruebas unitarias de casos límite", de: "Unit-Tests für Grenzfälle", fr: "Tests unitaires des cas limites", id: "Penulisan Unit Test Kasus Tepi", th: "เขียน Unit Test กรณีขอบเขตอัตโนมัติ")
                 ]
             ],
             parentConversationId: nil,
@@ -1352,7 +1352,7 @@ extension DemoGateway {
         // 5. Active Swarm 4-Tab Collaboration (/teamwork — activates SwarmBannerView + Hive Pixel Bees!)
         let c12Swarm = Conversation(
             id: "demo-0012-swarm",
-            title: Self.t("离线草稿冲突三路合并", "離線草稿衝突三路合併", "Offline draft 3-way conflict merge", "オフライン下書きの3-way競合マージ", "Çevrimdışı taslak 3 yönlü çakışma birleştirme", vi: "Hợp nhất xung đột 3 chiều cho bản nháp ngoại tuyến", ko: "오프라인 임시 저장 3-way 충돌 병합", ptBR: "Mesclagem de conflito de 3 vias do rascunho offline", ru: "Трёхстороннее слияние офлайн-черновика", es: "Fusión de 3 vías para borradores sin conexión", de: "3-Wege-Merge für Offline-Entwürfe"),
+            title: Self.t("离线草稿冲突三路合并", "離線草稿衝突三路合併", "Offline draft 3-way conflict merge", "オフライン下書きの3-way競合マージ", "Çevrimdışı taslak 3 yönlü çakışma birleştirme", vi: "Hợp nhất xung đột 3 chiều cho bản nháp ngoại tuyến", ko: "오프라인 임시 저장 3-way 충돌 병합", ptBR: "Mesclagem de conflito de 3 vias do rascunho offline", ru: "Трёхстороннее слияние офлайн-черновика", es: "Fusión de 3 vías para borradores sin conexión", de: "3-Wege-Merge für Offline-Entwürfe", fr: "Fusion 3 voies des brouillons hors ligne", id: "Gabung konflik 3 arah draf offline", th: "ผสานความขัดแย้งฉบับร่างออฟไลน์แบบ 3 ทาง"),
             workspaceName: "Multigravity",
             workspaceUri: "file:///Users/demo/Projects/antigravity-mobile",
             status: "CASCADE_RUN_STATUS_RUNNING",
@@ -1491,8 +1491,8 @@ extension DemoGateway {
         // 6. Error & Retry Recovery
         let c02Login500 = Conversation(
             id: "demo-0002-login-500",
-            title: Self.t("登录接口 500 错误排查", "登入 API 500 錯誤查修", "Auth login 500 incident triage", "ログインAPI 500エラー調査", "Giriş API 500 hata analizi", vi: "Điều tra lỗi 500 API đăng nhập", ko: "로그인 API 500 오류 원인 분석", ptBR: "Triagem do erro 500 no login", ru: "Разбор ошибки 500 при входе", es: "Diagnóstico de error 500 en login", de: "Login-API 500 Fehleranalyse"),
-            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine"),
+            title: Self.t("登录接口 500 错误排查", "登入 API 500 錯誤查修", "Auth login 500 incident triage", "ログインAPI 500エラー調査", "Giriş API 500 hata analizi", vi: "Điều tra lỗi 500 API đăng nhập", ko: "로그인 API 500 오류 원인 분석", ptBR: "Triagem do erro 500 no login", ru: "Разбор ошибки 500 при входе", es: "Diagnóstico de error 500 en login", de: "Login-API 500 Fehleranalyse", fr: "Diagnostic erreur 500 à la connexion", id: "Analisis error 500 API login", th: "วิเคราะห์ข้อผิดพลาด 500 ของ API ล็อกอิน"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine", fr: "Moteur de risque", id: "Mesin Risiko", th: "ระบบบริหารความเสี่ยง"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_ERROR",
             duration: Self.t("7秒", "7秒", "7s", "7秒", "7 sn"),
@@ -1549,8 +1549,8 @@ extension DemoGateway {
         // 7. Interactive Multi-Question ask_question
         let c03Migration = Conversation(
             id: "demo-0003-migration",
-            title: Self.t("订单表无锁复合索引迁移评审", "訂單資料表無鎖複合索引遷移評審", "Zero-downtime orders index migration", "ordersテーブル無停止複合インデックス移行", "Kesintisiz sipariş tablosu bileşik indeks geçişi", vi: "Di chuyển chỉ mục bảng đơn hàng không gián đoạn", ko: "무중단 주문 테이블 인덱스 마이그레이션", ptBR: "Migração sem inatividade de índice de pedidos", ru: "Миграция индекса заказов без простоя", es: "Migración sin cortes de índice de pedidos", de: "Zero-Downtime-Indexmigration für Bestellungen"),
-            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine"),
+            title: Self.t("订单表无锁复合索引迁移评审", "訂單資料表無鎖複合索引遷移評審", "Zero-downtime orders index migration", "ordersテーブル無停止複合インデックス移行", "Kesintisiz sipariş tablosu bileşik indeks geçişi", vi: "Di chuyển chỉ mục bảng đơn hàng không gián đoạn", ko: "무중단 주문 테이블 인덱스 마이그레이션", ptBR: "Migração sem inatividade de índice de pedidos", ru: "Миграция индекса заказов без простоя", es: "Migración sin cortes de índice de pedidos", de: "Zero-Downtime-Indexmigration für Bestellungen", fr: "Migration d'index commandes sans coupure", id: "Migrasi indeks tabel pesanan tanpa downtime", th: "ย้ายดัชนีตารางคำสั่งซื้อแบบไม่หยุดระบบ"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine", fr: "Moteur de risque", id: "Mesin Risiko", th: "ระบบบริหารความเสี่ยง"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_RUNNING",
             duration: Self.t("等待确认", "等待確認", "Needs Input", "確認待ち", "Onay Bekliyor"),
@@ -1644,8 +1644,8 @@ extension DemoGateway {
         // 8. Data Report: Unread + Attached CSV/MD + Inline Chart PNG + 4-page PDF
         let c04Sales = Conversation(
             id: "demo-0004-sales",
-            title: Self.t("Q3 区域经营分析与汇报 PDF", "Q3 區域營運分析與簡報 PDF", "Q3 regional revenue report & PDF", "Q3 エリア別売上分析と経営陣向けPDF", "Q3 bölgesel gelir raporu ve PDF", vi: "Báo cáo doanh thu khu vực Q3 & PDF", ko: "Q3 지역별 매출 분석 및 PDF 보고서", ptBR: "Relatório regional Q3 e PDF", ru: "Региональный отчёт Q3 и PDF", es: "Informe regional de ingresos Q3 y PDF", de: "Q3-Regionalumsatzbericht & PDF"),
-            workspaceName: Self.t("数据分析台", "資料分析中心", "Analytics Hub", "データ分析ハブ", "Veri Analiz Merkezi", vi: "Trung tâm Phân tích", ko: "데이터 분석 허브", ptBR: "Central de Análise", ru: "Центр аналитики", es: "Centro de Análisis", de: "Analyse-Hub"),
+            title: Self.t("Q3 区域经营分析与汇报 PDF", "Q3 區域營運分析與簡報 PDF", "Q3 regional revenue report & PDF", "Q3 エリア別売上分析と経営陣向けPDF", "Q3 bölgesel gelir raporu ve PDF", vi: "Báo cáo doanh thu khu vực Q3 & PDF", ko: "Q3 지역별 매출 분석 및 PDF 보고서", ptBR: "Relatório regional Q3 e PDF", ru: "Региональный отчёт Q3 и PDF", es: "Informe regional de ingresos Q3 y PDF", de: "Q3-Regionalumsatzbericht & PDF", fr: "Rapport revenus régionaux T3 et PDF", id: "Laporan pendapatan regional Q3 & PDF", th: "รายงานรายได้รายภูมิภาค Q3 และ PDF"),
+            workspaceName: Self.t("数据分析台", "資料分析中心", "Analytics Hub", "データ分析ハブ", "Veri Analiz Merkezi", vi: "Trung tâm Phân tích", ko: "데이터 분석 허브", ptBR: "Central de Análise", ru: "Центр аналитики", es: "Centro de Análisis", de: "Analyse-Hub", fr: "Centre analytique", id: "Pusat Analitik", th: "ศูนย์วิเคราะห์ข้อมูล"),
             workspaceUri: "file:///Users/demo/Projects/data-analytics",
             status: "CASCADE_RUN_STATUS_IDLE",
             duration: Self.t("19秒", "19秒", "19s", "19秒", "19 sn"),
@@ -1825,7 +1825,7 @@ extension DemoGateway {
         // 9. Authentic Antigravity Implementation Plan + Mermaid + Proceed Approval Card (Multigravity)
         let c05Redesign = Conversation(
             id: "demo-0005-redesign",
-            title: Self.t("边缘网关缓存与 SSR 架构重构", "邊緣閘道快取與 SSR 架構重構", "Edge SSR & canary caching plan", "Edge SSR・カナリアキャッシュ刷新計画", "Edge SSR ve canary önbellek mimari planı", vi: "Kế hoạch bộ nhớ đệm biên SSR & canary", ko: "엣지 SSR 및 카나리 캐싱 아키텍처", ptBR: "Plano de SSR de borda e cache canário", ru: "План Edge SSR и канареечного кэша", es: "Plan de Edge SSR y caché canario", de: "Edge-SSR- & Canary-Caching-Plan"),
+            title: Self.t("边缘网关缓存与 SSR 架构重构", "邊緣閘道快取與 SSR 架構重構", "Edge SSR & canary caching plan", "Edge SSR・カナリアキャッシュ刷新計画", "Edge SSR ve canary önbellek mimari planı", vi: "Kế hoạch bộ nhớ đệm biên SSR & canary", ko: "엣지 SSR 및 카나리 캐싱 아키텍처", ptBR: "Plano de SSR de borda e cache canário", ru: "План Edge SSR и канареечного кэша", es: "Plan de Edge SSR y caché canario", de: "Edge-SSR- & Canary-Caching-Plan", fr: "Plan cache canari et SSR en périphérie", id: "Rencana cache canary & Edge SSR", th: "แผนปรับสถาปัตยกรรมแคช Edge SSR และ Canary"),
             workspaceName: "Multigravity",
             workspaceUri: "file:///Users/demo/Projects/antigravity-mobile",
             status: "CASCADE_RUN_STATUS_IDLE",
@@ -1987,8 +1987,8 @@ extension DemoGateway {
         // 10. Receipt OCR with 2 Image Previews & Reconciliation Table
         let c06Invoice = Conversation(
             id: "demo-0006-invoice",
-            title: Self.t("差旅发票 OCR 识别与报销汇总", "差旅發票 OCR 辨識與報帳彙整", "Travel receipt OCR & reconciliation", "出張領収書のOCR読取と経費精算", "Seyahat fişi OCR tarama ve masraf mutabakatı", vi: "Quét OCR hóa đơn công tác & quyết toán", ko: "출장 영수증 OCR 인식 및 경비 정산", ptBR: "OCR de recibos de viagem e reembolso", ru: "OCR чеков командировок и сверка", es: "OCR de recibos de viaje y conciliación", de: "Reisebeleg-OCR & Abrechnung"),
-            workspaceName: Self.t("数据分析台", "資料分析中心", "Analytics Hub", "データ分析ハブ", "Veri Analiz Merkezi", vi: "Trung tâm Phân tích", ko: "데이터 분석 허브", ptBR: "Central de Análise", ru: "Центр аналитики", es: "Centro de Análisis", de: "Analyse-Hub"),
+            title: Self.t("差旅发票 OCR 识别与报销汇总", "差旅發票 OCR 辨識與報帳彙整", "Travel receipt OCR & reconciliation", "出張領収書のOCR読取と経費精算", "Seyahat fişi OCR tarama ve masraf mutabakatı", vi: "Quét OCR hóa đơn công tác & quyết toán", ko: "출장 영수증 OCR 인식 및 경비 정산", ptBR: "OCR de recibos de viagem e reembolso", ru: "OCR чеков командировок и сверка", es: "OCR de recibos de viaje y conciliación", de: "Reisebeleg-OCR & Abrechnung", fr: "OCR des reçus de voyage et rapprochement", id: "OCR struk perjalanan & rekonsiliasi", th: "OCR ใบเสร็จเดินทางและสรุปเบิกจ่าย"),
+            workspaceName: Self.t("数据分析台", "資料分析中心", "Analytics Hub", "データ分析ハブ", "Veri Analiz Merkezi", vi: "Trung tâm Phân tích", ko: "데이터 분석 허브", ptBR: "Central de Análise", ru: "Центр аналитики", es: "Centro de Análisis", de: "Analyse-Hub", fr: "Centre analytique", id: "Pusat Analitik", th: "ศูนย์วิเคราะห์ข้อมูล"),
             workspaceUri: "file:///Users/demo/Projects/data-analytics",
             status: "CASCADE_RUN_STATUS_IDLE",
             duration: Self.t("9秒", "9秒", "9s", "9秒", "9 sn"),
@@ -2098,8 +2098,8 @@ extension DemoGateway {
         // 11. Pending Workflow Approval Interaction (4-button Workflow Gate)
         let c13WorkflowApproval = Conversation(
             id: "demo-0013-wf-approval",
-            title: Self.t("发布前自动化回归与灰度审批", "發布前自動化迴歸與金絲雀審批", "Pre-release canary pipeline approval", "リリース前カナリア検証ワークフロー承認", "Sürüm öncesi canary hattı çalıştırma onayı", vi: "Phê duyệt pipeline canary trước phát hành", ko: "출시 전 카나리 파이프라인 실행 승인", ptBR: "Aprovação do pipeline canário pré-release", ru: "Одобрение канареечного пайплайна", es: "Aprobación del pipeline canario", de: "Freigabe Canary-Pipeline vor Release"),
-            workspaceName: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理", "Dağıtım Betikleri", vi: "Kịch bản Triển khai", ko: "배포 스크립트", ptBR: "Scripts de Deploy", ru: "Скрипты деплоя", es: "Scripts de despliegue", de: "Deploy-Skripte"),
+            title: Self.t("发布前自动化回归与灰度审批", "發布前自動化迴歸與金絲雀審批", "Pre-release canary pipeline approval", "リリース前カナリア検証ワークフロー承認", "Sürüm öncesi canary hattı çalıştırma onayı", vi: "Phê duyệt pipeline canary trước phát hành", ko: "출시 전 카나리 파이프라인 실행 승인", ptBR: "Aprovação do pipeline canário pré-release", ru: "Одобрение канареечного пайплайна", es: "Aprobación del pipeline canario", de: "Freigabe Canary-Pipeline vor Release", fr: "Validation du pipeline canari pré-version", id: "Persetujuan pipeline canary pra-rilis", th: "อนุมัติไปป์ไลน์ Canary ก่อนปล่อยเวอร์ชัน"),
+            workspaceName: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理", "Dağıtım Betikleri", vi: "Kịch bản Triển khai", ko: "배포 스크립트", ptBR: "Scripts de Deploy", ru: "Скрипты деплоя", es: "Scripts de despliegue", de: "Deploy-Skripte", fr: "Scripts de déploiement", id: "Skrip Deploy", th: "สคริปต์ดีพลอย"),
             workspaceUri: "file:///Users/demo/Projects/deploy-scripts",
             status: "CASCADE_RUN_STATUS_RUNNING",
             duration: Self.t("等待审批", "等待審批", "Awaiting Approval", "承認待ち", "Onay Bekliyor"),
@@ -2205,8 +2205,8 @@ extension DemoGateway {
         )
         let c14Running = Conversation(
             id: "demo-0014-running",
-            title: Self.t("本地 HMR 守护进程与竞态测试", "本機 HMR 常駐程式與競態測試", "Local HMR dev server & race suite", "ローカルHMR常駐サーバーとレース検証", "Yerel HMR geliştirme sunucusu ve yarış testi", vi: "Máy chủ HMR cục bộ & kiểm thử race", ko: "로컬 HMR 데몬 서버 및 race 테스트", ptBR: "Servidor HMR local e testes de race", ru: "Локальный HMR-сервер и race-тесты", es: "Servidor HMR local y pruebas de carrera", de: "Lokaler HMR-Server & Race-Tests"),
-            workspaceName: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理", "Dağıtım Betikleri", vi: "Kịch bản Triển khai", ko: "배포 스크립트", ptBR: "Scripts de Deploy", ru: "Скрипты деплоя", es: "Scripts de despliegue", de: "Deploy-Skripte"),
+            title: Self.t("本地 HMR 守护进程与竞态测试", "本機 HMR 常駐程式與競態測試", "Local HMR dev server & race suite", "ローカルHMR常駐サーバーとレース検証", "Yerel HMR geliştirme sunucusu ve yarış testi", vi: "Máy chủ HMR cục bộ & kiểm thử race", ko: "로컬 HMR 데몬 서버 및 race 테스트", ptBR: "Servidor HMR local e testes de race", ru: "Локальный HMR-сервер и race-тесты", es: "Servidor HMR local y pruebas de carrera", de: "Lokaler HMR-Server & Race-Tests", fr: "Serveur HMR local et suite de tests race", id: "Server HMR lokal & uji race condition", th: "เซิร์ฟเวอร์ HMR ในเครื่องและชุดทดสอบ race"),
+            workspaceName: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理", "Dağıtım Betikleri", vi: "Kịch bản Triển khai", ko: "배포 스크립트", ptBR: "Scripts de Deploy", ru: "Скрипты деплоя", es: "Scripts de despliegue", de: "Deploy-Skripte", fr: "Scripts de déploiement", id: "Skrip Deploy", th: "สคริปต์ดีพลอย"),
             workspaceUri: "file:///Users/demo/Projects/deploy-scripts",
             status: "CASCADE_RUN_STATUS_RUNNING",
             duration: Self.t("运行中", "執行中", "Running", "実行中", "Çalışıyor"),
@@ -2284,8 +2284,8 @@ extension DemoGateway {
         // 13. Context Overflow + /compact rescue
         let c15Overflow = Conversation(
             id: "demo-0015-overflow",
-            title: Self.t("反欺诈规则全量日志字段对比", "反詐欺規則全量日誌欄位對比", "Fraud rule schema drift audit", "不正検知ルール全量ログ差分監査", "Dolandırıcılık kuralları tam günlük şema denetimi", vi: "Kiểm tra lệch schema luật chống gian lận", ko: "이상거래 규칙 로그 스키마 변경 감사", ptBR: "Auditoria de schema de regras antifraude", ru: "Аудит дрейфа схем антифрода", es: "Auditoría de esquema de reglas antifraude", de: "Schema-Drift-Audit für Betrugsregeln"),
-            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine"),
+            title: Self.t("反欺诈规则全量日志字段对比", "反詐欺規則全量日誌欄位對比", "Fraud rule schema drift audit", "不正検知ルール全量ログ差分監査", "Dolandırıcılık kuralları tam günlük şema denetimi", vi: "Kiểm tra lệch schema luật chống gian lận", ko: "이상거래 규칙 로그 스키마 변경 감사", ptBR: "Auditoria de schema de regras antifraude", ru: "Аудит дрейфа схем антифрода", es: "Auditoría de esquema de reglas antifraude", de: "Schema-Drift-Audit für Betrugsregeln", fr: "Audit de dérive de schéma antifraude", id: "Audit pergeseran skema aturan antifraud", th: "ตรวจความคลาดเคลื่อนสคีมากฎป้องกันทุจริต"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine", fr: "Moteur de risque", id: "Mesin Risiko", th: "ระบบบริหารความเสี่ยง"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_ERROR",
             duration: Self.t("上下文已满", "上下文已滿", "Context Full", "コンテキスト満杯", "Bağlam Dolu"),
@@ -2337,8 +2337,8 @@ extension DemoGateway {
         // 14. Code Blocks (diff / SQL / bash) + Pre-populated Local Draft
         let c07Python = Conversation(
             id: "demo-0007-python",
-            title: Self.t("交易流水特征管道向量化提速", "交易明細特徵管線向量化加速", "Vectorize 2M-row feature pipeline", "取引ログ200万件の特徴量パイプライン高速化", "2 milyon satırlık özellik hattını vektörleştir", vi: "Vector hóa pipeline 2M dòng giao dịch", ko: "200만 건 거래 피처 파이프라인 벡터화", ptBR: "Vetorizar pipeline de features (2M linhas)", ru: "Векторизация пайплайна на 2 млн строк", es: "Vectorizar pipeline de 2M filas", de: "Feature-Pipeline (2 Mio. Zeilen) vektorisieren"),
-            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine"),
+            title: Self.t("交易流水特征管道向量化提速", "交易明細特徵管線向量化加速", "Vectorize 2M-row feature pipeline", "取引ログ200万件の特徴量パイプライン高速化", "2 milyon satırlık özellik hattını vektörleştir", vi: "Vector hóa pipeline 2M dòng giao dịch", ko: "200만 건 거래 피처 파이프라인 벡터화", ptBR: "Vetorizar pipeline de features (2M linhas)", ru: "Векторизация пайплайна на 2 млн строк", es: "Vectorizar pipeline de 2M filas", de: "Feature-Pipeline (2 Mio. Zeilen) vektorisieren", fr: "Vectoriser le pipeline (2 M de lignes)", id: "Vektorisasi pipeline fitur 2 juta baris", th: "เร่งความเร็วไปป์ไลน์ฟีเจอร์ 2 ล้านแถว"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン", "Risk Motoru", vi: "Hệ thống Rủi ro", ko: "리스크 엔진", ptBR: "Motor de Risco", ru: "Движок рисков", es: "Motor de Riesgo", de: "Risiko-Engine", fr: "Moteur de risque", id: "Mesin Risiko", th: "ระบบบริหารความเสี่ยง"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_IDLE",
             duration: Self.t("11秒", "11秒", "11s", "11秒", "11 sn"),
@@ -2504,7 +2504,7 @@ extension DemoGateway {
         // 15. Rich Rendering Showcase: Unread + Jupyter Notebook + LaTeX + Table (Pure Chat)
         let c16Notebook = Conversation(
             id: "demo-0016-notebook",
-            title: Self.t("多资产凯利仓位推导与回测脚本", "多資產凱利倉位推導與回測腳本", "Multi-asset Kelly sizing & notebook", "マルチアセット・ケリー配分とノートブック", "Çoklu varlık Kelly pozisyon analizi ve notebook", vi: "Phân bổ Kelly đa tài sản & notebook", ko: "멀티에셋 켈리 비중 계산 및 노트북", ptBR: "Alocação Kelly multiativo e notebook", ru: "Критерий Келли по активам и ноутбук", es: "Tamaño Kelly multiactivo y notebook", de: "Multi-Asset-Kelly-Sizing & Notebook"),
+            title: Self.t("多资产凯利仓位推导与回测脚本", "多資產凱利倉位推導與回測腳本", "Multi-asset Kelly sizing & notebook", "マルチアセット・ケリー配分とノートブック", "Çoklu varlık Kelly pozisyon analizi ve notebook", vi: "Phân bổ Kelly đa tài sản & notebook", ko: "멀티에셋 켈리 비중 계산 및 노트북", ptBR: "Alocação Kelly multiativo e notebook", ru: "Критерий Келли по активам и ноутбук", es: "Tamaño Kelly multiactivo y notebook", de: "Multi-Asset-Kelly-Sizing & Notebook", fr: "Dimensionnement Kelly multi-actifs et notebook", id: "Alokasi Kelly multi-aset & notebook", th: "คำนวณสัดส่วน Kelly หลายสินทรัพย์และโน้ตบุ๊ก"),
             workspaceName: "Chat",
             workspaceUri: "",
             status: "CASCADE_RUN_STATUS_IDLE",
@@ -2668,7 +2668,7 @@ extension DemoGateway {
         // 16. CSS Safe-Area Bug Fix + Code Diff (Multigravity)
         let c08LoginStyle = Conversation(
             id: "demo-0008-login-style",
-            title: Self.t("修复 Web 登录页安全区与暗黑对比度", "修復 Web 登入頁安全區與深色對比度", "Fix mobile safe-area & dark CSS", "Webログイン画面のSafe-Area・ダークCSS修正", "Mobil safe-area ve koyu mod CSS düzeltmesi", vi: "Sửa safe-area & CSS chế độ tối", ko: "모바일 Safe-Area 및 다크 CSS 수정", ptBR: "Corrigir safe-area móvel e CSS escuro", ru: "Фикс safe-area и тёмного CSS", es: "Corregir safe-area móvil y CSS oscuro", de: "Mobile Safe-Area & Dark-CSS fixen"),
+            title: Self.t("修复 Web 登录页安全区与暗黑对比度", "修復 Web 登入頁安全區與深色對比度", "Fix mobile safe-area & dark CSS", "Webログイン画面のSafe-Area・ダークCSS修正", "Mobil safe-area ve koyu mod CSS düzeltmesi", vi: "Sửa safe-area & CSS chế độ tối", ko: "모바일 Safe-Area 및 다크 CSS 수정", ptBR: "Corrigir safe-area móvel e CSS escuro", ru: "Фикс safe-area и тёмного CSS", es: "Corregir safe-area móvil y CSS oscuro", de: "Mobile Safe-Area & Dark-CSS fixen", fr: "Corriger safe-area mobile et CSS sombre", id: "Perbaiki safe-area seluler & CSS gelap", th: "แก้ safe-area มือถือและ CSS โหมดมืด"),
             workspaceName: "Multigravity",
             workspaceUri: "file:///Users/demo/Projects/antigravity-mobile",
             status: "CASCADE_RUN_STATUS_IDLE",
@@ -2770,7 +2770,7 @@ extension DemoGateway {
         // 17. Pure Chat: Weekend Travel Itinerary
         let c09Chat = Conversation(
             id: "demo-0009-chat",
-            title: Self.t("杭州西湖三日慢游行程", "日月潭與鹿谷茶鄉三日慢旅", "3-day Lake Tahoe & Napa itinerary", "京都・宇治 2泊3日のんびり家族旅行プラン", "Urla ve Çeşme 3 günlük sakin gezi planı", vi: "Lịch trình 3 ngày Lake Tahoe & Napa", ko: "레이크 타호·나파 2박 3일 여행 일정", ptBR: "Roteiro de 3 dias em Lake Tahoe e Napa", ru: "Маршрут на 3 дня: Тахо и Напа", es: "Itinerario de 3 días: Tahoe y Napa", de: "3-Tage-Route Lake Tahoe & Napa"),
+            title: Self.t("杭州西湖三日慢游行程", "日月潭與鹿谷茶鄉三日慢旅", "3-day Lake Tahoe & Napa itinerary", "京都・宇治 2泊3日のんびり家族旅行プラン", "Urla ve Çeşme 3 günlük sakin gezi planı", vi: "Lịch trình 3 ngày Lake Tahoe & Napa", ko: "레이크 타호·나파 2박 3일 여행 일정", ptBR: "Roteiro de 3 dias em Lake Tahoe e Napa", ru: "Маршрут на 3 дня: Тахо и Напа", es: "Itinerario de 3 días: Tahoe y Napa", de: "3-Tage-Route Lake Tahoe & Napa", fr: "Itinéraire 3 jours : Lake Tahoe et Napa", id: "Rencana perjalanan 3 hari Lake Tahoe & Napa", th: "แผนเที่ยว 3 วัน Lake Tahoe และ Napa"),
             workspaceName: "Chat",
             workspaceUri: "",
             status: "CASCADE_RUN_STATUS_IDLE",
@@ -3026,8 +3026,8 @@ extension DemoGateway {
     /// Activates `SwarmBannerView`, `SwarmPixelBeeView` (Hive), `SwarmGraphTabView`, and live board.
     private static func initialSwarmSnapshot(minutesAgo m: Double) -> [String: Any] {
         let cid = "demo-0012-swarm"
-        let title = Self.t("离线草稿冲突合并小队", "離線草稿衝突合併小隊", "Offline Draft Merge Squad", "オフライン下書き競合マージ小隊", "Çevrimdışı Taslak Birleştirme Ekibi", vi: "Đội hợp nhất bản nháp ngoại tuyến", ko: "오프라인 초안 병합 스쿼드", ptBR: "Squad de Merge de Rascunho Offline", ru: "Команда слияния черновиков", es: "Equipo de fusión de borradores", de: "Offline-Entwurf-Merge-Team")
-        let headline = Self.t("Go CAS 乐观锁 + iOS 三路合并并行攻坚", "Go CAS 樂觀鎖 + iOS 三路合併並行開發", "Go CAS versioning + iOS 3-way draft merge", "Go 楽観ロック＋iOS 3-way マージ並列進行中", "Go CAS sürümleme + iOS 3 yönlü taslak birleştirme", vi: "Go CAS phiên bản + gộp 3 chiều trên iOS", ko: "Go CAS 낙관적 락 + iOS 3-way 초안 병합", ptBR: "Go CAS otimista + merge 3 vias no iOS", ru: "Go CAS-версии + 3-way слияние в iOS", es: "Versionado Go CAS + fusión 3 vías iOS", de: "Go-CAS-Versionierung + iOS 3-Wege-Merge")
+        let title = Self.t("离线草稿冲突合并小队", "離線草稿衝突合併小隊", "Offline Draft Merge Squad", "オフライン下書き競合マージ小隊", "Çevrimdışı Taslak Birleştirme Ekibi", vi: "Đội hợp nhất bản nháp ngoại tuyến", ko: "오프라인 초안 병합 스쿼드", ptBR: "Squad de Merge de Rascunho Offline", ru: "Команда слияния черновиков", es: "Equipo de fusión de borradores", de: "Offline-Entwurf-Merge-Team", fr: "Équipe fusion des brouillons", id: "Tim Gabung Draf Offline", th: "ทีมผสานฉบับร่างออฟไลน์")
+        let headline = Self.t("Go CAS 乐观锁 + iOS 三路合并并行攻坚", "Go CAS 樂觀鎖 + iOS 三路合併並行開發", "Go CAS versioning + iOS 3-way draft merge", "Go 楽観ロック＋iOS 3-way マージ並列進行中", "Go CAS sürümleme + iOS 3 yönlü taslak birleştirme", vi: "Go CAS phiên bản + gộp 3 chiều trên iOS", ko: "Go CAS 낙관적 락 + iOS 3-way 초안 병합", ptBR: "Go CAS otimista + merge 3 vias no iOS", ru: "Go CAS-версии + 3-way слияние в iOS", es: "Versionado Go CAS + fusión 3 vías iOS", de: "Go-CAS-Versionierung + iOS 3-Wege-Merge", fr: "Versionnage Go CAS + fusion 3 voies iOS", id: "Versi Go CAS + gabung 3 arah iOS", th: "Go CAS เวอร์ชัน + ผสาน 3 ทางบน iOS")
         return [
             "cascadeId": cid,
             "coordinatorId": cid,
@@ -3037,7 +3037,7 @@ extension DemoGateway {
                 "active": true,
                 "coordinatorId": cid,
                 "title": title,
-                "phase": Self.t("阶段 2/3 · 并行实现与验证", "階段 2/3 · 並行實作與驗證", "Phase 2/3 · Parallel Build & Verify", "フェーズ 2/3 · 並列実装＆検証", "Aşama 2/3 · Paralel Geliştirme ve Doğrulama", vi: "Giai đoạn 2/3 · Triển khai & kiểm thử", ko: "단계 2/3 · 병렬 구현 및 검증", ptBR: "Fase 2/3 · Build e validação paralelos", ru: "Этап 2/3 · Параллельная сборка и тесты", es: "Fase 2/3 · Desarrollo y validación", de: "Phase 2/3 · Parallel bauen & prüfen"),
+                "phase": Self.t("阶段 2/3 · 并行实现与验证", "階段 2/3 · 並行實作與驗證", "Phase 2/3 · Parallel Build & Verify", "フェーズ 2/3 · 並列実装＆検証", "Aşama 2/3 · Paralel Geliştirme ve Doğrulama", vi: "Giai đoạn 2/3 · Triển khai & kiểm thử", ko: "단계 2/3 · 병렬 구현 및 검증", ptBR: "Fase 2/3 · Build e validação paralelos", ru: "Этап 2/3 · Параллельная сборка и тесты", es: "Fase 2/3 · Desarrollo y validación", de: "Phase 2/3 · Parallel bauen & prüfen", fr: "Phase 2/3 · Développement et validation", id: "Fase 2/3 · Bangun & Verifikasi Paralel", th: "ระยะ 2/3 · พัฒนาและตรวจสอบแบบขนาน"),
                 "headline": headline,
                 "workingCount": 2,
                 "totalMembers": 4,
@@ -3214,7 +3214,7 @@ extension DemoGateway {
                 ],
                 "running_summary": Self.t("2 名成员并行编码验证中，服务端 CAS 已过审", "2 名成員並行開發驗證中，伺服器端 CAS 已過審", "2 workers actively building & verifying; Go CAS approved", "2 名が並列実装・検証中、Go CAS はレビュー承認済み", "2 worker aktif kodlama ve doğrulamada; Go CAS onaylandı"),
                 "phase": [
-                    "label": Self.t("并行实现与验证", "並行實作與驗證", "Parallel Build & Verify", "並列実装＆検証", "Paralel Geliştirme ve Doğrulama", vi: "Triển khai & kiểm thử song song", ko: "병렬 구현 및 검증", ptBR: "Build e validação paralelos", ru: "Параллельная сборка и проверка", es: "Desarrollo y validación en paralelo", de: "Parallel bauen & prüfen"),
+                    "label": Self.t("并行实现与验证", "並行實作與驗證", "Parallel Build & Verify", "並列実装＆検証", "Paralel Geliştirme ve Doğrulama", vi: "Triển khai & kiểm thử song song", ko: "병렬 구현 및 검증", ptBR: "Build e validação paralelos", ru: "Параллельная сборка и проверка", es: "Desarrollo y validación en paralelo", de: "Parallel bauen & prüfen", fr: "Développement et validation parallèles", id: "Bangun & Verifikasi Paralel", th: "พัฒนาและตรวจสอบแบบขนาน"),
                     "index": 2,
                     "total": 3
                 ],

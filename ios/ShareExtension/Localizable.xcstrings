@@ -68,6 +68,24 @@
             "state" : "translated",
             "value" : "Schließen"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermer"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutup"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ปิด"
+          }
         }
       }
     },
@@ -137,6 +155,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wechsle zu Multigravity, um einen Chat auszuwählen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez Multigravity pour choisir une conversation"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka Multigravity untuk memilih percakapan tujuan"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "สลับไปที่ Multigravity เพื่อเลือกแชทที่ต้องการส่ง"
           }
         }
       }
@@ -208,6 +244,24 @@
             "state" : "translated",
             "value" : "Fertig"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminé"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selesai"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เสร็จสิ้น"
+          }
         }
       }
     },
@@ -277,6 +331,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In Multigravity gespeichert"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistré dans Multigravity"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disimpan ke Multigravity"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บันทึกไว้ใน Multigravity แล้ว"
           }
         }
       }
@@ -348,6 +420,24 @@
             "state" : "translated",
             "value" : "Geteilte Inhalte konnten nicht gespeichert werden"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d'enregistrer le contenu partagé"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak dapat menyimpan konten yang dibagikan"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่สามารถบันทึกเนื้อหาที่แชร์ได้"
+          }
         }
       }
     },
@@ -417,6 +507,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zugriff auf gemeinsamen Speicher fehlgeschlagen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d'accéder au stockage partagé"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak dapat mengakses penyimpanan bersama"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่สามารถเข้าถึงพื้นที่จัดเก็บข้อมูลร่วมได้"
           }
         }
       }
@@ -488,6 +596,24 @@
             "state" : "translated",
             "value" : "Keine teilbaren Inhalte gefunden"
           }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun contenu partageable détecté"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada konten yang dapat dibagikan"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่พบเนื้อหาที่แชร์ได้"
+          }
         }
       }
     },
@@ -557,6 +683,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Senden an Multigravity…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoi vers Multigravity…"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mengirim ke Multigravity…"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กำลังส่งไปยัง Multigravity…"
           }
         }
       }

@@ -69,6 +69,24 @@
             "state": "translated",
             "value": "Multigravity"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
         }
       }
     },
@@ -136,6 +154,24 @@
           }
         },
         "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "th": {
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity"
@@ -211,6 +247,24 @@
             "state": "translated",
             "value": "Multigravity benötigt Kamerazugriff, um QR-Codes zum Koppeln zu scannen und Fotos an deinen Agent zu senden."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity utilise l'appareil photo pour scanner les codes QR de jumelage et prendre des photos à envoyer à votre agent."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity menggunakan kamera untuk memindai kode QR penyandingan dan mengambil foto untuk dikirim ke agent Anda."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity ใช้กล้องเพื่อสแกนคิวอาร์โค้ดสำหรับจับคู่และถ่ายภาพส่งให้ Agent ของคุณ"
+          }
         }
       }
     },
@@ -281,6 +335,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity benötigt Zugriff auf das lokale Netzwerk, um sich direkt mit dem lokalen Gateway deines Computers zu verbinden und Chats zu synchronisieren."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity utilise le réseau local pour se connecter directement à la passerelle de votre ordinateur et synchroniser vos conversations."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity menggunakan jaringan lokal untuk terhubung langsung ke gateway lokal komputer Anda dan menyinkronkan percakapan."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity ใช้เครือข่ายท้องถิ่นเพื่อเชื่อมต่อตรงไปยัง Gateway บนคอมพิวเตอร์ของคุณและซิงค์การสนทนา"
           }
         }
       }
@@ -353,6 +425,24 @@
             "state": "translated",
             "value": "Multigravity benötigt Mikrofonzugriff für Sprachnachrichten und Echtzeit-Sprachgespräche mit deinem Agent."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity utilise le micro pour les messages vocaux et les conversations vocales en temps réel avec votre agent."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity menggunakan mikrofon untuk pesan suara dan percakapan suara real-time dengan agent Anda."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity ใช้ไมโครโฟนสำหรับข้อความเสียงและการสนทนาด้วยเสียงแบบเรียลไทม์กับ Agent ของคุณ"
+          }
         }
       }
     },
@@ -423,6 +513,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity speichert exportierte Chat-Bilder und Diagramme in deiner Fotomediathek."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity enregistre les captures de conversations et les graphiques exportés dans votre photothèque."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity menyimpan gambar percakapan dan bagan yang diekspor ke Perpustakaan Foto Anda."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity บันทึกภาพการสนทนาและกราฟที่ส่งออกไปยังคลังรูปภาพของคุณ"
           }
         }
       }
@@ -495,6 +603,24 @@
             "state": "translated",
             "value": "Multigravity greift auf deine Fotomediathek zu, damit du Bilder anhängen und in Chats senden kannst."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity accède à votre photothèque pour joindre et envoyer des images dans les conversations."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity mengakses Perpustakaan Foto Anda agar Anda dapat melampirkan dan mengirim gambar dalam percakapan."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity เข้าถึงคลังรูปภาพของคุณเพื่อให้คุณแนบและส่งรูปภาพในการสนทนาได้"
+          }
         }
       }
     },
@@ -565,6 +691,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Neuer Chat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau chat"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obrolan Baru"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แชทใหม่"
           }
         }
       }
@@ -637,6 +781,24 @@
             "state": "translated",
             "value": "Neuer Workspace-Chat"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau chat d'espace"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obrolan Workspace Baru"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แชท Workspace ใหม่"
+          }
         }
       }
     },
@@ -708,6 +870,24 @@
             "state": "translated",
             "value": "Dokument scannen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanner un document"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindai Dokumen"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สแกนเอกสาร"
+          }
         }
       }
     },
@@ -778,6 +958,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Foto aufnehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendre une photo"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambil Foto"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ถ่ายรูป"
           }
         }
       }

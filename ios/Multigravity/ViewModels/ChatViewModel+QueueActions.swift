@@ -266,6 +266,9 @@ extension ChatViewModel {
                 case .ru: return ("Изображение", "Видео", "Аудио", "Документ", ", ", true)
                 case .es: return ("Imagen", "Video", "Audio", "Documento", ", ", true)
                 case .de: return ("Bild", "Video", "Audio", "Dokument", ", ", true)
+                case .fr: return ("Image", "Vidéo", "Audio", "Document", ", ", true)
+                case .id: return ("Gambar", "Video", "Audio", "Dokumen", ", ", true)
+                case .th: return ("รูปภาพ", "วิดีโอ", "เสียง", "เอกสาร", ", ", true)
                 case .tr: return ("Görsel", "Video", "Ses", "Belge", ", ", true)
                 case .en: return ("Image", "Video", "Audio", "Document", ", ", true)
                 }

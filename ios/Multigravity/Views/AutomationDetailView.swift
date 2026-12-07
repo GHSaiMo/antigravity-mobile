@@ -1815,6 +1815,42 @@ enum AutomationCronHelper {
                         } else if AppUILanguage.current == .es {
                             let name = shortWeekdayName(weekday).lowercased(with: Locale(identifier: "es"))
                             base = String(localized: "每\(name) \(hm)")
+                        } else if AppUILanguage.current == .fr {
+                            let frWeekday: String
+                            switch weekday {
+                            case 1: frWeekday = "Chaque lundi"
+                            case 2: frWeekday = "Chaque mardi"
+                            case 3: frWeekday = "Chaque mercredi"
+                            case 4: frWeekday = "Chaque jeudi"
+                            case 5: frWeekday = "Chaque vendredi"
+                            case 6: frWeekday = "Chaque samedi"
+                            default: frWeekday = "Chaque dimanche"
+                            }
+                            base = "\(frWeekday) à \(hm)"
+                        } else if AppUILanguage.current == .id {
+                            let idWeekday: String
+                            switch weekday {
+                            case 1: idWeekday = "Setiap Senin"
+                            case 2: idWeekday = "Setiap Selasa"
+                            case 3: idWeekday = "Setiap Rabu"
+                            case 4: idWeekday = "Setiap Kamis"
+                            case 5: idWeekday = "Setiap Jumat"
+                            case 6: idWeekday = "Setiap Sabtu"
+                            default: idWeekday = "Setiap Minggu"
+                            }
+                            base = "\(idWeekday) \(hm)"
+                        } else if AppUILanguage.current == .th {
+                            let thWeekday: String
+                            switch weekday {
+                            case 1: thWeekday = "ทุกวันจันทร์"
+                            case 2: thWeekday = "ทุกวันอังคาร"
+                            case 3: thWeekday = "ทุกวันพุธ"
+                            case 4: thWeekday = "ทุกวันพฤหัสบดี"
+                            case 5: thWeekday = "ทุกวันศุกร์"
+                            case 6: thWeekday = "ทุกวันเสาร์"
+                            default: thWeekday = "ทุกวันอาทิตย์"
+                            }
+                            base = "\(thWeekday) \(hm)"
                         } else {
                             let name = shortWeekdayName(weekday)
                             base = String(localized: "每\(name) \(hm)")

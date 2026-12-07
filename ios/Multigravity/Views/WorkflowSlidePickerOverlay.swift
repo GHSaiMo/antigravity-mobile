@@ -349,6 +349,9 @@ public struct WorkflowChipButton: View {
         case .ru: return "Сценарий"
         case .es: return "Flujo"
         case .de: return "Workflow"
+        case .fr: return "Workflow"
+        case .id: return "Workflow"
+        case .th: return "Workflow"
         case .en: return "Workflow"
         }
     }

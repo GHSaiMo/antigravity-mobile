@@ -726,10 +726,18 @@ public enum ElapsedTimerFormatter {
             if h > 0 { return "\(h)時間\(m)分\(s)秒" }
             if m > 0 { return "\(m)分\(s)秒" }
             return "\(s)秒"
-        case .en, .ptBR, .es, .de:
+        case .en, .ptBR, .es, .de, .fr:
             if h > 0 { return "\(h)h \(m)m \(s)s" }
             if m > 0 { return "\(m)m \(s)s" }
             return "\(s)s"
+        case .id:
+            if h > 0 { return "\(h)j \(m)m \(s)dtk" }
+            if m > 0 { return "\(m)m \(s)dtk" }
+            return "\(s)dtk"
+        case .th:
+            if h > 0 { return "\(h)ชม. \(m)น. \(s)วิ" }
+            if m > 0 { return "\(m)น. \(s)วิ" }
+            return "\(s)วิ"
         case .ru:
             if h > 0 { return "\(h)ч \(m)м \(s)с" }
             if m > 0 { return "\(m)м \(s)с" }

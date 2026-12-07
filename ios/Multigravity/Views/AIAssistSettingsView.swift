@@ -30,6 +30,12 @@ struct AIAssistSettingsView: View {
             return "Traducción inteligente"
         case .german:
             return "Intelligente Übersetzung"
+        case .french:
+            return "Traduction intelligente"
+        case .indonesian:
+            return "Terjemahan Cerdas"
+        case .thai:
+            return "แปลภาษาอัจฉริยะ"
         default:
             return "Smart Translation"
         }
@@ -57,6 +63,12 @@ struct AIAssistSettingsView: View {
             return "Traducción de títulos"
         case .german:
             return "Titelübersetzung"
+        case .french:
+            return "Traduction des titres"
+        case .indonesian:
+            return "Terjemahan Judul Percakapan"
+        case .thai:
+            return "แปลชื่อการสนทนา"
         default:
             return "Conversation Title Translation"
         }
@@ -84,6 +96,12 @@ struct AIAssistSettingsView: View {
             return "Traduce automáticamente al español los títulos en inglés de nuevas conversaciones"
         case .german:
             return "Übersetzt englische Titel neuer Chats automatisch ins Deutsche"
+        case .french:
+            return "Traduit automatiquement en français les titres anglais des nouveaux chats"
+        case .indonesian:
+            return "Terjemahkan otomatis judul bahasa Inggris percakapan baru ke bahasa Indonesia"
+        case .thai:
+            return "แปลชื่อการสนทนาภาษาอังกฤษของแชทใหม่เป็นภาษาไทยอัตโนมัติ"
         default:
             return "Auto-translate new English titles into \(devLang.englishDisplayName)"
         }
@@ -111,6 +129,12 @@ struct AIAssistSettingsView: View {
             return "Traducción del índice"
         case .german:
             return "Gliederungsübersetzung"
+        case .french:
+            return "Traduction du sommaire"
+        case .indonesian:
+            return "Terjemahan Daftar Isi"
+        case .thai:
+            return "แปลหัวข้อสารบัญ"
         default:
             return "Outline Chapter Translation"
         }
@@ -138,6 +162,12 @@ struct AIAssistSettingsView: View {
             return "Traduce al español los títulos de capítulos en inglés al abrir el índice"
         case .german:
             return "Übersetzt englische Kapitelüberschriften beim Öffnen der Gliederung ins Deutsche"
+        case .french:
+            return "Traduit en français les titres de chapitres anglais à l'ouverture du sommaire"
+        case .indonesian:
+            return "Terjemahkan judul bab bahasa Inggris ke bahasa Indonesia saat membuka daftar isi"
+        case .thai:
+            return "แปลหัวข้อภาษาอังกฤษเป็นภาษาไทยเมื่อเปิดสารบัญการสนทนา"
         default:
             return "Translate English chapter titles into \(devLang.englishDisplayName) when opening the outline"
         }
@@ -165,6 +195,12 @@ struct AIAssistSettingsView: View {
             return "Traducción de estado en vivo"
         case .german:
             return "Live-Status-Übersetzung"
+        case .french:
+            return "Traduction du statut en direct"
+        case .indonesian:
+            return "Terjemahan Status Langsung"
+        case .thai:
+            return "แปลสถานะแบบเรียลไทม์"
         default:
             return "Live Status Translation"
         }
@@ -192,6 +228,12 @@ struct AIAssistSettingsView: View {
             return "Traduce al español el estado en vivo y la lista de pasos (incl. Dynamic Island)"
         case .german:
             return "Übersetzt Live-Status und Schrittliste ins Deutsche (inkl. Dynamic Island)"
+        case .french:
+            return "Traduit en français le statut en direct et la liste d'étapes (Dynamic Island inclus)"
+        case .indonesian:
+            return "Terjemahkan status langsung dan daftar langkah ke bahasa Indonesia (termasuk Dynamic Island)"
+        case .thai:
+            return "แปลสรุปสถานะและรายการขั้นตอนที่กำลังทำงานเป็นภาษาไทย (รวม Dynamic Island)"
         default:
             return "Translate live working status and step checklists into \(devLang.englishDisplayName) (incl. Live Activity)"
         }
@@ -219,6 +261,12 @@ struct AIAssistSettingsView: View {
             return "Traducción de pasos"
         case .german:
             return "Schrittübersetzung"
+        case .french:
+            return "Traduction des étapes"
+        case .indonesian:
+            return "Terjemahan Langkah Eksekusi"
+        case .thai:
+            return "แปลรายละเอียดขั้นตอน"
         default:
             return "Execution Step Translation"
         }
@@ -246,6 +294,12 @@ struct AIAssistSettingsView: View {
             return "Traduce al español los detalles en inglés al expandir pasos y razonamientos"
         case .german:
             return "Übersetzt englische Details beim Aufklappen von Schritten und Gedanken ins Deutsche"
+        case .french:
+            return "Traduit en français les détails anglais en dépliant les étapes et le raisonnement"
+        case .indonesian:
+            return "Terjemahkan detail bahasa Inggris ke bahasa Indonesia saat membuka langkah dan penalaran"
+        case .thai:
+            return "แปลรายละเอียดภาษาอังกฤษเป็นภาษาไทยเมื่อขยายดูขั้นตอนและกระบวนการคิด"
         default:
             return "Translate English details into \(devLang.englishDisplayName) when expanding steps and thoughts"
         }
@@ -273,6 +327,12 @@ struct AIAssistSettingsView: View {
             return "Traducción del panel Swarm"
         case .german:
             return "Swarm-Board-Übersetzung"
+        case .french:
+            return "Traduction du tableau Swarm"
+        case .indonesian:
+            return "Terjemahan Papan Swarm"
+        case .thai:
+            return "แปลบอร์ด Swarm"
         default:
             return "Swarm Board Translation"
         }
@@ -300,6 +360,12 @@ struct AIAssistSettingsView: View {
             return "Traduce al español títulos, metas, hilos, estados y mensajes del panel Swarm"
         case .german:
             return "Übersetzt Titel, Ziele, Threads, Status und Beiträge des Swarm-Boards ins Deutsche"
+        case .french:
+            return "Traduit en français les titres, objectifs, fils, statuts et messages du tableau Swarm"
+        case .indonesian:
+            return "Terjemahkan judul, target, utas, status, dan pesan papan Swarm ke bahasa Indonesia"
+        case .thai:
+            return "แปลหัวข้อ เป้าหมาย เธรด สถานะ และข้อความในบอร์ด Swarm เป็นภาษาไทย"
         default:
             return "Translate English swarm titles, goals, threads, statuses, and board posts into \(devLang.englishDisplayName)"
         }
@@ -327,6 +393,12 @@ struct AIAssistSettingsView: View {
             return "La traducción de títulos solo actualiza nuevas conversaciones sin modificar las existentes. Las demás traducciones se muestran solo en este dispositivo y en Dynamic Island, sin alterar los registros del escritorio."
         case .german:
             return "Die Titelübersetzung gilt nur für neue Chats und lässt bestehende unverändert. Alle übrigen Übersetzungen erscheinen nur auf diesem Gerät und in der Dynamic Island, ohne Desktop-Daten zu verändern."
+        case .french:
+            return "La traduction des titres ne met à jour que les nouveaux chats sans modifier les existants. Les autres traductions s'affichent uniquement sur cet appareil et dans Dynamic Island, sans altérer les données du bureau."
+        case .indonesian:
+            return "Terjemahan judul hanya berlaku untuk percakapan baru tanpa mengubah percakapan lama. Terjemahan lainnya hanya tampil di perangkat ini dan Dynamic Island tanpa mengubah data asli di desktop."
+        case .thai:
+            return "การแปลชื่อจะใช้เฉพาะแชทใหม่หลังเปิดใช้งานโดยไม่แก้แชทเดิม ส่วนการแปลอื่นๆ ใช้แสดงผลบนอุปกรณ์นี้และ Dynamic Island เท่านั้น ไม่แก้ข้อมูลต้นฉบับบนเดสก์ท็อป"
         default:
             return "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only."
         }

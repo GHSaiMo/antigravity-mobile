@@ -23,6 +23,9 @@ public final class CommitSlidePickerState {
         case .ru: return ["Коммит и Push", "Только коммит"]
         case .es: return ["Commit y Push", "Solo Commit"]
         case .de: return ["Commit & Push", "Nur Commit"]
+        case .fr: return ["Commit et Push", "Commit seul"]
+        case .id: return ["Commit & Push", "Commit Saja"]
+        case .th: return ["Commit และ Push", "Commit เท่านั้น"]
         case .en: return ["Commit and Push", "Commit Only"]
         }
     }

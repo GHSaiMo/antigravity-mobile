@@ -381,6 +381,12 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
             return "es-ES"
         case .de:
             return "de-DE"
+        case .fr:
+            return "fr-FR"
+        case .id:
+            return "id-ID"
+        case .th:
+            return "th-TH"
         case .en:
             return "en-US"
         }
