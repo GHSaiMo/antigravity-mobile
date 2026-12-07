@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -2114,5 +2115,173 @@ func TestHub_RemoteDraftCompactSuppressionSentFingerprintAndInFlightLock(t *test
 	}
 	if len(afterSendResp.Draft.SentTextHash) != 32 {
 		t.Fatalf("expected 32-hex SentTextHash on Hub tombstone, got %q", afterSendResp.Draft.SentTextHash)
+	}
+}
+
+func TestHub_AggregatedArchivedFallbackOnLegacyNodeAndDeepPagination(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	// Legacy remote node (<= v1.3.2): returns 404 on /gateway/conversations/archived,
+	// and serves archived entries inside GetAllCascadeTrajectories.
+	legacyRemote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/gateway/conversations/archived":
+			http.NotFound(w, r)
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			writeJSON(w, http.StatusOK, map[string]any{
+				"trajectorySummaries": map[string]any{
+					"legacy-arch-1": map[string]any{
+						"summary":          "Legacy Archived Billing Fix",
+						"lastModifiedTime": "2026-12-06T12:00:00Z",
+						"workspaceName":    "Payments",
+						"annotations": map[string]any{
+							"title":    "Legacy Archived Billing Fix",
+							"archived": true,
+						},
+					},
+					"legacy-active-1": map[string]any{
+						"summary":          "Legacy Active",
+						"lastModifiedTime": "2026-12-06T13:00:00Z",
+						"annotations":      map[string]any{"archived": false},
+					},
+					"legacy-sub-arch": map[string]any{
+						"summary":              "Subagent Archived",
+						"lastModifiedTime":     "2026-12-06T14:00:00Z",
+						"parentConversationId": "legacy-active-1",
+						"annotations":          map[string]any{"archived": true},
+					},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer legacyRemote.Close()
+
+	// Local node has 230 archived items and enforces the single-node limit<=200 clamp.
+	const localCount = 230
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/gateway/conversations/archived", func(w http.ResponseWriter, r *http.Request) {
+		lim, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if lim <= 0 {
+			lim = 50
+		}
+		if lim > 200 {
+			lim = 200
+		}
+		off, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		if off < 0 {
+			off = 0
+		}
+		search := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+
+		all := make([]struct {
+			id string
+			ts string
+		}, 0, localCount)
+		base := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+		for i := 0; i < localCount; i++ {
+			id := fmt.Sprintf("local-arch-%03d", i)
+			if search != "" && !strings.Contains(strings.ToLower(id), search) {
+				continue
+			}
+			ts := base.Add(time.Duration(localCount-i) * time.Minute).Format(time.RFC3339)
+			all = append(all, struct {
+				id string
+				ts string
+			}{id: id, ts: ts})
+		}
+		if off > len(all) {
+			off = len(all)
+		}
+		end := off + lim
+		if end > len(all) {
+			end = len(all)
+		}
+		summaries := make(map[string]any, end-off)
+		ordered := make([]string, 0, end-off)
+		for _, item := range all[off:end] {
+			ordered = append(ordered, item.id)
+			summaries[item.id] = map[string]any{
+				"summary":          item.id,
+				"lastModifiedTime": item.ts,
+				"workspaceName":    "Core",
+				"annotations":      map[string]any{"title": item.id, "archived": true},
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"trajectorySummaries": summaries,
+			"orderedIds":          ordered,
+			"total":               len(all),
+			"offset":              off,
+			"limit":               lim,
+			"hasMore":             end < len(all),
+			"nextOffset":          end,
+		})
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-archived-compat",
+		HubName:          "HubMac",
+		DataDir:          t.TempDir(),
+		StaticNodes:      []string{"legacy=" + legacyRemote.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+
+	handler := withTestHubAuth(h.WrapHandler(localMux))
+
+	// 1. Page 1 must include legacy-arch-1 (newest) and total = 231.
+	rec1 := httptest.NewRecorder()
+	handler.ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/gateway/conversations/archived?limit=10&offset=0", nil))
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("page 1 status=%d body=%s", rec1.Code, rec1.Body.String())
+	}
+	var p1 struct {
+		OrderedIDs []string `json:"orderedIds"`
+		Total      int      `json:"total"`
+		HasMore    bool     `json:"hasMore"`
+	}
+	if err := json.Unmarshal(rec1.Body.Bytes(), &p1); err != nil {
+		t.Fatalf("decode p1: %v", err)
+	}
+	if p1.Total != localCount+1 || !p1.HasMore || len(p1.OrderedIDs) != 10 || p1.OrderedIDs[0] != "legacy-arch-1" {
+		t.Fatalf("unexpected page 1: %+v", p1)
+	}
+
+	// 2. Search query must match the legacy remote node's archived entry.
+	recQ := httptest.NewRecorder()
+	handler.ServeHTTP(recQ, httptest.NewRequest(http.MethodGet, "/gateway/conversations/archived?limit=50&offset=0&q=billing", nil))
+	var pq struct {
+		OrderedIDs []string `json:"orderedIds"`
+		Total      int      `json:"total"`
+	}
+	if err := json.Unmarshal(recQ.Body.Bytes(), &pq); err != nil {
+		t.Fatalf("decode pq: %v", err)
+	}
+	if pq.Total != 1 || len(pq.OrderedIDs) != 1 || pq.OrderedIDs[0] != "legacy-arch-1" {
+		t.Fatalf("expected legacy billing search hit, got %+v", pq)
+	}
+
+	// 3. Deep pagination past single-node 200 cap (offset=210, limit=25) must return the remaining 21 items cleanly.
+	recDeep := httptest.NewRecorder()
+	handler.ServeHTTP(recDeep, httptest.NewRequest(http.MethodGet, "/gateway/conversations/archived?limit=25&offset=210", nil))
+	if recDeep.Code != http.StatusOK {
+		t.Fatalf("deep page status=%d body=%s", recDeep.Code, recDeep.Body.String())
+	}
+	var pDeep struct {
+		OrderedIDs []string `json:"orderedIds"`
+		Total      int      `json:"total"`
+		HasMore    bool     `json:"hasMore"`
+	}
+	if err := json.Unmarshal(recDeep.Body.Bytes(), &pDeep); err != nil {
+		t.Fatalf("decode pDeep: %v", err)
+	}
+	if pDeep.Total != localCount+1 || len(pDeep.OrderedIDs) != 21 || pDeep.HasMore {
+		t.Fatalf("expected 21 remaining items past offset 210, got total=%d len=%d hasMore=%v", pDeep.Total, len(pDeep.OrderedIDs), pDeep.HasMore)
 	}
 }

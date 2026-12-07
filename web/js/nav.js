@@ -1925,16 +1925,26 @@ const archivedPageState = {
   nextOffset: 0,
   loading: false,
   query: "",
+  completedQuery: "",
+  seq: 0,
   timer: null,
+  modalTimer: null,
 };
 
-async function loadArchivedConversationsPage(reset = false) {
+async function loadArchivedConversationsPage(reset = false, queryOverride = null) {
+  if (serverArchivedCount === null) {
+    archivedPageState.loading = false;
+    archivedPageState.hasMore = false;
+    return;
+  }
   const searchInput = document.getElementById("conv-search");
-  const query = (searchInput?.value || "").trim();
+  const rawQuery = queryOverride !== null && queryOverride !== undefined ? String(queryOverride) : String(searchInput?.value || "");
+  const query = rawQuery.trim();
   const shouldReset = reset || query !== archivedPageState.query;
   if (!shouldReset && (archivedPageState.loading || !archivedPageState.hasMore)) return;
 
   archivedPageState.loading = true;
+  const reqSeq = ++archivedPageState.seq;
   if (shouldReset) {
     archivedPageState.query = query;
     archivedPageState.nextOffset = 0;
@@ -1952,8 +1962,21 @@ async function loadArchivedConversationsPage(reset = false) {
     });
     if (query) params.set("q", query);
     const resp = await fetch(`/gateway/conversations/archived?${params.toString()}`);
+    if (reqSeq !== archivedPageState.seq) return;
+    if (resp.status === 404) {
+      // Legacy gateway (<= v1.3.2) without /gateway/conversations/archived: silently degrade to local archived list.
+      serverArchivedCount = null;
+      archivedPageState.items = [];
+      archivedPageState.total = 0;
+      archivedPageState.hasMore = false;
+      archivedPageState.nextOffset = 0;
+      archivedPageState.query = "";
+      archivedPageState.completedQuery = "";
+      return;
+    }
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const page = await resp.json();
+    if (reqSeq !== archivedPageState.seq) return;
     const summaries = page.trajectorySummaries || {};
     const ordered = Array.isArray(page.orderedIds) ? page.orderedIds : Object.keys(summaries);
     const pageList = ordered
@@ -1974,13 +1997,16 @@ async function loadArchivedConversationsPage(reset = false) {
     archivedPageState.total = Number(page.total || archivedPageState.items.length);
     archivedPageState.hasMore = Boolean(page.hasMore);
     archivedPageState.nextOffset = Number(page.nextOffset ?? (offset + pageList.length));
+    archivedPageState.completedQuery = query;
     if (!query) {
       serverArchivedCount = archivedPageState.total;
     }
   } catch (err) {
     console.warn("[Archived] Failed to load archived page:", err);
   } finally {
-    archivedPageState.loading = false;
+    if (reqSeq === archivedPageState.seq) {
+      archivedPageState.loading = false;
+    }
     if (showArchivedOnly) {
       renderConversationList(currentTrajectories || {}, { forceReorder: true });
     }
@@ -2253,6 +2279,10 @@ async function loadConversations(quiet = false) {
       serverArchivedCount = data.archivedCount;
     } else if (typeof data?._archivedCount === "number") {
       serverArchivedCount = data._archivedCount;
+    } else {
+      serverArchivedCount = null;
+      archivedPageState.hasMore = false;
+      archivedPageState.completedQuery = "";
     }
     const summaries = data.trajectorySummaries || {};
     currentTrajectories = summaries;
@@ -4308,13 +4338,25 @@ function openArchivedConversationsModal() {
       </div>
     `;
     document.body.appendChild(modal);
-    const closeModal = () => modal.classList.add("hidden");
+    const closeModal = () => {
+      clearTimeout(archivedPageState.modalTimer);
+      modal.classList.add("hidden");
+    };
     modal.querySelector(".mgy-archived-close")?.addEventListener("click", closeModal);
     modal.addEventListener("click", (ev) => {
       if (ev.target === modal) closeModal();
     });
     modal.querySelector(".mgy-archived-search")?.addEventListener("input", () => {
       renderArchivedConversationsModalBody();
+      if (serverArchivedCount !== null) {
+        clearTimeout(archivedPageState.modalTimer);
+        const modalQuery = String(modal.querySelector(".mgy-archived-search")?.value || "").trim();
+        archivedPageState.modalTimer = setTimeout(() => {
+          loadArchivedConversationsPage(true, modalQuery)
+            .then(() => renderArchivedConversationsModalBody())
+            .catch(() => {});
+        }, 220);
+      }
     });
   }
   const searchInp = modal.querySelector(".mgy-archived-search");
@@ -4322,7 +4364,7 @@ function openArchivedConversationsModal() {
   modal.classList.remove("hidden");
   renderArchivedConversationsModalBody();
   if (serverArchivedCount !== null) {
-    loadArchivedConversationsPage(true).then(() => renderArchivedConversationsModalBody()).catch(() => {});
+    loadArchivedConversationsPage(true, "").then(() => renderArchivedConversationsModalBody()).catch(() => {});
   }
 }
 
@@ -4330,12 +4372,14 @@ function renderArchivedConversationsModalBody() {
   const modal = document.getElementById("mgy-archived-modal");
   if (!modal || modal.classList.contains("hidden")) return;
   const _tr = (s) => (typeof t === "function" ? t(s) : s);
-  const q = String(modal.querySelector(".mgy-archived-search")?.value || "").trim().toLowerCase();
+  const rawModalQ = String(modal.querySelector(".mgy-archived-search")?.value || "").trim();
+  const q = rawModalQ.toLowerCase();
   const localArchived = Object.entries(currentTrajectories || {})
     .filter(([, info]) => !isSubagentSummary(info) && !info?.isSideQuestion && Boolean(info?.annotations?.archived))
     .map(([id, info]) => ({ id, ...info }));
-  const source = (serverArchivedCount !== null && archivedPageState.items.length > 0) ? archivedPageState.items : localArchived;
-  const filtered = q
+  const source = (serverArchivedCount !== null) ? archivedPageState.items : localArchived;
+  const isServerQueryMatched = serverArchivedCount !== null && q.length > 0 && archivedPageState.completedQuery.toLowerCase() === q;
+  const filtered = (q && !isServerQueryMatched)
     ? source.filter((it) => {
         const title = formatConversationTitle(it.annotations, it.summary, "").toLowerCase();
         const ws = String(it.workspaceName || it.workspaceUris?.[0] || "").toLowerCase();
@@ -4401,7 +4445,8 @@ function renderArchivedConversationsModalBody() {
     });
   });
   listEl.querySelector(".mgy-archived-more-btn")?.addEventListener("click", () => {
-    loadArchivedConversationsPage(false).then(() => renderArchivedConversationsModalBody()).catch(() => {});
+    const modalQuery = String(modal.querySelector(".mgy-archived-search")?.value || "").trim();
+    loadArchivedConversationsPage(false, modalQuery).then(() => renderArchivedConversationsModalBody()).catch(() => {});
   });
 }
 

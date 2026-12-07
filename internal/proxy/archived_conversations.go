@@ -22,16 +22,28 @@ type archivedCandidate struct {
 }
 
 type archivedSummaryProbe struct {
-	Summary        string `json:"summary"`
-	Status         string `json:"status"`
-	StepCount      int    `json:"stepCount"`
-	CreatedTime    string `json:"createdTime"`
-	LastModified   string `json:"lastModifiedTime"`
-	TrajectoryType string `json:"trajectoryType"`
-	Annotations    *struct {
+	Summary              string   `json:"summary"`
+	Status               string   `json:"status"`
+	StepCount            int      `json:"stepCount"`
+	CreatedTime          string   `json:"createdTime"`
+	LastModified         string   `json:"lastModifiedTime"`
+	TrajectoryType       string   `json:"trajectoryType"`
+	Cloud                bool     `json:"cloud"`
+	Archived             *bool    `json:"archived"`
+	IsSideQuestion       bool     `json:"isSideQuestion"`
+	ParentConversationID string   `json:"parentConversationId"`
+	NestingDepth         int      `json:"nestingDepth"`
+	WorkspaceURIs        []string `json:"workspaceUris"`
+	Annotations          *struct {
 		Title    string `json:"title"`
 		Archived *bool  `json:"archived"`
 	} `json:"annotations"`
+	Trajectory *struct {
+		Annotations *struct {
+			Title    string `json:"title"`
+			Archived *bool  `json:"archived"`
+		} `json:"annotations"`
+	} `json:"trajectory"`
 	Workspaces []struct {
 		WorkspaceFolderAbsoluteURI string `json:"workspaceFolderAbsoluteUri"`
 	} `json:"workspaces"`
@@ -49,6 +61,9 @@ type archivedSummaryProbe struct {
 }
 
 func (p *archivedSummaryProbe) isSubagent() bool {
+	if strings.TrimSpace(p.ParentConversationID) != "" || p.NestingDepth > 0 {
+		return true
+	}
 	m := p.TrajectoryMetadata
 	if m == nil {
 		return false
@@ -66,7 +81,7 @@ func (p *archivedSummaryProbe) isSubagent() bool {
 }
 
 func (p *archivedSummaryProbe) isSideQuestion(id string) bool {
-	if defaultBtwTracker.isSideQuestion(id) {
+	if p.IsSideQuestion || defaultBtwTracker.isSideQuestion(id) {
 		return true
 	}
 	if p.TrajectoryType == "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION" {
@@ -82,6 +97,13 @@ func (p *archivedSummaryProbe) workspaceURIs() []string {
 	var uris []string
 	if p.TrajectoryMetadata != nil {
 		for _, u := range p.TrajectoryMetadata.WorkspaceURIs {
+			if strings.TrimSpace(u) != "" {
+				uris = append(uris, u)
+			}
+		}
+	}
+	if len(uris) == 0 {
+		for _, u := range p.WorkspaceURIs {
 			if strings.TrimSpace(u) != "" {
 				uris = append(uris, u)
 			}
@@ -197,6 +219,23 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 	if needWorkspaceResolve {
 		resolveWorkspace = p.BuildWorkspaceResolver()
 	}
+
+	// Collect in-memory known subagent IDs (matching enrichRawTrajectoriesMap) so archived subagents
+	// never inflate `total` and then vanish during page enrichment.
+	knownSubagentIDs := make(map[string]struct{})
+	for _, children := range snapshotSubagentLinks() {
+		for _, cid := range children {
+			knownSubagentIDs[cid] = struct{}{}
+		}
+	}
+	hierarchyMu.RLock()
+	for cid, entry := range hierarchyCache {
+		if entry.parentID != "" || entry.depth > 0 {
+			knownSubagentIDs[cid] = struct{}{}
+		}
+	}
+	hierarchyMu.RUnlock()
+
 	candidates := make([]archivedCandidate, 0, 128)
 	now := time.Now()
 
@@ -208,14 +247,19 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 		if err := json.Unmarshal(raw, &probe); err != nil {
 			continue
 		}
-		if probe.isSubagent() || probe.isSideQuestion(id) {
+		if probe.isSideQuestion(id) || probe.isSubagent() {
+			continue
+		}
+		if _, isKnownSub := knownSubagentIDs[id]; isKnownSub {
 			continue
 		}
 
-		// Determine archived flag (upstream annotations first, disk .pbtxt fallback when omitted).
+		// Determine archived flag (upstream annotations first, then top-level archived, then disk .pbtxt fallback).
 		isArchived := false
 		if probe.Annotations != nil && probe.Annotations.Archived != nil {
 			isArchived = *probe.Annotations.Archived
+		} else if probe.Archived != nil {
+			isArchived = *probe.Archived
 		} else if diskArchived, found := readAnnotationArchived(id); found && diskArchived {
 			isArchived = true
 		}
@@ -224,7 +268,9 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 		}
 
 		// Skip half-deleted zombies matching filterDeletedZombieSummaries invariants.
-		if diskConvIDs != nil {
+		// Cloud conversations do not have local conversations/<id>.db files and must never be treated as zombies.
+		isCloud := probe.Cloud || p.IsCloudCascade(id)
+		if diskConvIDs != nil && !isCloud {
 			if _, onDisk := diskConvIDs[id]; !onDisk && cascadeIDRe.MatchString(id) && probe.StepCount > 0 && probe.Status != "CASCADE_RUN_STATUS_RUNNING" {
 				tsStr := firstNonEmpty(probe.LastModified, probe.CreatedTime)
 				if tsStr != "" {
@@ -238,6 +284,8 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 		var title string
 		if probe.Annotations != nil && strings.TrimSpace(probe.Annotations.Title) != "" {
 			title = strings.TrimSpace(probe.Annotations.Title)
+		} else if probe.Trajectory != nil && probe.Trajectory.Annotations != nil && strings.TrimSpace(probe.Trajectory.Annotations.Title) != "" {
+			title = strings.TrimSpace(probe.Trajectory.Annotations.Title)
 		} else {
 			title = strings.TrimSpace(probe.Summary)
 		}
@@ -269,8 +317,11 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 		if searchQuery != "" {
 			haystack := strings.ToLower(title + "\n" + probe.Summary + "\n" + wsName + "\n" + projectID + "\n" + wsURI + "\n" + id)
 			if !strings.Contains(haystack, searchQuery) {
-				// Fallback to cached translated/sanitized title if present.
-				if cachedTitle := getCachedCascadeTitleAny(id); cachedTitle == "" || !strings.Contains(strings.ToLower(cachedTitle), searchQuery) {
+				// Fallback to disk .pbtxt title or cached translated/sanitized title if present.
+				diskTitle := readAnnotationTitle(id)
+				cachedTitle := getCachedCascadeTitleAny(id)
+				if (diskTitle == "" || !strings.Contains(strings.ToLower(diskTitle), searchQuery)) &&
+					(cachedTitle == "" || !strings.Contains(strings.ToLower(cachedTitle), searchQuery)) {
 					continue
 				}
 			}

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -192,5 +194,142 @@ func TestExcludeArchivedAndPaginatedArchivedConversations(t *testing.T) {
 	}
 	if searchPage.Total != 1 || searchPage.HasMore || len(searchPage.OrderedIDs) != 1 || searchPage.OrderedIDs[0] != "arch-03" {
 		t.Fatalf("unexpected search page: %+v", searchPage)
+	}
+}
+
+func TestArchivedConversations_PreservesCloudEmptyDraftsTopLevelAndDiskTitles(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	convDir := filepath.Join(home, ".gemini", "antigravity", "conversations")
+	annDir := filepath.Join(home, ".gemini", "antigravity", "annotations")
+	if err := os.MkdirAll(convDir, 0o700); err != nil {
+		t.Fatalf("mkdir convDir: %v", err)
+	}
+	if err := os.MkdirAll(annDir, 0o700); err != nil {
+		t.Fatalf("mkdir annDir: %v", err)
+	}
+
+	localID := "11111111-1111-1111-1111-111111111111"
+	cloudID := "22222222-2222-2222-2222-222222222222"
+	emptyDraftID := "33333333-3333-3333-3333-333333333333"
+	topLevelArchID := "44444444-4444-4444-4444-444444444444"
+	subagentTopID := "55555555-5555-5555-5555-555555555555"
+
+	// Create local .db files for local entries so diskConvIDs activates (simulating real host).
+	// Deliberately do NOT create a local .db for cloudID!
+	for _, id := range []string{localID, emptyDraftID, topLevelArchID} {
+		if err := os.WriteFile(filepath.Join(convDir, id+".db"), []byte("db"), 0o600); err != nil {
+			t.Fatalf("write fake db: %v", err)
+		}
+	}
+	// Put a custom title only in .pbtxt for localID (omitted from upstream summary).
+	if err := os.WriteFile(filepath.Join(annDir, localID+".pbtxt"), []byte(`title:"Custom Disk Vault Title" archived:true`+"\n"), 0o600); err != nil {
+		t.Fatalf("write pbtxt: %v", err)
+	}
+
+	oldTS := time.Now().Add(-48 * time.Hour).UTC().Format(time.RFC3339)
+	summaries := map[string]map[string]interface{}{
+		localID: {
+			"summary":          "",
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":        6,
+			"createdTime":      oldTS,
+			"lastModifiedTime": "2026-12-04T12:00:00Z",
+		},
+		cloudID: {
+			"summary":          "Cloud Archived Session",
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":        14,
+			"cloud":            true,
+			"createdTime":      oldTS,
+			"lastModifiedTime": "2026-12-04T13:00:00Z",
+			"annotations": map[string]interface{}{
+				"title":    "Cloud Archived Session",
+				"archived": true,
+			},
+		},
+		emptyDraftID: {
+			"summary":          "",
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":        0,
+			"createdTime":      oldTS,
+			"lastModifiedTime": "2026-12-04T11:00:00Z",
+			"annotations": map[string]interface{}{
+				"archived": true,
+			},
+		},
+		topLevelArchID: {
+			"summary":          "Top Level Archived Flag",
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":        4,
+			"archived":         true,
+			"createdTime":      oldTS,
+			"lastModifiedTime": "2026-12-04T10:00:00Z",
+		},
+		subagentTopID: {
+			"summary":              "Archived Top-Level Subagent",
+			"status":               "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":            3,
+			"parentConversationId": localID,
+			"createdTime":          oldTS,
+			"lastModifiedTime":     "2026-12-04T14:00:00Z",
+			"annotations": map[string]interface{}{
+				"archived": true,
+			},
+		},
+	}
+
+	p, cleanup := newMockArchivedUpstreamProxy(t, summaries)
+	defer cleanup()
+
+	// 1. GetAllCascadeTrajectories with X-Exclude-Archived: 1 must report archivedCount=4 (excluding top-level subagent).
+	listReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader("{}"))
+	listReq.Header.Set("Content-Type", "application/json")
+	listReq.Header.Set("X-Exclude-Archived", "1")
+	listRec := httptest.NewRecorder()
+	p.ServeHTTP(listRec, listReq)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list status=%d body=%s", listRec.Code, listRec.Body.String())
+	}
+	if got := listRec.Header().Get("X-Archived-Count"); got != "4" {
+		t.Fatalf("expected X-Archived-Count=4, got %q", got)
+	}
+
+	// 2. Paginated /gateway/conversations/archived must return all 4 (including cloudID, emptyDraftID, topLevelArchID, localID).
+	pageReq := httptest.NewRequest(http.MethodGet, "/gateway/conversations/archived?limit=50&offset=0&sort=activity", nil)
+	pageRec := httptest.NewRecorder()
+	p.ServeHTTP(pageRec, pageReq)
+	if pageRec.Code != http.StatusOK {
+		t.Fatalf("archived page status=%d body=%s", pageRec.Code, pageRec.Body.String())
+	}
+	var pageResp struct {
+		TrajectorySummaries map[string]json.RawMessage `json:"trajectorySummaries"`
+		OrderedIDs          []string                   `json:"orderedIds"`
+		Total               int                        `json:"total"`
+	}
+	if err := json.Unmarshal(pageRec.Body.Bytes(), &pageResp); err != nil {
+		t.Fatalf("decode pageResp: %v", err)
+	}
+	if pageResp.Total != 4 || len(pageResp.OrderedIDs) != 4 {
+		t.Fatalf("expected total=4 & 4 orderedIds, got total=%d ordered=%v", pageResp.Total, pageResp.OrderedIDs)
+	}
+	wantOrder := strings.Join([]string{cloudID, localID, emptyDraftID, topLevelArchID}, ",")
+	if strings.Join(pageResp.OrderedIDs, ",") != wantOrder {
+		t.Fatalf("unexpected archived order: got %v, want %s", pageResp.OrderedIDs, wantOrder)
+	}
+
+	// 3. Searching by a title stored only in disk .pbtxt must match localID.
+	qReq := httptest.NewRequest(http.MethodGet, "/gateway/conversations/archived?limit=50&offset=0&q=Vault", nil)
+	qRec := httptest.NewRecorder()
+	p.ServeHTTP(qRec, qReq)
+	var qResp struct {
+		OrderedIDs []string `json:"orderedIds"`
+		Total      int      `json:"total"`
+	}
+	if err := json.Unmarshal(qRec.Body.Bytes(), &qResp); err != nil {
+		t.Fatalf("decode qResp: %v", err)
+	}
+	if qResp.Total != 1 || len(qResp.OrderedIDs) != 1 || qResp.OrderedIDs[0] != localID {
+		t.Fatalf("expected disk .pbtxt title search to match %s, got %+v", localID, qResp)
 	}
 }

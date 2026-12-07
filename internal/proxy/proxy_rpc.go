@@ -972,9 +972,15 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 			keptSideQuestionIDs = append(keptSideQuestionIDs, id)
 		}
 
-		// Backfill archived state from disk .pbtxt when upstream omits the field.
+		// Backfill archived state from top-level archived flag or disk .pbtxt when upstream omits annotations.archived.
 		if ann, ok := s["annotations"].(map[string]interface{}); !ok || ann == nil || ann["archived"] == nil {
-			if diskArchived, found := readAnnotationArchived(id); found && diskArchived {
+			if topArchived, ok := s["archived"].(bool); ok && topArchived {
+				if ann == nil {
+					ann = make(map[string]interface{})
+				}
+				ann["archived"] = true
+				s["annotations"] = ann
+			} else if diskArchived, found := readAnnotationArchived(id); found && diskArchived {
 				if ann == nil {
 					ann = make(map[string]interface{})
 				}
@@ -1201,7 +1207,8 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 			stepCount = sc
 		}
 
-		if !isCloud && stepCount == 0 && status != "CASCADE_RUN_STATUS_RUNNING" && !hasTitle {
+		// Never drop explicitly archived sessions as stale drafts; archivedCount counts them before this point.
+		if !isCloud && !isSummaryArchived(s) && stepCount == 0 && status != "CASCADE_RUN_STATUS_RUNNING" && !hasTitle {
 			isRecent := false
 			if modStr, ok := s["lastModifiedTime"].(string); ok {
 				if t, err := parseTime(modStr); err == nil && time.Since(t) < 15*time.Minute {
@@ -2098,6 +2105,18 @@ func bumpSummaryLastModifiedTime(s map[string]interface{}, candidate time.Time) 
 
 // isSubagentTrajectoryMap checks if a trajectory summary map belongs to an internal subagent.
 func isSubagentTrajectoryMap(s map[string]interface{}, id string) bool {
+	if s == nil || isSideQuestionTrajectoryMap(s, id) {
+		return false
+	}
+	if parent, ok := s["parentConversationId"].(string); ok && strings.TrimSpace(parent) != "" {
+		return true
+	}
+	if depth, ok := s["nestingDepth"].(float64); ok && depth > 0 {
+		return true
+	}
+	if depth, ok := s["nestingDepth"].(int); ok && depth > 0 {
+		return true
+	}
 	meta, ok := s["trajectoryMetadata"].(map[string]interface{})
 	if !ok || meta == nil {
 		return false

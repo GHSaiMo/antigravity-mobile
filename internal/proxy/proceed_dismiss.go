@@ -425,15 +425,18 @@ func (p *Proxy) proceedDismissedSignature(cascadeID string, currentTotalSteps in
 }
 
 // isSummaryArchived reports whether a trajectory summary map is archived either via
-// upstream annotations or local disk annotation backfill.
+// upstream annotations, top-level archived flag, or local disk annotation backfill.
 func isSummaryArchived(s map[string]interface{}) bool {
 	if s == nil {
 		return false
 	}
 	if ann, ok := s["annotations"].(map[string]interface{}); ok && ann != nil {
-		if archived, ok := ann["archived"].(bool); ok && archived {
-			return true
+		if archived, ok := ann["archived"].(bool); ok {
+			return archived
 		}
+	}
+	if archived, ok := s["archived"].(bool); ok && archived {
+		return true
 	}
 	return false
 }
