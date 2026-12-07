@@ -3757,7 +3757,17 @@ function initApp() {
 
   // --- Read-Only Lifecycle Hooks Viewer & Safe Toggle (Refs #92) ---
   (() => {
-    const hooksState = { projectKey: "", hooks: [], warnings: [], globalPath: "", projectsLoaded: false, projectsLoading: false, projects: [] };
+    const hooksState = {
+      projectKey: "",
+      hooks: [],
+      warnings: [],
+      globalPath: "",
+      projectsLoaded: false,
+      projectsLoading: false,
+      projects: [],
+      fetchSeq: 0,
+      loading: false,
+    };
     const tr = (s) => (window.I18n && typeof window.I18n.t === "function" ? window.I18n.t(s) : s);
 
     function projectKeyOf(p) {
@@ -3767,6 +3777,19 @@ function initApp() {
     function selectedProject() {
       if (!hooksState.projectKey) return null;
       return hooksState.projects.find((p) => projectKeyOf(p) === hooksState.projectKey) || null;
+    }
+
+    async function extractGatewayError(res, unsupportedFallbackKey, genericFallbackKey) {
+      if (unsupportedFallbackKey && (res.status === 404 || res.status === 405 || res.status === 501)) {
+        return tr(unsupportedFallbackKey);
+      }
+      try {
+        const errData = await res.json();
+        if (errData && typeof errData.error === "string" && errData.error.trim()) {
+          return errData.error.trim();
+        }
+      } catch (_) {}
+      return genericFallbackKey ? tr(genericFallbackKey) : `HTTP ${res.status}`;
     }
 
     function renderWorkspaceSelect() {
@@ -3780,10 +3803,12 @@ function initApp() {
       hooksState.projects.forEach((p) => {
         const opt = document.createElement("option");
         opt.value = projectKeyOf(p);
-        opt.setAttribute("data-i18n-skip", "1");
         opt.textContent = (p.alias && String(p.alias).trim()) || p.name || p.path;
         sel.appendChild(opt);
       });
+      if (hooksState.projectKey && !selectedProject()) {
+        hooksState.projectKey = "";
+      }
       sel.value = hooksState.projectKey;
     }
 
@@ -3800,16 +3825,15 @@ function initApp() {
       hooksState.warnings.forEach((w, idx) => {
         const row = document.createElement("div");
         row.className = "compact-subcell-page";
+        row.setAttribute("data-i18n-skip", "1");
         row.style.cssText = "display:flex;flex-direction:column;gap:2px;padding:8px 14px;";
         if (idx > 0) row.style.borderTop = "0.5px solid var(--ios-separator-subtle, rgba(128,128,128,0.22))";
         const title = document.createElement("div");
         title.style.cssText = "font-size:12px;font-weight:600;color:var(--ios-orange-text, #d97706);";
-        title.setAttribute("data-i18n-skip", "1");
         const scopeLabel = w.sourceDir ? `${w.scope} (${w.sourceDir})` : w.scope;
         title.textContent = `${scopeLabel} · ${w.code || "warning"}`;
         const msg = document.createElement("div");
         msg.className = "compact-subdesc";
-        msg.setAttribute("data-i18n-skip", "1");
         msg.textContent = w.message || w.filePath || "";
         row.appendChild(title);
         row.appendChild(msg);
@@ -3817,12 +3841,23 @@ function initApp() {
       });
     }
 
-    function renderGroup(container, list, emptyText) {
+    function renderGroup(container, list, emptyText, showLoading = false) {
       if (!container) return;
       container.textContent = "";
+      if (showLoading && !list.length) {
+        const loadingEl = document.createElement("div");
+        loadingEl.className = "ios-cell";
+        loadingEl.setAttribute("data-i18n-skip", "1");
+        loadingEl.style.color = "var(--text-secondary, #8e8e93)";
+        loadingEl.style.fontSize = "13px";
+        loadingEl.textContent = tr("正在加载 Hooks…");
+        container.appendChild(loadingEl);
+        return;
+      }
       if (!list.length) {
         const empty = document.createElement("div");
         empty.className = "ios-cell";
+        empty.setAttribute("data-i18n-skip", "1");
         empty.style.color = "var(--text-secondary, #8e8e93)";
         empty.style.fontSize = "13px";
         empty.textContent = tr(emptyText);
@@ -3832,6 +3867,7 @@ function initApp() {
       list.forEach((hook, idx) => {
         const card = document.createElement("div");
         card.className = "compact-subcell-page";
+        card.setAttribute("data-i18n-skip", "1");
         card.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:10px 14px;";
         if (idx > 0) card.style.borderTop = "0.5px solid var(--ios-separator-subtle, rgba(128,128,128,0.22))";
 
@@ -3846,7 +3882,6 @@ function initApp() {
         const nameEl = document.createElement("span");
         nameEl.className = "cell-label";
         nameEl.style.fontWeight = "600";
-        nameEl.setAttribute("data-i18n-skip", "1");
         nameEl.textContent = hook.name;
         titleRow.appendChild(nameEl);
         if (hook.managed) {
@@ -3859,7 +3894,6 @@ function initApp() {
           const src = document.createElement("span");
           src.className = "compact-subdesc";
           src.style.fontFamily = "monospace";
-          src.setAttribute("data-i18n-skip", "1");
           src.textContent = hook.sourceDir;
           titleRow.appendChild(src);
         }
@@ -3878,6 +3912,9 @@ function initApp() {
         sw.checked = Boolean(hook.enabled);
         sw.addEventListener("change", async () => {
           sw.disabled = true;
+          showError("");
+          const reqProjectKey = hooksState.projectKey;
+          const reqFetchSeq = hooksState.fetchSeq;
           const proj = selectedProject();
           const body = {
             scope: hook.scope,
@@ -3897,17 +3934,24 @@ function initApp() {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(body),
             });
-            if (!res.ok) throw new Error(tr("切换 Hook 状态失败"));
+            if (!res.ok) {
+              throw new Error(await extractGatewayError(res, null, "切换 Hook 状态失败"));
+            }
             const data = await res.json();
-            hooksState.hooks = Array.isArray(data.hooks) ? data.hooks : [];
-            hooksState.warnings = Array.isArray(data.warnings) ? data.warnings : [];
-            renderAll();
-            if (hook.name === "mgy-post-compact-rehydrate") {
-              window.AIAssist?.refresh?.();
+            if (hooksState.projectKey === reqProjectKey && hooksState.fetchSeq === reqFetchSeq) {
+              if (data.globalPath) hooksState.globalPath = data.globalPath;
+              hooksState.hooks = Array.isArray(data.hooks) ? data.hooks : [];
+              hooksState.warnings = Array.isArray(data.warnings) ? data.warnings : [];
+              renderAll();
+            }
+            if (hook.scope === "global" && hook.name === "mgy-post-compact-rehydrate") {
+              window.AIAssist?.refresh?.(true);
             }
           } catch (err) {
             sw.checked = !sw.checked;
-            showError(err?.message || tr("切换 Hook 状态失败"));
+            if (hooksState.projectKey === reqProjectKey && hooksState.fetchSeq === reqFetchSeq) {
+              showError(err?.message || tr("切换 Hook 状态失败"));
+            }
           } finally {
             sw.disabled = false;
           }
@@ -3930,10 +3974,8 @@ function initApp() {
             const head = [h.event, h.matcher ? `matcher=${h.matcher}` : "", h.timeoutSec ? `${h.timeoutSec}s` : ""].filter(Boolean).join(" · ");
             const headEl = document.createElement("div");
             headEl.style.cssText = "color:var(--ios-blue-text, #0055cc);font-weight:600;margin-bottom:2px;";
-            headEl.setAttribute("data-i18n-skip", "1");
             headEl.textContent = head;
             const cmdEl = document.createElement("div");
-            cmdEl.setAttribute("data-i18n-skip", "1");
             cmdEl.textContent = h.commandPreview || "—";
             box.appendChild(headEl);
             box.appendChild(cmdEl);
@@ -3964,7 +4006,8 @@ function initApp() {
       renderGroup(
         document.getElementById("settings-hooks-global-list"),
         hooksState.hooks.filter((h) => h.scope === "global"),
-        "未配置全局 Hook"
+        "未配置全局 Hook",
+        hooksState.loading && !hooksState.hooks.length
       );
       const hasWS = Boolean(selectedProject());
       const wsSec = document.getElementById("settings-hooks-ws-section");
@@ -3973,13 +4016,51 @@ function initApp() {
         renderGroup(
           document.getElementById("settings-hooks-ws-list"),
           hooksState.hooks.filter((h) => h.scope === "workspace"),
-          "当前项目未发现 .agents/hooks.json"
+          "当前项目未发现 .agents/hooks.json",
+          hooksState.loading && !hooksState.hooks.length
         );
       }
     }
 
+    async function loadProjects() {
+      if (hooksState.projectsLoaded || hooksState.projectsLoading) return;
+      hooksState.projectsLoading = true;
+      try {
+        const res = await fetch("/gateway/projects", { credentials: "same-origin" });
+        if (res.ok) {
+          const data = await res.json();
+          const arr = Array.isArray(data) ? data : (Array.isArray(data?.projects) ? data.projects : []);
+          const seen = new Set();
+          hooksState.projects = arr.filter((p) => {
+            const key = projectKeyOf(p);
+            return (
+              p &&
+              !p.isCloud &&
+              !p.isVirtual &&
+              p.id !== "outside-of-project" &&
+              typeof p.path === "string" &&
+              p.path.trim() &&
+              key &&
+              !seen.has(key) &&
+              seen.add(key)
+            );
+          });
+          hooksState.projectsLoaded = true;
+        }
+      } catch (_) {
+      } finally {
+        hooksState.projectsLoading = false;
+      }
+    }
+
     async function refresh() {
+      const seq = ++hooksState.fetchSeq;
+      hooksState.loading = true;
       showError("");
+      const refreshBtn = document.getElementById("btn-settings-hooks-refresh");
+      if (refreshBtn) refreshBtn.disabled = true;
+      if (!hooksState.hooks.length) renderAll();
+
       const proj = selectedProject();
       const params = new URLSearchParams();
       if (proj) {
@@ -3990,38 +4071,31 @@ function initApp() {
       const qs = params.toString() ? `?${params.toString()}` : "";
       try {
         const res = await fetch(`/gateway/hooks${qs}`, { credentials: "same-origin" });
-        if (!res.ok) throw new Error(tr("网关暂不支持 Hooks 查看接口"));
+        if (seq !== hooksState.fetchSeq) return;
+        if (!res.ok) {
+          throw new Error(await extractGatewayError(res, "网关暂不支持 Hooks 查看接口", null));
+        }
         const data = await res.json();
+        if (seq !== hooksState.fetchSeq) return;
         hooksState.globalPath = data.globalPath || "";
         hooksState.hooks = Array.isArray(data.hooks) ? data.hooks : [];
         hooksState.warnings = Array.isArray(data.warnings) ? data.warnings : [];
+        hooksState.loading = false;
         renderAll();
       } catch (err) {
+        if (seq !== hooksState.fetchSeq) return;
+        hooksState.loading = false;
+        renderAll();
         showError(err?.message || tr("网关暂不支持 Hooks 查看接口"));
+      } finally {
+        if (seq === hooksState.fetchSeq && refreshBtn) {
+          refreshBtn.disabled = false;
+        }
       }
     }
 
     async function mount() {
-      if (!hooksState.projectsLoaded && !hooksState.projectsLoading) {
-        hooksState.projectsLoading = true;
-        try {
-          const res = await fetch("/gateway/projects", { credentials: "same-origin" });
-          if (res.ok) {
-            const data = await res.json();
-            const arr = Array.isArray(data) ? data : (Array.isArray(data?.projects) ? data.projects : []);
-            const seen = new Set();
-            hooksState.projects = arr.filter((p) => {
-              const key = projectKeyOf(p);
-              return p && !p.isCloud && !p.isVirtual && p.path && key && !seen.has(key) && seen.add(key);
-            });
-            hooksState.projectsLoaded = true;
-          }
-        } catch (_) {
-          // Leave projectsLoaded=false so reopening retries after transient errors.
-        } finally {
-          hooksState.projectsLoading = false;
-        }
-      }
+      await loadProjects();
       renderWorkspaceSelect();
       await refresh();
     }
@@ -4030,7 +4104,13 @@ function initApp() {
       hooksState.projectKey = String(e.target.value || "");
       refresh();
     });
-    document.getElementById("btn-settings-hooks-refresh")?.addEventListener("click", () => refresh());
+    document.getElementById("btn-settings-hooks-refresh")?.addEventListener("click", async () => {
+      if (!hooksState.projectsLoaded) {
+        await loadProjects();
+        renderWorkspaceSelect();
+      }
+      await refresh();
+    });
     window.addEventListener("mgy:languagechange", () => {
       renderWorkspaceSelect();
       renderAll();

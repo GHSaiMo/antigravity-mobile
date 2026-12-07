@@ -1167,14 +1167,14 @@
             <div class="ios-grouped-section">
               <div class="ios-cell between">
                 <span id="settings-hooks-ws-label" class="cell-label">工作区筛选</span>
-                <select id="settings-hooks-workspace" class="ai-engine-select" aria-labelledby="settings-hooks-ws-label"></select>
+                <select id="settings-hooks-workspace" class="ai-engine-select" aria-labelledby="settings-hooks-ws-label" data-i18n-skip="1"></select>
               </div>
               <button id="btn-settings-hooks-refresh" class="ios-cell-button" type="button">
                 <span>刷新 Hooks 列表</span>
               </button>
             </div>
             <div class="settings-note" style="margin: 6px 4px 12px;">仅检查全局与工作区根目录 hooks.json（不含插件内置 Hooks）。为保障本机安全，仅支持查看与启停已有 Hook，不支持远程修改 Shell 命令；凭据参数已自动脱敏。</div>
-            <div id="settings-hooks-error" class="settings-note" style="display: none; color: var(--ios-orange-text, #d97706); margin: 4px 4px 10px;"></div>
+            <div id="settings-hooks-error" class="settings-note" style="display: none; color: var(--ios-orange-text, #d97706); margin: 4px 4px 10px;" data-i18n-skip="1"></div>
             <div id="settings-hooks-warnings-section" style="display: none;">
               <div class="quota-section-header" style="margin: 8px 4px 6px;">扫描告警</div>
               <div id="settings-hooks-warnings-list" class="ios-grouped-section"></div>
@@ -1935,6 +1935,6 @@
   <script defer src="/js/v233.js?v=22"></script>
   <script defer src="/js/phase4.js?v=7"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=79"></script>
+  <script defer src="/js/init.js?v=80"></script>
 </body>
 </html>

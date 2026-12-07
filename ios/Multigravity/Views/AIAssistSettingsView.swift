@@ -1791,6 +1791,10 @@ private struct HookHandlerSummaryDTO: Codable, Hashable {
     let timeoutSec: Int?
 }
 
+private struct HooksGatewayErrorDTO: Decodable {
+    let error: String?
+}
+
 private struct HookEntrySummaryDTO: Codable, Identifiable, Hashable {
     var id: String { "\(scope)|\(sourceDir ?? "")|\(name)" }
     let name: String
@@ -1801,6 +1805,22 @@ private struct HookEntrySummaryDTO: Codable, Identifiable, Hashable {
     let managed: Bool?
     let events: [String]
     let handlers: [HookHandlerSummaryDTO]
+
+    enum CodingKeys: String, CodingKey {
+        case name, scope, sourceDir, filePath, enabled, managed, events, handlers
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        scope = try c.decode(String.self, forKey: .scope)
+        sourceDir = try c.decodeIfPresent(String.self, forKey: .sourceDir)
+        filePath = try c.decodeIfPresent(String.self, forKey: .filePath) ?? ""
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        managed = try c.decodeIfPresent(Bool.self, forKey: .managed)
+        events = try c.decodeIfPresent([String].self, forKey: .events) ?? []
+        handlers = try c.decodeIfPresent([HookHandlerSummaryDTO].self, forKey: .handlers) ?? []
+    }
 }
 
 private struct HookWarningDTO: Codable, Identifiable, Hashable {
@@ -1817,6 +1837,18 @@ private struct HooksListResponseDTO: Codable {
     let workspacePath: String?
     let hooks: [HookEntrySummaryDTO]
     let warnings: [HookWarningDTO]?
+
+    enum CodingKeys: String, CodingKey {
+        case globalPath, workspacePath, hooks, warnings
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        globalPath = try c.decodeIfPresent(String.self, forKey: .globalPath)
+        workspacePath = try c.decodeIfPresent(String.self, forKey: .workspacePath)
+        hooks = try c.decodeIfPresent([HookEntrySummaryDTO].self, forKey: .hooks) ?? []
+        warnings = try c.decodeIfPresent([HookWarningDTO].self, forKey: .warnings)
+    }
 }
 
 private struct LifecycleHooksViewerView: View {
@@ -1830,6 +1862,7 @@ private struct LifecycleHooksViewerView: View {
     @State private var togglingIds: Set<String> = []
     @State private var isLoading: Bool = false
     @State private var errorMessage: String?
+    @State private var fetchSeq: Int = 0
 
     private var selectedProject: ProjectItem? {
         guard !selectedProjectId.isEmpty else { return nil }
@@ -1927,7 +1960,12 @@ private struct LifecycleHooksViewerView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    Task { await fetchHooks() }
+                    Task {
+                        if projects.isEmpty {
+                            await loadProjects()
+                        }
+                        await fetchHooks()
+                    }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
@@ -2028,19 +2066,37 @@ private struct LifecycleHooksViewerView: View {
         .padding(.vertical, 2)
     }
 
+    private static func serverErrorMessage(from data: Data, statusCode: Int, unsupportedFallback: String?, genericFallback: String?) -> String {
+        if let unsupportedFallback, statusCode == 404 || statusCode == 405 || statusCode == 501 {
+            return unsupportedFallback
+        }
+        if let decoded = try? JSONDecoder().decode(HooksGatewayErrorDTO.self, from: data),
+           let msg = decoded.error?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !msg.isEmpty {
+            return msg
+        }
+        return genericFallback ?? "HTTP \(statusCode)"
+    }
+
     private func loadProjects() async {
         guard let baseURL = settings.serverURL, !settings.isDemoMode else { return }
         if let fetched = try? await APIClient.shared.fetchProjects(baseURL: baseURL) {
             var seen = Set<String>()
-            projects = fetched.filter { !$0.isCloud && !$0.isVirtual && !$0.path.isEmpty && seen.insert($0.id).inserted }
+            projects = fetched.filter { !$0.isCloud && !$0.isVirtual && !$0.isPureChat && !$0.path.isEmpty && seen.insert($0.id).inserted }
         }
     }
 
     private func fetchHooks() async {
         guard let baseURL = settings.serverURL, !settings.isDemoMode else { return }
+        fetchSeq += 1
+        let seq = fetchSeq
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer {
+            if seq == fetchSeq {
+                isLoading = false
+            }
+        }
         var comps = URLComponents(url: baseURL.appendingPathComponent("gateway/hooks"), resolvingAgainstBaseURL: false)
         if let proj = selectedProject {
             var items = [URLQueryItem(name: "workspacePath", value: proj.path)]
@@ -2058,8 +2114,18 @@ private struct LifecycleHooksViewerView: View {
         req.timeoutInterval = 10
         do {
             let (data, resp) = try await NetworkTransport.shared.send(request: req)
-            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            guard seq == fetchSeq else { return }
+            guard let http = resp as? HTTPURLResponse else {
                 errorMessage = String(localized: "网关暂不支持 Hooks 查看接口")
+                return
+            }
+            guard (200...299).contains(http.statusCode) else {
+                errorMessage = Self.serverErrorMessage(
+                    from: data,
+                    statusCode: http.statusCode,
+                    unsupportedFallback: String(localized: "网关暂不支持 Hooks 查看接口"),
+                    genericFallback: nil
+                )
                 return
             }
             let decoded = try JSONDecoder().decode(HooksListResponseDTO.self, from: data)
@@ -2067,6 +2133,7 @@ private struct LifecycleHooksViewerView: View {
             hooks = decoded.hooks
             warnings = decoded.warnings ?? []
         } catch {
+            guard seq == fetchSeq else { return }
             errorMessage = error.localizedDescription
         }
     }
@@ -2074,7 +2141,10 @@ private struct LifecycleHooksViewerView: View {
     private func toggleHook(_ hook: HookEntrySummaryDTO, enabled: Bool) async {
         guard let baseURL = settings.serverURL, !settings.isDemoMode else { return }
         togglingIds.insert(hook.id)
+        errorMessage = nil
         defer { togglingIds.remove(hook.id) }
+        let reqProjectId = selectedProjectId
+        let reqSeq = fetchSeq
         var req = URLRequest(url: baseURL.appendingPathComponent("gateway/hooks/toggle"))
         req.httpMethod = "POST"
         req.timeoutInterval = 10
@@ -2093,18 +2163,36 @@ private struct LifecycleHooksViewerView: View {
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
         do {
             let (data, resp) = try await NetworkTransport.shared.send(request: req)
-            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                errorMessage = String(localized: "切换 Hook 状态失败")
+            guard let http = resp as? HTTPURLResponse else {
+                if selectedProjectId == reqProjectId && fetchSeq == reqSeq {
+                    errorMessage = String(localized: "切换 Hook 状态失败")
+                }
+                return
+            }
+            guard (200...299).contains(http.statusCode) else {
+                if selectedProjectId == reqProjectId && fetchSeq == reqSeq {
+                    errorMessage = Self.serverErrorMessage(
+                        from: data,
+                        statusCode: http.statusCode,
+                        unsupportedFallback: nil,
+                        genericFallback: String(localized: "切换 Hook 状态失败")
+                    )
+                }
                 return
             }
             let decoded = try JSONDecoder().decode(HooksListResponseDTO.self, from: data)
-            hooks = decoded.hooks
-            warnings = decoded.warnings ?? []
-            if hook.name == "mgy-post-compact-rehydrate" {
+            if selectedProjectId == reqProjectId && fetchSeq == reqSeq {
+                if let gp = decoded.globalPath, !gp.isEmpty { globalPath = gp }
+                hooks = decoded.hooks
+                warnings = decoded.warnings ?? []
+            }
+            if hook.scope == "global" && hook.name == "mgy-post-compact-rehydrate" {
                 await AIAssistManager.shared.fetchStatus()
             }
         } catch {
-            errorMessage = error.localizedDescription
+            if selectedProjectId == reqProjectId && fetchSeq == reqSeq {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 }

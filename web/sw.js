@@ -1,4 +1,4 @@
-const CACHE_NAME = "antigravity-mobile-v156";
+const CACHE_NAME = "antigravity-mobile-v157";
 const ASSETS = [
   "/",
   "/index.html",
@@ -40,7 +40,7 @@ const ASSETS = [
   "/js/phase3.js?v=26",
   "/js/v233.js?v=22",
   "/js/phase4.js?v=7",
-  "/js/init.js?v=79",
+  "/js/init.js?v=80",
   "/manifest.json",
   "/manifest-zh-hant.json",
   "/manifest-en.json",
