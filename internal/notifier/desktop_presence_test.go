@@ -3,13 +3,17 @@ package notifier
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/proxy"
 )
 
 type presenceRecordingSender struct {
@@ -277,4 +281,160 @@ func TestDesktopActivePushSuppressionBehavior(t *testing.T) {
 	if apiPrefs.DesktopPresenceSupported == nil || !*apiPrefs.DesktopPresenceSupported {
 		t.Fatalf("expected DesktopPresenceSupported=true on supported host, got %v", apiPrefs.DesktopPresenceSupported)
 	}
+}
+
+func TestDesktopActiveMuteLiveActivityStart(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		requests []APNsLiveActivityRequest
+	)
+	relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req APNsLiveActivityRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err == nil {
+			mu.Lock()
+			requests = append(requests, req)
+			mu.Unlock()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"status":200}`))
+	}))
+	defer relaySrv.Close()
+
+	store, err := NewPushDeviceStore(filepath.Join(t.TempDir(), "push_devices.json"))
+	if err != nil {
+		t.Fatalf("NewPushDeviceStore failed: %v", err)
+	}
+	if err := store.UpsertLiveActivityStartToken("dev-1", "ios", strings.Repeat("ab", 32), "production", nil); err != nil {
+		t.Fatalf("UpsertLiveActivityStartToken failed: %v", err)
+	}
+	apns := NewAPNsRelayClient(relaySrv.URL, store)
+
+	n := NewNotifier(config.NotificationConfig{})
+	n.SetAlertPreferencesStore(NewAlertPreferencesStore(filepath.Join(t.TempDir(), "prefs.json")))
+	n.AttachAPNsClient(apns, true)
+
+	snap := DesktopPresenceSnapshot{Supported: true, ScreenLocked: false, IdleDuration: 5 * time.Second}
+	n.SetDesktopPresenceDetector(NewDesktopPresenceDetectorWithProbe(func() DesktopPresenceSnapshot {
+		return snap
+	}))
+
+	enable := true
+	idleSec := 60
+	muteApprovals := false
+	if _, err := n.UpdateAlertPreferences(AlertPreferencesPatch{
+		DesktopActiveMute:          &enable,
+		DesktopIdleSeconds:         &idleSec,
+		DesktopActiveMuteApprovals: &muteApprovals,
+	}); err != nil {
+		t.Fatalf("UpdateAlertPreferences failed: %v", err)
+	}
+
+	disp := n.LiveActivity()
+	if disp == nil {
+		t.Fatalf("expected LiveActivityDispatcher wired on Notifier")
+	}
+	curTime := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	disp.nowFunc = func() time.Time { return curTime }
+
+	runningDetails := &proxy.TrajectoryDetails{
+		CascadeID:  "casc-mute-1",
+		Title:      "Build Feature",
+		Status:     "CASCADE_RUN_STATUS_RUNNING",
+		TotalSteps: 2,
+	}
+
+	// 1. Desktop active + routine running task -> suppresses Push-to-Start and does not mark started.
+	disp.SyncFromDetails(context.Background(), runningDetails)
+	mu.Lock()
+	if len(requests) != 0 {
+		mu.Unlock()
+		t.Fatalf("expected 0 Live Activity requests while desktop active, got %+v", requests)
+	}
+	mu.Unlock()
+
+	// 2. Desktop becomes locked mid-task -> next SyncFromDetails seamlessly fires Push-to-Start!
+	snap = DesktopPresenceSnapshot{Supported: true, ScreenLocked: true, IdleDuration: 2 * time.Second}
+	curTime = curTime.Add(5 * time.Second)
+	disp.SyncFromDetails(context.Background(), runningDetails)
+	mu.Lock()
+	if len(requests) != 1 || requests[0].Event != "start" {
+		mu.Unlock()
+		t.Fatalf("expected Push-to-Start once desktop locked, got %+v", requests)
+	}
+	mu.Unlock()
+
+	// 3. Once a Live Activity update token is registered, desktop becoming active again MUST NOT block update or end.
+	if err := store.UpsertLiveActivityToken("dev-1", "ios", "casc-mute-1", strings.Repeat("cd", 32), "production"); err != nil {
+		t.Fatalf("UpsertLiveActivityToken failed: %v", err)
+	}
+	snap = DesktopPresenceSnapshot{Supported: true, ScreenLocked: false, IdleDuration: 1 * time.Second}
+	curTime = curTime.Add(90 * time.Second)
+	updatedDetails := &proxy.TrajectoryDetails{
+		CascadeID:  "casc-mute-1",
+		Title:      "Build Feature",
+		Status:     "CASCADE_RUN_STATUS_RUNNING",
+		TotalSteps: 4,
+	}
+	disp.SyncFromDetails(context.Background(), updatedDetails)
+	mu.Lock()
+	if len(requests) != 2 || requests[1].Event != "update" {
+		mu.Unlock()
+		t.Fatalf("expected existing Live Activity update to pass while desktop active, got %+v", requests)
+	}
+	mu.Unlock()
+
+	curTime = curTime.Add(10 * time.Second)
+	disp.EndSession(context.Background(), "casc-mute-1", "Build Feature", "COMPLETED", 4)
+	mu.Lock()
+	if len(requests) != 3 || requests[2].Event != "end" {
+		mu.Unlock()
+		t.Fatalf("expected Live Activity end to pass while desktop active, got %+v", requests)
+	}
+	mu.Unlock()
+
+	// 4. Desktop active + pending approval + DesktopActiveMuteApprovals=false -> Push-to-Start allowed.
+	approvalDetails := &proxy.TrajectoryDetails{
+		CascadeID:  "casc-mute-approval",
+		Title:      "Run Migration",
+		Status:     "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+		TotalSteps: 3,
+		PendingInteraction: &proxy.PendingInteraction{
+			StepIndex: 2,
+			Type:      "run_command",
+		},
+	}
+	curTime = curTime.Add(10 * time.Second)
+	disp.SyncFromDetails(context.Background(), approvalDetails)
+	mu.Lock()
+	if len(requests) != 4 || requests[3].Event != "start" {
+		mu.Unlock()
+		t.Fatalf("expected approval Push-to-Start allowed when DesktopActiveMuteApprovals=false, got %+v", requests)
+	}
+	mu.Unlock()
+
+	// 5. Desktop active + pending approval + DesktopActiveMuteApprovals=true -> Push-to-Start suppressed.
+	muteApprovals = true
+	if _, err := n.UpdateAlertPreferences(AlertPreferencesPatch{
+		DesktopActiveMuteApprovals: &muteApprovals,
+	}); err != nil {
+		t.Fatalf("UpdateAlertPreferences failed: %v", err)
+	}
+	approvalDetails2 := &proxy.TrajectoryDetails{
+		CascadeID:  "casc-mute-approval-2",
+		Title:      "Run Migration 2",
+		Status:     "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+		TotalSteps: 3,
+		PendingInteraction: &proxy.PendingInteraction{
+			StepIndex: 2,
+			Type:      "run_command",
+		},
+	}
+	curTime = curTime.Add(10 * time.Second)
+	disp.SyncFromDetails(context.Background(), approvalDetails2)
+	mu.Lock()
+	if len(requests) != 4 {
+		mu.Unlock()
+		t.Fatalf("expected approval Push-to-Start suppressed when DesktopActiveMuteApprovals=true, got %+v", requests)
+	}
+	mu.Unlock()
 }
