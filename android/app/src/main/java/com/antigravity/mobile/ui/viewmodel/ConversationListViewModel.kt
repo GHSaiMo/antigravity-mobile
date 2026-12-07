@@ -681,6 +681,7 @@ class ConversationListViewModel(
     @Volatile private var isLoadingModelCatalog: Boolean = false
     @Volatile private var modelPrefsMutationGen: Long = 0L
     private var modelPrefsSyncJob: kotlinx.coroutines.Job? = null
+    private var orchExecSyncJob: kotlinx.coroutines.Job? = null
     private var lastObservedAccountEmail: String? = null
 
     private val _projects = MutableStateFlow<List<ProjectItem>>(loadInitialProjects())
@@ -2107,6 +2108,8 @@ class ConversationListViewModel(
         lastObservedAccountEmail = null
         modelPrefsSyncJob?.cancel()
         modelPrefsSyncJob = null
+        orchExecSyncJob?.cancel()
+        orchExecSyncJob = null
         lastReorderAtMs = 0L
         lastNotifiedRouteUrl = apiClient.currentBaseUrl
         lastRemoteOrderUpdatedAtMs = 0L
@@ -2955,11 +2958,30 @@ class ConversationListViewModel(
                     prefs.updateModelCatalog(
                         cur.copy(
                             accountEmail = saved.account.ifBlank { cur.accountEmail },
-                            modelPreferences = saved
+                            modelPreferences = saved,
+                            orchestratorExecutorModel = saved.orchestratorExecutorModel.ifBlank { null }
                         ),
                         allowAdoptRemote = false
                     )
                 }
+            }
+        }
+    }
+
+    /** 用户在设置页主动修改 Orchestrator 全局执行模型（空字符串 = 自动/默认）：
+     *  立即乐观更新本地缓存，并通过网关原子写回 ~/.gemini/config/config.json 与刷新 orchSpecs。 */
+    fun saveOrchestratorExecutorModel(modelId: String) {
+        val clean = modelId.trim()
+        prefs.updateOrchestratorExecutorModel(clean)
+        val gen = ++modelPrefsMutationGen
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        orchExecSyncJob?.cancel()
+        orchExecSyncJob = viewModelScope.launch {
+            apiClient.saveOrchestratorExecutorModel(clean).onSuccess { saved ->
+                if (modelPrefsMutationGen != gen ||
+                    com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch
+                ) return@onSuccess
+                prefs.updateOrchestratorExecutorModel(saved.orchestratorExecutorModel)
             }
         }
     }
@@ -3858,6 +3880,8 @@ class ConversationListViewModel(
         lastObservedAccountEmail = null
         modelPrefsSyncJob?.cancel()
         modelPrefsSyncJob = null
+        orchExecSyncJob?.cancel()
+        orchExecSyncJob = null
         onComplete()
     }
 

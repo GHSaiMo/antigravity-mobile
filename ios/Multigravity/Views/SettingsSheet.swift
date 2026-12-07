@@ -267,6 +267,9 @@ public struct SettingsSheet: View {
                             )
                         }
                     )
+                    if !modelCatalog.orchestratorExecutorOptions.isEmpty {
+                        orchestratorExecutorModelPicker()
+                    }
                 }
                 
                 // MARK: - 4. 扩展与能力
@@ -2633,13 +2636,21 @@ private struct StableModelMenuButton: UIViewRepresentable {
 
 extension SettingsSheet {
     fileprivate var favoriteModelFooter: String {
+        let base: String
         if modelCatalog.catalog == nil {
             if modelCatalog.isLoading { return String(localized: "正在读取可用模型...") }
             if modelCatalog.loadFailed {
-                return String(localized: "暂时无法读取实时模型列表，可先从内置列表中选择模型；新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
+                base = String(localized: "暂时无法读取实时模型列表，可先从内置列表中选择模型；新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
+            } else {
+                base = String(localized: "新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
             }
+        } else {
+            base = String(localized: "新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
         }
-        return String(localized: "新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
+        if !modelCatalog.orchestratorExecutorOptions.isEmpty {
+            return base + "\n" + String(localized: "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。")
+        }
+        return base
     }
 
     private func providerSectionTitle(_ key: String) -> String {
@@ -2707,6 +2718,82 @@ extension SettingsSheet {
                 } else {
                     selection.wrappedValue = chosenID
                 }
+            }
+        )
+        .equatable()
+    }
+
+    @ViewBuilder
+    fileprivate func orchestratorExecutorModelPicker() -> some View {
+        let options = modelCatalog.orchestratorExecutorOptions
+        let selectedID = modelCatalog.orchestratorExecutorModel
+        let autoLabel = String(localized: "自动（默认）")
+        let selectedDisplayLabel: String = {
+            if selectedID.isEmpty {
+                return autoLabel
+            }
+            if let opt = options.first(where: { $0.id == selectedID }) {
+                return ModelDefaultsLogic.formatPickerLabel(name: opt.name, tag: opt.tag)
+            }
+            return modelCatalog.resolvedDisplayName(forID: selectedID)
+        }()
+        let missingSelectedLabel: String? = (selectedID.isEmpty || options.contains(where: { $0.id == selectedID }))
+            ? nil
+            : modelCatalog.resolvedDisplayName(forID: selectedID)
+
+        let groupedSections: [FavoriteModelMenuSection] = {
+            var res: [FavoriteModelMenuSection] = [
+                FavoriteModelMenuSection(
+                    id: "auto",
+                    title: "",
+                    items: [FavoriteModelMenuItem(id: "", label: autoLabel)]
+                )
+            ]
+            var bucketOrder: [String] = []
+            var buckets: [String: [ModelOption]] = [:]
+            for opt in options {
+                let kind = ModelDefaultsLogic.providerKind(forID: opt.id).rawValue
+                let key = (opt.provider.isEmpty ? kind : opt.provider.lowercased())
+                let groupKey = (key == "gemini" || key == "claude") ? key : "other"
+                if buckets[groupKey] == nil {
+                    bucketOrder.append(groupKey)
+                    buckets[groupKey] = []
+                }
+                buckets[groupKey]?.append(opt)
+            }
+            for key in bucketOrder {
+                guard let items = buckets[key], !items.isEmpty else { continue }
+                res.append(
+                    FavoriteModelMenuSection(
+                        id: key,
+                        title: providerSectionTitle(key),
+                        items: items.map { opt in
+                            FavoriteModelMenuItem(
+                                id: opt.id,
+                                label: ModelDefaultsLogic.formatPickerLabel(name: opt.name, tag: opt.tag)
+                            )
+                        }
+                    )
+                )
+            }
+            return res
+        }()
+
+        let snapshot = FavoriteModelMenuSnapshot(
+            selectedID: selectedID,
+            missingSelectedLabel: missingSelectedLabel,
+            sections: groupedSections
+        )
+
+        FavoriteModelPickerRow(
+            title: String(localized: "编排执行模型"),
+            subtitle: nil,
+            selectedDisplayLabel: selectedDisplayLabel,
+            snapshot: snapshot,
+            isDisabled: options.isEmpty,
+            onMenuWillDisplay: nil,
+            onSelect: { chosenID in
+                modelCatalog.saveOrchestratorExecutorModel(chosenID, baseURL: settings.serverURL)
             }
         )
         .equatable()

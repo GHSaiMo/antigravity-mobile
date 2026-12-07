@@ -2917,5 +2917,8 @@
   "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Avec plusieurs hôtes jumelés, vous pouvez aussi appuyer longuement ou balayer le titre de l'accueil pour basculer rapidement.",
   "公式": "Formule",
   "预览": "Aperçu",
-  "源码": "Source"
+  "源码": "Source",
+  "编排执行模型": "Exécuteur Orchestrator",
+  "自动（默认）": "Auto (Par défaut)",
+  "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "L'exécuteur Orchestrator se synchronise globalement avec Antigravity sur ordinateur et bascule automatiquement s'il est identique au modèle planificateur."
 }

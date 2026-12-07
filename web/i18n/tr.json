@@ -2974,7 +2974,10 @@
     "条命令预览": "komut önizlemesi",
     "公式": "Formül",
     "预览": "Önizleme",
-    "源码": "Kaynak"
+    "源码": "Kaynak",
+    "编排执行模型": "Orchestrator Yürütücü",
+    "自动（默认）": "Otomatik (Varsayılan)",
+    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Orchestrator Yürütücü masaüstü Antigravity ile global olarak senkronize edilir ve planlayıcı modelle aynıysa otomatik olarak sıradakine geçer."
   },
   "rules": [
     [

@@ -36,12 +36,13 @@ type ModelPreferencesStore struct {
 
 // ModelPreferencesResponse is returned by /gateway/model-preferences and embedded in /gateway/models.
 type ModelPreferencesResponse struct {
-	Account        string `json:"account,omitempty"`
-	FavoriteModel1 string `json:"favoriteModel1,omitempty"`
-	FavoriteModel2 string `json:"favoriteModel2,omitempty"`
-	UpdatedAt      string `json:"updatedAt,omitempty"`
-	Customized     bool   `json:"customized"`
-	Source         string `json:"source,omitempty"` // "account" | "default" | ""
+	Account                   string `json:"account,omitempty"`
+	FavoriteModel1            string `json:"favoriteModel1,omitempty"`
+	FavoriteModel2            string `json:"favoriteModel2,omitempty"`
+	OrchestratorExecutorModel string `json:"orchestratorExecutorModel,omitempty"`
+	UpdatedAt                 string `json:"updatedAt,omitempty"`
+	Customized                bool   `json:"customized"`
+	Source                    string `json:"source,omitempty"` // "account" | "default" | ""
 }
 
 var modelPreferencesMu sync.RWMutex
@@ -303,14 +304,16 @@ func (p *Proxy) HandleModelPreferences(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		resp.OrchestratorExecutorModel = liveModels.resolveOrchestratorExecutorModelID(readDesktopOrchestratorExecutorModel())
 		writeWorkflowTemplatesJSON(w, http.StatusOK, resp)
 
 	case http.MethodPut, http.MethodPost:
 		var req struct {
-			Account        string `json:"account,omitempty"`
-			FavoriteModel1 string `json:"favoriteModel1"`
-			FavoriteModel2 string `json:"favoriteModel2"`
-			IfUnset        bool   `json:"ifUnset,omitempty"`
+			Account                   string  `json:"account,omitempty"`
+			FavoriteModel1            string  `json:"favoriteModel1"`
+			FavoriteModel2            string  `json:"favoriteModel2"`
+			OrchestratorExecutorModel *string `json:"orchestratorExecutorModel,omitempty"`
+			IfUnset                   bool    `json:"ifUnset,omitempty"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
 			writeJSONError(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
@@ -324,10 +327,53 @@ func (p *Proxy) HandleModelPreferences(w http.ResponseWriter, r *http.Request) {
 		if account == "" {
 			account = p.resolveActiveAccountEmail(false)
 		}
-		resp, err := saveModelPreferencesForAccount(account, req.FavoriteModel1, req.FavoriteModel2, req.IfUnset)
-		if err != nil {
-			writeJSONError(w, err.Error(), http.StatusBadRequest)
+
+		hasFavUpdate := strings.TrimSpace(req.FavoriteModel1) != "" || strings.TrimSpace(req.FavoriteModel2) != ""
+		hasOrchUpdate := req.OrchestratorExecutorModel != nil
+		if !hasFavUpdate && !hasOrchUpdate {
+			writeJSONError(w, "favoriteModel1, favoriteModel2, or orchestratorExecutorModel is required", http.StatusBadRequest)
 			return
+		}
+
+		var canonicalExecID string
+		var execEnumVal string
+		if hasOrchUpdate {
+			if _, live := liveModels.snapshot(); !live {
+				_ = p.syncLiveModels(r.Context(), false, 0)
+			}
+			var err error
+			canonicalExecID, execEnumVal, err = liveModels.resolveOrchestratorExecutorSelection(*req.OrchestratorExecutorModel)
+			if err != nil {
+				writeJSONError(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+
+		var resp ModelPreferencesResponse
+		var err error
+		if hasFavUpdate {
+			resp, err = saveModelPreferencesForAccount(account, req.FavoriteModel1, req.FavoriteModel2, req.IfUnset)
+			if err != nil {
+				writeJSONError(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		} else {
+			resp, err = loadModelPreferencesForAccount(account)
+			if err != nil {
+				writeJSONError(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+
+		if hasOrchUpdate {
+			if err := writeDesktopOrchestratorExecutorModel(execEnumVal); err != nil {
+				writeJSONError(w, "failed to persist orchestratorExecutorModel: "+err.Error(), http.StatusInternalServerError)
+				return
+			}
+			liveModels.reapplyOrchestratorExecutor(execEnumVal)
+			resp.OrchestratorExecutorModel = canonicalExecID
+		} else {
+			resp.OrchestratorExecutorModel = liveModels.resolveOrchestratorExecutorModelID(readDesktopOrchestratorExecutorModel())
 		}
 		writeWorkflowTemplatesJSON(w, http.StatusOK, resp)
 
@@ -345,6 +391,7 @@ func (p *Proxy) HandleModelPreferences(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		resp.OrchestratorExecutorModel = liveModels.resolveOrchestratorExecutorModelID(readDesktopOrchestratorExecutorModel())
 		writeWorkflowTemplatesJSON(w, http.StatusOK, resp)
 
 	default:

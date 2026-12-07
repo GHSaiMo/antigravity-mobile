@@ -849,7 +849,8 @@ class MainActivity : ComponentActivity() {
                             },
                             onDismiss = { showChatSettingsSheet = false },
                             onLoadModels = { conversationListViewModel.loadModelCatalog(force = true) },
-                            onSaveFavoriteModels = { f1, f2 -> conversationListViewModel.saveFavoriteModels(f1, f2) }
+                            onSaveFavoriteModels = { f1, f2 -> conversationListViewModel.saveFavoriteModels(f1, f2) },
+                            onSaveOrchestratorExecutorModel = { id -> conversationListViewModel.saveOrchestratorExecutorModel(id) }
                         )
                     }
                 }

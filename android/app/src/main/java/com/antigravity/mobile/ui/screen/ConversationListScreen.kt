@@ -1453,7 +1453,8 @@ fun ConversationListScreen(
                     },
                     onDismiss = { showSettingsSheet = false },
                     onLoadModels = { viewModel.loadModelCatalog(force = true) },
-                    onSaveFavoriteModels = { f1, f2 -> viewModel.saveFavoriteModels(f1, f2) }
+                    onSaveFavoriteModels = { f1, f2 -> viewModel.saveFavoriteModels(f1, f2) },
+                    onSaveOrchestratorExecutorModel = { id -> viewModel.saveOrchestratorExecutorModel(id) }
                 )
             }
         }

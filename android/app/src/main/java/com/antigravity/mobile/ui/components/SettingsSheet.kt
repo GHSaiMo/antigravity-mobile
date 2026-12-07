@@ -176,6 +176,7 @@ fun SettingsSheet(
     onCreateAutomationWithPrompt: (() -> Unit)? = null,
     onLoadModels: suspend () -> Result<ModelsResponse> = { Result.failure(IllegalStateException("未提供模型目录".loc)) },
     onSaveFavoriteModels: ((String, String) -> Unit)? = null,
+    onSaveOrchestratorExecutorModel: ((String) -> Unit)? = null,
     onAddGateway: (() -> Unit)? = null
 ) {
     var showUnpairAlert by remember { mutableStateOf(false) }
@@ -638,7 +639,8 @@ fun SettingsSheet(
                                             onPromptClearCache = { showClearCacheAlert = true },
                                             onOpenMcpSkills = { showMcpSkillsSheet = true },
                                             onLoadModels = onLoadModels,
-                                            onSaveFavoriteModels = onSaveFavoriteModels
+                                            onSaveFavoriteModels = onSaveFavoriteModels,
+                                            onSaveOrchestratorExecutorModel = onSaveOrchestratorExecutorModel
                                         )
                                         SettingsSubpage.PAIRED_HOSTS -> PairedHostsSubpageContent(
                                             prefs = prefs,
@@ -1029,7 +1031,8 @@ private fun MainSettingsContent(
     onPromptClearCache: () -> Unit,
     onOpenMcpSkills: () -> Unit,
     onLoadModels: suspend () -> Result<ModelsResponse>,
-    onSaveFavoriteModels: ((String, String) -> Unit)? = null
+    onSaveFavoriteModels: ((String, String) -> Unit)? = null,
+    onSaveOrchestratorExecutorModel: ((String) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val localContext = LocalContext.current
@@ -1613,7 +1616,8 @@ private fun MainSettingsContent(
         DefaultModelSection(
             prefs = prefs,
             onLoadModels = onLoadModels,
-            onSaveFavoriteModels = onSaveFavoriteModels
+            onSaveFavoriteModels = onSaveFavoriteModels,
+            onSaveOrchestratorExecutorModel = onSaveOrchestratorExecutorModel
         )
 
         // MARK: - 4. 扩展与能力（Agent 权限模式二级入口 + MCP 工具与技能看板 + 智能辅助）
@@ -3317,7 +3321,8 @@ private fun SettingsMenuPickerRow(
 private fun DefaultModelSection(
     prefs: PreferencesManager,
     onLoadModels: suspend () -> Result<ModelsResponse>,
-    onSaveFavoriteModels: ((String, String) -> Unit)? = null
+    onSaveFavoriteModels: ((String, String) -> Unit)? = null,
+    onSaveOrchestratorExecutorModel: ((String) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val context = LocalContext.current
@@ -3327,6 +3332,12 @@ private fun DefaultModelSection(
     val allOptions = remember(catalog) {
         ModelDefaults.allSortedOptions(catalog?.models.orEmpty())
     }
+    val orchestratorExecutorOptions = catalog?.orchestratorExecutorOptions.orEmpty()
+    val orchestratorExecutorModel = (
+        catalog?.orchestratorExecutorModel?.takeIf { it.isNotBlank() }
+            ?: catalog?.modelPreferences?.orchestratorExecutorModel?.takeIf { it.isNotBlank() }
+            ?: ""
+    ).trim()
     var loadState by remember { mutableStateOf(if (catalog != null) "ok" else "loading") } // loading | ok | failed
 
     LaunchedEffect(Unit) {
@@ -3339,10 +3350,15 @@ private fun DefaultModelSection(
             }
     }
 
-    val footer = when (loadState) {
+    val baseFooter = when (loadState) {
         "loading" -> "正在读取可用模型...".loc
         "failed" -> "暂时无法读取实时模型列表，可先从内置列表中选择模型；新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。".loc
         else -> "新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。".loc
+    }
+    val footer = if (orchestratorExecutorOptions.isNotEmpty() && loadState != "loading") {
+        "$baseFooter\n${"编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。".loc}"
+    } else {
+        baseFooter
     }
 
     SettingsSection(title = "模型".loc, footer = footer) {
@@ -3386,8 +3402,92 @@ private fun DefaultModelSection(
                     }
                 }
             )
+            if (orchestratorExecutorOptions.isNotEmpty()) {
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                OrchestratorExecutorModelPickerRow(
+                    selectedId = orchestratorExecutorModel,
+                    options = orchestratorExecutorOptions,
+                    onSelect = { selected ->
+                        if (onSaveOrchestratorExecutorModel != null) {
+                            onSaveOrchestratorExecutorModel(selected)
+                        } else {
+                            prefs.updateOrchestratorExecutorModel(selected)
+                        }
+                    }
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun OrchestratorExecutorModelPickerRow(
+    selectedId: String,
+    options: List<ModelOption>,
+    onSelect: (String) -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val currentLang = L10n.currentLang
+    val autoLabel = "自动（默认）".loc
+    val selectedName = if (selectedId.isBlank()) {
+        autoLabel
+    } else {
+        options.firstOrNull { it.id == selectedId }?.let {
+            ModelDefaults.formatPickerLabel(it.name, it.tag)
+        } ?: ModelDefaults.displayName(selectedId, options)
+    }
+    val selectedColor = if (selectedId.isBlank()) {
+        colors.textSecondary
+    } else {
+        colors.modelProviderAccent(ModelDefaults.providerKind(selectedId))
+    }
+    val menuOptions = remember(options, colors, currentLang) {
+        val list = mutableListOf<PickerMenuOption>()
+        list.add(
+            PickerMenuOption(
+                id = "",
+                label = autoLabel,
+                accentColor = colors.textSecondary,
+                isGroupStart = false,
+                groupHeader = null
+            )
+        )
+        var prevGroup: String? = null
+        for (opt in options) {
+            val kind = ModelDefaults.providerKind(opt.id)
+            val isNewGroup = prevGroup != kind
+            val header = if (isNewGroup) {
+                when (kind.lowercase()) {
+                    "gemini" -> "Gemini"
+                    "claude" -> "Claude"
+                    else -> "其他模型".loc
+                }
+            } else {
+                null
+            }
+            prevGroup = kind
+            list.add(
+                PickerMenuOption(
+                    id = opt.id,
+                    label = ModelDefaults.formatPickerLabel(opt.name, opt.tag),
+                    accentColor = colors.modelProviderAccent(kind),
+                    isGroupStart = isNewGroup,
+                    groupHeader = header
+                )
+            )
+        }
+        list
+    }
+    SettingsMenuPickerRow(
+        label = "编排执行模型".loc,
+        subtitle = null,
+        selectedLabel = selectedName,
+        selectedId = selectedId,
+        selectedColor = selectedColor,
+        options = menuOptions,
+        onMenuOpened = null,
+        onSelect = onSelect
+    )
 }
 
 @Composable

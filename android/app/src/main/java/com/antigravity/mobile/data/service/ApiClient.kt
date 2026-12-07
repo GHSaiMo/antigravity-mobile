@@ -4487,6 +4487,31 @@ class ApiClient(
         }
     }
 
+    suspend fun saveOrchestratorExecutorModel(
+        orchestratorExecutorModel: String
+    ): Result<ModelPreferencesResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(RuntimeException("未配置网关地址".loc))
+        try {
+            val payload = json.encodeToString(
+                com.antigravity.mobile.data.model.OrchestratorExecutorUpdateRequest(
+                    orchestratorExecutorModel = orchestratorExecutorModel
+                )
+            )
+            val request = buildAuthorizedRequest("$baseUrl/gateway/model-preferences")
+                .put(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).await().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(RuntimeException("HTTP ${response.code}: $body"))
+                }
+                Result.success(json.decodeFromString<ModelPreferencesResponse>(body))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     // endregion
 
     internal val prefsRef: PreferencesManager
