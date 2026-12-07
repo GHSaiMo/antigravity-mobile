@@ -793,6 +793,30 @@ func (h *reactiveSummariesHub) IsUnsupportedForPort(port int) bool {
 	return h.port == port && h.unsupported
 }
 
+// LookupEntry returns a copy of a single cached cascade summary JSON from the hub, if present.
+func (h *reactiveSummariesHub) LookupEntry(id string) (json.RawMessage, bool) {
+	if id == "" {
+		return nil, false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.entries != nil {
+		if raw, ok := h.entries[id]; ok && len(raw) > 0 {
+			cp := make(json.RawMessage, len(raw))
+			copy(cp, raw)
+			return cp, true
+		}
+	}
+	for _, m := range h.entriesByBackend {
+		if raw, ok := m[id]; ok && len(raw) > 0 {
+			cp := make(json.RawMessage, len(raw))
+			copy(cp, raw)
+			return cp, true
+		}
+	}
+	return nil, false
+}
+
 // DeleteEntry proactively removes a deleted cascade from the cached summaries map so an immediate
 // list refresh cannot resurrect it before the reactive null-tombstone frame arrives.
 func (h *reactiveSummariesHub) DeleteEntry(id string) {
@@ -1555,6 +1579,9 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackend(port int, token, backend s
 	h.mu.Unlock()
 	if len(deltaRaw) > 0 || len(removed) > 0 {
 		p.invalidateEnrichedListCache()
+	}
+	if len(deltaRaw) > 0 && defaultProjectActivity.RecordRawSummaries(deltaRaw) {
+		p.invalidateProjectsListCache()
 	}
 
 	s := &p.allTrajectories

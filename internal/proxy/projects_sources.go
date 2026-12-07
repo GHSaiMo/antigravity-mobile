@@ -1457,13 +1457,14 @@ func fetchProjectsFromStateDB() []ProjectItem {
 type upstreamTrajectorySummaryItem struct {
 	LastModifiedTime   string `json:"lastModifiedTime"`
 	TrajectoryMetadata *struct {
-		ProjectID            string      `json:"projectId,omitempty"`
-		WorkspaceUris        []string    `json:"workspaceUris"`
-		ParentConversationID string      `json:"parentConversationId,omitempty"`
-		SubagentSpec         interface{} `json:"subagentSpec,omitempty"`
-		AgentScript          interface{} `json:"agentScript,omitempty"`
-		NestingDepth         int         `json:"nestingDepth,omitempty"`
-		RootConversationID   string      `json:"rootConversationId,omitempty"`
+		ProjectID            string                 `json:"projectId,omitempty"`
+		WorkspaceUris        []string               `json:"workspaceUris"`
+		ParentConversationID string                 `json:"parentConversationId,omitempty"`
+		SubagentSpec         interface{}            `json:"subagentSpec,omitempty"`
+		AgentScript          interface{}            `json:"agentScript,omitempty"`
+		NestingDepth         int                    `json:"nestingDepth,omitempty"`
+		RootConversationID   string                 `json:"rootConversationId,omitempty"`
+		SourceMetadata       map[string]interface{} `json:"sourceMetadata,omitempty"`
 	} `json:"trajectoryMetadata"`
 	Workspaces []struct {
 		WorkspaceFolderAbsoluteUri string `json:"workspaceFolderAbsoluteUri"`

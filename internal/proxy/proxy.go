@@ -982,6 +982,7 @@ func (p *Proxy) Shutdown() {
 	p.summariesHub.StopAll()
 	p.cancelAllCloneJobs()
 	p.cancelAllRemoteJobs()
+	_ = defaultProjectActivity.Flush()
 
 	p.wsConnsMu.Lock()
 	conns := make([]*websocket.Conn, 0, len(p.wsConns))

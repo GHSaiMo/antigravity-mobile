@@ -319,6 +319,13 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	if clientMsgID != "" {
 		p.setCascadeDedup(clientMsgID, cascadeID)
 	}
+	if projectID != "" && projectID != "outside-of-project" {
+		defaultProjectActivity.RecordProject(projectID, nil, time.Now().UTC())
+		p.invalidateProjectsListCache()
+	} else if !isCloudCreate && wsURI != "" && wsURI != "file://" {
+		defaultProjectActivity.RecordProject("", []string{wsURI}, time.Now().UTC())
+		p.invalidateProjectsListCache()
+	}
 	slog.Info(fmt.Sprintf("[Proxy] ✨ 新建会话: %s (cloud=%t)", shortCascadeID(cascadeID), isCloudCreate))
 
 	// Update lastUserViewTime annotation upstream so desktop client recognizes it immediately.

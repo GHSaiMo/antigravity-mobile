@@ -1075,6 +1075,54 @@ func (p *Proxy) handleArtifactProxy(w http.ResponseWriter, r *http.Request) {
 	rp.ServeHTTP(sw, r)
 }
 
+type statusPassThroughWriter struct {
+	http.ResponseWriter
+	statusCode int
+}
+
+func (w *statusPassThroughWriter) WriteHeader(code int) {
+	if w.statusCode == 0 {
+		w.statusCode = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusPassThroughWriter) Write(p []byte) (int, error) {
+	if w.statusCode == 0 {
+		w.statusCode = http.StatusOK
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *statusPassThroughWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *statusPassThroughWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func (p *Proxy) lookupCachedSummaryRaw(cascadeID string) (json.RawMessage, bool) {
+	if cascadeID == "" {
+		return nil, false
+	}
+	if raw, ok := p.summariesHub.LookupEntry(cascadeID); ok {
+		return raw, true
+	}
+	p.allTrajectories.mu.Lock()
+	defer p.allTrajectories.mu.Unlock()
+	if p.allTrajectories.entries != nil {
+		if raw, ok := p.allTrajectories.entries[cascadeID]; ok && len(raw) > 0 {
+			cp := make(json.RawMessage, len(raw))
+			copy(cp, raw)
+			return cp, true
+		}
+	}
+	return nil, false
+}
+
 func (p *Proxy) handleStartCascadeProxy(w http.ResponseWriter, r *http.Request, rp http.Handler, reqPath string) {
 	bodyBytes, cleanup, err := readBodyToPool(r.Body, 5*1024*1024)
 	if err != nil {
@@ -1083,10 +1131,24 @@ func (p *Proxy) handleStartCascadeProxy(w http.ResponseWriter, r *http.Request, 
 	}
 	defer cleanup()
 
+	var startedProjectID string
+	var startedWSURIs []string
 	var rawMap map[string]interface{}
 	if err := json.Unmarshal(bodyBytes, &rawMap); err == nil {
 		if src, ok := rawMap["source"].(string); !ok || src == "" || src == "CORTEX_TRAJECTORY_SOURCE_UNSPECIFIED" {
 			rawMap["source"] = "CORTEX_TRAJECTORY_SOURCE_INTERACTIVE_CASCADE"
+		}
+		if envCfg, ok := rawMap["projectEnvConfig"].(map[string]interface{}); ok && envCfg != nil {
+			if pid, ok := envCfg["projectId"].(string); ok {
+				startedProjectID = strings.TrimSpace(pid)
+			}
+		}
+		if wsList, ok := rawMap["workspaceUris"].([]interface{}); ok {
+			for _, item := range wsList {
+				if u, ok := item.(string); ok && strings.TrimSpace(u) != "" {
+					startedWSURIs = append(startedWSURIs, strings.TrimSpace(u))
+				}
+			}
 		}
 		if modifiedBytes, err := json.Marshal(rawMap); err == nil {
 			bodyBytes = modifiedBytes
@@ -1101,7 +1163,18 @@ func (p *Proxy) handleStartCascadeProxy(w http.ResponseWriter, r *http.Request, 
 	r.Header.Set("Content-Length", strconv.Itoa(len(bodyBytes)))
 	r.URL.Path = reqPath
 
-	rp.ServeHTTP(w, r)
+	sw := &statusPassThroughWriter{ResponseWriter: w}
+	rp.ServeHTTP(sw, r)
+
+	if sw.statusCode >= 200 && sw.statusCode < 300 {
+		if startedProjectID != "" && startedProjectID != "outside-of-project" {
+			defaultProjectActivity.RecordProject(startedProjectID, nil, time.Now().UTC())
+			p.invalidateProjectsListCache()
+		} else if len(startedWSURIs) > 0 {
+			defaultProjectActivity.RecordProject("", startedWSURIs, time.Now().UTC())
+			p.invalidateProjectsListCache()
+		}
+	}
 }
 
 func isBrainDirNotEmptyDeleteError(respBody []byte, cascadeID string) bool {
@@ -1172,6 +1245,9 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 
 	if rec.statusCode >= 200 && rec.statusCode < 300 {
 		if isSafeCascadeID {
+			if rawSummary, ok := p.lookupCachedSummaryRaw(reqData.CascadeID); ok {
+				defaultProjectActivity.RecordRawSummary(reqData.CascadeID, rawSummary)
+			}
 			RecordDeletedCascade(reqData.CascadeID)
 			p.liveTextTranslator.PurgeCascade(reqData.CascadeID)
 			ClearTrajectoryCache(reqData.CascadeID)
@@ -1180,6 +1256,7 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 			ClearAttentionDismissed(reqData.CascadeID, "all")
 			ClearManagedQueueStateForCascade(reqData.CascadeID)
 			p.summariesHub.DeleteEntry(reqData.CascadeID)
+			p.invalidateProjectsListCache()
 			p.notifySideQuestionDeleted(reqData.CascadeID)
 			// Clean up local files only after upstream confirms deletion.
 			cockpit.ArchiveConversationTokens(reqData.CascadeID)
