@@ -879,17 +879,22 @@ func (n *Notifier) NotifyAction(cascadeID, title string, pi *proxy.PendingIntera
 	}
 
 	category := "antigravity_action"
-	if isHighRisk {
+	if isHighRisk || redacted {
 		category = "antigravity_action_high"
 	}
 	notifTitle, notifBody := buildActionCopy("")
+
+	actionURL := fmt.Sprintf("antigravity://cascade/%s?action=review", cascadeID)
+	if piCopy.StepIndex >= 0 {
+		actionURL = fmt.Sprintf("antigravity://cascade/%s?action=review&step=%d", cascadeID, piCopy.StepIndex)
+	}
 
 	payload := PushPayload{
 		Title:     notifTitle,
 		Body:      notifBody,
 		Icon:      n.cfg.IconURL,
 		Group:     n.cfg.Group,
-		URL:       fmt.Sprintf("antigravity://cascade/%s?action=review", cascadeID),
+		URL:       actionURL,
 		Level:     "timeSensitive",
 		Sound:     n.cfg.SoundAction,
 		Category:  category,
@@ -928,6 +933,11 @@ func (n *Notifier) NotifyProceed(cascadeID, title string, totalSteps int) error 
 	}
 	notifTitle, notifBody := buildProceedCopy("")
 
+	category := "antigravity_proceed"
+	if redacted {
+		category = "antigravity_action_high"
+	}
+
 	payload := PushPayload{
 		Title:     notifTitle,
 		Body:      notifBody,
@@ -936,7 +946,7 @@ func (n *Notifier) NotifyProceed(cascadeID, title string, totalSteps int) error 
 		URL:       fmt.Sprintf("antigravity://cascade/%s", cascadeID),
 		Level:     "timeSensitive",
 		Sound:     n.cfg.SoundAction,
-		Category:  "antigravity_proceed",
+		Category:  category,
 		CascadeID: cascadeID,
 		Localize:  buildProceedCopy,
 	}

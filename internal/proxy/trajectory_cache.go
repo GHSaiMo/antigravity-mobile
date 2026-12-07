@@ -693,6 +693,14 @@ func readAnnotationTitle(cascadeID string) string {
 var annotationWriteMu sync.Mutex
 
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	return writeFileAtomicWithSync(path, data, perm, false)
+}
+
+func writeFileAtomicSync(path string, data []byte, perm os.FileMode) error {
+	return writeFileAtomicWithSync(path, data, perm, true)
+}
+
+func writeFileAtomicWithSync(path string, data []byte, perm os.FileMode, syncFile bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -708,13 +716,19 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
+	if err := f.Chmod(perm); err != nil {
+		_ = f.Close()
+		return err
+	}
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		return err
 	}
-	if err := f.Chmod(perm); err != nil {
-		_ = f.Close()
-		return err
+	if syncFile {
+		if err := f.Sync(); err != nil {
+			_ = f.Close()
+			return err
+		}
 	}
 	if err := f.Close(); err != nil {
 		return err

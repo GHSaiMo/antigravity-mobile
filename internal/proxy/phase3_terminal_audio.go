@@ -21,6 +21,8 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/config"
+
 	"github.com/gorilla/websocket"
 )
 
@@ -40,6 +42,10 @@ func buildConnectFrame(payload interface{}) ([]byte, error) {
 
 // HandleTerminals handles listing, creating, sending input to, closing, and streaming interactive terminals.
 func (p *Proxy) HandleTerminals(w http.ResponseWriter, r *http.Request) {
+	if config.GetDisableTerminal() {
+		writeJSONError(w, "terminal access disabled by host policy", http.StatusForbidden)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
@@ -135,6 +141,10 @@ func (p *Proxy) HandleTerminals(w http.ResponseWriter, r *http.Request) {
 
 // HandleTerminalStream bridges StreamTerminalOutput Connect frames onto a WebSocket connection.
 func (p *Proxy) HandleTerminalStream(w http.ResponseWriter, r *http.Request) {
+	if config.GetDisableTerminal() {
+		writeJSONError(w, "terminal access disabled by host policy", http.StatusForbidden)
+		return
+	}
 	terminalID := strings.TrimSpace(r.URL.Query().Get("terminalId"))
 	if terminalID == "" {
 		http.Error(w, "Missing terminalId", http.StatusBadRequest)
@@ -443,32 +453,21 @@ func (p *Proxy) HandleBrowserSubagent(w http.ResponseWriter, r *http.Request) {
 }
 
 func appendLocalBrowserWhitelist(targetURL string) error {
-	permissionConfigMu.Lock()
-	defer permissionConfigMu.Unlock()
-
-	cfgPath := resolveLocalGeminiConfigPath()
-	_ = os.MkdirAll(filepath.Dir(cfgPath), 0o755)
-	doc := make(map[string]interface{})
-	if raw, err := os.ReadFile(cfgPath); err == nil && len(raw) > 0 {
-		_ = json.Unmarshal(raw, &doc)
-	}
-	us, _ := doc["userSettings"].(map[string]interface{})
-	if us == nil {
-		us = make(map[string]interface{})
-	}
-	existing, _ := us["browserUrlAllowlist"].([]interface{})
-	for _, it := range existing {
-		if s, ok := it.(string); ok && s == targetURL {
-			return nil
+	return mutateLocalGeminiConfig(true, func(doc map[string]interface{}) (bool, error) {
+		us, _ := doc["userSettings"].(map[string]interface{})
+		if us == nil {
+			us = make(map[string]interface{})
 		}
-	}
-	us["browserUrlAllowlist"] = append(existing, targetURL)
-	doc["userSettings"] = us
-	encoded, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(cfgPath, append(encoded, '\n'), 0o600)
+		existing, _ := us["browserUrlAllowlist"].([]interface{})
+		for _, it := range existing {
+			if s, ok := it.(string); ok && s == targetURL {
+				return false, nil
+			}
+		}
+		us["browserUrlAllowlist"] = append(existing, targetURL)
+		doc["userSettings"] = us
+		return true, nil
+	})
 }
 
 // HandleAudioDictate bridges browser/mobile PCM16 audio chunks via StreamAudioTranscription -> SendAudioChunk -> EndAudioSession.
@@ -821,44 +820,52 @@ func (p *Proxy) HandleNarration(w http.ResponseWriter, r *http.Request) {
 
 	// 2. Fallback to macOS `say` synthesizing AAC (.m4a) cleanly when upstream narration service is unavailable locally.
 	if _, err := exec.LookPath("say"); err == nil {
-		tmpFile := filepath.Join(os.TempDir(), fmt.Sprintf("mgy-narr-%d.m4a", time.Now().UnixNano()))
-		defer os.Remove(tmpFile)
-		sayCtx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-		sayArgs := []string{"-o", tmpFile, "--data-format=aac"}
-		if voice != "" {
-			sayArgs = append(sayArgs, "-v", voice)
-		}
-		if wpm > 0 {
-			sayArgs = append(sayArgs, "-r", strconv.Itoa(wpm))
-		}
-		sayArgs = append(sayArgs, "--", text)
-		cmd := exec.CommandContext(sayCtx, "say", sayArgs...)
-		runErr := cmd.Run()
-		cancel()
-		if runErr != nil && (voice != "" || wpm > 0) {
-			// Retry without voice or rate flag in case the specified voice/rate is unavailable
-			retryCtx, retryCancel := context.WithTimeout(r.Context(), 20*time.Second)
-			retryCmd := exec.CommandContext(retryCtx, "say", "-o", tmpFile, "--data-format=aac", "--", text)
-			runErr = retryCmd.Run()
-			retryCancel()
-			if runErr == nil {
-				voice = ""
-				multiplier = 1.0
-			}
-		}
-		if runErr == nil {
-			if data, readErr := os.ReadFile(tmpFile); readErr == nil && len(data) > 0 {
-				w.Header().Set("Content-Type", "audio/mp4")
-				w.Header().Set("X-Narration-Source", "macos-say")
+		narrDir := filepath.Join(config.GetDataDir(), "cache", "narration")
+		if dirErr := ensurePrivateCacheDir(narrDir); dirErr == nil {
+			if f, tmpErr := os.CreateTemp(narrDir, "mgy-narr-*.m4a"); tmpErr == nil {
+				tmpFile := f.Name()
+				_ = f.Chmod(0o600)
+				_ = f.Close()
+				defer os.Remove(tmpFile)
+				sayCtx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+				sayArgs := []string{"-o", tmpFile, "--data-format=aac"}
 				if voice != "" {
-					w.Header().Set("X-Narration-Voice", voice)
+					sayArgs = append(sayArgs, "-v", voice)
 				}
-				if multiplier > 0 {
-					w.Header().Set("X-Narration-Rate", fmt.Sprintf("%.2f", multiplier))
+				if wpm > 0 {
+					sayArgs = append(sayArgs, "-r", strconv.Itoa(wpm))
 				}
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write(data)
-				return
+				sayArgs = append(sayArgs, "--", text)
+				cmd := exec.CommandContext(sayCtx, "say", sayArgs...)
+				runErr := cmd.Run()
+				cancel()
+				if runErr != nil && (voice != "" || wpm > 0) {
+					// Retry without voice or rate flag in case the specified voice/rate is unavailable
+					retryCtx, retryCancel := context.WithTimeout(r.Context(), 20*time.Second)
+					retryCmd := exec.CommandContext(retryCtx, "say", "-o", tmpFile, "--data-format=aac", "--", text)
+					runErr = retryCmd.Run()
+					retryCancel()
+					if runErr == nil {
+						voice = ""
+						multiplier = 1.0
+					}
+				}
+				_ = os.Chmod(tmpFile, 0o600)
+				if runErr == nil {
+					if data, readErr := os.ReadFile(tmpFile); readErr == nil && len(data) > 0 {
+						w.Header().Set("Content-Type", "audio/mp4")
+						w.Header().Set("X-Narration-Source", "macos-say")
+						if voice != "" {
+							w.Header().Set("X-Narration-Voice", voice)
+						}
+						if multiplier > 0 {
+							w.Header().Set("X-Narration-Rate", fmt.Sprintf("%.2f", multiplier))
+						}
+						w.WriteHeader(http.StatusOK)
+						_, _ = w.Write(data)
+						return
+					}
+				}
 			}
 		}
 	}

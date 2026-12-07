@@ -2307,13 +2307,13 @@ async function loadConversations(quiet = false) {
     if (window.ErrorDiagnostics?.renderErrorStateHtml) {
       listEl.innerHTML = window.ErrorDiagnostics.renderErrorStateHtml(err, {
         action: "fetchConversations",
-        retryFn: "loadConversations(false)"
+        onRetry: () => { if (typeof loadConversations === "function") loadConversations(false); }
       });
     } else {
       listEl.innerHTML = `
         <div class="loading-state">
           <p style="color: var(--ios-red);">加载失败: ${escapeHtml(err.message)}</p>
-          <button class="btn-ios-secondary" onclick="loadConversations(false)" style="margin-top:10px;">点击重试</button>
+          <button type="button" class="btn-ios-secondary" data-action="retry-load-conversations" style="margin-top:10px;">点击重试</button>
         </div>
       `;
     }

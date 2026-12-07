@@ -1181,23 +1181,22 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 }
 
 func removeLocalSidecarFromConfig(sidecarID string) error {
-	cfgPath := resolveLocalGeminiConfigPath()
-	raw, err := os.ReadFile(cfgPath)
-	if err != nil {
-		return nil
-	}
-	var doc map[string]interface{}
-	if json.Unmarshal(raw, &doc) != nil {
-		return nil
-	}
-	if scMap, ok := doc["sidecars"].(map[string]interface{}); ok {
+	err := mutateLocalGeminiConfig(false, func(doc map[string]interface{}) (bool, error) {
+		scMap, ok := doc["sidecars"].(map[string]interface{})
+		if !ok {
+			return false, nil
+		}
+		if _, exists := scMap[sidecarID]; !exists {
+			return false, nil
+		}
 		delete(scMap, sidecarID)
 		doc["sidecars"] = scMap
-		if out, err := json.MarshalIndent(doc, "", "  "); err == nil {
-			_ = writeFileAtomic(cfgPath, append(out, '\n'), 0o600)
-		}
+		return true, nil
+	})
+	if err != nil && os.IsNotExist(err) {
+		return nil
 	}
-	return nil
+	return err
 }
 
 // HandleGitExtra handles branch listing, checkout/create branch, and discarding file changes.

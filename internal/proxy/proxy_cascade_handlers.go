@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/cockpit"
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/logx"
 )
 
@@ -1314,6 +1315,10 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		MergeAnnotations *bool `json:"mergeAnnotations,omitempty"`
 	}
 	if err := json.Unmarshal(bodyBytes, &payload); err == nil {
+		if config.GetDisableTurbo() && payload.Annotations.PermissionPreset != nil && isTurboOrAutoRunMode(*payload.Annotations.PermissionPreset) {
+			writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
+			return
+		}
 		allIDs := payload.CascadeIDs
 		if len(allIDs) == 0 && payload.CascadeID != "" {
 			allIDs = []string{payload.CascadeID}
@@ -1514,6 +1519,7 @@ type InteractionSubmitRequest struct {
 	CascadeID         string             `json:"cascadeId"`
 	TrajectoryID      string             `json:"trajectoryId"`
 	StepIndex         int                `json:"stepIndex"`
+	ExpectedStepIndex *int               `json:"expectedStepIndex,omitempty"`
 	Type              string             `json:"type"` // "permission", "ask_question", "file_permission", "run_command"
 	OptionID          string             `json:"optionId,omitempty"`
 	Scope             int                `json:"scope,omitempty"`
@@ -1541,6 +1547,13 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 	var req InteractionSubmitRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		writeJSONError(w, "invalid request: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if req.ExpectedStepIndex != nil && req.StepIndex != *req.ExpectedStepIndex {
+		writeJSONStatus(w, http.StatusConflict, map[string]string{
+			"error": "pending step index changed; please review before approving",
+			"code":  "step_mismatch",
+		})
 		return
 	}
 

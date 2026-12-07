@@ -1662,8 +1662,18 @@ func TestRelayServer_SelfHostedOfflineIsolationAndStrictAutoHealValidator(t *tes
 	if !strings.Contains(byoBody, "r-825a5a50.example.org") {
 		t.Fatalf("self-hosted BYO-Relay offline page missing current host")
 	}
+	byoCSP := byoRR.Header().Get("Content-Security-Policy")
+	if !strings.Contains(byoCSP, "script-src 'nonce-") || strings.Contains(byoCSP, "script-src 'unsafe-inline'") || !strings.Contains(byoCSP, "connect-src 'none'") {
+		t.Fatalf("self-hosted BYO-Relay offline page missing strict nonce CSP: %q", byoCSP)
+	}
+	if byoRR.Header().Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("self-hosted BYO-Relay offline page missing X-Frame-Options: DENY")
+	}
+	if !strings.Contains(byoBody, `<script nonce="`) {
+		t.Fatalf("self-hosted BYO-Relay offline page script tag missing nonce attribute")
+	}
 
-	// 3. Official managed relay offline HTML includes strict validateNextRelayURL check.
+	// 3. Official managed relay offline HTML includes strict validateNextRelayURL check and nonce CSP.
 	offReq := httptest.NewRequest(http.MethodGet, "https://r-825a5a50.tw2.multigravity.app/", nil)
 	offReq.Host = "r-825a5a50.tw2.multigravity.app"
 	offReq.Header.Set("Accept", "text/html")
@@ -1675,6 +1685,16 @@ func TestRelayServer_SelfHostedOfflineIsolationAndStrictAutoHealValidator(t *tes
 	offBody := offRR.Body.String()
 	if !strings.Contains(offBody, "validateNextRelayURL") || !strings.Contains(offBody, `u.protocol !== "https:"`) {
 		t.Fatalf("official offline auto-heal HTML missing strict validateNextRelayURL check")
+	}
+	offCSP := offRR.Header().Get("Content-Security-Policy")
+	if !strings.Contains(offCSP, "script-src 'nonce-") || strings.Contains(offCSP, "script-src 'unsafe-inline'") || !strings.Contains(offCSP, "frame-ancestors 'none'") {
+		t.Fatalf("official offline auto-heal HTML missing strict nonce CSP: %q", offCSP)
+	}
+	if offRR.Header().Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("official offline auto-heal HTML missing X-Frame-Options: DENY")
+	}
+	if !strings.Contains(offBody, `<script nonce="`) {
+		t.Fatalf("official offline auto-heal HTML script tag missing nonce attribute")
 	}
 }
 

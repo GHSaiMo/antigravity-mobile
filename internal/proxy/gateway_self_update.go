@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/updater"
 )
@@ -309,6 +310,11 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 		updateAvailable = updater.IsNewer(latestVer, curVer)
 	}
 
+	if config.GetDisableRemoteUpdate() {
+		capInfo.CanUpdate = false
+		capInfo.Reason = "remote update disabled by host policy"
+	}
+
 	resp := GatewaySelfUpdateStatus{
 		OK:                 true,
 		CurrentVersion:     curVer,
@@ -332,6 +338,10 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 }
 
 func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Request) {
+	if config.GetDisableRemoteUpdate() {
+		writeJSONError(w, "remote update disabled by host policy", http.StatusForbidden)
+		return
+	}
 	uiLang := resolveRequestUILang(r)
 	var req struct {
 		Confirm bool `json:"confirm"`

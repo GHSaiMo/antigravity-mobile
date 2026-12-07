@@ -138,6 +138,30 @@ func (s *WSTicketStore) Validate(ticket string) (deviceID string, ok bool) {
 	return t.deviceID, true
 }
 
+// RevokeDevice removes all pending one-time WebSocket tickets issued for deviceID.
+func (s *WSTicketStore) RevokeDevice(deviceID string) {
+	if s == nil || deviceID == "" {
+		return
+	}
+	s.mu.Lock()
+	for k, t := range s.tickets {
+		if t.deviceID == deviceID {
+			delete(s.tickets, k)
+		}
+	}
+	s.mu.Unlock()
+}
+
+// ClearAll removes all pending one-time WebSocket tickets.
+func (s *WSTicketStore) ClearAll() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.tickets = make(map[string]*wsTicket)
+	s.mu.Unlock()
+}
+
 // gc cleans up expired tickets every 30 seconds.
 func (s *WSTicketStore) gc() {
 	ticker := time.NewTicker(30 * time.Second)
@@ -275,6 +299,30 @@ func (s *SidecarSessionStore) Validate(token string) (deviceID string, ok bool) 
 		return "", false
 	}
 	return sess.deviceID, true
+}
+
+// RevokeDevice removes all active sidecar session tokens belonging to deviceID.
+func (s *SidecarSessionStore) RevokeDevice(deviceID string) {
+	if s == nil || deviceID == "" {
+		return
+	}
+	s.mu.Lock()
+	for k, sess := range s.sessions {
+		if sess.deviceID == deviceID {
+			delete(s.sessions, k)
+		}
+	}
+	s.mu.Unlock()
+}
+
+// ClearAll removes all active sidecar session tokens.
+func (s *SidecarSessionStore) ClearAll() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.sessions = make(map[string]*sidecarSession)
+	s.mu.Unlock()
 }
 
 func (s *SidecarSessionStore) gc() {

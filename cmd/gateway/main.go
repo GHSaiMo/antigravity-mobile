@@ -755,6 +755,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	// 2. Initialize Reverse Proxy & WebSocket handler
 	p := proxy.NewProxy(insp)
 	p.SetGatewayVersion(Version)
+	actualListenPort := *port
+	if tcpAddr, ok := rawListener.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
+		actualListenPort = tcpAddr.Port
+	}
+	p.SetGatewayListenPort(actualListenPort)
+	if rawTLSListener != nil {
+		tlsPort := *tlsPortFlag
+		if tcpAddr, ok := rawTLSListener.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
+			tlsPort = tcpAddr.Port
+		}
+		p.AddGatewayListenPort(tlsPort)
+	}
 	p.SetUpstreamLaunchConfig(proxy.UpstreamLaunchConfig{
 		Headless:           hubCfg.Headless,
 		CLISupervisor:      cliSup,
@@ -1074,6 +1086,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		notif.AttachPushStore(pushStore)
 		if notifCfg.APNSEnabled {
 			apnsClient := notifier.NewAPNsRelayClient(notifCfg.APNSRelayURL, pushStore)
+			if notifCfg.APNSRelayAuthToken != "" {
+				apnsClient.SetAuthToken(notifCfg.APNSRelayAuthToken)
+			}
 			notif.AttachAPNsClient(apnsClient, notifCfg.LiveActivityPushEnabled)
 			if la := notif.LiveActivity(); la != nil {
 				la.SetDetailsPreprocessor(func(ctx context.Context, details *proxy.TrajectoryDetails, fallbackLang string) {
@@ -1085,10 +1100,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 	var e2eeHandlerRef atomic.Pointer[e2ee.Handler]
 	var hubMgrRef atomic.Pointer[hub.Hub]
-	authStore.SetOnDeviceRemoved(func(deviceID string) {
-		if pushStore != nil {
-			pushStore.RemoveDevice(deviceID)
-		}
+	disconnectDevice := func(deviceID string) {
 		p.DisconnectDevice(deviceID)
 		if eh := e2eeHandlerRef.Load(); eh != nil {
 			eh.DisconnectDevice(deviceID)
@@ -1096,6 +1108,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		if hm := hubMgrRef.Load(); hm != nil {
 			hm.DisconnectDevice(deviceID)
 		}
+	}
+	authStore.SetOnDeviceRemoved(func(deviceID string) {
+		if pushStore != nil {
+			pushStore.RemoveDevice(deviceID)
+		}
+		disconnectDevice(deviceID)
+	})
+	authStore.SetOnDeviceRotated(func(deviceID string) {
+		disconnectDevice(deviceID)
 	})
 	authStore.SetOnClearAll(func() {
 		if pushStore != nil {

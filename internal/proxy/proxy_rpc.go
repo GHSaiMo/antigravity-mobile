@@ -16,7 +16,51 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/config"
 )
+
+func isTerminalRPCPath(reqPath string) bool {
+	return strings.HasSuffix(reqPath, "/ListTerminals") ||
+		strings.HasSuffix(reqPath, "/CreateTerminal") ||
+		strings.HasSuffix(reqPath, "/SendTerminalInput") ||
+		strings.HasSuffix(reqPath, "/CloseTerminal") ||
+		strings.HasSuffix(reqPath, "/StreamTerminalOutput")
+}
+
+func updatePermissionSettingsRequestsTurbo(body []byte) bool {
+	if len(bytes.TrimSpace(body)) == 0 {
+		return false
+	}
+	var payload struct {
+		Preset   string `json:"preset"`
+		Mode     string `json:"mode"`
+		Settings *struct {
+			PermissionPreset       string `json:"permissionPreset"`
+			AutoExecutionPolicy    string `json:"autoExecutionPolicy"`
+			NonWorkspaceFilePolicy string `json:"nonWorkspaceFileAccessPolicy"`
+		} `json:"settings"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		// Fail closed on non-JSON (e.g. binary protobuf) permission mutation when MGY_DISABLE_TURBO=1.
+		return true
+	}
+	if isTurboOrAutoRunMode(payload.Preset) || isTurboOrAutoRunMode(payload.Mode) {
+		return true
+	}
+	if payload.Settings != nil {
+		if isTurboOrAutoRunMode(payload.Settings.PermissionPreset) {
+			return true
+		}
+		if strings.EqualFold(strings.TrimSpace(payload.Settings.AutoExecutionPolicy), "CASCADE_COMMANDS_AUTO_EXECUTION_TURBO") {
+			return true
+		}
+		if strings.EqualFold(strings.TrimSpace(payload.Settings.NonWorkspaceFilePolicy), "FILE_ACCESS_POLICY_ALLOW") {
+			return true
+		}
+	}
+	return false
+}
 
 func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
@@ -48,6 +92,30 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 	reqPath := strings.TrimPrefix(r.URL.Path, "/api")
 	if verboseRPC {
 		slog.Info(fmt.Sprintf("[Proxy] RPC: %s %s", r.Method, reqPath))
+	}
+	if config.GetDisableTerminal() && isTerminalRPCPath(reqPath) {
+		writeJSONError(w, "terminal access disabled by host policy", http.StatusForbidden)
+		return
+	}
+	if config.GetDisableRemoteUpdate() && strings.HasSuffix(reqPath, "/ApplyUpdate") {
+		writeJSONError(w, "remote update disabled by host policy", http.StatusForbidden)
+		return
+	}
+	if config.GetDisableTurbo() && strings.HasSuffix(reqPath, "/UpdatePermissionSettings") && r.Method == http.MethodPost {
+		rawBody, cleanup, err := readBodyToPool(r.Body, 64*1024)
+		if err != nil {
+			writeJSONError(w, "failed to read request body", http.StatusBadRequest)
+			return
+		}
+		blocked := updatePermissionSettingsRequestsTurbo(rawBody)
+		bodyCopy := append([]byte(nil), rawBody...)
+		cleanup()
+		if blocked {
+			writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(bodyCopy))
+		r.ContentLength = int64(len(bodyCopy))
 	}
 	if strings.HasSuffix(reqPath, "/SearchConversations") && r.Method == http.MethodPost {
 		p.handleSearchConversations(w, r, rp, reqPath)

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+<script>
+(function () {
+  var rendered = false;
+  var token = "";
+  try {
+    var h = String(location.hash || "").replace(/^#/, "");
+    var m = h.match(/(?:^|&)t=([^&]+)/);
+    if (m) token = decodeURIComponent(m[1]);
+  } catch (_) {}
+
+  window.addEventListener("message", function onMsg(e) {
+    if (rendered) return;
+    if (!window.parent || window.parent === window || e.source !== window.parent) return;
+    var d = e.data;
+    if (!d || d.type !== "mgy:embed-sandbox-render" || typeof d.html !== "string") return;
+    if (token && d.token !== token) return;
+    rendered = true;
+    window.removeEventListener("message", onMsg);
+    document.open();
+    document.write(d.html);
+    document.close();
+  });
+
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: "mgy:embed-sandbox-ready", token: token }, "*");
+  }
+})();
+</script>
+</body>
+</html>

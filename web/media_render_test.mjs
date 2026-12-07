@@ -44,7 +44,8 @@ function assertIntactImageCard(html) {
   assert.match(html, /<div class="image-thumb-card" data-action="open-lightbox"/);
   assert.doesNotMatch(html, /<div class="image-thumb-card"[^>]*(?:<br\/?>|\n)/);
   assert.doesNotMatch(html, /<img [^>]*(?:<br\/?>|\n)/);
-  assert.match(html, /class="image-thumb-img" loading="lazy" onload="handleThumbnailLoad\(this\)" onerror="handleThumbnailError\(this\)" \/>/);
+  assert.match(html, /class="image-thumb-img" loading="lazy" \/>/);
+  assert.doesNotMatch(html, /\bon(?:load|error|click)\s*=/i, "image card must not emit inline HTML event handlers");
   assert.doesNotMatch(html, /<div class="image-thumb-card"[\s\S]*?<br\/>[\s\S]*?<\/div>/);
 }
 

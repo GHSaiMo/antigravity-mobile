@@ -374,11 +374,17 @@ test("all 13 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
     assert.equal(pack.dict["已复制时间"], expected.copied, `${lang}.json["已复制时间"] must match canonical table`);
   }
 
-  // index.html head preload query version must match I18n.PACK_VERSION
+  // boot.js head preload query version must match I18n.PACK_VERSION, and index.html must load boot.js synchronously in <head>
   const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const bootJs = fs.readFileSync(path.join(__dirname, "js", "boot.js"), "utf8");
   assert.ok(
-    indexHtml.includes(`.json?v=${I18n.PACK_VERSION}"`),
-    `web/index.html i18n preload ?v= must match I18n.PACK_VERSION (${I18n.PACK_VERSION})`
+    bootJs.includes(`.json?v=${I18n.PACK_VERSION}"`),
+    `web/js/boot.js i18n preload ?v= must match I18n.PACK_VERSION (${I18n.PACK_VERSION})`
+  );
+  assert.match(
+    indexHtml,
+    /<head>[\s\S]*?<script src="\/js\/boot\.js\?v=\d+"><\/script>[\s\S]*?<\/head>/,
+    "web/index.html must load /js/boot.js synchronously in <head>"
   );
 
   // Round-2 ru/es/de singular rules, expiry future-tense, archived plural, and MB/GB unit parity
