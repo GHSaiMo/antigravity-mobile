@@ -6,6 +6,18 @@ struct AIAssistSettingsView: View {
     @State private var settings = AppSettings.shared
     @State private var showTranslationLogsSheet: Bool = false
 
+    private var rehydrateScopeSummary: String {
+        let count = manager.prefs.rehydrateScopePaths.count
+        switch manager.prefs.normalizedRehydrateScope {
+        case "include":
+            return String(localized: "仅 \(count) 个项目")
+        case "exclude":
+            return String(localized: "排除 \(count) 个项目")
+        default:
+            return String(localized: "全部项目")
+        }
+    }
+
     private var devLang: DeviceTitleTargetLanguage { manager.deviceLanguage }
 
     private var translationSectionHeader: String {
@@ -540,6 +552,22 @@ struct AIAssistSettingsView: View {
                     }
                 }
                 .disabled(settings.isDemoMode)
+
+                if manager.prefs.postCompactRehydrateEnabled {
+                    NavigationLink {
+                        RehydrateScopeSettingsView()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(String(localized: "生效范围"))
+                            Spacer(minLength: 8)
+                            Text(rehydrateScopeSummary)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .disabled(settings.isDemoMode)
+                }
             }
 
             // MARK: - 4. 推理通道（翻译与提示词建议可独立选型）
@@ -1567,5 +1595,136 @@ private struct AIAssistTranslationLogsSheet: View {
             return out.string(from: d)
         }
         return iso
+    }
+}
+
+private struct RehydrateScopeSettingsView: View {
+    @State private var manager = AIAssistManager.shared
+    @State private var settings = AppSettings.shared
+    @State private var projects: [ProjectItem] = []
+    @State private var isLoading: Bool = false
+    @State private var loadError: String?
+
+    private var currentScope: String { manager.prefs.normalizedRehydrateScope }
+    private var selectedPaths: [String] { manager.prefs.rehydrateScopePaths }
+
+    private var orphanSelectedPaths: [String] {
+        let known = Set(projects.map(\.path))
+        return selectedPaths.filter { !known.contains($0) }
+    }
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text(String(localized: "生效范围")),
+                footer: Text(String(localized: "过滤规则仅保存在当前主机网关配置中，不会向代码仓库写入 .agents/hooks.json，也不会跨主机广播；Git Worktree 会自动归并匹配其主仓库。"))
+            ) {
+                Picker(String(localized: "过滤模式"), selection: Binding(
+                    get: { currentScope },
+                    set: { newScope in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task { await manager.setPostCompactRehydrateScope(newScope, paths: selectedPaths) }
+                    }
+                )) {
+                    Text(String(localized: "全部项目")).tag("all")
+                    Text(String(localized: "仅选中项目")).tag("include")
+                    Text(String(localized: "排除选中项目")).tag("exclude")
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+
+            if currentScope != "all" {
+                Section(
+                    header: Text(currentScope == "include" ? String(localized: "允许自动回灌的项目") : String(localized: "跳过自动回灌的项目")),
+                    footer: Text(currentScope == "include"
+                        ? String(localized: "未勾选任何项目时将暂停所有会话的压缩回灌。")
+                        : String(localized: "未勾选任何项目时对所有本地项目生效。"))
+                ) {
+                    if isLoading && projects.isEmpty {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text(String(localized: "正在加载项目列表…"))
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
+                    } else if let loadError, projects.isEmpty && orphanSelectedPaths.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(loadError)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            Button(String(localized: "重试加载")) {
+                                Task { await loadProjects() }
+                            }
+                            .font(.caption.weight(.medium))
+                        }
+                    } else if projects.isEmpty && orphanSelectedPaths.isEmpty {
+                        Text(String(localized: "暂无本地工作区项目"))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    } else {
+                        ForEach(projects) { item in
+                            projectToggleRow(title: item.displayName, path: item.path)
+                        }
+                        ForEach(orphanSelectedPaths, id: \.self) { path in
+                            projectToggleRow(title: (path as NSString).lastPathComponent, path: path)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(String(localized: "回灌生效范围"))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await loadProjects() }
+    }
+
+    @ViewBuilder
+    private func projectToggleRow(title: String, path: String) -> some View {
+        let isSelected = selectedPaths.contains(path)
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            var next = selectedPaths
+            if let idx = next.firstIndex(of: path) {
+                next.remove(at: idx)
+            } else {
+                next.append(path)
+            }
+            Task { await manager.setPostCompactRehydrateScope(currentScope, paths: next) }
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                    Text(path)
+                        .font(.caption2.monospaced())
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .foregroundColor(isSelected ? .accentColor : .secondary.opacity(0.5))
+                    .imageScale(.medium)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func loadProjects() async {
+        guard let baseURL = settings.serverURL, !settings.isDemoMode else { return }
+        isLoading = true
+        loadError = nil
+        defer { isLoading = false }
+        do {
+            let fetched = try await APIClient.shared.fetchProjects(baseURL: baseURL)
+            var seen = Set<String>()
+            projects = fetched.filter { item in
+                !item.isCloud && !item.isVirtual && !item.path.isEmpty && seen.insert(item.path).inserted
+            }
+        } catch {
+            loadError = error.localizedDescription
+        }
     }
 }

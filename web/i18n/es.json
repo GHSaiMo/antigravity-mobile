@@ -3781,5 +3781,15 @@
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 GB$2"
     ]
-  ]
+  ],
+  "生效范围": "Ámbito de proyectos",
+  "全部项目": "Todos los proyectos",
+  "仅选中项目": "Solo seleccionados",
+  "排除选中项目": "Excluir seleccionados",
+  "未勾选任何项目时将暂停所有会话的压缩回灌。": "Si no hay ninguno seleccionado, la restauración tras compactar se pausa para todas las sesiones.",
+  "未勾选任何项目时对所有本地项目生效。": "Si no hay ninguno seleccionado, se aplica a todos los proyectos locales.",
+  "正在加载项目列表…": "Cargando proyectos…",
+  "加载项目列表失败": "Error al cargar proyectos",
+  "重试加载": "Reintentar",
+  "暂无本地工作区项目": "No hay proyectos locales"
 }
