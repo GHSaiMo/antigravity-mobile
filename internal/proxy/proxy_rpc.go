@@ -1184,6 +1184,16 @@ func (p *Proxy) enrichRawTrajectoriesMap(
 				s["workspaceName"] = resolvedWSName
 			}
 		}
+		repoName, envKind, envName := resolveSessionGroupingMetadata(s, wsURIs, isCloud, wsRes.IsScheduledTask)
+		if repoName != "" {
+			s["repoName"] = repoName
+		}
+		if envKind != "" {
+			s["environmentKind"] = envKind
+		}
+		if envName != "" {
+			s["environmentName"] = envName
+		}
 		if len(wsURIs) > 0 && !isSummaryArchived(s) && !isCloud {
 			br, pr, repoRoot, needsWarmup := cachedWorkspacePullRequest(wsURIs, port)
 			if br != "" {

@@ -2051,7 +2051,7 @@ public struct ConversationListView: View {
 
     private func jumpToWorkspaceFolder(_ section: ConversationListViewModel.WorkspaceSection) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.7)
-        if viewModel.selectedWorkspaceFilter != nil {
+        if viewModel.selectedWorkspaceFilter != nil && viewModel.selectedWorkspaceFilter != .archived {
             clearWorkspaceFilter()
         }
         if !settings.groupConversationsByWorkspace {
@@ -2102,9 +2102,9 @@ public struct ConversationListView: View {
             return nil
         }.first
         let overflowExpandedFolderIDs = Set(workspaceSections.filter { !$0.isCollapsed && $0.isOverflowExpanded }.map(\.id))
-        let showWorkbenchToolbar = settings.groupConversationsByWorkspace && viewModel.selectedWorkspaceFilter == nil
+        let showWorkbenchToolbar = viewModel.isGroupedByWorkspace
         let showStatusFilter = settings.showHomeStatusFilterBar
-        let showPinnedWorkbenchChrome = isQueryEmpty && !viewModel.conversations.isEmpty && (showWorkbenchToolbar || showStatusFilter)
+        let showPinnedWorkbenchChrome = isQueryEmpty && (!viewModel.conversations.isEmpty || viewModel.selectedWorkspaceFilter == .archived) && (showWorkbenchToolbar || showStatusFilter)
         let embedsBackgroundTasksInToolbar = showPinnedWorkbenchChrome && showWorkbenchToolbar
 
         return ScrollViewReader { listScrollProxy in
@@ -3445,10 +3445,144 @@ public struct ConversationListView: View {
         }
     }
 
+    @ViewBuilder
+    private func groupingDisplayMenuContent() -> some View {
+        let currentGroupBy = settings.conversationGroupBy
+        let isCreation = settings.conversationListOrder == .creationTime
+        let isArchivedOnly = viewModel.selectedWorkspaceFilter == .archived
+
+        Menu {
+            ForEach(AppSettings.ConversationGroupBy.allCases) { mode in
+                Button {
+                    guard settings.conversationGroupBy != mode else { return }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    conversationDragState.reset()
+                    if let active = viewModel.selectedWorkspaceFilter, !active.isArchived {
+                        clearWorkspaceFilter()
+                    }
+                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                        settings.conversationGroupBy = mode
+                    }
+                } label: {
+                    Label(
+                        mode.displayName,
+                        systemImage: currentGroupBy == mode ? "checkmark" : mode.iconName
+                    )
+                }
+            }
+        } label: {
+            Label(
+                String(localized: "分组依据：\(currentGroupBy.displayName)"),
+                systemImage: currentGroupBy.iconName
+            )
+        }
+
+        Menu {
+            Button {
+                guard settings.conversationListOrder != .creationTime else { return }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                    settings.conversationListOrder = .creationTime
+                }
+                viewModel.handleLocalOrderModeChanged()
+            } label: {
+                Label(
+                    String(localized: "手动排序（创建时间）"),
+                    systemImage: isCreation ? "checkmark" : "arrow.up.arrow.down"
+                )
+            }
+
+            Button {
+                guard settings.conversationListOrder != .recentActivity else { return }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                    settings.conversationListOrder = .recentActivity
+                }
+                viewModel.handleLocalOrderModeChanged()
+            } label: {
+                Label(
+                    String(localized: "最近活动"),
+                    systemImage: !isCreation ? "checkmark" : "clock.arrow.circlepath"
+                )
+            }
+        } label: {
+            Label(
+                isCreation
+                    ? String(localized: "排序方式：手动排序")
+                    : String(localized: "排序方式：最近活动"),
+                systemImage: isCreation ? "arrow.up.arrow.down" : "clock.arrow.circlepath"
+            )
+        }
+
+        Divider()
+
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if isArchivedOnly {
+                clearWorkspaceFilter()
+            } else {
+                selectWorkspaceFilter(.archived)
+            }
+        } label: {
+            Label(
+                String(localized: "仅已归档"),
+                systemImage: isArchivedOnly ? "checkmark.circle.fill" : "archivebox"
+            )
+        }
+    }
+
+    private func groupCountSummaryText(count: Int, groupBy: AppSettings.ConversationGroupBy) -> String {
+        switch groupBy {
+        case .project:
+            return String(localized: "\(count) 个项目")
+        case .repo:
+            return String(localized: "\(count) 个代码库")
+        case .environment:
+            return String(localized: "\(count) 个环境")
+        case .status:
+            return String(localized: "\(count) 个状态")
+        case .none:
+            return String(localized: "全部会话")
+        }
+    }
+
+    private func sectionHeaderIconName(for section: ConversationListViewModel.WorkspaceSection) -> String {
+        if section.groupBy == .project {
+            return section.isPureChat ? "bubble.left.and.bubble.right.fill" : "folder.fill"
+        }
+        return section.iconName
+    }
+
+    private func sectionHeaderIconColor(for section: ConversationListViewModel.WorkspaceSection) -> Color {
+        switch section.groupBy {
+        case .project:
+            return section.isPinned ? .orange : .indigo
+        case .repo:
+            return section.isPureChat ? .secondary : .teal
+        case .environment:
+            if section.id == "env:cloud" { return .cyan }
+            if section.id == "env:scheduled" { return .orange }
+            if section.id.hasPrefix("env:remote:") { return .teal }
+            return .indigo
+        case .status:
+            switch section.id {
+            case "status:action": return .blue
+            case "status:running": return .green
+            case "status:error": return .red
+            case "status:unread": return .blue
+            default: return .secondary
+            }
+        case .none:
+            return .indigo
+        }
+    }
+
     private func workspaceSectionsToolbar(sections: [ConversationListViewModel.WorkspaceSection]) -> some View {
         let isGrouped = viewModel.isGroupedByWorkspace
+        let groupBy = settings.conversationGroupBy
         let allCollapsed = isGrouped && viewModel.areAllFoldersCollapsed(in: sections)
         let isCreation = settings.conversationListOrder == .creationTime
+        let countSummary = groupCountSummaryText(count: sections.count, groupBy: groupBy)
 
         let leadingControl = Group {
             if isGrouped && sections.count > 1 {
@@ -3460,7 +3594,7 @@ public struct ConversationListView: View {
                         Image(systemName: "sidebar.left")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.indigo)
-                        Text(String(localized: "\(sections.count) 个工作区"))
+                        Text(countSummary)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.primary.opacity(0.88))
                             .lineLimit(1)
@@ -3476,15 +3610,13 @@ public struct ConversationListView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.borderless)
-                .accessibilityHint(String(localized: "打开左侧工作区快速定位抽屉，也可从屏幕左边缘右滑唤出"))
+                .accessibilityHint(String(localized: "打开左侧分组快速定位抽屉，也可从屏幕左边缘右滑唤出"))
             } else {
                 HStack(spacing: 5) {
-                    Image(systemName: isGrouped ? "folder.fill" : "tray.full.fill")
+                    Image(systemName: isGrouped ? groupBy.iconName : "tray.full.fill")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
-                    Text(isGrouped
-                         ? String(localized: "\(sections.count) 个工作区")
-                         : String(localized: "全部会话"))
+                    Text(countSummary)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -3526,52 +3658,12 @@ public struct ConversationListView: View {
         }
 
         let sortMenu = Menu {
-            Section(String(localized: "会话列表排序")) {
-                Button {
-                    guard settings.conversationListOrder != .creationTime else { return }
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
-                        settings.conversationListOrder = .creationTime
-                    }
-                } label: {
-                    Label(
-                        String(localized: "创建时间（支持拖动排序）"),
-                        systemImage: isCreation ? "checkmark" : "arrow.up.arrow.down"
-                    )
-                }
-
-                Button {
-                    guard settings.conversationListOrder != .recentActivity else { return }
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
-                        settings.conversationListOrder = .recentActivity
-                    }
-                } label: {
-                    Label(
-                        String(localized: "最近活动"),
-                        systemImage: !isCreation ? "checkmark" : "clock.arrow.circlepath"
-                    )
-                }
-            }
-
-            Divider()
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
-                    settings.groupConversationsByWorkspace.toggle()
-                }
-            } label: {
-                Label(
-                    String(localized: "按工作区折叠分组"),
-                    systemImage: settings.groupConversationsByWorkspace ? "checkmark" : "folder"
-                )
-            }
+            groupingDisplayMenuContent()
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: isCreation ? "arrow.up.arrow.down" : "clock.arrow.circlepath")
+                Image(systemName: groupBy.iconName)
                     .font(.system(size: 10, weight: .semibold))
-                Text(isCreation ? String(localized: "创建时间") : String(localized: "最近活动"))
+                Text("\(groupBy.displayName) · \(isCreation ? String(localized: "手动") : String(localized: "最近"))")
                     .font(.system(size: 11.5, weight: .semibold))
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
@@ -3701,11 +3793,9 @@ public struct ConversationListView: View {
                     .animation(.snappy(duration: 0.24, extraBounce: 0), value: section.isCollapsed)
                     .frame(width: 12, height: 12)
 
-                Image(systemName: section.isPureChat
-                      ? "bubble.left.and.bubble.right.fill"
-                      : "folder.fill")
+                Image(systemName: sectionHeaderIconName(for: section))
                     .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(section.isPinned ? Color.orange : Color.indigo)
+                    .foregroundStyle(sectionHeaderIconColor(for: section))
 
                 if section.isPinned {
                     Image(systemName: "pin.fill")
@@ -3714,7 +3804,7 @@ public struct ConversationListView: View {
                 }
 
                 Text(section.title)
-                    .font(.system(size: 13.5, weight: .semibold, design: section.isPureChat ? .default : .monospaced))
+                    .font(.system(size: 13.5, weight: .semibold, design: (section.isPureChat || section.groupBy == .status || section.groupBy == .environment) ? .default : .monospaced))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -3763,18 +3853,20 @@ public struct ConversationListView: View {
                 }
             }
 
-            Button {
-                startNewConversation(in: section)
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 26, height: 26)
-                    .background(Color(uiColor: .tertiarySystemFill).opacity(0.85), in: Circle())
-                    .contentShape(Circle())
+            if section.supportsProjectActions {
+                Button {
+                    startNewConversation(in: section)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 26)
+                        .background(Color(uiColor: .tertiarySystemFill).opacity(0.85), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(String(localized: "在 \(section.title) 新建会话"))
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(String(localized: "在 \(section.title) 新建会话"))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 2)
@@ -3785,91 +3877,95 @@ public struct ConversationListView: View {
                       : Color.primary.opacity(colorScheme == .dark ? 0.04 : 0.03))
         )
         .contextMenu {
-            Button {
-                startNewConversation(in: section)
-            } label: {
-                Label(String(localized: "在此工作区新建会话"), systemImage: "plus.bubble")
-            }
-
-            Button {
-                let targetFilter: ConversationListViewModel.WorkspaceFilter = section.isPureChat
-                    ? .chat
-                    : .workspace(section.workspaceName)
-                selectWorkspaceFilter(targetFilter)
-            } label: {
-                Label(String(localized: "仅看此工作区"), systemImage: "line.3.horizontal.decrease.circle")
-            }
-
-            Divider()
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
-                    viewModel.togglePinFolder(section.id)
+            if section.supportsProjectActions {
+                Button {
+                    startNewConversation(in: section)
+                } label: {
+                    Label(String(localized: "在此工作区新建会话"), systemImage: "plus.bubble")
                 }
-            } label: {
-                Label(
-                    section.isPinned ? String(localized: "取消置顶工作区") : String(localized: "置顶工作区"),
-                    systemImage: section.isPinned ? "pin.slash" : "pin"
-                )
-            }
 
-            if viewModel.canMoveFolder(section.id, down: false, in: allSections) {
+                Button {
+                    let targetFilter: ConversationListViewModel.WorkspaceFilter = section.isPureChat
+                        ? .chat
+                        : .workspace(section.workspaceName)
+                    selectWorkspaceFilter(targetFilter)
+                } label: {
+                    Label(String(localized: "仅看此工作区"), systemImage: "line.3.horizontal.decrease.circle")
+                }
+
+                Divider()
+
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
-                        viewModel.moveFolder(section.id, down: false, in: allSections)
-                    }
-                    let movedID = section.id
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-                        pendingFolderScrollAnchor = .center
-                        pendingFolderScrollTargetID = movedID
-                        pulseHighlightedFolder(movedID)
+                        viewModel.togglePinFolder(section.id)
                     }
                 } label: {
-                    Label(String(localized: "上移工作区"), systemImage: "arrow.up")
+                    Label(
+                        section.isPinned ? String(localized: "取消置顶工作区") : String(localized: "置顶工作区"),
+                        systemImage: section.isPinned ? "pin.slash" : "pin"
+                    )
                 }
-            }
 
-            if viewModel.canMoveFolder(section.id, down: true, in: allSections) {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
-                        viewModel.moveFolder(section.id, down: true, in: allSections)
+                if viewModel.canMoveFolder(section.id, down: false, in: allSections) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                            viewModel.moveFolder(section.id, down: false, in: allSections)
+                        }
+                        let movedID = section.id
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                            pendingFolderScrollAnchor = .center
+                            pendingFolderScrollTargetID = movedID
+                            pulseHighlightedFolder(movedID)
+                        }
+                    } label: {
+                        Label(String(localized: "上移工作区"), systemImage: "arrow.up")
                     }
-                    let movedID = section.id
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-                        pendingFolderScrollAnchor = .center
-                        pendingFolderScrollTargetID = movedID
-                        pulseHighlightedFolder(movedID)
-                    }
-                } label: {
-                    Label(String(localized: "下移工作区"), systemImage: "arrow.down")
                 }
-            }
 
-            if viewModel.hasCustomFolderOrder {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
-                        viewModel.resetCustomFolderOrder()
+                if viewModel.canMoveFolder(section.id, down: true, in: allSections) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                            viewModel.moveFolder(section.id, down: true, in: allSections)
+                        }
+                        let movedID = section.id
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                            pendingFolderScrollAnchor = .center
+                            pendingFolderScrollTargetID = movedID
+                            pulseHighlightedFolder(movedID)
+                        }
+                    } label: {
+                        Label(String(localized: "下移工作区"), systemImage: "arrow.down")
                     }
-                } label: {
-                    Label(String(localized: "恢复默认工作区顺序"), systemImage: "arrow.counterclockwise.circle")
                 }
-            }
 
-            if settings.conversationListOrder == .creationTime && section.hasCustomOrder {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    viewModel.resetManualOrder(forFolderID: section.id)
-                } label: {
-                    Label(String(localized: "恢复默认创建时间顺序"), systemImage: "arrow.counterclockwise")
+                if viewModel.hasCustomFolderOrder {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                            viewModel.resetCustomFolderOrder()
+                        }
+                    } label: {
+                        Label(String(localized: "恢复默认工作区顺序"), systemImage: "arrow.counterclockwise.circle")
+                    }
+                }
+
+                if settings.conversationListOrder == .creationTime && section.hasCustomOrder {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        viewModel.resetManualOrder(forFolderID: section.id)
+                    } label: {
+                        Label(String(localized: "恢复默认创建时间顺序"), systemImage: "arrow.counterclockwise")
+                    }
                 }
             }
 
             if allSections.count > 1 {
-                Divider()
+                if section.supportsProjectActions {
+                    Divider()
+                }
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
@@ -3877,7 +3973,7 @@ public struct ConversationListView: View {
                     }
                 } label: {
                     Label(
-                        allCollapsed ? String(localized: "展开全部工作区") : String(localized: "折叠全部工作区"),
+                        allCollapsed ? String(localized: "展开全部分组") : String(localized: "折叠全部分组"),
                         systemImage: allCollapsed ? "rectangle.expand.vertical" : "rectangle.compress.vertical"
                     )
                 }
@@ -4682,7 +4778,7 @@ public struct ConversationListView: View {
             
             HStack {
                 HStack(spacing: 4) {
-                    if isInWorkspaceFolder {
+                    if isInWorkspaceFolder && settings.conversationGroupBy == .project {
                         if let pr = item.pullRequest {
                             GitHubPRPillBadge(item: pr, compact: true)
                         } else if settings.showConversationBranchBadge, let branch = item.normalizedBranchName {
@@ -7727,7 +7823,6 @@ private struct ListBottomFloatingOverlayView: View {
         let showJustSynced = !showSync && viewModel.showJustSyncedPill && viewModel.syncWarningMessage == nil
         let activeOverflowID: String? = {
             guard viewModel.isGroupedByWorkspace,
-                  viewModel.selectedWorkspaceFilter == nil,
                   let id = tracker.activeFolderID,
                   validOverflowFolderIDs.contains(id) else {
                 return nil
@@ -7942,7 +8037,7 @@ private struct WorkspaceDrawerPanelContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Text(String(localized: "工作区"))
+                Text(sections.first?.groupBy.displayName ?? String(localized: "工作区"))
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -8009,7 +8104,7 @@ private struct WorkspaceDrawerPanelContent: View {
                                                     : Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06)
                                             )
                                             .frame(width: 30, height: 30)
-                                        Image(systemName: section.isPureChat ? "bubble.left.and.bubble.right.fill" : "folder.fill")
+                                        Image(systemName: section.groupBy == .project ? (section.isPureChat ? "bubble.left.and.bubble.right.fill" : "folder.fill") : section.iconName)
                                             .font(.system(size: 12.5, weight: .semibold))
                                             .foregroundStyle(section.isPinned ? Color.orange : Color.indigo)
                                     }
@@ -8061,18 +8156,20 @@ private struct WorkspaceDrawerPanelContent: View {
                             }
                             .buttonStyle(.plain)
 
-                            Button {
-                                onStartNewConversation(section)
-                            } label: {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 11.5, weight: .bold))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 27, height: 27)
-                                    .background(Color.primary.opacity(0.07), in: Circle())
+                            if section.supportsProjectActions {
+                                Button {
+                                    onStartNewConversation(section)
+                                } label: {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 27, height: 27)
+                                        .background(Color.primary.opacity(0.07), in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.trailing, 9)
+                                .accessibilityLabel(String(localized: "在 \(section.title) 新建会话"))
                             }
-                            .buttonStyle(.plain)
-                            .padding(.trailing, 9)
-                            .accessibilityLabel(String(localized: "在 \(section.title) 新建会话"))
                         }
                         .background(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
