@@ -149,7 +149,7 @@ type WindowsTaskSpec struct {
 	UserID         string // e.g. "DESKTOP\\Alice"
 	LogonOnly      bool   // true => InteractiveToken + LogonTrigger (+ conhost --headless); false => S4U + BootTrigger + LogonTrigger
 	ConhostPath    string // optional C:\Windows\System32\conhost.exe for headless InteractiveToken launch
-	LeastPrivilege bool   // false => HighestAvailable (recommended to avoid UAC elevation isolation)
+	LeastPrivilege bool   // enforced to LeastPrivilege in RenderWindowsTaskXML to prevent UAC elevation of user-writable binaries
 }
 
 // QuoteWindowsArg quotes an argument following Windows CommandLineToArgvW rules.
@@ -237,10 +237,9 @@ func RenderWindowsTaskXML(cfg InstallConfig, spec WindowsTaskSpec) (string, erro
 	if spec.LogonOnly {
 		logonType = "InteractiveToken"
 	}
-	runLevel := "HighestAvailable"
-	if spec.LeastPrivilege {
-		runLevel = "LeastPrivilege"
-	}
+	// SEC: Always run scheduled tasks as LeastPrivilege so a user-writable binary
+	// (e.g. %USERPROFILE%\.local\bin\mgy.exe) can never execute with HighestAvailable elevation.
+	runLevel := "LeastPrivilege"
 
 	escUser, err := xmlEscape(userID)
 	if err != nil {

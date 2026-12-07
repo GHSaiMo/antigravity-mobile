@@ -8,11 +8,15 @@ DATA_DIR="${DATA_DIR/#\~/$HOME}"
 ADMIN_TOKEN_FILE="${DATA_DIR}/admin_token"
 DEFAULT_STORE_FILE="${DATA_DIR}/auth_store.json"
 
+if [ -z "${MULTIGRAVITY_ENV:-}" ] && [ -f "${PROJECT_DIR}/.env" ]; then
+    export MULTIGRAVITY_ENV="${PROJECT_DIR}/.env"
+fi
+
 read_env_val() {
     local key="$1"
     local val=""
-    for file in "${PROJECT_DIR}/.env" "${DATA_DIR}/.env"; do
-        if [ -f "${file}" ]; then
+    for file in "${MULTIGRAVITY_ENV:-}" "${PROJECT_DIR}/.env" "${DATA_DIR}/.env"; do
+        if [ -n "${file}" ] && [ -f "${file}" ]; then
             local found
             found="$(grep -E "^${key}=" "${file}" 2>/dev/null | tail -n 1 | cut -d'=' -f2- | tr -d '\r' | sed -e 's/^[[:space:]]*["'"'"']//' -e 's/["'"'"'][[:space:]]*$//' || true)"
             if [ -n "${found}" ]; then

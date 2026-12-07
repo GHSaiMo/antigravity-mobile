@@ -198,6 +198,8 @@ func TestRun_TarGzUpdateWithChecksumAndSymlink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script executable verification is Unix-only")
 	}
+	// Explicitly enable mirror-first so this test deterministically exercises mirror-tamper fallback across locales/proxies.
+	t.Setenv("MGY_USE_MIRROR", "1")
 
 	tmpDir := t.TempDir()
 	realBin := filepath.Join(tmpDir, "real-mgy")
@@ -738,6 +740,29 @@ func TestEnforceHTTPSRedirectAndSanitizeHTTPError(t *testing.T) {
 	if err := enforceHTTPSRedirect(httpReq, nil); err == nil {
 		t.Fatalf("expected plaintext http redirect to be rejected")
 	}
+	for _, badRedirect := range []string{
+		"https://127.0.0.1/secret",
+		"https://[::1]/secret",
+		"https://[::ffff:127.0.0.1]/secret",
+		"https://10.0.0.5/internal",
+		"https://172.16.0.1/internal",
+		"https://192.168.1.1/internal",
+		"https://169.254.169.254/latest/meta-data/",
+		"https://[fe80::1]/link-local",
+		"https://[fc00::1]/ula",
+		"https://0.0.0.0/unspec",
+		"https://localhost/admin",
+		"https://sub.localhost./admin",
+		"https://printer.local/status",
+	} {
+		req, err := http.NewRequest(http.MethodGet, badRedirect, nil)
+		if err != nil {
+			t.Fatalf("NewRequest(%q): %v", badRedirect, err)
+		}
+		if err := enforceHTTPSRedirect(req, nil); err == nil {
+			t.Errorf("expected redirect to %q to be rejected", badRedirect)
+		}
+	}
 
 	rawErr := &url.Error{
 		Op:  "Get",
@@ -962,5 +987,51 @@ func TestRun_BetaChannelUpgradeAndAntiDowngrade(t *testing.T) {
 	gotBytes, err = os.ReadFile(target)
 	if err != nil || !bytes.Equal(gotBytes, stableBin) {
 		t.Fatalf("expected stable binary after switch, err=%v", err)
+	}
+}
+
+func TestBuildDownloadURLs_MirrorPreference(t *testing.T) {
+	origDetect := detectLocalProxyFn
+	t.Cleanup(func() { detectLocalProxyFn = origDetect })
+
+	const ghURL = "https://github.com/org/repo/releases/download/v1.3.3/mgy.tar.gz"
+	mirrors := []string{"https://mirror1.example/", "https://mirror2.example/"}
+	fakeProxy, _ := url.Parse("http://127.0.0.1:7890")
+
+	// 1. Default non-zh locale without proxy -> GitHub official first, mirrors fallback.
+	t.Setenv("MGY_USE_MIRROR", "")
+	detectLocalProxyFn = func() *url.URL { return nil }
+	got := buildDownloadURLs(ghURL, mirrors, "en")
+	if len(got) != 3 || got[0] != ghURL || got[1] != mirrors[0]+ghURL || got[2] != mirrors[1]+ghURL {
+		t.Fatalf("en without proxy: got %v, want official first", got)
+	}
+
+	// 2. zh locale WITH local proxy -> GitHub official first.
+	detectLocalProxyFn = func() *url.URL { return fakeProxy }
+	got = buildDownloadURLs(ghURL, mirrors, "zh")
+	if len(got) != 3 || got[0] != ghURL {
+		t.Fatalf("zh with local proxy: got %v, want official first", got)
+	}
+
+	// 3. zh locale WITHOUT local proxy -> mirrors first, official fallback.
+	detectLocalProxyFn = func() *url.URL { return nil }
+	got = buildDownloadURLs(ghURL, mirrors, "zh")
+	if len(got) != 3 || got[0] != mirrors[0]+ghURL || got[1] != mirrors[1]+ghURL || got[2] != ghURL {
+		t.Fatalf("zh without proxy: got %v, want mirrors first", got)
+	}
+
+	// 4. Explicit MGY_USE_MIRROR=0 overrides zh without proxy -> official first.
+	t.Setenv("MGY_USE_MIRROR", "0")
+	got = buildDownloadURLs(ghURL, mirrors, "zh")
+	if len(got) != 3 || got[0] != ghURL {
+		t.Fatalf("MGY_USE_MIRROR=0: got %v, want official first", got)
+	}
+
+	// 5. Explicit MGY_USE_MIRROR=1 overrides en + proxy -> mirrors first.
+	t.Setenv("MGY_USE_MIRROR", "1")
+	detectLocalProxyFn = func() *url.URL { return fakeProxy }
+	got = buildDownloadURLs(ghURL, mirrors, "en")
+	if len(got) != 3 || got[0] != mirrors[0]+ghURL || got[2] != ghURL {
+		t.Fatalf("MGY_USE_MIRROR=1: got %v, want mirrors first", got)
 	}
 }

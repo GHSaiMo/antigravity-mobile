@@ -14,12 +14,17 @@ chmod 700 "${LOG_DIR}" 2>/dev/null || true
 touch "${LOG_FILE}"
 chmod 600 "${LOG_FILE}" 2>/dev/null || true
 
+# Preserve repo-local .env when running from this checkout and MULTIGRAVITY_ENV is unset.
+if [ -z "${MULTIGRAVITY_ENV:-}" ] && [ -f "${PROJECT_DIR}/.env" ]; then
+    export MULTIGRAVITY_ENV="${PROJECT_DIR}/.env"
+fi
+
 # MED-05: Parse .env safely without `source` to prevent shell command injection.
 read_env_val() {
     local key="$1"
     local val=""
-    for file in "${PROJECT_DIR}/.env" "${DATA_DIR}/.env"; do
-        if [ -f "${file}" ]; then
+    for file in "${MULTIGRAVITY_ENV:-}" "${PROJECT_DIR}/.env" "${DATA_DIR}/.env"; do
+        if [ -n "${file}" ] && [ -f "${file}" ]; then
             local found
             found="$(grep -E "^${key}=" "${file}" 2>/dev/null | tail -n 1 | cut -d'=' -f2- | tr -d '\r' | sed -e 's/^[[:space:]]*["'"'"']//' -e 's/["'"'"'][[:space:]]*$//' || true)"
             if [ -n "${found}" ]; then
@@ -69,7 +74,11 @@ echo "🚀 Starting Multigravity Gateway on port ${PORT} in tmux session '${SESS
 tmux new-session -d -s "${SESSION_NAME}" -c "${PROJECT_DIR}"
 
 # MED-05: Quote all paths safely and disable automatic startup QR code dumping into log files.
-LAUNCH_CMD="$(printf 'umask 077 && %q -port %q -qr=false 2>&1 | tee -a %q' "${BIN_CMD}" "${PORT}" "${LOG_FILE}")"
+if [ -n "${MULTIGRAVITY_ENV:-}" ]; then
+    LAUNCH_CMD="$(printf 'umask 077 && MULTIGRAVITY_ENV=%q %q -port %q -qr=false 2>&1 | tee -a %q' "${MULTIGRAVITY_ENV}" "${BIN_CMD}" "${PORT}" "${LOG_FILE}")"
+else
+    LAUNCH_CMD="$(printf 'umask 077 && %q -port %q -qr=false 2>&1 | tee -a %q' "${BIN_CMD}" "${PORT}" "${LOG_FILE}")"
+fi
 tmux send-keys -t "${SESSION_NAME}" "${LAUNCH_CMD}" Enter
 
 sleep 1

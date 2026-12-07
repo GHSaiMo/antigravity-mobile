@@ -9,24 +9,70 @@ import (
 )
 
 // acceptableHostname reports whether a Host/Origin hostname may be served with address-based trust.
-// Only IP literals, localhost, and mDNS (.local) pass; public/DDNS domains and arbitrary DNS names
-// (e.g. an attacker domain rebound to 127.0.0.1 or a reverse-proxied public domain) never qualify
-// for unauthenticated implicit trust (CRIT-01).
+// Only loopback/private/link-local IP literals, localhost, *.localhost, and mDNS (.local) pass;
+// public IP literals, public/DDNS domains, and arbitrary DNS names (e.g. an attacker domain rebound
+// to 127.0.0.1 or a reverse-proxied public domain) never qualify for unauthenticated implicit trust (CRIT-01).
 func acceptableHostname(h string) bool {
 	h = strings.ToLower(strings.Trim(strings.TrimSpace(h), "[]"))
 	if h == "" {
 		return false
 	}
-	if net.ParseIP(h) != nil || h == "localhost" || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".local") {
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+	}
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".local") {
 		return true
 	}
 	return false
 }
 
+func isLoopbackHostname(h string) bool {
+	h = strings.ToLower(strings.Trim(strings.TrimSpace(h), "[]"))
+	if h == "" {
+		return false
+	}
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	return false
+}
+
+func sameOriginPort(u *url.URL, reqHost string) bool {
+	if u == nil || u.Hostname() == "" {
+		return false
+	}
+	reqHost = strings.TrimSpace(reqHost)
+	if reqHost == "" {
+		return false
+	}
+	reqPort := ""
+	if _, p, err := net.SplitHostPort(reqHost); err == nil {
+		reqPort = p
+	}
+	uPort := u.Port()
+	if uPort == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "https":
+			uPort = "443"
+		case "http":
+			uPort = "80"
+		}
+	}
+	if reqPort == "" {
+		return (strings.EqualFold(u.Scheme, "https") && uPort == "443") ||
+			(strings.EqualFold(u.Scheme, "http") && uPort == "80")
+	}
+	return uPort == reqPort
+}
+
 // ImplicitTrustRequestOK gates loopback/LAN trust on request-level evidence that the request was
-// not issued by a hostile web page: a non-empty Host must be an IP/localhost/mDNS name (anti DNS
-// rebinding), non-navigation cross-site Fetch requests are rejected, and any Origin header (even on
-// GET / WebSocket / SSE) must be acceptable too (anti CSRF & CSWSH, HIGH-01).
+// not issued by a hostile web page or another local/LAN port: a non-empty Host must be a local IP/
+// localhost/mDNS name (anti DNS rebinding), cross-site/same-site requests are rejected on all
+// state-changing methods and non-navigate fetches, and any Origin header (even on GET/WebSocket/SSE)
+// must align in both host and port with r.Host (allowing loopback alias matching on identical port).
 // Native clients and curl send no Origin/Sec-Fetch-Site and are unaffected.
 func ImplicitTrustRequestOK(r *http.Request) bool {
 	if r == nil {
@@ -36,18 +82,31 @@ func ImplicitTrustRequestOK(r *http.Request) bool {
 	if host == "" {
 		return false
 	}
+	reqHostname := host
 	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
+		reqHostname = h
 	}
-	if !acceptableHostname(host) {
+	reqHostname = strings.Trim(reqHostname, "[]")
+	if !acceptableHostname(reqHostname) {
 		return false
 	}
-	if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs == "cross-site" {
-		sfm := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Mode")))
-		if sfm != "navigate" {
+
+	isReadOnly := r.Method == http.MethodGet || r.Method == http.MethodHead
+	sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
+	sfm := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Mode")))
+	switch sfs {
+	case "", "same-origin", "none":
+		// Allowed
+	case "cross-site", "same-site":
+		// Reject unconditionally on non-GET/non-HEAD (blocks cross-site form POSTs and cross-port
+		// dev-server writes); on GET/HEAD allow only top-level browser navigations.
+		if !isReadOnly || sfm != "navigate" {
 			return false
 		}
+	default:
+		return false
 	}
+
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {
 		return true
@@ -59,7 +118,18 @@ func ImplicitTrustRequestOK(r *http.Request) bool {
 	if err != nil || u.Hostname() == "" {
 		return false // includes "null"
 	}
-	return acceptableHostname(u.Hostname())
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	originHost := strings.Trim(u.Hostname(), "[]")
+	if !acceptableHostname(originHost) {
+		return false
+	}
+	if isLoopbackHostname(originHost) && isLoopbackHostname(reqHostname) {
+		return sameOriginPort(u, r.Host)
+	}
+	return sameOriginHost(u, r.Host)
 }
 
 func isConfiguredAllowedOrigin(origin string) bool {

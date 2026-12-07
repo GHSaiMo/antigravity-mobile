@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"antigravity-mobile/internal/i18n"
 	"github.com/gorilla/websocket"
@@ -323,8 +324,23 @@ type Handler struct {
 	StrictReplay     bool
 	MaxResponseBytes int // optional override for testing; defaults to MaxRelayResponseBytes (64 MiB)
 
+	// Optional pre-handshake and RPC resource budget overrides (0 = secure default; < 0 = disabled).
+	PairRateLimitPerIP       int   // default 12/min per IP (IPv6 /64 normalized)
+	PairRateLimitGlobal      int   // default 60/min global
+	DecryptFailLimitPerMin   int   // default 20/min per (IP, deviceID)
+	MaxPendingWSHandshakes   int   // default 32 concurrent pre-Frame-0 WS handshakes
+	MaxConcurrentLargeRPCs   int   // default 4 concurrent >1 MiB ciphertext RPC reads
+	MaxInflightLargeRPCBytes int64 // default 192 MiB total inflight >1 MiB ciphertext budget
+
 	replayInitOnce sync.Once
 	defaultReplay  *ReplayGuard
+
+	budgetInitOnce     sync.Once
+	pairIPLimiter      *boundedWindowLimiter
+	pairGlobalLimiter  *boundedWindowLimiter
+	decryptFailLimiter *boundedWindowLimiter
+	wsPendingSem       chan struct{}
+	rpcLargeBudget     *largeBodyBudget
 
 	wsMu     sync.Mutex
 	activeWS map[string]map[*websocket.Conn]struct{}
@@ -440,8 +456,82 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		writeE2EEError(w, http.StatusUnauthorized, "unknown_e2ee_device")
 		return
 	}
+	if !h.allowDecryptAttempt(r, deviceID) {
+		w.Header().Set("Retry-After", "60")
+		writeE2EEError(w, http.StatusTooManyRequests, "e2ee_decrypt_rate_limited")
+		return
+	}
+	if r.ContentLength > MaxEncryptedRPCBytes {
+		writeE2EEErrorWithMessage(w, http.StatusRequestEntityTooLarge, "payload_too_large",
+			"当前通过中继连接，单文件上限 64MB（局域网直连最高支持 200MB）")
+		return
+	}
 
-	encBody, err := io.ReadAll(io.LimitReader(r.Body, MaxEncryptedRPCBytes+1))
+	h.initBudgets()
+	var reservedLargeBytes int64
+	var releaseLargeOnce sync.Once
+	releaseLargeBudget := func() {
+		releaseLargeOnce.Do(func() {
+			if reservedLargeBytes > 0 && h.rpcLargeBudget != nil {
+				h.rpcLargeBudget.release(reservedLargeBytes)
+				reservedLargeBytes = 0
+			}
+		})
+	}
+	defer releaseLargeBudget()
+
+	if h.rpcLargeBudget != nil && r.ContentLength > largeRPCBodyThreshold {
+		if !h.rpcLargeBudget.acquire(r.ContentLength) {
+			w.Header().Set("Retry-After", "1")
+			writeE2EEError(w, http.StatusTooManyRequests, "e2ee_rpc_busy")
+			return
+		}
+		reservedLargeBytes = r.ContentLength
+	}
+
+	rc := http.NewResponseController(w)
+	rpcReadTimeout := e2eeRPCReadTimeout
+	if r.ContentLength > largeRPCBodyThreshold {
+		rpcReadTimeout = e2eeRPCLargeReadTimeout
+	}
+	_ = rc.SetReadDeadline(time.Now().Add(rpcReadTimeout))
+	clearReadDeadline := func() {
+		_ = rc.SetReadDeadline(time.Time{})
+	}
+	defer clearReadDeadline()
+
+	var encBody []byte
+	var err error
+	if h.rpcLargeBudget != nil && r.ContentLength < 0 {
+		// Unknown/chunked body length: read up to 1 MiB + 1 byte first so small RPCs pay zero budget overhead,
+		// and enforce the global large-body concurrency/byte budget before buffering the remaining up to 64 MiB.
+		prefix, pErr := io.ReadAll(io.LimitReader(r.Body, largeRPCBodyThreshold+1))
+		if pErr != nil {
+			err = pErr
+		} else if int64(len(prefix)) <= largeRPCBodyThreshold {
+			encBody = prefix
+		} else {
+			if !h.rpcLargeBudget.acquire(MaxEncryptedRPCBytes) {
+				w.Header().Set("Retry-After", "1")
+				writeE2EEError(w, http.StatusTooManyRequests, "e2ee_rpc_busy")
+				return
+			}
+			reservedLargeBytes = MaxEncryptedRPCBytes
+			_ = rc.SetReadDeadline(time.Now().Add(e2eeRPCLargeReadTimeout))
+			remLimit := int64(MaxEncryptedRPCBytes+1) - int64(len(prefix))
+			rest, rErr := io.ReadAll(io.LimitReader(r.Body, remLimit))
+			if rErr != nil {
+				err = rErr
+			} else {
+				encBody = make([]byte, len(prefix)+len(rest))
+				copy(encBody, prefix)
+				copy(encBody[len(prefix):], rest)
+			}
+		}
+	} else {
+		encBody, err = io.ReadAll(io.LimitReader(r.Body, MaxEncryptedRPCBytes+1))
+	}
+	clearReadDeadline()
 	if err != nil {
 		if isMaxBytesErr(err) {
 			writeE2EEErrorWithMessage(w, http.StatusRequestEntityTooLarge, "payload_too_large",
@@ -459,7 +549,9 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 
 	plainBytes, err := Decrypt(key, encBody, FrameAAD(deviceID, "c2s"))
 	encBody = nil // release ciphertext buffer early to lower peak memory on large uploads
+	releaseLargeBudget()
 	if err != nil {
+		h.recordDecryptFailure(r, deviceID)
 		writeE2EEError(w, http.StatusUnauthorized, "e2ee_decrypt_failed")
 		return
 	}
@@ -639,11 +731,24 @@ func (h *Handler) HandleEncryptedPair(w http.ResponseWriter, r *http.Request) {
 		writeE2EEError(w, http.StatusServiceUnavailable, "e2ee_not_configured")
 		return
 	}
+	// Pre-ECDH IP + global rate limiter prevents unauthenticated P-256 ECDH CPU exhaustion.
+	if !h.allowPairRequest(r) {
+		w.Header().Set("Retry-After", "60")
+		writeE2EEError(w, http.StatusTooManyRequests, "pair_rate_limited")
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(e2eePairReadTimeout))
+	defer func() {
+		_ = rc.SetReadDeadline(time.Time{})
+	}()
+
 	var env EncryptedPairEnvelope
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&env); err != nil {
 		writeE2EEError(w, http.StatusBadRequest, "invalid_pair_envelope")
 		return
 	}
+	_ = rc.SetReadDeadline(time.Time{})
 	clientPub := strings.TrimSpace(env.ClientPub)
 	if clientPub == "" || strings.TrimSpace(env.Ciphertext) == "" {
 		writeE2EEError(w, http.StatusBadRequest, "missing_pair_fields")

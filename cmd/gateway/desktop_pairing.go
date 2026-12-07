@@ -283,6 +283,7 @@ func renderDesktopPairingHTML(lang string) string {
   var input = document.getElementById("code"), err = document.getElementById("err"), btn = document.getElementById("btn");
   var qs = new URLSearchParams(location.search);
   var pre = qs.get("pair_code") || qs.get("code");
+  var prePk = (qs.get("pk") || "").trim();
   if (pre) { input.value = pre; history.replaceState({}, "", location.pathname + location.hash); }
   function deviceKey() {
     try {
@@ -298,20 +299,34 @@ func renderDesktopPairingHTML(lang string) string {
   function parse(raw) {
     raw = (raw || "").trim();
     if (raw.indexOf("agy://") === 0) {
-      var m = raw.match(/[?&]code=([A-Za-z0-9_-]+)/);
-      if (m) return m[1];
+      var code = "", pk = "";
+      try {
+        var u = new URL(raw.replace(/^agy:\/\//i, "https://"));
+        code = (u.searchParams.get("code") || "").trim();
+        pk = (u.searchParams.get("pk") || "").trim();
+      } catch (_) {
+        var m = raw.match(/[?&]code=([A-Za-z0-9_-]+)/);
+        if (m) code = m[1];
+        var mPk = raw.match(/[?&]pk=([A-Za-z0-9+/=_-]+)/);
+        if (mPk) pk = mPk[1];
+      }
+      return { code: code, pk: pk };
     }
-    return raw;
+    return { code: raw, pk: "" };
   }
   document.getElementById("f").addEventListener("submit", function (e) {
     e.preventDefault();
-    var code = parse(input.value);
+    var parsed = parse(input.value);
+    var code = parsed.code;
+    var pk = parsed.pk || (pre && code === pre ? prePk : "");
     if (!code) { err.textContent = %q; return; }
     btn.disabled = true; err.textContent = "";
+    var payload = { pairing_code: code, device_name: "Web Browser (Desktop)", platform: "web", device_key: deviceKey() };
+    if (pk) payload.expected_e2ee_pub = pk;
     fetch("/api/v1/auth/pair", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pairing_code: code, device_name: "Web Browser (Desktop)", platform: "web", device_key: deviceKey() })
+      body: JSON.stringify(payload)
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
         if (!r.ok) throw new Error(d.error || (%q + r.status + ")"));
@@ -427,7 +442,7 @@ func renderDesktopRelayShellHTML(lang string) string {
 <title>%s</title>
 <link rel="icon" type="image/x-icon" href="/favicon.ico?v=4" />
 <script>window.__MGY_FORCE_E2EE__ = true;</script>
-<script src="/js/e2ee.js?v=7"></script>
+<script src="/js/e2ee.js?v=8"></script>
 <style>
   :root { color-scheme: light dark; --bg:#f5f6f8; --card:#fff; --fg:#18181b; --sub:#64748b; --line:#e2e8f0; --accent:#4f46e5; --err:#dc2626; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#171a21; --fg:#f1f5f9; --sub:#94a3b8; --line:#272c38; --accent:#6366f1; --err:#f87171; } }
@@ -516,6 +531,7 @@ func renderDesktopRelayShellHTML(lang string) string {
 
   var qs = new URLSearchParams(location.search);
   var pre = qs.get("pair_code") || qs.get("code");
+  var prePk = (qs.get("pk") || "").trim();
   if (pre) { input.value = pre; history.replaceState({}, "", location.pathname + location.hash); }
 
   function showPair(msg) {
@@ -548,10 +564,20 @@ func renderDesktopRelayShellHTML(lang string) string {
   function parse(raw) {
     raw = (raw || "").trim();
     if (raw.indexOf("agy://") === 0) {
-      var m = raw.match(/[?&]code=([A-Za-z0-9_-]+)/);
-      if (m) return m[1];
+      var code = "", pk = "";
+      try {
+        var u = new URL(raw.replace(/^agy:\/\//i, "https://"));
+        code = (u.searchParams.get("code") || "").trim();
+        pk = (u.searchParams.get("pk") || "").trim();
+      } catch (_) {
+        var m = raw.match(/[?&]code=([A-Za-z0-9_-]+)/);
+        if (m) code = m[1];
+        var mPk = raw.match(/[?&]pk=([A-Za-z0-9+/=_-]+)/);
+        if (mPk) pk = mPk[1];
+      }
+      return { code: code, pk: pk };
     }
-    return raw;
+    return { code: raw, pk: "" };
   }
 
   async function ensureSWReady() {
@@ -627,14 +653,21 @@ func renderDesktopRelayShellHTML(lang string) string {
 
   pairForm.addEventListener("submit", function (e) {
     e.preventDefault();
-    var code = parse(input.value);
+    var parsed = parse(input.value);
+    var code = parsed.code;
+    var pk = parsed.pk || (pre && code === pre ? prePk : "");
     if (!code) { err.textContent = %q; return; }
     btn.disabled = true; err.textContent = "";
-    window.fetch("/api/v1/auth/pair", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pairing_code: code, device_name: "Web Browser (Desktop)", platform: "web", device_key: deviceKey() })
-    }).then(function (r) {
+    var payload = { pairing_code: code, device_name: "Web Browser (Desktop)", platform: "web", device_key: deviceKey() };
+    if (pk) payload.expected_e2ee_pub = pk;
+    var pairReq = (window.__MGY_E2EE__ && window.__MGY_E2EE__.e2eePair)
+      ? window.__MGY_E2EE__.e2eePair(payload, pk)
+      : window.fetch("/api/v1/auth/pair", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+    pairReq.then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
         if (!r.ok) throw new Error(d.error || (%q + r.status + ")"));
         try { localStorage.setItem("agy_device_id", d.device_id || ""); } catch (_) {}

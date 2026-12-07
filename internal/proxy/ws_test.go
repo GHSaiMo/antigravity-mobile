@@ -50,8 +50,14 @@ func TestIsAllowedOrigin_Comprehensive(t *testing.T) {
 		{"http://127.0.0.1", "127.0.0.1:58900", false},                                    // Loopback default port 80 vs 58900 rejected
 		{"http://192.168.1.50:58900", "192.168.1.50:58900", true},                         // Private LAN
 		{"http://10.0.0.5:58900", "10.0.0.5:58900", true},                                 // Private 10.x
-		{"https://my-home.example.com:58900", "my-home.example.com:58900", true},          // DDNS host
-		{"https://sub.my-home.example.com:58900", "sub.my-home.example.com:58900", true},  // Subdomain of DDNS
+		{"https://my-home.example.com:58900", "my-home.example.com:58900", true},          // DDNS host matching port
+		{"https://my-home.example.com:3000", "my-home.example.com:58900", false},          // DDNS host mismatched port rejected
+		{"https://my-home.example.com", "127.0.0.1:58900", true},                          // Reverse-proxied DDNS default 443 allowed
+		{"https://my-home.example.com:9999", "127.0.0.1:58900", false},                    // Reverse-proxied DDNS non-default port rejected
+		{"https://sub.my-home.example.com:58900", "sub.my-home.example.com:58900", true},  // Same-origin subdomain of DDNS
+		{"https://evil.my-home.example.com", "my-home.example.com:58900", false},          // Cross-origin subdomain CSWSH rejected!
+		{"https://evil.my-home.example.com:58900", "my-home.example.com:58900", false},    // Cross-origin subdomain same-port CSWSH rejected!
+		{"https://evil.my-home.example.com", "127.0.0.1:58900", false},                    // Subdomain attacking loopback rejected!
 		{"http://attacker.com", "127.0.0.1:58900", false},                                 // Untrusted domain
 		{"http://my-home.example.com.evil.com", "127.0.0.1:58900", false},                 // Trailing domain spoof
 	}
@@ -61,6 +67,42 @@ func TestIsAllowedOrigin_Comprehensive(t *testing.T) {
 		if got != tc.expect {
 			t.Errorf("IsAllowedOrigin(%q, %q) = %v; expected %v", tc.origin, tc.host, got, tc.expect)
 		}
+	}
+}
+
+func TestIsAllowedOrigin_LoopbackTrustedHostAndAllowedOriginsHardening(t *testing.T) {
+	// 1. MULTIGRAVITY_HOST=127.0.0.1 must NEVER allow cross-port loopback fallthrough!
+	t.Setenv("MULTIGRAVITY_HOST", "127.0.0.1")
+	t.Setenv("DDNS_HOST", "")
+	t.Setenv("ALLOWED_ORIGINS", "")
+	t.Setenv("MULTIGRAVITY_ALLOWED_ORIGINS", "")
+
+	if IsAllowedOrigin("http://127.0.0.1:3000", "127.0.0.1:58900") {
+		t.Fatal("cross-port 127.0.0.1:3000 must be rejected even when MULTIGRAVITY_HOST=127.0.0.1")
+	}
+	if IsAllowedOrigin("http://localhost:3000", "127.0.0.1:58900") {
+		t.Fatal("cross-port localhost:3000 must be rejected even when MULTIGRAVITY_HOST=127.0.0.1")
+	}
+	if IsAllowedOrigin("http://sub.localhost:3000", "127.0.0.1:58900") {
+		t.Fatal("cross-port sub.localhost:3000 must be rejected")
+	}
+	if !IsAllowedOrigin("http://127.0.0.1:58900", "127.0.0.1:58900") {
+		t.Fatal("matching loopback port must remain allowed")
+	}
+
+	// 2. ALLOWED_ORIGINS uses strict parsed URL scheme+host:port comparison (no prefix+":" bypass)
+	t.Setenv("ALLOWED_ORIGINS", "https://app.example.com,http://localhost:3000")
+	if !IsAllowedOrigin("https://app.example.com", "127.0.0.1:58900") {
+		t.Fatal("exact ALLOWED_ORIGINS match must be allowed")
+	}
+	if IsAllowedOrigin("https://app.example.com:8443", "127.0.0.1:58900") {
+		t.Fatal("ALLOWED_ORIGINS must NOT match arbitrary port via prefix+':'")
+	}
+	if IsAllowedOrigin("http://app.example.com", "127.0.0.1:58900") {
+		t.Fatal("ALLOWED_ORIGINS must reject mismatched scheme")
+	}
+	if !IsAllowedOrigin("http://localhost:3000", "127.0.0.1:58900") {
+		t.Fatal("explicitly allowlisted loopback origin in ALLOWED_ORIGINS must be allowed")
 	}
 }
 

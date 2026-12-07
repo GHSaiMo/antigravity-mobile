@@ -44,7 +44,7 @@ func TestQA3_HubPartialNodesHeaderAndDefaultListTimeout(t *testing.T) {
 	}
 	defer h.Stop()
 
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 	req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -94,7 +94,7 @@ func TestHubAggregatedTrajectoriesStripsIfNoneMatchForLocal(t *testing.T) {
 	}
 	defer h.Stop()
 
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 	req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
 	req.Header.Set("If-None-Match", localETag)
 	rec := httptest.NewRecorder()

@@ -809,6 +809,14 @@ func (h *Hub) pickDefaultTarget() (NodeConfig, bool) {
 	return NodeConfig{}, false
 }
 
+func requireHubDeviceAuth(w http.ResponseWriter, r *http.Request) bool {
+	if dev, ok := auth.DeviceFromContext(r.Context()); ok && dev != nil {
+		return true
+	}
+	writeJSONError(w, http.StatusUnauthorized, "unauthorized: authentication required")
+	return false
+}
+
 // WrapHandler wraps the gateway's inner HTTP handler (mounted after AuthMiddleware and inside E2EE).
 // Requests with X-Mgy-Hub-Forwarded: 1 bypass Hub logic to prevent forwarding loops.
 func (h *Hub) WrapHandler(local http.Handler) http.Handler {
@@ -832,7 +840,7 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			return
 		}
 
-		// 1. Hub cluster management & internal node-to-hub endpoints
+		// 1a. Public, self-authenticated, or local-only passthrough routes (must not require DeviceFromContext).
 		switch {
 		case path == "/api/v1/hub/register":
 			h.handleNodeRegister(w, r)
@@ -840,6 +848,56 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		case path == "/api/v1/hub/internal/event":
 			h.handleInternalNodeEvent(w, r, local)
 			return
+		case path == "/gateway/desktop-bundle.js" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+			local.ServeHTTP(w, r)
+			return
+		case strings.HasPrefix(path, "/gateway/self/"):
+			local.ServeHTTP(w, r)
+			return
+		case path == "/gateway/drafts":
+			local.ServeHTTP(w, r)
+			return
+		case path == "/gateway/conversation-order":
+			local.ServeHTTP(w, r)
+			return
+		case strings.HasPrefix(path, "/api/v1/attachments/") && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+			local.ServeHTTP(w, r)
+			return
+		}
+
+		// 2. Public readiness probe: ready if local LS is healthy OR any remote node is healthy.
+		if path == "/readyz" && r.Method == http.MethodGet {
+			if h.HasAnyHealthyNode() {
+				writeJSON(w, http.StatusOK, map[string]any{
+					"status":   "ready",
+					"mode":     "hub",
+					"headless": h.opts.Headless,
+					"os":       runtime.GOOS,
+					"platform": runtime.GOOS,
+				})
+				return
+			}
+			local.ServeHTTP(w, r)
+			return
+		}
+
+		// Defense-in-depth auth guard: every protected Hub-handled route below (cluster management,
+		// aggregation, file/attachment routing, and node forwarding) MUST carry an authenticated
+		// device identity in context from AuthMiddleware. Non-Hub fallthrough paths (static assets,
+		// /api/v1/auth/*, /api/v1/e2ee/*, /healthz, /api/v1/version) continue directly to local.
+		isProtectedHubRoute := isHubRoutablePath(path) ||
+			(path == "/api/v1/attachments" && r.Method == http.MethodPost) ||
+			path == "/api/v1/files/content" ||
+			path == "/api/v1/files/raw" ||
+			path == "/api/v1/files/wechat-chat" ||
+			path == "/api/v1/files/zip-entry" ||
+			strings.HasPrefix(path, "/static/artifacts/")
+		if isProtectedHubRoute && !requireHubDeviceAuth(w, r) {
+			return
+		}
+
+		// 1b. Protected Hub cluster management & gateway-pinned routes
+		switch {
 		case path == "/gateway/hub/status":
 			h.handleHubStatus(w, r)
 			return
@@ -855,42 +913,11 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		case path == "/gateway/hub/pair/confirm":
 			h.handleHubPairConfirm(w, r)
 			return
-		case strings.HasPrefix(path, "/gateway/self/"):
-			local.ServeHTTP(w, r)
-			return
-		case path == "/gateway/drafts":
-			local.ServeHTTP(w, r)
-			return
-		case path == "/gateway/conversation-order":
-			local.ServeHTTP(w, r)
-			return
 		case path == "/gateway/queue-mode":
 			h.handleHubQueueMode(w, r, local)
 			return
-		case path == "/gateway/desktop-bundle.js":
-			local.ServeHTTP(w, r)
-			return
-		case strings.HasPrefix(path, "/api/v1/attachments/") && (r.Method == http.MethodGet || r.Method == http.MethodHead):
-			local.ServeHTTP(w, r)
-			return
 		case path == "/gateway/diagnostics/logs" || path == "/gateway/diagnostics/client-reports":
 			h.handleHubDiagnosticsLogs(w, r, local)
-			return
-		}
-
-		// 2. Readiness probe: ready if local LS is healthy OR any remote node is healthy.
-		if path == "/readyz" && r.Method == http.MethodGet {
-			if h.HasAnyHealthyNode() {
-				writeJSON(w, http.StatusOK, map[string]any{
-					"status":   "ready",
-					"mode":     "hub",
-					"headless": h.opts.Headless,
-					"os":       runtime.GOOS,
-					"platform": runtime.GOOS,
-				})
-				return
-			}
-			local.ServeHTTP(w, r)
 			return
 		}
 
@@ -990,7 +1017,7 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 
 		// 12. Phase 2: New conversation & workspace-targeted creation routes
 		if path == "/gateway/cascade/new" ||
-			isRPCMethod(path, "StartCascade") ||
+			(isRPCMethod(path, "StartCascade") && r.Method == http.MethodPost) ||
 			strings.HasPrefix(path, "/gateway/worktree/") ||
 			path == "/gateway/projects/alias" ||
 			path == "/gateway/projects/trust" ||
@@ -1018,7 +1045,8 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 }
 
 func isRPCMethod(path, method string) bool {
-	return strings.HasSuffix(path, "/"+method)
+	return path == "/api/exa.language_server_pb.LanguageServerService/"+method ||
+		path == "/exa.language_server_pb.LanguageServerService/"+method
 }
 
 func isHubRoutablePath(path string) bool {

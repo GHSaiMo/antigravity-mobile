@@ -42,11 +42,110 @@ func init() {
 }
 
 func isLoopbackHostname(h string) bool {
-	if strings.EqualFold(h, "localhost") || h == "127.0.0.1" || h == "::1" {
+	h = strings.ToLower(strings.Trim(strings.TrimSpace(h), "[]"))
+	if h == "" {
+		return false
+	}
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") || h == "127.0.0.1" || h == "::1" {
 		return true
 	}
 	if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
 		return true
+	}
+	return false
+}
+
+func matchesConfiguredOrigin(u *url.URL, raw string) bool {
+	if u == nil || u.Hostname() == "" {
+		return false
+	}
+	au, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || au.Hostname() == "" {
+		return false
+	}
+	return strings.EqualFold(au.Scheme, u.Scheme) && strings.EqualFold(au.Host, u.Host)
+}
+
+func isConfiguredAllowedOrigin(u *url.URL) bool {
+	for _, allowed := range allowedOrigins {
+		if matchesConfiguredOrigin(u, allowed) {
+			return true
+		}
+	}
+	for _, env := range []string{"MULTIGRAVITY_ALLOWED_ORIGINS", "ALLOWED_ORIGINS"} {
+		for _, o := range strings.Split(os.Getenv(env), ",") {
+			if matchesConfiguredOrigin(u, o) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func extractNormalizedHostname(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if strings.Contains(s, "://") {
+		if u, err := url.Parse(s); err == nil && u.Hostname() != "" {
+			return strings.ToLower(strings.Trim(u.Hostname(), "[]"))
+		}
+	}
+	if h, _, err := net.SplitHostPort(s); err == nil {
+		s = h
+	}
+	return strings.ToLower(strings.Trim(s, "[]"))
+}
+
+func resolvedOriginPort(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https", "wss":
+		return "443"
+	case "http", "ws":
+		return "80"
+	default:
+		return ""
+	}
+}
+
+func isDefaultSchemePort(u *url.URL, port string) bool {
+	scheme := strings.ToLower(u.Scheme)
+	return ((scheme == "https" || scheme == "wss") && port == "443") ||
+		((scheme == "http" || scheme == "ws") && port == "80")
+}
+
+func trustedHostOriginMatchesPort(u *url.URL, th string, requestHost string) bool {
+	originPort := resolvedOriginPort(u)
+	if originPort == "" {
+		return false
+	}
+	reqHost := strings.TrimSpace(requestHost)
+	if reqHost == "" {
+		return isDefaultSchemePort(u, originPort)
+	}
+	reqHostname, reqPort, err := net.SplitHostPort(reqHost)
+	if err != nil {
+		reqHostname = reqHost
+		reqPort = ""
+	}
+	reqHostname = strings.ToLower(strings.Trim(reqHostname, "[]"))
+	if reqHostname == th {
+		if reqPort != "" {
+			return originPort == reqPort
+		}
+		return isDefaultSchemePort(u, originPort)
+	}
+	// Behind a reverse proxy that rewrites Host to loopback (e.g. 127.0.0.1:58900),
+	// only standard default HTTPS/HTTP ports (443/80) are accepted.
+	if isLoopbackHostname(reqHostname) {
+		return isDefaultSchemePort(u, originPort)
 	}
 	return false
 }
@@ -89,57 +188,65 @@ func IsAllowedOrigin(origin string, requestHost string) bool {
 	}
 
 	u, err := url.Parse(origin)
-	if err != nil {
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
 		return false
 	}
 
-	originHost := strings.Trim(u.Hostname(), "[]")
-	lowerOrigin := strings.ToLower(origin)
-
-	// 1. Loopback addresses (must match requestHost's loopback port unless explicitly listed in ALLOWED_ORIGINS)
-	if isLoopbackHostname(originHost) && loopbackOriginMatchesRequestPort(u, requestHost) {
+	// Explicitly configured allowed origins (MULTIGRAVITY_ALLOWED_ORIGINS / ALLOWED_ORIGINS)
+	// matched via parsed URL scheme + exact host:port comparison.
+	if isConfiguredAllowedOrigin(u) {
 		return true
 	}
 
-	// 2. Configured host / DDNS domains from environment
-	var trustedHosts []string
-	if dh := strings.TrimSpace(os.Getenv("DDNS_HOST")); dh != "" {
-		trustedHosts = append(trustedHosts, strings.ToLower(dh))
+	originHost := strings.ToLower(strings.Trim(u.Hostname(), "[]"))
+	lowerOrigin := strings.ToLower(origin)
+
+	// 1. Loopback addresses MUST match requestHost's loopback port; never fall through to trustedHosts
+	//    (e.g. when MULTIGRAVITY_HOST=127.0.0.1 and an attacker runs a local server on :3000).
+	if isLoopbackHostname(originHost) {
+		return loopbackOriginMatchesRequestPort(u, requestHost)
 	}
+
+	// 2. Configured host / DDNS domains from environment (loopback and wildcard bind hosts excluded).
+	var trustedHosts []string
+	addTrustedHost := func(raw string) {
+		th := extractNormalizedHostname(raw)
+		if th == "" || isLoopbackHostname(th) || th == "0.0.0.0" || th == "::" {
+			return
+		}
+		trustedHosts = append(trustedHosts, th)
+	}
+	addTrustedHost(os.Getenv("DDNS_HOST"))
 	if gh := strings.TrimSpace(os.Getenv("MULTIGRAVITY_HOST")); gh != "" {
-		trustedHosts = append(trustedHosts, strings.ToLower(gh))
+		addTrustedHost(gh)
 	} else if gh := strings.TrimSpace(os.Getenv("GATEWAY_HOST")); gh != "" {
-		trustedHosts = append(trustedHosts, strings.ToLower(gh))
+		addTrustedHost(gh)
 	}
 	// S5: Tunnel relay server addresses intentionally excluded — they are relay endpoints, not a
 	// browser origin. Including it would allow CSWSH from any page on that domain.
 	// Add it to ALLOWED_ORIGINS if truly needed.
 
 	for _, th := range trustedHosts {
-		if originHost == th || strings.HasSuffix(originHost, "."+th) {
+		if originHost == th && trustedHostOriginMatchesPort(u, th, requestHost) {
 			return true
 		}
 	}
 
-	// 4. Check explicitly configured allowed origins (ALLOWED_ORIGINS env var)
-	for _, allowed := range allowedOrigins {
-		if lowerOrigin == allowed || strings.HasPrefix(lowerOrigin, allowed+":") {
-			return true
-		}
-	}
-
-	// 5. Match requestHost ONLY IF requestHost itself is a verified private/loopback IP or configured domain
+	// 3. Exact same-origin match against requestHost ONLY IF requestHost itself is a verified
+	//    private/link-local IP or configured trusted domain (loopback was already resolved in step 1).
 	if requestHost != "" {
 		reqHostname, _, err := net.SplitHostPort(requestHost)
 		if err != nil {
 			reqHostname = requestHost
 		}
-		reqHostname = strings.Trim(reqHostname, "[]")
+		reqHostname = strings.ToLower(strings.Trim(reqHostname, "[]"))
 
 		isSafeReqHost := false
-		if reqHostname == "localhost" || reqHostname == "127.0.0.1" || reqHostname == "::1" {
-			isSafeReqHost = true
-		} else if ip := net.ParseIP(reqHostname); ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
+		if ip := net.ParseIP(reqHostname); ip != nil && !ip.IsLoopback() && (ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
 			isSafeReqHost = true
 		} else {
 			for _, th := range trustedHosts {
@@ -151,8 +258,8 @@ func IsAllowedOrigin(origin string, requestHost string) bool {
 		}
 
 		if isSafeReqHost {
-			for _, scheme := range []string{"http://", "https://"} {
-				if lowerOrigin == scheme+strings.ToLower(requestHost) {
+			for _, prefix := range []string{"http://", "https://"} {
+				if lowerOrigin == prefix+strings.ToLower(requestHost) {
 					return true
 				}
 			}

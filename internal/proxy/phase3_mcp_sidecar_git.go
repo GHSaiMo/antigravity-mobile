@@ -817,7 +817,7 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 	// on GET/HEAD so relative assets like <script src="app.js"> resolve inside the sidecar root.
 	if rest == "" && !hasTrailingSlash && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		q := r.URL.Query()
-		q.Del("ticket")
+		stripSidecarSensitiveQueryParams(q)
 		redir := r.URL.Path + "/"
 		if encoded := q.Encode(); encoded != "" {
 			redir += "?" + encoded
@@ -839,9 +839,21 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 		req.URL.RawPath = ""
 		if req.URL.RawQuery != "" {
 			q := req.URL.Query()
-			if q.Has("ticket") {
-				q.Del("ticket")
+			if stripSidecarSensitiveQueryParams(q) {
 				req.URL.RawQuery = q.Encode()
+			}
+		}
+		// Strip gateway auth, proxy auth, CSRF, and internal gateway headers before forwarding to sidecar.
+		req.Header.Del("Authorization")
+		req.Header.Del("Proxy-Authorization")
+		req.Header.Del("X-Mgy-Hub-Token")
+		req.Header.Del("X-Mgy-Hub-Forwarded")
+		req.Header.Del("X-Mgy-E2EE-Device")
+		req.Header.Del("X-Codeium-Csrf-Token")
+		for k := range req.Header {
+			lk := strings.ToLower(k)
+			if strings.HasPrefix(lk, "x-mgy-") || strings.HasPrefix(lk, "x-antigravity-") {
+				req.Header.Del(k)
 			}
 		}
 		// Strip gateway auth & upstream CSRF cookies before forwarding to local sidecar process.
@@ -858,11 +870,32 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Host = targetBase.Host
 	}
+	rp.ModifyResponse = func(resp *http.Response) error {
+		resp.Header.Del("Set-Cookie")
+		resp.Header.Del("Service-Worker-Allowed")
+		resp.Header.Del("Access-Control-Allow-Origin")
+		resp.Header.Del("Access-Control-Allow-Credentials")
+		resp.Header.Del("X-Antigravity-Cloud-URL")
+		resp.Header.Del("X-Antigravity-Lan-URL")
+		return nil
+	}
 	rp.ErrorHandler = func(rw http.ResponseWriter, _ *http.Request, _ error) {
 		invalidateSidecarUICache()
 		http.Error(rw, "Sidecar web UI unreachable", http.StatusBadGateway)
 	}
 	rp.ServeHTTP(w, r)
+}
+
+func stripSidecarSensitiveQueryParams(q url.Values) bool {
+	changed := false
+	for k := range q {
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "ticket", "token", "auth_token":
+			q.Del(k)
+			changed = true
+		}
+	}
+	return changed
 }
 
 func (p *Proxy) resolveSidecarUITarget(ctx context.Context, trimmedPath string) (target *url.URL, matchedID string, rest string, hasTrailingSlash bool) {

@@ -9,6 +9,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -331,9 +333,159 @@ func desktopStaticCacheControl(path string) string {
 	return "public, max-age=86400, stale-while-revalidate=604800"
 }
 
+const (
+	maxSymbolsIconBytes   = 2 << 20  // 2 MiB
+	maxDesktopStaticBytes = 32 << 20 // 32 MiB
+	maxStaticErrBodyBytes = 64 << 10 // 64 KiB
+)
+
+func isValidSymbolsIconPath(rawPath, decodedPath string) bool {
+	candidates := []string{decodedPath}
+	if rawPath != "" {
+		candidates = append(candidates, rawPath)
+	}
+	for _, p := range candidates {
+		if !strings.HasPrefix(p, "/symbols-icons/") || len(p) <= len("/symbols-icons/") || len(p) > 256 {
+			return false
+		}
+		if strings.HasSuffix(p, "/") {
+			return false
+		}
+		if strings.Contains(p, "..") || strings.ContainsAny(p, "%\\?#") {
+			return false
+		}
+		for i := 0; i < len(p); i++ {
+			c := p[i]
+			if c < 0x20 || c == 0x7f {
+				return false
+			}
+		}
+		if path.Clean(p) != p {
+			return false
+		}
+	}
+	if rawPath != "" && rawPath != decodedPath {
+		return false
+	}
+	rel := strings.TrimPrefix(decodedPath, "/symbols-icons/")
+	segs := strings.Split(rel, "/")
+	if len(segs) > 6 {
+		return false
+	}
+	for _, seg := range segs {
+		if seg == "" || seg == "." || seg == ".." || strings.HasPrefix(seg, ".") {
+			return false
+		}
+		for i := 0; i < len(seg); i++ {
+			c := seg[i]
+			isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+			if !isAlphaNum && c != '.' && c != '_' && c != '-' {
+				return false
+			}
+		}
+	}
+	switch strings.ToLower(path.Ext(rel)) {
+	case ".svg", ".png", ".webp", ".ico", ".gif", ".jpg", ".jpeg", ".woff2", ".woff", ".ttf", ".css", ".json":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateDesktopStaticRequestPath(u *url.URL) (cleanPath string, status int, ok bool) {
+	if u == nil {
+		return "", http.StatusBadRequest, false
+	}
+	if strings.HasPrefix(u.Path, "/symbols-icons/") || strings.HasPrefix(u.RawPath, "/symbols-icons/") {
+		if !isValidSymbolsIconPath(u.RawPath, u.Path) {
+			return "", http.StatusBadRequest, false
+		}
+		return u.Path, http.StatusOK, true
+	}
+	if u.RawPath != "" && u.RawPath != u.Path {
+		return "", http.StatusBadRequest, false
+	}
+	if !IsDesktopStaticPath(u.Path) {
+		return "", http.StatusNotFound, false
+	}
+	return u.Path, http.StatusOK, true
+}
+
+func desktopStaticContentTypeForPath(cleanPath, upstreamCT string) string {
+	ext := strings.ToLower(path.Ext(cleanPath))
+	if strings.HasPrefix(cleanPath, "/symbols-icons/") {
+		switch ext {
+		case ".svg":
+			return "image/svg+xml"
+		case ".png":
+			return "image/png"
+		case ".webp":
+			return "image/webp"
+		case ".ico":
+			return "image/x-icon"
+		case ".gif":
+			return "image/gif"
+		case ".jpg", ".jpeg":
+			return "image/jpeg"
+		case ".woff2":
+			return "font/woff2"
+		case ".woff":
+			return "font/woff"
+		case ".ttf":
+			return "font/ttf"
+		case ".css":
+			return "text/css; charset=utf-8"
+		case ".json":
+			return "application/json; charset=utf-8"
+		default:
+			return "application/octet-stream"
+		}
+	}
+	trimmed := strings.TrimSpace(upstreamCT)
+	if trimmed != "" && !isActiveOrDangerousMime(baseContentType(trimmed)) {
+		return trimmed
+	}
+	switch ext {
+	case ".js":
+		return "application/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".png":
+		return "image/png"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+func (p *Proxy) desktopStaticNoRedirectClient() *http.Client {
+	noRedirect := func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	if p != nil && p.mediumClient != nil {
+		cp := *p.mediumClient
+		cp.CheckRedirect = noRedirect
+		return &cp
+	}
+	return &http.Client{
+		Timeout:       15 * time.Second,
+		CheckRedirect: noRedirect,
+	}
+}
+
 // HandleDesktopStatic serves desktop static assets with in-memory caching, pre-compressed gzip,
 // per-language desktop bundle localization (zh / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th), and conditional 304 validation.
 func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	reqPath, badStatus, valid := validateDesktopStaticRequestPath(r.URL)
+	if !valid {
+		http.Error(w, http.StatusText(badStatus), badStatus)
+		return
+	}
+
 	p.mu.RLock()
 	port := p.activePort
 	token := p.activeToken
@@ -344,10 +496,9 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	path := r.URL.Path
 	lang := ""
-	cacheKey := path
-	if path == "/main.js" {
+	cacheKey := reqPath
+	if reqPath == "/main.js" {
 		lang = ResolveDesktopLang(r)
 		cacheKey = "/main.js:" + lang
 	}
@@ -377,7 +528,7 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 
 				// Fast path for /main.js: if raw upstream bundle is already cached in memory for this port,
 				// derive the requested language variant locally without re-fetching from upstream.
-				if path == "/main.js" && cachedRawPort == port && len(cachedRawMain) > 0 {
+				if reqPath == "/main.js" && cachedRawPort == port && len(cachedRawMain) > 0 {
 					built := buildMainJSVariant(cachedRawMain, lang)
 					putDesktopStaticCache(cacheKey, built)
 					fl.item = built
@@ -385,7 +536,11 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 
-				targetURL := fmt.Sprintf("https://127.0.0.1:%d%s", port, path)
+				targetURL := (&url.URL{
+					Scheme: "https",
+					Host:   fmt.Sprintf("127.0.0.1:%d", port),
+					Path:   reqPath,
+				}).String()
 				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 				defer cancel()
 				req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
@@ -397,7 +552,7 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 				if token != "" {
 					req.Header.Set("x-codeium-csrf-token", token)
 				}
-				resp, err := p.mediumClient.Do(req)
+				resp, err := p.desktopStaticNoRedirectClient().Do(req)
 				if err != nil {
 					fl.err = err
 					fl.status = http.StatusBadGateway
@@ -405,19 +560,35 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 				}
 				defer resp.Body.Close()
 
-				rawBytes, readErr := io.ReadAll(resp.Body)
-				if resp.StatusCode != http.StatusOK {
-					fl.status = resp.StatusCode
-					fl.body = rawBytes
+				if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+					fl.err = fmt.Errorf("upstream static redirect rejected")
+					fl.status = http.StatusBadGateway
 					return
 				}
+				if resp.StatusCode != http.StatusOK {
+					errBytes, _ := io.ReadAll(io.LimitReader(resp.Body, maxStaticErrBodyBytes))
+					fl.status = resp.StatusCode
+					fl.body = errBytes
+					return
+				}
+
+				maxBodyBytes := int64(maxDesktopStaticBytes)
+				if strings.HasPrefix(reqPath, "/symbols-icons/") {
+					maxBodyBytes = maxSymbolsIconBytes
+				}
+				rawBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
 				if readErr != nil {
 					fl.err = readErr
 					fl.status = http.StatusInternalServerError
 					return
 				}
+				if int64(len(rawBytes)) > maxBodyBytes {
+					fl.err = fmt.Errorf("upstream static asset exceeds size limit")
+					fl.status = http.StatusBadGateway
+					return
+				}
 
-				if path == "/main.js" {
+				if reqPath == "/main.js" {
 					desktopStaticCacheMu.Lock()
 					desktopRawMainJS = rawBytes
 					desktopRawMainJSPort = port
@@ -430,10 +601,7 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 
-				cType := resp.Header.Get("Content-Type")
-				if cType == "" {
-					cType = "application/javascript; charset=utf-8"
-				}
+				cType := desktopStaticContentTypeForPath(reqPath, resp.Header.Get("Content-Type"))
 				etag := resp.Header.Get("Etag")
 				if etag == "" {
 					h := sha256.Sum256(rawBytes)
@@ -473,18 +641,29 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 			if status == 0 {
 				status = http.StatusBadGateway
 			}
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", safeSandboxCSP)
 			w.WriteHeader(status)
-			_, _ = w.Write(fl.body)
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(fl.body)
+			}
 			return
 		}
 		item = fl.item
 	}
 
+	isSymbolsIcon := strings.HasPrefix(reqPath, "/symbols-icons/")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if isSymbolsIcon && strings.ToLower(path.Ext(reqPath)) != ".css" {
+		w.Header().Set("Content-Security-Policy", safeSVGSandboxCSP)
+	}
+
 	// 304 Not Modified validation
 	if match := r.Header.Get("If-None-Match"); match != "" && (match == item.etag || match == "*") {
 		w.Header().Set("ETag", item.etag)
-		w.Header().Set("Cache-Control", desktopStaticCacheControl(path))
-		if path == "/main.js" {
+		w.Header().Set("Cache-Control", desktopStaticCacheControl(reqPath))
+		if reqPath == "/main.js" {
 			w.Header().Set("Vary", "Accept-Encoding, Cookie, Accept-Language")
 		}
 		w.WriteHeader(http.StatusNotModified)
@@ -493,8 +672,8 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", item.contentType)
 	w.Header().Set("ETag", item.etag)
-	w.Header().Set("Cache-Control", desktopStaticCacheControl(path))
-	if path == "/main.js" {
+	w.Header().Set("Cache-Control", desktopStaticCacheControl(reqPath))
+	if reqPath == "/main.js" {
 		w.Header().Set("Vary", "Accept-Encoding, Cookie, Accept-Language")
 	} else {
 		w.Header().Set("Vary", "Accept-Encoding")
@@ -504,11 +683,15 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Encoding", "gzip")
 		w.Header().Set("Content-Length", strconv.Itoa(len(item.gzipBody)))
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(item.gzipBody)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(item.gzipBody)
+		}
 	} else {
 		w.Header().Set("Content-Length", strconv.Itoa(len(item.rawBody)))
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(item.rawBody)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(item.rawBody)
+		}
 	}
 }
 
@@ -2236,7 +2419,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
     <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#131313" media="(prefers-color-scheme: dark)" />
     <style id="mgy-system-fonts-css">:root,body{--font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;--font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;}</style>
-` + forceE2EEScript + `    <script src="/js/e2ee.js?v=7"></script>
+` + forceE2EEScript + `    <script src="/js/e2ee.js?v=8"></script>
     <script>
       window.__MGY_DESKTOP_LANG__ = ` + strconv.Quote(lang) + `;
       // Sync remote browser clock offset against this gateway host so live elapsed timers (0s / Thinking for Ns) never freeze when client/server clocks differ.

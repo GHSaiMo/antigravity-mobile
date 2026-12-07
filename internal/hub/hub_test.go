@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"antigravity-mobile/internal/auth"
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
@@ -26,6 +27,19 @@ import (
 
 	"github.com/gorilla/websocket"
 )
+
+func withTestHubAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := auth.DeviceFromContext(r.Context()); !ok {
+			r = r.WithContext(context.WithValue(r.Context(), auth.DeviceContextKey, &auth.PairedDevice{
+				DeviceID:   "test-device",
+				DeviceName: "Test Device",
+				Platform:   "test",
+			}))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 type stubInspector struct {
 	healthy bool
@@ -229,7 +243,7 @@ func TestPhase1TrajectoriesAggregationOfflineIsolationAndFilter(t *testing.T) {
 		t.Fatalf("NewHub: %v", err)
 	}
 	defer h.Stop()
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	// 1. Aggregated GetAllCascadeTrajectories must complete fast despite slowNode hanging
 	start := time.Now()
@@ -358,7 +372,7 @@ func TestPhase1CascadeHTTPRoutingAndWSBridge(t *testing.T) {
 	h.indexCascade("cid-remote-1", "m1")
 	h.indexCascade("cid-local-1", LocalNodeID)
 
-	hubSrv := httptest.NewServer(h.WrapHandler(localMux))
+	hubSrv := httptest.NewServer(withTestHubAuth(h.WrapHandler(localMux)))
 	defer hubSrv.Close()
 
 	// 1. Remote cascade routes to M1
@@ -447,7 +461,7 @@ func TestPhase1EventsFanInAndPushRelay(t *testing.T) {
 	}
 	defer h.Stop()
 
-	hubSrv := httptest.NewServer(h.WrapHandler(http.NewServeMux()))
+	hubSrv := httptest.NewServer(withTestHubAuth(h.WrapHandler(http.NewServeMux())))
 	defer hubSrv.Close()
 
 	// 1. Reject unauthorized registration
@@ -583,7 +597,7 @@ func TestPhase2ProjectsAndStartCascadeRouting(t *testing.T) {
 		t.Fatalf("NewHub: %v", err)
 	}
 	defer h.Stop()
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	// 1. GET /gateway/projects merges both colliding workspaces cleanly with distinct node hints
 	pRec := httptest.NewRecorder()
@@ -688,7 +702,7 @@ func TestPhase2AttachmentLazyReplication(t *testing.T) {
 	}
 	defer h.Stop()
 	h.indexCascade("cid-remote-att", "m1")
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	// 1. Mobile uploads file (with CJK filename) to Hub before targeting M1
 	fileContent := []byte("hello cross-node attachment content!")
@@ -808,7 +822,7 @@ func TestPhase2CrossNodeFilesSearchTasksAndPermissions(t *testing.T) {
 	}
 	defer h.Stop()
 	h.indexCascade("aaaaaaaa-1111-2222-3333-444444444444", "m1")
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	// 1. File reading via brain/<cascadeId>
 	f1 := httptest.NewRecorder()
@@ -906,7 +920,7 @@ func TestHeadlessHubMode(t *testing.T) {
 	localMux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	// /readyz returns 200 because M1 is healthy even though Hub has no local LS
 	rRec := httptest.NewRecorder()
@@ -1001,7 +1015,7 @@ func TestHub_AIAssistPrefsBroadcastAndWSAcceptLanguage(t *testing.T) {
 	localMux.HandleFunc("/gateway/ai-assist/prefs", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "local": true})
 	})
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	// 1. POST /gateway/ai-assist/prefs broadcasts to enabled remote nodes preserving Accept-Language
 	req := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(`{"titleTranslateEnabled":true}`))
@@ -1167,7 +1181,7 @@ func TestHeadlessHubRoutesAIAssistTranslateToRemoteNode(t *testing.T) {
 		t.Fatalf("NewHub: %v", err)
 	}
 	defer h.Stop()
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	req := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(`{"targetLang":"zh-Hans","items":[{"id":"p0","kind":"thought","text":"Hello world"}]}`))
 	rec := httptest.NewRecorder()
@@ -1261,7 +1275,7 @@ func TestHubCascadeMissDoesNotMisrouteAndProbesHiddenSubagent(t *testing.T) {
 		t.Fatalf("NewHub: %v", err)
 	}
 	defer h.Stop()
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	// 1. Unknown parentCascadeId must return 404 and NEVER fall back to default local node.
 	rec := httptest.NewRecorder()
@@ -1359,7 +1373,7 @@ func TestHubBtwRoutingAttachmentsAndLocalInspect(t *testing.T) {
 	h.indexCascade("parent-m1", "m1")
 	h.indexCascade("side-m1", "m1")
 	h.indexCascade("parent-local", LocalNodeID)
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	// 1. Upload attachment to Hub inbox, then send /gateway/btw/reply to remote side-m1 -> must replicate!
 	upReq := httptest.NewRequest(http.MethodPost, "/api/v1/attachments", strings.NewReader("btw reply attachment"))
@@ -1464,7 +1478,7 @@ func TestHubSlashCommandsScopedAndAggregated(t *testing.T) {
 	defer h.Stop()
 	h.indexCascade("cid-m1", "m1")
 	h.indexCascade("cid-local", LocalNodeID)
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	fetchNames := func(method, urlStr, body string) map[string]proxy.SlashCommandOption {
 		t.Helper()
@@ -1562,7 +1576,7 @@ func TestHubForwardInspectedResponseOver8MiBIntact(t *testing.T) {
 	defer h.Stop()
 	h.indexCascade("cid-huge", "m1")
 
-	handler := h.WrapHandler(http.NotFoundHandler())
+	handler := withTestHubAuth(h.WrapHandler(http.NotFoundHandler()))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/gateway/cascade/messages?cascadeId=cid-huge", nil))
 	if rec.Code != http.StatusOK {
@@ -1633,7 +1647,7 @@ func TestHubDiagnosticsLogsPinnedLocallyWithOptionalNodeOverride(t *testing.T) {
 		t.Fatalf("NewHub: %v", err)
 	}
 	defer h.Stop()
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	// 1. Default request in headless Hub mode MUST stay on local Hub (not routed to m1).
 	recLocal := httptest.NewRecorder()
@@ -1699,7 +1713,7 @@ func TestHubForwardSendUserCascadeMessageUsesStreamClient(t *testing.T) {
 	h.rpcClient.Timeout = 30 * time.Millisecond
 	h.indexCascade("cid-remote-slow-video", "m1")
 
-	handler := h.WrapHandler(http.NewServeMux())
+	handler := withTestHubAuth(h.WrapHandler(http.NewServeMux()))
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
@@ -1785,7 +1799,7 @@ func TestHubSplitBrain_QueueMode_AggregatedMute_CloudDraft_AndConvOrderEvent(t *
 	defer h.Stop()
 	h.indexCascade("cid-remote-1", "m1")
 
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	// 1. Unscoped GET /gateway/queue-mode stays local on Hub.
 	recGlobal := httptest.NewRecorder()
@@ -2009,7 +2023,7 @@ func TestHub_RemoteDraftCompactSuppressionSentFingerprintAndInFlightLock(t *test
 	defer h.Stop()
 	h.indexCascade(remoteCID, "m1")
 
-	handler := h.WrapHandler(localMux)
+	handler := withTestHubAuth(h.WrapHandler(localMux))
 
 	// 1. Remote /compact on a clean conv:* must NOT create a phantom sent tombstone on Hub.
 	compactReq := httptest.NewRequest(

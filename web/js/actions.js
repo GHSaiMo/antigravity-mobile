@@ -1730,19 +1730,24 @@ function parsePairingInput(raw) {
   raw = (raw || "").trim();
   if (!raw) return null;
 
-  // Case 1: agy://pair?host=...&port=...&code=...
+  // Case 1: agy://pair?host=...&port=...&code=...&pk=...
   if (raw.startsWith("agy://pair")) {
+    let code = "";
+    let pk = "";
     try {
-      const url = new URL(raw.replace("agy://", "http://"));
-      const code = url.searchParams.get("code");
-      if (code) return code;
+      const url = new URL(raw.replace(/^agy:\/\//i, "https://"));
+      code = (url.searchParams.get("code") || "").trim();
+      pk = (url.searchParams.get("pk") || "").trim();
     } catch (_) {
-      const match = raw.match(/code=([a-zA-Z0-9]+)/);
-      if (match) return match[1];
+      const match = raw.match(/[?&]code=([A-Za-z0-9_-]+)/);
+      if (match) code = match[1];
+      const pkMatch = raw.match(/[?&]pk=([A-Za-z0-9+/=_-]+)/);
+      if (pkMatch) pk = pkMatch[1];
     }
+    if (code) return { code, pk };
   }
 
-  return raw;
+  return { code: raw, pk: "" };
 }
 
 function getDeviceKey() {
@@ -1759,17 +1764,24 @@ function getDeviceKey() {
   }
 }
 
-async function pairWithCode(code) {
-  const resp = await originalFetch("/api/v1/auth/pair", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      pairing_code: code,
-      device_name: `Web Browser (${navigator.userAgent.includes("iPhone") ? "iPhone Safari" : "Desktop/PWA"})`,
-      platform: "pwa",
-      device_key: getDeviceKey()
-    })
-  });
+async function pairWithCode(code, expectedPubKey = "") {
+  const payload = {
+    pairing_code: code,
+    device_name: `Web Browser (${navigator.userAgent.includes("iPhone") ? "iPhone Safari" : "Desktop/PWA"})`,
+    platform: "pwa",
+    device_key: getDeviceKey()
+  };
+  const expectedPk = typeof expectedPubKey === "string" ? expectedPubKey.trim() : "";
+  if (expectedPk) {
+    payload.expected_e2ee_pub = expectedPk;
+  }
+  const resp = (window.__MGY_E2EE__ && window.__MGY_E2EE__.isRelayOrigin && window.__MGY_E2EE__.isRelayOrigin() && window.__MGY_E2EE__.e2eePair)
+    ? await window.__MGY_E2EE__.e2eePair(payload, expectedPk)
+    : await originalFetch("/api/v1/auth/pair", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
 
   const data = await resp.json();
   if (!resp.ok) {
@@ -1823,7 +1835,12 @@ async function submitPairing() {
   const errEl = document.getElementById("pairing-error-msg");
   const submitBtn = document.getElementById("btn-sheet-pairing-submit");
   const raw = inputEl ? inputEl.value : "";
-  const code = parsePairingInput(raw);
+  const parsed = parsePairingInput(raw);
+  const code = parsed ? parsed.code : "";
+  const scannedPk = (inputEl && inputEl.dataset && inputEl.dataset.expectedPkCode === code)
+    ? (inputEl.dataset.expectedPk || "")
+    : "";
+  const expectedPk = (parsed && parsed.pk) || scannedPk;
 
   if (!code) {
     if (errEl) {
@@ -1837,7 +1854,7 @@ async function submitPairing() {
   if (errEl) errEl.classList.add("hidden");
 
   try {
-    await pairWithCode(code);
+    await pairWithCode(code, expectedPk);
     closePairingSheet();
     if (window.innerWidth >= 768) {
       setTimeout(() => {

@@ -141,18 +141,20 @@ func (m *windowsManager) Install(ctx context.Context, cfg InstallConfig) (Instal
 			return InstallResult{}, uErr
 		}
 		spec := WindowsTaskSpec{
-			UserID:      userID,
-			LogonOnly:   norm.WindowsLogonOnly,
-			ConhostPath: conhostPath,
+			UserID:         userID,
+			LogonOnly:      norm.WindowsLogonOnly,
+			ConhostPath:    conhostPath,
+			LeastPrivilege: true,
 		}
 		if err := m.registerTaskXML(ctx, norm, spec); err != nil {
 			if !norm.WindowsLogonOnly {
 				// Some Microsoft Account / local-policy environments reject S4U; fall back cleanly to
-				// InteractiveToken + HighestAvailable + AtLogOn (wrapped with conhost --headless to keep it invisible).
+				// InteractiveToken + LeastPrivilege + AtLogOn (wrapped with conhost --headless to keep it invisible).
 				fallbackSpec := WindowsTaskSpec{
-					UserID:      userID,
-					LogonOnly:   true,
-					ConhostPath: conhostPath,
+					UserID:         userID,
+					LogonOnly:      true,
+					ConhostPath:    conhostPath,
+					LeastPrivilege: true,
 				}
 				if fbErr := m.registerTaskXML(ctx, norm, fallbackSpec); fbErr != nil {
 					return InstallResult{}, fmt.Errorf("register scheduled task failed (S4U: %v; Interactive fallback: %v)", err, fbErr)

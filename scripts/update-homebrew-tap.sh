@@ -122,14 +122,27 @@ if [ "${DRY_RUN:-0}" = "1" ]; then
   exit 0
 fi
 
+run_git_auth() {
+  if [ -n "${HOMEBREW_TAP_TOKEN:-}" ]; then
+    local auth_b64
+    auth_b64="$(printf 'x-access-token:%s' "$HOMEBREW_TAP_TOKEN" | base64 | tr -d '\n')"
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+    GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
+    git "$@"
+  else
+    git "$@"
+  fi
+}
+
 if [ -n "${HOMEBREW_TAP_TOKEN:-}" ]; then
-  CLONE_URL="https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP_REPO}.git"
+  CLONE_URL="https://github.com/${TAP_REPO}.git"
 else
   CLONE_URL="git@github.com:${TAP_REPO}.git"
 fi
 
 echo "Cloning ${TAP_REPO}..."
-git clone --depth 1 "$CLONE_URL" "$TMP_DIR/tap"
+run_git_auth clone --depth 1 "$CLONE_URL" "$TMP_DIR/tap"
 mkdir -p "$TMP_DIR/tap/Formula"
 cp "$FORMULA_OUT" "$TMP_DIR/tap/Formula/mgy.rb"
 
@@ -148,5 +161,5 @@ fi
 
 git add Formula/mgy.rb
 git commit -m "chore(mgy): update formula to ${TAG}"
-git push origin HEAD:main
+run_git_auth push origin HEAD:main
 echo "✅ Updated ${TAP_REPO} Formula/mgy.rb to ${TAG}"

@@ -163,8 +163,11 @@ func TestRenderWindowsTaskXMLAndUTF16RoundTrip(t *testing.T) {
 	if meta.LogonType != "S4U" {
 		t.Fatalf("LogonType = %q, want S4U", meta.LogonType)
 	}
-	if meta.RunLevel != "HighestAvailable" {
-		t.Fatalf("RunLevel = %q, want HighestAvailable", meta.RunLevel)
+	if meta.RunLevel != "LeastPrivilege" {
+		t.Fatalf("RunLevel = %q, want LeastPrivilege", meta.RunLevel)
+	}
+	if strings.Contains(xmlDoc, "HighestAvailable") {
+		t.Fatalf("windows XML must never emit HighestAvailable:\n%s", xmlDoc)
 	}
 	if !meta.HasBootTrigger || !meta.HasLogonTrigger {
 		t.Fatalf("expected both BootTrigger and LogonTrigger, got boot=%v logon=%v", meta.HasBootTrigger, meta.HasLogonTrigger)
@@ -202,8 +205,11 @@ func TestRenderWindowsTaskXMLAndUTF16RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseWindowsTaskXMLMetadata (LogonOnly): %v", err)
 	}
-	if metaLogon.LogonType != "InteractiveToken" || metaLogon.HasBootTrigger || !metaLogon.HasLogonTrigger {
+	if metaLogon.LogonType != "InteractiveToken" || metaLogon.RunLevel != "LeastPrivilege" || metaLogon.HasBootTrigger || !metaLogon.HasLogonTrigger {
 		t.Fatalf("unexpected LogonOnly metadata: %+v", metaLogon)
+	}
+	if strings.Contains(xmlLogon, "HighestAvailable") {
+		t.Fatalf("LogonOnly XML must never emit HighestAvailable:\n%s", xmlLogon)
 	}
 	if metaLogon.Command != `C:\Windows\System32\conhost.exe` {
 		t.Fatalf("Command = %q, want conhost.exe", metaLogon.Command)

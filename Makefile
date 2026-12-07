@@ -68,6 +68,14 @@ endif
 PORT ?= 58900
 ARGS ?=
 
+# Preserve repo-root .env for local Make dev targets when MULTIGRAVITY_ENV is unset
+# (LoadDotEnv no longer auto-loads arbitrary CWD ./.env by default).
+ifeq ($(strip $(MULTIGRAVITY_ENV)),)
+  ifneq ($(wildcard $(CURDIR)/.env),)
+    run pair list clear-all clear: export MULTIGRAVITY_ENV := $(CURDIR)/.env
+  endif
+endif
+
 run: build
 	./bin/mgy -port $(PORT) $(ARGS)
 

@@ -1344,15 +1344,111 @@ func IsSafeReadableFilePath(path string) bool {
 	return isSafePathUnderRoots(path, AllowedReadableFileRoots())
 }
 
+// hasUnsafeWindowsPathSyntax reports whether p contains Windows-specific path tricks
+// that can bypass canonicalization or blocklist checks:
+//   - Win32 device/extended prefixes (\\.\, \\?\)
+//   - NTFS Alternate Data Streams (any ':' inside a path segment after optional drive prefix)
+//   - Trailing dots or spaces on any segment other than "." or ".." (Win32 silently strips them)
+//   - Reserved DOS device names (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9, with or without extension)
+func hasUnsafeWindowsPathSyntax(p string, goos string) bool {
+	if goos != "windows" {
+		return false
+	}
+	if strings.ContainsRune(p, 0) {
+		return true
+	}
+	rest := p
+	if len(rest) >= 3 && (rest[0] == '/' || rest[0] == '\\') && isWindowsDriveLetter(rest[1]) && rest[2] == ':' {
+		rest = rest[3:]
+	} else if len(rest) >= 2 && isWindowsDriveLetter(rest[0]) && rest[1] == ':' {
+		rest = rest[2:]
+	} else if strings.HasPrefix(rest, `\\`) || strings.HasPrefix(rest, "//") {
+		after := rest[2:]
+		if strings.HasPrefix(after, `.\`) || strings.HasPrefix(after, "./") ||
+			strings.HasPrefix(after, `?\`) || strings.HasPrefix(after, "?/") {
+			return true
+		}
+		rest = after
+	}
+
+	segs := strings.FieldsFunc(rest, func(r rune) bool {
+		return r == '/' || r == '\\'
+	})
+	for _, seg := range segs {
+		if seg == "" || seg == "." || seg == ".." {
+			continue
+		}
+		if strings.ContainsRune(seg, ':') {
+			return true
+		}
+		last := seg[len(seg)-1]
+		if last == '.' || last == ' ' {
+			return true
+		}
+		stem := seg
+		if dot := strings.IndexByte(stem, '.'); dot >= 0 {
+			stem = stem[:dot]
+		}
+		stem = strings.TrimRight(stem, " ")
+		if isWindowsReservedDeviceName(stem) {
+			return true
+		}
+	}
+	return false
+}
+
+func isWindowsReservedDeviceName(name string) bool {
+	switch strings.ToUpper(name) {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		return true
+	default:
+		return false
+	}
+}
+
+// stripWindowsExtendedPathPrefix normalizes paths returned by GetFinalPathNameByHandleW
+// (e.g. `\\?\C:\foo` -> `C:\foo`, `\\?\UNC\srv\share\foo` -> `\\srv\share\foo`).
+func stripWindowsExtendedPathPrefix(p string) string {
+	if len(p) >= 8 && strings.EqualFold(p[:8], `\\?\UNC\`) {
+		return `\\` + p[8:]
+	}
+	if strings.HasPrefix(p, `\\?\`) {
+		return p[4:]
+	}
+	return p
+}
+
+// isKeyExtensionPath reports whether p targets a .key file, normalized against
+// Windows NTFS ADS suffixes (e.g. "foo.key::$DATA") and trailing dots/spaces.
+func isKeyExtensionPath(p string) bool {
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(p, `\`, "/")))
+	if idx := strings.IndexByte(base, ':'); idx >= 0 {
+		base = base[:idx]
+	}
+	base = strings.TrimRight(base, ". ")
+	return strings.HasSuffix(base, ".key")
+}
+
 func isSafePathUnderRoots(path string, roots []string) bool {
 	if strings.TrimSpace(path) == "" || strings.ContainsRune(path, 0) {
 		return false
 	}
+	if hasUnsafeWindowsPathSyntax(path, runtime.GOOS) {
+		return false
+	}
 	clean := filepath.Clean(path)
 	resolved := evalSymlinksExistingPrefix(clean)
+	return isSafeResolvedPathUnderRoots(resolved, roots)
+}
 
+func isBlockedSensitiveResolvedPath(resolved string) bool {
+	if hasUnsafeWindowsPathSyntax(resolved, runtime.GOOS) {
+		return true
+	}
 	if hasSensitiveDirComponent(resolved) || isBlockedWindowsSystemPath(resolved) {
-		return false
+		return true
 	}
 	slashPath := strings.ToLower(filepath.ToSlash(resolved))
 	for _, sf := range []string{
@@ -1368,13 +1464,13 @@ func isSafePathUnderRoots(path string, roots []string) bool {
 		"/.gemini/antigravity-cli/agyhub_summaries_proto.pb",
 	} {
 		if strings.HasSuffix(slashPath, sf) {
-			return false
+			return true
 		}
 	}
 
 	base := strings.ToLower(filepath.Base(resolved))
 	if strings.HasPrefix(base, "mcp_config.json") {
-		return false
+		return true
 	}
 	sensitiveNames := []string{
 		"id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
@@ -1384,23 +1480,23 @@ func isSafePathUnderRoots(path string, roots []string) bool {
 		".pgpass", ".my.cnf", ".vault-token", ".s3cfg", ".boto", "credentials", "credentials.toml",
 		"hosts.yml", "secrets.json", "secrets.yml", "secrets.yaml", "service-account.json",
 		"oauth_creds.json", "jetski-standalone-oauth-token", "antigravity-oauth-token", "google_accounts.json", "mcp_config.json",
-		"auth_store.json", "credentials.db", "credentials.json",
+		"auth_store.json", "e2ee_identity.json", "credentials.db", "credentials.json",
 		"secure-account-storage.key", "cf_tunnel.json", "admin_token",
 		"server.key", "client.key", "ca.key", "tls.key", "ssl.key", "privkey.key",
 		"privkey.pem", "domain.key", "host.key", "cert.key", "root.key",
 	}
 	for _, s := range sensitiveNames {
 		if base == s || strings.HasPrefix(base, ".env.") {
-			return false
+			return true
 		}
 	}
 	if strings.HasPrefix(base, "id_rsa") || strings.HasPrefix(base, "id_ed25519") {
-		return false
+		return true
 	}
 	// .key is not blanket-blocked: Keynote decks use that extension.
 	for _, ext := range []string{".pem", ".p12", ".pfx", ".jks", ".keystore"} {
 		if strings.HasSuffix(base, ext) {
-			return false
+			return true
 		}
 	}
 	if strings.HasSuffix(base, ".key") {
@@ -1411,11 +1507,17 @@ func isSafePathUnderRoots(path string, roots []string) bool {
 		}
 		for _, kw := range sensitiveKeyKeywords {
 			if strings.Contains(base, kw) {
-				return false
+				return true
 			}
 		}
 	}
+	return false
+}
 
+func isSafeResolvedPathUnderRoots(resolved string, roots []string) bool {
+	if isBlockedSensitiveResolvedPath(resolved) {
+		return false
+	}
 	sep := string(filepath.Separator)
 	for _, prefix := range roots {
 		if hasPathPrefixForOS(runtime.GOOS, resolved, prefix, sep) {
@@ -1617,7 +1719,7 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 		return nil, fmt.Errorf("file not found")
 	}
 	defer f.Close()
-	if strings.HasSuffix(strings.ToLower(filePath), ".key") && isPrivateKeyFileHeader(f) {
+	if isKeyExtensionPath(filePath) && isPrivateKeyFileHeader(f) {
 		return nil, errAccessRestricted
 	}
 	fi, err := f.Stat()
@@ -1845,7 +1947,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	if strings.HasSuffix(strings.ToLower(filePath), ".key") && isPrivateKeyFileHeader(f) {
+	if isKeyExtensionPath(filePath) && isPrivateKeyFileHeader(f) {
 		slog.Info(fmt.Sprintf("[Files] denied raw download of private key header in %s", filePath))
 		w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 		http.Error(w, "access to file is restricted", http.StatusForbidden)
@@ -1883,8 +1985,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		}
 		if previewBytes, ok := getOrBuildImagePreview(filePath, ext, fi, f, previewMode); ok {
 			previewName := strings.TrimSuffix(fileName, filepath.Ext(fileName)) + ".jpg"
-			w.Header().Set("Content-Type", "image/jpeg")
-			w.Header().Set("Content-Disposition", formatContentDisposition("inline", previewName))
+			applySafeFileServeHeaders(w, previewName, "image/jpeg", false)
 			w.Header().Set("ETag", previewETag)
 			w.Header().Set("Cache-Control", "private, no-cache")
 			http.ServeContent(w, r, previewName, fi.ModTime(), bytes.NewReader(previewBytes))
@@ -1898,110 +1999,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch ext {
-	case ".pptx":
-		w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.presentationml.presentation")
-	case ".ppt":
-		w.Header().Set("Content-Type", "application/vnd.ms-powerpoint")
-	case ".docx":
-		w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-	case ".doc":
-		w.Header().Set("Content-Type", "application/msword")
-	case ".xlsx":
-		w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	case ".xls":
-		w.Header().Set("Content-Type", "application/vnd.ms-excel")
-	case ".pdf":
-		w.Header().Set("Content-Type", "application/pdf")
-	case ".html", ".htm", ".xhtml", ".mhtml":
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox; style-src 'unsafe-inline'; img-src data: https:;")
-	case ".key":
-		w.Header().Set("Content-Type", "application/x-iwork-keynote-sffkey")
-	case ".png":
-		w.Header().Set("Content-Type", "image/png")
-	case ".jpg", ".jpeg":
-		w.Header().Set("Content-Type", "image/jpeg")
-	case ".gif":
-		w.Header().Set("Content-Type", "image/gif")
-	case ".webp":
-		w.Header().Set("Content-Type", "image/webp")
-	case ".svg":
-		w.Header().Set("Content-Type", "image/svg+xml")
-		// SEC-AUDIT L-5: Restrictive CSP for SVG to prevent script execution in older browsers
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox; style-src 'unsafe-inline'")
-	case ".bmp":
-		w.Header().Set("Content-Type", "image/bmp")
-	case ".ico":
-		w.Header().Set("Content-Type", "image/x-icon")
-	case ".json":
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	case ".log", ".txt":
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	case ".csv":
-		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	case ".md", ".markdown":
-		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-	case ".xml":
-		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	case ".yaml", ".yml":
-		w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
-	case ".zip":
-		w.Header().Set("Content-Type", "application/zip")
-	case ".tar":
-		w.Header().Set("Content-Type", "application/x-tar")
-	case ".gz":
-		w.Header().Set("Content-Type", "application/gzip")
-	case ".mp3":
-		w.Header().Set("Content-Type", "audio/mpeg")
-	case ".wav":
-		w.Header().Set("Content-Type", "audio/wav")
-	case ".m4a":
-		w.Header().Set("Content-Type", "audio/mp4")
-	case ".amr":
-		w.Header().Set("Content-Type", "audio/amr")
-	case ".aac":
-		w.Header().Set("Content-Type", "audio/aac")
-	case ".ogg", ".oga":
-		w.Header().Set("Content-Type", "audio/ogg")
-	case ".opus":
-		w.Header().Set("Content-Type", "audio/opus")
-	case ".flac":
-		w.Header().Set("Content-Type", "audio/flac")
-	case ".caf":
-		w.Header().Set("Content-Type", "audio/x-caf")
-	case ".wma":
-		w.Header().Set("Content-Type", "audio/x-ms-wma")
-	case ".mp4":
-		w.Header().Set("Content-Type", "video/mp4")
-	case ".mov":
-		w.Header().Set("Content-Type", "video/quicktime")
-	case ".webm":
-		w.Header().Set("Content-Type", "video/webm")
-	case ".m4v":
-		w.Header().Set("Content-Type", "video/x-m4v")
-	case ".mkv":
-		w.Header().Set("Content-Type", "video/x-matroska")
-	case ".avi":
-		w.Header().Set("Content-Type", "video/x-msvideo")
-	case ".3gp":
-		w.Header().Set("Content-Type", "video/3gpp")
-	case ".r", ".rmd", ".rmarkdown":
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	}
-
-	// Force download for potentially dangerous file types to prevent stored XSS (SEC-04)
-	disposition := "inline"
-	if forceDownload {
-		disposition = "attachment"
-	} else {
-		switch ext {
-		case ".html", ".htm", ".svg", ".xml", ".xhtml", ".mhtml":
-			disposition = "attachment"
-		}
-	}
-	w.Header().Set("Content-Disposition", formatContentDisposition(disposition, fileName))
+	applySafeFileServeHeaders(w, fileName, "", forceDownload)
 
 	etag := buildFileRawETag(filePath, fi, imagePreviewNone)
 	w.Header().Set("ETag", etag)

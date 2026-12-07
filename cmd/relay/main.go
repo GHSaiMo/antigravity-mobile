@@ -106,6 +106,7 @@ func main() {
 		Addr:              *listenAddr,
 		Handler:           relaySrv,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       0, // intentionally 0 for long-lived WebSocket tunnels; non-WS requests enforce per-request ResponseController deadlines
 		MaxHeaderBytes:    64 << 10,
 		IdleTimeout:       120 * time.Second,
 		TLSConfig: &tls.Config{

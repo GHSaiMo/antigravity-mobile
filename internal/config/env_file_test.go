@@ -61,3 +61,70 @@ MULTIGRAVITY_PORT=58900
 		t.Errorf("runtime env APNS_RELAY_URL not set")
 	}
 }
+
+func TestGetActiveEnvPath_IgnoresCWDAndHonorsExplicitEnv(t *testing.T) {
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "data")
+	workDir := filepath.Join(root, "work")
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(workDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Create a decoy ./.env in CWD
+	if err := os.WriteFile(filepath.Join(workDir, ".env"), []byte("DECOY=1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(workDir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	t.Setenv("MULTIGRAVITY_DATA_DIR", dataDir)
+	t.Setenv("MULTIGRAVITY_ENV", "")
+
+	wantDefault := filepath.Join(dataDir, ".env")
+	if got := GetActiveEnvPath(); got != wantDefault {
+		t.Fatalf("GetActiveEnvPath() = %q, want %q (must ignore CWD ./.env)", got, wantDefault)
+	}
+
+	explicit := filepath.Join(root, "custom.env")
+	t.Setenv("MULTIGRAVITY_ENV", explicit)
+	if got := GetActiveEnvPath(); got != explicit {
+		t.Fatalf("GetActiveEnvPath() with MULTIGRAVITY_ENV = %q, want %q", got, explicit)
+	}
+}
+
+func TestUpdateEnvVariables_RejectsLineInjection(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpDir)
+	t.Setenv("MULTIGRAVITY_ENV", "")
+
+	badCases := []struct {
+		name    string
+		updates map[string]string
+	}{
+		{name: "LF in value", updates: map[string]string{"FOO": "bar\nEVIL=1"}},
+		{name: "CR in value", updates: map[string]string{"FOO": "bar\rEVIL=1"}},
+		{name: "NUL in value", updates: map[string]string{"FOO": "bar\x00baz"}},
+		{name: "LF in key", updates: map[string]string{"FOO\nBAR": "1"}},
+		{name: "CR in key", updates: map[string]string{"FOO\rBAR": "1"}},
+		{name: "NUL in key", updates: map[string]string{"FOO\x00BAR": "1"}},
+		{name: "equals in key", updates: map[string]string{"FOO=BAR": "1"}},
+		{name: "empty key", updates: map[string]string{"   ": "1"}},
+	}
+
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := UpdateEnvVariables(tc.updates); err == nil {
+				t.Fatalf("expected UpdateEnvVariables(%+v) to reject injection, got nil", tc.updates)
+			}
+		})
+	}
+}

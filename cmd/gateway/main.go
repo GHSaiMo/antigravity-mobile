@@ -2367,6 +2367,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 						if isDualTrack && authHandler.DualTrackRelayURL() != "" {
 							authHandler.SetDualTrackRelayURL(node.URL)
 						} else {
+							// Tear down any active Cloudflare fallback tunnel once the primary E2EE relay pool recovers.
+							cfMu.Lock()
+							var staleCF tunnel.Provider
+							if secondaryTunnel != nil && secondaryTunnel.Mode() == tunnel.ModeCloudflare {
+								staleCF = secondaryTunnel
+								secondaryTunnel = nil
+							}
+							cfMu.Unlock()
+							if staleCF != nil {
+								staleCF.Stop()
+								slog.Info("✅ [RelayPool] 主 E2EE 中继节点池已恢复，已自动关闭 Cloudflare 兜底隧道")
+							}
 							authHandler.SetCloudEndpoint(node.URL, tunnel.ModeRelayV1)
 							authHandler.SetPrimary(node.Subdomain, 443, true)
 							if !isDualTrack && cfgCopy.Token == "" {
@@ -2398,6 +2410,10 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 							})
 							if fbErr != nil || fbRes == nil || watcherCtx.Err() != nil {
 								slog.Warn("⚠️  [Fallback] Cloudflare 兜底隧道注册失败", "err", fbErr)
+								return
+							}
+							if fbRes.EffectiveMode() != tunnel.ModeCloudflare {
+								slog.Warn("⚠️  [Fallback] 调度器返回的模式不是 cloudflare，拒绝构造兜底隧道", "mode", fbRes.EffectiveMode())
 								return
 							}
 							fbProv, pErr := tunnel.NewProvider(watcherCtx, fbRes, &cfgCopy)

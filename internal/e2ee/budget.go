@@ -1,0 +1,361 @@
+package e2ee
+
+import (
+	"net"
+	"net/http"
+	"net/netip"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	defaultPairRateLimitPerIP      = 12
+	defaultPairRateLimitGlobal     = 60
+	defaultDecryptFailLimitPerMin  = 20
+	defaultMaxPendingWSHandshakes  = 32
+	defaultMaxConcurrentLargeRPCs  = 4
+	defaultMaxInflightLargeRPCBytes = int64(192 << 20) // 192 MiB total inflight large ciphertext budget
+	largeRPCBodyThreshold          = int64(1 << 20)   // 1 MiB threshold above which RPC reads draw from large-body budget
+	maxE2EERateLimiterEntries      = 4096
+	e2eePairReadTimeout            = 10 * time.Second
+	e2eeRPCReadTimeout             = 120 * time.Second
+	e2eeRPCLargeReadTimeout        = 240 * time.Second
+)
+
+// normalizeRateLimitIP normalizes IPv4 (including IPv4-mapped IPv6) and groups IPv6 addresses
+// by /64 prefix so a single IPv6 allocation cannot multiply per-IP rate buckets.
+func normalizeRateLimitIP(raw string) string {
+	s := strings.TrimSpace(strings.Trim(raw, "[]"))
+	if s == "" {
+		return ""
+	}
+	if addr, err := netip.ParseAddr(s); err == nil {
+		addr = addr.Unmap()
+		if addr.Is6() {
+			return netip.PrefixFrom(addr, 64).Masked().String()
+		}
+		return addr.String()
+	}
+	return s
+}
+
+func extractClientIP(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	peer := strings.TrimSpace(r.RemoteAddr)
+	if h, _, err := net.SplitHostPort(peer); err == nil && h != "" {
+		peer = h
+	}
+	peer = strings.Trim(peer, "[]")
+
+	trustedPeer := IsRelayTransport(r.Context())
+	if !trustedPeer {
+		if addr, err := netip.ParseAddr(peer); err == nil {
+			addr = addr.Unmap()
+			if addr.IsLoopback() || addr.IsPrivate() {
+				trustedPeer = true
+			}
+		}
+	}
+
+	if trustedPeer {
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+			if addr, err := netip.ParseAddr(strings.Trim(cf, "[]")); err == nil {
+				return normalizeRateLimitIP(addr.String())
+			}
+		}
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			parts := strings.Split(xff, ",")
+			for i := len(parts) - 1; i >= 0; i-- {
+				cand := strings.Trim(strings.TrimSpace(parts[i]), "[]")
+				if addr, err := netip.ParseAddr(cand); err == nil {
+					addr = addr.Unmap()
+					if !addr.IsLoopback() && !addr.IsPrivate() {
+						return normalizeRateLimitIP(addr.String())
+					}
+				}
+			}
+		}
+	}
+	return normalizeRateLimitIP(peer)
+}
+
+type windowBucket struct {
+	windowStart time.Time
+	lastSeen    time.Time
+	count       int
+}
+
+type boundedWindowLimiter struct {
+	mu         sync.Mutex
+	window     time.Duration
+	maxEntries int
+	buckets    map[string]*windowBucket
+	lastSweep  time.Time
+}
+
+func newBoundedWindowLimiter(window time.Duration, maxEntries int) *boundedWindowLimiter {
+	if window <= 0 {
+		window = time.Minute
+	}
+	if maxEntries <= 0 {
+		maxEntries = maxE2EERateLimiterEntries
+	}
+	return &boundedWindowLimiter{
+		window:     window,
+		maxEntries: maxEntries,
+		buckets:    make(map[string]*windowBucket),
+	}
+}
+
+func (l *boundedWindowLimiter) sweepAndEvictLocked(now time.Time) {
+	if len(l.buckets) > l.maxEntries/2 && now.Sub(l.lastSweep) >= 15*time.Second {
+		l.lastSweep = now
+		for k, b := range l.buckets {
+			if now.Sub(b.windowStart) > l.window {
+				delete(l.buckets, k)
+			}
+		}
+	}
+	if len(l.buckets) >= l.maxEntries {
+		l.lastSweep = now
+		for k, b := range l.buckets {
+			if now.Sub(b.windowStart) > l.window {
+				delete(l.buckets, k)
+			}
+		}
+	}
+	if len(l.buckets) >= l.maxEntries {
+		type entry struct {
+			k  string
+			ts time.Time
+		}
+		items := make([]entry, 0, len(l.buckets))
+		for k, b := range l.buckets {
+			ts := b.lastSeen
+			if ts.IsZero() {
+				ts = b.windowStart
+			}
+			items = append(items, entry{k: k, ts: ts})
+		}
+		sort.Slice(items, func(i, j int) bool {
+			return items[i].ts.Before(items[j].ts)
+		})
+		evictN := len(l.buckets) - l.maxEntries + 32
+		if evictN > len(items) {
+			evictN = len(items)
+		}
+		for i := 0; i < evictN; i++ {
+			delete(l.buckets, items[i].k)
+		}
+	}
+}
+
+// allow increments the key's counter in the current window and returns true if count <= limit.
+func (l *boundedWindowLimiter) allow(key string, limit int) bool {
+	if limit <= 0 {
+		return true
+	}
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if b, ok := l.buckets[key]; ok {
+		b.lastSeen = now
+		if now.Sub(b.windowStart) > l.window {
+			b.windowStart = now
+			b.count = 1
+			return true
+		}
+		b.count++
+		return b.count <= limit
+	}
+
+	l.sweepAndEvictLocked(now)
+	l.buckets[key] = &windowBucket{windowStart: now, lastSeen: now, count: 1}
+	return true
+}
+
+// isBlocked returns true if the key has already reached or exceeded limit failures in the active window.
+func (l *boundedWindowLimiter) isBlocked(key string, limit int) bool {
+	if limit <= 0 {
+		return false
+	}
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	b, ok := l.buckets[key]
+	if !ok {
+		return false
+	}
+	if now.Sub(b.windowStart) > l.window {
+		delete(l.buckets, key)
+		return false
+	}
+	return b.count >= limit
+}
+
+// recordFailure records one failure event for key within the current window.
+func (l *boundedWindowLimiter) recordFailure(key string) {
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if b, ok := l.buckets[key]; ok {
+		b.lastSeen = now
+		if now.Sub(b.windowStart) > l.window {
+			b.windowStart = now
+			b.count = 1
+			return
+		}
+		b.count++
+		return
+	}
+
+	l.sweepAndEvictLocked(now)
+	l.buckets[key] = &windowBucket{windowStart: now, lastSeen: now, count: 1}
+}
+
+type largeBodyBudget struct {
+	mu            sync.Mutex
+	maxConcurrent int
+	maxBytes      int64
+	inflightCount int
+	inflightBytes int64
+}
+
+func newLargeBodyBudget(maxConcurrent int, maxBytes int64) *largeBodyBudget {
+	return &largeBodyBudget{
+		maxConcurrent: maxConcurrent,
+		maxBytes:      maxBytes,
+	}
+}
+
+func (b *largeBodyBudget) acquire(reserveBytes int64) bool {
+	if reserveBytes < 0 {
+		reserveBytes = 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.maxConcurrent > 0 && b.inflightCount >= b.maxConcurrent {
+		return false
+	}
+	if b.maxBytes > 0 && b.inflightBytes+reserveBytes > b.maxBytes {
+		return false
+	}
+	b.inflightCount++
+	b.inflightBytes += reserveBytes
+	return true
+}
+
+func (b *largeBodyBudget) release(reservedBytes int64) {
+	if reservedBytes < 0 {
+		reservedBytes = 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.inflightCount > 0 {
+		b.inflightCount--
+	}
+	b.inflightBytes -= reservedBytes
+	if b.inflightBytes < 0 {
+		b.inflightBytes = 0
+	}
+}
+
+func (h *Handler) initBudgets() {
+	h.budgetInitOnce.Do(func() {
+		h.pairIPLimiter = newBoundedWindowLimiter(time.Minute, maxE2EERateLimiterEntries)
+		h.pairGlobalLimiter = newBoundedWindowLimiter(time.Minute, 16)
+		h.decryptFailLimiter = newBoundedWindowLimiter(time.Minute, maxE2EERateLimiterEntries)
+
+		wsCap := h.MaxPendingWSHandshakes
+		if wsCap == 0 {
+			wsCap = defaultMaxPendingWSHandshakes
+		}
+		if wsCap > 0 {
+			h.wsPendingSem = make(chan struct{}, wsCap)
+		}
+
+		maxConc := h.MaxConcurrentLargeRPCs
+		if maxConc == 0 {
+			maxConc = defaultMaxConcurrentLargeRPCs
+		}
+		maxBytes := h.MaxInflightLargeRPCBytes
+		if maxBytes == 0 {
+			maxBytes = defaultMaxInflightLargeRPCBytes
+		}
+		if maxConc > 0 || maxBytes > 0 {
+			h.rpcLargeBudget = newLargeBodyBudget(maxConc, maxBytes)
+		}
+	})
+}
+
+func (h *Handler) allowPairRequest(r *http.Request) bool {
+	h.initBudgets()
+	globalLimit := h.PairRateLimitGlobal
+	if globalLimit == 0 {
+		globalLimit = defaultPairRateLimitGlobal
+	}
+	ipLimit := h.PairRateLimitPerIP
+	if ipLimit == 0 {
+		ipLimit = defaultPairRateLimitPerIP
+	}
+	ipKey := extractClientIP(r)
+	if ipKey == "" {
+		ipKey = "unknown"
+	}
+	if ipLimit > 0 && !h.pairIPLimiter.allow(ipKey, ipLimit) {
+		return false
+	}
+	if globalLimit > 0 && !h.pairGlobalLimiter.allow("global", globalLimit) {
+		return false
+	}
+	return true
+}
+
+func (h *Handler) decryptFailKey(r *http.Request, deviceID string) string {
+	return extractClientIP(r) + "|" + strings.TrimSpace(deviceID)
+}
+
+func (h *Handler) allowDecryptAttempt(r *http.Request, deviceID string) bool {
+	h.initBudgets()
+	limit := h.DecryptFailLimitPerMin
+	if limit == 0 {
+		limit = defaultDecryptFailLimitPerMin
+	}
+	if limit < 0 {
+		return true
+	}
+	return !h.decryptFailLimiter.isBlocked(h.decryptFailKey(r, deviceID), limit)
+}
+
+func (h *Handler) recordDecryptFailure(r *http.Request, deviceID string) {
+	h.initBudgets()
+	if h.DecryptFailLimitPerMin < 0 {
+		return
+	}
+	h.decryptFailLimiter.recordFailure(h.decryptFailKey(r, deviceID))
+}
+
+func (h *Handler) acquirePendingWSHandshake() (func(), bool) {
+	h.initBudgets()
+	if h.wsPendingSem == nil {
+		return func() {}, true
+	}
+	select {
+	case h.wsPendingSem <- struct{}{}:
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				<-h.wsPendingSem
+			})
+		}, true
+	default:
+		return nil, false
+	}
+}

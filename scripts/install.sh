@@ -673,21 +673,8 @@ if [ "${OS_TYPE}" = "darwin" ]; then
         done
     fi
 
-    # 若仍未成功且存在 /usr/local/bin，尝试免密 sudo 创建软链接
-    if [ "${GLOBAL_LINKED}" = "false" ] && [ -d "/usr/local/bin" ]; then
-        if sudo -n true 2>/dev/null; then
-            sudo ln -sf "${INSTALL_DIR}/${BIN_NAME}" "/usr/local/bin/${BIN_NAME}" 2>/dev/null && {
-                msg \
-                    "🔗 已通过免密授权创建全局快捷方式: /usr/local/bin/${BIN_NAME} (当前终端即刻可用)" \
-                    "🔗 Linked globally via sudo: /usr/local/bin/${BIN_NAME} (ready in this terminal)" \
-                    "🔗 sudo 経由でグローバルリンクを作成しました: /usr/local/bin/${BIN_NAME}（このターミナルですぐ実行できます）"
-                GLOBAL_LINKED=true
-            }
-        fi
-    fi
-
 elif [ "${OS_TYPE}" = "linux" ]; then
-    # 尝试将可执行文件软链接至已在默认 PATH 中的全局目录
+    # 尝试将可执行文件软链接至已在默认 PATH 中的用户可写目录（不使用 sudo 写入 /usr/local/bin）
     CANDIDATE_DIRS=("/usr/local/bin" "/usr/bin")
     for c_dir in "${CANDIDATE_DIRS[@]}"; do
         if [ -d "${c_dir}" ] && [ -w "${c_dir}" ]; then
@@ -701,19 +688,6 @@ elif [ "${OS_TYPE}" = "linux" ]; then
             }
         fi
     done
-
-    # 若常规目录不可写，尝试免密 sudo 创建软链接
-    if [ "${GLOBAL_LINKED}" = "false" ] && [ -d "/usr/local/bin" ]; then
-        if sudo -n true 2>/dev/null; then
-            sudo ln -sf "${INSTALL_DIR}/${BIN_NAME}" "/usr/local/bin/${BIN_NAME}" 2>/dev/null && {
-                msg \
-                    "🔗 已通过免密授权创建全局快捷方式: /usr/local/bin/${BIN_NAME} (当前终端即刻可用)" \
-                    "🔗 Linked globally via sudo: /usr/local/bin/${BIN_NAME} (ready in this terminal)" \
-                    "🔗 sudo 経由でグローバルリンクを作成しました: /usr/local/bin/${BIN_NAME}（このターミナルですぐ実行できます）"
-                GLOBAL_LINKED=true
-            }
-        fi
-    fi
 
 elif [ "${OS_TYPE}" = "windows" ]; then
     # 拷贝一份至 WindowsApps (Windows 默认系统级用户 PATH，开箱即用免重启)
@@ -1156,9 +1130,9 @@ if [ "${GLOBAL_LINKED}" = "true" ]; then
         "💡 ヒント: グローバルリンクを設定済みです。このターミナルまたは新しいターミナルでそのまま 'mgy' を実行できます。"
 elif [ "${PATH_CONFIGURED}" = "false" ] && [ "${OS_TYPE}" != "windows" ]; then
     msg \
-        "💡 提示: 请先在新打开的终端运行，或执行生效环境: source ${SHELL_RC_HINT}" \
-        "💡 Tip: Open a new terminal or run: source ${SHELL_RC_HINT}" \
-        "💡 ヒント: 新しいターミナルを開くか、次を実行して PATH を反映してください: source ${SHELL_RC_HINT}"
+        "💡 提示: 请先在新打开的终端运行，或在当前终端执行: export PATH=\"\$HOME/.local/bin:\$PATH\" (或 source ${SHELL_RC_HINT})" \
+        "💡 Tip: Open a new terminal or run: export PATH=\"\$HOME/.local/bin:\$PATH\" (or source ${SHELL_RC_HINT})" \
+        "💡 ヒント: 新しいターミナルを開くか、次を実行してください: export PATH=\"\$HOME/.local/bin:\$PATH\"（または source ${SHELL_RC_HINT}）"
 fi
 msg \
     "📱 手机端使用:" \

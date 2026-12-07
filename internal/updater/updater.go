@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -224,6 +225,8 @@ func detectLocalProxy() *url.URL {
 	return config.DetectLocalProxy()
 }
 
+var detectLocalProxyFn = detectLocalProxy
+
 func isOfficialGitHubURL(rawURL string) bool {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -359,7 +362,7 @@ func fetchTagViaRedirect(ctx context.Context, o Options, targetURL string, timeo
 }
 
 func fetchTagViaAPI(ctx context.Context, o Options, apiURL string, timeout time.Duration) (string, error) {
-	client := o.newHTTPClient(apiURL, timeout)
+	client := withHTTPSRedirectGuard(o.newHTTPClient(apiURL, timeout), o.HTTPClientFactory == nil)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
 		return "", err
@@ -715,6 +718,16 @@ func enforceHTTPSRedirect(req *http.Request, via []*http.Request) error {
 	}
 	if !strings.EqualFold(req.URL.Scheme, "https") {
 		return fmt.Errorf("refusing redirect to non-HTTPS URL: %s", req.URL.String())
+	}
+	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(req.URL.Hostname())), ".")
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
+		return fmt.Errorf("refusing redirect to local host: %s", host)
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		addr = addr.Unmap()
+		if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsUnspecified() {
+			return fmt.Errorf("refusing redirect to non-public IP: %s", addr.String())
+		}
 	}
 	return nil
 }
@@ -1386,7 +1399,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		}
 
 		ghURL := fmt.Sprintf("%s/%s/releases/download/%s/%s", o.GitHubBaseURL, o.Repo, url.PathEscape(downloadTag), asset)
-		urls := buildDownloadURLs(ghURL, o.MirrorPrefixes)
+		urls := buildDownloadURLs(ghURL, o.MirrorPrefixes, o.Lang)
 
 		for _, rawURL := range urls {
 			if o.HTTPClientFactory == nil && !strings.HasPrefix(strings.ToLower(rawURL), "https://") {
@@ -1702,19 +1715,45 @@ func assetOrSourceSecond(lang, sourceDesc, item string) string {
 	}
 }
 
-func buildDownloadURLs(ghURL string, mirrors []string) []string {
+func shouldPreferMirror(lang string, hasLocalProxy bool) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MGY_USE_MIRROR"))) {
+	case "1", "true", "yes":
+		return true
+	case "0", "false", "no":
+		return false
+	}
+	if hasLocalProxy {
+		return false
+	}
+	return i18n.ResolveLang(lang) == i18n.LangZh
+}
+
+func buildDownloadURLs(ghURL string, mirrors []string, lang string) []string {
+	return buildDownloadURLsWithPreference(ghURL, mirrors, shouldPreferMirror(lang, detectLocalProxyFn() != nil))
+}
+
+func buildDownloadURLsWithPreference(ghURL string, mirrors []string, preferMirror bool) []string {
 	urls := make([]string, 0, len(mirrors)+1)
+	if preferMirror {
+		for _, prefix := range mirrors {
+			if strings.TrimSpace(prefix) != "" {
+				urls = append(urls, prefix+ghURL)
+			}
+		}
+		urls = append(urls, ghURL)
+		return urls
+	}
+	urls = append(urls, ghURL)
 	for _, prefix := range mirrors {
 		if strings.TrimSpace(prefix) != "" {
 			urls = append(urls, prefix+ghURL)
 		}
 	}
-	urls = append(urls, ghURL)
 	return urls
 }
 
 func downloadFileWithSHA256(ctx context.Context, o Options, rawURL, destPath string) (string, error) {
-	client := o.newHTTPClient(rawURL, 5*time.Minute)
+	client := withHTTPSRedirectGuard(o.newHTTPClient(rawURL, 5*time.Minute), o.HTTPClientFactory == nil)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return "", err

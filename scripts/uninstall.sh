@@ -254,16 +254,44 @@ if [ "${KEEP_CF}" = false ]; then
 fi
 
 # 3. 移除 mgy 执行文件与全局软链接
+# SEC: /usr/local/bin/mgy 仅在确认是软链接且指向 ${INSTALL_DIR}/mgy 时才移除，避免误删非本脚本创建的二进制或其它安装源。
+is_symlink_to_install() {
+    local link_path="$1"
+    local expected="${INSTALL_DIR}/mgy"
+    [ -L "${link_path}" ] || return 1
+    local raw_target
+    raw_target="$(readlink "${link_path}" 2>/dev/null || true)"
+    [ -n "${raw_target}" ] || return 1
+    if [ "${raw_target}" = "${expected}" ]; then
+        return 0
+    fi
+    local resolved_target=""
+    local resolved_expected=""
+    if command -v python3 >/dev/null 2>&1; then
+        resolved_target="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${link_path}" 2>/dev/null || true)"
+        resolved_expected="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${expected}" 2>/dev/null || true)"
+    elif command -v realpath >/dev/null 2>&1; then
+        resolved_target="$(realpath "${link_path}" 2>/dev/null || true)"
+        resolved_expected="$(realpath "${expected}" 2>/dev/null || true)"
+    fi
+    [ -n "${resolved_target}" ] && [ -n "${resolved_expected}" ] && [ "${resolved_target}" = "${resolved_expected}" ]
+}
+
 MGY_TARGETS=(
-    "${INSTALL_DIR}/mgy"
-    "${INSTALL_DIR}/mgy.exe"
     "/opt/homebrew/bin/mgy"
     "/usr/local/bin/mgy"
+    "${INSTALL_DIR}/mgy"
+    "${INSTALL_DIR}/mgy.exe"
     "${LOCALAPPDATA:-}/Microsoft/WindowsApps/mgy.exe"
 )
 
 for target in "${MGY_TARGETS[@]}"; do
     if [ -n "${target}" ] && ([ -L "${target}" ] || [ -f "${target}" ]); then
+        if [ "${target}" = "/usr/local/bin/mgy" ]; then
+            if ! is_symlink_to_install "${target}"; then
+                continue
+            fi
+        fi
         if [ -w "${target}" ] || [ -w "$(dirname "${target}")" ]; then
             rm -f "${target}" 2>/dev/null || true
             msg \

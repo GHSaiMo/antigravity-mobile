@@ -2057,10 +2057,14 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", contentType)
 
 	disposition := "attachment"
-	csp := "default-src 'none'; sandbox"
+	csp := safeSandboxCSP
 	if !forceDownload && isSafeInlineAttachment(ext, contentType) {
 		disposition = "inline"
-		csp = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'none'; script-src 'none'; sandbox"
+		if baseContentType(contentType) == "application/pdf" {
+			csp = safePDFCSP
+		} else {
+			csp = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'none'; script-src 'none'; sandbox"
+		}
 	}
 	w.Header().Set("Content-Disposition", formatContentDisposition(disposition, att.Name))
 	w.Header().Set("Content-Security-Policy", csp)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -259,7 +260,7 @@ func (h *Hub) forwardHTTPToNode(
 			if hooks.onStatus != nil {
 				hooks.onStatus(resp.StatusCode)
 			}
-			copyResponseHeaders(w.Header(), resp.Header, true)
+			copyRemoteResponseHeaders(w.Header(), resp.Header, reqPath, true)
 			w.Header().Set("Content-Length", strconv.Itoa(len(respBytes)))
 			w.WriteHeader(resp.StatusCode)
 			_, _ = w.Write(respBytes)
@@ -271,7 +272,7 @@ func (h *Hub) forwardHTTPToNode(
 		if hooks.onStatus != nil {
 			hooks.onStatus(resp.StatusCode)
 		}
-		copyResponseHeaders(w.Header(), resp.Header, false)
+		copyRemoteResponseHeaders(w.Header(), resp.Header, reqPath, false)
 		w.WriteHeader(resp.StatusCode)
 		if _, wErr := w.Write(respBytes); wErr != nil {
 			return
@@ -286,9 +287,159 @@ func (h *Hub) forwardHTTPToNode(
 	if hooks != nil && hooks.onStatus != nil {
 		hooks.onStatus(resp.StatusCode)
 	}
-	copyResponseHeaders(w.Header(), resp.Header, false)
+	copyRemoteResponseHeaders(w.Header(), resp.Header, reqPath, false)
 	w.WriteHeader(resp.StatusCode)
 	streamCopyWithFlush(w, resp.Body)
+}
+
+func isBlockedRemoteResponseHeader(lowerKey string) bool {
+	switch lowerKey {
+	case "set-cookie",
+		"set-cookie2",
+		"strict-transport-security",
+		"x-frame-options",
+		"x-content-type-options",
+		"referrer-policy",
+		"permissions-policy",
+		"feature-policy",
+		"access-control-allow-origin",
+		"access-control-allow-credentials",
+		"access-control-allow-methods",
+		"access-control-allow-headers",
+		"access-control-expose-headers",
+		"access-control-max-age",
+		"x-antigravity-cloud-url",
+		"x-antigravity-lan-url",
+		"service-worker-allowed",
+		"clear-site-data",
+		"content-security-policy-report-only":
+		return true
+	default:
+		return false
+	}
+}
+
+func isRestrictiveSandboxCSP(raw string) bool {
+	v := strings.TrimSpace(raw)
+	if v == "" || strings.ContainsAny(v, "\r\n") {
+		return false
+	}
+	hasDefaultNone := false
+	hasStrictSandbox := false
+	for _, part := range strings.Split(v, ";") {
+		fields := strings.Fields(strings.ToLower(strings.TrimSpace(part)))
+		if len(fields) == 0 {
+			continue
+		}
+		switch fields[0] {
+		case "default-src":
+			if len(fields) == 2 && fields[1] == "'none'" {
+				hasDefaultNone = true
+			}
+		case "sandbox":
+			// Only accept bare `sandbox` (reject `sandbox allow-scripts`, `sandbox allow-same-origin`, etc.).
+			if len(fields) == 1 {
+				hasStrictSandbox = true
+			}
+		case "script-src":
+			if len(fields) != 2 || fields[1] != "'none'" {
+				return false
+			}
+		}
+	}
+	return hasDefaultNone && hasStrictSandbox
+}
+
+func isCrossNodeFilePath(reqPath string) bool {
+	return reqPath == "/api/v1/files/raw" ||
+		reqPath == "/api/v1/files/zip-entry" ||
+		strings.HasPrefix(reqPath, "/static/artifacts/")
+}
+
+func isSafePassiveFileMediaType(mediaType string) bool {
+	switch mediaType {
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp",
+		"image/x-icon", "image/vnd.microsoft.icon", "image/avif", "image/heic", "image/heif",
+		"audio/mpeg", "audio/wav", "audio/mp4", "audio/amr", "audio/aac", "audio/ogg", "audio/webm", "audio/flac",
+		"video/mp4", "video/webm", "video/quicktime", "video/ogg",
+		"text/plain", "text/csv", "text/markdown", "text/yaml", "application/json":
+		return true
+	default:
+		return false
+	}
+}
+
+const (
+	remoteFileSandboxCSP = "default-src 'none'; sandbox"
+	remoteFilePDFSafeCSP = "default-src 'none'; script-src 'none'; object-src 'self'; base-uri 'none'"
+)
+
+// copyRemoteResponseHeaders filters untrusted headers from a remote Hub node before copying them
+// to the client response. It strips RFC 7230 hop-by-hop headers (including dynamic Connection-listed
+// headers) and security/origin-sensitive headers, NEVER deletes Hub's pre-set Content-Security-Policy,
+// intersects restrictive sandbox CSPs via dst.Add, and enforces a fail-closed sandbox/PDF-safe CSP on
+// cross-node file/artifact endpoints even when a remote node omits CSP.
+func copyRemoteResponseHeaders(dst, src http.Header, reqPath string, stripContentLength bool) {
+	dynamicHopByHop := make(map[string]struct{})
+	for _, connVal := range src.Values("Connection") {
+		for _, tok := range strings.Split(connVal, ",") {
+			if name := strings.ToLower(strings.TrimSpace(tok)); name != "" {
+				dynamicHopByHop[name] = struct{}{}
+			}
+		}
+	}
+
+	appendedSandboxCSP := false
+	for k, vals := range src {
+		lowerK := strings.ToLower(strings.TrimSpace(k))
+		if isHopByHopHeader(lowerK) {
+			continue
+		}
+		if _, isDyn := dynamicHopByHop[lowerK]; isDyn {
+			continue
+		}
+		if stripContentLength && lowerK == "content-length" {
+			continue
+		}
+		if isBlockedRemoteResponseHeader(lowerK) {
+			continue
+		}
+		if lowerK == "content-security-policy" {
+			// CRITICAL: never call dst.Del("Content-Security-Policy"); preserve Hub's pre-set CSP
+			// and only intersect genuinely restrictive sandbox policies via dst.Add.
+			for _, v := range vals {
+				if isRestrictiveSandboxCSP(v) {
+					dst.Add("Content-Security-Policy", strings.TrimSpace(v))
+					appendedSandboxCSP = true
+				}
+			}
+			continue
+		}
+		dst.Del(k)
+		for _, v := range vals {
+			dst.Add(k, v)
+		}
+	}
+
+	if isCrossNodeFilePath(reqPath) && !appendedSandboxCSP {
+		ctVals := dst.Values("Content-Type")
+		mediaType := ""
+		if len(ctVals) == 1 {
+			rawCT := strings.TrimSpace(ctVals[0])
+			if rawCT != "" {
+				if parsed, _, err := mime.ParseMediaType(rawCT); err == nil {
+					mediaType = strings.ToLower(strings.TrimSpace(parsed))
+				} else {
+					mediaType = strings.ToLower(strings.TrimSpace(strings.SplitN(rawCT, ";", 2)[0]))
+				}
+			}
+		}
+		if mediaType == "application/pdf" {
+			dst.Add("Content-Security-Policy", remoteFilePDFSafeCSP)
+		} else if !isSafePassiveFileMediaType(mediaType) {
+			dst.Add("Content-Security-Policy", remoteFileSandboxCSP)
+		}
+	}
 }
 
 func copyResponseHeaders(dst, src http.Header, stripContentLength bool) {

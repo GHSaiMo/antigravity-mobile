@@ -878,24 +878,21 @@ func (p *Proxy) HandleZipEntry(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "thumbnail unavailable", http.StatusNotFound)
 			return
 		}
-		w.Header().Set("Content-Type", "image/jpeg")
+		thumbName := path.Base(normPath) + ".jpg"
+		applySafeFileServeHeaders(w, thumbName, "image/jpeg", false)
 		w.Header().Set("Cache-Control", "private, max-age=604800")
-		http.ServeContent(w, r, path.Base(normPath)+".jpg", tfi.ModTime(), tf)
+		http.ServeContent(w, r, thumbName, tfi.ModTime(), tf)
 		return
 	}
 
 	baseName := path.Base(normPath)
 	ext := strings.ToLower(path.Ext(baseName))
-	if mimeType := mimeForName(baseName); mimeType != "" {
-		w.Header().Set("Content-Type", mimeType)
+	forceDownload := q.Get("download") == "1"
+	explicitCT := safeServeContentTypeForExt(ext)
+	if explicitCT == "" {
+		explicitCT = "application/octet-stream"
 	}
-	switch ext {
-	case ".html", ".htm", ".svg", ".xml", ".xhtml", ".mhtml":
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-		w.Header().Set("Content-Disposition", formatContentDisposition("attachment", baseName))
-	default:
-		w.Header().Set("Content-Disposition", formatContentDisposition("inline", baseName))
-	}
+	applySafeFileServeHeaders(w, baseName, explicitCT, forceDownload)
 	w.Header().Set("Cache-Control", "private, max-age=604800, must-revalidate")
 
 	if entryFile.UncompressedSize64 <= maxWeChatZipEntryMemBytes {

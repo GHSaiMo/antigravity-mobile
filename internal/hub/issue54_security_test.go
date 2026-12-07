@@ -403,8 +403,9 @@ func TestIssue54_CascadeAndTaskRoutingOwnershipProtection(t *testing.T) {
 	}
 
 	// 3. Aggregated search & background tasks from node-b MUST NOT hijack cid-a / task-a.
+	authedHandler := withTestHubAuth(handler)
 	searchRec := httptest.NewRecorder()
-	handler.ServeHTTP(searchRec, httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SearchConversations", strings.NewReader(`{"query":"test"}`)))
+	authedHandler.ServeHTTP(searchRec, httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SearchConversations", strings.NewReader(`{"query":"test"}`)))
 	if searchRec.Code != http.StatusOK {
 		t.Fatalf("search failed: %d", searchRec.Code)
 	}
@@ -416,7 +417,7 @@ func TestIssue54_CascadeAndTaskRoutingOwnershipProtection(t *testing.T) {
 	}
 
 	bgRec := httptest.NewRecorder()
-	handler.ServeHTTP(bgRec, httptest.NewRequest(http.MethodGet, "/gateway/tasks/background", nil))
+	authedHandler.ServeHTTP(bgRec, httptest.NewRequest(http.MethodGet, "/gateway/tasks/background", nil))
 	if bgRec.Code != http.StatusOK {
 		t.Fatalf("background tasks failed: %d", bgRec.Code)
 	}
@@ -486,7 +487,7 @@ func TestIssue54_StreamingConnectRPCPostDoesNotBuffer(t *testing.T) {
 	defer h.Stop()
 	h.indexCascade("cid-stream", "m1")
 
-	hubSrv := httptest.NewServer(h.WrapHandler(http.NotFoundHandler()))
+	hubSrv := httptest.NewServer(withTestHubAuth(h.WrapHandler(http.NotFoundHandler())))
 	defer hubSrv.Close()
 
 	// Test BOTH a read-only streaming RPC (StreamTerminalOutput) and a non-readonly streaming POST

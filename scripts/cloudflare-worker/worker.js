@@ -1712,6 +1712,23 @@ export function renderDedicatedPortalHTML(sid, candidates) {
     }
   }
 
+  function publicKeysEqual(a, b) {
+    if (typeof a !== "string" || typeof b !== "string") return false;
+    const ta = a.trim();
+    const tb = b.trim();
+    if (!ta || !tb) return false;
+    try {
+      const ba = b64DecodeFlexible(ta);
+      const bb = b64DecodeFlexible(tb);
+      if (!ba.length || ba.length !== bb.length) return false;
+      let diff = 0;
+      for (let i = 0; i < ba.length; i++) diff |= ba[i] ^ bb[i];
+      return diff === 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function absorbPortalHandoff() {
     const rawHash = location.hash || "";
     const prefix = "#mgy_handoff=";
@@ -1727,7 +1744,16 @@ export function renderDedicatedPortalHTML(sid, candidates) {
         return null;
       }
       if (!parsed.d || !parsed.k || !parsed.b) return null;
-      if (parsed.s && String(parsed.s).toLowerCase() !== SID) return null;
+      if (typeof parsed.s !== "string" || parsed.s.trim().toLowerCase() !== SID) return null;
+      const rawKey = b64DecodeFlexible(parsed.k);
+      if (!rawKey || rawKey.length !== 32) return null;
+      const existing = getStoredCreds();
+      if (existing) {
+        const validRef = Boolean(document.referrer && validateNextRelayURL(document.referrer));
+        if (!validRef) {
+          return null;
+        }
+      }
       saveStoredCreds(parsed.d, parsed.k, parsed.b);
       return { d: parsed.d, k: parsed.k, b: parsed.b };
     } catch (_) {
@@ -1744,6 +1770,7 @@ export function renderDedicatedPortalHTML(sid, candidates) {
     qs.delete("reauth");
     qs.delete("pair_code");
     qs.delete("code");
+    qs.delete("pk");
     qs.delete("sso");
     qs.delete("next");
     const searchStr = qs.toString() ? ("?" + qs.toString()) : "";
@@ -1761,7 +1788,13 @@ export function renderDedicatedPortalHTML(sid, candidates) {
     return new Uint8Array(await crypto.subtle.sign("HMAC", k2, t1Input));
   }
 
-  async function e2eePair(liveOrigin, gwPub, code) {
+  async function e2eePair(liveOrigin, gwPub, code, expectedPubKey) {
+    const expectedPk = typeof expectedPubKey === "string" ? expectedPubKey.trim() : "";
+    if (expectedPk) {
+      if (!gwPub || !publicKeysEqual(gwPub, expectedPk)) {
+        throw new Error("Gateway E2EE public key mismatch: server key does not match pairing URI &pk=");
+      }
+    }
     const kp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
     const rawClientPub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
     const clientPubB64 = b64UrlEncode(rawClientPub);
@@ -1813,6 +1846,9 @@ export function renderDedicatedPortalHTML(sid, candidates) {
     if (status !== 200 || !bodyObj.device_id || !bodyObj.device_token || !bodyObj.e2ee_gateway_pub || !bodyObj.e2ee_salt) {
       throw new Error(bodyObj.error || COPY[curLang].errFail);
     }
+    if (expectedPk && !publicKeysEqual(bodyObj.e2ee_gateway_pub, expectedPk)) {
+      throw new Error("Gateway E2EE public key mismatch in pairing response (&pk= pin verification failed)");
+    }
     const devPeer = await crypto.subtle.importKey("raw", b64DecodeFlexible(bodyObj.e2ee_gateway_pub), { name: "ECDH", namedCurve: "P-256" }, false, []);
     const devShared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: devPeer }, kp.privateKey, 256));
     const devKeyRaw = await hkdfSha256(devShared, b64DecodeFlexible(bodyObj.e2ee_salt), enc.encode("mgy-e2ee-device-v1:" + bodyObj.device_id));
@@ -1842,13 +1878,24 @@ export function renderDedicatedPortalHTML(sid, candidates) {
     }
   }
 
-  function parseCode(raw) {
+  function parsePairingInput(raw) {
     raw = String(raw || "").trim();
     if (raw.startsWith("agy://")) {
-      const m = raw.match(/[?&]code=([A-Za-z0-9_-]+)/);
-      if (m) return m[1];
+      let code = "";
+      let pk = "";
+      try {
+        const u = new URL("https://" + raw.slice(6));
+        code = (u.searchParams.get("code") || "").trim();
+        pk = (u.searchParams.get("pk") || "").trim();
+      } catch (_) {
+        const mCode = raw.match(/[?&]code=([A-Za-z0-9_-]+)/);
+        if (mCode) code = mCode[1];
+        const mPk = raw.match(/[?&]pk=([A-Za-z0-9+/=_-]+)/);
+        if (mPk) pk = mPk[1];
+      }
+      return { code, pk };
     }
-    return raw;
+    return { code: raw, pk: "" };
   }
 
   const qs = new URLSearchParams(location.search);
@@ -1858,6 +1905,7 @@ export function renderDedicatedPortalHTML(sid, candidates) {
   const importedCreds = absorbPortalHandoff();
   const nextRelayURL = validateNextRelayURL(qs.get("next"));
   const preCode = qs.get("pair_code") || qs.get("code");
+  const prePk = (qs.get("pk") || "").trim();
   if (preCode) {
     document.getElementById("codeInput").value = preCode;
   }
@@ -1914,13 +1962,15 @@ export function renderDedicatedPortalHTML(sid, candidates) {
     e.preventDefault();
     const errEl = document.getElementById("err");
     const btn = document.getElementById("pairBtn");
-    const code = parseCode(document.getElementById("codeInput").value);
+    const parsedInput = parsePairingInput(document.getElementById("codeInput").value);
+    const code = parsedInput.code;
+    const expectedPk = parsedInput.pk || (preCode && code === preCode ? prePk : "");
     if (!code) { errEl.textContent = COPY[curLang].errEmpty; return; }
     if (!activeNode) { await boot(); return; }
     btn.disabled = true;
     errEl.textContent = "";
     try {
-      const creds = await e2eePair(activeNode.origin, activeNode.e2ee_pub, code);
+      const creds = await e2eePair(activeNode.origin, activeNode.e2ee_pub, code, expectedPk);
       saveStoredCreds(creds.d, creds.k, creds.b);
       const targetNext = nextRelayURL && new URL(nextRelayURL).origin === activeNode.origin ? nextRelayURL : null;
       location.replace(buildTargetURL(activeNode.origin, creds, targetNext));

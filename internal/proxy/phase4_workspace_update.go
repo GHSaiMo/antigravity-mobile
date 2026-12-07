@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -424,8 +425,8 @@ func (p *Proxy) resolveWorkspaceTargetForLang(ctx context.Context, cascadeID, wo
 			return u, "", nil
 		}
 		if dir, perr := fileURIToLocalPath(u); perr == nil {
-			if st, serr := os.Stat(dir); serr == nil && st.IsDir() {
-				return filePathToURI(dir), dir, nil
+			if validDir, verr := validateWorkspaceDir(dir, true); verr == nil {
+				return filePathToURI(validDir), validDir, nil
 			}
 		}
 	}
@@ -440,8 +441,52 @@ func shouldSkipSearchDir(name string) bool {
 	return false
 }
 
+var localFallbackSearchSem = make(chan struct{}, 4)
+
+func acquireFallbackSearchSlot(ctx context.Context) (func(), bool) {
+	select {
+	case localFallbackSearchSem <- struct{}{}:
+		return func() { <-localFallbackSearchSem }, true
+	case <-ctx.Done():
+		return nil, false
+	}
+}
+
+func isSafeWalkEntryPath(entryPath, rootDir, resolvedRoot string, roots []string) bool {
+	canonical := entryPath
+	if resolvedRoot != "" {
+		if rel, err := filepath.Rel(rootDir, entryPath); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			canonical = filepath.Join(resolvedRoot, rel)
+		}
+	}
+	return isSafeResolvedPathUnderRoots(canonical, roots)
+}
+
+func isSafeSearchHitPath(pth string, isDir bool) bool {
+	if strings.TrimSpace(pth) == "" {
+		return true
+	}
+	checkPath := stripWindowsLeadingSlashForOS(runtime.GOOS, pth)
+	if !IsSafeReadableFilePath(checkPath) {
+		return false
+	}
+	if !isDir && isKeyExtensionPath(checkPath) {
+		if f, err := openRegularNoFollow(checkPath); err == nil {
+			isPrivKey := isPrivateKeyFileHeader(f)
+			_ = f.Close()
+			if isPrivKey {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func localFallbackCodeSearch(ctx context.Context, rootDir, query string, isRegex, caseSensitive bool, maxResults int) []CodeSearchHit {
 	if rootDir == "" || query == "" {
+		return nil
+	}
+	if !IsSafeReadableFilePath(rootDir) {
 		return nil
 	}
 	if maxResults <= 0 || maxResults > 100 {
@@ -459,10 +504,18 @@ func localFallbackCodeSearch(ctx context.Context, rootDir, query string, isRegex
 			return nil
 		}
 	}
+	release, ok := acquireFallbackSearchSlot(ctx)
+	if !ok {
+		return nil
+	}
+	defer release()
+
 	needle := query
 	if !caseSensitive {
 		needle = strings.ToLower(query)
 	}
+	roots := AllowedReadableFileRoots()
+	resolvedRoot := evalSymlinksExistingPrefix(filepath.Clean(rootDir))
 	hits := make([]CodeSearchHit, 0, 32)
 	scannedFiles := 0
 	const maxFiles = 2500
@@ -474,25 +527,44 @@ func localFallbackCodeSearch(ctx context.Context, rootDir, query string, isRegex
 		if ctx.Err() != nil || len(hits) >= maxResults || scannedFiles >= maxFiles {
 			return filepath.SkipAll
 		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
 		if d.IsDir() {
-			if path != rootDir && shouldSkipSearchDir(d.Name()) {
+			if path != rootDir && (shouldSkipSearchDir(d.Name()) || hasSensitiveDirComponent(path) || isBlockedWindowsSystemPath(path)) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if d.Type()&os.ModeSymlink != 0 {
+		if !isSafeWalkEntryPath(path, rootDir, resolvedRoot, roots) {
 			return nil
 		}
 		info, ierr := d.Info()
-		if ierr != nil || info.Size() == 0 || info.Size() > 512*1024 {
+		if ierr != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > 512*1024 {
+			return nil
+		}
+		if !IsSafeReadableFilePath(path) {
 			return nil
 		}
 		scannedFiles++
-		f, ferr := os.Open(path)
+		f, ferr := openRegularNoFollow(path)
 		if ferr != nil {
 			return nil
 		}
 		defer f.Close()
+
+		fi, serr := f.Stat()
+		if serr != nil || !fi.Mode().IsRegular() || fi.Size() == 0 || fi.Size() > 512*1024 {
+			return nil
+		}
+		if isKeyExtensionPath(path) {
+			if isPrivateKeyFileHeader(f) {
+				return nil
+			}
+			if _, serr := f.Seek(0, io.SeekStart); serr != nil {
+				return nil
+			}
+		}
 
 		// Quick binary check on first 512 bytes
 		var head [512]byte
@@ -553,10 +625,21 @@ func localFallbackFileSearch(ctx context.Context, rootDir, query string, include
 	if rootDir == "" {
 		return nil
 	}
+	if !IsSafeReadableFilePath(rootDir) {
+		return nil
+	}
 	if maxResults <= 0 || maxResults > 100 {
 		maxResults = 60
 	}
+	release, ok := acquireFallbackSearchSlot(ctx)
+	if !ok {
+		return nil
+	}
+	defer release()
+
 	needle := strings.ToLower(strings.TrimSpace(query))
+	roots := AllowedReadableFileRoots()
+	resolvedRoot := evalSymlinksExistingPrefix(filepath.Clean(rootDir))
 	hits := make([]FileSearchHit, 0, 32)
 	scanned := 0
 	const maxEntries = 8000
@@ -571,16 +654,27 @@ func localFallbackFileSearch(ctx context.Context, rootDir, query string, include
 		if path == rootDir {
 			return nil
 		}
-		if d.IsDir() && shouldSkipSearchDir(d.Name()) {
-			return filepath.SkipDir
-		}
-		scanned++
-		if d.IsDir() && !includeDirs {
+		if d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
+		if d.IsDir() {
+			if shouldSkipSearchDir(d.Name()) || hasSensitiveDirComponent(path) || isBlockedWindowsSystemPath(path) {
+				return filepath.SkipDir
+			}
+			if !includeDirs {
+				return nil
+			}
+		}
+		if !isSafeWalkEntryPath(path, rootDir, resolvedRoot, roots) {
+			return nil
+		}
+		scanned++
 		rel, _ := filepath.Rel(rootDir, path)
 		rel = filepath.ToSlash(rel)
 		if needle != "" && !strings.Contains(strings.ToLower(rel), needle) {
+			return nil
+		}
+		if !IsSafeReadableFilePath(path) {
 			return nil
 		}
 		hits = append(hits, FileSearchHit{
@@ -679,6 +773,12 @@ func (p *Proxy) HandleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 							break
 						}
 					}
+					if pth == "" && localDir != "" && rel != "" {
+						pth = filepath.Join(localDir, filepath.FromSlash(rel))
+					}
+					if pth != "" && !isRemoteURI(uri) && !isRemoteURI(pth) && !isSafeSearchHitPath(pth, false) {
+						continue
+					}
 					if rel == "" && localDir != "" && pth != "" {
 						if computed, rerr := filepath.Rel(localDir, pth); rerr == nil {
 							rel = filepath.ToSlash(computed)
@@ -763,6 +863,9 @@ func (p *Proxy) HandleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 					if pth == "" && localDir != "" && rel != "" {
 						pth = filepath.Join(localDir, filepath.FromSlash(rel))
 					}
+					if pth != "" && !isRemoteURI(pth) && !isSafeSearchHitPath(pth, m.IsDirectory) {
+						continue
+					}
 					if rel == "" && localDir != "" && pth != "" {
 						if r, rerr := filepath.Rel(localDir, pth); rerr == nil {
 							rel = filepath.ToSlash(r)
@@ -780,7 +883,11 @@ func (p *Proxy) HandleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 				for _, rawItem := range up.Results {
 					var s string
 					if json.Unmarshal(rawItem, &s) == nil && strings.TrimSpace(s) != "" {
-						pth := uriToFilePath(strings.TrimSpace(s))
+						rawStr := strings.TrimSpace(s)
+						pth := uriToFilePath(rawStr)
+						if pth != "" && !isRemoteURI(rawStr) && !isRemoteURI(pth) && !isSafeSearchHitPath(pth, false) {
+							continue
+						}
 						rel := pth
 						if localDir != "" {
 							if r, rerr := filepath.Rel(localDir, pth); rerr == nil {
@@ -804,10 +911,16 @@ func (p *Proxy) HandleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 					if json.Unmarshal(rawItem, &obj) == nil {
 						uri := firstNonEmpty(strings.TrimSpace(obj.AbsoluteURI), strings.TrimSpace(obj.URI))
 						pth := firstNonEmpty(strings.TrimSpace(obj.Path), uriToFilePath(uri))
+						rel := filepath.ToSlash(strings.TrimSpace(obj.RelativePath))
+						if pth == "" && localDir != "" && rel != "" {
+							pth = filepath.Join(localDir, filepath.FromSlash(rel))
+						}
+						if pth != "" && !isRemoteURI(uri) && !isRemoteURI(pth) && !isSafeSearchHitPath(pth, obj.IsDirectory) {
+							continue
+						}
 						if uri == "" && pth != "" {
 							uri = filePathToURI(pth)
 						}
-						rel := filepath.ToSlash(strings.TrimSpace(obj.RelativePath))
 						if rel == "" && localDir != "" && pth != "" {
 							if r, rerr := filepath.Rel(localDir, pth); rerr == nil {
 								rel = filepath.ToSlash(r)

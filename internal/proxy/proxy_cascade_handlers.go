@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -1045,18 +1046,32 @@ func (p *Proxy) handleArtifactProxy(w http.ResponseWriter, r *http.Request) {
 	rp := p.activeProxy
 	p.mu.RUnlock()
 
+	fileName := path.Base(strings.TrimSpace(r.URL.Path))
+	if fileName == "" || fileName == "." || fileName == "/" {
+		fileName = "artifact"
+	}
+	forceDownload := r.URL.Query().Get("download") == "1"
+
 	if rp == nil {
 		if fileRes, err := GetFileContent(r.URL.Path, ""); err == nil {
-			w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+			if strings.TrimSpace(fileRes.Filename) != "" {
+				fileName = fileRes.Filename
+			}
+			applySafeFileServeHeaders(w, fileName, "", forceDownload)
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(fileRes.Content))
+			_, _ = w.Write([]byte(fileRes.Content))
 			return
 		}
 		http.Error(w, "Antigravity instance unavailable", http.StatusServiceUnavailable)
 		return
 	}
 
-	rp.ServeHTTP(w, r)
+	sw := &safeArtifactResponseWriter{
+		ResponseWriter: w,
+		fileName:       fileName,
+		forceDownload:  forceDownload,
+	}
+	rp.ServeHTTP(sw, r)
 }
 
 func (p *Proxy) handleStartCascadeProxy(w http.ResponseWriter, r *http.Request, rp http.Handler, reqPath string) {

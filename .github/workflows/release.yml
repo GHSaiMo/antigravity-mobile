@@ -26,7 +26,7 @@ on:
           - 'false'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # ============================================================================
@@ -35,6 +35,7 @@ jobs:
   resolve-meta:
     name: Resolve Release Track
     runs-on: ubuntu-latest
+    permissions: {}
     outputs:
       version_tag: ${{ steps.meta.outputs.version_tag }}
       version_num: ${{ steps.meta.outputs.version_num }}
@@ -58,6 +59,10 @@ jobs:
             VERSION_TAG="$REF_NAME"
           else
             VERSION_TAG="${INPUT_TAG:-v1.3.3-beta.1}"
+          fi
+          if ! [[ "$VERSION_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "❌ Invalid VERSION_TAG: ${VERSION_TAG} (expected vX.Y.Z or vX.Y.Z-prerelease)" >&2
+            exit 1
           fi
           VERSION_NUM="${VERSION_TAG#v}"
 
@@ -399,6 +404,8 @@ jobs:
   # ============================================================================
   publish-release:
     name: Publish GitHub Release
+    permissions:
+      contents: write
     needs: [resolve-meta, build-android, build-ios, build-macos, build-windows, build-linux]
     if: >-
       ${{

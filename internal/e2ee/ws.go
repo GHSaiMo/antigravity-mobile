@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	maxE2EEWSFrameBytes = 32 << 20 // 32 MiB cap prevents pre-auth single-frame OOM DoS
-	e2eeWSReadTimeout   = 90 * time.Second
+	maxE2EEWSOpenFrameBytes = 64 << 10 // 64 KiB cap for pre-auth Frame 0 open handshake
+	maxE2EEWSFrameBytes     = 32 << 20 // 32 MiB cap raised only AFTER Frame 0 decrypts and validates
+	e2eeWSReadTimeout       = 90 * time.Second
 )
 
 // WSOpenFrame is the encrypted Frame 0 sent by an E2EE WebSocket client after connecting to `/api/v1/e2ee/ws`.
@@ -54,6 +55,18 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		writeE2EEError(w, http.StatusServiceUnavailable, "ws_bridge_unconfigured")
 		return
 	}
+	if !h.allowDecryptAttempt(r, deviceID) {
+		w.Header().Set("Retry-After", "60")
+		writeE2EEError(w, http.StatusTooManyRequests, "e2ee_decrypt_rate_limited")
+		return
+	}
+	releaseHandshakeSlot, acquired := h.acquirePendingWSHandshake()
+	if !acquired {
+		w.Header().Set("Retry-After", "1")
+		writeE2EEError(w, http.StatusTooManyRequests, "ws_handshake_busy")
+		return
+	}
+	defer releaseHandshakeSlot()
 
 	upgradeHdr := http.Header{
 		HeaderE2EECaps: []string{SupportedCaps},
@@ -63,7 +76,9 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer outerWS.Close()
-	outerWS.SetReadLimit(maxE2EEWSFrameBytes)
+	// SEC: Enforce a tight 64 KiB read limit BEFORE Frame 0 decrypts & validates;
+	// only raise to 32 MiB once authenticated.
+	outerWS.SetReadLimit(maxE2EEWSOpenFrameBytes)
 
 	// 1. Read encrypted Frame 0 (open control frame) within 10s
 	_ = outerWS.SetReadDeadline(time.Now().Add(10 * time.Second))
@@ -80,6 +95,7 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 
 	openPlain, err := Decrypt(key, frame0, FrameAAD(deviceID, "ws-open"))
 	if err != nil {
+		h.recordDecryptFailure(r, deviceID)
 		_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "e2ee_open_decrypt_failed"))
 		return
 	}
@@ -158,6 +174,9 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "device_revoked"))
 		return
 	}
+	// Frame 0 decrypted and validated: release pending handshake slot and raise frame limit to 32 MiB.
+	releaseHandshakeSlot()
+	outerWS.SetReadLimit(maxE2EEWSFrameBytes)
 
 	// 3. Dial internal gateway WebSocket route on loopback
 	localAddr := strings.TrimSpace(h.LocalWSAddr())
@@ -263,7 +282,9 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 			plain, dErr := Decrypt(key, encData, aad)
 			if dErr != nil || len(plain) < 1 {
 				reason := "e2ee_decrypt_failed"
-				if dErr == nil {
+				if dErr != nil {
+					h.recordDecryptFailure(r, deviceID)
+				} else {
 					reason = "e2ee_empty_frame"
 				}
 				outerWriteMu.Lock()

@@ -37,22 +37,27 @@ function loadJsQR() {
   return PAIR_QR.jsqrPromise;
 }
 
-// 从二维码文本里取出配对码。返回 { code } 或 { error }。
+// 从二维码文本里取出配对码与可选的网关公钥指纹。返回 { code, pk } 或 { error }。
 function parseScannedPairing(text) {
   const raw = String(text || "").trim();
   if (!raw) return { error: "二维码内容为空" };
   if (raw.startsWith("agy://pair")) {
     let code = "";
+    let pk = "";
     try {
-      code = new URL(raw.replace("agy://", "http://")).searchParams.get("code") || "";
+      const u = new URL(raw.replace(/^agy:\/\//i, "https://"));
+      code = (u.searchParams.get("code") || "").trim();
+      pk = (u.searchParams.get("pk") || "").trim();
     } catch (_) {
-      const m = raw.match(/[?&]code=([A-Za-z0-9]+)/);
+      const m = raw.match(/[?&]code=([A-Za-z0-9_-]+)/);
       code = m ? m[1] : "";
+      const mPk = raw.match(/[?&]pk=([A-Za-z0-9+/=_-]+)/);
+      pk = mPk ? mPk[1] : "";
     }
-    return code ? { code } : { error: "配对二维码里没有配对码" };
+    return code ? { code, pk } : { error: "配对二维码里没有配对码" };
   }
   // 网关的配对码是 64 位十六进制；允许直接扫描只含配对码的二维码
-  if (/^[A-Fa-f0-9]{16,}$/.test(raw)) return { code: raw };
+  if (/^[A-Fa-f0-9]{16,}$/.test(raw)) return { code: raw, pk: "" };
   return { error: "这不是 Multigravity 的配对二维码" };
 }
 
@@ -86,13 +91,24 @@ function closePairingScan() {
   document.getElementById("scan-overlay")?.classList.add("hidden");
 }
 
-function finishPairingScan(code) {
+function finishPairingScan(parsedOrCode) {
   closePairingScan();
   if (typeof triggerHaptic === "function") triggerHaptic("light");
   if (navigator.vibrate) navigator.vibrate(30);
+  const code = typeof parsedOrCode === "string" ? parsedOrCode : String(parsedOrCode?.code || "");
+  const pk = typeof parsedOrCode === "object" && parsedOrCode ? String(parsedOrCode.pk || "").trim() : "";
   const inputEl = document.getElementById("input-pairing-code");
   const errEl = document.getElementById("pairing-error-msg");
-  if (inputEl) inputEl.value = code;
+  if (inputEl) {
+    inputEl.value = code;
+    if (pk) {
+      inputEl.dataset.expectedPk = pk;
+      inputEl.dataset.expectedPkCode = code;
+    } else {
+      delete inputEl.dataset.expectedPk;
+      delete inputEl.dataset.expectedPkCode;
+    }
+  }
   if (typeof isDevicePaired === "function" && isDevicePaired()) {
     // 已配对设备：不静默替换现有凭据，交给用户确认
     if (errEl) {
@@ -170,7 +186,7 @@ async function handleScanFile(file) {
       scanSetStatus(parsed.error, true);
       return;
     }
-    finishPairingScan(parsed.code);
+    finishPairingScan(parsed);
   } catch (err) {
     scanSetStatus(err.message || "识别失败，请重试", true);
   }
@@ -250,7 +266,7 @@ async function startLiveCamera() {
           if (parsed.error) {
             scanSetStatus(parsed.error, true);
           } else {
-            finishPairingScan(parsed.code);
+            finishPairingScan(parsed);
             return;
           }
         }

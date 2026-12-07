@@ -935,4 +935,261 @@ func TestIsWhitelistedPath_DesktopBundleStaticAsset(t *testing.T) {
 	if IsWhitelistedPath("/gateway/status") {
 		t.Fatal("expected /gateway/status to remain authenticated")
 	}
+	if IsWhitelistedPath("/api/v1/devices/a/b/c") {
+		t.Fatal("expected multi-segment /api/v1/devices/a/b/c NOT to be whitelisted")
+	}
+}
+
+func TestIsWhitelistedRequest_MethodAndPathEnforcement(t *testing.T) {
+	cases := []struct {
+		method string
+		path   string
+		want   bool
+	}{
+		// Static web assets & public probes: GET/HEAD only
+		{http.MethodGet, "/", true},
+		{http.MethodHead, "/", true},
+		{http.MethodPost, "/", false},
+		{http.MethodGet, "/c/abc-123", true},
+		{http.MethodHead, "/c/abc-123", true},
+		{http.MethodPost, "/c/GetAllCascadeTrajectories", false},
+		{http.MethodPost, "/c/StartCascade", false},
+		{http.MethodPost, "/js/ReadProjects", false},
+		{http.MethodPost, "/web/SearchConversations", false},
+		{http.MethodPost, "/i18n/GetAllCascadeTrajectories", false},
+		{http.MethodGet, "/gateway/desktop-bundle.js", true},
+		{http.MethodHead, "/gateway/desktop-bundle.js", true},
+		{http.MethodPost, "/gateway/desktop-bundle.js", false},
+		{http.MethodGet, "/healthz", true},
+		{http.MethodHead, "/healthz", true},
+		{http.MethodPost, "/healthz", false},
+		{http.MethodGet, "/readyz", true},
+		{http.MethodPost, "/readyz", false},
+		{http.MethodGet, "/api/v1/version", true},
+		{http.MethodPost, "/api/v1/version", false},
+
+		// E2EE transport routes
+		{http.MethodPost, "/api/v1/e2ee/rpc", true},
+		{http.MethodOptions, "/api/v1/e2ee/rpc", true},
+		{http.MethodGet, "/api/v1/e2ee/rpc", false},
+		{http.MethodPost, "/api/v1/e2ee/pair", true},
+		{http.MethodOptions, "/api/v1/e2ee/pair", true},
+		{http.MethodGet, "/api/v1/e2ee/pair", false},
+		{http.MethodGet, "/api/v1/e2ee/ws", true},
+		{http.MethodPost, "/api/v1/e2ee/ws", false},
+
+		// Auth routes
+		{http.MethodPost, "/api/v1/auth/pair", true},
+		{http.MethodGet, "/api/v1/auth/pair", false},
+		{http.MethodPost, "/api/v1/auth/unpair", true},
+		{http.MethodGet, "/api/v1/auth/unpair", false},
+		{http.MethodPost, "/api/v1/auth/logout", true},
+		{http.MethodGet, "/api/v1/auth/logout", false},
+		{http.MethodPost, "/api/v1/auth/session", true},
+		{http.MethodGet, "/api/v1/auth/session", false},
+		{http.MethodPost, "/api/v1/auth/ws-ticket", true},
+		{http.MethodGet, "/api/v1/auth/ws-ticket", false},
+		{http.MethodGet, "/api/v1/auth/endpoints", true},
+		{http.MethodHead, "/api/v1/auth/endpoints", true},
+		{http.MethodPost, "/api/v1/auth/endpoints", false},
+
+		// Device management routes (single-segment tightening + GET/DELETE only)
+		{http.MethodGet, "/api/v1/devices", true},
+		{http.MethodDelete, "/api/v1/devices", true},
+		{http.MethodPost, "/api/v1/devices", false},
+		{http.MethodGet, "/api/v1/devices/", true},
+		{http.MethodDelete, "/api/v1/devices/", true},
+		{http.MethodPost, "/api/v1/devices/", false},
+		{http.MethodDelete, "/api/v1/devices/dev-123", true},
+		{http.MethodDelete, "/api/v1/devices/all", true},
+		{http.MethodGet, "/api/v1/devices/dev-123", false},
+		{http.MethodPost, "/api/v1/devices/GetAllCascadeTrajectories", false},
+		{http.MethodDelete, "/api/v1/devices/a/b", false},
+		{http.MethodPost, "/api/v1/devices/a/b/c", false},
+
+		// Hub registration & pairing routes: POST only
+		{http.MethodPost, "/api/v1/hub/register", true},
+		{http.MethodGet, "/api/v1/hub/register", false},
+		{http.MethodPost, "/api/v1/hub/pair-request", true},
+		{http.MethodGet, "/api/v1/hub/pair-request", false},
+		{http.MethodPost, "/api/v1/hub/pair-confirm", true},
+		{http.MethodGet, "/api/v1/hub/pair-confirm", false},
+		{http.MethodPost, "/api/v1/hub/verify", true},
+		{http.MethodGet, "/api/v1/hub/verify", false},
+	}
+
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		if got := IsWhitelistedRequest(req); got != tc.want {
+			t.Errorf("IsWhitelistedRequest(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+	if IsWhitelistedRequest(nil) {
+		t.Error("IsWhitelistedRequest(nil) must return false")
+	}
+}
+
+func TestAuthMiddleware_EffectiveDisabledAttachesAdminLocalContext(t *testing.T) {
+	t.Setenv("AUTH_DISABLED", "1")
+	store, err := NewAuthStore(filepath.Join(t.TempDir(), "auth_store.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+
+	var gotDev *PairedDevice
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		dev, ok := DeviceFromContext(r.Context())
+		if !ok || dev == nil {
+			http.Error(w, "missing device context", http.StatusInternalServerError)
+			return
+		}
+		gotDev = dev
+		w.WriteHeader(http.StatusOK)
+	})
+	router := AuthMiddlewareWithPolicy(store, next, AuthPolicy{ListenLoopback: true, TunnelEnabled: false})
+
+	// Genuine loopback request gets synthetic admin-local device in context
+	req := httptest.NewRequest(http.MethodGet, "/gateway/status", nil)
+	req.RemoteAddr = "127.0.0.1:54321"
+	req.Host = "127.0.0.1:58900"
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200 under effective AUTH_DISABLED loopback, got %d (%s)", rr.Code, rr.Body.String())
+	}
+	if gotDev == nil || gotDev.DeviceID != "admin-local" {
+		t.Fatalf("expected synthetic admin-local device in context, got %+v", gotDev)
+	}
+
+	// Proxied request from loopback still requires auth
+	proxReq := httptest.NewRequest(http.MethodGet, "/gateway/status", nil)
+	proxReq.RemoteAddr = "127.0.0.1:54321"
+	proxReq.Host = "127.0.0.1:58900"
+	proxReq.Header.Set("X-Forwarded-For", "203.0.113.10")
+	proxRR := httptest.NewRecorder()
+	router.ServeHTTP(proxRR, proxReq)
+	if proxRR.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for proxied request under AUTH_DISABLED, got %d", proxRR.Code)
+	}
+}
+
+func TestExtractTokenWithSourceAndCookieWSQueryBypassBlocked(t *testing.T) {
+	store, err := NewAuthStore(filepath.Join(t.TempDir(), "auth_store.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+
+	devToken := "tok_real_device_cookie_ws_12345"
+	if err := store.AddDevice(PairedDevice{
+		DeviceID:   "dev-ws-cswsh",
+		DeviceName: "Web",
+		Platform:   "web",
+		TokenHash:  HashToken(devToken),
+		CreatedAt:  time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Verify ExtractTokenWithSource precedence
+	reqAll := httptest.NewRequest(http.MethodGet, "/gateway/terminal/stream?token=qtok", nil)
+	reqAll.Header.Set("Authorization", "Bearer btok")
+	reqAll.AddCookie(&http.Cookie{Name: DeviceCookieName, Value: "ctok"})
+	if tok, src := ExtractTokenWithSource(reqAll); tok != "btok" || src != TokenSourceBearer {
+		t.Fatalf("Bearer precedence: got (%q, %v), want (btok, TokenSourceBearer)", tok, src)
+	}
+
+	reqCookieAndQuery := httptest.NewRequest(http.MethodGet, "/gateway/terminal/stream?token=junk", nil)
+	reqCookieAndQuery.AddCookie(&http.Cookie{Name: DeviceCookieName, Value: devToken})
+	if tok, src := ExtractTokenWithSource(reqCookieAndQuery); tok != devToken || src != TokenSourceCookie {
+		t.Fatalf("Cookie precedence: got (%q, %v), want (%q, TokenSourceCookie)", tok, src, devToken)
+	}
+
+	reqQueryOnly := httptest.NewRequest(http.MethodGet, "/gateway/terminal/stream?token="+devToken, nil)
+	if tok, src := ExtractTokenWithSource(reqQueryOnly); tok != devToken || src != TokenSourceQuery {
+		t.Fatalf("Query fallback: got (%q, %v), want (%q, TokenSourceQuery)", tok, src, devToken)
+	}
+
+	reqQueryNonWS := httptest.NewRequest(http.MethodGet, "/gateway/status?token="+devToken, nil)
+	if tok, src := ExtractTokenWithSource(reqQueryNonWS); tok != "" || src != TokenSourceNone {
+		t.Fatalf("Query rejected on non-WS: got (%q, %v), want empty", tok, src)
+	}
+
+	router := AuthMiddlewareWithPolicy(store, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}), AuthPolicy{TunnelEnabled: true})
+
+	// 2. Attack vector (Finding #14): sibling subdomain sends victim's valid Cookie + dummy ?token=junk
+	//    or ?auth_token=junk -> MUST still be rejected with 403 Forbidden!
+	for _, q := range []string{"token=junk", "auth_token=junk", "token=" + devToken} {
+		evilWS := httptest.NewRequest(http.MethodGet, "/gateway/terminal/stream?"+q, nil)
+		evilWS.RemoteAddr = "127.0.0.1:40000"
+		evilWS.Host = "victim89.jiuge.space"
+		evilWS.Header.Set("CF-Ray", "testray")
+		evilWS.Header.Set("CF-Connecting-IP", "198.51.100.20")
+		evilWS.Header.Set("Upgrade", "websocket")
+		evilWS.Header.Set("Origin", "https://evil1234.jiuge.space")
+		evilWS.Header.Set("Sec-Fetch-Site", "same-site")
+		evilWS.AddCookie(&http.Cookie{Name: DeviceCookieName, Value: devToken})
+		rr := httptest.NewRecorder()
+		router.ServeHTTP(rr, evilWS)
+		if rr.Code != http.StatusForbidden {
+			t.Fatalf("CSWSH bypass with cookie + ?%s: expected 403 Forbidden, got %d", q, rr.Code)
+		}
+	}
+
+	// 3. Cross-origin cookie WS with no Origin header + ?token=junk -> MUST be 403 Forbidden
+	noOriginWS := httptest.NewRequest(http.MethodGet, "/gateway/terminal/stream?token=junk", nil)
+	noOriginWS.RemoteAddr = "127.0.0.1:40000"
+	noOriginWS.Host = "victim89.jiuge.space"
+	noOriginWS.Header.Set("CF-Ray", "testray")
+	noOriginWS.Header.Set("Upgrade", "websocket")
+	noOriginWS.AddCookie(&http.Cookie{Name: DeviceCookieName, Value: devToken})
+	noOriginRR := httptest.NewRecorder()
+	router.ServeHTTP(noOriginRR, noOriginWS)
+	if noOriginRR.Code != http.StatusForbidden {
+		t.Fatalf("cookie WS missing Origin + ?token=junk: expected 403, got %d", noOriginRR.Code)
+	}
+
+	// 4. Legitimate non-cookie query token WS (e.g. legacy native client without Cookie) still works
+	nativeQueryWS := httptest.NewRequest(http.MethodGet, "/gateway/terminal/stream?token="+devToken, nil)
+	nativeQueryWS.RemoteAddr = "127.0.0.1:40000"
+	nativeQueryWS.Host = "victim89.jiuge.space"
+	nativeQueryWS.Header.Set("CF-Ray", "testray")
+	nativeQueryWS.Header.Set("Upgrade", "websocket")
+	nativeQueryRR := httptest.NewRecorder()
+	router.ServeHTTP(nativeQueryRR, nativeQueryWS)
+	if nativeQueryRR.Code != http.StatusOK {
+		t.Fatalf("expected 200 for non-cookie query token WS, got %d", nativeQueryRR.Code)
+	}
+
+	// 5. Explicit Authorization: Bearer takes precedence over Cookie and bypasses cookie CSRF/CSWSH check
+	bearerWS := httptest.NewRequest(http.MethodGet, "/gateway/terminal/stream", nil)
+	bearerWS.RemoteAddr = "127.0.0.1:40000"
+	bearerWS.Host = "victim89.jiuge.space"
+	bearerWS.Header.Set("CF-Ray", "testray")
+	bearerWS.Header.Set("Upgrade", "websocket")
+	bearerWS.Header.Set("Authorization", "Bearer "+devToken)
+	bearerWS.AddCookie(&http.Cookie{Name: DeviceCookieName, Value: "stale-cookie"})
+	bearerRR := httptest.NewRecorder()
+	router.ServeHTTP(bearerRR, bearerWS)
+	if bearerRR.Code != http.StatusOK {
+		t.Fatalf("expected 200 for Bearer-authenticated WS even when Cookie present, got %d", bearerRR.Code)
+	}
+
+	// 6. Same-origin cookie WS with extra query param still succeeds
+	sameWS := httptest.NewRequest(http.MethodGet, "/gateway/terminal/stream?token=ignored", nil)
+	sameWS.RemoteAddr = "127.0.0.1:40000"
+	sameWS.Host = "victim89.jiuge.space"
+	sameWS.Header.Set("CF-Ray", "testray")
+	sameWS.Header.Set("Upgrade", "websocket")
+	sameWS.Header.Set("Origin", "https://victim89.jiuge.space")
+	sameWS.Header.Set("Sec-Fetch-Site", "same-origin")
+	sameWS.AddCookie(&http.Cookie{Name: DeviceCookieName, Value: devToken})
+	sameRR := httptest.NewRecorder()
+	router.ServeHTTP(sameRR, sameWS)
+	if sameRR.Code != http.StatusOK {
+		t.Fatalf("expected 200 for same-origin cookie WS, got %d", sameRR.Code)
+	}
 }

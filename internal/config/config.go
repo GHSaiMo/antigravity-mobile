@@ -48,53 +48,105 @@ func GetDataDir() string {
 	return filepath.Join(home, ".multigravity")
 }
 
-// LoadDotEnv searches for a .env file in standard locations
-// (explicit env, CWD, ~/.multigravity/.env, binary directory)
-// and populates environment variables that are not already set.
+// LoadDotEnv searches for a .env file in trusted locations
+// (explicit paths..., MULTIGRAVITY_ENV, optional CWD ./.env only when MULTIGRAVITY_LOAD_CWD_ENV=1|true,
+// and ~/.multigravity/.env) and populates environment variables that are not already set.
 func LoadDotEnv(paths ...string) {
-	searchPaths := make([]string, 0, len(paths)+8)
+	searchPaths := make([]string, 0, len(paths)+4)
 	searchPaths = append(searchPaths, paths...)
 
-	if custom := os.Getenv("MULTIGRAVITY_ENV"); custom != "" {
+	if custom := strings.TrimSpace(os.Getenv("MULTIGRAVITY_ENV")); custom != "" {
 		searchPaths = append(searchPaths, custom)
 	}
 
-	// 1. Current directory and parent (for local development)
-	searchPaths = append(searchPaths, ".env", "../.env")
-
-	// 2. Global user directory (~/.multigravity/.env)
-	if home, err := os.UserHomeDir(); err == nil {
-		searchPaths = append(searchPaths, filepath.Join(home, ".multigravity", ".env"))
+	// Only load CWD ./.env when explicitly opted in via MULTIGRAVITY_LOAD_CWD_ENV=1|true (never ../.env).
+	cwdOptIn := strings.ToLower(strings.TrimSpace(os.Getenv("MULTIGRAVITY_LOAD_CWD_ENV")))
+	if cwdOptIn == "1" || cwdOptIn == "true" {
+		searchPaths = append(searchPaths, ".env")
 	}
 
-	// 3. Executable directory and parent
-	if execPath, err := os.Executable(); err == nil {
-		searchPaths = append(searchPaths, filepath.Join(filepath.Dir(execPath), ".env"))
-		searchPaths = append(searchPaths, filepath.Join(filepath.Dir(execPath), "..", ".env"))
+	// Global user data directory (~/.multigravity/.env or MULTIGRAVITY_DATA_DIR/.env)
+	if dataDir := strings.TrimSpace(GetDataDir()); dataDir != "" {
+		searchPaths = append(searchPaths, filepath.Join(dataDir, ".env"))
 	}
 
 	for _, p := range searchPaths {
+		p = strings.TrimSpace(p)
 		if p == "" {
 			continue
 		}
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+		if fi, err := os.Lstat(p); err == nil && !fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 {
 			parseEnvFile(p)
 		}
 	}
 }
 
+func resolveParentPath(absPath string) string {
+	dir := filepath.Dir(absPath)
+	if evalDir, err := filepath.EvalSymlinks(dir); err == nil {
+		return filepath.Join(filepath.Clean(evalDir), filepath.Base(absPath))
+	}
+	return absPath
+}
+
+func isWithinDir(dir, target string) bool {
+	rel, err := filepath.Rel(dir, target)
+	if err != nil {
+		return false
+	}
+	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func shouldChmodEnvFile(filename string) bool {
+	absFile, err := filepath.Abs(filename)
+	if err != nil {
+		return false
+	}
+	absFile = filepath.Clean(absFile)
+	evalFile := resolveParentPath(absFile)
+
+	if custom := strings.TrimSpace(os.Getenv("MULTIGRAVITY_ENV")); custom != "" {
+		if absCustom, err := filepath.Abs(custom); err == nil {
+			absCustom = filepath.Clean(absCustom)
+			if absFile == absCustom || evalFile == resolveParentPath(absCustom) {
+				return true
+			}
+		}
+	}
+
+	if dataDir := strings.TrimSpace(GetDataDir()); dataDir != "" {
+		if absDataDir, err := filepath.Abs(dataDir); err == nil {
+			absDataDir = filepath.Clean(absDataDir)
+			if isWithinDir(absDataDir, absFile) {
+				return true
+			}
+			if evalDataDir, err := filepath.EvalSymlinks(absDataDir); err == nil {
+				if isWithinDir(filepath.Clean(evalDataDir), evalFile) {
+					return true
+				}
+			}
+		}
+	}
+
+	return false
+}
+
 func parseEnvFile(filename string) {
+	lfi, err := os.Lstat(filename)
+	if err != nil || lfi.IsDir() || lfi.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+
 	file, err := os.Open(filename)
 	if err != nil {
 		return
 	}
 	defer file.Close()
 
-	// SEC: Enforce restrictive permissions on .env files if they contain sensitive secrets
-	if fi, err := file.Stat(); err == nil {
-		if fi.Mode().Perm()&0077 != 0 {
-			_ = os.Chmod(filename, 0600)
-		}
+	// SEC: Enforce restrictive permissions only on managed .env files (under GetDataDir()
+	// or explicit MULTIGRAVITY_ENV), never silently chmodding unrelated workspace .env files.
+	if lfi.Mode().Perm()&0077 != 0 && shouldChmodEnvFile(filename) {
+		_ = os.Chmod(filename, 0600)
 	}
 
 	scanner := bufio.NewScanner(file)

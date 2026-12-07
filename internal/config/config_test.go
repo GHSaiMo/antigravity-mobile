@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -228,6 +229,130 @@ func TestGetUpstreamLaunchConfig(t *testing.T) {
 	t.Setenv("MGY_DESKTOP_APP_PATH", "/Applications/Antigravity.app")
 	if got := GetDesktopAppPath(); got != "/Applications/Antigravity.app" {
 		t.Fatalf("GetDesktopAppPath() = %q", got)
+	}
+}
+
+func TestLoadDotEnv_SecurityPrecedenceAndChmodBoundary(t *testing.T) {
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "data")
+	parentDir := filepath.Join(root, "parent")
+	workDir := filepath.Join(parentDir, "child")
+	for _, d := range []string{dataDir, workDir} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Write untrusted .env files in CWD and parent directory with 0644 permissions.
+	cwdEnv := filepath.Join(workDir, ".env")
+	parentEnv := filepath.Join(parentDir, ".env")
+	dataEnv := filepath.Join(dataDir, ".env")
+	if err := os.WriteFile(cwdEnv, []byte("TEST_SEC_CWD=from_cwd\nTEST_SEC_PRECEDENCE=from_cwd\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(parentEnv, []byte("TEST_SEC_PARENT=from_parent\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dataEnv, []byte("TEST_SEC_DATA=from_data\nTEST_SEC_PRECEDENCE=from_data\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(workDir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	// 1. Default LoadDotEnv(): MUST NOT load CWD ./.env or ../.env; MUST load GetDataDir()/.env and chmod it to 0600.
+	t.Setenv("MULTIGRAVITY_DATA_DIR", dataDir)
+	t.Setenv("MULTIGRAVITY_ENV", "")
+	t.Setenv("MULTIGRAVITY_LOAD_CWD_ENV", "")
+	t.Setenv("TEST_SEC_CWD", "")
+	t.Setenv("TEST_SEC_PARENT", "")
+	t.Setenv("TEST_SEC_DATA", "")
+	t.Setenv("TEST_SEC_PRECEDENCE", "")
+
+	LoadDotEnv()
+
+	if got := os.Getenv("TEST_SEC_CWD"); got != "" {
+		t.Fatalf("default LoadDotEnv must NOT load CWD ./.env, got %q", got)
+	}
+	if got := os.Getenv("TEST_SEC_PARENT"); got != "" {
+		t.Fatalf("default LoadDotEnv must NOT load ../.env, got %q", got)
+	}
+	if got := os.Getenv("TEST_SEC_DATA"); got != "from_data" {
+		t.Fatalf("default LoadDotEnv did not load dataDir/.env, got %q", got)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(dataEnv); err != nil || fi.Mode().Perm() != 0600 {
+			t.Fatalf("expected dataDir/.env chmodded to 0600, got %v (err=%v)", fi.Mode().Perm(), err)
+		}
+		if fi, err := os.Stat(cwdEnv); err != nil || fi.Mode().Perm() != 0644 {
+			t.Fatalf("expected CWD .env permissions untouched (0644), got %v (err=%v)", fi.Mode().Perm(), err)
+		}
+	}
+
+	// 2. Explicit opt-in MULTIGRAVITY_LOAD_CWD_ENV=true loads ./.env (still NEVER ../.env) and NEVER chmods ./.env.
+	t.Setenv("MULTIGRAVITY_LOAD_CWD_ENV", "TRUE")
+	t.Setenv("TEST_SEC_CWD", "")
+	t.Setenv("TEST_SEC_PARENT", "")
+	t.Setenv("TEST_SEC_PRECEDENCE", "")
+
+	LoadDotEnv()
+
+	if got := os.Getenv("TEST_SEC_CWD"); got != "from_cwd" {
+		t.Fatalf("opt-in MULTIGRAVITY_LOAD_CWD_ENV=TRUE expected ./.env loaded, got %q", got)
+	}
+	if got := os.Getenv("TEST_SEC_PARENT"); got != "" {
+		t.Fatalf("opt-in MULTIGRAVITY_LOAD_CWD_ENV must still NEVER load ../.env, got %q", got)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(cwdEnv); err != nil || fi.Mode().Perm() != 0644 {
+			t.Fatalf("opt-in CWD .env must NOT be silently chmodded, got %v (err=%v)", fi.Mode().Perm(), err)
+		}
+	}
+
+	// 3. Explicit MULTIGRAVITY_ENV is loaded and chmodded to 0600, while symlink .env is skipped.
+	explicitEnv := filepath.Join(root, "explicit.env")
+	if err := os.WriteFile(explicitEnv, []byte("TEST_SEC_EXPLICIT=from_explicit\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MULTIGRAVITY_LOAD_CWD_ENV", "")
+	t.Setenv("MULTIGRAVITY_ENV", explicitEnv)
+	t.Setenv("TEST_SEC_EXPLICIT", "")
+
+	LoadDotEnv()
+
+	if got := os.Getenv("TEST_SEC_EXPLICIT"); got != "from_explicit" {
+		t.Fatalf("expected explicit MULTIGRAVITY_ENV loaded, got %q", got)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(explicitEnv); err != nil || fi.Mode().Perm() != 0600 {
+			t.Fatalf("expected explicit MULTIGRAVITY_ENV chmodded to 0600, got %v (err=%v)", fi.Mode().Perm(), err)
+		}
+	}
+
+	if runtime.GOOS != "windows" {
+		targetFile := filepath.Join(root, "real_secret.env")
+		symlinkFile := filepath.Join(root, "link.env")
+		if err := os.WriteFile(targetFile, []byte("TEST_SEC_SYMLINK=from_symlink\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(targetFile, symlinkFile); err != nil {
+			t.Fatalf("symlink: %v", err)
+		}
+		t.Setenv("MULTIGRAVITY_ENV", symlinkFile)
+		t.Setenv("TEST_SEC_SYMLINK", "")
+		LoadDotEnv(symlinkFile)
+		if got := os.Getenv("TEST_SEC_SYMLINK"); got != "" {
+			t.Fatalf("expected symlink .env to be skipped, got %q", got)
+		}
+		if fi, err := os.Stat(targetFile); err != nil || fi.Mode().Perm() != 0644 {
+			t.Fatalf("symlink target permissions must remain untouched (0644), got %v", fi.Mode().Perm())
+		}
 	}
 }
 

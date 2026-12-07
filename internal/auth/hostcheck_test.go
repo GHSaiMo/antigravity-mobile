@@ -27,6 +27,35 @@ func TestImplicitTrustRequestOK(t *testing.T) {
 		{"GET", "127.0.0.1:58900", "", "cross-site", "websocket", false},                     // cross-site WS blocked
 		{"GET", "127.0.0.1:58900", "", "cross-site", "cors", false},                          // cross-site fetch blocked
 		{"GET", "127.0.0.1:58900", "", "cross-site", "navigate", true},                       // top-level link navigation allowed
+		{"HEAD", "127.0.0.1:58900", "", "cross-site", "navigate", true},                      // HEAD navigation allowed
+		{"POST", "127.0.0.1:58900", "", "cross-site", "navigate", false},                     // cross-site HTML form POST blocked!
+		{"DELETE", "127.0.0.1:58900", "", "cross-site", "navigate", false},                   // cross-site DELETE blocked!
+		{"POST", "127.0.0.1:58900", "", "same-site", "cors", false},                          // cross-port localhost POST blocked!
+		{"POST", "127.0.0.1:58900", "", "same-site", "navigate", false},                      // cross-port localhost form POST blocked!
+		{"GET", "127.0.0.1:58900", "", "same-site", "cors", false},                           // cross-port localhost fetch blocked!
+		{"GET", "127.0.0.1:58900", "", "same-site", "websocket", false},                      // cross-port localhost WS blocked!
+		{"GET", "127.0.0.1:58900", "", "same-site", "navigate", true},                        // same-site top-level GET link allowed
+		{"POST", "127.0.0.1:58900", "http://127.0.0.1:58900", "same-origin", "cors", true},   // same-origin POST allowed
+		{"POST", "127.0.0.1:58900", "", "none", "navigate", true},                            // Sec-Fetch-Site: none allowed
+		{"GET", "203.0.113.5:58900", "", "", "", false},                                      // public IP Host rejected!
+		{"GET", "8.8.8.8:58900", "", "", "", false},                                          // public IP Host rejected!
+		{"GET", "[2001:db8::1]:58900", "", "", "", false},                                    // public IPv6 Host rejected!
+		{"GET", "0.0.0.0:58900", "", "", "", false},                                          // wildcard IP Host rejected!
+		{"POST", "127.0.0.1:58900", "http://203.0.113.5:58900", "", "", false},               // public IP Origin rejected!
+		{"POST", "127.0.0.1:58900", "http://localhost:3000", "", "", false},                  // cross-port loopback Origin rejected!
+		{"POST", "127.0.0.1:58900", "http://127.0.0.1", "", "", false},                       // loopback default port 80 vs 58900 rejected!
+		{"POST", "127.0.0.1:58900", "http://[::1]:58900", "", "", true},                      // loopback IPv6 alias same port allowed
+		{"POST", "127.0.0.1:58900", "http://sub.localhost:58900", "", "", true},              // *.localhost alias same port allowed
+		{"POST", "127.0.0.1:58900", "http://sub.localhost:3000", "", "", false},              // *.localhost mismatched port rejected
+		{"POST", "localhost", "http://127.0.0.1", "", "", true},                              // loopback default port 80 matches default host
+		{"POST", "127.0.0.1:58900", "http://192.168.1.5:58900", "", "", false},               // LAN origin targeting loopback rejected!
+		{"POST", "192.168.1.5:58900", "http://192.168.1.5:58900", "", "", true},              // same LAN host + port allowed
+		{"POST", "192.168.1.5:58900", "http://192.168.1.5:3000", "", "", false},              // same LAN host different port rejected!
+		{"POST", "192.168.1.5:58900", "http://192.168.1.99:58900", "", "", false},            // different LAN host rejected!
+		{"POST", "mymac.local:58900", "http://mymac.local:58900", "", "", true},              // exact .local match allowed
+		{"POST", "mymac.local:58900", "http://evil.local:58900", "", "", false},              // mismatched .local host rejected!
+		{"POST", "127.0.0.1:58900", "file://localhost", "", "", false},                       // non-HTTP scheme rejected!
+		{"GET", "[fe80::1]:58900", "http://[fe80::1]:58900", "", "", true},                   // link-local IPv6 same host+port allowed
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest(c.method, "/x", nil)
