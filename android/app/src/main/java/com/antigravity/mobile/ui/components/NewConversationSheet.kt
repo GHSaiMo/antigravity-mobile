@@ -445,7 +445,7 @@ fun NewConversationSheet(
                                 .combinedClickable(
                                     onClick = { onSelectProject(project) },
                                     onLongClick = {
-                                        if (!project.isCloud && onStartWorktreeSession != null) longPressedProject = project
+                                        if (!project.isCloud && !project.isVirtualProject && project.uri.isNotBlank() && onStartWorktreeSession != null) longPressedProject = project
                                         else onEditProjectAlias(project)
                                     }
                                 )
@@ -529,7 +529,11 @@ fun NewConversationSheet(
                                 }
 
                                 val displayPath = project.path.ifBlank { project.uri }.ifBlank {
-                                    if (project.isCloud) "在云端环境运行".loc else ""
+                                    when {
+                                        project.isCloud -> "在云端环境运行".loc
+                                        project.isVirtualProject -> "虚拟项目 · 无关联本地目录".loc
+                                        else -> ""
+                                    }
                                 }
                                 val subtitleText = if (project.hasCustomAlias) {
                                     "${project.name} · $displayPath"

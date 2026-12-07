@@ -21,6 +21,7 @@ type ProjectItem struct {
 	URI          string     `json:"uri"`
 	Path         string     `json:"path"`
 	IsWorkspace  bool       `json:"isWorkspace"`
+	IsVirtual    bool       `json:"isVirtual,omitempty"`
 	IsCloud      bool       `json:"isCloud,omitempty"`
 	Backend      string     `json:"backend,omitempty"`
 	SessionCount int        `json:"sessionCount"`
@@ -184,33 +185,40 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 	uriItems := make(map[string][]*ProjectItem)
 
 	mergeProject := func(prj ProjectItem) {
-		norm := normalizeURI(prj.URI)
-		if norm == "" && prj.IsCloud && strings.TrimSpace(prj.ID) != "" {
-			norm = "cloud://project/" + strings.TrimSpace(prj.ID)
+		pid := strings.TrimSpace(prj.ID)
+		if pid == "outside-of-project" {
+			pid = ""
 		}
-		if norm == "" {
+		norm := normalizeURI(prj.URI)
+		if norm == "" && prj.IsCloud && pid != "" {
+			norm = "cloud://project/" + pid
+		}
+		isVirtual := prj.IsVirtual || (norm == "" && !prj.IsCloud && pid != "")
+		if norm == "" && !isVirtual {
 			return
 		}
-		if !prj.IsCloud && prj.Path != "" && isDriveRoot(prj.Path) {
+		if !prj.IsCloud && !isVirtual && prj.Path != "" && isDriveRoot(prj.Path) {
 			return
 		}
 		if prj.Name == "" || prj.Name == "/" || prj.Name == "\\" || prj.Name == "." {
 			return
 		}
-		pid := strings.TrimSpace(prj.ID)
-		if pid == "outside-of-project" {
-			pid = ""
-		}
 
 		if pid != "" {
 			// Antigravity 2.0 projects carry an explicit projectId and may legitimately share
-			// the same folderUri; deduplicate strictly by projectId rather than URI.
+			// the same folderUri (or have no folderUri at all for virtual projects); deduplicate
+			// strictly by projectId rather than URI.
 			if existing, exists := byID[pid]; exists {
 				if prj.Name != "" {
 					existing.Name = prj.Name
 				}
 				if prj.IsWorkspace {
 					existing.IsWorkspace = true
+				}
+				if norm != "" && existing.URI == "" {
+					existing.URI = norm
+					existing.IsVirtual = false
+					uriItems[norm] = append(uriItems[norm], existing)
 				}
 				if prj.Path != "" && (existing.Path == "" || !filepath.IsAbs(existing.Path)) {
 					existing.Path = prj.Path
@@ -224,36 +232,41 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 				}
 				return
 			}
-			if existing, exists := unnamedByURI[norm]; exists {
-				existing.ID = pid
-				if prj.Name != "" {
-					existing.Name = prj.Name
+			if norm != "" {
+				if existing, exists := unnamedByURI[norm]; exists {
+					existing.ID = pid
+					if prj.Name != "" {
+						existing.Name = prj.Name
+					}
+					if prj.IsWorkspace {
+						existing.IsWorkspace = true
+					}
+					if prj.Path != "" && (existing.Path == "" || !filepath.IsAbs(existing.Path)) {
+						existing.Path = prj.Path
+					}
+					if prj.LastActive != nil && (existing.LastActive == nil || prj.LastActive.After(*existing.LastActive)) {
+						t := *prj.LastActive
+						existing.LastActive = &t
+					}
+					delete(unnamedByURI, norm)
+					byID[pid] = existing
+					return
 				}
-				if prj.IsWorkspace {
-					existing.IsWorkspace = true
-				}
-				if prj.Path != "" && (existing.Path == "" || !filepath.IsAbs(existing.Path)) {
-					existing.Path = prj.Path
-				}
-				if prj.LastActive != nil && (existing.LastActive == nil || prj.LastActive.After(*existing.LastActive)) {
-					t := *prj.LastActive
-					existing.LastActive = &t
-				}
-				delete(unnamedByURI, norm)
-				byID[pid] = existing
-				return
 			}
 
 			itemCopy := prj
 			itemCopy.ID = pid
 			itemCopy.URI = norm
-			if itemCopy.Path == "" {
+			itemCopy.IsVirtual = isVirtual
+			if itemCopy.Path == "" && norm != "" {
 				itemCopy.Path = uriToPath(norm)
 			}
 			ptr := &itemCopy
 			collected = append(collected, ptr)
 			byID[pid] = ptr
-			uriItems[norm] = append(uriItems[norm], ptr)
+			if norm != "" {
+				uriItems[norm] = append(uriItems[norm], ptr)
+			}
 			return
 		}
 
@@ -386,7 +399,7 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 			count := pstat.count
 			lastActive := pstat.lastActive
 
-			if len(uriItems[prj.URI]) == 1 {
+			if prj.URI != "" && len(uriItems[prj.URI]) == 1 {
 				if ustat, ok := unassignedURIStats[prj.URI]; ok {
 					count += ustat.count
 					if ustat.lastActive.After(lastActive) {
@@ -417,7 +430,7 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 	discoveredPaths := make([]string, 0, len(collected))
 	for _, prj := range collected {
 		result = append(result, *prj)
-		if !prj.IsCloud && !isRemoteURI(prj.URI) {
+		if !prj.IsCloud && !prj.IsVirtual && !isRemoteURI(prj.URI) {
 			if prj.Path != "" {
 				discoveredPaths = append(discoveredPaths, prj.Path)
 			} else if prj.URI != "" {
@@ -454,10 +467,22 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 		for i := range result {
 			normPath := normalizeWorkspaceKey(result[i].Path)
 			normURI := normalizeWorkspaceKey(result[i].URI)
-			if a, ok := aliases[normPath]; ok && a != "" {
-				result[i].Alias = a
-			} else if a, ok := aliases[normURI]; ok && a != "" {
-				result[i].Alias = a
+			if normPath != "" {
+				if a, ok := aliases[normPath]; ok && a != "" {
+					result[i].Alias = a
+					continue
+				}
+			}
+			if normURI != "" {
+				if a, ok := aliases[normURI]; ok && a != "" {
+					result[i].Alias = a
+					continue
+				}
+			}
+			if result[i].ID != "" {
+				if a, ok := aliases["project:"+result[i].ID]; ok && a != "" {
+					result[i].Alias = a
+				}
 			}
 		}
 	}
@@ -654,11 +679,17 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 	for _, prj := range cfgProjects {
 		register(prj.ID, prj.Name, prj.URI, prj.Path)
 	}
+	// Register Antigravity 2.0 virtual projects (URI-less custom projects with projectResources: {})
+	// so their conversations resolve their real project name instead of collapsing into "Chat".
+	for pid, vName := range fetchGeminiConfigVirtualProjectNames() {
+		register(pid, vName, "", "")
+	}
 
 	for _, prj := range readProjects {
 		if isPlaceholderID(prj.ID) {
 			continue
 		}
+		hasResources := false
 		if prj.ProjectResources != nil {
 			for _, r := range prj.ProjectResources.Resources {
 				u := r.FolderURI
@@ -666,15 +697,17 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 					u = r.GitFolder.FolderURI
 				}
 				if u != "" {
+					hasResources = true
 					register(prj.ID, prj.Name, u, "")
 				}
 			}
-		} else if prj.Name != "" {
+		}
+		if !hasResources && prj.Name != "" {
 			register(prj.ID, prj.Name, "", "")
 		}
 	}
 	for _, prj := range cachedProjects {
-		if prj.IsCloud && prj.ID != "" && prj.Name != "" {
+		if (prj.IsCloud || prj.IsVirtual) && prj.ID != "" && prj.Name != "" {
 			register(prj.ID, prj.Name, "", "")
 		}
 	}

@@ -1654,7 +1654,10 @@
     async _refreshDiscoveredProjectsList(createdProject) {
       if (createdProject && Array.isArray(discoveredProjects)) {
         discoveredProjects = discoveredProjects.filter(
-          (p) => p.id !== createdProject.id && p.uri !== createdProject.uri && p.path !== createdProject.path
+          (p) =>
+            p.id !== createdProject.id &&
+            (!createdProject.uri || p.uri !== createdProject.uri) &&
+            (!createdProject.path || p.path !== createdProject.path)
         );
         discoveredProjects.unshift(createdProject);
         renderNewProjectsList?.(discoveredProjects);
@@ -2193,20 +2196,24 @@
         const proj = Array.isArray(discoveredProjects) ? discoveredProjects[idx] : null;
         if (!proj) return;
         const _t = (s) => (typeof t === "function" ? t(s) : s);
+        const isVirtualProj = Boolean(proj.isVirtual || (!proj.isCloud && !proj.uri && !proj.path && proj.id && proj.id !== "outside-of-project"));
+        const noteKey = proj.path || proj.uri || (proj.id ? `project:${proj.id}` : "");
+        const actions = [];
+        if (!proj.isCloud && !isVirtualProj && (proj.uri || proj.path)) {
+          actions.push({ id: "worktree", label: _t("在独立 Git Worktree 开启新会话") });
+        }
+        actions.push({ id: "alias", label: _t("设置工作区备注别名") });
         const choice = window.MgyDialog
           ? await window.MgyDialog.actionSheet({
               title: proj.name,
-              subtitle: proj.path || proj.uri || "",
-              actions: [
-                { id: "worktree", label: _t("在独立 Git Worktree 开启新会话") },
-                { id: "alias", label: _t("设置工作区备注别名") },
-              ],
+              subtitle: proj.path || proj.uri || (isVirtualProj ? _t("虚拟项目 · 无关联本地目录") : ""),
+              actions,
             })
           : null;
         if (choice === "worktree") {
           this.createWorktreeSession(proj);
         } else if (choice === "alias") {
-          const cur = proj.alias || this.workspaceNotes[proj.uri || proj.path] || "";
+          const cur = proj.alias || (noteKey && this.workspaceNotes[noteKey]) || "";
           const note = window.MgyDialog
             ? await window.MgyDialog.prompt(_t("留空将清除备注别名，自动同步至多端"), cur, {
                 title: _t(`为「${proj.name}」设置备注`),
@@ -2215,7 +2222,7 @@
             : null;
           if (note !== null) {
             const trimmed = note.trim();
-            const targetPath = proj.path || proj.uri || "";
+            const targetPath = noteKey;
             try {
               const res = await fetch("/gateway/projects/alias", {
                 method: "POST",
@@ -2225,8 +2232,10 @@
               });
               if (!res.ok) throw new Error(`HTTP ${res.status}`);
               proj.alias = trimmed;
-              if (trimmed) this.workspaceNotes[proj.uri || proj.path] = trimmed;
-              else delete this.workspaceNotes[proj.uri || proj.path];
+              if (noteKey) {
+                if (trimmed) this.workspaceNotes[noteKey] = trimmed;
+                else delete this.workspaceNotes[noteKey];
+              }
               localStorage.setItem("agy_workspace_notes", JSON.stringify(this.workspaceNotes));
               renderNewProjectsList?.(discoveredProjects);
               showToast?.(trimmed ? _t("工作区别名已同步保存") : _t("已清除工作区别名"));

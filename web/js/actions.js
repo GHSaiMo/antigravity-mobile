@@ -1530,8 +1530,15 @@ function renderNewProjectsList(projects) {
     html += projects.map((p, idx) => {
       const isWs = !!p.isWorkspace;
       const isCloudPrj = !!p.isCloud;
+      const isVirtualPrj = Boolean(p.isVirtual || (!isCloudPrj && !p.uri && !p.path && p.id && p.id !== "outside-of-project"));
+      const noteKey = p.uri || p.path || (p.id ? `project:${p.id}` : "");
       const countBadge = p.sessionCount > 0 ? `<span class="project-card-badge gray">${p.sessionCount} 会话</span>` : "";
       const cloudBadge = isCloudPrj && typeof renderCloudIconHtml === "function" ? renderCloudIconHtml(13, "is-inline") : "";
+      const subtitleText = isCloudPrj
+        ? (typeof t === "function" ? t("在云端环境运行") : "在云端环境运行")
+        : (isVirtualPrj && !p.path
+            ? (typeof t === "function" ? t("虚拟项目 · 无关联本地目录") : "虚拟项目 · 无关联本地目录")
+            : (p.path || ""));
       return `
         <div class="project-select-card" data-index="${idx}">
           <div class="project-card-icon blue">
@@ -1553,10 +1560,10 @@ function renderNewProjectsList(projects) {
             <div class="project-card-title-row">
               <span class="project-card-title">${escapeHtml(p.name)}</span>
               ${cloudBadge}
-              ${(p.alias || window.Phase3?.workspaceNotes?.[p.uri || p.path]) ? `<span class="p3-ws-note-badge">${escapeHtml(p.alias || window.Phase3.workspaceNotes[p.uri || p.path])}</span>` : ""}
+              ${(p.alias || (noteKey && window.Phase3?.workspaceNotes?.[noteKey])) ? `<span class="p3-ws-note-badge">${escapeHtml(p.alias || window.Phase3.workspaceNotes[noteKey])}</span>` : ""}
               ${countBadge}
             </div>
-            <span class="project-card-subtitle monospaced">${escapeHtml(isCloudPrj ? (typeof t === "function" ? t("在云端环境运行") : "在云端环境运行") : p.path)}</span>
+            <span class="project-card-subtitle${isVirtualPrj && !p.path ? "" : " monospaced"}">${escapeHtml(subtitleText)}</span>
           </div>
           <svg class="project-card-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="9 18 15 12 9 6"></polyline>
@@ -1624,14 +1631,15 @@ function renderNewProjectsList(projects) {
         const idx = parseInt(card.getAttribute("data-index"), 10);
         const p = projects[idx];
         if (p) {
+          const isVirtualPrj = Boolean(p.isVirtual || (!p.isCloud && !p.uri && !p.path && p.id && p.id !== "outside-of-project"));
           startDraftSession({
             isPure: false,
             isCloud: Boolean(p.isCloud),
             backend: p.backend || undefined,
             name: p.name,
-            path: p.path,
-            uri: p.uri || p.path,
-            rawId: p.rawId || (p.id !== p.path ? p.id : undefined)
+            path: p.path || "",
+            uri: isVirtualPrj ? "" : (p.uri || p.path || ""),
+            rawId: p.rawId || (p.id && p.id !== p.path ? p.id : undefined)
           });
         }
       }

@@ -100,20 +100,21 @@ type sidecarProjectInfo struct {
 }
 
 var (
-	geminiCfgCacheMu           sync.RWMutex
-	cachedSidecarProjStamp     string
-	cachedSidecarProjAt        time.Time
-	cachedSidecarProjByID      map[string]sidecarProjectInfo
-	cachedSidecarProjBySID     map[string]sidecarProjectInfo
-	cachedGeminiCfgProjStamp   string
-	cachedGeminiCfgProjAt      time.Time
-	cachedGeminiCfgProjects    []ProjectItem
-	cachedGeminiAutoRootStamp  string
-	cachedGeminiAutoRootAt     time.Time
-	cachedGeminiAutoRoots      []string
-	cachedWSStorageRootStamp   string
-	cachedWSStorageRootAt      time.Time
-	cachedWSStorageAutoRoots   []string
+	geminiCfgCacheMu            sync.RWMutex
+	cachedSidecarProjStamp      string
+	cachedSidecarProjAt         time.Time
+	cachedSidecarProjByID       map[string]sidecarProjectInfo
+	cachedSidecarProjBySID      map[string]sidecarProjectInfo
+	cachedGeminiCfgProjStamp    string
+	cachedGeminiCfgProjAt       time.Time
+	cachedGeminiCfgProjects     []ProjectItem
+	cachedGeminiVirtualProjByID map[string]string
+	cachedGeminiAutoRootStamp   string
+	cachedGeminiAutoRootAt      time.Time
+	cachedGeminiAutoRoots       []string
+	cachedWSStorageRootStamp    string
+	cachedWSStorageRootAt       time.Time
+	cachedWSStorageAutoRoots    []string
 )
 
 func invalidateGeminiConfigCaches() {
@@ -123,6 +124,7 @@ func invalidateGeminiConfigCaches() {
 	cachedSidecarProjBySID = nil
 	cachedGeminiCfgProjStamp = ""
 	cachedGeminiCfgProjects = nil
+	cachedGeminiVirtualProjByID = nil
 	cachedGeminiAutoRootStamp = ""
 	cachedGeminiAutoRoots = nil
 	cachedWSStorageRootStamp = ""
@@ -372,6 +374,7 @@ func fetchProjectsFromGeminiConfig() []ProjectItem {
 	geminiCfgCacheMu.RUnlock()
 
 	items := make([]ProjectItem, 0, 16)
+	virtualNamesByID := make(map[string]string)
 	seenIDs := make(map[string]bool)
 
 	for _, dir := range dirs {
@@ -424,6 +427,23 @@ func fetchProjectsFromGeminiConfig() []ProjectItem {
 			}
 
 			if uri == "" {
+				// Antigravity 2.0 virtual projects (e.g. custom pure-chat projects with empty
+				// projectResources) have no folderUri; include them both in the ID->name map
+				// and in the returned project list so users can start new chats inside them.
+				if vName := strings.TrimSpace(prj.Name); vName != "" && vName != "/" && vName != "\\" && vName != "." {
+					virtualNamesByID[prj.ID] = vName
+					modTime := fi.ModTime()
+					seenIDs[prj.ID] = true
+					items = append(items, ProjectItem{
+						ID:          prj.ID,
+						Name:        vName,
+						URI:         "",
+						Path:        "",
+						IsWorkspace: false,
+						IsVirtual:   true,
+						LastActive:  &modTime,
+					})
+				}
 				continue
 			}
 
@@ -474,9 +494,27 @@ func fetchProjectsFromGeminiConfig() []ProjectItem {
 	cachedGeminiCfgProjStamp = stamp
 	cachedGeminiCfgProjAt = now
 	cachedGeminiCfgProjects = cloneProjectItems(items)
+	cachedGeminiVirtualProjByID = virtualNamesByID
 	geminiCfgCacheMu.Unlock()
 
 	return items
+}
+
+// fetchGeminiConfigVirtualProjectNames returns projectId -> displayName for Antigravity 2.0
+// virtual projects whose config JSON has empty projectResources (no bound local directory).
+func fetchGeminiConfigVirtualProjectNames() map[string]string {
+	// Ensure cache is populated/fresh.
+	_ = fetchProjectsFromGeminiConfig()
+	geminiCfgCacheMu.RLock()
+	defer geminiCfgCacheMu.RUnlock()
+	if len(cachedGeminiVirtualProjByID) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(cachedGeminiVirtualProjByID))
+	for k, v := range cachedGeminiVirtualProjByID {
+		out[k] = v
+	}
+	return out
 }
 
 // fetchAutoWorkspaceRootsFromGeminiConfig collects every local folder path referenced by
@@ -1035,6 +1073,20 @@ func (p *Proxy) fetchOfficialProjects(port int, token string, sessionStats map[s
 					for _, id := range order {
 						if pInfo, exists := projMap[id]; exists {
 							norm := normalizeURI(pInfo.uri)
+							if norm == "" {
+								vName := strings.TrimSpace(pInfo.name)
+								if pInfo.id != "" && pInfo.id != "outside-of-project" && vName != "" && vName != "/" && vName != "\\" && vName != "." {
+									orderedItems = append(orderedItems, ProjectItem{
+										ID:          pInfo.id,
+										Name:        vName,
+										URI:         "",
+										Path:        "",
+										IsWorkspace: false,
+										IsVirtual:   true,
+									})
+								}
+								continue
+							}
 							path := uriToPath(norm)
 							if path == "" || isDriveRoot(path) {
 								continue
@@ -1528,10 +1580,10 @@ func (p *Proxy) fetchCloudProjects(port int, token string) []ProjectItem {
 
 	var readData struct {
 		Projects []struct {
-			ID              string `json:"id"`
-			Name            string `json:"name"`
-			IsWorkspaceOnly bool   `json:"isWorkspaceOnly"`
-			Archived        bool   `json:"archived"`
+			ID               string `json:"id"`
+			Name             string `json:"name"`
+			IsWorkspaceOnly  bool   `json:"isWorkspaceOnly"`
+			Archived         bool   `json:"archived"`
 			ProjectResources *struct {
 				Resources []struct {
 					FolderURI string `json:"folderUri"`
