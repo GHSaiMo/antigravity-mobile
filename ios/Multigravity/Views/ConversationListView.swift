@@ -1535,6 +1535,15 @@ public struct ConversationListView: View {
         settings.isPaired && !settings.isDemoMode && gatewayStore.hasMultipleGateways
     }
 
+    private var resolvedHomeLargeTitle: String {
+        guard settings.showActiveHostAsHomeTitle, shouldUseCollapsedHostHeader else {
+            return "Multigravity"
+        }
+        let hostName = gatewayStore.activeProfile?.resolvedDisplayName
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return hostName.isEmpty ? "Multigravity" : hostName
+    }
+
     private var collapsedNavigationTitleView: some View {
         let isMultiHost = shouldUseCollapsedHostHeader
         let titleText = isMultiHost
@@ -1632,7 +1641,7 @@ public struct ConversationListView: View {
                     compatBanner(GatewayCompatStore.shared.compat.bannerText)
                 }
             }
-            .navigationTitle("Multigravity")
+            .navigationTitle(resolvedHomeLargeTitle)
             .modifier(ConversationSearch(
                 text: $viewModel.searchQuery,
                 usesBottomCapsule: usesSplitLayout,
@@ -1710,6 +1719,7 @@ public struct ConversationListView: View {
             }
             .background(
                 NavigationBarTapHelper(
+                    expectedLargeTitle: resolvedHomeLargeTitle,
                     scrollToTopToken: scrollToTopToken,
                     scrollToTopAnimatedToken: scrollToTopAnimatedToken,
                     scrollToBottomToken: scrollToBottomToken,
@@ -5621,6 +5631,7 @@ private final class NavigationBarHookView: UIView {
 }
 
 private struct NavigationBarTapHelper: UIViewRepresentable {
+    let expectedLargeTitle: String
     let scrollToTopToken: Int
     let scrollToTopAnimatedToken: Int
     let scrollToBottomToken: Int
@@ -5638,6 +5649,7 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
     
     func makeCoordinator() -> Coordinator {
         Coordinator(
+            expectedLargeTitle: expectedLargeTitle,
             onTap: onTap,
             canOpenCollapsedDropdown: canOpenCollapsedDropdown,
             onCollapsedTitleTap: onCollapsedTitleTap,
@@ -5664,6 +5676,7 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
     }
     
     func updateUIView(_ uiView: NavigationBarHookView, context: Context) {
+        context.coordinator.expectedLargeTitle = expectedLargeTitle
         context.coordinator.onTap = onTap
         context.coordinator.canOpenCollapsedDropdown = canOpenCollapsedDropdown
         context.coordinator.onCollapsedTitleTap = onCollapsedTitleTap
@@ -5686,6 +5699,7 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
         weak var hookView: NavigationBarHookView?
         weak var navigationController: UINavigationController?
 
+        var expectedLargeTitle: String
         var onTap: () -> Void
         var canOpenCollapsedDropdown: () -> Bool
         var onCollapsedTitleTap: (CGRect, CGSize, CGRect) -> Void
@@ -5702,6 +5716,7 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
         private var hasTriggeredHorizontalSwitch = false
 
         init(
+            expectedLargeTitle: String,
             onTap: @escaping () -> Void,
             canOpenCollapsedDropdown: @escaping () -> Bool,
             onCollapsedTitleTap: @escaping (CGRect, CGSize, CGRect) -> Void,
@@ -5714,6 +5729,7 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
             onHorizontalSwipe: @escaping (Int) -> Void,
             onTitleCollapsedChanged: @escaping (Bool) -> Void
         ) {
+            self.expectedLargeTitle = expectedLargeTitle
             self.onTap = onTap
             self.canOpenCollapsedDropdown = canOpenCollapsedDropdown
             self.onCollapsedTitleTap = onCollapsedTitleTap
@@ -6001,13 +6017,20 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
             return true
         }
 
-        private func findLargeTitleLabels(in view: UIView) -> [UILabel] {
+        private func findLargeTitleLabels(in view: UIView, insideLargeTitleContainer: Bool = false) -> [UILabel] {
             var results: [UILabel] = []
-            if let label = view as? UILabel, let text = label.text, text.contains("Multigravity") {
-                results.append(label)
+            let clsName = NSStringFromClass(type(of: view))
+            let inLargeTitle = insideLargeTitleContainer || clsName.contains("NavigationBarLargeTitleView")
+            if let label = view as? UILabel,
+               let rawText = label.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !rawText.isEmpty {
+                let target = expectedLargeTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                if inLargeTitle || (!target.isEmpty && rawText == target) || rawText.contains("Multigravity") {
+                    results.append(label)
+                }
             }
             for subview in view.subviews {
-                results.append(contentsOf: findLargeTitleLabels(in: subview))
+                results.append(contentsOf: findLargeTitleLabels(in: subview, insideLargeTitleContainer: inLargeTitle))
             }
             return results
         }

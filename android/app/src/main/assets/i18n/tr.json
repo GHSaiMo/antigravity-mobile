@@ -2920,5 +2920,8 @@
   "源码": "Kaynak",
   "编排执行模型": "Orchestrator Yürütücü",
   "自动（默认）": "Otomatik (Varsayılan)",
-  "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Orchestrator Yürütücü masaüstü Antigravity ile global olarak senkronize edilir ve planlayıcı modelle aynıysa otomatik olarak sıradakine geçer."
+  "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Orchestrator Yürütücü masaüstü Antigravity ile global olarak senkronize edilir ve planlayıcı modelle aynıysa otomatik olarak sıradakine geçer.",
+  "首页显示": "Ana Sayfa Görünümü",
+  "首页大标题显示当前主机名": "Ana sayfa başlığında etkin sunucuyu göster",
+  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Açıldığında ana sayfa büyük başlığı etkin sunucunun adını gösterir. Yalnızca 1 sunucu kaldığında otomatik olarak Multigravity olarak geri döner."
 }

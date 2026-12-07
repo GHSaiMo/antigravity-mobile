@@ -2920,5 +2920,8 @@
   "源码": "Source",
   "编排执行模型": "Orchestrator Executor",
   "自动（默认）": "Auto (Default)",
-  "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Orchestrator Executor syncs globally with desktop Antigravity and automatically falls back if it matches the planner model."
+  "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Orchestrator Executor syncs globally with desktop Antigravity and automatically falls back if it matches the planner model.",
+  "首页显示": "Home Display",
+  "首页大标题显示当前主机名": "Show Active Host as Home Title",
+  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "When enabled, the Home large title displays the active host name. It automatically reverts to Multigravity when only 1 host remains."
 }

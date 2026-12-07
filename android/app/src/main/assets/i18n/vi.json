@@ -2920,5 +2920,8 @@
   "源码": "Mã nguồn",
   "编排执行模型": "Mô hình thực thi Orchestrator",
   "自动（默认）": "Tự động (Mặc định)",
-  "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Mô hình thực thi Orchestrator đồng bộ toàn cục với Antigravity trên máy tính và tự động chuyển sang lựa chọn kế tiếp nếu trùng với mô hình lập kế hoạch."
+  "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Mô hình thực thi Orchestrator đồng bộ toàn cục với Antigravity trên máy tính và tự động chuyển sang lựa chọn kế tiếp nếu trùng với mô hình lập kế hoạch.",
+  "首页显示": "Hiển thị trang chủ",
+  "首页大标题显示当前主机名": "Hiển thị tên máy chủ hiện tại làm tiêu đề trang chủ",
+  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Khi bật, tiêu đề lớn ở đầu trang chủ sẽ hiển thị tên máy chủ đang hoạt động và tự động quay về Multigravity khi chỉ còn 1 máy chủ."
 }
