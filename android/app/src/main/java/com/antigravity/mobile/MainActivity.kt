@@ -78,6 +78,39 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal enum class PairingEntrySource {
+    EXTERNAL_DEEP_LINK,
+    IN_APP_QR_SCAN
+}
+
+internal sealed interface PairingRoutingDecision {
+    data class RequireConfirmation(val info: PairingInfo) : PairingRoutingDecision
+    data class PairImmediately(val info: PairingInfo, val asAdditionalGateway: Boolean) : PairingRoutingDecision
+    data object InvalidUri : PairingRoutingDecision
+}
+
+/**
+ * Determines whether a pairing URI must present an explicit target-host confirmation dialog
+ * before initiating network pairing:
+ * - External `ACTION_VIEW` deep links (`agy://pair?...`) ALWAYS require user confirmation,
+ *   including when the app is currently unpaired (prevents silent auto-pairing from links).
+ * - In-app QR scans stay one-tap without an extra confirmation dialog.
+ */
+internal fun resolvePairingRouting(
+    source: PairingEntrySource,
+    isPaired: Boolean,
+    uriString: String
+): PairingRoutingDecision {
+    val info = PairingInfo.parseFromUri(uriString) ?: return PairingRoutingDecision.InvalidUri
+    return when (source) {
+        PairingEntrySource.EXTERNAL_DEEP_LINK -> PairingRoutingDecision.RequireConfirmation(info)
+        PairingEntrySource.IN_APP_QR_SCAN -> PairingRoutingDecision.PairImmediately(
+            info = info,
+            asAdditionalGateway = isPaired
+        )
+    }
+}
+
 class MainActivity : ComponentActivity() {
 
     private lateinit var prefs: PreferencesManager
@@ -265,15 +298,25 @@ class MainActivity : ComponentActivity() {
         qrScanLauncher = registerForActivityResult(ScanContract()) { result ->
             if (result.contents != null) {
                 val scannedContent = result.contents
-                if (prefs.isPaired()) {
-                    val info = PairingInfo.parseFromUri(scannedContent)
-                    if (info == null) {
-                        Toast.makeText(this, "无法识别配对链接，请扫描正确的 agy://pair 二维码".loc, Toast.LENGTH_LONG).show()
-                    } else {
-                        pairAdditionalGateway(info)
+                when (val decision = resolvePairingRouting(PairingEntrySource.IN_APP_QR_SCAN, prefs.isPaired(), scannedContent)) {
+                    is PairingRoutingDecision.PairImmediately -> {
+                        if (decision.asAdditionalGateway) {
+                            pairAdditionalGateway(decision.info)
+                        } else {
+                            pairingViewModel.pairWithInfo(decision.info)
+                        }
                     }
-                } else {
-                    pairingViewModel.pairWithUri(scannedContent)
+                    is PairingRoutingDecision.RequireConfirmation -> {
+                        dismissAllModals()
+                        pendingDeepLinkPairFlow.value = decision.info
+                    }
+                    PairingRoutingDecision.InvalidUri -> {
+                        if (prefs.isPaired()) {
+                            Toast.makeText(this, "无法识别配对链接，请扫描正确的 agy://pair 二维码".loc, Toast.LENGTH_LONG).show()
+                        } else {
+                            pairingViewModel.pairWithUri(scannedContent)
+                        }
+                    }
                 }
             } else {
                 Toast.makeText(this, "已取消扫码".loc, Toast.LENGTH_SHORT).show()
@@ -860,7 +903,11 @@ class MainActivity : ComponentActivity() {
                             androidx.compose.material3.TextButton(
                                 onClick = {
                                     pendingDeepLinkPairFlow.value = null
-                                    pairAdditionalGateway(info)
+                                    if (prefs.isPaired()) {
+                                        pairAdditionalGateway(info)
+                                    } else {
+                                        pairingViewModel.pairWithInfo(info)
+                                    }
                                 }
                             ) {
                                 androidx.compose.material3.Text(
@@ -1158,17 +1205,24 @@ class MainActivity : ComponentActivity() {
             ?: intent.getStringExtra(NotificationActionReceiver.EXTRA_GATEWAY_ID)?.trim()?.takeIf { it.isNotEmpty() }
 
         if ((scheme == "agy" || scheme == "multigravity" || scheme == "antigravity") && host == "pair") {
-            val info = PairingInfo.parseFromUri(uri.toString())
-            if (prefs.isPaired()) {
-                // Require explicit confirmation before adding/re-pairing via external BROWSABLE links.
-                if (info != null) {
-                    pendingDeepLinkPairFlow.value = info
-                } else {
+            // Always require explicit confirmation before pairing via external BROWSABLE links,
+            // even when currently unpaired (aligned with iOS ConversationListView.swift).
+            when (val decision = resolvePairingRouting(PairingEntrySource.EXTERNAL_DEEP_LINK, prefs.isPaired(), uri.toString())) {
+                is PairingRoutingDecision.RequireConfirmation -> {
+                    dismissAllModals()
+                    pendingDeepLinkPairFlow.value = decision.info
+                }
+                is PairingRoutingDecision.PairImmediately -> {
+                    if (decision.asAdditionalGateway) {
+                        pairAdditionalGateway(decision.info)
+                    } else {
+                        pairingViewModel.pairWithInfo(decision.info)
+                    }
+                }
+                PairingRoutingDecision.InvalidUri -> {
                     Toast.makeText(this, "无法识别配对链接，请扫描正确的 agy://pair 二维码".loc, Toast.LENGTH_LONG).show()
                 }
-                return
             }
-            pairingViewModel.pairWithUri(uri.toString())
             return
         }
 

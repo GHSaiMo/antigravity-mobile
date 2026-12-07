@@ -106,12 +106,14 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
             }) ?? interaction.options.first
             let optId = approveOpt?.id ?? interaction.defaultOptionId ?? "1"
             let scope = approveOpt?.scope ?? 1
+            let resolvedExpectedStep = expectedStepIndex >= 0 ? expectedStepIndex : nil
             do {
                 if let targetCtx {
                     try await APIClient.shared.submitInteraction(
                         cascadeId: cascadeId,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
+                        expectedStepIndex: resolvedExpectedStep,
                         type: interaction.type,
                         optionId: optId,
                         scope: scope,
@@ -127,6 +129,7 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
                         cascadeId: cascadeId,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
+                        expectedStepIndex: resolvedExpectedStep,
                         type: interaction.type,
                         optionId: optId,
                         scope: scope,
@@ -282,12 +285,14 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
                 return .result()
             }
             let denyOpt = interaction.options.first(where: { $0.isDeny == true || $0.id == "5" })
+            let resolvedExpectedStep = expectedStepIndex >= 0 ? expectedStepIndex : nil
             do {
                 if let targetCtx {
                     try await APIClient.shared.submitInteraction(
                         cascadeId: cascadeId,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
+                        expectedStepIndex: resolvedExpectedStep,
                         type: interaction.type,
                         optionId: denyOpt?.id ?? "",
                         scope: denyOpt?.scope ?? 1,
@@ -303,6 +308,7 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
                         cascadeId: cascadeId,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
+                        expectedStepIndex: resolvedExpectedStep,
                         type: interaction.type,
                         optionId: denyOpt?.id ?? "",
                         scope: denyOpt?.scope ?? 1,
