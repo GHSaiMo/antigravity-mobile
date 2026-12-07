@@ -1,4 +1,4 @@
-const CACHE_NAME = "antigravity-mobile-v159";
+const CACHE_NAME = "antigravity-mobile-v160";
 const ASSETS = [
   "/",
   "/index.html",
@@ -18,7 +18,7 @@ const ASSETS = [
   "/js/shared/hub_devices.js?v=2",
   "/js/shared/ui_prefs_sync.js?v=8",
   "/js/shared/drafts_sync.js?v=6",
-  "/js/e2ee.js?v=9",
+  "/js/e2ee.js?v=10",
   "/js/error_diagnostics.js?v=9",
   "/js/core.js?v=54",
   "/js/nav.js?v=77",
@@ -200,15 +200,23 @@ async function swInflateRaw(u8) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-function shouldBridgeRelayE2EEPath(pathname, method) {
+function shouldBridgeRelayE2EEPath(pathname, method, request) {
   const m = String(method || "GET").toUpperCase();
   if (m !== "GET" && m !== "HEAD") return false;
+  if (pathname.startsWith("/gateway/sidecar-ui/")) {
+    // Do not trap SSE streams inside unary buffered /api/v1/e2ee/rpc (which would hang until
+    // relay timeout); Sidecar SSE is bridged via dedicated E2EE WebSocket /gateway/rpc-mux.
+    const accept = request && request.headers && typeof request.headers.get === "function"
+      ? String(request.headers.get("accept") || "").toLowerCase()
+      : "";
+    if (accept.includes("text/event-stream")) return false;
+    return true;
+  }
   return (
     pathname.startsWith("/static/artifacts/") ||
     pathname.startsWith("/api/v1/files/raw") ||
     pathname.startsWith("/api/v1/files/zip-entry") ||
     pathname.startsWith("/api/v1/attachments/") ||
-    pathname.startsWith("/gateway/sidecar-ui/") ||
     pathname.startsWith("/gateway/artifact-raw")
   );
 }
@@ -364,7 +372,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
-  if (url.origin === self.location.origin && shouldBridgeRelayE2EEPath(url.pathname, event.request.method)) {
+  if (url.origin === self.location.origin && shouldBridgeRelayE2EEPath(url.pathname, event.request.method, event.request)) {
     if (isSwRelayOrigin(url) || swCredsCache || !swCredsLoaded) {
       event.respondWith(fetchViaRelayE2EE(event.request, url));
       return;
