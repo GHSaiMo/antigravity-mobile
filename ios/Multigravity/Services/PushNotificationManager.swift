@@ -15,6 +15,9 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
     public var quotaBonusReset: Bool
     public var quotaAnomaly: Bool
     public var stallMinutes: Int
+    public var desktopActiveMute: Bool
+    public var desktopIdleSeconds: Int
+    public var desktopActiveMuteApprovals: Bool
 
     public static let defaultValue = GatewayAlertPreferences(
         taskCompletion: true,
@@ -24,7 +27,10 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         quotaLow: true,
         quotaBonusReset: true,
         quotaAnomaly: true,
-        stallMinutes: 8
+        stallMinutes: 8,
+        desktopActiveMute: false,
+        desktopIdleSeconds: 60,
+        desktopActiveMuteApprovals: false
     )
 
     public var isCacheMissLive: Bool {
@@ -51,6 +57,15 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         case "quota_low": quotaLow = value
         case "quota_bonus_reset": quotaBonusReset = value
         case "quota_anomaly": quotaAnomaly = value
+        case "desktop_active_mute": desktopActiveMute = value
+        case "desktop_active_mute_approvals": desktopActiveMuteApprovals = value
+        default: break
+        }
+    }
+
+    public mutating func apply(key: String, intValue: Int) {
+        switch key {
+        case "desktop_idle_seconds": desktopIdleSeconds = intValue
         default: break
         }
     }
@@ -64,6 +79,9 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         case quotaBonusReset = "quota_bonus_reset"
         case quotaAnomaly = "quota_anomaly"
         case stallMinutes = "stall_minutes"
+        case desktopActiveMute = "desktop_active_mute"
+        case desktopIdleSeconds = "desktop_idle_seconds"
+        case desktopActiveMuteApprovals = "desktop_active_mute_approvals"
     }
 
     public init(
@@ -74,7 +92,10 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         quotaLow: Bool,
         quotaBonusReset: Bool,
         quotaAnomaly: Bool,
-        stallMinutes: Int = 8
+        stallMinutes: Int = 8,
+        desktopActiveMute: Bool = false,
+        desktopIdleSeconds: Int = 60,
+        desktopActiveMuteApprovals: Bool = false
     ) {
         self.taskCompletion = taskCompletion
         self.taskStall = taskStall
@@ -84,6 +105,9 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         self.quotaBonusReset = quotaBonusReset
         self.quotaAnomaly = quotaAnomaly
         self.stallMinutes = stallMinutes
+        self.desktopActiveMute = desktopActiveMute
+        self.desktopIdleSeconds = desktopIdleSeconds
+        self.desktopActiveMuteApprovals = desktopActiveMuteApprovals
     }
 
     public init(from decoder: Decoder) throws {
@@ -96,6 +120,9 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         self.quotaBonusReset = try c.decodeIfPresent(Bool.self, forKey: .quotaBonusReset) ?? true
         self.quotaAnomaly = try c.decodeIfPresent(Bool.self, forKey: .quotaAnomaly) ?? true
         self.stallMinutes = try c.decodeIfPresent(Int.self, forKey: .stallMinutes) ?? 8
+        self.desktopActiveMute = try c.decodeIfPresent(Bool.self, forKey: .desktopActiveMute) ?? false
+        self.desktopIdleSeconds = try c.decodeIfPresent(Int.self, forKey: .desktopIdleSeconds) ?? 60
+        self.desktopActiveMuteApprovals = try c.decodeIfPresent(Bool.self, forKey: .desktopActiveMuteApprovals) ?? false
     }
 }
 
@@ -884,6 +911,43 @@ public final class PushNotificationManager: NSObject {
         guard settings.isPaired, !settings.isDemoMode, let baseURL = settings.serverURL else { return }
 
         guard let data = try? JSONSerialization.data(withJSONObject: [key: value]) else { return }
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/push/preferences"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 8.0
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let authTok = KeychainHelper.shared.read(key: .deviceToken) ?? settings.deviceToken, !authTok.isEmpty {
+            request.setValue("Bearer \(authTok)", forHTTPHeaderField: "Authorization")
+            request.setValue(authTok, forHTTPHeaderField: "x-device-token")
+        }
+        request.httpBody = data
+
+        do {
+            let (respData, response) = try await NetworkTransport.shared.send(request: request)
+            if let httpResp = response as? HTTPURLResponse, (200...299).contains(httpResp.statusCode) {
+                if let decoded = try? JSONDecoder().decode(GatewayAlertPreferences.self, from: respData) {
+                    self.alertPreferences = decoded
+                }
+            } else {
+                self.alertPreferences = previous
+                self.alertPreferencesSyncError = String(localized: "同步失败，请稍后重试")
+            }
+        } catch {
+            self.alertPreferences = previous
+            self.alertPreferencesSyncError = String(localized: "同步失败，请检查网关连接")
+        }
+    }
+
+    public func updateAlertPreference(key: String, intValue: Int) async {
+        let previous = self.alertPreferences
+        var optimistic = previous
+        optimistic.apply(key: key, intValue: intValue)
+        self.alertPreferences = optimistic
+        self.alertPreferencesSyncError = nil
+
+        let settings = AppSettings.shared
+        guard settings.isPaired, !settings.isDemoMode, let baseURL = settings.serverURL else { return }
+
+        guard let data = try? JSONSerialization.data(withJSONObject: [key: intValue]) else { return }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/push/preferences"))
         request.httpMethod = "POST"
         request.timeoutInterval = 8.0
