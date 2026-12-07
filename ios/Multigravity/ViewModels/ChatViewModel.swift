@@ -1584,6 +1584,7 @@ public final class ChatViewModel {
         let coalesceWindowSec: TimeInterval = 0.35
 
         while let existing = activeLoadMessagesTask, activeLoadMessagesCascadeId == targetCascadeId {
+            let existingSeq = activeLoadMessagesSeq
             let elapsed = ProcessInfo.processInfo.systemUptime - activeLoadMessagesStartedAt
             // Coalesce overlapping entry/activation fetches launched within a brief window
             // when the in-flight request already satisfies our foreground/background priority.
@@ -1600,6 +1601,13 @@ public final class ChatViewModel {
             }
             await existing.value
             guard !Task.isCancelled, cascadeId == targetCascadeId else { return }
+            // Defensive guard: never busy-spin on a completed task whose slot was not cleared.
+            if activeLoadMessagesSeq == existingSeq && activeLoadMessagesTask != nil {
+                activeLoadMessagesTask = nil
+                activeLoadMessagesCascadeId = nil
+                activeLoadMessagesStartedAt = 0
+                break
+            }
         }
 
         guard !Task.isCancelled, cascadeId == targetCascadeId else { return }
@@ -1618,16 +1626,20 @@ public final class ChatViewModel {
         activeLoadMessagesStartedAt = ProcessInfo.processInfo.systemUptime
         let task: Task<Void, Never> = Task { @MainActor [weak self] in
             guard let self else { return }
+            // Clear the active slot inside the task before it completes and resumes any
+            // `await existing.value` waiter; clearing only in the outer `defer` can starve
+            // the outer task on `@MainActor` if a waiter resumes first and re-awaits the
+            // already-completed `Task` synchronously in a tight loop.
+            defer {
+                if self.activeLoadMessagesSeq == seq {
+                    self.activeLoadMessagesTask = nil
+                    self.activeLoadMessagesCascadeId = nil
+                    self.activeLoadMessagesStartedAt = 0
+                }
+            }
             await self.performLoadMessages(isBackgroundPoll: effectiveIsPoll)
         }
         activeLoadMessagesTask = task
-        defer {
-            if activeLoadMessagesSeq == seq {
-                activeLoadMessagesTask = nil
-                activeLoadMessagesCascadeId = nil
-                activeLoadMessagesStartedAt = 0
-            }
-        }
         await task.value
     }
 
