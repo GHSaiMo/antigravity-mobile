@@ -300,8 +300,9 @@ private struct AgentExpandedBottomView: View {
                     .padding(.top, 2)
                 } else {
                     let stepIdx = context.state.pendingStepIndex ?? -1
+                    let actionKind = context.state.pendingActionKind ?? ""
                     HStack(spacing: 8) {
-                        Button(intent: ApproveAgentActionIntent(cascadeId: context.attributes.cascadeId, expectedStepIndex: stepIdx, gatewayId: context.attributes.gatewayId ?? "")) {
+                        Button(intent: ApproveAgentActionIntent(cascadeId: context.attributes.cascadeId, expectedStepIndex: stepIdx, gatewayId: context.attributes.gatewayId ?? "", expectedActionKind: actionKind)) {
                             HStack(spacing: 4) {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 10, weight: .bold))
@@ -316,7 +317,7 @@ private struct AgentExpandedBottomView: View {
                         }
                         .buttonStyle(.plain)
                         
-                        Button(intent: RejectAgentActionIntent(cascadeId: context.attributes.cascadeId, expectedStepIndex: stepIdx, gatewayId: context.attributes.gatewayId ?? "")) {
+                        Button(intent: RejectAgentActionIntent(cascadeId: context.attributes.cascadeId, expectedStepIndex: stepIdx, gatewayId: context.attributes.gatewayId ?? "", expectedActionKind: actionKind)) {
                             HStack(spacing: 4) {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 10, weight: .bold))
@@ -687,8 +688,9 @@ struct AgentLockScreenView: View {
                             .clipShape(Capsule())
                         } else {
                             let stepIdx = context.state.pendingStepIndex ?? -1
+                            let actionKind = context.state.pendingActionKind ?? ""
                             HStack(spacing: 6) {
-                                Button(intent: ApproveAgentActionIntent(cascadeId: context.attributes.cascadeId, expectedStepIndex: stepIdx, gatewayId: context.attributes.gatewayId ?? "")) {
+                                Button(intent: ApproveAgentActionIntent(cascadeId: context.attributes.cascadeId, expectedStepIndex: stepIdx, gatewayId: context.attributes.gatewayId ?? "", expectedActionKind: actionKind)) {
                                     Text("允许")
                                         .font(.system(size: 11, weight: .bold))
                                         .lineLimit(1)
@@ -701,7 +703,7 @@ struct AgentLockScreenView: View {
                                 }
                                 .buttonStyle(.plain)
                                 
-                                Button(intent: RejectAgentActionIntent(cascadeId: context.attributes.cascadeId, expectedStepIndex: stepIdx, gatewayId: context.attributes.gatewayId ?? "")) {
+                                Button(intent: RejectAgentActionIntent(cascadeId: context.attributes.cascadeId, expectedStepIndex: stepIdx, gatewayId: context.attributes.gatewayId ?? "", expectedActionKind: actionKind)) {
                                     Text("拒绝")
                                         .font(.system(size: 11, weight: .bold))
                                         .lineLimit(1)

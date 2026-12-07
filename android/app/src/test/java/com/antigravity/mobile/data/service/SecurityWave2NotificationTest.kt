@@ -123,4 +123,51 @@ class SecurityWave2NotificationTest {
         )
         assertEquals(5, parsedWith["expectedStepIndex"]?.jsonPrimitive?.int)
     }
+
+    @Test
+    fun shouldBlockProceedFallthrough_preventsInteractionToProceedToctou() {
+        // Proceed notifications without a bound interaction step continue working.
+        assertFalse(NotificationActionReceiver.shouldBlockProceedFallthrough(null))
+        assertFalse(NotificationActionReceiver.shouldBlockProceedFallthrough(NotificationActionReceiver.UNSET_STEP_INDEX))
+
+        // Interaction-bound actions (stepIndex >= 0) must NOT fall through to proceedArtifact/dismissProceed.
+        assertTrue(NotificationActionReceiver.shouldBlockProceedFallthrough(0))
+        assertTrue(NotificationActionReceiver.shouldBlockProceedFallthrough(12))
+    }
+
+    @Test
+    fun resolveAlertGatewayId_preservesExplicitAndDeeplinkGatewayAcrossReAlerts() {
+        assertEquals(
+            "gw_explicit",
+            LiveActivityNotificationManager.resolveAlertGatewayId(
+                explicitGatewayId = " gw_explicit ",
+                deeplink = "antigravity://cascade/cas_1?action=review&step=9&gw=gw_other"
+            )
+        )
+        assertEquals(
+            "gw_from_link",
+            LiveActivityNotificationManager.resolveAlertGatewayId(
+                explicitGatewayId = null,
+                deeplink = "antigravity://cascade/cas_1?action=review&step=9&gw=gw_from_link"
+            )
+        )
+        assertEquals(
+            "gw_encoded/1",
+            LiveActivityNotificationManager.resolveAlertGatewayId(
+                explicitGatewayId = " ",
+                deeplink = "antigravity://cascade/cas_1?action=review&gatewayId=gw_encoded%2F1"
+            )
+        )
+        assertNull(
+            LiveActivityNotificationManager.resolveAlertGatewayId(
+                explicitGatewayId = null,
+                deeplink = "antigravity://cascade/cas_1?action=review&step=9"
+            )
+        )
+        assertTrue(
+            "Gateway-scoped alert notification IDs should differ from unscoped IDs",
+            AntigravityMessagingService.alertNotificationIdForCascade("cas_1", "gw_b") !=
+                AntigravityMessagingService.alertNotificationIdForCascade("cas_1", null)
+        )
+    }
 }
