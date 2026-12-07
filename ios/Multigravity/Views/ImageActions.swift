@@ -1,5 +1,7 @@
 import SwiftUI
 import Photos
+import LinkPresentation
+import UniformTypeIdentifiers
 
 /// 图片「保存 / 分享 / 拷贝」的统一实现，供聊天流 contextMenu、全屏预览器与长图卡片共用。
 enum ImageActions {
@@ -104,29 +106,85 @@ enum ImageActions {
     // MARK: - Share
 
     @MainActor
+    private static var isPreparingShare = false
+
+    @MainActor
     static func share(
         _ image: UIImage,
+        title: String? = nil,
         from presenter: UIViewController? = nil,
         sourceView: UIView? = nil,
         onComplete: (@MainActor (Bool) -> Void)? = nil
     ) {
-        guard let host = presenter ?? topViewController() else { return }
-        let controller = UIActivityViewController(activityItems: [image], applicationActivities: nil)
-        if let onComplete {
-            controller.completionWithItemsHandler = { _, completed, _, error in
-                let succeeded = completed && error == nil
-                Task { @MainActor in
-                    onComplete(succeeded)
+        guard !isPreparingShare else { return }
+        guard let initialHost = presenter ?? topViewController() else { return }
+        if initialHost is UIActivityViewController || initialHost.presentedViewController is UIActivityViewController {
+            return
+        }
+        isPreparingShare = true
+
+        Task { @MainActor [weak presenter, weak sourceView] in
+            defer { isPreparingShare = false }
+            let prepared = await Task.detached(priority: .userInitiated) {
+                SafeImageActivityItemSource.sweepStaleDirectories()
+                return SafeImageActivityItemSource.prepare(image: image, title: title)
+            }.value
+
+            guard let host = presenter ?? topViewController() else {
+                prepared?.scheduleCleanup(after: 0)
+                return
+            }
+            if host is UIActivityViewController || host.presentedViewController is UIActivityViewController {
+                prepared?.scheduleCleanup(after: 0)
+                return
+            }
+
+            let pixelSize = SafeImageActivityItemSource.orientedPixelSize(of: image)
+            let activityItems: [Any]
+            if let prepared {
+                activityItems = [prepared]
+            } else {
+                DiagnosticLogStore.shared.record(
+                    tag: "Share",
+                    message: "Temp file staging failed; falling back to raw UIImage (\(pixelSize.width)x\(pixelSize.height))",
+                    level: "WARN"
+                )
+                activityItems = [image]
+            }
+
+            let controller = UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+            controller.completionWithItemsHandler = { activityType, completed, _, error in
+                let activityName = activityType?.rawValue ?? "none"
+                if let error {
+                    DiagnosticLogStore.shared.recordError(
+                        tag: "Share",
+                        message: "Image share failed (activity=\(activityName), completed=\(completed), size=\(pixelSize.width)x\(pixelSize.height))",
+                        error: error
+                    )
+                } else {
+                    DiagnosticLogStore.shared.record(
+                        tag: "Share",
+                        message: "Image share finished (activity=\(activityName), completed=\(completed), size=\(pixelSize.width)x\(pixelSize.height))"
+                    )
+                }
+                // Delay temp directory removal so Share Extensions (e.g. WeChat, AirDrop)
+                // finish copying the shared fileURL after dismissing the sheet.
+                prepared?.scheduleCleanup(after: SafeImageActivityItemSource.cleanupDelaySeconds)
+                if let onComplete {
+                    let succeeded = completed && error == nil
+                    Task { @MainActor in
+                        onComplete(succeeded)
+                    }
                 }
             }
+            if let popover = controller.popoverPresentationController {
+                let anchor = sourceView ?? host.view
+                popover.sourceView = anchor
+                popover.sourceRect = CGRect(x: anchor?.bounds.midX ?? 0, y: anchor?.bounds.midY ?? 0, width: 0, height: 0)
+                popover.permittedArrowDirections = []
+            }
+            host.present(controller, animated: true)
         }
-        if let popover = controller.popoverPresentationController {
-            let anchor = sourceView ?? host.view
-            popover.sourceView = anchor
-            popover.sourceRect = CGRect(x: anchor?.bounds.midX ?? 0, y: anchor?.bounds.midY ?? 0, width: 0, height: 0)
-            popover.permittedArrowDirections = []
-        }
-        host.present(controller, animated: true)
     }
 
     // MARK: - Convenience for SwiftUI menus
@@ -204,5 +262,324 @@ struct ImageContextMenu: ViewModifier {
 extension View {
     func imageContextMenu(item: IdentifiableImage, onOpen: @escaping () -> Void) -> some View {
         modifier(ImageContextMenu(item: item, onOpen: onOpen))
+    }
+}
+
+/// 将内存 `UIImage` 落盘为临时 `fileURL` 再交给 `UIActivityViewController`：
+/// - 非微信渠道（存相册 / AirDrop / 文件 / 拷贝等）：交付 100% 原分辨率 PNG 文件；
+/// - 微信/腾讯系分享扩展：交付 JPEG 文件并按总像素预算（6 MP）与体积上限（8 MB）温和压缩，
+///   在保留竖向长图文字清晰度（~2x-2.6x）的同时大幅降低扩展沙盒的内存与跨进程负载。
+private final class SafeImageActivityItemSource: NSObject, UIActivityItemSource, @unchecked Sendable {
+    static let directoryPrefix = "mgy-share-"
+    static let cleanupDelaySeconds: TimeInterval = 60
+    private static let staleDirectoryMaxAge: TimeInterval = 600
+    private static let thumbnailMaxDimension: CGFloat = 300
+    private static let weChatMaxTotalPixels: Double = 6_000_000
+    private static let weChatMaxDimension: CGFloat = 8192
+    private static let weChatMaxFileBytes: Int = 8 * 1024 * 1024
+    private static let weChatSmallAlphaPNGMaxPixels: Double = 4_000_000
+    private static let weChatSmallAlphaPNGMaxBytes: Int = 4 * 1024 * 1024
+
+    private let image: UIImage
+    private let shareDirectory: URL
+    private let originalURL: URL
+    private let originalFileSize: Int
+    private let originalIsJPEG: Bool
+    private let hasAlpha: Bool
+    private let preferPNGForWeChat: Bool
+    private let pixelWidth: Int
+    private let pixelHeight: Int
+    private let title: String?
+    private let thumbnail: UIImage?
+
+    private init(
+        image: UIImage,
+        shareDirectory: URL,
+        originalURL: URL,
+        originalFileSize: Int,
+        originalIsJPEG: Bool,
+        hasAlpha: Bool,
+        pixelWidth: Int,
+        pixelHeight: Int,
+        title: String?,
+        thumbnail: UIImage?
+    ) {
+        self.image = image
+        self.shareDirectory = shareDirectory
+        self.originalURL = originalURL
+        self.originalFileSize = originalFileSize
+        self.originalIsJPEG = originalIsJPEG
+        self.hasAlpha = hasAlpha
+        let totalPixels = Double(pixelWidth) * Double(pixelHeight)
+        self.preferPNGForWeChat = hasAlpha
+            && !originalIsJPEG
+            && totalPixels <= Self.weChatSmallAlphaPNGMaxPixels
+            && originalFileSize <= Self.weChatSmallAlphaPNGMaxBytes
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+        self.title = title
+        self.thumbnail = thumbnail
+        super.init()
+    }
+
+    static func orientedPixelSize(of image: UIImage) -> (width: Int, height: Int) {
+        let w = Int((image.size.width * image.scale).rounded())
+        let h = Int((image.size.height * image.scale).rounded())
+        if w > 0, h > 0 { return (w, h) }
+        if let cg = image.cgImage { return (cg.width, cg.height) }
+        return (0, 0)
+    }
+
+    static func prepare(image: UIImage, title: String?) -> SafeImageActivityItemSource? {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("\(directoryPrefix)\(UUID().uuidString)", isDirectory: true)
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        } catch {
+            return nil
+        }
+
+        let size = orientedPixelSize(of: image)
+        let alpha = imageHasAlpha(image)
+
+        let data: Data
+        let isJPEG: Bool
+        if let png = image.pngData() {
+            data = png
+            isJPEG = false
+        } else if let jpg = image.jpegData(compressionQuality: 0.92) {
+            data = jpg
+            isJPEG = true
+        } else {
+            try? fm.removeItem(at: dir)
+            return nil
+        }
+
+        let fileURL = dir.appendingPathComponent(isJPEG ? "image.jpg" : "image.png")
+        do {
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            try? fm.removeItem(at: dir)
+            return nil
+        }
+
+        let thumb = makeThumbnail(from: image, maxDimension: thumbnailMaxDimension)
+        return SafeImageActivityItemSource(
+            image: image,
+            shareDirectory: dir,
+            originalURL: fileURL,
+            originalFileSize: data.count,
+            originalIsJPEG: isJPEG,
+            hasAlpha: alpha,
+            pixelWidth: size.width,
+            pixelHeight: size.height,
+            title: title,
+            thumbnail: thumb
+        )
+    }
+
+    func scheduleCleanup(after delay: TimeInterval) {
+        let dir = shareDirectory
+        let remove: @Sendable () -> Void = {
+            _ = try? FileManager.default.removeItem(at: dir)
+        }
+        if delay <= 0 {
+            DispatchQueue.global(qos: .utility).async(execute: remove)
+        } else {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: remove)
+        }
+    }
+
+    static func sweepStaleDirectories() {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory
+        guard let entries = try? fm.contentsOfDirectory(
+            at: tmp,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        let cutoff = Date().addingTimeInterval(-staleDirectoryMaxAge)
+        for url in entries where url.lastPathComponent.hasPrefix(directoryPrefix) {
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            if modified < cutoff {
+                try? fm.removeItem(at: url)
+            }
+        }
+    }
+
+    // MARK: - UIActivityItemSource
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        return originalURL
+    }
+
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        dataTypeIdentifierForActivityType activityType: UIActivity.ActivityType?
+    ) -> String {
+        if Self.isWeChatFamily(activityType), !preferPNGForWeChat {
+            return UTType.jpeg.identifier
+        }
+        return originalIsJPEG ? UTType.jpeg.identifier : UTType.png.identifier
+    }
+
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        itemForActivityType activityType: UIActivity.ActivityType?
+    ) -> Any? {
+        let activityName = activityType?.rawValue ?? "none"
+        if Self.isWeChatFamily(activityType) {
+            if preferPNGForWeChat {
+                DiagnosticLogStore.shared.record(
+                    tag: "Share",
+                    message: "Prepared WeChat image (activity=\(activityName), size=\(pixelWidth)x\(pixelHeight), format=png-alpha, bytes=\(originalFileSize))"
+                )
+                return originalURL
+            }
+            if let (wechatURL, outW, outH, bytes) = buildWeChatJPEG() {
+                DiagnosticLogStore.shared.record(
+                    tag: "Share",
+                    message: "Prepared WeChat image (activity=\(activityName), orig=\(pixelWidth)x\(pixelHeight), out=\(outW)x\(outH), format=jpg, bytes=\(bytes))"
+                )
+                return wechatURL
+            }
+            DiagnosticLogStore.shared.record(
+                tag: "Share",
+                message: "WeChat JPEG optimization failed; falling back to original file (activity=\(activityName), size=\(pixelWidth)x\(pixelHeight))",
+                level: "WARN"
+            )
+        } else {
+            DiagnosticLogStore.shared.record(
+                tag: "Share",
+                message: "Prepared image (activity=\(activityName), size=\(pixelWidth)x\(pixelHeight), format=\(originalURL.pathExtension), bytes=\(originalFileSize))"
+            )
+        }
+        return originalURL
+    }
+
+    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        if let title, !title.isEmpty {
+            metadata.title = title
+        }
+        if let thumbnail {
+            metadata.iconProvider = NSItemProvider(object: thumbnail)
+            metadata.imageProvider = NSItemProvider(object: thumbnail)
+        }
+        return metadata
+    }
+
+    // MARK: - Helpers
+
+    private static func isWeChatFamily(_ activityType: UIActivity.ActivityType?) -> Bool {
+        guard let raw = activityType?.rawValue.lowercased() else { return false }
+        return raw.contains("tencent")
+            || raw.contains(".xin.")
+            || raw.hasSuffix(".xin")
+            || raw.contains("wechat")
+            || raw.contains("weixin")
+    }
+
+    private static func imageHasAlpha(_ image: UIImage) -> Bool {
+        guard let alpha = image.cgImage?.alphaInfo else { return false }
+        switch alpha {
+        case .first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly:
+            return true
+        case .none, .noneSkipFirst, .noneSkipLast:
+            return false
+        @unknown default:
+            return false
+        }
+    }
+
+    private func buildWeChatJPEG() -> (url: URL, width: Int, height: Int, bytes: Int)? {
+        guard pixelWidth > 0, pixelHeight > 0 else { return nil }
+        let w = CGFloat(pixelWidth)
+        let h = CGFloat(pixelHeight)
+        let totalPixels = Double(w) * Double(h)
+
+        var factor: CGFloat = 1.0
+        if totalPixels > Self.weChatMaxTotalPixels {
+            factor = min(factor, CGFloat(sqrt(Self.weChatMaxTotalPixels / totalPixels)))
+        }
+        let maxSide = max(w, h)
+        if maxSide > Self.weChatMaxDimension {
+            factor = min(factor, Self.weChatMaxDimension / maxSide)
+        }
+
+        var targetW = max(1, Int((w * factor).rounded()))
+        var targetH = max(1, Int((h * factor).rounded()))
+        var candidate: UIImage
+        if factor < 0.999 || hasAlpha {
+            candidate = Self.renderOpaqueStandardImage(image, pixelWidth: targetW, pixelHeight: targetH, fillWhite: hasAlpha)
+        } else {
+            candidate = image
+        }
+
+        let qualities: [CGFloat] = [0.88, 0.80, 0.72, 0.60]
+        var encoded: Data?
+        for q in qualities {
+            if let data = candidate.jpegData(compressionQuality: q) {
+                encoded = data
+                if data.count <= Self.weChatMaxFileBytes {
+                    break
+                }
+            }
+        }
+
+        if let current = encoded, current.count > Self.weChatMaxFileBytes {
+            targetW = max(1, Int((CGFloat(targetW) * 0.75).rounded()))
+            targetH = max(1, Int((CGFloat(targetH) * 0.75).rounded()))
+            candidate = Self.renderOpaqueStandardImage(image, pixelWidth: targetW, pixelHeight: targetH, fillWhite: hasAlpha)
+            if let smaller = candidate.jpegData(compressionQuality: 0.72) {
+                encoded = smaller
+            }
+        }
+
+        guard let finalData = encoded else { return nil }
+        let wechatURL = shareDirectory.appendingPathComponent("wechat.jpg")
+        do {
+            try finalData.write(to: wechatURL, options: .atomic)
+            return (wechatURL, targetW, targetH, finalData.count)
+        } catch {
+            return nil
+        }
+    }
+
+    private static func renderOpaqueStandardImage(
+        _ image: UIImage,
+        pixelWidth: Int,
+        pixelHeight: Int,
+        fillWhite: Bool
+    ) -> UIImage {
+        let targetSize = CGSize(width: pixelWidth, height: pixelHeight)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: targetSize, format: format).image { ctx in
+            if fillWhite {
+                UIColor.white.setFill()
+                ctx.fill(CGRect(origin: .zero, size: targetSize))
+            }
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+    }
+
+    private static func makeThumbnail(from image: UIImage, maxDimension: CGFloat) -> UIImage? {
+        let size = orientedPixelSize(of: image)
+        guard size.width > 0, size.height > 0 else { return nil }
+        let longest = CGFloat(max(size.width, size.height))
+        let ratio = min(1, maxDimension / longest)
+        let targetW = max(1, Int((CGFloat(size.width) * ratio).rounded()))
+        let targetH = max(1, Int((CGFloat(size.height) * ratio).rounded()))
+        let targetSize = CGSize(width: targetW, height: targetH)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = !imageHasAlpha(image)
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: targetSize, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
     }
 }
