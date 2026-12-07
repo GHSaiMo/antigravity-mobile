@@ -1418,6 +1418,8 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				},
 				SwitchAccount: func(accountID string) error {
 					savedPermMode := p.CaptureGlobalPermissionForSwitch(watcherCtx)
+					doneSwitch := p.BeginOwnedAccountSwitch()
+					defer doneSwitch()
 					if err := cockpit.SwitchAccount(accountID); err != nil {
 						return err
 					}
@@ -5153,6 +5155,8 @@ func buildRouterWithOptions(
 			return
 		}
 		savedPermMode := p.CaptureGlobalPermissionForSwitch(r.Context())
+		doneSwitch := p.BeginOwnedAccountSwitch()
+		defer doneSwitch()
 		slog.Info(fmt.Sprintf("[Cockpit] Switching account to: %s (quit Antigravity first, then Cockpit inject+relaunch)", logx.MaskEmail(targetID)))
 		if err := cockpit.SwitchAccount(targetID); err != nil {
 			status, code, msg := classifyCockpitSwitchError(proxy.ResolveDesktopLang(r), err)

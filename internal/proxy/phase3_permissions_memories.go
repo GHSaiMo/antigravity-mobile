@@ -329,30 +329,52 @@ func readLocalPermissionStateDetailed() (PermissionState, bool) {
 	if !ok {
 		return state, false
 	}
+	var rawPreset, rawExec, rawFile string
 	explicit := false
-	if v, ok := us["permissionPreset"].(string); ok && v != "" {
-		state.PermissionPreset = v
-		explicit = true
+	if v, ok := us["permissionPreset"].(string); ok {
+		v = strings.TrimSpace(v)
+		if v != "" && !strings.EqualFold(v, "AGENT_PERMISSION_PRESET_UNSPECIFIED") {
+			rawPreset = v
+			state.PermissionPreset = v
+			explicit = true
+		}
 	}
-	if v, ok := us["autoExecutionPolicy"].(string); ok && v != "" {
-		state.AutoExecutionPolicy = v
-		explicit = true
+	if v, ok := us["autoExecutionPolicy"].(string); ok {
+		v = strings.TrimSpace(v)
+		if v != "" {
+			rawExec = v
+			state.AutoExecutionPolicy = v
+			explicit = true
+		}
 	}
-	if v, ok := us["nonWorkspaceFileAccessPolicy"].(string); ok && v != "" {
-		state.NonWorkspaceFilePolicy = v
-		explicit = true
+	if v, ok := us["nonWorkspaceFileAccessPolicy"].(string); ok {
+		v = strings.TrimSpace(v)
+		if v != "" {
+			rawFile = v
+			state.NonWorkspaceFilePolicy = v
+			explicit = true
+		}
+	}
+	if !explicit {
+		if v, ok := us["enableTerminalSandbox"].(bool); ok {
+			state.EnableTerminalSandbox = v
+		}
+		return state, false
+	}
+	state.Preset, state.Mode, state.Label, state.IsUnlocked = classifyPermissionPreset(
+		rawPreset,
+		rawExec,
+		rawFile,
+	)
+	if rawPreset == "" {
+		state.PermissionPreset = upstreamPresetForCanonicalMode(state.Mode)
 	}
 	if v, ok := us["enableTerminalSandbox"].(bool); ok {
 		state.EnableTerminalSandbox = v
 	} else if defSandbox, ok := defaultSandboxForUpstreamPreset(state.PermissionPreset); ok {
 		state.EnableTerminalSandbox = defSandbox
 	}
-	state.Preset, state.Mode, state.Label, state.IsUnlocked = classifyPermissionPreset(
-		state.PermissionPreset,
-		state.AutoExecutionPolicy,
-		state.NonWorkspaceFilePolicy,
-	)
-	return state, explicit
+	return state, true
 }
 
 func readLocalPermissionState() PermissionState {
@@ -966,6 +988,9 @@ func (p *Proxy) restoreGlobalPermissionAfterSwitch(ctx context.Context, wantedMo
 			"reason", reason, "wanted", wanted)
 		return false
 	}
+	if cockpit.CurrentAccountEpoch() != epoch || p.currentPermissionMutationGen() != startGen {
+		return false
+	}
 	if port, _ := p.ActiveUpstream(); port <= 0 {
 		// Upstream language_server may still be booting; defer verification to delayed pass.
 		return true
@@ -979,7 +1004,7 @@ func (p *Proxy) restoreGlobalPermissionAfterSwitch(ctx context.Context, wantedMo
 	}
 
 	cur := p.resolveGlobalPermissionState(ctx)
-	if normalizeCascadePermissionMode(cur.Mode) == effectiveMode {
+	if cur.Source == "upstream+local" && normalizeCascadePermissionMode(cur.Mode) == effectiveMode {
 		// Still schedule delayed verification to catch async postAuthInit / Cockpit Tools overrides.
 		return true
 	}
@@ -1060,7 +1085,7 @@ func (p *Proxy) schedulePermissionRestoreVerification(wantedMode string, epoch, 
 			}
 
 			cur := p.resolveGlobalPermissionState(vctx)
-			if normalizeCascadePermissionMode(cur.Mode) == effectiveMode {
+			if cur.Source == "upstream+local" && normalizeCascadePermissionMode(cur.Mode) == effectiveMode {
 				continue
 			}
 			if vctx.Err() != nil || cockpit.CurrentAccountEpoch() != epoch || p.currentPermissionMutationGen() != startGen {

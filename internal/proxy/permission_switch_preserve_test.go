@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/cockpit"
 )
 
 func setFastPermissionVerifyDelays(t *testing.T, delays ...time.Duration) {
@@ -159,6 +161,22 @@ func TestCaptureGlobalPermissionForSwitch_EmptyWhenUnconfigured(t *testing.T) {
 	}
 	if got := p.CaptureGlobalPermissionForSwitch(context.Background()); got != "turbo" {
 		t.Fatalf("expected turbo from explicit local config.json, got %q", got)
+	}
+
+	// config.json with AGENT_PERMISSION_PRESET_UNSPECIFIED only -> still "".
+	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"permissionPreset":"AGENT_PERMISSION_PRESET_UNSPECIFIED"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.CaptureGlobalPermissionForSwitch(context.Background()); got != "" {
+		t.Fatalf("expected empty capture for UNSPECIFIED permissionPreset, got %q", got)
+	}
+
+	// config.json with only autoExecutionPolicy (no permissionPreset) -> must NOT be masked by default REQUEST_REVIEW.
+	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"autoExecutionPolicy":"CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.CaptureGlobalPermissionForSwitch(context.Background()); got != "turbo" {
+		t.Fatalf("expected turbo when config.json specifies EAGER without permissionPreset, got %q", got)
 	}
 }
 
@@ -532,4 +550,230 @@ func TestAccountSwitchPreservesGlobalPermission_DirectRPCAndEpochCancelDelayedVe
 	if len(updates) != 0 {
 		t.Fatalf("external switch epoch bump should cancel prior delayed verify, got updates=%v", updates)
 	}
+}
+
+func TestAccountSwitchPreservesGlobalPermission_FromPreviouslyObservedAccount(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	setFastPermissionVerifyDelays(t, 20*time.Millisecond, 35*time.Millisecond)
+
+	var mu sync.Mutex
+	activeEmail := "old@example.com"
+	currentPreset := "AGENT_PERMISSION_PRESET_TURBO"
+	var updates []string
+
+	p := newPermSwitchMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/exa.language_server_pb.LanguageServerService/GetPermissionSettings":
+			mu.Lock()
+			preset := currentPreset
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"globalPreset":"` + preset + `"}`))
+		case "/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings":
+			var body struct {
+				Preset string `json:"preset"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			updates = append(updates, body.Preset)
+			currentPreset = body.Preset
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{}`))
+		case "/exa.language_server_pb.LanguageServerService/FetchAdminControls":
+			_, _ = w.Write([]byte(`{}`))
+		case "/exa.language_server_pb.LanguageServerService/GetUserStatus":
+			mu.Lock()
+			email := activeEmail
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"userStatus":{"email":"` + email + `"}}`))
+		case "/exa.language_server_pb.LanguageServerService/GetAvailableModels":
+			_, _ = w.Write([]byte(`{"models":[{"model":{"model":"MODEL_GOOGLE_GEMINI_2_5_PRO"},"displayName":"Gemini"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	// Prime p.lastObservedAccountEmail with the prior signed-in account (matches real production gateways).
+	oldEmail, _, err := p.GetActiveUserStatus()
+	if err != nil || oldEmail != "old@example.com" {
+		t.Fatalf("failed to prime old account email: email=%q err=%v", oldEmail, err)
+	}
+	saved := p.CaptureGlobalPermissionForSwitch(context.Background())
+	if saved != "turbo" {
+		t.Fatalf("expected captured mode=turbo, got %q", saved)
+	}
+
+	// Simulate switching to a different account whose fresh launch reset preset to DEFAULT.
+	doneSwitch := p.BeginOwnedAccountSwitch()
+	mu.Lock()
+	activeEmail = "next@example.com"
+	currentPreset = "AGENT_PERMISSION_PRESET_DEFAULT"
+	mu.Unlock()
+
+	// Concurrent external observation during owned switch must NOT fire external_switch.
+	epochBeforeOwnedObs := cockpit.CurrentAccountEpoch()
+	p.ObserveLiveAccountEmail("next@example.com")
+	if cockpit.CurrentAccountEpoch() != epochBeforeOwnedObs {
+		t.Fatalf("ObserveLiveAccountEmail during owned switch unexpectedly bumped accountEpoch")
+	}
+	// Restore old observed email before FinalizeAccountSwitch to also prove FinalizeAccountSwitch itself
+	// does not double-bump epoch via its internal GetActiveUserStatus() call.
+	p.userStatusMu.Lock()
+	p.lastObservedAccountEmail = "old@example.com"
+	p.userStatusMu.Unlock()
+
+	resolvedEmail, epoch := p.FinalizeAccountSwitch(context.Background(), "acc-uuid-next", "manual_switch", saved)
+	doneSwitch()
+
+	if resolvedEmail != "next@example.com" {
+		t.Fatalf("expected resolved email next@example.com, got %q", resolvedEmail)
+	}
+	if curEpoch := cockpit.CurrentAccountEpoch(); curEpoch != epoch {
+		t.Fatalf("FinalizeAccountSwitch double-bumped accountEpoch: returned=%d current=%d", epoch, curEpoch)
+	}
+
+	mu.Lock()
+	gotImmediate := currentPreset
+	immediateCount := len(updates)
+	mu.Unlock()
+	if gotImmediate != "AGENT_PERMISSION_PRESET_TURBO" || immediateCount != 1 {
+		t.Fatalf("expected immediate restore from old->next account switch, preset=%q updates=%d", gotImmediate, immediateCount)
+	}
+
+	// Simulate async postAuthInit reset before delayed verify wakes up.
+	mu.Lock()
+	currentPreset = "AGENT_PERMISSION_PRESET_DEFAULT"
+	mu.Unlock()
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		ok := currentPreset == "AGENT_PERMISSION_PRESET_TURBO" && len(updates) >= 2
+		mu.Unlock()
+		if ok {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t.Fatalf("delayed verify did not re-apply TURBO after old->next account switch; preset=%q updates=%v", currentPreset, updates)
+}
+
+func TestAccountSwitchPreservesGlobalPermission_UUIDFallbackAndLocalMaskGuard(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	setFastPermissionVerifyDelays(t, 25*time.Millisecond, 40*time.Millisecond)
+
+	// Pre-write local config.json with TURBO so we can also prove local fallback never masks upstream failure.
+	cfgPath := resolveLocalGeminiConfigPath()
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"permissionPreset":"AGENT_PERMISSION_PRESET_TURBO"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	userStatusReady := false
+	permGetReady := false
+	currentPreset := "AGENT_PERMISSION_PRESET_DEFAULT"
+	var updates []string
+
+	p := newPermSwitchMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/exa.language_server_pb.LanguageServerService/GetPermissionSettings":
+			mu.Lock()
+			ready := permGetReady
+			preset := currentPreset
+			mu.Unlock()
+			if !ready {
+				// Return empty response so resolveGlobalPermissionState falls back to local config.json (Source="local").
+				_, _ = w.Write([]byte(`{}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"globalPreset":"` + preset + `"}`))
+		case "/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings":
+			var body struct {
+				Preset string `json:"preset"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			updates = append(updates, body.Preset)
+			currentPreset = body.Preset
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{}`))
+		case "/exa.language_server_pb.LanguageServerService/FetchAdminControls":
+			_, _ = w.Write([]byte(`{}`))
+		case "/exa.language_server_pb.LanguageServerService/GetUserStatus":
+			mu.Lock()
+			ready := userStatusReady
+			mu.Unlock()
+			if !ready {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = w.Write([]byte(`{"userStatus":{"email":"next@example.com"}}`))
+		case "/exa.language_server_pb.LanguageServerService/GetAvailableModels":
+			_, _ = w.Write([]byte(`{"models":[{"model":{"model":"MODEL_GOOGLE_GEMINI_2_5_PRO"},"displayName":"Gemini"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	// Prime prior account before switch.
+	p.ObserveLiveAccountEmail("old@example.com")
+
+	// FinalizeAccountSwitch runs while GetUserStatus is still 503 (fallbackIdentifier is a Cockpit UUID)
+	// and GetPermissionSettings returns {} (falling back to local TURBO).
+	// Even though local config.json has TURBO, immediate pass must NOT skip UpdatePermissionSettings!
+	_, epoch := p.FinalizeAccountSwitch(context.Background(), "550e8400-e29b-41d4-a716-446655440000", "manual_switch", "turbo")
+
+	mu.Lock()
+	immediateUpdates := len(updates)
+	mu.Unlock()
+	if immediateUpdates != 1 {
+		t.Fatalf("expected immediate restore to push even when local config.json has TURBO and GetPermissionSettings returned {}, got updates=%d", immediateUpdates)
+	}
+
+	// Now upstream finishes booting: GetUserStatus returns next@example.com and postAuthInit resets preset to DEFAULT.
+	mu.Lock()
+	userStatusReady = true
+	permGetReady = true
+	currentPreset = "AGENT_PERMISSION_PRESET_DEFAULT"
+	mu.Unlock()
+
+	// Polling GetActiveUserStatus after boot must record next@example.com without falsely triggering external_switch
+	// against the Cockpit UUID fallback (which would bump epoch and cancel delayed verify).
+	email, _, err := p.GetActiveUserStatus()
+	if err != nil || email != "next@example.com" {
+		t.Fatalf("GetActiveUserStatus after boot failed: email=%q err=%v", email, err)
+	}
+	if curEpoch := cockpit.CurrentAccountEpoch(); curEpoch != epoch {
+		t.Fatalf("post-boot GetActiveUserStatus falsely bumped epoch against UUID fallback: got=%d want=%d", curEpoch, epoch)
+	}
+
+	// Delayed verification must remain alive and re-apply TURBO.
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		ok := currentPreset == "AGENT_PERMISSION_PRESET_TURBO" && len(updates) >= 2
+		mu.Unlock()
+		if ok {
+			// Finally verify a genuine subsequent external switch to a third account IS still detected.
+			p.ObserveLiveAccountEmail("third@example.com")
+			if cockpit.CurrentAccountEpoch() == epoch {
+				t.Fatalf("expected genuine external switch to third@example.com to bump accountEpoch")
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t.Fatalf("delayed verify failed after UUID fallback boot; preset=%q updates=%v", currentPreset, updates)
 }
