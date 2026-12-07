@@ -1091,6 +1091,23 @@ func resolvePathForScopeMatch(p string) string {
 	return clean
 }
 
+// extractWorktreeMainRootFromSlash extracts "<main>" from "<main>/.git/worktrees/<name>"
+// without slicing the original string using byte offsets computed on a case-folded copy
+// (which can drift on Unicode characters like Turkish 'İ' whose lowercase UTF-8 length differs).
+func extractWorktreeMainRootFromSlash(slash string) string {
+	const marker = "/.git/worktrees/"
+	if idx := strings.LastIndex(slash, marker); idx > 0 && idx+len(marker) < len(slash) {
+		return slash[:idx]
+	}
+	segs := strings.Split(slash, "/")
+	for i := len(segs) - 3; i >= 1; i-- {
+		if strings.EqualFold(segs[i], ".git") && strings.EqualFold(segs[i+1], "worktrees") && segs[i+2] != "" {
+			return strings.Join(segs[:i], "/")
+		}
+	}
+	return ""
+}
+
 // resolveGitWorktreeMainRoot resolves the main repository root when dir sits inside a linked
 // git worktree (whose `.git` regular file contains `gitdir: <main>/.git/worktrees/<name>`).
 // Uses openRegularNoFollowWithValidator(..., nil) to avoid TOCTOU symlink races and Windows
@@ -1122,6 +1139,9 @@ func resolveGitWorktreeMainRoot(dir string) string {
 				return ""
 			}
 			line := strings.TrimSpace(string(raw))
+			if nl := strings.IndexAny(line, "\r\n"); nl >= 0 {
+				line = strings.TrimSpace(line[:nl])
+			}
 			if !strings.HasPrefix(strings.ToLower(line), "gitdir:") {
 				return ""
 			}
@@ -1133,13 +1153,11 @@ func resolveGitWorktreeMainRoot(dir string) string {
 				gitDir = filepath.Join(cur, gitDir)
 			}
 			gitDir = resolvePathForScopeMatch(gitDir)
-			slash := filepath.ToSlash(gitDir)
-			marker := "/.git/worktrees/"
-			idx := strings.LastIndex(strings.ToLower(slash), marker)
-			if idx <= 0 {
+			mainSlash := extractWorktreeMainRootFromSlash(filepath.ToSlash(gitDir))
+			if mainSlash == "" {
 				return ""
 			}
-			mainRoot := filepath.FromSlash(slash[:idx])
+			mainRoot := filepath.FromSlash(mainSlash)
 			if isSafeAbsoluteHookPath(mainRoot) {
 				return resolvePathForScopeMatch(mainRoot)
 			}
@@ -1234,10 +1252,17 @@ func matchesRehydrateProjectScope(scope string, configuredPaths []string, worksp
 		addCandidate(cwd)
 	}
 
+	resolvedRoots := make([]string, 0, len(configuredPaths))
+	for _, root := range configuredPaths {
+		if r := strings.TrimSpace(root); r != "" {
+			resolvedRoots = append(resolvedRoots, resolvePathForScopeMatch(r))
+		}
+	}
+	sep := string(filepath.Separator)
 	matched := false
 	for _, cand := range candidates {
-		for _, root := range configuredPaths {
-			if pathMatchesScopeRoot(cand, root) {
+		for _, root := range resolvedRoots {
+			if pathMatchesScopeRootForOS(runtime.GOOS, cand, root, sep) {
 				matched = true
 				break
 			}

@@ -104,6 +104,27 @@ func TestPathMatchesScopeRootForOS(t *testing.T) {
 	}
 }
 
+func TestExtractWorktreeMainRootFromSlash_UnicodeCaseFoldSafety(t *testing.T) {
+	// Turkish 'İ' (U+0130) is 2 UTF-8 bytes uppercase and 3 UTF-8 bytes under strings.ToLower;
+	// ensure extracting the main root never drifts byte offsets for either exact or mixed-case markers.
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"/Users/İbrahim/repo/.git/worktrees/feat-x", "/Users/İbrahim/repo"},
+		{"/Users/İbrahim/repo/.GIT/Worktrees/feat-x", "/Users/İbrahim/repo"},
+		{"C:/Users/İbrahim/repo/.GIT/Worktrees/feat-x", "C:/Users/İbrahim/repo"},
+		{"/.git/worktrees/feat-x", ""},
+		{"/Users/dev/repo/.git/modules/submod", ""},
+		{"/Users/dev/repo/.git/worktrees/", ""},
+	}
+	for _, tc := range cases {
+		if got := extractWorktreeMainRootFromSlash(tc.in); got != tc.want {
+			t.Fatalf("extractWorktreeMainRootFromSlash(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestRehydrateHookProjectScopeIncludeExcludeWorktreeAndCwdPriority(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
