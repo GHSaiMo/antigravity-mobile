@@ -1028,7 +1028,9 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			path == "/gateway/git/checkout" ||
 			path == "/gateway/git/discard" ||
 			path == "/gateway/search/code" ||
-			path == "/gateway/search/files" {
+			path == "/gateway/search/files" ||
+			path == "/gateway/hooks" ||
+			path == "/gateway/hooks/toggle" {
 			h.handleWorkspaceOrCreationRoute(w, r, local)
 			return
 		}

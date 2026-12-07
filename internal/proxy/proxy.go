@@ -1424,6 +1424,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/gateway/memories":
 		p.HandleMemories(w, r)
 		return
+	case r.URL.Path == "/gateway/hooks",
+		r.URL.Path == "/gateway/hooks/toggle":
+		p.HandleLifecycleHooks(w, r)
+		return
 	case r.URL.Path == "/gateway/terminals",
 		r.URL.Path == "/gateway/terminal/create",
 		r.URL.Path == "/gateway/terminal/input",

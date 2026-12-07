@@ -364,7 +364,7 @@ func (h *Hub) handleWorkspaceOrCreationRoute(w http.ResponseWriter, r *http.Requ
 			}
 		}
 	}
-	for _, key := range []string{"workspaceUri", "workspace", "uri", "repoUri", "path"} {
+	for _, key := range []string{"workspaceUri", "workspacePath", "workspace", "uri", "repoUri", "path"} {
 		if rawVal := strings.TrimSpace(q.Get(key)); rawVal != "" {
 			if strings.HasPrefix(rawVal, "project:") {
 				innerPID := strings.TrimSpace(strings.TrimPrefix(rawVal, "project:"))

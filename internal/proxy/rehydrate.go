@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -122,24 +123,31 @@ func IsPostCompactRehydrateHookInstalled() bool {
 	return false
 }
 
+// hooksJSONMu serializes in-process mutations to hooks.json across managed hooks
+// (e.g. SyncPostCompactRehydrateHook) and POST /gateway/hooks/toggle.
+var hooksJSONMu sync.Mutex
+
 // SyncPostCompactRehydrateHook registers or removes the managed mgy-post-compact-rehydrate
 // PreInvocation entry in ~/.gemini/config/hooks.json while preserving all user-defined hooks.
 func SyncPostCompactRehydrateHook(enabled bool) error {
+	hooksJSONMu.Lock()
+	defer hooksJSONMu.Unlock()
+
 	p, err := hooksConfigPath()
 	if err != nil {
 		return err
 	}
-	if isSymlinkPath(p) {
-		return errors.New("refusing to modify symlinked hooks.json")
+	if err := ensureNoSymlinkInGlobalHooksPath(p); err != nil {
+		return err
 	}
 
 	root := make(map[string]any)
-	raw, readErr := os.ReadFile(p)
+	raw, readErr := readGlobalHooksRawBytes(p)
 	if readErr == nil && len(bytes.TrimSpace(raw)) > 0 {
 		if err := json.Unmarshal(raw, &root); err != nil {
 			return fmt.Errorf("failed to parse existing hooks.json: %w", err)
 		}
-	} else if readErr != nil && !os.IsNotExist(readErr) {
+	} else if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 		return readErr
 	}
 
@@ -159,13 +167,16 @@ func SyncPostCompactRehydrateHook(enabled bool) error {
 			},
 		}
 	} else {
-		if _, exists := root[rehydrateHookKey]; !exists && os.IsNotExist(readErr) {
+		if _, exists := root[rehydrateHookKey]; !exists && errors.Is(readErr, os.ErrNotExist) {
 			return nil
 		}
 		delete(root, rehydrateHookKey)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	if err := ensureNoSymlinkInGlobalHooksPath(p); err != nil {
 		return err
 	}
 	encoded, err := json.MarshalIndent(root, "", "  ")
@@ -173,15 +184,7 @@ func SyncPostCompactRehydrateHook(enabled bool) error {
 		return err
 	}
 	encoded = append(encoded, '\n')
-	tmp := p + ".mgy.tmp"
-	if err := os.WriteFile(tmp, encoded, 0600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeFileAtomicSync(p, encoded, 0o600)
 }
 
 // --- PreInvocation Hook Runner (executed by `mgy rehydrate-hook`) ---
