@@ -25,7 +25,7 @@ type lanInterfaceCandidate struct {
 func isVirtualNetworkInterface(name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
 	prefixes := []string{
-		"br-", "veth", "virbr", "lxcbr", "incusbr", "cni", "flannel", "calico", "cilium", "podman",
+		"br-", "veth", "virbr", "lxcbr", "incusbr", "cni", "flannel", "cali", "calico", "cilium", "podman",
 	}
 	for _, prefix := range prefixes {
 		if strings.HasPrefix(n, prefix) {
@@ -151,6 +151,12 @@ func DetectNetworkAddresses() NetworkAddresses {
 
 	candidates := make([]lanInterfaceCandidate, 0, len(interfaces))
 	for _, iface := range interfaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagRunning == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		if isVirtualNetworkInterface(iface.Name) {
+			continue
+		}
 		addrs, err := iface.Addrs()
 		if err != nil || len(addrs) == 0 {
 			continue

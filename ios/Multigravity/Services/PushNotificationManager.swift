@@ -187,13 +187,19 @@ public final class PushNotificationManager: NSObject {
     public var activeViewingCascadeId: String?
     public var hasBlockingModalPresented: Bool = false
 
+    private struct InFlightTokenRequest {
+        let id: UInt64
+        let signature: String
+    }
+
     /// Buffers a tapped notification's destination during cold launch until ConversationListView mounts.
     private var pendingRoute: NotificationRoute?
     private var activeLiveActivityTokens: [String: (token: String, gatewayId: String?)] = [:] // cascadeId -> (tokenHex, gatewayId)
     private var lastSyncedAlertSignaturesByProfile: [String: String] = [:]
     private var lastSyncedStartSignaturesByProfile: [String: String] = [:]
     private var lastSyncedActivitySignatures: [String: String] = [:]
-    private var inFlightTokenSignatures: [String: String] = [:]
+    private var inFlightTokenRequests: [String: InFlightTokenRequest] = [:]
+    private var nextPushTokenRequestID: UInt64 = 0
     private var previewPlayer: AVAudioPlayer?
 
     private static var apnsEnvironment: String {
@@ -504,7 +510,7 @@ public final class PushNotificationManager: NSObject {
             key != cid && !key.hasSuffix(activitySuffix)
         }
         let inFlightSuffix = "|live_activity_update|\(cid)"
-        inFlightTokenSignatures = inFlightTokenSignatures.filter { key, _ in
+        inFlightTokenRequests = inFlightTokenRequests.filter { key, _ in
             !key.hasSuffix(inFlightSuffix)
         }
     }
@@ -541,7 +547,7 @@ public final class PushNotificationManager: NSObject {
             !key.hasPrefix(profilePrefix)
         }
         let inFlightPrefix = "\(context.profileId)|"
-        inFlightTokenSignatures = inFlightTokenSignatures.filter { key, _ in
+        inFlightTokenRequests = inFlightTokenRequests.filter { key, _ in
             !key.hasPrefix(inFlightPrefix)
         }
         await sendDeletePushToken(context: context, tokenType: nil, cascadeId: nil)
@@ -551,7 +557,7 @@ public final class PushNotificationManager: NSObject {
         lastSyncedAlertSignaturesByProfile.removeAll()
         lastSyncedStartSignaturesByProfile.removeAll()
         lastSyncedActivitySignatures.removeAll()
-        inFlightTokenSignatures.removeAll()
+        inFlightTokenRequests.removeAll()
         activeLiveActivityTokens.removeAll()
         guard let baseURL else { return }
         await sendDeletePushToken(baseURL: baseURL, tokenType: nil, cascadeId: nil, authToken: authToken, deviceId: deviceId)
@@ -673,7 +679,7 @@ public final class PushNotificationManager: NSObject {
         let inFlightKey = "\(context.profileId)|\(tokenType)|\(cascadeId ?? "")"
 
         if !force {
-            if inFlightTokenSignatures[inFlightKey] == signature { return }
+            if inFlightTokenRequests[inFlightKey]?.signature == signature { return }
             switch tokenType {
             case "alert":
                 if lastSyncedAlertSignaturesByProfile[context.profileId] == signature { return }
@@ -686,10 +692,12 @@ public final class PushNotificationManager: NSObject {
             }
         }
 
-        inFlightTokenSignatures[inFlightKey] = signature
+        nextPushTokenRequestID &+= 1
+        let requestID = nextPushTokenRequestID
+        inFlightTokenRequests[inFlightKey] = InFlightTokenRequest(id: requestID, signature: signature)
         defer {
-            if inFlightTokenSignatures[inFlightKey] == signature {
-                inFlightTokenSignatures.removeValue(forKey: inFlightKey)
+            if inFlightTokenRequests[inFlightKey]?.id == requestID {
+                inFlightTokenRequests.removeValue(forKey: inFlightKey)
             }
         }
 
@@ -717,7 +725,7 @@ public final class PushNotificationManager: NSObject {
         }
 
         let ok = await sendPushTokenRequest(context: context, body: body)
-        if ok && inFlightTokenSignatures[inFlightKey] == signature {
+        if ok && inFlightTokenRequests[inFlightKey]?.id == requestID {
             switch tokenType {
             case "alert":
                 lastSyncedAlertSignaturesByProfile[context.profileId] = signature

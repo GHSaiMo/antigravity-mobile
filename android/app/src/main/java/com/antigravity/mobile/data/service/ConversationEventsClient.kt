@@ -606,7 +606,8 @@ class ConversationEventsClient(
     companion object {
         internal const val DEFAULT_HANDSHAKE_TIMEOUT_MS = 12_000L
         internal const val DEFAULT_INITIAL_HELLO_TIMEOUT_MS = 12_000L
-        internal const val DEFAULT_HEARTBEAT_SILENCE_TIMEOUT_MS = 20_000L
+        // Aligned with beatSec=15 (> LinkHealth.ATTENTION_AFTER_MS = 34s) to avoid false silence disconnects.
+        internal const val DEFAULT_HEARTBEAT_SILENCE_TIMEOUT_MS = 35_000L
         internal const val DEFAULT_WATCHDOG_CHECK_INTERVAL_MS = 5_000L
     }
 }

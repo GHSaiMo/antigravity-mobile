@@ -214,6 +214,7 @@ func TestIsVirtualNetworkInterface(t *testing.T) {
 		{name: "incusbr0", want: true},
 		{name: "cni0", want: true},
 		{name: "flannel.1", want: true},
+		{name: "cali1a2b3c4d", want: true},
 		{name: "calico123", want: true},
 		{name: "cilium_host", want: true},
 		{name: "podman0", want: true},

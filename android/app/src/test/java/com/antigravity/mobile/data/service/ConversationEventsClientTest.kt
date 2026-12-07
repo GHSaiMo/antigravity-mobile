@@ -506,6 +506,15 @@ class ConversationEventsClientTest {
     }
 
     @Test
+    fun defaultHeartbeatSilenceTimeoutMatchesBeatSec15() {
+        assertEquals(35_000L, ConversationEventsClient.DEFAULT_HEARTBEAT_SILENCE_TIMEOUT_MS)
+        assertTrue(
+            "Default silence timeout must exceed LinkHealth.ATTENTION_AFTER_MS for beatSec=15",
+            ConversationEventsClient.DEFAULT_HEARTBEAT_SILENCE_TIMEOUT_MS > LinkHealth.ATTENTION_AFTER_MS
+        )
+    }
+
+    @Test
     fun opportunisticLanProbeIntervalAndEligibilityPolicy() {
         assertEquals(90_000L, ConnectionManager.computeOpportunisticLanIntervalMs(0))
         assertEquals(105_000L, ConnectionManager.computeOpportunisticLanIntervalMs(1))
