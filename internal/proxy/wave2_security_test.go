@@ -272,6 +272,8 @@ func TestWave2_HostPolicyEnvSwitches(t *testing.T) {
 			{"/api/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings", `{"preset":"AGENT_PERMISSION_PRESET_TURBO"}`},
 			{"/api/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings", `{"preset":"AGENT_PERMISSION_PRESET_AUTO"}`},
 			{"/api/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings", `{"settings":{"autoExecutionPolicy":"CASCADE_COMMANDS_AUTO_EXECUTION_TURBO"}}`},
+			{"/api/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings", `{"settings":{"autoExecutionPolicy":"CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"}}`},
+			{"/api/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings", `{"settings":{"nonWorkspaceFileAccessPolicy":"AGENT_SETTING_POLICY_ALLOW"}}`},
 			{"/api/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings", `not-json-binary-bypass`},
 			{"/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations", `{"cascadeIds":["11111111-2222-3333-4444-555555555555"],"annotations":{"permissionPreset":"AGENT_PERMISSION_PRESET_TURBO"}}`},
 		}

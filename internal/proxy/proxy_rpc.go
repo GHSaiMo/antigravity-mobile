@@ -52,10 +52,14 @@ func updatePermissionSettingsRequestsTurbo(body []byte) bool {
 		if isTurboOrAutoRunMode(payload.Settings.PermissionPreset) {
 			return true
 		}
-		if strings.EqualFold(strings.TrimSpace(payload.Settings.AutoExecutionPolicy), "CASCADE_COMMANDS_AUTO_EXECUTION_TURBO") {
+		execPol := strings.TrimSpace(payload.Settings.AutoExecutionPolicy)
+		if strings.EqualFold(execPol, "CASCADE_COMMANDS_AUTO_EXECUTION_TURBO") ||
+			strings.EqualFold(execPol, "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER") {
 			return true
 		}
-		if strings.EqualFold(strings.TrimSpace(payload.Settings.NonWorkspaceFilePolicy), "FILE_ACCESS_POLICY_ALLOW") {
+		filePol := strings.TrimSpace(payload.Settings.NonWorkspaceFilePolicy)
+		if strings.EqualFold(filePol, "FILE_ACCESS_POLICY_ALLOW") ||
+			strings.EqualFold(filePol, "AGENT_SETTING_POLICY_ALLOW") {
 			return true
 		}
 	}
@@ -101,21 +105,24 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, "remote update disabled by host policy", http.StatusForbidden)
 		return
 	}
-	if config.GetDisableTurbo() && strings.HasSuffix(reqPath, "/UpdatePermissionSettings") && r.Method == http.MethodPost {
-		rawBody, cleanup, err := readBodyToPool(r.Body, 64*1024)
-		if err != nil {
-			writeJSONError(w, "failed to read request body", http.StatusBadRequest)
-			return
+	if strings.HasSuffix(reqPath, "/UpdatePermissionSettings") && r.Method == http.MethodPost {
+		if config.GetDisableTurbo() {
+			rawBody, cleanup, err := readBodyToPool(r.Body, 64*1024)
+			if err != nil {
+				writeJSONError(w, "failed to read request body", http.StatusBadRequest)
+				return
+			}
+			blocked := updatePermissionSettingsRequestsTurbo(rawBody)
+			bodyCopy := append([]byte(nil), rawBody...)
+			cleanup()
+			if blocked {
+				writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(bodyCopy))
+			r.ContentLength = int64(len(bodyCopy))
 		}
-		blocked := updatePermissionSettingsRequestsTurbo(rawBody)
-		bodyCopy := append([]byte(nil), rawBody...)
-		cleanup()
-		if blocked {
-			writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(bodyCopy))
-		r.ContentLength = int64(len(bodyCopy))
+		p.noteUserPermissionMutation()
 	}
 	if strings.HasSuffix(reqPath, "/SearchConversations") && r.Method == http.MethodPost {
 		p.handleSearchConversations(w, r, rp, reqPath)

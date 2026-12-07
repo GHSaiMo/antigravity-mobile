@@ -1417,6 +1417,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 					return !idle
 				},
 				SwitchAccount: func(accountID string) error {
+					savedPermMode := p.CaptureGlobalPermissionForSwitch(watcherCtx)
+					doneSwitch := p.BeginOwnedAccountSwitch()
+					defer doneSwitch()
 					if err := cockpit.SwitchAccount(accountID); err != nil {
 						return err
 					}
@@ -1424,7 +1427,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 						insp.ResetBackoff()
 						insp.ForceScan()
 					}
-					p.FinalizeAccountSwitch(watcherCtx, accountID, "auto_switch")
+					p.FinalizeAccountSwitch(watcherCtx, accountID, "auto_switch", savedPermMode)
 					return nil
 				},
 				Notify: alertCfg.Notify,
@@ -5151,6 +5154,9 @@ func buildRouterWithOptions(
 			writeJSON(w, http.StatusConflict, map[string]string{"error": cockpit.CockpitInstallHint, "code": "COCKPIT_REQUIRED"})
 			return
 		}
+		savedPermMode := p.CaptureGlobalPermissionForSwitch(r.Context())
+		doneSwitch := p.BeginOwnedAccountSwitch()
+		defer doneSwitch()
 		slog.Info(fmt.Sprintf("[Cockpit] Switching account to: %s (quit Antigravity first, then Cockpit inject+relaunch)", logx.MaskEmail(targetID)))
 		if err := cockpit.SwitchAccount(targetID); err != nil {
 			status, code, msg := classifyCockpitSwitchError(proxy.ResolveDesktopLang(r), err)
@@ -5168,7 +5174,7 @@ func buildRouterWithOptions(
 				insp.Scan()
 			}
 		}
-		switchedEmail, epoch := p.FinalizeAccountSwitch(r.Context(), targetID, "manual_switch")
+		switchedEmail, epoch := p.FinalizeAccountSwitch(r.Context(), targetID, "manual_switch", savedPermMode)
 		slog.Info(fmt.Sprintf("[Cockpit] Account switched successfully to: %s (epoch=%d)", logx.MaskEmail(switchedEmail), epoch))
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":        "ok",
