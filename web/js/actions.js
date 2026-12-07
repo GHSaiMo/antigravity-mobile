@@ -181,7 +181,20 @@ function isSendTimeoutOrDispatchedError(e) {
     m.includes("llegó al servidor") ||
     m.includes("zeitüberschreitung") ||
     m.includes("abgelaufen") ||
-    m.includes("server erreicht")
+    m.includes("server erreicht") ||
+    m.includes("délai dépassé") ||
+    m.includes("délai d'attente") ||
+    m.includes("délai expiré") ||
+    m.includes("expiré") ||
+    m.includes("atteint le serveur") ||
+    m.includes("batas waktu") ||
+    m.includes("waktu habis") ||
+    m.includes("habis waktu") ||
+    m.includes("mencapai server") ||
+    m.includes("sampai di server") ||
+    m.includes("หมดเวลา") ||
+    m.includes("เกินกำหนดเวลา") ||
+    m.includes("ถึงเซิร์ฟเวอร์แล้ว")
   );
 }
 
@@ -1165,7 +1178,7 @@ async function openMarkdownViewer(uri, title) {
       const rawErrMsg = String(err && err.message ? err.message : err || "");
       const exceededPreview =
         (err && err.status === 413) ||
-        /exceeds .*preview limit|exceeds .*limit|超过.*上限|超過.*上限|上限.*超|sınırını aşıyor|vượt quá giới hạn|미리보기 한도|한도를 초과|excede o limite|ultrapassa o limite|превышает лимит|supera el límite|excede el límite|überschreitet das .*limit|\b413\b/i.test(rawErrMsg);
+        /exceeds .*preview limit|exceeds .*limit|超过.*上限|超過.*上限|上限.*超|sınırını aşıyor|vượt quá giới hạn|미리보기 한도|한도를 초과|excede o limite|ultrapassa o limite|превышает лимит|supera el límite|excede el límite|überschreitet das .*limit|dépasse la limite|melebihi batas|เกินขีดจำกัด|\b413\b/i.test(rawErrMsg);
       if (errText) {
         if (exceededPreview && currentViewerUri) {
           const _t = (s) => (typeof t === "function" ? t(s) : s);

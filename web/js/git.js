@@ -375,7 +375,13 @@ async function openGitBranchPicker() {
                                       ? `Rama actual: ${cur}\n\nRamas disponibles:\n${listText}\n\nIngresa un número o nombre de rama para cambiar, o +nueva-rama para crear y cambiar:`
                                       : (window.I18n?.isDe?.()
                                           ? `Aktueller Branch: ${cur}\n\nVerfügbare Branches:\n${listText}\n\nNummer oder Branch-Namen zum Wechseln eingeben, oder +neuer-branch zum Erstellen:`
-                                          : `Current branch: ${cur}\n\nAvailable branches:\n${listText}\n\nEnter a number or branch name to switch, or +new-branch to create & switch:`)))))))));
+                                          : (window.I18n?.isFr?.()
+                                              ? `Branche actuelle : ${cur}\n\nBranches disponibles :\n${listText}\n\nEntrez un numéro ou un nom de branche pour basculer, ou +nouvelle-branche pour créer et basculer :`
+                                              : (window.I18n?.isId?.()
+                                                  ? `Branch saat ini: ${cur}\n\nBranch tersedia:\n${listText}\n\nMasukkan nomor atau nama branch untuk beralih, atau +branch-baru untuk membuat & beralih:`
+                                                  : (window.I18n?.isTh?.()
+                                                      ? `บรานช์ปัจจุบัน: ${cur}\n\nบรานช์ที่มี:\n${listText}\n\nพิมพ์หมายเลขหรือชื่อบรานช์เพื่อสลับ หรือพิมพ์ +ชื่อบรานช์ใหม่ เพื่อสร้างและสลับ:`
+                                                      : `Current branch: ${cur}\n\nAvailable branches:\n${listText}\n\nEnter a number or branch name to switch, or +new-branch to create & switch:`))))))))))));
     const raw = await window.MgyDialog.prompt(branchPrompt, "");
     if (!raw || !raw.trim()) return;
     let trimmed = raw.trim();

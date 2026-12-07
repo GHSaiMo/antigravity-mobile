@@ -62,7 +62,13 @@
     // es
     "tiempo de espera", "tiempo agotado", "expiró", "llegó al servidor",
     // de
-    "zeitüberschreitung", "abgelaufen", "server erreicht"
+    "zeitüberschreitung", "abgelaufen", "server erreicht",
+    // fr
+    "délai dépassé", "délai d'attente", "délai expiré", "expiré", "atteint le serveur",
+    // id
+    "batas waktu", "waktu habis", "habis waktu", "mencapai server", "sampai di server",
+    // th
+    "หมดเวลา", "เกินกำหนดเวลา", "ถึงเซิร์ฟเวอร์แล้ว"
   ];
 
   function isTimeoutMessage(raw) {
@@ -486,7 +492,22 @@
       lower.includes("64-mb-relay-limit") ||
       lower.includes("64 mb-relay-limit") ||
       lower.includes("64mb-relay-limit") ||
-      lower.includes("64-mb-limit");
+      lower.includes("64-mb-limit") ||
+      lower.includes("limite de 64 mo") ||
+      lower.includes("limite de 64mo") ||
+      lower.includes("limite relay de 64") ||
+      lower.includes("limite du relay de 64") ||
+      lower.includes("limite du relais de 64") ||
+      lower.includes("batas 64 mb") ||
+      lower.includes("batas 64mb") ||
+      lower.includes("batas relay 64") ||
+      lower.includes("batas transfer relay 64") ||
+      lower.includes("batas transfer 64") ||
+      lower.includes("ขีดจำกัด relay 64") ||
+      lower.includes("ขีดจำกัด 64 mb") ||
+      lower.includes("ขีดจำกัด 64mb") ||
+      lower.includes("เกิน 64 mb") ||
+      lower.includes("เกิน 64mb");
 
     if (isRelay64Limit) {
       return {
@@ -630,6 +651,22 @@
       lower.includes("netzwerkfehler") ||
       lower.includes("keine verbindung") ||
       lower.includes("netzwerkverbindung unterbrochen") ||
+      lower.includes("hors ligne") ||
+      lower.includes("erreur réseau") ||
+      lower.includes("impossible de se connecter") ||
+      lower.includes("connexion réseau interrompue") ||
+      lower.includes("pas de connexion") ||
+      lower.includes("tidak dapat terhubung") ||
+      lower.includes("gagal terhubung") ||
+      lower.includes("koneksi jaringan terputus") ||
+      lower.includes("kesalahan jaringan") ||
+      lower.includes("luring") ||
+      lower.includes("ออฟไลน์") ||
+      lower.includes("ไม่สามารถเชื่อมต่อ") ||
+      lower.includes("เชื่อมต่อไม่ได้") ||
+      lower.includes("การเชื่อมต่อเครือข่ายขัดข้อง") ||
+      lower.includes("การเชื่อมต่อเครือข่ายขาดหาย") ||
+      lower.includes("เครือข่ายขัดข้อง") ||
       isTimeoutMessage(lower)
     ) {
       return {

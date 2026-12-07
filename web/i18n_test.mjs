@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const i18nSource = fs.readFileSync(path.join(__dirname, "js/i18n.js"), "utf8");
 const i18nDir = path.join(__dirname, "i18n");
-const PACK_LANGS = ["en", "ja", "zh-Hant", "tr", "vi", "ko", "pt-BR", "ru", "es", "de"];
+const PACK_LANGS = ["en", "ja", "zh-Hant", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th"];
 
 function readPackRaw(lang) {
   return fs.readFileSync(path.join(i18nDir, `${lang}.json`), "utf8");
@@ -116,15 +116,15 @@ function loadI18nInBrowserSandbox({ navigatorLanguages = ["en-US"], savedLang = 
   };
 }
 
-test("web/i18n/{tr,vi,ko,pt-BR,ru,es,de}.json have 100% key parity with en.json and clean placeholders", () => {
+test("web/i18n/{tr,vi,ko,pt-BR,ru,es,de,fr,id,th}.json have 100% key parity with en.json and clean placeholders", () => {
   const enPack = readPackJson("en");
   const enKeys = Object.keys(enPack.dict);
 
   const CJK_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
-  const FORBIDDEN_RE = /(反代|封号|封號|reverse[\s-]*proxy|ters\s*proxy|proxy\s*ngược|역방향\s*프록시|proxy\s*reverso|обратн(?:ый|ого)\s*прокси|proxy\s*inverso|hesap\s*ban|banlan|khóa\s*tài\s*khoản|계정\s*정지|계정\s*차단|banimento\s*de\s*conta|блокировк[аиу]\s*аккаунта|бан\s*аккаунта|bloqueo\s*de\s*cuenta|suspensión\s*de\s*cuenta|baneo|kontosperr|account[\s-]*sperr)/i;
+  const FORBIDDEN_RE = /(反代|封号|封號|reverse[\s-]*proxy|ters\s*proxy|proxy\s*ngược|역방향\s*프록시|proxy\s*reverso|обратн(?:ый|ого)\s*прокси|proxy\s*inverso|proxy\s*invers|proks[iy]\s*terbalik|proxy\s*terbalik|รีเวิร์สพร็อกซี|พร็อกซีย้อนกลับ|hesap\s*ban|banlan|khóa\s*tài\s*khoản|계정\s*정지|계정\s*차단|banimento\s*de\s*conta|блокировк[аиу]\s*аккаунта|бан\s*аккаунта|bloqueo\s*de\s*cuenta|suspensión\s*de\s*cuenta|baneo|kontosperr|account[\s-]*sperr|bannissement\s*de\s*compte|compte\s*banni|suspension\s*de\s*compte|blocage\s*de\s*compte|pemblokiran\s*akun|akun\s*diblokir|blokir\s*akun|penangguhan\s*akun|แบนบัญชี|บัญชีถูกแบน|ระงับบัญชี)/i;
   const PLACEHOLDER_RE = /(\{[a-zA-Z0-9_]+\}|%[sdif]|%\d+\$[@sd]|\$\{[^}]+\})/g;
 
-  for (const lang of ["tr", "vi", "ko", "pt-BR", "ru", "es", "de"]) {
+  for (const lang of ["tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th"]) {
     const pack = readPackJson(lang);
     const keys = Object.keys(pack.dict);
     assert.equal(keys.length, enKeys.length, `${lang}.json dict key count must equal en.json`);
@@ -184,7 +184,7 @@ test("lazy loading fetches ONLY the active locale pack and translates dynamic ru
   assert.deepEqual(zhEnv.fetchedUrls, []);
   assert.equal(zhEnv.I18n.t("安全确认"), "安全确认");
 
-  // vi / ko / pt-BR / ru / es / de lazy-load ONLY their active locale pack, set manifests/cookies, and format relative time
+  // vi / ko / pt-BR / ru / es / de / fr / id (incl. legacy in-ID) / th lazy-load ONLY their active locale pack, set manifests/cookies, and format relative time
   for (const tc of [
     { nav: ["vi-VN"], lang: "vi", manifest: "/manifest-vi.json", flag: "isVi", pickVal: "VI", justNow: "Vừa xong", min5: "5 phút trước", hr2: "2 giờ trước", day3: "3 ngày trước" },
     { nav: ["ko-KR"], lang: "ko", manifest: "/manifest-ko.json", flag: "isKo", pickVal: "KO", justNow: "방금", min5: "5분 전", hr2: "2시간 전", day3: "3일 전" },
@@ -192,6 +192,10 @@ test("lazy loading fetches ONLY the active locale pack and translates dynamic ru
     { nav: ["ru-RU"], lang: "ru", manifest: "/manifest-ru.json", flag: "isRu", pickVal: "RU", justNow: "Только что", min5: "5 мин назад", hr2: "2 ч назад", day3: "3 дн назад" },
     { nav: ["es-MX"], lang: "es", manifest: "/manifest-es.json", flag: "isEs", pickVal: "ES", justNow: "Ahora mismo", min5: "hace 5 min", hr2: "hace 2 h", day3: "hace 3 d" },
     { nav: ["de-DE"], lang: "de", manifest: "/manifest-de.json", flag: "isDe", pickVal: "DE", justNow: "Gerade eben", min5: "vor 5 Min.", hr2: "vor 2 Std.", day3: "vor 3 T." },
+    { nav: ["fr-FR"], lang: "fr", manifest: "/manifest-fr.json", flag: "isFr", pickVal: "FR", justNow: "À l'instant", min5: "il y a 5 min", hr2: "il y a 2 h", day3: "il y a 3 j" },
+    { nav: ["id-ID"], lang: "id", manifest: "/manifest-id.json", flag: "isId", pickVal: "ID", justNow: "Baru saja", min5: "5 mnt lalu", hr2: "2 jam lalu", day3: "3 hari lalu" },
+    { nav: ["in-ID"], lang: "id", manifest: "/manifest-id.json", flag: "isId", pickVal: "ID", justNow: "Baru saja", min5: "5 mnt lalu", hr2: "2 jam lalu", day3: "3 hari lalu" },
+    { nav: ["th-TH"], lang: "th", manifest: "/manifest-th.json", flag: "isTh", pickVal: "TH", justNow: "เมื่อสักครู่", min5: "5 นาทีที่แล้ว", hr2: "2 ชม.ที่แล้ว", day3: "3 วันที่แล้ว" },
   ]) {
     const lenv = loadI18nInBrowserSandbox({ navigatorLanguages: tc.nav });
     await lenv.I18n.ready();
@@ -204,7 +208,7 @@ test("lazy loading fetches ONLY the active locale pack and translates dynamic ru
     assert.equal(lenv.getManifestHref(), tc.manifest);
     assert.equal(lenv.I18n.isPackLoaded(tc.lang), true);
     assert.equal(lenv.I18n.isPackLoaded("en"), false);
-    assert.equal(lenv.I18n.pick("简", "繁", "EN", "JA", "TR", "VI", "KO", "PT", "RU", "ES", "DE"), tc.pickVal);
+    assert.equal(lenv.I18n.pick("简", "繁", "EN", "JA", "TR", "VI", "KO", "PT", "RU", "ES", "DE", "FR", "ID", "TH"), tc.pickVal);
     assert.equal(lenv.I18n.pick("简", "繁", "EN", "JA"), "EN");
     assert.equal(lenv.I18n.formatRelativeTime(new Date(now - 10_000).toISOString()), tc.justNow);
     assert.equal(lenv.I18n.formatRelativeTime(new Date(now - 5 * 60_000).toISOString()), tc.min5);
@@ -232,7 +236,7 @@ test("head preload promise is consumed without duplicate fetch, and setLanguage 
   assert.equal(env.I18n.t("安全确认"), "Güvenlik Onayı");
 });
 
-test("manifests (tr/vi/ko/pt-BR/ru/es/de) are valid JSON and sw.js / index.html asset versions match", () => {
+test("manifests (tr/vi/ko/pt-BR/ru/es/de/fr/id/th) are valid JSON and sw.js / index.html asset versions match", () => {
   for (const [file, lang] of [
     ["manifest-tr.json", "tr"],
     ["manifest-vi.json", "vi"],
@@ -241,6 +245,9 @@ test("manifests (tr/vi/ko/pt-BR/ru/es/de) are valid JSON and sw.js / index.html 
     ["manifest-ru.json", "ru"],
     ["manifest-es.json", "es"],
     ["manifest-de.json", "de"],
+    ["manifest-fr.json", "fr"],
+    ["manifest-id.json", "id"],
+    ["manifest-th.json", "th"],
   ]) {
     const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, file), "utf8"));
     assert.equal(manifest.lang, lang, `${file} lang mismatch`);
@@ -256,6 +263,9 @@ test("manifests (tr/vi/ko/pt-BR/ru/es/de) are valid JSON and sw.js / index.html 
   assert.match(html, /<option value="ru" data-i18n-skip="1">Русский<\/option>/);
   assert.match(html, /<option value="es" data-i18n-skip="1">Español<\/option>/);
   assert.match(html, /<option value="de" data-i18n-skip="1">Deutsch<\/option>/);
+  assert.match(html, /<option value="fr" data-i18n-skip="1">Français<\/option>/);
+  assert.match(html, /<option value="id" data-i18n-skip="1">Bahasa Indonesia<\/option>/);
+  assert.match(html, /<option value="th" data-i18n-skip="1">ภาษาไทย<\/option>/);
   assert.match(sw, /"\/manifest-tr\.json"/);
   assert.match(sw, /"\/manifest-vi\.json"/);
   assert.match(sw, /"\/manifest-ko\.json"/);
@@ -263,6 +273,9 @@ test("manifests (tr/vi/ko/pt-BR/ru/es/de) are valid JSON and sw.js / index.html 
   assert.match(sw, /"\/manifest-ru\.json"/);
   assert.match(sw, /"\/manifest-es\.json"/);
   assert.match(sw, /"\/manifest-de\.json"/);
+  assert.match(sw, /"\/manifest-fr\.json"/);
+  assert.match(sw, /"\/manifest-id\.json"/);
+  assert.match(sw, /"\/manifest-th\.json"/);
 
   // sw.js must NOT precache all /i18n/*.json packs eagerly (they lazy-cache via ?v=...)
   assert.equal(sw.includes('"/i18n/'), false, "sw.js ASSETS must not eagerly precache all /i18n/ packs");
@@ -274,7 +287,7 @@ test("manifests (tr/vi/ko/pt-BR/ru/es/de) are valid JSON and sw.js / index.html 
   }
 });
 
-test("all 10 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .json.gz, and clean labels", async () => {
+test("all 13 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .json.gz, and clean labels", async () => {
   const enPack = readPackJson("en");
   const enKeys = Object.keys(enPack.dict);
 
@@ -338,7 +351,7 @@ test("all 10 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   assert.equal(I18n.dictZhHant["新建对话"], "新增對話");
   assert.equal(I18n.dictZhHant["创建会话失败"], "建立對話失敗");
 
-  // Canonical 11-language Scheme A phrasing/casing parity across all 10 Web packs
+  // Canonical 14-language Scheme A phrasing/casing parity across all 13 Web packs
   const canonicalSchemeA = {
     "zh-Hant": { dur: "耗時 %s", copy: "複製時間", copied: "已複製時間" },
     en: { dur: "took %s", copy: "Copy time", copied: "Time copied" },
@@ -350,6 +363,9 @@ test("all 10 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
     ru: { dur: "заняло %s", copy: "Копировать время", copied: "Время скопировано" },
     es: { dur: "tardó %s", copy: "Copiar hora", copied: "Hora copiada" },
     de: { dur: "dauerte %s", copy: "Zeit kopieren", copied: "Zeit kopiert" },
+    fr: { dur: "durée %s", copy: "Copier l'heure", copied: "Heure copiée" },
+    id: { dur: "durasi %s", copy: "Salin waktu", copied: "Waktu disalin" },
+    th: { dur: "ใช้เวลา %s", copy: "คัดลอกเวลา", copied: "คัดลอกเวลาแล้ว" },
   };
   for (const [lang, expected] of Object.entries(canonicalSchemeA)) {
     const pack = readPackJson(lang);
@@ -388,4 +404,34 @@ test("all 10 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   assert.equal(I18n.t("1 次协作交流"), "1 Interaktion");
   assert.equal(I18n.t("需要确认规格 (1 个问题)"), "Spezifikation (1 Frage)");
   assert.equal(I18n.t("蜂巢总控"), "Zentrale");
+
+  // Round-3 fr/id/th singular rules, expiry future-tense, archived plural, and MB/GB unit parity
+  await I18n.setLanguage("fr");
+  assert.equal(I18n.t("已归档会话 (3)"), "Chats archivés (3)");
+  assert.equal(I18n.t("需要确认规格 (1 个问题)"), "Précision requise (1 question)");
+  assert.equal(I18n.t("1 次协作"), "1 interaction");
+  assert.equal(I18n.t("1 次协作交流"), "1 interaction");
+  assert.equal(I18n.t("12/20 过期"), "Expire le 12/20");
+  assert.equal(I18n.t("20 MB"), "20 Mo");
+  assert.equal(I18n.t("1 GB"), "1 Go");
+  assert.equal(I18n.t("仅方案管理员"), "Admin du plan");
+  assert.equal(I18n.t("蜂巢总控"), "Centre Swarm");
+
+  await I18n.setLanguage("id");
+  assert.equal(I18n.t("已归档会话 (3)"), "Chat Diarsipkan (3)");
+  assert.equal(I18n.t("需要确认规格 (1 个问题)"), "Klarifikasi (1 pertanyaan)");
+  assert.equal(I18n.t("1 次协作"), "1 interaksi");
+  assert.equal(I18n.t("1 次协作交流"), "1 interaksi");
+  assert.equal(I18n.t("12/20 过期"), "Berakhir 12/20");
+  assert.equal(I18n.t("20 MB"), "20 MB");
+  assert.equal(I18n.t("1 GB"), "1 GB");
+
+  await I18n.setLanguage("th");
+  assert.equal(I18n.t("已归档会话 (3)"), "แชทที่จัดเก็บ (3)");
+  assert.equal(I18n.t("需要确认规格 (1 个问题)"), "ต้องยืนยันรายละเอียด (1 คำถาม)");
+  assert.equal(I18n.t("1 次协作"), "1 การโต้ตอบ");
+  assert.equal(I18n.t("1 次协作交流"), "1 การโต้ตอบ");
+  assert.equal(I18n.t("12/20 过期"), "หมดอายุ 12/20");
+  assert.equal(I18n.t("20 MB"), "20 MB");
+  assert.equal(I18n.t("1 GB"), "1 GB");
 });

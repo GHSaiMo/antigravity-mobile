@@ -1,5 +1,5 @@
 // Antigravity Mobile PWA - Native Internationalization (i18n) Engine
-// Follows Browser Language automatically: zh-Hant/TW/HK/MO -> zh-Hant, other zh* -> zh-CN, ja* -> ja, tr* -> tr, vi* -> vi, ko* -> ko, pt* -> pt-BR, ru* -> ru, es* -> es, de* -> de, all others -> en.
+// Follows Browser Language automatically: zh-Hant/TW/HK/MO -> zh-Hant, other zh* -> zh-CN, ja* -> ja, tr* -> tr, vi* -> vi, ko* -> ko, pt* -> pt-BR, ru* -> ru, es* -> es, de* -> de, fr* -> fr, id*/in* -> id, th* -> th, all others -> en.
 // Locale dictionaries & dynamic regex rules are split into lazy-loaded JSON packs under /i18n/<lang>.json
 // (embedded pre-compressed as .json.gz in Go) so browsers only download the active language pack.
 (function (root, factory) {
@@ -20,6 +20,9 @@
     root.isRu = root.I18n.isRu;
     root.isEs = root.I18n.isEs;
     root.isDe = root.I18n.isDe;
+    root.isFr = root.I18n.isFr;
+    root.isId = root.I18n.isId;
+    root.isTh = root.I18n.isTh;
     root.isChinese = root.I18n.isZh;
   }
 })(typeof window !== "undefined" ? window : this, function () {
@@ -37,7 +40,10 @@
     "pt-BR": { manifest: "/manifest-pt-br.json", cookie: "pt-BR", hasPack: true },
     ru: { manifest: "/manifest-ru.json", cookie: "ru", hasPack: true },
     es: { manifest: "/manifest-es.json", cookie: "es", hasPack: true },
-    de: { manifest: "/manifest-de.json", cookie: "de", hasPack: true }
+    de: { manifest: "/manifest-de.json", cookie: "de", hasPack: true },
+    fr: { manifest: "/manifest-fr.json", cookie: "fr", hasPack: true },
+    id: { manifest: "/manifest-id.json", cookie: "id", hasPack: true },
+    th: { manifest: "/manifest-th.json", cookie: "th", hasPack: true }
   };
 
   const DICTS = {
@@ -50,7 +56,10 @@
     "pt-BR": Object.create(null),
     ru: Object.create(null),
     es: Object.create(null),
-    de: Object.create(null)
+    de: Object.create(null),
+    fr: Object.create(null),
+    id: Object.create(null),
+    th: Object.create(null)
   };
 
   const DYNAMIC_RULES_BY_LANG = {
@@ -63,7 +72,10 @@
     "pt-BR": [],
     ru: [],
     es: [],
-    de: []
+    de: [],
+    fr: [],
+    id: [],
+    th: []
   };
 
   const loadedPacks = new Set(["zh-CN"]);
@@ -213,6 +225,15 @@
     if (lower === "de" || lower.startsWith("de-")) {
       return "de";
     }
+    if (lower === "fr" || lower.startsWith("fr-")) {
+      return "fr";
+    }
+    if (lower === "id" || lower.startsWith("id-") || lower === "in" || lower.startsWith("in-")) {
+      return "id";
+    }
+    if (lower === "th" || lower.startsWith("th-")) {
+      return "th";
+    }
     if (lower === "en" || lower.startsWith("en-")) {
       return "en";
     }
@@ -220,7 +241,7 @@
   }
 
   // Browser language detection:
-  // zh-Hant/TW/HK/MO -> zh-Hant, other zh* -> zh-CN, ja* -> ja, tr* -> tr, vi* -> vi, ko* -> ko, pt* -> pt-BR, ru* -> ru, es* -> es, de* -> de, en* or any other language -> en.
+  // zh-Hant/TW/HK/MO -> zh-Hant, other zh* -> zh-CN, ja* -> ja, tr* -> tr, vi* -> vi, ko* -> ko, pt* -> pt-BR, ru* -> ru, es* -> es, de* -> de, fr* -> fr, id*/in* -> id, th* -> th, en* or any other language -> en.
   function detectSystemLanguage() {
     try {
       const navLangs = (typeof navigator !== "undefined" && navigator.languages && navigator.languages.length)
@@ -254,6 +275,9 @@
       if (activeLang === "ru") return "Только что";
       if (activeLang === "es") return "Ahora mismo";
       if (activeLang === "de") return "Gerade eben";
+      if (activeLang === "fr") return "À l'instant";
+      if (activeLang === "id") return "Baru saja";
+      if (activeLang === "th") return "เมื่อสักครู่";
       return "Just now";
     }
     if (diff < 3600) {
@@ -268,6 +292,9 @@
       if (activeLang === "ru") return `${m} мин назад`;
       if (activeLang === "es") return `hace ${m} min`;
       if (activeLang === "de") return `vor ${m} Min.`;
+      if (activeLang === "fr") return `il y a ${m} min`;
+      if (activeLang === "id") return `${m} mnt lalu`;
+      if (activeLang === "th") return `${m} นาทีที่แล้ว`;
       return `${m}m ago`;
     }
     if (diff < 86400) {
@@ -282,6 +309,9 @@
       if (activeLang === "ru") return `${h} ч назад`;
       if (activeLang === "es") return `hace ${h} h`;
       if (activeLang === "de") return `vor ${h} Std.`;
+      if (activeLang === "fr") return `il y a ${h} h`;
+      if (activeLang === "id") return `${h} jam lalu`;
+      if (activeLang === "th") return `${h} ชม.ที่แล้ว`;
       return `${h}h ago`;
     }
     if (diff < 604800) {
@@ -295,6 +325,9 @@
       if (activeLang === "ru") return `${d} дн назад`;
       if (activeLang === "es") return `hace ${d} d`;
       if (activeLang === "de") return `vor ${d} T.`;
+      if (activeLang === "fr") return `il y a ${d} j`;
+      if (activeLang === "id") return `${d} hari lalu`;
+      if (activeLang === "th") return `${d} วันที่แล้ว`;
       return `${d}d ago`;
     }
     const dt = new Date(dateStr);
@@ -322,6 +355,18 @@
     if (activeLang === "de") {
       const monthsDe = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
       return `${dt.getDate()}. ${monthsDe[dt.getMonth()]}`;
+    }
+    if (activeLang === "fr") {
+      const monthsFr = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+      return `${dt.getDate()} ${monthsFr[dt.getMonth()]}`;
+    }
+    if (activeLang === "id") {
+      const monthsId = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+      return `${dt.getDate()} ${monthsId[dt.getMonth()]}`;
+    }
+    if (activeLang === "th") {
+      const monthsTh = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+      return `${dt.getDate()} ${monthsTh[dt.getMonth()]}`;
     }
     if (activeLang === "tr") {
       const monthsTr = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
@@ -379,7 +424,19 @@
     return activeLang === "de";
   }
 
-  function pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de) {
+  function isFr() {
+    return activeLang === "fr";
+  }
+
+  function isId() {
+    return activeLang === "id";
+  }
+
+  function isTh() {
+    return activeLang === "th";
+  }
+
+  function pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de, fr, id, th) {
     if (activeLang === "zh-Hant") return zhHant;
     if (activeLang === "zh-CN") return zhHans;
     if (activeLang === "ja") return ja;
@@ -390,6 +447,9 @@
     if (activeLang === "ru") return ru !== undefined ? ru : en;
     if (activeLang === "es") return es !== undefined ? es : en;
     if (activeLang === "de") return de !== undefined ? de : en;
+    if (activeLang === "fr") return fr !== undefined ? fr : en;
+    if (activeLang === "id") return id !== undefined ? id : en;
+    if (activeLang === "th") return th !== undefined ? th : en;
     return en;
   }
 
@@ -791,7 +851,7 @@
     });
   }
 
-  // Persists explicit language selection ("system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de") and re-renders the UI live.
+  // Persists explicit language selection ("system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th") and re-renders the UI live.
   function setLanguage(pref, opts) {
     return applyLanguageState(pref, true, opts);
   }
@@ -872,6 +932,9 @@
     get dictRu() { return DICTS.ru; },
     get dictEs() { return DICTS.es; },
     get dictDe() { return DICTS.de; },
+    get dictFr() { return DICTS.fr; },
+    get dictId() { return DICTS.id; },
+    get dictTh() { return DICTS.th; },
     get dynamicRulesEn() { return DYNAMIC_RULES_BY_LANG.en; },
     get dynamicRulesJa() { return DYNAMIC_RULES_BY_LANG.ja; },
     get dynamicRulesZhHant() { return DYNAMIC_RULES_BY_LANG["zh-Hant"]; },
@@ -882,6 +945,9 @@
     get dynamicRulesRu() { return DYNAMIC_RULES_BY_LANG.ru; },
     get dynamicRulesEs() { return DYNAMIC_RULES_BY_LANG.es; },
     get dynamicRulesDe() { return DYNAMIC_RULES_BY_LANG.de; },
+    get dynamicRulesFr() { return DYNAMIC_RULES_BY_LANG.fr; },
+    get dynamicRulesId() { return DYNAMIC_RULES_BY_LANG.id; },
+    get dynamicRulesTh() { return DYNAMIC_RULES_BY_LANG.th; },
     init,
     ready,
     loadLanguage: ensureLocaleLoaded,
@@ -906,6 +972,9 @@
     isRu,
     isEs,
     isDe,
+    isFr,
+    isId,
+    isTh,
     translateDOM,
     formatRelativeTime,
   };

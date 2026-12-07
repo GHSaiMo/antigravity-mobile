@@ -875,7 +875,7 @@ test("#F4 and #F16 /btw waits for uploading images, partitions mediaAttachmentId
   assert.deepEqual(Array.from(btwFetchCalls[1].body.attachments, (a) => a.id), ["att_file_1"]);
 });
 
-test("#F18 core.js rpc() attaches isTimeout/code on 502/504/524 and AbortError, and actions.js detects all 11 locales", async () => {
+test("#F18 core.js rpc() attaches isTimeout/code on 502/504/524 and AbortError, and actions.js detects all 14 locales", async () => {
   // 1. Test core.js rpc() timeout flagging (even without ErrorDiagnostics loaded)
   let nextFetchBehavior = async () => ({ ok: false, status: 504, statusText: "Gateway Timeout", headers: new Map(), json: async () => ({}) });
   const coreSandbox = {
@@ -964,6 +964,9 @@ test("#F18 core.js rpc() attaches isTimeout/code on 502/504/524 and AbortError, 
     "Команда доставлена на сервер, но время ожидания ответа истекло",
     "El comando llegó al servidor, pero expiró el tiempo de espera",
     "Der Befehl hat den Server erreicht, aber die Antwortzeit ist abgelaufen",
+    "La commande a atteint le serveur, mais le délai d'attente de réponse a expiré",
+    "Perintah sampai di server, tetapi respons habis waktu",
+    "ส่งคำสั่งถึงเซิร์ฟเวอร์แล้ว แต่หมดเวลารอการตอบกลับ",
   ]) {
     assert.equal(
       actionsSandbox.isSendTimeoutOrDispatchedError(new Error(phrase)),

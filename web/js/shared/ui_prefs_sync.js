@@ -62,6 +62,9 @@
     if (low === "ru" || low.startsWith("ru-")) return "ru";
     if (low === "es" || low.startsWith("es-")) return "es";
     if (low === "de" || low.startsWith("de-")) return "de";
+    if (low === "fr" || low.startsWith("fr-")) return "fr";
+    if (low === "id" || low.startsWith("id-") || low === "in" || low.startsWith("in-")) return "id";
+    if (low === "th" || low.startsWith("th-")) return "th";
     return "system";
   }
 
