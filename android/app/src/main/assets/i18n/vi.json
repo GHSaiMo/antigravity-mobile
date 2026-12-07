@@ -2681,7 +2681,7 @@
   "配额": "Hạn mức",
   "工作台模式": "Chế độ Workbench",
   "已开 %d/5": "Đã bật %d/5",
-  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。": "Mặc định tắt để giữ giao diện di động tối giản. Nhấn vào để bật cùng lúc hoặc tùy chọn từng mục: nhóm Workspace, bộ lọc trạng thái, thẻ nhánh, trung tâm tổng quan và menu đính kèm nổi.",
+  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。": "Mặc định tắt để giữ bố cục di động tối giản. Nhấn để bật hoặc tùy chọn gom nhóm thư mục, bộ lọc trạng thái, nhãn nhánh, menu tệp và khung nhập nổi.",
   "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。": "Chỉ áp dụng cho thiết bị này và mặc định tắt để giữ giao diện di động tối giản. Khi bật sẽ kích hoạt toàn bộ các mục bên dưới; bạn cũng có thể bật tắt riêng lẻ bất cứ lúc nào.",
   "首页列表": "Danh sách trang chủ",
   "工作区折叠分组与抽屉": "Nhóm Workspace & Ngăn kéo",

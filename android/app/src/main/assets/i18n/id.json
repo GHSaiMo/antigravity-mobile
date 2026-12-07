@@ -2681,7 +2681,7 @@
   "配额": "Kuota",
   "工作台模式": "Mode Workbench",
   "已开 %d/5": "%d/5 Aktif",
-  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。": "Nonaktif secara default agar tata letak seluler tetap ringkas. Ketuk untuk mengaktifkan pengelompokan workspace, filter status, lencana branch, pusat ringkasan, dan menu lampiran mengambang sekaligus atau satu per satu.",
+  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。": "Nonaktif secara default demi tata letak seluler ringkas. Ketuk untuk mengaktifkan sekaligus atau memilih pengelompokan workspace, filter status, lencana branch, menu lampiran gelembung, dan kolom input mengambang.",
   "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。": "Hanya berlaku untuk perangkat ini dan nonaktif secara default agar tata letak seluler tetap ringkas. Mengaktifkannya akan menyalakan semua modul di bawah; Anda juga dapat mengatur tiap opsi secara terpisah.",
   "首页列表": "Daftar Beranda",
   "工作区折叠分组与抽屉": "Pengelompokan & Laci Workspace",

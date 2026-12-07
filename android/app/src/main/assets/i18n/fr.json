@@ -2681,7 +2681,7 @@
   "配额": "Quota",
   "工作台模式": "Mode Atelier",
   "已开 %d/5": "%d/5 activés",
-  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。": "Désactivé par défaut pour une interface mobile épurée. Appuyez pour activer d'un coup ou au choix le groupage d'espaces, filtres d'état, badges de branche, panneau Aperçu et menu pièces jointes.",
+  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。": "Désactivé par défaut pour un design mobile minimaliste. Touchez pour activer ou choisir le regroupement par espace, les filtres d'état, badges de branche, menu flottant des pièces jointes et champ flottant.",
   "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。": "S'applique uniquement à cet appareil, désactivé par défaut pour une interface épurée. L'activer coche tous les modules ci-dessous ; vous pouvez aussi les ajuster individuellement.",
   "首页列表": "Liste d'accueil",
   "工作区折叠分组与抽屉": "Groupage d'espaces et tiroir",

@@ -143,9 +143,10 @@ private data class HubDiffStats(
 )
 
 /**
- * Workbench Module 4: Top-Right Collapsible Overview Floating Hub (`概览` 浮层).
+ * Top-Right Collapsible Overview Floating Hub (`概览` 浮层).
  * Anchored top-end over the chat content area (never blocking the input bar):
- * - Collapsed: compact translucent live pill whenever tasks, subagents, swarm, or pending interactions are active.
+ * - Collapsed: compact live pill whenever tasks or subagents are running (parity with iOS; Swarm and Pending
+ *   Interactions already have dedicated top/bottom banners and remain accessible inside the expanded panel).
  * - Expanded: translucent elevated card over a dismissible scrim with Quick Actions (Review / Files / Git Commit /
  *   Plugins / Background Tasks), Pending Interactions, Swarm summary, Running Tasks with Stop + Send-to-Background
  *   + inline interactive terminal, Subagents (tap to inspect `SubagentDetailBottomSheet` + Stop), Side Questions,
@@ -205,10 +206,7 @@ fun ChatActivityFloatingHub(
     val orderedSubagents = remember(subagents) {
         subagents.filter { it.isRunning } + subagents.filter { !it.isRunning }
     }
-    val hasLiveCollapsedIndicator = runningTasks.isNotEmpty() ||
-        runningSubagents.isNotEmpty() ||
-        isSwarmActive ||
-        pendingInteraction != null
+    val hasLiveCollapsedIndicator = runningTasks.isNotEmpty() || runningSubagents.isNotEmpty()
     val shouldRenderContainer = isExpanded || hasLiveCollapsedIndicator
 
     var isTasksCollapsed by remember(cascadeId) { mutableStateOf(false) }

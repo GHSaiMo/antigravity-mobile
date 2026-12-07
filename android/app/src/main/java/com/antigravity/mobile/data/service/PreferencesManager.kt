@@ -62,7 +62,19 @@ class PreferencesManager(context: Context) {
     @Volatile private var lastRemoteUIPrefsUpdatedAtMs: Long = 0L
 
     init {
-        if (!prefs.getBoolean(KEY_DISPLAY_OPTIONS_MIGRATED_V1, false)) {
+        val hadDisplayOptionsMigratedV1 = prefs.getBoolean(KEY_DISPLAY_OPTIONS_MIGRATED_V1, false)
+        if (!prefs.contains(KEY_USE_FLOATING_OVERVIEW_HUB)) {
+            val hasExistingInstallSignals = hadDisplayOptionsMigratedV1 ||
+                !prefs.getString(KEY_GATEWAY_URL, null).isNullOrBlank() ||
+                !prefs.getString(KEY_GATEWAY_PROFILES_V1, null).isNullOrBlank() ||
+                !prefs.getString(KEY_ACTIVE_GATEWAY_PROFILE_ID_V1, null).isNullOrBlank() ||
+                !readLegacyDeviceToken().isNullOrBlank() ||
+                prefs.getBoolean(KEY_IS_DEMO_MODE, false)
+            prefs.edit()
+                .putBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, !hasExistingInstallSignals)
+                .apply()
+        }
+        if (!hadDisplayOptionsMigratedV1) {
             val legacyCompact = prefs.getBoolean(KEY_KNOWLEDGE_MODE, false)
             val legacyCollapseTools = prefs.getBoolean(KEY_COMPACT_COLLAPSE_TOOLS, true)
             val legacyCollapseTasks = prefs.getBoolean(KEY_COMPACT_COLLAPSE_TASKS, true)
@@ -517,9 +529,9 @@ class PreferencesManager(context: Context) {
     private val _showConversationBranchBadgeFlow = MutableStateFlow(showConversationBranchBadge)
     val showConversationBranchBadgeFlow: StateFlow<Boolean> = _showConversationBranchBadgeFlow.asStateFlow()
 
-    /** 对话界面：右上角「概览」浮层（设备本地，默认关闭） */
+    /** 对话界面：右上角「概览」浮层（设备本地；新装默认开启，存量老用户升级自动保留原关闭习惯） */
     var useFloatingOverviewHub: Boolean
-        get() = prefs.getBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, false)
+        get() = prefs.getBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, true)
         set(value) {
             prefs.edit().putBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, value).apply()
             _useFloatingOverviewHubFlow.value = value
@@ -566,28 +578,25 @@ class PreferencesManager(context: Context) {
         get() = groupConversationsByWorkspace ||
             showHomeStatusFilterBar ||
             showConversationBranchBadge ||
-            useFloatingOverviewHub ||
             useGlassAttachmentPopover ||
             useFloatingComposer
 
-    /** 当前开启的工作台模块数量（0..6） */
+    /** 当前开启的工作台模块数量（0..5） */
     val enabledWorkbenchModuleCount: Int
         get() = listOf(
             groupConversationsByWorkspace,
             showHomeStatusFilterBar,
             showConversationBranchBadge,
-            useFloatingOverviewHub,
             useGlassAttachmentPopover,
             useFloatingComposer
         ).count { it }
 
-    /** 一键开启基础 5 个工作台模块（底部悬浮输入框保持手动开启）；关闭时一并关闭全部 6 个模块 */
+    /** 一键开启基础 4 个工作台模块（底部悬浮输入框保持手动开启）；关闭时一并关闭全部 5 个工作台模块 */
     fun setAllWorkbenchModulesEnabled(enabled: Boolean) {
         val editor = prefs.edit()
             .putBoolean(KEY_GROUP_CONVERSATIONS_BY_WORKSPACE, enabled)
             .putBoolean(KEY_SHOW_HOME_STATUS_FILTER_BAR, enabled)
             .putBoolean(KEY_SHOW_CONVERSATION_BRANCH_BADGE, enabled)
-            .putBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, enabled)
             .putBoolean(KEY_USE_GLASS_ATTACHMENT_POPOVER, enabled)
         if (!enabled) {
             editor.putBoolean(KEY_USE_FLOATING_COMPOSER, false)
@@ -596,7 +605,6 @@ class PreferencesManager(context: Context) {
         _groupConversationsByWorkspaceFlow.value = enabled
         _showHomeStatusFilterBarFlow.value = enabled
         _showConversationBranchBadgeFlow.value = enabled
-        _useFloatingOverviewHubFlow.value = enabled
         _useGlassAttachmentPopoverFlow.value = enabled
         if (!enabled) {
             _useFloatingComposerFlow.value = false
@@ -2030,16 +2038,16 @@ class PreferencesManager(context: Context) {
         val keptDraftSyncDeviceId = prefs.getString(KEY_DRAFT_SYNC_DEVICE_ID, null)
         securePrefs?.edit()?.clear()?.apply()
         prefs.edit().clear().apply()
-        if (keptVoiceTroubleshootShown || !keptDraftSyncDeviceId.isNullOrBlank()) {
-            val editor = prefs.edit()
-            if (keptVoiceTroubleshootShown) {
-                editor.putBoolean(KEY_VOICE_TROUBLESHOOT_BUBBLE_SHOWN, true)
-            }
-            if (!keptDraftSyncDeviceId.isNullOrBlank()) {
-                editor.putString(KEY_DRAFT_SYNC_DEVICE_ID, keptDraftSyncDeviceId)
-            }
-            editor.apply()
+        val editor = prefs.edit()
+        // Persist fresh-install default explicitly so re-pairing in the same install never triggers legacy downgrade
+        editor.putBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, true)
+        if (keptVoiceTroubleshootShown) {
+            editor.putBoolean(KEY_VOICE_TROUBLESHOOT_BUBBLE_SHOWN, true)
         }
+        if (!keptDraftSyncDeviceId.isNullOrBlank()) {
+            editor.putString(KEY_DRAFT_SYNC_DEVICE_ID, keptDraftSyncDeviceId)
+        }
+        editor.apply()
         memDeviceToken = null
         memDeviceTokenLoaded = false
         memE2eeKeyB64 = null
@@ -2074,7 +2082,7 @@ class PreferencesManager(context: Context) {
         _groupConversationsByWorkspaceFlow.value = false
         _showHomeStatusFilterBarFlow.value = false
         _showConversationBranchBadgeFlow.value = false
-        _useFloatingOverviewHubFlow.value = false
+        _useFloatingOverviewHubFlow.value = true
         _useGlassAttachmentPopoverFlow.value = false
         _useFloatingComposerFlow.value = false
         _managedQueueMergeEnabledFlow.value = false

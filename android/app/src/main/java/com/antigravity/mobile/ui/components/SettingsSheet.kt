@@ -2174,7 +2174,6 @@ private fun MainSettingsContent(
             val workbenchCustomized = groupConversationsByWorkspace ||
                 showHomeStatusFilterBar ||
                 showConversationBranchBadge ||
-                useFloatingOverviewHub ||
                 useGlassAttachmentPopover ||
                 useFloatingComposer ||
                 managedQueueMergeEnabled ||
@@ -2183,6 +2182,7 @@ private fun MainSettingsContent(
                 "自定义".loc
             } else {
                 val activeCount = listOf(
+                    useFloatingOverviewHub,
                     showToolDetails,
                     showRunningTasksExpanded,
                     showAlwaysContextMeter,
@@ -2190,9 +2190,9 @@ private fun MainSettingsContent(
                     pickerQuotaEnabled
                 ).count { it }
                 when (activeCount) {
-                    5 -> "默认".loc
+                    6 -> "默认".loc
                     0 -> "全部关闭".loc
-                    else -> "已开 %d/5".loc(activeCount)
+                    else -> "已开 %d/6".loc(activeCount)
                 }
             }
         }
@@ -3993,7 +3993,6 @@ private fun CompactModeSubpageContent(
         groupConversationsByWorkspace,
         showHomeStatusFilterBar,
         showConversationBranchBadge,
-        useFloatingOverviewHub,
         useGlassAttachmentPopover,
         useFloatingComposer,
         currentLang
@@ -4002,14 +4001,13 @@ private fun CompactModeSubpageContent(
             groupConversationsByWorkspace,
             showHomeStatusFilterBar,
             showConversationBranchBadge,
-            useFloatingOverviewHub,
             useGlassAttachmentPopover,
             useFloatingComposer
         ).count { it }
         when (count) {
             0 -> "已关闭".loc
-            6 -> "全部开启".loc
-            else -> "已开 %d/6".loc(count)
+            5 -> "全部开启".loc
+            else -> "已开 %d/5".loc(count)
         }
     }
 
@@ -4022,7 +4020,7 @@ private fun CompactModeSubpageContent(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         SettingsSection(
-            footer = "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。".loc
+            footer = "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -4081,6 +4079,21 @@ private fun CompactModeSubpageContent(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
+                CompactSubpageToggleRow(
+                    title = "右上角「概览」浮层".loc,
+                    subtitle = "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间".loc,
+                    checked = useFloatingOverviewHub,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.useFloatingOverviewHub = it
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
                 if (!useFloatingOverviewHub) {
                     CompactSubpageToggleRow(
                         title = "底部任务辅助栏".loc,
@@ -4260,14 +4273,12 @@ private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
     val groupConversationsByWorkspace by prefs.groupConversationsByWorkspaceFlow.collectAsState()
     val showHomeStatusFilterBar by prefs.showHomeStatusFilterBarFlow.collectAsState()
     val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
-    val useFloatingOverviewHub by prefs.useFloatingOverviewHubFlow.collectAsState()
     val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
     val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
 
     val isWorkbenchEnabled = groupConversationsByWorkspace ||
         showHomeStatusFilterBar ||
         showConversationBranchBadge ||
-        useFloatingOverviewHub ||
         useGlassAttachmentPopover ||
         useFloatingComposer
 
@@ -4372,21 +4383,6 @@ private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                CompactSubpageToggleRow(
-                    title = "右上角「概览」浮层".loc,
-                    subtitle = "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间".loc,
-                    checked = useFloatingOverviewHub,
-                    enabled = true,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.useFloatingOverviewHub = it
-                    }
-                )
-                HorizontalDivider(
-                    color = colors.separator.copy(alpha = 0.35f),
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 16.dp)
-                )
                 CompactSubpageToggleRow(
                     title = "轻量气泡附件菜单".loc,
                     subtitle = "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限".loc,

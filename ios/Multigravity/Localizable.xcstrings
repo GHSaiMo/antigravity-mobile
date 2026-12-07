@@ -252211,6 +252211,94 @@
         }
       }
     },
+    "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standardmäßig aus für ein minimalistisches Layout. Tippen zum Aktivieren oder Anpassen von Workspace-Gruppierung, Statusfiltern, Branch-Badges, Glas-Anhang-Popover und schwebendem Eingabefeld."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off by default for a minimal mobile layout. Tap to enable or customize workspace folding, status filters, branch badges, glass attachment popover, and floating composer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactivado por defecto para un diseño móvil minimalista. Toca para activar o elegir agrupación por espacio, filtros de estado, etiquetas de rama, menú flotante de adjuntos y barra flotante."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactivé par défaut pour un design mobile minimaliste. Touchez pour activer ou choisir le regroupement par espace, les filtres d'état, badges de branche, menu flottant des pièces jointes et champ flottant."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nonaktif secara default demi tata letak seluler ringkas. Ketuk untuk mengaktifkan sekaligus atau memilih pengelompokan workspace, filter status, lencana branch, menu lampiran gelembung, dan kolom input mengambang."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "初期状態はオフでシンプルなモバイル表示を維持します。開くとワークスペース折りたたみ、状態フィルター、ブランチタグ、添付ポップオーバー、フローティング入力バーを設定できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "간결한 모바일 레이아웃을 위해 기본 꺼짐 상태예요. 들어가서 워크스페이스 접기, 상태 필터, 브랜치 배지, 첨부 팝오버 및 플로팅 입력창을 설정할 수 있어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desativado por padrão para um layout móvel minimalista. Toque para ativar ou escolher agrupamento por workspace, filtros de status, selo de branch, menu de anexos e barra flutuante."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выкл. по умолчанию для чистого мобильного интерфейса. Нажмите, чтобы включить или настроить группировку областей, фильтры статусов, бейджи веток, всплывающее меню вложений и плавающее поле ввода."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปิดไว้เป็นค่าเริ่มต้นเพื่อให้หน้าจอมือถือเรียบง่าย แตะเพื่อเปิดใช้งานหรือเลือกปรับแต่งการจัดกลุ่ม Workspace, ตัวกรองสถานะ, ป้าย Branch, เมนูป๊อปโอเวอร์ไฟล์แนบ และช่องพิมพ์ลอยด้านล่าง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sade mobil görünüm için varsayılan olarak kapalıdır. Çalışma alanı gruplama, durum filtresi, dal etiketi, ek menüsü ve yüzer giriş çubuğu için dokunun."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mặc định tắt để giữ bố cục di động tối giản. Nhấn để bật hoặc tùy chọn gom nhóm thư mục, bộ lọc trạng thái, nhãn nhánh, menu tệp và khung nhập nổi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設關閉以保持極簡行動端版面；點進開啟後可一鍵啟用或按需勾選工作區折疊分組、狀態篩選、分支標籤、氣泡附件選單與底部懸浮輸入框。"
+          }
+        }
+      }
+    },
     "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。": {
       "extractionState": "manual",
       "localizations": {

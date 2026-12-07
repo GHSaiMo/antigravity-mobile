@@ -2681,7 +2681,7 @@
   "配额": "Cota",
   "工作台模式": "Modo Workbench",
   "已开 %d/5": "%d/5 ativos",
-  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。": "Desativado por padrão para manter o layout móvel minimalista. Toque para ativar agrupamento por workspace, filtros de status, selos de branch, painel de visão geral e menu de anexos de uma vez ou individualmente.",
+  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。": "Desativado por padrão para um layout móvel minimalista. Toque para ativar ou escolher agrupamento por workspace, filtros de status, selo de branch, menu de anexos e barra flutuante.",
   "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。": "Aplica-se apenas a este dispositivo e vem desativado por padrão para manter o layout móvel minimalista. Ativá-lo habilita todos os módulos abaixo; você também pode alternar cada opção quando quiser.",
   "首页列表": "Lista inicial",
   "工作区折叠分组与抽屉": "Agrupamento e gaveta de workspaces",

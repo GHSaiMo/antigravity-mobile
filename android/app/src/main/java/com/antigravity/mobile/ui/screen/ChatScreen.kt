@@ -3040,9 +3040,11 @@ fun ChatScreen(
                                 }
                             }
 
-                            val topFloatingClearance = if (
-                                useFloatingOverviewHub && (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning } || uiState.swarmBrief?.active == true)
-                            ) 46.dp else 8.dp
+                            val showsCollapsedFloatingActivityPill = useFloatingOverviewHub &&
+                                !isInputExpanded &&
+                                !(showVoiceTroubleshootBubble && !isInVoiceCall) &&
+                                (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning })
+                            val topFloatingClearance = if (showsCollapsedFloatingActivityPill) 46.dp else 8.dp
                             val tsDensity = LocalDensity.current
                             val tsMaxRevealPx = remember(tsDensity) { with(tsDensity) { 58.dp.toPx() } }
                             val tsOverscrollCapPx = remember(tsDensity) { with(tsDensity) { 6.dp.toPx() } }
@@ -3482,7 +3484,9 @@ fun ChatScreen(
 
                 // Floating sticky top collapse pill when scrolled down inside an expanded tool batch / step plan
                 val hasTopFloatingChip = useFloatingOverviewHub &&
-                    (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning } || uiState.swarmBrief?.active == true)
+                    !isInputExpanded &&
+                    !(showVoiceTroubleshootBubble && !isInVoiceCall) &&
+                    (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning })
                 if (!isOverviewHubExpanded && !isInputExpanded) {
                     com.antigravity.mobile.ui.components.ChatStickyCollapseBar(
                         state = chatStickyCollapseState,

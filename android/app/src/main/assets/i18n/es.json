@@ -2681,7 +2681,7 @@
   "配额": "Cuota",
   "工作台模式": "Modo Workbench",
   "已开 %d/5": "%d/5 activos",
-  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。": "Desactivado por defecto para mantener un diseño móvil minimalista. Toca para activar agrupación por espacio de trabajo, filtros de estado, etiquetas de rama, panel de resumen y menú flotante de adjuntos a la vez o uno por uno.",
+  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。": "Desactivado por defecto para un diseño móvil minimalista. Toca para activar o elegir agrupación por espacio, filtros de estado, etiquetas de rama, menú flotante de adjuntos y barra flotante.",
   "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。": "Se aplica solo a este dispositivo y viene desactivado por defecto para un diseño minimalista. Al activarlo se habilitan todos los módulos de abajo; también puedes ajustarlos uno por uno.",
   "首页列表": "Lista principal",
   "工作区折叠分组与抽屉": "Agrupación y cajón de espacios",

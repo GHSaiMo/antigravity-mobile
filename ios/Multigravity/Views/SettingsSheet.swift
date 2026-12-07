@@ -976,7 +976,6 @@ public struct SettingsSheet: View {
         let workbenchCustomized = settings.groupConversationsByWorkspace
             || settings.showHomeStatusFilterBar
             || settings.showConversationBranchBadge
-            || settings.useFloatingOverviewHub
             || settings.useGlassAttachmentPopover
             || settings.useFloatingComposer
             || settings.managedQueueMergeEnabled
@@ -985,6 +984,7 @@ public struct SettingsSheet: View {
             return String(localized: "自定义")
         }
         let states = [
+            settings.useFloatingOverviewHub,
             settings.showToolExecutionDetails,
             settings.showRunningTasksExpanded,
             settings.showAlwaysContextMeter,
@@ -2151,7 +2151,6 @@ private struct InterfaceDisplaySettingsView: View {
             settings.groupConversationsByWorkspace,
             settings.showHomeStatusFilterBar,
             settings.showConversationBranchBadge,
-            settings.useFloatingOverviewHub,
             settings.useGlassAttachmentPopover,
             settings.useFloatingComposer
         ]
@@ -2195,7 +2194,7 @@ private struct InterfaceDisplaySettingsView: View {
     var body: some View {
         Form {
             Section(
-                footer: Text("默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层、气泡附件菜单与底部悬浮输入框。")
+                footer: Text("默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。")
             ) {
                 NavigationLink {
                     WorkbenchModeSettingsView()
@@ -2215,6 +2214,12 @@ private struct InterfaceDisplaySettingsView: View {
             }
 
             Section("对话界面") {
+                settingsDisplayToggle(
+                    title: "右上角「概览」浮层",
+                    subtitle: "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间",
+                    isOn: $settings.useFloatingOverviewHub
+                )
+
                 if !settings.useFloatingOverviewHub {
                     settingsDisplayToggle(
                         title: "底部任务辅助栏",
@@ -2301,7 +2306,6 @@ private struct WorkbenchModeSettingsView: View {
                 settings.groupConversationsByWorkspace
                     || settings.showHomeStatusFilterBar
                     || settings.showConversationBranchBadge
-                    || settings.useFloatingOverviewHub
                     || settings.useGlassAttachmentPopover
                     || settings.useFloatingComposer
             },
@@ -2311,7 +2315,6 @@ private struct WorkbenchModeSettingsView: View {
                     settings.groupConversationsByWorkspace = enabled
                     settings.showHomeStatusFilterBar = enabled
                     settings.showConversationBranchBadge = enabled
-                    settings.useFloatingOverviewHub = enabled
                     settings.useGlassAttachmentPopover = enabled
                     if !enabled {
                         settings.useFloatingComposer = false
@@ -2356,11 +2359,6 @@ private struct WorkbenchModeSettingsView: View {
             }
 
             Section("对话界面") {
-                settingsDisplayToggle(
-                    title: "右上角「概览」浮层",
-                    subtitle: "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间",
-                    isOn: $settings.useFloatingOverviewHub
-                )
                 settingsDisplayToggle(
                     title: "轻量气泡附件菜单",
                     subtitle: "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限",

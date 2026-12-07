@@ -2681,7 +2681,7 @@
   "配额": "Kota",
   "工作台模式": "Çalışma Tezgahı Modu",
   "已开 %d/5": "%d/5 Açık",
-  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。": "Sade mobil düzeni korumak için varsayılan olarak kapalıdır. Çalışma alanı gruplama, durum filtresi, dal etiketi, genel bakış katmanı ve baloncuk ek menüsünü tek dokunuşla veya ayrı ayrı açmak için dokunun.",
+  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。": "Sade mobil görünüm için varsayılan olarak kapalıdır. Çalışma alanı gruplama, durum filtresi, dal etiketi, ek menüsü ve yüzer giriş çubuğu için dokunun.",
   "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。": "Yalnızca bu cihazda geçerlidir ve sade düzen için varsayılan olarak kapalıdır. Açıldığında aşağıdaki tüm modüller etkinleşir; dilerseniz her birini ayrı ayrı ayarlayabilirsiniz.",
   "首页列表": "Ana Ekran Listesi",
   "工作区折叠分组与抽屉": "Çalışma Alanı Gruplama ve Çekmece",

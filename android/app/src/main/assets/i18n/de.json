@@ -2681,7 +2681,7 @@
   "配额": "Kontingent",
   "工作台模式": "Workbench-Modus",
   "已开 %d/5": "%d/5 aktiv",
-  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。": "Standardmäßig aus für ein schlankes mobiles Layout. Tippen zum Aktivieren von Workspace-Gruppen, Statusfiltern, Branch-Badges, Übersichts-Hub und Glas-Anhangsmenü.",
+  "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。": "Standardmäßig aus für ein minimalistisches Layout. Tippen zum Aktivieren oder Anpassen von Workspace-Gruppierung, Statusfiltern, Branch-Badges, Glas-Anhang-Popover und schwebendem Eingabefeld.",
   "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。": "Gilt nur für dieses Gerät und ist standardmäßig aus. Aktivieren schaltet alle Module unten ein; jedes lässt sich einzeln anpassen.",
   "首页列表": "Startliste",
   "工作区折叠分组与抽屉": "Workspace-Gruppen & Drawer",
