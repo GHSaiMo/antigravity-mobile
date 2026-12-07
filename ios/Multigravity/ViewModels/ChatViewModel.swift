@@ -1143,6 +1143,10 @@ public final class ChatViewModel {
     let activityManager: ActivityManager
     let cacheManager: CacheManager
     var lastResumeTime: Date = .distantPast
+    @ObservationIgnored private var activeLoadMessagesTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var activeLoadMessagesCascadeId: String? = nil
+    @ObservationIgnored private var activeLoadMessagesIsPoll: Bool = false
+    @ObservationIgnored private var activeLoadMessagesSeq: UInt64 = 0
     @ObservationIgnored var lastConnectedRouteURL: String? = nil
     @ObservationIgnored var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored var backgroundDisconnectTask: Task<Void, Never>? = nil
@@ -1573,6 +1577,37 @@ public final class ChatViewModel {
     
     @MainActor
     public func loadMessages(isBackgroundPoll: Bool = false) async {
+        guard !cascadeId.isEmpty else { return }
+        let targetCascadeId = cascadeId
+        if let existing = activeLoadMessagesTask, activeLoadMessagesCascadeId == targetCascadeId {
+            if isBackgroundPoll || !activeLoadMessagesIsPoll {
+                await existing.value
+                return
+            }
+            await existing.value
+            guard cascadeId == targetCascadeId else { return }
+        }
+
+        activeLoadMessagesSeq &+= 1
+        let seq = activeLoadMessagesSeq
+        activeLoadMessagesCascadeId = targetCascadeId
+        activeLoadMessagesIsPoll = isBackgroundPoll
+        let task: Task<Void, Never> = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.performLoadMessages(isBackgroundPoll: isBackgroundPoll)
+        }
+        activeLoadMessagesTask = task
+        defer {
+            if activeLoadMessagesSeq == seq {
+                activeLoadMessagesTask = nil
+                activeLoadMessagesCascadeId = nil
+            }
+        }
+        await task.value
+    }
+
+    @MainActor
+    private func performLoadMessages(isBackgroundPoll: Bool) async {
         guard !cascadeId.isEmpty else { return }
         if (self.workspaceName.isEmpty || self.workspaceName == "Chat") && !cascadeId.isEmpty {
             if let conv = cacheManager.loadConversations().first(where: { $0.id == cascadeId }),

@@ -792,6 +792,7 @@ public struct ChatView: View {
     private func runInitialChatTask() async {
         ensureFreshVisitPrepared()
         hasStartedInitialTask = true
+        viewModel.lastResumeTime = Date()
         ChatViewModel.activeCascadeId = viewModel.cascadeId
         if restoredFromSessionStore && (!viewModel.messages.isEmpty || viewModel.isDraftConversation) {
             // Re-attached after a live container resize or quick re-entry:

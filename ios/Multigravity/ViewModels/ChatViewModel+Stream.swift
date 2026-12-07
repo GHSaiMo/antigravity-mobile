@@ -805,6 +805,7 @@ extension ChatViewModel {
     
     @MainActor
     public func handleAppBackground() {
+        lastResumeTime = .distantPast
         guard !cascadeId.isEmpty else {
             disconnectStream()
             return
