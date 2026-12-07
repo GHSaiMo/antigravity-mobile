@@ -1193,3 +1193,178 @@ func TestExtractTokenWithSourceAndCookieWSQueryBypassBlocked(t *testing.T) {
 		t.Fatalf("expected 200 for same-origin cookie WS, got %d", sameRR.Code)
 	}
 }
+
+func extractCSPDirective(csp, directive string) string {
+	for _, part := range strings.Split(csp, ";") {
+		p := strings.TrimSpace(part)
+		if p == directive || strings.HasPrefix(p, directive+" ") {
+			return p
+		}
+	}
+	return ""
+}
+
+func TestSecurityHeadersMiddleware_RouteScopedCSP(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Simulate inner handlers overriding CSP on raw files / artifacts
+		if r.URL.Path == "/api/v1/files/raw" || r.URL.Path == "/api/v1/files/zip-entry" || strings.HasPrefix(r.URL.Path, "/static/artifacts/") {
+			w.Header().Del("Content-Security-Policy")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := SecurityHeadersMiddleware(next)
+
+	macUA := "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+	iphoneUA := "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+	androidUA := "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+	// 1. Strict PWA routes must have script-src 'self' with NO 'unsafe-inline' and NO 'unsafe-eval'
+	strictCases := []struct {
+		name   string
+		target string
+		ua     string
+		cookie string
+	}{
+		{"root_default", "/", "", ""},
+		{"index_html_default", "/index.html", "", ""},
+		{"pair_route", "/pair", macUA, ""},
+		{"pwa_route_desktop_ua", "/pwa", macUA, ""},
+		{"root_iphone_ua", "/", iphoneUA, ""},
+		{"root_android_ua", "/", androidUA, ""},
+		{"root_desktop_ua_view_pwa", "/?view=pwa", macUA, ""},
+		{"root_desktop_ua_pwa_cookie", "/", macUA, "pwa"},
+		{"conversation_mobile_ua", "/c/abc-123", iphoneUA, ""},
+		{"api_version", "/api/v1/version", macUA, ""},
+		{"pwa_static_js", "/js/boot.js", macUA, ""},
+	}
+
+	for _, tc := range strictCases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+			if tc.ua != "" {
+				req.Header.Set("User-Agent", tc.ua)
+			}
+			if tc.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: "agy_view_mode", Value: tc.cookie})
+			}
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			csp := rr.Header().Get("Content-Security-Policy")
+			if csp != StrictPWACSP {
+				t.Fatalf("CSP = %q, want StrictPWACSP", csp)
+			}
+			scriptSrc := extractCSPDirective(csp, "script-src")
+			if scriptSrc != "script-src 'self'" {
+				t.Errorf("script-src = %q, want %q", scriptSrc, "script-src 'self'")
+			}
+			if strings.Contains(scriptSrc, "unsafe-inline") || strings.Contains(scriptSrc, "unsafe-eval") {
+				t.Errorf("strict route script-src must not allow unsafe-inline or unsafe-eval: %q", scriptSrc)
+			}
+			if styleSrc := extractCSPDirective(csp, "style-src"); !strings.Contains(styleSrc, "'unsafe-inline'") {
+				t.Errorf("style-src must keep 'unsafe-inline' for KaTeX/Mermaid/dynamic CSS vars: %q", styleSrc)
+			}
+			connectSrc := extractCSPDirective(csp, "connect-src")
+			for _, scheme := range []string{"'self'", "https:", "wss:", "http:", "ws:"} {
+				if !strings.Contains(connectSrc, scheme) {
+					t.Errorf("connect-src missing %s for LAN/relay compatibility: %q", scheme, connectSrc)
+				}
+			}
+			if mediaSrc := extractCSPDirective(csp, "media-src"); !strings.Contains(mediaSrc, "blob:") {
+				t.Errorf("media-src missing blob: %q", mediaSrc)
+			}
+			if frameSrc := extractCSPDirective(csp, "frame-src"); !strings.Contains(frameSrc, "'self'") || !strings.Contains(frameSrc, "blob:") {
+				t.Errorf("frame-src must allow 'self' and blob: %q", frameSrc)
+			}
+			if got := rr.Header().Get("X-Frame-Options"); got != "DENY" {
+				t.Errorf("X-Frame-Options = %q, want DENY", got)
+			}
+		})
+	}
+
+	// 2. Desktop Workbench routes must retain Monaco-compatible CSP
+	desktopCases := []struct {
+		name   string
+		target string
+		ua     string
+		cookie string
+	}{
+		{"desktop_explicit", "/desktop", "", ""},
+		{"desktop_mobile_ua", "/desktop", iphoneUA, ""},
+		{"root_view_desktop", "/?view=desktop", iphoneUA, ""},
+		{"root_desktop_cookie", "/", iphoneUA, "desktop"},
+		{"root_mac_ua", "/", macUA, ""},
+		{"desktop_main_js", "/main.js", "", ""},
+		{"desktop_diff_worker", "/diff_worker.js", "", ""},
+		{"desktop_bundle_js", "/gateway/desktop-bundle.js", "", ""},
+	}
+
+	for _, tc := range desktopCases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+			if tc.ua != "" {
+				req.Header.Set("User-Agent", tc.ua)
+			}
+			if tc.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: "agy_view_mode", Value: tc.cookie})
+			}
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			csp := rr.Header().Get("Content-Security-Policy")
+			if csp != DesktopWorkbenchCSP {
+				t.Fatalf("CSP = %q, want DesktopWorkbenchCSP", csp)
+			}
+			scriptSrc := extractCSPDirective(csp, "script-src")
+			if !strings.Contains(scriptSrc, "'unsafe-inline'") || !strings.Contains(scriptSrc, "'unsafe-eval'") {
+				t.Errorf("Desktop Workbench route must preserve Monaco-compatible script-src: %q", scriptSrc)
+			}
+		})
+	}
+
+	// 3. Isolated embed sandbox host gets opaque sandbox CSP + SAMEORIGIN
+	t.Run("embed_sandbox_host", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/js/embed_sandbox.html?v=1", nil)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		if got := rr.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
+			t.Errorf("X-Frame-Options = %q, want SAMEORIGIN", got)
+		}
+		csp := rr.Header().Get("Content-Security-Policy")
+		if csp != EmbedSandboxCSP {
+			t.Fatalf("CSP = %q, want EmbedSandboxCSP", csp)
+		}
+		if !strings.Contains(csp, "sandbox allow-scripts;") || !strings.Contains(csp, "connect-src 'none'") || !strings.Contains(csp, "frame-ancestors 'self'") {
+			t.Errorf("unexpected embed sandbox CSP: %q", csp)
+		}
+	})
+
+	// 4. Sidecar UI retains SAMEORIGIN + sidecarSameOriginCSP
+	t.Run("sidecar_ui_preserved", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/plugin-a/", nil)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		if got := rr.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
+			t.Errorf("X-Frame-Options = %q, want SAMEORIGIN", got)
+		}
+		if csp := rr.Header().Get("Content-Security-Policy"); csp != sidecarSameOriginCSP {
+			t.Errorf("sidecar CSP = %q, want sidecarSameOriginCSP", csp)
+		}
+	})
+
+	// 5. Inner handler custom CSP overrides for raw files / zip-entry / artifacts remain intact
+	for _, p := range []string{"/api/v1/files/raw", "/api/v1/files/zip-entry", "/static/artifacts/cid/report.html"} {
+		t.Run("inner_override_"+p, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, p, nil)
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			if got := rr.Header().Get("Content-Security-Policy"); got != "default-src 'none'; sandbox" {
+				t.Errorf("path %s CSP = %q, want inner override", p, got)
+			}
+		})
+	}
+}

@@ -255,6 +255,18 @@ type Proxy struct {
 	wsConns       map[*websocket.Conn]struct{}
 	wsConnDevices map[*websocket.Conn]string
 
+	// Gateway's own listening ports (HTTP + optional native TLS) so loopback OAuth forwarding
+	// can never target the gateway itself even when r.Host omits an explicit port (Relay / CF / 443).
+	gatewayListenPortsMu sync.RWMutex
+	gatewayListenPorts   map[int]struct{}
+
+	// Active OAuth loopback callback targets registered on /gateway/plugins/auth/start and
+	// /gateway/mcp/oauth/start (bounded map with 15m TTL) + shared proxy-less loopback HTTP client.
+	oauthLoopbackMu      sync.Mutex
+	oauthLoopbackTargets map[oauthLoopbackKey]time.Time
+	oauthLoopbackNow     func() time.Time
+	oauthLoopbackClient  *http.Client
+
 	// AI Assist (stateless GetModelResponse: conversation title, step-plan & focus translation, next-prompt suggestions)
 	aiAssistPrefs        aiAssistPrefsStore
 	conversationOrder    conversationOrderPrefsStore
@@ -299,6 +311,44 @@ func shortCascadeID(id string) string {
 		return id
 	}
 	return id[:8] + "..."
+}
+
+// SetGatewayListenPort records the gateway's primary HTTP listening port so loopback OAuth
+// callback forwarding always blocks self-targeting even when r.Host omits a port.
+func (p *Proxy) SetGatewayListenPort(port int) {
+	if p == nil {
+		return
+	}
+	p.gatewayListenPortsMu.Lock()
+	defer p.gatewayListenPortsMu.Unlock()
+	p.gatewayListenPorts = make(map[int]struct{}, 2)
+	if port > 0 && port <= 65535 {
+		p.gatewayListenPorts[port] = struct{}{}
+	}
+}
+
+// AddGatewayListenPort adds an additional gateway listening port (e.g. native TLS port)
+// to the loopback OAuth self-targeting blocklist.
+func (p *Proxy) AddGatewayListenPort(port int) {
+	if p == nil || port <= 0 || port > 65535 {
+		return
+	}
+	p.gatewayListenPortsMu.Lock()
+	defer p.gatewayListenPortsMu.Unlock()
+	if p.gatewayListenPorts == nil {
+		p.gatewayListenPorts = make(map[int]struct{}, 2)
+	}
+	p.gatewayListenPorts[port] = struct{}{}
+}
+
+func (p *Proxy) isGatewayListenPort(port int) bool {
+	if p == nil || port <= 0 {
+		return false
+	}
+	p.gatewayListenPortsMu.RLock()
+	defer p.gatewayListenPortsMu.RUnlock()
+	_, ok := p.gatewayListenPorts[port]
+	return ok
 }
 
 // SetNotificationSink registers a sink to receive real-time trajectory updates.

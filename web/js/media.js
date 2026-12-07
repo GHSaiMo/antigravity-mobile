@@ -1018,9 +1018,7 @@ function buildImageThumbnailCard(originalPath, thumbPath, altText) {
              data-original-src="${origAttr}" 
              alt="${altAttr}" 
              class="image-thumb-img" 
-             loading="lazy" 
-             onload="handleThumbnailLoad(this)" 
-             onerror="handleThumbnailError(this)" />
+             loading="lazy" />
         <div class="image-thumb-spinner">
           <div class="ios-spinner small"></div>
         </div>
@@ -1111,13 +1109,13 @@ function buildAgentEmbedCard(src) {
           <span class="agent-embed-badge">INTERACTIVE</span>
         </div>
         <div class="agent-embed-actions">
-          <button class="agent-embed-action-btn" data-embed-action="refresh" onclick="refreshAgentEmbedCard(this)" title="${protectMdAttr(escapeHtml(_mdT("刷新交互组件")))}" type="button">
+          <button class="agent-embed-action-btn" data-embed-action="refresh" title="${protectMdAttr(escapeHtml(_mdT("刷新交互组件")))}" type="button">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M23 4v6h-6"></path>
               <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
             </svg>
           </button>
-          <button class="agent-embed-action-btn" data-embed-action="fullscreen" onclick="toggleFullscreenAgentEmbed(this)" title="${protectMdAttr(escapeHtml(_mdT("全屏查看")))}" type="button">
+          <button class="agent-embed-action-btn" data-embed-action="fullscreen" title="${protectMdAttr(escapeHtml(_mdT("全屏查看")))}" type="button">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
             </svg>
@@ -1573,6 +1571,68 @@ window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
   return `<!DOCTYPE html><html${classAttr}><head><meta charset="UTF-8">${injections}</head><body>${rawHtml}</body></html>`;
 };
 
+const _sandboxPendingFrames = new Map();
+let _sandboxBridgeInstalled = false;
+let _sandboxTokenSeq = 0;
+
+function _ensureSandboxHostBridge() {
+  if (_sandboxBridgeInstalled || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+  _sandboxBridgeInstalled = true;
+  window.addEventListener("message", (e) => {
+    const data = e && e.data;
+    if (!data || data.type !== "mgy:embed-sandbox-ready" || typeof data.token !== "string") return;
+    const entry = _sandboxPendingFrames.get(data.token);
+    if (!entry) return;
+    if (!entry.frame || entry.frame.contentWindow !== e.source) return;
+    _sandboxPendingFrames.delete(data.token);
+    if (entry.timer) clearTimeout(entry.timer);
+    try {
+      entry.frame.contentWindow.postMessage({
+        type: "mgy:embed-sandbox-render",
+        token: data.token,
+        html: entry.html,
+      }, "*");
+    } catch (_) {}
+  });
+}
+
+window.renderSandboxedHtmlInFrame = function(frame, html) {
+  if (!frame) return;
+  const payload = String(html || "");
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+    frame.srcdoc = payload;
+    return;
+  }
+  _ensureSandboxHostBridge();
+  const prevToken = frame.dataset ? frame.dataset.sandboxToken : "";
+  if (prevToken && _sandboxPendingFrames.has(prevToken)) {
+    const prev = _sandboxPendingFrames.get(prevToken);
+    if (prev && prev.timer) clearTimeout(prev.timer);
+    _sandboxPendingFrames.delete(prevToken);
+  }
+  const token = `sb_${++_sandboxTokenSeq}_${Math.random().toString(36).slice(2, 10)}`;
+  const timer = setTimeout(() => {
+    _sandboxPendingFrames.delete(token);
+  }, 15000);
+  _sandboxPendingFrames.set(token, { frame, html: payload, timer });
+
+  const alreadyLoaded = frame.dataset && frame.dataset.sandboxLoaded === "1";
+  if (frame.dataset) {
+    frame.dataset.sandboxToken = token;
+    frame.dataset.sandboxLoaded = "1";
+  }
+  const targetUrl = `/js/embed_sandbox.html?v=1#t=${encodeURIComponent(token)}`;
+  if (alreadyLoaded) {
+    frame.src = "about:blank";
+    setTimeout(() => {
+      if (frame.dataset && frame.dataset.sandboxToken !== token) return;
+      frame.src = targetUrl;
+    }, 0);
+  } else {
+    frame.src = targetUrl;
+  }
+};
+
 window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
   const card = resolveAgentEmbedCard(cardOrId);
   if (!card) return;
@@ -1587,7 +1647,8 @@ window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
       }
     }
     const isDark = window.isWebDarkTheme();
-    frame.srcdoc = window.buildAntigravityThemedHtml(rawContent || "", isDark, { mode: "inline" });
+    const themedHtml = window.buildAntigravityThemedHtml(rawContent || "", isDark, { mode: "inline" });
+    window.renderSandboxedHtmlInFrame(frame, themedHtml);
   };
 
   if (!forceRefresh && agentEmbedContentCache.has(src)) {
@@ -1641,7 +1702,7 @@ window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
     })
     .catch(err => {
       if (!card.isConnected) return;
-      frame.srcdoc = `<div style="padding:20px;color:#ef4444;font-family:sans-serif;font-size:12px;">${escapeHtml(_mdT(`加载交互组件失败: ${err.message}`))}</div>`;
+      window.renderSandboxedHtmlInFrame(frame, `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body><div style="padding:20px;color:#ef4444;font-family:sans-serif;font-size:12px;">${escapeHtml(_mdT(`加载交互组件失败: ${err.message}`))}</div></body></html>`);
     });
 };
 
@@ -3204,10 +3265,10 @@ function renderMarkdown(md, options = {}) {
               </span>
               <div class="mermaid-actions">
                 <div class="mermaid-toggle-group">
-                  <button class="mermaid-toggle-btn active" data-mode="diagram" onclick="toggleMermaidCard(this, 'diagram')" type="button">${escapeHtml(_mdT("图表"))}</button>
-                  <button class="mermaid-toggle-btn" data-mode="code" onclick="toggleMermaidCard(this, 'code')" type="button">${escapeHtml(_mdT("代码"))}</button>
+                  <button class="mermaid-toggle-btn active" data-mode="diagram" data-media-action="toggle-mermaid" type="button">${escapeHtml(_mdT("图表"))}</button>
+                  <button class="mermaid-toggle-btn" data-mode="code" data-media-action="toggle-mermaid" type="button">${escapeHtml(_mdT("代码"))}</button>
                 </div>
-                <button class="code-copy-btn" onclick="copyMermaidCode(this)" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
+                <button class="code-copy-btn" data-media-action="copy-mermaid-code" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -3240,7 +3301,7 @@ function renderMarkdown(md, options = {}) {
               ${langInfo.glyph ? `<span class="code-block-glyph">${langInfo.glyph}</span>` : ""}
               <span>${escapeHtml(langInfo.displayName)}</span>
             </span>
-            <button class="code-copy-btn" onclick="copyCode(this)" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
+            <button class="code-copy-btn" data-media-action="copy-code" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -3614,7 +3675,7 @@ function renderCarouselBlock(lines) {
   const dotsHtml = total > 1 ? `
     <div class="carousel-dots-row">
       ${slides.map((_, idx) => `
-        <span class="carousel-dot ${idx === 0 ? "active" : ""}" data-index="${idx}" onclick="jumpCarouselDot(this, ${idx})"></span>
+        <span class="carousel-dot ${idx === 0 ? "active" : ""}" data-index="${idx}" data-media-action="carousel-dot" role="button" tabindex="0"></span>
       `).join("")}
     </div>
   ` : "";
@@ -3632,13 +3693,13 @@ function renderCarouselBlock(lines) {
           <span class="carousel-counter-badge"><span class="carousel-current-num">1</span> / ${total}</span>
         </div>
         <div class="carousel-nav-buttons">
-          <button class="carousel-nav-btn btn-prev" disabled onclick="navigateCarousel(this, -1)" type="button" aria-label="${escapeHtml(_mdT("上一张"))}">
+          <button class="carousel-nav-btn btn-prev" disabled data-media-action="carousel-nav" data-dir="-1" type="button" aria-label="${escapeHtml(_mdT("上一张"))}">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="15 18 9 12 15 6"></polyline>
             </svg>
             <span>${escapeHtml(_mdT("上一张"))}</span>
           </button>
-          <button class="carousel-nav-btn btn-next" ${total <= 1 ? "disabled" : ""} onclick="navigateCarousel(this, 1)" type="button" aria-label="${escapeHtml(_mdT("下一张"))}">
+          <button class="carousel-nav-btn btn-next" ${total <= 1 ? "disabled" : ""} data-media-action="carousel-nav" data-dir="1" type="button" aria-label="${escapeHtml(_mdT("下一张"))}">
             <span>${escapeHtml(_mdT("下一张"))}</span>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="9 18 15 12 9 6"></polyline>
@@ -4570,3 +4631,56 @@ window.renderJupyterNotebook = function(jsonStr) {
     return null;
   }
 };
+
+// Delegated event listeners for media cards, thumbnails, mermaid blocks, code copy, and carousels (strict CSP compliant)
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("load", (e) => {
+    const target = e.target;
+    if (target && target.tagName === "IMG" && target.classList && target.classList.contains("image-thumb-img")) {
+      window.handleThumbnailLoad(target);
+    }
+  }, true);
+
+  document.addEventListener("error", (e) => {
+    const target = e.target;
+    if (target && target.tagName === "IMG" && target.classList && target.classList.contains("image-thumb-img")) {
+      window.handleThumbnailError(target);
+    }
+  }, true);
+
+  document.addEventListener("click", (e) => {
+    const target = e.target;
+    if (!target || typeof target.closest !== "function") return;
+    const embedBtn = target.closest("[data-embed-action]");
+    if (embedBtn) {
+      const act = embedBtn.getAttribute("data-embed-action");
+      if (act === "refresh") window.refreshAgentEmbedCard(embedBtn);
+      else if (act === "fullscreen") window.toggleFullscreenAgentEmbed(embedBtn);
+      return;
+    }
+    const mediaBtn = target.closest("[data-media-action]");
+    if (!mediaBtn) return;
+    const act = mediaBtn.getAttribute("data-media-action");
+    if (act === "toggle-mermaid") {
+      window.toggleMermaidCard(mediaBtn, mediaBtn.getAttribute("data-mode") || "diagram");
+    } else if (act === "copy-mermaid-code") {
+      window.copyMermaidCode(mediaBtn);
+    } else if (act === "copy-code") {
+      window.copyCode(mediaBtn);
+    } else if (act === "carousel-dot") {
+      window.jumpCarouselDot(mediaBtn, parseInt(mediaBtn.getAttribute("data-index") || "0", 10));
+    } else if (act === "carousel-nav") {
+      window.navigateCarousel(mediaBtn, parseInt(mediaBtn.getAttribute("data-dir") || "0", 10));
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const target = e.target;
+    if (!target || typeof target.closest !== "function") return;
+    const dot = target.closest('[data-media-action="carousel-dot"]');
+    if (!dot) return;
+    e.preventDefault();
+    window.jumpCarouselDot(dot, parseInt(dot.getAttribute("data-index") || "0", 10));
+  });
+}

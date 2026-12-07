@@ -79,7 +79,14 @@ test("dedicated portal serves HTML on https://<8hex>.multigravity.app and includ
   const portalRes = await worker.fetch(portalReq, env, {});
   assert.equal(portalRes.status, 200);
   assert.match(portalRes.headers.get("content-type") || "", /text\/html/);
+  assert.equal(portalRes.headers.get("x-frame-options"), "DENY");
+  const portalCsp = portalRes.headers.get("content-security-policy") || "";
+  const nonceMatch = portalCsp.match(/script-src 'nonce-([A-Za-z0-9+/=_-]+)'/);
+  assert.ok(nonceMatch, `dedicated portal missing nonce script-src CSP: ${portalCsp}`);
+  assert.ok(!portalCsp.includes("script-src 'unsafe-inline'"), "dedicated portal script-src must not allow unsafe-inline");
+  assert.ok(portalCsp.includes("frame-ancestors 'none'"), "dedicated portal CSP missing frame-ancestors 'none'");
   const html = await portalRes.text();
+  assert.ok(html.includes(`<script nonce="${nonceMatch[1]}">`), "dedicated portal script tag must carry matching CSP nonce");
   assert.ok(html.includes("https://r-825a5a50.tw2.multigravity.app"));
   assert.ok(html.includes("https://r-825a5a50.hk1.multigravity.app"));
   assert.ok(html.includes("https://r-825a5a50.hk1.jiuge.space"));

@@ -90,7 +90,37 @@ function initApp() {
       if (LocalQueueManager.isManagedQueueEnabled()) {
         LocalQueueManager.toggleQueueMode();
       }
+    } else if (action === "cancel-current-task") {
+      if (typeof cancelCurrentTask === "function") {
+        cancelCurrentTask();
+      }
+    } else if (action === "send-compact-command") {
+      if (typeof sendCompactCommand === "function") {
+        sendCompactCommand();
+      }
+    } else if (action === "trigger-new-session") {
+      document.getElementById("btn-new")?.click();
+    } else if (action === "copy-task-command") {
+      if (typeof copyTaskCommandEl === "function") {
+        copyTaskCommandEl(btn);
+      }
+    } else if (action === "send-task-to-background") {
+      e.stopPropagation();
+      const rawStep = btn.dataset.step;
+      const stepNum = rawStep !== undefined && rawStep !== "" ? Number(rawStep) : undefined;
+      window.Phase3?.sendTaskToBackground?.(stepNum);
+    } else if (action === "open-tools-board") {
+      e.stopPropagation();
+      window.Phase3?.openToolsBoard?.(btn.dataset.tab || "mcp");
+    } else if (action === "retry-load-conversations") {
+      if (typeof loadConversations === "function") {
+        loadConversations(false);
+      }
     }
+  });
+
+  document.getElementById("btn-settings-open-tools")?.addEventListener("click", () => {
+    window.Phase3?.openToolsBoard?.("mcp");
   });
 
   window.openVideoPreviewModal = function openVideoPreviewModal(url, title = "") {

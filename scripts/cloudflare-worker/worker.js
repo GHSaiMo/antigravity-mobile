@@ -1257,20 +1257,30 @@ function handleDedicatedPortal(request, env, url, sid) {
   const ordered = orderRelayNodesForRegion(pool, region);
   const candidates = buildPortalCandidateOrigins(ordered, sid);
 
-  const html = renderDedicatedPortalHTML(sid, candidates);
+  const nonceBytes = new Uint8Array(16);
+  crypto.getRandomValues(nonceBytes);
+  let nonceBin = "";
+  for (let i = 0; i < nonceBytes.length; i++) nonceBin += String.fromCharCode(nonceBytes[i]);
+  const cspNonce = btoa(nonceBin).replace(/=+$/g, "");
+
+  const html = renderDedicatedPortalHTML(sid, candidates, cspNonce);
   return new Response(request.method === "HEAD" ? null : html, {
     status: 200,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
       "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${cspNonce}'; style-src 'unsafe-inline'; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
     },
   });
 }
 
-export function renderDedicatedPortalHTML(sid, candidates) {
+export function renderDedicatedPortalHTML(sid, candidates, nonce = "") {
   const safeSid = String(sid || "").replace(/[^0-9a-f]/gi, "").toLowerCase();
+  const safeNonce = String(nonce || "").replace(/[^A-Za-z0-9+/=_-]/g, "");
+  const scriptOpenTag = safeNonce ? `<script nonce="${safeNonce}">` : "<script>";
   const candidatesJSON = JSON.stringify(Array.isArray(candidates) ? candidates : []);
   return `<!DOCTYPE html>
 <html lang="en">
@@ -1357,7 +1367,7 @@ export function renderDedicatedPortalHTML(sid, candidates) {
     <span id="nodeBadge"></span>
   </div>
 </div>
-<script>
+${scriptOpenTag}
 (function () {
   "use strict";
   const SID = ${JSON.stringify(safeSid)};

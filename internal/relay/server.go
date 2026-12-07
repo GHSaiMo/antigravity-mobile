@@ -2,7 +2,9 @@ package relay
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1393,8 +1395,17 @@ func shouldServeOfflineAutoHealHTML(r *http.Request) bool {
 	return strings.Contains(accept, "text/html")
 }
 
+func newCSPNonce() string {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "mgy-fallback-nonce"
+	}
+	return base64.RawStdEncoding.EncodeToString(raw[:])
+}
+
 func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
 	portalURL := fmt.Sprintf("https://%s.multigravity.app", sid)
+	nonce := newCSPNonce()
 	htmlDoc := fmt.Sprintf(`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1433,7 +1444,7 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
   </div>
   <div class="meta"><code>%s</code></div>
 </div>
-<script>
+<script nonce="%s">
 (function () {
   "use strict";
   const SID = %q;
@@ -1651,11 +1662,13 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
 })();
 </script>
 </body>
-</html>`, sid, portalURL, html.EscapeString(currentHost), sid, currentHost, portalURL)
+</html>`, sid, portalURL, html.EscapeString(currentHost), nonce, sid, currentHost, portalURL)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", fmt.Sprintf("default-src 'none'; script-src 'nonce-%s'; style-src 'unsafe-inline'; connect-src https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", nonce))
 	w.WriteHeader(http.StatusServiceUnavailable)
 	_, _ = io.WriteString(w, htmlDoc)
 }
@@ -1664,6 +1677,7 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
 // without contacting official dispatchers or linking to official multigravity.app portals.
 func writeSelfHostedOfflineHTML(w http.ResponseWriter, currentHost string) {
 	escapedHost := html.EscapeString(currentHost)
+	nonce := newCSPNonce()
 	doc := fmt.Sprintf(`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1692,7 +1706,7 @@ func writeSelfHostedOfflineHTML(w http.ResponseWriter, currentHost string) {
   <button id="retryBtn" class="btn" type="button">Retry</button>
   <div class="meta"><code>%s</code></div>
 </div>
-<script>
+<script nonce="%s">
 (function () {
   "use strict";
   const nav = String(navigator.language || "en").toLowerCase().replace(/_/g, "-");
@@ -1716,11 +1730,13 @@ func writeSelfHostedOfflineHTML(w http.ResponseWriter, currentHost string) {
 })();
 </script>
 </body>
-</html>`, escapedHost, escapedHost)
+</html>`, escapedHost, escapedHost, nonce)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", fmt.Sprintf("default-src 'none'; script-src 'nonce-%s'; style-src 'unsafe-inline'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", nonce))
 	w.WriteHeader(http.StatusServiceUnavailable)
 	_, _ = io.WriteString(w, doc)
 }

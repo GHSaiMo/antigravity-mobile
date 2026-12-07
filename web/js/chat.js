@@ -2769,7 +2769,7 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
       if (window.ErrorDiagnostics?.renderErrorStateHtml) {
         streamEl.innerHTML = window.ErrorDiagnostics.renderErrorStateHtml(err, {
           action: "loadChat",
-          retryFn: "loadChat(activeCascadeId, false)",
+          onRetry: () => { if (typeof loadChat === "function") loadChat(activeCascadeId, false); },
           showNewSession: true
         });
       } else {
@@ -4525,7 +4525,7 @@ function buildWorkflowCardHtml(workflow) {
         <div style="display: flex; align-items: center; gap: 8px;">
           <span class="badge" style="font-size: 11px; background: ${badgeColor}22; color: ${badgeColor}; border: 1px solid ${badgeColor}44;">${escapeHtml(badgeText)}</span>
           ${isRunning ? `
-            <button type="button" class="btn-cancel-task" onclick="if (typeof cancelCurrentTask === 'function') cancelCurrentTask();" style="border: 1px solid rgba(239,68,68,0.4); background: rgba(239,68,68,0.1); color: #ef4444; border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer;">终止</button>
+            <button type="button" class="btn-cancel-task" data-action="cancel-current-task" style="border: 1px solid rgba(239,68,68,0.4); background: rgba(239,68,68,0.1); color: #ef4444; border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer;">终止</button>
           ` : ''}
         </div>
       </div>
@@ -4800,11 +4800,11 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
             <span style="opacity:0.75;font-size:11px;">${escapeHtml(item.text)}</span>
           </div>
           <div class="rescue-bubble-actions">
-            <button type="button" class="rescue-btn primary" onclick="sendCompactCommand()" style="display:inline-flex;align-items:center;justify-content:center;gap:5px;">
+            <button type="button" class="rescue-btn primary" data-action="send-compact-command" style="display:inline-flex;align-items:center;justify-content:center;gap:5px;">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5l5 5 5-5"/><path d="M7 19l5-5 5 5"/></svg>
               一键压缩 /compact
             </button>
-            <button type="button" class="rescue-btn secondary" onclick="document.getElementById('btn-new')?.click()">开启新会话</button>
+            <button type="button" class="rescue-btn secondary" data-action="trigger-new-session">开启新会话</button>
           </div>
         </div>
       `;
@@ -6027,11 +6027,11 @@ const RunningTasksManager = {
         <div class="task-item-row" data-id="${idEsc}" data-step="${task.stepIndex}">
           <div class="task-item-body">
             <span class="task-item-desc">${desc}</span>
-            <span class="task-item-cmd" data-cmd="${cmd}" title="点击复制命令: ${cmd}" onclick="copyTaskCommandEl(this)">${cmd}</span>
+            <span class="task-item-cmd" data-action="copy-task-command" data-cmd="${cmd}" title="点击复制命令: ${cmd}">${cmd}</span>
           </div>
           <div class="p3-btn-group">
-            <button type="button" class="p3-mini-btn" onclick="window.Phase3?.sendTaskToBackground?.(${task.stepIndex})" title="转入后台">转后台</button>
-            <button type="button" class="p3-mini-btn" onclick="window.Phase3?.openToolsBoard?.('tasks')" title="交互终端">终端</button>
+            <button type="button" class="p3-mini-btn" data-action="send-task-to-background" data-step="${task.stepIndex}" title="转入后台">转后台</button>
+            <button type="button" class="p3-mini-btn" data-action="open-tools-board" data-tab="tasks" title="交互终端">终端</button>
             <button class="task-stop-btn" data-action="stop-task" data-step="${task.stepIndex}" data-id="${idEsc}" title="终止任务" aria-label="终止任务">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 -960 960 960" fill="currentColor">
                 <path d="M330-330H630V-630H330v300ZM480.07-100q-78.84,0-148.2-29.92T211.18-211.13T129.93-331.76T100-479.93t29.92-148.2t81.21-120.68t120.63-81.25T479.93-860t148.2,29.92t120.68,81.21t81.25,120.63T860-480.07t-29.92,148.2T748.87-211.18T628.24-129.93T480.07-100ZM480-160q134,0 227-93t93-227T707-707T480-800T253-707T160-480t93,227t227,93Zm0-320Z"></path>

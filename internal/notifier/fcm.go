@@ -78,6 +78,9 @@ func NewFCMClient(cfg config.NotificationConfig) *FCMClient {
 		redact:      cfg.PushRedact,
 		client: &http.Client{
 			Timeout: 10 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
 	}
 }
@@ -355,6 +358,10 @@ func (f *FCMClient) sendOne(
 
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 		resp.Body.Close()
+
+		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+			return fmt.Errorf("fcm redirect blocked (%d)", resp.StatusCode)
+		}
 
 		if resp.StatusCode != http.StatusOK {
 			snippet := truncateString(SanitizePushText(string(respBody)), 240)

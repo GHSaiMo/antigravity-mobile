@@ -185,10 +185,14 @@ func TestPushRedaction_APNs_FCM_And_LiveActivity(t *testing.T) {
 		}
 	}
 
-	// Ensure high-risk category & step count survived redaction
+	// Ensure high-risk category & step count survived redaction, and NO blind-approval categories
+	// (antigravity_action / antigravity_proceed) were emitted when PushRedact is enabled.
 	foundHighRisk := false
 	foundCompletedSteps := false
 	for _, a := range apnsAlerts {
+		if a.Category == "antigravity_action" || a.Category == "antigravity_proceed" {
+			t.Errorf("APNs alert leaked blind-approval category %q under PushRedact=true (cascade=%s)", a.Category, a.CascadeID)
+		}
 		if a.Category == "antigravity_action_high" {
 			foundHighRisk = true
 		}
@@ -204,6 +208,9 @@ func TestPushRedaction_APNs_FCM_And_LiveActivity(t *testing.T) {
 	}
 
 	for i, f := range fcmPayloads {
+		if cat := f.Data["category"]; cat == "antigravity_action" || cat == "antigravity_proceed" {
+			t.Errorf("FCM payload[%d] leaked blind-approval category %q under PushRedact=true", i, cat)
+		}
 		raw, _ := json.Marshal(f)
 		s := string(raw)
 		for _, sec := range secrets {

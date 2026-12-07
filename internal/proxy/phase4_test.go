@@ -225,28 +225,71 @@ func TestPhase4RemotesConnectAndPrompt(t *testing.T) {
 }
 
 func TestPhase4LoopbackOAuthCallbackForwardSecurity(t *testing.T) {
-	// Spin up a local OAuth callback listener
+	// Spin up a second server that must NEVER be hit via HTTP redirect
+	redirectTargetHit := false
+	redirectTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirectTargetHit = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer redirectTarget.Close()
+
+	// Spin up local OAuth callback listeners (normal + redirecting)
 	cbHit := false
 	cbServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/oauth/cb" && r.URL.Query().Get("code") == "xyz" {
 			cbHit = true
 		}
+		if r.URL.Path == "/oauth/redir" {
+			http.Redirect(w, r, redirectTarget.URL+"/leaked", http.StatusFound)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer cbServer.Close()
 
-	p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+	// Spin up a mock "gateway" server to ensure own-port rejection works even without port in r.Host
+	gwHit := false
+	gwServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gwHit = true
 		w.WriteHeader(http.StatusOK)
-	})
+	}))
+	defer gwServer.Close()
+	gwURL, _ := url.Parse(gwServer.URL)
+	gwPort, _ := strconv.Atoi(gwURL.Port())
 
-	// Reject external host
+	p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/exa.language_server_pb.LanguageServerService/StartMcpOAuthSignIn":
+			redirectURI := cbServer.URL + "/oauth/cb"
+			if strings.Contains(r.Header.Get("X-Test-Target"), "redir") {
+				redirectURI = cbServer.URL + "/oauth/redir"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"authUrl": "https://auth.example.com/authorize?redirect_uri=" + url.QueryEscape(redirectURI),
+			})
+		case "/exa.language_server_pb.LanguageServerService/StartPluginAuthSignIn":
+			// Even if upstream returned gateway's own port as redirect_uri, gateway must still block it
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"authUrl": "https://auth.example.com/authorize?redirect_uri=" + url.QueryEscape(gwServer.URL+"/api/v1/devices"),
+			})
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	})
+	p.SetGatewayListenPort(gwPort)
+
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	p.oauthLoopbackNow = func() time.Time { return now }
+
+	// 1. Reject external host
 	rec := httptest.NewRecorder()
 	p.HandleMcpOAuth(rec, httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(`{"callbackUrl":"http://evil.com:8080/cb"}`)))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for external host, got %d", rec.Code)
 	}
 
-	// Reject language_server port itself
+	// 2. Reject language_server port itself
 	lsPort, _ := p.ActiveUpstream()
 	rec = httptest.NewRecorder()
 	p.HandleMcpOAuth(rec, httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(`{"callbackUrl":"http://127.0.0.1:`+strconv.Itoa(lsPort)+`/cb"}`)))
@@ -254,14 +297,87 @@ func TestPhase4LoopbackOAuthCallbackForwardSecurity(t *testing.T) {
 		t.Fatalf("expected 400 for lsPort, got %d", rec.Code)
 	}
 
-	// Accept valid loopback OAuth listener
+	// 3. Reject UNREGISTERED loopback port/path
 	rec = httptest.NewRecorder()
 	body := `{"callbackUrl":"` + cbServer.URL + `/oauth/cb?code=xyz"}`
 	req := httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(body))
 	req.Host = "127.0.0.1:58900"
 	p.HandleMcpOAuth(rec, req)
+	if rec.Code != http.StatusBadRequest || cbHit {
+		t.Fatalf("expected 400 for unregistered loopback target, code=%d hit=%v body=%s", rec.Code, cbHit, rec.Body.String())
+	}
+
+	// 4. Reject gateway's own listening port EVEN when r.Host has NO explicit port (Relay / CF Tunnel / 443)
+	startPluginRec := httptest.NewRecorder()
+	p.HandlePluginManageExtra(startPluginRec, httptest.NewRequest(http.MethodPost, "/gateway/plugins/auth/start", strings.NewReader(`{"plugin":"demo","provider":"oauth"}`)))
+	if startPluginRec.Code != http.StatusOK {
+		t.Fatalf("StartPluginAuthSignIn status = %d body=%s", startPluginRec.Code, startPluginRec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	selfReq := httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(`{"callbackUrl":"`+gwServer.URL+`/api/v1/devices"}`))
+	selfReq.Host = "r-deadbeef.multigravity.app" // no explicit port!
+	p.HandleMcpOAuth(rec, selfReq)
+	if rec.Code != http.StatusBadRequest || gwHit {
+		t.Fatalf("expected 400 rejecting gateway own port without port in Host, code=%d gwHit=%v body=%s", rec.Code, gwHit, rec.Body.String())
+	}
+
+	// 5. Start MCP OAuth to register (cbServer port, /oauth/cb)
+	startRec := httptest.NewRecorder()
+	p.HandleMcpOAuth(startRec, httptest.NewRequest(http.MethodPost, "/gateway/mcp/oauth/start", strings.NewReader(`{"serverName":"linear"}`)))
+	if startRec.Code != http.StatusOK {
+		t.Fatalf("StartMcpOAuthSignIn status = %d body=%s", startRec.Code, startRec.Body.String())
+	}
+
+	// 6. Wrong path on the registered port MUST be rejected
+	rec = httptest.NewRecorder()
+	wrongPathReq := httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(`{"callbackUrl":"`+cbServer.URL+`/other/path?code=xyz"}`))
+	wrongPathReq.Host = "r-deadbeef.multigravity.app"
+	p.HandleMcpOAuth(rec, wrongPathReq)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unregistered path on registered port, got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 7. Registered (port, path) MUST succeed
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(body))
+	req.Host = "r-deadbeef.multigravity.app"
+	p.HandleMcpOAuth(rec, req)
 	if rec.Code != http.StatusOK || !cbHit {
 		t.Fatalf("expected valid loopback callback forward, code=%d hit=%v body=%s", rec.Code, cbHit, rec.Body.String())
+	}
+
+	// 8. Redirect blocking: register /oauth/redir and ensure 302 is NOT followed
+	p.registerLoopbackOAuthTargetsFromAuthURL("https://auth.example.com/authorize?redirect_uri=" + url.QueryEscape(cbServer.URL+"/oauth/redir"))
+	rec = httptest.NewRecorder()
+	redirReq := httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(`{"callbackUrl":"`+cbServer.URL+`/oauth/redir?code=abc"}`))
+	redirReq.Host = "r-deadbeef.multigravity.app"
+	p.HandleMcpOAuth(rec, redirReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 wrapper for 302 OAuth callback, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if redirectTargetHit {
+		t.Fatalf("loopback OAuth forwarder followed 302 redirect to external target")
+	}
+
+	// 9. Verify shared proxy-less loopback client reuse
+	c1 := p.getOAuthLoopbackClient()
+	c2 := p.getOAuthLoopbackClient()
+	if c1 != c2 {
+		t.Fatalf("expected shared loopback http.Client instance")
+	}
+	if tr, ok := c1.Transport.(*http.Transport); !ok || tr.Proxy != nil {
+		t.Fatalf("expected loopback Transport with Proxy == nil")
+	}
+
+	// 10. TTL expiry (>15 minutes) must reject previously registered target
+	now = now.Add(16 * time.Minute)
+	cbHit = false
+	rec = httptest.NewRecorder()
+	expiredReq := httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(body))
+	expiredReq.Host = "r-deadbeef.multigravity.app"
+	p.HandleMcpOAuth(rec, expiredReq)
+	if rec.Code != http.StatusBadRequest || cbHit {
+		t.Fatalf("expected 400 after 15m TTL expiry, code=%d hit=%v body=%s", rec.Code, cbHit, rec.Body.String())
 	}
 }
 

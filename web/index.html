@@ -7,87 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script>
-    (function () {
-      try {
-        var t = localStorage.getItem("antigravity_theme") || "system";
-        if (t === "nord") {
-          t = "dark";
-          localStorage.setItem("antigravity_theme", "dark");
-        }
-        var m = document.querySelector('meta[name="color-scheme"]');
-        if (t === "dark" || t === "light") {
-          document.documentElement.setAttribute("data-theme", t);
-          if (m) m.setAttribute("content", t);
-        }
-      } catch (_) {}
-      try {
-        var classifyTag = function (raw) {
-          var s = String(raw || "").toLowerCase().trim().replace(/_/g, "-");
-          if (!s) return null;
-          if (s === "zh-hant" || s.indexOf("zh-hant-") === 0 || s === "zh-tw" || s.indexOf("zh-tw-") === 0 || s === "zh-hk" || s.indexOf("zh-hk-") === 0 || s === "zh-mo" || s.indexOf("zh-mo-") === 0 || s === "hant" || s === "traditional") {
-            return "zh-Hant";
-          }
-          if (s === "zh" || s.indexOf("zh-") === 0) return "zh-CN";
-          if (s === "ja" || s.indexOf("ja-") === 0) return "ja";
-          if (s === "tr" || s.indexOf("tr-") === 0) return "tr";
-          if (s === "vi" || s.indexOf("vi-") === 0) return "vi";
-          if (s === "ko" || s.indexOf("ko-") === 0) return "ko";
-          if (s === "pt" || s.indexOf("pt-") === 0) return "pt-BR";
-          if (s === "ru" || s.indexOf("ru-") === 0) return "ru";
-          if (s === "es" || s.indexOf("es-") === 0) return "es";
-          if (s === "de" || s.indexOf("de-") === 0) return "de";
-          if (s === "fr" || s.indexOf("fr-") === 0) return "fr";
-          if (s === "id" || s.indexOf("id-") === 0 || s === "in" || s.indexOf("in-") === 0) return "id";
-          if (s === "th" || s.indexOf("th-") === 0) return "th";
-          if (s === "en" || s.indexOf("en-") === 0) return "en";
-          return null;
-        };
-        var savedLang = localStorage.getItem("antigravity_language") || "system";
-        var lang = savedLang === "system" ? null : classifyTag(savedLang);
-        if (!lang) {
-          var navLangs = (navigator.languages && navigator.languages.length)
-            ? navigator.languages
-            : [navigator.language || navigator.userLanguage || ""];
-          for (var i = 0; i < navLangs.length; i++) {
-            var hit = classifyTag(navLangs[i]);
-            if (hit) { lang = hit; break; }
-          }
-          if (!lang) lang = "en";
-        }
-        document.documentElement.setAttribute("lang", lang);
-        document.documentElement.setAttribute("data-lang", lang);
-        var manifestLink = document.querySelector('link[rel="manifest"]');
-        if (manifestLink) {
-          var manifestMap = {
-            "zh-Hant": "/manifest-zh-hant.json",
-            "zh-CN": "/manifest.json",
-            ja: "/manifest-ja.json",
-            tr: "/manifest-tr.json",
-            vi: "/manifest-vi.json",
-            ko: "/manifest-ko.json",
-            "pt-BR": "/manifest-pt-br.json",
-            ru: "/manifest-ru.json",
-            es: "/manifest-es.json",
-            de: "/manifest-de.json",
-            fr: "/manifest-fr.json",
-            id: "/manifest-id.json",
-            th: "/manifest-th.json",
-            en: "/manifest-en.json"
-          };
-          manifestLink.setAttribute("href", manifestMap[lang] || "/manifest-en.json");
-        }
-        if (lang !== "zh-CN" && typeof fetch === "function") {
-          window.__mgyI18nPreload = window.__mgyI18nPreload || {};
-          if (!window.__mgyI18nPreload[lang]) {
-            window.__mgyI18nPreload[lang] = fetch("/i18n/" + encodeURIComponent(lang) + ".json?v=4", { credentials: "same-origin" })
-              .then(function (r) { return r && r.ok ? r.json() : null; })
-              .catch(function () { return null; });
-          }
-        }
-      } catch (_) {}
-    })();
-  </script>
+  <script src="/js/boot.js?v=1"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -732,7 +652,7 @@
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
-            <button id="btn-settings-open-tools" class="ios-cell-button" type="button" onclick="window.Phase3?.openToolsBoard?.('mcp')">
+            <button id="btn-settings-open-tools" class="ios-cell-button" type="button">
               <span>MCP 工具与技能看板</span>
             </button>
             <button id="btn-open-ai-assist-settings" class="ios-cell-button between settings-nav-row" type="button">
@@ -1949,13 +1869,13 @@
   <script defer src="/js/shared/ui_prefs_sync.js?v=8"></script>
   <script defer src="/js/shared/drafts_sync.js?v=6"></script>
   <script defer src="/js/e2ee.js?v=8"></script>
-  <script defer src="/js/error_diagnostics.js?v=8"></script>
+  <script defer src="/js/error_diagnostics.js?v=9"></script>
   <script defer src="/js/core.js?v=54"></script>
-  <script defer src="/js/nav.js?v=76"></script>
+  <script defer src="/js/nav.js?v=77"></script>
   <script defer src="/js/wechat_archive.js?v=3"></script>
-  <script defer src="/js/chat.js?v=70"></script>
-  <script defer src="/js/actions.js?v=57"></script>
-  <script defer src="/js/media.js?v=48"></script>
+  <script defer src="/js/chat.js?v=71"></script>
+  <script defer src="/js/actions.js?v=58"></script>
+  <script defer src="/js/media.js?v=49"></script>
   <script defer src="/js/cockpit.js?v=53"></script>
   <script defer src="/js/scan.js?v=3"></script>
   <script defer src="/js/msgmenu.js?v=10"></script>
@@ -1971,6 +1891,6 @@
   <script defer src="/js/v233.js?v=21"></script>
   <script defer src="/js/phase4.js?v=7"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=76"></script>
+  <script defer src="/js/init.js?v=77"></script>
 </body>
 </html>

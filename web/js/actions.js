@@ -1012,9 +1012,14 @@ function renderViewerContent(contentEl, content, filename, uri) {
     iframe.setAttribute("allow", "clipboard-write");
     iframe.title = filename || "HTML Preview";
     const isDark = typeof window.isWebDarkTheme === "function" ? window.isWebDarkTheme() : false;
-    iframe.srcdoc = window.buildAntigravityThemedHtml(content || "", isDark, { mode: "standalone" });
+    const themedHtml = window.buildAntigravityThemedHtml(content || "", isDark, { mode: "standalone" });
     contentEl.innerHTML = "";
     contentEl.appendChild(iframe);
+    if (typeof window.renderSandboxedHtmlInFrame === "function") {
+      window.renderSandboxedHtmlInFrame(iframe, themedHtml);
+    } else {
+      iframe.srcdoc = themedHtml;
+    }
     return;
   }
 

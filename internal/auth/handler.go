@@ -79,7 +79,10 @@ type AuthHandler struct {
 	onDeviceE2EEUpgraded func(allUpgraded bool)
 	onDevicePaired       func(device PairedDevice, totalDevices int)
 	policy               AuthPolicy
-	limiter              *RateLimiter // unauthenticated & admin IP rate limiter (endpoints, pair, session)
+	limiter              *RateLimiter // unauthenticated ws-ticket fallback limiter
+	endpointsLimiter     *RateLimiter // isolated limiter for GET /api/v1/auth/endpoints
+	pairLimiter          *RateLimiter // isolated limiter for POST /api/v1/auth/pair and /api/v1/e2ee/pair
+	sessionLimiter       *RateLimiter // isolated limiter for POST /api/v1/auth/session
 	wsTicketLimiter      *RateLimiter // isolated limiter for authenticated /api/v1/auth/ws-ticket
 }
 
@@ -90,14 +93,17 @@ func NewAuthHandler(store *AuthStore, pairingMgr *PairingManager, host string, p
 		localHTTPPort = port
 	}
 	return &AuthHandler{
-		store:           store,
-		pairingMgr:      pairingMgr,
-		limiter:         NewRateLimiter(),
-		wsTicketLimiter: NewRateLimiter(),
-		host:            host,
-		port:            port,
-		localHTTPPort:   localHTTPPort,
-		ssl:             ssl,
+		store:            store,
+		pairingMgr:       pairingMgr,
+		limiter:          NewRateLimiter(),
+		endpointsLimiter: NewRateLimiter(),
+		pairLimiter:      NewRateLimiter(),
+		sessionLimiter:   NewRateLimiter(),
+		wsTicketLimiter:  NewRateLimiter(),
+		host:             host,
+		port:             port,
+		localHTTPPort:    localHTTPPort,
+		ssl:              ssl,
 	}
 }
 
@@ -108,6 +114,15 @@ func (h *AuthHandler) Close() {
 	}
 	if h.limiter != nil {
 		h.limiter.Close()
+	}
+	if h.endpointsLimiter != nil {
+		h.endpointsLimiter.Close()
+	}
+	if h.pairLimiter != nil {
+		h.pairLimiter.Close()
+	}
+	if h.sessionLimiter != nil {
+		h.sessionLimiter.Close()
 	}
 	if h.wsTicketLimiter != nil {
 		h.wsTicketLimiter.Close()
@@ -748,10 +763,11 @@ func (h *AuthHandler) HandleEndpoints(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// SEC-AUDIT M-5: Rate limit endpoints polling to prevent network scanning
+	// SEC-AUDIT M-5: Rate limit endpoints polling in its own isolated bucket map so
+	// high-frequency /endpoints traffic can never exhaust /pair or /session quota.
 	clientIP := ExtractClientIP(r)
 	rateKey := RateLimitKeyIP(clientIP)
-	if h.limiter != nil && !h.limiter.Allow("endpoints:"+rateKey, 60, time.Minute) {
+	if h.endpointsLimiter != nil && !h.endpointsLimiter.Allow("endpoints:"+rateKey, 60, time.Minute) {
 		w.Header().Set("Retry-After", "60")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -910,8 +926,8 @@ func (h *AuthHandler) PairFromEncryptedPayload(rawBody []byte, clientPubB64 stri
 func (h *AuthHandler) executePair(req PairRequest, envelopeClientPub string, r *http.Request) (PairResponse, int, string, bool) {
 	clientIP := ExtractClientIP(r)
 	rateKey := RateLimitKeyIP(clientIP)
-	if h.limiter != nil {
-		if !h.limiter.Allow("pair:global", 40, time.Minute) || !h.limiter.Allow("pair:"+rateKey, 8, time.Minute) {
+	if h.pairLimiter != nil {
+		if !h.pairLimiter.Allow("pair:global", 40, time.Minute) || !h.pairLimiter.Allow("pair:"+rateKey, 8, time.Minute) {
 			auditWarn("RATE_LIMIT", "action", "pair", "ip", clientIP, "subnet", rateKey)
 			return PairResponse{}, http.StatusTooManyRequests, "too many pairing attempts", true
 		}
@@ -1364,7 +1380,7 @@ func (h *AuthHandler) HandleNewPairingSession(w http.ResponseWriter, r *http.Req
 
 	clientIP := ExtractClientIP(r)
 	rateKey := RateLimitKeyIP(clientIP)
-	if h.limiter != nil && !h.limiter.Allow("session:"+rateKey, 5, time.Minute) {
+	if h.sessionLimiter != nil && !h.sessionLimiter.Allow("session:"+rateKey, 5, time.Minute) {
 		auditWarn("RATE_LIMIT", "action", "session", "ip", clientIP, "subnet", rateKey)
 		w.Header().Set("Retry-After", "60")
 		w.Header().Set("Content-Type", "application/json")

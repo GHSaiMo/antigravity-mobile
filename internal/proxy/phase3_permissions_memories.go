@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 )
 
@@ -344,39 +345,62 @@ func readLocalPermissionState() PermissionState {
 	return state
 }
 
-func writeLocalPermissionPreset(preset string) (PermissionState, error) {
+// mutateLocalGeminiConfig serializes read-modify-write updates to ~/.gemini/config/config.json
+// behind permissionConfigMu and persists changes atomically with 0600 permissions.
+func mutateLocalGeminiConfig(createIfMissing bool, mutate func(doc map[string]interface{}) (changed bool, err error)) error {
 	permissionConfigMu.Lock()
 	defer permissionConfigMu.Unlock()
 
-	label, upPreset, execPolicy, filePolicy, sandbox := permissionPresetProfile(preset)
 	cfgPath := resolveLocalGeminiConfigPath()
-	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
-		return PermissionState{}, err
+	doc := make(map[string]interface{})
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		if !os.IsNotExist(err) || !createIfMissing {
+			return err
+		}
+	} else if len(strings.TrimSpace(string(raw))) > 0 {
+		if uErr := json.Unmarshal(raw, &doc); uErr != nil {
+			return uErr
+		}
 	}
 
-	doc := make(map[string]interface{})
-	if raw, err := os.ReadFile(cfgPath); err == nil && len(raw) > 0 {
-		_ = json.Unmarshal(raw, &doc)
+	changed, err := mutate(doc)
+	if err != nil || !changed {
+		return err
 	}
-	us, _ := doc["userSettings"].(map[string]interface{})
-	if us == nil {
-		us = make(map[string]interface{})
-	}
-	us["permissionPreset"] = upPreset
-	us["autoExecutionPolicy"] = execPolicy
-	us["nonWorkspaceFileAccessPolicy"] = filePolicy
-	us["enableTerminalSandbox"] = sandbox
-	doc["userSettings"] = us
 
 	encoded, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		return PermissionState{}, err
+		return err
 	}
-	tmp := cfgPath + ".tmp"
-	if err := os.WriteFile(tmp, append(encoded, '\n'), 0o600); err != nil {
-		return PermissionState{}, err
+	return writeFileAtomicSync(cfgPath, append(encoded, '\n'), 0o600)
+}
+
+func isTurboOrAutoRunMode(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "turbo", "auto", "smart_auto", "auto_sandbox",
+		"agent_permission_preset_turbo", "agent_permission_preset_auto":
+		return true
+	default:
+		return false
 	}
-	if err := os.Rename(tmp, cfgPath); err != nil {
+}
+
+func writeLocalPermissionPreset(preset string) (PermissionState, error) {
+	label, upPreset, execPolicy, filePolicy, sandbox := permissionPresetProfile(preset)
+	err := mutateLocalGeminiConfig(true, func(doc map[string]interface{}) (bool, error) {
+		us, _ := doc["userSettings"].(map[string]interface{})
+		if us == nil {
+			us = make(map[string]interface{})
+		}
+		us["permissionPreset"] = upPreset
+		us["autoExecutionPolicy"] = execPolicy
+		us["nonWorkspaceFileAccessPolicy"] = filePolicy
+		us["enableTerminalSandbox"] = sandbox
+		doc["userSettings"] = us
+		return true, nil
+	})
+	if err != nil {
 		return PermissionState{}, err
 	}
 
@@ -563,6 +587,11 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if !isInherit && config.GetDisableTurbo() && isTurboOrAutoRunMode(normMode) {
+		writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
+		return
+	}
+
 	port, _ := p.ActiveUpstream()
 	if port <= 0 {
 		writeRPCError(w, http.StatusServiceUnavailable, i18n.T14For(
@@ -693,6 +722,11 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 	}
 	label, upPreset, execPolicy, filePolicy, sandbox := permissionPresetProfile(target)
 	canonical, resolvedMode, _, unlocked := classifyPermissionPreset(upPreset, execPolicy, filePolicy)
+
+	if config.GetDisableTurbo() && isTurboOrAutoRunMode(resolvedMode) {
+		writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
+		return
+	}
 
 	// Antigravity 2.37.0 parity: check enterprise admin controls and validate with upstream BEFORE
 	// mutating local ~/.gemini/config/config.json so org-blocked permission escalations never persist.
