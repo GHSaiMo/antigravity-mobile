@@ -8455,6 +8455,7 @@ private fun PairedHostsSubpageContent(
     val profiles by (gwStore?.profilesFlow ?: emptyProfiles).collectAsState()
     val activeId by (gwStore?.activeProfileIdFlow ?: emptyActiveId).collectAsState()
     val summaries by (gwStore?.summariesFlow ?: emptySummaries).collectAsState()
+    val showActiveHostAsHomeTitle by prefs.showActiveHostAsHomeTitleFlow.collectAsState()
 
     var renamingTarget by remember { mutableStateOf<com.antigravity.mobile.data.model.GatewayProfile?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -8838,6 +8839,49 @@ private fun PairedHostsSubpageContent(
                     fontSize = 13.sp,
                     maxLines = 1
                 )
+            }
+        }
+
+        if (isMulti) {
+            SettingsSection(
+                title = "首页显示".loc,
+                footer = "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。".loc
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptic.light()
+                            prefs.showActiveHostAsHomeTitle = !showActiveHostAsHomeTitle
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "首页大标题显示当前主机名".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
+                    )
+                    Switch(
+                        checked = showActiveHostAsHomeTitle,
+                        onCheckedChange = {
+                            haptic.light()
+                            prefs.showActiveHostAsHomeTitle = it
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = colors.accentIndigo
+                        )
+                    )
+                }
             }
         }
 

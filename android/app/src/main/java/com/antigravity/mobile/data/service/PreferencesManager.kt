@@ -529,6 +529,17 @@ class PreferencesManager(context: Context) {
     private val _showConversationBranchBadgeFlow = MutableStateFlow(showConversationBranchBadge)
     val showConversationBranchBadgeFlow: StateFlow<Boolean> = _showConversationBranchBadgeFlow.asStateFlow()
 
+    /** 多主机首页大标题显示当前活跃主机名（设备本地，默认关闭；仅在已配对 ≥ 2 台主机且非演示模式时生效） */
+    var showActiveHostAsHomeTitle: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_ACTIVE_HOST_AS_HOME_TITLE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_ACTIVE_HOST_AS_HOME_TITLE, value).apply()
+            _showActiveHostAsHomeTitleFlow.value = value
+        }
+
+    private val _showActiveHostAsHomeTitleFlow = MutableStateFlow(showActiveHostAsHomeTitle)
+    val showActiveHostAsHomeTitleFlow: StateFlow<Boolean> = _showActiveHostAsHomeTitleFlow.asStateFlow()
+
     /** 对话界面：右上角「概览」浮层（设备本地；新装默认开启，存量老用户升级自动保留原关闭习惯） */
     var useFloatingOverviewHub: Boolean
         get() = prefs.getBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, true)
@@ -2097,6 +2108,7 @@ class PreferencesManager(context: Context) {
         _groupConversationsByWorkspaceFlow.value = false
         _showHomeStatusFilterBarFlow.value = false
         _showConversationBranchBadgeFlow.value = false
+        _showActiveHostAsHomeTitleFlow.value = false
         _useFloatingOverviewHubFlow.value = true
         _useGlassAttachmentPopoverFlow.value = false
         _useFloatingComposerFlow.value = false
@@ -2191,6 +2203,7 @@ class PreferencesManager(context: Context) {
         const val KEY_GROUP_CONVERSATIONS_BY_WORKSPACE = "group_conversations_by_workspace"
         const val KEY_SHOW_HOME_STATUS_FILTER_BAR = "show_home_status_filter_bar"
         const val KEY_SHOW_CONVERSATION_BRANCH_BADGE = "show_conversation_branch_badge"
+        const val KEY_SHOW_ACTIVE_HOST_AS_HOME_TITLE = "show_active_host_as_home_title"
         const val KEY_USE_FLOATING_OVERVIEW_HUB = "use_floating_overview_hub"
         const val KEY_USE_GLASS_ATTACHMENT_POPOVER = "use_glass_attachment_popover"
         const val KEY_USE_FLOATING_COMPOSER = "use_floating_composer"

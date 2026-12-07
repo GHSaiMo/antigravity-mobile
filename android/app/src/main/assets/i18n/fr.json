@@ -2920,5 +2920,8 @@
   "源码": "Source",
   "编排执行模型": "Exécuteur Orchestrator",
   "自动（默认）": "Auto (Par défaut)",
-  "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "L'exécuteur Orchestrator se synchronise globalement avec Antigravity sur ordinateur et bascule automatiquement s'il est identique au modèle planificateur."
+  "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "L'exécuteur Orchestrator se synchronise globalement avec Antigravity sur ordinateur et bascule automatiquement s'il est identique au modèle planificateur.",
+  "首页显示": "Affichage d'accueil",
+  "首页大标题显示当前主机名": "Afficher l'hôte actif comme titre d'accueil",
+  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Une fois activé, le grand titre de l'accueil affiche le nom de l'hôte actif. Il revient automatiquement à Multigravity lorsqu'il ne reste qu'un seul hôte."
 }

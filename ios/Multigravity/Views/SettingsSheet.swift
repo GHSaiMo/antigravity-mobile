@@ -3092,6 +3092,18 @@ private struct PairedHostsSettingsView: View {
                     .contentShape(Rectangle())
                 }
             }
+
+            if isMulti {
+                Section(
+                    header: Text("首页显示"),
+                    footer: Text("开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。")
+                ) {
+                    Toggle("首页大标题显示当前主机名", isOn: $settings.showActiveHostAsHomeTitle)
+                        .onChange(of: settings.showActiveHostAsHomeTitle) { _, _ in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        }
+                }
+            }
         }
         .navigationTitle("已配对主机")
         .navigationBarTitleDisplayMode(.inline)

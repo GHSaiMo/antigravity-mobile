@@ -281,6 +281,7 @@ public final class AppSettings {
     private let groupConversationsByWorkspaceKey = "antigravity.group_conversations_by_workspace"
     private let showHomeStatusFilterBarKey = "antigravity.show_home_status_filter_bar"
     private let showConversationBranchBadgeKey = "antigravity.show_conversation_branch_badge"
+    private let showActiveHostAsHomeTitleKey = "antigravity.show_active_host_as_home_title"
     private let useFloatingOverviewHubKey = "antigravity.use_floating_overview_hub"
     private let useGlassAttachmentPopoverKey = "antigravity.use_glass_attachment_popover"
     private let useFloatingComposerKey = "antigravity.use_floating_composer"
@@ -322,6 +323,13 @@ public final class AppSettings {
     public var showConversationBranchBadge: Bool {
         didSet {
             UserDefaults.standard.set(showConversationBranchBadge, forKey: showConversationBranchBadgeKey)
+        }
+    }
+
+    /// 多主机首页大标题显示当前活跃主机名（本机偏好，默认关闭；仅在已配对 ≥ 2 台主机且非演示模式时生效）
+    public var showActiveHostAsHomeTitle: Bool {
+        didSet {
+            UserDefaults.standard.set(showActiveHostAsHomeTitle, forKey: showActiveHostAsHomeTitleKey)
         }
     }
 
@@ -1814,6 +1822,7 @@ public final class AppSettings {
         }
         self.showHomeStatusFilterBar = defaults.bool(forKey: showHomeStatusFilterBarKey)
         self.showConversationBranchBadge = defaults.bool(forKey: showConversationBranchBadgeKey)
+        self.showActiveHostAsHomeTitle = defaults.bool(forKey: showActiveHostAsHomeTitleKey)
         if defaults.object(forKey: useFloatingOverviewHubKey) != nil {
             self.useFloatingOverviewHub = defaults.bool(forKey: useFloatingOverviewHubKey)
         } else {

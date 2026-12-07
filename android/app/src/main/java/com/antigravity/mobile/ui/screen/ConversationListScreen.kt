@@ -162,6 +162,8 @@ fun ConversationListScreen(
     val groupConversationsByWorkspace by viewModel.prefs.groupConversationsByWorkspaceFlow.collectAsStateWithLifecycle()
     val showHomeStatusFilterBar by viewModel.prefs.showHomeStatusFilterBarFlow.collectAsStateWithLifecycle()
     val showConversationBranchBadge by viewModel.prefs.showConversationBranchBadgeFlow.collectAsStateWithLifecycle()
+    val showActiveHostAsHomeTitle by viewModel.prefs.showActiveHostAsHomeTitleFlow.collectAsStateWithLifecycle()
+    val isDemoMode by viewModel.prefs.isDemoModeFlow.collectAsStateWithLifecycle()
     val selectedStatusFilter by viewModel.selectedStatusFilter.collectAsStateWithLifecycle()
     val statusFilterCounts by viewModel.statusFilterCounts.collectAsStateWithLifecycle()
     val isGroupedByWorkspace by viewModel.isGroupedByWorkspace.collectAsStateWithLifecycle()
@@ -276,6 +278,18 @@ fun ConversationListScreen(
         gatewayProfiles.firstOrNull { it.id == activeGatewayId } ?: gatewayProfiles.firstOrNull()
     }
     val hasMultipleGateways = gatewayProfiles.size > 1
+    val resolvedHomeLargeTitle = remember(
+        showActiveHostAsHomeTitle,
+        isDemoMode,
+        hasMultipleGateways,
+        activeGateway?.resolvedDisplayName
+    ) {
+        if (showActiveHostAsHomeTitle && !isDemoMode && hasMultipleGateways) {
+            activeGateway?.resolvedDisplayName?.trim()?.takeIf { it.isNotEmpty() } ?: "Multigravity"
+        } else {
+            "Multigravity"
+        }
+    }
     val hasInactivePendingAction = remember(gatewayProfiles, activeGatewayId, gatewaySummaries) {
         val aid = activeGateway?.id
         gatewayProfiles.size > 1 && gatewaySummaries.any { (pid, snap) ->
@@ -829,6 +843,7 @@ fun ConversationListScreen(
                                     )
                                 }
                             },
+                            largeTitleText = resolvedHomeLargeTitle,
                             largeTitleAlpha = largeTitleAlpha,
                             largeTitleDragOffsetX = animatedLargeDragX,
                             topPadding = topBarHeight,
@@ -2343,6 +2358,7 @@ private fun ConversationListContent(
     contentResults: List<com.antigravity.mobile.data.model.ConversationSearchResult>,
     isSearchingContent: Boolean,
     onSelectContentHit: (com.antigravity.mobile.data.model.ConversationSearchResult) -> Unit,
+    largeTitleText: String = "Multigravity",
     largeTitleAlpha: Float,
     largeTitleDragOffsetX: Float = 0f,
     topPadding: Dp,
@@ -2536,11 +2552,13 @@ private fun ConversationListContent(
                     }
             ) {
                 Text(
-                    text = "Multigravity",
+                    text = largeTitleText,
                     fontSize = 34.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp,
                     color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .onGloballyPositioned { onLargeTitleBoundsChanged(it.boundsInRoot()) }
                         .graphicsLayer {

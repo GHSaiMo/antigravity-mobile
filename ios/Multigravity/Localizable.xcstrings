@@ -263146,6 +263146,270 @@
           }
         }
       }
+    },
+    "首页显示": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startseiten-Anzeige"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home Display"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pantalla de inicio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affichage d'accueil"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilan Beranda"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホーム表示"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 표시"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exibição da tela inicial"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Главный экран"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การแสดงผลหน้าแรก"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana Sayfa Görünümü"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiển thị trang chủ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首页显示"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首頁顯示"
+          }
+        }
+      }
+    },
+    "首页大标题显示当前主机名": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktiven Host als Startseiten-Titel anzeigen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Active Host as Home Title"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar equipo activo como título de inicio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher l'hôte actif comme titre d'accueil"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan host aktif sebagai judul beranda"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームタイトルに現在のホスト名を表示"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 큰 제목에 현재 호스트 이름 표시"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exibir host ativo como título inicial"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Имя активного хоста в заголовке"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แสดงชื่อโฮสต์ที่ใช้งานเป็นหัวข้อหน้าแรก"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana sayfa başlığında etkin sunucuyu göster"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiển thị tên máy chủ hiện tại làm tiêu đề trang chủ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首页大标题显示当前主机名"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首頁大標題顯示目前主機名稱"
+          }
+        }
+      }
+    },
+    "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn aktiviert, zeigt der große Titel der Startseite den Namen des aktiven Hosts an. Bei nur noch 1 Host wird automatisch wieder Multigravity angezeigt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When enabled, the Home large title displays the active host name. It automatically reverts to Multigravity when only 1 host remains."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al activarlo, el título grande de Inicio muestra el nombre del equipo activo. Si solo queda 1 equipo, vuelve automáticamente a Multigravity."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une fois activé, le grand titre de l'accueil affiche le nom de l'hôte actif. Il revient automatiquement à Multigravity lorsqu'il ne reste qu'un seul hôte."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika diaktifkan, judul besar di beranda menampilkan nama host aktif. Otomatis kembali ke Multigravity saat hanya tersisa 1 host."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにすると、ホーム上部の大きなタイトルに現在接続中のホスト名が表示されます。ホストが1台のみになると自動的に Multigravity に戻ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "켜면 홈 상단 큰 제목에 현재 활성 호스트 이름이 표시됩니다. 호스트가 1대만 남으면 자동으로 Multigravity로 복원됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando ativado, o título grande da tela inicial exibe o nome do host ativo. Ele volta automaticamente para Multigravity quando restar apenas 1 host."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если включено, крупный заголовок главного экрана показывает имя активного хоста. При наличии только 1 хоста автоматически возвращается Multigravity."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อเปิดใช้งาน ชื่อหัวข้อใหญ่ด้านบนหน้าแรกจะแสดงชื่อโฮสต์ที่ใช้งานอยู่ และจะกลับมาเป็น Multigravity อัตโนมัติเมื่อเหลือเพียง 1 โฮสต์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açıldığında ana sayfa büyük başlığı etkin sunucunun adını gösterir. Yalnızca 1 sunucu kaldığında otomatik olarak Multigravity olarak geri döner."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi bật, tiêu đề lớn ở đầu trang chủ sẽ hiển thị tên máy chủ đang hoạt động và tự động quay về Multigravity khi chỉ còn 1 máy chủ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後，首頁頂部大標題將直接顯示目前活躍主機名稱；僅保留 1 台主機時自動恢復為 Multigravity。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
