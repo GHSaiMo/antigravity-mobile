@@ -735,7 +735,8 @@ extension ChatView {
                 guard !scrollHUD.hasUserManuallyScrolledThisVisit,
                       entryBookmark == nil,
                       scrollHUD.pendingAnchor == nil,
-                      (!entryIsUnread || scrollHUD.isAutoFollowing) else {
+                      scrollHUD.entryPhase != .anchoringTarget,
+                      (!entryIsUnread || (hasInitiallyAligned && scrollHUD.isAutoFollowing)) else {
                     return
                 }
                 scrollHUD.enterFollowingBottom(clearEntrySettle: true)

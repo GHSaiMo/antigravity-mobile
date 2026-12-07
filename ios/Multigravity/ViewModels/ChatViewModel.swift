@@ -1146,7 +1146,9 @@ public final class ChatViewModel {
     @ObservationIgnored private var activeLoadMessagesTask: Task<Void, Never>? = nil
     @ObservationIgnored private var activeLoadMessagesCascadeId: String? = nil
     @ObservationIgnored private var activeLoadMessagesIsPoll: Bool = false
+    @ObservationIgnored private var activeLoadMessagesStartedAt: TimeInterval = 0
     @ObservationIgnored private var activeLoadMessagesSeq: UInt64 = 0
+    @ObservationIgnored private var pendingLoadMessagesFollowUp: (cascadeId: String, isPoll: Bool)? = nil
     @ObservationIgnored var lastConnectedRouteURL: String? = nil
     @ObservationIgnored var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored var backgroundDisconnectTask: Task<Void, Never>? = nil
@@ -1579,28 +1581,51 @@ public final class ChatViewModel {
     public func loadMessages(isBackgroundPoll: Bool = false) async {
         guard !cascadeId.isEmpty else { return }
         let targetCascadeId = cascadeId
-        if let existing = activeLoadMessagesTask, activeLoadMessagesCascadeId == targetCascadeId {
-            if isBackgroundPoll || !activeLoadMessagesIsPoll {
+        let coalesceWindowSec: TimeInterval = 0.35
+
+        while let existing = activeLoadMessagesTask, activeLoadMessagesCascadeId == targetCascadeId {
+            let elapsed = ProcessInfo.processInfo.systemUptime - activeLoadMessagesStartedAt
+            // Coalesce overlapping entry/activation fetches launched within a brief window
+            // when the in-flight request already satisfies our foreground/background priority.
+            if elapsed < coalesceWindowSec && (isBackgroundPoll || !activeLoadMessagesIsPoll) {
                 await existing.value
                 return
             }
+            // Otherwise record a single trailing refresh so post-mutation or pull-to-refresh
+            // callers never settle for an older in-flight snapshot.
+            if let queued = pendingLoadMessagesFollowUp, queued.cascadeId == targetCascadeId {
+                pendingLoadMessagesFollowUp = (cascadeId: targetCascadeId, isPoll: queued.isPoll && isBackgroundPoll)
+            } else {
+                pendingLoadMessagesFollowUp = (cascadeId: targetCascadeId, isPoll: isBackgroundPoll)
+            }
             await existing.value
-            guard cascadeId == targetCascadeId else { return }
+            guard !Task.isCancelled, cascadeId == targetCascadeId else { return }
+        }
+
+        guard !Task.isCancelled, cascadeId == targetCascadeId else { return }
+        let effectiveIsPoll: Bool
+        if let queued = pendingLoadMessagesFollowUp, queued.cascadeId == targetCascadeId {
+            pendingLoadMessagesFollowUp = nil
+            effectiveIsPoll = queued.isPoll && isBackgroundPoll
+        } else {
+            effectiveIsPoll = isBackgroundPoll
         }
 
         activeLoadMessagesSeq &+= 1
         let seq = activeLoadMessagesSeq
         activeLoadMessagesCascadeId = targetCascadeId
-        activeLoadMessagesIsPoll = isBackgroundPoll
+        activeLoadMessagesIsPoll = effectiveIsPoll
+        activeLoadMessagesStartedAt = ProcessInfo.processInfo.systemUptime
         let task: Task<Void, Never> = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.performLoadMessages(isBackgroundPoll: isBackgroundPoll)
+            await self.performLoadMessages(isBackgroundPoll: effectiveIsPoll)
         }
         activeLoadMessagesTask = task
         defer {
             if activeLoadMessagesSeq == seq {
                 activeLoadMessagesTask = nil
                 activeLoadMessagesCascadeId = nil
+                activeLoadMessagesStartedAt = 0
             }
         }
         await task.value

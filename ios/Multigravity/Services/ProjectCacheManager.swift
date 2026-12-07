@@ -9,7 +9,8 @@ public final class ProjectCacheManager: @unchecked Sendable {
 
     private var storageNamespace: String = ""
     private var memProjects: [ProjectItem]?
-    private var inFlightFetch: (key: String, task: Task<[ProjectItem], Never>)?
+    private var inFlightFetch: (id: UInt64, key: String, task: Task<[ProjectItem], Never>)?
+    private var nextFetchID: UInt64 = 0
 
     private init() {
         let fm = FileManager.default
@@ -94,25 +95,34 @@ public final class ProjectCacheManager: @unchecked Sendable {
         }
     }
 
-    private func clearInFlightFetch(matchingKey key: String) {
+    private func clearInFlightFetch(matchingId id: UInt64) {
         lock.withLock {
-            if inFlightFetch?.key == key {
+            if inFlightFetch?.id == id {
                 inFlightFetch = nil
             }
         }
     }
 
-    private func acquireOrStartFetchTask(key: String, startEpoch: UInt64, url: URL) -> Task<[ProjectItem], Never> {
+    private func currentStorageNamespace() -> String {
+        lock.withLock { storageNamespace }
+    }
+
+    private func acquireOrStartFetchTask(startEpoch: UInt64, url: URL) -> Task<[ProjectItem], Never> {
         lock.withLock {
+            let startNamespace = storageNamespace
+            let key = "\(startEpoch)|\(startNamespace)|\(url.absoluteString)"
             if let existing = inFlightFetch, existing.key == key {
                 return existing.task
             }
+            nextFetchID &+= 1
+            let fetchID = nextFetchID
             let newTask = Task<[ProjectItem], Never> { [weak self] in
                 guard let self else { return [] }
-                defer { self.clearInFlightFetch(matchingKey: key) }
+                defer { self.clearInFlightFetch(matchingId: fetchID) }
                 do {
                     let fetched = try await APIClient.shared.fetchProjects(baseURL: url)
-                    guard GatewayRuntimeState.shared.epoch == startEpoch else {
+                    guard GatewayRuntimeState.shared.epoch == startEpoch,
+                          self.currentStorageNamespace() == startNamespace else {
                         return self.loadProjects()
                     }
                     if !fetched.isEmpty {
@@ -124,7 +134,7 @@ public final class ProjectCacheManager: @unchecked Sendable {
                 }
                 return self.loadProjects()
             }
-            inFlightFetch = (key: key, task: newTask)
+            inFlightFetch = (id: fetchID, key: key, task: newTask)
             return newTask
         }
     }
@@ -140,8 +150,7 @@ public final class ProjectCacheManager: @unchecked Sendable {
         }
 
         let startEpoch = GatewayRuntimeState.shared.epoch
-        let fetchKey = "\(startEpoch)|\(url.absoluteString)"
-        let task = acquireOrStartFetchTask(key: fetchKey, startEpoch: startEpoch, url: url)
+        let task = acquireOrStartFetchTask(startEpoch: startEpoch, url: url)
         return await task.value
     }
 }
