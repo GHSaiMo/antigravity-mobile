@@ -1120,7 +1120,7 @@ extension MarkdownContentView {
         "md", "markdown",
         "pdf", "pptx", "ppt", "key", "docx", "doc", "xlsx", "xls",
         "numbers", "pages", "ipynb", "html", "htm", "txt", "csv", "json", "log",
-        "rmd", "rmarkdown",
+        "rmd", "rmarkdown", "tex", "latex",
         "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "svg", "ico", "tiff", "tif",
         "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp", "flv",
         "m4a", "mp3", "wav", "aac", "caf", "flac", "ogg", "oga", "opus", "amr", "wma",

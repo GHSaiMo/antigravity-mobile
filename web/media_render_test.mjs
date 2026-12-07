@@ -436,8 +436,8 @@ test("inline math protects currency strings and code spans, and falls back grace
   assert.ok(!currency.includes("katex"), `currency strings must not trigger KaTeX, got: ${currency}`);
   assert.ok(currency.includes("$10") && currency.includes("$20"));
 
-  const codeSpan = katexMedia.renderMarkdown("源码 `$\\frac{a}{b}$` 与\n```latex\n$$\\frac{1}{2}$$\n```\n保持原样");
-  assert.ok(!codeSpan.includes("katex-rendered"), `fenced code must not trigger KaTeX, got: ${codeSpan}`);
+  const codeSpan = katexMedia.renderMarkdown("源码 `$\\frac{a}{b}$` 与\n```text\n$$\\frac{1}{2}$$\n```\n保持原样");
+  assert.ok(!codeSpan.includes("katex-rendered"), `ordinary fenced code must not trigger KaTeX, got: ${codeSpan}`);
   assert.ok(!codeSpan.includes("katex-inline"), `inline code must not trigger KaTeX, got: ${codeSpan}`);
   assert.ok(codeSpan.includes('<code class="inline-code">$\\frac{a}{b}$</code>'));
 
@@ -990,4 +990,145 @@ test("parseMcpEmbedNamespace distinguishes explicit serverName from URI host and
   const cardHtml = media.renderMarkdown('<agent-embed src="ui://github/actions.html?serverName=github_plugin" title="open_actions"></agent-embed>');
   assert.match(cardHtml, /data-mcp-server="github(?:_|&#95;)plugin"/);
   assert.match(cardHtml, /<span class="agent-embed-title">actions\.html<\/span>/);
+});
+
+test("bare top-level LaTeX math environments render via KaTeX without $$ delimiters", () => {
+  const katexMedia = loadMediaRuntimeWithKatex();
+
+  const md = [
+    "引理如下：",
+    "\\begin{equation}",
+    "E = mc^2 \\label{eq:einstein}",
+    "\\end{equation}",
+    "",
+    "\\begin{align*}",
+    "a + b &= c \\\\",
+    "x &= \\mathbbm{1}_{A} + \\eqref{eq:einstein}",
+    "\\end{align*}",
+    "",
+    "\\begin{multline}",
+    "f(x) = a + b \\\\",
+    "+ c + d",
+    "\\end{multline}",
+    "",
+    "\\begin{subequations}",
+    "\\begin{eqnarray}",
+    "u &=& v + w",
+    "\\end{eqnarray}",
+    "\\end{subequations}",
+  ].join("\n");
+
+  const html = katexMedia.renderMarkdown(md);
+  const renderedBlocks = html.match(/<div class="math-display-block katex-rendered">/g) || [];
+  assert.equal(renderedBlocks.length, 4, `expected 4 rendered bare math environments, got ${renderedBlocks.length}: ${html}`);
+  assert.ok(!html.includes("katex-error"), `normalized environments must not produce katex-error: ${html}`);
+  assert.ok(html.includes("<p>引理如下：</p>"), "preceding paragraph must terminate cleanly before bare math env");
+});
+
+test("fenced math/katex/latex/tex code blocks apply 3-way smart rendering and safe fallback", () => {
+  const katexMedia = loadMediaRuntimeWithKatex();
+
+  // 1. ```math pure formula renders directly as display math without extra card chrome
+  const mathFence = katexMedia.renderMarkdown("```math\n\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}\n```");
+  assert.match(mathFence, /<div class="math-display-block katex-rendered">/);
+  assert.ok(!mathFence.includes("latex-card"), "```math pure formula should render inline without code card wrapper");
+
+  // 2. ```latex pure formula defaults to KaTeX formula card with hidden highlighted source
+  const pureLatex = katexMedia.renderMarkdown("```latex\n$$\n\\frac{a+b}{c+d}\n$$\n```");
+  assert.match(pureLatex, /class="code-block-card latex-card" data-latex-kind="formula"/);
+  assert.match(pureLatex, /class="math-display-block katex-rendered latex-card-math"/);
+  assert.match(pureLatex, /class="code-block-pre latex-code-wrap" style="display: none;"/);
+  assert.match(pureLatex, /data-media-action="toggle-latex"/);
+
+  // 3. ```latex broken formula silently falls back to standard code block card
+  const brokenLatex = katexMedia.renderMarkdown("```latex\n\\frac{a+b}{c+d\n```");
+  assert.ok(!brokenLatex.includes("latex-card"), "broken LaTeX must fall back to standard code card");
+  assert.ok(!brokenLatex.includes("katex-error"), "broken LaTeX must never emit katex-error");
+  assert.match(brokenLatex, /class="code-block-card"/);
+
+  // 4. ```tex document with math defaults to code view with hidden preview wrap
+  const docTex = katexMedia.renderMarkdown([
+    "```tex",
+    "\\section{Theorem}",
+    "For any $x > 0$, we have",
+    "\\begin{equation}",
+    "e^x \\ge 1 + x",
+    "\\end{equation}",
+    "```",
+  ].join("\n"));
+  assert.match(docTex, /class="code-block-card latex-card" data-latex-kind="document"/);
+  assert.match(docTex, /<pre class="code-block-pre latex-code-wrap"><code class="lang-tex">/);
+  assert.match(docTex, /<div class="latex-preview-wrap" style="display: none;">[\s\S]*katex-rendered/);
+
+  // 5. ```latex plain preamble / non-math code stays an ordinary code block without toggle
+  const plainLatex = katexMedia.renderMarkdown("```latex\n\\usepackage{amsmath}\n\\newcommand{\\R}{\\mathbb{R}}\n```");
+  assert.ok(!plainLatex.includes("latex-card"), "preamble-only latex block must not show preview toggle");
+  assert.ok(!plainLatex.includes("toggle-latex"));
+  assert.match(plainLatex, /class="code-block-card"/);
+
+  // 6. ```tex-raw internal fallback tag renders as LaTeX code block with zero nested toggle
+  const rawFence = katexMedia.renderMarkdown("```tex-raw\n\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n```");
+  assert.ok(!rawFence.includes("latex-card"));
+  assert.match(rawFence, />LaTeX<\/span>/);
+});
+
+test("convertLatexDocumentToMarkdown transforms .tex source into Markdown + KaTeX safely", () => {
+  const katexMedia = loadMediaRuntimeWithKatex();
+  const texDoc = [
+    "\\documentclass{article}",
+    "\\usepackage{amsmath}",
+    "\\title{Variational Bounds}",
+    "\\author{A. Researcher}",
+    "\\date{2026-12-07}",
+    "\\begin{document}",
+    "\\maketitle",
+    "\\section{Introduction}",
+    "We study \\textbf{convex} functions with $f(x) = \\frac{1}{2}\\|x\\|_2^2$.",
+    "\\begin{theorem}[Jensen]",
+    "For convex $\\varphi$,",
+    "\\begin{equation}",
+    "\\varphi(\\mathbb{E}[X]) \\le \\mathbb{E}[\\varphi(X)] \\label{eq:jensen}",
+    "\\end{equation}",
+    "\\end{theorem}",
+    "\\begin{itemize}",
+    "\\item First item",
+    "\\item Second item",
+    "\\end{itemize}",
+    "\\begin{tikzpicture}",
+    "\\draw (0,0) circle (1cm);",
+    "\\end{tikzpicture}",
+    "\\end{document}",
+  ].join("\n");
+
+  const md = katexMedia.window.convertLatexDocumentToMarkdown(texDoc);
+  assert.ok(md.startsWith("---\n\\documentclass{article}"), "preamble should collapse into frontmatter block");
+  assert.ok(md.includes("# Variational Bounds"));
+  assert.ok(md.includes("A. Researcher"));
+  assert.ok(md.includes("## Introduction"));
+  assert.ok(md.includes("**convex**"));
+  assert.ok(md.includes("$f(x) = \\frac{1}{2}\\|x\\|_2^2$"));
+  assert.ok(md.includes("> **Theorem (Jensen)**"));
+  assert.ok(!md.includes("> $$"), "display math inside theorem must not be prefixed with blockquote '>'");
+  assert.ok(md.includes("- First item"));
+  assert.ok(md.includes("```tex-raw\n\\begin{tikzpicture}"));
+
+  const rendered = katexMedia.renderMarkdown(md);
+  assert.match(rendered, /katex-rendered/);
+  assert.match(rendered, /katex-inline/);
+  assert.ok(!rendered.includes("katex-error"));
+  assert.ok(rendered.includes("tikzpicture"));
+});
+
+test("findLastSafeMarkdownSplit does not split inside bare math environments and bare .tex paths auto-link", () => {
+  const unclosed = "第一段\n\n\\begin{align}\na &= b\n\nc &= d";
+  const splitIdx = media.findLastSafeMarkdownSplit(unclosed);
+  assert.equal(splitIdx, unclosed.indexOf("\n\n") + 2, "must not split on blank line inside unclosed \\begin{align}");
+
+  const closed = "第一段\n\n\\begin{align}\na &= b\n\\end{align}\n\n第二段";
+  const closedIdx = media.findLastSafeMarkdownSplit(closed);
+  assert.equal(closedIdx, closed.lastIndexOf("\n\n") + 2, "may split cleanly after \\end{align}");
+
+  const linked = media.renderMarkdown("请审阅 /Users/demo/paper/main.tex 与 /Users/demo/paper/notes.latex 文档。");
+  assert.match(linked, /markdown-file-link[^>]*data-md-url="file:\/\/\/Users\/demo\/paper\/main\.tex"/);
+  assert.match(linked, /markdown-file-link[^>]*data-md-url="file:\/\/\/Users\/demo\/paper\/notes\.latex"/);
 });

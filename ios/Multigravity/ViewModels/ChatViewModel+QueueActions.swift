@@ -738,8 +738,11 @@ extension ChatViewModel {
         var fileName = rawFileName.removingPercentEncoding ?? rawFileName
         if fileName.isEmpty || fileName == "/" {
             fileName = "document.md"
-        } else if !(fileName as NSString).pathExtension.lowercased().contains("md") {
-            fileName = "\(fileName).md"
+        } else {
+            let fileExt = (fileName as NSString).pathExtension.lowercased()
+            if !fileExt.contains("md") && fileExt != "tex" && fileExt != "latex" {
+                fileName = "\(fileName).md"
+            }
         }
         
         let isWalkthrough = unescapedURI.lowercased().contains("walkthrough") ||
@@ -869,8 +872,11 @@ extension ChatViewModel {
         var fileName = rawFileName.removingPercentEncoding ?? rawFileName
         if fileName.isEmpty || fileName == "/" {
             fileName = "document.md"
-        } else if !(fileName as NSString).pathExtension.lowercased().contains("md") {
-            fileName = "\(fileName).md"
+        } else {
+            let fileExt = (fileName as NSString).pathExtension.lowercased()
+            if !fileExt.contains("md") && fileExt != "tex" && fileExt != "latex" {
+                fileName = "\(fileName).md"
+            }
         }
         
         Task { [weak self] in

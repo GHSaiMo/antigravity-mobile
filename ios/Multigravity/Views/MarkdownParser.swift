@@ -170,6 +170,25 @@ public enum MarkdownParser {
                 }
                 continue
             }
+
+            // Bare top-level LaTeX math environment (\begin{equation}, \begin{align}, etc.)
+            if let bareMathEnv = LaTeXDocumentConverter.matchTopLevelMathEnvOpen(trimmed) {
+                var depth = LaTeXDocumentConverter.countMathEnvDelta(in: line, envName: bareMathEnv)
+                var envLines: [String] = [line]
+                i += 1
+                while i < lines.count && depth > 0 {
+                    let curLine = lines[i]
+                    envLines.append(curLine)
+                    depth += LaTeXDocumentConverter.countMathEnvDelta(in: curLine, envName: bareMathEnv)
+                    i += 1
+                }
+                let rawEnv = envLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !rawEnv.isEmpty {
+                    blocks.append(.mathBlock(id: "block-\(blockIdx)", latex: rawEnv))
+                    blockIdx += 1
+                }
+                continue
+            }
             
             // Divider
             if trimmed == "---" || trimmed == "***" || trimmed == "___" {
@@ -392,7 +411,7 @@ public enum MarkdownParser {
             while i < lines.count {
                 let nextLine = lines[i]
                 let nTrimmed = nextLine.trimmingCharacters(in: .whitespaces)
-                if nTrimmed.isEmpty || nTrimmed.hasPrefix(">") || nTrimmed.hasPrefix("```") || nTrimmed.hasPrefix("~~~") || nTrimmed.hasPrefix("$$") || nTrimmed.hasPrefix(#"\["#) || nTrimmed.hasPrefix("#") || nTrimmed == "---" || nTrimmed == "***" || nTrimmed == "___" || (nTrimmed.hasPrefix("|") && nTrimmed.hasSuffix("|")) || (nTrimmed.contains("|") && (i + 1 < lines.count) && isTableSeparatorLine(lines[i + 1])) || isBulletListItem(nTrimmed) || parseOrderedListItem(nTrimmed) != nil || parseStandaloneImage(nTrimmed) != nil || parseStandaloneAgentEmbed(nTrimmed) != nil {
+                if nTrimmed.isEmpty || nTrimmed.hasPrefix(">") || nTrimmed.hasPrefix("```") || nTrimmed.hasPrefix("~~~") || nTrimmed.hasPrefix("$$") || nTrimmed.hasPrefix(#"\["#) || LaTeXDocumentConverter.matchTopLevelMathEnvOpen(nTrimmed) != nil || nTrimmed.hasPrefix("#") || nTrimmed == "---" || nTrimmed == "***" || nTrimmed == "___" || (nTrimmed.hasPrefix("|") && nTrimmed.hasSuffix("|")) || (nTrimmed.contains("|") && (i + 1 < lines.count) && isTableSeparatorLine(lines[i + 1])) || isBulletListItem(nTrimmed) || parseOrderedListItem(nTrimmed) != nil || parseStandaloneImage(nTrimmed) != nil || parseStandaloneAgentEmbed(nTrimmed) != nil {
                     break
                 }
                 paraLines.append(nextLine)

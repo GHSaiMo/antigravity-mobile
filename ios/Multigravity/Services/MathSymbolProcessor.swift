@@ -606,15 +606,44 @@ public enum MathSymbolProcessor: Sendable {
     private static let mathTagRegex = try? NSRegularExpression(pattern: #"\\tag\*?\{([^{}]*)\}"#)
     private static let mathLabelRegex = try? NSRegularExpression(pattern: #"[ \t]*\\label\s*\{([^{}]*)\}"#)
 
-    /// Strips KaTeX-unsupported equation metadata such as `\label{...}` before passing LaTeX to KaTeX.
+    private static let subequationsEnvRegex = try? NSRegularExpression(pattern: #"\\(?:begin|end)\{subequations\}"#)
+    private static let eqrefRegex = try? NSRegularExpression(pattern: #"\\eqref\{([^{}]*)\}"#)
+
+    /// Strips KaTeX-unsupported equation metadata and normalizes common AMS environments before passing LaTeX to KaTeX.
     public static func sanitizeForKaTeX(_ latex: String) -> String {
-        let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.contains("\\label"), let regex = mathLabelRegex else {
-            return trimmed
+        var s = LaTeXDocumentConverter.stripSingleOuterMathDelimiter(latex, allowSingleDollar: false)
+        guard !s.isEmpty else { return "" }
+        if s.contains("\\label"), let regex = mathLabelRegex {
+            s = regex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "")
         }
-        return regex
-            .stringByReplacingMatches(in: trimmed, range: NSRange(location: 0, length: (trimmed as NSString).length), withTemplate: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.contains("subequations"), let regex = subequationsEnvRegex {
+            s = regex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "")
+        }
+        if s.contains("multline") {
+            s = s.replacingOccurrences(of: #"\begin{multline}"#, with: #"\begin{gather}"#)
+                .replacingOccurrences(of: #"\end{multline}"#, with: #"\end{gather}"#)
+                .replacingOccurrences(of: #"\begin{multline*}"#, with: #"\begin{gather*}"#)
+                .replacingOccurrences(of: #"\end{multline*}"#, with: #"\end{gather*}"#)
+        }
+        if s.contains("flalign") {
+            s = s.replacingOccurrences(of: #"\begin{flalign}"#, with: #"\begin{align}"#)
+                .replacingOccurrences(of: #"\end{flalign}"#, with: #"\end{align}"#)
+                .replacingOccurrences(of: #"\begin{flalign*}"#, with: #"\begin{align*}"#)
+                .replacingOccurrences(of: #"\end{flalign*}"#, with: #"\end{align*}"#)
+        }
+        if s.contains("eqnarray") {
+            s = s.replacingOccurrences(of: #"\begin{eqnarray*}"#, with: #"\begin{aligned}"#)
+                .replacingOccurrences(of: #"\end{eqnarray*}"#, with: #"\end{aligned}"#)
+                .replacingOccurrences(of: #"\begin{eqnarray}"#, with: #"\begin{aligned}"#)
+                .replacingOccurrences(of: #"\end{eqnarray}"#, with: #"\end{aligned}"#)
+        }
+        if s.contains(#"\mathbbm"#) {
+            s = s.replacingOccurrences(of: #"\mathbbm{"#, with: #"\mathbb{"#)
+        }
+        if s.contains(#"\eqref"#), let regex = eqrefRegex {
+            s = regex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: #"(\\text{$1})"#)
+        }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     private static let negatedOpRegex = try? NSRegularExpression(
         pattern: #"\\not\s*(\\(?:in|equiv|sim|approx|cong|subset|subseteq|supset|supseteq|parallel|mid)\b|=)"#

@@ -433,11 +433,44 @@ object MathSymbolProcessor {
     private val mathTagRegex = Regex("""\\tag\*?\{([^{}]*)\}""")
     private val mathLabelRegex = Regex("""[ \t]*\\label\s*\{([^{}]*)\}""")
 
-    /** Strips KaTeX-unsupported equation metadata such as `\label{...}` before KaTeX rendering. */
+    private val subequationsEnvRegex = Regex("""\\(?:begin|end)\{subequations\}""")
+    private val eqrefRegex = Regex("""\\eqref\{([^{}]*)\}""")
+
+    /** Strips KaTeX-unsupported equation metadata and normalizes common AMS environments before KaTeX rendering. */
     fun sanitizeForKaTeX(latex: String): String {
-        val trimmed = latex.trim()
-        if (trimmed.isEmpty() || !trimmed.contains("\\label")) return trimmed
-        return mathLabelRegex.replace(trimmed, "").trim()
+        var s = LaTeXDocumentConverter.stripSingleOuterMathDelimiter(latex, allowSingleDollar = false)
+        if (s.isEmpty()) return ""
+        if (s.contains("\\label")) {
+            s = mathLabelRegex.replace(s, "")
+        }
+        if (s.contains("subequations")) {
+            s = subequationsEnvRegex.replace(s, "")
+        }
+        if (s.contains("multline")) {
+            s = s.replace("\\begin{multline}", "\\begin{gather}")
+                .replace("\\end{multline}", "\\end{gather}")
+                .replace("\\begin{multline*}", "\\begin{gather*}")
+                .replace("\\end{multline*}", "\\end{gather*}")
+        }
+        if (s.contains("flalign")) {
+            s = s.replace("\\begin{flalign}", "\\begin{align}")
+                .replace("\\end{flalign}", "\\end{align}")
+                .replace("\\begin{flalign*}", "\\begin{align*}")
+                .replace("\\end{flalign*}", "\\end{align*}")
+        }
+        if (s.contains("eqnarray")) {
+            s = s.replace("\\begin{eqnarray*}", "\\begin{aligned}")
+                .replace("\\end{eqnarray*}", "\\end{aligned}")
+                .replace("\\begin{eqnarray}", "\\begin{aligned}")
+                .replace("\\end{eqnarray}", "\\end{aligned}")
+        }
+        if (s.contains("\\mathbbm")) {
+            s = s.replace("\\mathbbm{", "\\mathbb{")
+        }
+        if (s.contains("\\eqref")) {
+            s = eqrefRegex.replace(s, "(\\\\text{$1})")
+        }
+        return s.trim()
     }
     private val negatedOpRegex = Regex("""\\not\s*(\\(?:in|equiv|sim|approx|cong|subset|subseteq|supset|supseteq|parallel|mid)\b|=)""")
     private val bareOperatorLimitsRegex = Regex("""(\b(?:lim sup|lim inf|arg max|arg min|lim|max|min|sup|inf)|[∑∏∐∫∬∭∮∯∰⋃⋂⨁⨂⨀⨆⨄⋁⋀])\s*(?:_\{([^{}]+)\}|_([0-9a-zA-Z]))?(?:\s*(?:\^\{([^{}]+)\}|\^([0-9a-zA-Z+\-*⊤∘′∗])))?""")

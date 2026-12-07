@@ -5191,7 +5191,7 @@ function scheduleRenderMessages(steps, isRunning = false) {
   }
 }
 
-const LATEX_TRIGGER_RE = /\$\$|\\\[|\\\(|(?:^|[^\\$])\$(?!\s)(?=[^$\n]*[\\^_{}=<>+\-*/a-zA-Z])(?![\d,.]+(?:\s|$))[^$\n]{0,179}[^$\n\s]\$/;
+const LATEX_TRIGGER_RE = /\$\$|\\\[|\\\(|\\begin\{(?:equation|align|aligned|alignat|alignedat|gather|gathered|multline|flalign|eqnarray|subequations|split|cases|dcases|rcases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix|displaymath)\*?\}|(?:```|~~~)[ \t]*(?:latex|tex|math|katex)\b|(?:^|[^\\$])\$(?!\s)(?=[^$\n]*[\\^_{}=<>+\-*/a-zA-Z])(?![\d,.]+(?:\s|$))[^$\n]{0,179}[^$\n\s]\$/i;
 let katexLazyLoadPromise = null;
 
 function textLikelyContainsLatex(text) {
@@ -5252,6 +5252,9 @@ function ensureKatexLoaded() {
         if (cached && Array.isArray(cached.steps)) {
           renderMessages(cached.steps, Boolean(cached.isRunning), { preserveScrollOnPrepend: true });
         }
+      }
+      if (typeof window.refreshMarkdownViewerForKatex === "function") {
+        window.refreshMarkdownViewerForKatex();
       }
     }
     return loaded;

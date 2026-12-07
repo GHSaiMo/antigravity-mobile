@@ -623,8 +623,540 @@ function processBareLatexSymbols(text) {
 const katexRenderCache = new Map();
 const KATEX_CACHE_LIMIT = 400;
 
+const TOP_LEVEL_MATH_ENV_NAMES = new Set([
+  "equation", "equation*",
+  "align", "align*", "aligned",
+  "alignat", "alignat*", "alignedat",
+  "gather", "gather*", "gathered",
+  "multline", "multline*",
+  "flalign", "flalign*",
+  "eqnarray", "eqnarray*",
+  "subequations", "split",
+  "cases", "dcases", "rcases",
+  "matrix", "pmatrix", "bmatrix", "Bmatrix", "vmatrix", "Vmatrix", "smallmatrix"
+]);
+
+function matchTopLevelMathEnvOpen(trimmed) {
+  if (!trimmed || !trimmed.startsWith("\\begin{")) return null;
+  const closeBrace = trimmed.indexOf("}", 7);
+  if (closeBrace <= 7) return null;
+  const envName = trimmed.slice(7, closeBrace).trim();
+  return TOP_LEVEL_MATH_ENV_NAMES.has(envName) ? envName : null;
+}
+
+function countMathEnvDelta(line, envName) {
+  if (!line || !envName || !line.includes(envName)) return 0;
+  const openToken = `\\begin{${envName}}`;
+  const closeToken = `\\end{${envName}}`;
+  let delta = 0;
+  let idx = 0;
+  while ((idx = line.indexOf(openToken, idx)) !== -1) {
+    delta++;
+    idx += openToken.length;
+  }
+  idx = 0;
+  while ((idx = line.indexOf(closeToken, idx)) !== -1) {
+    delta--;
+    idx += closeToken.length;
+  }
+  return delta;
+}
+
+function stripSingleOuterMathDelimiter(raw, allowSingleDollar = false) {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  if (s.startsWith("$$") && s.endsWith("$$") && s.length > 4 && !s.slice(2, -2).includes("$$")) {
+    return s.slice(2, -2).trim();
+  }
+  if (s.startsWith("\\[") && s.endsWith("\\]") && s.length > 4 && !s.slice(2, -2).includes("\\]")) {
+    return s.slice(2, -2).trim();
+  }
+  if (s.startsWith("\\(") && s.endsWith("\\)") && s.length > 4 && !s.slice(2, -2).includes("\\)")) {
+    return s.slice(2, -2).trim();
+  }
+  if (allowSingleDollar && s.startsWith("$") && s.endsWith("$") && !s.startsWith("$$") && s.length > 2) {
+    const inner = s.slice(1, -1);
+    let hasUnescapedDollar = false;
+    for (let i = 0; i < inner.length; i++) {
+      if (inner[i] === "$" && !isEscapedAt(inner, i)) {
+        hasUnescapedDollar = true;
+        break;
+      }
+    }
+    if (!hasUnescapedDollar) {
+      return inner.trim();
+    }
+  }
+  return s;
+}
+
 function sanitizeLatexForKatex(latex) {
-  return String(latex || "").replace(/[ \t]*\\label\s*\{[^{}]*\}/g, "").trim();
+  let s = stripSingleOuterMathDelimiter(latex, false);
+  if (!s) return "";
+  if (s.includes("\\label")) {
+    s = s.replace(/[ \t]*\\label\s*\{[^{}]*\}/g, "");
+  }
+  if (s.includes("subequations")) {
+    s = s.replace(/\\(?:begin|end)\{subequations\}/g, "");
+  }
+  if (s.includes("multline")) {
+    s = s.replace(/\\begin\{multline\}/g, "\\begin{gather}")
+      .replace(/\\end\{multline\}/g, "\\end{gather}")
+      .replace(/\\begin\{multline\*\}/g, "\\begin{gather*}")
+      .replace(/\\end\{multline\*\}/g, "\\end{gather*}");
+  }
+  if (s.includes("flalign")) {
+    s = s.replace(/\\begin\{flalign\}/g, "\\begin{align}")
+      .replace(/\\end\{flalign\}/g, "\\end{align}")
+      .replace(/\\begin\{flalign\*\}/g, "\\begin{align*}")
+      .replace(/\\end\{flalign\*\}/g, "\\end{align*}");
+  }
+  if (s.includes("eqnarray")) {
+    s = s.replace(/\\begin\{eqnarray\*?\}/g, "\\begin{aligned}")
+      .replace(/\\end\{eqnarray\*?\}/g, "\\end{aligned}");
+  }
+  if (s.includes("\\mathbbm")) {
+    s = s.replace(/\\mathbbm\{/g, "\\mathbb{");
+  }
+  if (s.includes("\\eqref")) {
+    s = s.replace(/\\eqref\{([^{}]*)\}/g, "(\\text{$1})");
+  }
+  return s.trim();
+}
+
+const LATEX_DOCUMENT_SIGNAL_RE = /\\(?:documentclass|usepackage|title|author|date|maketitle|tableofcontents|bibliography|bibliographystyle|addbibresource|input|include|chapter|section|subsection|subsubsection|paragraph|newcommand|renewcommand|DeclareMathOperator|newtheorem|includegraphics|caption|footnote|href|url)\b|\\begin\{(?:document|itemize|enumerate|description|figure|table|tabular\*?|tabularx|longtable|tikzpicture|pgfpicture|circuitikz|algorithm|algorithmic|algorithm2e|lstlisting|minted|verbatim|abstract|theorem|lemma|proposition|corollary|definition|remark|example|proof|frame|center|minipage|quote|quotation|thebibliography)\}/;
+
+const LATEX_RAW_NON_MATH_ENV_NAMES = new Set([
+  "tikzpicture", "pgfpicture", "circuitikz",
+  "algorithm", "algorithmic", "algorithm2e",
+  "lstlisting", "minted", "verbatim",
+  "tabular", "tabular*", "tabularx", "longtable",
+  "thebibliography"
+]);
+
+const LATEX_CALLOUT_ENV_TITLES = {
+  abstract: "Abstract",
+  theorem: "Theorem",
+  lemma: "Lemma",
+  proposition: "Proposition",
+  corollary: "Corollary",
+  definition: "Definition",
+  remark: "Remark",
+  example: "Example",
+  assumption: "Assumption",
+  claim: "Claim",
+  proof: "Proof",
+  quote: "",
+  quotation: ""
+};
+
+function hasRenderableLatexMath(code) {
+  if (!code) return false;
+  if (code.includes("$$") || code.includes("\\[") || code.includes("\\(")) return true;
+  if (/\\begin\{(?:equation|align|aligned|alignat|alignedat|gather|gathered|multline|flalign|eqnarray|subequations|split|cases|dcases|rcases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix|displaymath)\*?\}/.test(code)) {
+    return true;
+  }
+  let foundInline = false;
+  extractInlineMathSpans(code, () => {
+    foundInline = true;
+    return "";
+  });
+  return foundInline;
+}
+
+function classifyLatexCodeBlock(rawCode) {
+  const trimmed = String(rawCode || "").trim();
+  if (!trimmed) return { kind: "plainCode", latex: "" };
+
+  const hasDocSignals = LATEX_DOCUMENT_SIGNAL_RE.test(trimmed);
+  if (hasDocSignals) {
+    return hasRenderableLatexMath(trimmed)
+      ? { kind: "documentWithMath", latex: "" }
+      : { kind: "plainCode", latex: "" };
+  }
+
+  // Strip leading/trailing pure comment lines for pure-formula detection
+  const nonCommentLines = trimmed.split("\n").filter((ln) => !ln.trim().startsWith("%"));
+  const body = nonCommentLines.join("\n").trim();
+  if (!body) return { kind: "plainCode", latex: "" };
+
+  // Wrapped by a single outer display/inline delimiter (e.g. $$...$$ or \[...\])
+  const strippedOuter = stripSingleOuterMathDelimiter(body, true);
+  if (strippedOuter !== body) {
+    // Ensure there are no remaining unescaped $ signs inside (which would indicate prose + multiple $...$ spans)
+    let hasInnerDollar = false;
+    for (let i = 0; i < strippedOuter.length; i++) {
+      if (strippedOuter[i] === "$" && !isEscapedAt(strippedOuter, i)) {
+        hasInnerDollar = true;
+        break;
+      }
+    }
+    if (!hasInnerDollar && strippedOuter.trim()) {
+      return { kind: "pureFormula", latex: strippedOuter.trim() };
+    }
+    return hasRenderableLatexMath(trimmed)
+      ? { kind: "documentWithMath", latex: "" }
+      : { kind: "plainCode", latex: "" };
+  }
+
+  // Contains unescaped $ or \( or \[ inside (prose + inline/display math mix, or multiple $$ blocks)
+  let hasUnescapedDollar = false;
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === "$" && !isEscapedAt(body, i)) {
+      hasUnescapedDollar = true;
+      break;
+    }
+  }
+  if (hasUnescapedDollar || body.includes("\\(") || body.includes("\\[")) {
+    return hasRenderableLatexMath(trimmed)
+      ? { kind: "documentWithMath", latex: "" }
+      : { kind: "plainCode", latex: "" };
+  }
+
+  // Starts with a top-level math environment or contains pure LaTeX math expressions
+  const firstEnv = matchTopLevelMathEnvOpen(body.split("\n")[0].trim());
+  if (firstEnv) {
+    return { kind: "pureFormula", latex: body };
+  }
+
+  // Standalone LaTeX math snippet (no $ delimiters, no doc structure, has LaTeX/math syntax)
+  const hasMathSyntax = /\\[a-zA-Z]+|[_^{}=<>+\-]/.test(body);
+  if (hasMathSyntax && !/\\begin\{[a-zA-Z*]+\}/.test(body)) {
+    return { kind: "pureFormula", latex: body };
+  }
+
+  return hasRenderableLatexMath(trimmed)
+    ? { kind: "documentWithMath", latex: "" }
+    : { kind: "plainCode", latex: "" };
+}
+
+function stripLatexLineComments(str) {
+  if (!str || !str.includes("%")) return str;
+  const lines = str.split("\n");
+  return lines.map((line) => {
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === "%" && !isEscapedAt(line, i)) {
+        return line.slice(0, i);
+      }
+    }
+    return line;
+  }).join("\n");
+}
+
+function readBalancedBraces(str, openIdx) {
+  if (openIdx < 0 || openIdx >= str.length || str[openIdx] !== "{") return null;
+  let depth = 0;
+  for (let i = openIdx; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === "\\" && i + 1 < str.length) {
+      i++;
+      continue;
+    }
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) {
+        return { content: str.slice(openIdx + 1, i), endIdx: i + 1 };
+      }
+    }
+  }
+  return null;
+}
+
+function replaceLatexCommandOneArg(str, cmdPattern, formatter) {
+  const re = new RegExp(`\\\\(?:${cmdPattern})\\*?(?:\\[[^\\]]*\\])?\\s*\\{`, "g");
+  let out = "";
+  let cursor = 0;
+  let m;
+  while ((m = re.exec(str)) !== null) {
+    if (m.index > cursor) out += str.slice(cursor, m.index);
+    const braceStart = re.lastIndex - 1;
+    const parsed = readBalancedBraces(str, braceStart);
+    if (!parsed) {
+      out += m[0];
+      cursor = re.lastIndex;
+      continue;
+    }
+    out += formatter(parsed.content, m[0]);
+    cursor = parsed.endIdx;
+    re.lastIndex = parsed.endIdx;
+  }
+  if (cursor < str.length) out += str.slice(cursor);
+  return out;
+}
+
+function replaceLatexHrefCommand(str) {
+  const re = /\\href\s*\{/g;
+  let out = "";
+  let cursor = 0;
+  let m;
+  while ((m = re.exec(str)) !== null) {
+    if (m.index > cursor) out += str.slice(cursor, m.index);
+    const first = readBalancedBraces(str, re.lastIndex - 1);
+    if (!first) {
+      out += m[0];
+      cursor = re.lastIndex;
+      continue;
+    }
+    let nextPos = first.endIdx;
+    while (nextPos < str.length && /\s/.test(str[nextPos])) nextPos++;
+    const second = readBalancedBraces(str, nextPos);
+    if (!second) {
+      out += str.slice(m.index, first.endIdx);
+      cursor = first.endIdx;
+      re.lastIndex = first.endIdx;
+      continue;
+    }
+    const url = first.content.trim();
+    const label = second.content.trim() || url;
+    out += isSafeURL(url) ? `[${label}](${url})` : label;
+    cursor = second.endIdx;
+    re.lastIndex = second.endIdx;
+  }
+  if (cursor < str.length) out += str.slice(cursor);
+  return out;
+}
+
+function extractLatexHeaderField(preamble, cmdName) {
+  const re = new RegExp(`\\\\${cmdName}(?:\\[[^\\]]*\\])?\\s*\\{`);
+  const m = preamble.match(re);
+  if (!m) return "";
+  const openIdx = m.index + m[0].length - 1;
+  const parsed = readBalancedBraces(preamble, openIdx);
+  if (!parsed) return "";
+  return parsed.content
+    .replace(/\\\\/g, " ")
+    .replace(/\\(?:textbf|textit|emph|texttt|textsc|Large|large|huge|bf|it)\b/g, "")
+    .replace(/[{}]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function safeBacktickFenceFor(content) {
+  let maxRun = 2;
+  const matches = String(content || "").match(/`+/g);
+  if (matches) {
+    for (const run of matches) {
+      if (run.length > maxRun) maxRun = run.length;
+    }
+  }
+  return "`".repeat(maxRun + 1);
+}
+
+function convertLatexDocumentToMarkdown(rawTex) {
+  const normalized = String(rawTex || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  if (!normalized.trim()) return "";
+
+  let preamble = "";
+  let body = normalized;
+  const docStartMatch = normalized.match(/\\begin\{document\}/);
+  if (docStartMatch) {
+    preamble = normalized.slice(0, docStartMatch.index).trim();
+    const afterStart = normalized.slice(docStartMatch.index + docStartMatch[0].length);
+    const docEndMatch = afterStart.match(/\\end\{document\}/);
+    body = docEndMatch ? afterStart.slice(0, docEndMatch.index) : afterStart;
+  }
+
+  const outParts = [];
+  if (preamble) {
+    const safePreamble = preamble
+      .split("\n")
+      .map((ln) => {
+        const t = ln.trim();
+        return (t === "---" || t === "...") ? `% ${t}` : ln;
+      })
+      .join("\n");
+    outParts.push(`---\n${safePreamble}\n---`);
+
+    const title = extractLatexHeaderField(preamble, "title");
+    const author = extractLatexHeaderField(preamble, "author");
+    const date = extractLatexHeaderField(preamble, "date");
+    if (title) outParts.push(`# ${title}`);
+    const metaParts = [];
+    if (author) metaParts.push(author);
+    if (date && date !== "\\today") metaParts.push(date);
+    if (metaParts.length) outParts.push(`*${metaParts.join(" · ")}*`);
+  }
+
+  // 1. Protect raw non-KaTeX environments (tikz, tabular, verbatim, algorithm, etc.)
+  const stashedBlocks = [];
+  const stashBlock = (mdBlock) => {
+    const idx = stashedBlocks.length;
+    stashedBlocks.push(mdBlock);
+    return `\n\n\uE030TEXBLK${idx}\uE031\n\n`;
+  };
+
+  body = body.replace(
+    /\\begin\{(tikzpicture|pgfpicture|circuitikz|algorithm|algorithmic|algorithm2e|lstlisting|minted|verbatim|tabular\*?|tabularx|longtable|thebibliography)\}([\s\S]*?)\\end\{\1\}/g,
+    (fullMatch, envName) => {
+      const fence = safeBacktickFenceFor(fullMatch);
+      const lang = (envName === "verbatim" || envName === "lstlisting" || envName === "minted") ? "text" : "tex-raw";
+      return stashBlock(`${fence}${lang}\n${fullMatch.trim()}\n${fence}`);
+    }
+  );
+
+  // 2. Strip unescaped % comments from non-verbatim body
+  body = stripLatexLineComments(body);
+
+  // 3. Protect display math environments and $$...$$ / \[...\]
+  body = body.replace(/\\begin\{displaymath\}([\s\S]*?)\\end\{displaymath\}/g, (_, inner) => {
+    const t = String(inner || "").trim();
+    return t ? stashBlock(`$$\n${t}\n$$`) : "";
+  });
+
+  body = body.replace(
+    /\\begin\{(subequations|equation\*?|align\*?|aligned|alignat\*?|alignedat|gather\*?|gathered|multline\*?|flalign\*?|eqnarray\*?|split)\}([\s\S]*?)\\end\{\1\}/g,
+    (fullMatch) => {
+      const t = fullMatch.trim();
+      return t ? stashBlock(`$$\n${t}\n$$`) : "";
+    }
+  );
+
+  body = body.replace(/\$\$((?:(?!\$\$)[\s\S])+?)\$\$/g, (_, inner) => {
+    const t = String(inner || "").trim();
+    return t ? stashBlock(`$$\n${t}\n$$`) : "";
+  });
+
+  body = body.replace(/\\\[((?:(?!\\\])[\s\S])+?)\\\]/g, (_, inner) => {
+    const t = String(inner || "").trim();
+    return t ? stashBlock(`$$\n${t}\n$$`) : "";
+  });
+
+  // 4. Protect inline math ($...$ and \(...\)) before prose conversions
+  const stashedInline = [];
+  const stashInline = (raw) => {
+    const idx = stashedInline.length;
+    stashedInline.push(raw);
+    return `\uE032TEXINL${idx}\uE033`;
+  };
+  body = extractInlineMathSpans(body, (inner, isDisplay) => {
+    const t = String(inner || "").trim();
+    if (!t) return "";
+    return isDisplay ? stashBlock(`$$\n${t}\n$$`) : stashInline(`$${t}$`);
+  });
+
+  // 5. Convert LaTeX prose structures to clean Markdown
+  // Unwrap figure/table/center/minipage wrappers while keeping captions and body
+  body = body.replace(/\\(?:begin|end)\{(?:figure\*?|table\*?|center|flushleft|flushright|minipage|document)\}(?:\[[^\]]*\])?(?:\{[^{}]*\})?/g, "\n");
+
+  // Semantic callout/quote environments -> Markdown blockquotes
+  body = body.replace(
+    /\\begin\{(abstract|theorem|lemma|proposition|corollary|definition|remark|example|assumption|claim|proof|quote|quotation)\}(?:\[([^\]]*)\])?([\s\S]*?)\\end\{\1\}/gi,
+    (_, envRaw, optTitle, inner) => {
+      const key = String(envRaw || "").toLowerCase();
+      const baseTitle = LATEX_CALLOUT_ENV_TITLES[key] || envRaw;
+      const heading = baseTitle
+        ? (optTitle && optTitle.trim() ? `**${baseTitle} (${optTitle.trim()})**` : `**${baseTitle}**`)
+        : "";
+      const innerLines = String(inner || "").trim().split("\n");
+      const quoted = [];
+      if (heading) quoted.push(`> ${heading}`);
+      for (const ln of innerLines) {
+        const t = ln.trim();
+        if (t.startsWith("\uE030TEXBLK")) {
+          while (quoted.length && (quoted[quoted.length - 1] === ">" || quoted[quoted.length - 1] === "")) {
+            quoted.pop();
+          }
+          if (quoted.length) quoted.push("");
+          quoted.push(t);
+          quoted.push("");
+        } else if (t) {
+          quoted.push(`> ${t}`);
+        } else if (quoted.length && quoted[quoted.length - 1].startsWith("> ")) {
+          quoted.push(">");
+        }
+      }
+      while (quoted.length && (quoted[quoted.length - 1] === ">" || quoted[quoted.length - 1] === "")) {
+        quoted.pop();
+      }
+      return `\n\n${quoted.join("\n")}\n\n`;
+    }
+  );
+
+  // Lists (itemize / enumerate / description)
+  const convertListEnv = (src, envName) => {
+    const re = new RegExp(`\\\\begin\\{${envName}\\}(?:\\[[^\\]]*\\])?([\\s\\S]*?)\\\\end\\{${envName}\\}`, "g");
+    return src.replace(re, (_, inner) => {
+      const chunks = String(inner || "").split(/\\item(?:\[([^\]]*)\])?\s*/);
+      if (chunks.length <= 1) return inner;
+      const lines = [];
+      let itemNum = 1;
+      for (let idx = 1; idx < chunks.length; idx += 2) {
+        const label = (chunks[idx] || "").trim();
+        const itemBody = (chunks[idx + 1] || "").trim().replace(/\n+/g, " ");
+        if (!itemBody && !label) continue;
+        if (envName === "enumerate") {
+          lines.push(`${itemNum++}. ${label ? `**${label}** ` : ""}${itemBody}`);
+        } else {
+          lines.push(`- ${label ? `**${label}** ` : ""}${itemBody}`);
+        }
+      }
+      return lines.length ? `\n\n${lines.join("\n")}\n\n` : "";
+    });
+  };
+  for (let pass = 0; pass < 3; pass++) {
+    const prev = body;
+    body = convertListEnv(body, "itemize");
+    body = convertListEnv(body, "enumerate");
+    body = convertListEnv(body, "description");
+    if (body === prev) break;
+  }
+
+  // Strip no-op layout commands
+  body = body
+    .replace(/\\(?:maketitle|tableofcontents|listoffigures|listoftables|newpage|clearpage|cleardoublepage|pagebreak|noindent|smallskip|medskip|bigskip|hfill|vfill|centering|raggedright|raggedleft|appendix|frontmatter|mainmatter|backmatter)\b/g, "")
+    .replace(/\\(?:label|vspace\*?|hspace\*?|phantom|thispagestyle|pagestyle|bibliographystyle|bibliography|addbibresource|setcounter|addtocounter|setlength|newtheorem)\s*(?:\[[^\]]*\])?(?:\{[^{}]*\})+/g, "")
+    .replace(/\\includegraphics(?:\[[^\]]*\])?\{([^{}]*)\}/g, (_, imgPath) => `\`[Image: ${String(imgPath || "").trim()}]\``);
+
+  // Headings
+  body = replaceLatexCommandOneArg(body, "part|chapter", (t) => `\n\n# ${t.trim()}\n\n`);
+  body = replaceLatexCommandOneArg(body, "section", (t) => `\n\n## ${t.trim()}\n\n`);
+  body = replaceLatexCommandOneArg(body, "subsection", (t) => `\n\n### ${t.trim()}\n\n`);
+  body = replaceLatexCommandOneArg(body, "subsubsection", (t) => `\n\n#### ${t.trim()}\n\n`);
+  body = replaceLatexCommandOneArg(body, "paragraph|subparagraph", (t) => `\n\n**${t.trim()}**\n\n`);
+
+  // Inline formatting & links (2 passes for simple nesting like \textbf{\emph{x}})
+  body = replaceLatexHrefCommand(body);
+  for (let pass = 0; pass < 2; pass++) {
+    body = replaceLatexCommandOneArg(body, "textbf|bf", (t) => `**${t}**`);
+    body = replaceLatexCommandOneArg(body, "textit|emph|it", (t) => `*${t}*`);
+    body = replaceLatexCommandOneArg(body, "texttt", (t) => `\`${t}\``);
+    body = replaceLatexCommandOneArg(body, "underline", (t) => `<u>${t}</u>`);
+    body = replaceLatexCommandOneArg(body, "caption", (t) => `\n\n*${t.trim()}*\n\n`);
+    body = replaceLatexCommandOneArg(body, "url", (t) => {
+      const u = t.trim();
+      return isSafeURL(u) ? `[${u}](${u})` : `\`${u}\``;
+    });
+    body = replaceLatexCommandOneArg(body, "cite[pt]?|textcite|parencite|autocite", (t) => `[${t.trim()}]`);
+    body = replaceLatexCommandOneArg(body, "eqref", (t) => `(${t.trim()})`);
+    body = replaceLatexCommandOneArg(body, "ref|pageref|autoref|cref|Cref", (t) => `[${t.trim()}]`);
+    body = replaceLatexCommandOneArg(body, "footnote", (t) => ` (${t.trim()})`);
+  }
+
+  // Escaped LaTeX prose punctuation & typography
+  body = body
+    .replace(/\\([%&_#{}])/g, "$1")
+    .replace(/\\textbackslash\b/g, "\\")
+    .replace(/\\~/g, "~")
+    .replace(/~/g, " ")
+    .replace(/---/g, "—")
+    .replace(/--/g, "–")
+    .replace(/``/g, "“")
+    .replace(/''/g, "”")
+    .replace(/\\\\(?:\[[^\]]*\])?/g, "\n");
+
+  // Restore inline math and block placeholders
+  body = body.replace(/\uE032TEXINL(\d+)\uE033/g, (_, idxStr) => stashedInline[Number(idxStr)] || "");
+  body = body.replace(/\uE030TEXBLK(\d+)\uE031/g, (_, idxStr) => stashedBlocks[Number(idxStr)] || "");
+
+  body = body.replace(/\n{3,}/g, "\n\n").trim();
+  if (body) outParts.push(body);
+  return outParts.join("\n\n").trim();
+}
+
+if (typeof window !== "undefined") {
+  window.convertLatexDocumentToMarkdown = convertLatexDocumentToMarkdown;
+  window.classifyLatexCodeBlock = classifyLatexCodeBlock;
 }
 
 function renderKatexMarkup(latex, displayMode) {
@@ -1827,7 +2359,7 @@ const BARE_LOCAL_PATH_SAFE_EXTENSIONS = new Set([
   "md", "markdown",
   "pdf", "pptx", "ppt", "key", "docx", "doc", "xlsx", "xls",
   "numbers", "pages", "ipynb", "html", "htm", "txt", "csv", "json", "log",
-  "rmd", "rmarkdown",
+  "rmd", "rmarkdown", "tex", "latex",
   "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "svg", "ico", "tiff", "tif",
   "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp", "flv",
   "m4a", "mp3", "wav", "aac", "caf", "flac", "ogg", "oga", "opus", "amr", "wma",
@@ -1835,7 +2367,7 @@ const BARE_LOCAL_PATH_SAFE_EXTENSIONS = new Set([
 ]);
 
 const BARE_LOCAL_PATH_MD_VIEWER_EXTS = new Set([
-  "md", "markdown", "html", "htm", "rmd", "rmarkdown"
+  "md", "markdown", "html", "htm", "rmd", "rmarkdown", "tex", "latex"
 ]);
 
 const BARE_LOCAL_PATH_IMAGE_EXTS = new Set([
@@ -2800,6 +3332,9 @@ const LANGUAGE_REGISTRY = {
   markdown: { displayName: "Markdown", color: "#4A90E2", glyph: "" },
   tex: { displayName: "LaTeX", color: "#3D6117", glyph: "" },
   latex: { displayName: "LaTeX", color: "#3D6117", glyph: "" },
+  "tex-raw": { displayName: "LaTeX", color: "#3D6117", glyph: "" },
+  math: { displayName: "Math", color: "#3D6117", glyph: "" },
+  katex: { displayName: "KaTeX", color: "#3D6117", glyph: "" },
   bib: { displayName: "BibTeX", color: "#795548", glyph: "" },
   bibtex: { displayName: "BibTeX", color: "#795548", glyph: "" },
   typ: { displayName: "Typst", color: "#239DAD", glyph: "" },
@@ -3044,7 +3579,7 @@ function highlightCodeHtml(rawCode, langClean, skipCache = false) {
 }
 
 function extractDisplayMathBlocks(md) {
-  if (!md || (!md.includes("$$") && !md.includes("\\["))) return md;
+  if (!md || (!md.includes("$$") && !md.includes("\\[") && !md.includes("\\begin{"))) return md;
   const fences = [];
   let masked = md.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, (m) => {
     fences.push(m);
@@ -3058,10 +3593,148 @@ function extractDisplayMathBlocks(md) {
     const raw = String(inner || "").trim();
     return raw ? `\n\n:::math-block ${encodeURIComponent(raw)}:::\n\n` : "";
   });
+  if (masked.includes("\\begin{")) {
+    const lines = masked.split("\n");
+    const outLines = [];
+    let idx = 0;
+    while (idx < lines.length) {
+      const trimmed = lines[idx].trim();
+      const envName = matchTopLevelMathEnvOpen(trimmed);
+      if (envName) {
+        let depth = countMathEnvDelta(lines[idx], envName);
+        const envLines = [lines[idx]];
+        idx++;
+        while (idx < lines.length && depth > 0) {
+          envLines.push(lines[idx]);
+          depth += countMathEnvDelta(lines[idx], envName);
+          idx++;
+        }
+        const raw = envLines.join("\n").trim();
+        if (raw) {
+          outLines.push("");
+          outLines.push(`:::math-block ${encodeURIComponent(raw)}:::`);
+          outLines.push("");
+        }
+        continue;
+      }
+      outLines.push(lines[idx]);
+      idx++;
+    }
+    masked = outLines.join("\n");
+  }
   fences.forEach((f, idx) => {
     masked = masked.split(`XXAGYMATHFENCE${idx}XX`).join(f);
   });
   return masked;
+}
+
+function buildCodeBlockCardHtml(rawCode, langClean, skipHighlightCache = false) {
+  const langInfo = resolveLanguageInfo(langClean);
+  const safeLangClass = String(langClean || "").replace(/[^a-zA-Z0-9_-]/g, "");
+  const codeHighlighted = highlightCodeHtml(rawCode, langClean, !!skipHighlightCache);
+  return `
+        <div class="code-block-card">
+          <div class="code-block-header">
+            <span class="code-block-lang" style="color: ${escapeHtml(langInfo.color)};">
+              <span class="code-block-dot" style="background-color: ${escapeHtml(langInfo.color)};"></span>
+              ${langInfo.glyph ? `<span class="code-block-glyph">${langInfo.glyph}</span>` : ""}
+              <span>${escapeHtml(langInfo.displayName)}</span>
+            </span>
+            <button class="code-copy-btn" data-media-action="copy-code" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span>${escapeHtml(_mdT("复制"))}</span>
+            </button>
+          </div>
+          <pre class="code-block-pre"><code class="lang-${escapeHtml(safeLangClass)}">${codeHighlighted}</code></pre>
+        </div>
+      `;
+}
+if (typeof window !== "undefined") {
+  window.buildCodeBlockCardHtml = buildCodeBlockCardHtml;
+}
+
+function buildLatexCodeCardHtml(rawCode, langClean, cls, skipHighlightCache) {
+  const langInfo = resolveLanguageInfo(langClean || "latex");
+  const safeLangClass = String(langClean || "latex").replace(/[^a-zA-Z0-9_-]/g, "");
+  const codeHighlighted = highlightCodeHtml(rawCode, langClean || "latex", !!skipHighlightCache);
+
+  if (cls.kind === "pureFormula") {
+    const katexAvailable = (typeof katex !== "undefined" && typeof katex.renderToString === "function") ||
+      (typeof window !== "undefined" && window.katex && typeof window.katex.renderToString === "function");
+    let formulaBodyHtml = "";
+    if (katexAvailable) {
+      const katexHtml = renderKatexMarkup(cls.latex, true);
+      if (!katexHtml) {
+        // Silent graceful fallback to highlighted code card when KaTeX cannot parse
+        return buildCodeBlockCardHtml(rawCode, langClean, skipHighlightCache);
+      }
+      formulaBodyHtml = `<div class="math-display-block katex-rendered latex-card-math">${katexHtml}</div>`;
+    } else {
+      const fallback = cleanMathExpr(cls.latex);
+      formulaBodyHtml = `<div class="math-display-block latex-card-math latex-formula-pending">${escapeHtml(fallback || cls.latex)}</div>`;
+    }
+
+    return `
+        <div class="code-block-card latex-card" data-latex-kind="formula">
+          <div class="code-block-header">
+            <span class="code-block-lang" style="color: ${escapeHtml(langInfo.color)};">
+              <span class="code-block-dot" style="background-color: ${escapeHtml(langInfo.color)};"></span>
+              <span>${escapeHtml(langInfo.displayName)}</span>
+            </span>
+            <div class="mermaid-actions">
+              <div class="mermaid-toggle-group">
+                <button class="mermaid-toggle-btn latex-toggle-btn active" data-mode="formula" data-media-action="toggle-latex" type="button">${escapeHtml(_mdT("公式"))}</button>
+                <button class="mermaid-toggle-btn latex-toggle-btn" data-mode="code" data-media-action="toggle-latex" type="button">${escapeHtml(_mdT("代码"))}</button>
+              </div>
+              <button class="code-copy-btn" data-media-action="copy-latex-code" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>${escapeHtml(_mdT("复制"))}</span>
+              </button>
+            </div>
+          </div>
+          <div class="latex-formula-wrap">${formulaBodyHtml}</div>
+          <pre class="code-block-pre latex-code-wrap" style="display: none;"><code class="lang-${escapeHtml(safeLangClass)}">${codeHighlighted}</code></pre>
+        </div>
+      `;
+  }
+
+  // documentWithMath: default to syntax-highlighted code to avoid breaking template copy workflows
+  const previewMd = convertLatexDocumentToMarkdown(rawCode);
+  const previewHtml = previewMd ? renderMarkdown(previewMd, { isContinuation: true }) : "";
+  if (!previewHtml) {
+    return buildCodeBlockCardHtml(rawCode, langClean, skipHighlightCache);
+  }
+  return `
+        <div class="code-block-card latex-card" data-latex-kind="document">
+          <div class="code-block-header">
+            <span class="code-block-lang" style="color: ${escapeHtml(langInfo.color)};">
+              <span class="code-block-dot" style="background-color: ${escapeHtml(langInfo.color)};"></span>
+              <span>${escapeHtml(langInfo.displayName)}</span>
+            </span>
+            <div class="mermaid-actions">
+              <div class="mermaid-toggle-group">
+                <button class="mermaid-toggle-btn latex-toggle-btn active" data-mode="code" data-media-action="toggle-latex" type="button">${escapeHtml(_mdT("代码"))}</button>
+                <button class="mermaid-toggle-btn latex-toggle-btn" data-mode="preview" data-media-action="toggle-latex" type="button">${escapeHtml(_mdT("预览"))}</button>
+              </div>
+              <button class="code-copy-btn" data-media-action="copy-latex-code" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>${escapeHtml(_mdT("复制"))}</span>
+              </button>
+            </div>
+          </div>
+          <pre class="code-block-pre latex-code-wrap"><code class="lang-${escapeHtml(safeLangClass)}">${codeHighlighted}</code></pre>
+          <div class="latex-preview-wrap" style="display: none;">${previewHtml}</div>
+        </div>
+      `;
 }
 
 function matchStandaloneImageLine(trimmed) {
@@ -3238,7 +3911,7 @@ function renderMarkdown(md, options = {}) {
         i++;
       }
       const rawCode = codeLines.join("\n");
-      const langClean = (lang || "").toLowerCase();
+      const langClean = (lang || "").trim().split(/\s+/)[0].toLowerCase();
       const displayLang = langClean ? langClean.toUpperCase() : "CODE";
       const codeEscaped = escapeHtml(rawCode);
 
@@ -3290,28 +3963,30 @@ function renderMarkdown(md, options = {}) {
         continue;
       }
 
-      const langInfo = resolveLanguageInfo(langClean);
-      const safeLangClass = String(langClean || "").replace(/[^a-zA-Z0-9_-]/g, "");
-      const codeHighlighted = highlightCodeHtml(rawCode, langClean, skipUnclosedCodeCache && !closedFence);
-      blocks.push(`
-        <div class="code-block-card">
-          <div class="code-block-header">
-            <span class="code-block-lang" style="color: ${escapeHtml(langInfo.color)};">
-              <span class="code-block-dot" style="background-color: ${escapeHtml(langInfo.color)};"></span>
-              ${langInfo.glyph ? `<span class="code-block-glyph">${langInfo.glyph}</span>` : ""}
-              <span>${escapeHtml(langInfo.displayName)}</span>
-            </span>
-            <button class="code-copy-btn" data-media-action="copy-code" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-              </svg>
-              <span>${escapeHtml(_mdT("复制"))}</span>
-            </button>
-          </div>
-          <pre class="code-block-pre"><code class="lang-${escapeHtml(safeLangClass)}">${codeHighlighted}</code></pre>
-        </div>
-      `);
+      if (langClean === "math" || langClean === "katex") {
+        const cls = classifyLatexCodeBlock(rawCode);
+        if (cls.kind === "pureFormula" && cls.latex) {
+          const mathHtml = buildDisplayMathBlockHtml(cls.latex);
+          if (mathHtml) {
+            blocks.push(mathHtml);
+            continue;
+          }
+        }
+        if (cls.kind === "documentWithMath") {
+          blocks.push(buildLatexCodeCardHtml(rawCode, langClean, cls, skipUnclosedCodeCache && !closedFence));
+          continue;
+        }
+      }
+
+      if (langClean === "latex" || langClean === "tex") {
+        const cls = classifyLatexCodeBlock(rawCode);
+        if (cls.kind === "pureFormula" || cls.kind === "documentWithMath") {
+          blocks.push(buildLatexCodeCardHtml(rawCode, langClean, cls, skipUnclosedCodeCache && !closedFence));
+          continue;
+        }
+      }
+
+      blocks.push(buildCodeBlockCardHtml(rawCode, langClean, skipUnclosedCodeCache && !closedFence));
       continue;
     }
 
@@ -3547,6 +4222,7 @@ function renderMarkdown(md, options = {}) {
           nTrimmed.toLowerCase().startsWith("<details") ||
           nTrimmed.startsWith(":::math-block ") ||
           nTrimmed.startsWith(":::plugin-card") ||
+          matchTopLevelMathEnvOpen(nTrimmed) ||
           nTrimmed.startsWith("```") ||
           nTrimmed.startsWith("~~~") ||
           nTrimmed.startsWith("#") ||
@@ -3633,6 +4309,56 @@ window.toggleMermaidCard = function(btn, mode) {
     if (diagWrap) diagWrap.style.display = "flex";
     if (codeWrap) codeWrap.style.display = "none";
   }
+};
+
+window.toggleLatexCard = function(btn, mode) {
+  const card = btn.closest(".latex-card");
+  if (!card) return;
+  const toggleBtns = card.querySelectorAll(".latex-toggle-btn");
+  toggleBtns.forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+
+  const formulaWrap = card.querySelector(".latex-formula-wrap");
+  const previewWrap = card.querySelector(".latex-preview-wrap");
+  const codeWrap = card.querySelector(".latex-code-wrap");
+
+  if (mode === "code") {
+    if (formulaWrap) formulaWrap.style.display = "none";
+    if (previewWrap) previewWrap.style.display = "none";
+    if (codeWrap) codeWrap.style.display = "block";
+  } else if (mode === "preview") {
+    if (formulaWrap) formulaWrap.style.display = "none";
+    if (codeWrap) codeWrap.style.display = "none";
+    if (previewWrap) previewWrap.style.display = "block";
+  } else {
+    if (codeWrap) codeWrap.style.display = "none";
+    if (previewWrap) previewWrap.style.display = "none";
+    if (formulaWrap) formulaWrap.style.display = "block";
+  }
+};
+
+window.copyLatexCode = function(btn) {
+  const card = btn.closest(".latex-card");
+  if (!card) return;
+  const codeEl = card.querySelector(".latex-code-wrap code");
+  if (!codeEl) return;
+  const text = codeEl.textContent || codeEl.innerText || "";
+  const doCopy = typeof window.copyTextToClipboard === "function"
+    ? window.copyTextToClipboard(text)
+    : (navigator.clipboard?.writeText ? navigator.clipboard.writeText(text).then(() => true, () => false) : Promise.resolve(false));
+  Promise.resolve(doCopy).then((ok) => {
+    if (!ok) return;
+    const span = btn.querySelector("span");
+    if (span) {
+      const orig = span.textContent;
+      span.textContent = _mdT("已复制");
+      btn.classList.add("copied");
+      setTimeout(() => {
+        span.textContent = orig;
+        btn.classList.remove("copied");
+      }, 1500);
+    }
+  });
 };
 
 // --- Interactive Photo Carousel Helpers ---
@@ -4118,6 +4844,8 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
     if (typeof document === "undefined") return;
     document.querySelectorAll('.mermaid-toggle-btn[data-mode="diagram"]').forEach((el) => { el.textContent = _mdT("图表"); });
     document.querySelectorAll('.mermaid-toggle-btn[data-mode="code"]').forEach((el) => { el.textContent = _mdT("代码"); });
+    document.querySelectorAll('.latex-toggle-btn[data-mode="formula"]').forEach((el) => { el.textContent = _mdT("公式"); });
+    document.querySelectorAll('.latex-toggle-btn[data-mode="preview"]').forEach((el) => { el.textContent = _mdT("预览"); });
     document.querySelectorAll(".code-copy-btn").forEach((btn) => {
       btn.setAttribute("aria-label", _mdT("复制代码"));
       const sp = btn.querySelector("span");
@@ -4157,6 +4885,8 @@ function findLastSafeMarkdownSplit(chunk, isDocStart) {
   let dollarParity = 0;
   let mathBracketDepth = 0;
   let mathParenDepth = 0;
+  let openMathEnvName = "";
+  let openMathEnvDepth = 0;
   let sawNonEmpty = false;
   let candidateBlankEnd = -1;
   let confirmedSplit = -1;
@@ -4171,6 +4901,14 @@ function findLastSafeMarkdownSplit(chunk, isDocStart) {
       if (trimmed.startsWith(fenceStr)) {
         inFence = false;
         fenceStr = "";
+      }
+      sawNonEmpty = true;
+      candidateBlankEnd = -1;
+    } else if (openMathEnvName) {
+      openMathEnvDepth += countMathEnvDelta(line, openMathEnvName);
+      if (openMathEnvDepth <= 0) {
+        openMathEnvName = "";
+        openMathEnvDepth = 0;
       }
       sawNonEmpty = true;
       candidateBlankEnd = -1;
@@ -4190,6 +4928,7 @@ function findLastSafeMarkdownSplit(chunk, isDocStart) {
         sawNonEmpty &&
         !inFence &&
         !inStyle &&
+        !openMathEnvName &&
         detailsDepth === 0 &&
         dollarParity === 0 &&
         mathBracketDepth === 0 &&
@@ -4210,6 +4949,16 @@ function findLastSafeMarkdownSplit(chunk, isDocStart) {
         inFence = true;
         fenceStr = fc.repeat(cnt);
       } else {
+        const openedEnv = matchTopLevelMathEnvOpen(trimmed);
+        if (openedEnv) {
+          const delta = countMathEnvDelta(line, openedEnv);
+          if (delta > 0) {
+            openMathEnvName = openedEnv;
+            openMathEnvDepth = delta;
+          }
+          pos = lineEnd;
+          continue;
+        }
         const lower = trimmed.toLowerCase();
         if (!inStyle && lower.startsWith("<style")) inStyle = true;
         if (inStyle && lower.includes("</style>")) inStyle = false;
@@ -4665,6 +5414,10 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
       window.toggleMermaidCard(mediaBtn, mediaBtn.getAttribute("data-mode") || "diagram");
     } else if (act === "copy-mermaid-code") {
       window.copyMermaidCode(mediaBtn);
+    } else if (act === "toggle-latex") {
+      window.toggleLatexCard(mediaBtn, mediaBtn.getAttribute("data-mode") || "formula");
+    } else if (act === "copy-latex-code") {
+      window.copyLatexCode(mediaBtn);
     } else if (act === "copy-code") {
       window.copyCode(mediaBtn);
     } else if (act === "carousel-dot") {

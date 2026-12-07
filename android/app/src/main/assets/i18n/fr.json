@@ -2914,5 +2914,8 @@
   "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。": "Actuellement connecté à cet ordinateur. Touchez « ⋯ » à droite pour renommer l'hôte ou copier l'ID de l'appareil.",
   "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。": "Touchez un hôte pour basculer la connexion. Touchez « ⋯ » à droite pour renommer, copier l'ID ou supprimer cet hôte.",
   "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。": "Jumelez plusieurs ordinateurs sur un même téléphone. Après avoir ajouté un 2e hôte, appuyez longuement ou balayez le titre de l'accueil pour basculer rapidement.",
-  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Avec plusieurs hôtes jumelés, vous pouvez aussi appuyer longuement ou balayer le titre de l'accueil pour basculer rapidement."
+  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Avec plusieurs hôtes jumelés, vous pouvez aussi appuyer longuement ou balayer le titre de l'accueil pour basculer rapidement.",
+  "公式": "Formule",
+  "预览": "Aperçu",
+  "源码": "Source"
 }

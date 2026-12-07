@@ -222,7 +222,7 @@ fun DocumentPreviewSheet(
                     "pdf" -> {
                         PdfDocumentViewer(file = file, colors = colors)
                     }
-                    "txt", "json", "csv", "log", "xml", "yaml", "yml", "sh", "py", "js", "ts", "kt", "swift", "md", "r", "rmd", "rmarkdown" -> {
+                    "txt", "json", "csv", "log", "xml", "yaml", "yml", "sh", "py", "js", "ts", "kt", "swift", "md", "r", "rmd", "rmarkdown", "tex", "latex" -> {
                         TextDocumentViewer(file = file, colors = colors)
                     }
                     else -> {

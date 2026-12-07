@@ -532,12 +532,17 @@ extension ChatView {
             return .handled
         }
         
-        // 2. Markdown & Plan Artifacts
+        // 2. Markdown, LaTeX & Plan Artifacts
         let isMarkdownArtifact = lower.hasSuffix(".md") || lower.hasSuffix(".markdown") ||
+            lower.hasSuffix(".tex") || lower.hasSuffix(".latex") ||
             pathLower.hasSuffix(".md") || pathLower.hasSuffix(".markdown") ||
+            pathLower.hasSuffix(".tex") || pathLower.hasSuffix(".latex") ||
             uriPathLower.hasSuffix(".md") || uriPathLower.hasSuffix(".markdown") ||
+            uriPathLower.hasSuffix(".tex") || uriPathLower.hasSuffix(".latex") ||
             lower.contains(".md#") || lower.contains(".md?") ||
             lower.contains(".markdown#") || lower.contains(".markdown?") ||
+            lower.contains(".tex#") || lower.contains(".tex?") ||
+            lower.contains(".latex#") || lower.contains(".latex?") ||
             lower.contains("implementation_plan") || lower.contains("walkthrough") ||
             lower.contains("/brain/") || lower.contains("/static/artifacts/")
         if isMarkdownArtifact {

@@ -2971,7 +2971,10 @@
     "当前项目未发现 .agents/hooks.json": ".agents/hooks.json tidak ditemukan di proyek ini",
     "网关暂不支持 Hooks 查看接口": "Gateway belum mendukung endpoint hooks",
     "切换 Hook 状态失败": "Gagal mengubah status hook",
-    "条命令预览": "pratinjau perintah"
+    "条命令预览": "pratinjau perintah",
+    "公式": "Rumus",
+    "预览": "Pratinjau",
+    "源码": "Sumber"
   },
   "rules": [
     [

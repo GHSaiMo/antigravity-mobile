@@ -2914,5 +2914,8 @@
   "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。": "Conectado actualmente a este equipo. Toca «⋯» a la derecha para renombrar el equipo o copiar su ID de dispositivo.",
   "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。": "Toca un equipo para cambiar la conexión activa. Toca «⋯» a la derecha para renombrar, copiar el ID de dispositivo o eliminarlo.",
   "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。": "Vincula varios equipos con un solo teléfono. Tras agregar un segundo equipo, mantén pulsado o desliza el título superior en Inicio para cambiar rápido.",
-  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Con varios equipos vinculados, también puedes mantener pulsado o deslizar el título superior en Inicio para cambiar rápido."
+  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Con varios equipos vinculados, también puedes mantener pulsado o deslizar el título superior en Inicio para cambiar rápido.",
+  "公式": "Fórmula",
+  "预览": "Vista previa",
+  "源码": "Fuente"
 }

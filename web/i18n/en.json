@@ -2971,7 +2971,10 @@
     "当前项目未发现 .agents/hooks.json": "No .agents/hooks.json found in this project",
     "网关暂不支持 Hooks 查看接口": "Gateway does not support the hooks endpoint yet",
     "切换 Hook 状态失败": "Failed to toggle hook",
-    "条命令预览": "handler(s) preview"
+    "条命令预览": "handler(s) preview",
+    "公式": "Formula",
+    "预览": "Preview",
+    "源码": "Source"
   },
   "rules": [
     [

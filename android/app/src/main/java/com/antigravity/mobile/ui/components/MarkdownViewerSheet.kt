@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
@@ -40,6 +41,7 @@ import com.antigravity.mobile.data.model.ArtifactSnapshotItem
 import com.antigravity.mobile.data.model.MarkdownFileViewerData
 import com.antigravity.mobile.data.service.AIAssistCache
 import com.antigravity.mobile.data.service.ApiClient
+import com.antigravity.mobile.data.service.LaTeXDocumentConverter
 import com.antigravity.mobile.data.service.MarkdownProseTranslationPlan
 import com.antigravity.mobile.data.service.fetchArtifactSnapshots
 import com.antigravity.mobile.ui.theme.AntigravityTheme
@@ -95,8 +97,23 @@ fun MarkdownViewerSheet(
 
     val effectiveContent = activeSnapshot?.content ?: data.content
 
+    val rawTitle = data.title.ifBlank { data.filename }
+    val displayTitle = remember(rawTitle) {
+        try { URLDecoder.decode(rawTitle, "UTF-8") } catch (_: Exception) { rawTitle }
+    }
+    val rawFilename = data.filename
+    val displayFilename = remember(rawFilename) {
+        try { URLDecoder.decode(rawFilename, "UTF-8") } catch (_: Exception) { rawFilename }
+    }
+    val isLatexDocument = remember(displayFilename, data.uri, displayTitle) {
+        LaTeXDocumentConverter.isLatexDocumentPath(displayFilename) ||
+            LaTeXDocumentConverter.isLatexDocumentPath(data.uri) ||
+            LaTeXDocumentConverter.isLatexDocumentPath(displayTitle)
+    }
+    var showRawLatexSource by remember(data.uri, activeSnapshot?.index) { mutableStateOf(false) }
+
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
-    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val contentTranslateActive = !isLatexDocument && AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
     var translatedMarkdown by remember(data.uri, activeSnapshot?.index, effectiveContent, contentTranslateActive) {
         mutableStateOf(
             if (!data.isLoading && contentTranslateActive && effectiveContent.isNotBlank()) {
@@ -152,14 +169,8 @@ fun MarkdownViewerSheet(
     } else {
         effectiveContent
     }
-
-    val rawTitle = data.title.ifBlank { data.filename }
-    val displayTitle = remember(rawTitle) {
-        try { URLDecoder.decode(rawTitle, "UTF-8") } catch (_: Exception) { rawTitle }
-    }
-    val rawFilename = data.filename
-    val displayFilename = remember(rawFilename) {
-        try { URLDecoder.decode(rawFilename, "UTF-8") } catch (_: Exception) { rawFilename }
+    val renderedLatexMarkdown = remember(effectiveContent, isLatexDocument) {
+        if (isLatexDocument) LaTeXDocumentConverter.toMarkdown(effectiveContent) else ""
     }
 
     ModalBottomSheet(
@@ -218,8 +229,40 @@ fun MarkdownViewerSheet(
                     textAlign = TextAlign.Center
                 )
 
-                // Top-right: AI Assist Original/Translated toggle chip + Artifact History button + Apple native Share button
+                // Top-right: LaTeX Preview/Source toggle + AI Assist Original/Translated toggle chip + Artifact History button + Apple native Share button
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (isLatexDocument && !data.isLoading && effectiveContent.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (showRawLatexSource) colors.accentIndigo.copy(alpha = 0.14f)
+                                    else colors.surfaceVariant
+                                )
+                                .clickable {
+                                    haptic.light()
+                                    showRawLatexSource = !showRawLatexSource
+                                }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Code,
+                                contentDescription = if (showRawLatexSource) "预览".loc else "源码".loc,
+                                tint = if (showRawLatexSource) colors.accentIndigo else colors.textSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (showRawLatexSource) "预览".loc else "源码".loc,
+                                color = if (showRawLatexSource) colors.accentIndigo else colors.textSecondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                     if (isTranslatingMarkdown && !hasMarkdownTranslation) {
                         Box(
                             modifier = Modifier
@@ -340,6 +383,18 @@ fun MarkdownViewerSheet(
                             fontSize = 14.sp,
                             modifier = Modifier.padding(vertical = 24.dp)
                         )
+                    } else if (isLatexDocument && showRawLatexSource) {
+                        CodeBlockView(
+                            lang = "latex",
+                            code = effectiveContent,
+                            colors = colors
+                        )
+                    } else if (isLatexDocument) {
+                        MarkdownContentView(
+                            content = renderedLatexMarkdown,
+                            urlResolver = urlResolver,
+                            onImageClick = onImageClick
+                        )
                     } else {
                         MarkdownContentView(
                             content = displayedContent,
@@ -431,11 +486,13 @@ fun MarkdownViewerSheet(
 private suspend fun saveMarkdownToDownloads(context: Context, filename: String, content: String) {
     withContext(Dispatchers.IO) {
         try {
-            val safeName = if (filename.endsWith(".md", ignoreCase = true)) filename else "$filename.md"
+            val lower = filename.lowercase()
+            val isTex = lower.endsWith(".tex") || lower.endsWith(".latex")
+            val safeName = if (lower.endsWith(".md") || isTex) filename else "$filename.md"
             val resolver = context.contentResolver
             val contentValues = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "text/markdown")
+                put(MediaStore.MediaColumns.MIME_TYPE, if (isTex) "text/plain" else "text/markdown")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Antigravity")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -478,7 +535,9 @@ private suspend fun saveMarkdownToDownloads(context: Context, filename: String, 
 private suspend fun shareMarkdown(context: Context, filename: String, content: String) {
     try {
         val baseName = filename.substringAfterLast('/').substringAfterLast('\\').ifBlank { "document.md" }
-        val safeName = if (baseName.endsWith(".md", ignoreCase = true)) baseName else "$baseName.md"
+        val baseLower = baseName.lowercase()
+        val isTex = baseLower.endsWith(".tex") || baseLower.endsWith(".latex")
+        val safeName = if (baseLower.endsWith(".md") || isTex) baseName else "$baseName.md"
         val uri = withContext(Dispatchers.IO) {
             val appCtx = context.applicationContext
             val cacheFile = File(appCtx.cacheDir, safeName)
@@ -490,7 +549,7 @@ private suspend fun shareMarkdown(context: Context, filename: String, content: S
             )
         }
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/markdown"
+            type = if (isTex) "text/plain" else "text/markdown"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, content)
             putExtra(Intent.EXTRA_SUBJECT, safeName)

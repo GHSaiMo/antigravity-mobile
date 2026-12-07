@@ -2971,7 +2971,10 @@
     "当前项目未发现 .agents/hooks.json": "Nenhum .agents/hooks.json neste projeto",
     "网关暂不支持 Hooks 查看接口": "O gateway ainda não suporta o endpoint de hooks",
     "切换 Hook 状态失败": "Falha ao alternar hook",
-    "条命令预览": "comando(s)"
+    "条命令预览": "comando(s)",
+    "公式": "Fórmula",
+    "预览": "Prévia",
+    "源码": "Fonte"
   },
   "rules": [
     [

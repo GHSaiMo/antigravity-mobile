@@ -2914,5 +2914,8 @@
   "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。": "Şu anda bu bilgisayara bağlısınız. Sunucuyu yeniden adlandırmak veya cihaz kimliğini kopyalamak için sağdaki \"⋯\" simgesine dokunun.",
   "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。": "Aktif bağlantıyı değiştirmek için bir sunucuya dokunun. Yeniden adlandırmak, cihaz kimliğini kopyalamak veya kaldırmak için \"⋯\" simgesine dokunun.",
   "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。": "Bir telefonla birden fazla bilgisayarı eşleştirebilirsiniz. 2. sunucuyu ekledikten sonra ana sayfa üst başlığına basılı tutarak veya sağa/sola kaydırarak hızlıca geçiş yapın.",
-  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Birden fazla sunucu bağlıyken ana sayfa üst başlığına basılı tutarak veya sağa/sola kaydırarak da hızlıca sunucu değiştirebilirsiniz."
+  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Birden fazla sunucu bağlıyken ana sayfa üst başlığına basılı tutarak veya sağa/sola kaydırarak da hızlıca sunucu değiştirebilirsiniz.",
+  "公式": "Formül",
+  "预览": "Önizleme",
+  "源码": "Kaynak"
 }

@@ -129,11 +129,82 @@ public struct MarkdownContentView: View {
                 .padding(.vertical, 4)
             
         case .codeBlock(_, let lang, let code):
-            if lang.trimmingCharacters(in: .whitespaces).lowercased() == "mermaid" {
+            let primaryLang = lang
+                .trimmingCharacters(in: .whitespaces)
+                .split(whereSeparator: { $0.isWhitespace })
+                .first
+                .map { String($0).lowercased() } ?? ""
+            if primaryLang == "mermaid" {
                 if isShareExport {
                     shareExportPlaceholder(String(localized: "Mermaid 图表，请在 App 中查看"))
                 } else {
                     MermaidDiagramView(code: code)
+                }
+            } else if primaryLang == "math" || primaryLang == "katex" {
+                switch LaTeXDocumentConverter.classifyLatexCodeBlock(code) {
+                case .pureFormula(let latex):
+                    MathBlockView(latex: latex, bodyScale: bodyScale, isStreaming: isStreamingTail)
+                case .documentWithMath:
+                    if isShareExport {
+                        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count
+                        shareExportPlaceholder(String(localized: "代码块（\(lines) 行），请在 App 中查看"))
+                    } else {
+                        LatexCodeBlockView(
+                            lang: primaryLang,
+                            code: code,
+                            kind: .documentWithMath,
+                            bodyScale: bodyScale,
+                            codeScale: codeScale,
+                            isStreaming: isStreamingTail,
+                            onImageTap: onImageTap
+                        )
+                    }
+                case .plainCode:
+                    if isShareExport {
+                        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count
+                        shareExportPlaceholder(String(localized: "代码块（\(lines) 行），请在 App 中查看"))
+                    } else {
+                        codeBlockView(lang: lang, code: code, codeScale: codeScale)
+                    }
+                }
+            } else if primaryLang == "latex" || primaryLang == "tex" {
+                switch LaTeXDocumentConverter.classifyLatexCodeBlock(code) {
+                case .pureFormula(let latex):
+                    if isShareExport {
+                        MathBlockView(latex: latex, bodyScale: bodyScale, isStreaming: false)
+                    } else {
+                        LatexCodeBlockView(
+                            lang: primaryLang,
+                            code: code,
+                            kind: .pureFormula(latex: latex),
+                            bodyScale: bodyScale,
+                            codeScale: codeScale,
+                            isStreaming: isStreamingTail,
+                            onImageTap: onImageTap
+                        )
+                    }
+                case .documentWithMath:
+                    if isShareExport {
+                        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count
+                        shareExportPlaceholder(String(localized: "代码块（\(lines) 行），请在 App 中查看"))
+                    } else {
+                        LatexCodeBlockView(
+                            lang: primaryLang,
+                            code: code,
+                            kind: .documentWithMath,
+                            bodyScale: bodyScale,
+                            codeScale: codeScale,
+                            isStreaming: isStreamingTail,
+                            onImageTap: onImageTap
+                        )
+                    }
+                case .plainCode:
+                    if isShareExport {
+                        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count
+                        shareExportPlaceholder(String(localized: "代码块（\(lines) 行），请在 App 中查看"))
+                    } else {
+                        codeBlockView(lang: lang, code: code, codeScale: codeScale)
+                    }
                 }
             } else if isShareExport {
                 let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count

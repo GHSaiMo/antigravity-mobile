@@ -47,10 +47,12 @@ object MarkdownParser {
      * Finds the character offset immediately after the last top-level blank line (`\n`)
      * that is NOT inside YAML frontmatter, an open code fence, or an open display math block.
      */
-    private fun findLastSafeBlankSplit(normalized: String): Int {
+    internal fun findLastSafeBlankSplit(normalized: String): Int {
         var lastSafeSplit = -1
         var openFence: String? = null
         var openMathClose: String? = null
+        var openMathEnvName: String? = null
+        var openMathEnvDepth = 0
         var inFrontmatter = false
         var seenFirstNonBlank = false
 
@@ -101,6 +103,16 @@ object MarkdownParser {
                 continue
             }
 
+            if (openMathEnvName != null) {
+                openMathEnvDepth += com.antigravity.mobile.data.service.LaTeXDocumentConverter.countMathEnvDelta(trimmed, openMathEnvName)
+                if (openMathEnvDepth <= 0) {
+                    openMathEnvName = null
+                    openMathEnvDepth = 0
+                }
+                idx = afterLine
+                continue
+            }
+
             if (trimmed.isEmpty()) {
                 if (afterLine < len) {
                     lastSafeSplit = afterLine
@@ -120,6 +132,15 @@ object MarkdownParser {
                 openMathClose = "$$"
             } else if (trimmed.startsWith("\\[") && !trimmed.drop(2).contains("\\]")) {
                 openMathClose = "\\]"
+            } else {
+                val openedEnv = com.antigravity.mobile.data.service.LaTeXDocumentConverter.matchTopLevelMathEnvOpen(trimmed)
+                if (openedEnv != null) {
+                    val delta = com.antigravity.mobile.data.service.LaTeXDocumentConverter.countMathEnvDelta(trimmed, openedEnv)
+                    if (delta > 0) {
+                        openMathEnvName = openedEnv
+                        openMathEnvDepth = delta
+                    }
+                }
             }
 
             idx = afterLine
@@ -233,6 +254,25 @@ object MarkdownParser {
                 inner = inner.trim()
                 if (inner.isNotEmpty()) {
                     blocks.add(MarkdownBlock.MathBlock("block-${blockIdx++}", inner))
+                }
+                continue
+            }
+
+            // 1c. Bare top-level LaTeX math environment (\begin{equation}, \begin{align}, etc.)
+            val bareMathEnv = com.antigravity.mobile.data.service.LaTeXDocumentConverter.matchTopLevelMathEnvOpen(trimmed)
+            if (bareMathEnv != null) {
+                var depth = com.antigravity.mobile.data.service.LaTeXDocumentConverter.countMathEnvDelta(line, bareMathEnv)
+                val envLines = mutableListOf(line)
+                i++
+                while (i < lines.size && depth > 0) {
+                    val curLine = lines[i]
+                    envLines.add(curLine)
+                    depth += com.antigravity.mobile.data.service.LaTeXDocumentConverter.countMathEnvDelta(curLine, bareMathEnv)
+                    i++
+                }
+                val rawEnv = envLines.joinToString("\n").trim()
+                if (rawEnv.isNotEmpty()) {
+                    blocks.add(MarkdownBlock.MathBlock("block-${blockIdx++}", rawEnv))
                 }
                 continue
             }
@@ -441,6 +481,7 @@ object MarkdownParser {
                     nTrimmed.startsWith("~~~") ||
                     nTrimmed.startsWith("$$") ||
                     nTrimmed.startsWith("\\[") ||
+                    com.antigravity.mobile.data.service.LaTeXDocumentConverter.matchTopLevelMathEnvOpen(nTrimmed) != null ||
                     nTrimmed.startsWith("#") ||
                     nTrimmed == "---" || nTrimmed == "***" || nTrimmed == "___" ||
                     (nTrimmed.startsWith("|") && nTrimmed.endsWith("|")) ||

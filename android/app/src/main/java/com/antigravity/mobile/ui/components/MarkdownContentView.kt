@@ -68,13 +68,82 @@ fun MarkdownContentView(
                 }
 
                 is MarkdownBlock.CodeBlock -> {
-                    if (isExport && (block.lang.equals("mermaid", ignoreCase = true) || block.lang.equals("diagram", ignoreCase = true))) {
+                    val primaryLang = block.lang.trim().split(Regex("\\s+")).firstOrNull()?.lowercase().orEmpty()
+                    if (isExport && (primaryLang == "mermaid" || primaryLang == "diagram")) {
                         ShareExportPlaceholder("Mermaid 图表，请在 App 中查看".loc)
-                    } else if (block.lang.equals("mermaid", ignoreCase = true) || block.lang.equals("diagram", ignoreCase = true)) {
+                    } else if (primaryLang == "mermaid" || primaryLang == "diagram") {
                         MermaidDiagramView(
                             code = block.code,
                             colors = colors
                         )
+                    } else if (primaryLang == "math" || primaryLang == "katex") {
+                        when (val cls = com.antigravity.mobile.data.service.LaTeXDocumentConverter.classifyLatexCodeBlock(block.code)) {
+                            is com.antigravity.mobile.data.service.LaTeXDocumentConverter.LatexCodeBlockKind.PureFormula -> {
+                                MathBlockView(latex = cls.latex, colors = colors)
+                            }
+                            is com.antigravity.mobile.data.service.LaTeXDocumentConverter.LatexCodeBlockKind.DocumentWithMath -> {
+                                if (isExport) {
+                                    ShareExportPlaceholder("代码块（%d 行），请在 App 中查看".loc(block.code.trimEnd().lines().size))
+                                } else {
+                                    LatexCodeBlockView(
+                                        lang = primaryLang,
+                                        code = block.code,
+                                        kind = cls,
+                                        colors = colors,
+                                        onPlanClick = onPlanClick,
+                                        urlResolver = urlResolver,
+                                        onImageClick = onImageClick
+                                    )
+                                }
+                            }
+                            else -> {
+                                if (isExport) {
+                                    ShareExportPlaceholder("代码块（%d 行），请在 App 中查看".loc(block.code.trimEnd().lines().size))
+                                } else {
+                                    CodeBlockView(lang = block.lang, code = block.code, colors = colors)
+                                }
+                            }
+                        }
+                    } else if (primaryLang == "latex" || primaryLang == "tex") {
+                        when (val cls = com.antigravity.mobile.data.service.LaTeXDocumentConverter.classifyLatexCodeBlock(block.code)) {
+                            is com.antigravity.mobile.data.service.LaTeXDocumentConverter.LatexCodeBlockKind.PureFormula -> {
+                                if (isExport) {
+                                    MathBlockView(latex = cls.latex, colors = colors)
+                                } else {
+                                    LatexCodeBlockView(
+                                        lang = primaryLang,
+                                        code = block.code,
+                                        kind = cls,
+                                        colors = colors,
+                                        onPlanClick = onPlanClick,
+                                        urlResolver = urlResolver,
+                                        onImageClick = onImageClick
+                                    )
+                                }
+                            }
+                            is com.antigravity.mobile.data.service.LaTeXDocumentConverter.LatexCodeBlockKind.DocumentWithMath -> {
+                                if (isExport) {
+                                    ShareExportPlaceholder("代码块（%d 行），请在 App 中查看".loc(block.code.trimEnd().lines().size))
+                                } else {
+                                    LatexCodeBlockView(
+                                        lang = primaryLang,
+                                        code = block.code,
+                                        kind = cls,
+                                        colors = colors,
+                                        onPlanClick = onPlanClick,
+                                        urlResolver = urlResolver,
+                                        onImageClick = onImageClick
+                                    )
+                                }
+                            }
+                            else -> {
+                                if (isExport) {
+                                    ShareExportPlaceholder("代码块（%d 行），请在 App 中查看".loc(block.code.trimEnd().lines().size))
+                                } else {
+                                    CodeBlockView(lang = block.lang, code = block.code, colors = colors)
+                                }
+                            }
+                        }
                     } else if (isExport) {
                         ShareExportPlaceholder("代码块（%d 行），请在 App 中查看".loc(block.code.trimEnd().lines().size))
                     } else {

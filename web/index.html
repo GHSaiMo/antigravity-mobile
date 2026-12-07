@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=3"></script>
+  <script src="/js/boot.js?v=4"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=102" />
+  <link rel="stylesheet" href="/style.css?v=103" />
 </head>
 <body>
   <div id="app">
@@ -368,7 +368,7 @@
                 <line x1="5" y1="12" x2="19" y2="12"></line>
               </svg>
             </button>
-            <input type="file" id="image-file-input" accept="image/*,audio/*,video/*,.amr,.ogg,.oga,.opus,.m4a,.mp3,.wav,.flac,.aac,.caf,.r,.rmd,.rmarkdown,.pdf,.txt,.md,.json,.csv,.zip" multiple style="display: none;" />
+            <input type="file" id="image-file-input" accept="image/*,audio/*,video/*,.amr,.ogg,.oga,.opus,.m4a,.mp3,.wav,.flac,.aac,.caf,.r,.rmd,.rmarkdown,.tex,.latex,.pdf,.txt,.md,.json,.csv,.zip" multiple style="display: none;" />
 
             <button id="btn-continue" class="chip-pill chip-continue hidden" type="button">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
@@ -1636,6 +1636,7 @@
             <span id="md-viewer-subtitle" class="sheet-subtitle md-viewer-subtitle"></span>
           </div>
           <div class="md-viewer-header-actions">
+            <button id="btn-md-viewer-latex-mode" class="sheet-header-btn md-viewer-mode-btn hidden" type="button" aria-label="源码">源码</button>
             <button id="btn-md-viewer-history" class="sheet-header-btn md-viewer-icon-btn hidden" type="button" aria-label="历史版本快照" title="历史版本快照">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>
             </button>
@@ -1899,7 +1900,7 @@
     </div>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=42"></script>
+  <script defer src="/js/i18n.js?v=43"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=4"></script>
   <script defer src="/js/shared/browser_alerts.js?v=5"></script>
   <script defer src="/js/shared/events_bus.js?v=1"></script>
@@ -1917,9 +1918,9 @@
   <script defer src="/js/core.js?v=54"></script>
   <script defer src="/js/nav.js?v=77"></script>
   <script defer src="/js/wechat_archive.js?v=3"></script>
-  <script defer src="/js/chat.js?v=71"></script>
-  <script defer src="/js/actions.js?v=58"></script>
-  <script defer src="/js/media.js?v=49"></script>
+  <script defer src="/js/chat.js?v=72"></script>
+  <script defer src="/js/actions.js?v=59"></script>
+  <script defer src="/js/media.js?v=50"></script>
   <script defer src="/js/cockpit.js?v=53"></script>
   <script defer src="/js/scan.js?v=3"></script>
   <script defer src="/js/msgmenu.js?v=10"></script>

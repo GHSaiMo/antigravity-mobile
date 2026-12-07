@@ -2914,5 +2914,8 @@
   "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。": "Aktuell mit diesem Computer verbunden. Tippe rechts auf „⋯“, um den Host umzubenennen oder die Geräte-ID zu kopieren.",
   "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。": "Tippe auf einen Host, um die Verbindung zu wechseln. Über „⋯“ rechts kannst du ihn umbenennen, die Geräte-ID kopieren oder entfernen.",
   "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。": "Kopple mehrere Computer mit einem Smartphone. Nach dem Hinzufügen eines zweiten Hosts kannst du auf der Startseite den Titel gedrückt halten oder nach links/rechts wischen.",
-  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Bei mehreren gekoppelten Hosts kannst du auch auf der Startseite den oberen Titel gedrückt halten oder nach links/rechts wischen."
+  "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。": "Bei mehreren gekoppelten Hosts kannst du auch auf der Startseite den oberen Titel gedrückt halten oder nach links/rechts wischen.",
+  "公式": "Formel",
+  "预览": "Vorschau",
+  "源码": "Quelltext"
 }

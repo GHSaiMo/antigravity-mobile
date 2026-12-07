@@ -295,8 +295,11 @@ public final class DocumentCacheManager: @unchecked Sendable {
         var resolvedName = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
         if resolvedName.isEmpty {
             resolvedName = "document.md"
-        } else if !(resolvedName as NSString).pathExtension.lowercased().contains("md") {
-            resolvedName = "\(resolvedName).md"
+        } else {
+            let ext = (resolvedName as NSString).pathExtension.lowercased()
+            if !ext.contains("md") && ext != "tex" && ext != "latex" {
+                resolvedName = "\(resolvedName).md"
+            }
         }
         let fileURL = cacheFileURL(for: uri, fileName: resolvedName, cascadeId: cascadeId)
         guard let data = response.content.data(using: .utf8) else {
@@ -326,8 +329,11 @@ public final class DocumentCacheManager: @unchecked Sendable {
         var resolvedName = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
         if resolvedName.isEmpty {
             resolvedName = "document.md"
-        } else if !(resolvedName as NSString).pathExtension.lowercased().contains("md") {
-            resolvedName = "\(resolvedName).md"
+        } else {
+            let ext = (resolvedName as NSString).pathExtension.lowercased()
+            if !ext.contains("md") && ext != "tex" && ext != "latex" {
+                resolvedName = "\(resolvedName).md"
+            }
         }
         
         let checkCandidate: (URL) -> (fileURL: URL, response: FileContentResponse)? = { url in

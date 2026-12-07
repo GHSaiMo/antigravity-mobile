@@ -1843,6 +1843,35 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 
 .mermaid-code-wrap code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* LaTeX Formula / Document Preview Card */
+.latex-card .latex-formula-wrap {
+  padding: 6px 10px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.latex-card .latex-card-math {
+  margin: 0;
+  border: none;
+  background: transparent;
+  padding: 8px 6px;
+}
+
+.latex-card .latex-preview-wrap {
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.latex-card .latex-preview-wrap > :first-child {
+  margin-top: 0;
+}
+
+.latex-card .latex-preview-wrap > :last-child {
+  margin-bottom: 0;
+}
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--ios-label);
@@ -13465,6 +13494,23 @@ dialog::backdrop {
   justify-content: center;
   padding: 6px 8px;
   border-radius: 999px;
+}
+
+.md-viewer-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--ios-fill);
+  color: var(--ios-secondary-label);
+}
+
+.md-viewer-mode-btn.active {
+  background: rgba(94, 92, 230, 0.14);
+  color: var(--ios-indigo, #5e5ce6);
 }
 
 /* 200MB Audio/Video & Attachment Chips */

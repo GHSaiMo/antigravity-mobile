@@ -2971,7 +2971,10 @@
     "当前项目未发现 .agents/hooks.json": "No se encontró .agents/hooks.json en este proyecto",
     "网关暂不支持 Hooks 查看接口": "La pasarela aún no soporta la API de hooks",
     "切换 Hook 状态失败": "No se pudo cambiar el estado del hook",
-    "条命令预览": "comando(s) — vista previa"
+    "条命令预览": "comando(s) — vista previa",
+    "公式": "Fórmula",
+    "预览": "Vista previa",
+    "源码": "Fuente"
   },
   "rules": [
     [

@@ -2369,10 +2369,11 @@ fun ChatScreen(
                 haptic.medium()
                 viewModel.downloadAndPreviewDocument(clean, effectiveFileName, displayTitle)
             } else if (pathLower.endsWith(".md") || pathLower.endsWith(".markdown") ||
+                pathLower.endsWith(".tex") || pathLower.endsWith(".latex") ||
                 lower.contains("/brain/") || lower.contains("/static/artifacts/") ||
                 lower.contains("implementation_plan") || lower.contains("walkthrough")
             ) {
-                // 2. Markdown & Plan Artifacts
+                // 2. Markdown, LaTeX & Plan Artifacts
                 val docTitle = when {
                     title.isNotBlank() && !title.endsWith(".md", ignoreCase = true) && !title.endsWith(".markdown", ignoreCase = true) -> title
                     lower.contains("walkthrough") -> "Walkthrough"
