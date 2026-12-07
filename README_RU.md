@@ -34,7 +34,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>Сайт</b>: <a href="https://multigravity.app/ru.html">multigravity.app/ru.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Скачать для iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Публичная бета</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Последний релиз v1.3.2</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Бета-канал (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">Группа WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Поддержать</a>
+  🌐 <b>Сайт</b>: <a href="https://multigravity.app/ru.html">multigravity.app/ru.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Скачать для iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Публичная бета</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Последний релиз v1.3.3</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Бета-канал (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">Группа WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Поддержать</a>
 </p>
 
 > 🎉 **Multigravity для iOS официально вышел в Apple App Store!**  
@@ -87,7 +87,7 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 
 ### 2. Установите или откройте мобильный / веб-клиент
 - **iOS**: 🎉 Официально доступен в Apple App Store! Установите в одно касание из **[App Store](https://apps.apple.com/app/id6835508934)** (нативный интерфейс на **11 языках: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch**), присоединяйтесь к **[публичной бете в TestFlight](https://testflight.apple.com/join/YM7f4aSK)** или установите последний `Multigravity-*-unsigned.ipa` из **[бета-канала](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** через sideload (неподписанный IPA публикуется только в бета-канале; стабильная версия iOS — в App Store; для сборки из исходников см. [Руководство по локальной сборке и отладке iOS](docs/ios_build_guide_en.md)).
-- **Android**: Скачайте `Multigravity-v1.3.2.apk` напрямую из [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; подписан нашим приватным релизным ключом; встроенные автообновления с проверкой SHA-256 в разделе **Настройки → О приложении → Версия** и поддержка [Obtainium](https://github.com/ImranR98/Obtainium); пользователи `v1.2.7`–`v1.3.1` обновляются поверх, а для `v1.2.6` и ниже потребуется однократное удаление перед установкой).
+- **Android**: Скачайте `Multigravity-v1.3.3.apk` напрямую из [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; подписан нашим приватным релизным ключом; встроенные автообновления с проверкой SHA-256 в разделе **Настройки → О приложении → Версия** и поддержка [Obtainium](https://github.com/ImranR98/Obtainium); пользователи `v1.2.7`–`v1.3.2` обновляются поверх, а для `v1.2.6` и ниже потребуется однократное удаление перед установкой).
 - **Веб-консоль для ПК / мобильная PWA**: Установка приложения не требуется. Откройте постоянный выделенный поддомен (`https://<8hex>.multigravity.app`) из консоли `mgy`, чтобы пользоваться полноценной **десктопной веб-консолью (не PWA)** на ПК, или добавьте мобильную PWA (`/?view=pwa`) на главный экран — со сквозным E2EE и автоматическим отслеживанием смены узлов без повторного сопряжения.
 - **🧪 Постоянный бета-канал (Превью / Sideload)**: Переходите по постоянной ссылке **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** за новейшими тестовыми сборками шлюза, Android Beta APK (с тем же ключом подписи) и **неподписанным iOS IPA**. В CLI используйте `mgy update --beta` для бета-канала и `mgy update` для возврата на стабильный релиз.
 
@@ -200,7 +200,7 @@ mgy
 mgy                  # Запуск шлюза на переднем плане и вывод QR-кода сопряжения (RU: mgy --lang ru)
 mgy service install  # Регистрация системной фоновой службы с автозапуском (Windows Task Scheduler / macOS launchd / Linux systemd)
 mgy service status   # Проверка статуса и логов службы (поддерживает start / stop / restart / logs -f / uninstall)
-mgy update           # Проверка и автообновление шлюза mgy (поддерживает выбор версии, напр. mgy update v1.3.2)
+mgy update           # Проверка и автообновление шлюза mgy (поддерживает выбор версии, напр. mgy update v1.3.3)
 mgy pair             # Генерация нового QR-кода сопряжения (поддерживает -copy / -uri / -hub для 6-значного кода Hub)
 mgy hub              # Запуск мультихостового Hub (автопоиск хостов mgy в LAN; поддерживает -headless)
 mgy hub pair <name>  # Сопряжение найденного в LAN хоста mgy по 6-значному коду подтверждения

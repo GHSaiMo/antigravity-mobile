@@ -34,7 +34,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>Site Oficial</b>: <a href="https://multigravity.app/pt-br.html">multigravity.app/pt-br.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Baixar para iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Beta Público</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Última Versão v1.3.2</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Canal Beta</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">Grupo WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Apoiar</a>
+  🌐 <b>Site Oficial</b>: <a href="https://multigravity.app/pt-br.html">multigravity.app/pt-br.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Baixar para iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Beta Público</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Última Versão v1.3.3</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Canal Beta</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">Grupo WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Apoiar</a>
 </p>
 
 > 🎉 **O Multigravity para iOS já está disponível oficialmente na Apple App Store!**  
@@ -87,7 +87,7 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 
 ### 2. Instale ou Abra o Cliente Móvel / Web
 - **iOS**: 🎉 Publicado oficialmente na Apple App Store! Instale em um toque pela **[App Store](https://apps.apple.com/app/id6835508934)** (interface nativa em **11 idiomas: Português (BR) / English / 简体中文 / 繁體中文 / 日本語 / Türkçe / Tiếng Việt / 한국어 / Русский / Español / Deutsch**), entre no **[TestFlight Beta Público](https://testflight.apple.com/join/YM7f4aSK)** ou faça sideload do `Multigravity-*-unsigned.ipa` mais recente no **[Canal Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (o IPA sem assinatura fica apenas no canal Beta; o iOS estável é distribuído pela App Store; para compilar do código-fonte, consulte o [Guia de Build Local iOS](docs/ios_build_guide_en.md)).
-- **Android**: Baixe o `Multigravity-v1.3.2.apk` diretamente em [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; assinado com keystore de release fixo, atualizações in-app verificadas via SHA-256 em **Ajustes → Sobre → Versão** e suporte ao [Obtainium](https://github.com/ImranR98/Obtainium); usuários da `v1.2.7`–`v1.3.1` atualizam por cima, enquanto `v1.2.6` ou anterior requer uma desinstalação prévia única).
+- **Android**: Baixe o `Multigravity-v1.3.3.apk` diretamente em [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; assinado com keystore de release fixo, atualizações in-app verificadas via SHA-256 em **Ajustes → Sobre → Versão** e suporte ao [Obtainium](https://github.com/ImranR98/Obtainium); usuários da `v1.2.7`–`v1.3.2` atualizam por cima, enquanto `v1.2.6` ou anterior requer uma desinstalação prévia única).
 - **Web Desktop PC / PWA Móvel**: Sem instalar app. Abra seu subdomínio dedicado permanente (`https://<8hex>.multigravity.app`) exibido no console do `mgy` para usar a **Bancada Desktop completa (não-PWA)** no PC ou adicione a **PWA móvel (`/?view=pwa`)** à Tela de Início — totalmente E2EE e acompanhando trocas de nó automaticamente sem precisar parear de novo.
 - **🧪 Canal Beta Contínuo (Prévia / Sideload)**: Acesse o link permanente **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** para baixar o gateway de prévia mais recente, o Android Beta APK (mesma chave de assinatura) e o **IPA iOS sem assinatura**. No desktop, execute `mgy update --beta` para acompanhar betas e `mgy update` para retornar à versão estável quando quiser.
 
@@ -200,7 +200,7 @@ Clientes Móveis (iOS / Android / PWA) ──[LAN / Tailscale / Zero-Knowledge E
 mgy                  # Inicia o gateway em primeiro plano e imprime o QR de pareamento (PT-BR: mgy --lang pt-BR)
 mgy service install  # Registra serviço em 2º plano com início automático (Windows Task Scheduler / macOS launchd / Linux systemd)
 mgy service status   # Inspeciona status e logs do daemon (suporta start / stop / restart / logs -f / uninstall)
-mgy update           # Verifica e autoatualiza o gateway mgy (aceita versão específica, ex.: mgy update v1.3.2)
+mgy update           # Verifica e autoatualiza o gateway mgy (aceita versão específica, ex.: mgy update v1.3.3)
 mgy pair             # Gera novo QR Code de pareamento (suporta -copy / -uri / -hub para código Hub de 6 caracteres)
 mgy hub              # Inicia o Hub multi-host (varre hosts mgy na LAN automaticamente; suporta -headless)
 mgy hub pair <name>  # Pareia um host mgy descoberto na LAN com código de confirmação de 6 caracteres
