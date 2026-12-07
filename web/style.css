@@ -872,6 +872,11 @@ html[lang="ko"] {
   margin-top: 0;
 }
 
+.conv-cloud-icon.is-title-trailing {
+  margin-left: 5px;
+  vertical-align: -2px;
+}
+
 .chat-ws-cloud-inline {
   display: inline-flex;
   align-items: center;

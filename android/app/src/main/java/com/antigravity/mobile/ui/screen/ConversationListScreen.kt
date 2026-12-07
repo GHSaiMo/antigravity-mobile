@@ -4627,6 +4627,7 @@ fun ConversationCard(
                     }
                     Text(
                         text = conversation.displayTitle,
+                        modifier = Modifier.weight(1f, fill = false),
                         color = colors.textPrimary,
                         fontSize = 15.5.sp,
                         lineHeight = 21.sp,
@@ -4635,23 +4636,22 @@ fun ConversationCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (conversation.isCloud) {
+                        Icon(
+                            imageVector = Icons.Outlined.Cloud,
+                            contentDescription = "云端对话".loc,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
 
                 val hasPrimaryMain = conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled || conversation.isUnread
-                val showCloudIcon = conversation.isCloud
-                if (showCloudIcon || hasPrimaryMain || hasDraft || conversation.isDraft || conversation.attentionDismissed) {
+                if (hasPrimaryMain || hasDraft || conversation.isDraft || conversation.attentionDismissed) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (showCloudIcon) {
-                            Icon(
-                                imageVector = Icons.Outlined.Cloud,
-                                contentDescription = "云端对话".loc,
-                                tint = colors.textMuted,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
                         if (hasPrimaryMain) {
                             if (hasDraft || conversation.isDraft) {
                                 DraftBadge()

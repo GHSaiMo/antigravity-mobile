@@ -28,6 +28,13 @@ func TestResolveSessionGroupingMetadata(t *testing.T) {
 			wantEnvName: "Worktree",
 		},
 		{
+			name:        "dot worktrees directory also marks worktree env",
+			wsURIs:      []string{"file:///workspace/demo-repo/.worktrees/feat-dot"},
+			wantRepo:    "demo-repo",
+			wantEnvKind: "worktree",
+			wantEnvName: "Worktree",
+		},
+		{
 			name:        "cloud pure chat skips sandbox home repo",
 			wsURIs:      []string{"file:///home/antigravity"},
 			isCloud:     true,

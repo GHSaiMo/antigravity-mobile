@@ -2684,11 +2684,9 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
         ? `<button type="button" class="conv-card-ignore-btn" data-conv-restore="${escapeHtml(item.id || "")}">${escapeHtml(_tr("恢复"))}</button>`
         : ""));
   const isCloud = Boolean(item.cloud);
-  const cloudIconHtml = isCloud ? renderCloudIconHtml(13.5) : "";
-  const badgeHtml = (cloudIconHtml || extraDraftPill || ignoreActionBtn)
-    ? ((extraDraftPill || primaryBadgeHtml || ignoreActionBtn)
-      ? `<span class="conv-badge-group">${cloudIconHtml}${extraDraftPill}${primaryBadgeHtml}${ignoreActionBtn}</span>`
-      : cloudIconHtml)
+  const cloudIconHtml = isCloud ? renderCloudIconHtml(13.5, "is-inline is-title-trailing") : "";
+  const badgeHtml = (extraDraftPill || ignoreActionBtn)
+    ? `<span class="conv-badge-group">${extraDraftPill}${primaryBadgeHtml}${ignoreActionBtn}</span>`
     : primaryBadgeHtml;
   const queuedCount = Number(item.queuedCount || 0);
   const queuedPillHtml = queuedCount > 0
@@ -2794,7 +2792,7 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
       <div class="${wrapperClasses}" data-id="${idEsc}">
         ${actionsHtml}
         <div class="conv-card conv-branch-embedded-card" data-id="${idEsc}" data-title="${escapeHtml(title)}">
-          <span class="conv-branch-compact-title" data-i18n-skip="1">${escapeHtml(title)}</span>
+          <span class="conv-branch-compact-title" data-i18n-skip="1">${escapeHtml(title)}${cloudIconHtml}</span>
           <span class="conv-branch-compact-right">
             ${timeStr ? `<span class="conv-branch-compact-time">${escapeHtml(timeStr)}</span>` : ""}
             ${badgeHtml}
@@ -2831,7 +2829,7 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
       ${actionsHtml}
       <div class="conv-card" data-id="${idEsc}" data-title="${escapeHtml(title)}">
         <div class="conv-card-top">
-          <div class="conv-title">${pinIconHtml}${starIconHtml}${swarmBeeHtml}${branchPillHtml}<span class="conv-title-text" data-i18n-skip="1">${escapeHtml(title)}</span></div>
+          <div class="conv-title">${pinIconHtml}${starIconHtml}${swarmBeeHtml}${branchPillHtml}<span class="conv-title-text" data-i18n-skip="1">${escapeHtml(title)}</span>${cloudIconHtml}</div>
           ${badgeHtml}
         </div>
         <div class="conv-card-bottom">

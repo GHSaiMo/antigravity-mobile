@@ -2015,7 +2015,7 @@ public final class ConversationListViewModel {
                 if existing.projectID == nil, let pid = root.projectID, !pid.isEmpty {
                     existing.projectID = pid
                 }
-                if root.isScheduledTask {
+                if groupBy == .project && !existing.isPureChat && root.isScheduledTask {
                     existing.isScheduledTask = true
                 }
                 if activity > existing.latestActivityAt {

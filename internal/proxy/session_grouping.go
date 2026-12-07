@@ -28,7 +28,7 @@ func resolveSessionGroupingMetadata(s map[string]interface{}, wsURIs []string, i
 		p := filepath.ToSlash(uriToPath(norm))
 		if p != "" && !isDriveRoot(p) {
 			lower := strings.ToLower(p)
-			if strings.Contains(lower, "_worktrees/") || strings.Contains(lower, "/worktrees/") || strings.HasSuffix(lower, "_worktrees") {
+			if strings.Contains(lower, "_worktrees/") || strings.Contains(lower, "/worktrees/") || strings.Contains(lower, "/.worktrees/") || strings.HasSuffix(lower, "_worktrees") {
 				hasWorktree = true
 			}
 			if repoName == "" {

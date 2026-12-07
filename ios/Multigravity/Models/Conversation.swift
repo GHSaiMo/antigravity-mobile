@@ -1338,7 +1338,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
                 id: "env:scheduled",
                 title: String(localized: "定时任务"),
                 iconName: "clock.arrow.circlepath",
-                sortRank: 3
+                sortRank: 4
             )
         }
         if isCloud {
@@ -1346,21 +1346,36 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
                 id: "env:cloud",
                 title: String(localized: "云端"),
                 iconName: "icloud",
-                sortRank: 1
-            )
-        }
-        if let uri = workspaceURI, uri.lowercased().hasPrefix("vscode-remote://") {
-            let stripped = String(uri.dropFirst("vscode-remote://".count))
-            let authority = stripped.split(separator: "/").first.map(String.init) ?? ""
-            let decoded = authority.removingPercentEncoding ?? authority
-            let host = decoded.components(separatedBy: "+").last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let label = host.isEmpty ? String(localized: "远程") : "SSH: \(host)"
-            return GroupingBucket(
-                id: "env:remote:\(label.lowercased())",
-                title: label,
-                iconName: "server.rack",
                 sortRank: 2
             )
+        }
+        if let uri = workspaceURI {
+            let lowerURI = uri.lowercased()
+            if lowerURI.hasPrefix("vscode-remote://") {
+                let stripped = String(uri.dropFirst("vscode-remote://".count))
+                let authority = stripped.split(separator: "/").first.map(String.init) ?? ""
+                let decoded = authority.removingPercentEncoding ?? authority
+                let host = decoded.components(separatedBy: "+").last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let label = host.isEmpty ? String(localized: "远程") : host
+                return GroupingBucket(
+                    id: "env:remote:\(label.lowercased())",
+                    title: label,
+                    iconName: "server.rack",
+                    sortRank: 3
+                )
+            }
+            if lowerURI.hasPrefix("ssh://") {
+                let stripped = String(uri.dropFirst("ssh://".count))
+                let authority = stripped.split(separator: "/").first.map(String.init) ?? ""
+                let host = authority.components(separatedBy: "@").last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let label = host.isEmpty ? String(localized: "远程") : host
+                return GroupingBucket(
+                    id: "env:remote:\(label.lowercased())",
+                    title: label,
+                    iconName: "server.rack",
+                    sortRank: 3
+                )
+            }
         }
         return GroupingBucket(
             id: "env:local",
