@@ -485,6 +485,8 @@ private fun ReplayControlsBar(
                     text = when (L10n.currentLang) {
                         L10n.AppLang.RU -> "В эфире"
                         L10n.AppLang.ES -> "En vivo"
+                        L10n.AppLang.FR -> "En direct"
+                        L10n.AppLang.TH -> "สด"
                         else -> "Live"
                     },
                     fontSize = 11.5.sp,

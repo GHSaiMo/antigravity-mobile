@@ -383,7 +383,10 @@ class ErrorDiagnosticsTest {
             "Gateway quá thời gian chờ hoặc kết nối không ổn định",
             "Тайм-аут шлюза или нестабильная связь",
             "Tiempo de espera del gateway o enlace inestable",
-            "Gateway-Timeout oder instabile Verbindung"
+            "Gateway-Timeout oder instabile Verbindung",
+            "Délai dépassé du gateway ou connexion instable",
+            "Batas waktu gateway habis atau koneksi tidak stabil",
+            "เกตเวย์หมดเวลาหรือการเชื่อมต่อไม่เสถียร"
         )
         for (msg in eightLocaleMessages) {
             assertTrue("Expected timeout recognition for: $msg", ErrorDiagnostics.isTimeoutOrDispatchedError(RuntimeException(msg)))
@@ -468,7 +471,10 @@ class ErrorDiagnosticsTest {
                 Triple("pt-BR", java.util.Locale.forLanguageTag("pt-BR"), "Não foi possível conectar ao serviço local do Cockpit Tools. Abra o Cockpit Tools no computador e tente novamente."),
                 Triple("ru", java.util.Locale.forLanguageTag("ru-RU"), "Не удалось подключиться к локальной службе Cockpit Tools. Откройте Cockpit Tools на компьютере и повторите попытку."),
                 Triple("es", java.util.Locale.forLanguageTag("es-ES"), "No se puede conectar al servicio local de Cockpit Tools. Abre Cockpit Tools en tu equipo y vuelve a intentarlo."),
-                Triple("de", java.util.Locale.GERMANY, "Keine Verbindung zum lokalen Cockpit Tools-Dienst. Öffne Cockpit Tools auf deinem Computer und versuche es erneut.")
+                Triple("de", java.util.Locale.GERMANY, "Keine Verbindung zum lokalen Cockpit Tools-Dienst. Öffne Cockpit Tools auf deinem Computer und versuche es erneut."),
+                Triple("fr", java.util.Locale.FRANCE, "Impossible de se connecter au service local Cockpit Tools. Ouvrez Cockpit Tools sur votre ordinateur et réessayez."),
+                Triple("id", java.util.Locale.forLanguageTag("id-ID"), "Gagal terhubung ke layanan lokal Cockpit Tools. Buka Cockpit Tools di komputer Anda lalu coba lagi."),
+                Triple("th", java.util.Locale.forLanguageTag("th-TH"), "ไม่สามารถเชื่อมต่อบริการ Cockpit Tools ในเครื่องได้ โปรดเปิด Cockpit Tools บนคอมพิวเตอร์แล้วลองอีกครั้ง")
             )
             for ((langPref, jvmLocale, expectedMsg) in localizedMessages) {
                 L10n.setLanguagePreference(langPref)

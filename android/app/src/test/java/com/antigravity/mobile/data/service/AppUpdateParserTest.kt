@@ -299,5 +299,33 @@ class AppUpdateParserTest {
         val de = AppUpdateParser.formatReleaseNotes(ruEsDeNotes, preferChinese = false, preferGerman = true)
         assertTrue(de.contains("Deutsch hinzugefügt"))
         assertFalse(de.contains("поддержка русского языка"))
+
+        val frIdThNotes = """
+            ## 🇺🇸 English
+            - Added French, Indonesian, and Thai
+
+            ## 🇫🇷 Français
+            - Prise en charge du français ajoutée
+
+            ## 🇮🇩 Bahasa Indonesia
+            - Dukungan Bahasa Indonesia ditambahkan
+
+            ## 🇹🇭 ภาษาไทย
+            - เพิ่มการรองรับภาษาไทย
+        """.trimIndent()
+        val fr = AppUpdateParser.formatReleaseNotes(frIdThNotes, preferChinese = false, preferFrench = true)
+        assertTrue(fr.contains("Prise en charge du français"))
+        assertFalse(fr.contains("Bahasa Indonesia ditambahkan"))
+        val id = AppUpdateParser.formatReleaseNotes(frIdThNotes, preferChinese = false, preferIndonesian = true)
+        assertTrue(id.contains("Bahasa Indonesia ditambahkan"))
+        assertFalse(id.contains("เพิ่มการรองรับภาษาไทย"))
+        val th = AppUpdateParser.formatReleaseNotes(frIdThNotes, preferChinese = false, preferThai = true)
+        assertTrue(th.contains("เพิ่มการรองรับภาษาไทย"))
+        assertFalse(th.contains("Prise en charge du français"))
+
+        // Missing FR/ID/TH section falls back to English, never Chinese
+        val frFallback = AppUpdateParser.formatReleaseNotes(enOnlyNotes, preferChinese = false, preferFrench = true)
+        assertTrue(frFallback.contains("Fixed connection issue"))
+        assertFalse(frFallback.contains("修复连接问题"))
     }
 }

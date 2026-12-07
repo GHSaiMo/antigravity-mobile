@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Multigravity</string>
+    <string name="pair_title">Appairage d\'appareil</string>
+    <string name="conversations_title">Discussions</string>
+    <string name="chat_placeholder">Envoyer des instructions à Multigravity...</string>
+    <string name="send">Envoyer</string>
+    <string name="stop">Arrêter</string>
+    <string name="proceed">Continuer</string>
+    <string name="approve">Approuver</string>
+    <string name="reject">Refuser</string>
+    <string name="channel_task_status">Notifications des tâches Antigravity</string>
+    <string name="channel_task_status_desc">Mises à jour d\'état en temps réel, appels d\'outils et fin des tâches de l\'agent</string>
+    <string name="channel_live_activity">Notifications d\'activité en direct</string>
+    <string name="channel_live_activity_desc">Cartes de progression dynamiques sur l\'écran de verrouillage et la barre d\'état</string>
+    <string name="channel_approval">Approbations et confirmations</string>
+    <string name="channel_approval_desc">Alertes prioritaires nécessitant votre autorisation ou confirmation</string>
+</resources>

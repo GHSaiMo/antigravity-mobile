@@ -185,7 +185,13 @@ data class NotificationSoundOption(
                     title.contains("завис") || title.contains("falló") || title.contains("fallo") ||
                     title.contains("bloqueado") || title.contains("atascado") ||
                     title.contains("fehler") || title.contains("fehlgeschlagen") ||
-                    title.contains("hängt") || title.contains("stockt")
+                    title.contains("hängt") || title.contains("stockt") ||
+                    title.contains("erreur") || title.contains("échec") ||
+                    title.contains("échoué") || title.contains("bloqué") ||
+                    title.contains("gagal") || title.contains("kesalahan") ||
+                    title.contains("macet") || title.contains("terhenti") ||
+                    title.contains("ข้อผิดพลาด") || title.contains("ล้มเหลว") ||
+                    title.contains("ผิดพลาด") || title.contains("ค้าง")
                 ) {
                     return AlertSoundCategory.ERROR
                 }
@@ -203,7 +209,15 @@ data class NotificationSoundOption(
                     title.contains("alto riesgo") || title.contains("continuar") ||
                     title.contains("genehmigung") || title.contains("genehmigen") ||
                     title.contains("bestätigung") || title.contains("bestätigen") ||
-                    title.contains("hohes risiko") || title.contains("fortfahren")
+                    title.contains("hohes risiko") || title.contains("fortfahren") ||
+                    title.contains("approbation") || title.contains("approuver") ||
+                    title.contains("confirmation") || title.contains("confirmer") ||
+                    title.contains("risque élevé") || title.contains("continuer") ||
+                    title.contains("persetujuan") || title.contains("setujui") ||
+                    title.contains("konfirmasi") || title.contains("risiko tinggi") ||
+                    title.contains("lanjutkan") ||
+                    title.contains("อนุมัติ") || title.contains("ยืนยัน") ||
+                    title.contains("ความเสี่ยงสูง") || title.contains("ดำเนินการต่อ")
                 ) {
                     return AlertSoundCategory.ACTION
                 }

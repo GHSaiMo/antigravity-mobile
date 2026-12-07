@@ -166,7 +166,11 @@ internal object AutomationCronHelper {
                             dow.toIntOrNull() in 0..7 -> {
                                 val d = dow.toInt()
                                 val rawName = shortWeekday(if (d == 7) 0 else d)
-                                val name = if (L10n.isEs()) rawName.lowercase(Locale.forLanguageTag("es")) else rawName
+                                val name = when {
+                                    L10n.isEs() -> rawName.lowercase(Locale.forLanguageTag("es"))
+                                    L10n.isFr() -> rawName.lowercase(Locale.FRANCE)
+                                    else -> rawName
+                                }
                                 base = "每%1\$s %2\$s".loc(name, hm)
                             }
                             dow.contains(",") -> {

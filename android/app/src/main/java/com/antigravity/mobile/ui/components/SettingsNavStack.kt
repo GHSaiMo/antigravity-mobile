@@ -37,6 +37,9 @@ internal enum class SettingsSubpage {
                 L10n.AppLang.RU -> "Типы уведомлений"
                 L10n.AppLang.ES -> "Tipos de alerta"
                 L10n.AppLang.DE -> "Hinweistypen"
+                L10n.AppLang.FR -> "Types d'alertes"
+                L10n.AppLang.ID -> "Jenis Notifikasi"
+                L10n.AppLang.TH -> "ประเภทการแจ้งเตือน"
                 L10n.AppLang.ZH_HANT -> "提醒內容"
                 L10n.AppLang.ZH -> "提醒内容"
             }
@@ -51,6 +54,9 @@ internal enum class SettingsSubpage {
                 L10n.AppLang.RU -> "ИИ-ассистент"
                 L10n.AppLang.ES -> "Asistente IA"
                 L10n.AppLang.DE -> "KI-Assistent"
+                L10n.AppLang.FR -> "Assistant IA"
+                L10n.AppLang.ID -> "Asisten AI"
+                L10n.AppLang.TH -> "ผู้ช่วย AI"
                 L10n.AppLang.ZH_HANT -> "智慧輔助"
                 L10n.AppLang.ZH -> "智能辅助"
             }
@@ -64,6 +70,9 @@ internal enum class SettingsSubpage {
                 L10n.AppLang.RU -> "Движок перевода"
                 L10n.AppLang.ES -> "Motor de traducción"
                 L10n.AppLang.DE -> "Übersetzungs-Engine"
+                L10n.AppLang.FR -> "Moteur de traduction"
+                L10n.AppLang.ID -> "Mesin Terjemahan"
+                L10n.AppLang.TH -> "เอนจินแปลภาษา"
                 L10n.AppLang.ZH_HANT -> "翻譯推論通道"
                 L10n.AppLang.ZH -> "翻译推理通道"
             }
@@ -77,6 +86,9 @@ internal enum class SettingsSubpage {
                 L10n.AppLang.RU -> "Движок подсказок"
                 L10n.AppLang.ES -> "Motor de sugerencias"
                 L10n.AppLang.DE -> "Prompt-Engine"
+                L10n.AppLang.FR -> "Moteur de suggestions"
+                L10n.AppLang.ID -> "Mesin Saran Prompt"
+                L10n.AppLang.TH -> "เอนจินแนะนำพรอมต์"
                 L10n.AppLang.ZH_HANT -> "提示詞建議通道"
                 L10n.AppLang.ZH -> "提示词建议通道"
             }
@@ -90,6 +102,9 @@ internal enum class SettingsSubpage {
                 L10n.AppLang.RU -> "Логи перевода"
                 L10n.AppLang.ES -> "Registros de traducción"
                 L10n.AppLang.DE -> "Übersetzungs-Logs"
+                L10n.AppLang.FR -> "Journaux de traduction"
+                L10n.AppLang.ID -> "Log Terjemahan"
+                L10n.AppLang.TH -> "บันทึกการแปล"
                 L10n.AppLang.ZH_HANT -> "翻譯診斷日誌"
                 L10n.AppLang.ZH -> "翻译诊断日志"
             }

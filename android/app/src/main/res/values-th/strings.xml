@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Multigravity</string>
+    <string name="pair_title">จับคู่อุปกรณ์</string>
+    <string name="conversations_title">การสนทนา</string>
+    <string name="chat_placeholder">ส่งคำสั่งถึง Multigravity...</string>
+    <string name="send">ส่ง</string>
+    <string name="stop">หยุด</string>
+    <string name="proceed">ดำเนินการต่อ</string>
+    <string name="approve">อนุมัติ</string>
+    <string name="reject">ปฏิเสธ</string>
+    <string name="channel_task_status">การแจ้งเตือนงาน Antigravity</string>
+    <string name="channel_task_status_desc">อัปเดตสถานะแบบเรียลไทม์ การเรียกใช้เครื่องมือ และความสำเร็จของงานเอเจนต์</string>
+    <string name="channel_live_activity">การแจ้งเตือนกิจกรรมสด</string>
+    <string name="channel_live_activity_desc">การ์ดความคืบหน้าแบบไดนามิกบนหน้าจอล็อกและแถบสถานะ</string>
+    <string name="channel_approval">การอนุมัติและการยืนยัน</string>
+    <string name="channel_approval_desc">การแจ้งเตือนสำคัญที่ต้องได้รับการอนุญาตหรือยืนยันจากคุณ</string>
+</resources>

@@ -348,6 +348,84 @@ class VoiceCallManager(private val context: Context) {
                 |- Bestätige nach der Behebung, dass die Sprachverbindung wieder funktioniert.
             """.trimMargin()
 
+            L10n.AppLang.FR -> """
+                |[Tâche] Diagnostiquer pourquoi la voix en temps réel (Gemini Live) ne se connecte pas ou s'interrompt de façon inattendue sur cet ordinateur.
+                |
+                |[Symptômes]
+                |- Les appels vocaux échouent à se connecter ou coupent brutalement (ex. : "Couldn't connect / Try again").
+                |
+                |[Étapes de diagnostic (dans l'ordre)]
+                |1. Connexion et autorisations OAuth (Scope) :
+                |   - Vérifiez si le jeton OAuth actuel inclut toutes les autorisations requises pour la voix ; d'anciennes sessions peuvent en être dépourvues.
+                |   - Si une réautorisation est nécessaire, quittez complètement Antigravity, renommez ou déplacez le fichier `jetski-standalone-oauth-token`, puis relancez l'application et reconnectez-vous.
+                |2. Réseau, pare-feu, VPN et flux gRPC :
+                |   - La voix en temps réel exige un flux bidirectionnel persistant HTTP/2 / gRPC vers `*.googleapis.com`.
+                |   - Vérifiez si le réseau, le VPN, un pare-feu d'entreprise ou un proxy bloque ou interrompt les connexions HTTP/2 / gRPC.
+                |   - Examinez les journaux à la recherche d'expirations ou d'erreurs de flux telles que `context canceled while waiting for connections`.
+                |3. Microphone système :
+                |   - Vérifiez que l'accès au microphone est accordé au client de bureau et que le périphérique d'entrée par défaut est actif et non monopolisé par une autre application.
+                |4. Liaison de la passerelle locale :
+                |   - Vérifiez le relais WebSocket `/voice/ws` de la passerelle locale et les journaux `mgy` pour détecter toute erreur en amont.
+                |   - Si `/voice/ws` en amont renvoie HTTP 404, le relais vocal en temps réel est désactivé sur ce backend (ex. : `agy remote-control serve`).
+                |
+                |[Format attendu]
+                |- Indiquez d'abord la cause racine avec des preuves concrètes (journaux ou sorties de commande), puis les étapes de résolution.
+                |- Appliquez automatiquement les correctifs sûrs ; expliquez avant de modifier la configuration, de redémarrer un service ou d'exiger une reconnexion.
+                |- Vérifiez que la connexion vocale fonctionne à nouveau après correction.
+            """.trimMargin()
+
+            L10n.AppLang.ID -> """
+                |[Tugas] Diagnosis mengapa fitur suara waktu nyata (Gemini Live) gagal terhubung atau terputus mendadak di komputer ini.
+                |
+                |[Gejala]
+                |- Panggilan suara gagal tersambung atau terputus tiba-tiba (mis. "Couldn't connect / Try again").
+                |
+                |[Langkah Pemeriksaan (berurutan)]
+                |1. Login & Cakupan OAuth (Scope):
+                |   - Periksa apakah token OAuth saat ini mencakup semua izin yang diperlukan untuk suara; sesi lama mungkin belum memiliki izin suara.
+                |   - Jika perlu otorisasi ulang, tutup Antigravity sepenuhnya, ganti nama atau pindahkan file `jetski-standalone-oauth-token`, lalu buka kembali dan masuk ulang untuk memperbarui scope.
+                |2. Jaringan, Firewall, VPN & Streaming gRPC:
+                |   - Suara waktu nyata membutuhkan koneksi streaming dua arah HTTP/2 / gRPC yang persisten ke `*.googleapis.com`.
+                |   - Periksa apakah jaringan, VPN, firewall kantor, atau proxy memblokir atau memutus koneksi HTTP/2 / gRPC.
+                |   - Periksa log untuk error batas waktu atau stream seperti `context canceled while waiting for connections`.
+                |3. Mikrofon Sistem:
+                |   - Pastikan izin mikrofon sudah diberikan ke aplikasi desktop serta perangkat input default aktif dan tidak dikunci oleh aplikasi lain.
+                |4. Koneksi Gateway Lokal:
+                |   - Periksa relay WebSocket `/voice/ws` pada gateway lokal dan log `mgy` untuk mendeteksi error upstream.
+                |   - Jika `/voice/ws` upstream mengembalikan HTTP 404, relay suara waktu nyata dinonaktifkan di backend ini (mis. `agy remote-control serve`).
+                |
+                |[Ketentuan Output]
+                |- Laporkan akar masalah beserta bukti nyata (log atau output perintah) terlebih dahulu, lalu langkah perbaikannya.
+                |- Terapkan perbaikan aman secara otomatis; jelaskan dulu sebelum mengubah konfigurasi, memulai ulang layanan, atau meminta login ulang.
+                |- Pastikan koneksi suara sudah kembali normal setelah perbaikan.
+            """.trimMargin()
+
+            L10n.AppLang.TH -> """
+                |[งาน] วินิจฉัยสาเหตุที่ระบบเสียงแบบเรียลไทม์ (Gemini Live) ไม่สามารถเชื่อมต่อหรือหลุดกะทันหันบนคอมพิวเตอร์เครื่องนี้
+                |
+                |[อาการ]
+                |- การโทรด้วยเสียงเชื่อมต่อไม่สำเร็จหรือตัดการเชื่อมต่อเอง (เช่น "Couldn't connect / Try again")
+                |
+                |[ขั้นตอนการตรวจสอบตามลำดับ]
+                |1. การเข้าสู่ระบบและสิทธิ์ OAuth (Scope):
+                |   - ตรวจสอบว่าโทเค็น OAuth ปัจจุบันมีสิทธิ์ที่จำเป็นสำหรับเสียงครบถ้วนหรือไม่ เซสชันเก่าอาจขาดสิทธิ์ด้านเสียง
+                |   - หากต้องขอสิทธิ์ใหม่ ให้ปิด Antigravity ให้สนิท เปลี่ยนชื่อหรือย้ายไฟล์ `jetski-standalone-oauth-token` จากนั้นเปิดใหม่และเข้าสู่ระบบอีกครั้ง
+                |2. เครือข่าย ไฟร์วอลล์ VPN และสตรีมมิ่ง gRPC:
+                |   - ระบบเสียงแบบเรียลไทม์ต้องใช้การเชื่อมต่อสตรีมสองทางแบบต่อเนื่องผ่าน HTTP/2 / gRPC ไปยัง `*.googleapis.com`
+                |   - ตรวจสอบว่าเครือข่าย VPN ไฟร์วอลล์ หรือพร็อกซีบล็อกหรือตัดการเชื่อมต่อ HTTP/2 / gRPC หรือไม่
+                |   - ตรวจสอบล็อกว่ามีข้อผิดพลาดหมดเวลาหรือสตรีมขาด เช่น `context canceled while waiting for connections` หรือไม่
+                |3. ไมโครโฟนของระบบ:
+                |   - ยืนยันว่าได้อนุญาตสิทธิ์ไมโครโฟนให้แอปบนเดสก์ท็อปแล้ว และอุปกรณ์รับเสียงเริ่มต้นทำงานปกติโดยไม่ถูกแอปอื่นใช้งานค้างไว้
+                |4. การเชื่อมต่อเกตเวย์ในเครื่อง:
+                |   - ตรวจสอบ WebSocket `/voice/ws` ของเกตเวย์และล็อก `mgy` ว่ามีข้อผิดพลาดจากต้นทางหรือไม่
+                |   - หากต้นทาง `/voice/ws` ตอบกลับ HTTP 404 แสดงว่าแบ็กเอนด์นี้ปิดใช้งานรีเลย์เสียงแบบเรียลไทม์อยู่ (เช่น `agy remote-control serve`)
+                |
+                |[ข้อกำหนดผลลัพธ์]
+                |- ระบุสาเหตุหลักพร้อมหลักฐานชัดเจน (ล็อกหรือผลคำสั่ง) ก่อน แล้วจึงเสนอขั้นตอนแก้ไข
+                |- ดำเนินการแก้ไขส่วนที่ปลอดภัยได้โดยอัตโนมัติ หากต้องแก้การตั้งค่า รีสตาร์ตบริการ หรือเข้าสู่ระบบใหม่ ให้อธิบายก่อนทำ
+                |- ยืนยันว่าการเชื่อมต่อเสียงกลับมาใช้งานได้ปกติหลังแก้ไขแล้ว
+            """.trimMargin()
+
             L10n.AppLang.EN -> """
                 |[Task] Diagnose why real-time voice (Gemini Live) cannot connect or was unexpectedly interrupted on this computer.
                 |

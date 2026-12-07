@@ -322,6 +322,9 @@ fun QuickActionChips(
                     L10n.AppLang.RU -> "Продолжить"
                     L10n.AppLang.ES -> "Continuar"
                     L10n.AppLang.DE -> "Weiter"
+                    L10n.AppLang.FR -> "Continuer"
+                    L10n.AppLang.ID -> "Lanjutkan"
+                    L10n.AppLang.TH -> "ทำต่อ"
                     L10n.AppLang.EN -> "Continue"
                 }
                 Icon(
@@ -905,6 +908,9 @@ fun QuickActionChips(
                         L10n.AppLang.RU -> "Правки"
                         L10n.AppLang.ES -> "Cambios"
                         L10n.AppLang.DE -> "Änderungen"
+                        L10n.AppLang.FR -> "Modifications"
+                        L10n.AppLang.ID -> "Perubahan"
+                        L10n.AppLang.TH -> "การเปลี่ยนแปลง"
                         L10n.AppLang.EN -> "Changes"
                     },
                     color = colors.textPrimary,
@@ -1084,6 +1090,9 @@ private fun SuggestedReplyChip(
                             com.antigravity.mobile.ui.util.L10n.AppLang.RU -> "Скрыть подсказку"
                             com.antigravity.mobile.ui.util.L10n.AppLang.ES -> "Descartar sugerencia"
                             com.antigravity.mobile.ui.util.L10n.AppLang.DE -> "Vorschlag schließen"
+                            com.antigravity.mobile.ui.util.L10n.AppLang.FR -> "Masquer la suggestion"
+                            com.antigravity.mobile.ui.util.L10n.AppLang.ID -> "Tutup saran"
+                            com.antigravity.mobile.ui.util.L10n.AppLang.TH -> "ปิดคำแนะนำ"
                             com.antigravity.mobile.ui.util.L10n.AppLang.ZH_HANT -> "關閉建議"
                             com.antigravity.mobile.ui.util.L10n.AppLang.ZH -> "关闭建议"
                         },

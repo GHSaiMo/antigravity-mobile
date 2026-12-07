@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Multigravity</string>
+    <string name="pair_title">Pemasangan Perangkat</string>
+    <string name="conversations_title">Percakapan</string>
+    <string name="chat_placeholder">Kirim instruksi ke Multigravity...</string>
+    <string name="send">Kirim</string>
+    <string name="stop">Hentikan</string>
+    <string name="proceed">Lanjutkan</string>
+    <string name="approve">Setujui</string>
+    <string name="reject">Tolak</string>
+    <string name="channel_task_status">Notifikasi Tugas Antigravity</string>
+    <string name="channel_task_status_desc">Pembaruan status waktu nyata, pemanggilan alat, dan penyelesaian tugas Agent</string>
+    <string name="channel_live_activity">Notifikasi Aktivitas Langsung</string>
+    <string name="channel_live_activity_desc">Kartu progres dinamis di layar kunci dan bilah status</string>
+    <string name="channel_approval">Persetujuan &amp; Konfirmasi Manual</string>
+    <string name="channel_approval_desc">Peringatan prioritas tinggi yang memerlukan izin atau konfirmasi Anda</string>
+</resources>

@@ -381,6 +381,9 @@ private fun mentionVisualStyle(type: String): MentionVisualStyle {
                 L10n.AppLang.RU -> "Файл"
                 L10n.AppLang.ES -> "Archivo"
                 L10n.AppLang.DE -> "Datei"
+                L10n.AppLang.FR -> "Fichier"
+                L10n.AppLang.ID -> "File"
+                L10n.AppLang.TH -> "ไฟล์"
                 L10n.AppLang.EN -> "File"
             }
         )

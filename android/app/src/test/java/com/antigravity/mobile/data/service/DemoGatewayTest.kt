@@ -172,7 +172,7 @@ class DemoGatewayTest {
     }
 
     @Test
-    fun `seeds idiomatic Russian, Spanish, and German demo metadata when language is ru, es, or de`() {
+    fun `seeds idiomatic Russian, Spanish, German, French, Indonesian, and Thai demo metadata`() {
         val prevPref = com.antigravity.mobile.ui.util.L10n.getLanguagePreference()
         try {
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference("ru")
@@ -189,6 +189,21 @@ class DemoGatewayTest {
             DemoGateway.reset()
             assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Demo-Modus"))
             assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body.contains("Hauptkonto (Demo)"))
+
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("fr")
+            DemoGateway.reset()
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Mode Démo"))
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body.contains("Principal (Démo)"))
+
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("id")
+            DemoGateway.reset()
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Mode Demo"))
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body.contains("Utama (Demo)"))
+
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("th")
+            DemoGateway.reset()
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("โหมดสาธิต"))
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body.contains("บัญชีหลัก (สาธิต)"))
         } finally {
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference(prevPref)
             DemoGateway.reset()
