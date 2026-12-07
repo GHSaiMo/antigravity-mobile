@@ -40,8 +40,10 @@ type AIAssistPrefs struct {
 	FocusTranslateEnabled        bool   `json:"focusTranslateEnabled"`
 	StepDetailTranslateEnabled   bool   `json:"stepDetailTranslateEnabled"`
 	SwarmTranslateEnabled        bool   `json:"swarmTranslateEnabled"`
-	NextPromptEnabled            bool   `json:"nextPromptEnabled"`
-	PostCompactRehydrateEnabled  bool   `json:"postCompactRehydrateEnabled"`
+	NextPromptEnabled            bool     `json:"nextPromptEnabled"`
+	PostCompactRehydrateEnabled  bool     `json:"postCompactRehydrateEnabled"`
+	PostCompactRehydrateScope    string   `json:"postCompactRehydrateScope,omitempty"` // ""/"all", "include", "exclude"
+	PostCompactRehydratePaths    []string `json:"postCompactRehydratePaths,omitempty"` // normalized absolute workspace root paths
 
 	EngineMode    string `json:"engineMode,omitempty"`    // ""/"openai" (default custom API), "gemini", "anthropic", or explicit "builtin"
 	CustomBaseURL string `json:"customBaseUrl,omitempty"` // Optional custom endpoint URL
@@ -62,8 +64,10 @@ type AIAssistPrefsPatch struct {
 	FocusTranslateEnabled        *bool   `json:"focusTranslateEnabled,omitempty"`
 	StepDetailTranslateEnabled   *bool   `json:"stepDetailTranslateEnabled,omitempty"`
 	SwarmTranslateEnabled        *bool   `json:"swarmTranslateEnabled,omitempty"`
-	NextPromptEnabled            *bool   `json:"nextPromptEnabled,omitempty"`
-	PostCompactRehydrateEnabled  *bool   `json:"postCompactRehydrateEnabled,omitempty"`
+	NextPromptEnabled            *bool     `json:"nextPromptEnabled,omitempty"`
+	PostCompactRehydrateEnabled  *bool     `json:"postCompactRehydrateEnabled,omitempty"`
+	PostCompactRehydrateScope    *string   `json:"postCompactRehydrateScope,omitempty"`
+	PostCompactRehydratePaths    *[]string `json:"postCompactRehydratePaths,omitempty"`
 
 	EngineMode     *string `json:"engineMode,omitempty"`
 	CustomBaseURL  *string `json:"customBaseUrl,omitempty"`
@@ -316,7 +320,19 @@ func defaultEnvAIAssistAPIKey() string {
 }
 
 func aiAssistPrefsFilePath() string {
+	if override := strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_PREFS_PATH")); override != "" {
+		return override
+	}
 	return filepath.Join(config.GetDataDir(), "ai_assist_prefs.json")
+}
+
+func cloneAIAssistPrefs(p AIAssistPrefs) AIAssistPrefs {
+	if len(p.PostCompactRehydratePaths) > 0 {
+		cp := make([]string, len(p.PostCompactRehydratePaths))
+		copy(cp, p.PostCompactRehydratePaths)
+		p.PostCompactRehydratePaths = cp
+	}
+	return p
 }
 
 func sanitizeAIAssistEngineProfile(raw AIAssistEngineProfile) (AIAssistEngineProfile, bool) {
@@ -615,6 +631,12 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 	if patch.PostCompactRehydrateEnabled != nil {
 		dst.PostCompactRehydrateEnabled = *patch.PostCompactRehydrateEnabled
 	}
+	if patch.PostCompactRehydrateScope != nil {
+		dst.PostCompactRehydrateScope = normalizeRehydrateScope(*patch.PostCompactRehydrateScope)
+	}
+	if patch.PostCompactRehydratePaths != nil {
+		dst.PostCompactRehydratePaths = sanitizeRehydrateProjectPaths(*patch.PostCompactRehydratePaths)
+	}
 
 	enginePatchTouched := patch.EngineMode != nil || patch.CustomBaseURL != nil || patch.CustomModel != nil || patch.CustomAPIKey != nil
 	if enginePatchTouched {
@@ -785,7 +807,7 @@ func (s *aiAssistPrefsStore) Get() AIAssistPrefs {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
-	return s.prefs
+	return cloneAIAssistPrefs(s.prefs)
 }
 
 func (s *aiAssistPrefsStore) GetWithSecret() (AIAssistPrefs, string, map[string]string) {
@@ -803,7 +825,7 @@ func (s *aiAssistPrefsStore) GetWithSecret() (AIAssistPrefs, string, map[string]
 			maskedSlots[slot] = m
 		}
 	}
-	return s.prefs, activeKey, maskedSlots
+	return cloneAIAssistPrefs(s.prefs), activeKey, maskedSlots
 }
 
 func (s *aiAssistPrefsStore) GetProfiles() (providerProfiles, nextPromptProviderProfiles, slotProfiles map[string]AIAssistEngineProfile) {
@@ -843,7 +865,7 @@ func (s *aiAssistPrefsStore) Update(patch AIAssistPrefsPatch) (AIAssistPrefs, er
 	} else {
 		s.prefs.TitleTranslateEnabledAt = ""
 	}
-	out := s.prefs
+	out := cloneAIAssistPrefs(s.prefs)
 
 	if err := s.saveLocked(); err != nil {
 		return out, err
@@ -947,7 +969,7 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		writeJSONOK(w, p.buildAIAssistStatus(r))
 	case http.MethodPost, http.MethodPatch, http.MethodPut:
 		var patch AIAssistPrefsPatch
-		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&patch); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&patch); err != nil {
 			writeJSONError(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
 			return
 		}
