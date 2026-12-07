@@ -259,13 +259,66 @@ fun ChatScreen(
         focusManager.clearFocus()
         keyboardController?.hide()
     }
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val rawUiState by viewModel.uiState.collectAsStateWithLifecycle()
     val inputText by viewModel.inputText.collectAsStateWithLifecycle()
     val activeDraftConflict by viewModel.activeDraftConflict.collectAsStateWithLifecycle()
     // 升级自检：当前 Antigravity 缺少某接口时，对应功能的入口直接不显示
     val compat by com.antigravity.mobile.data.model.GatewayCompatStore.state.collectAsStateWithLifecycle()
     val saveScrollBookmarkRef = remember(cascadeId) { arrayOf<(() -> Unit)?>(null) }
     var hasNavigatedBack by remember(cascadeId) { mutableStateOf(false) }
+    var preserveScrollOnReturn by rememberSaveable(cascadeId) { mutableStateOf(false) }
+    var savedReturnWasNearBottom by rememberSaveable(cascadeId) { mutableStateOf(true) }
+    var savedReturnAnchorMessageId by rememberSaveable(cascadeId) { mutableStateOf<String?>(null) }
+    var savedReturnAnchorOffsetPx by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
+    var savedScrollIndex by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
+    var savedScrollOffset by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
+    var hasConsumedUnreadEntry by rememberSaveable(cascadeId) { mutableStateOf(false) }
+    var isLeavingToChild by remember(cascadeId) { mutableStateOf(false) }
+    var promotedCascadeId by rememberSaveable(cascadeId) { mutableStateOf<String?>(null) }
+    val lastOwnedUiStateRef = remember(cascadeId) { arrayOf<com.antigravity.mobile.ui.viewmodel.ChatUiState?>(null) }
+    val lastOwnedSnapshot = lastOwnedUiStateRef[0]
+    val isDraftPromotion = promotedCascadeId == null &&
+        isDraftCascadeId(cascadeId) &&
+        lastOwnedSnapshot?.cascadeId == cascadeId &&
+        rawUiState.cascadeId.isNotBlank() &&
+        !isDraftCascadeId(rawUiState.cascadeId) &&
+        rawUiState.parentConversationId.isNullOrBlank() &&
+        !hasNavigatedBack &&
+        !preserveScrollOnReturn
+    val effectiveCascadeId = when {
+        promotedCascadeId != null -> promotedCascadeId!!
+        isDraftPromotion -> rawUiState.cascadeId
+        else -> cascadeId
+    }
+    val effectiveIsNewConversation = isNewConversation && promotedCascadeId == null && !isDraftPromotion
+    if (isDraftPromotion) {
+        SideEffect {
+            if (promotedCascadeId == null) {
+                promotedCascadeId = rawUiState.cascadeId
+            }
+        }
+    }
+    val isSessionMismatched = rawUiState.cascadeId != effectiveCascadeId
+    if (!isSessionMismatched) {
+        lastOwnedUiStateRef[0] = rawUiState
+    }
+    val lastOwnedUiState = lastOwnedUiStateRef[0]
+    val uiState = if (!isSessionMismatched) {
+        rawUiState
+    } else {
+        lastOwnedUiState ?: com.antigravity.mobile.ui.viewmodel.ChatUiState(
+            cascadeId = effectiveCascadeId,
+            title = initialTitle.ifBlank { "会话详情".loc },
+            isLoading = !effectiveIsNewConversation && !isDraftCascadeId(effectiveCascadeId),
+            isNewConversation = effectiveIsNewConversation
+        )
+    }
+    val latestEffectiveCascadeId by rememberUpdatedState(effectiveCascadeId)
+    val latestEffectiveIsNewConversation by rememberUpdatedState(effectiveIsNewConversation)
+    val latestIsSessionMismatched by rememberUpdatedState(isSessionMismatched)
+    val latestIsLeavingToChild by rememberUpdatedState(isLeavingToChild)
+    val latestHasNavigatedBack by rememberUpdatedState(hasNavigatedBack)
+    val latestOwnedUiState by rememberUpdatedState(uiState)
     val handleBackNavigation: () -> Unit = {
         if (!hasNavigatedBack) {
             hasNavigatedBack = true
@@ -273,7 +326,7 @@ fun ChatScreen(
             runCatching { textToolbar.hide() }
             runCatching { focusManager.clearFocus() }
             keyboardController?.hide()
-            viewModel.handleBack(uiState.cascadeId.ifBlank { cascadeId }, viewModel.inputText.value)
+            viewModel.handleBack(uiState.cascadeId.ifBlank { effectiveCascadeId }, viewModel.inputText.value)
             onNavigateBack()
         }
     }
@@ -545,27 +598,27 @@ fun ChatScreen(
     var hasInitiallyAligned by rememberSaveable(cascadeId) { mutableStateOf(false) }
     var hasUserInteracted by rememberSaveable(cascadeId) { mutableStateOf(false) }
     var hasUserManuallyScrolledThisVisit by remember(cascadeId) { mutableStateOf(false) }
+    var userDragTick by remember(cascadeId) { mutableIntStateOf(0) }
     val entryBookmark = remember(cascadeId) {
-        if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")) {
+        val cid = effectiveCascadeId
+        if (isDraftCascadeId(cid) || preserveScrollOnReturn) {
             null
         } else {
-            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.get(cascadeId)
+            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.get(cid)
         }
     }
     val entryIsUnread = remember(cascadeId) {
-        !isNewConversation
-            && cascadeId.isNotBlank()
-            && !cascadeId.startsWith("local_draft_")
-            && !cascadeId.startsWith("draft_")
+        !effectiveIsNewConversation
+            && !isDraftCascadeId(effectiveCascadeId)
+            && !preserveScrollOnReturn
+            && !hasInitiallyAligned
+            && !hasConsumedUnreadEntry
             && initialStatus?.isRunning != true
             && isUnreadOnEntry
     }
     var hasAppliedEntryBookmark by remember(cascadeId) { mutableStateOf(false) }
     var lastAppliedEntryAnchorId by remember(cascadeId) { mutableStateOf<String?>(null) }
     var wasUserScrollingDown by remember(cascadeId) { mutableStateOf(false) }
-    var preserveScrollOnReturn by rememberSaveable(cascadeId) { mutableStateOf(false) }
-    var savedScrollIndex by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
-    var savedScrollOffset by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
     var previousMessageCount by remember(cascadeId) { mutableIntStateOf(uiState.messages.size) }
     var lastTrigger by remember(cascadeId) { mutableIntStateOf(scrollToBottomTrigger) }
 
@@ -616,6 +669,7 @@ fun ChatScreen(
                 if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
                     if (kotlin.math.abs(available.y) > 4f) {
                         hasUserManuallyScrolledThisVisit = true
+                        userDragTick += 1
                     }
                     if (available.y > 4f) {
                         hasUserInteracted = true
@@ -733,17 +787,85 @@ fun ChatScreen(
     }
 
     val latestOnOpenSubagent by rememberUpdatedState(onOpenSubagent)
+    val latestOnOpenConversation by rememberUpdatedState(onOpenConversation)
     val latestHasInitiallyAligned by rememberUpdatedState(hasInitiallyAligned)
     val latestHasUserInteracted by rememberUpdatedState(hasUserInteracted)
     val latestHasUserManuallyScrolled by rememberUpdatedState(hasUserManuallyScrolledThisVisit)
     val latestIsNearBottom by rememberUpdatedState(isNearBottom)
-    val openSubagent: (com.antigravity.mobile.data.model.SubagentItem) -> Unit = remember(listState) {
-        { sub ->
-            saveScrollBookmarkRef[0]?.invoke()
+    val captureReturnScrollSnapshot: () -> Unit = {
+        saveScrollBookmarkRef[0]?.invoke()
+        if (latestHasInitiallyAligned && !latestIsSessionMismatched) {
+            val layoutInfo = listState.layoutInfo
+            val visibleItems = layoutInfo.visibleItemsInfo
+            val total = layoutInfo.totalItemsCount
+            val distFromBottomPx = if (visibleItems.isEmpty() || total == 0) {
+                0f
+            } else {
+                val lastVisible = visibleItems.last()
+                if (lastVisible.index < total - 1) {
+                    Float.MAX_VALUE
+                } else {
+                    val lastItemBottom = lastVisible.offset + lastVisible.size
+                    val viewportEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+                    maxOf(0f, (lastItemBottom - viewportEnd).toFloat())
+                }
+            }
+            val restoreToBottom = shouldRestoreReturnToBottom(
+                hasUserInteracted = latestHasUserInteracted,
+                isNearBottom = latestIsNearBottom,
+                canScrollForward = listState.canScrollForward,
+                distFromBottomPx = distFromBottomPx,
+                bottomTolerancePx = bookmarkBottomTolerancePx
+            )
+            savedReturnWasNearBottom = restoreToBottom
+            if (restoreToBottom) {
+                savedReturnAnchorMessageId = null
+                savedReturnAnchorOffsetPx = 0
+            } else {
+                val keyToMessageId = buildMessageRenderKeyLookup(latestOwnedUiState.messages)
+                val anchor = captureTopVisibleMessageAnchor(
+                    visibleItems = visibleItems.map { item ->
+                        VisibleChatItemSnapshot(
+                            key = item.key as? String,
+                            offsetPx = item.offset,
+                            sizePx = item.size
+                        )
+                    },
+                    keyToMessageId = keyToMessageId
+                )
+                savedReturnAnchorMessageId = anchor?.messageId
+                savedReturnAnchorOffsetPx = anchor?.scrollOffsetPx ?: 0
+            }
             savedScrollIndex = listState.firstVisibleItemIndex
             savedScrollOffset = listState.firstVisibleItemScrollOffset
-            preserveScrollOnReturn = latestHasInitiallyAligned
-            latestOnOpenSubagent(sub)
+            preserveScrollOnReturn = true
+        } else {
+            preserveScrollOnReturn = false
+        }
+        isLeavingToChild = true
+    }
+    val latestCaptureReturnScrollSnapshot by rememberUpdatedState(captureReturnScrollSnapshot)
+    LaunchedEffect(isLeavingToChild) {
+        if (isLeavingToChild) {
+            delay(1200L)
+            isLeavingToChild = false
+        }
+    }
+    val openSubagent: (com.antigravity.mobile.data.model.SubagentItem) -> Unit = remember(listState) {
+        { sub ->
+            if (sub.conversationId.trim().isNotEmpty()) {
+                latestCaptureReturnScrollSnapshot()
+                latestOnOpenSubagent(sub)
+            }
+        }
+    }
+    val openChildConversation: (String, String) -> Unit = remember(listState) {
+        { targetId, targetTitle ->
+            val cleanId = targetId.trim()
+            if (cleanId.isNotEmpty() && cleanId != latestEffectiveCascadeId) {
+                latestCaptureReturnScrollSnapshot()
+                latestOnOpenConversation(cleanId, targetTitle)
+            }
         }
     }
 
@@ -1440,8 +1562,9 @@ fun ChatScreen(
     fun saveCurrentScrollBookmarkAndReadState() {
         val state = viewModel.uiState.value
         val activeId = state.cascadeId
-        if (!latestHasInitiallyAligned || activeId.isBlank() || activeId != cascadeId) return
-        if (activeId.startsWith("local_draft_") || activeId.startsWith("draft_") || state.messages.isEmpty()) return
+        val targetId = latestEffectiveCascadeId
+        if (!latestHasInitiallyAligned || activeId.isBlank() || activeId != targetId) return
+        if (isDraftCascadeId(activeId) || state.messages.isEmpty()) return
 
         val layoutInfo = listState.layoutInfo
         val visibleItems = layoutInfo.visibleItemsInfo
@@ -1476,23 +1599,23 @@ fun ChatScreen(
             return
         }
 
-        val validIds = state.messages.mapTo(HashSet(state.messages.size)) { it.id }
-        val topMessageItem = visibleItems.firstOrNull { item ->
-            val key = item.key as? String
-            key != null && validIds.contains(key) && (item.offset + item.size) > 4
-        } ?: visibleItems.firstOrNull { item ->
-            val key = item.key as? String
-            key != null && validIds.contains(key)
-        }
-        if (topMessageItem != null) {
-            val anchorId = topMessageItem.key as String
-            // LazyColumn.scrollToItem(index, offset) 以 contentPadding 后的内容起点 0 为基准（与 -item.offset 精确一致）
-            val scrollOffsetPx = (-topMessageItem.offset).coerceAtLeast(0)
+        val keyToMessageId = buildMessageRenderKeyLookup(state.messages)
+        val anchor = captureTopVisibleMessageAnchor(
+            visibleItems = visibleItems.map { item ->
+                VisibleChatItemSnapshot(
+                    key = item.key as? String,
+                    offsetPx = item.offset,
+                    sizePx = item.size
+                )
+            },
+            keyToMessageId = keyToMessageId
+        )
+        if (anchor != null) {
             com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.save(
                 activeId,
                 com.antigravity.mobile.ui.viewmodel.ChatScrollBookmark(
-                    anchorMessageId = anchorId,
-                    anchorScrollOffsetPx = scrollOffsetPx
+                    anchorMessageId = anchor.messageId,
+                    anchorScrollOffsetPx = anchor.scrollOffsetPx
                 )
             )
         }
@@ -1506,22 +1629,26 @@ fun ChatScreen(
                 Lifecycle.Event.ON_PAUSE -> {
                     saveCurrentScrollBookmarkAndReadState()
                     textToolbar.hide()
-                    if (viewModel.uiState.value.cascadeId == cascadeId) {
+                    if (viewModel.uiState.value.cascadeId == latestEffectiveCascadeId) {
                         viewModel.saveDraft(flushRemote = true)
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     hasLeftForeground = true
                     textToolbar.hide()
-                    if (viewModel.uiState.value.cascadeId == cascadeId) {
+                    if (viewModel.uiState.value.cascadeId == latestEffectiveCascadeId) {
                         viewModel.saveDraft(flushRemote = true)
+                        if (!latestIsLeavingToChild) {
+                            viewModel.handleAppBackgrounded()
+                        }
                     }
-                    viewModel.handleAppBackgrounded()
                 }
                 Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
                     if (hasLeftForeground) {
                         hasLeftForeground = false
-                        viewModel.handleAppForegrounded()
+                        if (viewModel.uiState.value.cascadeId == latestEffectiveCascadeId) {
+                            viewModel.handleAppForegrounded()
+                        }
                     }
                 }
                 else -> {}
@@ -1534,7 +1661,7 @@ fun ChatScreen(
             if (!hasNavigatedBack) {
                 saveCurrentScrollBookmarkAndReadState()
                 runCatching { textToolbar.hide() }
-                if (viewModel.uiState.value.cascadeId == cascadeId) {
+                if (viewModel.uiState.value.cascadeId == latestEffectiveCascadeId) {
                     viewModel.saveDraft(flushRemote = true)
                 }
             }
@@ -1542,9 +1669,20 @@ fun ChatScreen(
     }
 
     // 共享的 ChatViewModel 同一时刻只装载一个会话：子代理会话压栈后，返回时必须把本会话重新装回来
-    // （并还原进入子页面前的滚动位置）。进入时和「回到前台却发现装载的不是自己」时共用这一段。
+    // （并按进入前「贴底自动跟底态 vs 历史阅读锚点态」精确还原滚动位置）。
+    // 使用单飞 sessionEntryJob 消除首次进入与 RESUMED 兜底并发重入及 isSessionMismatched 自取消竞态。
+    var sessionEntryJob by remember(cascadeId) { mutableStateOf<Job?>(null) }
+    var hasCompletedInitialEnter by remember(cascadeId) { mutableStateOf(false) }
+
     suspend fun enterSession() {
+        val targetCascadeId = latestEffectiveCascadeId
+        val targetIsNew = latestEffectiveIsNewConversation
         val returningFromChild = preserveScrollOnReturn
+        val restoreToBottom = savedReturnWasNearBottom
+        val anchorMsgId = savedReturnAnchorMessageId
+        val anchorOffsetPx = savedReturnAnchorOffsetPx
+        val fallbackIndex = savedScrollIndex
+        val fallbackOffset = savedScrollOffset
         if (!returningFromChild) {
             hasInitiallyAligned = false
             hasUserInteracted = (entryBookmark != null && !entryIsUnread)
@@ -1552,30 +1690,186 @@ fun ChatScreen(
             hasAppliedEntryBookmark = false
             lastAppliedEntryAnchorId = null
             previousMessageCount = 0
+        } else if (restoreToBottom) {
+            hasUserInteracted = false
+            wasUserScrollingDown = false
+            hasUserManuallyScrolledThisVisit = false
+            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(targetCascadeId)
+        } else {
+            hasUserInteracted = true
+            wasUserScrollingDown = false
+            hasUserManuallyScrolledThisVisit = true
         }
         lastTrigger = scrollToBottomTrigger
         viewModel.initSession(
-            cascadeId = cascadeId,
+            cascadeId = targetCascadeId,
             initialTitle = initialTitle,
-            isNewConversation = isNewConversation,
-            isUnread = isUnreadOnEntry,
+            isNewConversation = targetIsNew,
+            isUnread = if (returningFromChild || hasConsumedUnreadEntry) false else isUnreadOnEntry,
             conversationStatus = initialStatus
         )
+        viewModel.refreshPermissionSettings()
+        viewModel.refreshProjectTrust()
         if (returningFromChild) {
-            programmaticScrollGuard.run(settleDelayMs = 50L) {
-                withTimeoutOrNull(1500) {
-                    snapshotFlow { uiState.cascadeId == cascadeId && uiState.messages.isNotEmpty() }.first { it }
+            val dragTickAtStart = userDragTick
+            var restored = false
+            try {
+                val ready = withTimeoutOrNull(4000L) {
+                    snapshotFlow {
+                        val raw = rawUiState
+                        if (raw.cascadeId != targetCascadeId || raw.messages.isEmpty()) {
+                            false
+                        } else {
+                            val layout = buildChatRenderedLayout(
+                                messages = raw.messages,
+                                branchOrigin = raw.branchOrigin,
+                                showSharedBranchContext = showSharedBranchContext,
+                                hasMore = raw.hasMore,
+                                isRunning = raw.isRunning,
+                                isAwaitingResponse = raw.isAwaitingResponse
+                            )
+                            isReturnLayoutReady(
+                                currentUiCascadeId = raw.cascadeId,
+                                targetCascadeId = targetCascadeId,
+                                messageCount = raw.messages.size,
+                                expectedLazyItemCount = layout.totalLazyItemCount,
+                                measuredTotalItemsCount = listState.layoutInfo.totalItemsCount
+                            )
+                        }
+                    }.first { it }
+                } == true
+
+                if (ready) {
+                    // 等待 LazyColumn 完成本会话首帧排版后再执行 scrollToItem，避免作用到旧子代理布局或未就绪列表
+                    androidx.compose.runtime.withFrameNanos { }
+                    val currentRaw = viewModel.uiState.value
+                    if (currentRaw.cascadeId == targetCascadeId &&
+                        currentRaw.messages.isNotEmpty() &&
+                        userDragTick == dragTickAtStart
+                    ) {
+                        val total = listState.layoutInfo.totalItemsCount
+                        if (total > 0) {
+                            val renderedLayout = buildChatRenderedLayout(
+                                messages = currentRaw.messages,
+                                branchOrigin = currentRaw.branchOrigin,
+                                showSharedBranchContext = showSharedBranchContext,
+                                hasMore = currentRaw.hasMore,
+                                isRunning = currentRaw.isRunning,
+                                isAwaitingResponse = currentRaw.isAwaitingResponse
+                            )
+                            val resolvedAnchorIdx = if (restoreToBottom) {
+                                -1
+                            } else {
+                                renderedLayout.resolveItemIndex(
+                                    targetMessageId = anchorMsgId,
+                                    branchOrigin = currentRaw.branchOrigin,
+                                    showSharedBranchContext = showSharedBranchContext
+                                )
+                            }
+                            val plan = resolveReturnScrollPlan(
+                                wasNearBottom = restoreToBottom,
+                                resolvedAnchorIndex = resolvedAnchorIdx,
+                                anchorScrollOffsetPx = anchorOffsetPx,
+                                fallbackIndex = fallbackIndex,
+                                fallbackScrollOffsetPx = fallbackOffset,
+                                totalItemsCount = total
+                            )
+                            var alignedMsgCount = currentRaw.messages.size
+                            programmaticScrollGuard.run(settleDelayMs = 50L) {
+                                when (plan) {
+                                    ReturnScrollPlan.Bottom -> {
+                                        listState.scrollToItem(total - 1, 0)
+                                        androidx.compose.runtime.withFrameNanos { }
+                                        val settledRaw = viewModel.uiState.value
+                                        if (settledRaw.cascadeId == targetCascadeId &&
+                                            userDragTick == dragTickAtStart &&
+                                            !hasUserInteracted
+                                        ) {
+                                            val settledTotal = listState.layoutInfo.totalItemsCount
+                                            if (settledTotal > 0 && (listState.canScrollForward || needsBottomAnchor())) {
+                                                listState.scrollToItem(settledTotal - 1, 0)
+                                                alignedMsgCount = settledRaw.messages.size
+                                            }
+                                        }
+                                    }
+                                    is ReturnScrollPlan.Item -> {
+                                        listState.scrollToItem(plan.index, plan.scrollOffsetPx)
+                                        androidx.compose.runtime.withFrameNanos { }
+                                        val settledRaw = viewModel.uiState.value
+                                        if (settledRaw.cascadeId == targetCascadeId &&
+                                            userDragTick == dragTickAtStart &&
+                                            !listState.isScrollInProgress
+                                        ) {
+                                            val settledTotal = listState.layoutInfo.totalItemsCount
+                                            if (settledTotal > 0) {
+                                                val settledLayout = buildChatRenderedLayout(
+                                                    messages = settledRaw.messages,
+                                                    branchOrigin = settledRaw.branchOrigin,
+                                                    showSharedBranchContext = showSharedBranchContext,
+                                                    hasMore = settledRaw.hasMore,
+                                                    isRunning = settledRaw.isRunning,
+                                                    isAwaitingResponse = settledRaw.isAwaitingResponse
+                                                )
+                                                val settledAnchorIdx = settledLayout.resolveItemIndex(
+                                                    targetMessageId = anchorMsgId,
+                                                    branchOrigin = settledRaw.branchOrigin,
+                                                    showSharedBranchContext = showSharedBranchContext
+                                                )
+                                                val settledPlan = resolveReturnScrollPlan(
+                                                    wasNearBottom = false,
+                                                    resolvedAnchorIndex = settledAnchorIdx,
+                                                    anchorScrollOffsetPx = anchorOffsetPx,
+                                                    fallbackIndex = fallbackIndex,
+                                                    fallbackScrollOffsetPx = fallbackOffset,
+                                                    totalItemsCount = settledTotal
+                                                )
+                                                if (settledPlan is ReturnScrollPlan.Item) {
+                                                    val indexOff = listState.firstVisibleItemIndex != settledPlan.index &&
+                                                        (listState.firstVisibleItemIndex > settledPlan.index || listState.canScrollForward)
+                                                    val offsetOff = listState.firstVisibleItemIndex == settledPlan.index &&
+                                                        kotlin.math.abs(listState.firstVisibleItemScrollOffset - settledPlan.scrollOffsetPx) > 8
+                                                    if (indexOff || offsetOff) {
+                                                        listState.scrollToItem(settledPlan.index, settledPlan.scrollOffsetPx)
+                                                    }
+                                                }
+                                                alignedMsgCount = settledRaw.messages.size
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            previousMessageCount = alignedMsgCount
+                            hasInitiallyAligned = true
+                            hasConsumedUnreadEntry = true
+                            restored = true
+                        }
+                    }
                 }
-                previousMessageCount = uiState.messages.size
-                listState.scrollToItem(savedScrollIndex, savedScrollOffset)
+            } finally {
+                if (!latestIsLeavingToChild && viewModel.uiState.value.cascadeId == targetCascadeId) {
+                    if (!restored && restoreToBottom && userDragTick == dragTickAtStart) {
+                        hasInitiallyAligned = false
+                    }
+                    preserveScrollOnReturn = false
+                    savedReturnAnchorMessageId = null
+                    savedReturnAnchorOffsetPx = 0
+                }
             }
-            delay(1500)
-            preserveScrollOnReturn = false
         }
     }
 
+    fun requestSessionEntry(): Job {
+        sessionEntryJob?.takeIf { it.isActive }?.let { return it }
+        val job = coroutineScope.launch {
+            enterSession()
+            hasCompletedInitialEnter = true
+        }
+        sessionEntryJob = job
+        return job
+    }
+
     var hasAutoFocusedForSession by remember(cascadeId) { mutableStateOf(false) }
-    var initialKeyboardLatch by remember(cascadeId) { mutableStateOf(isNewConversation) }
+    var initialKeyboardLatch by remember(cascadeId) { mutableStateOf(effectiveIsNewConversation) }
 
     LaunchedEffect(isImeVisible, isInputFocused) {
         if (isImeVisible || isInputFocused) {
@@ -1584,14 +1878,12 @@ fun ChatScreen(
     }
 
     LaunchedEffect(cascadeId, isNewConversation) {
-        enterSession()
-        viewModel.refreshPermissionSettings()
-        viewModel.refreshProjectTrust()
+        requestSessionEntry().join()
         // Brand-new empty conversations immediately focus input & pop up keyboard without flicker.
-        if (isNewConversation && uiState.pendingInteraction == null && !hasAutoFocusedForSession) {
+        if (latestEffectiveIsNewConversation && !latestIsSessionMismatched && latestOwnedUiState.pendingInteraction == null && !hasAutoFocusedForSession) {
             hasAutoFocusedForSession = true
             delay(50)
-            if (initialKeyboardLatch && uiState.messages.isEmpty() && uiState.pendingInteraction == null) {
+            if (initialKeyboardLatch && !latestIsSessionMismatched && latestOwnedUiState.messages.isEmpty() && latestOwnedUiState.pendingInteraction == null) {
                 try {
                     focusRequester.requestFocus()
                     keyboardController?.show()
@@ -1602,21 +1894,37 @@ fun ChatScreen(
         }
     }
 
-    // 兜底：本页回到前台（RESUMED）时，若共享 ViewModel 装载的仍是别的会话（典型：从子代理会话返回），重新装载本会话
+    // 兜底：本页回到前台（RESUMED）时，若共享 ViewModel 装载的仍是别的会话（典型：快速推栈/退栈未触发销毁重组），
+    // 通过单飞 requestSessionEntry() 恢复本会话；LaunchedEffect 仅以 isScreenResumed 为 key，
+    // 绝不因 initSession 修正 isSessionMismatched 而自取消滚动恢复。
     val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
     val isScreenResumed = lifecycleState == Lifecycle.State.RESUMED
-    val isSessionMismatched = uiState.cascadeId != cascadeId
-    LaunchedEffect(isScreenResumed, isSessionMismatched) {
-        if (isScreenResumed) {
-            if (isSessionMismatched && !cascadeId.startsWith("local_draft_") && !isNewConversation) {
-                enterSession()
-            }
+    LaunchedEffect(isScreenResumed) {
+        if (!isScreenResumed) {
+            isLeavingToChild = false
+            return@LaunchedEffect
+        }
+        if (hasCompletedInitialEnter && !latestIsSessionMismatched) {
             viewModel.refreshPermissionSettings()
+        }
+        snapshotFlow { latestIsSessionMismatched to latestIsLeavingToChild }.collect { (mismatched, leaving) ->
+            if (shouldTriggerResumedSessionRecovery(
+                    isScreenResumed = true,
+                    isSessionMismatched = mismatched,
+                    isLeavingToChild = leaving,
+                    hasNavigatedBack = latestHasNavigatedBack,
+                    effectiveCascadeId = latestEffectiveCascadeId,
+                    effectiveIsNewConversation = latestEffectiveIsNewConversation,
+                    isSessionEntryInFlight = sessionEntryJob?.isActive == true
+                )
+            ) {
+                requestSessionEntry()
+            }
         }
     }
 
     LaunchedEffect(uiState.focusInputTrigger) {
-        if (uiState.focusInputTrigger > 0) {
+        if (!isSessionMismatched && uiState.focusInputTrigger > 0) {
             delay(150)
             try {
                 focusRequester.requestFocus()
@@ -1627,69 +1935,20 @@ fun ChatScreen(
 
     fun resolveRenderedMessagesAndItemIndex(targetMessageId: String?): Pair<List<com.antigravity.mobile.data.model.GatewayMessageItem>, Int> {
         val state = viewModel.uiState.value
-        val branchOrigin = state.branchOrigin
-        val (sharedPrefixMessages, branchOnlyMessages) = if (branchOrigin == null || branchOrigin.forkStepIndex < 0) {
-            emptyList<com.antigravity.mobile.data.model.GatewayMessageItem>() to state.messages
-        } else {
-            var firstBranchIdx = -1
-            var lastSharedIdx = -1
-            for (idx in state.messages.indices) {
-                val si = state.messages[idx].effectiveStepIndex ?: continue
-                if (si > branchOrigin.forkStepIndex) {
-                    if (firstBranchIdx < 0) firstBranchIdx = idx
-                } else {
-                    lastSharedIdx = idx
-                }
-            }
-            val split = when {
-                firstBranchIdx >= 0 -> firstBranchIdx
-                lastSharedIdx >= 0 -> lastSharedIdx + 1
-                else -> 0
-            }
-            state.messages.subList(0, split) to state.messages.subList(split, state.messages.size)
-        }
-
-        // 排除被合并进连续子代理卡片的非头节点，确保与 LazyColumn 实际渲染条目一一对应
-        val absorbedIds = HashSet<String>()
-        run {
-            var idx = 0
-            while (idx < branchOnlyMessages.size) {
-                val m = branchOnlyMessages[idx]
-                if (m.isSubagent && m.subagent != null) {
-                    var j = idx + 1
-                    while (j < branchOnlyMessages.size && branchOnlyMessages[j].isSubagent && branchOnlyMessages[j].subagent != null) {
-                        j++
-                    }
-                    if (j - idx >= 2) {
-                        for (k in (idx + 1) until j) {
-                            absorbedIds.add(branchOnlyMessages[k].id)
-                        }
-                    }
-                    idx = j
-                } else {
-                    idx++
-                }
-            }
-        }
-        val displayBranchMessages = if (absorbedIds.isEmpty()) branchOnlyMessages else branchOnlyMessages.filterNot { absorbedIds.contains(it.id) }
-        val renderedMessages = if (branchOrigin != null && !showSharedBranchContext) displayBranchMessages else {
-            if (branchOrigin != null && showSharedBranchContext) sharedPrefixMessages + displayBranchMessages else displayBranchMessages
-        }
-
-        if (targetMessageId == null) return renderedMessages to -1
-
-        var prefixCount = 0
-        if (branchOrigin != null) prefixCount += 1 // branch_origin_banner
-        val showOlderBtn = state.hasMore && (branchOrigin == null || showSharedBranchContext)
-        if (showOlderBtn) prefixCount += 1 // load_older_messages
-        if (branchOrigin != null && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
-            val sharedIdx = sharedPrefixMessages.indexOfFirst { it.id == targetMessageId }
-            if (sharedIdx >= 0) return renderedMessages to (prefixCount + sharedIdx)
-            prefixCount += sharedPrefixMessages.size + 1 // sharedPrefix + branch_fork_divider
-        }
-        val branchIdx = displayBranchMessages.indexOfFirst { it.id == targetMessageId }
-        val resolvedIdx = if (branchIdx >= 0) prefixCount + branchIdx else -1
-        return renderedMessages to resolvedIdx
+        val layout = buildChatRenderedLayout(
+            messages = state.messages,
+            branchOrigin = state.branchOrigin,
+            showSharedBranchContext = showSharedBranchContext,
+            hasMore = state.hasMore,
+            isRunning = state.isRunning,
+            isAwaitingResponse = state.isAwaitingResponse
+        )
+        val resolvedIdx = layout.resolveItemIndex(
+            targetMessageId = targetMessageId,
+            branchOrigin = state.branchOrigin,
+            showSharedBranchContext = showSharedBranchContext
+        )
+        return layout.renderedMessages to resolvedIdx
     }
 
     /**
@@ -1736,7 +1995,8 @@ fun ChatScreen(
 
     suspend fun performInitialAlignment(isPostNetworkRefresh: Boolean = false) {
         val state = viewModel.uiState.value
-        if (state.cascadeId != cascadeId || state.messages.isEmpty() || preserveScrollOnReturn || hasUserManuallyScrolledThisVisit) {
+        val activeCascadeId = latestEffectiveCascadeId
+        if (state.cascadeId != activeCascadeId || state.messages.isEmpty() || preserveScrollOnReturn || hasUserManuallyScrolledThisVisit) {
             return
         }
 
@@ -1765,7 +2025,7 @@ fun ChatScreen(
                 is EntryScrollTarget.Bottom -> {
                     if (entryBookmark != null && isPostNetworkRefresh) {
                         // 服务端最新快照中仍无旧书签锚点：清理失效书签，安全落底
-                        com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(cascadeId)
+                        com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(activeCascadeId)
                     }
                     hasUserInteracted = false
                     if (defaultBottomIndex >= 0) {
@@ -1776,7 +2036,7 @@ fun ChatScreen(
                 }
                 is EntryScrollTarget.UnreadAgentStart -> {
                     // 新未读回复优先生效，清理过时旧书签
-                    com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(cascadeId)
+                    com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(activeCascadeId)
                     val (_, idx) = resolveRenderedMessagesAndItemIndex(target.messageId)
                     if (idx >= 0) {
                         listState.scrollToItem(idx, 0)
@@ -1807,17 +2067,17 @@ fun ChatScreen(
     }
 
     // Phase 1: 单次确定性进场对齐（等待本会话消息与 LazyColumn 条目就绪后一次性落位，杜绝多阶段定时器连跳）
-    LaunchedEffect(uiState.cascadeId, uiState.messages.isNotEmpty(), cascadeId) {
-        if (uiState.cascadeId == cascadeId && uiState.messages.isNotEmpty() && !hasInitiallyAligned && !preserveScrollOnReturn) {
+    LaunchedEffect(rawUiState.cascadeId, uiState.messages.isNotEmpty(), effectiveCascadeId, hasInitiallyAligned, preserveScrollOnReturn) {
+        if (!isSessionMismatched && uiState.messages.isNotEmpty() && !hasInitiallyAligned && !preserveScrollOnReturn) {
             withTimeoutOrNull(600) {
                 snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
             }
-            if (!hasUserManuallyScrolledThisVisit && !preserveScrollOnReturn) {
+            if (!latestIsSessionMismatched && !hasUserManuallyScrolledThisVisit && !preserveScrollOnReturn) {
                 performInitialAlignment(isPostNetworkRefresh = false)
                 // 仅当目标为底部且首帧末条超长气泡测高后仍未触底时，单帧补齐到末尾 chat_bottom_spacer
-                if (!hasAppliedEntryBookmark && !hasUserManuallyScrolledThisVisit && !preserveScrollOnReturn) {
+                if (!latestIsSessionMismatched && !hasAppliedEntryBookmark && !hasUserManuallyScrolledThisVisit && !preserveScrollOnReturn) {
                     androidx.compose.runtime.withFrameNanos { }
-                    if (!hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
+                    if (!latestIsSessionMismatched && !hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
                         val total = listState.layoutInfo.totalItemsCount
                         if (total > 0) {
                             programmaticScrollGuard.run(settleDelayMs = 50L) {
@@ -1827,22 +2087,26 @@ fun ChatScreen(
                     }
                 }
             }
-            hasInitiallyAligned = true
+            if (!latestIsSessionMismatched) {
+                previousMessageCount = viewModel.uiState.value.messages.size
+                hasInitiallyAligned = true
+                hasConsumedUnreadEntry = true
+            }
         }
     }
 
     // Phase 2: 网络首包返回后的单次补齐（新未读回复更新、书签未命中缓存、或底部新增内容时补齐；已精准落位则零跳动）
     LaunchedEffect(entryLoadCompletedTick) {
         if (entryLoadCompletedTick > 0
-            && uiState.cascadeId == cascadeId
+            && !isSessionMismatched
             && uiState.messages.isNotEmpty()
             && !preserveScrollOnReturn
             && !hasUserManuallyScrolledThisVisit
         ) {
             performInitialAlignment(isPostNetworkRefresh = true)
-            if (!hasAppliedEntryBookmark && !hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
+            if (!latestIsSessionMismatched && !hasAppliedEntryBookmark && !hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
                 androidx.compose.runtime.withFrameNanos { }
-                if (!hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
+                if (!latestIsSessionMismatched && !hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
                     val total = listState.layoutInfo.totalItemsCount
                     if (total > 0) {
                         programmaticScrollGuard.run(settleDelayMs = 50L) {
@@ -1851,16 +2115,20 @@ fun ChatScreen(
                     }
                 }
             }
-            hasInitiallyAligned = true
+            if (!latestIsSessionMismatched) {
+                hasInitiallyAligned = true
+                hasConsumedUnreadEntry = true
+            }
         }
     }
 
     // Phase 2b: 后台同步完成（缓存 -> 实时）后自动平滑置底（仅在用户未手动滚动且无书签时）
     var wasSyncingLive by remember(cascadeId) { mutableStateOf(false) }
-    LaunchedEffect(uiState.isSyncingLive, uiState.syncFailureWhileCached, uiState.messages.size) {
+    LaunchedEffect(uiState.isSyncingLive, uiState.syncFailureWhileCached, uiState.messages.size, isSessionMismatched) {
+        if (isSessionMismatched) return@LaunchedEffect
         val nowSyncing = uiState.isSyncingLive
         if (wasSyncingLive && !nowSyncing && uiState.syncFailureWhileCached == null && uiState.messages.isNotEmpty()) {
-            if (!hasUserManuallyScrolledThisVisit && entryBookmark == null && !preserveScrollOnReturn) {
+            if (!hasUserInteracted && !hasUserManuallyScrolledThisVisit && entryBookmark == null && !preserveScrollOnReturn) {
                 val total = listState.layoutInfo.totalItemsCount
                 if (total > 0) {
                     programmaticScrollGuard.run(settleDelayMs = 60L) {
@@ -1873,21 +2141,25 @@ fun ChatScreen(
     }
 
     // Phase 3: In-session incremental scrolling (sending new message, thinking bubble, or explicit triggers)
-    LaunchedEffect(uiState.messages.size, shouldShowThinkingBubble, scrollToBottomTrigger) {
+    LaunchedEffect(uiState.messages.size, shouldShowThinkingBubble, scrollToBottomTrigger, isSessionMismatched, preserveScrollOnReturn) {
+        if (isSessionMismatched) {
+            lastTrigger = scrollToBottomTrigger
+            return@LaunchedEffect
+        }
         val isExplicitTrigger = scrollToBottomTrigger != lastTrigger
         lastTrigger = scrollToBottomTrigger
+
+        if (!hasInitiallyAligned || preserveScrollOnReturn) {
+            // Guard: Initial alignment / child-return restoration handles positioning without swallowing message count deltas
+            return@LaunchedEffect
+        }
 
         val msgSizeChanged = uiState.messages.size != previousMessageCount
         previousMessageCount = uiState.messages.size
 
-        if (!hasInitiallyAligned || preserveScrollOnReturn) {
-            // Guard: Initial alignment handles entry positioning with instant scrollToItem
-            return@LaunchedEffect
-        }
-
         if (isExplicitTrigger) {
             hasUserManuallyScrolledThisVisit = true
-            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(cascadeId)
+            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(effectiveCascadeId)
             performAdaptiveCardScroll(resetUserInteraction = true)
             return@LaunchedEffect
         }
@@ -1895,7 +2167,7 @@ fun ChatScreen(
         if (msgSizeChanged || shouldShowThinkingBubble) {
             if (!hasUserInteracted) {
                 delay(20)
-                if (hasUserInteracted) return@LaunchedEffect
+                if (hasUserInteracted || latestIsSessionMismatched) return@LaunchedEffect
                 val total = listState.layoutInfo.totalItemsCount
                 if (total > 0 && needsBottomAnchor()) {
                     programmaticScrollGuard.run(settleDelayMs = 50L) {
@@ -1912,8 +2184,8 @@ fun ChatScreen(
     }
 
     // Phase 4: 对齐 iOS：任务或队列列表数量变化时触发自适应吸附滚动（仅在自动跟底态下执行）
-    LaunchedEffect(uiState.runningTasks.size, uiState.queuedMessages.size) {
-        if (hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted) {
+    LaunchedEffect(uiState.runningTasks.size, uiState.queuedMessages.size, isSessionMismatched) {
+        if (!isSessionMismatched && hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted) {
             performAdaptiveCardScroll(resetUserInteraction = false)
         }
     }
@@ -1929,7 +2201,7 @@ fun ChatScreen(
             val delta = imeBottomPx - lastImeBottomPx
             lastImeBottomPx = imeBottomPx
             if (delta == 0) return@collect
-            if (!hasInitiallyAligned || preserveScrollOnReturn || hasUserInteracted) return@collect
+            if (latestIsSessionMismatched || !hasInitiallyAligned || preserveScrollOnReturn || hasUserInteracted) return@collect
             if (delta > 0) {
                 lastImeIncreaseAtMs[0] = android.os.SystemClock.uptimeMillis()
                 shrinkSettleJob?.cancel()
@@ -1946,7 +2218,7 @@ fun ChatScreen(
                 shrinkSettleJob?.cancel()
                 shrinkSettleJob = launch {
                     delay(if (imeBottomPx == 0) 140L else 220L)
-                    if (hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress && needsBottomAnchor()) {
+                    if (!latestIsSessionMismatched && hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress && needsBottomAnchor()) {
                         performAdaptiveCardScroll(resetUserInteraction = false)
                     }
                 }
@@ -1964,7 +2236,8 @@ fun ChatScreen(
         val prevImeVisible = wasImeVisible
         wasInputFocused = isInputFocused
         wasImeVisible = isImeVisible
-        if (!preserveScrollOnReturn &&
+        if (!isSessionMismatched &&
+            !preserveScrollOnReturn &&
             !hasUserInteracted &&
             shouldTriggerFocusImeOpenScroll(
                 prevInputFocused = prevInputFocused,
@@ -1983,7 +2256,7 @@ fun ChatScreen(
         "${it.trajectoryId}:${it.stepIndex}:${it.type}:${it.title.hashCode()}"
     }
     LaunchedEffect(pendingInteractionKey) {
-        if (pendingInteractionKey != null) {
+        if (!isSessionMismatched && pendingInteractionKey != null) {
             dismissKeyboard()
         }
     }
@@ -1995,6 +2268,7 @@ fun ChatScreen(
         listState.interactionSource.interactions.collect { interaction ->
             if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) {
                 hasUserManuallyScrolledThisVisit = true
+                userDragTick += 1
                 adaptiveScrollJob?.cancel()
                 viewportShrinkScrollJob?.cancel()
                 // 仅在软键盘显示或输入框聚焦时收起软键盘，绝不在此处清除全局焦点，确保选中的文字选框 (SelectionContainer) 在移动屏幕时稳稳保留
@@ -2011,7 +2285,7 @@ fun ChatScreen(
     }
 
     LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress && !isProgrammaticScrolling) {
+        if (!isSessionMismatched && !preserveScrollOnReturn && listState.isScrollInProgress && !isProgrammaticScrolling) {
             if (hasInitiallyAligned && hasUserManuallyScrolledThisVisit && !isNearBottom) {
                 hasUserInteracted = true
             }
@@ -2020,16 +2294,16 @@ fun ChatScreen(
 
     // 仅当用户主动向下手动滑回真正最底端（<= 24dp）时，才恢复自动跟底并清除历史阅读锚点
     LaunchedEffect(isNearBottom, wasUserScrollingDown, listState.isScrollInProgress) {
-        if (hasInitiallyAligned && hasUserInteracted && isNearBottom && wasUserScrollingDown && !isProgrammaticScrolling) {
+        if (!isSessionMismatched && !preserveScrollOnReturn && hasInitiallyAligned && hasUserInteracted && isNearBottom && wasUserScrollingDown && !isProgrammaticScrolling) {
             hasUserInteracted = false
             wasUserScrollingDown = false
-            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(cascadeId)
+            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(effectiveCascadeId)
         }
     }
 
     // 滚动停稳时实时采集/清除阅读书签（仅在真实用户手动滚动后触发，绝不因异步测高伪造用户打断）
     LaunchedEffect(listState.isScrollInProgress, hasInitiallyAligned) {
-        if (hasInitiallyAligned && !listState.isScrollInProgress && !isProgrammaticScrolling && !preserveScrollOnReturn) {
+        if (!isSessionMismatched && hasInitiallyAligned && !listState.isScrollInProgress && !isProgrammaticScrolling && !preserveScrollOnReturn) {
             if (hasUserManuallyScrolledThisVisit) {
                 saveCurrentScrollBookmarkAndReadState()
             }
@@ -2658,6 +2932,10 @@ fun ChatScreen(
             ) {
                 val floatingPopupMaxHeight = (maxHeight - 12.dp).coerceIn(240.dp, 500.dp)
                 when {
+                    isSessionMismatched && lastOwnedUiState == null -> {
+                        // 等待共享 ViewModel 切回本会话期间不挂载 LazyColumn，避免用子代理短列表裁剪父会话 listState
+                        Box(modifier = Modifier.fillMaxSize())
+                    }
                     uiState.isLoading && uiState.messages.isEmpty() && !uiState.isNewConversation -> {
                         ChatLoadingStateView(
                             progressPercent = uiState.loadingProgressPercent,
@@ -2788,14 +3066,14 @@ fun ChatScreen(
                                             lastImeIncreaseUptimeMs = lastImeIncreaseAtMs[0]
                                         )
                                     ) {
-                                        if (hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress) {
+                                        if (!latestIsSessionMismatched && hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress) {
                                             val total = listState.layoutInfo.totalItemsCount
                                             if (total > 0) {
                                                 viewportShrinkScrollJob?.cancel()
                                                 viewportShrinkScrollJob = coroutineScope.launch {
                                                     programmaticScrollGuard.run(settleDelayMs = 40L) {
                                                         try {
-                                                            if (!hasUserInteracted) {
+                                                            if (!latestIsSessionMismatched && !hasUserInteracted) {
                                                                 listState.scrollToItem(total - 1, 0)
                                                             }
                                                         } catch (ce: CancellationException) {
@@ -2878,14 +3156,7 @@ fun ChatScreen(
                                     showBtwSheet = true
                                 }
                             }
-                            val stableOnOpenBranch = remember<((String, String) -> Unit)> {
-                                { targetId, targetTitle ->
-                                    preserveScrollOnReturn = true
-                                    savedScrollIndex = listState.firstVisibleItemIndex
-                                    savedScrollOffset = listState.firstVisibleItemScrollOffset
-                                    onOpenConversation(targetId, targetTitle)
-                                }
-                            }
+                            val stableOnOpenBranch = openChildConversation
                             val stableOnInsertToParent = remember<((String) -> Unit)> {
                                 { text ->
                                     latestViewModel.insertConclusionIntoParent(text) { parentId, parentTitle ->
@@ -2939,28 +3210,25 @@ fun ChatScreen(
                             }
 
                             val branchOrigin = uiState.branchOrigin
-                            val (sharedPrefixMessages, branchOnlyMessages) = remember(uiState.messages, branchOrigin) {
-                                if (branchOrigin == null || branchOrigin.forkStepIndex < 0) {
-                                    emptyList<com.antigravity.mobile.data.model.GatewayMessageItem>() to uiState.messages
-                                } else {
-                                    var firstBranchIdx = -1
-                                    var lastSharedIdx = -1
-                                    for (idx in uiState.messages.indices) {
-                                        val si = uiState.messages[idx].effectiveStepIndex ?: continue
-                                        if (si > branchOrigin.forkStepIndex) {
-                                            if (firstBranchIdx < 0) firstBranchIdx = idx
-                                        } else {
-                                            lastSharedIdx = idx
-                                        }
-                                    }
-                                    val split = when {
-                                        firstBranchIdx >= 0 -> firstBranchIdx
-                                        lastSharedIdx >= 0 -> lastSharedIdx + 1
-                                        else -> 0
-                                    }
-                                    uiState.messages.subList(0, split) to uiState.messages.subList(split, uiState.messages.size)
-                                }
+                            val renderedLayout = remember(
+                                uiState.messages,
+                                branchOrigin,
+                                showSharedBranchContext,
+                                uiState.hasMore,
+                                uiState.isRunning,
+                                uiState.isAwaitingResponse
+                            ) {
+                                buildChatRenderedLayout(
+                                    messages = uiState.messages,
+                                    branchOrigin = branchOrigin,
+                                    showSharedBranchContext = showSharedBranchContext,
+                                    hasMore = uiState.hasMore,
+                                    isRunning = uiState.isRunning,
+                                    isAwaitingResponse = uiState.isAwaitingResponse
+                                )
                             }
+                            val sharedPrefixMessages = renderedLayout.sharedPrefixMessages
+                            val branchOnlyMessages = renderedLayout.branchOnlyMessages
                             val sideQuestionsByMessageId = remember(uiState.sideQuestions, uiState.messages) {
                                 if (uiState.sideQuestions.isEmpty() || uiState.messages.isEmpty()) emptyMap()
                                 else {
@@ -3010,13 +3278,13 @@ fun ChatScreen(
                                     viewModel.loadOlderMessages()
                                 }
                             }
-                            LaunchedEffect(cascadeId, uiState.hasMore, uiState.isLoadingOlder, hasInitiallyAligned, branchOrigin, showSharedBranchContext) {
-                                if (!hasInitiallyAligned || !uiState.hasMore || uiState.isLoadingOlder) return@LaunchedEffect
+                            LaunchedEffect(cascadeId, uiState.hasMore, uiState.isLoadingOlder, hasInitiallyAligned, branchOrigin, showSharedBranchContext, isSessionMismatched, preserveScrollOnReturn) {
+                                if (isSessionMismatched || preserveScrollOnReturn || !hasInitiallyAligned || !uiState.hasMore || uiState.isLoadingOlder) return@LaunchedEffect
                                 if (branchOrigin != null && !showSharedBranchContext) return@LaunchedEffect
                                 snapshotFlow {
                                     listState.firstVisibleItemIndex to listState.canScrollBackward
                                 }.collect { (firstIdx, canBack) ->
-                                    if (hasUserInteracted && firstIdx <= 2 && canBack && !latestUiState.isLoadingOlder && latestUiState.hasMore) {
+                                    if (!latestIsSessionMismatched && !preserveScrollOnReturn && hasUserInteracted && firstIdx <= 2 && canBack && !latestUiState.isLoadingOlder && latestUiState.hasMore) {
                                         triggerLoadOlderAnchored()
                                     }
                                 }
@@ -3277,46 +3545,14 @@ fun ChatScreen(
                                     }
                                 }
 
-                                val subagentGroupByHeadId = run {
-                                    val byHead = HashMap<String, List<com.antigravity.mobile.data.model.SubagentItem>>()
-                                    val absorbed = HashSet<String>()
-                                    var idx = 0
-                                    while (idx < branchOnlyMessages.size) {
-                                        val m = branchOnlyMessages[idx]
-                                        val firstSub = m.subagent?.takeIf { m.isSubagent }
-                                        if (firstSub != null) {
-                                            val runList = mutableListOf(firstSub)
-                                            var j = idx + 1
-                                            while (j < branchOnlyMessages.size) {
-                                                val nextSub = branchOnlyMessages[j].subagent?.takeIf { branchOnlyMessages[j].isSubagent }
-                                                if (nextSub == null) break
-                                                runList.add(nextSub)
-                                                j++
-                                            }
-                                            if (runList.size >= 2) {
-                                                byHead[m.id] = runList
-                                                for (k in (idx + 1) until j) {
-                                                    absorbed.add(branchOnlyMessages[k].id)
-                                                }
-                                            }
-                                            idx = j
-                                        } else {
-                                            idx++
-                                        }
-                                    }
-                                    byHead to absorbed
-                                }
-                                val displayBranchMessages = if (subagentGroupByHeadId.second.isEmpty()) {
-                                    branchOnlyMessages
-                                } else {
-                                    branchOnlyMessages.filterNot { subagentGroupByHeadId.second.contains(it.id) }
-                                }
+                                val subagentGroupByHeadId = renderedLayout.subagentGroupByHeadId
+                                val displayBranchMessages = renderedLayout.displayBranchMessages
 
                                 items(
                                     displayBranchMessages,
                                     key = { it.stableRenderKey }
                                 ) { rawMsg ->
-                                    val groupedSubagents = subagentGroupByHeadId.first[rawMsg.id]
+                                    val groupedSubagents = subagentGroupByHeadId[rawMsg.id]
                                     if (groupedSubagents != null) {
                                         MessageTimestampSwipeRow(
                                             revealPxProvider = { tsRevealPxState.floatValue },
@@ -3336,16 +3572,16 @@ fun ChatScreen(
                                         message = rawMsg,
                                         onGrow = if (isLastAgentStreaming) {
                                             {
-                                                if (hasInitiallyAligned && !preserveScrollOnReturn && !listState.isScrollInProgress && !hasUserInteracted) {
+                                                if (!latestIsSessionMismatched && hasInitiallyAligned && !preserveScrollOnReturn && !listState.isScrollInProgress && !hasUserInteracted) {
                                                     val now = android.os.SystemClock.uptimeMillis()
                                                     if (now - lastFollowScrollAtMs[0] >= 60L) {
                                                         lastFollowScrollAtMs[0] = now
                                                         coroutineScope.launch {
-                                                            if (hasUserInteracted || listState.isScrollInProgress) return@launch
+                                                            if (latestIsSessionMismatched || hasUserInteracted || listState.isScrollInProgress) return@launch
                                                             val total = listState.layoutInfo.totalItemsCount
                                                             if (total > 0) {
                                                                 programmaticScrollGuard.run(settleDelayMs = 30L) {
-                                                                    if (!hasUserInteracted) {
+                                                                    if (!latestIsSessionMismatched && !hasUserInteracted) {
                                                                         listState.scrollToItem(total - 1)
                                                                     }
                                                                 }
@@ -3678,7 +3914,7 @@ fun ChatScreen(
                                 hasUserInteracted = false
                                 hasUserManuallyScrolledThisVisit = true
                                 wasUserScrollingDown = false
-                                com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(cascadeId)
+                                com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(effectiveCascadeId)
                                 coroutineScope.launch {
                                     val total = listState.layoutInfo.totalItemsCount
                                     if (total > 0) {
@@ -3696,7 +3932,7 @@ fun ChatScreen(
                             hasUserInteracted = false
                             hasUserManuallyScrolledThisVisit = true
                             wasUserScrollingDown = false
-                            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(cascadeId)
+                            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(effectiveCascadeId)
                             coroutineScope.launch {
                                 val total = listState.layoutInfo.totalItemsCount
                                 if (total > 0) {
@@ -3805,10 +4041,7 @@ fun ChatScreen(
                         },
                         onOpenSideQuestion = { targetId, targetTitle ->
                             isOverviewHubExpanded = false
-                            preserveScrollOnReturn = true
-                            savedScrollIndex = listState.firstVisibleItemIndex
-                            savedScrollOffset = listState.firstVisibleItemScrollOffset
-                            onOpenConversation(targetId, targetTitle)
+                            openChildConversation(targetId, targetTitle)
                         },
                         onOpenSubagentDetail = { sub ->
                             isOverviewHubExpanded = false
@@ -4707,10 +4940,7 @@ fun ChatScreen(
                                                                     files = snap.files,
                                                                     contextItems = snap.contextItems
                                                                 ) { newId, newTitle ->
-                                                                    preserveScrollOnReturn = true
-                                                                    savedScrollIndex = listState.firstVisibleItemIndex
-                                                                    savedScrollOffset = listState.firstVisibleItemScrollOffset
-                                                                    onOpenConversation(newId, newTitle)
+                                                                    openChildConversation(newId, newTitle)
                                                                 }
                                                                 if (!ok) viewModel.restoreDraftForBtw(snap)
                                                             }
@@ -4970,7 +5200,7 @@ fun ChatScreen(
             apiClient = viewModel.apiClient,
             onSelectConversation = { targetId ->
                 showSwarmSheet = false
-                onOpenSubagent(
+                openSubagent(
                     com.antigravity.mobile.data.model.SubagentItem(
                         conversationId = targetId,
                         status = "running"
@@ -5083,8 +5313,10 @@ fun ChatScreen(
 
     // 会话切换、Agent 运行状态翻转（跑完了）、提交/改动面板关闭后重新探测 Commit / Changes 是否该显示
     val changesSupported = compat.isAvailable(com.antigravity.mobile.data.model.GatewayFeature.CHANGES)
-    LaunchedEffect(uiState.cascadeId, uiState.isRunning, uiState.gitSheet == null, changesSupported) {
-        viewModel.refreshActionAvailability(changesSupported)
+    LaunchedEffect(uiState.cascadeId, uiState.isRunning, uiState.gitSheet == null, changesSupported, isSessionMismatched) {
+        if (!isSessionMismatched) {
+            viewModel.refreshActionAvailability(changesSupported)
+        }
     }
 
     // 本会话改动（累计 diff）+ 工作区代码/文件检索
@@ -5360,17 +5592,11 @@ fun ChatScreen(
             anchorPreview = btwAnchorPreview,
             existingBranches = uiState.sideQuestions,
             onOpenBranch = { targetId, targetTitle ->
-                preserveScrollOnReturn = true
-                savedScrollIndex = listState.firstVisibleItemIndex
-                savedScrollOffset = listState.firstVisibleItemScrollOffset
-                onOpenConversation(targetId, targetTitle)
+                openChildConversation(targetId, targetTitle)
             },
             onStartBranch = { question, stepIdx ->
                 viewModel.startBtwAndOpen(question = question, stepIndex = stepIdx) { newId, newTitle ->
-                    preserveScrollOnReturn = true
-                    savedScrollIndex = listState.firstVisibleItemIndex
-                    savedScrollOffset = listState.firstVisibleItemScrollOffset
-                    onOpenConversation(newId, newTitle)
+                    openChildConversation(newId, newTitle)
                 }
             },
             onDismiss = {
@@ -5930,10 +6156,7 @@ fun ChatScreen(
                                                             files = snap.files,
                                                             contextItems = snap.contextItems
                                                         ) { newId, newTitle ->
-                                                            preserveScrollOnReturn = true
-                                                            savedScrollIndex = listState.firstVisibleItemIndex
-                                                            savedScrollOffset = listState.firstVisibleItemScrollOffset
-                                                            onOpenConversation(newId, newTitle)
+                                                            openChildConversation(newId, newTitle)
                                                         }
                                                         if (!ok) viewModel.restoreDraftForBtw(snap)
                                                     }
