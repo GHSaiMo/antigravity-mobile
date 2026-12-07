@@ -202,12 +202,49 @@ public final class PushNotificationManager: NSObject {
     private var nextPushTokenRequestID: UInt64 = 0
     private var previewPlayer: AVAudioPlayer?
 
-    private static var apnsEnvironment: String {
+    /// Resolves the actual APNs environment from `embedded.mobileprovision`'s
+    /// `Entitlements["aps-environment"]` so local Release/Profile or self-signed builds
+    /// signed with a Development profile report `"sandbox"` instead of falsely claiming
+    /// `"production"`. App Store builds omit `embedded.mobileprovision` and fall back to `#if DEBUG`.
+    private static let resolvedAPNsEnvironment: String = {
+        if let profileURL = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+           let data = try? Data(contentsOf: profileURL),
+           let env = parseAPNsEnvironment(fromMobileProvisionData: data) {
+            return env
+        }
         #if DEBUG
         return "sandbox"
         #else
         return "production"
         #endif
+    }()
+
+    private static var apnsEnvironment: String {
+        resolvedAPNsEnvironment
+    }
+
+    nonisolated static func parseAPNsEnvironment(fromMobileProvisionData data: Data) -> String? {
+        guard !data.isEmpty, data.count <= 2 * 1024 * 1024 else { return nil }
+        let startMarker = Data("<plist".utf8)
+        let endMarker = Data("</plist>".utf8)
+        guard let startRange = data.range(of: startMarker),
+              let endRange = data.range(of: endMarker, options: .backwards, in: startRange.lowerBound..<data.endIndex) else {
+            return nil
+        }
+        let plistData = Data(data[startRange.lowerBound..<endRange.upperBound])
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let raw = entitlements["aps-environment"] as? String else {
+            return nil
+        }
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "development":
+            return "sandbox"
+        case "production":
+            return "production"
+        default:
+            return nil
+        }
     }
 
     private override init() {
