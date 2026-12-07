@@ -947,25 +947,75 @@
           document.getElementById("p4-ssh-add-form")?.classList.add("hidden");
           this.renderRemoteSshSection(container);
         } else {
-          showToast?.(_t("保存远端主机失败"));
+          const errData = await r.json().catch(() => ({}));
+          showToast?.(errData.error || _t("保存远端主机失败"), 3000);
         }
       });
+
+      const parseMultiHop = (rm) => {
+        const rawCandidate = typeof rm?.remoteMultiHopRaw === "string" && rm.remoteMultiHopRaw.trim()
+          ? rm.remoteMultiHopRaw.trim()
+          : (typeof rm?.remoteMultiHop === "string"
+            ? rm.remoteMultiHop.trim()
+            : (typeof rm?.remoteMultiHop?.raw === "string" ? rm.remoteMultiHop.raw.trim() : ""));
+        if (Array.isArray(rm?.remoteMultiHop?.hops) && rm.remoteMultiHop.hops.length > 0) {
+          return { raw: rawCandidate, hops: rm.remoteMultiHop.hops };
+        }
+        if (!rawCandidate) return { raw: "", hops: [] };
+        const hops = rawCandidate.split("|").map((seg) => {
+          const s = seg.trim();
+          if (!s) return null;
+          if (s.includes("://")) {
+            try {
+              const u = new URL(s);
+              return {
+                scheme: u.protocol.replace(/:$/, "").toLowerCase(),
+                host: u.hostname,
+                user: u.username || "",
+                port: u.port ? parseInt(u.port, 10) : 0,
+              };
+            } catch (_) {}
+          }
+          return { host: s };
+        }).filter(Boolean);
+        return { raw: rawCandidate, hops };
+      };
 
       const listEl = document.getElementById("p4-ssh-list");
       try {
         const res = await fetch("/gateway/remotes");
         const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) {
+          const msg = data.error || `HTTP ${res.status}`;
+          listEl.innerHTML = `<div class="p3-empty" style="color:var(--error,#ef4444);">${_esc(msg)}</div>`;
+          return;
+        }
+        if (data.connectedError) {
+          showToast?.(data.connectedError, 3000);
+        }
         const remotes = Array.isArray(data.remotes) ? data.remotes : [];
-        const connectedIds = new Set((Array.isArray(data.connected) ? data.connected : []).map((c) => c.remoteId || c.name));
+        const connectedIds = new Set();
+        (Array.isArray(data.connected) ? data.connected : []).forEach((c) => {
+          const parsed = parseMultiHop(c);
+          if (c.remoteId) connectedIds.add(c.remoteId);
+          if (c.name) connectedIds.add(c.name);
+          if (parsed.raw) connectedIds.add(parsed.raw);
+        });
         if (!remotes.length) {
           listEl.innerHTML = `<div class="p3-empty">${_esc(_t("暂未配置 SSH 远端主机"))}</div>`;
           return;
         }
         listEl.innerHTML = remotes.map((rm, idx) => {
           const id = rm.remoteId || rm.name || "";
-          const hop = rm.remoteMultiHop?.hops?.[0];
-          const summary = hop?.host ? `${hop.user ? hop.user + "@" : ""}${hop.host}${hop.port && hop.port !== 22 ? ":" + hop.port : ""}` : (rm.description || "");
-          const isConn = connectedIds.has(id);
+          const parsed = parseMultiHop(rm);
+          const summary = parsed.hops.length
+            ? parsed.hops.map((hop) => hop?.host ? `${hop.user ? hop.user + "@" : ""}${hop.host}${hop.port && hop.port !== 22 ? ":" + hop.port : ""}` : "").filter(Boolean).join(" → ")
+            : (rm.description || parsed.raw || "");
+          const isConn = Boolean(
+            (rm.remoteId && connectedIds.has(rm.remoteId)) ||
+            (parsed.raw && connectedIds.has(parsed.raw)) ||
+            (rm.name && connectedIds.has(rm.name))
+          );
           return `<div class="p3-row">
             <div class="p3-row-main">
               <div class="p3-row-title">${_esc(rm.name || summary || id)} ${isConn ? `<span class="p3-badge" style="color:#16a34a;">${_esc(_t("已连接"))}</span>` : ""}</div>
@@ -995,11 +1045,14 @@
           btn.addEventListener("click", async () => {
             const rm = remotes[Number(btn.getAttribute("data-ssh-conn"))];
             if (!rm) return;
-            const hop = rm.remoteMultiHop?.hops?.[0] || {};
+            const parsed = parseMultiHop(rm);
+            const hop = parsed.hops[0] || {};
+            const payload = { name: rm.name || hop.host, remoteId: rm.remoteId, host: hop.host, user: hop.user, port: hop.port };
+            if (parsed.raw) payload.remoteMultiHop = parsed.raw;
             const r = await fetch("/gateway/remotes/connect", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ name: rm.name || hop.host, remoteId: rm.remoteId, host: hop.host, user: hop.user, port: hop.port }),
+              body: JSON.stringify(payload),
             });
             const d = await r.json().catch(() => ({}));
             if (d.job?.jobId) {
@@ -1009,8 +1062,9 @@
             }
           });
         });
-      } catch (_) {
-        listEl.innerHTML = `<div class="p3-empty">${_esc(_t("暂未配置 SSH 远端主机"))}</div>`;
+      } catch (err) {
+        const msg = err?.message || _t("暂未配置 SSH 远端主机");
+        listEl.innerHTML = `<div class="p3-empty" style="color:var(--error,#ef4444);">${_esc(msg)}</div>`;
       }
     },
 

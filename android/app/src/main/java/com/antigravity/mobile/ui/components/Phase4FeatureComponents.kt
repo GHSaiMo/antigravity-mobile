@@ -1861,13 +1861,38 @@ fun RemoteSshSection(
     var newUser by remember { mutableStateOf("") }
     var newPort by remember { mutableStateOf("22") }
     var statusNotice by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
 
     fun refreshRemotes() {
         scope.launch {
             isLoading = true
             api?.fetchRemotes()?.onSuccess { resp ->
                 remotes = resp.remotes
-                connectedIds = resp.connected.mapTo(HashSet()) { it.stableId }
+                val ids = HashSet<String>()
+                resp.connected.forEach { c ->
+                    ids.add(c.stableId)
+                    c.remoteId?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                    c.effectiveMultiHopRaw?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                    c.name?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                }
+                connectedIds = ids
+                when {
+                    !resp.ok && !resp.error.isNullOrBlank() -> {
+                        statusNotice = resp.error
+                        statusIsError = true
+                    }
+                    !resp.connectedError.isNullOrBlank() -> {
+                        statusNotice = resp.connectedError
+                        statusIsError = true
+                    }
+                    statusIsError -> {
+                        statusNotice = null
+                        statusIsError = false
+                    }
+                }
+            }?.onFailure { err ->
+                statusNotice = err.message?.takeIf { it.isNotBlank() }
+                statusIsError = true
             }
             isLoading = false
         }
@@ -1889,6 +1914,7 @@ fun RemoteSshSection(
                     activeJob = updated
                     if (updated.status == "connected") {
                         statusNotice = "已连接远程主机：%s".loc(updated.name ?: updated.remoteId.orEmpty())
+                        statusIsError = false
                         refreshRemotes()
                         onConnected()
                     }
@@ -1923,7 +1949,12 @@ fun RemoteSshSection(
         }
 
         statusNotice?.let {
-            Text(it, fontSize = 12.sp, color = colors.accentGreen, modifier = Modifier.padding(horizontal = 4.dp))
+            Text(
+                it,
+                fontSize = 12.sp,
+                color = if (statusIsError) colors.accentOrange else colors.accentGreen,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
         }
 
         if (isLoading && remotes.isEmpty()) {
@@ -1942,7 +1973,10 @@ fun RemoteSshSection(
             )
         } else {
             remotes.forEach { remote ->
-                val isConnected = connectedIds.contains(remote.stableId)
+                val isConnected = connectedIds.contains(remote.stableId) ||
+                    (remote.remoteId?.let { connectedIds.contains(it) } == true) ||
+                    (remote.effectiveMultiHopRaw?.let { connectedIds.contains(it) } == true) ||
+                    (remote.name?.let { connectedIds.contains(it) } == true)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1956,11 +1990,13 @@ fun RemoteSshSection(
                                     host = hop?.host,
                                     user = hop?.user,
                                     port = hop?.port,
-                                    remoteId = remote.remoteId
+                                    remoteId = remote.remoteId,
+                                    remoteMultiHop = remote.effectiveMultiHopRaw
                                 )?.onSuccess { resp ->
                                     activeJob = resp.job
                                 }?.onFailure { err ->
                                     statusNotice = "连接失败: %s".loc(err.message.orEmpty())
+                                    statusIsError = true
                                 }
                             }
                         }
@@ -2140,7 +2176,13 @@ fun RemoteSshSection(
                         showAddHostDialog = false
                         newName = ""; newHost = ""; newUser = ""; newPort = "22"
                         scope.launch {
-                            api?.saveRemoteHost(n, h, u, p)?.onSuccess { refreshRemotes() }
+                            api?.saveRemoteHost(n, h, u, p)?.onSuccess {
+                                statusIsError = false
+                                refreshRemotes()
+                            }?.onFailure { err ->
+                                statusNotice = err.message?.takeIf { it.isNotBlank() }
+                                statusIsError = true
+                            }
                         }
                     }
                 ) { Text("保存".loc) }

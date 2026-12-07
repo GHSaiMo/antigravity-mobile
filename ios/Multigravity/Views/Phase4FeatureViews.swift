@@ -2205,8 +2205,9 @@ public struct RemoteSSHSectionView: View {
     }
 
     private func isRemoteConnected(_ remote: RemoteHostDescriptor) -> Bool {
-        if let rid = remote.remoteId, connectedIds.contains(rid) { return true }
-        if let n = remote.name, connectedIds.contains(n) { return true }
+        if let rid = remote.remoteId, !rid.isEmpty, connectedIds.contains(rid) { return true }
+        if let raw = remote.effectiveMultiHopRaw, !raw.isEmpty, connectedIds.contains(raw) { return true }
+        if let n = remote.name, !n.isEmpty, connectedIds.contains(n) { return true }
         return false
     }
 
@@ -2215,14 +2216,27 @@ public struct RemoteSSHSectionView: View {
         guard let gw = gatewayURL else { return }
         isLoading = true
         defer { isLoading = false }
-        if let resp = try? await APIClient.shared.fetchRemotes(baseURL: gw) {
+        do {
+            let resp = try await APIClient.shared.fetchRemotes(baseURL: gw)
             remotes = resp.remotes ?? []
             var set: Set<String> = []
             for c in resp.connected ?? [] {
                 if let rid = c.remoteId, !rid.isEmpty { set.insert(rid) }
+                if let raw = c.effectiveMultiHopRaw, !raw.isEmpty { set.insert(raw) }
                 if let n = c.name, !n.isEmpty { set.insert(n) }
             }
             connectedIds = set
+            if resp.ok == false, let err = resp.error, !err.isEmpty {
+                feedbackError = err
+            } else if let connErr = resp.connectedError, !connErr.isEmpty {
+                feedbackError = connErr
+            } else {
+                feedbackError = nil
+            }
+        } catch {
+            if !(error is CancellationError) {
+                feedbackError = error.localizedDescription
+            }
         }
     }
 
@@ -2233,6 +2247,7 @@ public struct RemoteSSHSectionView: View {
         let host = hop?.host ?? remote.name ?? ""
         let user = hop?.user ?? ""
         let port = hop?.port ?? 22
+        let multiHopRaw = remote.effectiveMultiHopRaw
         Task { @MainActor in
             do {
                 let job = try await APIClient.shared.connectRemote(
@@ -2240,6 +2255,7 @@ public struct RemoteSSHSectionView: View {
                     host: host,
                     user: user,
                     port: port,
+                    remoteMultiHop: multiHopRaw,
                     baseURL: gw
                 )
                 activeJob = job

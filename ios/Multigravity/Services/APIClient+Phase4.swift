@@ -184,13 +184,16 @@ extension APIClient {
         try await p4Get(pathAndQuery: "gateway/remotes", baseURL: baseURL, timeout: 12)
     }
 
-    public func connectRemote(name: String, host: String, user: String = "", port: Int = 22, baseURL: URL) async throws -> RemoteConnectJob {
+    public func connectRemote(name: String, host: String, user: String = "", port: Int = 22, remoteMultiHop: String? = nil, baseURL: URL) async throws -> RemoteConnectJob {
         var payload: [String: JSONValue] = [
             "name": .string(name),
             "host": .string(host),
             "port": .int(port)
         ]
         if !user.isEmpty { payload["user"] = .string(user) }
+        if let mh = remoteMultiHop?.trimmingCharacters(in: .whitespacesAndNewlines), !mh.isEmpty {
+            payload["remoteMultiHop"] = .string(mh)
+        }
         let resp: RemoteConnectJobResponse = try await p4PostJSON(path: "gateway/remotes/connect", payload: payload, baseURL: baseURL, timeout: 15)
         guard let job = resp.job else {
             throw APIError.serverError(statusCode: 500, message: resp.error ?? String(localized: "启动 SSH 连接失败"))

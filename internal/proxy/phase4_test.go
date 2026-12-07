@@ -544,3 +544,457 @@ func TestPhase4MarketplaceUpdateSearchSnapshotsStar(t *testing.T) {
 		t.Fatalf("expected /gateway/worktree/pr to reach HandleWorktreePR, got 404: %s", rec.Body.String())
 	}
 }
+
+func TestPhase4RemotesAntigravity238Protocol(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	sshDir := filepath.Join(tmpHome, ".ssh")
+	incDir := filepath.Join(sshDir, "config.d")
+	if err := os.MkdirAll(incDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte(`
+Include config.d/*.conf
+
+Host my-ssh-alias
+    HostName 10.0.0.42
+    User root
+    Port 22
+
+Host nas-box
+    HostName 192.168.50.39
+    User jiuzai
+    Port 2022
+
+Host *
+    ServerAliveInterval 60
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(incDir, "gpu.conf"), []byte(`
+Host included-gpu
+    HostName gpu.internal
+    User ml
+    Port 2202
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	savedStore := map[string]map[string]interface{}{}
+	envCalls := 0
+	var connectMultiHops []string
+	var connectFailNext bool
+
+	p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/exa.remoting.RemotingService/SaveRemote":
+			var req struct {
+				Descriptor map[string]interface{} `json:"descriptor"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			mh, ok := req.Descriptor["remoteMultiHop"].(string)
+			if !ok {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"unmarshal message: unmarshal into *remoting_go_proto.SaveRemoteRequest: proto: invalid value for string field remoteMultiHop: {"}`))
+				return
+			}
+			mu.Lock()
+			savedStore[hashRemoteMultiHop(mh)] = req.Descriptor
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+
+		case "/exa.remoting.RemotingService/ListRemotes":
+			var req struct {
+				IncludeAutodetected bool `json:"includeAutodetected"`
+				IncludeSaved        bool `json:"includeSaved"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			mu.Lock()
+			// Mirror Antigravity 2.38 RemoteDescriptorStore.ListRemotes strict type filtering.
+			out := make([]map[string]interface{}, 0)
+			for _, desc := range savedStore {
+				typ, _ := desc["type"].(string)
+				if (req.IncludeSaved && typ == "saved") || (req.IncludeAutodetected && typ == "autodetected") {
+					out = append(out, desc)
+				}
+			}
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"remotes": out})
+
+		case "/exa.remoting.RemotingService/ListConnectedRemotes":
+			// Mirror Antigravity 2.38 map<string, RemoteDescriptor> response shape.
+			rid := hashRemoteMultiHop("sshconfig://my-ssh-alias")
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"remotes": map[string]interface{}{
+					rid: map[string]interface{}{
+						"remoteMultiHop": "sshconfig://my-ssh-alias",
+						"name":           rid,
+						"type":           "connected",
+					},
+				},
+			})
+
+		case "/exa.language_server_pb.LanguageServerService/ListEnvironments":
+			mu.Lock()
+			envCalls++
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"code":"unimplemented","message":"unimplemented: local: ListEnvironments: unimplemented"}`))
+
+		case "/exa.remoting.RemotingService/ConnectRemote":
+			flag, body, err := readConnectEnvelope(r.Body)
+			if err != nil || flag != 0 {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			var req map[string]interface{}
+			_ = json.Unmarshal(body, &req)
+			mh, ok := req["remoteMultiHop"].(string)
+			if !ok {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"invalid value for string field remoteMultiHop: {"}`))
+				return
+			}
+			mu.Lock()
+			connectMultiHops = append(connectMultiHops, mh)
+			shouldFail := connectFailNext
+			mu.Unlock()
+			rid := hashRemoteMultiHop(mh)
+			w.Header().Set("Content-Type", "application/connect+json")
+			writeEnv := func(fl byte, payload string) {
+				var hdr [5]byte
+				hdr[0] = fl
+				binary.BigEndian.PutUint32(hdr[1:5], uint32(len(payload)))
+				_, _ = w.Write(hdr[:])
+				_, _ = w.Write([]byte(payload))
+			}
+			if shouldFail {
+				writeEnv(0, `{"remoteId":"`+rid+`","status":{"code":2,"message":"ssh: could not determine remote LS port"}}`)
+			} else {
+				writeEnv(0, `{"remoteId":"`+rid+`","status":{}}`)
+			}
+			writeEnv(2, `{}`)
+
+		case "/exa.remoting.RemotingService/DeleteRemote":
+			var req struct {
+				RemoteID string `json:"remoteId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			mu.Lock()
+			delete(savedStore, req.RemoteID)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	defer p.cancelAllRemoteJobs()
+
+	// 1. Save SSH alias with user+port (exact repro from bug report) -> sends string "sshconfig://my-ssh-alias" + type:"saved"
+	rec := httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/save", strings.NewReader(`{"name":"test","host":"my-ssh-alias","user":"root","port":22}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save alias failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var saveResp struct {
+		OK             bool   `json:"ok"`
+		RemoteID       string `json:"remoteId"`
+		RemoteMultiHop string `json:"remoteMultiHop"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &saveResp)
+	if !saveResp.OK || saveResp.RemoteMultiHop != "sshconfig://my-ssh-alias" || saveResp.RemoteID != hashRemoteMultiHop("sshconfig://my-ssh-alias") {
+		t.Fatalf("unexpected saveResp: %+v", saveResp)
+	}
+
+	// 2. Save direct IP with custom port -> sends "ssh://ubuntu@10.0.0.99:2222" + type:"saved"
+	rec = httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/save", strings.NewReader(`{"name":"custom","host":"10.0.0.99","user":"ubuntu","port":2222}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ssh://ubuntu@10.0.0.99:2222"`) {
+		t.Fatalf("save custom failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. List remotes -> returns saved + ~/.ssh/config autodetected (including Include) + connected map normalized
+	rec = httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodGet, "/gateway/remotes", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /gateway/remotes failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		OK           bool                     `json:"ok"`
+		Remotes      []map[string]interface{} `json:"remotes"`
+		Connected    []map[string]interface{} `json:"connected"`
+		Environments []interface{}            `json:"environments"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode listResp: %v body=%s", err, rec.Body.String())
+	}
+	if !listResp.OK || len(listResp.Environments) != 0 {
+		t.Fatalf("unexpected listResp envelope: %+v", listResp)
+	}
+	names := map[string]map[string]interface{}{}
+	for _, rm := range listResp.Remotes {
+		if n, _ := rm["name"].(string); n != "" {
+			names[n] = rm
+		}
+	}
+	for _, want := range []string{"test", "custom", "nas-box", "included-gpu"} {
+		if names[want] == nil {
+			t.Fatalf("expected remote %q in list, got keys: %v (body=%s)", want, names, rec.Body.String())
+		}
+	}
+	if names["*"] != nil {
+		t.Fatalf("wildcard Host * must not be included")
+	}
+	// Verify backward-compatible remoteMultiHop object + raw URI
+	if raw, _ := names["nas-box"]["remoteMultiHopRaw"].(string); raw != "sshconfig://nas-box" {
+		t.Fatalf("expected sshconfig://nas-box, got %q", raw)
+	}
+	mhObj, _ := names["nas-box"]["remoteMultiHop"].(map[string]interface{})
+	hops, _ := mhObj["hops"].([]interface{})
+	if len(hops) != 1 {
+		t.Fatalf("expected 1 parsed hop for nas-box, got %#v", mhObj)
+	}
+	// Verify connected map parsed and name enriched from "test"
+	if len(listResp.Connected) != 1 || listResp.Connected[0]["remoteId"] != hashRemoteMultiHop("sshconfig://my-ssh-alias") || listResp.Connected[0]["name"] != "test" {
+		t.Fatalf("unexpected connected list: %#v", listResp.Connected)
+	}
+	// Verify environments was marked unavailable so subsequent GET /gateway/remotes skips ListEnvironments
+	if !p.isEnvironmentsUnavailable() {
+		t.Fatalf("expected environments to be marked unavailable after unimplemented")
+	}
+	rec2 := httptest.NewRecorder()
+	p.HandleRemotes(rec2, httptest.NewRequest(http.MethodGet, "/gateway/remotes", nil))
+	mu.Lock()
+	gotEnvCalls := envCalls
+	mu.Unlock()
+	if gotEnvCalls != 1 {
+		t.Fatalf("expected ListEnvironments to be skipped after unimplemented, got %d calls", gotEnvCalls)
+	}
+
+	// 4. ConnectRemote with google.rpc.Status error (code=2) must NOT be misclassified as connected!
+	mu.Lock()
+	connectFailNext = true
+	mu.Unlock()
+	rec = httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/connect", strings.NewReader(`{"name":"test","host":"my-ssh-alias","user":"root","port":22}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("connect start failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var jobStart struct {
+		Job RemoteConnectJobSnapshot `json:"job"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &jobStart)
+	deadline := time.Now().Add(2 * time.Second)
+	var snap RemoteConnectJobSnapshot
+	for time.Now().Before(deadline) {
+		r2 := httptest.NewRecorder()
+		p.HandleRemotes(r2, httptest.NewRequest(http.MethodGet, "/gateway/remotes/connect/status?jobId="+jobStart.Job.JobID, nil))
+		var st struct {
+			Job RemoteConnectJobSnapshot `json:"job"`
+		}
+		_ = json.Unmarshal(r2.Body.Bytes(), &st)
+		snap = st.Job
+		if snap.Done {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if snap.Status != "error" || !strings.Contains(snap.Error, "could not determine remote LS port") {
+		t.Fatalf("expected status=error with google.rpc.Status message, got %+v", snap)
+	}
+
+	// 5. ConnectRemote with google.rpc.Status ok ({}) reaches connected
+	mu.Lock()
+	connectFailNext = false
+	mu.Unlock()
+	rec = httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/connect", strings.NewReader(`{"name":"test","remoteMultiHop":"sshconfig://my-ssh-alias"}`)))
+	_ = json.Unmarshal(rec.Body.Bytes(), &jobStart)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		r2 := httptest.NewRecorder()
+		p.HandleRemotes(r2, httptest.NewRequest(http.MethodGet, "/gateway/remotes/connect/status?jobId="+jobStart.Job.JobID, nil))
+		var st struct {
+			Job RemoteConnectJobSnapshot `json:"job"`
+		}
+		_ = json.Unmarshal(r2.Body.Bytes(), &st)
+		snap = st.Job
+		if snap.Done {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if snap.Status != "connected" {
+		t.Fatalf("expected status=connected for empty google.rpc.Status, got %+v", snap)
+	}
+	mu.Lock()
+	if len(connectMultiHops) != 2 || connectMultiHops[0] != "sshconfig://my-ssh-alias" || connectMultiHops[1] != "sshconfig://my-ssh-alias" {
+		t.Fatalf("unexpected connectMultiHops: %#v", connectMultiHops)
+	}
+	mu.Unlock()
+
+	// 6. DeleteRemote can derive remoteId from remoteMultiHop
+	rec = httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/delete", strings.NewReader(`{"remoteMultiHop":"ssh://ubuntu@10.0.0.99:2222"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete failed: %d %s", rec.Code, rec.Body.String())
+	}
+	mu.Lock()
+	_, stillThere := savedStore[hashRemoteMultiHop("ssh://ubuntu@10.0.0.99:2222")]
+	mu.Unlock()
+	if stillThere {
+		t.Fatalf("expected custom host to be deleted from upstream store")
+	}
+}
+
+func TestPhase4RemotesErrorPropagation(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	t.Run("ListRemotes error is propagated instead of empty 200", func(t *testing.T) {
+		p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/exa.remoting.RemotingService/ListRemotes":
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"code":"internal","message":"remoting store unavailable"}`))
+			case "/exa.remoting.RemotingService/ListConnectedRemotes":
+				_, _ = w.Write([]byte(`{"remotes":{}}`))
+			case "/exa.language_server_pb.LanguageServerService/ListEnvironments":
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"code":"unimplemented","message":"local: ListEnvironments: unimplemented"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		rec := httptest.NewRecorder()
+		p.HandleRemotes(rec, httptest.NewRequest(http.MethodGet, "/gateway/remotes", nil))
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("expected HTTP 500 when ListRemotes fails, got %d body=%s", rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			OK     bool              `json:"ok"`
+			Error  string            `json:"error"`
+			Errors map[string]string `json:"errors"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode error resp: %v", err)
+		}
+		if resp.OK || !strings.Contains(resp.Error, "remoting store unavailable") || resp.Errors["remotes"] == "" {
+			t.Fatalf("expected propagated ListRemotes error, got %+v", resp)
+		}
+	})
+
+	t.Run("ListConnectedRemotes error is surfaced without hiding remotes", func(t *testing.T) {
+		p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/exa.remoting.RemotingService/ListRemotes":
+				_, _ = w.Write([]byte(`{"remotes":[{"name":"prod","remoteMultiHop":"ssh://prod.internal","type":"saved"}]}`))
+			case "/exa.remoting.RemotingService/ListConnectedRemotes":
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"code":"unavailable","message":"connected cache offline"}`))
+			case "/exa.language_server_pb.LanguageServerService/ListEnvironments":
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"code":"unimplemented","message":"local: ListEnvironments: unimplemented"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		rec := httptest.NewRecorder()
+		p.HandleRemotes(rec, httptest.NewRequest(http.MethodGet, "/gateway/remotes", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected HTTP 200 when ListRemotes succeeds, got %d body=%s", rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			OK             bool                     `json:"ok"`
+			Remotes        []map[string]interface{} `json:"remotes"`
+			ConnectedError string                   `json:"connectedError"`
+			Errors         map[string]string        `json:"errors"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+		if !resp.OK || len(resp.Remotes) != 1 || !strings.Contains(resp.ConnectedError, "connected cache offline") || resp.Errors["connected"] == "" {
+			t.Fatalf("expected remotes preserved + connectedError surfaced, got %+v", resp)
+		}
+	})
+}
+
+func TestPhase4RemotesLegacyObjectFallback(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	var saveAttempts, connectAttempts int
+	p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/exa.remoting.RemotingService/SaveRemote":
+			saveAttempts++
+			var req struct {
+				Descriptor map[string]interface{} `json:"descriptor"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			w.Header().Set("Content-Type", "application/json")
+			if _, isObj := req.Descriptor["remoteMultiHop"].(map[string]interface{}); !isObj {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"proto: invalid value for message field remoteMultiHop: \"ssh://legacy\""}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{}`))
+		case "/exa.remoting.RemotingService/ConnectRemote":
+			connectAttempts++
+			_, body, _ := readConnectEnvelope(r.Body)
+			var req map[string]interface{}
+			_ = json.Unmarshal(body, &req)
+			if _, isObj := req["remoteMultiHop"].(map[string]interface{}); !isObj {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"proto: invalid value for message field remoteMultiHop: \"ssh://legacy\""}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"remoteId":"legacy-1","status":"CONNECTED"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	defer p.cancelAllRemoteJobs()
+
+	rec := httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/save", strings.NewReader(`{"name":"legacy","host":"10.0.0.8","user":"dev","port":22}`)))
+	if rec.Code != http.StatusOK || saveAttempts != 2 {
+		t.Fatalf("expected SaveRemote legacy retry to succeed in 2 attempts, got code=%d attempts=%d body=%s", rec.Code, saveAttempts, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/connect", strings.NewReader(`{"name":"legacy","host":"10.0.0.8","user":"dev","port":22}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("connect start failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var startResp struct {
+		Job RemoteConnectJobSnapshot `json:"job"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &startResp)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		r2 := httptest.NewRecorder()
+		p.HandleRemotes(r2, httptest.NewRequest(http.MethodGet, "/gateway/remotes/connect/status?jobId="+startResp.Job.JobID, nil))
+		var st struct {
+			Job RemoteConnectJobSnapshot `json:"job"`
+		}
+		_ = json.Unmarshal(r2.Body.Bytes(), &st)
+		if st.Job.Done {
+			if st.Job.Status != "connected" || connectAttempts != 2 {
+				t.Fatalf("expected ConnectRemote legacy retry connected in 2 attempts, got snap=%+v attempts=%d", st.Job, connectAttempts)
+			}
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("legacy connect job did not complete")
+}
