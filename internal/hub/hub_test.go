@@ -2285,3 +2285,54 @@ func TestHub_AggregatedArchivedFallbackOnLegacyNodeAndDeepPagination(t *testing.
 		t.Fatalf("expected 21 remaining items past offset 210, got total=%d len=%d hasMore=%v", pDeep.Total, len(pDeep.OrderedIDs), pDeep.HasMore)
 	}
 }
+
+func TestHubRoutesVirtualProjectAliasToRemoteNode(t *testing.T) {
+	var capturedAlias map[string]any
+	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/gateway/projects/alias":
+			_ = json.NewDecoder(r.Body).Decode(&capturedAlias)
+			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer m1.Close()
+
+	localCalled := false
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/gateway/projects/alias", func(w http.ResponseWriter, r *http.Request) {
+		localCalled = true
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-virtual-alias",
+		HubName:          "HubMac",
+		DataDir:          t.TempDir(),
+		StaticNodes:      []string{"m1=" + m1.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true, port: 44444},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	handler := withTestHubAuth(h.WrapHandler(localMux))
+
+	body, _ := json.Marshal(map[string]string{
+		"path":  "project:mgy-node:m1:proj-virtual-remote",
+		"alias": "远端笔记",
+	})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/gateway/projects/alias", bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("alias HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	if localCalled {
+		t.Fatalf("expected alias request to route to remote node m1, not local")
+	}
+	if capturedAlias["path"] != "project:proj-virtual-remote" || capturedAlias["alias"] != "远端笔记" {
+		t.Fatalf("expected stripped virtual project alias key forwarded to m1, got %+v", capturedAlias)
+	}
+}

@@ -2901,5 +2901,6 @@
   "短按首页左上角齿轮打开设置；长按可一键生成脱敏的 .md 诊断报告（含近期崩溃与主线程卡死栈、文件传输记录、客户端与网关日志）并调起分享转发排障。": "Tap the top-left gear to open Settings; long-press to generate a redacted .md diagnostic report (recent crashes, main-thread hangs, file transfer logs, client & gateway logs) and open Share for one-tap forwarding.",
   "确认发送消息": "Confirm Send Message",
   "交互组件请求向当前对话发送以下消息，请确认内容无误后再发送：": "An interactive widget requested to send the following message to this conversation. Review it before sending:",
-  "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "APK signing certificate verification failed. The package was deleted; please download from official GitHub Releases."
+  "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "APK signing certificate verification failed. The package was deleted; please download from official GitHub Releases.",
+  "虚拟项目 · 无关联本地目录": "Virtual project · No local folder"
 }

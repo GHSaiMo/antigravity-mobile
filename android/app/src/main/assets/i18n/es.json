@@ -2901,5 +2901,6 @@
   "短按首页左上角齿轮打开设置；长按可一键生成脱敏的 .md 诊断报告（含近期崩溃与主线程卡死栈、文件传输记录、客户端与网关日志）并调起分享转发排障。": "Pulsa el icono de engranaje en la esquina superior izquierda para abrir Ajustes; mantenlo pulsado para generar un informe de diagnóstico .md anonimizado (cierres recientes, bloqueos del hilo principal, registros de transferencia de archivos y logs del cliente y gateway) y compartirlo al instante.",
   "确认发送消息": "Confirmar envío del mensaje",
   "交互组件请求向当前对话发送以下消息，请确认内容无误后再发送：": "Un componente interactivo solicitó enviar el siguiente mensaje a esta conversación. Revísalo antes de enviarlo:",
-  "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "Falló la verificación de firma del APK. Se eliminó el paquete y se canceló la instalación; descárgalo desde GitHub Releases oficial."
+  "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "Falló la verificación de firma del APK. Se eliminó el paquete y se canceló la instalación; descárgalo desde GitHub Releases oficial.",
+  "虚拟项目 · 无关联本地目录": "Proyecto virtual · Sin carpeta local"
 }

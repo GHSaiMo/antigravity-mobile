@@ -366,6 +366,21 @@ func (h *Hub) handleWorkspaceOrCreationRoute(w http.ResponseWriter, r *http.Requ
 	}
 	for _, key := range []string{"workspaceUri", "workspace", "uri", "repoUri", "path"} {
 		if rawVal := strings.TrimSpace(q.Get(key)); rawVal != "" {
+			if strings.HasPrefix(rawVal, "project:") {
+				innerPID := strings.TrimSpace(strings.TrimPrefix(rawVal, "project:"))
+				if nid, orig, ok := DecodeNodeProjectID(innerPID); ok {
+					if targetNodeID == "" {
+						targetNodeID = nid
+					}
+					q.Set(key, "project:"+orig)
+					queryModified = true
+					continue
+				} else if targetNodeID == "" && innerPID != "" {
+					if nid, ok := h.lookupProjectIDNode(innerPID); ok {
+						targetNodeID = nid
+					}
+				}
+			}
 			if clean, nid, ok := StripNodeHintFromURI(rawVal); ok {
 				if targetNodeID == "" {
 					targetNodeID = nid
@@ -409,6 +424,22 @@ func (h *Hub) handleWorkspaceOrCreationRoute(w http.ResponseWriter, r *http.Requ
 		}
 		for _, field := range []string{"workspaceUri", "repoUri", "worktreeDirUri", "targetWorkspaceUri", "workspacePath", "path"} {
 			if rawVal, ok := rawMap[field].(string); ok && strings.TrimSpace(rawVal) != "" {
+				trimmedVal := strings.TrimSpace(rawVal)
+				if strings.HasPrefix(trimmedVal, "project:") {
+					innerPID := strings.TrimSpace(strings.TrimPrefix(trimmedVal, "project:"))
+					if nid, orig, ok := DecodeNodeProjectID(innerPID); ok {
+						if targetNodeID == "" {
+							targetNodeID = nid
+						}
+						rawMap[field] = "project:" + orig
+						modifiedBody = true
+						continue
+					} else if targetNodeID == "" && innerPID != "" {
+						if nid, ok := h.lookupProjectIDNode(innerPID); ok {
+							targetNodeID = nid
+						}
+					}
+				}
 				if clean, nid, ok := StripNodeHintFromURI(rawVal); ok {
 					if targetNodeID == "" {
 						targetNodeID = nid

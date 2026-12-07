@@ -30,6 +30,12 @@ data class ProjectItem(
     val isVirtualProject: Boolean
         get() = isVirtual || (!isCloud && uri.isBlank() && path.isBlank() && !rawId.isNullOrBlank() && rawId != "outside-of-project")
 
+    /** Stable key used for persisting and matching custom workspace/project aliases. */
+    val aliasKey: String
+        get() = path.ifBlank { uri }.ifBlank {
+            rawId?.trim()?.takeIf { it.isNotEmpty() && it != "outside-of-project" }?.let { "project:$it" } ?: ""
+        }
+
     val isPureChat: Boolean
         get() = if (!rawId.isNullOrBlank() && rawId != "outside-of-project") {
             false

@@ -2945,7 +2945,8 @@
     "云端": "Bulut",
     "在云端环境运行": "Bulut ortamında çalışır",
     "正在生成诊断报告...": "Tanılama raporu oluşturuluyor...",
-    "已导出诊断报告 (.md)": "Tanılama Raporu Dışa Aktarıldı (.md)"
+    "已导出诊断报告 (.md)": "Tanılama Raporu Dışa Aktarıldı (.md)",
+    "虚拟项目 · 无关联本地目录": "Sanal proje · Yerel klasör yok"
   },
   "rules": [
     [

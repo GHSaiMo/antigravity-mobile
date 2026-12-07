@@ -2901,5 +2901,6 @@
   "短按首页左上角齿轮打开设置；长按可一键生成脱敏的 .md 诊断报告（含近期崩溃与主线程卡死栈、文件传输记录、客户端与网关日志）并调起分享转发排障。": "Chạm bánh răng góc trên bên trái để mở Cài đặt; nhấn giữ để tạo báo cáo chẩn đoán .md đã ẩn thông tin nhạy cảm (lỗi thoát đột ngột, treo luồng chính, truyền tệp, nhật ký ứng dụng & cổng) và mở chia sẻ ngay.",
   "确认发送消息": "Xác nhận gửi tin nhắn",
   "交互组件请求向当前对话发送以下消息，请确认内容无误后再发送：": "Tiện ích tương tác muốn gửi tin nhắn sau vào cuộc trò chuyện hiện tại. Vui lòng kiểm tra kỹ trước khi gửi:",
-  "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "Xác minh chữ ký APK thất bại. Gói cài đặt đã bị xóa và hủy cài đặt; vui lòng tải từ trang GitHub Releases chính thức."
+  "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "Xác minh chữ ký APK thất bại. Gói cài đặt đã bị xóa và hủy cài đặt; vui lòng tải từ trang GitHub Releases chính thức.",
+  "虚拟项目 · 无关联本地目录": "Dự án ảo · Không có thư mục cục bộ"
 }

@@ -480,7 +480,7 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 				}
 			}
 			if result[i].ID != "" {
-				if a, ok := aliases["project:"+result[i].ID]; ok && a != "" {
+				if a, ok := aliases[normalizeWorkspaceKey("project:"+result[i].ID)]; ok && a != "" {
 					result[i].Alias = a
 				}
 			}
@@ -655,6 +655,11 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 			}
 			if normURI != "" {
 				if a, ok := aliases[normalizeWorkspaceKey(normURI)]; ok && a != "" {
+					disp = a
+				}
+			}
+			if id != "" {
+				if a, ok := aliases[normalizeWorkspaceKey("project:"+id)]; ok && a != "" {
 					disp = a
 				}
 			}

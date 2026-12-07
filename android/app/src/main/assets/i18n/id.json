@@ -2901,5 +2901,6 @@
   "短按首页左上角齿轮打开设置；长按可一键生成脱敏的 .md 诊断报告（含近期崩溃与主线程卡死栈、文件传输记录、客户端与网关日志）并调起分享转发排障。": "Ketuk ikon roda gigi kiri atas untuk membuka Pengaturan; tekan lama untuk membuat laporan diagnostik .md tersensor (crash terbaru, hang thread utama, log transfer file, log klien & gateway) lalu buka menu Bagikan dalam satu ketukan.",
   "确认发送消息": "Konfirmasi Kirim Pesan",
   "交互组件请求向当前对话发送以下消息，请确认内容无误后再发送：": "Komponen interaktif meminta untuk mengirim pesan berikut ke percakapan ini. Periksa terlebih dahulu sebelum mengirim:",
-  "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "Verifikasi sertifikat tanda tangan APK gagal. Paket telah dihapus; silakan unduh dari GitHub Releases resmi."
+  "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载": "Verifikasi sertifikat tanda tangan APK gagal. Paket telah dihapus; silakan unduh dari GitHub Releases resmi.",
+  "虚拟项目 · 无关联本地目录": "Proyek virtual · Tanpa folder lokal"
 }

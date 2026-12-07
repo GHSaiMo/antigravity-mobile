@@ -543,7 +543,7 @@ fun NewConversationSheet(
                                 Text(
                                     text = subtitleText,
                                     fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = if (project.isCloud || project.isVirtualProject) FontFamily.Default else FontFamily.Monospace,
                                     color = colors.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis

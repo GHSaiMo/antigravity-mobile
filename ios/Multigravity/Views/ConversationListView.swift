@@ -1341,19 +1341,23 @@ public struct ConversationListView: View {
             return
         }
         let cachedProjects = ProjectCacheManager.shared.loadProjects()
+        let sectionURI = section.workspaceURI?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let sectionPID = section.projectID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let hasSectionURI = !sectionURI.isEmpty
+        let hasSectionPID = !sectionPID.isEmpty && sectionPID != "outside-of-project"
         let matched = cachedProjects.first(where: { proj in
             guard !proj.isPureChat else { return false }
-            if let pid = section.projectID, !pid.isEmpty, proj.rawId == pid { return true }
-            if let uri = section.workspaceURI, !uri.isEmpty, proj.uri == uri { return true }
+            if hasSectionPID, proj.rawId == sectionPID { return true }
+            if hasSectionURI, proj.uri == sectionURI { return true }
             return proj.name == section.workspaceName || proj.displayName == section.workspaceName
         }) ?? section.groups.compactMap(\.root.draftProject).first(where: { !$0.isPureChat })
-        ?? ((section.workspaceURI != nil || section.projectID != nil) ? ProjectItem(
-            rawId: section.projectID,
+        ?? ((hasSectionURI || hasSectionPID) ? ProjectItem(
+            rawId: hasSectionPID ? sectionPID : nil,
             name: section.workspaceName,
-            uri: section.workspaceURI ?? "",
-            path: (section.workspaceURI.flatMap { URL(string: $0)?.path(percentEncoded: false) }) ?? "",
-            isWorkspace: section.workspaceURI != nil,
-            isVirtual: section.workspaceURI == nil && section.projectID != nil
+            uri: sectionURI,
+            path: hasSectionURI ? (URL(string: sectionURI)?.path(percentEncoded: false) ?? "") : "",
+            isWorkspace: hasSectionURI,
+            isVirtual: !hasSectionURI && hasSectionPID
         ) : nil)
 
         if let project = matched {
@@ -1388,13 +1392,17 @@ public struct ConversationListView: View {
                 let session = CacheManager.shared.createLocalDraftSession(project: draftProj)
                 openConversation(session.toConversationItem())
             } else if let sample = viewModel.workspaceFilteredConversations.first(where: { !$0.isPureChat && (($0.projectID?.isEmpty == false && $0.projectID != "outside-of-project") || ($0.workspaceURI?.isEmpty == false)) }) {
+                let sampleURI = sample.workspaceURI?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let samplePID = sample.projectID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let hasSampleURI = !sampleURI.isEmpty
+                let hasSamplePID = !samplePID.isEmpty && samplePID != "outside-of-project"
                 let synthProject = ProjectItem(
-                    rawId: sample.projectID,
+                    rawId: hasSamplePID ? samplePID : nil,
                     name: sample.workspaceName,
-                    uri: sample.workspaceURI ?? "",
-                    path: (sample.workspaceURI.flatMap { URL(string: $0)?.path(percentEncoded: false) }) ?? "",
-                    isWorkspace: sample.workspaceURI != nil,
-                    isVirtual: sample.workspaceURI == nil && sample.projectID != nil
+                    uri: sampleURI,
+                    path: hasSampleURI ? (URL(string: sampleURI)?.path(percentEncoded: false) ?? "") : "",
+                    isWorkspace: hasSampleURI,
+                    isVirtual: !hasSampleURI && hasSamplePID
                 )
                 let session = CacheManager.shared.createLocalDraftSession(project: synthProject)
                 openConversation(session.toConversationItem())

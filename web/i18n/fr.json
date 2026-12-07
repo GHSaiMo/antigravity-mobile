@@ -2945,7 +2945,8 @@
     "云端": "Cloud",
     "在云端环境运行": "S'exécute dans un environnement cloud",
     "正在生成诊断报告...": "Génération du rapport de diagnostic...",
-    "已导出诊断报告 (.md)": "Rapport de diagnostic exporté (.md)"
+    "已导出诊断报告 (.md)": "Rapport de diagnostic exporté (.md)",
+    "虚拟项目 · 无关联本地目录": "Projet virtuel · Aucun dossier local"
   },
   "rules": [
     [

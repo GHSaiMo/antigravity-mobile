@@ -2883,14 +2883,14 @@ class ConversationListViewModel(
 
     fun updateProjectAlias(project: ProjectItem, newAlias: String) {
         val trimmed = newAlias.trim()
-        val targetPath = project.path.ifBlank { project.uri }
+        val targetPath = project.aliasKey
         val updatedAlias = trimmed.ifEmpty { null }
 
         // 1. Optimistic update in-memory projects state flow
         val currentList = _projects.value
         val updatedList = currentList.map { item ->
-            val itemPath = item.path.ifBlank { item.uri }
-            if (itemPath == targetPath || (item.id.isNotBlank() && item.id == project.id)) {
+            val itemPath = item.aliasKey
+            if ((targetPath.isNotEmpty() && itemPath == targetPath) || (item.id.isNotBlank() && item.id == project.id)) {
                 item.copy(alias = updatedAlias)
             } else {
                 item
@@ -2906,9 +2906,11 @@ class ConversationListViewModel(
         }
 
         // 3. Asynchronously sync to gateway host
-        viewModelScope.launch {
-            apiClient.updateProjectAlias(targetPath, trimmed).onFailure { err ->
-                Log.e("ConvListVM", "Failed to sync project alias to gateway: ${err.message}")
+        if (targetPath.isNotEmpty()) {
+            viewModelScope.launch {
+                apiClient.updateProjectAlias(targetPath, trimmed).onFailure { err ->
+                    Log.e("ConvListVM", "Failed to sync project alias to gateway: ${err.message}")
+                }
             }
         }
     }

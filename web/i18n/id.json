@@ -2945,7 +2945,8 @@
     "云端": "Cloud",
     "在云端环境运行": "Berjalan di lingkungan cloud",
     "正在生成诊断报告...": "Membuat laporan diagnostik...",
-    "已导出诊断报告 (.md)": "Laporan Diagnostik Diekspor (.md)"
+    "已导出诊断报告 (.md)": "Laporan Diagnostik Diekspor (.md)",
+    "虚拟项目 · 无关联本地目录": "Proyek virtual · Tanpa folder lokal"
   },
   "rules": [
     [
