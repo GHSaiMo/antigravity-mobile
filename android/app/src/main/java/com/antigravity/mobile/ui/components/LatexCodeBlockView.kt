@@ -228,7 +228,9 @@ internal fun LatexCodeBlockView(
                             Text(
                                 text = if (copied) "已复制".loc else "复制".loc,
                                 color = if (copied) colors.accentIndigo else colors.textSecondary,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }

@@ -930,7 +930,7 @@ class L10nTest {
             assertEquals("Yeni Sohbet", "新建对话".loc)
             assertEquals("Hazır değil", "暂不可用".loc)
             assertEquals("İncele", "审核".loc)
-            assertEquals("İstem Öneri Kapsülü", "提示词建议胶囊".loc)
+            assertEquals("İstem Öneri Çipleri", "提示词建议胶囊".loc)
             assertEquals("Gerilim", "悬疑低音".loc)
             assertEquals("Git Dalı", "Git 分支".loc)
             assertEquals("Bağlantı Kontrolü", "链路自检".loc)
@@ -1023,7 +1023,8 @@ class L10nTest {
     fun testViKoPtBRQualityPlaceholdersAndRules() {
         val prevLocale = Locale.getDefault()
         val cjkRe = Regex("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
-        val forbiddenRe = Regex("(反代|封号|封號|reverse\\s*proxy|proxy\\s*ngược|역방향\\s*프록시|proxy\\s*reverso|proxy\\s*inverso|proxy\\s*inverse|proksi\\s*balik|พร็อกซีย้อนกลับ|обратн\\w*\\s*прокси|khóa\\s*tài\\s*khoản|계정\\s*정지|계정\\s*차단|banimento\\s*de\\s*conta|блокировк\\w*\\s*аккаунт|бан\\s*аккаунт|bloqueo\\s*de\\s*cuenta|suspensión\\s*de\\s*cuenta|kontosperrung|account-sperre|bannissement\\s*de\\s*compte|compte\\s*banni|suspension\\s*de\\s*compte|pemblokiran\\s*akun|akun\\s*diblokir|ถูกแบน|แบนบัญชี|ระงับบัญชี)", RegexOption.IGNORE_CASE)
+        val forbiddenRe = Regex("(反代|反向代理|封号|封號|reverse\\s*proxy|リバースプロキシ|proxy\\s*ngược|역방향\\s*프록시|proxy\\s*reverso|proxy\\s*inverso|proxy\\s*inverse|proksi\\s*balik|พร็อกซีย้อนกลับ|обратн\\w*\\s*прокси|khóa\\s*tài\\s*khoản|계정\\s*정지|계정\\s*차단|banimento\\s*de\\s*conta|блокировк\\w*\\s*аккаунт|бан\\s*аккаунт|bloqueo\\s*de\\s*cuenta|suspensión\\s*de\\s*cuenta|kontosperrung|account-sperre|bannissement\\s*de\\s*compte|compte\\s*banni|suspension\\s*de\\s*compte|pemblokiran\\s*akun|akun\\s*diblokir|ถูกแบน|แบนบัญชี|ระงับบัญชี)", RegexOption.IGNORE_CASE)
+        val iosLeakRe = Regex("(Dynamic\\s*Island|動態島|灵动岛)", RegexOption.IGNORE_CASE)
         val placeholderRe = Regex("(%\\d+\\$[@sdif]|%\\.\\d+f|%[sdif]|\\{[a-zA-Z0-9_]+\\})")
         val enDict = L10n.dictEnForTest()
 
@@ -1048,6 +1049,14 @@ class L10nTest {
                 assertFalse(
                     "Literal \\\\n double-escape in $lang[$k]: $v",
                     v.contains("\\n")
+                )
+                assertFalse(
+                    "Forbidden term in $lang[$k]: $v",
+                    forbiddenRe.containsMatchIn(v)
+                )
+                assertFalse(
+                    "iOS-only Dynamic Island leak in Android $lang[$k]: $v",
+                    iosLeakRe.containsMatchIn(v)
                 )
             }
         }
@@ -1323,6 +1332,9 @@ class L10nTest {
             assertEquals("1 Beitrag", "%d 条消息".loc(1))
             assertEquals("2 Beiträge", "%d 条消息".loc(2))
             assertEquals("1 Frage", "%d 个问题".loc(1))
+            assertEquals("1 Task", "%d 后台".loc(1))
+            assertEquals("3 Tasks", "%d 后台".loc(3))
+            assertEquals("Host hinzufügen", "添加新主机".loc)
             assertEquals("1 lokalen Commit pushen", "推送 %d 个未推送的提交".loc(1))
             assertEquals("1 wartet auf @verifier", "%1\$d 项等待 @%2\$s".loc(1, "verifier"))
             assertEquals("2 warten auf @verifier", "%1\$d 项等待 @%2\$s".loc(2, "verifier"))
@@ -1539,6 +1551,9 @@ class L10nTest {
             assertEquals("Chaque heure", "每 %d 小时".loc(1))
             assertEquals("Toutes les 3 heures", "每 %d 小时".loc(3))
             assertEquals("1 question", "%d 个问题".loc(1))
+            assertEquals("1 tâche", "%d 后台".loc(1))
+            assertEquals("3 tâches", "%d 后台".loc(3))
+            assertEquals("Envoyer à l'Agent IA (PC)", "发给电脑上的 AI Agent".loc)
             assertEquals("Pousser 1 commit non envoyé", "推送 %d 个未推送的提交".loc(1))
             assertEquals("1 bloquée", "%d 项卡住".loc(1))
             assertEquals("16 Ko", L10n.formatShortFileSize(16_000L))
@@ -1691,10 +1706,14 @@ class L10nTest {
             val thDec = com.antigravity.mobile.data.model.TokenBookEquivalent.resolve(historyDecimal, nowMs = 86_400_000L * 3L)!!
             assertTrue("TH book eq should use decimal dot: ${thDec.formattedCount}", thDec.formattedCount.contains('.'))
 
-            // Zero medical pill/capsule calques across fr, id, th dictionaries
+            // Zero medical pill/capsule calques across fr, id, th, pt-BR, ko, ja, tr dictionaries
             val frCalqueRe = Regex("\\b(pilul|gélul|capsul)\\w*", RegexOption.IGNORE_CASE)
             val idCalqueRe = Regex("\\b(pil|kapsul)\\b", RegexOption.IGNORE_CASE)
             val thCalqueRe = Regex("(แคปซูล|เม็ดยา)")
+            val ptBRCalqueRe = Regex("\\b(pílul|cápsul)\\w*", RegexOption.IGNORE_CASE)
+            val koCalqueRe = Regex("(캡슐|알약)")
+            val jaCalqueRe = Regex("(カプセル|ピル)")
+            val trCalqueRe = Regex("\\bkapsül\\w*", RegexOption.IGNORE_CASE)
             for ((k, v) in L10n.dictFrForTest()) {
                 assertFalse("FR medical calque in [$k]: $v", frCalqueRe.containsMatchIn(v))
             }
@@ -1703,6 +1722,18 @@ class L10nTest {
             }
             for ((k, v) in L10n.dictThForTest()) {
                 assertFalse("TH medical calque in [$k]: $v", thCalqueRe.containsMatchIn(v))
+            }
+            for ((k, v) in L10n.dictPtBRForTest()) {
+                assertFalse("pt-BR medical calque in [$k]: $v", ptBRCalqueRe.containsMatchIn(v))
+            }
+            for ((k, v) in L10n.dictKoForTest()) {
+                assertFalse("KO medical calque in [$k]: $v", koCalqueRe.containsMatchIn(v))
+            }
+            for ((k, v) in L10n.dictJaForTest()) {
+                assertFalse("JA medical calque in [$k]: $v", jaCalqueRe.containsMatchIn(v))
+            }
+            for ((k, v) in L10n.dictTrForTest()) {
+                assertFalse("TR medical calque in [$k]: $v", trCalqueRe.containsMatchIn(v))
             }
         } finally {
             Locale.setDefault(prevLocale)

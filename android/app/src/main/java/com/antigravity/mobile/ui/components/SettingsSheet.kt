@@ -3832,7 +3832,7 @@ private fun NotificationAlertsSubpageContent(
                         "Уведомлять при падении любой квоты ниже 20% или 5%",
                         "Notificar cuando cualquier cuota baje del 20% o 5%",
                         "Melden, wenn ein Kontingent unter 20% oder 5% fällt",
-                        "Notifier quand un quota passe sous 20 % ou 5 %",
+                        "Notifier quand un quota passe sous 20\u00A0% ou 5\u00A0%",
                         "Beri tahu saat kuota mana pun turun di bawah 20% atau 5%",
                         "แจ้งเตือนเมื่อโควตากลุ่มใดลดต่ำกว่า 20% หรือ 5%"
                     ),
@@ -8658,6 +8658,8 @@ private fun PairedHostsSubpageContent(
                                     color = colors.accentGreen,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(colors.accentGreen.copy(alpha = 0.14f))
@@ -8670,6 +8672,8 @@ private fun PairedHostsSubpageContent(
                                             text = "离线".loc,
                                             color = colors.textSecondary,
                                             fontSize = 11.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(999.dp))
                                                 .background(colors.textPrimary.copy(alpha = 0.06f))
@@ -8682,6 +8686,8 @@ private fun PairedHostsSubpageContent(
                                             color = colors.accentOrange,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(999.dp))
                                                 .background(colors.accentOrange.copy(alpha = 0.14f))
@@ -8694,6 +8700,8 @@ private fun PairedHostsSubpageContent(
                                             color = colors.accentBlue,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(999.dp))
                                                 .background(colors.accentBlue.copy(alpha = 0.14f))
@@ -8706,6 +8714,8 @@ private fun PairedHostsSubpageContent(
                                             color = colors.accentIndigo,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(999.dp))
                                                 .background(colors.accentIndigo.copy(alpha = 0.14f))
@@ -8716,7 +8726,9 @@ private fun PairedHostsSubpageContent(
                                         Text(
                                             text = "空闲".loc,
                                             color = colors.textSecondary,
-                                            fontSize = 11.sp
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -8830,14 +8842,17 @@ private fun PairedHostsSubpageContent(
                     text = "添加新主机".loc,
                     color = colors.accentIndigo,
                     fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = "扫码或链接配对".loc,
                     color = colors.textSecondary,
                     fontSize = 13.sp,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

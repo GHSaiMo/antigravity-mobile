@@ -135,14 +135,14 @@ fun StatusBadge(
                 L10n.AppLang.TR -> "Komut çalışıyor"
                 L10n.AppLang.VI -> "Đang chạy lệnh"
                 L10n.AppLang.KO -> "명령 실행 중"
-                L10n.AppLang.PT_BR -> "Executando comando"
-                L10n.AppLang.RU -> "Выполнение команды"
-                L10n.AppLang.ES -> "Ejecutando comando"
+                L10n.AppLang.PT_BR -> "Executando"
+                L10n.AppLang.RU -> "Идёт команда"
+                L10n.AppLang.ES -> "Ejecutando"
                 L10n.AppLang.DE -> "Befehl läuft"
-                L10n.AppLang.FR -> "Exécution de commande"
-                L10n.AppLang.ID -> "Menjalankan perintah"
+                L10n.AppLang.FR -> "Cmd en cours"
+                L10n.AppLang.ID -> "Perintah aktif"
                 L10n.AppLang.TH -> "กำลังรันคำสั่ง"
-                L10n.AppLang.EN -> "Running command"
+                L10n.AppLang.EN -> "Running cmd"
             },
             isTerminal = true
         )

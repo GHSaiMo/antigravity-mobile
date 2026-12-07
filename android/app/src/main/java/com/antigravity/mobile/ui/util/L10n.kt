@@ -1829,6 +1829,7 @@ object L10n {
         "正在运行的后台任务 (%d)" to "Laufender Hintergrund-Task (%d)",
         "%d 个问题" to "%d Frage",
         "推送 %d 个未推送的提交" to "%d lokalen Commit pushen",
+        "%d 后台" to "%d Task",
         "%d 项卡住" to "%d blockiert",
         "%1\$d 项等待 @%2\$s" to "%1\$d wartet auf @%2\$s"
     )
@@ -1864,6 +1865,7 @@ object L10n {
         "正在运行的后台任务 (%d)" to "Tâche en arrière-plan active (%d)",
         "%d 个问题" to "%d question",
         "推送 %d 个未推送的提交" to "Pousser %d commit non envoyé",
+        "%d 后台" to "%d tâche",
         "%d 项卡住" to "%d bloquée",
         "%1\$d 项等待 @%2\$s" to "%1\$d en attente de @%2\$s"
     )
