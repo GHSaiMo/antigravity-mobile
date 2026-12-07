@@ -117,24 +117,43 @@ enum ImageActions {
         onComplete: (@MainActor (Bool) -> Void)? = nil
     ) {
         guard !isPreparingShare else { return }
-        guard let initialHost = presenter ?? topViewController() else { return }
-        if initialHost is UIActivityViewController || initialHost.presentedViewController is UIActivityViewController {
+        let hasExplicitPresenter = (presenter != nil)
+        guard let initialHost = presenter ?? topViewController(),
+              initialHost.viewIfLoaded?.window != nil,
+              !initialHost.isBeingDismissed,
+              initialHost.presentedViewController == nil,
+              !(initialHost is UIActivityViewController) else {
             return
         }
         isPreparingShare = true
 
         Task { @MainActor [weak presenter, weak sourceView] in
             defer { isPreparingShare = false }
-            let prepared = await Task.detached(priority: .userInitiated) {
+            let outcome = await Task.detached(priority: .userInitiated) {
                 SafeImageActivityItemSource.sweepStaleDirectories()
                 return SafeImageActivityItemSource.prepare(image: image, title: title)
             }.value
 
-            guard let host = presenter ?? topViewController() else {
-                prepared?.scheduleCleanup(after: 0)
-                return
+            let prepared: SafeImageActivityItemSource?
+            let failureStage: String?
+            let failureCode: String?
+            switch outcome {
+            case .ready(let source):
+                prepared = source
+                failureStage = nil
+                failureCode = nil
+            case .failed(let stage, let code):
+                prepared = nil
+                failureStage = stage
+                failureCode = code
             }
-            if host is UIActivityViewController || host.presentedViewController is UIActivityViewController {
+
+            let resolvedHost: UIViewController? = hasExplicitPresenter ? presenter : topViewController()
+            guard let host = resolvedHost,
+                  host.viewIfLoaded?.window != nil,
+                  !host.isBeingDismissed,
+                  host.presentedViewController == nil,
+                  !(host is UIActivityViewController) else {
                 prepared?.scheduleCleanup(after: 0)
                 return
             }
@@ -144,9 +163,11 @@ enum ImageActions {
             if let prepared {
                 activityItems = [prepared]
             } else {
+                let stageDesc = failureStage ?? "unknown"
+                let codeDesc = failureCode.map { ", code=\($0)" } ?? ""
                 DiagnosticLogStore.shared.record(
                     tag: "Share",
-                    message: "Temp file staging failed; falling back to raw UIImage (\(pixelSize.width)x\(pixelSize.height))",
+                    message: "Temp file staging failed (stage=\(stageDesc)\(codeDesc)); falling back to raw UIImage (\(pixelSize.width)x\(pixelSize.height))",
                     level: "WARN"
                 )
                 activityItems = [image]
@@ -231,7 +252,8 @@ enum ImageActions {
             .first(where: { $0.activationState == .foregroundActive })
             ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         var top = scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController
-        while let presented = top?.presentedViewController {
+            ?? scene?.windows.first?.rootViewController
+        while let presented = top?.presentedViewController, !presented.isBeingDismissed {
             top = presented
         }
         return top
@@ -266,10 +288,23 @@ extension View {
 }
 
 /// 将内存 `UIImage` 落盘为临时 `fileURL` 再交给 `UIActivityViewController`：
-/// - 非微信渠道（存相册 / AirDrop / 文件 / 拷贝等）：交付 100% 原分辨率 PNG 文件；
+/// - 拷贝通道（`copyToPasteboard`）：直接交付 `UIImage`，避免剪贴板引用延时清理的临时文件；
+/// - 其他非微信渠道（存相册 / AirDrop / 文件等）：交付 100% 原分辨率 PNG 文件；
 /// - 微信/腾讯系分享扩展：交付 JPEG 文件并按总像素预算（6 MP）与体积上限（8 MB）温和压缩，
 ///   在保留竖向长图文字清晰度（~2x-2.6x）的同时大幅降低扩展沙盒的内存与跨进程负载。
-private final class SafeImageActivityItemSource: NSObject, UIActivityItemSource, @unchecked Sendable {
+nonisolated private final class SafeImageActivityItemSource: NSObject, UIActivityItemSource, @unchecked Sendable {
+    enum PrepareOutcome: Sendable {
+        case ready(SafeImageActivityItemSource)
+        case failed(stage: String, errorCode: String?)
+    }
+
+    private struct WeChatJPEGResult: Sendable {
+        let url: URL
+        let width: Int
+        let height: Int
+        let bytes: Int
+    }
+
     static let directoryPrefix = "mgy-share-"
     static let cleanupDelaySeconds: TimeInterval = 60
     private static let staleDirectoryMaxAge: TimeInterval = 600
@@ -291,6 +326,13 @@ private final class SafeImageActivityItemSource: NSObject, UIActivityItemSource,
     private let pixelHeight: Int
     private let title: String?
     private let thumbnail: UIImage?
+
+    private let encodeLock = NSLock()
+    private var didAttemptWeChatJPEG = false
+    private var cachedWeChatResult: WeChatJPEGResult?
+
+    private let logLock = NSLock()
+    private var loggedActivityKeys: Set<String> = []
 
     private init(
         image: UIImage,
@@ -330,52 +372,61 @@ private final class SafeImageActivityItemSource: NSObject, UIActivityItemSource,
         return (0, 0)
     }
 
-    static func prepare(image: UIImage, title: String?) -> SafeImageActivityItemSource? {
+    private static func errorCodeTag(_ error: Error) -> String {
+        let ns = error as NSError
+        return "\(ns.domain)(\(ns.code))"
+    }
+
+    static func prepare(image: UIImage, title: String?) -> PrepareOutcome {
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent("\(directoryPrefix)\(UUID().uuidString)", isDirectory: true)
         do {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         } catch {
-            return nil
+            return .failed(stage: "mkdir", errorCode: errorCodeTag(error))
         }
 
         let size = orientedPixelSize(of: image)
         let alpha = imageHasAlpha(image)
 
-        let data: Data
-        let isJPEG: Bool
-        if let png = image.pngData() {
-            data = png
-            isJPEG = false
-        } else if let jpg = image.jpegData(compressionQuality: 0.92) {
-            data = jpg
-            isJPEG = true
-        } else {
-            try? fm.removeItem(at: dir)
+        let encoded: (data: Data, isJPEG: Bool)? = autoreleasepool {
+            if let png = image.pngData() {
+                return (png, false)
+            }
+            if let jpg = image.jpegData(compressionQuality: 0.92) {
+                return (jpg, true)
+            }
             return nil
         }
+        guard let encoded else {
+            try? fm.removeItem(at: dir)
+            return .failed(stage: "encode", errorCode: nil)
+        }
 
-        let fileURL = dir.appendingPathComponent(isJPEG ? "image.jpg" : "image.png")
+        let fileURL = dir.appendingPathComponent(encoded.isJPEG ? "image.jpg" : "image.png")
         do {
-            try data.write(to: fileURL, options: .atomic)
+            try encoded.data.write(to: fileURL, options: .atomic)
         } catch {
             try? fm.removeItem(at: dir)
-            return nil
+            return .failed(stage: "write", errorCode: errorCodeTag(error))
         }
 
-        let thumb = makeThumbnail(from: image, maxDimension: thumbnailMaxDimension)
-        return SafeImageActivityItemSource(
+        let thumb: UIImage? = autoreleasepool {
+            makeThumbnail(from: image, maxDimension: thumbnailMaxDimension)
+        }
+        let source = SafeImageActivityItemSource(
             image: image,
             shareDirectory: dir,
             originalURL: fileURL,
-            originalFileSize: data.count,
-            originalIsJPEG: isJPEG,
+            originalFileSize: encoded.data.count,
+            originalIsJPEG: encoded.isJPEG,
             hasAlpha: alpha,
             pixelWidth: size.width,
             pixelHeight: size.height,
             title: title,
             thumbnail: thumb
         )
+        return .ready(source)
     }
 
     func scheduleCleanup(after delay: TimeInterval) {
@@ -427,33 +478,39 @@ private final class SafeImageActivityItemSource: NSObject, UIActivityItemSource,
         _ activityViewController: UIActivityViewController,
         itemForActivityType activityType: UIActivity.ActivityType?
     ) -> Any? {
-        let activityName = activityType?.rawValue ?? "none"
+        if activityType == .copyToPasteboard {
+            return image
+        }
+        guard let activityType else {
+            return originalURL
+        }
+        let activityName = activityType.rawValue
         if Self.isWeChatFamily(activityType) {
             if preferPNGForWeChat {
-                DiagnosticLogStore.shared.record(
-                    tag: "Share",
+                recordOnce(
+                    key: "wechat-png:\(activityName)",
                     message: "Prepared WeChat image (activity=\(activityName), size=\(pixelWidth)x\(pixelHeight), format=png-alpha, bytes=\(originalFileSize))"
                 )
                 return originalURL
             }
-            if let (wechatURL, outW, outH, bytes) = buildWeChatJPEG() {
-                DiagnosticLogStore.shared.record(
-                    tag: "Share",
-                    message: "Prepared WeChat image (activity=\(activityName), orig=\(pixelWidth)x\(pixelHeight), out=\(outW)x\(outH), format=jpg, bytes=\(bytes))"
+            if let result = cachedOrBuildWeChatJPEG() {
+                recordOnce(
+                    key: "wechat-jpg:\(activityName)",
+                    message: "Prepared WeChat image (activity=\(activityName), orig=\(pixelWidth)x\(pixelHeight), out=\(result.width)x\(result.height), format=jpg, bytes=\(result.bytes))"
                 )
-                return wechatURL
+                return result.url
             }
-            DiagnosticLogStore.shared.record(
-                tag: "Share",
+            recordOnce(
+                key: "wechat-fallback:\(activityName)",
                 message: "WeChat JPEG optimization failed; falling back to original file (activity=\(activityName), size=\(pixelWidth)x\(pixelHeight))",
                 level: "WARN"
             )
-        } else {
-            DiagnosticLogStore.shared.record(
-                tag: "Share",
-                message: "Prepared image (activity=\(activityName), size=\(pixelWidth)x\(pixelHeight), format=\(originalURL.pathExtension), bytes=\(originalFileSize))"
-            )
+            return originalURL
         }
+        recordOnce(
+            key: "orig:\(activityName)",
+            message: "Prepared image (activity=\(activityName), size=\(pixelWidth)x\(pixelHeight), format=\(originalURL.pathExtension), bytes=\(originalFileSize))"
+        )
         return originalURL
     }
 
@@ -470,6 +527,28 @@ private final class SafeImageActivityItemSource: NSObject, UIActivityItemSource,
     }
 
     // MARK: - Helpers
+
+    private func recordOnce(key: String, message: String, level: String = "INFO") {
+        logLock.lock()
+        let inserted = loggedActivityKeys.insert(key).inserted
+        logLock.unlock()
+        guard inserted else { return }
+        Task { @MainActor in
+            DiagnosticLogStore.shared.record(tag: "Share", message: message, level: level)
+        }
+    }
+
+    private func cachedOrBuildWeChatJPEG() -> WeChatJPEGResult? {
+        encodeLock.lock()
+        defer { encodeLock.unlock() }
+        if didAttemptWeChatJPEG {
+            return cachedWeChatResult
+        }
+        let built = buildWeChatJPEG()
+        cachedWeChatResult = built
+        didAttemptWeChatJPEG = true
+        return built
+    }
 
     private static func isWeChatFamily(_ activityType: UIActivity.ActivityType?) -> Bool {
         guard let raw = activityType?.rawValue.lowercased() else { return false }
@@ -492,7 +571,7 @@ private final class SafeImageActivityItemSource: NSObject, UIActivityItemSource,
         }
     }
 
-    private func buildWeChatJPEG() -> (url: URL, width: Int, height: Int, bytes: Int)? {
+    private func buildWeChatJPEG() -> WeChatJPEGResult? {
         guard pixelWidth > 0, pixelHeight > 0 else { return nil }
         let w = CGFloat(pixelWidth)
         let h = CGFloat(pixelHeight)
@@ -509,29 +588,35 @@ private final class SafeImageActivityItemSource: NSObject, UIActivityItemSource,
 
         var targetW = max(1, Int((w * factor).rounded()))
         var targetH = max(1, Int((h * factor).rounded()))
-        var candidate: UIImage
-        if factor < 0.999 || hasAlpha {
-            candidate = Self.renderOpaqueStandardImage(image, pixelWidth: targetW, pixelHeight: targetH, fillWhite: hasAlpha)
-        } else {
-            candidate = image
-        }
-
-        let qualities: [CGFloat] = [0.88, 0.80, 0.72, 0.60]
-        var encoded: Data?
-        for q in qualities {
-            if let data = candidate.jpegData(compressionQuality: q) {
-                encoded = data
-                if data.count <= Self.weChatMaxFileBytes {
-                    break
+        var encoded: Data? = autoreleasepool {
+            let candidate: UIImage
+            if factor < 0.999 || hasAlpha {
+                candidate = Self.renderOpaqueStandardImage(image, pixelWidth: targetW, pixelHeight: targetH, fillWhite: hasAlpha)
+            } else {
+                candidate = image
+            }
+            let qualities: [CGFloat] = [0.88, 0.80, 0.72, 0.60]
+            var best: Data?
+            for q in qualities {
+                let data: Data? = autoreleasepool { candidate.jpegData(compressionQuality: q) }
+                if let data {
+                    best = data
+                    if data.count <= Self.weChatMaxFileBytes {
+                        break
+                    }
                 }
             }
+            return best
         }
 
         if let current = encoded, current.count > Self.weChatMaxFileBytes {
             targetW = max(1, Int((CGFloat(targetW) * 0.75).rounded()))
             targetH = max(1, Int((CGFloat(targetH) * 0.75).rounded()))
-            candidate = Self.renderOpaqueStandardImage(image, pixelWidth: targetW, pixelHeight: targetH, fillWhite: hasAlpha)
-            if let smaller = candidate.jpegData(compressionQuality: 0.72) {
+            let smaller: Data? = autoreleasepool {
+                let candidate = Self.renderOpaqueStandardImage(image, pixelWidth: targetW, pixelHeight: targetH, fillWhite: hasAlpha)
+                return candidate.jpegData(compressionQuality: 0.72)
+            }
+            if let smaller {
                 encoded = smaller
             }
         }
@@ -540,7 +625,7 @@ private final class SafeImageActivityItemSource: NSObject, UIActivityItemSource,
         let wechatURL = shareDirectory.appendingPathComponent("wechat.jpg")
         do {
             try finalData.write(to: wechatURL, options: .atomic)
-            return (wechatURL, targetW, targetH, finalData.count)
+            return WeChatJPEGResult(url: wechatURL, width: targetW, height: targetH, bytes: finalData.count)
         } catch {
             return nil
         }
