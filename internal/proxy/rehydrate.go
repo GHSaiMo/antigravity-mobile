@@ -38,6 +38,13 @@ const (
 	rehydrateMaxModifiedFiles   = 3
 	rehydrateMaxReadFiles       = 3
 	rehydrateMaxSpecDocs        = 3
+	rehydrateMaxScopePaths      = 128
+	rehydrateMaxScopePathBytes  = 1024
+	rehydrateMaxPrefsFileBytes  = 512 * 1024
+
+	RehydrateScopeAll     = "all"
+	RehydrateScopeInclude = "include"
+	RehydrateScopeExclude = "exclude"
 )
 
 var (
@@ -1029,6 +1036,222 @@ func buildRehydrationMessage(sourcePath string, cpStep int, input rehydrateHookI
 	return truncateUTF8Bytes(result, min(rehydrateMaxBytesDefault, rehydrateMaxBytesHardCap))
 }
 
+// normalizeRehydrateScope canonicalizes persisted project-scope modes.
+// Empty and unknown values collapse to "" (interpreted as "all") for backward compatibility.
+func normalizeRehydrateScope(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case RehydrateScopeInclude:
+		return RehydrateScopeInclude
+	case RehydrateScopeExclude:
+		return RehydrateScopeExclude
+	default:
+		return ""
+	}
+}
+
+// sanitizeRehydrateProjectPaths validates, cleans, and deduplicates workspace root paths
+// stored for post-compact rehydration scoping. Relative paths, traversal segments, NUL bytes,
+// UNC paths, and overly long entries are dropped.
+func sanitizeRehydrateProjectPaths(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]string, 0, min(len(raw), rehydrateMaxScopePaths))
+	seen := make(map[string]struct{}, len(raw))
+	for _, entry := range raw {
+		p := strings.TrimSpace(entry)
+		if len(p) > rehydrateMaxScopePathBytes || !isSafeAbsoluteHookPath(p) {
+			continue
+		}
+		clean := filepath.Clean(p)
+		key := clean
+		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+			key = strings.ToLower(clean)
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, clean)
+		if len(out) >= rehydrateMaxScopePaths {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func resolvePathForScopeMatch(p string) string {
+	clean := filepath.Clean(strings.TrimSpace(p))
+	if realPath, err := filepath.EvalSymlinks(clean); err == nil && realPath != "" {
+		return filepath.Clean(realPath)
+	}
+	return clean
+}
+
+// resolveGitWorktreeMainRoot resolves the main repository root when dir sits inside a linked
+// git worktree (whose `.git` regular file contains `gitdir: <main>/.git/worktrees/<name>`).
+// Uses openRegularNoFollowWithValidator(..., nil) to avoid TOCTOU symlink races and Windows
+// IsSafeReadableFilePath restrictions.
+func resolveGitWorktreeMainRoot(dir string) string {
+	cur := resolvePathForScopeMatch(dir)
+	for depth := 0; depth < 12 && cur != ""; depth++ {
+		dotGit := filepath.Join(cur, ".git")
+		fi, err := os.Lstat(dotGit)
+		if err == nil {
+			if fi.IsDir() {
+				return "" // Already a primary repo root.
+			}
+			if !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > 4096 {
+				return ""
+			}
+			f, openErr := openRegularNoFollowWithValidator(dotGit, nil)
+			if openErr != nil {
+				return ""
+			}
+			fStat, statErr := f.Stat()
+			if statErr != nil || !fStat.Mode().IsRegular() || fStat.Size() <= 0 || fStat.Size() > 4096 {
+				_ = f.Close()
+				return ""
+			}
+			raw, rErr := io.ReadAll(io.LimitReader(f, 4096))
+			_ = f.Close()
+			if rErr != nil {
+				return ""
+			}
+			line := strings.TrimSpace(string(raw))
+			if !strings.HasPrefix(strings.ToLower(line), "gitdir:") {
+				return ""
+			}
+			gitDir := strings.TrimSpace(line[len("gitdir:"):])
+			if gitDir == "" || strings.ContainsRune(gitDir, 0) {
+				return ""
+			}
+			if !filepath.IsAbs(gitDir) {
+				gitDir = filepath.Join(cur, gitDir)
+			}
+			gitDir = resolvePathForScopeMatch(gitDir)
+			slash := filepath.ToSlash(gitDir)
+			marker := "/.git/worktrees/"
+			idx := strings.LastIndex(strings.ToLower(slash), marker)
+			if idx <= 0 {
+				return ""
+			}
+			mainRoot := filepath.FromSlash(slash[:idx])
+			if isSafeAbsoluteHookPath(mainRoot) {
+				return resolvePathForScopeMatch(mainRoot)
+			}
+			return ""
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return ""
+}
+
+func pathMatchesScopeRootForOS(goos, candidate, root, sep string) bool {
+	if candidate == "" || root == "" {
+		return false
+	}
+	prefix := root
+	if !strings.HasSuffix(prefix, sep) {
+		prefix += sep
+	}
+	return hasPathPrefixForOS(goos, candidate, prefix, sep)
+}
+
+func pathMatchesScopeRoot(candidate, root string) bool {
+	if candidate == "" || root == "" {
+		return false
+	}
+	c := resolvePathForScopeMatch(candidate)
+	r := resolvePathForScopeMatch(root)
+	return pathMatchesScopeRootForOS(runtime.GOOS, c, r, string(filepath.Separator))
+}
+
+func loadRehydrateScopeConfig() (scope string, paths []string) {
+	prefsPath := aiAssistPrefsFilePath()
+	if prefsPath == "" || isSymlinkPath(prefsPath) || isSymlinkPath(filepath.Dir(prefsPath)) {
+		return RehydrateScopeAll, nil
+	}
+	// Use openRegularNoFollowWithValidator(..., nil) so Windows does not reject
+	// ~/.multigravity/ai_assist_prefs.json via IsSafeReadableFilePath's sensitiveDirSubstrings.
+	f, err := openRegularNoFollowWithValidator(prefsPath, nil)
+	if err != nil {
+		return RehydrateScopeAll, nil
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > rehydrateMaxPrefsFileBytes {
+		return RehydrateScopeAll, nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, rehydrateMaxPrefsFileBytes))
+	if err != nil {
+		return RehydrateScopeAll, nil
+	}
+	var cfg struct {
+		Scope string   `json:"postCompactRehydrateScope"`
+		Paths []string `json:"postCompactRehydratePaths"`
+	}
+	if json.Unmarshal(raw, &cfg) != nil {
+		return RehydrateScopeAll, nil
+	}
+	norm := normalizeRehydrateScope(cfg.Scope)
+	if norm == "" {
+		return RehydrateScopeAll, nil
+	}
+	return norm, sanitizeRehydrateProjectPaths(cfg.Paths)
+}
+
+func matchesRehydrateProjectScope(scope string, configuredPaths []string, workspacePaths []string, cwd string) bool {
+	norm := normalizeRehydrateScope(scope)
+	if norm == "" {
+		return true
+	}
+	candidates := make([]string, 0, len(workspacePaths)*2+2)
+	addCandidate := func(raw string) {
+		p := strings.TrimSpace(raw)
+		if !isSafeAbsoluteHookPath(p) {
+			return
+		}
+		resolved := resolvePathForScopeMatch(p)
+		candidates = append(candidates, resolved)
+		if mainRoot := resolveGitWorktreeMainRoot(resolved); mainRoot != "" && mainRoot != resolved {
+			candidates = append(candidates, mainRoot)
+		}
+	}
+	for _, ws := range workspacePaths {
+		addCandidate(ws)
+	}
+	// Prefer explicit WorkspacePaths; fall back to Cwd only when WorkspacePaths yields no valid paths
+	// so an inherited unrelated process cwd cannot produce false matches.
+	if len(candidates) == 0 && strings.TrimSpace(cwd) != "" {
+		addCandidate(cwd)
+	}
+
+	matched := false
+	for _, cand := range candidates {
+		for _, root := range configuredPaths {
+			if pathMatchesScopeRoot(cand, root) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			break
+		}
+	}
+	if norm == RehydrateScopeInclude {
+		return matched
+	}
+	return !matched
+}
+
 // RunRehydrateHook executes the Antigravity PreInvocation hook protocol on stdin/stdout.
 // Always emits valid JSON to w (`{}` on no-op or safe fallback) so the host invocation is never blocked.
 func RunRehydrateHook(r io.Reader, w io.Writer) error {
@@ -1049,6 +1272,9 @@ func RunRehydrateHook(r io.Reader, w io.Writer) error {
 		return writeEmptyHookOutput(w)
 	}
 	if !isSafeAbsoluteHookPath(input.TranscriptPath) {
+		return writeEmptyHookOutput(w)
+	}
+	if scope, scopePaths := loadRehydrateScopeConfig(); !matchesRehydrateProjectScope(scope, scopePaths, input.WorkspacePaths, input.Cwd) {
 		return writeEmptyHookOutput(w)
 	}
 

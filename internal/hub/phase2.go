@@ -1307,7 +1307,7 @@ func (h *Hub) handleHubAIAssistPrefs(w http.ResponseWriter, r *http.Request, loc
 		return
 	}
 
-	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 32*1024))
+	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 64*1024))
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, "failed to read ai-assist prefs body")
 		return
@@ -1315,20 +1315,30 @@ func (h *Hub) handleHubAIAssistPrefs(w http.ResponseWriter, r *http.Request, loc
 	r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 	r.ContentLength = int64(len(bodyBytes))
 
-	// Never broadcast custom API keys or live connection tests across LAN nodes (avoids replicating
-	// plaintext secrets to peer disks and hitting the 1.5s listTimeout during upstream LLM pings).
+	// Never broadcast custom API keys, live connection tests, or host-local rehydration scope paths
+	// across LAN nodes (avoids replicating plaintext secrets, hitting listTimeout on LLM pings, or
+	// pushing OS/host-specific absolute workspace paths to unrelated peer machines).
 	var sensitiveCheck struct {
-		EngineMode              *string `json:"engineMode"`
-		CustomBaseURL           *string `json:"customBaseUrl"`
-		CustomModel             *string `json:"customModel"`
-		CustomAPIKey            *string `json:"customApiKey"`
-		NextPromptEngineMode    *string `json:"nextPromptEngineMode"`
-		NextPromptCustomBaseURL *string `json:"nextPromptCustomBaseUrl"`
-		NextPromptCustomModel   *string `json:"nextPromptCustomModel"`
-		NextPromptCustomAPIKey  *string `json:"nextPromptCustomApiKey"`
-		TestConnection          *bool   `json:"testConnection"`
+		EngineMode                *string          `json:"engineMode"`
+		CustomBaseURL             *string          `json:"customBaseUrl"`
+		CustomModel               *string          `json:"customModel"`
+		CustomAPIKey              *string          `json:"customApiKey"`
+		NextPromptEngineMode      *string          `json:"nextPromptEngineMode"`
+		NextPromptCustomBaseURL   *string          `json:"nextPromptCustomBaseUrl"`
+		NextPromptCustomModel     *string          `json:"nextPromptCustomModel"`
+		NextPromptCustomAPIKey    *string          `json:"nextPromptCustomApiKey"`
+		TestConnection            *bool            `json:"testConnection"`
+		PostCompactRehydrateScope *string          `json:"postCompactRehydrateScope"`
+		PostCompactRehydratePaths *json.RawMessage `json:"postCompactRehydratePaths"`
 	}
-	if json.Unmarshal(bodyBytes, &sensitiveCheck) == nil &&
+	var rawKeys map[string]json.RawMessage
+	hasScopeKey := false
+	if json.Unmarshal(bodyBytes, &rawKeys) == nil {
+		_, hasScope := rawKeys["postCompactRehydrateScope"]
+		_, hasPaths := rawKeys["postCompactRehydratePaths"]
+		hasScopeKey = hasScope || hasPaths
+	}
+	if hasScopeKey || (json.Unmarshal(bodyBytes, &sensitiveCheck) == nil &&
 		(sensitiveCheck.EngineMode != nil ||
 			sensitiveCheck.CustomBaseURL != nil ||
 			sensitiveCheck.CustomModel != nil ||
@@ -1337,7 +1347,19 @@ func (h *Hub) handleHubAIAssistPrefs(w http.ResponseWriter, r *http.Request, loc
 			sensitiveCheck.NextPromptCustomBaseURL != nil ||
 			sensitiveCheck.NextPromptCustomModel != nil ||
 			sensitiveCheck.NextPromptCustomAPIKey != nil ||
-			(sensitiveCheck.TestConnection != nil && *sensitiveCheck.TestConnection)) {
+			sensitiveCheck.PostCompactRehydrateScope != nil ||
+			sensitiveCheck.PostCompactRehydratePaths != nil ||
+			(sensitiveCheck.TestConnection != nil && *sensitiveCheck.TestConnection))) {
+		if explicit := firstNonEmpty(r.URL.Query().Get("node"), r.URL.Query().Get(nodeURIQueryParam)); explicit != "" {
+			if strings.EqualFold(explicit, LocalNodeID) {
+				local.ServeHTTP(w, cloneLocalRequest(r, bodyBytes))
+				return
+			}
+			if n, ok := h.store.GetNode(explicit); ok && n.Enabled {
+				h.forwardHTTPToNode(w, cloneLocalRequest(r, bodyBytes), n, "", nil, nil, nil)
+				return
+			}
+		}
 		if remote, useRemote := h.pickDefaultTarget(); useRemote {
 			h.forwardHTTPToNode(w, cloneLocalRequest(r, bodyBytes), remote, "", nil, nil, nil)
 			return
