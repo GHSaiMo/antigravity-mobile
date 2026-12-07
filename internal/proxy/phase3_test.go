@@ -778,11 +778,12 @@ func TestHandleSidecarUI_UpstreamTokenHTMLRewriteOriginAndPortRedirect(t *testin
 	t.Cleanup(invalidateSidecarUICache)
 
 	var seenQuery url.Values
-	var seenOrigin, seenReferer string
+	var seenOrigin, seenReferer, seenSidecarToken string
 	sidecarSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seenQuery = r.URL.Query()
 		seenOrigin = r.Header.Get("Origin")
 		seenReferer = r.Header.Get("Referer")
+		seenSidecarToken = r.Header.Get("X-Sidecar-Token")
 
 		// Enforce Antigravity sidecar-proxy auth token just like live localhost proxy ports.
 		if seenQuery.Get("token") != "upstream-sidecar-secret" {
@@ -870,6 +871,9 @@ func TestHandleSidecarUI_UpstreamTokenHTMLRewriteOriginAndPortRedirect(t *testin
 		}
 		if seenQuery.Get("token") != "upstream-sidecar-secret" {
 			t.Fatalf("gz=%s: upstream token=%q, want upstream-sidecar-secret", gz, seenQuery.Get("token"))
+		}
+		if seenSidecarToken != "upstream-sidecar-secret" {
+			t.Fatalf("gz=%s: X-Sidecar-Token=%q, want upstream-sidecar-secret", gz, seenSidecarToken)
 		}
 		if seenQuery.Get("ticket") != "" || seenQuery.Get("view") != "all" {
 			t.Fatalf("gz=%s: unexpected forwarded query: %v", gz, seenQuery)
