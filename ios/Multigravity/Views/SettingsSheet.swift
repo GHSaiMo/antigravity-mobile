@@ -2202,11 +2202,19 @@ private struct WorkbenchModeSettingsView: View {
             }
 
             Section("首页列表") {
-                settingsDisplayToggle(
-                    title: "工作区折叠分组与抽屉",
-                    subtitle: "按工作区折叠分组，启用顶部工具胶囊、左侧工作区抽屉与长按拖动排序",
-                    isOn: $settings.groupConversationsByWorkspace
-                )
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker(String(localized: "分组依据"), selection: $settings.conversationGroupBy) {
+                        ForEach(AppSettings.ConversationGroupBy.allCases) { mode in
+                            Label(mode.displayName, systemImage: mode.iconName)
+                                .tag(mode)
+                        }
+                    }
+                    Text(String(localized: "选择「项目 / Repo / 环境 / 状态」时自动启用折叠分组、顶部工具胶囊与左侧快速定位抽屉"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 2)
                 settingsDisplayToggle(
                     title: "状态快捷筛选条",
                     subtitle: "在首页顶部显示全部、运行中、待处理、异常与已完成快捷筛选胶囊",

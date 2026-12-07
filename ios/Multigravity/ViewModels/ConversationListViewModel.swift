@@ -145,6 +145,10 @@ public final class ConversationListViewModel {
     public var expandedFolderIDs: Set<String> = []
     /// 已手动折叠的工作区文件夹 ID 集合（含显式折叠的置顶文件夹，与网关漫游同步）。
     public var collapsedFolderIDs: Set<String> = []
+    /// 非项目分组（状态 / 环境 / 代码库）的纯本地展开集合（不写入网关漫游同步）。
+    public var nonProjectExpandedFolderIDs: Set<String> = []
+    /// 非项目分组（状态 / 环境 / 代码库）的纯本地折叠集合（不写入网关漫游同步）。
+    public var nonProjectCollapsedFolderIDs: Set<String> = []
     /// 搜索状态下用户临时手动折叠的工作区文件夹 ID 集合（搜索词变化时自动清空）。
     public var searchCollapsedFolderIDs: Set<String> = []
     /// 文件夹拖拽排序期间的纯本地临时全折叠态（绝不写入持久化或网关漫游状态，拖拽结束/取消后立即还原）。
@@ -758,27 +762,29 @@ public final class ConversationListViewModel {
     }
 
     public var isGroupedByWorkspace: Bool {
-        selectedWorkspaceFilter == nil && settings.groupConversationsByWorkspace
+        let allowsGrouping = selectedWorkspaceFilter == nil || selectedWorkspaceFilter == .archived
+        return allowsGrouping && settings.conversationGroupBy != .none
     }
 
     var canReorderConversations: Bool {
         settings.conversationListOrder == .creationTime &&
             selectedStatusFilter == .all &&
-            (selectedWorkspaceFilter != nil || settings.groupConversationsByWorkspace) &&
+            (selectedWorkspaceFilter != nil || settings.conversationGroupBy == .project) &&
             selectedWorkspaceFilter != .archived && selectedWorkspaceFilter != .starred &&
             searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var canDragReorderConversations: Bool {
         selectedStatusFilter == .all &&
-            (selectedWorkspaceFilter != nil || settings.groupConversationsByWorkspace) &&
+            (selectedWorkspaceFilter != nil || settings.conversationGroupBy == .project) &&
             selectedWorkspaceFilter != .archived && selectedWorkspaceFilter != .starred &&
             searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var canDragReorderFolders: Bool {
         selectedStatusFilter == .all &&
-            isGroupedByWorkspace &&
+            selectedWorkspaceFilter == nil &&
+            settings.conversationGroupBy == .project &&
             searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -808,6 +814,14 @@ public final class ConversationListViewModel {
 
     private var expandedFoldersStorageKey: String {
         "antigravity.expanded_workspace_folders." + profileStorageSuffix
+    }
+
+    private var nonProjectCollapsedFoldersStorageKey: String {
+        "antigravity.non_project_collapsed_groups." + profileStorageSuffix
+    }
+
+    private var nonProjectExpandedFoldersStorageKey: String {
+        "antigravity.non_project_expanded_groups." + profileStorageSuffix
     }
 
     private var pinnedFoldersStorageKey: String {
@@ -858,6 +872,8 @@ public final class ConversationListViewModel {
         cachedManualOrderKey = orderKey
         expandedFolderIDs = Set(defaults.stringArray(forKey: expandedFoldersStorageKey) ?? [])
         collapsedFolderIDs = Set(defaults.stringArray(forKey: collapsedFoldersStorageKey) ?? [])
+        nonProjectExpandedFolderIDs = Set(defaults.stringArray(forKey: nonProjectExpandedFoldersStorageKey) ?? [])
+        nonProjectCollapsedFolderIDs = Set(defaults.stringArray(forKey: nonProjectCollapsedFoldersStorageKey) ?? [])
         pinnedFolderIDs = Set(defaults.stringArray(forKey: pinnedFoldersStorageKey) ?? [])
         customFolderOrder = defaults.stringArray(forKey: customFolderOrderStorageKey) ?? []
         pinnedConversationOrder = defaults.stringArray(forKey: pinnedConversationOrderStorageKey) ?? []
@@ -880,6 +896,15 @@ public final class ConversationListViewModel {
         if syncRemote {
             schedulePushConversationOrderPrefsToGateway(fields: [.folderCollapse])
         }
+    }
+
+    private func saveNonProjectCollapsedFolders() {
+        UserDefaults.standard.set(Array(nonProjectExpandedFolderIDs).sorted(), forKey: nonProjectExpandedFoldersStorageKey)
+        UserDefaults.standard.set(Array(nonProjectCollapsedFolderIDs).sorted(), forKey: nonProjectCollapsedFoldersStorageKey)
+    }
+
+    private static func isNonProjectGroupID(_ folderID: String) -> Bool {
+        folderID.hasPrefix("status:") || folderID.hasPrefix("env:") || folderID.hasPrefix("repo:")
     }
 
     private func orderedPinnedFolderIDs() -> [String] {
@@ -1558,6 +1583,8 @@ public final class ConversationListViewModel {
         public let workspaceName: String
         public let workspaceURI: String?
         public let projectID: String?
+        public let groupBy: AppSettings.ConversationGroupBy
+        public let iconName: String
         public let isPureChat: Bool
         public let isScheduledTask: Bool
         public let isPinned: Bool
@@ -1567,6 +1594,10 @@ public final class ConversationListViewModel {
         public let hiddenGroups: [BranchGroup]
         public let isOverflowExpanded: Bool
         public let hasCustomOrder: Bool
+
+        public var supportsProjectActions: Bool {
+            groupBy == .project
+        }
 
         public var totalConversationCount: Int {
             groups.count
@@ -1585,6 +1616,20 @@ public final class ConversationListViewModel {
         if isSearching {
             return searchCollapsedFolderIDs.contains(folderID)
         }
+        if Self.isNonProjectGroupID(folderID) {
+            if nonProjectCollapsedFolderIDs.contains(folderID) {
+                return true
+            }
+            if nonProjectExpandedFolderIDs.contains(folderID) {
+                return false
+            }
+            // Status and environment modes only have a small fixed set of buckets; default them open
+            // unless explicitly collapsed locally. Repo folders default collapsed.
+            if folderID.hasPrefix("status:") || folderID.hasPrefix("env:") {
+                return false
+            }
+            return true
+        }
         if collapsedFolderIDs.contains(folderID) {
             return true
         }
@@ -1594,7 +1639,7 @@ public final class ConversationListViewModel {
         if pinnedFolderIDs.contains(folderID) {
             return false
         }
-        // Default all non-pinned folders collapsed until explicitly expanded (roamed across devices).
+        // Default all non-pinned project folders collapsed until explicitly expanded (roamed across devices).
         return true
     }
 
@@ -1604,9 +1649,15 @@ public final class ConversationListViewModel {
         if isSearching {
             searchCollapsedFolderIDs.remove(folderID)
         } else if isFolderCollapsed(folderID) {
-            collapsedFolderIDs.remove(folderID)
-            expandedFolderIDs.insert(folderID)
-            saveCollapsedFolders()
+            if Self.isNonProjectGroupID(folderID) {
+                nonProjectCollapsedFolderIDs.remove(folderID)
+                nonProjectExpandedFolderIDs.insert(folderID)
+                saveNonProjectCollapsedFolders()
+            } else {
+                collapsedFolderIDs.remove(folderID)
+                expandedFolderIDs.insert(folderID)
+                saveCollapsedFolders()
+            }
         }
     }
 
@@ -1621,7 +1672,21 @@ public final class ConversationListViewModel {
             }
             return
         }
-        if isFolderCollapsed(folderID) {
+        let currentlyCollapsed = isFolderCollapsed(folderID)
+        if Self.isNonProjectGroupID(folderID) {
+            if currentlyCollapsed {
+                nonProjectCollapsedFolderIDs.remove(folderID)
+                nonProjectExpandedFolderIDs.insert(folderID)
+            } else {
+                nonProjectExpandedFolderIDs.remove(folderID)
+                nonProjectCollapsedFolderIDs.insert(folderID)
+                expandedOverflowFolderIDs.remove(overflowFolderKey(folderID))
+                saveExpandedOverflowFolders()
+            }
+            saveNonProjectCollapsedFolders()
+            return
+        }
+        if currentlyCollapsed {
             collapsedFolderIDs.remove(folderID)
             expandedFolderIDs.insert(folderID)
         } else {
@@ -1652,18 +1717,38 @@ public final class ConversationListViewModel {
             }
             return
         }
-        if allCollapsed {
-            collapsedFolderIDs.subtract(ids)
-            expandedFolderIDs.formUnion(ids)
-        } else {
-            expandedFolderIDs.subtract(ids)
-            collapsedFolderIDs.formUnion(ids.union(pinnedFolderIDs))
-            for id in ids {
-                expandedOverflowFolderIDs.remove(overflowFolderKey(id))
+        let nonProjectIDs = ids.filter { Self.isNonProjectGroupID($0) }
+        let projectIDs = ids.subtracting(nonProjectIDs)
+
+        if !nonProjectIDs.isEmpty {
+            if allCollapsed {
+                nonProjectCollapsedFolderIDs.subtract(nonProjectIDs)
+                nonProjectExpandedFolderIDs.formUnion(nonProjectIDs)
+            } else {
+                nonProjectExpandedFolderIDs.subtract(nonProjectIDs)
+                nonProjectCollapsedFolderIDs.formUnion(nonProjectIDs)
+                for id in nonProjectIDs {
+                    expandedOverflowFolderIDs.remove(overflowFolderKey(id))
+                }
+                saveExpandedOverflowFolders()
             }
-            saveExpandedOverflowFolders()
+            saveNonProjectCollapsedFolders()
         }
-        saveCollapsedFolders()
+
+        if !projectIDs.isEmpty {
+            if allCollapsed {
+                collapsedFolderIDs.subtract(projectIDs)
+                expandedFolderIDs.formUnion(projectIDs)
+            } else {
+                expandedFolderIDs.subtract(projectIDs)
+                collapsedFolderIDs.formUnion(projectIDs.union(pinnedFolderIDs))
+                for id in projectIDs {
+                    expandedOverflowFolderIDs.remove(overflowFolderKey(id))
+                }
+                saveExpandedOverflowFolders()
+            }
+            saveCollapsedFolders()
+        }
     }
 
     private func overflowFolderKey(_ folderID: String) -> String {
@@ -1829,6 +1914,14 @@ public final class ConversationListViewModel {
     }
 
     public func makeWorkspaceSections(from items: [ConversationItem]) -> [WorkspaceSection] {
+        makeWorkspaceSections(from: items, groupBy: settings.conversationGroupBy)
+    }
+
+    public func makeWorkspaceSections(
+        from items: [ConversationItem],
+        groupBy: AppSettings.ConversationGroupBy
+    ) -> [WorkspaceSection] {
+        guard groupBy != .none else { return [] }
         let allGroups = Self.groupConversationsWithBranches(items)
         guard !allGroups.isEmpty else { return [] }
 
@@ -1838,6 +1931,8 @@ public final class ConversationListViewModel {
             let workspaceName: String
             var workspaceURI: String?
             var projectID: String?
+            let iconName: String
+            let sortRank: Int
             let isPureChat: Bool
             var isScheduledTask: Bool
             var firstGroupIndex: Int
@@ -1852,18 +1947,68 @@ public final class ConversationListViewModel {
 
         for (idx, group) in allGroups.enumerated() {
             let root = group.root
-            let folderID = root.manualFolderID
-            let isChat = folderID == ConversationItem.manualChatFolderID || root.isPureChat
-            let resolvedTitle = isChat
-                ? String(localized: "独立会话")
-                : (root.workspaceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? String(localized: "工作区")
-                    : root.workspaceName)
             let activity = group.branches.reduce(root.serverLastModified) { max($0, $1.serverLastModified) }
             let created = root.serverCreatedAt
             let groupNeedsAction = root.status.needsAction || group.branches.contains(where: { $0.status.needsAction })
 
-            if var existing = buckets[folderID] {
+            let bucketID: String
+            let resolvedTitle: String
+            let resolvedWorkspaceName: String
+            let iconName: String
+            let sortRank: Int
+            let isChat: Bool
+
+            switch groupBy {
+            case .project:
+                bucketID = root.manualFolderID
+                isChat = bucketID == ConversationItem.manualChatFolderID || root.isPureChat
+                resolvedTitle = isChat
+                    ? String(localized: "独立会话")
+                    : (root.workspaceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? String(localized: "工作区")
+                        : root.workspaceName)
+                resolvedWorkspaceName = isChat ? "Chat" : root.workspaceName
+                iconName = isChat ? "bubble.left" : (root.isScheduledTask ? "clock.arrow.circlepath" : "folder")
+                sortRank = isChat ? 1 : 0
+            case .repo:
+                let b = root.resolvedRepoBucket
+                bucketID = b.id
+                resolvedTitle = b.title
+                resolvedWorkspaceName = b.title
+                iconName = b.iconName
+                sortRank = b.sortRank
+                isChat = b.id == "repo:__none__"
+            case .environment:
+                let b = root.resolvedEnvironmentBucket
+                bucketID = b.id
+                resolvedTitle = b.title
+                resolvedWorkspaceName = b.title
+                iconName = b.iconName
+                sortRank = b.sortRank
+                isChat = false
+            case .status:
+                let b: ConversationItem.GroupingBucket
+                if groupNeedsAction {
+                    b = ConversationItem.GroupingBucket(
+                        id: "status:action",
+                        title: String(localized: "待处理"),
+                        iconName: "hand.raised.fill",
+                        sortRank: 0
+                    )
+                } else {
+                    b = root.resolvedStatusBucket
+                }
+                bucketID = b.id
+                resolvedTitle = b.title
+                resolvedWorkspaceName = b.title
+                iconName = b.iconName
+                sortRank = b.sortRank
+                isChat = false
+            case .none:
+                continue
+            }
+
+            if var existing = buckets[bucketID] {
                 if existing.workspaceURI == nil, let uri = root.workspaceURI, !uri.isEmpty {
                     existing.workspaceURI = uri
                 }
@@ -1883,17 +2028,19 @@ public final class ConversationListViewModel {
                     existing.hasNeedsAction = true
                 }
                 existing.groups.append(group)
-                buckets[folderID] = existing
+                buckets[bucketID] = existing
             } else {
-                bucketOrder.append(folderID)
-                buckets[folderID] = RawBucket(
-                    id: folderID,
+                bucketOrder.append(bucketID)
+                buckets[bucketID] = RawBucket(
+                    id: bucketID,
                     title: resolvedTitle,
-                    workspaceName: isChat ? "Chat" : root.workspaceName,
+                    workspaceName: resolvedWorkspaceName,
                     workspaceURI: root.workspaceURI,
                     projectID: root.projectID,
+                    iconName: iconName,
+                    sortRank: sortRank,
                     isPureChat: isChat,
-                    isScheduledTask: !isChat && root.isScheduledTask,
+                    isScheduledTask: groupBy == .project && !isChat && root.isScheduledTask,
                     firstGroupIndex: idx,
                     latestActivityAt: activity,
                     earliestCreatedAt: created,
@@ -1910,17 +2057,53 @@ public final class ConversationListViewModel {
         }
 
         let orderMode = settings.conversationListOrder
-        let pinnedSet = pinnedFolderIDs
-        let savedFolderOrder = customFolderOrder
+        let pinnedSet = groupBy == .project ? pinnedFolderIDs : []
+        let savedFolderOrder = groupBy == .project ? customFolderOrder : []
         let savedFolderSet = Set(savedFolderOrder)
 
-        func sortBaseline(_ list: [RawBucket], byCreation: Bool) -> [RawBucket] {
-            list.sorted { a, b in
-                // Keep standalone chat below project workspaces unless user explicitly custom-ordered or pinned it (matches Desktop/Web)
-                let aBottomChat = a.isPureChat && !pinnedSet.contains(a.id) && !savedFolderSet.contains(a.id)
-                let bBottomChat = b.isPureChat && !pinnedSet.contains(b.id) && !savedFolderSet.contains(b.id)
-                if aBottomChat != bBottomChat {
-                    return !aBottomChat
+        let orderedBuckets: [RawBucket]
+        if groupBy == .project {
+            func sortBaseline(_ list: [RawBucket], byCreation: Bool) -> [RawBucket] {
+                list.sorted { a, b in
+                    // Keep standalone chat below project workspaces unless user explicitly custom-ordered or pinned it (matches Desktop/Web)
+                    let aBottomChat = a.isPureChat && !pinnedSet.contains(a.id) && !savedFolderSet.contains(a.id)
+                    let bBottomChat = b.isPureChat && !pinnedSet.contains(b.id) && !savedFolderSet.contains(b.id)
+                    if aBottomChat != bBottomChat {
+                        return !aBottomChat
+                    }
+                    let aTime = byCreation ? a.earliestCreatedAt : a.latestActivityAt
+                    let bTime = byCreation ? b.earliestCreatedAt : b.latestActivityAt
+                    if aTime != bTime {
+                        return aTime > bTime
+                    }
+                    let cmp = a.title.localizedCaseInsensitiveCompare(b.title)
+                    if cmp != .orderedSame {
+                        return cmp == .orderedAscending
+                    }
+                    return a.id < b.id
+                }
+            }
+
+            let pinnedBuckets: [RawBucket] = {
+                let base = rawList.filter { pinnedSet.contains($0.id) }
+                let baseline = sortBaseline(base, byCreation: orderMode == .creationTime)
+                return ConversationManualOrder.applyingOrderedIDs(savedFolderOrder, to: baseline, id: \.id)
+            }()
+
+            let unpinnedBuckets: [RawBucket] = {
+                let base = rawList.filter { !pinnedSet.contains($0.id) }
+                let baseline = sortBaseline(base, byCreation: orderMode == .creationTime)
+                let chatAtBottom = baseline.filter { $0.isPureChat && !savedFolderSet.contains($0.id) }
+                let regular = baseline.filter { !($0.isPureChat && !savedFolderSet.contains($0.id)) }
+                return ConversationManualOrder.applyingOrderedIDs(savedFolderOrder, to: regular, id: \.id) + chatAtBottom
+            }()
+
+            orderedBuckets = pinnedBuckets + unpinnedBuckets
+        } else {
+            let byCreation = orderMode == .creationTime
+            orderedBuckets = rawList.sorted { a, b in
+                if a.sortRank != b.sortRank {
+                    return a.sortRank < b.sortRank
                 }
                 let aTime = byCreation ? a.earliestCreatedAt : a.latestActivityAt
                 let bTime = byCreation ? b.earliestCreatedAt : b.latestActivityAt
@@ -1935,21 +2118,6 @@ public final class ConversationListViewModel {
             }
         }
 
-        let pinnedBuckets: [RawBucket] = {
-            let base = rawList.filter { pinnedSet.contains($0.id) }
-            let baseline = sortBaseline(base, byCreation: orderMode == .creationTime)
-            return ConversationManualOrder.applyingOrderedIDs(savedFolderOrder, to: baseline, id: \.id)
-        }()
-
-        let unpinnedBuckets: [RawBucket] = {
-            let base = rawList.filter { !pinnedSet.contains($0.id) }
-            let baseline = sortBaseline(base, byCreation: orderMode == .creationTime)
-            let chatAtBottom = baseline.filter { $0.isPureChat && !savedFolderSet.contains($0.id) }
-            let regular = baseline.filter { !($0.isPureChat && !savedFolderSet.contains($0.id)) }
-            return ConversationManualOrder.applyingOrderedIDs(savedFolderOrder, to: regular, id: \.id) + chatAtBottom
-        }()
-
-        let orderedBuckets = pinnedBuckets + unpinnedBuckets
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedStatusFilter != .all
         let ranks = manualOrder
 
@@ -1961,10 +2129,13 @@ public final class ConversationListViewModel {
                 && bucket.groups.count >= Self.folderOverflowThreshold
             let visible = shouldTruncate ? Array(bucket.groups.prefix(Self.folderPreviewLimit)) : bucket.groups
             let hidden = shouldTruncate ? Array(bucket.groups.dropFirst(Self.folderPreviewLimit)) : []
-            let subtitle = (titleCounts[bucket.title] ?? 0) > 1
-                ? Self.shortenedFolderPath(bucket.workspaceURI, fallbackID: bucket.id)
-                : nil
-            let hasCustom = ConversationManualOrder.hasSavedOrder(
+            let subtitle: String?
+            if groupBy == .project && (titleCounts[bucket.title] ?? 0) > 1 {
+                subtitle = Self.shortenedFolderPath(bucket.workspaceURI, fallbackID: bucket.id)
+            } else {
+                subtitle = nil
+            }
+            let hasCustom = groupBy == .project && ConversationManualOrder.hasSavedOrder(
                 for: bucket.id,
                 sample: bucket.groups.first?.root,
                 in: ranks
@@ -1974,8 +2145,10 @@ public final class ConversationListViewModel {
                 title: bucket.title,
                 subtitle: subtitle,
                 workspaceName: bucket.workspaceName,
-                workspaceURI: bucket.workspaceURI,
-                projectID: bucket.projectID,
+                workspaceURI: groupBy == .project ? bucket.workspaceURI : nil,
+                projectID: groupBy == .project ? bucket.projectID : nil,
+                groupBy: groupBy,
+                iconName: bucket.iconName,
                 isPureChat: bucket.isPureChat,
                 isScheduledTask: bucket.isScheduledTask,
                 isPinned: pinnedSet.contains(bucket.id),

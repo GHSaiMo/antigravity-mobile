@@ -247,6 +247,37 @@ public final class AppSettings {
         set { conversationSortOrder = (newValue == .creationTime) ? .created : .recent }
     }
 
+    public enum ConversationGroupBy: String, CaseIterable, Identifiable, Sendable {
+        case project = "project"
+        case repo = "repo"
+        case environment = "environment"
+        case status = "status"
+        case none = "none"
+
+        public var id: String { rawValue }
+
+        public var displayName: String {
+            switch self {
+            case .project: return String(localized: "项目")
+            case .repo: return "Repo"
+            case .environment: return String(localized: "环境")
+            case .status: return String(localized: "状态")
+            case .none: return String(localized: "无")
+            }
+        }
+
+        public var iconName: String {
+            switch self {
+            case .project: return "folder.fill"
+            case .repo: return "arrow.triangle.branch"
+            case .environment: return "desktopcomputer"
+            case .status: return "circle.dotted.and.circle"
+            case .none: return "list.bullet"
+            }
+        }
+    }
+
+    private let conversationGroupByKey = "antigravity.conversation_group_by"
     private let groupConversationsByWorkspaceKey = "antigravity.group_conversations_by_workspace"
     private let showHomeStatusFilterBarKey = "antigravity.show_home_status_filter_bar"
     private let showConversationBranchBadgeKey = "antigravity.show_conversation_branch_badge"
@@ -257,10 +288,26 @@ public final class AppSettings {
     private let cacheRetentionDaysKey = "antigravity.cache_retention_days"
     private let mediaCacheMaxMBKey = "antigravity.media_cache_max_mb"
 
-    /// 首页工作区工作台模式（工作区折叠分组 + 顶部工具胶囊 + 左侧工作区抽屉 + 长按拖动排序；本机偏好，默认关闭以维持极简扁平列表）
+    /// 首页分组依据（对齐 Antigravity 桌面端：项目 / Repo / 环境 / 状态 / 无）
+    public var conversationGroupBy: ConversationGroupBy {
+        didSet {
+            UserDefaults.standard.set(conversationGroupBy.rawValue, forKey: conversationGroupByKey)
+            let grouped = conversationGroupBy != .none
+            if groupConversationsByWorkspace != grouped {
+                groupConversationsByWorkspace = grouped
+            }
+        }
+    }
+
+    /// 首页工作区工作台模式（兼容原有布尔开关；开启时自动切回「按项目分组」，关闭时切为「无」）
     public var groupConversationsByWorkspace: Bool {
         didSet {
             UserDefaults.standard.set(groupConversationsByWorkspace, forKey: groupConversationsByWorkspaceKey)
+            if groupConversationsByWorkspace && conversationGroupBy == .none {
+                conversationGroupBy = .project
+            } else if !groupConversationsByWorkspace && conversationGroupBy != .none {
+                conversationGroupBy = .none
+            }
         }
     }
 
@@ -1754,7 +1801,15 @@ public final class AppSettings {
         self.cachedPermissionPreset = UserDefaults.standard.string(forKey: cachedPermissionPresetKey) ?? "strict"
         self.showInputBarPermissionChip = UserDefaults.standard.bool(forKey: showInputBarPermissionChipKey)
         self.confirmBeforeStop = UserDefaults.standard.bool(forKey: confirmBeforeStopKey)
-        self.groupConversationsByWorkspace = defaults.bool(forKey: groupConversationsByWorkspaceKey)
+        let savedGroupedBool = defaults.bool(forKey: groupConversationsByWorkspaceKey)
+        if let rawGroupBy = defaults.string(forKey: conversationGroupByKey),
+           let parsedGroupBy = ConversationGroupBy(rawValue: rawGroupBy) {
+            self.conversationGroupBy = parsedGroupBy
+            self.groupConversationsByWorkspace = parsedGroupBy != .none
+        } else {
+            self.conversationGroupBy = savedGroupedBool ? .project : .none
+            self.groupConversationsByWorkspace = savedGroupedBool
+        }
         self.showHomeStatusFilterBar = defaults.bool(forKey: showHomeStatusFilterBarKey)
         self.showConversationBranchBadge = defaults.bool(forKey: showConversationBranchBadgeKey)
         self.useFloatingOverviewHub = defaults.bool(forKey: useFloatingOverviewHubKey)
