@@ -54,6 +54,7 @@ type Notifier struct {
 	liveActivity     *LiveActivityDispatcher
 	dedup            *DedupCache
 	alertPrefs       *AlertPreferencesStore
+	desktopPresence  *DesktopPresenceDetector
 	cacheMissAuditor *CacheMissShadowAuditor
 	gatewayID        string
 	gatewayName      string
@@ -70,6 +71,7 @@ func NewNotifier(cfg config.NotificationConfig) *Notifier {
 		cfg:              cfg,
 		dedup:            NewDedupCache(),
 		alertPrefs:       NewAlertPreferencesStore(""),
+		desktopPresence:  NewDesktopPresenceDetector(),
 		cacheMissAuditor: NewCacheMissShadowAuditor("", ""),
 	}
 	if cfg.FCMEnabled || (cfg.FCMServerKey != "" && cfg.FCMDeviceToken != "") {
@@ -85,6 +87,7 @@ func NewNotifierWithSender(cfg config.NotificationConfig, sender NotificationSen
 		senders:          []NotificationSender{sender},
 		dedup:            NewDedupCache(),
 		alertPrefs:       NewAlertPreferencesStore(""),
+		desktopPresence:  NewDesktopPresenceDetector(),
 		cacheMissAuditor: NewCacheMissShadowAuditor("", ""),
 	}
 }
@@ -132,6 +135,50 @@ func (n *Notifier) SetAlertPreferencesStore(store *AlertPreferencesStore) {
 	n.mu.Lock()
 	n.alertPrefs = store
 	n.mu.Unlock()
+}
+
+// SetDesktopPresenceDetector overrides the desktop presence probe (primarily for testing).
+func (n *Notifier) SetDesktopPresenceDetector(detector *DesktopPresenceDetector) {
+	if n == nil || detector == nil {
+		return
+	}
+	n.mu.Lock()
+	n.desktopPresence = detector
+	n.mu.Unlock()
+}
+
+func isApprovalPushCategory(category string) bool {
+	switch category {
+	case "antigravity_action", "antigravity_action_high", "antigravity_proceed":
+		return true
+	default:
+		return false
+	}
+}
+
+func (n *Notifier) shouldSuppressForDesktopActive(payload PushPayload) (bool, time.Duration, int) {
+	if n == nil || payload.Silent {
+		return false, 0, 0
+	}
+	prefs := n.AlertPreferences()
+	if !prefs.DesktopActiveMute {
+		return false, 0, 0
+	}
+	if isApprovalPushCategory(payload.Category) && !prefs.DesktopActiveMuteApprovals {
+		return false, 0, 0
+	}
+	n.mu.RLock()
+	detector := n.desktopPresence
+	n.mu.RUnlock()
+	if detector == nil {
+		return false, 0, 0
+	}
+	thresholdSec := clampDesktopIdleSeconds(prefs.DesktopIdleSeconds)
+	active, idle, supported := detector.IsDesktopActive(time.Duration(thresholdSec) * time.Second)
+	if !supported || !active {
+		return false, idle, thresholdSec
+	}
+	return true, idle, thresholdSec
 }
 
 // AlertPreferences returns the active push alert category switches.
@@ -660,6 +707,17 @@ func (n *Notifier) sendToAll(ctx context.Context, payload PushPayload) error {
 			return nil
 		}
 		return fmt.Errorf("no notification senders configured")
+	}
+
+	if suppressed, idle, thresholdSec := n.shouldSuppressForDesktopActive(payload); suppressed {
+		slog.Info(
+			"[Notifier] 🔇 Desktop active; suppressed mobile push",
+			"category", payload.Category,
+			"cascade_id", payload.CascadeID,
+			"idle_s", int(idle.Seconds()),
+			"threshold_s", thresholdSec,
+		)
+		return nil
 	}
 
 	var wg sync.WaitGroup

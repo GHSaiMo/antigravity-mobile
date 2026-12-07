@@ -1622,6 +1622,46 @@ private struct NotificationAlertsSettingsView: View {
     var body: some View {
         Form {
             Section(
+                header: Text(String(localized: "电脑在席静音")),
+                footer: Text(String(localized: "电脑未锁屏且最近有键鼠操作时自动静默；锁屏或离开超时后自动恢复。"))
+            ) {
+                alertToggleRow(
+                    title: String(localized: "电脑活跃时静默手机推送"),
+                    subtitle: String(localized: "人在电脑前时暂停手机推送"),
+                    key: "desktop_active_mute",
+                    isOn: pushManager.alertPreferences.desktopActiveMute
+                )
+
+                if pushManager.alertPreferences.desktopActiveMute {
+                    Picker(
+                        String(localized: "离开判定时长"),
+                        selection: Binding(
+                            get: { pushManager.alertPreferences.desktopIdleSeconds },
+                            set: { newValue in
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                Task {
+                                    await pushManager.updateAlertPreference(key: "desktop_idle_seconds", intValue: newValue)
+                                }
+                            }
+                        )
+                    ) {
+                        Text(String(localized: "30 秒")).tag(30)
+                        Text(String(localized: "1 分钟")).tag(60)
+                        Text(String(localized: "2 分钟")).tag(120)
+                        Text(String(localized: "5 分钟")).tag(300)
+                        Text(String(localized: "10 分钟")).tag(600)
+                    }
+
+                    alertToggleRow(
+                        title: String(localized: "待审批也一起静默"),
+                        subtitle: String(localized: "开启后全部静默；关闭则仍会推送待审批提醒"),
+                        key: "desktop_active_mute_approvals",
+                        isOn: pushManager.alertPreferences.desktopActiveMuteApprovals
+                    )
+                }
+            }
+
+            Section(
                 header: Text("任务与会话提醒"),
                 footer: Text("审批请求与 Agent 提问在推送开启时始终提醒，确保离席不漏批。")
             ) {
