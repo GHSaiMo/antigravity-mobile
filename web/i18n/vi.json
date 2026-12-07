@@ -2974,7 +2974,10 @@
     "条命令预览": "lệnh xem trước",
     "公式": "Công thức",
     "预览": "Xem trước",
-    "源码": "Mã nguồn"
+    "源码": "Mã nguồn",
+    "编排执行模型": "Mô hình thực thi Orchestrator",
+    "自动（默认）": "Tự động (Mặc định)",
+    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Mô hình thực thi Orchestrator đồng bộ toàn cục với Antigravity trên máy tính và tự động chuyển sang lựa chọn kế tiếp nếu trùng với mô hình lập kế hoạch."
   },
   "rules": [
     [

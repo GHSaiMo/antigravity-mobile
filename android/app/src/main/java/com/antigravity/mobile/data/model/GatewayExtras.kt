@@ -404,6 +404,7 @@ data class ModelPreferencesResponse(
     val account: String = "",
     val favoriteModel1: String = "",
     val favoriteModel2: String = "",
+    val orchestratorExecutorModel: String = "",
     val updatedAt: String = "",
     val customized: Boolean = false,
     val source: String = ""
@@ -414,6 +415,11 @@ data class ModelPreferencesUpdateRequest(
     val favoriteModel1: String,
     val favoriteModel2: String,
     val ifUnset: Boolean = false
+)
+
+@Serializable
+data class OrchestratorExecutorUpdateRequest(
+    val orchestratorExecutorModel: String
 )
 
 @Serializable
@@ -429,7 +435,11 @@ data class ModelsResponse(
     /** 当前登录的 Antigravity 账号邮箱（小写归一化）。 */
     val accountEmail: String? = null,
     /** 网关按账号持久化的首选/次选常用模型配置。 */
-    val modelPreferences: ModelPreferencesResponse? = null
+    val modelPreferences: ModelPreferencesResponse? = null,
+    /** 电脑端全局 Orchestrator 执行模型 ID（空字符串或 null 代表自动/默认）。 */
+    val orchestratorExecutorModel: String? = null,
+    /** 当前账号可用的全部 Orchestrator 执行模型及全思考档位。 */
+    val orchestratorExecutorOptions: List<ModelOption> = emptyList()
 )
 
 /** 默认模型与当前会话模型的解析规则（纯函数，便于单测）。 */

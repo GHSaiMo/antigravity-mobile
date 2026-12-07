@@ -2974,7 +2974,10 @@
     "条命令预览": "Befehl(e) anzeigen",
     "公式": "Formel",
     "预览": "Vorschau",
-    "源码": "Quelltext"
+    "源码": "Quelltext",
+    "编排执行模型": "Orchestrator-Ausführungsmodell",
+    "自动（默认）": "Automatisch (Standard)",
+    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Das Orchestrator-Ausführungsmodell wird global mit Antigravity auf dem Desktop synchronisiert und weicht automatisch aus, wenn es dem Planermodell entspricht."
   },
   "rules": [
     [

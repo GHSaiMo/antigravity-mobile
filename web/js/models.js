@@ -71,7 +71,13 @@ const MODEL_STATIC_NAMES = {
   "gpt-oss-120b-medium": "GPT-OSS 120B (Medium)",
 };
 
-let modelCatalog = { models: [], defaults: {}, live: false };
+let modelCatalog = {
+  models: [],
+  defaults: {},
+  live: false,
+  orchestratorExecutorModel: "",
+  orchestratorExecutorOptions: []
+};
 let modelPrefsMutationGen = 0;
 let lastWebModelCatalogSyncAt = 0;
 
@@ -566,6 +572,22 @@ async function saveFavoriteModelsToGateway(fav1, fav2, ifUnset = false) {
   }
 }
 
+async function saveOrchestratorExecutorToGateway(modelId) {
+  try {
+    const resp = await fetch("/gateway/model-preferences", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        orchestratorExecutorModel: String(modelId || "").trim()
+      })
+    });
+    if (!resp.ok) return null;
+    return await resp.json().catch(() => null);
+  } catch (_) {
+    return null;
+  }
+}
+
 function shouldSeedWebModelPreferences(fav1, fav2, data) {
   if (!data || data.live !== true || !data.modelPreferences || data.modelPreferences.customized) {
     return false;
@@ -587,7 +609,15 @@ function applyModelCatalog(data, opts = {}) {
     defaults: data.defaults || {},
     live: data.live === true,
     accountEmail: data.accountEmail || "",
-    modelPreferences: data.modelPreferences || null
+    modelPreferences: data.modelPreferences || null,
+    orchestratorExecutorModel: String(
+      data.orchestratorExecutorModel ||
+      (data.modelPreferences && data.modelPreferences.orchestratorExecutorModel) ||
+      ""
+    ).trim(),
+    orchestratorExecutorOptions: Array.isArray(data.orchestratorExecutorOptions)
+      ? data.orchestratorExecutorOptions
+      : []
   };
   if (adoptRemote) {
     const oldFav1 = getFavoriteModelSafeRaw(1);
@@ -673,11 +703,61 @@ function renderFavoriteModelSettings() {
     select.innerHTML = parts.join("");
     select.value = current;
   }
+  const orchRow = document.getElementById("settings-orch-executor-row");
+  const orchSelect = document.getElementById("settings-orch-executor");
+  const execOpts = Array.isArray(modelCatalog.orchestratorExecutorOptions)
+    ? modelCatalog.orchestratorExecutorOptions
+    : [];
+  const hasOrchExecutor = execOpts.length > 0;
+  if (orchRow) {
+    orchRow.classList.toggle("hidden", !hasOrchExecutor);
+  }
+  if (orchSelect && hasOrchExecutor) {
+    const currentExec = String(modelCatalog.orchestratorExecutorModel || "").trim();
+    const autoLabel = (typeof t === "function") ? t("自动（默认）") : "自动（默认）";
+    const parts = [`<option value="">${escapeHtml(autoLabel)}</option>`];
+    const hasCurrentExec = !currentExec || execOpts.some((m) => m.id === currentExec);
+    if (!hasCurrentExec && currentExec) {
+      parts.push(`<option value="${escapeHtml(currentExec)}">${escapeHtml(modelDisplayName(currentExec))}</option>`);
+    }
+    const execGroupOrder = [];
+    const execBuckets = {};
+    for (const m of execOpts) {
+      const k = modelProviderKind(m.id);
+      const rawProv = (m.provider || k || "other").toLowerCase();
+      const gKey = (rawProv === "gemini" || rawProv === "claude") ? rawProv : "other";
+      if (!execBuckets[gKey]) {
+        execGroupOrder.push(gKey);
+        execBuckets[gKey] = [];
+      }
+      execBuckets[gKey].push(m);
+    }
+    for (const gKey of execGroupOrder) {
+      const items = execBuckets[gKey] || [];
+      if (!items.length) continue;
+      const gTitle = gKey === "gemini" ? "Gemini"
+        : gKey === "claude" ? "Claude"
+        : ((typeof t === "function") ? t("其他模型") : "其他模型");
+      const optsHtml = items.map((m) => {
+        const label = formatPickerLabel(m.name || modelDisplayName(m.id), m.tag);
+        return `<option value="${escapeHtml(m.id)}">${escapeHtml(label)}</option>`;
+      }).join("");
+      parts.push(`<optgroup label="${escapeHtml(gTitle)}">${optsHtml}</optgroup>`);
+    }
+    orchSelect.innerHTML = parts.join("");
+    orchSelect.value = currentExec;
+  }
   const note = document.getElementById("settings-models-note");
   if (note) {
-    note.textContent = modelCatalog.live
+    const baseNote = modelCatalog.live
       ? "新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。"
       : "当前显示内置模型列表；新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。";
+    const orchNote = hasOrchExecutor
+      ? "\n编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。"
+      : "";
+    note.textContent = (typeof t === "function")
+      ? (t(baseNote) + (hasOrchExecutor ? "\n" + t("编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。") : ""))
+      : (baseNote + orchNote);
   }
 }
 
@@ -702,6 +782,31 @@ function initModelSettings() {
       }
       saveFavoriteModelsToGateway(nextFav1, nextFav2, false);
       if (typeof updateModelSwitchUI === "function") updateModelSwitchUI();
+    });
+  }
+  const orchSelEl = document.getElementById("settings-orch-executor");
+  if (orchSelEl) {
+    orchSelEl.addEventListener("change", async (e) => {
+      const nextExec = String(e.target.value || "").trim();
+      const myGen = ++modelPrefsMutationGen;
+      modelCatalog.orchestratorExecutorModel = nextExec;
+      if (modelCatalog.modelPreferences) {
+        modelCatalog.modelPreferences.orchestratorExecutorModel = nextExec;
+      }
+      try {
+        localStorage.setItem(MODEL_CATALOG_KEY, JSON.stringify(modelCatalog));
+      } catch (_) {}
+      const saved = await saveOrchestratorExecutorToGateway(nextExec);
+      if (myGen !== modelPrefsMutationGen || !saved) return;
+      const resolved = String(saved.orchestratorExecutorModel || "").trim();
+      modelCatalog.orchestratorExecutorModel = resolved;
+      if (modelCatalog.modelPreferences) {
+        modelCatalog.modelPreferences.orchestratorExecutorModel = resolved;
+      }
+      orchSelEl.value = resolved;
+      try {
+        localStorage.setItem(MODEL_CATALOG_KEY, JSON.stringify(modelCatalog));
+      } catch (_) {}
     });
   }
   document.addEventListener("visibilitychange", () => {

@@ -1126,6 +1126,21 @@ class PreferencesManager(context: Context) {
         }
     }
 
+    fun updateOrchestratorExecutorModel(modelId: String) {
+        val clean = modelId.trim()
+        val current = _modelCatalogFlow.value ?: cachedModelCatalog ?: return
+        val normalizedOpt = clean.ifEmpty { null }
+        val updatedPrefs = current.modelPreferences?.copy(orchestratorExecutorModel = clean)
+        val updated = current.copy(
+            orchestratorExecutorModel = normalizedOpt,
+            modelPreferences = updatedPrefs
+        )
+        _modelCatalogFlow.value = updated
+        runCatching { draftJson.encodeToString(updated) }.getOrNull()?.let { encoded ->
+            prefs.edit().putString(scopedKey(KEY_CACHED_MODEL_CATALOG), encoded).apply()
+        }
+    }
+
     var enableLiveNotifications: Boolean
         get() = prefs.getBoolean(KEY_LIVE_NOTIFICATIONS, true)
         set(value) = prefs.edit().putBoolean(KEY_LIVE_NOTIFICATIONS, value).apply()

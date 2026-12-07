@@ -2974,7 +2974,10 @@
     "条命令预览": "comando(s)",
     "公式": "Fórmula",
     "预览": "Prévia",
-    "源码": "Fonte"
+    "源码": "Fonte",
+    "编排执行模型": "Executor do Orchestrator",
+    "自动（默认）": "Automático (Padrão)",
+    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "O Executor do Orchestrator sincroniza globalmente com o Antigravity no computador e usa o próximo modelo automaticamente se coincidir com o planejador."
   },
   "rules": [
     [
