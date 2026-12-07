@@ -1163,6 +1163,7 @@ public final class PushNotificationManager: NSObject {
                         await postLocalQuickActionNotice(
                             cascadeId: cid,
                             gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
+                            expectedStepIndex: interaction.stepIndex,
                             title: String(localized: "⚠️ Antigravity 需要审批"),
                             body: String(localized: "审批内容已更新，请重新确认"),
                             categoryIdentifier: Self.categoryActionHigh
@@ -1180,6 +1181,7 @@ public final class PushNotificationManager: NSObject {
                         await postLocalQuickActionNotice(
                             cascadeId: cid,
                             gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
+                            expectedStepIndex: interaction.stepIndex,
                             title: isHighRisk ? String(localized: "🚨 高危操作审批") : String(localized: "⚠️ Antigravity 需要审批"),
                             body: isHighRisk ? String(localized: "高危操作，请打开 App 核验后再允许") : String(localized: "请打开 App 查看完整详情并确认"),
                             categoryIdentifier: isHighRisk ? Self.categoryActionHigh : Self.categoryAction
@@ -1209,6 +1211,20 @@ public final class PushNotificationManager: NSObject {
                     AppReviewManager.shared.recordBackgroundDelight(.remoteQuickApproval, cascadeId: cid)
                     await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
                 } else if snap.canProceed {
+                    // Guard against cross-state TOCTOU: an action bound to a specific interaction step
+                    // must not silently proceed a subsequent implementation plan after that step resolved.
+                    if let expected = expectedStepIndex, expected >= 0 {
+                        await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
+                        await postLocalQuickActionNotice(
+                            cascadeId: cid,
+                            gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
+                            expectedStepIndex: nil,
+                            title: String(localized: "⚠️ Antigravity 需要审批"),
+                            body: String(localized: "审批内容已更新，请重新确认"),
+                            categoryIdentifier: Self.categoryActionHigh
+                        )
+                        return
+                    }
                     let uri = (snap.proceedArtifactUri?.isEmpty == false) ? snap.proceedArtifactUri! : "implementation_plan.md"
                     try await api.proceedArtifact(
                         cascadeId: cid,
@@ -1229,6 +1245,7 @@ public final class PushNotificationManager: NSObject {
                         await postLocalQuickActionNotice(
                             cascadeId: cid,
                             gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
+                            expectedStepIndex: interaction.stepIndex,
                             title: String(localized: "⚠️ Antigravity 需要审批"),
                             body: String(localized: "审批内容已更新，请重新确认"),
                             categoryIdentifier: Self.categoryActionHigh
@@ -1252,6 +1269,19 @@ public final class PushNotificationManager: NSObject {
                         context: targetCtx
                     )
                 } else if snap.canProceed {
+                    // Guard against cross-state TOCTOU before blindly dismissing a newer proceed prompt.
+                    if let expected = expectedStepIndex, expected >= 0 {
+                        await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
+                        await postLocalQuickActionNotice(
+                            cascadeId: cid,
+                            gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
+                            expectedStepIndex: nil,
+                            title: String(localized: "⚠️ Antigravity 需要审批"),
+                            body: String(localized: "审批内容已更新，请重新确认"),
+                            categoryIdentifier: Self.categoryActionHigh
+                        )
+                        return
+                    }
                     await api.dismissProceed(
                         cascadeId: cid,
                         totalSteps: snap.totalSteps,
@@ -1283,6 +1313,7 @@ public final class PushNotificationManager: NSObject {
     private func postLocalQuickActionNotice(
         cascadeId: String,
         gatewayId: String? = nil,
+        expectedStepIndex: Int? = nil,
         title: String,
         body: String,
         categoryIdentifier: String
@@ -1297,6 +1328,10 @@ public final class PushNotificationManager: NSObject {
             "cascadeId": cascadeId,
             "category": categoryIdentifier,
         ]
+        if let step = expectedStepIndex, step >= 0 {
+            targetURL += "&step=\(step)"
+            info["stepIndex"] = step
+        }
         if let gw = gatewayId, !gw.isEmpty {
             targetURL += "&gw=\(gw)"
             info["gatewayId"] = gw

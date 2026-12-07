@@ -229,12 +229,24 @@ class AntigravityMessagingService : FirebaseMessagingService() {
         }
 
         fun extractGatewayId(data: Map<String, String>, deeplink: String): String? {
-            return data["gatewayId"]?.trim()?.takeIf { it.isNotBlank() }
-                ?: data["gateway_id"]?.trim()?.takeIf { it.isNotBlank() }
-                ?: runCatching { Uri.parse(deeplink).getQueryParameter("gw") }
-                    .getOrNull()
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() }
+            data["gatewayId"]?.trim()?.takeIf { it.isNotBlank() }?.let { return it }
+            data["gateway_id"]?.trim()?.takeIf { it.isNotBlank() }?.let { return it }
+            val query = deeplink.substringAfter('?', "").substringBefore('#')
+            if (query.isEmpty()) return null
+            val targetKeys = setOf("gw", "gatewayid", "gateway_id")
+            for (segment in query.split('&')) {
+                if (segment.isEmpty()) continue
+                val eq = segment.indexOf('=')
+                if (eq <= 0) continue
+                val key = segment.substring(0, eq).trim().lowercase()
+                if (key !in targetKeys) continue
+                val rawVal = runCatching {
+                    java.net.URLDecoder.decode(segment.substring(eq + 1), "UTF-8")
+                }.getOrDefault(segment.substring(eq + 1))
+                val cleaned = rawVal.trim()
+                if (cleaned.isNotEmpty()) return cleaned
+            }
+            return null
         }
 
         fun appendGatewayQueryParam(deeplink: String, gatewayId: String?): String {

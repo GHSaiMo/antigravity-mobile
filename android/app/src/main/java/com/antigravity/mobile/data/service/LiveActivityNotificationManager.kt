@@ -462,12 +462,16 @@ class LiveActivityNotificationManager(
         }
 
         val effectivePendingStepIndex = if (hasPendingAction) {
-            val valid = pendingStepIndex?.takeIf { it >= 0 }
-            if (valid != null) {
-                activePendingStepIndices[cascadeId] = valid
-                valid
-            } else {
-                activePendingStepIndices[cascadeId]
+            when {
+                pendingStepIndex != null && pendingStepIndex >= 0 -> {
+                    activePendingStepIndices[cascadeId] = pendingStepIndex
+                    pendingStepIndex
+                }
+                pendingStepIndex != null -> {
+                    activePendingStepIndices.remove(cascadeId)
+                    null
+                }
+                else -> activePendingStepIndices[cascadeId]
             }
         } else {
             activePendingStepIndices.remove(cascadeId)
@@ -815,21 +819,26 @@ class LiveActivityNotificationManager(
         cascadeId: String? = null,
         isHighRisk: Boolean = false,
         soundCategory: AlertSoundCategory = if (isAction) AlertSoundCategory.ACTION else AlertSoundCategory.COMPLETE,
-        expectedStepIndex: Int? = null
+        expectedStepIndex: Int? = null,
+        gatewayId: String? = null
     ) {
         val resolvedPrefs = prefs ?: PreferencesManager(context.applicationContext)
         if (!resolvedPrefs.enableLiveNotifications) return
 
+        val effectiveGatewayId = resolveAlertGatewayId(gatewayId, deeplink)
         val channelId = NotificationChannelManager.channelIdForCategory(context, resolvedPrefs, soundCategory)
 
         val intent = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             data = Uri.parse(deeplink)
+            if (!effectiveGatewayId.isNullOrBlank()) {
+                putExtra(NotificationActionReceiver.EXTRA_GATEWAY_ID, effectiveGatewayId)
+            }
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 
         val alertNotifId = if (!cascadeId.isNullOrBlank()) {
-            AntigravityMessagingService.alertNotificationIdForCascade(cascadeId)
+            AntigravityMessagingService.alertNotificationIdForCascade(cascadeId, effectiveGatewayId)
         } else {
             (deeplink.hashCode() and 0x7FFFFFFF)
         }
@@ -897,6 +906,7 @@ class LiveActivityNotificationManager(
                             NotificationActionReceiver.ACTION_APPROVE,
                             cascadeId,
                             alertNotifId = alertNotifId,
+                            gatewayId = effectiveGatewayId,
                             expectedStepIndex = effectiveStepIndex
                         )
                     )
@@ -910,6 +920,7 @@ class LiveActivityNotificationManager(
                         NotificationActionReceiver.ACTION_REJECT,
                         cascadeId,
                         alertNotifId = alertNotifId,
+                        gatewayId = effectiveGatewayId,
                         expectedStepIndex = effectiveStepIndex
                     )
                 )
@@ -1015,6 +1026,11 @@ class LiveActivityNotificationManager(
             out = KV_SECRET_REGEX.replace(out, "$1***")
             out = FLAG_SECRET_REGEX.replace(out, "$1***")
             return out
+        }
+
+        internal fun resolveAlertGatewayId(explicitGatewayId: String?, deeplink: String): String? {
+            return explicitGatewayId?.trim()?.takeIf { it.isNotBlank() }
+                ?: AntigravityMessagingService.extractGatewayId(emptyMap(), deeplink)
         }
 
         fun sharedInstanceOrNull(): LiveActivityNotificationManager? = sharedInstance
