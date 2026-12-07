@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,12 +11,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"antigravity-mobile/internal/procutil"
 )
 
 const (
@@ -25,8 +29,11 @@ const (
 	rehydrateMaxBytesHardCap    = 47500
 	rehydrateColdStartStepGap   = 16
 	rehydrateSoftDeadline       = 6500 * time.Millisecond
+	rehydrateGitDiffTimeout     = 800 * time.Millisecond
+	rehydrateGitDiffMaxRawBytes = 64 * 1024
 	rehydrateMaxFileBytes       = 2 * 1024 * 1024
 	rehydrateMaxSnippetBytes    = 5500
+	rehydrateModifiedHeadBytes  = 1500
 	rehydrateMaxModifiedFiles   = 3
 	rehydrateMaxReadFiles       = 3
 	rehydrateMaxSpecDocs        = 3
@@ -460,30 +467,244 @@ func isPathWithinRoots(candidate string, roots []string) (string, bool) {
 	return "", false
 }
 
+// trimValidUTF8Suffix drops any trailing incomplete UTF-8 byte sequence caused by fixed-byte slicing.
+func trimValidUTF8Suffix(b []byte) []byte {
+	start := len(b)
+	for start > 0 && len(b)-start < utf8.UTFMax && !utf8.RuneStart(b[start-1]) {
+		start--
+	}
+	if start > 0 && !utf8.FullRune(b[start-1:]) {
+		return b[:start-1]
+	}
+	return b
+}
+
+// trimValidUTF8Prefix skips leading UTF-8 continuation bytes after seeking into the middle of a file.
+func trimValidUTF8Prefix(b []byte) []byte {
+	i := 0
+	for i < len(b) && !utf8.RuneStart(b[i]) {
+		i++
+	}
+	return b[i:]
+}
+
+func snapHeadToNewline(b []byte) []byte {
+	if len(b) == 0 {
+		return b
+	}
+	if idx := bytes.LastIndexByte(b, '\n'); idx >= len(b)*3/5 {
+		return b[:idx]
+	}
+	return bytes.TrimRight(b, "\r\n")
+}
+
+func snapTailToNewline(b []byte) []byte {
+	if len(b) == 0 {
+		return b
+	}
+	if idx := bytes.IndexByte(b, '\n'); idx >= 0 && idx <= len(b)*2/5 && idx+1 < len(b) {
+		return b[idx+1:]
+	}
+	return bytes.TrimLeft(b, "\r\n")
+}
+
 func readSafeTextSnippet(path string, maxBytes int) string {
-	f, err := os.Open(path)
+	if maxBytes <= 0 {
+		return ""
+	}
+	f, err := openRegularNoFollow(path)
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
-	buf, err := io.ReadAll(io.LimitReader(f, int64(maxBytes+1)))
-	if err != nil || len(buf) == 0 {
+
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > rehydrateMaxFileBytes {
 		return ""
 	}
-	// Reject binary files containing NUL bytes.
-	if bytes.IndexByte(buf, 0) >= 0 {
+	fileSize := fi.Size()
+
+	// Small files fit whole inside the snippet budget.
+	if fileSize <= int64(maxBytes) {
+		buf, rErr := io.ReadAll(io.LimitReader(f, int64(maxBytes)))
+		if rErr != nil || len(buf) == 0 || bytes.IndexByte(buf, 0) >= 0 {
+			return ""
+		}
+		return redactRehydrateText(strings.ToValidUTF8(string(buf), "\ufffd"))
+	}
+
+	// Very tight budgets fall back to UTF-8-safe head truncation.
+	const markerReserve = 64
+	if maxBytes < 512 {
+		buf, rErr := io.ReadAll(io.LimitReader(f, int64(maxBytes)))
+		if rErr != nil || len(buf) == 0 || bytes.IndexByte(buf, 0) >= 0 {
+			return ""
+		}
+		head := snapHeadToNewline(trimValidUTF8Suffix(buf))
+		return redactRehydrateText(strings.ToValidUTF8(string(head), "\ufffd")) + "\n... [truncated]"
+	}
+
+	// Large files use a 60% head + 40% tail window so tail definitions/edits survive compaction.
+	headBudget := (maxBytes - markerReserve) * 3 / 5
+	tailBudget := maxBytes - markerReserve - headBudget
+
+	headBuf := make([]byte, headBudget)
+	hn, hErr := io.ReadFull(f, headBuf)
+	if hErr != nil && !errors.Is(hErr, io.EOF) && !errors.Is(hErr, io.ErrUnexpectedEOF) {
 		return ""
 	}
-	truncated := len(buf) > maxBytes
-	if truncated {
-		buf = buf[:maxBytes]
+	headBuf = headBuf[:hn]
+	if len(headBuf) == 0 || bytes.IndexByte(headBuf, 0) >= 0 {
+		return ""
 	}
-	s := strings.ToValidUTF8(string(buf), "\ufffd")
-	s = redactRehydrateText(s)
-	if truncated {
-		s += "\n... [truncated]"
+
+	tailOffset := fileSize - int64(tailBudget)
+	if tailOffset <= int64(hn) {
+		rest, rErr := io.ReadAll(io.LimitReader(f, int64(maxBytes-hn)))
+		if rErr != nil || bytes.IndexByte(rest, 0) >= 0 {
+			return ""
+		}
+		full := append(headBuf, rest...)
+		return redactRehydrateText(strings.ToValidUTF8(string(full), "\ufffd"))
 	}
-	return s
+	if _, sErr := f.Seek(tailOffset, io.SeekStart); sErr != nil {
+		head := snapHeadToNewline(trimValidUTF8Suffix(headBuf))
+		return redactRehydrateText(strings.ToValidUTF8(string(head), "\ufffd")) + "\n... [truncated]"
+	}
+	tailBuf, tErr := io.ReadAll(io.LimitReader(f, int64(tailBudget)))
+	if tErr != nil || bytes.IndexByte(tailBuf, 0) >= 0 {
+		return ""
+	}
+
+	head := snapHeadToNewline(trimValidUTF8Suffix(headBuf))
+	tail := snapTailToNewline(trimValidUTF8Prefix(tailBuf))
+	omitted := fileSize - int64(len(head)) - int64(len(tail))
+	if omitted <= 0 {
+		combined := append(head, tail...)
+		return redactRehydrateText(strings.ToValidUTF8(string(combined), "\ufffd"))
+	}
+	headText := redactRehydrateText(strings.ToValidUTF8(string(head), "\ufffd"))
+	tailText := redactRehydrateText(strings.ToValidUTF8(string(tail), "\ufffd"))
+	return fmt.Sprintf("%s\n... [%d bytes omitted] ...\n%s", headText, omitted, tailText)
+}
+
+func readSafeHeadOnlySnippet(path string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	f, err := openRegularNoFollow(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > rehydrateMaxFileBytes {
+		return ""
+	}
+	buf, err := io.ReadAll(io.LimitReader(f, int64(maxBytes)))
+	if err != nil || len(buf) == 0 || bytes.IndexByte(buf, 0) >= 0 {
+		return ""
+	}
+	head := snapHeadToNewline(trimValidUTF8Suffix(buf))
+	return redactRehydrateText(strings.ToValidUTF8(string(head), "\ufffd"))
+}
+
+// readSafeGitDiffSnippet runs a bounded, non-interactive `git diff HEAD` for a single already-validated
+// workspace file so middle/tail edits in large modified files are preserved after compaction.
+func readSafeGitDiffSnippet(realPath string, maxBytes int, deadline time.Time) string {
+	if maxBytes < 256 {
+		return ""
+	}
+	rem := time.Until(deadline)
+	if rem < 120*time.Millisecond {
+		return ""
+	}
+	timeout := min(rehydrateGitDiffTimeout, rem)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	dir := filepath.Dir(realPath)
+	base := filepath.Base(realPath)
+	cmd := procutil.HideWindow(exec.CommandContext(
+		ctx,
+		"git",
+		"-C", dir,
+		"-c", "core.fsmonitor=false",
+		"-c", "core.quotepath=false",
+		"diff",
+		"--no-ext-diff",
+		"--no-textconv",
+		"--no-color",
+		"--unified=2",
+		"HEAD",
+		"--",
+		base,
+	))
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return ""
+	}
+	cmd.Stderr = io.Discard
+	if err := cmd.Start(); err != nil {
+		return ""
+	}
+
+	raw, readErr := io.ReadAll(io.LimitReader(stdout, rehydrateGitDiffMaxRawBytes+1))
+	capped := len(raw) > rehydrateGitDiffMaxRawBytes
+	if capped {
+		raw = raw[:rehydrateGitDiffMaxRawBytes]
+		cancel()
+	}
+	waitErr := cmd.Wait()
+	if readErr != nil || (waitErr != nil && !capped) {
+		return ""
+	}
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.IndexByte(raw, 0) >= 0 {
+		return ""
+	}
+	if !bytes.Contains(raw, []byte("\n@@ ")) && !bytes.HasPrefix(raw, []byte("@@ ")) {
+		return ""
+	}
+
+	redacted := redactRehydrateText(strings.ToValidUTF8(string(raw), "\ufffd"))
+	const suffix = "\n... [diff truncated]"
+	if len(redacted) > maxBytes || (capped && len(redacted)+len(suffix) > maxBytes) {
+		cut := maxBytes - len(suffix)
+		if cut <= 0 {
+			return ""
+		}
+		trimmed := snapHeadToNewline(trimValidUTF8Suffix([]byte(redacted[:cut])))
+		return string(trimmed) + suffix
+	}
+	if capped {
+		return redacted + suffix
+	}
+	return redacted
+}
+
+func readSafeModifiedFileSnippet(realPath string, maxBytes int, deadline time.Time) string {
+	fi, err := os.Lstat(realPath)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > rehydrateMaxFileBytes {
+		return ""
+	}
+	// Small files need no git subprocess: return verbatim.
+	if fi.Size() <= int64(maxBytes) {
+		return readSafeTextSnippet(realPath, maxBytes)
+	}
+	const sep = "\n... [file header; active git diff follows] ...\n"
+	head := readSafeHeadOnlySnippet(realPath, rehydrateModifiedHeadBytes)
+	if head == "" {
+		return ""
+	}
+	diffBudget := maxBytes - len(head) - len(sep)
+	if diff := readSafeGitDiffSnippet(realPath, diffBudget, deadline); diff != "" {
+		return head + sep + diff
+	}
+	return readSafeTextSnippet(realPath, maxBytes)
 }
 
 func closeOpenMarkdownFences(s string) string {
@@ -730,7 +951,12 @@ func buildRehydrationMessage(sourcePath string, cpStep int, input rehydrateHookI
 			if !ok || emittedSet[realPath] {
 				continue
 			}
-			snippet := readSafeTextSnippet(realPath, rehydrateMaxSnippetBytes)
+			var snippet string
+			if label == "modified" {
+				snippet = readSafeModifiedFileSnippet(realPath, rehydrateMaxSnippetBytes, deadline)
+			} else {
+				snippet = readSafeTextSnippet(realPath, rehydrateMaxSnippetBytes)
+			}
 			if snippet == "" {
 				continue
 			}
