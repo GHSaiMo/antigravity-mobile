@@ -8,7 +8,7 @@ import (
 
 // Notification message templates — centralized for i18n readiness.
 // Exported constants remain in Chinese for backward compatibility with existing callers and tests;
-// internal helpers below select native zh / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de copy according to active i18n language.
+// internal helpers below select native zh / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th copy according to active i18n language.
 const (
 	// Notification titles
 	MsgTitleApproval       = "⚠️ Antigravity 需要审批"
@@ -41,107 +41,107 @@ const (
 )
 
 func msgTitleApprovalFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), MsgTitleApproval, "⚠️ Antigravity 需要審批", "⚠️ Antigravity Approval Needed", "⚠️ Antigravity 承認が必要です", "⚠️ Antigravity Onay Gerekiyor", "⚠️ Antigravity cần phê duyệt", "⚠️ Antigravity 승인 필요", "⚠️ Antigravity precisa de aprovação", "⚠️ Antigravity: требуется подтверждение", "⚠️ Antigravity requiere aprobación", "⚠️ Antigravity: Freigabe erforderlich")
+	return i18n.T14For(i18n.ResolveLang(lang), MsgTitleApproval, "⚠️ Antigravity 需要審批", "⚠️ Antigravity Approval Needed", "⚠️ Antigravity 承認が必要です", "⚠️ Antigravity Onay Gerekiyor", "⚠️ Antigravity cần phê duyệt", "⚠️ Antigravity 승인 필요", "⚠️ Antigravity precisa de aprovação", "⚠️ Antigravity: требуется подтверждение", "⚠️ Antigravity requiere aprobación", "⚠️ Antigravity: Freigabe erforderlich", "⚠️ Antigravity : approbation requise", "⚠️ Antigravity perlu persetujuan", "⚠️ Antigravity ต้องการการอนุมัติ")
 }
 
 func msgTitleApproval() string { return msgTitleApprovalFor("") }
 
 func msgTitleHighRiskApprovalFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), "🚨 高危操作审批", "🚨 高風險操作審批", "🚨 High-Risk Approval", "🚨 高リスク操作の承認", "🚨 Yüksek Riskli Onay", "🚨 Phê duyệt thao tác rủi ro cao", "🚨 고위험 작업 승인", "🚨 Aprovação de alto risco", "🚨 Подтверждение рискованного действия", "🚨 Aprobación de alto riesgo", "🚨 Hochrisiko-Freigabe")
+	return i18n.T14For(i18n.ResolveLang(lang), "🚨 高危操作审批", "🚨 高風險操作審批", "🚨 High-Risk Approval", "🚨 高リスク操作の承認", "🚨 Yüksek Riskli Onay", "🚨 Phê duyệt thao tác rủi ro cao", "🚨 고위험 작업 승인", "🚨 Aprovação de alto risco", "🚨 Подтверждение рискованного действия", "🚨 Aprobación de alto riesgo", "🚨 Hochrisiko-Freigabe", "🚨 Approbation à haut risque", "🚨 Persetujuan Risiko Tinggi", "🚨 อนุมัติการดำเนินการความเสี่ยงสูง")
 }
 
 func msgTitleHighRiskApproval() string { return msgTitleHighRiskApprovalFor("") }
 
 func msgTitleWorkflowApprovalFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), "⚠️ 动态工作流需审批", "⚠️ 動態工作流需審批", "⚠️ Workflow Approval Needed", "⚠️ ワークフローの承認が必要です", "⚠️ İş Akışı Onayı Gerekiyor", "⚠️ Quy trình cần phê duyệt", "⚠️ 워크플로 승인 필요", "⚠️ Aprovação de fluxo de trabalho", "⚠️ Требуется подтверждение сценария", "⚠️ Aprobación de flujo de trabajo", "⚠️ Workflow-Freigabe erforderlich")
+	return i18n.T14For(i18n.ResolveLang(lang), "⚠️ 动态工作流需审批", "⚠️ 動態工作流需審批", "⚠️ Workflow Approval Needed", "⚠️ ワークフローの承認が必要です", "⚠️ İş Akışı Onayı Gerekiyor", "⚠️ Quy trình cần phê duyệt", "⚠️ 워크플로 승인 필요", "⚠️ Aprovação de fluxo de trabalho", "⚠️ Требуется подтверждение сценария", "⚠️ Aprobación de flujo de trabajo", "⚠️ Workflow-Freigabe erforderlich", "⚠️ Approbation de workflow requise", "⚠️ Persetujuan Alur Kerja Diperlukan", "⚠️ ต้องการการอนุมัติเวิร์กโฟลว์")
 }
 
 func msgTitleWorkflowApproval() string { return msgTitleWorkflowApprovalFor("") }
 
 func msgTitleQuestionFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), MsgTitleQuestion, "❓ Antigravity 提問", "❓ Antigravity Question", "❓ Antigravity からの質問", "❓ Antigravity Sorusu", "❓ Câu hỏi từ Antigravity", "❓ Antigravity 질문", "❓ Pergunta do Antigravity", "❓ Вопрос от Antigravity", "❓ Pregunta de Antigravity", "❓ Frage von Antigravity")
+	return i18n.T14For(i18n.ResolveLang(lang), MsgTitleQuestion, "❓ Antigravity 提問", "❓ Antigravity Question", "❓ Antigravity からの質問", "❓ Antigravity Sorusu", "❓ Câu hỏi từ Antigravity", "❓ Antigravity 질문", "❓ Pergunta do Antigravity", "❓ Вопрос от Antigravity", "❓ Pregunta de Antigravity", "❓ Frage von Antigravity", "❓ Question d'Antigravity", "❓ Pertanyaan Antigravity", "❓ คำถามจาก Antigravity")
 }
 
 func msgTitleQuestion() string { return msgTitleQuestionFor("") }
 
 func msgTitleRunCommandFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), MsgTitleRunCommand, "⚠️ 確認執行終端機指令", "⚠️ Confirm Terminal Command", "⚠️ コマンド実行の確認", "⚠️ Terminal Komutunu Onayla", "⚠️ Xác nhận lệnh terminal", "⚠️ 터미널 명령 실행 확인", "⚠️ Confirmar comando de terminal", "⚠️ Подтвердите команду в терминале", "⚠️ Confirmar comando de terminal", "⚠️ Terminalbefehl bestätigen")
+	return i18n.T14For(i18n.ResolveLang(lang), MsgTitleRunCommand, "⚠️ 確認執行終端機指令", "⚠️ Confirm Terminal Command", "⚠️ コマンド実行の確認", "⚠️ Terminal Komutunu Onayla", "⚠️ Xác nhận lệnh terminal", "⚠️ 터미널 명령 실행 확인", "⚠️ Confirmar comando de terminal", "⚠️ Подтвердите команду в терминале", "⚠️ Confirmar comando de terminal", "⚠️ Terminalbefehl bestätigen", "⚠️ Confirmer la commande terminal", "⚠️ Konfirmasi Perintah Terminal", "⚠️ ยืนยันคำสั่งเทอร์มินัล")
 }
 
 func msgTitleRunCommand() string { return msgTitleRunCommandFor("") }
 
 func msgTitleFileAccessFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), MsgTitleFileAccess, "⚠️ 跨目錄檔案存取審批", "⚠️ File Access Approval", "⚠️ 外部ファイルアクセスの承認", "⚠️ Dosya Erişim Onayı", "⚠️ Phê duyệt truy cập tệp", "⚠️ 파일 접근 승인", "⚠️ Aprovação de acesso a arquivo", "⚠️ Подтверждение доступа к файлу", "⚠️ Aprobación de acceso a archivo", "⚠️ Dateizugriff freigeben")
+	return i18n.T14For(i18n.ResolveLang(lang), MsgTitleFileAccess, "⚠️ 跨目錄檔案存取審批", "⚠️ File Access Approval", "⚠️ 外部ファイルアクセスの承認", "⚠️ Dosya Erişim Onayı", "⚠️ Phê duyệt truy cập tệp", "⚠️ 파일 접근 승인", "⚠️ Aprovação de acesso a arquivo", "⚠️ Подтверждение доступа к файлу", "⚠️ Aprobación de acceso a archivo", "⚠️ Dateizugriff freigeben", "⚠️ Approbation d'accès au fichier", "⚠️ Persetujuan Akses File", "⚠️ อนุมัติการเข้าถึงไฟล์")
 }
 
 func msgTitleFileAccess() string { return msgTitleFileAccessFor("") }
 
 func msgTitleProceedFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), MsgTitleProceed, "📋 方案已就緒，等待確認", "📋 Plan Ready to Proceed", "📋 計画の確認待ち", "📋 Plan Onaya Hazır", "📋 Kế hoạch đã sẵn sàng", "📋 계획 준비 완료 · 진행 대기", "📋 Plano pronto para prosseguir", "📋 План готов — ожидает подтверждения", "📋 Plan listo para continuar", "📋 Plan bereit zum Fortfahren")
+	return i18n.T14For(i18n.ResolveLang(lang), MsgTitleProceed, "📋 方案已就緒，等待確認", "📋 Plan Ready to Proceed", "📋 計画の確認待ち", "📋 Plan Onaya Hazır", "📋 Kế hoạch đã sẵn sàng", "📋 계획 준비 완료 · 진행 대기", "📋 Plano pronto para prosseguir", "📋 План готов — ожидает подтверждения", "📋 Plan listo para continuar", "📋 Plan bereit zum Fortfahren", "📋 Plan prêt à continuer", "📋 Rencana Siap Dilanjutkan", "📋 แผนพร้อมดำเนินการต่อ")
 }
 
 func msgTitleProceed() string { return msgTitleProceedFor("") }
 
 func msgTitleCompletedFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), MsgTitleCompleted, "🎉 Antigravity 任務已完成", "🎉 Antigravity Task Completed", "🎉 Antigravity タスク完了", "🎉 Antigravity Görevi Tamamlandı", "🎉 Tác vụ Antigravity đã hoàn tất", "🎉 Antigravity 작업 완료", "🎉 Tarefa do Antigravity concluída", "🎉 Задача Antigravity выполнена", "🎉 Tarea de Antigravity completada", "🎉 Antigravity-Aufgabe abgeschlossen")
+	return i18n.T14For(i18n.ResolveLang(lang), MsgTitleCompleted, "🎉 Antigravity 任務已完成", "🎉 Antigravity Task Completed", "🎉 Antigravity タスク完了", "🎉 Antigravity Görevi Tamamlandı", "🎉 Tác vụ Antigravity đã hoàn tất", "🎉 Antigravity 작업 완료", "🎉 Tarefa do Antigravity concluída", "🎉 Задача Antigravity выполнена", "🎉 Tarea de Antigravity completada", "🎉 Antigravity-Aufgabe abgeschlossen", "🎉 Tâche Antigravity terminée", "🎉 Tugas Antigravity Selesai", "🎉 งาน Antigravity เสร็จสิ้น")
 }
 
 func msgTitleCompleted() string { return msgTitleCompletedFor("") }
 
 func msgTitleFailedFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), MsgTitleFailed, "❌ Antigravity 任務執行失敗", "❌ Antigravity Task Failed", "❌ Antigravity タスク失敗", "❌ Antigravity Görevi Başarısız", "❌ Tác vụ Antigravity thất bại", "❌ Antigravity 작업 실패", "❌ Falha na tarefa do Antigravity", "❌ Ошибка задачи Antigravity", "❌ Error en la tarea de Antigravity", "❌ Antigravity-Aufgabe fehlgeschlagen")
+	return i18n.T14For(i18n.ResolveLang(lang), MsgTitleFailed, "❌ Antigravity 任務執行失敗", "❌ Antigravity Task Failed", "❌ Antigravity タスク失敗", "❌ Antigravity Görevi Başarısız", "❌ Tác vụ Antigravity thất bại", "❌ Antigravity 작업 실패", "❌ Falha na tarefa do Antigravity", "❌ Ошибка задачи Antigravity", "❌ Error en la tarea de Antigravity", "❌ Antigravity-Aufgabe fehlgeschlagen", "❌ Échec de la tâche Antigravity", "❌ Tugas Antigravity Gagal", "❌ งาน Antigravity ล้มเหลว")
 }
 
 func msgTitleFailed() string { return msgTitleFailedFor("") }
 
 func msgTitleCockpitOfflineFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), MsgTitleCockpitOffline, "⚠️ 座艙助手未能啟動", "⚠️ Cockpit Tools Offline", "⚠️ Cockpit Tools 起動失敗", "⚠️ Cockpit Tools Çevrimdışı", "⚠️ Cockpit Tools ngoại tuyến", "⚠️ Cockpit Tools 오프라인", "⚠️ Cockpit Tools offline", "⚠️ Cockpit Tools не в сети", "⚠️ Cockpit Tools sin conexión", "⚠️ Cockpit Tools offline")
+	return i18n.T14For(i18n.ResolveLang(lang), MsgTitleCockpitOffline, "⚠️ 座艙助手未能啟動", "⚠️ Cockpit Tools Offline", "⚠️ Cockpit Tools 起動失敗", "⚠️ Cockpit Tools Çevrimdışı", "⚠️ Cockpit Tools ngoại tuyến", "⚠️ Cockpit Tools 오프라인", "⚠️ Cockpit Tools offline", "⚠️ Cockpit Tools не в сети", "⚠️ Cockpit Tools sin conexión", "⚠️ Cockpit Tools offline", "⚠️ Cockpit Tools hors ligne", "⚠️ Cockpit Tools Offline", "⚠️ Cockpit Tools ออฟไลน์")
 }
 
 func msgTitleCockpitOffline() string { return msgTitleCockpitOfflineFor("") }
 
 func msgTitleCockpitTimeoutFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), "⚠️ 座舱助手响应超时", "⚠️ 座艙助手回應逾時", "⚠️ Cockpit Tools Timed Out", "⚠️ Cockpit Tools 応答タイムアウト", "⚠️ Cockpit Tools Zaman Aşımı", "⚠️ Cockpit Tools hết thời gian phản hồi", "⚠️ Cockpit Tools 응답 시간 초과", "⚠️ Tempo limite do Cockpit Tools", "⚠️ Тайм-аут Cockpit Tools", "⚠️ Tiempo agotado en Cockpit Tools", "⚠️ Zeitüberschreitung bei Cockpit Tools")
+	return i18n.T14For(i18n.ResolveLang(lang), "⚠️ 座舱助手响应超时", "⚠️ 座艙助手回應逾時", "⚠️ Cockpit Tools Timed Out", "⚠️ Cockpit Tools 応答タイムアウト", "⚠️ Cockpit Tools Zaman Aşımı", "⚠️ Cockpit Tools hết thời gian phản hồi", "⚠️ Cockpit Tools 응답 시간 초과", "⚠️ Tempo limite do Cockpit Tools", "⚠️ Тайм-аут Cockpit Tools", "⚠️ Tiempo agotado en Cockpit Tools", "⚠️ Zeitüberschreitung bei Cockpit Tools", "⚠️ Délai dépassé pour Cockpit Tools", "⚠️ Cockpit Tools Kehabisan Waktu", "⚠️ Cockpit Tools หมดเวลาการตอบสนอง")
 }
 
 func msgBodyWorkflowDescFor(lang, desc string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), "编排工作流申请执行：%s", "編排工作流申請執行：%s", "Workflow requests execution: %s", "ワークフロー実行リクエスト: %s", "İş akışı çalıştırma izni istiyor: %s", "Quy trình yêu cầu thực thi: %s", "워크플로 실행 요청: %s", "O fluxo solicita execução: %s", "Сценарий запрашивает выполнение: %s", "El flujo solicita ejecución: %s", "Workflow fordert Ausführung an: %s", desc)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), "编排工作流申请执行：%s", "編排工作流申請執行：%s", "Workflow requests execution: %s", "ワークフロー実行リクエスト: %s", "İş akışı çalıştırma izni istiyor: %s", "Quy trình yêu cầu thực thi: %s", "워크플로 실행 요청: %s", "O fluxo solicita execução: %s", "Сценарий запрашивает выполнение: %s", "El flujo solicita ejecución: %s", "Workflow fordert Ausführung an: %s", "Le workflow demande l'exécution : %s", "Alur kerja meminta eksekusi: %s", "เวิร์กโฟลว์ขออนุญาตดำเนินการ: %s", desc)
 }
 
 func msgBodyWorkflowDesc(desc string) string { return msgBodyWorkflowDescFor("", desc) }
 
 func msgBodyWorkflowTitleFor(lang, title string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), "动态工作流申请执行：%s", "動態工作流申請執行：%s", "Workflow requests approval: %s", "ワークフロー承認待ち: %s", "İş akışı onay bekliyor: %s", "Quy trình chờ phê duyệt: %s", "워크플로 승인 대기: %s", "O fluxo aguarda aprovação: %s", "Сценарий ждёт подтверждения: %s", "El flujo solicita aprobación: %s", "Workflow wartet auf Freigabe: %s", title)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), "动态工作流申请执行：%s", "動態工作流申請執行：%s", "Workflow requests approval: %s", "ワークフロー承認待ち: %s", "İş akışı onay bekliyor: %s", "Quy trình chờ phê duyệt: %s", "워크플로 승인 대기: %s", "O fluxo aguarda aprovação: %s", "Сценарий ждёт подтверждения: %s", "El flujo solicita aprobación: %s", "Workflow wartet auf Freigabe: %s", "Le workflow demande une approbation : %s", "Alur kerja menunggu persetujuan: %s", "เวิร์กโฟลว์รอการอนุมัติ: %s", title)
 }
 
 func msgBodyWorkflowTitle(title string) string { return msgBodyWorkflowTitleFor("", title) }
 
 func msgBodyCommandFor(lang, target string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyCommand, "Agent 申請執行指令: %s", "Agent wants to run command: %s", "Agent がコマンド実行を要求: %s", "Agent komut çalıştırmak istiyor: %s", "Agent muốn chạy lệnh: %s", "Agent가 명령 실행을 요청했습니다: %s", "O Agent quer executar o comando: %s", "Агент хочет выполнить команду: %s", "El agente quiere ejecutar el comando: %s", "Agent möchte Befehl ausführen: %s", target)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), MsgBodyCommand, "Agent 申請執行指令: %s", "Agent wants to run command: %s", "Agent がコマンド実行を要求: %s", "Agent komut çalıştırmak istiyor: %s", "Agent muốn chạy lệnh: %s", "Agent가 명령 실행을 요청했습니다: %s", "O Agent quer executar o comando: %s", "Агент хочет выполнить команду: %s", "El agente quiere ejecutar el comando: %s", "Agent möchte Befehl ausführen: %s", "L'agent souhaite exécuter la commande : %s", "Agent ingin menjalankan perintah: %s", "Agent ต้องการรันคำสั่ง: %s", target)
 }
 
 func msgBodyCommand(target string) string { return msgBodyCommandFor("", target) }
 
 func msgBodyWriteFileFor(lang, target string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyWriteFile, "Agent 申請修改檔案: %s", "Agent wants to edit file: %s", "Agent がファイル編集を要求: %s", "Agent dosyayı düzenlemek istiyor: %s", "Agent muốn chỉnh sửa tệp: %s", "Agent가 파일 수정을 요청했습니다: %s", "O Agent quer editar o arquivo: %s", "Агент хочет изменить файл: %s", "El agente quiere editar el archivo: %s", "Agent möchte Datei bearbeiten: %s", target)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), MsgBodyWriteFile, "Agent 申請修改檔案: %s", "Agent wants to edit file: %s", "Agent がファイル編集を要求: %s", "Agent dosyayı düzenlemek istiyor: %s", "Agent muốn chỉnh sửa tệp: %s", "Agent가 파일 수정을 요청했습니다: %s", "O Agent quer editar o arquivo: %s", "Агент хочет изменить файл: %s", "El agente quiere editar el archivo: %s", "Agent möchte Datei bearbeiten: %s", "L'agent souhaite modifier le fichier : %s", "Agent ingin mengedit file: %s", "Agent ต้องการแก้ไขไฟล์: %s", target)
 }
 
 func msgBodyWriteFile(target string) string { return msgBodyWriteFileFor("", target) }
 
 func msgBodyReadFileFor(lang, target string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyReadFile, "Agent 申請讀取外部檔案: %s", "Agent wants to read file: %s", "Agent が外部ファイル閲覧を要求: %s", "Agent harici dosya okumak istiyor: %s", "Agent muốn đọc tệp: %s", "Agent가 외부 파일 읽기를 요청했습니다: %s", "O Agent quer ler o arquivo: %s", "Агент хочет прочитать файл: %s", "El agente quiere leer el archivo: %s", "Agent möchte Datei lesen: %s", target)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), MsgBodyReadFile, "Agent 申請讀取外部檔案: %s", "Agent wants to read file: %s", "Agent が外部ファイル閲覧を要求: %s", "Agent harici dosya okumak istiyor: %s", "Agent muốn đọc tệp: %s", "Agent가 외부 파일 읽기를 요청했습니다: %s", "O Agent quer ler o arquivo: %s", "Агент хочет прочитать файл: %s", "El agente quiere leer el archivo: %s", "Agent möchte Datei lesen: %s", "L'agent souhaite lire le fichier : %s", "Agent ingin membaca file: %s", "Agent ต้องการอ่านไฟล์: %s", target)
 }
 
 func msgBodyReadFile(target string) string { return msgBodyReadFileFor("", target) }
 
 func msgBodyApprovalFor(lang, desc string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyApproval, "Agent 請求審批: %s", "Agent requests approval: %s", "Agent が承認を要求: %s", "Agent onay istiyor: %s", "Agent yêu cầu phê duyệt: %s", "Agent가 승인을 요청했습니다: %s", "O Agent solicita aprovação: %s", "Агент запрашивает подтверждение: %s", "El agente solicita aprobación: %s", "Agent fordert Freigabe an: %s", desc)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), MsgBodyApproval, "Agent 請求審批: %s", "Agent requests approval: %s", "Agent が承認を要求: %s", "Agent onay istiyor: %s", "Agent yêu cầu phê duyệt: %s", "Agent가 승인을 요청했습니다: %s", "O Agent solicita aprovação: %s", "Агент запрашивает подтверждение: %s", "El agente solicita aprobación: %s", "Agent fordert Freigabe an: %s", "L'agent demande une approbation : %s", "Agent meminta persetujuan: %s", "Agent ขออนุมัติ: %s", desc)
 }
 
 func msgBodyApproval(desc string) string { return msgBodyApprovalFor("", desc) }
 
 func msgBodyGenericActionFor(lang, action, target string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyGenericAction, "Agent 申請 %s 操作: %s", "Agent requests %s: %s", "Agent が %s 操作を要求: %s", "Agent %s işlemi istiyor: %s", "Agent yêu cầu %s: %s", "Agent가 %s 작업을 요청했습니다: %s", "O Agent solicita %s: %s", "Агент запрашивает %s: %s", "El agente solicita %s: %s", "Agent fordert %s an: %s", action, target)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), MsgBodyGenericAction, "Agent 申請 %s 操作: %s", "Agent requests %s: %s", "Agent が %s 操作を要求: %s", "Agent %s işlemi istiyor: %s", "Agent yêu cầu %s: %s", "Agent가 %s 작업을 요청했습니다: %s", "O Agent solicita %s: %s", "Агент запрашивает %s: %s", "El agente solicita %s: %s", "Agent fordert %s an: %s", "L'agent demande %s : %s", "Agent meminta %s: %s", "Agent ขอดำเนินการ %s: %s", action, target)
 }
 
 func msgBodyGenericAction(action, target string) string {
@@ -149,37 +149,37 @@ func msgBodyGenericAction(action, target string) string {
 }
 
 func msgBodyQuestionFor(lang, q string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyQuestion, "Agent 提出了新問題: %s", "Agent asked a question: %s", "Agent から質問があります: %s", "Agent bir soru sordu: %s", "Agent đã đặt câu hỏi: %s", "Agent가 질문을 남겼습니다: %s", "O Agent fez uma pergunta: %s", "Агент задал вопрос: %s", "El agente hizo una pregunta: %s", "Agent hat eine Frage gestellt: %s", q)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), MsgBodyQuestion, "Agent 提出了新問題: %s", "Agent asked a question: %s", "Agent から質問があります: %s", "Agent bir soru sordu: %s", "Agent đã đặt câu hỏi: %s", "Agent가 질문을 남겼습니다: %s", "O Agent fez uma pergunta: %s", "Агент задал вопрос: %s", "El agente hizo una pregunta: %s", "Agent hat eine Frage gestellt: %s", "L'agent a posé une question : %s", "Agent mengajukan pertanyaan: %s", "Agent ถามคำถาม: %s", q)
 }
 
 func msgBodyQuestion(q string) string { return msgBodyQuestionFor("", q) }
 
 func msgBodyAccessFileFor(lang, target string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyAccessFile, "Agent 申請存取外部檔案: %s", "Agent wants to access file: %s", "Agent が外部ファイルアクセスを要求: %s", "Agent harici dosyaya erişmek istiyor: %s", "Agent muốn truy cập tệp: %s", "Agent가 외부 파일 접근을 요청했습니다: %s", "O Agent quer acessar o arquivo: %s", "Агент запрашивает доступ к файлу: %s", "El agente quiere acceder al archivo: %s", "Agent möchte auf Datei zugreifen: %s", target)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), MsgBodyAccessFile, "Agent 申請存取外部檔案: %s", "Agent wants to access file: %s", "Agent が外部ファイルアクセスを要求: %s", "Agent harici dosyaya erişmek istiyor: %s", "Agent muốn truy cập tệp: %s", "Agent가 외부 파일 접근을 요청했습니다: %s", "O Agent quer acessar o arquivo: %s", "Агент запрашивает доступ к файлу: %s", "El agente quiere acceder al archivo: %s", "Agent möchte auf Datei zugreifen: %s", "L'agent souhaite accéder au fichier : %s", "Agent ingin mengakses file: %s", "Agent ต้องการเข้าถึงไฟล์: %s", target)
 }
 
 func msgBodyAccessFile(target string) string { return msgBodyAccessFileFor("", target) }
 
 func msgBodyWaitingFor(lang, title string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyWaiting, "Agent 正在等待您的操作: %s", "Agent is waiting for you: %s", "Agent が操作を待っています: %s", "Agent işleminizi bekliyor: %s", "Agent đang chờ bạn thao tác: %s", "Agent가 응답을 기다리고 있습니다: %s", "O Agent está aguardando você: %s", "Агент ждёт вашего ответа: %s", "El agente te está esperando: %s", "Agent wartet auf dich: %s", title)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), MsgBodyWaiting, "Agent 正在等待您的操作: %s", "Agent is waiting for you: %s", "Agent が操作を待っています: %s", "Agent işleminizi bekliyor: %s", "Agent đang chờ bạn thao tác: %s", "Agent가 응답을 기다리고 있습니다: %s", "O Agent está aguardando você: %s", "Агент ждёт вашего ответа: %s", "El agente te está esperando: %s", "Agent wartet auf dich: %s", "L'agent attend votre action : %s", "Agent menunggu tindakan Anda: %s", "Agent กำลังรอการตอบกลับจากคุณ: %s", title)
 }
 
 func msgBodyWaiting(title string) string { return msgBodyWaitingFor("", title) }
 
 func msgBodyProceedFor(lang, plan string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyProceed, "「%s」已完成編寫，等待您點擊 Proceed 確認以繼續執行。", "\"%s\" is ready — tap Proceed to continue.", "「%s」の計画が完了しました。Proceed をタップして続行してください。", "\"%s\" hazır — devam etmek için Proceed'e dokunun.", "\"%s\" đã sẵn sàng — nhấn Tiếp tục để tiếp tục.", "\"%s\" 계획이 준비되었어요. 계속을 눌러 진행해 주세요.", "\"%s\" está pronto — toque em Continuar para prosseguir.", "«%s» готов — нажмите Proceed, чтобы продолжить.", "\"%s\" está listo — toca Proceed para continuar.", "„%s“ ist bereit — tippe auf Proceed, um fortzufahren.", plan)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), MsgBodyProceed, "「%s」已完成編寫，等待您點擊 Proceed 確認以繼續執行。", "\"%s\" is ready — tap Proceed to continue.", "「%s」の計画が完了しました。Proceed をタップして続行してください。", "\"%s\" hazır — devam etmek için Proceed'e dokunun.", "\"%s\" đã sẵn sàng — nhấn Tiếp tục để tiếp tục.", "\"%s\" 계획이 준비되었어요. 계속을 눌러 진행해 주세요.", "\"%s\" está pronto — toque em Continuar para prosseguir.", "«%s» готов — нажмите Proceed, чтобы продолжить.", "\"%s\" está listo — toca Proceed para continuar.", "„%s“ ist bereit — tippe auf Proceed, um fortzufahren.", "« %s » est prêt — appuyez sur Proceed pour continuer.", "\"%s\" siap — ketuk Proceed untuk melanjutkan.", "\"%s\" พร้อมแล้ว — แตะ Proceed เพื่อดำเนินการต่อ", plan)
 }
 
 func msgBodyProceed(plan string) string { return msgBodyProceedFor("", plan) }
 
 func msgBodyCompletedFor(lang, task string, steps int) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyCompleted, "「%s」已順利執行完畢，共執行 %d 個步驟。", "\"%s\" finished (%d steps).", "「%s」が完了しました（全 %d ステップ）。", "\"%s\" tamamlandı (%d adım).", "\"%s\" đã hoàn tất (%d bước).", "\"%s\" 작업이 완료되었어요 (총 %d단계).", "\"%s\" concluída (%d etapas).", "«%s» завершено (шагов: %d).", "\"%s\" finalizó (%d pasos).", "„%s“ abgeschlossen (%d Schritte).", task, steps)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), MsgBodyCompleted, "「%s」已順利執行完畢，共執行 %d 個步驟。", "\"%s\" finished (%d steps).", "「%s」が完了しました（全 %d ステップ）。", "\"%s\" tamamlandı (%d adım).", "\"%s\" đã hoàn tất (%d bước).", "\"%s\" 작업이 완료되었어요 (총 %d단계).", "\"%s\" concluída (%d etapas).", "«%s» завершено (шагов: %d).", "\"%s\" finalizó (%d pasos).", "„%s“ abgeschlossen (%d Schritte).", "« %s » terminé (%d étapes).", "\"%s\" selesai (%d langkah).", "\"%s\" เสร็จสิ้น (%d ขั้นตอน)", task, steps)
 }
 
 func msgBodyCompleted(task string, steps int) string { return msgBodyCompletedFor("", task, steps) }
 
 func msgBodyFailedFor(lang, task string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), MsgBodyFailed, "「%s」執行出現異常或已被終止。", "\"%s\" encountered an error or was stopped.", "「%s」でエラーが発生したか停止されました。", "\"%s\" hata verdi veya durduruldu.", "\"%s\" gặp lỗi hoặc đã bị dừng.", "\"%s\"에서 오류가 발생했거나 중단되었습니다.", "\"%s\" encontrou um erro ou foi interrompida.", "«%s» завершилась с ошибкой или была остановлена.", "\"%s\" encontró un error o se detuvo.", "„%s“ ist auf einen Fehler gestoßen oder wurde gestoppt.", task)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), MsgBodyFailed, "「%s」執行出現異常或已被終止。", "\"%s\" encountered an error or was stopped.", "「%s」でエラーが発生したか停止されました。", "\"%s\" hata verdi veya durduruldu.", "\"%s\" gặp lỗi hoặc đã bị dừng.", "\"%s\"에서 오류가 발생했거나 중단되었습니다.", "\"%s\" encontrou um erro ou foi interrompida.", "«%s» завершилась с ошибкой или была остановлена.", "\"%s\" encontró un error o se detuvo.", "„%s“ ist auf einen Fehler gestoßen oder wurde gestoppt.", "« %s » a rencontré une erreur ou a été arrêté.", "\"%s\" mengalami error atau dihentikan.", "\"%s\" พบข้อผิดพลาดหรือถูกหยุดแล้ว", task)
 }
 
 func msgBodyFailed(task string) string { return msgBodyFailedFor("", task) }
@@ -189,7 +189,7 @@ func msgBodyCockpitOfflineFor(lang string) string {
 }
 
 func msgBodyCockpitOfflinePortFor(lang string, port int) string {
-	return i18n.Sprintf11For(
+	return i18n.Sprintf14For(
 		i18n.ResolveLang(lang),
 		"Cockpit Tools 自动拉起 2 轮后仍无法连接 (127.0.0.1:%d)，账号配额自动刷新已暂停。",
 		"Cockpit Tools 自動啟動 2 輪後仍無法連線 (127.0.0.1:%d)，帳號額度自動重新整理已暫停。",
@@ -202,12 +202,15 @@ func msgBodyCockpitOfflinePortFor(lang string, port int) string {
 		"Не удалось подключиться к Cockpit Tools после 2 перезапусков (127.0.0.1:%d); автообновление квот приостановлено.",
 		"No se pudo conectar con Cockpit Tools tras 2 reinicios (127.0.0.1:%d); la actualización automática de cuotas está en pausa.",
 		"Cockpit Tools war nach 2 Neustartversuchen nicht erreichbar (127.0.0.1:%d); automatische Kontingentaktualisierung pausiert.",
+		"Impossible de joindre Cockpit Tools après 2 relances (127.0.0.1:%d) ; l'actualisation automatique est en pause.",
+		"Cockpit Tools tidak dapat dijangkau setelah 2 kali peluncuran ulang (127.0.0.1:%d); pembaruan otomatis dijeda.",
+		"ไม่สามารถเชื่อมต่อ Cockpit Tools ได้หลังจากเปิดใหม่ 2 ครั้ง (127.0.0.1:%d) ระบบจึงหยุดรีเฟรชอัตโนมัติชั่วคราว",
 		port,
 	)
 }
 
 func msgBodyCockpitTimeoutPortFor(lang string, port int) string {
-	return i18n.Sprintf11For(
+	return i18n.Sprintf14For(
 		i18n.ResolveLang(lang),
 		"Cockpit Tools (127.0.0.1:%d) 连续响应超时，账号配额自动刷新已暂停。",
 		"Cockpit Tools (127.0.0.1:%d) 連續回應逾時，帳號額度自動重新整理已暫停。",
@@ -220,6 +223,9 @@ func msgBodyCockpitTimeoutPortFor(lang string, port int) string {
 		"Cockpit Tools (127.0.0.1:%d) многократно превысил время ожидания; автообновление квот приостановлено.",
 		"Cockpit Tools (127.0.0.1:%d) agotó el tiempo de espera repetidamente; actualización automática de cuotas en pausa.",
 		"Zeitüberschreitung bei Cockpit Tools (127.0.0.1:%d); automatische Kontingentaktualisierung pausiert.",
+		"Cockpit Tools (127.0.0.1:%d) n'a pas répondu à temps de façon répétée ; l'actualisation automatique des quotas est en pause.",
+		"Cockpit Tools (127.0.0.1:%d) berulang kali kehabisan waktu; pembaruan kuota otomatis dijeda.",
+		"Cockpit Tools (127.0.0.1:%d) หมดเวลาตอบสนองซ้ำหลายครั้ง ระบบจึงหยุดรีเฟรชโควตาอัตโนมัติชั่วคราว",
 		port,
 	)
 }
@@ -227,19 +233,19 @@ func msgBodyCockpitTimeoutPortFor(lang string, port int) string {
 func msgBodyCockpitOffline() string { return msgBodyCockpitOfflineFor("") }
 
 func msgDefaultPlanFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), MsgDefaultPlan, "實施方案", "Implementation Plan", "実装計画", "Uygulama Planı", "Kế hoạch triển khai", "구현 계획", "Plano de implementação", "План реализации", "Plan de implementación", "Umsetzungsplan")
+	return i18n.T14For(i18n.ResolveLang(lang), MsgDefaultPlan, "實施方案", "Implementation Plan", "実装計画", "Uygulama Planı", "Kế hoạch triển khai", "구현 계획", "Plano de implementação", "План реализации", "Plan de implementación", "Umsetzungsplan", "Plan d'implémentation", "Rencana Implementasi", "แผนการดำเนินการ")
 }
 
 func msgDefaultPlan() string { return msgDefaultPlanFor("") }
 
 func msgDefaultTaskFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), MsgDefaultTask, "背景任務", "Background Task", "バックグラウンドタスク", "Arka Plan Görevi", "Tác vụ nền", "백그라운드 작업", "Tarefa em segundo plano", "Фоновая задача", "Tarea en segundo plano", "Hintergrundaufgabe")
+	return i18n.T14For(i18n.ResolveLang(lang), MsgDefaultTask, "背景任務", "Background Task", "バックグラウンドタスク", "Arka Plan Görevi", "Tác vụ nền", "백그라운드 작업", "Tarefa em segundo plano", "Фоновая задача", "Tarea en segundo plano", "Hintergrundaufgabe", "Tâche en arrière-plan", "Tugas Latar Belakang", "งานเบื้องหลัง")
 }
 
 func msgDefaultTask() string { return msgDefaultTaskFor("") }
 
 func formatSessionPrefixFor(lang, sessionTitle, body string) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang), "【%s】%s", "【%s】%s", "[%s] %s", "【%s】%s", "[%s] %s", "[%s] %s", "[%s] %s", "[%s] %s", "[%s] %s", "[%s] %s", "[%s] %s", sessionTitle, body)
+	return i18n.Sprintf14For(i18n.ResolveLang(lang), "【%s】%s", "【%s】%s", "[%s] %s", "【%s】%s", "[%s] %s", "[%s] %s", "[%s] %s", "[%s] %s", "[%s] %s", "[%s] %s", "[%s] %s", "[%s] %s", "[%s] %s", "[%s] %s", sessionTitle, body)
 }
 
 func formatSessionPrefix(sessionTitle, body string) string {
@@ -247,7 +253,7 @@ func formatSessionPrefix(sessionTitle, body string) string {
 }
 
 func msgTitleCacheMissAlertFor(lang string) string {
-	return i18n.T11For(
+	return i18n.T14For(
 		i18n.ResolveLang(lang),
 		"⚠️ 缓存连续未命中预警",
 		"⚠️ 快取連續未命中預警",
@@ -260,6 +266,9 @@ func msgTitleCacheMissAlertFor(lang string) string {
 		"⚠️ Серия промахов Prompt Cache",
 		"⚠️ Alerta de fallos seguidos de Prompt Cache",
 		"⚠️ Warnung: Wiederholte Prompt-Cache-Misses",
+		"⚠️ Alerte : échecs répétés du Prompt Cache",
+		"⚠️ Peringatan Prompt Cache Miss Beruntun",
+		"⚠️ แจ้งเตือน Prompt Cache ไม่ตรงต่อเนื่อง",
 	)
 }
 
@@ -277,7 +286,7 @@ func msgBodyCacheMissAlertFor(lang string, streak int, tokensText string) string
 		}
 		return fmt.Sprintf("%d %s кэша подряд (%s без кэша) — недельная квота может расходоваться быстрее. Проверьте или остановите при необходимости.", streak, missWord, tokensText)
 	}
-	return i18n.Sprintf11For(
+	return i18n.Sprintf14For(
 		resolved,
 		"连续 %d 步未命中缓存（累计重算 %s 输入），可能正在加速消耗周额度，建议查看或及时中断。",
 		"連續 %d 步未命中快取（累計重算 %s 輸入），可能正在加速消耗週額度，建議檢視或及時中斷。",
@@ -290,6 +299,9 @@ func msgBodyCacheMissAlertFor(lang string, streak int, tokensText string) string
 		"%d промахов кэша подряд (%s без кэша) — недельная квота может расходоваться быстрее. Проверьте или остановите при необходимости.",
 		"%d fallos de caché consecutivos (%s de entrada sin caché) — la cuota semanal podría agotarse más rápido. Revisa o detén si es necesario.",
 		"%d Cache-Misses in Folge (%s uncached Input) — Wochenkontingent könnte schneller sinken. Bei Bedarf prüfen oder abbrechen.",
+		"%d échecs de cache consécutifs (%s d'entrée non mise en cache) — le quota hebdomadaire risque de diminuer plus vite. Vérifiez ou interrompez si nécessaire.",
+		"%d cache miss berturut-turut (%s input tanpa cache) — kuota mingguan bisa terkuras lebih cepat. Periksa atau hentikan jika perlu.",
+		"พลาดแคชต่อเนื่อง %d ขั้นตอน (อินพุตที่ไม่ติดแคช %s) — โควตารายสัปดาห์อาจลดลงเร็วกว่าปกติ โปรดตรวจสอบหรือหยุดหากจำเป็น",
 		streak,
 		tokensText,
 	)
@@ -300,7 +312,7 @@ func msgBodyCacheMissAlert(streak int, tokensText string) string {
 }
 
 func msgTitleStallAlertFor(lang string) string {
-	return i18n.T11For(
+	return i18n.T14For(
 		i18n.ResolveLang(lang),
 		"⏳ 任务长时间无进展",
 		"⏳ 任務長時間無進展",
@@ -313,13 +325,16 @@ func msgTitleStallAlertFor(lang string) string {
 		"⏳ Задача, похоже, зависла",
 		"⏳ La tarea parece detenida",
 		"⏳ Aufgabe scheint festzustecken",
+		"⏳ La tâche semble bloquée",
+		"⏳ Tugas Tampak Terhenti",
+		"⏳ งานดูเหมือนหยุดค้าง",
 	)
 }
 
 func msgTitleStallAlert() string { return msgTitleStallAlertFor("") }
 
 func msgBodyStallAlertFor(lang string, stalledMinutes int) string {
-	return i18n.Sprintf11For(
+	return i18n.Sprintf14For(
 		i18n.ResolveLang(lang),
 		"已连续 %d 分钟无新输出或步骤推进，可能已卡住，点击查看或中止。",
 		"已連續 %d 分鐘無新輸出或步驟推進，可能已卡住，點擊檢視或中止。",
@@ -332,6 +347,9 @@ func msgBodyStallAlertFor(lang string, stalledMinutes int) string {
 		"Нет нового вывода или шагов уже %d мин — возможно, задача зависла. Нажмите, чтобы проверить или остановить.",
 		"Sin nueva salida ni avances durante %d min — podría estar bloqueada. Toca para revisar o detener.",
 		"Seit %d Min. keine neue Ausgabe oder Fortschritt — hängt möglicherweise. Tippen zum Prüfen oder Stoppen.",
+		"Aucune nouvelle sortie ni progression depuis %d min — la tâche est peut-être bloquée. Appuyez pour inspecter ou arrêter.",
+		"Tidak ada output atau progres langkah baru selama %d menit — mungkin macet. Ketuk untuk memeriksa atau menghentikan.",
+		"ไม่มีเอาต์พุตหรือความคืบหน้าใหม่มา %d นาทีแล้ว — อาจค้างอยู่ แตะเพื่อตรวจสอบหรือหยุด",
 		stalledMinutes,
 	)
 }
@@ -356,13 +374,13 @@ func formatCompactTokens(n int64) string {
 // preserving only notification category, risk level, and numeric progress counts.
 
 func msgRedactedSessionTitleFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang), "Antigravity 会话", "Antigravity 對話", "Antigravity Session", "Antigravity セッション", "Antigravity Oturumu", "Phiên Antigravity", "Antigravity 세션", "Sessão do Antigravity", "Сессия Antigravity", "Sesión de Antigravity", "Antigravity-Sitzung")
+	return i18n.T14For(i18n.ResolveLang(lang), "Antigravity 会话", "Antigravity 對話", "Antigravity Session", "Antigravity セッション", "Antigravity Oturumu", "Phiên Antigravity", "Antigravity 세션", "Sessão do Antigravity", "Сессия Antigravity", "Sesión de Antigravity", "Antigravity-Sitzung", "Session Antigravity", "Sesi Antigravity", "เซสชัน Antigravity")
 }
 
 func msgRedactedActionBodyFor(lang, kind string, isHighRisk bool) string {
 	resolved := i18n.ResolveLang(lang)
 	if isHighRisk {
-		return i18n.T11For(resolved,
+		return i18n.T14For(resolved,
 			"高危操作等待审批，请打开客户端查看详情",
 			"高風險操作等待審批，請開啟用戶端檢視詳情",
 			"High-risk action awaits approval. Open app to review.",
@@ -374,11 +392,14 @@ func msgRedactedActionBodyFor(lang, kind string, isHighRisk bool) string {
 			"Рискованное действие ждёт подтверждения. Откройте приложение для проверки.",
 			"Una acción de alto riesgo espera aprobación. Abre la app para revisarla.",
 			"Hochrisiko-Aktion wartet auf Freigabe. Zum Prüfen App öffnen.",
+			"Action à haut risque en attente d'approbation. Ouvrez l'app pour vérifier.",
+			"Tindakan berisiko tinggi menunggu persetujuan. Buka aplikasi untuk meninjau.",
+			"การดำเนินการความเสี่ยงสูงรอการอนุมัติ เปิดแอปเพื่อตรวจสอบ",
 		)
 	}
 	switch kind {
 	case "ask_question":
-		return i18n.T11For(resolved,
+		return i18n.T14For(resolved,
 			"Agent 提出了新问题，请打开客户端查看并回复",
 			"Agent 提出了新問題，請開啟用戶端檢視並回覆",
 			"Agent asked a question. Open app to reply.",
@@ -390,9 +411,12 @@ func msgRedactedActionBodyFor(lang, kind string, isHighRisk bool) string {
 			"Агент задал вопрос. Откройте приложение, чтобы ответить.",
 			"El agente hizo una pregunta. Abre la app para responder.",
 			"Agent hat eine Frage gestellt. Zum Antworten App öffnen.",
+			"L'agent a posé une question. Ouvrez l'app pour répondre.",
+			"Agent mengajukan pertanyaan. Buka aplikasi untuk membalas.",
+			"Agent ถามคำถาม เปิดแอปเพื่อตอบกลับ",
 		)
 	case "run_command", "command":
-		return i18n.T11For(resolved,
+		return i18n.T14For(resolved,
 			"终端命令等待审批，请打开客户端查看",
 			"終端機指令等待審批，請開啟用戶端檢視",
 			"Terminal command awaits approval. Open app to review.",
@@ -404,9 +428,12 @@ func msgRedactedActionBodyFor(lang, kind string, isHighRisk bool) string {
 			"Команда терминала ждёт подтверждения. Откройте приложение для проверки.",
 			"Un comando de terminal espera aprobación. Abre la app para revisarlo.",
 			"Terminalbefehl wartet auf Freigabe. Zum Prüfen App öffnen.",
+			"Commande terminal en attente d'approbation. Ouvrez l'app pour vérifier.",
+			"Perintah terminal menunggu persetujuan. Buka aplikasi untuk meninjau.",
+			"คำสั่งเทอร์มินัลรอการอนุมัติ เปิดแอปเพื่อตรวจสอบ",
 		)
 	case "file_permission", "file":
-		return i18n.T11For(resolved,
+		return i18n.T14For(resolved,
 			"文件操作等待审批，请打开客户端查看",
 			"檔案操作等待審批，請開啟用戶端檢視",
 			"File access awaits approval. Open app to review.",
@@ -418,9 +445,12 @@ func msgRedactedActionBodyFor(lang, kind string, isHighRisk bool) string {
 			"Доступ к файлу ждёт подтверждения. Откройте приложение для проверки.",
 			"El acceso a un archivo espera aprobación. Abre la app para revisarlo.",
 			"Dateizugriff wartet auf Freigabe. Zum Prüfen App öffnen.",
+			"Accès au fichier en attente d'approbation. Ouvrez l'app pour vérifier.",
+			"Akses file menunggu persetujuan. Buka aplikasi untuk meninjau.",
+			"การเข้าถึงไฟล์รอการอนุมัติ เปิดแอปเพื่อตรวจสอบ",
 		)
 	case "workflow_approval":
-		return i18n.T11For(resolved,
+		return i18n.T14For(resolved,
 			"动态工作流等待审批，请打开客户端查看",
 			"動態工作流等待審批，請開啟用戶端檢視",
 			"Workflow awaits approval. Open app to review.",
@@ -432,9 +462,12 @@ func msgRedactedActionBodyFor(lang, kind string, isHighRisk bool) string {
 			"Сценарий ждёт подтверждения. Откройте приложение для проверки.",
 			"Un flujo de trabajo espera aprobación. Abre la app para revisarlo.",
 			"Workflow wartet auf Freigabe. Zum Prüfen App öffnen.",
+			"Workflow en attente d'approbation. Ouvrez l'app pour vérifier.",
+			"Alur kerja menunggu persetujuan. Buka aplikasi untuk meninjau.",
+			"เวิร์กโฟลว์รอการอนุมัติ เปิดแอปเพื่อตรวจสอบ",
 		)
 	default:
-		return i18n.T11For(resolved,
+		return i18n.T14For(resolved,
 			"有操作等待审批，请打开客户端查看",
 			"有操作等待審批，請開啟用戶端檢視",
 			"An action awaits your approval. Open app to review.",
@@ -446,6 +479,9 @@ func msgRedactedActionBodyFor(lang, kind string, isHighRisk bool) string {
 			"Действие ждёт вашего подтверждения. Откройте приложение для проверки.",
 			"Una acción espera tu aprobación. Abre la app para revisarla.",
 			"Eine Aktion wartet auf deine Freigabe. Zum Prüfen App öffnen.",
+			"Une action attend votre approbation. Ouvrez l'app pour vérifier.",
+			"Ada tindakan yang menunggu persetujuan Anda. Buka aplikasi untuk meninjau.",
+			"มีการดำเนินการรอการอนุมัติจากคุณ เปิดแอปเพื่อตรวจสอบ",
 		)
 	}
 }
@@ -453,7 +489,7 @@ func msgRedactedActionBodyFor(lang, kind string, isHighRisk bool) string {
 func msgRedactedProceedBodyFor(lang string, totalSteps int) string {
 	resolved := i18n.ResolveLang(lang)
 	if totalSteps > 0 {
-		return i18n.Sprintf11For(resolved,
+		return i18n.Sprintf14For(resolved,
 			"方案已就绪（共 %d 步），请打开客户端确认 Proceed。",
 			"方案已就緒（共 %d 步），請開啟用戶端確認 Proceed。",
 			"Plan ready (%d steps). Open app to confirm Proceed.",
@@ -465,10 +501,13 @@ func msgRedactedProceedBodyFor(lang string, totalSteps int) string {
 			"План готов (шагов: %d). Откройте приложение, чтобы подтвердить Proceed.",
 			"Plan listo (%d pasos). Abre la app para confirmar Proceed.",
 			"Plan bereit (%d Schritte). App öffnen, um Proceed zu bestätigen.",
+			"Plan prêt (%d étapes). Ouvrez l'app pour confirmer Proceed.",
+			"Rencana siap (%d langkah). Buka aplikasi untuk mengonfirmasi Proceed.",
+			"แผนพร้อมแล้ว (%d ขั้นตอน) เปิดแอปเพื่อยืนยัน Proceed",
 			totalSteps,
 		)
 	}
-	return i18n.T11For(resolved,
+	return i18n.T14For(resolved,
 		"方案已就绪，请打开客户端确认 Proceed。",
 		"方案已就緒，請開啟用戶端確認 Proceed。",
 		"Plan ready. Open app to confirm Proceed.",
@@ -480,13 +519,16 @@ func msgRedactedProceedBodyFor(lang string, totalSteps int) string {
 		"План готов. Откройте приложение, чтобы подтвердить Proceed.",
 		"Plan listo. Abre la app para confirmar Proceed.",
 		"Plan bereit. App öffnen, um Proceed zu bestätigen.",
+		"Plan prêt. Ouvrez l'app pour confirmer Proceed.",
+		"Rencana siap. Buka aplikasi untuk mengonfirmasi Proceed.",
+		"แผนพร้อมแล้ว เปิดแอปเพื่อยืนยัน Proceed",
 	)
 }
 
 func msgRedactedCompletedBodyFor(lang string, totalSteps int) string {
 	resolved := i18n.ResolveLang(lang)
 	if totalSteps > 0 {
-		return i18n.Sprintf11For(resolved,
+		return i18n.Sprintf14For(resolved,
 			"任务已完成，共执行 %d 个步骤。",
 			"任務已完成，共執行 %d 個步驟。",
 			"Task finished (%d steps).",
@@ -498,10 +540,13 @@ func msgRedactedCompletedBodyFor(lang string, totalSteps int) string {
 			"Задача выполнена (шагов: %d).",
 			"Tarea finalizada (%d pasos).",
 			"Aufgabe abgeschlossen (%d Schritte).",
+			"Tâche terminée (%d étapes).",
+			"Tugas selesai (%d langkah).",
+			"งานเสร็จสิ้น (%d ขั้นตอน)",
 			totalSteps,
 		)
 	}
-	return i18n.T11For(resolved,
+	return i18n.T14For(resolved,
 		"任务已顺利执行完毕。",
 		"任務已順利執行完畢。",
 		"Task finished.",
@@ -513,11 +558,14 @@ func msgRedactedCompletedBodyFor(lang string, totalSteps int) string {
 		"Задача выполнена.",
 		"Tarea finalizada.",
 		"Aufgabe abgeschlossen.",
+		"Tâche terminée.",
+		"Tugas selesai.",
+		"งานเสร็จสิ้นแล้ว",
 	)
 }
 
 func msgRedactedFailedBodyFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang),
+	return i18n.T14For(i18n.ResolveLang(lang),
 		"任务执行出现异常或已被终止，请打开客户端查看。",
 		"任務執行出現異常或已被終止，請開啟用戶端檢視。",
 		"Task encountered an error or was stopped. Open app for details.",
@@ -529,6 +577,9 @@ func msgRedactedFailedBodyFor(lang string) string {
 		"Задача завершилась с ошибкой или была остановлена. Откройте приложение для подробностей.",
 		"La tarea encontró un error o se detuvo. Abre la app para ver los detalles.",
 		"Aufgabe ist fehlgeschlagen oder wurde gestoppt. Details in der App ansehen.",
+		"La tâche a rencontré une erreur ou a été arrêtée. Ouvrez l'app pour les détails.",
+		"Tugas mengalami error atau dihentikan. Buka aplikasi untuk detail.",
+		"งานพบข้อผิดพลาดหรือถูกหยุดแล้ว เปิดแอปเพื่อดูรายละเอียด",
 	)
 }
 
@@ -536,25 +587,25 @@ func msgRedactedQuotaCopyFor(lang, level string) (string, string) {
 	resolved := i18n.ResolveLang(lang)
 	switch level {
 	case "critical":
-		return i18n.T11For(resolved, "🚨 配额紧急预警", "🚨 額度緊急預警", "🚨 Critical Quota Alert", "🚨 クォータ緊急警告", "🚨 Kritik Kota Uyarısı", "🚨 Cảnh báo hạn mức khẩn cấp", "🚨 할당량 긴급 경고", "🚨 Alerta crítico de cota", "🚨 Критически низкая квота", "🚨 Alerta crítica de cuota", "🚨 Kritische Kontingentwarnung"),
-			i18n.T11For(resolved, "当前配额接近耗尽，请打开客户端查看。", "目前額度接近耗盡，請開啟用戶端檢視。", "Quota is critically low. Open app for details.", "クォータ残量が極めて少なくなっています。アプリで確認してください。", "Kota kritik düzeyde düşük. Ayrıntılar için uygulamayı açın.", "Hạn mức đang ở mức rất thấp. Mở ứng dụng để xem chi tiết.", "할당량이 매우 부족합니다. 앱을 열어 확인하세요.", "A cota está criticamente baixa. Abra o app para detalhes.", "Квота почти исчерпана. Откройте приложение для подробностей.", "La cuota es críticamente baja. Abre la app para ver los detalles.", "Kontingent ist kritisch niedrig. Details in der App ansehen.")
+		return i18n.T14For(resolved, "🚨 配额紧急预警", "🚨 額度緊急預警", "🚨 Critical Quota Alert", "🚨 クォータ緊急警告", "🚨 Kritik Kota Uyarısı", "🚨 Cảnh báo hạn mức khẩn cấp", "🚨 할당량 긴급 경고", "🚨 Alerta crítico de cota", "🚨 Критически низкая квота", "🚨 Alerta crítica de cuota", "🚨 Kritische Kontingentwarnung", "🚨 Alerte quota critique", "🚨 Peringatan Kuota Kritis", "🚨 แจ้งเตือนโควตาวิกฤต"),
+			i18n.T14For(resolved, "当前配额接近耗尽，请打开客户端查看。", "目前額度接近耗盡，請開啟用戶端檢視。", "Quota is critically low. Open app for details.", "クォータ残量が極めて少なくなっています。アプリで確認してください。", "Kota kritik düzeyde düşük. Ayrıntılar için uygulamayı açın.", "Hạn mức đang ở mức rất thấp. Mở ứng dụng để xem chi tiết.", "할당량이 매우 부족합니다. 앱을 열어 확인하세요.", "A cota está criticamente baixa. Abra o app para detalhes.", "Квота почти исчерпана. Откройте приложение для подробностей.", "La cuota es críticamente baja. Abre la app para ver los detalles.", "Kontingent ist kritisch niedrig. Details in der App ansehen.", "Le quota est critique. Ouvrez l'app pour les détails.", "Kuota sangat kritis. Buka aplikasi untuk detail.", "โควตาเหลือน้อยมากในระดับวิกฤต เปิดแอปเพื่อดูรายละเอียด")
 	case "bonus_reset":
-		return i18n.T11For(resolved, "✨ 配额状态更新", "✨ 額度狀態更新", "✨ Quota Update", "✨ クォータ更新", "✨ Kota Güncellemesi", "✨ Cập nhật hạn mức", "✨ 할당량 업데이트", "✨ Atualização de cota", "✨ Обновление квоты", "✨ Actualización de cuota", "✨ Kontingent-Update"),
-			i18n.T11For(resolved, "检测到配额已刷新，请打开客户端查看。", "偵測到額度已重新整理，請開啟用戶端檢視。", "Quota has been refreshed. Open app for details.", "クォータが更新されました。アプリで確認してください。", "Kota yenilendi. Ayrıntılar için uygulamayı açın.", "Hạn mức đã được làm mới. Mở ứng dụng để xem chi tiết.", "할당량이 새로고침되었습니다. 앱을 열어 확인하세요.", "A cota foi renovada. Abra o app para detalhes.", "Квота обновилась. Откройте приложение для подробностей.", "La cuota se ha renovado. Abre la app para ver los detalles.", "Kontingent wurde aktualisiert. Details in der App ansehen.")
+		return i18n.T14For(resolved, "✨ 配额状态更新", "✨ 額度狀態更新", "✨ Quota Update", "✨ クォータ更新", "✨ Kota Güncellemesi", "✨ Cập nhật hạn mức", "✨ 할당량 업데이트", "✨ Atualização de cota", "✨ Обновление квоты", "✨ Actualización de cuota", "✨ Kontingent-Update", "✨ Mise à jour du quota", "✨ Pembaruan Kuota", "✨ อัปเดตโควตา"),
+			i18n.T14For(resolved, "检测到配额已刷新，请打开客户端查看。", "偵測到額度已重新整理，請開啟用戶端檢視。", "Quota has been refreshed. Open app for details.", "クォータが更新されました。アプリで確認してください。", "Kota yenilendi. Ayrıntılar için uygulamayı açın.", "Hạn mức đã được làm mới. Mở ứng dụng để xem chi tiết.", "할당량이 새로고침되었습니다. 앱을 열어 확인하세요.", "A cota foi renovada. Abra o app para detalhes.", "Квота обновилась. Откройте приложение для подробностей.", "La cuota se ha renovado. Abre la app para ver los detalles.", "Kontingent wurde aktualisiert. Details in der App ansehen.", "Le quota a été renouvelé. Ouvrez l'app pour les détails.", "Kuota telah diperbarui. Buka aplikasi untuk detail.", "รีเฟรชโควตาแล้ว เปิดแอปเพื่อดูรายละเอียด")
 	case "anomaly":
-		return i18n.T11For(resolved, "⚠️ 配额消耗异常", "⚠️ 額度消耗異常", "⚠️ Quota Usage Alert", "⚠️ クォータ異常警告", "⚠️ Olağandışı Kota Kullanımı", "⚠️ Cảnh báo tiêu thụ hạn mức bất thường", "⚠️ 비정상 할당량 소모 경고", "⚠️ Alerta de uso incomum de cota", "⚠️ Аномальный расход квоты", "⚠️ Alerta de consumo inusual de cuota", "⚠️ Ungewöhnlicher Kontingentverbrauch"),
-			i18n.T11For(resolved, "检测到配额消耗异常，请打开客户端查看。", "偵測到額度消耗異常，請開啟用戶端檢視。", "Unusual quota usage detected. Open app for details.", "クォータの異常消費を検知しました。アプリで確認してください。", "Olağandışı kota tüketimi tespit edildi. Ayrıntılar için uygulamayı açın.", "Phát hiện mức tiêu thụ hạn mức bất thường. Mở ứng dụng để xem chi tiết.", "비정상적인 할당량 소모가 감지되었습니다. 앱을 열어 확인하세요.", "Uso incomum de cota detectado. Abra o app para detalhes.", "Обнаружен необычный расход квоты. Откройте приложение для подробностей.", "Se detectó un consumo inusual de cuota. Abre la app para ver los detalles.", "Ungewöhnlicher Kontingentverbrauch erkannt. Details in der App ansehen.")
+		return i18n.T14For(resolved, "⚠️ 配额消耗异常", "⚠️ 額度消耗異常", "⚠️ Quota Usage Alert", "⚠️ クォータ異常警告", "⚠️ Olağandışı Kota Kullanımı", "⚠️ Cảnh báo tiêu thụ hạn mức bất thường", "⚠️ 비정상 할당량 소모 경고", "⚠️ Alerta de uso incomum de cota", "⚠️ Аномальный расход квоты", "⚠️ Alerta de consumo inusual de cuota", "⚠️ Ungewöhnlicher Kontingentverbrauch", "⚠️ Alerte d'utilisation du quota", "⚠️ Peringatan Penggunaan Kuota", "⚠️ แจ้งเตือนการใช้โควตาผิดปกติ"),
+			i18n.T14For(resolved, "检测到配额消耗异常，请打开客户端查看。", "偵測到額度消耗異常，請開啟用戶端檢視。", "Unusual quota usage detected. Open app for details.", "クォータの異常消費を検知しました。アプリで確認してください。", "Olağandışı kota tüketimi tespit edildi. Ayrıntılar için uygulamayı açın.", "Phát hiện mức tiêu thụ hạn mức bất thường. Mở ứng dụng để xem chi tiết.", "비정상적인 할당량 소모가 감지되었습니다. 앱을 열어 확인하세요.", "Uso incomum de cota detectado. Abra o app para detalhes.", "Обнаружен необычный расход квоты. Откройте приложение для подробностей.", "Se detectó un consumo inusual de cuota. Abre la app para ver los detalles.", "Ungewöhnlicher Kontingentverbrauch erkannt. Details in der App ansehen.", "Consommation inhabituelle du quota détectée. Ouvrez l'app pour les détails.", "Terdeteksi penggunaan kuota tidak biasa. Buka aplikasi untuk detail.", "ตรวจพบการใช้โควตาผิดปกติ เปิดแอปเพื่อดูรายละเอียด")
 	case "info", "auto_switch":
-		return i18n.T11For(resolved, "🔄 账号配额状态更新", "🔄 帳號額度狀態更新", "🔄 Account Quota Update", "🔄 アカウント・クォータ更新", "🔄 Hesap Kota Güncellemesi", "🔄 Cập nhật hạn mức tài khoản", "🔄 계정 할당량 업데이트", "🔄 Atualização de cota da conta", "🔄 Обновление квоты аккаунта", "🔄 Actualización de cuota de cuenta", "🔄 Konto-Kontingent aktualisiert"),
-			i18n.T11For(resolved, "账号状态已更新，请打开客户端查看详情。", "帳號狀態已更新，請開啟用戶端檢視詳情。", "Account status updated. Open app for details.", "アカウント状態が更新されました。アプリで確認してください。", "Hesap durumu güncellendi. Ayrıntılar için uygulamayı açın.", "Trạng thái tài khoản đã được cập nhật. Mở ứng dụng để xem chi tiết.", "계정 상태가 업데이트되었습니다. 앱을 열어 확인하세요.", "Status da conta atualizado. Abra o app para detalhes.", "Статус аккаунта обновлён. Откройте приложение для подробностей.", "Estado de la cuenta actualizado. Abre la app para ver los detalles.", "Kontostatus aktualisiert. Details in der App ansehen.")
+		return i18n.T14For(resolved, "🔄 账号配额状态更新", "🔄 帳號額度狀態更新", "🔄 Account Quota Update", "🔄 アカウント・クォータ更新", "🔄 Hesap Kota Güncellemesi", "🔄 Cập nhật hạn mức tài khoản", "🔄 계정 할당량 업데이트", "🔄 Atualização de cota da conta", "🔄 Обновление квоты аккаунта", "🔄 Actualización de cuota de cuenta", "🔄 Konto-Kontingent aktualisiert", "🔄 Mise à jour du quota du compte", "🔄 Pembaruan Kuota Akun", "🔄 อัปเดตโควตาบัญชี"),
+			i18n.T14For(resolved, "账号状态已更新，请打开客户端查看详情。", "帳號狀態已更新，請開啟用戶端檢視詳情。", "Account status updated. Open app for details.", "アカウント状態が更新されました。アプリで確認してください。", "Hesap durumu güncellendi. Ayrıntılar için uygulamayı açın.", "Trạng thái tài khoản đã được cập nhật. Mở ứng dụng để xem chi tiết.", "계정 상태가 업데이트되었습니다. 앱을 열어 확인하세요.", "Status da conta atualizado. Abra o app para detalhes.", "Статус аккаунта обновлён. Откройте приложение для подробностей.", "Estado de la cuenta actualizado. Abre la app para ver los detalles.", "Kontostatus aktualisiert. Details in der App ansehen.", "Statut du compte mis à jour. Ouvrez l'app pour les détails.", "Status akun diperbarui. Buka aplikasi untuk detail.", "อัปเดตสถานะบัญชีแล้ว เปิดแอปเพื่อดูรายละเอียด")
 	default:
-		return i18n.T11For(resolved, "⚠️ 配额偏低提醒", "⚠️ 額度偏低提醒", "⚠️ Low Quota Alert", "⚠️ クォータ低下警告", "⚠️ Düşük Kota Uyarısı", "⚠️ Cảnh báo hạn mức thấp", "⚠️ 할당량 부족 알림", "⚠️ Alerta de cota baixa", "⚠️ Низкая квота", "⚠️ Alerta de cuota baja", "⚠️ Niedriges Kontingent"),
-			i18n.T11For(resolved, "当前配额偏低，请打开客户端查看。", "目前額度偏低，請開啟用戶端檢視。", "Quota is running low. Open app for details.", "クォータ残量が少なくなっています。アプリで確認してください。", "Kota azalıyor. Ayrıntılar için uygulamayı açın.", "Hạn mức đang giảm thấp. Mở ứng dụng để xem chi tiết.", "할당량이 부족해지고 있습니다. 앱을 열어 확인하세요.", "A cota está ficando baixa. Abra o app para detalhes.", "Квота на исходе. Откройте приложение для подробностей.", "La cuota se está agotando. Abre la app para ver los detalles.", "Kontingent wird knapp. Details in der App ansehen.")
+		return i18n.T14For(resolved, "⚠️ 配额偏低提醒", "⚠️ 額度偏低提醒", "⚠️ Low Quota Alert", "⚠️ クォータ低下警告", "⚠️ Düşük Kota Uyarısı", "⚠️ Cảnh báo hạn mức thấp", "⚠️ 할당량 부족 알림", "⚠️ Alerta de cota baixa", "⚠️ Низкая квота", "⚠️ Alerta de cuota baja", "⚠️ Niedriges Kontingent", "⚠️ Alerte quota faible", "⚠️ Peringatan Kuota Rendah", "⚠️ แจ้งเตือนโควตาเหลือน้อย"),
+			i18n.T14For(resolved, "当前配额偏低，请打开客户端查看。", "目前額度偏低，請開啟用戶端檢視。", "Quota is running low. Open app for details.", "クォータ残量が少なくなっています。アプリで確認してください。", "Kota azalıyor. Ayrıntılar için uygulamayı açın.", "Hạn mức đang giảm thấp. Mở ứng dụng để xem chi tiết.", "할당량이 부족해지고 있습니다. 앱을 열어 확인하세요.", "A cota está ficando baixa. Abra o app para detalhes.", "Квота на исходе. Откройте приложение для подробностей.", "La cuota se está agotando. Abre la app para ver los detalles.", "Kontingent wird knapp. Details in der App ansehen.", "Le quota est faible. Ouvrez l'app pour les détails.", "Kuota mulai menipis. Buka aplikasi untuk detail.", "โควตาเหลือน้อย เปิดแอปเพื่อดูรายละเอียด")
 	}
 }
 
 func msgRedactedCockpitBodyFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang),
+	return i18n.T14For(i18n.ResolveLang(lang),
 		"本地配额服务未能连接，请打开客户端或电脑查看。",
 		"本機額度服務未能連線，請開啟用戶端或電腦檢視。",
 		"Local quota service is unreachable. Open app or host to check.",
@@ -566,11 +617,14 @@ func msgRedactedCockpitBodyFor(lang string) string {
 		"Локальный сервис квот недоступен. Проверьте в приложении или на компьютере.",
 		"El servicio local de cuotas no está disponible. Revisa la app o tu equipo.",
 		"Lokaler Kontingentdienst nicht erreichbar. In der App oder am Computer prüfen.",
+		"Service local de quota inaccessible. Vérifiez dans l'app ou sur l'ordinateur.",
+		"Layanan kuota lokal tidak dapat dijangkau. Periksa di aplikasi atau komputer.",
+		"ไม่สามารถเชื่อมต่อบริการโควตาในเครื่องได้ โปรดตรวจสอบในแอปหรือบนคอมพิวเตอร์",
 	)
 }
 
 func msgRedactedLiveActivityRunningTasksFor(lang string, count int) string {
-	return i18n.Sprintf11For(i18n.ResolveLang(lang),
+	return i18n.Sprintf14For(i18n.ResolveLang(lang),
 		"后台任务运行中 (%d)",
 		"背景任務執行中 (%d)",
 		"Running tasks (%d)",
@@ -582,12 +636,15 @@ func msgRedactedLiveActivityRunningTasksFor(lang string, count int) string {
 		"Фоновые задачи (%d)",
 		"Tareas en curso (%d)",
 		"Laufende Aufgaben (%d)",
+		"Tâches en cours (%d)",
+		"Tugas berjalan (%d)",
+		"งานที่กำลังทำงาน (%d)",
 		count,
 	)
 }
 
 func msgRedactedLiveActivityHighRiskFor(lang string) string {
-	return i18n.T11For(i18n.ResolveLang(lang),
+	return i18n.T14For(i18n.ResolveLang(lang),
 		"高危操作待审批",
 		"高風險操作待審批",
 		"High-risk approval needed",
@@ -599,5 +656,8 @@ func msgRedactedLiveActivityHighRiskFor(lang string) string {
 		"Нужно подтверждение (высокий риск)",
 		"Aprobación de alto riesgo",
 		"Hochrisiko-Freigabe nötig",
+		"Approbation haut risque requise",
+		"Perlu persetujuan risiko tinggi",
+		"ต้องอนุมัติความเสี่ยงสูง",
 	)
 }

@@ -61,7 +61,7 @@ func (p *Proxy) HandleMcpManage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "获取 MCP 状态失败", "取得 MCP 狀態失敗", "Failed to fetch MCP server states", "MCP 状態の取得に失敗しました", "MCP sunucu durumları alınamadı", "Không thể lấy trạng thái máy chủ MCP", "MCP 서버 상태를 가져오지 못했습니다", "Falha ao obter estados dos servidores MCP", "Не удалось получить состояние серверов MCP", "No se pudo obtener el estado de los servidores MCP", "MCP-Serverstatus konnte nicht abgerufen werden")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "获取 MCP 状态失败", "取得 MCP 狀態失敗", "Failed to fetch MCP server states", "MCP 状態の取得に失敗しました", "MCP sunucu durumları alınamadı", "Không thể lấy trạng thái máy chủ MCP", "MCP 서버 상태를 가져오지 못했습니다", "Falha ao obter estados dos servidores MCP", "Не удалось получить состояние серверов MCP", "No se pudo obtener el estado de los servidores MCP", "MCP-Serverstatus konnte nicht abgerufen werden", "Impossible de récupérer l'état des serveurs MCP", "Gagal mengambil status server MCP", "ไม่สามารถดึงสถานะเซิร์ฟเวอร์ MCP ได้")))
 			return
 		}
 		var up struct {
@@ -69,7 +69,7 @@ func (p *Proxy) HandleMcpManage(w http.ResponseWriter, r *http.Request) {
 			IsLoading bool              `json:"isLoading"`
 		}
 		if err := json.Unmarshal(body, &up); err != nil {
-			writeRPCError(w, http.StatusBadGateway, i18n.T11For(uiLang, "解析 MCP 状态响应失败", "解析 MCP 狀態回應失敗", "Failed to parse MCP server states", "MCP 状態レスポンスの解析に失敗しました", "MCP sunucu durumları ayrıştırılamadı", "Không thể phân tích phản hồi trạng thái MCP", "MCP 서버 상태 응답을 구문 분석하지 못했습니다", "Falha ao analisar os estados dos servidores MCP", "Не удалось разобрать ответ о состоянии серверов MCP", "No se pudo analizar la respuesta de estado de los servidores MCP", "MCP-Serverstatus-Antwort konnte nicht verarbeitet werden"))
+			writeRPCError(w, http.StatusBadGateway, i18n.T14For(uiLang, "解析 MCP 状态响应失败", "解析 MCP 狀態回應失敗", "Failed to parse MCP server states", "MCP 状態レスポンスの解析に失敗しました", "MCP sunucu durumları ayrıştırılamadı", "Không thể phân tích phản hồi trạng thái MCP", "MCP 서버 상태 응답을 구문 분석하지 못했습니다", "Falha ao analisar os estados dos servidores MCP", "Не удалось разобрать ответ о состоянии серверов MCP", "No se pudo analizar la respuesta de estado de los servidores MCP", "MCP-Serverstatus-Antwort konnte nicht verarbeitet werden", "Impossible d'analyser l'état des serveurs MCP", "Gagal mengurai status server MCP", "ไม่สามารถแยกวิเคราะห์สถานะเซิร์ฟเวอร์ MCP ได้"))
 			return
 		}
 		if up.States == nil {
@@ -134,11 +134,11 @@ func (p *Proxy) HandleMcpManage(w http.ResponseWriter, r *http.Request) {
 			Enabled    bool   `json:"enabled"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 			return
 		}
 		if strings.TrimSpace(req.ServerName) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "缺少 serverName", "缺少 serverName", "Missing serverName", "serverName が指定されていません", "serverName eksik", "Thiếu serverName", "serverName이 누락되었습니다", "serverName ausente", "Отсутствует serverName", "Falta serverName", "serverName fehlt"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "缺少 serverName", "缺少 serverName", "Missing serverName", "serverName が指定されていません", "serverName eksik", "Thiếu serverName", "serverName이 누락되었습니다", "serverName ausente", "Отсутствует serverName", "Falta serverName", "serverName fehlt", "serverName manquant", "serverName tidak ada", "ขาด serverName"))
 			return
 		}
 		body, status, err := p.callUpstreamRPC(ctx, "ToggleMcpServer", map[string]interface{}{
@@ -150,9 +150,9 @@ func (p *Proxy) HandleMcpManage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			errMsg := extractConnectErrorMessage(body, i18n.T11For(uiLang, "切换 MCP 服务状态失败", "切換 MCP 服務狀態失敗", "Failed to toggle MCP server", "MCP サーバーの切り替えに失敗しました", "MCP sunucusu değiştirilemedi", "Không thể bật/tắt máy chủ MCP", "MCP 서버 전환에 실패했습니다", "Falha ao alternar servidor MCP", "Не удалось переключить состояние сервера MCP", "No se pudo cambiar el estado del servidor MCP", "MCP-Serverstatus konnte nicht umgeschaltet werden"))
+			errMsg := extractConnectErrorMessage(body, i18n.T14For(uiLang, "切换 MCP 服务状态失败", "切換 MCP 服務狀態失敗", "Failed to toggle MCP server", "MCP サーバーの切り替えに失敗しました", "MCP sunucusu değiştirilemedi", "Không thể bật/tắt máy chủ MCP", "MCP 서버 전환에 실패했습니다", "Falha ao alternar servidor MCP", "Не удалось переключить состояние сервера MCP", "No se pudo cambiar el estado del servidor MCP", "MCP-Serverstatus konnte nicht umgeschaltet werden", "Impossible de changer l'état du serveur MCP", "Gagal mengubah status server MCP", "ไม่สามารถสลับสถานะเซิร์ฟเวอร์ MCP ได้"))
 			if strings.Contains(strings.ToLower(errMsg), "not found in config") {
-				errMsg = i18n.T11For(
+				errMsg = i18n.T14For(
 					uiLang,
 					"该 MCP 由插件托管，请前往「插件」标签页管理对应插件",
 					"此 MCP 由外掛託管，請前往「外掛」分頁管理對應外掛",
@@ -165,6 +165,9 @@ func (p *Proxy) HandleMcpManage(w http.ResponseWriter, r *http.Request) {
 					"Этот MCP-сервер управляется плагином. Управляйте им на вкладке «Плагины».",
 					"Este servidor MCP está gestionado por un plugin. Adminístralo en la pestaña Plugins.",
 					"Dieser MCP-Server wird von einem Plugin verwaltet. Verwalte ihn im Tab „Plugins“.",
+					"Ce serveur MCP est géré par un plugin. Gérez-le dans l'onglet Plugins.",
+					"Server MCP ini dikelola oleh plugin. Kelola di tab Plugin.",
+					"เซิร์ฟเวอร์ MCP นี้จัดการโดยปลั๊กอิน กรุณาจัดการที่แท็บปลั๊กอิน",
 				)
 			}
 			writeRPCError(w, status, errMsg)
@@ -182,7 +185,7 @@ func (p *Proxy) HandleMcpManage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "刷新 MCP 服务失败", "重新整理 MCP 服務失敗", "Failed to refresh MCP servers", "MCP サーバーの更新に失敗しました", "MCP sunucuları yenilenemedi", "Làm mới máy chủ MCP thất bại", "MCP 서버 새로고침에 실패했습니다", "Falha ao atualizar servidores MCP", "Не удалось обновить серверы MCP", "No se pudieron actualizar los servidores MCP", "MCP-Server konnten nicht aktualisiert werden")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "刷新 MCP 服务失败", "重新整理 MCP 服務失敗", "Failed to refresh MCP servers", "MCP サーバーの更新に失敗しました", "MCP sunucuları yenilenemedi", "Làm mới máy chủ MCP thất bại", "MCP 서버 새로고침에 실패했습니다", "Falha ao atualizar servidores MCP", "Не удалось обновить серверы MCP", "No se pudieron actualizar los servidores MCP", "MCP-Server konnten nicht aktualisiert werden", "Impossible d'actualiser les serveurs MCP", "Gagal menyegarkan server MCP", "ไม่สามารถรีเฟรชเซิร์ฟเวอร์ MCP ได้")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -1000,12 +1003,12 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 			ReuseConversation *bool  `json:"reuseConversation"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 			return
 		}
 		cronExpr := firstNonEmpty(req.Cron, req.Schedule)
 		if strings.TrimSpace(cronExpr) == "" || strings.TrimSpace(req.Prompt) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(
 				uiLang,
 				"请填写 Cron 表达式和执行提示词",
 				"請填寫 Cron 運算式與執行提示詞",
@@ -1018,6 +1021,9 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 				"Требуются Cron-выражение и промпт",
 				"Se requieren la expresión Cron y el prompt",
 				"Cron-Ausdruck und Prompt sind erforderlich",
+				"Une expression Cron et un prompt sont requis",
+				"Ekspresi Cron dan prompt wajib diisi",
+				"จำเป็นต้องกรอกนิพจน์ Cron และพรอมต์คำสั่ง",
 			))
 			return
 		}
@@ -1106,16 +1112,16 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 			Name      string `json:"name"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 			return
 		}
 		reqID := strings.TrimSpace(firstNonEmpty(req.SidecarID, req.Name))
 		if reqID == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "缺少 sidecarId", "缺少 sidecarId", "Missing sidecarId", "sidecarId が指定されていません", "sidecarId eksik", "Thiếu sidecarId", "sidecarId가 누락되었습니다", "sidecarId ausente", "Отсутствует sidecarId", "Falta sidecarId", "sidecarId fehlt"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "缺少 sidecarId", "缺少 sidecarId", "Missing sidecarId", "sidecarId が指定されていません", "sidecarId eksik", "Thiếu sidecarId", "sidecarId가 누락되었습니다", "sidecarId ausente", "Отсутствует sidecarId", "Falta sidecarId", "sidecarId fehlt", "sidecarId manquant", "sidecarId tidak ada", "ขาด sidecarId"))
 			return
 		}
 		if !isSafeSidecarID(reqID) {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "非法的 sidecarId", "無效的 sidecarId", "Invalid sidecarId", "不正な sidecarId です", "Geçersiz sidecarId", "sidecarId không hợp lệ", "유효하지 않은 sidecarId입니다", "sidecarId inválido", "Недопустимый sidecarId", "sidecarId no válido", "Ungültige sidecarId"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "非法的 sidecarId", "無效的 sidecarId", "Invalid sidecarId", "不正な sidecarId です", "Geçersiz sidecarId", "sidecarId không hợp lệ", "유효하지 않은 sidecarId입니다", "sidecarId inválido", "Недопустимый sidecarId", "sidecarId no válido", "Ungültige sidecarId", "sidecarId invalide", "sidecarId tidak valid", "sidecarId ไม่ถูกต้อง"))
 			return
 		}
 
@@ -1177,7 +1183,7 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 		Path      string   `json:"path"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 		return
 	}
 
@@ -1191,7 +1197,7 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if repoRoot == "" {
-		writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无法解析当前会话的 Git 仓库路径", "無法解析目前對話的 Git 存放庫路徑", "Unable to resolve Git repository path for this conversation", "この会話の Git リポジトリパスを解決できません", "Bu sohbet için Git deposu yolu çözümlenemedi", "Không thể xác định đường dẫn kho Git của cuộc trò chuyện này", "이 대화의 Git 저장소 경로를 확인할 수 없습니다", "Não foi possível resolver o caminho do repositório Git desta conversa", "Не удалось определить путь к Git-репозиторию для этого чата", "No se pudo resolver la ruta del repositorio Git para esta conversación", "Der Git-Repository-Pfad für diese Unterhaltung konnte nicht ermittelt werden"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无法解析当前会话的 Git 仓库路径", "無法解析目前對話的 Git 存放庫路徑", "Unable to resolve Git repository path for this conversation", "この会話の Git リポジトリパスを解決できません", "Bu sohbet için Git deposu yolu çözümlenemedi", "Không thể xác định đường dẫn kho Git của cuộc trò chuyện này", "이 대화의 Git 저장소 경로를 확인할 수 없습니다", "Não foi possível resolver o caminho do repositório Git desta conversa", "Не удалось определить путь к Git-репозиторию для этого чата", "No se pudo resolver la ruta del repositorio Git para esta conversación", "Der Git-Repository-Pfad für diese Unterhaltung konnte nicht ermittelt werden", "Impossible de déterminer le chemin du dépôt Git pour cette conversation", "Tidak dapat menentukan jalur repositori Git untuk percakapan ini", "ไม่สามารถระบุเส้นทางที่เก็บ Git สำหรับการสนทนานี้ได้"))
 		return
 	}
 	validRepoRoot, wsErr := validateWorkspaceDir(repoRoot, true)
@@ -1216,7 +1222,7 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 	case "/gateway/git/checkout":
 		branch := strings.TrimSpace(req.Branch)
 		if branch == "" || !validBranchNameRe.MatchString(branch) || strings.HasPrefix(branch, "-") {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "分支名不合法", "分支名稱無效", "Invalid branch name", "ブランチ名が無効です", "Geçersiz branch adı", "Tên nhánh không hợp lệ", "유효하지 않은 브랜치 이름입니다", "Nome de branch inválido", "Некорректное имя ветки", "Nombre de rama no válido", "Ungültiger Branch-Name"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "分支名不合法", "分支名稱無效", "Invalid branch name", "ブランチ名が無効です", "Geçersiz branch adı", "Tên nhánh không hợp lệ", "유효하지 않은 브랜치 이름입니다", "Nome de branch inválido", "Некорректное имя ветки", "Nombre de rama no válido", "Ungültiger Branch-Name", "Nom de branche invalide", "Nama branch tidak valid", "ชื่อ Branch ไม่ถูกต้อง"))
 			return
 		}
 		args := []string{"-C", repoRoot, "checkout"}
@@ -1244,7 +1250,7 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 			targets = append(targets, req.Path)
 		}
 		if len(targets) == 0 {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "请指定要丢弃改动的文件路径", "請指定要捨棄變更的檔案路徑", "Please specify file path(s) to discard", "変更を破棄するファイルパスを指定してください", "Lütfen geri alınacak dosya yollarını belirtin", "Vui lòng chỉ định đường dẫn tệp cần hủy thay đổi", "변경 사항을 취소할 파일 경로를 지정하세요", "Informe o(s) caminho(s) de arquivo para descartar", "Укажите путь(и) файлов для отмены изменений", "Especifica la(s) ruta(s) de archivo para descartar cambios", "Bitte gib die Dateipfade an, deren Änderungen verworfen werden sollen"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "请指定要丢弃改动的文件路径", "請指定要捨棄變更的檔案路徑", "Please specify file path(s) to discard", "変更を破棄するファイルパスを指定してください", "Lütfen geri alınacak dosya yollarını belirtin", "Vui lòng chỉ định đường dẫn tệp cần hủy thay đổi", "변경 사항을 취소할 파일 경로를 지정하세요", "Informe o(s) caminho(s) de arquivo para descartar", "Укажите путь(и) файлов для отмены изменений", "Especifica la(s) ruta(s) de archivo para descartar cambios", "Bitte gib die Dateipfade an, deren Änderungen verworfen werden sollen", "Veuillez spécifier le ou les chemins de fichiers à annuler", "Harap tentukan jalur file yang perubahannya ingin dibatalkan", "กรุณาระบุเส้นทางไฟล์ที่ต้องการยกเลิกการเปลี่ยนแปลง"))
 			return
 		}
 		// Best-effort upstream DiscardFileChanges alongside safe local git restore/clean.

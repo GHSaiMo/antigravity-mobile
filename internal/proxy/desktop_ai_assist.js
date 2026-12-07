@@ -2,18 +2,23 @@
   if (window.__MGY_DESKTOP_AI_ASSIST_INIT__) return;
   window.__MGY_DESKTOP_AI_ASSIST_INIT__ = true;
 
-  const UI_LANG = String(window.__MGY_DESKTOP_LANG__ || "zh");
-  const IS_ZH = UI_LANG === "zh" || UI_LANG === "zh-Hans";
-  const IS_ZH_HANT = UI_LANG === "zh-Hant";
-  const IS_JA = UI_LANG === "ja";
-  const IS_TR = UI_LANG === "tr";
-  const IS_VI = UI_LANG === "vi";
-  const IS_KO = UI_LANG === "ko";
-  const IS_PT_BR = UI_LANG === "pt-BR";
-  const IS_RU = UI_LANG === "ru";
-  const IS_ES = UI_LANG === "es";
-  const IS_DE = UI_LANG === "de";
-  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE;
+  const RAW_UI_LANG = String(window.__MGY_DESKTOP_LANG__ || "zh").trim();
+  const UI_LANG_NORM = RAW_UI_LANG.toLowerCase().replace(/_/g, "-");
+  const UI_LANG = (UI_LANG_NORM === "in" || UI_LANG_NORM.startsWith("in-")) ? "id" : RAW_UI_LANG;
+  const IS_ZH = UI_LANG_NORM === "zh" || UI_LANG_NORM === "zh-hans" || UI_LANG_NORM === "zh-cn";
+  const IS_ZH_HANT = UI_LANG_NORM === "zh-hant" || UI_LANG_NORM.startsWith("zh-tw") || UI_LANG_NORM.startsWith("zh-hk") || UI_LANG_NORM.startsWith("zh-mo");
+  const IS_JA = UI_LANG_NORM === "ja" || UI_LANG_NORM.startsWith("ja-");
+  const IS_TR = UI_LANG_NORM === "tr" || UI_LANG_NORM.startsWith("tr-");
+  const IS_VI = UI_LANG_NORM === "vi" || UI_LANG_NORM.startsWith("vi-");
+  const IS_KO = UI_LANG_NORM === "ko" || UI_LANG_NORM.startsWith("ko-");
+  const IS_PT_BR = UI_LANG_NORM === "pt-br" || UI_LANG_NORM === "pt" || UI_LANG_NORM.startsWith("pt-");
+  const IS_RU = UI_LANG_NORM === "ru" || UI_LANG_NORM.startsWith("ru-");
+  const IS_ES = UI_LANG_NORM === "es" || UI_LANG_NORM.startsWith("es-");
+  const IS_DE = UI_LANG_NORM === "de" || UI_LANG_NORM.startsWith("de-");
+  const IS_FR = UI_LANG_NORM === "fr" || UI_LANG_NORM.startsWith("fr-");
+  const IS_ID = UI_LANG_NORM === "id" || UI_LANG_NORM.startsWith("id-") || UI_LANG_NORM === "in" || UI_LANG_NORM.startsWith("in-");
+  const IS_TH = UI_LANG_NORM === "th" || UI_LANG_NORM.startsWith("th-");
+  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE && !IS_FR && !IS_ID && !IS_TH;
 
   const L = IS_EN ? {
     btnLabel: "AI Translate",
@@ -527,6 +532,198 @@
     hookReady: "Hook aktiv",
     hookPending: "Hook inaktiv",
     peekTip: "Doppelklick zum Wechseln zwischen Original und Übersetzung"
+  } : IS_FR ? {
+    btnLabel: "Traduction IA",
+    modalTitle: "Assistant IA et journaux de traduction",
+    tabSettings: "Paramètres et moteur",
+    tabLogs: "Journaux de traduction",
+    secToggles: "Options de traduction et d'assistance",
+    tTitle: "Traduire automatiquement les nouveaux titres",
+    tTitleSub: "Traduit en arrière-plan les nouveaux titres de conversation en anglais (l'historique existant reste inchangé).",
+    tStepPlan: "Traduction en direct du plan d'étapes",
+    tStepPlanSub: "Traduit automatiquement les étapes de la liste de contrôle en anglais dans la conversation.",
+    tFocus: "Traduction en direct du statut / focus",
+    tFocusSub: "Traduit en temps réel le texte d'état d'activité de l'agent.",
+    tDetail: "Traduction à la demande de la réflexion et des résumés d'outils",
+    tDetailSub: "Traduit les blocs de réflexion uniquement lorsqu'ils sont dépliés ainsi que les titres de groupes d'outils. Les sorties d'outils ne sont jamais traduites automatiquement.",
+    tChapter: "Traduction des titres de chapitres du plan",
+    tChapterSub: "Génère et traduit les titres de chapitres dans le panneau Plan de la conversation.",
+    tSwarm: "Traduction du tableau Swarm",
+    tSwarmSub: "Traduit les titres, objectifs, fils, statuts et messages en anglais du tableau Swarm sur mobile et web.",
+    tNextPrompt: "Suggestions de prompt suivant",
+    tNextPromptSub: "Affiche des suggestions de suivi générées par l'IA au-dessus du champ de saisie après chaque tour.",
+    tRehydrate: "Restauration du contexte après /compact",
+    tRehydrateSub: "Installe un hook local PreInvocation léger qui restaure une fois les objectifs récents, les fichiers modifiés et les tâches en cours après /compact.",
+    tLang: "Langue cible de traduction",
+    secEngine: "Canaux d'inférence (traduction et suggestions)",
+    engineTabTranslate: "Moteur de traduction",
+    engineTabNextPrompt: "Moteur de suggestions",
+    optInheritTranslate: "Suivre le moteur de traduction",
+    provider: "Fournisseur",
+    builtinNotice: "Remarque : Antigravity intégré appelle un modèle léger via le RPC local GetModelResponse de language_server et consomme une petite part de votre quota d'abonnement Antigravity. Si vous préférez préserver votre quota, choisissez un moteur personnalisé (compatible OpenAI, Gemini ou Anthropic).",
+    presets: "Préréglages rapides",
+    baseUrl: "Base URL",
+    apiKey: "Clé API",
+    apiKeySaved: "Enregistrée : ",
+    apiKeyClear: "Effacer la clé",
+    modelId: "ID du modèle",
+    fetchModels: "Récupérer les modèles distants",
+    fetching: "Récupération...",
+    saveBtn: "Enregistrer",
+    testBtn: "Tester la traduction",
+    testPromptBtn: "Tester le moteur de suggestions",
+    testing: "Test en cours...",
+    savedOk: "Enregistré avec succès",
+    logsFilterAll: "Tous les modules",
+    logsStatusAll: "Tous les statuts",
+    logsStatusErr: "Erreurs uniquement",
+    logsStatusCache: "Succès du cache",
+    logsRefresh: "Actualiser",
+    logsClear: "Effacer les journaux",
+    logsEmpty: "Aucun journal de traduction enregistré pour le moment.",
+    logsNote: "Enregistre le client, le module déclencheur, le fournisseur/modèle, la latence, les succès du cache, les erreurs et des extraits source -> traduction (les clés API ne sont jamais enregistrées).",
+    pillTranslate: "Traduire",
+    pillTranslating: "Traduction...",
+    pillOriginal: "Original",
+    pillTranslated: "Traduit",
+    close: "Fermer",
+    langAuto: "Système / Auto",
+    curEnginePrefix: "Moteur actif : ",
+    targetLangPrefix: "Cible : ",
+    noTranslationReturned: "Aucune traduction renvoyée — consultez l'onglet Journaux pour plus de détails.",
+    loadingLogs: "Chargement des journaux...",
+    logMetaTr: (tr, req, cacheHits) => `${tr}/${req} traduit${tr > 1 ? "s" : ""}` + (cacheHits ? ` (${cacheHits} en cache)` : ""),
+    hookReady: "Hook actif",
+    hookPending: "Hook inactif",
+    peekTip: "Double-cliquez pour basculer entre l'original et la traduction"
+  } : IS_ID ? {
+    btnLabel: "Terjemahan AI",
+    modalTitle: "Asisten AI & Log Terjemahan",
+    tabSettings: "Pengaturan & Mesin",
+    tabLogs: "Log Terjemahan",
+    secToggles: "Sakelar Terjemahan & Bantuan",
+    tTitle: "Terjemahkan otomatis judul percakapan baru",
+    tTitleSub: "Menerjemahkan judul percakapan berbahasa Inggris yang baru dibuat di latar belakang (riwayat lama tetap utuh).",
+    tStepPlan: "Terjemahan langsung Rencana Langkah",
+    tStepPlanSub: "Menerjemahkan otomatis daftar langkah berbahasa Inggris di tampilan percakapan.",
+    tFocus: "Terjemahan langsung Fokus / status",
+    tFocusSub: "Menerjemahkan teks status aktivitas agen secara real-time.",
+    tDetail: "Terjemahan saat dibuka untuk Pikiran & Ringkasan Alat",
+    tDetailSub: "Hanya menerjemahkan blok pikiran saat dibuka serta judul grup alat. Output alat TIDAK PERNAH diterjemahkan otomatis.",
+    tChapter: "Terjemahan judul bab kerangka",
+    tChapterSub: "Membuat dan menerjemahkan judul bab bagian di panel Kerangka Percakapan.",
+    tSwarm: "Terjemahan papan Swarm",
+    tSwarmSub: "Menerjemahkan judul, tujuan, utas, status, dan kiriman papan Swarm berbahasa Inggris di dasbor seluler & web.",
+    tNextPrompt: "Saran prompt berikutnya",
+    tNextPromptSub: "Menampilkan saran tindak lanjut berbasis AI di atas kotak input setelah giliran selesai.",
+    tRehydrate: "Pemulihan konteks pasca-/compact",
+    tRehydrateSub: "Memasang hook PreInvocation lokal yang ringan untuk memulihkan tujuan terbaru, file yang diedit, dan item terbuka sekali setelah /compact.",
+    tLang: "Bahasa target terjemahan",
+    secEngine: "Saluran Inferensi (Terjemahan & Saran Prompt)",
+    engineTabTranslate: "Mesin Terjemahan",
+    engineTabNextPrompt: "Mesin Saran Prompt",
+    optInheritTranslate: "Ikuti Mesin Terjemahan",
+    provider: "Penyedia",
+    builtinNotice: "Catatan: Antigravity Bawaan memanggil model ringan melalui RPC GetModelResponse di language_server lokal dan menggunakan sebagian kecil kuota langganan Antigravity Anda. Jika ingin menghemat kuota, pilih mesin inferensi/terjemahan kustom (kompatibel OpenAI, Gemini, atau Anthropic).",
+    presets: "Preset Cepat",
+    baseUrl: "Base URL",
+    apiKey: "Kunci API",
+    apiKeySaved: "Tersimpan: ",
+    apiKeyClear: "Hapus Kunci",
+    modelId: "ID Model",
+    fetchModels: "Ambil Model Jarak Jauh",
+    fetching: "Mengambil...",
+    saveBtn: "Simpan Pengaturan",
+    testBtn: "Uji Terjemahan Sekarang",
+    testPromptBtn: "Uji Mesin Saran",
+    testing: "Menguji...",
+    savedOk: "Berhasil disimpan",
+    logsFilterAll: "Semua Modul",
+    logsStatusAll: "Semua Status",
+    logsStatusErr: "Hanya Error",
+    logsStatusCache: "Cache Hit",
+    logsRefresh: "Muat ulang",
+    logsClear: "Hapus Log",
+    logsEmpty: "Belum ada log terjemahan yang tercatat.",
+    logsNote: "Mencatat klien, modul pemicu, penyedia/model, latensi, cache hit, error, serta contoh teks asli -> terjemahan (tidak pernah menyimpan kunci API).",
+    pillTranslate: "Terjemahkan",
+    pillTranslating: "Menerjemahkan...",
+    pillOriginal: "Asli",
+    pillTranslated: "Terjemahan",
+    close: "Tutup",
+    langAuto: "Ikuti Sistem / Otomatis",
+    curEnginePrefix: "Mesin aktif: ",
+    targetLangPrefix: "Target: ",
+    noTranslationReturned: "Tidak ada terjemahan dikembalikan — lihat tab Log untuk detailnya.",
+    loadingLogs: "Memuat log...",
+    logMetaTr: (tr, req, cacheHits) => `${tr}/${req} diterjemahkan` + (cacheHits ? ` (${cacheHits} cache)` : ""),
+    hookReady: "Hook Aktif",
+    hookPending: "Hook Nonaktif",
+    peekTip: "Klik dua kali untuk beralih antara asli / terjemahan"
+  } : IS_TH ? {
+    btnLabel: "แปลด้วย AI",
+    modalTitle: "ผู้ช่วย AI และบันทึกการแปล",
+    tabSettings: "การตั้งค่าและเอนจิน",
+    tabLogs: "บันทึกการแปล",
+    secToggles: "สวิตช์การแปลและผู้ช่วย",
+    tTitle: "แปลชื่อแชทใหม่อัตโนมัติ",
+    tTitleSub: "แปลชื่อแชทภาษาอังกฤษที่สร้างใหม่เบื้องหลัง (ไม่แก้ไขประวัติเดิม)",
+    tStepPlan: "แปลแผนขั้นตอนแบบเรียลไทม์",
+    tStepPlanSub: "แปลรายการขั้นตอนภาษาอังกฤษในหน้าแชทโดยอัตโนมัติ",
+    tFocus: "แปลสถานะการทำงานแบบเรียลไทม์",
+    tFocusSub: "แปลข้อความสถานะกิจกรรมของ Agent แบบเรียลไทม์",
+    tDetail: "แปลกระบวนการคิดและสรุปเครื่องมือเมื่อเปิดดู",
+    tDetailSub: "แปลบล็อกความคิดเฉพาะเมื่อกดขยาย และแปลหัวข้อกลุ่มเครื่องมือ โดยจะไม่แปลผลลัพธ์จากเครื่องมือโดยอัตโนมัติ",
+    tChapter: "แปลหัวข้อบทในสารบัญแชท",
+    tChapterSub: "สร้างและแปลหัวข้อบทในแถบสารบัญแชทโดยอัตโนมัติ",
+    tSwarm: "แปลบอร์ด Swarm",
+    tSwarmSub: "แปลหัวข้อ เป้าหมาย เธรด สถานะ และข้อความบนบอร์ด Swarm ที่เป็นภาษาอังกฤษทั้งบนมือถือและเว็บ",
+    tNextPrompt: "แนะนำคำสั่งถัดไป",
+    tNextPromptSub: "แสดงคำแนะนำคำสั่งถัดไปจาก AI เหนือช่องพิมพ์หลังจบรอบสนทนา",
+    tRehydrate: "กู้คืนบริบทหลัง /compact",
+    tRehydrateSub: "ติดตั้ง hook PreInvocation ขนาดเล็กในเครื่องเพื่อกู้คืนเป้าหมายล่าสุด ไฟล์ที่แก้ไข และรายการค้างหนึ่งครั้งหลัง /compact",
+    tLang: "ภาษาปลายทางของการแปล",
+    secEngine: "ช่องทางอนุมาน (การแปลและคำแนะนำถัดไป)",
+    engineTabTranslate: "เอนจินแปลภาษา",
+    engineTabNextPrompt: "เอนจินแนะนำคำสั่ง",
+    optInheritTranslate: "ใช้ตามเอนจินแปลภาษา",
+    provider: "ผู้ให้บริการ",
+    builtinNotice: "หมายเหตุ: Antigravity ในตัวจะเรียกใช้โมเดลขนาดเล็กผ่าน RPC GetModelResponse บน language_server ในเครื่อง ซึ่งใช้โควตาสมาชิก Antigravity เล็กน้อย หากต้องการประหยัดโควตา สามารถเลือกใช้เอนจินแปล/อนุมานแบบกำหนดเอง (รองรับ OpenAI, Gemini หรือ Anthropic)",
+    presets: "ค่าตั้งต้นด่วน",
+    baseUrl: "Base URL",
+    apiKey: "API Key",
+    apiKeySaved: "บันทึกแล้ว: ",
+    apiKeyClear: "ล้างคีย์",
+    modelId: "Model ID",
+    fetchModels: "ดึงรายชื่อโมเดล",
+    fetching: "กำลังดึงข้อมูล...",
+    saveBtn: "บันทึกการตั้งค่า",
+    testBtn: "ทดสอบการแปลตอนนี้",
+    testPromptBtn: "ทดสอบเอนจินแนะนำ",
+    testing: "กำลังทดสอบ...",
+    savedOk: "บันทึกเรียบร้อยแล้ว",
+    logsFilterAll: "ทุกโมดูล",
+    logsStatusAll: "ทุกสถานะ",
+    logsStatusErr: "เฉพาะข้อผิดพลาด",
+    logsStatusCache: "ใช้แคช",
+    logsRefresh: "รีเฟรช",
+    logsClear: "ล้างบันทึก",
+    logsEmpty: "ยังไม่มีบันทึกการแปล",
+    logsNote: "บันทึกไคลเอนต์ โมดูลที่เรียก ผู้ให้บริการ/โมเดล เวลาตอบสนอง การใช้แคช ข้อผิดพลาด และตัวอย่างต้นฉบับ -> คำแปล (ไม่บันทึก API Key)",
+    pillTranslate: "แปล",
+    pillTranslating: "กำลังแปล...",
+    pillOriginal: "ต้นฉบับ",
+    pillTranslated: "คำแปล",
+    close: "ปิด",
+    langAuto: "ตามระบบ / อัตโนมัติ",
+    curEnginePrefix: "เอนจินที่ใช้งาน: ",
+    targetLangPrefix: "ภาษาปลายทาง: ",
+    noTranslationReturned: "ไม่ได้รับคำแปล — ดูรายละเอียดได้ในแท็บบันทึก",
+    loadingLogs: "กำลังโหลดบันทึก...",
+    logMetaTr: (tr, req, cacheHits) => `แปลแล้ว ${tr}/${req}` + (cacheHits ? ` (แคช ${cacheHits})` : ""),
+    hookReady: "Hook พร้อมใช้",
+    hookPending: "Hook ยังไม่ทำงาน",
+    peekTip: "ดับเบิลคลิกเพื่อสลับระหว่างต้นฉบับ / คำแปล"
   } : IS_JA ? {
     btnLabel: "AI 翻訳",
     modalTitle: "AI アシスト・翻訳ログ",
@@ -892,38 +1089,44 @@
     const prose = stripNonProseTokens(t);
     if (!prose) return false;
 
-    let han = 0, kana = 0, hangul = 0, cyrillic = 0, latin = 0;
+    let han = 0, kana = 0, hangul = 0, cyrillic = 0, thai = 0, latin = 0;
     for (let i = 0; i < prose.length; i++) {
       const c = prose.charCodeAt(i);
       if ((c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf)) han++;
       else if (c >= 0x3040 && c <= 0x30ff) kana++;
       else if ((c >= 0xac00 && c <= 0xd7a3) || (c >= 0x1100 && c <= 0x11ff) || (c >= 0x3130 && c <= 0x318f)) hangul++;
       else if (c >= 0x0400 && c <= 0x04ff) cyrillic++;
+      else if (c >= 0x0e00 && c <= 0x0e7f) thai++;
       else if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) latin++;
     }
-    const base = String(targetLang || "").toLowerCase().split("-")[0];
+    const base = String(targetLang || "").toLowerCase().replace(/_/g, "-").split("-")[0];
     if (base === "zh") {
-      if (kana >= 2 || hangul >= 2 || cyrillic >= 2) return true;
+      if (kana >= 2 || hangul >= 2 || cyrillic >= 2 || thai >= 2) return true;
       if (han > 0 && han * 3 >= (han + latin)) return false;
       if (han >= 2 && !RE_GLUE_WORDS.test(prose)) return false;
       return latin >= 4;
     }
     if (base === "ja") {
-      if (hangul >= 2 || cyrillic >= 2) return true;
+      if (hangul >= 2 || cyrillic >= 2 || thai >= 2) return true;
       if (kana >= 2 && (kana + han) * 3 >= (kana + han + latin)) return false;
       return latin >= 4 || han >= 2;
     }
     if (base === "ko") {
-      if (kana >= 2 || cyrillic >= 2) return true;
+      if (kana >= 2 || cyrillic >= 2 || thai >= 2) return true;
       if (hangul >= 2 && hangul * 3 >= (hangul + latin)) return false;
       return latin >= 4 || han >= 2;
     }
     if (base === "ru") {
-      if (kana >= 2 || hangul >= 2) return true;
+      if (kana >= 2 || hangul >= 2 || thai >= 2) return true;
       if (cyrillic >= 2 && cyrillic * 3 >= (cyrillic + latin)) return false;
       return latin >= 4 || han >= 2;
     }
-    return latin >= 4 || han >= 2 || kana >= 2 || hangul >= 2 || cyrillic >= 2;
+    if (base === "th") {
+      if (kana >= 2 || hangul >= 2 || cyrillic >= 2) return true;
+      if (thai >= 2 && thai * 3 >= (thai + latin)) return false;
+      return latin >= 4 || han >= 2;
+    }
+    return latin >= 4 || han >= 2 || kana >= 2 || hangul >= 2 || cyrillic >= 2 || thai >= 2;
   }
 
   function isInsideProtectedTag(node) {
@@ -1478,14 +1681,41 @@
       Analyzing: "Analysiert", Analyzed: "Analysiert", Checking: "Prüft", Checked: "Geprüft",
       "Running command": "Befehl wird ausgeführt", "Exploring": "Erkundet", "Explored": "Erkundet",
       "Working": "Arbeitet", "Thinking": "Denkt nach", "Compacting": "Komprimiert"
+    },
+    "fr": {
+      Reading: "Lecture", Read: "Lu", Editing: "Modification", Edited: "Modifié",
+      Writing: "Écriture", Wrote: "Écrit", Creating: "Création", Created: "Créé",
+      Deleting: "Suppression", Deleted: "Supprimé", Viewing: "Consultation", Viewed: "Consulté",
+      Listing: "Listage", Listed: "Listé", Searching: "Recherche", Searched: "Recherché",
+      Analyzing: "Analyse", Analyzed: "Analysé", Checking: "Vérification", Checked: "Vérifié",
+      "Running command": "Exécution de la commande", "Exploring": "Exploration", "Explored": "Exploré",
+      "Working": "En cours", "Thinking": "Réflexion", "Compacting": "Compression"
+    },
+    "id": {
+      Reading: "Membaca", Read: "Dibaca", Editing: "Mengedit", Edited: "Diedit",
+      Writing: "Menulis", Wrote: "Ditulis", Creating: "Membuat", Created: "Dibuat",
+      Deleting: "Menghapus", Deleted: "Dihapus", Viewing: "Melihat", Viewed: "Dilihat",
+      Listing: "Memuat daftar", Listed: "Daftar dimuat", Searching: "Mencari", Searched: "Dicari",
+      Analyzing: "Menganalisis", Analyzed: "Dianalisis", Checking: "Memeriksa", Checked: "Diperiksa",
+      "Running command": "Menjalankan perintah", "Exploring": "Menjelajahi", "Explored": "Dijelajahi",
+      "Working": "Bekerja", "Thinking": "Berpikir", "Compacting": "Memadatkan"
+    },
+    "th": {
+      Reading: "กำลังอ่าน", Read: "อ่านแล้ว", Editing: "กำลังแก้ไข", Edited: "แก้ไขแล้ว",
+      Writing: "กำลังเขียน", Wrote: "เขียนแล้ว", Creating: "กำลังสร้าง", Created: "สร้างแล้ว",
+      Deleting: "กำลังลบ", Deleted: "ลบแล้ว", Viewing: "กำลังดู", Viewed: "ดูแล้ว",
+      Listing: "กำลังแสดงรายการ", Listed: "แสดงรายการแล้ว", Searching: "กำลังค้นหา", Searched: "ค้นหาแล้ว",
+      Analyzing: "กำลังวิเคราะห์", Analyzed: "วิเคราะห์แล้ว", Checking: "กำลังตรวจสอบ", Checked: "ตรวจสอบแล้ว",
+      "Running command": "กำลังรันคำสั่ง", "Exploring": "กำลังสำรวจ", "Explored": "สำรวจแล้ว",
+      "Working": "กำลังทำงาน", "Thinking": "กำลังคิด", "Compacting": "กำลังบีบอัด"
     }
   };
 
   function tryLocalToolLabelTranslate(raw, targetLang) {
     const t = String(raw || "").trim();
     if (!t) return null;
-    const lowerLang = String(targetLang || "").toLowerCase();
-    const mapKey = lowerLang.startsWith("zh-hant") || lowerLang.startsWith("zh-tw") || lowerLang.startsWith("zh-hk")
+    const lowerLang = String(targetLang || "").toLowerCase().replace(/_/g, "-");
+    const mapKey = lowerLang.startsWith("zh-hant") || lowerLang.startsWith("zh-tw") || lowerLang.startsWith("zh-hk") || lowerLang.startsWith("zh-mo")
       ? "zh-hant"
       : (lowerLang.startsWith("zh")
         ? "zh"
@@ -1503,7 +1733,13 @@
                     ? "ru"
                     : (lowerLang.startsWith("es")
                       ? "es"
-                      : (lowerLang.startsWith("de") ? "de" : "")))))))));
+                      : (lowerLang.startsWith("de")
+                        ? "de"
+                        : (lowerLang === "fr" || lowerLang.startsWith("fr-")
+                          ? "fr"
+                          : (lowerLang === "id" || lowerLang.startsWith("id-") || lowerLang === "in" || lowerLang.startsWith("in-")
+                            ? "id"
+                            : (lowerLang === "th" || lowerLang.startsWith("th-") ? "th" : ""))))))))))));
     if (!mapKey) return null;
     const dict = LOCAL_VERB_MAPS[mapKey];
     if (dict[t]) return dict[t];
@@ -2279,6 +2515,39 @@
     engineOff: "Aus",
     engineUnset: "Nicht konfig.",
     engineBuiltin: "Integriert"
+  } : IS_FR ? {
+    title: "Quota des modèles",
+    titleShort: "Quota",
+    refresh: "Actualiser le quota",
+    loading: "Chargement du quota...",
+    unavailable: "Quota indisponible",
+    w5h: "5 h",
+    wWeek: "Sem.",
+    engineOff: "Désact.",
+    engineUnset: "Non défini",
+    engineBuiltin: "Intégré"
+  } : IS_ID ? {
+    title: "Kuota Model",
+    titleShort: "Kuota",
+    refresh: "Muat ulang kuota",
+    loading: "Memuat kuota...",
+    unavailable: "Kuota tidak tersedia",
+    w5h: "5j",
+    wWeek: "Minggu",
+    engineOff: "Nonaktif",
+    engineUnset: "Belum diatur",
+    engineBuiltin: "Bawaan"
+  } : IS_TH ? {
+    title: "โควตาโมเดล",
+    titleShort: "โควตา",
+    refresh: "รีเฟรชโควตา",
+    loading: "กำลังโหลดโควตา...",
+    unavailable: "ไม่มีข้อมูลโควตา",
+    w5h: "5 ชม.",
+    wWeek: "สัปดาห์",
+    engineOff: "ปิด",
+    engineUnset: "ยังไม่ตั้งค่า",
+    engineBuiltin: "ในตัว"
   } : IS_JA ? {
     title: "残りクォータ",
     titleShort: "残枠",
@@ -2373,9 +2642,9 @@
     const days = Math.floor(diffSec / 86400);
     const hours = Math.floor((diffSec % 86400) / 3600);
     const mins = Math.floor((diffSec % 3600) / 60);
-    const uDay = (IS_EN || IS_PT_BR || IS_ES) ? "d" : (IS_RU ? "д" : (IS_DE ? "T" : (IS_TR ? "g" : (IS_VI ? "ng" : (IS_KO ? "일" : (IS_JA ? "日" : "天"))))));
-    const uHour = (IS_EN || IS_PT_BR || IS_ES || IS_DE) ? "h" : (IS_RU ? "ч" : (IS_TR ? "sa" : (IS_VI ? "g" : (IS_KO ? "시간" : (IS_JA ? "時間" : (IS_ZH_HANT ? "時" : "时"))))));
-    const uMin = (IS_EN || IS_DE) ? "m" : ((IS_PT_BR || IS_ES) ? "min" : (IS_RU ? "м" : (IS_TR ? "dk" : (IS_VI ? "p" : (IS_KO ? "분" : "分")))));
+    const uDay = (IS_EN || IS_PT_BR || IS_ES) ? "d" : (IS_FR ? "j" : (IS_ID ? "hr" : (IS_TH ? "วัน" : (IS_RU ? "д" : (IS_DE ? "T" : (IS_TR ? "g" : (IS_VI ? "ng" : (IS_KO ? "일" : (IS_JA ? "日" : "天")))))))));
+    const uHour = (IS_EN || IS_PT_BR || IS_ES || IS_DE || IS_FR) ? "h" : (IS_ID ? "j" : (IS_TH ? "ชม." : (IS_RU ? "ч" : (IS_TR ? "sa" : (IS_VI ? "g" : (IS_KO ? "시간" : (IS_JA ? "時間" : (IS_ZH_HANT ? "時" : "时"))))))));
+    const uMin = (IS_EN || IS_DE) ? "m" : ((IS_PT_BR || IS_ES || IS_FR) ? "min" : (IS_ID ? "mnt" : (IS_TH ? "น." : (IS_RU ? "м" : (IS_TR ? "dk" : (IS_VI ? "p" : (IS_KO ? "분" : "分")))))));
     if (days > 0) return days + uDay + (hours > 0 ? (hours + uHour) : "");
     if (hours > 0) return hours + uHour + (mins > 0 ? (mins + uMin) : "");
     return mins + uMin;
@@ -2922,7 +3191,7 @@
     btn.id = "mgy-desktop-ai-btn";
     btn.type = "button";
 
-    const settingsCenterLabel = IS_EN ? "Multigravity Center" : (IS_TR ? "Multigravity Merkezi" : (IS_VI ? "Trung tâm Multigravity" : (IS_KO ? "Multigravity 센터" : (IS_PT_BR ? "Central Multigravity" : (IS_RU ? "Центр Multigravity" : (IS_ES ? "Centro Multigravity" : (IS_DE ? "Multigravity-Zentrale" : (IS_JA ? "Multigravity 設定" : (IS_ZH_HANT ? "Multigravity 設定中心" : "Multigravity 设置中心")))))))));
+    const settingsCenterLabel = IS_EN ? "Multigravity Center" : (IS_TR ? "Multigravity Merkezi" : (IS_VI ? "Trung tâm Multigravity" : (IS_KO ? "Multigravity 센터" : (IS_PT_BR ? "Central Multigravity" : (IS_RU ? "Центр Multigravity" : (IS_ES ? "Centro Multigravity" : (IS_DE ? "Multigravity-Zentrale" : (IS_FR ? "Centre Multigravity" : (IS_ID ? "Pusat Multigravity" : (IS_TH ? "ศูนย์ควบคุม Multigravity" : (IS_JA ? "Multigravity 設定" : (IS_ZH_HANT ? "Multigravity 設定中心" : "Multigravity 设置中心"))))))))))));
     const leftWrap = document.createElement("span");
     leftWrap.style.cssText = "display:inline-flex;align-items:center;gap:8px;min-width:0;";
     leftWrap.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;opacity:0.78;"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>`;
@@ -3235,12 +3504,12 @@
             }
           }
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_FR ? "Synchronisé" : IS_ID ? "Tersinkron" : IS_TH ? "ซิงค์แล้ว" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
           }
         } catch (_) {
           sw.setAttribute("aria-checked", prevVal ? "true" : "false");
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_RU ? "Ошибка сохранения" : IS_ES ? "Error al guardar" : IS_DE ? "Speichern fehlgeschlagen" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_RU ? "Ошибка сохранения" : IS_ES ? "Error al guardar" : IS_DE ? "Speichern fehlgeschlagen" : IS_FR ? "Échec de l'enregistrement" : IS_ID ? "Gagal menyimpan" : IS_TH ? "บันทึกไม่สำเร็จ" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
           }
         }
       });
@@ -3269,6 +3538,9 @@
       ["ru", "Русский (ru)"],
       ["es", "Español (es)"],
       ["de", "Deutsch (de)"],
+      ["fr", "Français (fr)"],
+      ["id", "Bahasa Indonesia (id)"],
+      ["th", "ภาษาไทย (th)"],
       ["tr", "Türkçe (tr)"],
       ["en", "English (en)"]
     ].forEach(([val, label]) => {
@@ -3285,12 +3557,12 @@
         state.cache.clear();
         scheduleDomScan();
         if (typeof window.__mgyFlashCenterSyncPill === "function") {
-          window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+          window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_FR ? "Synchronisé" : IS_ID ? "Tersinkron" : IS_TH ? "ซิงค์แล้ว" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
         }
       } catch (_) {
         langSel.value = prevLang;
         if (typeof window.__mgyFlashCenterSyncPill === "function") {
-          window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_RU ? "Ошибка сохранения" : IS_ES ? "Error al guardar" : IS_DE ? "Speichern fehlgeschlagen" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
+          window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_RU ? "Ошибка сохранения" : IS_ES ? "Error al guardar" : IS_DE ? "Speichern fehlgeschlagen" : IS_FR ? "Échec de l'enregistrement" : IS_ID ? "Gagal menyimpan" : IS_TH ? "บันทึกไม่สำเร็จ" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
         }
       }
     });
@@ -3333,10 +3605,10 @@
 
       const isNP = state.engineTarget === "next_prompt";
       const baseProviders = state.providers.length ? state.providers : [
-        { id: "openai", name: IS_EN ? "OpenAI-Compatible API" : (IS_TR ? "OpenAI Uyumlu API" : (IS_VI ? "API tương thích OpenAI" : (IS_KO ? "OpenAI 호환 API" : (IS_PT_BR ? "API compatível com OpenAI" : (IS_RU ? "OpenAI-совместимый API" : (IS_ES ? "API compatible con OpenAI" : (IS_DE ? "OpenAI-kompatible API" : (IS_JA ? "OpenAI 互換 API" : (IS_ZH_HANT ? "OpenAI 相容介面" : "OpenAI 兼容接口"))))))))), defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
+        { id: "openai", name: IS_EN ? "OpenAI-Compatible API" : (IS_TR ? "OpenAI Uyumlu API" : (IS_VI ? "API tương thích OpenAI" : (IS_KO ? "OpenAI 호환 API" : (IS_PT_BR ? "API compatível com OpenAI" : (IS_RU ? "OpenAI-совместимый API" : (IS_ES ? "API compatible con OpenAI" : (IS_DE ? "OpenAI-kompatible API" : (IS_FR ? "API compatible OpenAI" : (IS_ID ? "API Kompatibel OpenAI" : (IS_TH ? "API ที่รองรับ OpenAI" : (IS_JA ? "OpenAI 互換 API" : (IS_ZH_HANT ? "OpenAI 相容介面" : "OpenAI 兼容接口")))))))))))), defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
           { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-chat" }
         ] },
-        { id: "builtin", name: IS_EN ? "Antigravity Built-in" : (IS_TR ? "Antigravity Dahili" : (IS_VI ? "Antigravity tích hợp" : (IS_KO ? "Antigravity 기본 내장" : (IS_PT_BR ? "Antigravity Integrado" : (IS_RU ? "Встроенный Antigravity" : (IS_ES ? "Antigravity integrado" : (IS_DE ? "Antigravity Integriert" : (IS_JA ? "Antigravity 内蔵" : (IS_ZH_HANT ? "Antigravity 內建" : "Antigravity 内置"))))))))), defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false, notice: L.builtinNotice }
+        { id: "builtin", name: IS_EN ? "Antigravity Built-in" : (IS_TR ? "Antigravity Dahili" : (IS_VI ? "Antigravity tích hợp" : (IS_KO ? "Antigravity 기본 내장" : (IS_PT_BR ? "Antigravity Integrado" : (IS_RU ? "Встроенный Antigravity" : (IS_ES ? "Antigravity integrado" : (IS_DE ? "Antigravity Integriert" : (IS_FR ? "Antigravity intégré" : (IS_ID ? "Antigravity Bawaan" : (IS_TH ? "Antigravity ในตัว" : (IS_JA ? "Antigravity 内蔵" : (IS_ZH_HANT ? "Antigravity 內建" : "Antigravity 内置")))))))))))), defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false, notice: L.builtinNotice }
       ];
       const providers = isNP
         ? [{ id: "inherit", name: L.optInheritTranslate, requiresApiKey: false }].concat(baseProviders)
@@ -3643,7 +3915,7 @@
           if (data.error) {
             remoteModelsWrap.innerHTML = `<span style="color:var(--mgy-red,#f87171);font-size:11.5px;">${escHtml(data.error)}</span>`;
           } else if (!models.length) {
-            remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub" style="margin-top:0;">${IS_EN ? "No models returned" : (IS_TR ? "Model dönmedi" : (IS_VI ? "Không có mô hình nào trả về" : (IS_KO ? "반환된 모델 없음" : (IS_PT_BR ? "Nenhum modelo retornado" : (IS_RU ? "Модели не найдены" : (IS_ES ? "No se devolvieron modelos" : (IS_DE ? "Keine Modelle zurückgegeben" : (IS_JA ? "モデルが返されませんでした" : (IS_ZH_HANT ? "未傳回模型" : "未返回模型")))))))))}</span>`;
+            remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub" style="margin-top:0;">${IS_EN ? "No models returned" : (IS_TR ? "Model dönmedi" : (IS_VI ? "Không có mô hình nào trả về" : (IS_KO ? "반환된 모델 없음" : (IS_PT_BR ? "Nenhum modelo retornado" : (IS_RU ? "Модели не найдены" : (IS_ES ? "No se devolvieron modelos" : (IS_DE ? "Keine Modelle zurückgegeben" : (IS_FR ? "Aucun modèle renvoyé" : (IS_ID ? "Tidak ada model dikembalikan" : (IS_TH ? "ไม่พบโมเดลที่ส่งกลับ" : (IS_JA ? "モデルが返されませんでした" : (IS_ZH_HANT ? "未傳回模型" : "未返回模型"))))))))))))}</span>`;
           } else {
             const shown = models.slice(0, 60);
             const cap = document.createElement("div");
@@ -3651,7 +3923,7 @@
             cap.style.cssText = "margin-top:0;font-size:11px;opacity:0.72;";
             cap.textContent = IS_EN
               ? `Fetched models (${models.length})`
-              : (IS_TR ? `Alınan modeller (${models.length})` : (IS_VI ? `Mô hình đã lấy (${models.length})` : (IS_KO ? `가져온 모델 (${models.length})` : (IS_PT_BR ? `Modelos obtidos (${models.length})` : (IS_RU ? `Загруженные модели (${models.length})` : (IS_ES ? `Modelos obtenidos (${models.length})` : (IS_DE ? `Abgerufene Modelle (${models.length})` : (IS_JA ? `取得したモデル (${models.length})` : (IS_ZH_HANT ? `已取得的模型 (${models.length})` : `已获取的模型 (${models.length})`)))))))));
+              : (IS_TR ? `Alınan modeller (${models.length})` : (IS_VI ? `Mô hình đã lấy (${models.length})` : (IS_KO ? `가져온 모델 (${models.length})` : (IS_PT_BR ? `Modelos obtidos (${models.length})` : (IS_RU ? `Загруженные модели (${models.length})` : (IS_ES ? `Modelos obtenidos (${models.length})` : (IS_DE ? `Abgerufene Modelle (${models.length})` : (IS_FR ? `Modèles récupérés (${models.length})` : (IS_ID ? `Model diambil (${models.length})` : (IS_TH ? `ดึงโมเดลแล้ว (${models.length})` : (IS_JA ? `取得したモデル (${models.length})` : (IS_ZH_HANT ? `已取得的模型 (${models.length})` : `已获取的模型 (${models.length})`))))))))))));
             const listBox = document.createElement("div");
             listBox.className = "mgy-ai-chips";
             listBox.style.cssText = "max-height:132px;overflow-y:auto;padding-top:2px;";
@@ -3747,7 +4019,7 @@
           feedback.style.color = "var(--mgy-green,#22c55e)";
           feedback.textContent = "✓ " + L.savedOk + (effName ? (" (" + effName + ")") : "");
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_FR ? "Synchronisé" : IS_ID ? "Tersinkron" : IS_TH ? "ซิงค์แล้ว" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
           }
           if (!isNP) scheduleDomScan();
         } catch (err) {
@@ -4089,6 +4361,42 @@
     cancel: "Abbrechen",
     emptyErr: "Bitte gib einen Ordnernamen ein.",
     failed: "Ordner konnte nicht erstellt werden."
+  } : IS_FR ? {
+    btn: "Nouveau dossier",
+    pickerBtn: "+ Nouveau dossier ici",
+    parentLabel: "Dossier parent",
+    nameLabel: "Nom du nouveau dossier",
+    namePh: "ex. mon-nouveau-projet",
+    createAndAdd: "Créer et ajouter",
+    createAndSelect: "Créer et sélectionner",
+    creating: "Création...",
+    cancel: "Annuler",
+    emptyErr: "Veuillez saisir un nom de dossier.",
+    failed: "Échec de la création du dossier."
+  } : IS_ID ? {
+    btn: "Folder Baru",
+    pickerBtn: "+ Folder baru di sini",
+    parentLabel: "Folder induk",
+    nameLabel: "Nama folder baru",
+    namePh: "mis. my-new-project",
+    createAndAdd: "Buat & Tambahkan",
+    createAndSelect: "Buat & Pilih",
+    creating: "Membuat...",
+    cancel: "Batal",
+    emptyErr: "Masukkan nama folder.",
+    failed: "Gagal membuat folder."
+  } : IS_TH ? {
+    btn: "โฟลเดอร์ใหม่",
+    pickerBtn: "+ สร้างโฟลเดอร์ใหม่ที่นี่",
+    parentLabel: "โฟลเดอร์หลัก",
+    nameLabel: "ชื่อโฟลเดอร์ใหม่",
+    namePh: "เช่น my-new-project",
+    createAndAdd: "สร้างและเพิ่ม",
+    createAndSelect: "สร้างและเลือก",
+    creating: "กำลังสร้าง...",
+    cancel: "ยกเลิก",
+    emptyErr: "กรุณากรอกชื่อโฟลเดอร์",
+    failed: "สร้างโฟลเดอร์ไม่สำเร็จ"
   } : IS_JA ? {
     btn: "新規フォルダ",
     pickerBtn: "+ この場所に新規フォルダを作成",

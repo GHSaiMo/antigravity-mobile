@@ -666,6 +666,9 @@ func TestV238_DesktopL10nNew238StringsAllFourLanguages(t *testing.T) {
 		i18n.LangRu:     {"Один и тот же диалог при каждом запуске", "Скрывайте имя, эл. почту и фото профиля на экранах приветствия, настроек и обратной связи.", "Ключ Gemini API", "Хороший голосовой звонок", "Выполняется на этом компьютере"},
 		i18n.LangEs:     {"Misma conversación en cada ejecución", "Oculta tu nombre, correo y foto de perfil en las pantallas de bienvenida, ajustes y comentarios.", "Clave de API de Gemini", "Buena llamada de voz", "Se ejecuta en este equipo"},
 		i18n.LangDe:     {"Bei jedem Lauf derselbe Chat", "Blende deinen Namen, deine E-Mail-Adresse und dein Profilfoto auf den Begrüßungs-, Einstellungs- und Feedback-Bildschirmen aus.", "Gemini API-Schlüssel", "Guter Sprachanruf", "Läuft auf diesem Gerät"},
+		i18n.LangFr:     {"Même conversation à chaque exécution", "Masquez votre nom, votre adresse e-mail et votre photo de profil des écrans d'accueil, de paramètres et de commentaires.", "Clé API Gemini", "Bon appel vocal", "S'exécute sur cette machine"},
+		i18n.LangId:     {"Percakapan yang sama setiap kali dijalankan", "Sembunyikan nama, email, dan foto profil Anda dari layar sapaan, pengaturan, dan masukan.", "Kunci API Gemini", "Panggilan suara baik", "Berjalan di perangkat ini"},
+		i18n.LangTh:     {"ใช้การสนทนาเดิมทุกครั้งที่เรียกใช้", "ซ่อนชื่อ อีเมล และรูปโปรไฟล์ของคุณจากหน้าจอต้อนรับ การตั้งค่า และข้อเสนอแนะ", "คีย์ API ของ Gemini", "การสนทนาด้วยเสียงดี", "ทำงานบนเครื่องนี้"},
 	}
 
 	for lang, wants := range expectations {

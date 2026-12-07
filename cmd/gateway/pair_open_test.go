@@ -323,4 +323,68 @@ func TestOutputPairingSessionWithOptions(t *testing.T) {
 			t.Fatalf("expected Turkish CLI output, got %q", out.String())
 		}
 	})
+
+	for _, tc := range []struct {
+		name        string
+		lang        string
+		wantHTML    string
+		wantHeading string
+		wantOpened  string
+		wantCode    string
+	}{
+		{
+			name:        "french locale writes French offline HTML card and French CLI output",
+			lang:        i18n.LangFr,
+			wantHTML:    `lang="fr"`,
+			wantHeading: "Scanner pour appairer Multigravity",
+			wantOpened:  "QR code d'appairage ouvert dans le navigateur",
+			wantCode:    "Code d'appairage :",
+		},
+		{
+			name:        "indonesian locale writes Indonesian offline HTML card and Indonesian CLI output",
+			lang:        i18n.LangId,
+			wantHTML:    `lang="id"`,
+			wantHeading: "Pindai untuk Memasang Multigravity",
+			wantOpened:  "Kode QR pemasangan dibuka di browser",
+			wantCode:    "Kode Pemasangan:",
+		},
+		{
+			name:        "thai locale writes Thai offline HTML card and Thai CLI output",
+			lang:        i18n.LangTh,
+			wantHTML:    `lang="th"`,
+			wantHeading: "สแกนเพื่อจับคู่ Multigravity",
+			wantOpened:  "เปิดคิวอาร์โค้ดจับคู่ในเบราว์เซอร์แล้ว",
+			wantCode:    "รหัสจับคู่:",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			origLang := i18n.GetLang()
+			t.Cleanup(func() { i18n.SetLang(origLang) })
+			i18n.SetLang(tc.lang)
+
+			dataDir := t.TempDir()
+			var out, errOut bytes.Buffer
+			outputPairingSessionWithOptions(&out, &errOut, pairingOutputOptions{
+				Code:        "deadbeef1234",
+				URI:         sampleURI,
+				ExpiresAt:   expiresAt,
+				OpenBrowser: true,
+				DataDir:     dataDir,
+				OpenFn:      func(string) error { return nil },
+			})
+			if errOut.Len() != 0 {
+				t.Fatalf("expected empty stderr, got %q", errOut.String())
+			}
+			htmlBytes, err := os.ReadFile(filepath.Join(dataDir, pairQRHTMLFilename))
+			if err != nil {
+				t.Fatalf("ReadFile HTML failed: %v", err)
+			}
+			if !strings.Contains(string(htmlBytes), tc.wantHTML) || !strings.Contains(string(htmlBytes), tc.wantHeading) {
+				t.Fatalf("expected %s pairing HTML card, got %q", tc.lang, string(htmlBytes)[:min(200, len(htmlBytes))])
+			}
+			if !strings.Contains(out.String(), tc.wantOpened) || !strings.Contains(out.String(), tc.wantCode) {
+				t.Fatalf("expected %s CLI output, got %q", tc.lang, out.String())
+			}
+		})
+	}
 }

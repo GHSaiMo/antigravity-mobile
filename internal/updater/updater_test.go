@@ -272,9 +272,9 @@ func TestRun_TarGzUpdateWithChecksumAndSymlink(t *testing.T) {
 func TestInspectSelfUpdateCapabilityForLang_FourLocales(t *testing.T) {
 	fakeBin := filepath.Join(t.TempDir(), "mgy")
 	for _, tc := range []struct {
-		lang       string
-		wantDev    string
-		wantGoRun  string
+		lang      string
+		wantDev   string
+		wantGoRun string
 	}{
 		{"zh", "开发版", "临时编译"},
 		{"ja", "開発ビルド", "一時ビルド"},
@@ -282,8 +282,12 @@ func TestInspectSelfUpdateCapabilityForLang_FourLocales(t *testing.T) {
 		{"ru", "сборка для разработки", "временной сборки"},
 		{"es", "compilación de desarrollo", "compilación temporal"},
 		{"de", "Entwicklungs-Build", "temporären Build"},
+		{"fr", "Compilation de développement", "compilation temporaire"},
+		{"id", "build pengembangan", "build sementara"},
+		{"in-ID", "build pengembangan", "build sementara"},
+		{"th", "บิลด์สำหรับนักพัฒนา", "บิลด์ชั่วคราว"},
 		{"en", "development build", "temporary build"},
-		{"fr-FR", "development build", "temporary build"},
+		{"it-IT", "development build", "temporary build"},
 	} {
 		capDev := InspectSelfUpdateCapabilityForLang(fakeBin, "dev", tc.lang)
 		if capDev.CanUpdate || !strings.Contains(capDev.Reason, tc.wantDev) {

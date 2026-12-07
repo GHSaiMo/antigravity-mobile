@@ -34,11 +34,15 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		{"zh-CN", false, "手动更新", ""},
 		{"ja-JP", false, "手動更新", ""},
 		{"en-US", true, "manually on your computer", ""},
-		{"fr-FR,fr;q=0.9", true, "manually on your computer", ""},
+		{"it-IT,it;q=0.9", true, "manually on your computer", ""},
 		{"tr-TR,tr;q=0.9", true, "", "onaylayın"},
 		{"ru-RU,ru;q=0.9", true, "", "Подтвердите перед обновлением"},
 		{"es-ES,es;q=0.9", true, "", "Confirma antes de actualizar"},
 		{"de-DE,de;q=0.9", true, "", "Bitte bestätige"},
+		{"fr-FR,fr;q=0.9", true, "", "Veuillez confirmer avant de mettre à jour"},
+		{"id-ID,id;q=0.9", true, "", "Harap konfirmasi sebelum memperbarui"},
+		{"in-ID,in;q=0.9", true, "", "Harap konfirmasi sebelum memperbarui"},
+		{"th-TH,th;q=0.9", true, "", "กรุณายืนยันก่อนอัปเดต"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/gateway/self/update", nil)
 		req.Header.Set("Accept-Language", tc.al)
@@ -68,7 +72,7 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		}
 	}
 
-	// 2. Context Breakdown Top-3 labels across 4 locales
+	// 2. Context Breakdown Top-3 labels across locales
 	longThinking := strings.Repeat("reasoning step detail ", 120)
 	longCmd := strings.Repeat("go test ./... ", 120)
 	steps := []TrajectoryStep{
@@ -87,8 +91,12 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		{"ru", true, "Размышление", "Терминал"},
 		{"es", true, "Razonamiento", "Terminal"},
 		{"de", true, "Denkprozess", "Terminal"},
+		{"fr", true, "Réflexion", "Terminal"},
+		{"id", true, "Berpikir", "Terminal"},
+		{"in-ID", true, "Berpikir", "Terminal"},
+		{"th", true, "การคิดวิเคราะห์", "เทอร์มินัล"},
 		{"en", true, "Thinking", "Terminal"},
-		{"fr-FR", true, "Thinking", "Terminal"},
+		{"it-IT", true, "Thinking", "Terminal"},
 	} {
 		cm := applyTrajectoryContextEnrichmentForLang(&ContextMeterItem{UsedTokens: 5000, MaxTokens: 200000}, steps, nil, tc.lang)
 		if cm == nil || cm.Breakdown == nil || len(cm.Breakdown.TopConsumers) < 2 {
@@ -119,8 +127,12 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		{"ru-RU", true, "Боковой вопрос"},
 		{"es-ES", true, "Pregunta paralela"},
 		{"de-DE", true, "Nebenfrage"},
+		{"fr-FR", true, "Question annexe"},
+		{"id-ID", true, "Pertanyaan sampingan"},
+		{"in-ID", true, "Pertanyaan sampingan"},
+		{"th-TH", true, "คำถามแยก"},
 		{"en-US", true, "Side Question"},
-		{"fr-FR", true, "Side Question"},
+		{"it-IT", true, "Side Question"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/gateway/slash-commands", nil)
 		req.Header.Set("Accept-Language", tc.al)
@@ -134,12 +146,12 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		}
 	}
 
-	// 4. BTW prompt formatting across 4 locales
+	// 4. BTW prompt formatting across locales
 	if got := formatBtwPromptForLang("", "some code", "en-US"); containsHan([]byte(got)) || !strings.Contains(got, "Please explain") {
 		t.Errorf("formatBtwPromptForLang(en-US) = %q", got)
 	}
-	if got := formatBtwPromptForLang("why?", "some code", "fr-FR"); containsHan([]byte(got)) || !strings.Contains(got, "Regarding the following") {
-		t.Errorf("formatBtwPromptForLang(fr-FR) = %q", got)
+	if got := formatBtwPromptForLang("why?", "some code", "it-IT"); containsHan([]byte(got)) || !strings.Contains(got, "Regarding the following") {
+		t.Errorf("formatBtwPromptForLang(it-IT) = %q", got)
 	}
 	if got := formatBtwPromptForLang("", "code", "ja"); !strings.Contains(got, "説明してください") {
 		t.Errorf("formatBtwPromptForLang(ja) = %q", got)
@@ -168,8 +180,26 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 	if got := formatBtwPromptForLang("warum?", "code", "de"); containsHan([]byte(got)) || !strings.Contains(got, "Zu Folgendem") {
 		t.Errorf("formatBtwPromptForLang(de) = %q", got)
 	}
+	if got := formatBtwPromptForLang("", "code", "fr-FR"); containsHan([]byte(got)) || !strings.Contains(got, "Veuillez expliquer ce qui suit") {
+		t.Errorf("formatBtwPromptForLang(fr-FR) = %q", got)
+	}
+	if got := formatBtwPromptForLang("pourquoi ?", "code", "fr"); containsHan([]byte(got)) || !strings.Contains(got, "À propos de ce qui suit") {
+		t.Errorf("formatBtwPromptForLang(fr) = %q", got)
+	}
+	if got := formatBtwPromptForLang("", "code", "id-ID"); containsHan([]byte(got)) || !strings.Contains(got, "Tolong jelaskan hal berikut") {
+		t.Errorf("formatBtwPromptForLang(id-ID) = %q", got)
+	}
+	if got := formatBtwPromptForLang("kenapa?", "code", "in-ID"); containsHan([]byte(got)) || !strings.Contains(got, "Mengenai hal berikut") {
+		t.Errorf("formatBtwPromptForLang(in-ID) = %q", got)
+	}
+	if got := formatBtwPromptForLang("", "code", "th-TH"); containsHan([]byte(got)) || !strings.Contains(got, "โปรดอธิบายเนื้อหาต่อไปนี้") {
+		t.Errorf("formatBtwPromptForLang(th-TH) = %q", got)
+	}
+	if got := formatBtwPromptForLang("ทำไม?", "code", "th"); containsHan([]byte(got)) || !strings.Contains(got, "เกี่ยวกับเนื้อหาต่อไปนี้") {
+		t.Errorf("formatBtwPromptForLang(th) = %q", got)
+	}
 
-	// 5. Phase 4 + Automations validation errors never leak Chinese to en-US, fr-FR, ko-KR, tr-TR, ru-RU, es-ES, or de-DE
+	// 5. Phase 4 + Automations validation errors never leak Chinese across non-CJK locales
 	for _, ep := range []struct {
 		handler http.HandlerFunc
 		path    string
@@ -178,16 +208,19 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		wantRu  string
 		wantEs  string
 		wantDe  string
+		wantFr  string
+		wantId  string
+		wantTh  string
 	}{
-		{p.HandleBrowserViewer, "/gateway/browser/renew", `{}`, "sessionId eksik", "Отсутствует sessionId", "Falta sessionId", "sessionId fehlt"},
-		{p.HandleRemotes, "/gateway/remotes/connect", `{}`, "Uzak ana bilgisayar", "Отсутствует конфигурация удалённого хоста", "Falta la configuración del host remoto", "Konfiguration des Remote-Hosts fehlt"},
-		{p.HandlePluginManageExtra, "/gateway/plugins/delete", `{}`, "pluginId eksik", "Отсутствует pluginId", "Falta pluginId", "pluginId fehlt"},
-		{p.HandleMcpOAuth, "/gateway/oauth/callback-forward", `{"callbackUrl":"https://evil.example/cb"}`, "yerel geri çağırımlarına", "локальные callback-ссылки", "devoluciones de llamada locales", "Loopback-Callbacks"},
-		{p.HandleDesktopUpdate, "/gateway/desktop/update/apply", `{"confirm":false}`, "onaylayın", "Подтвердите перед обновлением", "Confirma antes de actualizar", "Bitte bestätige"},
-		{p.HandleArtifactSnapshots, "/gateway/artifacts/snapshots", `{}`, "cascadeId eksik", "Отсутствует корректный cascadeId", "Falta un cascadeId válido", "Gültige cascadeId fehlt"},
-		{p.HandleAutomationCreateDelete, "/gateway/automations/create", `{}`, "Cron ifadesi", "Cron-выражение", "expresión Cron", "Cron-Ausdruck"},
+		{p.HandleBrowserViewer, "/gateway/browser/renew", `{}`, "sessionId eksik", "Отсутствует sessionId", "Falta sessionId", "sessionId fehlt", "sessionId manquant", "sessionId tidak ada", "ขาด sessionId"},
+		{p.HandleRemotes, "/gateway/remotes/connect", `{}`, "Uzak ana bilgisayar", "Отсутствует конфигурация удалённого хоста", "Falta la configuración del host remoto", "Konfiguration des Remote-Hosts fehlt", "Configuration de l'hôte distant manquante", "Konfigurasi host jarak jauh tidak ada", "ขาดการตั้งค่าโฮสต์ระยะไกล"},
+		{p.HandlePluginManageExtra, "/gateway/plugins/delete", `{}`, "pluginId eksik", "Отсутствует pluginId", "Falta pluginId", "pluginId fehlt", "pluginId manquant", "pluginId tidak ada", "ขาด pluginId"},
+		{p.HandleMcpOAuth, "/gateway/oauth/callback-forward", `{"callbackUrl":"https://evil.example/cb"}`, "yerel geri çağırımlarına", "локальные callback-ссылки", "devoluciones de llamada locales", "Loopback-Callbacks", "rappels locaux", "callback lokal", "ลิงก์เรียกกลับภายในเครื่อง"},
+		{p.HandleDesktopUpdate, "/gateway/desktop/update/apply", `{"confirm":false}`, "onaylayın", "Подтвердите перед обновлением", "Confirma antes de actualizar", "Bitte bestätige", "Veuillez confirmer avant de mettre à jour", "Harap konfirmasi sebelum memperbarui", "กรุณายืนยันก่อนอัปเดต"},
+		{p.HandleArtifactSnapshots, "/gateway/artifacts/snapshots", `{}`, "cascadeId eksik", "Отсутствует корректный cascadeId", "Falta un cascadeId válido", "Gültige cascadeId fehlt", "cascadeId valide manquant", "cascadeId yang valid tidak ada", "ขาด cascadeId ที่ถูกต้อง"},
+		{p.HandleAutomationCreateDelete, "/gateway/automations/create", `{}`, "Cron ifadesi", "Cron-выражение", "expresión Cron", "Cron-Ausdruck", "expression Cron", "Ekspresi Cron", "นิพจน์ Cron"},
 	} {
-		for _, al := range []string{"en-US", "fr-FR", "ko-KR", "tr-TR", "ru-RU", "es-ES", "de-DE"} {
+		for _, al := range []string{"en-US", "it-IT", "ko-KR", "tr-TR", "ru-RU", "es-ES", "de-DE", "fr-FR", "id-ID", "in-ID", "th-TH"} {
 			req := httptest.NewRequest(http.MethodPost, ep.path, strings.NewReader(ep.body))
 			req.Header.Set("Accept-Language", al)
 			rec := httptest.NewRecorder()
@@ -212,6 +245,18 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 				if !strings.Contains(rec.Body.String(), ep.wantDe) {
 					t.Errorf("%s (de-DE) missing German %q: %s", ep.path, ep.wantDe, rec.Body.String())
 				}
+			case "fr-FR":
+				if !strings.Contains(rec.Body.String(), ep.wantFr) {
+					t.Errorf("%s (fr-FR) missing French %q: %s", ep.path, ep.wantFr, rec.Body.String())
+				}
+			case "id-ID", "in-ID":
+				if !strings.Contains(rec.Body.String(), ep.wantId) {
+					t.Errorf("%s (%s) missing Indonesian %q: %s", ep.path, al, ep.wantId, rec.Body.String())
+				}
+			case "th-TH":
+				if !strings.Contains(rec.Body.String(), ep.wantTh) {
+					t.Errorf("%s (th-TH) missing Thai %q: %s", ep.path, ep.wantTh, rec.Body.String())
+				}
 			}
 		}
 	}
@@ -229,8 +274,8 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "en"); len(evs) != 1 || evs[0].Message != "Automation completed" {
 		t.Errorf("sidecar event (en) = %+v", evs)
 	}
-	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "fr-FR"); len(evs) != 1 || evs[0].Message != "Automation completed" {
-		t.Errorf("sidecar event (fr-FR) = %+v", evs)
+	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "it-IT"); len(evs) != 1 || evs[0].Message != "Automation completed" {
+		t.Errorf("sidecar event (it-IT) = %+v", evs)
 	}
 	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "ja"); len(evs) != 1 || !strings.Contains(evs[0].Message, "オートメーション") {
 		t.Errorf("sidecar event (ja) = %+v", evs)
@@ -246,5 +291,17 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 	}
 	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "de-DE"); len(evs) != 1 || evs[0].Message != "Automatisierung abgeschlossen" {
 		t.Errorf("sidecar event (de-DE) = %+v", evs)
+	}
+	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "fr-FR"); len(evs) != 1 || evs[0].Message != "Automatisation terminée" {
+		t.Errorf("sidecar event (fr-FR) = %+v", evs)
+	}
+	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "id-ID"); len(evs) != 1 || evs[0].Message != "Otomatisasi selesai" {
+		t.Errorf("sidecar event (id-ID) = %+v", evs)
+	}
+	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "in-ID"); len(evs) != 1 || evs[0].Message != "Otomatisasi selesai" {
+		t.Errorf("sidecar event (in-ID) = %+v", evs)
+	}
+	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "th-TH"); len(evs) != 1 || evs[0].Message != "การทำงานอัตโนมัติเสร็จสมบูรณ์" {
+		t.Errorf("sidecar event (th-TH) = %+v", evs)
 	}
 }

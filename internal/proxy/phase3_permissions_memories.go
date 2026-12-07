@@ -527,7 +527,7 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 		Preset    string `json:"preset"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 		return
 	}
 
@@ -543,7 +543,7 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	}
 	normMode, isInherit, ok := parseCascadePermissionMode(rawTarget)
 	if !ok {
-		writeRPCError(w, http.StatusBadRequest, i18n.T11For(
+		writeRPCError(w, http.StatusBadRequest, i18n.T14For(
 			uiLang,
 			"无效的权限模式: "+rawTarget,
 			"無效的權限模式: "+rawTarget,
@@ -556,13 +556,16 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 			"Недопустимый режим разрешений: "+rawTarget,
 			"Modo de permisos no válido: "+rawTarget,
 			"Ungültiger Berechtigungsmodus: "+rawTarget,
+			"Mode d'autorisation invalide : "+rawTarget,
+			"Mode izin tidak valid: "+rawTarget,
+			"โหมดสิทธิ์ไม่ถูกต้อง: "+rawTarget,
 		))
 		return
 	}
 
 	port, _ := p.ActiveUpstream()
 	if port <= 0 {
-		writeRPCError(w, http.StatusServiceUnavailable, i18n.T11For(
+		writeRPCError(w, http.StatusServiceUnavailable, i18n.T14For(
 			uiLang,
 			"电脑端 Antigravity 未连接，无法同步单会话权限",
 			"電腦端 Antigravity 未連線，無法同步單對話權限",
@@ -575,6 +578,9 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 			"Настольный Antigravity не в сети; невозможно синхронизировать разрешения для отдельного чата",
 			"Antigravity de escritorio está sin conexión; no se pueden sincronizar los permisos por conversación",
 			"Desktop-Antigravity ist offline; Berechtigungen pro Unterhaltung können nicht synchronisiert werden",
+			"Antigravity Desktop est hors ligne ; impossible de synchroniser les autorisations par conversation",
+			"Antigravity Desktop sedang offline; tidak dapat menyinkronkan izin per percakapan",
+			"Antigravity บนเดสก์ท็อปออฟไลน์อยู่ ไม่สามารถซิงค์สิทธิ์รายบทสนทนาได้",
 		))
 		return
 	}

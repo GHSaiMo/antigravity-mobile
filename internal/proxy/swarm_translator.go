@@ -72,6 +72,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "Esperando nuevos mensajes", true
 		case "de":
 			return "Warten auf neue Beiträge", true
+		case "fr":
+			return "En attente de nouveaux messages", true
+		case "id", "in":
+			return "Menunggu pesan baru", true
+		case "th":
+			return "รอข้อความใหม่", true
 		}
 		return "", false
 	}
@@ -100,6 +106,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "Leyendo el tablero", true
 		case "de":
 			return "Board wird gelesen", true
+		case "fr":
+			return "Lecture du tableau", true
+		case "id", "in":
+			return "Membaca papan", true
+		case "th":
+			return "กำลังอ่านบอร์ด", true
 		}
 		return "", false
 	case "Posting to the board":
@@ -125,6 +137,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "Publicando en el tablero", true
 		case "de":
 			return "Beitrag wird veröffentlicht", true
+		case "fr":
+			return "Publication sur le tableau", true
+		case "id", "in":
+			return "Memposting ke papan", true
+		case "th":
+			return "กำลังโพสต์ลงบอร์ด", true
 		}
 		return "", false
 	case "Replying…", "Replying...":
@@ -150,6 +168,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "Respondiendo…", true
 		case "de":
 			return "Antwortet…", true
+		case "fr":
+			return "Réponse en cours…", true
+		case "id", "in":
+			return "Membalas…", true
+		case "th":
+			return "กำลังตอบกลับ…", true
 		}
 		return "", false
 	}
@@ -166,12 +190,15 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 		ru     string
 		es     string
 		de     string
+		fr     string
+		id     string
+		th     string
 	}
 	for _, pm := range []prefixMap{
-		{prefix: "Read ", zhHans: "读取 ", zhHant: "讀取 ", ja: "読み込み: ", tr: "Okunuyor: ", vi: "Đọc ", ko: "읽는 중: ", ptBR: "Lendo ", ru: "Чтение ", es: "Leyendo ", de: "Lesen: "},
-		{prefix: "Edit ", zhHans: "编辑 ", zhHant: "編輯 ", ja: "編集: ", tr: "Düzenleniyor: ", vi: "Chỉnh sửa ", ko: "편집 중: ", ptBR: "Editando ", ru: "Редактирование ", es: "Editando ", de: "Bearbeiten: "},
-		{prefix: "Write ", zhHans: "写入 ", zhHant: "寫入 ", ja: "書き込み: ", tr: "Yazılıyor: ", vi: "Ghi ", ko: "작성 중: ", ptBR: "Gravando ", ru: "Запись ", es: "Escribiendo ", de: "Schreiben: "},
-		{prefix: "Search ", zhHans: "搜索 ", zhHant: "搜尋 ", ja: "検索: ", tr: "Aranıyor: ", vi: "Tìm kiếm ", ko: "검색 중: ", ptBR: "Pesquisando ", ru: "Поиск ", es: "Buscando ", de: "Suchen: "},
+		{prefix: "Read ", zhHans: "读取 ", zhHant: "讀取 ", ja: "読み込み: ", tr: "Okunuyor: ", vi: "Đọc ", ko: "읽는 중: ", ptBR: "Lendo ", ru: "Чтение ", es: "Leyendo ", de: "Lesen: ", fr: "Lecture : ", id: "Membaca ", th: "กำลังอ่าน "},
+		{prefix: "Edit ", zhHans: "编辑 ", zhHant: "編輯 ", ja: "編集: ", tr: "Düzenleniyor: ", vi: "Chỉnh sửa ", ko: "편집 중: ", ptBR: "Editando ", ru: "Редактирование ", es: "Editando ", de: "Bearbeiten: ", fr: "Modification : ", id: "Mengedit ", th: "กำลังแก้ไข "},
+		{prefix: "Write ", zhHans: "写入 ", zhHant: "寫入 ", ja: "書き込み: ", tr: "Yazılıyor: ", vi: "Ghi ", ko: "작성 중: ", ptBR: "Gravando ", ru: "Запись ", es: "Escribiendo ", de: "Schreiben: ", fr: "Écriture : ", id: "Menulis ", th: "กำลังเขียน "},
+		{prefix: "Search ", zhHans: "搜索 ", zhHant: "搜尋 ", ja: "検索: ", tr: "Aranıyor: ", vi: "Tìm kiếm ", ko: "검색 중: ", ptBR: "Pesquisando ", ru: "Поиск ", es: "Buscando ", de: "Suchen: ", fr: "Recherche : ", id: "Mencari ", th: "กำลังค้นหา "},
 	} {
 		if strings.HasPrefix(t, pm.prefix) {
 			rest := strings.TrimSpace(strings.TrimPrefix(t, pm.prefix))
@@ -200,6 +227,12 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 				return pm.es + rest, true
 			case "de":
 				return pm.de + rest, true
+			case "fr":
+				return pm.fr + rest, true
+			case "id", "in":
+				return pm.id + rest, true
+			case "th":
+				return pm.th + rest, true
 			}
 			return "", false
 		}
@@ -279,7 +312,10 @@ func swarmTextNeedsTranslation(raw, targetLang string) bool {
 		}
 		return c.latin >= 3 || c.han >= 2
 	case "th":
-		if c.thai >= 2 {
+		if c.kana >= 1 || c.hangul >= 2 || c.cyrillic >= 3 || c.arabic >= 3 || c.hebrew >= 3 {
+			return true
+		}
+		if c.thai >= 2 && (c.thai*3 >= (c.thai+c.latin) || !hasCommonEnglishGlueWord(proseOnly)) {
 			return false
 		}
 		return c.latin >= 3 || c.han >= 2
@@ -289,7 +325,7 @@ func swarmTextNeedsTranslation(raw, targetLang string) bool {
 		}
 		return c.latin >= 3 || c.han >= 2
 	default:
-		return c.latin >= 3 || c.han >= 2 || c.kana >= 1 || c.hangul >= 2 || c.cyrillic >= 2
+		return c.latin >= 3 || c.han >= 2 || c.kana >= 1 || c.hangul >= 2 || c.cyrillic >= 2 || c.thai >= 2
 	}
 }
 

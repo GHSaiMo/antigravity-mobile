@@ -1111,8 +1111,37 @@ const mgyDesktopConversationOrder = ((language) => {
       title: "Reihenfolge der Unterhaltungsliste", activity: "Letzte Aktivität", creation: "Erstellungszeit",
       description: "Automatisch zwischen Web und Mobilgerät synchronisiert. Bestehende Ordnerreihenfolge bleibt erhalten; neue Ordner erscheinen oben, sofern nicht manuell verschoben.",
     },
+    fr: {
+      title: "Ordre de la liste des conversations", activity: "Activité récente", creation: "Date de création",
+      description: "Synchronisé entre le Web et le mobile. L'ordre des dossiers existants est conservé ; les nouveaux dossiers apparaissent en haut sauf déplacement manuel.",
+    },
+    id: {
+      title: "Urutan daftar percakapan", activity: "Aktivitas terbaru", creation: "Waktu dibuat",
+      description: "Disinkronkan antara Web dan seluler. Urutan folder yang ada tetap dipertahankan; folder baru muncul di paling atas kecuali dipindahkan secara manual.",
+    },
+    th: {
+      title: "การเรียงลำดับรายการแชท", activity: "ใช้งานล่าสุด", creation: "เวลาที่สร้าง",
+      description: "ซิงค์อัตโนมัติระหว่างเว็บและมือถือ ลำดับโฟลเดอร์เดิมจะถูกรักษาไว้ ส่วนโฟลเดอร์ใหม่จะอยู่ด้านบนสุดเว้นแต่จะย้ายเอง",
+    },
   };
-  const labels = translations[language] ?? translations.en;
+  const rawLang = String(language || "").trim();
+  const lowerLang = rawLang.toLowerCase().replace(/_/g, "-");
+  const normLang = translations[rawLang]
+    ? rawLang
+    : (lowerLang === "zh-hant" || lowerLang.startsWith("zh-tw") || lowerLang.startsWith("zh-hk") || lowerLang.startsWith("zh-mo")
+      ? "zh-Hant"
+      : (lowerLang === "zh" || lowerLang.startsWith("zh-")
+        ? "zh"
+        : (lowerLang === "pt" || lowerLang.startsWith("pt-")
+          ? "pt-BR"
+          : (lowerLang === "fr" || lowerLang.startsWith("fr-")
+            ? "fr"
+            : (lowerLang === "id" || lowerLang.startsWith("id-") || lowerLang === "in" || lowerLang.startsWith("in-")
+              ? "id"
+              : (lowerLang === "th" || lowerLang.startsWith("th-")
+                ? "th"
+                : (translations[lowerLang.split("-")[0]] ? lowerLang.split("-")[0] : "en")))))));
+  const labels = translations[normLang] ?? translations.en;
 
   function changeMode(nextMode) {
     const normalized = nextMode === "creation" ? "creation" : "activity";

@@ -9,12 +9,12 @@ import (
 	"antigravity-mobile/internal/i18n"
 )
 
-// DesktopLangCookieName stores an explicit language preference ("zh" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de")
+// DesktopLangCookieName stores an explicit language preference ("zh" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th")
 // for the Desktop Web Console. When absent or "auto", the gateway negotiates from Accept-Language.
 const DesktopLangCookieName = "mgy_lang"
 
 // ResolveDesktopLangPref returns the explicit Desktop Web Console language preference
-// from ?lang= or the mgy_lang cookie ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", or "auto").
+// from ?lang= or the mgy_lang cookie ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", or "auto").
 func ResolveDesktopLangPref(r *http.Request) string {
 	if r == nil {
 		return "auto"
@@ -39,7 +39,7 @@ func ResolveDesktopLangPref(r *http.Request) string {
 	return "auto"
 }
 
-// ResolveDesktopLang resolves the effective Desktop Web Console UI language ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", or "de")
+// ResolveDesktopLang resolves the effective Desktop Web Console UI language ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", or "th")
 // using precedence: ?lang= > mgy_lang cookie > browser Accept-Language > gateway i18n.GetLang().
 func ResolveDesktopLang(r *http.Request) string {
 	if r == nil {
@@ -73,7 +73,7 @@ func ResolveDesktopLang(r *http.Request) string {
 	return i18n.GetLang()
 }
 
-// resolveRequestUILang resolves the UI chrome language ("zh", "zh-Hant", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", or "en" fallback) for any HTTP/WS request.
+// resolveRequestUILang resolves the UI chrome language ("zh", "zh-Hant", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", or "en" fallback) for any HTTP/WS request.
 func resolveRequestUILang(r *http.Request) string {
 	return ResolveDesktopLang(r)
 }
@@ -169,7 +169,7 @@ func parseTopAcceptLanguageTag(header string) string {
 }
 
 // parseAcceptLanguage parses an HTTP Accept-Language header and maps the highest-priority
-// language tag into "zh", "zh-Hant", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", or "en" (any other non-wildcard tag maps to "en").
+// language tag into "zh", "zh-Hant", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", or "en" (any other non-wildcard tag maps to "en").
 func parseAcceptLanguage(header string) string {
 	top := parseTopAcceptLanguageTag(header)
 	if top == "" {

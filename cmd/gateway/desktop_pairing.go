@@ -10,16 +10,16 @@ import (
 )
 
 type desktopPairingCopy struct {
-	htmlLang       string
-	pageTitle      string
-	heading        string
-	desc           string
-	placeholder    string
-	submit         string
-	hint           string
-	errEmpty       string
-	errHttpPrefix  string
-	errExpired     string
+	htmlLang      string
+	pageTitle     string
+	heading       string
+	desc          string
+	placeholder   string
+	submit        string
+	hint          string
+	errEmpty      string
+	errHttpPrefix string
+	errExpired    string
 }
 
 func desktopPairingCopyFor(lang string) desktopPairingCopy {
@@ -154,6 +154,45 @@ func desktopPairingCopyFor(lang string) desktopPairingCopy {
 			errHttpPrefix: "Kopplung fehlgeschlagen (HTTP ",
 			errExpired:    "Kopplung fehlgeschlagen. Prüfe, ob der Code abgelaufen ist.",
 		}
+	case i18n.LangFr:
+		return desktopPairingCopy{
+			htmlLang:      "fr",
+			pageTitle:     "Multigravity - Appairage d'appareil",
+			heading:       "Appairer cet appareil",
+			desc:          `L'authentification LAN / distante de la passerelle est activée. Saisissez un code ou un lien d'appairage (<code>agy://pair?...&amp;code=...</code>) pour accéder au Workbench bureau.`,
+			placeholder:   "Code / lien d'appairage",
+			submit:        "Appairer et continuer",
+			hint:          "Le code d'appairage s'affiche dans le terminal exécutant mgy (sous le QR code), ou peut être généré depuis une application mobile déjà appairée.",
+			errEmpty:      "Veuillez saisir un code ou un lien d'appairage valide",
+			errHttpPrefix: "Échec de l'appairage (HTTP ",
+			errExpired:    "Échec de l'appairage. Vérifiez si le code a expiré.",
+		}
+	case i18n.LangId:
+		return desktopPairingCopy{
+			htmlLang:      "id",
+			pageTitle:     "Multigravity - Pemasangan Perangkat",
+			heading:       "Pasangkan Perangkat Ini",
+			desc:          `Autentikasi LAN / akses jarak jauh gateway aktif. Masukkan kode atau tautan pemasangan (<code>agy://pair?...&amp;code=...</code>) untuk melanjutkan ke Workbench desktop.`,
+			placeholder:   "Kode / tautan pemasangan",
+			submit:        "Pasangkan & Lanjutkan",
+			hint:          "Temukan kode pemasangan di terminal yang menjalankan mgy (di bawah kode QR) atau buat kode dari aplikasi seluler yang sudah terpasang.",
+			errEmpty:      "Masukkan kode atau tautan pemasangan yang valid",
+			errHttpPrefix: "Pemasangan gagal (HTTP ",
+			errExpired:    "Pemasangan gagal. Periksa apakah kode sudah kedaluwarsa.",
+		}
+	case i18n.LangTh:
+		return desktopPairingCopy{
+			htmlLang:      "th",
+			pageTitle:     "Multigravity - การจับคู่อุปกรณ์",
+			heading:       "จับคู่อุปกรณ์นี้",
+			desc:          `เกตเวย์เปิดการยืนยันตัวตนผ่าน LAN / ระยะไกลไว้ กรุณากรอกรหัสหรือลิงก์จับคู่ (<code>agy://pair?...&amp;code=...</code>) เพื่อเข้าใช้งาน Workbench บนเดสก์ท็อป`,
+			placeholder:   "รหัส / ลิงก์จับคู่",
+			submit:        "จับคู่และดำเนินการต่อ",
+			hint:          "ดูรหัสจับคู่ได้ในเทอร์มินัลที่รัน mgy (ใต้คิวอาร์โค้ด) หรือสร้างรหัสใหม่จากแอปมือถือที่จับคู่แล้ว",
+			errEmpty:      "กรุณากรอกรหัสหรือลิงก์จับคู่ที่ถูกต้อง",
+			errHttpPrefix: "จับคู่ไม่สำเร็จ (HTTP ",
+			errExpired:    "จับคู่ไม่สำเร็จ กรุณาตรวจสอบว่ารหัสหมดอายุหรือไม่",
+		}
 	default:
 		return desktopPairingCopy{
 			htmlLang:      "en",
@@ -214,7 +253,10 @@ func renderDesktopPairingHTML(lang string) string {
     <button type="button" data-lang="pt-BR">Português (BR)</button>
     <button type="button" data-lang="es">Español</button>
     <button type="button" data-lang="de">Deutsch</button>
+    <button type="button" data-lang="fr">Français</button>
     <button type="button" data-lang="ru">Русский</button>
+    <button type="button" data-lang="id">Bahasa Indonesia</button>
+    <button type="button" data-lang="th">ภาษาไทย</button>
     <button type="button" data-lang="tr">Türkçe</button>
     <button type="button" data-lang="zh">简体中文</button>
     <button type="button" data-lang="zh-Hant">繁體中文</button>
@@ -359,6 +401,21 @@ func renderDesktopRelayShellHTML(lang string) string {
 		loadingDesc = "Desktop-Workbench wird über den Ende-zu-Ende-verschlüsselten (E2EE) Relay-Kanal geladen."
 		retryLabel = "Erneut versuchen"
 		repairLabel = "Browser neu koppeln"
+	case i18n.LangFr:
+		loadingTitle = "Connexion au Workbench…"
+		loadingDesc = "Chargement du Workbench bureau via votre canal Relay chiffré de bout en bout (E2EE)."
+		retryLabel = "Réessayer"
+		repairLabel = "Réappairer le navigateur"
+	case i18n.LangId:
+		loadingTitle = "Menghubungkan ke Workbench…"
+		loadingDesc = "Memuat Workbench desktop melalui saluran Relay terenkripsi ujung-ke-ujung (E2EE) Anda."
+		retryLabel = "Coba lagi"
+		repairLabel = "Pasangkan ulang browser"
+	case i18n.LangTh:
+		loadingTitle = "กำลังเชื่อมต่อ Workbench…"
+		loadingDesc = "กำลังโหลด Workbench บนเดสก์ท็อปผ่านช่องทาง Relay ที่เข้ารหัสแบบต้นทางถึงปลายทาง (E2EE)"
+		retryLabel = "ลองอีกครั้ง"
+		repairLabel = "จับคู่เบราว์เซอร์ใหม่"
 	}
 
 	return fmt.Sprintf(`<!DOCTYPE html>
@@ -408,7 +465,10 @@ func renderDesktopRelayShellHTML(lang string) string {
     <button type="button" data-lang="pt-BR">Português (BR)</button>
     <button type="button" data-lang="es">Español</button>
     <button type="button" data-lang="de">Deutsch</button>
+    <button type="button" data-lang="fr">Français</button>
     <button type="button" data-lang="ru">Русский</button>
+    <button type="button" data-lang="id">Bahasa Indonesia</button>
+    <button type="button" data-lang="th">ภาษาไทย</button>
     <button type="button" data-lang="tr">Türkçe</button>
     <button type="button" data-lang="zh">简体中文</button>
     <button type="button" data-lang="zh-Hant">繁體中文</button>

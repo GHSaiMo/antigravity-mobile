@@ -48,7 +48,17 @@ func TestSwarmToolActivityFastTranslation(t *testing.T) {
 		{"Waiting for posts", "ru", false, "Ожидание новых сообщений", true},
 		{"Waiting for posts", "es", false, "Esperando nuevos mensajes", true},
 		{"Waiting for posts", "de", false, "Warten auf neue Beiträge", true},
-		{"Read fcm.go", "fr-FR", true, "", false},
+		{"Read fcm.go", "fr", true, "Lecture : fcm.go", true},
+		{"Edit fcm.go", "id", true, "Mengedit fcm.go", true},
+		{"Edit fcm.go", "in-ID", true, "Mengedit fcm.go", true},
+		{"Search swarmTranslateEnabled", "th", true, "กำลังค้นหา swarmTranslateEnabled", true},
+		{"Posting to the board", "fr", true, "Publication sur le tableau", true},
+		{"Reading the board", "id", true, "Membaca papan", true},
+		{"Replying…", "th", true, "กำลังตอบกลับ…", true},
+		{"Waiting for posts", "fr", false, "En attente de nouveaux messages", true},
+		{"Waiting for posts", "id", false, "Menunggu pesan baru", true},
+		{"Waiting for posts", "th", false, "รอข้อความใหม่", true},
+		{"Read fcm.go", "it-IT", true, "", false},
 		{"Running unit tests", "zh-Hans", true, "", false},
 	}
 	for _, tc := range cases {
@@ -76,6 +86,11 @@ func TestSwarmTextNeedsTranslation(t *testing.T) {
 		{"git status --short", "zh-Hans", false},
 		{"Android iOS Parity & Settings UX", "en-US", false},
 		{"QA", "zh-Hans", false},
+		{"ตรวจสอบสิทธิ์ของเกตเวย์และสถานะการเชื่อมต่อ", "th", false},
+		{"Fix gateway permissions and relay status", "th", true},
+		{"ตรวจสอบสิทธิ์ของเกตเวย์", "fr", true},
+		{"ตรวจสอบสิทธิ์ของเกตเวย์", "id", true},
+		{"ตรวจสอบสิทธิ์ของเกตเวย์", "en-US", false},
 	}
 	for _, tc := range cases {
 		if got := swarmTextNeedsTranslation(tc.text, tc.lang); got != tc.want {
@@ -135,11 +150,11 @@ func TestSwarmSnapshotTranslation_EndToEndAndETag(t *testing.T) {
 	workerTranscript := `{"step_index":0,"type":"PLANNER_RESPONSE","status":"RUNNING","tool_calls":[{"name":"edit_file","args":{"Path":"/repo/NotificationActionReceiver.kt"}}]}` + "\n"
 
 	for path, content := range map[string]string{
-		filepath.Join(swarmDir, "members.json"):            membersJSON,
-		filepath.Join(swarmDir, "plan.json"):               planJSON,
-		filepath.Join(swarmDir, "view.json"):               viewJSON,
-		filepath.Join(swarmDir, "board.jsonl"):             boardLine,
-		filepath.Join(workerLogDir, "transcript.jsonl"):    workerTranscript,
+		filepath.Join(swarmDir, "members.json"):         membersJSON,
+		filepath.Join(swarmDir, "plan.json"):            planJSON,
+		filepath.Join(swarmDir, "view.json"):            viewJSON,
+		filepath.Join(swarmDir, "board.jsonl"):          boardLine,
+		filepath.Join(workerLogDir, "transcript.jsonl"): workerTranscript,
 	} {
 		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
 			t.Fatal(err)

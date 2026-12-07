@@ -1037,6 +1037,12 @@ func mergedAttachmentTagsForLang(lang string) mergedAttachmentTagSpec {
 		return mergedAttachmentTagSpec{img: "Imagen", vid: "Video", aud: "Audio", doc: "Documento", sep: ", ", numSep: " "}
 	case i18n.LangDe:
 		return mergedAttachmentTagSpec{img: "Bild", vid: "Video", aud: "Audio", doc: "Dokument", sep: ", ", numSep: " "}
+	case i18n.LangFr:
+		return mergedAttachmentTagSpec{img: "Image", vid: "Vidéo", aud: "Audio", doc: "Document", sep: ", ", numSep: " "}
+	case i18n.LangId:
+		return mergedAttachmentTagSpec{img: "Gambar", vid: "Video", aud: "Audio", doc: "Dokumen", sep: ", ", numSep: " "}
+	case i18n.LangTh:
+		return mergedAttachmentTagSpec{img: "รูปภาพ", vid: "วิดีโอ", aud: "เสียง", doc: "เอกสาร", sep: ", ", numSep: " "}
 	default:
 		return mergedAttachmentTagSpec{img: "图片", vid: "视频", aud: "音频", doc: "文档", sep: "、"}
 	}

@@ -428,9 +428,13 @@ func liveTextNeedsTranslation(raw, targetLang string) bool {
 		return latinCount >= 3 || hanCount >= 2
 	case "th":
 		if thaiCount >= 2 {
+			startsLatin := (firstLetter >= 'a' && firstLetter <= 'z') || (firstLetter >= 'A' && firstLetter <= 'Z')
+			if startsLatin && hasCommonEnglishGlueWord(t) && thaiCount*3 < (thaiCount+latinCount) {
+				return true
+			}
 			return false
 		}
-		return latinCount >= 3 || hanCount >= 2
+		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0
 	case "he", "iw":
 		if hebrewCount >= 2 {
 			return false
@@ -439,7 +443,7 @@ func liveTextNeedsTranslation(raw, targetLang string) bool {
 	default:
 		// Latin-script non-English languages (pt, es, fr, de, it, nl, vi, id, pl, tr, ...):
 		// cache guarantees each unique phrase is evaluated once.
-		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0
+		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0 || thaiCount > 0
 	}
 }
 

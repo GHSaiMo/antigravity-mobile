@@ -20,25 +20,25 @@ import (
 
 // AutomationSchedule represents a scheduled automation task (from schedule sidecar).
 type AutomationSchedule struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Description    string   `json:"description,omitempty"`
-	Status         string   `json:"status"` // READY, RUNNING, STOPPED, ERROR
-	CronExpression string   `json:"cronExpression,omitempty"`
-	TimeZone       string   `json:"timeZone,omitempty"`
-	Model          string   `json:"model,omitempty"`
-	Prompt         string   `json:"prompt,omitempty"`
-	LastRunAt      string   `json:"lastRunAt,omitempty"`
-	NextRunAt      string   `json:"nextRunAt,omitempty"`
-	LastError      string   `json:"lastError,omitempty"`
-	StartTimeMs    string   `json:"startTimeMs,omitempty"`
+	ID                string   `json:"id"`
+	Name              string   `json:"name"`
+	Description       string   `json:"description,omitempty"`
+	Status            string   `json:"status"` // READY, RUNNING, STOPPED, ERROR
+	CronExpression    string   `json:"cronExpression,omitempty"`
+	TimeZone          string   `json:"timeZone,omitempty"`
+	Model             string   `json:"model,omitempty"`
+	Prompt            string   `json:"prompt,omitempty"`
+	LastRunAt         string   `json:"lastRunAt,omitempty"`
+	NextRunAt         string   `json:"nextRunAt,omitempty"`
+	LastError         string   `json:"lastError,omitempty"`
+	StartTimeMs       string   `json:"startTimeMs,omitempty"`
 	Enabled           bool     `json:"enabled"`
 	ReuseConversation bool     `json:"reuseConversation,omitempty"`
 	WorkspaceURI      string   `json:"workspaceUri,omitempty"`
-	WorkspaceURIs  []string `json:"workspaceUris,omitempty"`
-	ProjectID      string   `json:"projectId,omitempty"`
-	ProjectName    string   `json:"projectName,omitempty"`
-	AccessGrants   []string `json:"accessGrants,omitempty"`
+	WorkspaceURIs     []string `json:"workspaceUris,omitempty"`
+	ProjectID         string   `json:"projectId,omitempty"`
+	ProjectName       string   `json:"projectName,omitempty"`
+	AccessGrants      []string `json:"accessGrants,omitempty"`
 }
 
 // AutomationEvent represents a historical run of an automation.
@@ -487,22 +487,22 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 						}
 					} else {
 						schedulesMap[sid] = &AutomationSchedule{
-							ID:             sid,
-							Name:           name,
-							Description:    desc,
-							Status:         status,
-							CronExpression: cron,
-							TimeZone:       tz,
-							Model:          model,
-							Prompt:         prompt,
-							LastError:      sc.LastError,
-							StartTimeMs:    sc.StartTimeMs,
+							ID:                sid,
+							Name:              name,
+							Description:       desc,
+							Status:            status,
+							CronExpression:    cron,
+							TimeZone:          tz,
+							Model:             model,
+							Prompt:            prompt,
+							LastError:         sc.LastError,
+							StartTimeMs:       sc.StartTimeMs,
 							Enabled:           enabled,
 							ReuseConversation: reuseConversation,
 							WorkspaceURI:      primaryWS,
-							WorkspaceURIs:  wsURIs,
-							ProjectID:      projectID,
-							AccessGrants:   grants,
+							WorkspaceURIs:     wsURIs,
+							ProjectID:         projectID,
+							AccessGrants:      grants,
 						}
 					}
 				}
@@ -1181,20 +1181,20 @@ func readLocalSidecars() map[string]*AutomationSchedule {
 		}
 
 		result[sid] = &AutomationSchedule{
-			ID:             sid,
-			Name:           name,
-			Description:    sc.Description,
-			Status:         status,
-			CronExpression: cron,
-			TimeZone:       tz,
-			Model:          model,
-			Prompt:         prompt,
+			ID:                sid,
+			Name:              name,
+			Description:       sc.Description,
+			Status:            status,
+			CronExpression:    cron,
+			TimeZone:          tz,
+			Model:             model,
+			Prompt:            prompt,
 			Enabled:           enabled,
 			ReuseConversation: reuseConversation,
 			WorkspaceURI:      primaryWS,
-			WorkspaceURIs:  wsURIs,
-			ProjectID:      projectIDMap[sid],
-			AccessGrants:   grants,
+			WorkspaceURIs:     wsURIs,
+			ProjectID:         projectIDMap[sid],
+			AccessGrants:      grants,
 		}
 	}
 
@@ -1273,7 +1273,7 @@ func readLocalSidecarEventsForLang(sidecarID, displayName string, limit int, lan
 		}
 
 		status := "success"
-		msg := i18n.T11For(resolvedLang, "自动化执行完成", "自動化執行完成", "Automation completed", "オートメーション実行完了", "Otomasyon tamamlandı", "Tự động hóa đã hoàn tất", "자동화 실행 완료", "Automação concluída", "Автоматизация завершена", "Automatización completada", "Automatisierung abgeschlossen")
+		msg := i18n.T14For(resolvedLang, "自动化执行完成", "自動化執行完成", "Automation completed", "オートメーション実行完了", "Otomasyon tamamlandı", "Tự động hóa đã hoàn tất", "자동화 실행 완료", "Automação concluída", "Автоматизация завершена", "Automatización completada", "Automatisierung abgeschlossen", "Automatisation terminée", "Otomatisasi selesai", "การทำงานอัตโนมัติเสร็จสมบูรณ์")
 		if raw.Error != "" {
 			status = "error"
 			msg = raw.Error

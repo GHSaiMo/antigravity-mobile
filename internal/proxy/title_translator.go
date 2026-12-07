@@ -163,6 +163,7 @@ var commonLangEnglishNames = map[string]string{
 	"vi":      "Vietnamese",
 	"th":      "Thai",
 	"id":      "Indonesian",
+	"in":      "Indonesian",
 	"ms":      "Malay",
 	"ar":      "Arabic",
 	"he":      "Hebrew",
@@ -210,6 +211,12 @@ func normalizeTitleTargetLang(rawCode, rawName string) (string, string) {
 		return "es", "Spanish"
 	case lower == "de" || strings.HasPrefix(lower, "de-") || lower == "german" || lower == "deutsch":
 		return "de", "German"
+	case lower == "fr" || strings.HasPrefix(lower, "fr-") || lower == "fra" || lower == "fre" || lower == "french" || lower == "français" || lower == "francais":
+		return "fr", "French"
+	case lower == "id" || strings.HasPrefix(lower, "id-") || lower == "in" || strings.HasPrefix(lower, "in-") || lower == "ind" || lower == "indonesian" || lower == "bahasa-indonesia" || lower == "bahasa indonesia":
+		return "id", "Indonesian"
+	case lower == "th" || strings.HasPrefix(lower, "th-") || lower == "tha" || lower == "thai" || lower == "ไทย" || lower == "ภาษาไทย":
+		return "th", "Thai"
 	case lower == "en" || strings.HasPrefix(lower, "en-"):
 		return "en", "English"
 	}
@@ -557,16 +564,19 @@ func titleNeedsTranslation(title, targetLang string) bool {
 		return latinCount >= 3 || hanCount >= 2
 	case "th":
 		if thaiCount >= 2 {
+			if latinCount >= 4 && hasCommonEnglishGlueWord(t) && thaiCount*3 < (thaiCount+latinCount) {
+				return true
+			}
 			return false
 		}
-		return latinCount >= 3 || hanCount >= 2
+		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0
 	case "he", "iw":
 		if hebrewCount >= 2 {
 			return false
 		}
 		return latinCount >= 3 || hanCount >= 2
 	default:
-		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0
+		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0 || thaiCount > 0
 	}
 }
 

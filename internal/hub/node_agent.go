@@ -34,8 +34,8 @@ type NodeAgentOptions struct {
 	PassiveStandalone bool // true for ordinary `mgy`: passive discovery only, requires secondary pair code
 	IsLSHealthy       func() bool
 	Notifier          *notifier.Notifier
-	OnRelayActivated  func()                                   // optional hook invoked when Hub push relay is hot-enabled
-	OnPairPrompt      func(hubName, requesterIP, code string)  // optional override for terminal prompt (useful in tests)
+	OnRelayActivated  func()                                  // optional hook invoked when Hub push relay is hot-enabled
+	OnPairPrompt      func(hubName, requesterIP, code string) // optional override for terminal prompt (useful in tests)
 }
 
 // NodeAgent runs on a LAN mgy gateway: it authenticates incoming Hub requests via dedicated node tokens,
@@ -506,8 +506,8 @@ func (s *nodePushRelaySender) Send(ctx context.Context, payload notifier.PushPay
 		Action:    payload.Action,
 	}
 	if payload.Localize != nil {
-		ev.Localized = make(map[string][2]string, 11)
-		for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe} {
+		ev.Localized = make(map[string][2]string, 14)
+		for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe, i18n.LangFr, i18n.LangId, i18n.LangTh} {
 			t, b := payload.Localize(lang)
 			ev.Localized[lang] = [2]string{t, b}
 		}

@@ -136,6 +136,26 @@ func TestClassifyCockpitSwitchError(t *testing.T) {
 			if strings.Contains(msgEN, "secretuser") || strings.Contains(msgEN, "ya29.") || strings.Contains(msgEN, "secret@") {
 				t.Fatalf("en message leaked sensitive info: %q", msgEN)
 			}
+
+			var msgID string
+			for _, lang := range []string{i18n.LangFr, i18n.LangId, "in-ID", i18n.LangTh} {
+				status, code, msg := classifyCockpitSwitchError(lang, tc.err)
+				if status != tc.wantStatus || code != tc.wantCode {
+					t.Fatalf("%s classify = (%d, %q), want (%d, %q)", lang, status, code, tc.wantStatus, tc.wantCode)
+				}
+				if strings.TrimSpace(msg) == "" || msg == msgEN {
+					t.Fatalf("%s message was empty or fell back to English: %q", lang, msg)
+				}
+				if strings.Contains(msg, "secretuser") || strings.Contains(msg, "ya29.") || strings.Contains(msg, "secret@") {
+					t.Fatalf("%s message leaked sensitive info: %q", lang, msg)
+				}
+				if lang == i18n.LangId {
+					msgID = msg
+				}
+				if lang == "in-ID" && msg != msgID {
+					t.Fatalf("in-ID message %q did not match id message %q", msg, msgID)
+				}
+			}
 		})
 	}
 }

@@ -132,14 +132,17 @@ func TestLiveActivity_PerDeviceLocaleAndHashIsolation(t *testing.T) {
 	tokEn := sampleHexToken("1111")
 	tokJa := sampleHexToken("2222")
 	tokFr := sampleHexToken("3333")
+	tokIt := sampleHexToken("4444")
 	_ = store.UpsertLiveActivityToken("dev-en", "ios", "cid-multi-la", tokEn, "sandbox")
 	_ = store.UpsertLiveActivityToken("dev-ja", "ios", "cid-multi-la", tokJa, "sandbox")
 	_ = store.UpsertLiveActivityToken("dev-fr", "ios", "cid-multi-la", tokFr, "sandbox")
+	_ = store.UpsertLiveActivityToken("dev-it", "ios", "cid-multi-la", tokIt, "sandbox")
 	_ = store.UpdateLanguage("dev-en", "en-US")
 	_ = store.UpdateLanguage("dev-ja", "ja-JP")
 	_ = store.UpdateLanguage("dev-fr", "fr-FR")
+	_ = store.UpdateLanguage("dev-it", "it-IT")
 
-	// Verify PushDeviceStore preserves RawLocale ("fr-FR") while normalizing Lang ("en") for UI chrome.
+	// Verify PushDeviceStore preserves RawLocale ("fr-FR" -> lang:"fr"; unsupported "it-IT" -> lang:"en") for UI chrome.
 	targets := store.ListLiveActivityTargets("cid-multi-la", false)
 	rawByDev := map[string]string{}
 	langByDev := map[string]string{}
@@ -147,8 +150,11 @@ func TestLiveActivity_PerDeviceLocaleAndHashIsolation(t *testing.T) {
 		rawByDev[tgt.DeviceID] = tgt.RawLocale
 		langByDev[tgt.DeviceID] = tgt.Lang
 	}
-	if langByDev["dev-fr"] != "en" || rawByDev["dev-fr"] != "fr-FR" {
-		t.Fatalf("dev-fr store locale = lang:%q raw:%q, want en / fr-FR", langByDev["dev-fr"], rawByDev["dev-fr"])
+	if langByDev["dev-fr"] != "fr" || rawByDev["dev-fr"] != "fr-FR" {
+		t.Fatalf("dev-fr store locale = lang:%q raw:%q, want fr / fr-FR", langByDev["dev-fr"], rawByDev["dev-fr"])
+	}
+	if langByDev["dev-it"] != "en" || rawByDev["dev-it"] != "it-IT" {
+		t.Fatalf("dev-it store locale = lang:%q raw:%q, want en / it-IT", langByDev["dev-it"], rawByDev["dev-it"])
 	}
 
 	var mu sync.Mutex
@@ -238,7 +244,11 @@ func TestRedactedAutoSwitchQuotaCopy_FourLocales(t *testing.T) {
 		{"ja", "アカウント・クォータ更新"},
 		{"tr", "Hesap Kota Güncellemesi"},
 		{"en", "Account Quota Update"},
-		{"fr-FR", "Account Quota Update"},
+		{"fr-FR", "Mise à jour du quota du compte"},
+		{"id-ID", "Pembaruan Kuota Akun"},
+		{"in-ID", "Pembaruan Kuota Akun"},
+		{"th-TH", "อัปเดตโควตาบัญชี"},
+		{"it-IT", "Account Quota Update"},
 	} {
 		title, body := msgRedactedQuotaCopyFor(tc.lang, "info")
 		if !strings.Contains(title, tc.wantTitle) || body == "" {

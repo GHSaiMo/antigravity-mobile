@@ -167,13 +167,23 @@ func TestUnauthorizedAPIRejected(t *testing.T) {
 func TestStaticWebAssetsAccessible(t *testing.T) {
 	router := setupTestRouter(t)
 
-	for _, p := range []string{"/", "/js/core.js", "/js/cockpit.js", "/style.css", "/manifest.json", "/favicon.ico"} {
+	for _, p := range []string{"/", "/js/core.js", "/js/cockpit.js", "/style.css", "/manifest.json", "/manifest-fr.json", "/manifest-id.json", "/manifest-th.json", "/favicon.ico"} {
 		req := httptest.NewRequest(http.MethodGet, p, nil)
 		rr := httptest.NewRecorder()
 		router.ServeHTTP(rr, req)
 
 		if rr.Code != http.StatusOK {
 			t.Errorf("expected 200 for %s, got %d", p, rr.Code)
+		}
+	}
+	for _, p := range []string{"/manifest-fr.json", "/manifest-id.json", "/manifest-th.json"} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.RemoteAddr = "192.168.1.100:12345"
+		rr := httptest.NewRecorder()
+		router.ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusOK {
+			t.Errorf("expected 200 for remote unauthenticated %s, got %d", p, rr.Code)
 		}
 	}
 }
@@ -584,6 +594,24 @@ func TestExtractLangFlag(t *testing.T) {
 			expectedLang: "tr",
 			expectedArgs: []string{"pair"},
 		},
+		{
+			name:         "french separated flag",
+			args:         []string{"--lang", "fr", "pair"},
+			expectedLang: "fr",
+			expectedArgs: []string{"pair"},
+		},
+		{
+			name:         "indonesian single dash equals flag",
+			args:         []string{"-lang=id", "help"},
+			expectedLang: "id",
+			expectedArgs: []string{"help"},
+		},
+		{
+			name:         "thai equals flag",
+			args:         []string{"run", "--lang=th"},
+			expectedLang: "th",
+			expectedArgs: []string{"run"},
+		},
 	}
 
 	for _, tc := range tests {
@@ -984,6 +1012,9 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 		i18n.LangRu:   `<html lang="ru">`,
 		i18n.LangEs:   `<html lang="es">`,
 		i18n.LangDe:   `<html lang="de">`,
+		i18n.LangFr:   `<html lang="fr">`,
+		i18n.LangId:   `<html lang="id">`,
+		i18n.LangTh:   `<html lang="th">`,
 	} {
 		got := renderDesktopPairingHTML(lang)
 		if !strings.Contains(got, wantHTML) {
@@ -997,6 +1028,9 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 			`data-lang="ru">Русский</button>`,
 			`data-lang="es">Español</button>`,
 			`data-lang="de">Deutsch</button>`,
+			`data-lang="fr">Français</button>`,
+			`data-lang="id">Bahasa Indonesia</button>`,
+			`data-lang="th">ภาษาไทย</button>`,
 		} {
 			if !strings.Contains(got, btn) {
 				t.Errorf("pairing HTML for %q missing switcher button %q", lang, btn)
@@ -1057,6 +1091,10 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 		{"ru-RU,ru;q=0.9", "ru", "Сопрячь это устройство", "Подключение к Workbench…"},
 		{"es-ES,es;q=0.9", "es", "Vincular este dispositivo", "Conectando con Workbench…"},
 		{"de-DE,de;q=0.9", "de", "Dieses Gerät koppeln", "Verbindung zur Workbench…"},
+		{"fr-FR,fr;q=0.9", "fr", "Appairer cet appareil", "Connexion au Workbench…"},
+		{"id-ID,id;q=0.9", "id", "Pasangkan Perangkat Ini", "Menghubungkan ke Workbench…"},
+		{"in-ID,in;q=0.9", "id", "Pasangkan Perangkat Ini", "Menghubungkan ke Workbench…"},
+		{"th-TH,th;q=0.9", "th", "จับคู่อุปกรณ์นี้", "กำลังเชื่อมต่อ Workbench…"},
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/desktop", nil)
 		r.Header.Set("Accept-Language", tc.accept)
@@ -1170,7 +1208,7 @@ func TestFormatCLIConflictBanner(t *testing.T) {
 		t.Fatalf("expected empty conflict banner for headless mode, got %q", got)
 	}
 
-	// 2 & 3. Verify all 5 supported languages render dual-process & prevention notices cleanly.
+	// 2 & 3. Verify all 14 supported languages render dual-process & prevention notices cleanly.
 	prevLang := i18n.GetLang()
 	defer i18n.SetLang(prevLang)
 
@@ -1179,7 +1217,7 @@ func TestFormatCLIConflictBanner(t *testing.T) {
 		PID:                  4321,
 		ExternalConflictPIDs: []int{12345},
 	}
-	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de"} {
+	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th"} {
 		i18n.SetLang(lang)
 
 		desc := formatUpstreamBannerDesc(false, managedCur, "", conflictSt)
@@ -1272,7 +1310,3 @@ func TestStandaloneHubStatusAndVoiceAndStepsRouting(t *testing.T) {
 		t.Fatalf("/gateway/cascade/steps missing cascadeId expected 400, got %d: %s", stepsRec.Code, stepsRec.Body.String())
 	}
 }
-
-
-
-

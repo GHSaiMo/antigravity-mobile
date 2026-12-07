@@ -81,6 +81,11 @@ func TestPushDeviceStore_LanguagePersistence(t *testing.T) {
 		{"es-MX", i18n.LangEs},
 		{"de-DE", i18n.LangDe},
 		{"de-CH", i18n.LangDe},
+		{"fr-FR", i18n.LangFr},
+		{"fr-CA", i18n.LangFr},
+		{"id-ID", i18n.LangId},
+		{"in-ID", i18n.LangId},
+		{"th-TH", i18n.LangTh},
 	} {
 		if err := reloaded.UpdateLanguage("dev-ja", tc.raw); err != nil {
 			t.Fatalf("UpdateLanguage(%s): %v", tc.raw, err)
@@ -91,13 +96,13 @@ func TestPushDeviceStore_LanguagePersistence(t *testing.T) {
 		}
 	}
 
-	// Unsupported explicit locale (e.g. fr-FR) must persist as "en" (never remain empty / leak zh).
-	if err := reloaded.UpdateLanguage("dev-ja", "fr-FR"); err != nil {
-		t.Fatalf("UpdateLanguage(fr-FR): %v", err)
+	// Unsupported explicit locale (e.g. it-IT) must persist as "en" (never remain empty / leak zh).
+	if err := reloaded.UpdateLanguage("dev-ja", "it-IT"); err != nil {
+		t.Fatalf("UpdateLanguage(it-IT): %v", err)
 	}
 	targets = reloaded.ListAlertTargets()
 	if len(targets) != 1 || targets[0].Lang != i18n.LangEn {
-		t.Fatalf("expected fr-FR to persist as Lang=en, got %+v", targets)
+		t.Fatalf("expected it-IT to persist as Lang=en, got %+v", targets)
 	}
 }
 
@@ -107,8 +112,8 @@ func TestAPNsPerDeviceLanguageRouting(t *testing.T) {
 	defer i18n.SetLang(prevLang)
 
 	var (
-		mu       sync.Mutex
-		byToken  = make(map[string]APNsRelayAlertRequest)
+		mu      sync.Mutex
+		byToken = make(map[string]APNsRelayAlertRequest)
 	)
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req APNsRelayAlertRequest
@@ -215,8 +220,8 @@ func TestFCMDeviceLanguageRouting(t *testing.T) {
 		t.Fatalf("NotifyCompleted(tr) failed: %v", err)
 	}
 
-	// Switch language to unsupported locale ("fr-FR") — must normalize to English, never Chinese
-	notif.UpdateFCMDeviceLang("fr-FR")
+	// Switch language to unsupported locale ("it-IT") — must normalize to English, never Chinese
+	notif.UpdateFCMDeviceLang("it-IT")
 	if err := notif.NotifyQuotaAlertLocalized("warn", "k-en", "中文标题", "中文内容", func(lang string) (string, string) {
 		return i18n.T3For(lang, "中文标题", "Quota Low", "クォータ低下"), i18n.T3For(lang, "中文内容", "20% left", "残り20%")
 	}); err != nil {
@@ -468,7 +473,7 @@ func TestNotifyCockpitStatus_FourLanguages(t *testing.T) {
 	_ = store.UpsertAlertToken("d-zh-hant", "ios", tokZhHant, "production", nil, nil)
 	_ = store.UpdateLanguage("d-zh-hant", "zh-HK")
 	_ = store.UpsertAlertToken("d-en", "ios", tokEn, "production", nil, nil)
-	_ = store.UpdateLanguage("d-en", "fr-FR")
+	_ = store.UpdateLanguage("d-en", "it-IT")
 	_ = store.UpsertAlertToken("d-ja", "ios", tokJa, "production", nil, nil)
 	_ = store.UpdateLanguage("d-ja", "ja-JP")
 	_ = store.UpsertAlertToken("d-tr", "ios", tokTr, "production", nil, nil)
@@ -518,6 +523,10 @@ func TestRuEsDeNotificationsAndLiveActivity(t *testing.T) {
 		{i18n.LangRu, "Подтверждение: go test", "Задача выполнена", "Подтвердите команду в терминале"},
 		{i18n.LangEs, "Aprobación: go test", "Tarea completada", "Confirmar comando de terminal"},
 		{i18n.LangDe, "Freigabe: go test", "Aufgabe abgeschlossen", "Terminalbefehl bestätigen"},
+		{i18n.LangFr, "Approbation : go test", "Tâche terminée", "Confirmer la commande terminal"},
+		{i18n.LangId, "Persetujuan: go test", "Tugas selesai", "Konfirmasi Perintah Terminal"},
+		{"in-ID", "Persetujuan: go test", "Tugas selesai", "Konfirmasi Perintah Terminal"},
+		{i18n.LangTh, "รอการอนุมัติ: go test", "งานเสร็จสิ้น", "ยืนยันคำสั่งเทอร์มินัล"},
 	} {
 		st := BuildContentStateForLang(details, now, tc.lang)
 		if st.LatestAction != tc.wantAction || hasHanRune(st.LatestAction) {

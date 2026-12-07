@@ -1271,6 +1271,9 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
   const isRu = nav.startsWith("ru");
   const isEs = nav.startsWith("es");
   const isDe = nav.startsWith("de");
+  const isFr = nav.startsWith("fr");
+  const isId = nav === "id" || nav.startsWith("id-") || nav === "in" || nav.startsWith("in-");
+  const isTh = nav.startsWith("th");
   const copy = isZh ? {
     searching: "正在自动寻找新节点…",
     searchDesc: "检测到您的电脑可能已切换至更优中继节点，正在无感迁移连接（免重新配对）。",
@@ -1341,6 +1344,27 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
     offlineDesc: "Für dieses Gateway wurde kein aktiver Relay-Knoten gefunden. Prüfe, ob mgy auf deinem Computer läuft, und versuche es erneut.",
     retry: "Erneut versuchen",
     portal: "Permanente URL öffnen",
+  } : isFr ? {
+    searching: "Recherche d'un nœud Relay actif…",
+    searchDesc: "Votre ordinateur a peut-être basculé vers un nœud Relay E2EE plus rapide. Migration automatique sans réappairage.",
+    offline: "Gateway hors ligne",
+    offlineDesc: "Aucun nœud Relay actif n'a été trouvé pour ce Gateway. Vérifiez que mgy est en cours d'exécution sur votre ordinateur puis réessayez.",
+    retry: "Réessayer",
+    portal: "Ouvrir l'URL permanente",
+  } : isId ? {
+    searching: "Mencari node Relay aktif…",
+    searchDesc: "Komputer Anda mungkin telah beralih ke node Relay E2EE yang lebih cepat. Beralih otomatis tanpa perlu memasangkan ulang.",
+    offline: "Gateway Offline",
+    offlineDesc: "Tidak ada node Relay aktif yang ditemukan untuk Gateway ini. Pastikan mgy sedang berjalan di komputer Anda lalu coba lagi.",
+    retry: "Coba Lagi",
+    portal: "Buka URL Permanen",
+  } : isTh ? {
+    searching: "กำลังค้นหาโหนด Relay ที่ออนไลน์…",
+    searchDesc: "คอมพิวเตอร์ของคุณอาจสลับไปยังโหนด Relay E2EE ที่เร็วกว่าแล้ว กำลังย้ายการเชื่อมต่ออัตโนมัติโดยไม่ต้องจับคู่ใหม่",
+    offline: "Gateway ออฟไลน์",
+    offlineDesc: "ไม่พบโหนด Relay ที่ทำงานอยู่สำหรับ Gateway นี้ โปรดตรวจสอบว่า mgy กำลังทำงานบนคอมพิวเตอร์ของคุณแล้วลองอีกครั้ง",
+    retry: "ลองอีกครั้ง",
+    portal: "เปิด URL ถาวร",
   } : {
     searching: "Locating active relay node...",
     searchDesc: "Your computer may have switched to a faster E2EE relay node. Migrating automatically without re-pairing.",

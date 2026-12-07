@@ -22,12 +22,12 @@ func TestBuildAutoSwitchAlert_FourLocales(t *testing.T) {
 	t.Cleanup(func() { i18n.SetNativeLocale(prev) })
 	i18n.SetNativeLocale("zh-CN")
 
-	alert := buildAutoSwitchAlert("fr-FR", AutoSwitchBucketGemini5h, "a@example.com", "b@example.com", 85, "n1")
+	alert := buildAutoSwitchAlert("it-IT", AutoSwitchBucketGemini5h, "a@example.com", "b@example.com", 85, "n1")
 	if containsHanRunes(alert.Title) || containsHanRunes(alert.Body) {
-		t.Fatalf("fr-FR auto-switch alert leaked Chinese: title=%q body=%q", alert.Title, alert.Body)
+		t.Fatalf("it-IT auto-switch alert leaked Chinese: title=%q body=%q", alert.Title, alert.Body)
 	}
 	if !strings.Contains(alert.Title, "Switched Account") {
-		t.Fatalf("expected English fallback title for fr-FR, got %q", alert.Title)
+		t.Fatalf("expected English fallback title for it-IT, got %q", alert.Title)
 	}
 
 	zhTitle, zhBody := alert.Localize("zh-CN")
@@ -70,7 +70,19 @@ func TestBuildAutoSwitchAlert_FourLocales(t *testing.T) {
 	if containsHanRunes(deTitle) || containsHanRunes(deBody) || !strings.Contains(deTitle, "Konto automatisch gewechselt") || !strings.Contains(deBody, "b@example.com") {
 		t.Fatalf("unexpected de localize: %q / %q", deTitle, deBody)
 	}
-	for _, other := range []string{"en", "en-US", "fr-FR", "it-IT"} {
+	frTitle, frBody := alert.Localize("fr-FR")
+	if containsHanRunes(frTitle) || containsHanRunes(frBody) || !strings.Contains(frTitle, "Compte basculé automatiquement") || !strings.Contains(frBody, "b@example.com") {
+		t.Fatalf("unexpected fr localize: %q / %q", frTitle, frBody)
+	}
+	idTitle, idBody := alert.Localize("in-ID")
+	if containsHanRunes(idTitle) || containsHanRunes(idBody) || !strings.Contains(idTitle, "Akun dialihkan otomatis") || !strings.Contains(idBody, "b@example.com") {
+		t.Fatalf("unexpected id localize: %q / %q", idTitle, idBody)
+	}
+	thTitle, thBody := alert.Localize("th-TH")
+	if containsHanRunes(thTitle) || containsHanRunes(thBody) || !strings.Contains(thTitle, "สลับบัญชีอัตโนมัติ") || !strings.Contains(thBody, "b@example.com") {
+		t.Fatalf("unexpected th localize: %q / %q", thTitle, thBody)
+	}
+	for _, other := range []string{"en", "en-US", "it-IT", "nl-NL"} {
 		t2, b2 := alert.Localize(other)
 		if containsHanRunes(t2) || containsHanRunes(b2) || !strings.Contains(t2, "Switched Account") {
 			t.Errorf("Localize(%q) leaked non-English: %q / %q", other, t2, b2)

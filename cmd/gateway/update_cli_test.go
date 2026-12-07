@@ -158,6 +158,9 @@ func TestFormatUpdateStarHint_FourLocalesSingleCleanURL(t *testing.T) {
 		{lang: i18n.LangEn, wantSnippet: "Finding Multigravity useful? A GitHub star helps keep this MIT project & free relays going"},
 		{lang: i18n.LangJa, wantSnippet: "Multigravity が役立っていますか？GitHub のスターが開発と無料リレー維持の励みになります"},
 		{lang: i18n.LangTr, wantSnippet: "Multigravity işinize yarıyor mu? GitHub yıldızı bu MIT projesini ve ücretsiz Relay'leri destekler"},
+		{lang: i18n.LangFr, wantSnippet: "Multigravity vous est utile ? Une étoile sur GitHub soutient ce projet MIT et les relais gratuits"},
+		{lang: i18n.LangId, wantSnippet: "Merasa Multigravity bermanfaat? Bintang di GitHub membantu menjaga proyek MIT ini dan Relay gratis tetap berjalan"},
+		{lang: i18n.LangTh, wantSnippet: "ชอบ Multigravity ไหม? กดดาวบน GitHub เพื่อสนับสนุนโปรเจกต์โอเพนซอร์ส MIT และ Relay ฟรี"},
 	}
 
 	for _, tc := range cases {
@@ -196,6 +199,9 @@ func TestHomebrewUpdateMessages_FourLocales(t *testing.T) {
 		{lang: i18n.LangEn, wantNotice: "Homebrew-managed", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
 		{lang: i18n.LangJa, wantNotice: "Homebrew で管理", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
 		{lang: i18n.LangTr, wantNotice: "Homebrew tarafından yönetilen", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
+		{lang: i18n.LangFr, wantNotice: "gérée par Homebrew", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
+		{lang: i18n.LangId, wantNotice: "dikelola Homebrew", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
+		{lang: i18n.LangTh, wantNotice: "จัดการโดย Homebrew", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
 	}
 
 	for _, tc := range cases {
@@ -232,6 +238,9 @@ func TestWinGetUpdateMessages_FourLocales(t *testing.T) {
 		{lang: i18n.LangEn, wantNotice: "WinGet-managed"},
 		{lang: i18n.LangJa, wantNotice: "WinGet で管理"},
 		{lang: i18n.LangTr, wantNotice: "WinGet tarafından yönetilen"},
+		{lang: i18n.LangFr, wantNotice: "gérée par WinGet"},
+		{lang: i18n.LangId, wantNotice: "dikelola WinGet"},
+		{lang: i18n.LangTh, wantNotice: "จัดการโดย WinGet"},
 	}
 
 	for _, tc := range cases {
@@ -331,6 +340,9 @@ func TestFormatFirstPairCommunityHint_FourLocales(t *testing.T) {
 		{lang: i18n.LangEn, wantText: "First device paired", wantSecond: firstPairTelegramURL},
 		{lang: i18n.LangJa, wantText: "初回ペアリング完了", wantSecond: firstPairTelegramURL},
 		{lang: i18n.LangTr, wantText: "İlk cihaz eşleştirildi", wantSecond: firstPairTelegramURL},
+		{lang: i18n.LangFr, wantText: "Premier appareil appairé", wantSecond: firstPairTelegramURL},
+		{lang: i18n.LangId, wantText: "Perangkat pertama terpasang", wantSecond: firstPairTelegramURL},
+		{lang: i18n.LangTh, wantText: "จับคู่อุปกรณ์เครื่องแรกสำเร็จแล้ว", wantSecond: firstPairTelegramURL},
 	}
 
 	for _, tc := range cases {
@@ -366,6 +378,9 @@ func TestFormatUpdateNetworkHint_FourLocalesAndProxyRedaction(t *testing.T) {
 		{lang: i18n.LangEn, wantSubstr: "Global mode"},
 		{lang: i18n.LangJa, wantSubstr: "グローバルモード"},
 		{lang: i18n.LangTr, wantSubstr: "Global modu"},
+		{lang: i18n.LangFr, wantSubstr: "Global"},
+		{lang: i18n.LangId, wantSubstr: "mode Global"},
+		{lang: i18n.LangTh, wantSubstr: "โหมด Global"},
 	}
 	for _, tc := range withProxyCases {
 		i18n.SetLang(tc.lang)

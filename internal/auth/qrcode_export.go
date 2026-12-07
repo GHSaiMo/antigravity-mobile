@@ -291,6 +291,60 @@ func pairingCardCopyFor(lang string) pairingCardCopy {
 			expiredHint:   "Führe mgy pair -open erneut aus, um einen neuen QR-Code zu erzeugen",
 			footer:        "Offline von der lokalen mgy CLI generiert. Einmal-Kopplungscode, 5 Minuten gültig.",
 		}
+	case i18n.LangFr:
+		return pairingCardCopy{
+			htmlLang:      "fr",
+			pageTitle:     "Multigravity · Appairage mobile",
+			badge:         "100 % local · Généré hors ligne",
+			heading:       "Scanner pour appairer Multigravity",
+			subtitle:      "Scannez le QR code ci-dessous avec l'application mobile Multigravity, ou copiez le lien d'appairage puis appuyez sur « Coller le lien d'appairage » dans l'application.",
+			codeLabel:     "Code d'appairage",
+			copyBtn:       "Copier le lien d'appairage",
+			copiedBtn:     "Lien d'appairage copié",
+			copyFail:      "Échec de la copie — veuillez copier l'URI ci-dessous manuellement",
+			portalLabel:   "URL Web dédiée (navigateur PC / mobile)",
+			expiresPrefix: "Expire dans ",
+			expiredBadge:  "Expiré",
+			expiredTitle:  "QR code d'appairage expiré",
+			expiredHint:   "Relancez mgy pair -open pour générer un nouveau QR code",
+			footer:        "Généré hors ligne par la CLI locale mgy. Code à usage unique valable 5 minutes.",
+		}
+	case i18n.LangId:
+		return pairingCardCopy{
+			htmlLang:      "id",
+			pageTitle:     "Multigravity · Pemasangan Mobile",
+			badge:         "100% Lokal · Dibuat Offline",
+			heading:       "Pindai untuk Memasang Multigravity",
+			subtitle:      "Pindai kode QR di bawah dengan aplikasi mobile Multigravity, atau salin tautan pemasangan lalu ketuk \"Tempel tautan pemasangan\" di aplikasi.",
+			codeLabel:     "Kode Pemasangan",
+			copyBtn:       "Salin Tautan Pemasangan",
+			copiedBtn:     "Tautan Pemasangan Disalin",
+			copyFail:      "Gagal menyalin — salin URI di bawah secara manual",
+			portalLabel:   "URL Web Khusus (Browser PC / Ponsel)",
+			expiresPrefix: "Berakhir dalam ",
+			expiredBadge:  "Kedaluwarsa",
+			expiredTitle:  "Kode QR Pemasangan Kedaluwarsa",
+			expiredHint:   "Jalankan lagi mgy pair -open untuk membuat kode QR baru",
+			footer:        "Dibuat secara offline oleh mgy CLI lokal. Kode pemasangan sekali pakai berlaku 5 menit.",
+		}
+	case i18n.LangTh:
+		return pairingCardCopy{
+			htmlLang:      "th",
+			pageTitle:     "Multigravity · จับคู่มือถือ",
+			badge:         "สร้างในเครื่อง 100% · ออฟไลน์",
+			heading:       "สแกนเพื่อจับคู่ Multigravity",
+			subtitle:      "สแกนคิวอาร์โค้ดด้านล่างด้วยแอป Multigravity บนมือถือ หรือคัดลอกลิงก์จับคู่แล้วแตะ \"วางลิงก์จับคู่\" ในแอป",
+			codeLabel:     "รหัสจับคู่",
+			copyBtn:       "คัดลอกลิงก์จับคู่",
+			copiedBtn:     "คัดลอกลิงก์จับคู่แล้ว",
+			copyFail:      "คัดลอกไม่สำเร็จ — โปรดคัดลอก URI ด้านล่างด้วยตนเอง",
+			portalLabel:   "URL เว็บเฉพาะ (เบราว์เซอร์ PC / มือถือ)",
+			expiresPrefix: "หมดอายุใน ",
+			expiredBadge:  "หมดอายุแล้ว",
+			expiredTitle:  "คิวอาร์โค้ดจับคู่หมดอายุแล้ว",
+			expiredHint:   "รัน mgy pair -open อีกครั้งเพื่อสร้างคิวอาร์โค้ดใหม่",
+			footer:        "สร้างแบบออฟไลน์โดย mgy CLI ในเครื่อง รหัสจับคู่ใช้ได้ครั้งเดียวภายใน 5 นาที",
+		}
 	default:
 		return pairingCardCopy{
 			htmlLang:      "en",

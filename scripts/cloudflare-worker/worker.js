@@ -1322,6 +1322,9 @@ export function renderDedicatedPortalHTML(sid, candidates) {
       <button type="button" data-lang="ru">RU</button>
       <button type="button" data-lang="es">ES</button>
       <button type="button" data-lang="de">DE</button>
+      <button type="button" data-lang="fr">FR</button>
+      <button type="button" data-lang="id">ID</button>
+      <button type="button" data-lang="th">TH</button>
       <button type="button" data-lang="tr">TR</button>
       <button type="button" data-lang="zh">简中</button>
       <button type="button" data-lang="zh-Hant">繁中</button>
@@ -1522,12 +1525,58 @@ export function renderDedicatedPortalHTML(sid, candidates) {
       offDesc: "Kein aktiver E2EE-Relay-Tunnel für dieses Gateway gefunden. Stelle sicher, dass mgy auf deinem Computer läuft, und versuche es erneut.",
       retryBtn: "Verbindung wiederholen",
     },
+    fr: {
+      loadTitle: "Connexion à votre passerelle...",
+      loadDesc: "Recherche du nœud Relay E2EE à connaissance nulle actif pour ce domaine.",
+      pairTitle: "Associer ce navigateur",
+      pairDesc: "Le Relay chiffré de bout en bout est en ligne. Saisissez le code ou le lien d'association (agy://pair?...) depuis votre ordinateur pour ouvrir l'espace de travail.",
+      placeholder: "Code / lien agy://pair",
+      pairBtn: "Associer et ouvrir",
+      pairHint: "Exécutez mgy pair sur votre ordinateur ou générez un code depuis l'application mobile associée.",
+      errEmpty: "Veuillez saisir un code ou un lien d'association valide.",
+      errFail: "Échec de l'association. Vérifiez si le code a expiré.",
+      offTitle: "Passerelle hors ligne",
+      offDesc: "Aucun tunnel Relay E2EE actif trouvé pour cette passerelle. Vérifiez que mgy fonctionne sur votre ordinateur puis réessayez.",
+      retryBtn: "Réessayer la connexion",
+    },
+    id: {
+      loadTitle: "Menghubungkan ke Gateway Anda...",
+      loadDesc: "Mencari node Relay E2EE zero-knowledge yang aktif untuk domain ini.",
+      pairTitle: "Pasangkan Browser Ini",
+      pairDesc: "Relay terenkripsi ujung-ke-ujung sedang online. Masukkan kode atau tautan pemasangan (agy://pair?...) dari komputer Anda untuk membuka workbench.",
+      placeholder: "Kode / tautan agy://pair",
+      pairBtn: "Pasangkan & Buka Workbench",
+      pairHint: "Jalankan mgy pair di komputer Anda atau buat kode dari aplikasi seluler yang sudah dipasangkan.",
+      errEmpty: "Masukkan kode atau tautan pemasangan yang valid.",
+      errFail: "Pemasangan gagal. Periksa apakah kode sudah kedaluwarsa.",
+      offTitle: "Gateway Offline",
+      offDesc: "Tidak ada tunnel Relay E2EE aktif untuk Gateway ini. Pastikan mgy berjalan di komputer Anda lalu coba lagi.",
+      retryBtn: "Coba Hubungkan Lagi",
+    },
+    th: {
+      loadTitle: "กำลังเชื่อมต่อกับ Gateway ของคุณ...",
+      loadDesc: "กำลังค้นหาโหนด Relay E2EE แบบ Zero-Knowledge ที่ออนไลน์สำหรับโดเมนนี้",
+      pairTitle: "จับคู่เบราว์เซอร์นี้",
+      pairDesc: "Relay แบบเข้ารหัสต้นทางถึงปลายทางพร้อมใช้งานแล้ว กรอกรหัสหรือลิงก์จับคู่ (agy://pair?...) จากคอมพิวเตอร์ของคุณเพื่อเปิด Workbench",
+      placeholder: "รหัส / ลิงก์ agy://pair",
+      pairBtn: "จับคู่และเปิด Workbench",
+      pairHint: "รัน mgy pair บนคอมพิวเตอร์ของคุณ หรือสร้างรหัสจากแอปมือถือที่จับคู่ไว้แล้ว",
+      errEmpty: "กรุณากรอกรหัสหรือลิงก์จับคู่ที่ถูกต้อง",
+      errFail: "จับคู่ไม่สำเร็จ โปรดตรวจสอบว่ารหัสหมดอายุแล้วหรือไม่",
+      offTitle: "Gateway ออฟไลน์",
+      offDesc: "ไม่พบการเชื่อมต่อ Relay E2EE ที่ใช้งานอยู่สำหรับ Gateway นี้ โปรดตรวจสอบว่า mgy กำลังทำงานบนคอมพิวเตอร์แล้วลองใหม่",
+      retryBtn: "ลองเชื่อมต่ออีกครั้ง",
+    },
   };
 
   function detectLang() {
     try {
       const saved = localStorage.getItem("mgy_portal_lang");
-      if (saved && COPY[saved]) return saved;
+      if (saved) {
+        if (COPY[saved]) return saved;
+        const sl = String(saved).toLowerCase().replace(/_/g, "-");
+        if (sl === "in" || sl.startsWith("in-")) return "id";
+      }
     } catch (_) {}
     const nav = String(navigator.language || "en").toLowerCase().replace(/_/g, "-");
     if (nav.startsWith("zh-tw") || nav.startsWith("zh-hk") || nav.startsWith("zh-mo") || nav.startsWith("zh-hant")) return "zh-Hant";
@@ -1540,6 +1589,9 @@ export function renderDedicatedPortalHTML(sid, candidates) {
     if (nav.startsWith("ru")) return "ru";
     if (nav.startsWith("es")) return "es";
     if (nav.startsWith("de")) return "de";
+    if (nav === "fr" || nav.startsWith("fr-")) return "fr";
+    if (nav === "id" || nav.startsWith("id-") || nav === "in" || nav.startsWith("in-")) return "id";
+    if (nav === "th" || nav.startsWith("th-")) return "th";
     return "en";
   }
 

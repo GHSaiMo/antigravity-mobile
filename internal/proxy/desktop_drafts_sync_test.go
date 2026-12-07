@@ -7,7 +7,7 @@ import (
 )
 
 func TestDesktopDraftsSyncScriptEmbeddingAndSafety(t *testing.T) {
-	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", ""} {
+	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "fr", "id", "in", "th", ""} {
 		script := desktopDraftsSyncScript(lang)
 		if len(script) < 4000 {
 			t.Fatalf("desktopDraftsSyncScript(%q) unexpectedly short: %d bytes", lang, len(script))
@@ -665,4 +665,3 @@ function makeSandbox(opts = {}) {
 		t.Fatalf("unexpected node output: %q", string(out))
 	}
 }
-

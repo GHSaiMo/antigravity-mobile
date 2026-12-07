@@ -1100,11 +1100,20 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 	// 1. Precedence of resolveRequestUILang & resolveRequestNativeLocale
 	reqWeightedFr := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
 	reqWeightedFr.Header.Set("Accept-Language", "en-US;q=0.7, fr-FR;q=0.9, zh-CN;q=0.5")
-	if got := resolveRequestUILang(reqWeightedFr); got != i18n.LangEn {
-		t.Fatalf("fr-FR UI lang = %q, want en", got)
+	if got := resolveRequestUILang(reqWeightedFr); got != i18n.LangFr {
+		t.Fatalf("fr-FR UI lang = %q, want fr", got)
 	}
 	if got := resolveRequestNativeLocale(reqWeightedFr); got != "fr-FR" {
 		t.Fatalf("fr-FR native locale = %q, want fr-FR", got)
+	}
+
+	reqWeightedIt := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
+	reqWeightedIt.Header.Set("Accept-Language", "en-US;q=0.7, it-IT;q=0.9, zh-CN;q=0.5")
+	if got := resolveRequestUILang(reqWeightedIt); got != i18n.LangEn {
+		t.Fatalf("it-IT UI lang = %q, want en", got)
+	}
+	if got := resolveRequestNativeLocale(reqWeightedIt); got != "it-IT" {
+		t.Fatalf("it-IT native locale = %q, want it-IT", got)
 	}
 
 	reqCookieEn := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
@@ -1146,6 +1155,18 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 		t.Fatalf("?lang=es-MX: ui=%q native=%q, want es / es-MX", gotUI, gotNat)
 	}
 
+	reqQueryId := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs?lang=in-ID", nil)
+	reqQueryId.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "zh"})
+	if gotUI, gotNat := resolveRequestUILang(reqQueryId), resolveRequestNativeLocale(reqQueryId); gotUI != i18n.LangId || gotNat != "id-ID" {
+		t.Fatalf("?lang=in-ID: ui=%q native=%q, want id / id-ID", gotUI, gotNat)
+	}
+
+	reqQueryTh := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs?lang=th-TH", nil)
+	reqQueryTh.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "zh"})
+	if gotUI, gotNat := resolveRequestUILang(reqQueryTh), resolveRequestNativeLocale(reqQueryTh); gotUI != i18n.LangTh || gotNat != "th-TH" {
+		t.Fatalf("?lang=th-TH: ui=%q native=%q, want th / th-TH", gotUI, gotNat)
+	}
+
 	// 2. GET /gateway/ai-assist/prefs resolves client native locale when TitleTranslateLang == "" (default OFF everywhere)
 	p := NewProxy(inspector.NewInspector(time.Second))
 	for _, tc := range []struct {
@@ -1166,8 +1187,13 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 		{"es-ES,es;q=0.9", "es", "Spanish"},
 		{"es-MX,es;q=0.9", "es", "Spanish"},
 		{"de-DE,de;q=0.9", "de", "German"},
+		{"fr-FR,fr;q=0.9,en;q=0.8", "fr", "French"},
+		{"fr-CA,fr;q=0.9", "fr", "French"},
+		{"id-ID,id;q=0.9", "id", "Indonesian"},
+		{"in-ID,in;q=0.9", "id", "Indonesian"},
+		{"th-TH,th;q=0.9", "th", "Thai"},
 		{"en-US,en;q=0.9", "en", "English"},
-		{"fr-FR,fr;q=0.9,en;q=0.8", "fr-FR", "French"},
+		{"it-IT,it;q=0.9,en;q=0.8", "it-IT", "Italian"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
 		req.Header.Set("Accept-Language", tc.al)
@@ -1399,6 +1425,23 @@ func TestAIAssistStepDetailTranslate_CancelSafetyValidationAndMultiLocale(t *tes
 	}
 	if !stepDetailNeedsTranslation("設定ファイルを確認します", "ru") {
 		t.Fatalf("expected Japanese step detail to require translation into ru")
+	}
+	// Thai script guard: already-Thai prose must NOT trigger redundant translation for th/th-TH,
+	// while English/Chinese/Japanese prose still requires translation into th.
+	if stepDetailNeedsTranslation("ตรวจสอบไฟล์ config.yaml และการตั้งค่าเกตเวย์", "th") {
+		t.Fatalf("expected already-Thai step detail to be skipped for th")
+	}
+	if stepDetailNeedsTranslation("วิเคราะห์บันทึกและรีสตาร์ทบริการเกตเวย์", "th-TH") {
+		t.Fatalf("expected already-Thai step detail to be skipped for th-TH")
+	}
+	if !stepDetailNeedsTranslation("Checking gateway permissions and relay status.", "th") {
+		t.Fatalf("expected English step detail to require translation into th")
+	}
+	if !stepDetailNeedsTranslation("正在检查网关权限与中继连接状态", "th") {
+		t.Fatalf("expected Chinese step detail to require translation into th")
+	}
+	if !stepDetailNeedsTranslation("設定ファイルを確認します", "th") {
+		t.Fatalf("expected Japanese step detail to require translation into th")
 	}
 
 	// 2. Validator rejects echoed English & leaked markdown fences

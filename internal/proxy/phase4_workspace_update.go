@@ -35,18 +35,18 @@ func readSafeChangelogFileForLang(rawPath, lang string) (string, error) {
 	l := i18n.ResolveLang(lang)
 	clean := filepath.Clean(strings.TrimSpace(rawPath))
 	if clean == "" || !filepath.IsAbs(clean) || strings.ContainsRune(clean, 0) {
-		return "", fmt.Errorf("%s", i18n.T11For(l, "无效的更新日志路径", "無效的更新日誌路徑", "Invalid changelog path", "無効な更新履歴パスです", "Geçersiz değişiklik günlüğü yolu", "Đường dẫn nhật ký thay đổi không hợp lệ", "유효하지 않은 변경 로그 경로입니다", "Caminho de changelog inválido", "Некорректный путь к журналу изменений", "Ruta del registro de cambios no válida", "Ungültiger Changelog-Pfad"))
+		return "", fmt.Errorf("%s", i18n.T14For(l, "无效的更新日志路径", "無效的更新日誌路徑", "Invalid changelog path", "無効な更新履歴パスです", "Geçersiz değişiklik günlüğü yolu", "Đường dẫn nhật ký thay đổi không hợp lệ", "유효하지 않은 변경 로그 경로입니다", "Caminho de changelog inválido", "Некорректный путь к журналу изменений", "Ruta del registro de cambios no válida", "Ungültiger Changelog-Pfad", "Chemin de journal des modifications invalide", "Jalur changelog tidak valid", "เส้นทางบันทึกการเปลี่ยนแปลงไม่ถูกต้อง"))
 	}
 	fi, err := os.Lstat(clean)
 	if err != nil {
 		return "", err
 	}
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("%s", i18n.T11For(l, "更新日志路径不是常规文件", "更新日誌路徑不是一般檔案", "Changelog path is not a regular file", "更新履歴のパスは通常ファイルではありません", "Değişiklik günlüğü yolu normal bir dosya değil", "Đường dẫn nhật ký thay đổi không phải là tệp thông thường", "변경 로그 경로가 일반 파일이 아닙니다", "O caminho do changelog não é um arquivo regular", "Путь к журналу изменений не указывает на обычный файл", "La ruta del registro de cambios no es un archivo regular", "Der Changelog-Pfad ist keine reguläre Datei"))
+		return "", fmt.Errorf("%s", i18n.T14For(l, "更新日志路径不是常规文件", "更新日誌路徑不是一般檔案", "Changelog path is not a regular file", "更新履歴のパスは通常ファイルではありません", "Değişiklik günlüğü yolu normal bir dosya değil", "Đường dẫn nhật ký thay đổi không phải là tệp thông thường", "변경 로그 경로가 일반 파일이 아닙니다", "O caminho do changelog não é um arquivo regular", "Путь к журналу изменений не указывает на обычный файл", "La ruta del registro de cambios no es un archivo regular", "Der Changelog-Pfad ist keine reguläre Datei", "Le chemin du journal des modifications n'est pas un fichier standard", "Jalur changelog bukan file biasa", "เส้นทางบันทึกการเปลี่ยนแปลงไม่ใช่ไฟล์ปกติ"))
 	}
 	ext := strings.ToLower(filepath.Ext(clean))
 	if ext != ".md" && ext != ".txt" && ext != ".markdown" && ext != "" {
-		return "", fmt.Errorf("%s", i18n.T11For(l, "不支持的更新日志文件格式", "不支援的更新日誌檔案格式", "Unsupported changelog file format", "未対応の更新履歴ファイル形式です", "Desteklenmeyen değişiklik günlüğü dosya biçimi", "Định dạng tệp nhật ký thay đổi không được hỗ trợ", "지원되지 않는 변경 로그 파일 형식입니다", "Formato de arquivo de changelog não suportado", "Неподдерживаемый формат файла журнала изменений", "Formato de archivo de registro de cambios no compatible", "Nicht unterstütztes Changelog-Dateiformat"))
+		return "", fmt.Errorf("%s", i18n.T14For(l, "不支持的更新日志文件格式", "不支援的更新日誌檔案格式", "Unsupported changelog file format", "未対応の更新履歴ファイル形式です", "Desteklenmeyen değişiklik günlüğü dosya biçimi", "Định dạng tệp nhật ký thay đổi không được hỗ trợ", "지원되지 않는 변경 로그 파일 형식입니다", "Formato de arquivo de changelog não suportado", "Неподдерживаемый формат файла журнала изменений", "Formato de archivo de registro de cambios no compatible", "Nicht unterstütztes Changelog-Dateiformat", "Format de fichier de journal des modifications non pris en charge", "Format file changelog tidak didukung", "ไม่รองรับรูปแบบไฟล์บันทึกการเปลี่ยนแปลง"))
 	}
 	f, err := os.Open(clean)
 	if err != nil {
@@ -160,7 +160,7 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "检查桌面端更新失败", "檢查桌面端更新失敗", "Failed to check desktop update", "デスクトップ版の更新確認に失敗しました", "Masaüstü güncellemesi denetlenemedi", "Kiểm tra bản cập nhật Desktop thất bại", "데스크톱 업데이트 확인에 실패했습니다", "Falha ao verificar atualização do Desktop", "Не удалось проверить обновления настольного приложения", "No se pudo comprobar la actualización de escritorio", "Prüfung auf Desktop-Update fehlgeschlagen")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "检查桌面端更新失败", "檢查桌面端更新失敗", "Failed to check desktop update", "デスクトップ版の更新確認に失敗しました", "Masaüstü güncellemesi denetlenemedi", "Kiểm tra bản cập nhật Desktop thất bại", "데스크톱 업데이트 확인에 실패했습니다", "Falha ao verificar atualização do Desktop", "Не удалось проверить обновления настольного приложения", "No se pudo comprobar la actualización de escritorio", "Prüfung auf Desktop-Update fehlgeschlagen", "Échec de la vérification des mises à jour Desktop", "Gagal memeriksa pembaruan Desktop", "ตรวจสอบการอัปเดตเดสก์ท็อปไม่สำเร็จ")))
 			return
 		}
 		if upCur, upLat, upAvail, ok := parseDesktopUpdateStatusBody(body); ok {
@@ -279,11 +279,11 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			Confirm bool `json:"confirm"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 			return
 		}
 		if !req.Confirm {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "请确认后再执行桌面端更新重启", "請確認後再執行桌面端更新與重新啟動", "Please confirm before updating and restarting Desktop", "デスクトップ版の更新と再起動の前に確認してください", "Masaüstü uygulamasını güncelleyip yeniden başlatmadan önce lütfen onaylayın", "Vui lòng xác nhận trước khi cập nhật và khởi động lại Desktop", "데스크톱을 업데이트하고 재시작하기 전에 확인해 주세요", "Confirme antes de atualizar e reiniciar o Desktop", "Подтвердите перед обновлением и перезапуском настольного приложения", "Confirma antes de actualizar y reiniciar la aplicación de escritorio", "Bitte bestätige vor dem Aktualisieren und Neustarten der Desktop-App"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "请确认后再执行桌面端更新重启", "請確認後再執行桌面端更新與重新啟動", "Please confirm before updating and restarting Desktop", "デスクトップ版の更新と再起動の前に確認してください", "Masaüstü uygulamasını güncelleyip yeniden başlatmadan önce lütfen onaylayın", "Vui lòng xác nhận trước khi cập nhật và khởi động lại Desktop", "데스크톱을 업데이트하고 재시작하기 전에 확인해 주세요", "Confirme antes de atualizar e reiniciar o Desktop", "Подтвердите перед обновлением и перезапуском настольного приложения", "Confirma antes de actualizar y reiniciar la aplicación de escritorio", "Bitte bestätige vor dem Aktualisieren und Neustarten der Desktop-App", "Veuillez confirmer avant de mettre à jour et redémarrer Desktop", "Harap konfirmasi sebelum memperbarui dan memulai ulang Desktop", "กรุณายืนยันก่อนอัปเดตและรีสตาร์ทแอปเดสก์ท็อป"))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
@@ -308,7 +308,7 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "触发桌面端更新失败", "觸發桌面端更新失敗", "Failed to trigger desktop update", "デスクトップ版の更新開始に失敗しました", "Masaüstü güncellemesi başlatılamadı", "Kích hoạt cập nhật Desktop thất bại", "데스크톱 업데이트 실행에 실패했습니다", "Falha ao acionar atualização do Desktop", "Не удалось запустить обновление настольного приложения", "No se pudo iniciar la actualización de escritorio", "Desktop-Update konnte nicht ausgelöst werden")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "触发桌面端更新失败", "觸發桌面端更新失敗", "Failed to trigger desktop update", "デスクトップ版の更新開始に失敗しました", "Masaüstü güncellemesi başlatılamadı", "Kích hoạt cập nhật Desktop thất bại", "데스크톱 업데이트 실행에 실패했습니다", "Falha ao acionar atualização do Desktop", "Не удалось запустить обновление настольного приложения", "No se pudo iniciar la actualización de escritorio", "Desktop-Update konnte nicht ausgelöst werden", "Échec du déclenchement de la mise à jour Desktop", "Gagal memicu pembaruan Desktop", "เริ่มการอัปเดตเดสก์ท็อปไม่สำเร็จ")))
 			return
 		}
 		var up struct {
@@ -316,7 +316,7 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			Accepted     bool `json:"accepted"`
 		}
 		_ = json.Unmarshal(body, &up)
-		msg := i18n.T11For(
+		msg := i18n.T14For(
 			uiLang,
 			"已通知桌面端应用更新并重启",
 			"已通知桌面端套用更新並重新啟動",
@@ -329,9 +329,12 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			"Настольному приложению отправлено уведомление о применении обновления и перезапуске",
 			"Se notificó a la aplicación de escritorio para aplicar la actualización y reiniciar",
 			"Desktop-App wurde angewiesen, das Update anzuwenden und neu zu starten",
+			"Desktop a été invité à appliquer la mise à jour et à redémarrer",
+			"Desktop telah diberi tahu untuk menerapkan pembaruan dan memulai ulang",
+			"แจ้งแอปเดสก์ท็อปให้ติดตั้งการอัปเดตและรีสตาร์ทแล้ว",
 		)
 		if !hostUpdatePending {
-			msg = i18n.T11For(
+			msg = i18n.T14For(
 				uiLang,
 				"已通知桌面端触发更新检查与后台下载；下载完成后再次点击即可重启安装",
 				"已通知桌面端觸發更新檢查與背景下載；下載完成後再次點擊即可重新啟動並安裝",
@@ -344,6 +347,9 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 				"Настольному приложению отправлено уведомление о проверке и фоновой загрузке обновления; нажмите снова после завершения загрузки для перезапуска и установки",
 				"Se notificó a la aplicación de escritorio para comprobar y descargar la actualización en segundo plano; vuelve a tocar al finalizar para reiniciar e instalar",
 				"Desktop-App wurde angewiesen, das Update im Hintergrund zu prüfen und herunterzuladen; tippe nach Abschluss erneut, um neu zu starten und zu installieren",
+				"Desktop a été invité à vérifier et télécharger la mise à jour en arrière-plan ; touchez de nouveau une fois téléchargée pour redémarrer et installer",
+				"Desktop telah diberi tahu untuk memeriksa dan mengunduh pembaruan di latar belakang; ketuk lagi setelah selesai untuk memulai ulang dan memasang",
+				"แจ้งแอปเดสก์ท็อปให้ตรวจสอบและดาวน์โหลดการอัปเดตในพื้นหลังแล้ว แตะอีกครั้งเมื่อดาวน์โหลดเสร็จเพื่อรีสตาร์ทและติดตั้ง",
 			)
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
@@ -398,7 +404,7 @@ func (p *Proxy) resolveWorkspaceTargetForLang(ctx context.Context, cascadeID, wo
 	}
 	cid := strings.TrimSpace(cascadeID)
 	if cid == "" || !cascadeIDRe.MatchString(cid) {
-		return "", "", fmt.Errorf("%s", i18n.T11For(l, "缺少有效的工作区或会话 ID", "缺少有效的工作區或對話 ID", "Missing valid workspace or conversation ID", "有効なワークスペースまたは会話 ID が指定されていません", "Geçerli çalışma alanı veya sohbet kimliği eksik", "Thiếu ID không gian làm việc hoặc cuộc trò chuyện hợp lệ", "유효한 워크스페이스 또는 대화 ID가 누락되었습니다", "ID de workspace ou conversa válido ausente", "Отсутствует корректный ID рабочей области или чата", "Falta un ID de espacio de trabajo o conversación válido", "Gültige Workspace- oder Unterhaltungs-ID fehlt"))
+		return "", "", fmt.Errorf("%s", i18n.T14For(l, "缺少有效的工作区或会话 ID", "缺少有效的工作區或對話 ID", "Missing valid workspace or conversation ID", "有効なワークスペースまたは会話 ID が指定されていません", "Geçerli çalışma alanı veya sohbet kimliği eksik", "Thiếu ID không gian làm việc hoặc cuộc trò chuyện hợp lệ", "유효한 워크스페이스 또는 대화 ID가 누락되었습니다", "ID de workspace ou conversa válido ausente", "Отсутствует корректный ID рабочей области или чата", "Falta un ID de espacio de trabajo o conversación válido", "Gültige Workspace- oder Unterhaltungs-ID fehlt", "ID de workspace ou de conversation valide manquant", "ID workspace atau percakapan yang valid tidak ada", "ขาด ID ของ Workspace หรือการสนทนาที่ถูกต้อง"))
 	}
 	port, token := p.ActiveUpstream()
 	if port <= 0 {
@@ -423,7 +429,7 @@ func (p *Proxy) resolveWorkspaceTargetForLang(ctx context.Context, cascadeID, wo
 			}
 		}
 	}
-	return "", "", fmt.Errorf("%s", i18n.T11For(l, "该会话没有关联本地工作区", "此對話未關聯本機工作區", "This conversation has no associated local workspace", "この会話にはローカルワークスペースが関連付けられていません", "Bu sohbetle ilişkili yerel çalışma alanı yok", "Cuộc trò chuyện này không gắn với không gian làm việc cục bộ nào", "이 대화에 연결된 로컬 워크스페이스가 없습니다", "Esta conversa não possui um workspace local associado", "С этим чатом не связана локальная рабочая область", "Esta conversación no tiene un espacio de trabajo local asociado", "Diese Unterhaltung ist mit keinem lokalen Workspace verknüpft"))
+	return "", "", fmt.Errorf("%s", i18n.T14For(l, "该会话没有关联本地工作区", "此對話未關聯本機工作區", "This conversation has no associated local workspace", "この会話にはローカルワークスペースが関連付けられていません", "Bu sohbetle ilişkili yerel çalışma alanı yok", "Cuộc trò chuyện này không gắn với không gian làm việc cục bộ nào", "이 대화에 연결된 로컬 워크스페이스가 없습니다", "Esta conversa não possui um workspace local associado", "С этим чатом не связана локальная рабочая область", "Esta conversación no tiene un espacio de trabajo local asociado", "Diese Unterhaltung ist mit keinem lokalen Workspace verknüpft", "Cette conversation n'est associée à aucun workspace local", "Percakapan ini tidak terhubung dengan workspace lokal", "การสนทนานี้ไม่มี Workspace ในเครื่องที่เชื่อมโยงไว้"))
 }
 
 func shouldSkipSearchDir(name string) bool {
@@ -611,7 +617,7 @@ func (p *Proxy) HandleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 			LinesContext    int    `json:"linesContext"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 			return
 		}
 		query := strings.TrimSpace(req.Query)
@@ -717,7 +723,7 @@ func (p *Proxy) HandleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 			IncludeDirectories bool   `json:"includeDirectories"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 			return
 		}
 		wsURI, localDir, err := p.resolveWorkspaceTargetForLang(ctx, req.CascadeID, req.WorkspaceURI, uiLang)
@@ -877,7 +883,7 @@ func (p *Proxy) HandleArtifactSnapshots(w http.ResponseWriter, r *http.Request) 
 		filterName = strings.TrimSpace(q.Get("artifactName"))
 	}
 	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
-		writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "缺少有效的 cascadeId", "缺少有效的 cascadeId", "Missing valid cascadeId", "有効な cascadeId が指定されていません", "Geçerli cascadeId eksik", "Thiếu cascadeId hợp lệ", "유효한 cascadeId가 누락되었습니다", "cascadeId válido ausente", "Отсутствует корректный cascadeId", "Falta un cascadeId válido", "Gültige cascadeId fehlt"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "缺少有效的 cascadeId", "缺少有效的 cascadeId", "Missing valid cascadeId", "有効な cascadeId が指定されていません", "Geçerli cascadeId eksik", "Thiếu cascadeId hợp lệ", "유효한 cascadeId가 누락되었습니다", "cascadeId válido ausente", "Отсутствует корректный cascadeId", "Falta un cascadeId válido", "Gültige cascadeId fehlt", "cascadeId valide manquant", "cascadeId yang valid tidak ada", "ขาด cascadeId ที่ถูกต้อง"))
 		return
 	}
 
@@ -891,7 +897,7 @@ func (p *Proxy) HandleArtifactSnapshots(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if status != http.StatusOK {
-		writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "获取文档历史版本失败", "取得文件歷史版本失敗", "Failed to load artifact history", "ドキュメント履歴の取得に失敗しました", "Artifact geçmişi yüklenemedi", "Tải lịch sử tài liệu thất bại", "아티팩트 기록을 불러오지 못했습니다", "Falha ao carregar o histórico de artefatos", "Не удалось загрузить историю артефактов", "No se pudo cargar el historial de artefactos", "Artefaktverlauf konnte nicht geladen werden")))
+		writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "获取文档历史版本失败", "取得文件歷史版本失敗", "Failed to load artifact history", "ドキュメント履歴の取得に失敗しました", "Artifact geçmişi yüklenemedi", "Tải lịch sử tài liệu thất bại", "아티팩트 기록을 불러오지 못했습니다", "Falha ao carregar o histórico de artefatos", "Не удалось загрузить историю артефактов", "No se pudo cargar el historial de artefactos", "Artefaktverlauf konnte nicht geladen werden", "Impossible de charger l'historique des artefacts", "Gagal memuat riwayat artefak", "ไม่สามารถโหลดประวัติอาร์ติแฟกต์ได้")))
 		return
 	}
 
@@ -908,7 +914,7 @@ func (p *Proxy) HandleArtifactSnapshots(w http.ResponseWriter, r *http.Request) 
 		} `json:"artifactSnapshots"`
 	}
 	if err := json.Unmarshal(body, &up); err != nil {
-		writeRPCError(w, http.StatusBadGateway, i18n.T11For(uiLang, "解析文档快照失败", "解析文件快照失敗", "Failed to parse artifact snapshots", "ドキュメントスナップショットの解析に失敗しました", "Artifact anlık görüntüleri ayrıştırılamadı", "Phân tích bản chụp tài liệu thất bại", "아티팩트 스냅샷을 파싱하지 못했습니다", "Falha ao analisar snapshots de artefatos", "Не удалось разобрать снимки артефактов", "No se pudieron analizar las instantáneas de artefactos", "Artefakt-Snapshots konnten nicht verarbeitet werden"))
+		writeRPCError(w, http.StatusBadGateway, i18n.T14For(uiLang, "解析文档快照失败", "解析文件快照失敗", "Failed to parse artifact snapshots", "ドキュメントスナップショットの解析に失敗しました", "Artifact anlık görüntüleri ayrıştırılamadı", "Phân tích bản chụp tài liệu thất bại", "아티팩트 스냅샷을 파싱하지 못했습니다", "Falha ao analisar snapshots de artefatos", "Не удалось разобрать снимки артефактов", "No se pudieron analizar las instantáneas de artefactos", "Artefakt-Snapshots konnten nicht verarbeitet werden", "Impossible d'analyser les instantanés d'artefacts", "Gagal mengurai snapshot artefak", "ไม่สามารถแยกวิเคราะห์สแนปช็อตอาร์ติแฟกต์ได้"))
 		return
 	}
 
@@ -975,12 +981,12 @@ func (p *Proxy) HandleWorktreePR(w http.ResponseWriter, r *http.Request) {
 		CommitMessage string `json:"commitMessage"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 128*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 		return
 	}
 	cid := strings.TrimSpace(req.CascadeID)
 	if cid == "" || !cascadeIDRe.MatchString(cid) {
-		writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "缺少有效的 cascadeId", "缺少有效的 cascadeId", "Missing valid cascadeId", "有効な cascadeId が指定されていません", "Geçerli cascadeId eksik", "Thiếu cascadeId hợp lệ", "유효한 cascadeId가 누락되었습니다", "cascadeId válido ausente", "Отсутствует корректный cascadeId", "Falta un cascadeId válido", "Gültige cascadeId fehlt"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "缺少有效的 cascadeId", "缺少有效的 cascadeId", "Missing valid cascadeId", "有効な cascadeId が指定されていません", "Geçerli cascadeId eksik", "Thiếu cascadeId hợp lệ", "유효한 cascadeId가 누락되었습니다", "cascadeId válido ausente", "Отсутствует корректный cascadeId", "Falta un cascadeId válido", "Gültige cascadeId fehlt", "cascadeId valide manquant", "cascadeId yang valid tidak ada", "ขาด cascadeId ที่ถูกต้อง"))
 		return
 	}
 	port, token := p.ActiveUpstream()
@@ -1014,7 +1020,7 @@ func (p *Proxy) HandleWorktreePR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if status != http.StatusOK {
-		writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T11For(uiLang, "创建或更新 Worktree PR 失败", "建立或更新 Worktree PR 失敗", "Failed to create or update Worktree PR", "Worktree PR の作成・更新に失敗しました", "Worktree PR oluşturulamadı veya güncellenemedi", "Tạo hoặc cập nhật Worktree PR thất bại", "Worktree PR 생성 또는 업데이트에 실패했습니다", "Falha ao criar ou atualizar o Worktree PR", "Не удалось создать или обновить Worktree PR", "No se pudo crear o actualizar el PR del worktree", "Worktree-PR konnte nicht erstellt oder aktualisiert werden")))
+		writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "创建或更新 Worktree PR 失败", "建立或更新 Worktree PR 失敗", "Failed to create or update Worktree PR", "Worktree PR の作成・更新に失敗しました", "Worktree PR oluşturulamadı veya güncellenemedi", "Tạo hoặc cập nhật Worktree PR thất bại", "Worktree PR 생성 또는 업데이트에 실패했습니다", "Falha ao criar ou atualizar o Worktree PR", "Не удалось создать или обновить Worktree PR", "No se pudo crear o actualizar el PR del worktree", "Worktree-PR konnte nicht erstellt oder aktualisiert werden", "Impossible de créer ou mettre à jour la PR du Worktree", "Gagal membuat atau memperbarui Worktree PR", "ไม่สามารถสร้างหรืออัปเดต Worktree PR ได้")))
 		return
 	}
 	var up struct {
@@ -1044,7 +1050,7 @@ func (p *Proxy) HandleStarCascade(w http.ResponseWriter, r *http.Request) {
 		Starred   *bool  `json:"starred"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T11For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 		return
 	}
 	cid := strings.TrimSpace(req.CascadeID)

@@ -2,18 +2,21 @@
   if (window.__MGY_DESKTOP_DRAFTS_SYNC_LOADED__) return;
   window.__MGY_DESKTOP_DRAFTS_SYNC_LOADED__ = true;
 
-  const UI_LANG = String(window.__MGY_DESKTOP_LANG__ || "zh").toLowerCase();
-  const IS_ZH = UI_LANG === "zh" || UI_LANG === "zh-hans";
-  const IS_ZH_HANT = UI_LANG === "zh-hant";
-  const IS_JA = UI_LANG === "ja";
-  const IS_TR = UI_LANG === "tr";
-  const IS_VI = UI_LANG === "vi";
-  const IS_KO = UI_LANG === "ko";
-  const IS_PT_BR = UI_LANG === "pt-br" || UI_LANG === "pt";
-  const IS_RU = UI_LANG === "ru";
-  const IS_ES = UI_LANG === "es";
-  const IS_DE = UI_LANG === "de";
-  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE;
+  const UI_LANG = String(window.__MGY_DESKTOP_LANG__ || "zh").toLowerCase().replace(/_/g, "-");
+  const IS_ZH = UI_LANG === "zh" || UI_LANG === "zh-hans" || UI_LANG === "zh-cn";
+  const IS_ZH_HANT = UI_LANG === "zh-hant" || UI_LANG.startsWith("zh-tw") || UI_LANG.startsWith("zh-hk") || UI_LANG.startsWith("zh-mo");
+  const IS_JA = UI_LANG === "ja" || UI_LANG.startsWith("ja-");
+  const IS_TR = UI_LANG === "tr" || UI_LANG.startsWith("tr-");
+  const IS_VI = UI_LANG === "vi" || UI_LANG.startsWith("vi-");
+  const IS_KO = UI_LANG === "ko" || UI_LANG.startsWith("ko-");
+  const IS_PT_BR = UI_LANG === "pt-br" || UI_LANG === "pt" || UI_LANG.startsWith("pt-");
+  const IS_RU = UI_LANG === "ru" || UI_LANG.startsWith("ru-");
+  const IS_ES = UI_LANG === "es" || UI_LANG.startsWith("es-");
+  const IS_DE = UI_LANG === "de" || UI_LANG.startsWith("de-");
+  const IS_FR = UI_LANG === "fr" || UI_LANG.startsWith("fr-");
+  const IS_ID = UI_LANG === "id" || UI_LANG.startsWith("id-") || UI_LANG === "in" || UI_LANG.startsWith("in-");
+  const IS_TH = UI_LANG === "th" || UI_LANG.startsWith("th-");
+  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE && !IS_FR && !IS_ID && !IS_TH;
 
   const STORAGE_KEY = "conversation-input-drafts";
   const DEVICE_ID_KEY = "mgy_draft_device_id";
@@ -317,6 +320,114 @@
     uploadErrTooLarge: "Datei überschreitet das Gateway-Größenlimit",
     uploadErrStorageFull: "Gateway-Anhangspeicher ist voll",
     uploadErrGeneric: (code) => `Upload fehlgeschlagen (${code})`,
+  } : IS_FR ? {
+    inboxBtn: "Brouillons multi-appareils",
+    inboxTitle: "Brouillons multi-appareils",
+    inboxEmpty: "Aucun brouillon synchronisé",
+    inboxCount: (n) => `${n}`,
+    refresh: "Actualiser",
+    close: "Fermer",
+    resumeBtn: "Charger dans l'éditeur",
+    openConvBtn: "Ouvrir la conversation",
+    deleteBtn: "Supprimer",
+    unlinkSession: "Dissocier le brouillon distant",
+    resumedPrefix: "Brouillon lié",
+    scopeSession: "Multi-brouillon",
+    scopeNew: "Nouveau chat",
+    scopeConv: "Conversation",
+    attachmentsOnly: "(Pièces jointes uniquement)",
+    attachmentsCount: (n) => `${n} pièce${n > 1 ? "s" : ""} jointe${n > 1 ? "s" : ""}`,
+    syncedHint: "Synchronisé entre vos appareils · Joint automatiquement à l'envoi",
+    removeAttTip: "Retirer la pièce jointe",
+    previewAttTip: "Afficher l'image complète",
+    conflictTitle: (dev) => `Brouillon mis à jour depuis ${dev || "un autre appareil"}`,
+    conflictCleared: (dev) => `Brouillon effacé sur ${dev || "un autre appareil"}`,
+    useRemoteBtn: "Utiliser la version distante",
+    keepLocalBtn: "Garder le local et écraser",
+    mergeBothBtn: "Fusionner les deux",
+    justNow: "à l'instant",
+    minsAgo: (m) => `il y a ${m} min`,
+    hoursAgo: (h) => `il y a ${h} h`,
+    daysAgo: (d) => `il y a ${d} j`,
+    otherDevice: "un autre appareil",
+    sentCleared: "Brouillon envoyé depuis un autre appareil",
+    uploadingAtt: "Synchronisation de la pièce jointe...",
+    uploadErrPrefix: "Échec de l'envoi de la pièce jointe",
+    uploadErrTooLarge: "Le fichier dépasse la limite de taille de la passerelle",
+    uploadErrStorageFull: "Le stockage de pièces jointes de la passerelle est plein",
+    uploadErrGeneric: (code) => `Échec de l'envoi (${code})`,
+  } : IS_ID ? {
+    inboxBtn: "Draf Lintas Perangkat",
+    inboxTitle: "Draf Lintas Perangkat",
+    inboxEmpty: "Belum ada draf tersinkron",
+    inboxCount: (n) => `${n}`,
+    refresh: "Muat ulang",
+    close: "Tutup",
+    resumeBtn: "Muat ke Kotak Input",
+    openConvBtn: "Buka Chat",
+    deleteBtn: "Hapus",
+    unlinkSession: "Putuskan draf jarak jauh",
+    resumedPrefix: "Draf Terhubung",
+    scopeSession: "Multi-Draf",
+    scopeNew: "Chat Baru",
+    scopeConv: "Percakapan",
+    attachmentsOnly: "(Hanya lampiran)",
+    attachmentsCount: (n) => `${n} lampiran`,
+    syncedHint: "Tersinkron lintas perangkat · Otomatis dilampirkan saat kirim",
+    removeAttTip: "Hapus lampiran",
+    previewAttTip: "Lihat gambar penuh",
+    conflictTitle: (dev) => `Draf diperbarui dari ${dev || "perangkat lain"}`,
+    conflictCleared: (dev) => `Draf dihapus di ${dev || "perangkat lain"}`,
+    useRemoteBtn: "Pakai Versi Jarak Jauh",
+    keepLocalBtn: "Pertahankan Lokal & Timpa",
+    mergeBothBtn: "Gabungkan Keduanya",
+    justNow: "baru saja",
+    minsAgo: (m) => `${m} mnt lalu`,
+    hoursAgo: (h) => `${h} jam lalu`,
+    daysAgo: (d) => `${d} hari lalu`,
+    otherDevice: "perangkat lain",
+    sentCleared: "Draf telah dikirim dari perangkat lain",
+    uploadingAtt: "Menyinkronkan lampiran...",
+    uploadErrPrefix: "Gagal mengunggah lampiran",
+    uploadErrTooLarge: "File melebihi batas ukuran Gateway",
+    uploadErrStorageFull: "Penyimpanan lampiran Gateway penuh",
+    uploadErrGeneric: (code) => `Gagal mengunggah (${code})`,
+  } : IS_TH ? {
+    inboxBtn: "ฉบับร่างข้ามอุปกรณ์",
+    inboxTitle: "ฉบับร่างข้ามอุปกรณ์",
+    inboxEmpty: "ไม่มีฉบับร่างที่ซิงค์ไว้",
+    inboxCount: (n) => `${n}`,
+    refresh: "รีเฟรช",
+    close: "ปิด",
+    resumeBtn: "โหลดลงช่องพิมพ์",
+    openConvBtn: "เปิดแชท",
+    deleteBtn: "ลบ",
+    unlinkSession: "ยกเลิกการเชื่อมฉบับร่างระยะไกล",
+    resumedPrefix: "ฉบับร่างที่เชื่อมไว้",
+    scopeSession: "หลายฉบับร่าง",
+    scopeNew: "แชทใหม่",
+    scopeConv: "การสนทนา",
+    attachmentsOnly: "(มีเฉพาะไฟล์แนบ)",
+    attachmentsCount: (n) => `${n} ไฟล์แนบ`,
+    syncedHint: "ซิงค์ข้ามอุปกรณ์แล้ว · แนบให้อัตโนมัติเมื่อส่ง",
+    removeAttTip: "ลบไฟล์แนบ",
+    previewAttTip: "ดูภาพเต็ม",
+    conflictTitle: (dev) => `อัปเดตฉบับร่างจาก ${dev || "อุปกรณ์อื่น"}`,
+    conflictCleared: (dev) => `ล้างฉบับร่างแล้วบน ${dev || "อุปกรณ์อื่น"}`,
+    useRemoteBtn: "ใช้เวอร์ชันระยะไกล",
+    keepLocalBtn: "เก็บฉบับเครื่องนี้และเขียนทับ",
+    mergeBothBtn: "รวมทั้งสองฉบับ",
+    justNow: "เมื่อสักครู่",
+    minsAgo: (m) => `${m} นาทีที่แล้ว`,
+    hoursAgo: (h) => `${h} ชม. ที่แล้ว`,
+    daysAgo: (d) => `${d} วันที่แล้ว`,
+    otherDevice: "อุปกรณ์อื่น",
+    sentCleared: "ส่งฉบับร่างจากอุปกรณ์อื่นแล้ว",
+    uploadingAtt: "กำลังซิงค์ไฟล์แนบ...",
+    uploadErrPrefix: "อัปโหลดไฟล์แนบไม่สำเร็จ",
+    uploadErrTooLarge: "ไฟล์มีขนาดเกินขีดจำกัดของ Gateway",
+    uploadErrStorageFull: "พื้นที่เก็บไฟล์แนบของ Gateway เต็มแล้ว",
+    uploadErrGeneric: (code) => `อัปโหลดไม่สำเร็จ (${code})`,
   } : IS_JA ? {
     inboxBtn: "クロスデバイス下書き",
     inboxTitle: "クロスデバイス下書き",
