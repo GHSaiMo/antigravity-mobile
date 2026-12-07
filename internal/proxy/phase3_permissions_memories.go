@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 )
@@ -251,14 +253,14 @@ func resolveLocalGeminiConfigPath() string {
 func permissionPresetProfile(preset string) (label, upPreset, execPolicy, filePolicy string, sandbox bool) {
 	switch strings.ToLower(strings.TrimSpace(preset)) {
 	case "sandbox", "default", "agent_permission_preset_default":
-		return "离席沙箱放行", "AGENT_PERMISSION_PRESET_DEFAULT", "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "FILE_ACCESS_POLICY_ASK", true
+		return "离席沙箱放行", "AGENT_PERMISSION_PRESET_DEFAULT", "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX", "AGENT_SETTING_POLICY_ASK", true
 	case "smart_auto", "auto_sandbox", "agent_permission_preset_auto":
 		// Antigravity Auto preset: terminal sandbox stays ON, outside-project reads auto-approved (2.35+), sensitive dirs protected.
-		return "智能自动 (沙箱)", "AGENT_PERMISSION_PRESET_AUTO", "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "FILE_ACCESS_POLICY_ASK", true
+		return "智能自动 (沙箱)", "AGENT_PERMISSION_PRESET_AUTO", "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "AGENT_SETTING_POLICY_ASK", true
 	case "auto", "turbo", "agent_permission_preset_turbo":
-		return "全自动 (Turbo)", "AGENT_PERMISSION_PRESET_TURBO", "CASCADE_COMMANDS_AUTO_EXECUTION_TURBO", "FILE_ACCESS_POLICY_ALLOW", false
+		return "全自动 (Turbo)", "AGENT_PERMISSION_PRESET_TURBO", "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", "AGENT_SETTING_POLICY_ALLOW", false
 	default:
-		return "严格审批", "AGENT_PERMISSION_PRESET_REQUEST_REVIEW", "CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "FILE_ACCESS_POLICY_ASK", true
+		return "严格审批", "AGENT_PERMISSION_PRESET_REQUEST_REVIEW", "CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "AGENT_SETTING_POLICY_ASK", true
 	}
 }
 
@@ -276,10 +278,14 @@ func classifyPermissionPreset(upPreset, execPolicy, filePolicy string) (preset, 
 	case "AGENT_PERMISSION_PRESET_REQUEST_REVIEW":
 		return "strict", "strict", "严格审批", false
 	}
-	if e == "CASCADE_COMMANDS_AUTO_EXECUTION_TURBO" || f == "FILE_ACCESS_POLICY_ALLOW" {
+	if e == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" ||
+		e == "CASCADE_COMMANDS_AUTO_EXECUTION_TURBO" ||
+		f == "AGENT_SETTING_POLICY_ALLOW" ||
+		f == "FILE_ACCESS_POLICY_ALLOW" {
 		return "auto", "turbo", "全自动 (Turbo)", true
 	}
-	if e == "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" {
+	if e == "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX" ||
+		e == "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" {
 		return "sandbox", "default", "离席沙箱放行", true
 	}
 	return "strict", "strict", "严格审批", false
@@ -296,7 +302,7 @@ func defaultSandboxForUpstreamPreset(upPreset string) (bool, bool) {
 	}
 }
 
-func readLocalPermissionState() PermissionState {
+func readLocalPermissionStateDetailed() (PermissionState, bool) {
 	state := PermissionState{
 		OK:                     true,
 		Preset:                 "strict",
@@ -305,7 +311,7 @@ func readLocalPermissionState() PermissionState {
 		IsUnlocked:             false,
 		PermissionPreset:       "AGENT_PERMISSION_PRESET_REQUEST_REVIEW",
 		AutoExecutionPolicy:    "CASCADE_COMMANDS_AUTO_EXECUTION_OFF",
-		NonWorkspaceFilePolicy: "FILE_ACCESS_POLICY_ASK",
+		NonWorkspaceFilePolicy: "AGENT_SETTING_POLICY_ASK",
 		EnableTerminalSandbox:  true,
 		Source:                 "local",
 	}
@@ -313,24 +319,28 @@ func readLocalPermissionState() PermissionState {
 	cfgPath := resolveLocalGeminiConfigPath()
 	raw, err := os.ReadFile(cfgPath)
 	if err != nil {
-		return state
+		return state, false
 	}
 	var doc map[string]interface{}
 	if json.Unmarshal(raw, &doc) != nil {
-		return state
+		return state, false
 	}
 	us, ok := doc["userSettings"].(map[string]interface{})
 	if !ok {
-		return state
+		return state, false
 	}
+	explicit := false
 	if v, ok := us["permissionPreset"].(string); ok && v != "" {
 		state.PermissionPreset = v
+		explicit = true
 	}
 	if v, ok := us["autoExecutionPolicy"].(string); ok && v != "" {
 		state.AutoExecutionPolicy = v
+		explicit = true
 	}
 	if v, ok := us["nonWorkspaceFileAccessPolicy"].(string); ok && v != "" {
 		state.NonWorkspaceFilePolicy = v
+		explicit = true
 	}
 	if v, ok := us["enableTerminalSandbox"].(bool); ok {
 		state.EnableTerminalSandbox = v
@@ -342,6 +352,11 @@ func readLocalPermissionState() PermissionState {
 		state.AutoExecutionPolicy,
 		state.NonWorkspaceFilePolicy,
 	)
+	return state, explicit
+}
+
+func readLocalPermissionState() PermissionState {
+	state, _ := readLocalPermissionStateDetailed()
 	return state
 }
 
@@ -720,8 +735,8 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 			target = m
 		}
 	}
-	label, upPreset, execPolicy, filePolicy, sandbox := permissionPresetProfile(target)
-	canonical, resolvedMode, _, unlocked := classifyPermissionPreset(upPreset, execPolicy, filePolicy)
+	_, upPreset, execPolicy, filePolicy, _ := permissionPresetProfile(target)
+	_, resolvedMode, _, _ := classifyPermissionPreset(upPreset, execPolicy, filePolicy)
 
 	if config.GetDisableTurbo() && isTurboOrAutoRunMode(resolvedMode) {
 		writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
@@ -745,35 +760,24 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		// Antigravity 2.35+ UpdatePermissionSettingsRequest uses top-level "preset".
-		ctx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
-		upBody, status, rpcErr := p.callUpstreamRPC(ctx, "UpdatePermissionSettings", map[string]interface{}{
-			"preset": upPreset,
-		})
-		cancel()
-		upstreamOK := rpcErr == nil && status == http.StatusOK
-		if !upstreamOK && rpcErr == nil && (status == http.StatusForbidden || status == http.StatusUnauthorized) {
-			writeRPCError(w, status, extractConnectErrorMessage(upBody, "permission change blocked by policy"))
+		upstreamOK, rejectStatus, rejectMsg := p.pushGlobalPermissionPresetUpstream(r.Context(), target)
+		if rejectStatus > 0 {
+			writeRPCError(w, rejectStatus, rejectMsg)
 			return
 		}
-		if !upstreamOK {
-			// Legacy fallback for older Antigravity versions expecting nested "settings".
-			ctx2, cancel2 := context.WithTimeout(r.Context(), 1500*time.Millisecond)
-			upBody2, status2, rpcErr2 := p.callUpstreamRPC(ctx2, "UpdatePermissionSettings", map[string]interface{}{
-				"settings": map[string]interface{}{
-					"permissionPreset":             upPreset,
-					"autoExecutionPolicy":          execPolicy,
-					"nonWorkspaceFileAccessPolicy": filePolicy,
-					"enableTerminalSandbox":        sandbox,
-				},
-			})
-			cancel2()
-			if rpcErr2 == nil && status2 == http.StatusOK {
-				upstreamOK = true
-			} else if rpcErr2 == nil && (status2 == http.StatusForbidden || status2 == http.StatusUnauthorized || status2 == http.StatusBadRequest) {
-				writeRPCError(w, status2, extractConnectErrorMessage(upBody2, "permission change rejected by upstream"))
-				return
-			}
+
+		p.noteUserPermissionMutation()
+
+		// When upstream UpdatePermissionSettings succeeds, language_server itself atomically
+		// persists the canonical UserSettings schema (including V2 migration metadata) to
+		// ~/.gemini/config/config.json. Do NOT double-write config.json on top of it, which
+		// can race with language_server or drift from upstream's proto schema across restarts.
+		if upstreamOK {
+			state := buildPermissionStateFromMode(resolvedMode, "upstream")
+			state.GlobalMode = state.Mode
+			state.GlobalLabel = state.Label
+			writeJSONStatus(w, http.StatusOK, state)
+			return
 		}
 
 		state, err := writeLocalPermissionPreset(target)
@@ -783,16 +787,11 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 		}
 		state.GlobalMode = state.Mode
 		state.GlobalLabel = state.Label
-		if upstreamOK {
-			state.Source = "upstream+local"
-		}
 		writeJSONStatus(w, http.StatusOK, state)
 		return
 	}
 
-	_ = label
-	_ = canonical
-	_ = unlocked
+	p.noteUserPermissionMutation()
 	state, err := writeLocalPermissionPreset(target)
 	if err != nil {
 		writeRPCError(w, http.StatusInternalServerError, err.Error())
@@ -801,6 +800,285 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 	state.GlobalMode = state.Mode
 	state.GlobalLabel = state.Label
 	writeJSONStatus(w, http.StatusOK, state)
+}
+
+// permissionRestoreVerifyDelays controls the sequential post-switch re-verification sleeps
+// (firing at +3s and +8s after FinalizeAccountSwitch) to catch asynchronous permission resets
+// from Antigravity postAuthInit or Cockpit Tools launch preference injection. Overridden in tests.
+var permissionRestoreVerifyDelays = []time.Duration{
+	3 * time.Second,
+	5 * time.Second,
+}
+
+func (p *Proxy) currentPermissionMutationGen() uint64 {
+	if p == nil {
+		return 0
+	}
+	p.permSwitchMu.Lock()
+	gen := p.permMutationGen
+	p.permSwitchMu.Unlock()
+	return gen
+}
+
+func (p *Proxy) noteUserPermissionMutation() {
+	if p == nil {
+		return
+	}
+	p.permSwitchMu.Lock()
+	p.permMutationGen++
+	cancel := p.permSwitchVerifyCancel
+	p.permSwitchVerifyCancel = nil
+	p.permSwitchMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (p *Proxy) cancelPendingPermissionRestore() {
+	if p == nil {
+		return
+	}
+	p.permSwitchMu.Lock()
+	p.permSwitchVerifySeq++
+	cancel := p.permSwitchVerifyCancel
+	p.permSwitchVerifyCancel = nil
+	p.permSwitchMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// pushGlobalPermissionPresetUpstream pushes a global permission preset to the active Antigravity
+// language_server via UpdatePermissionSettings (2.35+ top-level "preset" with legacy fallback).
+// Returns (upstreamOK, rejectHTTPStatus, rejectMessage). When rejectHTTPStatus > 0, upstream
+// explicitly refused the change by policy/validation and callers must not persist or retry.
+func (p *Proxy) pushGlobalPermissionPresetUpstream(ctx context.Context, target string) (bool, int, string) {
+	if p == nil {
+		return false, 0, ""
+	}
+	_, upPreset, execPolicy, filePolicy, sandbox := permissionPresetProfile(target)
+
+	// Antigravity 2.35+ UpdatePermissionSettingsRequest uses top-level "preset".
+	rpcCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	upBody, status, rpcErr := p.callUpstreamRPC(rpcCtx, "UpdatePermissionSettings", map[string]interface{}{
+		"preset": upPreset,
+	})
+	cancel()
+	if rpcErr == nil && status == http.StatusOK {
+		return true, 0, ""
+	}
+	if rpcErr == nil && (status == http.StatusForbidden || status == http.StatusUnauthorized) {
+		return false, status, extractConnectErrorMessage(upBody, "permission change blocked by policy")
+	}
+
+	// Legacy fallback for older Antigravity versions expecting nested "settings".
+	rpcCtx2, cancel2 := context.WithTimeout(ctx, 1500*time.Millisecond)
+	upBody2, status2, rpcErr2 := p.callUpstreamRPC(rpcCtx2, "UpdatePermissionSettings", map[string]interface{}{
+		"settings": map[string]interface{}{
+			"permissionPreset":             upPreset,
+			"autoExecutionPolicy":          execPolicy,
+			"nonWorkspaceFileAccessPolicy": filePolicy,
+			"enableTerminalSandbox":        sandbox,
+		},
+	})
+	cancel2()
+	if rpcErr2 == nil && status2 == http.StatusOK {
+		return true, 0, ""
+	}
+	if rpcErr2 == nil && (status2 == http.StatusForbidden || status2 == http.StatusUnauthorized || status2 == http.StatusBadRequest) {
+		return false, status2, extractConnectErrorMessage(upBody2, "permission change rejected by upstream")
+	}
+	return false, 0, ""
+}
+
+// CaptureGlobalPermissionForSwitch snapshots the currently active global permission mode
+// ("strict" | "default" | "auto" | "turbo") immediately before a gateway-initiated account switch.
+// Returns "" if neither upstream nor local config.json holds an explicit permission setting.
+func (p *Proxy) CaptureGlobalPermissionForSwitch(ctx context.Context) string {
+	if p == nil {
+		return ""
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	state := p.resolveGlobalPermissionState(ctx)
+	if state.Source == "upstream+local" {
+		return normalizeCascadePermissionMode(state.Mode)
+	}
+	localState, explicit := readLocalPermissionStateDetailed()
+	if explicit {
+		return normalizeCascadePermissionMode(localState.Mode)
+	}
+	return ""
+}
+
+// resolveEffectiveRestorePermissionMode enforces host MGY_DISABLE_TURBO policy and the newly
+// signed-in account's enterprise AdminControls (lock / ceiling) before restoring a permission preset.
+func (p *Proxy) resolveEffectiveRestorePermissionMode(ctx context.Context, wantedMode string) (effectiveMode string, clamped bool, skipReason string) {
+	wanted := normalizeCascadePermissionMode(wantedMode)
+	if wanted == "" {
+		return "", false, "empty"
+	}
+	if config.GetDisableTurbo() && isTurboOrAutoRunMode(wanted) {
+		return "", false, "disabled_by_host_policy"
+	}
+
+	effective := wanted
+	admin := p.fetchAdminControls(ctx)
+	if admin.Applicable {
+		if admin.PermissionPresetLocked {
+			return "", false, "locked_by_admin"
+		}
+		if maxRank := permissionPresetRank(admin.MaxPermissionPreset); maxRank >= 0 {
+			if reqRank := permissionPresetRank(effective); reqRank > maxRank {
+				maxMode := normalizeCascadePermissionMode(admin.MaxPermissionPreset)
+				if maxMode == "" {
+					return "", false, "exceeds_admin_max"
+				}
+				effective = maxMode
+				clamped = true
+			}
+		}
+	}
+
+	if config.GetDisableTurbo() && isTurboOrAutoRunMode(effective) {
+		return "", false, "disabled_by_host_policy"
+	}
+	return effective, clamped, ""
+}
+
+// restoreGlobalPermissionAfterSwitch ensures the newly restarted language_server retains wantedMode
+// (subject to host DisableTurbo and new-account AdminControls). Returns true if delayed post-switch
+// verification should also be scheduled.
+func (p *Proxy) restoreGlobalPermissionAfterSwitch(ctx context.Context, wantedMode string, epoch, startGen uint64, reason string) bool {
+	if p == nil {
+		return false
+	}
+	wanted := normalizeCascadePermissionMode(wantedMode)
+	if wanted == "" {
+		return false
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if config.GetDisableTurbo() && isTurboOrAutoRunMode(wanted) {
+		slog.Info("[Proxy] Skipping global permission restore after switch (blocked by MGY_DISABLE_TURBO)",
+			"reason", reason, "wanted", wanted)
+		return false
+	}
+	if port, _ := p.ActiveUpstream(); port <= 0 {
+		// Upstream language_server may still be booting; defer verification to delayed pass.
+		return true
+	}
+
+	effectiveMode, clamped, skipReason := p.resolveEffectiveRestorePermissionMode(ctx, wanted)
+	if skipReason != "" {
+		slog.Info("[Proxy] Skipping global permission restore after switch",
+			"reason", reason, "wanted", wanted, "skip", skipReason)
+		return false
+	}
+
+	cur := p.resolveGlobalPermissionState(ctx)
+	if normalizeCascadePermissionMode(cur.Mode) == effectiveMode {
+		// Still schedule delayed verification to catch async postAuthInit / Cockpit Tools overrides.
+		return true
+	}
+	if cockpit.CurrentAccountEpoch() != epoch || p.currentPermissionMutationGen() != startGen {
+		return false
+	}
+
+	upstreamOK, rejectStatus, rejectMsg := p.pushGlobalPermissionPresetUpstream(ctx, upstreamPresetForCanonicalMode(effectiveMode))
+	if rejectStatus > 0 {
+		slog.Info("[Proxy] Upstream policy rejected global permission restore after switch",
+			"reason", reason, "wanted", wanted, "effective", effectiveMode, "status", rejectStatus, "detail", rejectMsg)
+		return false
+	}
+	if upstreamOK {
+		slog.Info("[Proxy] Restored global permission preset after account switch",
+			"reason", reason, "from", cur.Mode, "to", effectiveMode, "clamped", clamped)
+	} else {
+		slog.Warn("[Proxy] Initial global permission restore after switch did not confirm; will retry in delayed check",
+			"reason", reason, "wanted", effectiveMode)
+	}
+	return true
+}
+
+func (p *Proxy) schedulePermissionRestoreVerification(wantedMode string, epoch, startGen uint64, reason string) {
+	if p == nil || len(permissionRestoreVerifyDelays) == 0 {
+		return
+	}
+	delays := append([]time.Duration(nil), permissionRestoreVerifyDelays...)
+
+	p.permSwitchMu.Lock()
+	if p.permSwitchVerifyCancel != nil {
+		p.permSwitchVerifyCancel()
+	}
+	p.permSwitchVerifySeq++
+	mySeq := p.permSwitchVerifySeq
+	vctx, cancel := context.WithCancel(context.Background())
+	p.permSwitchVerifyCancel = cancel
+	p.permSwitchMu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			p.permSwitchMu.Lock()
+			if p.permSwitchVerifySeq == mySeq {
+				p.permSwitchVerifyCancel = nil
+			}
+			p.permSwitchMu.Unlock()
+		}()
+
+		var elapsed time.Duration
+		for _, wait := range delays {
+			if wait > 0 {
+				timer := time.NewTimer(wait)
+				select {
+				case <-vctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+				elapsed += wait
+			}
+
+			if vctx.Err() != nil || cockpit.CurrentAccountEpoch() != epoch || p.currentPermissionMutationGen() != startGen {
+				return
+			}
+			if port, _ := p.ActiveUpstream(); port <= 0 {
+				continue
+			}
+
+			// Re-fetch AdminControls on delayed checks in case org policy arrived asynchronously
+			// after language_server startup.
+			invalidateAdminControlsCache(p)
+			effectiveMode, clamped, skipReason := p.resolveEffectiveRestorePermissionMode(vctx, wantedMode)
+			if skipReason != "" {
+				slog.Info("[Proxy] Stopped delayed permission verification after switch",
+					"reason", reason, "elapsed", elapsed, "wanted", wantedMode, "skip", skipReason)
+				return
+			}
+
+			cur := p.resolveGlobalPermissionState(vctx)
+			if normalizeCascadePermissionMode(cur.Mode) == effectiveMode {
+				continue
+			}
+			if vctx.Err() != nil || cockpit.CurrentAccountEpoch() != epoch || p.currentPermissionMutationGen() != startGen {
+				return
+			}
+
+			upstreamOK, rejectStatus, rejectMsg := p.pushGlobalPermissionPresetUpstream(vctx, upstreamPresetForCanonicalMode(effectiveMode))
+			if rejectStatus > 0 {
+				slog.Info("[Proxy] Delayed permission restore rejected by upstream policy",
+					"reason", reason, "elapsed", elapsed, "effective", effectiveMode, "status", rejectStatus, "detail", rejectMsg)
+				return
+			}
+			if upstreamOK {
+				slog.Info("[Proxy] Re-applied global permission preset after account switch",
+					"reason", reason, "elapsed", elapsed, "from", cur.Mode, "to", effectiveMode, "clamped", clamped)
+			}
+		}
+	}()
 }
 
 // MemoryEntry represents a unified rule, GEMINI.md instruction, or cascade memory item.

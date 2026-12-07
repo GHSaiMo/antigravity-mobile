@@ -227,6 +227,12 @@ type Proxy struct {
 	remoteJobsMu sync.Mutex
 	remoteJobs   map[string]*remoteConnectJob
 
+	// Post-switch global permission preset preservation & delayed verification state.
+	permSwitchMu           sync.Mutex
+	permMutationGen        uint64
+	permSwitchVerifySeq    uint64
+	permSwitchVerifyCancel context.CancelFunc
+
 	// nuxCache caches GetCascadeNuxes responses for nuxCacheTTL to avoid
 	// 300-900ms upstream latency on every desktop workbench initialization.
 	nuxCacheMu      sync.RWMutex
@@ -646,6 +652,8 @@ func (p *Proxy) InvalidateAllAccountCaches(email, reason string) uint64 {
 	if p == nil {
 		return epoch
 	}
+	invalidateAdminControlsCache(p)
+	p.cancelPendingPermissionRestore()
 	p.invalidateDesktopRPCCaches()
 	p.userStatusMu.Lock()
 	p.cachedUserEmail = ""
@@ -662,15 +670,19 @@ func (p *Proxy) InvalidateAllAccountCaches(email, reason string) uint64 {
 }
 
 // FinalizeAccountSwitch runs after an explicit or automatic account switch: it invalidates all
-// gateway/cockpit/desktop caches, refreshes the new account's live models, and pushes an
-// account_switched event to all connected clients.
-func (p *Proxy) FinalizeAccountSwitch(ctx context.Context, fallbackIdentifier, reason string) (string, uint64) {
+// gateway/cockpit/desktop caches, refreshes the new account's live models, optionally restores
+// the pre-switch global permission preset (respecting host DisableTurbo and new-account
+// AdminControls), and pushes an account_switched event to all connected clients.
+func (p *Proxy) FinalizeAccountSwitch(ctx context.Context, fallbackIdentifier, reason string, preservePermissionMode ...string) (string, uint64) {
 	epoch := cockpit.BumpAccountEpoch()
 	cockpit.InvalidateQuotaCache()
 	ClearDesktopStaticCache()
 	if p == nil {
 		return strings.TrimSpace(fallbackIdentifier), epoch
 	}
+	invalidateAdminControlsCache(p)
+	p.cancelPendingPermissionRestore()
+	startPermGen := p.currentPermissionMutationGen()
 	p.RefreshLiveModelsAfterSwitch(ctx)
 	resolvedEmail := strings.TrimSpace(fallbackIdentifier)
 	if liveEmail, _, err := p.GetActiveUserStatus(); err == nil && strings.TrimSpace(liveEmail) != "" {
@@ -682,6 +694,13 @@ func (p *Proxy) FinalizeAccountSwitch(ctx context.Context, fallbackIdentifier, r
 	}
 	p.userStatusMu.Unlock()
 	p.invalidateEnrichedListCache()
+	if len(preservePermissionMode) > 0 {
+		if wantedMode := normalizeCascadePermissionMode(preservePermissionMode[0]); wantedMode != "" {
+			if shouldVerify := p.restoreGlobalPermissionAfterSwitch(ctx, wantedMode, epoch, startPermGen, reason); shouldVerify {
+				p.schedulePermissionRestoreVerification(wantedMode, epoch, startPermGen, reason)
+			}
+		}
+	}
 	p.BroadcastAccountSwitched(resolvedEmail, epoch, reason)
 	return resolvedEmail, epoch
 }
@@ -978,6 +997,7 @@ func (p *Proxy) Shutdown() {
 	}
 	p.stopManagedQueueWatcher()
 	p.stopUpstreamLaunchProbes()
+	p.cancelPendingPermissionRestore()
 	p.agentStateHub.StopAll()
 	p.summariesHub.StopAll()
 	p.cancelAllCloneJobs()
