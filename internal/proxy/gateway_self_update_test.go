@@ -227,3 +227,109 @@ func TestGatewaySelfUpdate_FailureDoesNotRestart(t *testing.T) {
 		t.Fatalf("selfRestartFn must not be invoked when update fails")
 	}
 }
+
+func TestGatewaySelfUpdate_ApplyReusesFreshCheckedTag(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	p := &Proxy{}
+	p.SetGatewayVersion("1.2.7")
+	p.selfUpdateCapFn = func(string) updater.SelfUpdateCapability {
+		return updater.SelfUpdateCapability{CanUpdate: true, TargetPath: "/tmp/fake-mgy", Dir: "/tmp"}
+	}
+	p.selfUpdateCheckFn = func(context.Context, string, bool) (string, error) {
+		return "v1.2.8", nil
+	}
+
+	gotTargetCh := make(chan string, 1)
+	p.selfUpdateRunFn = func(ctx context.Context, opts updater.Options) (*updater.Result, error) {
+		gotTargetCh <- opts.TargetVersion
+		return &updater.Result{
+			CurrentVersion:   "1.2.7",
+			LatestVersion:    "1.2.8",
+			Tag:              "v1.2.8",
+			TargetPath:       "/tmp/fake-mgy",
+			Updated:          true,
+			ChecksumVerified: true,
+		}, nil
+	}
+
+	// 1. Status check populates fresh checkedLatestTag.
+	rec := httptest.NewRecorder()
+	p.HandleGatewaySelfUpdate(rec, httptest.NewRequest(http.MethodGet, "/gateway/self/update", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 status check, got %d", rec.Code)
+	}
+
+	// 2. Apply should forward the freshly checked tag as TargetVersion to skip duplicate FetchLatestTag.
+	rec = httptest.NewRecorder()
+	p.HandleGatewaySelfUpdate(rec, httptest.NewRequest(http.MethodPost, "/gateway/self/update/apply", strings.NewReader(`{"confirm":true}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 apply, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	select {
+	case gotTarget := <-gotTargetCh:
+		if gotTarget != "v1.2.8" {
+			t.Fatalf("expected apply to reuse TargetVersion=v1.2.8, got %q", gotTarget)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for selfUpdateRunFn")
+	}
+}
+
+func TestGatewaySelfUpdate_StaleActiveJobAutoRecovers(t *testing.T) {
+	origTTL := selfUpdateStaleActiveTTL
+	selfUpdateStaleActiveTTL = 40 * time.Millisecond
+	t.Cleanup(func() { selfUpdateStaleActiveTTL = origTTL })
+
+	p := &Proxy{}
+	p.SetGatewayVersion("1.2.7")
+	p.selfUpdateCapFn = func(string) updater.SelfUpdateCapability {
+		return updater.SelfUpdateCapability{CanUpdate: true, TargetPath: "/tmp/fake-mgy", Dir: "/tmp"}
+	}
+	p.selfUpdateCheckFn = func(context.Context, string, bool) (string, error) {
+		return "v1.2.8", nil
+	}
+
+	// Simulate a zombie downloading job that stopped emitting progress well past TTL.
+	p.selfUpdate.mu.Lock()
+	p.selfUpdate.state = "downloading"
+	p.selfUpdate.stageMessage = "正在下载 v1.2.8..."
+	p.selfUpdate.updatedAt = time.Now().Add(-200 * time.Millisecond)
+	p.selfUpdate.mu.Unlock()
+
+	rec := httptest.NewRecorder()
+	p.HandleGatewaySelfUpdate(rec, httptest.NewRequest(http.MethodGet, "/gateway/self/update", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	var st GatewaySelfUpdateStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if st.State != "failed" || st.Error == "" {
+		t.Fatalf("expected stale active job to auto-recover to failed state with error, got %+v", st)
+	}
+
+	// Also verify POST /apply auto-heals a zombie job and starts a fresh update run instead of re-attaching.
+	p.selfUpdate.mu.Lock()
+	p.selfUpdate.state = "downloading"
+	p.selfUpdate.updatedAt = time.Now().Add(-200 * time.Millisecond)
+	p.selfUpdate.mu.Unlock()
+
+	ranFresh := make(chan struct{}, 1)
+	p.selfUpdateRunFn = func(ctx context.Context, opts updater.Options) (*updater.Result, error) {
+		ranFresh <- struct{}{}
+		return &updater.Result{CurrentVersion: "1.2.7", LatestVersion: "1.2.7", UpToDate: true}, nil
+	}
+	rec = httptest.NewRecorder()
+	p.HandleGatewaySelfUpdate(rec, httptest.NewRequest(http.MethodPost, "/gateway/self/update/apply", strings.NewReader(`{"confirm":true}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on retry after stale job, got %d %s", rec.Code, rec.Body.String())
+	}
+	select {
+	case <-ranFresh:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("expected fresh selfUpdateRunFn to launch after stale active job auto-healed")
+	}
+}

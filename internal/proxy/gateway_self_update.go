@@ -38,15 +38,61 @@ type GatewaySelfUpdateStatus struct {
 	ReleaseURL         string `json:"releaseUrl,omitempty"`
 }
 
+const (
+	selfUpdateCheckTimeout     = 10 * time.Second
+	selfUpdateCheckedTagMaxAge = 2 * time.Minute
+)
+
+var (
+	selfUpdateJobTimeout     = 4 * time.Minute
+	selfUpdateStaleActiveTTL = 4*time.Minute + 30*time.Second
+)
+
 type gatewaySelfUpdateState struct {
-	mu            sync.Mutex
-	state         string
-	stageKind     string // structured stage key ("checking" | "up_to_date" | "restarting" | "completed_manual" | "")
-	stageMessage  string
-	targetVersion string
-	latestTag     string
-	lastErr       string
-	updatedAt     time.Time
+	mu               sync.Mutex
+	state            string
+	stageKind        string // structured stage key ("checking" | "up_to_date" | "restarting" | "completed_manual" | "")
+	stageMessage     string
+	targetVersion    string
+	latestTag        string
+	checkedLatestTag string
+	checkedLatestAt  time.Time
+	lastRunningCount int
+	lastErr          string
+	updatedAt        time.Time
+}
+
+func (p *Proxy) healStaleSelfUpdateLocked(uiLang string, now time.Time) {
+	if !isSelfUpdateActiveState(p.selfUpdate.state) {
+		return
+	}
+	if p.selfUpdate.updatedAt.IsZero() || now.Sub(p.selfUpdate.updatedAt) <= selfUpdateStaleActiveTTL {
+		return
+	}
+	slog.Warn("[SelfUpdate] 检测到更新任务长时间无进展，自动重置为失败态以允许重试",
+		"stuck_state", p.selfUpdate.state,
+		"idle_for", now.Sub(p.selfUpdate.updatedAt).Round(time.Second))
+	p.selfUpdate.state = "failed"
+	p.selfUpdate.stageKind = ""
+	p.selfUpdate.stageMessage = ""
+	p.selfUpdate.lastErr = i18n.T14For(
+		uiLang,
+		"更新任务长时间无响应已自动终止，请重试",
+		"更新任務長時間無回應已自動終止，請重試",
+		"Update task stopped responding and was automatically reset; please retry",
+		"更新タスクが応答しなくなったため自動リセットしました。再試行してください",
+		"Güncelleme görevi yanıt vermeyi bıraktı ve otomatik olarak sıfırlandı; lütfen tekrar deneyin",
+		"Tác vụ cập nhật không phản hồi và đã tự động đặt lại; vui lòng thử lại",
+		"업데이트 작업이 응답하지 않아 자동으로 초기화되었습니다. 다시 시도해 주세요",
+		"A tarefa de atualização parou de responder e foi redefinida; tente novamente",
+		"Задача обновления перестала отвечать и была сброшена; повторите попытку",
+		"La tarea de actualización dejó de responder y se restableció; inténtalo de nuevo",
+		"Die Aktualisierung reagierte nicht mehr und wurde zurückgesetzt; bitte erneut versuchen",
+		"La tâche de mise à jour ne répondait plus et a été réinitialisée ; veuillez réessayer",
+		"Tugas pembaruan berhenti merespons dan direset otomatis; silakan coba lagi",
+		"งานอัปเดตไม่ตอบสนองและถูกรีเซ็ตโดยอัตโนมัติ กรุณาลองอีกครั้ง",
+	)
+	p.selfUpdate.updatedAt = now
 }
 
 func formatSelfUpdateStageMessage(lang, stageKind, rawMessage, targetVer string) string {
@@ -260,6 +306,7 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 	_, restartMode := p.selfRestartConfig()
 
 	p.selfUpdate.mu.Lock()
+	p.healStaleSelfUpdateLocked(uiLang, time.Now())
 	curState := p.selfUpdate.state
 	if curState == "" {
 		curState = "idle"
@@ -277,24 +324,35 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 	targetVer := p.selfUpdate.targetVersion
 	jobLatestTag := p.selfUpdate.latestTag
 	jobErr := p.selfUpdate.lastErr
+	cachedRunningCount := p.selfUpdate.lastRunningCount
 	p.selfUpdate.mu.Unlock()
 	stageMsg := formatSelfUpdateStageMessage(uiLang, stageKind, rawStageMsg, targetVer)
 
 	var latestTag string
 	var checkErrMsg string
+	runningCount := cachedRunningCount
 	if active {
 		latestTag = jobLatestTag
 	} else {
-		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), selfUpdateCheckTimeout)
 		defer cancel()
 		tag, err := p.checkLatestSelfTag(ctx, curVer, forceRefresh)
 		latestTag = strings.TrimSpace(tag)
 		if err != nil {
 			checkErrMsg = err.Error()
+		} else if latestTag != "" {
+			p.selfUpdate.mu.Lock()
+			p.selfUpdate.checkedLatestTag = latestTag
+			p.selfUpdate.checkedLatestAt = time.Now()
+			p.selfUpdate.mu.Unlock()
 		}
 		if latestTag == "" && jobLatestTag != "" {
 			latestTag = jobLatestTag
 		}
+		runningCount = p.safeRunningCount(r.Context())
+		p.selfUpdate.mu.Lock()
+		p.selfUpdate.lastRunningCount = runningCount
+		p.selfUpdate.mu.Unlock()
 	}
 
 	latestVer := updater.NormalizeVersion(latestTag)
@@ -326,7 +384,7 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 		RestartMode:        restartMode,
 		OS:                 runtime.GOOS,
 		Arch:               runtime.GOARCH,
-		RunningCount:       p.safeRunningCount(r.Context()),
+		RunningCount:       runningCount,
 		State:              curState,
 		StageMessage:       stageMsg,
 		TargetVersion:      targetVer,
@@ -383,6 +441,8 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 	}
 
 	p.selfUpdate.mu.Lock()
+	now := time.Now()
+	p.healStaleSelfUpdateLocked(uiLang, now)
 	if isSelfUpdateActiveState(p.selfUpdate.state) {
 		curState := p.selfUpdate.state
 		stageMsg := formatSelfUpdateStageMessage(uiLang, p.selfUpdate.stageKind, p.selfUpdate.stageMessage, p.selfUpdate.targetVersion)
@@ -411,12 +471,28 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		})
 		return
 	}
+	var reusedTargetTag string
+	if rawTag := strings.TrimSpace(p.selfUpdate.checkedLatestTag); rawTag != "" &&
+		!strings.EqualFold(rawTag, updater.BetaChannelTag) &&
+		!p.selfUpdate.checkedLatestAt.IsZero() &&
+		now.Sub(p.selfUpdate.checkedLatestAt) <= selfUpdateCheckedTagMaxAge {
+		if validTag, err := updater.EnsureTag(rawTag); err == nil {
+			if curVer == "" || updater.IsNewer(updater.NormalizeVersion(validTag), curVer) {
+				reusedTargetTag = validTag
+			}
+		}
+	}
 	p.selfUpdate.state = "checking"
 	p.selfUpdate.stageKind = "checking"
 	p.selfUpdate.stageMessage = formatSelfUpdateStageMessage(uiLang, "checking", "", "")
-	p.selfUpdate.targetVersion = ""
+	if reusedTargetTag != "" {
+		p.selfUpdate.targetVersion = updater.NormalizeVersion(reusedTargetTag)
+		p.selfUpdate.latestTag = reusedTargetTag
+	} else {
+		p.selfUpdate.targetVersion = ""
+	}
 	p.selfUpdate.lastErr = ""
-	p.selfUpdate.updatedAt = time.Now()
+	p.selfUpdate.updatedAt = now
 	p.selfUpdate.mu.Unlock()
 
 	restartFn, restartMode := p.selfRestartConfig()
@@ -426,7 +502,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 	}
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), selfUpdateJobTimeout)
 		defer cancel()
 
 		setStage := func(stage, detail string) {
@@ -440,6 +516,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 
 		res, err := p.runSelfUpdate(ctx, updater.Options{
 			CurrentVersion: curVer,
+			TargetVersion:  reusedTargetTag,
 			Out:            io.Discard,
 			Lang:           uiLang,
 			OnProgress: func(stage, detail string) {

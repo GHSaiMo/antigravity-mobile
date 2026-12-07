@@ -761,6 +761,8 @@ fun SettingsSheet(
                                             initialDesktopStatus = desktopUpdateStatus,
                                             initialGatewayStatus = gatewayUpdateStatus,
                                             refreshSignal = hostUpdatesRefreshSignal,
+                                            connectionManager = connectionManager,
+                                            prefs = prefs,
                                             onBusyChange = { isHostUpdatesBusy = it },
                                             onStatusUpdated = { dSt, gSt ->
                                                 if (dSt != null) desktopUpdateStatus = dSt
