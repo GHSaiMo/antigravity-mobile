@@ -1495,10 +1495,16 @@ public struct DesktopUpdateSheet: View {
         gatewayPollTask = Task { @MainActor in
             var sawRestarting = (gatewayStatus?.state == "restarting")
             var consecutiveErrors = 0
-            let maxAttempts = 180 // up to ~3.5 minutes for slow downloads + restart
+            var errorStartedAt: Date? = nil
+            let startedAt = Date()
+            let baseTimeout: TimeInterval = 300 // 5 min base budget
+            let maxTimeout: TimeInterval = 360  // extend up to 6 min while live progress keeps advancing
+            let reconnectGrace: TimeInterval = 90 // 90s wall-clock reconnect grace during gateway restart
+            var deadline = startedAt.addingTimeInterval(baseTimeout)
+            var lastStageMsg = gatewayStatus?.stageMessage ?? ""
+            var lastState = gatewayStatus?.state ?? ""
 
-            for _ in 0..<maxAttempts {
-                if Task.isCancelled { return }
+            while !Task.isCancelled && Date() < deadline {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
                 if Task.isCancelled { return }
 
@@ -1508,7 +1514,19 @@ public struct DesktopUpdateSheet: View {
                 do {
                     let st = try await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: pollBaseURL, refresh: false)
                     consecutiveErrors = 0
+                    errorStartedAt = nil
                     gatewayStatus = st
+
+                    let curStageMsg = st.stageMessage ?? ""
+                    let curState = st.state ?? ""
+                    if st.isInProgress && (curStageMsg != lastStageMsg || curState != lastState) {
+                        lastStageMsg = curStageMsg
+                        lastState = curState
+                        let extended = min(startedAt.addingTimeInterval(maxTimeout), Date().addingTimeInterval(90))
+                        if extended > deadline {
+                            deadline = extended
+                        }
+                    }
 
                     if st.state == "restarting" {
                         sawRestarting = true
@@ -1551,13 +1569,15 @@ public struct DesktopUpdateSheet: View {
                 } catch {
                     if isRequestCancellation(error) { return }
                     consecutiveErrors += 1
+                    let now = Date()
+                    if errorStartedAt == nil { errorStartedAt = now }
                     if consecutiveErrors % 3 == 0 {
                         _ = await ConnectionManager.shared.probeEndpoints()
                     }
                     // After entering restarting (or during binary swap), brief network disconnects are expected.
                     if sawRestarting || isApplyingGateway {
                         isWaitingGatewayReconnect = true
-                        if consecutiveErrors >= 35 {
+                        if now.timeIntervalSince(errorStartedAt ?? now) >= reconnectGrace && consecutiveErrors >= 15 {
                             isApplyingGateway = false
                             isWaitingGatewayReconnect = false
                             gatewayErrorText = String(localized: "网关重启重连超时，请下拉刷新检查状态")

@@ -492,8 +492,9 @@
     },
 
     unmountHostUpdatesSubpage() {
+      this._gwUpdatePollGen = (this._gwUpdatePollGen || 0) + 1;
       if (this._gwUpdatePollTimer) {
-        clearInterval(this._gwUpdatePollTimer);
+        clearTimeout(this._gwUpdatePollTimer);
         this._gwUpdatePollTimer = null;
       }
       this._hostUpdatesReload = null;
@@ -691,20 +692,45 @@
         });
       };
 
-      const startGwPoll = (previousVersion, expectedVersion) => {
+      const stopGwPoll = () => {
+        this._gwUpdatePollGen = (this._gwUpdatePollGen || 0) + 1;
         if (this._gwUpdatePollTimer) {
-          clearInterval(this._gwUpdatePollTimer);
+          clearTimeout(this._gwUpdatePollTimer);
           this._gwUpdatePollTimer = null;
         }
+      };
+
+      const startGwPoll = (previousVersion, expectedVersion) => {
+        stopGwPoll();
+        const gen = this._gwUpdatePollGen;
         let sawRestarting = state.gateway?.state === "restarting";
         let consecutiveErrors = 0;
-        let attempts = 0;
+        let errorStartedAt = 0;
+        const startedAt = Date.now();
+        const baseTimeoutMs = 300000; // 5 min base budget
+        const maxTimeoutMs = 360000;  // extend up to 6 min while live progress keeps advancing
+        const reconnectGraceMs = 90000; // 90s wall-clock reconnect grace during gateway restart
+        let deadline = startedAt + baseTimeoutMs;
+        let lastStageMsg = String(state.gateway?.stageMessage || "");
+        let lastState = String(state.gateway?.state || "");
 
-        this._gwUpdatePollTimer = setInterval(async () => {
-          attempts++;
-          if (attempts > 180) {
-            clearInterval(this._gwUpdatePollTimer);
-            this._gwUpdatePollTimer = null;
+        const scheduleNext = () => {
+          if (this._gwUpdatePollGen !== gen) return;
+          if (Date.now() >= deadline) {
+            stopGwPoll();
+            state.gwWaitingReconnect = false;
+            state.gatewayErr = _t("等待更新超时，请刷新检查当前版本");
+            render();
+            return;
+          }
+          this._gwUpdatePollTimer = setTimeout(tick, 1200);
+        };
+
+        const tick = async () => {
+          this._gwUpdatePollTimer = null;
+          if (this._gwUpdatePollGen !== gen) return;
+          if (Date.now() >= deadline) {
+            stopGwPoll();
             state.gwWaitingReconnect = false;
             state.gatewayErr = _t("等待更新超时，请刷新检查当前版本");
             render();
@@ -712,24 +738,37 @@
           }
           try {
             const r = await fetch("/gateway/self/update");
+            if (this._gwUpdatePollGen !== gen) return;
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const st = await r.json();
+            if (this._gwUpdatePollGen !== gen) return;
             consecutiveErrors = 0;
+            errorStartedAt = 0;
             state.gateway = st;
+
+            const curStageMsg = String(st.stageMessage || "");
+            const curState = String(st.state || "");
+            if (isGwBusy(st) && (curStageMsg !== lastStageMsg || curState !== lastState)) {
+              lastStageMsg = curStageMsg;
+              lastState = curState;
+              const extended = Math.min(startedAt + maxTimeoutMs, Date.now() + 90000);
+              if (extended > deadline) deadline = extended;
+            }
 
             if (st.state === "restarting") {
               sawRestarting = true;
               state.gwWaitingReconnect = true;
               render();
+              scheduleNext();
               return;
             }
             if (isGwBusy(st)) {
               render();
+              scheduleNext();
               return;
             }
             if (st.state === "failed") {
-              clearInterval(this._gwUpdatePollTimer);
-              this._gwUpdatePollTimer = null;
+              stopGwPoll();
               state.gwWaitingReconnect = false;
               state.gatewayErr = st.error || _t("mgy 网关更新失败");
               render();
@@ -739,34 +778,39 @@
             const versionChanged = cur && previousVersion && cur !== previousVersion;
             const reachedExpected = expectedVersion && cur === expectedVersion;
             if (sawRestarting || versionChanged || reachedExpected || st.state === "completed") {
-              clearInterval(this._gwUpdatePollTimer);
-              this._gwUpdatePollTimer = null;
+              stopGwPoll();
               state.gwWaitingReconnect = false;
               state.gatewayNotice = cur && (sawRestarting || versionChanged || reachedExpected)
                 ? `${_t("mgy 网关已升级至")} v${cur}`
                 : (st.stageMessage || _t("mgy 网关更新完成"));
               try {
                 const fr = await fetch("/gateway/self/update?refresh=1");
-                if (fr.ok) state.gateway = await fr.json();
+                if (this._gwUpdatePollGen === gen && fr.ok) state.gateway = await fr.json();
               } catch (_) {}
               render();
               this.refreshSettingsDesktopUpdateRow();
+              return;
             }
+            scheduleNext();
           } catch (_) {
+            if (this._gwUpdatePollGen !== gen) return;
             consecutiveErrors++;
-            if (sawRestarting || attempts <= 40) {
-              state.gwWaitingReconnect = true;
+            const now = Date.now();
+            if (!errorStartedAt) errorStartedAt = now;
+            state.gwWaitingReconnect = true;
+            render();
+            if (now - errorStartedAt >= reconnectGraceMs && consecutiveErrors >= 15) {
+              stopGwPoll();
+              state.gwWaitingReconnect = false;
+              state.gatewayErr = _t("网关重启重连超时，请刷新检查状态");
               render();
-              if (consecutiveErrors >= 35) {
-                clearInterval(this._gwUpdatePollTimer);
-                this._gwUpdatePollTimer = null;
-                state.gwWaitingReconnect = false;
-                state.gatewayErr = _t("网关重启重连超时，请刷新检查状态");
-                render();
-              }
+              return;
             }
+            scheduleNext();
           }
-        }, 1200);
+        };
+
+        scheduleNext();
       };
 
       const loadAll = async (forceRefresh) => {

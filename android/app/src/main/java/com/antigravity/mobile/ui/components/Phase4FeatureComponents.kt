@@ -1,6 +1,7 @@
 package com.antigravity.mobile.ui.components
 
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -706,6 +707,8 @@ fun HostUpdatesSubpageContent(
     initialDesktopStatus: DesktopUpdateStatus? = null,
     initialGatewayStatus: GatewaySelfUpdateStatus? = null,
     refreshSignal: Int = 0,
+    connectionManager: ConnectionManager? = null,
+    prefs: PreferencesManager? = null,
     onBusyChange: ((Boolean) -> Unit)? = null,
     onStatusUpdated: ((DesktopUpdateStatus?, GatewaySelfUpdateStatus?) -> Unit)? = null
 ) {
@@ -744,16 +747,37 @@ fun HostUpdatesSubpageContent(
         pollJob = scope.launch {
             var sawRestarting = (gatewayStatus?.state == "restarting")
             var consecutiveErrors = 0
-            for (attempt in 0 until 180) {
-                if (!isActive) return@launch
+            var errorStartedAtMs = 0L
+            val startedAtMs = SystemClock.elapsedRealtime()
+            val baseTimeoutMs = 300_000L // 5 min base budget
+            val maxTimeoutMs = 360_000L  // extend up to 6 min while live progress keeps advancing
+            val reconnectGraceMs = 90_000L // 90s wall-clock reconnect grace during gateway restart
+            var deadlineMs = startedAtMs + baseTimeoutMs
+            var lastStageMsg = gatewayStatus?.stageMessage.orEmpty()
+            var lastState = gatewayStatus?.state.orEmpty()
+
+            while (isActive && SystemClock.elapsedRealtime() < deadlineMs) {
                 delay(1200)
                 if (!isActive) return@launch
 
-                val res = api?.fetchGatewaySelfUpdateStatus(refresh = false)
+                val liveApi = ApiClient.defaultInstance
+                val res = liveApi?.fetchGatewaySelfUpdateStatus(refresh = false)
                 if (res != null && res.isSuccess) {
                     val st = res.getOrNull() ?: continue
                     consecutiveErrors = 0
+                    errorStartedAtMs = 0L
                     gatewayStatus = st
+
+                    val curStageMsg = st.stageMessage.orEmpty()
+                    val curState = st.state.orEmpty()
+                    if (st.isInProgress && (curStageMsg != lastStageMsg || curState != lastState)) {
+                        lastStageMsg = curStageMsg
+                        lastState = curState
+                        val extended = minOf(startedAtMs + maxTimeoutMs, SystemClock.elapsedRealtime() + 90_000L)
+                        if (extended > deadlineMs) {
+                            deadlineMs = extended
+                        }
+                    }
 
                     if (st.state == "restarting") {
                         sawRestarting = true
@@ -782,7 +806,7 @@ fun HostUpdatesSubpageContent(
                         } else {
                             st.stageMessage?.takeIf { it.isNotBlank() } ?: "mgy 网关更新完成".loc
                         }
-                        val refreshed = api.fetchGatewaySelfUpdateStatus(refresh = true).getOrNull()
+                        val refreshed = liveApi.fetchGatewaySelfUpdateStatus(refresh = true).getOrNull()
                         if (refreshed != null) {
                             gatewayStatus = refreshed
                             onStatusUpdated?.invoke(desktopStatus, refreshed)
@@ -793,9 +817,14 @@ fun HostUpdatesSubpageContent(
                     }
                 } else {
                     consecutiveErrors++
+                    val nowMs = SystemClock.elapsedRealtime()
+                    if (errorStartedAtMs == 0L) errorStartedAtMs = nowMs
+                    if (consecutiveErrors % 3 == 0 && connectionManager != null && prefs != null) {
+                        runCatching { connectionManager.probeEndpoints(prefs) }
+                    }
                     if (sawRestarting || isApplyingGateway) {
                         isWaitingGatewayReconnect = true
-                        if (consecutiveErrors >= 35) {
+                        if (nowMs - errorStartedAtMs >= reconnectGraceMs && consecutiveErrors >= 15) {
                             isApplyingGateway = false
                             isWaitingGatewayReconnect = false
                             gatewayErrorMsg = "网关重启重连超时，请刷新检查状态".loc
