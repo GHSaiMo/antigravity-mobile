@@ -1598,8 +1598,17 @@ public final class ChatViewModel {
             } else {
                 pendingLoadMessagesFollowUp = (cascadeId: targetCascadeId, isPoll: isBackgroundPoll)
             }
+            let awaitedSeq = activeLoadMessagesSeq
             await existing.value
             guard !Task.isCancelled, cascadeId == targetCascadeId else { return }
+            // Defensive guard: never spin synchronously on an already-completed Task.value if the
+            // slot somehow still references `existing`.
+            if activeLoadMessagesSeq == awaitedSeq, activeLoadMessagesTask == existing {
+                activeLoadMessagesTask = nil
+                activeLoadMessagesCascadeId = nil
+                activeLoadMessagesStartedAt = 0
+                break
+            }
         }
 
         guard !Task.isCancelled, cascadeId == targetCascadeId else { return }
@@ -1618,16 +1627,20 @@ public final class ChatViewModel {
         activeLoadMessagesStartedAt = ProcessInfo.processInfo.systemUptime
         let task: Task<Void, Never> = Task { @MainActor [weak self] in
             guard let self else { return }
+            // Clear the active slot *inside* `task` before it completes and wakes waiters.
+            // Swift Task completion wakes waiters in LIFO order, so clearing in the outer
+            // caller's defer lets a trailing waiter resume first and busy-spin on `existing.value`
+            // (which returns without suspending once completed), starving the MainActor into 0x8BADF00D.
+            defer {
+                if self.activeLoadMessagesSeq == seq {
+                    self.activeLoadMessagesTask = nil
+                    self.activeLoadMessagesCascadeId = nil
+                    self.activeLoadMessagesStartedAt = 0
+                }
+            }
             await self.performLoadMessages(isBackgroundPoll: effectiveIsPoll)
         }
         activeLoadMessagesTask = task
-        defer {
-            if activeLoadMessagesSeq == seq {
-                activeLoadMessagesTask = nil
-                activeLoadMessagesCascadeId = nil
-                activeLoadMessagesStartedAt = 0
-            }
-        }
         await task.value
     }
 
