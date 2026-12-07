@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -772,6 +773,224 @@ func TestHandleSidecarUI_NamespacedSidecarID(t *testing.T) {
 	}
 }
 
+func TestHandleSidecarUI_UpstreamTokenHTMLRewriteOriginAndPortRedirect(t *testing.T) {
+	invalidateSidecarUICache()
+	t.Cleanup(invalidateSidecarUICache)
+
+	var seenQuery url.Values
+	var seenOrigin, seenReferer, seenSidecarToken string
+	sidecarSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenQuery = r.URL.Query()
+		seenOrigin = r.Header.Get("Origin")
+		seenReferer = r.Header.Get("Referer")
+		seenSidecarToken = r.Header.Get("X-Sidecar-Token")
+
+		// Enforce Antigravity sidecar-proxy auth token just like live localhost proxy ports.
+		if seenQuery.Get("token") != "upstream-sidecar-secret" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; connect-src 'none'; sandbox allow-scripts; frame-ancestors 'none'")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+
+		html := `<!doctype html><html><head><script src="/preload.js"></script><link rel="stylesheet" href="/styles.css"><a href="//cdn.example/x">x</a></head><body>ok</body></html>`
+		if r.URL.Query().Get("gz") == "1" {
+			var buf bytes.Buffer
+			gw := gzip.NewWriter(&buf)
+			_, _ = gw.Write([]byte(html))
+			_ = gw.Close()
+			w.Header().Set("Content-Encoding", "gzip")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(buf.Bytes())
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(html))
+	}))
+	defer sidecarSrv.Close()
+	sidecarPort := sidecarSrv.Listener.Addr().(*net.TCPAddr).Port
+	baseURLWithToken := "http://127.0.0.1:" + strconv.Itoa(sidecarPort) + "?token=upstream-sidecar-secret"
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/GetSidecars") {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"sidecars": []map[string]interface{}{
+					{
+						"sidecarId": "agy-market/market_pane",
+						"status":    "SIDECAR_STATUS_RUNNING",
+						"webPort":   sidecarPort - 1,
+						"baseUrl":   baseURLWithToken,
+					},
+				},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	// 1. _port/<port> canonical redirect resolves registered sidecar ports and strips client token params.
+	reqPort := httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/_port/"+strconv.Itoa(sidecarPort)+"/settings?token=leak&ticket=t1&tab=1", nil)
+	recPort := httptest.NewRecorder()
+	p.HandleSidecarUI(recPort, reqPort)
+	if recPort.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("expected 307 redirect for registered sidecar port, got %d (%q)", recPort.Code, recPort.Body.String())
+	}
+	if loc := recPort.Header().Get("Location"); loc != "/gateway/sidecar-ui/agy-market/market_pane/settings?tab=1" {
+		t.Fatalf("unexpected _port redirect location: %q", loc)
+	}
+
+	// 2. Unregistered loopback port is strictly rejected (no SSRF to arbitrary local services).
+	reqBadPort := httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/_port/65432/", nil)
+	recBadPort := httptest.NewRecorder()
+	p.HandleSidecarUI(recBadPort, reqBadPort)
+	if recBadPort.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 for unregistered port, got %d", recBadPort.Code)
+	}
+	reqInvalidPort := httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/_port/notaport/", nil)
+	recInvalidPort := httptest.NewRecorder()
+	p.HandleSidecarUI(recInvalidPort, reqInvalidPort)
+	if recInvalidPort.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid port, got %d", recInvalidPort.Code)
+	}
+
+	// 3. Proxied HTML request preserves upstream baseUrl ?token=, strips client spoofed token/ticket,
+	//    rewrites Origin/Referer to loopback sidecar origin, strips upstream framing headers, and
+	//    rewrites root-absolute HTML asset URLs + injects runtime subpath shim (both plain & gzip).
+	for _, gz := range []string{"0", "1"} {
+		req := httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/agy-market/market_pane/?ticket=gw-secret&token=spoofed&view=all&gz="+gz, nil)
+		req.Header.Set("Origin", "https://r-demo.multigravity.app")
+		req.Header.Set("Referer", "https://r-demo.multigravity.app/gateway/sidecar-ui/agy-market/market_pane/")
+		rec := httptest.NewRecorder()
+		p.HandleSidecarUI(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("gz=%s: expected 200 OK, got %d body=%q", gz, rec.Code, rec.Body.String())
+		}
+		if seenQuery.Get("token") != "upstream-sidecar-secret" {
+			t.Fatalf("gz=%s: upstream token=%q, want upstream-sidecar-secret", gz, seenQuery.Get("token"))
+		}
+		if seenSidecarToken != "upstream-sidecar-secret" {
+			t.Fatalf("gz=%s: X-Sidecar-Token=%q, want upstream-sidecar-secret", gz, seenSidecarToken)
+		}
+		if seenQuery.Get("ticket") != "" || seenQuery.Get("view") != "all" {
+			t.Fatalf("gz=%s: unexpected forwarded query: %v", gz, seenQuery)
+		}
+		wantOrigin := "http://127.0.0.1:" + strconv.Itoa(sidecarPort)
+		if seenOrigin != wantOrigin || seenReferer != wantOrigin+"/" {
+			t.Fatalf("gz=%s: unexpected Origin/Referer: origin=%q referer=%q", gz, seenOrigin, seenReferer)
+		}
+		if v := rec.Header().Get("X-Frame-Options"); v != "" {
+			t.Fatalf("gz=%s: upstream X-Frame-Options must be stripped, got %q", gz, v)
+		}
+		gotCSP := rec.Header().Get("Content-Security-Policy")
+		if !strings.Contains(gotCSP, "frame-ancestors 'self'") || strings.Contains(gotCSP, "frame-ancestors 'none'") {
+			t.Fatalf("gz=%s: upstream CSP frame-ancestors must be rewritten to 'self', got %q", gz, gotCSP)
+		}
+		if !strings.Contains(gotCSP, "connect-src 'none'") || !strings.Contains(gotCSP, "sandbox allow-scripts") {
+			t.Fatalf("gz=%s: non-framing upstream CSP directives must be preserved, got %q", gz, gotCSP)
+		}
+		if !strings.Contains(gotCSP, "script-src 'self' 'sha256-") {
+			t.Fatalf("gz=%s: strict script-src must remain strict with exact shim hash, got %q", gz, gotCSP)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, `src="/gateway/sidecar-ui/agy-market/market_pane/preload.js"`) {
+			t.Fatalf("gz=%s: expected root-absolute script src rewritten, got %q", gz, body)
+		}
+		if !strings.Contains(body, `href="/gateway/sidecar-ui/agy-market/market_pane/styles.css"`) {
+			t.Fatalf("gz=%s: expected root-absolute stylesheet href rewritten, got %q", gz, body)
+		}
+		if !strings.Contains(body, `href="//cdn.example/x"`) {
+			t.Fatalf("gz=%s: protocol-relative href should stay untouched, got %q", gz, body)
+		}
+		if !strings.Contains(body, `data-mgy-sidecar-base`) {
+			t.Fatalf("gz=%s: expected sidecar runtime subpath shim injected", gz)
+		}
+	}
+
+	// 4. Escaped path characters (? and #) in _port redirect remain percent-encoded in Location.
+	reqEsc := httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/_port/"+strconv.Itoa(sidecarPort)+"/item%3F1%23frag?tab=2", nil)
+	recEsc := httptest.NewRecorder()
+	p.HandleSidecarUI(recEsc, reqEsc)
+	if recEsc.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("escaped _port status=%d, want 307", recEsc.Code)
+	}
+	if loc := recEsc.Header().Get("Location"); loc != "/gateway/sidecar-ui/agy-market/market_pane/item%3F1%23frag?tab=2" {
+		t.Fatalf("escaped _port Location=%q, want percent-encoded path preserved", loc)
+	}
+}
+
+func TestHandleSidecarUI_LargeHTMLAndUnsupportedEncodingPassthrough(t *testing.T) {
+	invalidateSidecarUICache()
+	t.Cleanup(invalidateSidecarUICache)
+
+	// 4.5 MiB HTML exceeding the 4 MiB rewrite cap must stream completely without truncation.
+	largePrefix := "<!doctype html><html><head></head><body>"
+	largeSuffix := "TAIL_MARKER_END</body></html>"
+	largeHTML := largePrefix + strings.Repeat("A", (4<<20)+64*1024) + largeSuffix
+	brPayload := []byte{0x1b, 0x0f, 0x00, 0x00, 0x24, 0x62, 0x72, 0x2d, 0x72, 0x61, 0x77}
+
+	sidecarSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/large":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(largeHTML))
+		case "/brotli":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Encoding", "br")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(brPayload)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer sidecarSrv.Close()
+	sidecarPort := sidecarSrv.Listener.Addr().(*net.TCPAddr).Port
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/GetSidecars") {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"sidecars": []map[string]interface{}{
+					{
+						"sidecarId": "edge-plugin/ui",
+						"status":    "SIDECAR_STATUS_RUNNING",
+						"webPort":   sidecarPort,
+					},
+				},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	// 1. Oversized HTML passes through completely without truncation or shim injection.
+	recLarge := httptest.NewRecorder()
+	p.HandleSidecarUI(recLarge, httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/edge-plugin/ui/large", nil))
+	if recLarge.Code != http.StatusOK {
+		t.Fatalf("large html status=%d, want 200", recLarge.Code)
+	}
+	if recLarge.Body.Len() != len(largeHTML) || !strings.HasSuffix(recLarge.Body.String(), largeSuffix) {
+		t.Fatalf("large html truncated: got %d bytes, want %d bytes", recLarge.Body.Len(), len(largeHTML))
+	}
+	if strings.Contains(recLarge.Body.String(), "data-mgy-sidecar-base") {
+		t.Fatalf("large html should not be rewritten")
+	}
+
+	// 2. Unsupported Content-Encoding (br) passes through byte-for-byte untouched.
+	recBr := httptest.NewRecorder()
+	p.HandleSidecarUI(recBr, httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/edge-plugin/ui/brotli", nil))
+	if recBr.Code != http.StatusOK {
+		t.Fatalf("brotli status=%d, want 200", recBr.Code)
+	}
+	if recBr.Header().Get("Content-Encoding") != "br" || !bytes.Equal(recBr.Body.Bytes(), brPayload) {
+		t.Fatalf("brotli payload corrupted: enc=%q bytes=%x", recBr.Header().Get("Content-Encoding"), recBr.Body.Bytes())
+	}
+}
+
 func TestSecurityHardening_MethodAndCascadeIDAndSlugGuards(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -1010,7 +1229,3 @@ func TestHandleMcpManage_StatesAndPluginToggleError(t *testing.T) {
 		t.Fatalf("expected clean plugin guidance error, got: %s", wToggle.Body.String())
 	}
 }
-
-
-
-
