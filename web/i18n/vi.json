@@ -2956,7 +2956,22 @@
     "正在加载项目列表…": "Đang tải danh sách dự án…",
     "加载项目列表失败": "Không thể tải danh sách dự án",
     "重试加载": "Thử lại",
-    "暂无本地工作区项目": "Chưa có dự án cục bộ"
+    "暂无本地工作区项目": "Chưa có dự án cục bộ",
+    "生命周期 Hooks": "Lifecycle Hooks",
+    "查看与启停": "Xem & bật/tắt",
+    "工作区筛选": "Lọc workspace",
+    "仅全局": "Chỉ toàn cục",
+    "刷新 Hooks 列表": "Làm mới Hooks",
+    "仅检查全局与工作区根目录 hooks.json（不含插件内置 Hooks）。为保障本机安全，仅支持查看与启停已有 Hook，不支持远程修改 Shell 命令；凭据参数已自动脱敏。": "Chỉ kiểm tra hooks.json toàn cục và thư mục gốc workspace (không gồm hooks tích hợp trong plugin). Để bảo mật máy chủ, chỉ cho phép xem và bật/tắt hook có sẵn; cấm sửa lệnh shell từ xa và tự động ẩn thông tin xác thực.",
+    "扫描告警": "Cảnh báo quét",
+    "全局 Hooks": "Hooks toàn cục",
+    "项目 Hooks": "Hooks dự án",
+    "正在加载 Hooks…": "Đang tải Hooks…",
+    "未配置全局 Hook": "Chưa có hook toàn cục",
+    "当前项目未发现 .agents/hooks.json": "Không thấy .agents/hooks.json trong dự án này",
+    "网关暂不支持 Hooks 查看接口": "Gateway chưa hỗ trợ API xem hooks",
+    "切换 Hook 状态失败": "Không thể chuyển trạng thái hook",
+    "条命令预览": "lệnh xem trước"
   },
   "rules": [
     [

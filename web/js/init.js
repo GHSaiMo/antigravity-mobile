@@ -3755,6 +3755,289 @@ function initApp() {
     list.scrollTop = prevScrollTop;
   }
 
+  // --- Read-Only Lifecycle Hooks Viewer & Safe Toggle (Refs #92) ---
+  (() => {
+    const hooksState = { projectKey: "", hooks: [], warnings: [], globalPath: "", projectsLoaded: false, projectsLoading: false, projects: [] };
+    const tr = (s) => (window.I18n && typeof window.I18n.t === "function" ? window.I18n.t(s) : s);
+
+    function projectKeyOf(p) {
+      return String(p?.id || p?.uri || p?.path || "");
+    }
+
+    function selectedProject() {
+      if (!hooksState.projectKey) return null;
+      return hooksState.projects.find((p) => projectKeyOf(p) === hooksState.projectKey) || null;
+    }
+
+    function renderWorkspaceSelect() {
+      const sel = document.getElementById("settings-hooks-workspace");
+      if (!sel) return;
+      sel.textContent = "";
+      const optGlobal = document.createElement("option");
+      optGlobal.value = "";
+      optGlobal.textContent = tr("仅全局");
+      sel.appendChild(optGlobal);
+      hooksState.projects.forEach((p) => {
+        const opt = document.createElement("option");
+        opt.value = projectKeyOf(p);
+        opt.setAttribute("data-i18n-skip", "1");
+        opt.textContent = (p.alias && String(p.alias).trim()) || p.name || p.path;
+        sel.appendChild(opt);
+      });
+      sel.value = hooksState.projectKey;
+    }
+
+    function renderWarnings() {
+      const sec = document.getElementById("settings-hooks-warnings-section");
+      const list = document.getElementById("settings-hooks-warnings-list");
+      if (!sec || !list) return;
+      list.textContent = "";
+      if (!hooksState.warnings.length) {
+        sec.style.display = "none";
+        return;
+      }
+      sec.style.display = "";
+      hooksState.warnings.forEach((w, idx) => {
+        const row = document.createElement("div");
+        row.className = "compact-subcell-page";
+        row.style.cssText = "display:flex;flex-direction:column;gap:2px;padding:8px 14px;";
+        if (idx > 0) row.style.borderTop = "0.5px solid var(--ios-separator-subtle, rgba(128,128,128,0.22))";
+        const title = document.createElement("div");
+        title.style.cssText = "font-size:12px;font-weight:600;color:var(--ios-orange-text, #d97706);";
+        title.setAttribute("data-i18n-skip", "1");
+        const scopeLabel = w.sourceDir ? `${w.scope} (${w.sourceDir})` : w.scope;
+        title.textContent = `${scopeLabel} · ${w.code || "warning"}`;
+        const msg = document.createElement("div");
+        msg.className = "compact-subdesc";
+        msg.setAttribute("data-i18n-skip", "1");
+        msg.textContent = w.message || w.filePath || "";
+        row.appendChild(title);
+        row.appendChild(msg);
+        list.appendChild(row);
+      });
+    }
+
+    function renderGroup(container, list, emptyText) {
+      if (!container) return;
+      container.textContent = "";
+      if (!list.length) {
+        const empty = document.createElement("div");
+        empty.className = "ios-cell";
+        empty.style.color = "var(--text-secondary, #8e8e93)";
+        empty.style.fontSize = "13px";
+        empty.textContent = tr(emptyText);
+        container.appendChild(empty);
+        return;
+      }
+      list.forEach((hook, idx) => {
+        const card = document.createElement("div");
+        card.className = "compact-subcell-page";
+        card.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:10px 14px;";
+        if (idx > 0) card.style.borderTop = "0.5px solid var(--ios-separator-subtle, rgba(128,128,128,0.22))";
+
+        const top = document.createElement("div");
+        top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;";
+
+        const meta = document.createElement("div");
+        meta.style.cssText = "display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;";
+
+        const titleRow = document.createElement("div");
+        titleRow.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+        const nameEl = document.createElement("span");
+        nameEl.className = "cell-label";
+        nameEl.style.fontWeight = "600";
+        nameEl.setAttribute("data-i18n-skip", "1");
+        nameEl.textContent = hook.name;
+        titleRow.appendChild(nameEl);
+        if (hook.managed) {
+          const badge = document.createElement("span");
+          badge.textContent = "MGY";
+          badge.style.cssText = "font-size:10px;font-weight:600;color:var(--ios-blue-text, #0055cc);background:rgba(10,132,255,0.14);padding:1px 6px;border-radius:999px;";
+          titleRow.appendChild(badge);
+        }
+        if (hook.sourceDir) {
+          const src = document.createElement("span");
+          src.className = "compact-subdesc";
+          src.style.fontFamily = "monospace";
+          src.setAttribute("data-i18n-skip", "1");
+          src.textContent = hook.sourceDir;
+          titleRow.appendChild(src);
+        }
+        meta.appendChild(titleRow);
+
+        if (Array.isArray(hook.events) && hook.events.length) {
+          const evEl = document.createElement("span");
+          evEl.style.cssText = "font-size:11px;color:#0d9488;";
+          evEl.textContent = hook.events.join(" · ");
+          meta.appendChild(evEl);
+        }
+
+        const sw = document.createElement("input");
+        sw.type = "checkbox";
+        sw.className = "ios-switch-input";
+        sw.checked = Boolean(hook.enabled);
+        sw.addEventListener("change", async () => {
+          sw.disabled = true;
+          const proj = selectedProject();
+          const body = {
+            scope: hook.scope,
+            sourceDir: hook.sourceDir || undefined,
+            name: hook.name,
+            enabled: Boolean(sw.checked),
+          };
+          if (proj) {
+            body.workspacePath = proj.path;
+            if (proj.uri) body.workspaceUri = proj.uri;
+            if (proj.id) body.projectId = proj.id;
+          }
+          try {
+            const res = await fetch("/gateway/hooks/toggle", {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            });
+            if (!res.ok) throw new Error(tr("切换 Hook 状态失败"));
+            const data = await res.json();
+            hooksState.hooks = Array.isArray(data.hooks) ? data.hooks : [];
+            hooksState.warnings = Array.isArray(data.warnings) ? data.warnings : [];
+            renderAll();
+            if (hook.name === "mgy-post-compact-rehydrate") {
+              window.AIAssist?.refresh?.();
+            }
+          } catch (err) {
+            sw.checked = !sw.checked;
+            showError(err?.message || tr("切换 Hook 状态失败"));
+          } finally {
+            sw.disabled = false;
+          }
+        });
+
+        top.appendChild(meta);
+        top.appendChild(sw);
+        card.appendChild(top);
+
+        if (Array.isArray(hook.handlers) && hook.handlers.length) {
+          const details = document.createElement("details");
+          const summary = document.createElement("summary");
+          summary.className = "compact-subdesc";
+          summary.style.cursor = "pointer";
+          summary.textContent = `${hook.handlers.length} ${tr("条命令预览")}`;
+          details.appendChild(summary);
+          hook.handlers.forEach((h) => {
+            const box = document.createElement("div");
+            box.style.cssText = "margin-top:6px;padding:6px 8px;border-radius:8px;background:rgba(128,128,128,0.08);font-family:monospace;font-size:11px;word-break:break-all;";
+            const head = [h.event, h.matcher ? `matcher=${h.matcher}` : "", h.timeoutSec ? `${h.timeoutSec}s` : ""].filter(Boolean).join(" · ");
+            const headEl = document.createElement("div");
+            headEl.style.cssText = "color:var(--ios-blue-text, #0055cc);font-weight:600;margin-bottom:2px;";
+            headEl.setAttribute("data-i18n-skip", "1");
+            headEl.textContent = head;
+            const cmdEl = document.createElement("div");
+            cmdEl.setAttribute("data-i18n-skip", "1");
+            cmdEl.textContent = h.commandPreview || "—";
+            box.appendChild(headEl);
+            box.appendChild(cmdEl);
+            details.appendChild(box);
+          });
+          card.appendChild(details);
+        }
+        container.appendChild(card);
+      });
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("settings-hooks-error");
+      if (!el) return;
+      if (msg) {
+        el.textContent = msg;
+        el.style.display = "";
+      } else {
+        el.textContent = "";
+        el.style.display = "none";
+      }
+    }
+
+    function renderAll() {
+      renderWarnings();
+      const gp = document.getElementById("settings-hooks-global-path");
+      if (gp) gp.textContent = hooksState.globalPath || "~/.gemini/config/hooks.json";
+      renderGroup(
+        document.getElementById("settings-hooks-global-list"),
+        hooksState.hooks.filter((h) => h.scope === "global"),
+        "未配置全局 Hook"
+      );
+      const hasWS = Boolean(selectedProject());
+      const wsSec = document.getElementById("settings-hooks-ws-section");
+      if (wsSec) wsSec.style.display = hasWS ? "" : "none";
+      if (hasWS) {
+        renderGroup(
+          document.getElementById("settings-hooks-ws-list"),
+          hooksState.hooks.filter((h) => h.scope === "workspace"),
+          "当前项目未发现 .agents/hooks.json"
+        );
+      }
+    }
+
+    async function refresh() {
+      showError("");
+      const proj = selectedProject();
+      const params = new URLSearchParams();
+      if (proj) {
+        params.set("workspacePath", proj.path);
+        if (proj.uri) params.set("workspaceUri", proj.uri);
+        if (proj.id) params.set("projectId", proj.id);
+      }
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      try {
+        const res = await fetch(`/gateway/hooks${qs}`, { credentials: "same-origin" });
+        if (!res.ok) throw new Error(tr("网关暂不支持 Hooks 查看接口"));
+        const data = await res.json();
+        hooksState.globalPath = data.globalPath || "";
+        hooksState.hooks = Array.isArray(data.hooks) ? data.hooks : [];
+        hooksState.warnings = Array.isArray(data.warnings) ? data.warnings : [];
+        renderAll();
+      } catch (err) {
+        showError(err?.message || tr("网关暂不支持 Hooks 查看接口"));
+      }
+    }
+
+    async function mount() {
+      if (!hooksState.projectsLoaded && !hooksState.projectsLoading) {
+        hooksState.projectsLoading = true;
+        try {
+          const res = await fetch("/gateway/projects", { credentials: "same-origin" });
+          if (res.ok) {
+            const data = await res.json();
+            const arr = Array.isArray(data) ? data : (Array.isArray(data?.projects) ? data.projects : []);
+            const seen = new Set();
+            hooksState.projects = arr.filter((p) => {
+              const key = projectKeyOf(p);
+              return p && !p.isCloud && !p.isVirtual && p.path && key && !seen.has(key) && seen.add(key);
+            });
+            hooksState.projectsLoaded = true;
+          }
+        } catch (_) {
+          // Leave projectsLoaded=false so reopening retries after transient errors.
+        } finally {
+          hooksState.projectsLoading = false;
+        }
+      }
+      renderWorkspaceSelect();
+      await refresh();
+    }
+
+    document.getElementById("settings-hooks-workspace")?.addEventListener("change", (e) => {
+      hooksState.projectKey = String(e.target.value || "");
+      refresh();
+    });
+    document.getElementById("btn-settings-hooks-refresh")?.addEventListener("click", () => refresh());
+    window.addEventListener("mgy:languagechange", () => {
+      renderWorkspaceSelect();
+      renderAll();
+    });
+    window.LifecycleHooks = { mount, refresh };
+  })();
+
   // --- AI Assist Custom Inference Channel Subpage Event Wiring (draft-only provider switch) ---
   document.getElementById("settings-ai-engine-mode")?.addEventListener("change", (e) => {
     const newMode = String(e.target.value || "openai").trim().toLowerCase() || "openai";

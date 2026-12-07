@@ -760,18 +760,18 @@
     "/gateway/hooks": {
       "category": "ai_assist",
       "desktop_web": "native_upstream",
-      "web_pwa": "planned",
-      "ios": "planned",
+      "web_pwa": "supported",
+      "ios": "supported",
       "android": "planned",
-      "note": "Read-only Antigravity lifecycle hooks inspector (global + workspace-root hooks.json, excluding plugin-bundled hooks; command previews redacted). Refs #92; iOS/Web UI follows in PR 2."
+      "note": "Read-only Antigravity lifecycle hooks inspector (global + workspace-root hooks.json, excluding plugin-bundled hooks; command previews redacted). Desktop Web uses native Agent Hooks Configuration UI."
     },
     "/gateway/hooks/toggle": {
       "category": "ai_assist",
       "desktop_web": "native_upstream",
-      "web_pwa": "planned",
-      "ios": "planned",
+      "web_pwa": "supported",
+      "ios": "supported",
       "android": "planned",
-      "note": "Boolean-only enabled toggle on existing global/workspace-root hooks.json entries (no remote command editing). Refs #92; iOS/Web UI follows in PR 2."
+      "note": "Boolean-only enabled toggle on existing global/workspace-root hooks.json entries (no remote command editing). Desktop Web uses native Agent Hooks Configuration UI."
     },
     "/gateway/hub/filter": {
       "category": "hub",

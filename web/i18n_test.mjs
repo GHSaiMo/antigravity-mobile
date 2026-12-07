@@ -461,4 +461,20 @@ test("all 13 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   await I18n.setLanguage("de");
   assert.equal(I18n.t("生效范围"), "Projektbereich");
   assert.equal(I18n.t("排除选中项目"), "Ausgewählte ausschließen");
+
+  // Read-only lifecycle hooks viewer keys must resolve inside pack.dict across locales
+  await I18n.setLanguage("en");
+  assert.equal(I18n.t("生命周期 Hooks"), "Lifecycle Hooks");
+  assert.equal(I18n.t("查看与启停"), "Inspect & toggle");
+  assert.equal(I18n.t("工作区筛选"), "Workspace Filter");
+  assert.equal(I18n.t("仅全局"), "Global Only");
+  assert.equal(I18n.t("扫描告警"), "Warnings");
+
+  await I18n.setLanguage("ja");
+  assert.equal(I18n.t("生命周期 Hooks"), "ライフサイクル Hooks");
+  assert.equal(I18n.t("扫描告警"), "スキャン警告");
+
+  await I18n.setLanguage("de");
+  assert.equal(I18n.t("生命周期 Hooks"), "Lifecycle-Hooks");
+  assert.equal(I18n.t("仅全局"), "Nur global");
 });

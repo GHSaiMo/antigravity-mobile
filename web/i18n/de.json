@@ -2956,7 +2956,22 @@
     "正在加载项目列表…": "Projekte werden geladen…",
     "加载项目列表失败": "Projekte konnten nicht geladen werden",
     "重试加载": "Erneut versuchen",
-    "暂无本地工作区项目": "Keine lokalen Projekte"
+    "暂无本地工作区项目": "Keine lokalen Projekte",
+    "生命周期 Hooks": "Lifecycle-Hooks",
+    "查看与启停": "Ansehen & schalten",
+    "工作区筛选": "Workspace-Filter",
+    "仅全局": "Nur global",
+    "刷新 Hooks 列表": "Hooks aktualisieren",
+    "仅检查全局与工作区根目录 hooks.json（不含插件内置 Hooks）。为保障本机安全，仅支持查看与启停已有 Hook，不支持远程修改 Shell 命令；凭据参数已自动脱敏。": "Prüft nur globale und Workspace-Root hooks.json-Dateien (ohne Plugin-Hooks). Aus Sicherheitsgründen können bestehende Hooks nur angesehen und umgeschaltet werden; das Bearbeiten von Shell-Befehlen ist deaktiviert und Zugangsdaten werden geschwärzt.",
+    "扫描告警": "Warnungen",
+    "全局 Hooks": "Globale Hooks",
+    "项目 Hooks": "Projekt-Hooks",
+    "正在加载 Hooks…": "Hooks werden geladen…",
+    "未配置全局 Hook": "Keine globalen Hooks konfiguriert",
+    "当前项目未发现 .agents/hooks.json": "Keine .agents/hooks.json in diesem Projekt gefunden",
+    "网关暂不支持 Hooks 查看接口": "Das Gateway unterstützt den Hooks-Endpunkt noch nicht",
+    "切换 Hook 状态失败": "Hook konnte nicht umgeschaltet werden",
+    "条命令预览": "Befehl(e) anzeigen"
   },
   "rules": [
     [
