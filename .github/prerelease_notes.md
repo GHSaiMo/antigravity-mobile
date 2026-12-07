@@ -1,66 +1,83 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.3-beta.2`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.4-beta.1`**
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（仅面向尝鲜与测试用户，**不会推送给正式版用户**；`mgy update`、Android 应用内检查更新、Homebrew 与 WinGet 均自动跳过测试版）。
 > - **桌面网关更新至最新测试版**：
->   - 已安装用户：`mgy update --beta`（如已安装旧版 `v1.3.3-beta.1`，直接执行即可无缝升级至 `v1.3.3-beta.2`；后续发布 `v1.3.3` 正式版后运行 `mgy update` 即可无缝升回正式版）
+>   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.4` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.3-beta.2.apk` 覆盖安装（使用与正式版相同的私有签名密钥，`versionCode=69`，正式版发布后应用内更新将自动平滑拉回正式版）。
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.4-beta.1.apk` 覆盖安装（使用与正式版相同的私有签名密钥，`versionCode=71`，正式版发布后应用内更新将自动平滑拉回正式版）。
 > - **iOS 测试与自签安装**：
->   - **推荐**：直接加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（当前同步构建 `1.3.3 Build 84`，国区可用，完整支持远程 APNs 推送与灵动岛实时活动）；
->   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.3-beta.2-unsigned.ipa`（今后未签名 IPA 仅在 Beta 测试通道提供，正式版 iOS 统一走 Apple App Store；自签包不含官方远程 APNs 推送）。
+>   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（`1.3.4` 队列，国区可用，完整支持远程 APNs 推送与灵动岛实时活动）；
+>   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.4-beta.1-unsigned.ipa`（`1.3.4 Build 86`，含全部 14 语种与 Wave 1+2 移动端安全加固；自签包不含官方远程 APNs 推送）。
 
 ---
 
-## 🆕 `v1.3.3-beta.2` 新增更新（较 `beta.1`）
+## 🇨🇳 简体中文更新说明（较 `v1.3.3` 新增）
 
-- **全端新增 130% 超大字号档位（iOS / Android / Web）**：支持 11 种界面语言完整本地化，满足大屏与长文本阅读偏好。
-- **E2EE 中继非 ASCII 文件名下载修复（Gateway / Android / Web）**：完整兼容中文及多语种文件名在 E2EE 加密中继下的 `Content-Disposition` 编解码与附件下载。
-- **AI 助手语言识别与多语摘要隔离加固（Gateway）**：强化 Next-Prompt 续写语言判定，避免跨语种摘要标题翻译互相串味。
-- **Android 聊天交互与 Compose 1.7.0 渲染彻底修复**：消除 Compose 1.7.0 下发送消息后的会话页狂闪、修复程序化滚动导致的输入法键盘闪烁及切语重建导航栈（#75）。
-- **iOS SwiftUI 重入告警清零与 Web KaTeX 渲染修复**：重构聊天页滚动/流式合并与前台激活防重入路径（iPhone TSan 与 iPad 分屏实测 SwiftUI 故障均清零）；修复 Web 端 KaTeX 矩阵/向量 SVG `<path d>` 坐标粘连报错。
-- **气泡菜单精简（iOS / Android / Web）**：移除冗余气泡顶部时间戳与菜单内「复制时间」项，保留干净统一的左滑差速时间交互。
+### 🔒 Wave 2 全栈安全加固（#89 / #90 / #94）
 
-## ✨ 简体中文累计亮点 (`v1.3.3` Beta 系列)
+- **Web PWA / Relay / Worker 严格 CSP 与沙箱隔离**：将内联启动脚本抽离至 `web/js/boot.js`，全量消除宿主 DOM 内联 `on*=` 事件句柄，`<agent-embed>` 与 HTML 预览迁入独立不透明沙箱 `web/js/embed_sandbox.html`，拆分 `StrictPWACSP` 与 `DesktopWorkbenchCSP`，并为中继离线页与 Cloudflare Worker 补齐 nonce CSP。
+- **网关推送、OAuth 回调、认证落盘与策略开关**：禁用 APNs/FCM 重定向并支持可选 `APNS_RELAY_AUTH_TOKEN`、强化敏感凭据脱敏正则；收紧 `/gateway/oauth/callback-forward` 至活跃已注册回环白名单；拆分限流器与原子 `0600` 落盘，设备吊销/轮换时立即断开活跃 WS 与 Sidecar 会话；新增默认关闭的宿主机策略开关 `MGY_DISABLE_TERMINAL` / `MGY_DISABLE_TURBO` / `MGY_DISABLE_REMOTE_UPDATE`；审批动作通知携带 `&step=<N>` 与 `expectedStepIndex` 409 防错点校验。
+- **移动端 Wave 2 安全加固（iOS / Android）**：封堵通知审批 TOCTOU 边界条件、加固离线 KaTeX 渲染与客户端安全边界；iOS 端同时补齐 Wave 1 移动端安全加固及法/印尼/泰三语，实现全端 14 语种对齐。
 
-- **Antigravity 云端对话（Cloud Conversations）全端打通**：支持跨 Go 网关与 Web / iOS / Android 同步、阅读并发起 Antigravity 云端会话。
-- **子代理实时模型与活跃模型路由展示**：全端（Go / Web / iOS / Android）实时透出运行中子代理所使用的模型与当前会话活跃模型路由信息。
-- **结构化 `.md` 诊断报告与全链路崩溃/卡顿采集**：支持一键导出结构化 Markdown 诊断包，补齐移动端崩溃/卡顿捕获、文件传输日志与网关崩溃归档，大幅提升远程排障效率。
-- **Linux `systemd` 日志轮转与 `journald` 支持**（感谢 `@NuyohaUUwa` #74）：`mgy service install` 在 Linux 下默认启用内置 10 MiB 轮转 `-log-file`（`0600` 权限）并接入 `journald`，防止 `service.log` 无限膨胀的同时支持 `journalctl --user -u mgy.service` 查看。
-- **全端扩展至 11 种原生语言与第二轮精校**：在原有 8 语种基础上新增**俄语（Русский）、西班牙语（Español）、德语（Deutsch）**完整端到端本地化并完成全端第二轮术语、复数与排版精校。
-- **双轨发布通道上线**：正式启用常驻测试通道 `releases/tag/beta`、新增 `mgy update --beta` 与安装脚本 `MGY_CHANNEL=beta`（带防降级自动回切正式版保护）；未签名 iOS IPA 归口至测试通道，正式版聚焦稳定交付。
-- **iOS / Android 体验与稳定性深度加固**：
-  - iOS：新增系统分享扩展（ShareExtension），修复 `AudioRecorder` 主线程死锁、SwiftUI 重入故障、iPad 分栏导航目标、SwarmGraph 速度菜单换行及锁屏液态玻璃样式；
-  - Android：加固 WebView 附件与文档预览器（规避 HyperOS / Android 14–16 崩溃并卸载下载 I/O）、消除 StrictMode 主线程 I/O 与 OkHttp/录音/协程泄漏；
-  - 双端顶部 5h 额度栏统一保持紧凑 `5h / 1h 36m` 格式，修复 E2EE 中继语言透传与 `desktop-bundle` 放行。
-- **消息时间戳、MCP Apps 与多宿主机加固**：全端支持方案 C 差速左滑时间戳与 AI 回复耗时、完整对齐 MCP Apps（SEP-1865）嵌入式交互桥接、修复多宿主机局域网 IP 串号与双源账号额度新鲜度判定。
+### ✨ 核心新功能与上游协议适配
+
+- **Antigravity 2.38 协议与虚拟项目适配（#83 / #107 / #109）**：
+  - 完整适配 Antigravity 2.38 `RemotingService` 协议、远程错误透传与 `config.json` 枚举，修复切换账号时全局权限预设丢失问题；
+  - 全端支持 Antigravity 2.0 虚拟项目（Virtual Projects）与别名映射；
+  - 全端开放全局 Orchestrator 执行器模型选择器（覆盖全量推理深度档位）。
+- **离线 KaTeX 数学公式全场景渲染与行内代码胶囊**：全端（Web / iOS / Android）支持离线 KaTeX 渲染 LaTeX 代码块、裸数学环境、`.tex` 文档、文档预览/工具详情/思考块中的 Markdown 与 `$$` 公式，并修复 `\mathcal` 等数学字体命令及无花括号回退；iOS/Android 行内代码升级为柔和圆角胶囊样式。
+- **生命周期 Hooks 只读面板与压缩后按项目 Rehydration 范围（感谢 `@SKBL5694` #86 / #95 / #96 / #99 / #100）**：
+  - 网关/Hub 与 iOS/Web 新增生命周期 Hooks 只读查看与安全开关；
+  - 压缩后记忆重注（Post-compact Rehydration）升级为 `git diff` + UTF-8 安全首尾摘录，并支持按项目粒度配置过滤范围。
+- **桌面端同款 5 模式会话分组 & 桌面活跃推送静音（感谢 `庞云龙` #79 / #97、`@hi-craft` #85）**：
+  - 网关与 iOS 新增桌面端同款 5 种会话分组模式，优化折叠吸顶工具栏并持久化项目最近真实会话时间戳用于工作区排序；
+  - 新增桌面端活跃时可配置推送静音（含同步抑制灵动岛 Push-to-Start）。
+- **多宿主机管理升级（#82 / #111）**：iOS/Android 设置页新增「已配对宿主机」子页，多宿主机模式下支持将首页大标题展示为当前活跃宿主机名，并加固 `agy://pair` 深链配对。
+- **桌面工作台 Sidecar 面板反代与 E2EE SSE 流式穿透（感谢 `@HelloWorldGitHub114` #98、#108）**：修复 Sidecar 面板反代、上游 Token 保留、CSP/HTML 改写，并通过加固的 `rpc-mux` 在 E2EE 中继下完整支持 Sidecar SSE 流。
+
+### 🌍 14 语种全端精校与跨端稳定性修复
+
+- **全端 14 语种布局与文案大修（Go / Relay / Worker / Web / iOS / Android）**：修复法/印尼/泰/德/俄/西等长文案语言下的工具栏截断、复数形式、徽章挤压、CSS 拼接与文案偏差；Android 同步适配小屏与超大字体布局并修复子代理返回父会话滚动位置漂移。
+- **iOS 稳定性与体验修复（感谢 `@gaoLfun` #76 / #77 / #78、`@SKBL5694` #101 / #102）**：
+  - 修复 `activeLoadMessagesTask` 潜在主线程活锁、合并通知入口聊天拉取避免滚动锚点冲突、将 ActivityKit token 监听移出 MainActor 并节流缓存写盘；
+  - 对齐 `EventsWS` 静默阈值（`beatSec=15`）与推送 token 去重上传、从 `embedded.mobileprovision` 自动识别 APNs 环境；
+  - 改进图片分享（临时文件 URL + 微信 JPEG 优化与诊断）。
+- **网关 / 更新器加固（#76 / #84 / #110）**：局域网 IP 探测跳过容器网桥与非运行网卡；加固远程网关自更新抗下载卡死与轮询超时；修复归档列表兼容旧版网关 404 提示与跨端搜索一致性。
 
 ---
 
-## 🆕 What's New in `v1.3.3-beta.2` (since `beta.1`)
+## 🇺🇸 English Release Notes (What's New Since `v1.3.3`)
 
-> - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — isolated from Stable (`/releases/latest`, Homebrew, WinGet, and in-app stable updaters).
-> - **Gateway CLI**: run `mgy update --beta` to upgrade smoothly from `v1.3.3-beta.1` to `v1.3.3-beta.2` (or install fresh with `MGY_CHANNEL=beta`); run `mgy update` when `v1.3.3` Stable ships to return seamlessly to Stable.
-> - **Android**: install `Multigravity-v1.3.3-beta.2.apk` below (signed with the same private release keystore, `versionCode=69`, upgrades seamlessly back to Stable).
-> - **iOS**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** (`1.3.3 Build 84` with full APNs & Live Activities), or sideload `Multigravity-v1.3.3-beta.2-unsigned.ipa` below (unsigned IPAs ship exclusively in the Beta channel).
+> - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and in-app stable updaters).
+> - **Gateway CLI**: run `mgy update --beta` (or install fresh with `MGY_CHANNEL=beta`); run `mgy update` when `v1.3.4` Stable ships to return seamlessly to Stable.
+> - **Android**: install `Multigravity-v1.3.4-beta.1.apk` below (signed with the same private release keystore, `versionCode=71`, upgrades seamlessly back to Stable).
+> - **iOS**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** (`1.3.4` track with full APNs & Live Activities), or sideload `Multigravity-v1.3.4-beta.1-unsigned.ipa` below (`1.3.4 Build 86`, all 14 locales + Wave 1 & 2 mobile hardening).
 
-- **130% Large Font Scale Across All Clients (iOS / Android / Web)**: Added a 130% extra-large font size tier with full 11-locale support for comfortable long-form reading.
-- **Non-ASCII `Content-Disposition` Over E2EE Relay (Gateway / Android / Web)**: Fixed encoding/decoding for CJK and non-ASCII attachment filenames downloaded through the E2EE relay.
-- **Next-Prompt Language Detection & Locale-Isolated Live Summaries (Gateway)**: Hardened AI Assist Next-Prompt language detection and prevented cross-locale contamination in cached live summary title translations.
-- **Android Compose 1.7.0 Strobing & IME Flicker Fixes**: Eliminated violent post-send chat screen strobing under Compose 1.7.0, fixed IME keyboard flicker from programmatic scroll races, and preserved the NavHost across language switches (#75).
-- **Zero SwiftUI Per-Frame Re-entrancy Faults (iOS) & Web KaTeX SVG Fix**: Moved iOS chat scroll metrics to UIKit KVO, throttled/guarded stream commits, and deferred foreground activation mutations (0 SwiftUI faults across iPhone TSan & iPad Split stress suites); preserved spaces inside KaTeX SVG `<path d>` attributes on Web.
-- **Cleaner Bubble Actions (iOS / Android / Web)**: Removed redundant top timestamps and the "Copy Time" menu action while keeping the clean Scheme C left-swipe timestamp gesture.
+### 🔒 Wave 2 Full-Stack Security Hardening (#89 / #90 / #94)
 
-## ✨ Cumulative Highlights in `v1.3.3` Beta Series (English)
+- **Strict PWA CSP & Isolated Embed Sandbox**: extracted inline boot script into `web/js/boot.js`, removed all host-DOM inline `on*=` handlers, isolated `<agent-embed>` / HTML previews inside opaque sandbox `web/js/embed_sandbox.html`, split `StrictPWACSP` vs `DesktopWorkbenchCSP`, and added nonce CSP to relay offline pages and the Cloudflare Worker portal.
+- **Gateway Push, OAuth Forwarding, Atomic State & Host Policies**: disabled HTTP redirects on APNs/FCM clients with optional `APNS_RELAY_AUTH_TOKEN` and stricter secret redaction; restricted `/gateway/oauth/callback-forward` to active registered loopback flows; split auth rate limiters with atomic `0600` persistence and immediate WS/Sidecar teardown on device revocation; added opt-in host policy switches (`MGY_DISABLE_TERMINAL`, `MGY_DISABLE_TURBO`, `MGY_DISABLE_REMOTE_UPDATE`) and `&step=<N>` / `expectedStepIndex` 409 mismatch guards on action notifications.
+- **Mobile Wave 2 Hardening (iOS / Android)**: closed notification approval TOCTOU edge cases (#94) and hardened offline KaTeX rendering; iOS now also includes full Wave 1 mobile security hardening and all 14 languages (`fr`/`id`/`th` parity).
 
-- **Antigravity Cloud Conversations**: Sync, read, and start Antigravity cloud conversations end-to-end across the Go gateway, Web PWA, iOS, and Android.
-- **Live Subagent Models & Active Model Routing**: Surface live subagent model badges and active model routing across Go, Web, iOS, and Android.
-- **Structured `.md` Diagnostic Export & Crash/Hang Capture**: Export structured Markdown diagnostic reports with full crash/hang capture, file transfer logs, and gateway crash archival.
-- **Linux `systemd` Rotating Logs & `journald`** (thanks `@NuyohaUUwa` #74): Linux user units now use `mgy`'s built-in 10 MiB rotating `-log-file` (`0600`) with `StandardOutput/StandardError=journal` so logs stay bounded while `journalctl --user -u mgy.service` works cleanly.
-- **11-Language Native Localization (Round-2 Polish)**: Complete **Russian (`ru`), Spanish (`es`), and German (`de`)** localization across Go gateway, Web PWA, iOS, and Android with Round-2 terminology, pluralization, and layout refinements.
-- **Dual-Track Release Architecture**: Permanent rolling Beta channel (`releases/tag/beta`), `mgy update --beta` with anti-downgrade auto-switch to Stable, and `MGY_CHANNEL=beta` installer support; unsigned iOS IPAs ship exclusively in Beta.
-- **iOS & Android Stability Hardening**:
-  - iOS: Added Share Extension, resolved `AudioRecorder` main-thread deadlock, SwiftUI re-entrancy faults, iPad split navigation destination, SwarmGraph menu wrapping, and Lock Screen Liquid Glass alignment;
-  - Android: Hardened WebView attachment & document previewers against HyperOS / Android 14–16 crashes, offloaded download I/O, and eliminated StrictMode main-thread I/O and audio/OkHttp/coroutine leaks;
-  - Kept the top 5h quota bar in compact `5h / 1h 36m` format across locales and preserved client locale / `desktop-bundle` over E2EE relay.
-- **Message Timestamps, MCP Apps & Multi-Host LAN**: Cross-platform Scheme C left-swipe timestamps & AI reply duration, SEP-1865 MCP Apps embed bridge, multi-host LAN IP contamination fix with stale route self-healing, and dual-source account quota freshness (`quota_summary_groups`).
+### ✨ New Features & Upstream Protocol Compatibility
+
+- **Antigravity 2.38 & Virtual Projects (#83 / #107 / #109)**:
+  - Adapted to Antigravity 2.38 `RemotingService` protocol, remote error propagation, and `config.json` enums while preserving global permission presets across account switches;
+  - Added end-to-end Antigravity 2.0 Virtual Projects support across Gateway, Web, iOS, and Android;
+  - Exposed the global Orchestrator executor model picker with all reasoning effort tiers across all clients.
+- **Offline KaTeX Math Rendering & Inline Code Pills**: rendered LaTeX code blocks, bare math environments, `.tex` documents, and Markdown + `$$` math across document previews, tool details, and thinking blocks via offline KaTeX (including `\mathcal` / math font commands and brace-less fallbacks); styled inline code on iOS/Android as rounded neutral pills.
+- **Lifecycle Hooks Viewer & Per-Project Rehydration Scope (thanks `@SKBL5694` #86 / #95 / #96 / #99 / #100)**:
+  - Added read-only lifecycle hooks inspection and safe toggle across Gateway/Hub and iOS/Web;
+  - Upgraded post-compact rehydration with `git diff` + UTF-8-safe head+tail snippets and per-project scope filtering.
+- **Desktop-Parity 5-Mode Session Grouping & Desktop-Active Push Mute (thanks `庞云龙` #79 / #97, `@hi-craft` #85)**:
+  - Added 5-mode session grouping on Gateway/iOS, refined collapsible workbench toolbar behavior, and persisted last real session timestamps per project for workspace sorting;
+  - Added configurable desktop-active push mute, including suppressing Live Activity Push-to-Start while active on desktop.
+- **Multi-Host Management (#82 / #111)**: added a Paired Hosts subpage in iOS/Android Settings, optional active host name as Home large title in multi-host mode, and hardened `agy://pair` deep-link presentation.
+- **Sidecar UI Proxy & E2EE SSE Streaming (thanks `@HelloWorldGitHub114` #98, #108)**: fixed Desktop Workbench Sidecar reverse proxying, upstream token preservation, CSP/HTML rewrites, and full Sidecar SSE streaming over E2EE relay via hardened `rpc-mux`.
+
+### 🌍 14-Locale Polish & Cross-Platform Reliability
+
+- **14-Locale Layout & Copy Audit (Go / Relay / Worker / Web / iOS / Android)**: resolved toolbar clipping, pluralization, badge compaction, CSS splicing, and copy defects across all 14 locales; improved Android compact small-screen / extra-large font layouts and parent scroll restoration when returning from subagent detail.
+- **iOS Reliability Fixes (thanks `@gaoLfun` #76 / #77 / #78, `@SKBL5694` #101 / #102)**: fixed `activeLoadMessagesTask` main-actor livelock, coalesced notification-entry chat fetches, moved ActivityKit token observers off MainActor with throttled disk writes, aligned `EventsWS` silence threshold (`beatSec=15`) and push-token upload dedup, resolved APNs environment from `embedded.mobileprovision`, and improved image sharing with temp file URLs & WeChat JPEG optimization.
+- **Gateway & Updater Hardening (#76 / #84 / #110)**: skipped container bridges and non-running interfaces in LAN IP detection, hardened remote gateway self-update against download stalls and polling timeouts, and fixed archived conversation search / legacy-gateway 404 handling.
