@@ -21,20 +21,39 @@ struct MathAwareInlineTextView: View {
         self.isStreaming = isStreaming
     }
 
+    private var mayContainInlineCode: Bool {
+        text.contains("`")
+            || text.localizedCaseInsensitiveContains("<code")
+            || text.localizedCaseInsensitiveContains("<kbd")
+    }
+
+    @ViewBuilder
+    private func renderStyledText(_ richText: Text) -> some View {
+        if mayContainInlineCode {
+            richText.textRenderer(InlineCodePillTextRenderer(isDark: colorScheme == .dark))
+        } else {
+            richText
+        }
+    }
+
     var body: some View {
         let complexFormulas = MathSymbolProcessor.complexInlineFormulas(in: text)
         if complexFormulas.isEmpty {
-            MarkdownContentView.renderRichText(text, size: size, weight: weight, colorScheme: colorScheme)
+            renderStyledText(
+                MarkdownContentView.renderRichText(text, size: size, weight: weight, colorScheme: colorScheme)
+            )
         } else {
             let isDark = (colorScheme == .dark)
             let mathFontSize = size * 1.04
             let taskKey = "\(text)|\(mathFontSize)|\(isDark)|\(isStreaming)"
-            MarkdownContentView.renderRichText(
-                text,
-                size: size,
-                weight: weight,
-                colorScheme: colorScheme,
-                inlineMathImages: inlineMathImages
+            renderStyledText(
+                MarkdownContentView.renderRichText(
+                    text,
+                    size: size,
+                    weight: weight,
+                    colorScheme: colorScheme,
+                    inlineMathImages: inlineMathImages
+                )
             )
             .task(id: taskKey) {
                 if isShareExport { return }

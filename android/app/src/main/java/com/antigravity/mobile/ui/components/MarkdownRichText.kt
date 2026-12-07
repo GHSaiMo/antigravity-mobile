@@ -15,8 +15,14 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -201,10 +207,106 @@ internal fun RichTextRenderer(
     }
 
     var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val inlineCodeRanges = remember(renderData.annotatedString) {
+        renderData.annotatedString.getStringAnnotations(
+            tag = INLINE_CODE_ANNOTATION_TAG,
+            start = 0,
+            end = renderData.annotatedString.length
+        )
+    }
 
     Text(
         text = renderData.annotatedString,
         modifier = Modifier
+            .then(
+                if (inlineCodeRanges.isNotEmpty()) {
+                    Modifier.drawBehind {
+                        val layout = layoutResult ?: return@drawBehind
+                        if (layout.layoutInput.text != renderData.annotatedString) return@drawBehind
+                        val textLen = renderData.annotatedString.length
+                        if (textLen == 0) return@drawBehind
+
+                        val pillBgColor = if (colors.isDark) {
+                            colors.textPrimary.copy(alpha = 0.11f)
+                        } else {
+                            colors.textPrimary.copy(alpha = 0.065f)
+                        }
+                        val pillBorderColor = if (colors.isDark) {
+                            colors.textPrimary.copy(alpha = 0.09f)
+                        } else {
+                            colors.textPrimary.copy(alpha = 0.07f)
+                        }
+                        val hPadPx = 3.5.dp.toPx()
+                        val wrapContPadPx = 2.5.dp.toPx()
+                        val maxCornerRadiusPx = 4.8.dp.toPx()
+                        val strokeWidthPx = 0.5.dp.toPx()
+                        val codeSizePx = (baseFontSize.value * 0.88f).sp.toPx()
+                        val minLineMarginPx = 1.0.dp.toPx()
+
+                        for (ann in inlineCodeRanges) {
+                            val spanStart = ann.start.coerceIn(0, textLen - 1)
+                            val spanEndExclusive = ann.end.coerceIn(spanStart + 1, textLen)
+                            val lastCharIndex = spanEndExclusive - 1
+
+                            val startLine = layout.getLineForOffset(spanStart)
+                            val endLine = layout.getLineForOffset(lastCharIndex)
+
+                            for (line in startLine..endLine) {
+                                val lineStartOffset = layout.getLineStart(line)
+                                val lineEndOffset = layout.getLineEnd(line, visibleEnd = true)
+                                val segStart = maxOf(spanStart, lineStartOffset)
+                                val segEndExclusive = minOf(spanEndExclusive, lineEndOffset)
+                                if (segEndExclusive <= segStart) continue
+
+                                var segLeft = Float.POSITIVE_INFINITY
+                                var segRight = Float.NEGATIVE_INFINITY
+                                for (charIdx in segStart until segEndExclusive) {
+                                    val box = layout.getBoundingBox(charIdx)
+                                    if (box.right > box.left) {
+                                        if (box.left < segLeft) segLeft = box.left
+                                        if (box.right > segRight) segRight = box.right
+                                    }
+                                }
+                                if (segLeft == Float.POSITIVE_INFINITY || segRight <= segLeft) continue
+
+                                val isFirstSegment = (line == startLine)
+                                val isLastSegment = (line == endLine)
+
+                                val left = segLeft - if (isFirstSegment) hPadPx else wrapContPadPx
+                                val right = segRight + if (isLastSegment) hPadPx else wrapContPadPx
+
+                                val lineTop = layout.getLineTop(line)
+                                val lineBottom = layout.getLineBottom(line)
+                                val baseline = layout.getLineBaseline(line)
+                                val pillTop = maxOf(lineTop + minLineMarginPx, baseline - codeSizePx * 1.00f)
+                                val pillBottom = minOf(lineBottom - minLineMarginPx, baseline + codeSizePx * 0.34f)
+                                if (pillBottom <= pillTop) continue
+
+                                val pillHeight = pillBottom - pillTop
+                                val cornerRadiusPx = minOf(maxCornerRadiusPx, pillHeight * 0.28f)
+                                val rect = Rect(left, pillTop, right, pillBottom)
+                                val leftRadius = CornerRadius(if (isFirstSegment) cornerRadiusPx else cornerRadiusPx * 0.35f)
+                                val rightRadius = CornerRadius(if (isLastSegment) cornerRadiusPx else cornerRadiusPx * 0.35f)
+                                val path = Path().apply {
+                                    addRoundRect(
+                                        RoundRect(
+                                            rect = rect,
+                                            topLeft = leftRadius,
+                                            bottomLeft = leftRadius,
+                                            topRight = rightRadius,
+                                            bottomRight = rightRadius
+                                        )
+                                    )
+                                }
+                                drawPath(path = path, color = pillBgColor)
+                                drawPath(path = path, color = pillBorderColor, style = Stroke(width = strokeWidthPx))
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .registerTextHit(layoutResult)
             .pointerInput(renderData.annotatedString, onLongPress) {
             detectTapGestures(
@@ -345,6 +447,9 @@ internal val INLINE_TOKEN_REGEX = Regex(
     """(?<!\!)\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`|\*\*\*([^\n]+?)\*\*\*|(?<![A-Za-z0-9_])___([^\n]+?)___(?![A-Za-z0-9_])|\*\*([^\n]+?)\*\*|(?<![A-Za-z0-9_])__([^\n]+?)__(?![A-Za-z0-9_])|(?<!\*)\*([^*\n]+?)\*(?!\*)|(?<![A-Za-z0-9_\\\{\}])_([^_\n\{\}]+?)_(?![A-Za-z0-9_\{])|~~([^\n]+?)~~|<([Hh][Tt][Tt][Pp][Ss]?://[^<>\s]+)>"""
 )
 
+internal const val INLINE_CODE_ANNOTATION_TAG = "INLINE_CODE"
+private const val INLINE_CODE_OPEN_BRACKETS = "([{\"'（【「『《"
+private const val INLINE_CODE_CLOSE_PUNCT = ")]}\"',.;:!?）】。，；：！？、」』》"
 private val INLINE_MATH_TOKEN_REGEX = Regex("""\uE020M(\d+)\uE021""")
 
 internal fun buildRichTextRenderData(
@@ -473,6 +578,7 @@ internal fun buildRichTextRenderData(
 
     val annotatedString = buildAnnotatedString {
         var mathInlineIndex = 0
+        var lastEmittedChar: Char? = null
 
         fun appendPlainRun(
             plain: String,
@@ -482,8 +588,10 @@ internal fun buildRichTextRenderData(
         ) {
             if (plain.isEmpty()) return
             val displayPlain = FileIconResolver.strippingWeChatDisplayPrefix(plain)
+            if (displayPlain.isEmpty()) return
             val start = length
             append(displayPlain)
+            lastEmittedChar = displayPlain.last()
             if (isBold || isItalic || isStrike) {
                 addStyle(
                     SpanStyle(
@@ -527,6 +635,7 @@ internal fun buildRichTextRenderData(
                     if (formula != null) {
                         val inlineId = "math_${mathInlineIndex++}"
                         appendInlineContent(id = inlineId, alternateText = item.fallback.ifEmpty { " " })
+                        lastEmittedChar = item.fallback.lastOrNull() ?: ' '
                         val tintFilter = if (formula.isMonochrome) ColorFilter.tint(colors.textPrimary) else null
                         inlineContentMap[inlineId] = InlineTextContent(
                             placeholder = Placeholder(
@@ -561,7 +670,8 @@ internal fun buildRichTextRenderData(
             isBold: Boolean = false,
             isItalic: Boolean = false,
             isStrike: Boolean = false,
-            depth: Int = 0
+            depth: Int = 0,
+            nextOuterChar: Char? = null
         ) {
             if (text.isEmpty()) return
             if (depth > 5) {
@@ -594,11 +704,13 @@ internal fun buildRichTextRenderData(
                 val italicText2 = match.groups[9]?.value
                 val strikeText = match.groups[10]?.value
                 val angleUrl = match.groups[11]?.value
+                val followingChar: Char? = if (range.last + 1 < text.length) text[range.last + 1] else nextOuterChar
 
                 when {
                     angleUrl != null -> {
                         val start = length
                         append(angleUrl)
+                        if (angleUrl.isNotEmpty()) lastEmittedChar = angleUrl.last()
                         addStyle(
                             style = SpanStyle(
                                 color = colors.accentBlue,
@@ -661,6 +773,7 @@ internal fun buildRichTextRenderData(
                         // 2. Append link text with scaled down font, monospaced, Apple Blue, no underline
                         val start = length
                         append(cleanTitle)
+                        if (cleanTitle.isNotEmpty()) lastEmittedChar = cleanTitle.last()
                         addStyle(
                             style = SpanStyle(
                                 color = colors.accentBlue,
@@ -718,6 +831,7 @@ internal fun buildRichTextRenderData(
                             }
                             val start = length
                             append(displayCode)
+                            if (displayCode.isNotEmpty()) lastEmittedChar = displayCode.last()
                             addStyle(
                                 style = SpanStyle(
                                     color = colors.accentBlue,
@@ -731,22 +845,64 @@ internal fun buildRichTextRenderData(
                                 end = length
                             )
                         } else {
-                            // Standard inline code symbol (e.g. rawTrajectorySignature, readBodyToPool) in Amber
-                            val start = length
+                            // Standard inline code symbol (e.g. rawTrajectorySignature, readBodyToPool) in Amber.
+                            // Keep the code span itself 100% pure (zero NBSP inside code) so selection/copy stays clean
+                            // and long wrapped tokens never orphan a spacer; reserve outer breathing room outside the span
+                            // while drawBehind expands horizontally by ~3.5dp for the neutral rounded pill.
+                            fun appendOuterSpacer(ch: String, sizeFactor: Float) {
+                                val s = length
+                                append(ch)
+                                lastEmittedChar = ch[0]
+                                addStyle(
+                                    SpanStyle(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = (baseFontSize.value * sizeFactor).sp
+                                    ),
+                                    s,
+                                    length
+                                )
+                            }
+
+                            val prevChar = lastEmittedChar
+                            if (prevChar != null) {
+                                when {
+                                    prevChar.isWhitespace() -> appendOuterSpacer(" ", 0.35f)
+                                    prevChar in INLINE_CODE_OPEN_BRACKETS -> appendOuterSpacer("\u00A0", 0.60f)
+                                    else -> appendOuterSpacer(" ", 0.68f)
+                                }
+                            }
+
+                            val codeStart = length
                             append(displayCode)
+                            if (displayCode.isNotEmpty()) lastEmittedChar = displayCode.last()
                             addStyle(
                                 style = SpanStyle(
                                     color = codeColor,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = if (isBold || baseFontWeight == FontWeight.Bold) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = (baseFontSize.value * 0.9f).sp,
+                                    fontSize = (baseFontSize.value * 0.88f).sp,
                                     fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
-                                    textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None,
-                                    background = colors.surfaceVariant.copy(alpha = 0.45f)
+                                    textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None
                                 ),
-                                start = start,
+                                start = codeStart,
                                 end = length
                             )
+                            if (length > codeStart) {
+                                addStringAnnotation(
+                                    tag = INLINE_CODE_ANNOTATION_TAG,
+                                    annotation = "1",
+                                    start = codeStart,
+                                    end = length
+                                )
+                            }
+
+                            if (followingChar != null) {
+                                when {
+                                    followingChar.isWhitespace() -> appendOuterSpacer(" ", 0.35f)
+                                    followingChar in INLINE_CODE_CLOSE_PUNCT -> appendOuterSpacer("\u00A0", 0.60f)
+                                    else -> appendOuterSpacer(" ", 0.68f)
+                                }
+                            }
                         }
                     }
 
@@ -757,7 +913,8 @@ internal fun buildRichTextRenderData(
                             isBold = true,
                             isItalic = true,
                             isStrike = isStrike,
-                            depth = depth + 1
+                            depth = depth + 1,
+                            nextOuterChar = followingChar
                         )
                     }
 
@@ -768,7 +925,8 @@ internal fun buildRichTextRenderData(
                             isBold = true,
                             isItalic = isItalic,
                             isStrike = isStrike,
-                            depth = depth + 1
+                            depth = depth + 1,
+                            nextOuterChar = followingChar
                         )
                     }
 
@@ -779,7 +937,8 @@ internal fun buildRichTextRenderData(
                             isBold = isBold,
                             isItalic = true,
                             isStrike = isStrike,
-                            depth = depth + 1
+                            depth = depth + 1,
+                            nextOuterChar = followingChar
                         )
                     }
 
@@ -789,7 +948,8 @@ internal fun buildRichTextRenderData(
                             isBold = isBold,
                             isItalic = isItalic,
                             isStrike = true,
-                            depth = depth + 1
+                            depth = depth + 1,
+                            nextOuterChar = followingChar
                         )
                     }
 
