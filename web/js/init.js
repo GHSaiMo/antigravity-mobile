@@ -50,8 +50,11 @@ function initApp() {
       const uri = btn.dataset.uri;
       const name = btn.dataset.name || "";
       if (uri) {
+        const cleanTarget = String(name || uri).split("?")[0].split("#")[0];
         if (typeof isWeChatChatArchiveName === "function" && isWeChatChatArchiveName(name) && typeof WeChatArchiveModal !== "undefined") {
           WeChatArchiveModal.open(uri, name);
+        } else if (/\.(md|markdown|rmd|rmarkdown|tex|latex|ipynb|html|htm|r|rprofile)$/i.test(cleanTarget) && typeof window.openMarkdownViewer === "function") {
+          window.openMarkdownViewer(uri, name || uri);
         } else if (/\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(name) && typeof resolveMediaRawUrl === "function" && typeof window.openVideoPreviewModal === "function") {
           window.openVideoPreviewModal(resolveMediaRawUrl(uri), name);
         } else if (typeof resolveMediaRawUrl === "function") {
@@ -1919,8 +1922,19 @@ function initApp() {
       : detailsEl.querySelector(":scope > .desktop-step-detail-body");
     let pill = detailsEl.querySelector(isThink ? ":scope > summary .step-tr-pill" : ":scope > .desktop-step-detail-body > .step-tr-bar .step-tr-pill");
 
+    const renderStepBody = (nextText) => {
+      if (bodyEl.dataset.renderedText === nextText) return;
+      bodyEl.dataset.renderedText = nextText;
+      bodyEl.innerHTML = typeof renderMarkdown === "function" ? renderMarkdown(nextText) : escapeHtml(nextText);
+      if (typeof window.ensureKatexLoaded === "function" &&
+          !(window.katex && typeof window.katex.renderToString === "function") &&
+          bodyEl.querySelector(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline)")) {
+        window.ensureKatexLoaded();
+      }
+    };
+
     if (!active || !needsStepDetailTranslationWeb(raw)) {
-      if (bodyEl.textContent !== raw) bodyEl.textContent = raw;
+      renderStepBody(raw);
       bodyEl.classList.remove("is-translated");
       if (isThink) {
         pill?.remove();
@@ -1931,7 +1945,7 @@ function initApp() {
     }
 
     const { text: renderedText, hasTr, showingTr } = renderTranslatedParagraphsWeb(kind, raw, blockKey);
-    if (bodyEl.textContent !== renderedText) bodyEl.textContent = renderedText;
+    renderStepBody(renderedText);
     bodyEl.classList.toggle("is-translated", showingTr);
 
     const isLoading = (stepDetailActiveOps.get(blockKey) || 0) > 0;

@@ -3579,12 +3579,20 @@ function highlightCodeHtml(rawCode, langClean, skipCache = false) {
 }
 
 function extractDisplayMathBlocks(md) {
-  if (!md || (!md.includes("$$") && !md.includes("\\[") && !md.includes("\\begin{"))) return md;
+  if (!md) return md;
+  if (md.includes("\r")) md = md.replace(/\r\n?/g, "\n");
+  if (!md.includes("$$") && !md.includes("\\[") && !md.includes("\\begin{")) return md;
   const fences = [];
   let masked = md.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, (m) => {
     fences.push(m);
     return `XXAGYMATHFENCE${fences.length - 1}XX`;
   });
+  const inlineCodes = [];
+  masked = masked.replace(/(`+)([^\n]*?)\1/g, (m) => {
+    inlineCodes.push(m);
+    return `XXAGYMATHCODE${inlineCodes.length - 1}XX`;
+  });
+  // 1. Standalone single-line or multi-line $$ ... $$ and \[ ... \] blocks
   masked = masked.replace(/(?:^|\n)[ \t]*\$\$((?:(?!\$\$)[\s\S])+?)\$\$[ \t]*(?=\n|$)/g, (_, inner) => {
     const raw = String(inner || "").trim();
     return raw ? `\n\n:::math-block ${encodeURIComponent(raw)}:::\n\n` : "";
@@ -3593,6 +3601,45 @@ function extractDisplayMathBlocks(md) {
     const raw = String(inner || "").trim();
     return raw ? `\n\n:::math-block ${encodeURIComponent(raw)}:::\n\n` : "";
   });
+  // 2. Multi-line $$ ... $$ or \[ ... \] embedded with leading/trailing text on boundary lines
+  //    (uses isEscapedAt so escaped \$ / \\$$ are handled accurately without regex lookbehind)
+  if (masked.includes("$$") || masked.includes("\\[")) {
+    let out = "";
+    let i = 0;
+    const len = masked.length;
+    while (i < len) {
+      let closeTok = null;
+      if (masked[i] === "$" && i + 1 < len && masked[i + 1] === "$" && !isEscapedAt(masked, i)) {
+        closeTok = "$$";
+      } else if (masked[i] === "\\" && i + 1 < len && masked[i + 1] === "[" && !isEscapedAt(masked, i)) {
+        closeTok = "\\]";
+      }
+      if (closeTok) {
+        let closeIdx = -1;
+        for (let j = i + 2; j < len - 1; j++) {
+          if (masked[j] === closeTok[0] && masked[j + 1] === closeTok[1] && !isEscapedAt(masked, j)) {
+            closeIdx = j;
+            break;
+          }
+        }
+        if (closeIdx > i + 2) {
+          const inner = masked.slice(i + 2, closeIdx);
+          const trimmed = inner.trim();
+          if (inner.includes("\n") && trimmed) {
+            out += `\n\n:::math-block ${encodeURIComponent(trimmed)}:::\n\n`;
+          } else {
+            out += masked.slice(i, closeIdx + 2);
+          }
+          i = closeIdx + 2;
+          continue;
+        }
+      }
+      out += masked[i];
+      i++;
+    }
+    masked = out;
+  }
+  // 3. Bare top-level LaTeX math environments (e.g. \begin{equation}...\end{equation})
   if (masked.includes("\\begin{")) {
     const lines = masked.split("\n");
     const outLines = [];
@@ -3622,6 +3669,9 @@ function extractDisplayMathBlocks(md) {
     }
     masked = outLines.join("\n");
   }
+  inlineCodes.forEach((c, idx) => {
+    masked = masked.split(`XXAGYMATHCODE${idx}XX`).join(c);
+  });
   fences.forEach((f, idx) => {
     masked = masked.split(`XXAGYMATHFENCE${idx}XX`).join(f);
   });
@@ -3758,6 +3808,7 @@ function matchStandaloneImageLine(trimmed) {
 
 function renderMarkdown(md, options = {}) {
   if (!md) return "";
+  if (md.includes("\r")) md = md.replace(/\r\n?/g, "\n");
   const isContinuation = !!options.isContinuation;
   const skipUnclosedCodeCache = !!options.skipUnclosedCodeCache;
   md = extractDisplayMathBlocks(md);

@@ -1150,11 +1150,10 @@ private struct DesktopThinkingStepRowView: View {
                         .frame(width: 1.5)
                         .padding(.vertical, 2)
 
-                    Text(displayedText)
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
+                    MarkdownContentView(content: displayedText, isStreaming: isRunning)
+                        .environment(\.markdownFontScaleMultiplier, 0.82)
+                        .environment(\.markdownBlockSpacing, 6)
+                        .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contextMenu {
@@ -1492,10 +1491,10 @@ private struct DesktopToolStepRowView: View {
                                 return anyTr ? mapped.joined(separator: "\n\n") : md
                             }()
 
-                            Text(MarkdownContentView.attributedPlainTextWithWebLinks(resolvedMd))
-                                .font(.system(size: 12))
-                                .foregroundColor(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            MarkdownContentView(content: resolvedMd)
+                                .environment(\.markdownFontScaleMultiplier, 0.84)
+                                .environment(\.markdownBlockSpacing, 6)
+                                .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
                                 .padding(.leading, 8)
                                 .padding(.vertical, 4)

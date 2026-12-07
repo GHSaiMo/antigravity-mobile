@@ -96,9 +96,7 @@ object MarkdownParser {
             }
 
             if (openMathClose != null) {
-                if (trimmed.contains(openMathClose)) {
-                    openMathClose = null
-                }
+                openMathClose = updateOpenDisplayMathToken(normalized.substring(idx, lineEnd), openMathClose)
                 idx = afterLine
                 continue
             }
@@ -128,17 +126,16 @@ object MarkdownParser {
                 if (count >= 3) {
                     openFence = fc.toString().repeat(count)
                 }
-            } else if (trimmed.startsWith("$$") && (trimmed == "$$" || !trimmed.drop(2).contains("$$"))) {
-                openMathClose = "$$"
-            } else if (trimmed.startsWith("\\[") && !trimmed.drop(2).contains("\\]")) {
-                openMathClose = "\\]"
             } else {
-                val openedEnv = com.antigravity.mobile.data.service.LaTeXDocumentConverter.matchTopLevelMathEnvOpen(trimmed)
-                if (openedEnv != null) {
-                    val delta = com.antigravity.mobile.data.service.LaTeXDocumentConverter.countMathEnvDelta(trimmed, openedEnv)
-                    if (delta > 0) {
-                        openMathEnvName = openedEnv
-                        openMathEnvDepth = delta
+                openMathClose = updateOpenDisplayMathToken(normalized.substring(idx, lineEnd), null)
+                if (openMathClose == null) {
+                    val openedEnv = com.antigravity.mobile.data.service.LaTeXDocumentConverter.matchTopLevelMathEnvOpen(trimmed)
+                    if (openedEnv != null) {
+                        val delta = com.antigravity.mobile.data.service.LaTeXDocumentConverter.countMathEnvDelta(trimmed, openedEnv)
+                        if (delta > 0) {
+                            openMathEnvName = openedEnv
+                            openMathEnvDepth = delta
+                        }
                     }
                 }
             }
@@ -239,14 +236,19 @@ object MarkdownParser {
                 val openToken = if (trimmed.startsWith("$$")) "$$" else "\\["
                 val closeToken = if (trimmed.startsWith("$$")) "$$" else "\\]"
                 val mathLines = mutableListOf(line)
+                var trailingAfterClose = ""
                 i++
                 while (i < lines.size) {
                     val curLine = lines[i]
-                    mathLines.add(curLine)
                     i++
-                    if (curLine.trim().contains(closeToken)) {
+                    val closePos = findUnescapedTokenIndex(curLine, closeToken)
+                    if (closePos >= 0) {
+                        val beforeClose = curLine.substring(0, closePos)
+                        trailingAfterClose = curLine.substring(closePos + closeToken.length).trim()
+                        mathLines.add(beforeClose + closeToken)
                         break
                     }
+                    mathLines.add(curLine)
                 }
                 var inner = mathLines.joinToString("\n").trim()
                 if (inner.startsWith(openToken)) inner = inner.removePrefix(openToken)
@@ -254,6 +256,9 @@ object MarkdownParser {
                 inner = inner.trim()
                 if (inner.isNotEmpty()) {
                     blocks.add(MarkdownBlock.MathBlock("block-${blockIdx++}", inner))
+                }
+                if (trailingAfterClose.isNotEmpty()) {
+                    blockIdx = appendParagraphOrInlineBlocks(trailingAfterClose, blocks, blockIdx)
                 }
                 continue
             }
@@ -471,10 +476,26 @@ object MarkdownParser {
             // 7. Paragraph
             val paraLines = mutableListOf<String>()
             paraLines.add(line)
+            var openMathClose = updateOpenDisplayMathToken(line, null)
+            if (openMathClose != null && !hasClosingMathTokenAhead(lines, i + 1, openMathClose)) {
+                openMathClose = null
+            }
             i++
             while (i < lines.size) {
                 val nextLine = lines[i]
                 val nTrimmed = nextLine.trim()
+                if (openMathClose != null) {
+                    if (nTrimmed.startsWith("```") || nTrimmed.startsWith("~~~")) {
+                        break
+                    }
+                    paraLines.add(nextLine)
+                    openMathClose = updateOpenDisplayMathToken(nextLine, openMathClose)
+                    if (openMathClose != null && !hasClosingMathTokenAhead(lines, i + 1, openMathClose)) {
+                        openMathClose = null
+                    }
+                    i++
+                    continue
+                }
                 if (nTrimmed.isEmpty() ||
                     nTrimmed.startsWith(">") ||
                     nTrimmed.startsWith("```") ||
@@ -495,57 +516,209 @@ object MarkdownParser {
                     break
                 }
                 paraLines.add(nextLine)
+                openMathClose = updateOpenDisplayMathToken(nextLine, null)
+                if (openMathClose != null && !hasClosingMathTokenAhead(lines, i + 1, openMathClose)) {
+                    openMathClose = null
+                }
                 i++
             }
             val paraText = paraLines.joinToString("\n")
-            val imagesInPara = findImages(paraText)
-            val embedsInPara = findAgentEmbeds(paraText)
-            val pluginsInPara = findPluginCards(paraText)
-
-            if (imagesInPara.isEmpty() && embedsInPara.isEmpty() && pluginsInPara.isEmpty()) {
-                blocks.add(MarkdownBlock.Paragraph("block-${blockIdx++}", paraText))
-            } else {
-                val allItems = mutableListOf<ParagraphInlineItem>()
-                imagesInPara.forEach { allItems.add(ParagraphInlineItem.Img(it.alt, it.url, it.range)) }
-                embedsInPara.forEach { allItems.add(ParagraphInlineItem.Embed(it.src, it.range)) }
-                pluginsInPara.forEach { allItems.add(ParagraphInlineItem.PluginCardItem(it.pluginId, it.range)) }
-                allItems.sortBy { it.range.first }
-
-                // Exclude overlapping ranges
-                val nonOverlapping = mutableListOf<ParagraphInlineItem>()
-                val occupied = mutableListOf<IntRange>()
-                for (item in allItems) {
-                    if (occupied.none { occ -> item.range.first <= occ.last && item.range.last >= occ.first }) {
-                        occupied.add(item.range)
-                        nonOverlapping.add(item)
-                    }
-                }
-
-                var curIdx = 0
-                for (item in nonOverlapping) {
-                    if (item.range.first > curIdx) {
-                        val textBefore = paraText.substring(curIdx, item.range.first).trim()
-                        if (textBefore.isNotEmpty()) {
-                            blocks.add(MarkdownBlock.Paragraph("block-${blockIdx++}", textBefore))
-                        }
-                    }
-                    when (item) {
-                        is ParagraphInlineItem.Img -> blocks.add(MarkdownBlock.Image("block-${blockIdx++}", item.alt, item.url))
-                        is ParagraphInlineItem.Embed -> blocks.add(MarkdownBlock.AgentEmbed("block-${blockIdx++}", item.src))
-                        is ParagraphInlineItem.PluginCardItem -> blocks.add(MarkdownBlock.PluginCard("block-${blockIdx++}", item.pluginId))
-                    }
-                    curIdx = item.range.last + 1
-                }
-                if (curIdx < paraText.length) {
-                    val textAfter = paraText.substring(curIdx).trim()
-                    if (textAfter.isNotEmpty()) {
-                        blocks.add(MarkdownBlock.Paragraph("block-${blockIdx++}", textAfter))
-                    }
-                }
-            }
+            blockIdx = appendParagraphOrInlineBlocks(paraText, blocks, blockIdx)
         }
 
         return blocks
+    }
+
+    private fun appendParagraphOrInlineBlocks(
+        paraText: String,
+        blocks: MutableList<MarkdownBlock>,
+        startBlockIdx: Int
+    ): Int {
+        var blockIdx = startBlockIdx
+        val imagesInPara = findImages(paraText)
+        val embedsInPara = findAgentEmbeds(paraText)
+        val pluginsInPara = findPluginCards(paraText)
+        val multilineMathInPara = findMultilineDisplayMath(paraText)
+
+        if (imagesInPara.isEmpty() && embedsInPara.isEmpty() && pluginsInPara.isEmpty() && multilineMathInPara.isEmpty()) {
+            val trimmed = paraText.trim()
+            if (trimmed.isNotEmpty()) {
+                blocks.add(MarkdownBlock.Paragraph("block-${blockIdx++}", paraText))
+            }
+            return blockIdx
+        }
+
+        val allItems = mutableListOf<ParagraphInlineItem>()
+        imagesInPara.forEach { allItems.add(ParagraphInlineItem.Img(it.alt, it.url, it.range)) }
+        embedsInPara.forEach { allItems.add(ParagraphInlineItem.Embed(it.src, it.range)) }
+        pluginsInPara.forEach { allItems.add(ParagraphInlineItem.PluginCardItem(it.pluginId, it.range)) }
+        multilineMathInPara.forEach { allItems.add(ParagraphInlineItem.MathBlockItem(it.latex, it.range)) }
+        allItems.sortBy { it.range.first }
+
+        // Exclude overlapping ranges
+        val nonOverlapping = mutableListOf<ParagraphInlineItem>()
+        val occupied = mutableListOf<IntRange>()
+        for (item in allItems) {
+            if (occupied.none { occ -> item.range.first <= occ.last && item.range.last >= occ.first }) {
+                occupied.add(item.range)
+                nonOverlapping.add(item)
+            }
+        }
+
+        var curIdx = 0
+        for (item in nonOverlapping) {
+            if (item.range.first > curIdx) {
+                val textBefore = paraText.substring(curIdx, item.range.first).trim()
+                if (textBefore.isNotEmpty()) {
+                    blocks.add(MarkdownBlock.Paragraph("block-${blockIdx++}", textBefore))
+                }
+            }
+            when (item) {
+                is ParagraphInlineItem.Img -> blocks.add(MarkdownBlock.Image("block-${blockIdx++}", item.alt, item.url))
+                is ParagraphInlineItem.Embed -> blocks.add(MarkdownBlock.AgentEmbed("block-${blockIdx++}", item.src))
+                is ParagraphInlineItem.PluginCardItem -> blocks.add(MarkdownBlock.PluginCard("block-${blockIdx++}", item.pluginId))
+                is ParagraphInlineItem.MathBlockItem -> blocks.add(MarkdownBlock.MathBlock("block-${blockIdx++}", item.latex))
+            }
+            curIdx = item.range.last + 1
+        }
+        if (curIdx < paraText.length) {
+            val textAfter = paraText.substring(curIdx).trim()
+            if (textAfter.isNotEmpty()) {
+                blocks.add(MarkdownBlock.Paragraph("block-${blockIdx++}", textAfter))
+            }
+        }
+        return blockIdx
+    }
+
+    private fun isEscapedAt(text: String, idx: Int): Boolean {
+        var count = 0
+        var k = idx - 1
+        while (k >= 0 && text[k] == '\\') {
+            count++
+            k--
+        }
+        return (count % 2) == 1
+    }
+
+    private fun findUnescapedTokenIndex(line: String, token: String, fromIndex: Int = 0): Int {
+        var pos = line.indexOf(token, fromIndex)
+        while (pos >= 0) {
+            if (!isEscapedAt(line, pos)) return pos
+            pos = line.indexOf(token, pos + token.length)
+        }
+        return -1
+    }
+
+    internal fun updateOpenDisplayMathToken(line: String, currentCloseToken: String?): String? {
+        if (currentCloseToken == null && !line.contains("$$") && !line.contains("\\[")) {
+            return null
+        }
+        val n = line.length
+        var openClose = currentCloseToken
+        var i = 0
+        while (i < n) {
+            if (openClose == null && line[i] == '`') {
+                var ticks = 0
+                while (i + ticks < n && line[i + ticks] == '`') ticks++
+                var j = i + ticks
+                var closeIdx = -1
+                while (j < n) {
+                    if (line[j] == '`') {
+                        var run = 0
+                        while (j + run < n && line[j + run] == '`') run++
+                        if (run == ticks) {
+                            closeIdx = j + run
+                            break
+                        }
+                        j += run
+                    } else {
+                        j++
+                    }
+                }
+                i = if (closeIdx != -1) closeIdx else i + ticks
+                continue
+            }
+
+            if (openClose != null) {
+                if (openClose == "$$" && i + 1 < n && line[i] == '$' && line[i + 1] == '$' && !isEscapedAt(line, i)) {
+                    openClose = null
+                    i += 2
+                    continue
+                }
+                if (openClose == "\\]" && i + 1 < n && line[i] == '\\' && line[i + 1] == ']' && !isEscapedAt(line, i)) {
+                    openClose = null
+                    i += 2
+                    continue
+                }
+            } else {
+                if (i + 1 < n && line[i] == '$' && line[i + 1] == '$' && !isEscapedAt(line, i)) {
+                    openClose = "$$"
+                    i += 2
+                    continue
+                }
+                if (i + 1 < n && line[i] == '\\' && line[i + 1] == '[' && !isEscapedAt(line, i)) {
+                    openClose = "\\]"
+                    i += 2
+                    continue
+                }
+            }
+            i++
+        }
+        return openClose
+    }
+
+    private fun hasClosingMathTokenAhead(lines: List<String>, fromIndex: Int, closeToken: String): Boolean {
+        for (idx in fromIndex until lines.size) {
+            val trimmed = lines[idx].trim()
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                return false
+            }
+            if (findUnescapedTokenIndex(lines[idx], closeToken) >= 0) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private data class FoundDisplayMath(val latex: String, val range: IntRange)
+
+    private fun findMultilineDisplayMath(text: String): List<FoundDisplayMath> {
+        if (!text.contains('\n') || (!text.contains("$$") && !text.contains("\\["))) return emptyList()
+        val codeSpans = inlineCodeSpanRanges(text)
+        fun overlapsCode(start: Int, endInclusive: Int): Boolean =
+            codeSpans.any { span -> start <= span.last && endInclusive >= span.first }
+
+        val results = mutableListOf<FoundDisplayMath>()
+        var i = 0
+        val n = text.length
+        while (i < n - 1) {
+            val closeTok = when {
+                text[i] == '$' && text[i + 1] == '$' && !isEscapedAt(text, i) -> "$$"
+                text[i] == '\\' && text[i + 1] == '[' && !isEscapedAt(text, i) -> "\\]"
+                else -> null
+            }
+            if (closeTok == null) {
+                i++
+                continue
+            }
+            if (overlapsCode(i, i + 1)) {
+                i += 2
+                continue
+            }
+            val closePos = findUnescapedTokenIndex(text, closeTok, i + 2)
+            if (closePos < 0) {
+                i += 2
+                continue
+            }
+            val rawInner = text.substring(i + 2, closePos)
+            val trimmedInner = rawInner.trim()
+            val endInclusive = closePos + closeTok.length - 1
+            if (rawInner.contains('\n') && trimmedInner.isNotEmpty() && !overlapsCode(i, endInclusive)) {
+                results.add(FoundDisplayMath(trimmedInner, i..endInclusive))
+            }
+            i = endInclusive + 1
+        }
+        return results
     }
 
     private fun bulletIndentLevel(rawLine: String): Int {
@@ -741,6 +914,7 @@ object MarkdownParser {
         class Img(val alt: String, val url: String, range: IntRange) : ParagraphInlineItem(range)
         class Embed(val src: String, range: IntRange) : ParagraphInlineItem(range)
         class PluginCardItem(val pluginId: String, range: IntRange) : ParagraphInlineItem(range)
+        class MathBlockItem(val latex: String, range: IntRange) : ParagraphInlineItem(range)
     }
 
     private fun isSlideSeparatorLine(line: String): Pair<Boolean, String?> {

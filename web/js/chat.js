@@ -3806,7 +3806,7 @@ function buildDesktopTimelineHtml(item) {
             ${chevronSvg}
             ${pillHtml}
           </summary>
-          <div class="desktop-thinking-body${trRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-raw-text="${escapeHtml(rawThink)}">${escapeHtml(trRes.text)}</div>
+          <div class="desktop-thinking-body compact-markdown-body${trRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-raw-text="${escapeHtml(rawThink)}" data-rendered-text="${escapeHtml(trRes.text)}">${renderMarkdown(trRes.text)}</div>
         </details>
       `;
     }
@@ -3928,7 +3928,7 @@ function buildDesktopTimelineHtml(item) {
       const mdBarHtml = mdTrActive
         ? `<div class="step-tr-bar">${window.AIAssist.buildPillHtml(escapeHtml(trKey), "tool_body", mdRes.hasTr)}</div>`
         : "";
-      detailBlocks += `${mdBarHtml}<div class="desktop-step-markdown${mdRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-raw-text="${escapeHtml(rawMd)}">${escapeHtml(mdRes.text)}</div>`;
+      detailBlocks += `${mdBarHtml}<div class="desktop-step-markdown compact-markdown-body${mdRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-raw-text="${escapeHtml(rawMd)}" data-rendered-text="${escapeHtml(mdRes.text)}">${renderMarkdown(mdRes.text)}</div>`;
     }
     if (hasErrorBody) {
       detailBlocks += `<div class="desktop-step-error-box" data-i18n-skip="1">${escapeHtml(s.errorText)}</div>`;
@@ -4938,7 +4938,7 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
       thoughtHtml = `
         <details class="thought-box">
           <summary>🧠 Agent 思考过程 (${item.thinking.length} 字符)</summary>
-          <div class="thought-content" data-i18n-skip="1">${escapeHtml(item.thinking)}</div>
+          <div class="thought-content compact-markdown-body" data-i18n-skip="1" data-raw-text="${escapeHtml(item.thinking)}">${renderMarkdown(item.thinking)}</div>
         </details>
       `;
     }
@@ -5253,8 +5253,8 @@ function ensureKatexLoaded() {
           renderMessages(cached.steps, Boolean(cached.isRunning), { preserveScrollOnPrepend: true });
         }
       }
-      if (typeof window.refreshMarkdownViewerForKatex === "function") {
-        window.refreshMarkdownViewerForKatex();
+      if (typeof window.rerenderMarkdownViewerIfOpen === "function") {
+        window.rerenderMarkdownViewerIfOpen();
       }
     }
     return loaded;
@@ -5272,9 +5272,19 @@ function maybeTriggerKatexLazyLoad(items, streamEl) {
   }
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
-    if (it && (textLikelyContainsLatex(it.text) || textLikelyContainsLatex(it.thinking))) {
+    if (!it) continue;
+    if (textLikelyContainsLatex(it.text) || textLikelyContainsLatex(it.thinking)) {
       ensureKatexLoaded();
       return;
+    }
+    if (Array.isArray(it.steps)) {
+      for (let j = 0; j < it.steps.length; j++) {
+        const st = it.steps[j];
+        if (st && (textLikelyContainsLatex(st.markdown) || textLikelyContainsLatex(st.text))) {
+          ensureKatexLoaded();
+          return;
+        }
+      }
     }
   }
 }
@@ -5620,13 +5630,16 @@ function renderMessages(steps, isRunning = false, options = null) {
                 const summary = thoughtDetails.querySelector("summary");
                 const content = thoughtDetails.querySelector(".thought-content");
                 if (summary) summary.textContent = `🧠 Agent 思考过程 (${item.thinking.length} 字符)`;
-                if (content && content.textContent !== item.thinking) content.textContent = item.thinking;
+                if (content && content.dataset.rawText !== item.thinking) {
+                  content.dataset.rawText = item.thinking;
+                  content.innerHTML = renderMarkdown(item.thinking);
+                }
               } else {
                 const temp = document.createElement("div");
                 temp.innerHTML = `
                   <details class="thought-box">
                     <summary>🧠 Agent 思考过程 (${item.thinking.length} 字符)</summary>
-                    <div class="thought-content">${escapeHtml(item.thinking)}</div>
+                    <div class="thought-content compact-markdown-body" data-i18n-skip="1" data-raw-text="${escapeHtml(item.thinking)}">${renderMarkdown(item.thinking)}</div>
                   </details>
                 `;
                 bubble.insertBefore(temp.firstElementChild, bodyEl);

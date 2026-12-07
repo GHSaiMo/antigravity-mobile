@@ -1385,10 +1385,9 @@ html[lang="ko"] {
   border-top: 0.5px solid var(--ios-separator-subtle);
   color: var(--ios-secondary-label);
   font-size: 12.5px;
-  line-height: 1.4;
-  white-space: pre-wrap;
-  word-break: break-all;
-  max-height: 200px;
+  line-height: 1.45;
+  word-break: break-word;
+  max-height: 240px;
   overflow-y: auto;
 }
 
@@ -14000,7 +13999,6 @@ dialog::backdrop {
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-secondary, var(--ios-secondary-label));
-  white-space: pre-wrap;
   word-break: break-word;
   user-select: text;
   -webkit-user-select: text;
@@ -14142,8 +14140,46 @@ dialog::backdrop {
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-secondary, var(--ios-secondary-label));
-  white-space: pre-wrap;
   word-break: break-word;
+}
+
+.compact-markdown-body p {
+  margin: 0 0 6px;
+  font-size: inherit;
+  line-height: inherit;
+}
+.compact-markdown-body p:last-child,
+.compact-markdown-body ul:last-child,
+.compact-markdown-body ol:last-child,
+.compact-markdown-body blockquote:last-child,
+.compact-markdown-body .math-display-block:last-child,
+.compact-markdown-body .code-block-card:last-child {
+  margin-bottom: 0;
+}
+.compact-markdown-body h1,
+.compact-markdown-body h2,
+.compact-markdown-body h3,
+.compact-markdown-body h4,
+.compact-markdown-body h5,
+.compact-markdown-body h6 {
+  margin: 6px 0 4px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.compact-markdown-body ul,
+.compact-markdown-body ol {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+}
+.compact-markdown-body li {
+  margin-bottom: 2px;
+}
+.compact-markdown-body .math-display-block {
+  margin: 6px 0;
+  padding: 8px 10px;
+}
+.compact-markdown-body .code-block-card {
+  margin: 6px 0;
 }
 
 .desktop-step-error-box {

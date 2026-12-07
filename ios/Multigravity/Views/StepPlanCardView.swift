@@ -665,10 +665,10 @@ public struct CollapsibleThinkingBlockView: View {
             .buttonStyle(.plain)
 
             AccordionRevealContainer(isExpanded: isExpanded) {
-                Text(thinking)
-                    .font(.system(size: 11.5))
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                MarkdownContentView(content: thinking)
+                    .environment(\.markdownFontScaleMultiplier, 0.82)
+                    .environment(\.markdownBlockSpacing, 6)
+                    .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)

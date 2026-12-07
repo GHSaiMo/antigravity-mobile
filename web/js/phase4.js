@@ -1175,12 +1175,23 @@
           overlay.classList.add("hidden");
           const contentEl = document.getElementById("md-viewer-content");
           if (snap && contentEl && typeof renderMarkdown === "function") {
-            contentEl.innerHTML = `<div class="p4-warn-box" style="display:flex;justify-content:space-between;align-items:center;"><span>${_esc(_t(`正在查看历史快照 v${idx + 1}`))}</span><button type="button" class="p3-mini-btn" id="p4-snap-latest">${_esc(_t("返回最新版"))}</button></div>` + renderMarkdown(snap.content || "");
-            document.getElementById("p4-snap-latest")?.addEventListener("click", () => {
-              if (typeof openMarkdownViewer === "function" && typeof currentViewerUri === "string") {
-                openMarkdownViewer(currentViewerUri);
+            const renderSnapshot = () => {
+              contentEl.innerHTML = `<div class="p4-warn-box" style="display:flex;justify-content:space-between;align-items:center;"><span>${_esc(_t(`正在查看历史快照 v${idx + 1}`))}</span><button type="button" class="p3-mini-btn" id="p4-snap-latest">${_esc(_t("返回最新版"))}</button></div>` + renderMarkdown(snap.content || "");
+              if (typeof renderAllMermaidDiagrams === "function") renderAllMermaidDiagrams(contentEl);
+              document.getElementById("p4-snap-latest")?.addEventListener("click", () => {
+                window.__rerenderActiveViewerSnapshot = null;
+                if (typeof openMarkdownViewer === "function" && typeof currentViewerUri === "string") {
+                  openMarkdownViewer(currentViewerUri);
+                }
+              });
+              if (typeof window.ensureKatexLoaded === "function" &&
+                  !(window.katex && typeof window.katex.renderToString === "function") &&
+                  contentEl.querySelector(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline)")) {
+                window.ensureKatexLoaded();
               }
-            });
+            };
+            window.__rerenderActiveViewerSnapshot = renderSnapshot;
+            renderSnapshot();
           }
         });
       });

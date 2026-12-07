@@ -1600,13 +1600,29 @@ public struct WorkspaceSearchTabView: View {
     @State private var previewData: PreviewFilePayload? = nil
 
     private struct PreviewFilePayload: Identifiable {
-        let id = UUID()
+        let id: UUID
         let title: String
         let uri: String
         let highlightLine: Int?
         var content: String
         var isLoading: Bool
         var error: String?
+
+        var isMarkdownFile: Bool {
+            let candidates = [title, uri]
+            for raw in candidates {
+                let clean = raw
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .split(separator: "#", maxSplits: 1).first
+                    .flatMap { $0.split(separator: "?", maxSplits: 1).first }
+                    .map(String.init) ?? raw
+                let ext = (clean as NSString).pathExtension.lowercased()
+                if ext == "md" || ext == "markdown" || ext == "rmd" || ext == "rmarkdown" {
+                    return true
+                }
+            }
+            return false
+        }
     }
 
     public init(cascadeId: String, mode: Mode) {
@@ -1743,47 +1759,15 @@ public struct WorkspaceSearchTabView: View {
             }
         }
         .sheet(item: $previewData) { item in
-            NavigationStack {
-                Group {
-                    if item.isLoading {
-                        ProgressView("正在读取文件...")
-                    } else if let err = item.error {
-                        Text(err).font(.system(size: 13)).foregroundColor(.secondary).padding()
-                    } else {
-                        ScrollView([.vertical, .horizontal]) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                let lines = item.content.components(separatedBy: .newlines)
-                                ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
-                                    let lineNo = idx + 1
-                                    let isTarget = item.highlightLine == lineNo
-                                    HStack(alignment: .top, spacing: 10) {
-                                        Text("\(lineNo)")
-                                            .font(.system(size: 11, design: .monospaced))
-                                            .foregroundColor(isTarget ? .orange : .secondary)
-                                            .frame(width: 36, alignment: .trailing)
-                                        Text(line.isEmpty ? " " : line)
-                                            .font(.system(size: 12, design: .monospaced))
-                                            .foregroundColor(.primary)
-                                            .textSelection(.enabled)
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 1)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(isTarget ? Color.orange.opacity(0.16) : Color.clear)
-                                }
-                            }
-                            .padding(.vertical, 10)
-                        }
-                    }
-                }
-                .navigationTitle((item.title as NSString).lastPathComponent)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("关闭") { previewData = nil }
-                    }
-                }
-            }
+            WorkspaceFilePreviewSheet(
+                title: (item.title as NSString).lastPathComponent,
+                content: item.content,
+                highlightLine: item.highlightLine,
+                isMarkdownFile: item.isMarkdownFile,
+                isLoading: item.isLoading,
+                error: item.error,
+                onClose: { previewData = nil }
+            )
         }
     }
 
@@ -1827,17 +1811,118 @@ public struct WorkspaceSearchTabView: View {
 
     private func openFilePreview(title: String, uri: String, line: Int?) {
         guard let gw = gatewayURL else { return }
-        let payload = PreviewFilePayload(title: title, uri: uri, highlightLine: line, content: "", isLoading: true, error: nil)
+        let payloadId = UUID()
+        let payload = PreviewFilePayload(id: payloadId, title: title, uri: uri, highlightLine: line, content: "", isLoading: true, error: nil)
         previewData = payload
         Task { @MainActor in
             do {
                 let resp = try await APIClient.shared.fetchFileContent(uri: uri, baseURL: gw)
-                if previewData?.id == payload.id {
-                    previewData = PreviewFilePayload(title: title, uri: uri, highlightLine: line, content: resp.content, isLoading: false, error: nil)
+                if previewData?.id == payloadId {
+                    previewData = PreviewFilePayload(id: payloadId, title: title, uri: uri, highlightLine: line, content: resp.content, isLoading: false, error: nil)
                 }
             } catch {
-                if previewData?.id == payload.id {
-                    previewData = PreviewFilePayload(title: title, uri: uri, highlightLine: line, content: "", isLoading: false, error: error.localizedDescription)
+                if previewData?.id == payloadId {
+                    previewData = PreviewFilePayload(id: payloadId, title: title, uri: uri, highlightLine: line, content: "", isLoading: false, error: error.localizedDescription)
+                }
+            }
+        }
+    }
+}
+
+private struct WorkspaceFilePreviewSheet: View {
+    let title: String
+    let content: String
+    let highlightLine: Int?
+    let isMarkdownFile: Bool
+    let isLoading: Bool
+    let error: String?
+    let onClose: () -> Void
+
+    @State private var showRawSource: Bool
+
+    init(
+        title: String,
+        content: String,
+        highlightLine: Int?,
+        isMarkdownFile: Bool,
+        isLoading: Bool,
+        error: String?,
+        onClose: @escaping () -> Void
+    ) {
+        self.title = title
+        self.content = content
+        self.highlightLine = highlightLine
+        self.isMarkdownFile = isMarkdownFile
+        self.isLoading = isLoading
+        self.error = error
+        self.onClose = onClose
+        // Default to rendered Markdown + KaTeX preview when browsing files; keep numbered source
+        // default when jumping from code search so the matched line highlight remains visible.
+        self._showRawSource = State(initialValue: !isMarkdownFile || highlightLine != nil)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading {
+                    ProgressView("正在读取文件...")
+                } else if let err = error {
+                    Text(err).font(.system(size: 13)).foregroundColor(.secondary).padding()
+                } else if isMarkdownFile && !showRawSource {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        MarkdownContentView(content: content)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                    }
+                } else {
+                    ScrollView([.vertical, .horizontal]) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            let normalized = content.contains("\r")
+                                ? content.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+                                : content
+                            let lines = normalized.components(separatedBy: "\n")
+                            ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
+                                let lineNo = idx + 1
+                                let isTarget = highlightLine == lineNo
+                                HStack(alignment: .top, spacing: 10) {
+                                    Text("\(lineNo)")
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundColor(isTarget ? .orange : .secondary)
+                                        .frame(width: 36, alignment: .trailing)
+                                    Text(line.isEmpty ? " " : line)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .foregroundColor(.primary)
+                                        .textSelection(.enabled)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(isTarget ? Color.orange.opacity(0.16) : Color.clear)
+                            }
+                        }
+                        .padding(.vertical, 10)
+                    }
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if isMarkdownFile && !isLoading && error == nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            showRawSource.toggle()
+                        } label: {
+                            Image(systemName: showRawSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        .accessibilityLabel(showRawSource ? String(localized: "文档详情") : String(localized: "查看源码"))
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭", action: onClose)
                 }
             }
         }

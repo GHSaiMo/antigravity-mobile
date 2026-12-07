@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -1179,12 +1180,17 @@ private fun DesktopThinkingStepRow(
                             else colors.textSecondary.copy(alpha = 0.24f)
                         )
                 )
-                SelectionContainer(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = displayedText,
-                        color = colors.textSecondary,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp
+                val baseBodyScale = LocalMarkdownBodyScale.current
+                val baseCodeScale = LocalMarkdownCodeScale.current
+                CompositionLocalProvider(
+                    LocalMarkdownBodyScale provides (baseBodyScale * 0.82f).coerceAtLeast(0.75f),
+                    LocalMarkdownCodeScale provides (baseCodeScale * 0.86f).coerceAtLeast(0.75f)
+                ) {
+                    MarkdownContentView(
+                        content = displayedText,
+                        selectable = true,
+                        blockSpacing = 6.dp,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -1534,12 +1540,17 @@ private fun DesktopToolStepRow(
                                     )
                                 }
                             }
-                            SelectionContainer {
-                                Text(
-                                    text = resolvedMd,
-                                    color = colors.textSecondary,
-                                    fontSize = 12.sp,
-                                    lineHeight = 17.sp,
+                            val baseBodyScale = LocalMarkdownBodyScale.current
+                            val baseCodeScale = LocalMarkdownCodeScale.current
+                            CompositionLocalProvider(
+                                LocalMarkdownBodyScale provides (baseBodyScale * 0.84f).coerceAtLeast(0.75f),
+                                LocalMarkdownCodeScale provides (baseCodeScale * 0.86f).coerceAtLeast(0.75f)
+                            ) {
+                                MarkdownContentView(
+                                    content = resolvedMd,
+                                    onPlanClick = onFileClick,
+                                    selectable = true,
+                                    blockSpacing = 6.dp,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(start = 8.dp, top = 2.dp, bottom = 2.dp)

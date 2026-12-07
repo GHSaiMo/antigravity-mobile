@@ -1031,6 +1031,7 @@ function renderViewerContent(contentEl, content, filename, uri) {
   updateLatexViewerModeButton(isLatex);
 
   if (isHtml && typeof window.buildAntigravityThemedHtml === "function") {
+    window.__lastRenderedViewer = null;
     sheetBody?.classList.add("is-html-preview");
     const iframe = document.createElement("iframe");
     iframe.className = "html-artifact-preview-frame";
@@ -1049,6 +1050,7 @@ function renderViewerContent(contentEl, content, filename, uri) {
     return;
   }
 
+  window.__lastRenderedViewer = { contentEl, content: content || "", filename: filename || "", uri: uri || "" };
   sheetBody?.classList.remove("is-html-preview");
   if (isNotebook && typeof window.renderJupyterNotebook === "function") {
     const nbHtml = window.renderJupyterNotebook(content || "");
@@ -1056,7 +1058,7 @@ function renderViewerContent(contentEl, content, filename, uri) {
       contentEl.innerHTML = nbHtml;
       renderAllMermaidDiagrams(contentEl);
       if (typeof hydrateAllAgentEmbeds === "function") hydrateAllAgentEmbeds(contentEl);
-      maybeEnsureViewerKatex(contentEl, content, true);
+      maybeTriggerViewerKatexLazyLoad(contentEl, content || "", true);
       return;
     }
   }
@@ -1073,7 +1075,7 @@ function renderViewerContent(contentEl, content, filename, uri) {
       contentEl.innerHTML = renderMarkdown(converted);
       renderAllMermaidDiagrams(contentEl);
       if (typeof hydrateAllAgentEmbeds === "function") hydrateAllAgentEmbeds(contentEl);
-      maybeEnsureViewerKatex(contentEl, content, true);
+      maybeTriggerViewerKatexLazyLoad(contentEl, content || "", true);
     }
     return;
   }
@@ -1081,33 +1083,37 @@ function renderViewerContent(contentEl, content, filename, uri) {
   contentEl.innerHTML = renderViewerDocumentText(content || "", filename);
   renderAllMermaidDiagrams(contentEl);
   if (typeof hydrateAllAgentEmbeds === "function") hydrateAllAgentEmbeds(contentEl);
-  maybeEnsureViewerKatex(contentEl, content, false);
+  maybeTriggerViewerKatexLazyLoad(contentEl, content || "", false);
 }
 
-function maybeEnsureViewerKatex(contentEl, rawContent, forceHint) {
-  if (typeof window === "undefined") return;
+function maybeTriggerViewerKatexLazyLoad(contentEl, rawContent, forceHint = false) {
+  if (typeof window === "undefined" || typeof window.ensureKatexLoaded !== "function") return;
   if (window.katex && typeof window.katex.renderToString === "function") return;
-  if (typeof window.ensureKatexLoaded !== "function") return;
-  const hasPendingDom = !!(contentEl && contentEl.querySelector(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline), .latex-formula-pending"));
-  const textHasMath = forceHint || (typeof textLikelyContainsLatex === "function" && textLikelyContainsLatex(rawContent || ""));
-  if (hasPendingDom || textHasMath) {
+  const hasUnrenderedMath = Boolean(
+    contentEl && contentEl.querySelector(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline), .latex-formula-pending")
+  );
+  if (hasUnrenderedMath || forceHint || (typeof textLikelyContainsLatex === "function" && textLikelyContainsLatex(rawContent))) {
     window.ensureKatexLoaded();
   }
 }
 
-window.refreshMarkdownViewerForKatex = function() {
+window.rerenderMarkdownViewerIfOpen = function() {
   const sheet = document.getElementById("sheet-markdown-viewer");
   if (!sheet || sheet.classList.contains("hidden")) return;
-  if (!currentViewerData || typeof currentViewerData.content !== "string") return;
   const contentEl = document.getElementById("md-viewer-content");
-  if (!contentEl) return;
-  if (isHtmlArtifactFilename(currentViewerData.filename || currentViewerFilename) || isHtmlArtifactFilename(currentViewerUri)) {
+  if (!contentEl || !contentEl.querySelector(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline), .latex-formula-pending")) {
     return;
   }
-  const hasPending = !!contentEl.querySelector(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline), .latex-formula-pending");
-  if (!hasPending) return;
-  renderViewerContent(contentEl, currentViewerData.content, currentViewerData.filename || currentViewerFilename, currentViewerUri);
+  if (typeof window.__rerenderActiveViewerSnapshot === "function") {
+    window.__rerenderActiveViewerSnapshot();
+    return;
+  }
+  const last = window.__lastRenderedViewer;
+  if (last && last.contentEl === contentEl) {
+    renderViewerContent(contentEl, last.content, last.filename, last.uri);
+  }
 };
+window.refreshMarkdownViewerForKatex = window.rerenderMarkdownViewerIfOpen;
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("mgy:languagechange", () => {
@@ -1132,6 +1138,7 @@ async function openMarkdownViewer(uri, title) {
   const isRemoteOrUi = /^(?:https?|ui):\/\//i.test(uri || "");
   const normalizedUri = (!isRemoteOrUi && uri) ? uri.split("#")[0] : uri;
   currentViewerUri = normalizedUri || "implementation_plan.md";
+  window.__rerenderActiveViewerSnapshot = null;
   currentViewerData = null;
   currentViewerFilename = "";
   currentViewerLatexMode = "preview";
@@ -1293,6 +1300,7 @@ function closeMarkdownViewer() {
       contentEl.innerHTML = "";
     }
   }
+  window.__rerenderActiveViewerSnapshot = null;
   currentViewerData = null;
   currentViewerFilename = "";
   currentViewerLatexMode = "preview";

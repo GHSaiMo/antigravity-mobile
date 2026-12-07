@@ -9,8 +9,11 @@ public enum MarkdownParser {
 
     public static func parse(_ text: String, startBlockIdx: Int) -> [MarkdownBlock] {
         if text.isEmpty { return [] }
+        let normalized = text.contains("\r")
+            ? text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            : text
         var blocks: [MarkdownBlock] = []
-        let lines = text.components(separatedBy: "\n")
+        let lines = normalized.components(separatedBy: "\n")
         var i = 0
         var blockIdx = startBlockIdx
         
@@ -147,14 +150,19 @@ public enum MarkdownParser {
                 let openToken = trimmed.hasPrefix("$$") ? "$$" : #"\["#
                 let closeToken = trimmed.hasPrefix("$$") ? "$$" : #"\]"#
                 var mathLines: [String] = [line]
+                var trailingAfterClose = ""
                 i += 1
                 while i < lines.count {
                     let curLine = lines[i]
-                    mathLines.append(curLine)
                     i += 1
-                    if curLine.trimmingCharacters(in: .whitespaces).contains(closeToken) {
+                    if let closeRange = findUnescapedToken(closeToken, in: curLine) {
+                        let beforeClose = String(curLine[..<closeRange.lowerBound])
+                        let afterClose = String(curLine[closeRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+                        mathLines.append(beforeClose + closeToken)
+                        trailingAfterClose = afterClose
                         break
                     }
+                    mathLines.append(curLine)
                 }
                 var inner = mathLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
                 if inner.hasPrefix(openToken) {
@@ -167,6 +175,10 @@ public enum MarkdownParser {
                 if !inner.isEmpty {
                     blocks.append(.mathBlock(id: "block-\(blockIdx)", latex: inner))
                     blockIdx += 1
+                }
+                if !trailingAfterClose.isEmpty {
+                    let trailingBlocks = splitParagraphIntoBlocks(text: trailingAfterClose, blockIdx: &blockIdx)
+                    blocks.append(contentsOf: trailingBlocks)
                 }
                 continue
             }
@@ -407,14 +419,34 @@ public enum MarkdownParser {
             
             // Paragraph
             var paraLines: [String] = [line]
+            var openMathClose = Self.updateOpenDisplayMathToken(in: line, currentCloseToken: nil)
+            if let closeTok = openMathClose, !Self.hasClosingMathTokenAhead(lines: lines, from: i + 1, closeToken: closeTok) {
+                openMathClose = nil
+            }
             i += 1
             while i < lines.count {
                 let nextLine = lines[i]
                 let nTrimmed = nextLine.trimmingCharacters(in: .whitespaces)
-                if nTrimmed.isEmpty || nTrimmed.hasPrefix(">") || nTrimmed.hasPrefix("```") || nTrimmed.hasPrefix("~~~") || nTrimmed.hasPrefix("$$") || nTrimmed.hasPrefix(#"\["#) || LaTeXDocumentConverter.matchTopLevelMathEnvOpen(nTrimmed) != nil || nTrimmed.hasPrefix("#") || nTrimmed == "---" || nTrimmed == "***" || nTrimmed == "___" || (nTrimmed.hasPrefix("|") && nTrimmed.hasSuffix("|")) || (nTrimmed.contains("|") && (i + 1 < lines.count) && isTableSeparatorLine(lines[i + 1])) || isBulletListItem(nTrimmed) || parseOrderedListItem(nTrimmed) != nil || parseStandaloneImage(nTrimmed) != nil || parseStandaloneAgentEmbed(nTrimmed) != nil {
+                if let closeTok = openMathClose {
+                    if nTrimmed.hasPrefix("```") || nTrimmed.hasPrefix("~~~") {
+                        break
+                    }
+                    paraLines.append(nextLine)
+                    openMathClose = Self.updateOpenDisplayMathToken(in: nextLine, currentCloseToken: closeTok)
+                    if let stillOpen = openMathClose, !Self.hasClosingMathTokenAhead(lines: lines, from: i + 1, closeToken: stillOpen) {
+                        openMathClose = nil
+                    }
+                    i += 1
+                    continue
+                }
+                if nTrimmed.isEmpty || nTrimmed.hasPrefix(">") || nTrimmed.hasPrefix("```") || nTrimmed.hasPrefix("~~~") || nTrimmed.hasPrefix("$$") || nTrimmed.hasPrefix(#"\["#) || LaTeXDocumentConverter.matchTopLevelMathEnvOpen(nTrimmed) != nil || nTrimmed.hasPrefix("#") || nTrimmed == "---" || nTrimmed == "***" || nTrimmed == "___" || (nTrimmed.hasPrefix("|") && nTrimmed.hasSuffix("|")) || (nTrimmed.contains("|") && (i + 1 < lines.count) && isTableSeparatorLine(lines[i + 1])) || isBulletListItem(nTrimmed) || parseOrderedListItem(nTrimmed) != nil || parseStandaloneImage(nTrimmed) != nil || parseStandaloneAgentEmbed(nTrimmed) != nil || parseStandalonePluginCard(nTrimmed) != nil {
                     break
                 }
                 paraLines.append(nextLine)
+                openMathClose = Self.updateOpenDisplayMathToken(in: nextLine, currentCloseToken: nil)
+                if let closeTok = openMathClose, !Self.hasClosingMathTokenAhead(lines: lines, from: i + 1, closeToken: closeTok) {
+                    openMathClose = nil
+                }
                 i += 1
             }
             let paraText = paraLines.joined(separator: "\n")
@@ -625,16 +657,204 @@ public enum MarkdownParser {
         return card.catalogId
     }
 
+    // MARK: - Display Math Boundary Helpers
+
+    private static func isEscapedCharacter(at index: Int, in chars: [Character]) -> Bool {
+        var count = 0
+        var k = index - 1
+        while k >= 0 && chars[k] == "\\" {
+            count += 1
+            k -= 1
+        }
+        return (count % 2) == 1
+    }
+
+    private static func findUnescapedToken(_ token: String, in line: String) -> Range<String.Index>? {
+        guard line.contains(token) else { return nil }
+        var searchStart = line.startIndex
+        while searchStart < line.endIndex,
+              let range = line.range(of: token, range: searchStart..<line.endIndex) {
+            var backslashCount = 0
+            var cursor = range.lowerBound
+            while cursor > line.startIndex {
+                let prev = line.index(before: cursor)
+                if line[prev] == "\\" {
+                    backslashCount += 1
+                    cursor = prev
+                } else {
+                    break
+                }
+            }
+            if (backslashCount % 2) == 0 {
+                return range
+            }
+            searchStart = range.upperBound
+        }
+        return nil
+    }
+
+    static func updateOpenDisplayMathToken(in line: String, currentCloseToken: String?) -> String? {
+        if currentCloseToken == nil && !line.contains("$$") && !line.contains(#"\["#) {
+            return nil
+        }
+        let chars = Array(line)
+        let n = chars.count
+        var openClose = currentCloseToken
+        var i = 0
+        while i < n {
+            if openClose == nil && chars[i] == "`" {
+                var ticks = 0
+                while i + ticks < n && chars[i + ticks] == "`" { ticks += 1 }
+                var j = i + ticks
+                var closeIdx = -1
+                while j < n {
+                    if chars[j] == "`" {
+                        var run = 0
+                        while j + run < n && chars[j + run] == "`" { run += 1 }
+                        if run == ticks {
+                            closeIdx = j + run
+                            break
+                        }
+                        j += run
+                    } else {
+                        j += 1
+                    }
+                }
+                i = (closeIdx != -1) ? closeIdx : (i + ticks)
+                continue
+            }
+
+            if let target = openClose {
+                if target == "$$" && i + 1 < n && chars[i] == "$" && chars[i + 1] == "$" && !isEscapedCharacter(at: i, in: chars) {
+                    openClose = nil
+                    i += 2
+                    continue
+                }
+                if target == #"\]"# && i + 1 < n && chars[i] == "\\" && chars[i + 1] == "]" && !isEscapedCharacter(at: i, in: chars) {
+                    openClose = nil
+                    i += 2
+                    continue
+                }
+            } else {
+                if i + 1 < n && chars[i] == "$" && chars[i + 1] == "$" && !isEscapedCharacter(at: i, in: chars) {
+                    openClose = "$$"
+                    i += 2
+                    continue
+                }
+                if i + 1 < n && chars[i] == "\\" && chars[i + 1] == "[" && !isEscapedCharacter(at: i, in: chars) {
+                    openClose = #"\]"#
+                    i += 2
+                    continue
+                }
+            }
+            i += 1
+        }
+        return openClose
+    }
+
+    private static func hasClosingMathTokenAhead(lines: [String], from startIndex: Int, closeToken: String) -> Bool {
+        guard startIndex < lines.count else { return false }
+        for idx in startIndex..<lines.count {
+            let trimmed = lines[idx].trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                return false
+            }
+            if findUnescapedToken(closeToken, in: lines[idx]) != nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func findMultilineDisplayMath(in text: String) -> [(latex: String, range: NSRange)] {
+        guard text.contains("\n"), text.contains("$$") || text.contains(#"\["#) else { return [] }
+        let codeSpans = text.contains("`") ? codeSpanIndexSet(in: text) : IndexSet()
+        let utf16 = text.utf16
+        var results: [(latex: String, range: NSRange)] = []
+        var idx = text.startIndex
+
+        func utf16Offset(_ index: String.Index) -> Int {
+            utf16.distance(from: text.startIndex, to: index)
+        }
+
+        func isEscaped(_ index: String.Index) -> Bool {
+            var count = 0
+            var cursor = index
+            while cursor > text.startIndex {
+                let prev = text.index(before: cursor)
+                if text[prev] == "\\" {
+                    count += 1
+                    cursor = prev
+                } else {
+                    break
+                }
+            }
+            return (count % 2) == 1
+        }
+
+        while idx < text.endIndex {
+            let nextIdx = text.index(after: idx)
+            guard nextIdx < text.endIndex else { break }
+            let ch = text[idx]
+            let nextCh = text[nextIdx]
+            let closeToken: String?
+            if ch == "$" && nextCh == "$" && !isEscaped(idx) {
+                closeToken = "$$"
+            } else if ch == "\\" && nextCh == "[" && !isEscaped(idx) {
+                closeToken = #"\]"#
+            } else {
+                closeToken = nil
+            }
+            guard let closeTok = closeToken else {
+                idx = nextIdx
+                continue
+            }
+            let openStartOffset = utf16Offset(idx)
+            if codeSpans.contains(openStartOffset) {
+                idx = text.index(after: nextIdx)
+                continue
+            }
+            let innerStart = text.index(after: nextIdx)
+            var searchStart = innerStart
+            var matchedCloseRange: Range<String.Index>? = nil
+            while searchStart < text.endIndex,
+                  let found = text.range(of: closeTok, range: searchStart..<text.endIndex) {
+                if !isEscaped(found.lowerBound) {
+                    matchedCloseRange = found
+                    break
+                }
+                searchStart = found.upperBound
+            }
+            guard let closeRange = matchedCloseRange else {
+                idx = innerStart
+                continue
+            }
+            let rawInner = String(text[innerStart..<closeRange.lowerBound])
+            let trimmedInner = rawInner.trimmingCharacters(in: .whitespacesAndNewlines)
+            if rawInner.contains("\n") && !trimmedInner.isEmpty {
+                let endOffset = utf16Offset(closeRange.upperBound)
+                let range = NSRange(location: openStartOffset, length: endOffset - openStartOffset)
+                if codeSpans.intersection(IndexSet(integersIn: range.location..<(range.location + range.length))).isEmpty {
+                    results.append((latex: trimmedInner, range: range))
+                }
+            }
+            idx = closeRange.upperBound
+        }
+        return results
+    }
+
     private enum ParagraphInlineItem {
         case image(alt: String, url: String, range: NSRange)
         case agentEmbed(src: String, range: NSRange)
         case pluginCard(catalogId: String, range: NSRange)
+        case mathBlock(latex: String, range: NSRange)
         
         var range: NSRange {
             switch self {
             case .image(_, _, let range): return range
             case .agentEmbed(_, let range): return range
             case .pluginCard(_, let range): return range
+            case .mathBlock(_, let range): return range
             }
         }
     }
@@ -643,8 +863,9 @@ public enum MarkdownParser {
         let images = findImages(in: text)
         let embeds = findAgentEmbeds(in: text)
         let pluginCards = findPluginCards(in: text)
+        let multilineMath = findMultilineDisplayMath(in: text)
         
-        if images.isEmpty && embeds.isEmpty && pluginCards.isEmpty {
+        if images.isEmpty && embeds.isEmpty && pluginCards.isEmpty && multilineMath.isEmpty {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return [] }
             let block = MarkdownBlock.paragraph(id: "block-\(blockIdx)", text: text)
@@ -661,6 +882,9 @@ public enum MarkdownParser {
         }
         for card in pluginCards {
             allItems.append(.pluginCard(catalogId: card.catalogId, range: card.range))
+        }
+        for math in multilineMath {
+            allItems.append(.mathBlock(latex: math.latex, range: math.range))
         }
         allItems.sort { $0.range.location < $1.range.location }
         
@@ -697,6 +921,8 @@ public enum MarkdownParser {
                 blocks.append(.agentEmbed(id: "block-\(blockIdx)", src: src))
             case .pluginCard(let catalogId, _):
                 blocks.append(.pluginCard(id: "block-\(blockIdx)", catalogId: catalogId))
+            case .mathBlock(let latex, _):
+                blocks.append(.mathBlock(id: "block-\(blockIdx)", latex: latex))
             }
             blockIdx += 1
             cursor = item.range.location + item.range.length

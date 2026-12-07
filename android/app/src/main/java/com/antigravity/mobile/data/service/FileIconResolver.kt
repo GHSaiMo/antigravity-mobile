@@ -317,6 +317,22 @@ object FileIconResolver {
         return ext.isNotEmpty() && scriptExtensions.contains(ext)
     }
 
+    private val markdownExtensions = listOf(".md", ".markdown", ".rmd", ".rmarkdown")
+
+    /**
+     * Checks whether a file path, filename, or gateway `/api/v1/files/raw?uri=...` URL points to a Markdown document.
+     */
+    fun isMarkdownDocument(pathOrName: String): Boolean {
+        val str = pathOrName.trim().trim('`', '\'', '"')
+        if (str.isEmpty()) return false
+        val lower = str.lowercase()
+        val pathLower = lower.substringBefore('#').substringBefore('?').replace(lineSuffixRegex, "")
+        val cleanPathLower = extractCleanFilePath(str).lowercase()
+        return markdownExtensions.any { ext ->
+            pathLower.endsWith(ext) || cleanPathLower.endsWith(ext)
+        }
+    }
+
     /**
      * Checks whether a file is an accessible document, presentation, sheet, or image.
      */
@@ -324,12 +340,10 @@ object FileIconResolver {
         val str = pathOrName.trim().trim('`', '\'', '"')
         if (str.isEmpty()) return false
         val lower = str.lowercase()
-        val pathLower = lower.substringBefore('#').substringBefore('?').replace(lineSuffixRegex, "")
         val cleanPathLower = extractCleanFilePath(str).lowercase()
 
         // Markdown and plan artifacts
-        if (pathLower.endsWith(".md") || pathLower.endsWith(".markdown") ||
-            cleanPathLower.endsWith(".md") || cleanPathLower.endsWith(".markdown") ||
+        if (isMarkdownDocument(str) ||
             lower.contains("/brain/") || lower.contains("/static/artifacts/") ||
             cleanPathLower.contains("/brain/") || cleanPathLower.contains("/static/artifacts/") ||
             lower.contains("implementation_plan") || lower.contains("walkthrough")

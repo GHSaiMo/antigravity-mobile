@@ -155,8 +155,11 @@ final class MarkdownBlockCache: @unchecked Sendable {
         lock.unlock()
     }
 
-    func blocks(for text: String, cacheExactResult: Bool = true) -> [MarkdownBlock] {
-        if text.isEmpty { return [] }
+    func blocks(for rawText: String, cacheExactResult: Bool = true) -> [MarkdownBlock] {
+        if rawText.isEmpty { return [] }
+        let text = rawText.contains("\r")
+            ? rawText.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            : rawText
 
         var matchedPrefix: PrefixEntry? = nil
         lock.lock()
@@ -344,7 +347,9 @@ final class MarkdownBlockCache: @unchecked Sendable {
             }
 
             if inMath {
-                if trimmed.contains(mathCloseToken) {
+                if let nextClose = MarkdownParser.updateOpenDisplayMathToken(in: String(lineSub), currentCloseToken: mathCloseToken) {
+                    mathCloseToken = nextClose
+                } else {
                     inMath = false
                     hasCompletedContent = true
                 }
@@ -397,10 +402,9 @@ final class MarkdownBlockCache: @unchecked Sendable {
                 }
             }
 
-            if (trimmed.hasPrefix("$$") && (trimmed == "$$" || !trimmed.dropFirst(2).contains("$$"))) ||
-               (trimmed.hasPrefix(#"\["#) && !trimmed.dropFirst(2).contains(#"\]"#)) {
+            if let openClose = MarkdownParser.updateOpenDisplayMathToken(in: String(lineSub), currentCloseToken: nil) {
                 inMath = true
-                mathCloseToken = trimmed.hasPrefix("$$") ? "$$" : #"\]"#
+                mathCloseToken = openClose
                 lineStart = afterLine
                 continue
             }

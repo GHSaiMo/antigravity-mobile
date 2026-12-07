@@ -116,4 +116,64 @@ class MathSymbolProcessorTest {
             .map { it.latex }
         assertEquals(listOf("n", "x_1 + x_2 = \\frac{a+b}{c+d}", "x"), mathSegs)
     }
+
+    @Test
+    fun `markdown parser handles CRLF, paragraph-embedded multiline dollar-dollar, and trailing text after closing delimiter`() {
+        val crlfDoc = "前置说明\r\n$$\r\nE = mc^2\r\n$$\r\n| A | B |\r\n|---|---|\r\n| 1 | 2 |\r\n"
+        val crlfBlocks = MarkdownParser.parse(crlfDoc)
+        assertEquals(1, crlfBlocks.filterIsInstance<MarkdownBlock.MathBlock>().size)
+        assertEquals("E = mc^2", crlfBlocks.filterIsInstance<MarkdownBlock.MathBlock>()[0].latex)
+        assertEquals(1, crlfBlocks.filterIsInstance<MarkdownBlock.Table>().size)
+
+        val embedded = """
+            推导如下：$$
+            a = b + c
+            $$
+            下一段文字
+        """.trimIndent()
+        val embeddedBlocks = MarkdownParser.parse(embedded)
+        assertEquals(3, embeddedBlocks.size)
+        assertEquals("推导如下：", (embeddedBlocks[0] as MarkdownBlock.Paragraph).text)
+        assertEquals("a = b + c", (embeddedBlocks[1] as MarkdownBlock.MathBlock).latex)
+        assertEquals("下一段文字", (embeddedBlocks[2] as MarkdownBlock.Paragraph).text)
+
+        val trailingClose = """
+            $$\begin{aligned}
+            x &= 1 \\
+            y &= 2
+            \end{aligned}$$，其中 ${'$'}x > 0${'$'}。
+        """.trimIndent()
+        val trailingBlocks = MarkdownParser.parse(trailingClose)
+        assertEquals(2, trailingBlocks.size)
+        val math = trailingBlocks[0] as MarkdownBlock.MathBlock
+        assertTrue(math.latex.contains("\\begin{aligned}") && math.latex.endsWith("\\end{aligned}"))
+        assertFalse("closing delimiter trailing prose must not leak into LaTeX", math.latex.contains("其中"))
+        assertEquals("，其中 \$x > 0\$。", (trailingBlocks[1] as MarkdownBlock.Paragraph).text)
+
+        // Stray unclosed $$ in a paragraph must not swallow subsequent blocks
+        val unclosed = "这里有孤立的 \$\$ 符号\n\n# 正常标题"
+        val unclosedBlocks = MarkdownParser.parse(unclosed)
+        assertTrue(unclosedBlocks.any { it is MarkdownBlock.Heading && it.text == "正常标题" })
+    }
+
+    @Test
+    fun `inline double-dollar formulas are always promoted for rich KaTeX rendering`() {
+        val text = "公式为 \$\$E = mc^2\$\$ 且 \$\$\\frac{a}{b}\$\$ 成立。"
+        val complex = MathSymbolProcessor.complexInlineFormulas(text)
+        assertEquals(2, complex.size)
+        assertEquals("E = mc^2" to true, complex[0])
+        assertEquals("\\frac{a}{b}" to true, complex[1])
+    }
+
+    @Test
+    fun `FileIconResolver recognizes markdown documents including raw gateway URIs and rmd`() {
+        assertTrue(FileIconResolver.isMarkdownDocument("/Users/demo/notes.md"))
+        assertTrue(FileIconResolver.isMarkdownDocument("README.markdown"))
+        assertTrue(FileIconResolver.isMarkdownDocument("report.Rmd"))
+        assertTrue(FileIconResolver.isMarkdownDocument("analysis.rmarkdown"))
+        assertTrue(FileIconResolver.isMarkdownDocument("/api/v1/files/raw?uri=file%3A%2F%2F%2FUsers%2Fdemo%2Fformula.md"))
+        assertTrue(FileIconResolver.isAccessibleDocument("report.rmd"))
+        assertFalse(FileIconResolver.isMarkdownDocument("main.go"))
+        assertFalse(FileIconResolver.isMarkdownDocument("/api/v1/files/raw?uri=file%3A%2F%2F%2FUsers%2Fdemo%2Fdata.pdf"))
+    }
 }

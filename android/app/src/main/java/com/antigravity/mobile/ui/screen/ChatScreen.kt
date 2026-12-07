@@ -2368,14 +2368,16 @@ fun ChatScreen(
             ) {
                 haptic.medium()
                 viewModel.downloadAndPreviewDocument(clean, effectiveFileName, displayTitle)
-            } else if (pathLower.endsWith(".md") || pathLower.endsWith(".markdown") ||
-                pathLower.endsWith(".tex") || pathLower.endsWith(".latex") ||
+            } else if (com.antigravity.mobile.data.service.FileIconResolver.isMarkdownDocument(clean) ||
+                com.antigravity.mobile.data.service.FileIconResolver.isMarkdownDocument(effectiveFileName) ||
+                com.antigravity.mobile.data.service.LaTeXDocumentConverter.isLatexDocumentPath(clean) ||
+                com.antigravity.mobile.data.service.LaTeXDocumentConverter.isLatexDocumentPath(effectiveFileName) ||
                 lower.contains("/brain/") || lower.contains("/static/artifacts/") ||
                 lower.contains("implementation_plan") || lower.contains("walkthrough")
             ) {
                 // 2. Markdown, LaTeX & Plan Artifacts
                 val docTitle = when {
-                    title.isNotBlank() && !title.endsWith(".md", ignoreCase = true) && !title.endsWith(".markdown", ignoreCase = true) -> title
+                    title.isNotBlank() && !com.antigravity.mobile.data.service.FileIconResolver.isMarkdownDocument(title) -> title
                     lower.contains("walkthrough") -> "Walkthrough"
                     lower.contains("implementation_plan") -> "Implementation Plan"
                     title.isNotBlank() -> title

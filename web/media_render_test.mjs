@@ -1132,3 +1132,26 @@ test("findLastSafeMarkdownSplit does not split inside bare math environments and
   assert.match(linked, /markdown-file-link[^>]*data-md-url="file:\/\/\/Users\/demo\/paper\/main\.tex"/);
   assert.match(linked, /markdown-file-link[^>]*data-md-url="file:\/\/\/Users\/demo\/paper\/notes\.latex"/);
 });
+
+test("KaTeX renders Windows CRLF display blocks, paragraph-embedded multiline $$, and inline $$ alongside following blocks", () => {
+  const katexMedia = loadMediaRuntimeWithKatex();
+
+  // Windows CRLF line endings must not break display $$...$$ extraction
+  const crlfHtml = katexMedia.renderMarkdown("前置\r\n$$\r\nE = mc^2\r\n$$\r\n后置\r\n");
+  assert.match(crlfHtml, /<p>前置<\/p><div class="math-display-block katex-rendered"><span class="katex-display">/);
+  assert.match(crlfHtml, /<\/div><p>后置<\/p>$/);
+
+  // Multi-line $$ starting mid-line (including `- ` inside formula) and trailing text after closing $$
+  const embeddedHtml = katexMedia.renderMarkdown("推导如下：$$\n- x + y = 0\n$$，其中 $x > 0$。\n\n下一段");
+  assert.match(embeddedHtml, /<p>推导如下：<\/p><div class="math-display-block katex-rendered">/);
+  assert.match(embeddedHtml, /<span class="math-inline katex-inline">/);
+  assert.match(embeddedHtml, /<p>下一段<\/p>/);
+  assert.ok(!embeddedHtml.includes("<ul>"), "minus sign inside multiline $$ must not start a markdown list");
+
+  // Single-line inline $$ followed later by a multi-line $$ must render both independently
+  const mixedHtml = katexMedia.renderMarkdown("句中公式 $$a^2 + b^2 = c^2$$ 成立。\n\n推导：$$\n\\frac{1}{2} + \\frac{1}{3} = \\frac{5}{6}\n$$");
+  const katexDisplayMatches = mixedHtml.match(/math-display-block katex-rendered/g) || [];
+  assert.equal(katexDisplayMatches.length, 2, `expected 2 rendered display formulas, got: ${mixedHtml}`);
+  assert.ok(mixedHtml.includes("句中公式 "), `expected surrounding prose intact, got: ${mixedHtml}`);
+  assert.ok(mixedHtml.includes(" 成立。"), `expected trailing prose intact, got: ${mixedHtml}`);
+});

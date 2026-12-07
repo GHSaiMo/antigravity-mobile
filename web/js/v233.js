@@ -1542,7 +1542,7 @@
           openMediaPreviewModal(uri, name || uri);
           return;
         }
-        if (ext === "r" || ext === "rmd" || ext === "rmarkdown" || ext === "rprofile") {
+        if (ext === "md" || ext === "markdown" || ext === "tex" || ext === "latex" || ext === "r" || ext === "rmd" || ext === "rmarkdown" || ext === "rprofile" || ext === "ipynb" || ext === "html" || ext === "htm") {
           e.preventDefault();
           e.stopPropagation();
           window.openMarkdownViewer?.(uri, name || uri);
