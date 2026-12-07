@@ -204,6 +204,7 @@ fun CommitSlidePickerOverlay(
         val shape = RoundedCornerShape(12.dp)
 
         Box(modifier = Modifier.fillMaxSize()) {
+            com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.2f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -260,11 +261,14 @@ fun CommitSlidePickerOverlay(
                                 text = title,
                                 fontSize = 13.5.sp,
                                 fontWeight = if (isHovered) FontWeight.SemiBold else FontWeight.Medium,
-                                color = colors.textPrimary
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
                 }
+            }
             }
         }
     }

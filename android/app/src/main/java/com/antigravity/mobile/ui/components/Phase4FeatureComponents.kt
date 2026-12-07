@@ -436,7 +436,7 @@ fun BrowserViewerDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) {
                             Text(if (controlling) "释放接管".loc else "点击接管".loc, fontSize = 12.sp)
                         }
@@ -447,7 +447,7 @@ fun BrowserViewerDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) { Text("↑ 上滚".loc, fontSize = 11.5.sp) }
                         OutlinedButton(
                             onClick = {
@@ -456,7 +456,7 @@ fun BrowserViewerDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) { Text("↓ 下滚".loc, fontSize = 11.5.sp) }
                         OutlinedButton(
                             onClick = {
@@ -466,7 +466,7 @@ fun BrowserViewerDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) { Text("Enter", fontSize = 11.5.sp) }
                         OutlinedButton(
                             onClick = {
@@ -476,7 +476,7 @@ fun BrowserViewerDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) { Text("⌫", fontSize = 12.sp) }
                         OutlinedButton(
                             onClick = {
@@ -486,7 +486,7 @@ fun BrowserViewerDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) { Text("Esc", fontSize = 11.5.sp) }
                     }
 

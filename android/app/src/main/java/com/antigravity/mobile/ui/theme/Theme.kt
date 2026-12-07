@@ -11,7 +11,9 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 
 val LocalAppColors = staticCompositionLocalOf<AppColors> {
@@ -143,6 +145,30 @@ fun AntigravityTheme(
         MaterialTheme(
             colorScheme = materialColors,
             typography = Typography,
+            content = content
+        )
+    }
+}
+
+/**
+ * Caps system [Density.fontScale] for compact chrome elements (top-bar micro-badges, gesture
+ * overlays, watermarks) so 170%–200% OS font scales never clip or break touch hit-testing, while
+ * remaining a zero-overhead pass-through at standard font scales.
+ */
+@Composable
+fun ProvideCappedFontScale(
+    maxFontScale: Float,
+    content: @Composable () -> Unit
+) {
+    val current = LocalDensity.current
+    if (current.fontScale <= maxFontScale) {
+        content()
+    } else {
+        CompositionLocalProvider(
+            LocalDensity provides Density(
+                density = current.density,
+                fontScale = maxFontScale
+            ),
             content = content
         )
     }

@@ -54,6 +54,7 @@ import com.antigravity.mobile.data.service.toggleMcpServer
 import com.antigravity.mobile.data.service.upsertMemory
 import kotlinx.coroutines.delay
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.theme.ProvideCappedFontScale
 import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
@@ -426,6 +427,7 @@ fun McpSkillsSheet(
                 ) {
 
             // Compact 5-Tab Row (avoids Material3 Tab's 16dp horizontal padding clipping EN/JA labels)
+            ProvideCappedFontScale(maxFontScale = 1.3f) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -453,8 +455,8 @@ fun McpSkillsSheet(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(42.dp)
-                                .padding(horizontal = 3.dp),
+                                .heightIn(min = 42.dp)
+                                .padding(horizontal = 3.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -474,6 +476,7 @@ fun McpSkillsSheet(
                         )
                     }
                 }
+            }
             }
 
             // Content Area with Bottom Floating Search Bar
@@ -880,8 +883,8 @@ fun McpSkillsSheet(
                                                                 }
                                                         }
                                                     },
-                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                                    modifier = Modifier.height(28.dp)
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                    modifier = Modifier.heightIn(min = 28.dp)
                                                 ) {
                                                     Text("登录".loc, fontSize = 11.5.sp)
                                                 }
@@ -1152,7 +1155,7 @@ fun McpSkillsSheet(
                                                 }
                                             },
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                            modifier = Modifier.height(28.dp)
+                                            modifier = Modifier.heightIn(min = 28.dp)
                                         ) {
                                             if (isInstalling) {
                                                 CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp)
@@ -1213,8 +1216,8 @@ fun McpSkillsSheet(
                                     onDismiss()
                                     onCreateAutomationWithPrompt.invoke()
                                 },
-                                modifier = Modifier.weight(1f).height(38.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 38.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo)
                             ) {
@@ -1237,8 +1240,8 @@ fun McpSkillsSheet(
                             onClick = { showNewAutomationDialog = true },
                             modifier = Modifier
                                 .then(if (onCreateAutomationWithPrompt != null) Modifier else Modifier.fillMaxWidth())
-                                .height(38.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                .heightIn(min = 38.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Icon(
@@ -2369,7 +2372,7 @@ private fun McpServerCard(
                 OutlinedButton(
                     onClick = onOpenPluginsTab,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(30.dp)
+                    modifier = Modifier.heightIn(min = 30.dp)
                 ) {
                     Text("前往插件登录".loc, fontSize = 12.sp, color = colors.accentIndigo)
                 }
@@ -2378,7 +2381,7 @@ private fun McpServerCard(
                 OutlinedButton(
                     onClick = onStartOAuth,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(30.dp)
+                    modifier = Modifier.heightIn(min = 30.dp)
                 ) {
                     Text("OAuth 授权".loc, fontSize = 12.sp, color = colors.accentIndigo)
                 }
@@ -2996,7 +2999,7 @@ private fun PluginCard(
                     onClick = onInstall,
                     enabled = !isInstalling,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(28.dp)
+                    modifier = Modifier.heightIn(min = 28.dp)
                 ) {
                     if (isInstalling) {
                         CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp)
@@ -3009,7 +3012,7 @@ private fun PluginCard(
                     Button(
                         onClick = onOpenSwarm,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        modifier = Modifier.height(28.dp)
+                        modifier = Modifier.heightIn(min = 28.dp)
                     ) {
                         Text("打开看板".loc, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                     }

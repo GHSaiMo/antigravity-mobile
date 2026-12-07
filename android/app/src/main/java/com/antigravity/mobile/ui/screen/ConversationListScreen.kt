@@ -970,7 +970,7 @@ fun ConversationListScreen(
                 .fillMaxWidth()
                 .background(colors.background)
                 .statusBarsPadding()
-                .height(52.dp)
+                .heightIn(min = 52.dp)
         ) {
             // Settings Button (Left — tap opens Settings, long-press copies field diagnostic logs)
             Box(
@@ -2509,12 +2509,14 @@ private fun ConversationListContent(
         }
     }
 
+    val listDensity = LocalDensity.current
+    val searchBarClearance = if (listDensity.fontScale >= 1.35f) 114.dp else 92.dp
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             top = topPadding + 4.dp,
-            bottom = navBottomPadding + 92.dp,
+            bottom = navBottomPadding + searchBarClearance,
             start = 16.dp,
             end = 16.dp
         ),
@@ -3667,11 +3669,11 @@ private fun BranchGroupDrawer(
             }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Fixed-height header row (prevents any vertical height jitter between collapsed & expanded)
+            // Adaptive min-height header row (prevents vertical jitter while avoiding large-font clipping)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(35.dp)
+                    .heightIn(min = 35.dp)
                     .clickable(onClick = onToggle)
                     .drawBehind {
                         if (stemAlpha > 0.01f) {
@@ -3685,12 +3687,13 @@ private fun BranchGroupDrawer(
                                 cap = StrokeCap.Round
                             )
                         }
-                    }
+                    },
+                contentAlignment = Alignment.CenterStart
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {

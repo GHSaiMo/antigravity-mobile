@@ -285,29 +285,33 @@ fun MermaidDiagramView(
                         }
                     )
 
-                    // Subtle hint pill for pinch zoom
-                    Row(
-                        modifier = Modifier
-                            .padding(8.dp)
-                            .clip(CircleShape)
-                            .background(colors.surface.copy(alpha = 0.85f))
-                            .border(0.5.dp, colors.border.copy(alpha = 0.5f), CircleShape)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ZoomIn,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(11.dp)
-                        )
-                        Text(
-                            text = "双指可缩放".loc,
-                            color = colors.textSecondary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                    // Subtle hint pill for pinch zoom (cap font scale so watermark stays unobtrusive)
+                    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.15f) {
+                        Row(
+                            modifier = Modifier
+                                .padding(8.dp)
+                                .clip(CircleShape)
+                                .background(colors.surface.copy(alpha = 0.85f))
+                                .border(0.5.dp, colors.border.copy(alpha = 0.5f), CircleShape)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ZoomIn,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = "双指可缩放".loc,
+                                color = colors.textSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }

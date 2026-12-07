@@ -1544,58 +1544,84 @@ private fun QuotaMetricCell(
         baseModifier = baseModifier.clickable { onWeeklyClick(paceInfo) }
     }
 
+    val cardDensity = LocalDensity.current
+    val isLargeFontCard = cardDensity.fontScale >= 1.35f
+
     Column(
         modifier = baseModifier,
         verticalArrangement = Arrangement.spacedBy(if (isSpecial) 5.5.dp else 5.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.weight(1f, fill = false)
-            ) {
-                val displayTitle = L10n.localizeQuotaTitle(title)
-                if (isCarbon) {
-                    Text(
-                        text = buildAnnotatedString {
-                            withStyle(SpanStyle(brush = Brush.horizontalGradient(carbonTitleColors))) {
-                                append(displayTitle)
-                            }
-                        },
-                        fontSize = 11.5.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        style = CompactTextStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                } else {
-                    Text(
-                        text = displayTitle,
-                        color = if (isArgon) argonAccent else colors.textSecondary,
-                        fontSize = if (isSpecial) 11.5.sp else 11.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = if (isSpecial) FontWeight.SemiBold else FontWeight.Medium,
-                        style = CompactTextStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+        val displayTitle = L10n.localizeQuotaTitle(title)
+        val renderTitle: @Composable () -> Unit = {
+            if (isCarbon) {
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(brush = Brush.horizontalGradient(carbonTitleColors))) {
+                            append(displayTitle)
+                        }
+                    },
+                    fontSize = 11.5.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = CompactTextStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                Text(
+                    text = displayTitle,
+                    color = if (isArgon) argonAccent else colors.textSecondary,
+                    fontSize = if (isSpecial) 11.5.sp else 11.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = if (isSpecial) FontWeight.SemiBold else FontWeight.Medium,
+                    style = CompactTextStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = L10n.formatPercent(percent, decimals = 1),
-                color = color,
-                fontSize = 12.sp,
-                lineHeight = 13.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                style = CompactTextStyle
-            )
+        }
+        if (isLargeFontCard) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                renderTitle()
+                Text(
+                    text = L10n.formatPercent(percent, decimals = 1),
+                    color = color,
+                    fontSize = 12.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    style = CompactTextStyle,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    renderTitle()
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = L10n.formatPercent(percent, decimals = 1),
+                    color = color,
+                    fontSize = 12.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    style = CompactTextStyle
+                )
+            }
         }
 
         // Mini progress bar with quota pace cursor
@@ -1668,15 +1694,17 @@ private fun QuotaMetricCell(
 
         // Countdown & reset description
         val displayText = bucket?.resetCountdownDisplay?.takeIf { it.isNotBlank() } ?: "配额充足".loc
-        Text(
-            text = displayText,
-            color = if (displayText == "配额充足".loc) colors.textMuted.copy(alpha = 0.7f) else colors.textSecondary,
-            fontSize = 9.5.sp,
-            lineHeight = 11.sp,
-            style = CompactTextStyle,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.45f) {
+            Text(
+                text = displayText,
+                color = if (displayText == "配额充足".loc) colors.textMuted.copy(alpha = 0.7f) else colors.textSecondary,
+                fontSize = 9.5.sp,
+                lineHeight = 11.5.sp,
+                style = CompactTextStyle,
+                maxLines = if (isLargeFontCard) 2 else 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

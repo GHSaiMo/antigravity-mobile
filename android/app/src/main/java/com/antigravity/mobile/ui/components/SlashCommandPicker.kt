@@ -408,59 +408,65 @@ fun SlashCommandChip(
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val chipMinHeight = if (density.fontScale > 1.15f) 38.dp else 32.dp
     val shape = RoundedCornerShape(10.dp)
-    Box(
-        modifier = modifier.padding(end = 4.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .height(32.dp)
-                .clip(shape)
-                .background(colors.accentIndigo.copy(alpha = 0.12f))
-                .border(1.dp, colors.accentIndigo.copy(alpha = 0.35f), shape)
-                .clickable(onClick = onClear)
-                .padding(horizontal = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            SlashCommandIcon(
-                name = command.name,
-                icon = command.icon,
-                kind = command.kind,
-                tint = colors.accentIndigo.copy(alpha = 0.9f),
-                size = 14.dp
-            )
-            Text(
-                text = command.name,
-                color = colors.accentIndigo,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-
+    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.35f) {
         Box(
-            modifier = Modifier
-                .size(16.dp)
-                .align(Alignment.TopEnd)
-                .offset(x = 5.dp, y = (-5).dp)
-                .clip(CircleShape)
-                .background(colors.surface)
-                .clickable(onClick = onClear),
-            contentAlignment = Alignment.Center
+            modifier = modifier.padding(end = 4.dp)
         ) {
+            Row(
+                modifier = Modifier
+                    .heightIn(min = chipMinHeight)
+                    .clip(shape)
+                    .background(colors.accentIndigo.copy(alpha = 0.12f))
+                    .border(1.dp, colors.accentIndigo.copy(alpha = 0.35f), shape)
+                    .clickable(onClick = onClear)
+                    .padding(horizontal = 11.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                SlashCommandIcon(
+                    name = command.name,
+                    icon = command.icon,
+                    kind = command.kind,
+                    tint = colors.accentIndigo.copy(alpha = 0.9f),
+                    size = 14.dp
+                )
+                Text(
+                    text = command.name,
+                    color = colors.accentIndigo,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
             Box(
                 modifier = Modifier
-                    .size(14.dp)
+                    .size(16.dp)
+                    .align(Alignment.TopEnd)
+                    .offset(x = 5.dp, y = (-5).dp)
                     .clip(CircleShape)
-                    .background(colors.accentIndigo.copy(alpha = 0.85f)),
+                    .background(colors.surface)
+                    .clickable(onClick = onClear),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "移除命令".loc,
-                    tint = Color.White,
-                    modifier = Modifier.size(9.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clip(CircleShape)
+                        .background(colors.accentIndigo.copy(alpha = 0.85f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "移除命令".loc,
+                        tint = Color.White,
+                        modifier = Modifier.size(9.dp)
+                    )
+                }
             }
         }
     }

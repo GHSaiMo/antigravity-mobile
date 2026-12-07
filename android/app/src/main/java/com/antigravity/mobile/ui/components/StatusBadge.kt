@@ -163,26 +163,53 @@ fun StatusBadge(
         )
     }
 
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(config.bg)
-            .padding(horizontal = 7.dp, vertical = 2.5.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.25f) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(config.bg)
+                .padding(horizontal = 7.dp, vertical = 2.5.dp),
+            contentAlignment = Alignment.Center
         ) {
-            if (config.isTerminal) {
-                TerminalRunningIndicator(
-                    size = 11.5.dp,
-                    color = config.fg
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (config.isTerminal) {
+                    TerminalRunningIndicator(
+                        size = 11.5.dp,
+                        color = config.fg
+                    )
+                }
+                Text(
+                    text = config.label,
+                    color = config.fg,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    style = BadgeCompactTextStyle,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun DraftBadge(modifier: Modifier = Modifier) {
+    val colors = AntigravityTheme.colors
+    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.25f) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.accentYellow.copy(alpha = 0.15f))
+                .padding(horizontal = 7.dp, vertical = 2.5.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
-                text = config.label,
-                color = config.fg,
+                text = "草稿".loc,
+                color = colors.accentYellow,
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
                 style = BadgeCompactTextStyle,
@@ -191,29 +218,6 @@ fun StatusBadge(
                 softWrap = false
             )
         }
-    }
-}
-
-@Composable
-fun DraftBadge(modifier: Modifier = Modifier) {
-    val colors = AntigravityTheme.colors
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.accentYellow.copy(alpha = 0.15f))
-            .padding(horizontal = 7.dp, vertical = 2.5.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = "草稿".loc,
-            color = colors.accentYellow,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
-            style = BadgeCompactTextStyle,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false
-        )
     }
 }
 

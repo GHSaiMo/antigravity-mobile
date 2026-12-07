@@ -252,6 +252,8 @@ fun QuickActionChips(
         }
     }
 
+    val chipMinHeight = if (density.fontScale > 1.15f) 38.dp else 32.dp
+    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.35f) {
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -269,8 +271,8 @@ fun QuickActionChips(
         // 1. Add Image ➕ (long press for @ Mention)
         Box(
             modifier = Modifier
-                .height(32.dp)
-                .width(34.dp)
+                .height(chipMinHeight)
+                .width(if (density.fontScale > 1.15f) 38.dp else 34.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.surface)
                 .border(1.dp, colors.border, RoundedCornerShape(10.dp))
@@ -300,14 +302,14 @@ fun QuickActionChips(
         if (showContinue) {
             Row(
                 modifier = Modifier
-                    .height(32.dp)
+                    .heightIn(min = chipMinHeight)
                     .clip(RoundedCornerShape(10.dp))
                     .background(colors.accentBlue)
                     .clickable {
                         haptic.medium()
                         onContinue()
                     }
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -343,7 +345,7 @@ fun QuickActionChips(
             if (onDismissContinue != null) {
                 Box(
                     modifier = Modifier
-                        .height(32.dp)
+                        .heightIn(min = chipMinHeight)
                         .clip(RoundedCornerShape(10.dp))
                         .background(colors.surface)
                         .border(1.dp, colors.border, RoundedCornerShape(10.dp))
@@ -351,7 +353,7 @@ fun QuickActionChips(
                             haptic.light()
                             onDismissContinue()
                         }
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -367,14 +369,14 @@ fun QuickActionChips(
         if (showProceed) {
             Row(
                 modifier = Modifier
-                    .height(32.dp)
+                    .heightIn(min = chipMinHeight)
                     .clip(RoundedCornerShape(10.dp))
                     .background(colors.accentBlue)
                     .clickable {
                         haptic.heavy()
                         onProceed()
                     }
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -395,7 +397,7 @@ fun QuickActionChips(
             if (onDismissProceed != null) {
                 Box(
                     modifier = Modifier
-                        .height(32.dp)
+                        .heightIn(min = chipMinHeight)
                         .clip(RoundedCornerShape(10.dp))
                         .background(colors.surface)
                         .border(1.dp, colors.border, RoundedCornerShape(10.dp))
@@ -403,7 +405,7 @@ fun QuickActionChips(
                             haptic.light()
                             onDismissProceed()
                         }
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -491,7 +493,7 @@ fun QuickActionChips(
         Box(contentAlignment = Alignment.TopStart) {
             Box(
                 modifier = Modifier
-                    .height(32.dp)
+                    .heightIn(min = chipMinHeight)
                     .onGloballyPositioned { coords ->
                         val rect = coords.boundsInRoot()
                         chipBoundsInRoot = rect
@@ -596,14 +598,16 @@ fun QuickActionChips(
                             }
                         )
                     }
-                    .padding(horizontal = 11.dp),
+                    .padding(horizontal = 11.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = compactName,
                     color = chipTextColor,
                     fontSize = 13.sp,
-                    fontWeight = if (isXHighActive) FontWeight.SemiBold else FontWeight.Medium
+                    fontWeight = if (isXHighActive) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -753,7 +757,7 @@ fun QuickActionChips(
         if (onShowWorkflowTemplates != null) {
             Box(
                 modifier = Modifier
-                    .height(32.dp)
+                    .heightIn(min = chipMinHeight)
                     .onGloballyPositioned { coords ->
                         val rect = coords.boundsInRoot()
                         workflowChipBoundsInRoot = rect
@@ -803,14 +807,16 @@ fun QuickActionChips(
                             }
                         )
                     }
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "工作流".loc,
                     color = colors.textPrimary,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -818,7 +824,7 @@ fun QuickActionChips(
         // 3. Commit：打开 Git 提交浮窗（长按上滑快捷填充 Commit 命令，仅在有工作区变动时可上滑）
         if (showCommit) {
             val commitModifier = Modifier
-                .height(32.dp)
+                .heightIn(min = chipMinHeight)
                 .onGloballyPositioned { coords ->
                     val rect = coords.boundsInRoot()
                     commitChipBoundsInRoot = rect
@@ -866,7 +872,7 @@ fun QuickActionChips(
                         Modifier
                     }
                 )
-                .padding(horizontal = 14.dp)
+                .padding(horizontal = 14.dp, vertical = 4.dp)
 
             Box(
                 modifier = commitModifier,
@@ -876,7 +882,9 @@ fun QuickActionChips(
                     text = commitLabel,
                     color = colors.textPrimary,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -885,7 +893,7 @@ fun QuickActionChips(
         if (showChanges) {
             Box(
                 modifier = Modifier
-                    .height(32.dp)
+                    .heightIn(min = chipMinHeight)
                     .clip(RoundedCornerShape(10.dp))
                     .background(colors.surface)
                     .border(1.dp, colors.border, RoundedCornerShape(10.dp))
@@ -893,7 +901,7 @@ fun QuickActionChips(
                         haptic.light()
                         onShowChanges()
                     }
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -915,10 +923,13 @@ fun QuickActionChips(
                     },
                     color = colors.textPrimary,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
+    }
     }
 }
 
@@ -1134,9 +1145,10 @@ private fun ConversationPermissionChip(
     val bgColor = if (isOverridden) tintColor.copy(alpha = if (effectiveMode == "turbo") 0.14f else 0.10f) else colors.surface
     val borderColor = if (isOverridden) tintColor.copy(alpha = if (effectiveMode == "turbo") 0.45f else 0.35f) else colors.border
 
+    val chipMinHeight = if (density.fontScale > 1.15f) 38.dp else 32.dp
     Row(
         modifier = Modifier
-            .height(32.dp)
+            .heightIn(min = chipMinHeight)
             .onGloballyPositioned { coords ->
                 onBoundsChanged(coords.boundsInRoot())
             }
@@ -1172,7 +1184,7 @@ private fun ConversationPermissionChip(
                     }
                 )
             }
-            .padding(horizontal = 11.dp),
+            .padding(horizontal = 11.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {

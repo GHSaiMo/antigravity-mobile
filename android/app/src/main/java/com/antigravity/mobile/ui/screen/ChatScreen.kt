@@ -2418,149 +2418,24 @@ fun ChatScreen(
         // bottom (no empty strip above the gesture bar).
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                modifier = Modifier.clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null
-                ) { focusManager.clearFocus() },
-                title = {
-                    val branchOrigin = uiState.branchOrigin
-                    if (branchOrigin != null && branchOrigin.isSideQuestion) {
-                        Column {
-                            Text(
-                                text = uiState.title,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = colors.textPrimary
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(colors.accentIndigo.copy(alpha = 0.11f))
-                                        .clickable {
-                                            if (branchOrigin.parentCascadeId.isNotBlank()) {
-                                                haptic.light()
-                                                onOpenConversation(branchOrigin.parentCascadeId, branchOrigin.parentTitle.orEmpty())
-                                            }
-                                        }
-                                        .padding(horizontal = 7.dp, vertical = 1.5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.LiveHelp,
-                                        contentDescription = null,
-                                        tint = colors.accentIndigo,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                    val parentTitleText = branchOrigin.parentTitle?.trim().orEmpty()
-                                    Text(
-                                        text = if (parentTitleText.isNotEmpty()) {
-                                            "主对话 · %s".loc(parentTitleText)
-                                        } else {
-                                            "旁路提问 · 回主会话".loc
-                                        },
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.accentIndigo,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    } else if (turns.size >= 2) {
-                        Column(
-                            modifier = Modifier.clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                haptic.light()
-                                showNavigatorSheet = true
-                            }
-                        ) {
-                            Text(
-                                text = uiState.title,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = colors.textPrimary
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(colors.accentIndigo.copy(alpha = 0.09f))
-                                        .padding(horizontal = 6.dp, vertical = 1.5.dp)
-                                ) {
-                                    Text(
-                                        text = "第 %1\$d/%2\$d 轮".loc(currentTurnIndex, turns.size),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.accentIndigo,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                    Spacer(modifier = Modifier.width(2.dp))
-                                    Icon(
-                                        imageVector = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = null,
-                                        tint = colors.accentIndigo,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                }
-                                if (shouldShowRealtimeContext) {
-                                    ContextRingCapsule(
-                                        meter = uiState.contextMeter,
-                                        isRunning = isSessionRunning,
-                                        hasPendingInteraction = hasPendingApproval,
-                                        onClick = {
-                                            haptic.light()
-                                            showContextAuditSheet = true
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Column {
-                            Text(
-                                text = uiState.title,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 16.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = colors.textPrimary
-                            )
-                            if (shouldShowRealtimeContext && uiState.contextMeter != null) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                ContextRingCapsule(
-                                    meter = uiState.contextMeter,
-                                    isRunning = isSessionRunning,
-                                    hasPendingInteraction = hasPendingApproval,
-                                    onClick = {
-                                        haptic.light()
-                                        showContextAuditSheet = true
-                                    }
-                                )
-                            }
-                        }
-                    }
-                },
-                navigationIcon = {
+            Surface(
+                color = colors.background,
+                contentColor = colors.textPrimary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { focusManager.clearFocus() }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     IconButton(onClick = handleBackNavigation) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -2568,10 +2443,162 @@ fun ChatScreen(
                             tint = colors.accentIndigo
                         )
                     }
-                },
-                actions = {
-                    val hasAnyBgTasks = uiState.runningTasks.isNotEmpty() || uiState.globalBackgroundTasks.isNotEmpty()
-                    val isReadOnlySubagent = !uiState.parentConversationId.isNullOrBlank()
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        val branchOrigin = uiState.branchOrigin
+                        if (branchOrigin != null && branchOrigin.isSideQuestion) {
+                            Column {
+                                Text(
+                                    text = uiState.title,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = colors.textPrimary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.3f) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(colors.accentIndigo.copy(alpha = 0.11f))
+                                                .clickable {
+                                                    if (branchOrigin.parentCascadeId.isNotBlank()) {
+                                                        haptic.light()
+                                                        onOpenConversation(branchOrigin.parentCascadeId, branchOrigin.parentTitle.orEmpty())
+                                                    }
+                                                }
+                                                .padding(horizontal = 7.dp, vertical = 1.5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Outlined.LiveHelp,
+                                                contentDescription = null,
+                                                tint = colors.accentIndigo,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                            val parentTitleText = branchOrigin.parentTitle?.trim().orEmpty()
+                                            Text(
+                                                text = if (parentTitleText.isNotEmpty()) {
+                                                    "主对话 · %s".loc(parentTitleText)
+                                                } else {
+                                                    "旁路提问 · 回主会话".loc
+                                                },
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.accentIndigo,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (turns.size >= 2) {
+                            Column(
+                                modifier = Modifier.clickable(
+                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    haptic.light()
+                                    showNavigatorSheet = true
+                                }
+                            ) {
+                                Text(
+                                    text = uiState.title,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = colors.textPrimary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.3f) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(colors.accentIndigo.copy(alpha = 0.09f))
+                                                .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                        ) {
+                                            Text(
+                                                text = "第 %1\$d/%2\$d 轮".loc(currentTurnIndex, turns.size),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.accentIndigo,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                            Spacer(modifier = Modifier.width(2.dp))
+                                            Icon(
+                                                imageVector = Icons.Default.KeyboardArrowDown,
+                                                contentDescription = null,
+                                                tint = colors.accentIndigo,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                        }
+                                        if (shouldShowRealtimeContext) {
+                                            ContextRingCapsule(
+                                                meter = uiState.contextMeter,
+                                                isRunning = isSessionRunning,
+                                                hasPendingInteraction = hasPendingApproval,
+                                                onClick = {
+                                                    haptic.light()
+                                                    showContextAuditSheet = true
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Column {
+                                Text(
+                                    text = uiState.title,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = colors.textPrimary
+                                )
+                                if (shouldShowRealtimeContext && uiState.contextMeter != null) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.3f) {
+                                        ContextRingCapsule(
+                                            meter = uiState.contextMeter,
+                                            isRunning = isSessionRunning,
+                                            hasPendingInteraction = hasPendingApproval,
+                                            onClick = {
+                                                haptic.light()
+                                                showContextAuditSheet = true
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        val hasAnyBgTasks = uiState.runningTasks.isNotEmpty() || uiState.globalBackgroundTasks.isNotEmpty()
+                        val isReadOnlySubagent = !uiState.parentConversationId.isNullOrBlank()
                     LaunchedEffect(
                         cascadeId,
                         isReadOnlySubagent,
@@ -2683,20 +2710,26 @@ fun ChatScreen(
                                     }
                                 }
                             } else if (hasAnyBgTasks) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .border(1.5.dp, colors.accentBlue, RoundedCornerShape(6.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = ">_",
-                                        fontSize = 11.sp,
-                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.accentBlue
-                                    )
+                                com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.05f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .border(1.5.dp, colors.accentBlue, RoundedCornerShape(6.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = ">_",
+                                            fontSize = 11.sp,
+                                            lineHeight = 12.sp,
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.accentBlue,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            style = TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
+                                        )
+                                    }
                                 }
                             } else {
                                 val isSessionTurbo = uiState.effectiveConversationPermissionMode == "turbo"
@@ -2879,12 +2912,9 @@ fun ChatScreen(
                             }
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = colors.background,
-                    titleContentColor = colors.textPrimary
-                )
-            )
+                    }
+                }
+            }
         },
         containerColor = colors.background
     ) { padding ->
