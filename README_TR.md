@@ -97,6 +97,8 @@ mgy
 ```
 Ön planda başlatıldığında `mgy`, çok bölgeli E2EE relay havuzuna otomatik bağlanır (**`cloudflared` gerektirmez**), **kalıcı özel alt alan adınızı (`https://<8hex>.multigravity.app`)** gösterir ve mobil tarama ya da PC tarayıcı eşleştirmesi için tek kullanımlık bir QR kod yazdırır. Türkçe CLI çıktısı için `mgy --lang tr` parametresini de kullanabilirsiniz.
 
+- **2. Host veya Headless Linux Sunucusu Ekleme**: Ek makinede `mgy` çalıştırın (veya SSH üzerinden tek satırlık `agy://pair?...` bağlantısı için `mgy pair -uri`). Mobil uygulamadaki sohbet listesinde **üstteki `Multigravity` başlığına uzun basarak** host seçiciyi açın ve **Host Ekle** öğesine dokunun — QR kodu tarayın, alttaki **Eşleştirme Bağlantısını Gir veya Yapıştır** düğmesiyle tam `agy://pair?...` URI'sini tek dokunuşla yapıştırın veya mevcut host eşleştirmesini bozmadan `agy://pair?...` bağlantısını doğrudan açın.
+
 ---
 
 ## 🖼️ Arayüz Galerisi

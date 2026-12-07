@@ -97,6 +97,8 @@ mgy
 ```
 When launched in the foreground, `mgy` automatically connects to the multi-region E2EE relay pool (**no `cloudflared` required**), displays your **permanent dedicated subdomain (`https://<8hex>.multigravity.app`)**, and prints a one-time pairing QR code for mobile scanning or PC browser pairing.
 
+- **Pairing a 2nd / Headless Linux Host**: Run `mgy` on the additional machine (or `mgy pair -uri` over SSH for a single-line `agy://pair?...` URI). In the mobile app's conversation list, **long-press the top `Multigravity` title** to open the host picker and tap **Add Host** — scan the QR code, tap **Enter or Paste Pairing Link** at the bottom to import the full `agy://pair?...` URI in one tap, or open the `agy://pair?...` deep link directly without unpairing your existing host.
+
 ---
 
 ## 🖼️ Interface Gallery

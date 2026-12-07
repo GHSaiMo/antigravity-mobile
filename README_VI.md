@@ -97,6 +97,8 @@ mgy
 ```
 Khi chạy ở foreground, `mgy` tự động kết nối vào cụm relay E2EE đa vùng (**không cần `cloudflared`**), hiển thị **tên miền phụ riêng cố định (`https://<8hex>.multigravity.app`)** và in mã QR ghép nối dùng một lần cho điện thoại hoặc trình duyệt máy tính.
 
+- **Thêm máy chủ thứ 2 / máy chủ Linux không màn hình**: Chạy `mgy` trên máy bổ sung (hoặc `mgy pair -uri` qua SSH để in liên kết `agy://pair?...` một dòng). Trong danh sách hội thoại của ứng dụng di động, **nhấn giữ tiêu đề `Multigravity` ở trên cùng** để mở bộ chọn máy chủ và nhấn **Thêm máy chủ** — quét mã QR, nhấn **Nhập hoặc dán liên kết ghép nối** ở bên dưới để dán toàn bộ URI `agy://pair?...`, hoặc mở trực tiếp liên kết `agy://pair?...` mà không cần hủy ghép nối máy hiện tại.
+
 ---
 
 ## 🖼️ Thư viện giao diện
