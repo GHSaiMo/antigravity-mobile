@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -34,8 +35,10 @@ type cachedSidecarTarget struct {
 }
 
 var (
-	reSidecarHTMLRootAttr = regexp.MustCompile(`(?i)\b(src|href|action)(\s*=\s*)(["'])(/[^"']*)(["'])`)
-	reSidecarHTMLHeadOpen = regexp.MustCompile(`(?i)<head\b[^>]*>`)
+	reSidecarHTMLRootAttr    = regexp.MustCompile(`(?i)\b(src|href|action)(\s*=\s*)(["'])(/[^"']*)(["'])`)
+	reSidecarHTMLHeadOpen    = regexp.MustCompile(`(?i)<head\b[^>]*>`)
+	reSidecarHTMLHeadTagStop = regexp.MustCompile(`(?i)<(?:script|link|style|/head)\b`)
+	reSidecarHTMLMetaCharset = regexp.MustCompile(`(?is)<meta\b[^>]*(?:\bcharset\s*=|\bhttp-equiv\s*=\s*["']?content-type["']?)[^>]*>`)
 )
 
 var (
@@ -913,10 +916,10 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 				req.Header.Del(k)
 			}
 		}
-		// Forward Antigravity's upstream sidecar token in X-Sidecar-Token as well so sidecars
+		// Forward Antigravity's authoritative upstream sidecar token in X-Sidecar-Token so sidecars
 		// expecting preload.js's secureFetch header keep working without exposing the token in
-		// browser URLs.
-		if upstreamTok := upstreamQuery.Get("token"); upstreamTok != "" && req.Header.Get("X-Sidecar-Token") == "" {
+		// browser URLs or letting a client spoof/clobber it with a stale header.
+		if upstreamTok := upstreamQuery.Get("token"); upstreamTok != "" {
 			req.Header.Set("X-Sidecar-Token", upstreamTok)
 		}
 		// Strip gateway auth & upstream CSRF cookies before forwarding to local sidecar process.
@@ -967,7 +970,9 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 		}
 
 		var injectedShimHash string
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 &&
+		if (resp.Request == nil || resp.Request.Method != http.MethodHead) &&
+			resp.StatusCode >= 200 && resp.StatusCode < 300 &&
+			resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusResetContent &&
 			strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
 			injectedShimHash = rewriteSidecarHTMLResponse(resp, basePrefix)
 		}
@@ -1001,12 +1006,36 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 }
 
 // adaptUpstreamSidecarCSP preserves all upstream CSP directives unrelated to framing (such as
-// sandbox, script-src, connect-src, object-src) while replacing frame-ancestors with 'self' so
-// the page can be embedded inside the same-origin Multigravity workbench. When shimHash is
-// non-empty and upstream restricts inline scripts via script-src/default-src, it appends only
-// the exact SHA-256 hash of the injected runtime subpath shim rather than relaxing script-src.
+// sandbox, script-src, script-src-elem, connect-src, object-src) while replacing frame-ancestors
+// with 'self' so the page can be embedded inside the same-origin Multigravity workbench.
+// Supports comma-separated multi-policy CSP headers. When shimHash is non-empty and a policy
+// restricts inline scripts via script-src/script-src-elem/default-src (including when 'unsafe-inline'
+// is shadowed by nonces/hashes/'strict-dynamic'), it appends only the exact SHA-256 hash of the
+// injected runtime subpath shim rather than relaxing script execution policy.
 func adaptUpstreamSidecarCSP(rawCSP, shimHash string) string {
-	parts := strings.Split(rawCSP, ";")
+	rawPolicies := strings.Split(rawCSP, ",")
+	adaptedPolicies := make([]string, 0, len(rawPolicies))
+	for _, rawPolicy := range rawPolicies {
+		if adapted := adaptSingleSidecarCSPPolicy(rawPolicy, shimHash); adapted != "" {
+			adaptedPolicies = append(adaptedPolicies, adapted)
+		}
+	}
+	return strings.Join(adaptedPolicies, ", ")
+}
+
+func appendCSPShimHash(directiveName string, tokens []string, shimHash string) string {
+	filtered := make([]string, 0, len(tokens)+1)
+	for _, v := range tokens {
+		if !strings.EqualFold(v, "'none'") {
+			filtered = append(filtered, v)
+		}
+	}
+	filtered = append(filtered, "'"+shimHash+"'")
+	return directiveName + " " + strings.Join(filtered, " ")
+}
+
+func adaptSingleSidecarCSPPolicy(rawPolicy, shimHash string) string {
+	parts := strings.Split(rawPolicy, ";")
 	out := make([]string, 0, len(parts)+1)
 	hasScriptSrc := false
 	hasDefaultSrc := false
@@ -1024,10 +1053,12 @@ func adaptUpstreamSidecarCSP(rawCSP, shimHash string) string {
 			out = append(out, "frame-ancestors 'self'")
 			continue
 		}
-		if name == "script-src" {
-			hasScriptSrc = true
+		if name == "script-src" || name == "script-src-elem" {
+			if name == "script-src" {
+				hasScriptSrc = true
+			}
 			if shimHash != "" && !cspDirectiveAllowsUnsafeInline(fields[1:]) {
-				d += " '" + shimHash + "'"
+				d = appendCSPShimHash(fields[0], fields[1:], shimHash)
 			}
 		} else if name == "default-src" {
 			hasDefaultSrc = true
@@ -1040,16 +1071,7 @@ func adaptUpstreamSidecarCSP(rawCSP, shimHash string) string {
 			fields := strings.Fields(strings.TrimSpace(part))
 			if len(fields) > 0 && strings.ToLower(fields[0]) == "default-src" {
 				if !cspDirectiveAllowsUnsafeInline(fields[1:]) {
-					vals := append([]string{}, fields[1:]...)
-					// Drop 'none' when adding a specific allowed script hash.
-					filtered := make([]string, 0, len(vals)+1)
-					for _, v := range vals {
-						if !strings.EqualFold(v, "'none'") {
-							filtered = append(filtered, v)
-						}
-					}
-					filtered = append(filtered, "'"+shimHash+"'")
-					out = append(out, "script-src "+strings.Join(filtered, " "))
+					out = append(out, appendCSPShimHash("script-src", fields[1:], shimHash))
 				}
 				break
 			}
@@ -1058,13 +1080,26 @@ func adaptUpstreamSidecarCSP(rawCSP, shimHash string) string {
 	return strings.Join(out, "; ")
 }
 
+// cspDirectiveAllowsUnsafeInline reports whether a CSP script directive effectively allows
+// unhashed inline <script> execution. Per CSP2/CSP3, 'unsafe-inline' is ignored whenever any
+// nonce, hash, or 'strict-dynamic' source expression is present in the same directive.
 func cspDirectiveAllowsUnsafeInline(tokens []string) bool {
+	hasUnsafeInline := false
 	for _, tok := range tokens {
-		if strings.EqualFold(tok, "'unsafe-inline'") {
-			return true
+		lt := strings.ToLower(tok)
+		if lt == "'unsafe-inline'" {
+			hasUnsafeInline = true
+			continue
+		}
+		if lt == "'strict-dynamic'" ||
+			strings.HasPrefix(lt, "'nonce-") ||
+			strings.HasPrefix(lt, "'sha256-") ||
+			strings.HasPrefix(lt, "'sha384-") ||
+			strings.HasPrefix(lt, "'sha512-") {
+			return false
 		}
 	}
-	return false
+	return hasUnsafeInline
 }
 
 type readCloserChain struct {
@@ -1124,26 +1159,45 @@ func rewriteSidecarHTMLResponse(resp *http.Response, basePrefix string) string {
 	}
 
 	htmlStr := string(htmlBytes)
+	escapedBasePrefix := html.EscapeString(basePrefix)
 	htmlStr = reSidecarHTMLRootAttr.ReplaceAllStringFunc(htmlStr, func(m string) string {
 		sub := reSidecarHTMLRootAttr.FindStringSubmatch(m)
-		if len(sub) != 6 {
+		if len(sub) != 6 || sub[3] != sub[5] {
 			return m
 		}
 		pathVal := sub[4]
 		if strings.HasPrefix(pathVal, "//") || strings.HasPrefix(pathVal, "/gateway/sidecar-ui/") {
 			return m
 		}
-		return sub[1] + sub[2] + sub[3] + basePrefix + pathVal + sub[5]
+		return sub[1] + sub[2] + sub[3] + escapedBasePrefix + pathVal + sub[5]
 	})
 
-	quotedPrefix := strconv.Quote(basePrefix)
-	shimCode := `(function(){var P=` + quotedPrefix + `;function rw(u){if(typeof u!=="string")return u;if(u.indexOf("/")===0&&u.indexOf("//")!==0&&u.indexOf("/gateway/sidecar-ui/")!==0)return P+u;try{var p=new URL(u,location.href);if(p.origin===location.origin){if(p.pathname.indexOf("/")===0&&p.pathname.indexOf("/gateway/sidecar-ui/")!==0)return P+p.pathname+p.search+p.hash;return p.pathname+p.search+p.hash;}}catch(_){}return u;}function rwWs(u){var s=String(u);try{var p=new URL(s,location.href);if(p.protocol==="http:")p.protocol="ws:";else if(p.protocol==="https:")p.protocol="wss:";if((p.protocol==="ws:"||p.protocol==="wss:")&&p.host===location.host){var path=p.pathname.indexOf("/gateway/sidecar-ui/")===0?p.pathname:(P+(p.pathname.indexOf("/")===0?p.pathname:"/"+p.pathname));return p.protocol+"//"+p.host+path+p.search+p.hash;}return p.href;}catch(_){return s;}}function e2eeParent(){try{if(window.parent&&window.parent!==window&&window.parent.__MGY_E2EE__&&typeof window.parent.__MGY_E2EE__.isRelayOrigin==="function"&&window.parent.__MGY_E2EE__.isRelayOrigin())return window.parent;}catch(_){}return null;}function normHeaders(h){var o={};if(!h)return o;if(Array.isArray(h)){for(var j=0;j<h.length;j++){if(h[j]&&h[j].length>=2){var k=String(h[j][0]),v=String(h[j][1]);o[k]=Object.prototype.hasOwnProperty.call(o,k)?(o[k]+", "+v):v;}}return o;}try{if(typeof Headers!=="undefined"&&h instanceof Headers){h.forEach(function(v,k){o[k]=v;});return o;}}catch(_){}if(typeof h==="object"){for(var k in h){if(Object.prototype.hasOwnProperty.call(h,k))o[k]=String(h[k]);}}return o;}if(typeof window.fetch==="function"){var bf=window.fetch.bind(window);window.fetch=function(i,n){var isReq=!!(i&&typeof Request!=="undefined"&&i instanceof Request);var raw=typeof i==="string"?i:(isReq?i.url:(i&&typeof i.href==="string"?i.href:String(i)));var url=rw(raw);var ep=e2eeParent();if(ep&&typeof ep.fetch==="function"){var opts=Object.assign({},n||{});if(isReq){if(!opts.method&&i.method)opts.method=i.method;if(!opts.headers&&i.headers)opts.headers=normHeaders(i.headers);if(opts.body===undefined&&i.method&&i.method!=="GET"&&i.method!=="HEAD"){return i.clone().arrayBuffer().then(function(buf){opts.body=buf;return ep.fetch(url,opts);});}}else if(opts.headers){opts.headers=normHeaders(opts.headers);}return ep.fetch(url,opts);}if(typeof i==="string"){i=url;}else if(isReq&&url!==i.url){i=new Request(url,i);}else if(!isReq&&i&&typeof i.href==="string"&&url!==raw){i=url;}return bf(i,n);};}if(typeof XMLHttpRequest!=="undefined"){var XP=XMLHttpRequest.prototype,bo=XP.open,bs=XP.send,bsh=XP.setRequestHeader,bgh=XP.getResponseHeader,bgah=XP.getAllResponseHeaders;XP.open=function(m,u,asyncFlag){var a=Array.prototype.slice.call(arguments);var nu=typeof u==="string"?rw(u):u;if(typeof u==="string")a[1]=nu;this.__mgyXhr={method:String(m||"GET").toUpperCase(),url:String(nu||""),async:asyncFlag!==false,headers:{},respHeaders:null};return bo.apply(this,a);};XP.setRequestHeader=function(k,v){if(this.__mgyXhr){var lk=String(k);this.__mgyXhr.headers[lk]=Object.prototype.hasOwnProperty.call(this.__mgyXhr.headers,lk)?(this.__mgyXhr.headers[lk]+", "+String(v)):String(v);}return bsh.apply(this,arguments);};XP.getResponseHeader=function(k){if(this.__mgyXhr&&this.__mgyXhr.respHeaders){var v=this.__mgyXhr.respHeaders.get(k);return v===null?null:v;}return bgh.apply(this,arguments);};XP.getAllResponseHeaders=function(){if(this.__mgyXhr&&this.__mgyXhr.respHeaders){var lines=[];this.__mgyXhr.respHeaders.forEach(function(v,k){lines.push(k+": "+v);});return lines.join("\r\n");}return bgah.apply(this,arguments);};XP.send=function(body){var meta=this.__mgyXhr,ep=e2eeParent();if(meta&&meta.async&&ep&&typeof ep.fetch==="function"&&meta.url.indexOf("/")===0){var xhr=this;var setRo=function(p,v){try{Object.defineProperty(xhr,p,{configurable:true,get:function(){return v;}});}catch(_){}};var fire=function(evName){try{xhr.dispatchEvent(new Event(evName));}catch(_){var fn=xhr["on"+evName];if(typeof fn==="function"){try{fn.call(xhr,new Event(evName));}catch(_){}}}};var opts={method:meta.method,headers:meta.headers};if(body!==undefined&&body!==null&&meta.method!=="GET"&&meta.method!=="HEAD")opts.body=body;ep.fetch(meta.url,opts).then(function(res){meta.respHeaders=res.headers;setRo("status",res.status);setRo("statusText",res.statusText||"");setRo("responseURL",res.url||meta.url);var rt=xhr.responseType||"";var readP=rt==="arraybuffer"?res.arrayBuffer():(rt==="blob"?res.blob():res.text());return readP.then(function(data){if(rt==="json"){var parsed=null;try{parsed=JSON.parse(data);}catch(_){}setRo("response",parsed);}else{setRo("response",data);}if(rt===""||rt==="text")setRo("responseText",String(data));setRo("readyState",4);fire("readystatechange");fire("load");fire("loadend");});}).catch(function(){setRo("readyState",4);fire("readystatechange");fire("error");fire("loadend");});return;}return bs.apply(this,arguments);};}if(typeof EventSource!=="undefined"){var BE=EventSource;var WE=function(u,o){return new BE(rw(String(u)),o);};WE.prototype=BE.prototype;WE.CONNECTING=BE.CONNECTING!==undefined?BE.CONNECTING:0;WE.OPEN=BE.OPEN!==undefined?BE.OPEN:1;WE.CLOSED=BE.CLOSED!==undefined?BE.CLOSED:2;window.EventSource=WE;}if(typeof WebSocket!=="undefined"){var BW=WebSocket;var WW=function(u,pr){var s=rwWs(u);var ep=e2eeParent();var Ctor=(ep&&typeof ep.WebSocket==="function")?ep.WebSocket:BW;return pr!==undefined?new Ctor(s,pr):new Ctor(s);};WW.prototype=BW.prototype;WW.CONNECTING=BW.CONNECTING!==undefined?BW.CONNECTING:0;WW.OPEN=BW.OPEN!==undefined?BW.OPEN:1;WW.CLOSED=BW.CLOSED!==undefined?BW.CLOSED:3;WW.CLOSING=BW.CLOSING!==undefined?BW.CLOSING:2;window.WebSocket=WW;}})();`
+	quotedPrefixBytes, err := json.Marshal(basePrefix)
+	quotedPrefix := string(quotedPrefixBytes)
+	if err != nil {
+		quotedPrefix = strconv.Quote(basePrefix)
+	}
+	shimCode := `(function(){var P=` + quotedPrefix + `;function isAbsOrProtoRel(u){return /^(?:https?:)?\/\//i.test(u);}function isSamePath(u){return typeof u==="string"&&u.indexOf("/")===0&&u.indexOf("//")!==0;}function vBase(){var lp=location.pathname||"/";var vp="/";if(lp===P||lp.indexOf(P+"/")===0)vp=lp.slice(P.length)||"/";return "https://sidecar.invalid"+vp+(location.search||"");}function rw(u){if(typeof u!=="string")return u;if(isSamePath(u)){if(u.indexOf("/gateway/sidecar-ui/")===0)return u;try{var rp=new URL(u,"https://sidecar.invalid");return P+rp.pathname+rp.search+rp.hash;}catch(_){return P+u;}}try{var p=new URL(u,location.href);if(p.protocol!=="http:"&&p.protocol!=="https:")return u;if(p.origin===location.origin){if(!isAbsOrProtoRel(u.trim())){var vp=new URL(u,vBase());return P+vp.pathname+vp.search+vp.hash;}if(p.pathname.indexOf("/")===0&&p.pathname.indexOf("/gateway/sidecar-ui/")!==0)return P+p.pathname+p.search+p.hash;return p.pathname+p.search+p.hash;}}catch(_){}return u;}function rwWs(u){var s=String(u);try{var p=new URL(s,location.href);if(p.protocol==="http:")p.protocol="ws:";else if(p.protocol==="https:")p.protocol="wss:";if((p.protocol==="ws:"||p.protocol==="wss:")&&p.host===location.host){var path;if(!/^(?:(?:wss?|https?):)?\/\//i.test(s.trim())&&!isSamePath(s)){var vp=new URL(s,vBase());path=P+vp.pathname;}else if(p.pathname.indexOf("/gateway/sidecar-ui/")===0){path=p.pathname;}else{path=P+(p.pathname.indexOf("/")===0?p.pathname:"/"+p.pathname);}return {url:p.protocol+"//"+p.host+path+p.search+p.hash,sameHost:true};}return {url:p.href,sameHost:false};}catch(_){return {url:s,sameHost:false};}}function e2eeParent(){try{if(window.parent&&window.parent!==window&&window.parent.__MGY_E2EE__&&typeof window.parent.__MGY_E2EE__.isRelayOrigin==="function"&&window.parent.__MGY_E2EE__.isRelayOrigin())return window.parent;}catch(_){}return null;}function normHeaders(h){var o={},km={};function add(k,v){var ks=String(k),vs=String(v),lk=ks.toLowerCase();if(Object.prototype.hasOwnProperty.call(km,lk)){o[km[lk]]=o[km[lk]]+", "+vs;}else{km[lk]=ks;o[ks]=vs;}}if(!h)return o;if(Array.isArray(h)){for(var j=0;j<h.length;j++){if(h[j]&&h[j].length>=2)add(h[j][0],h[j][1]);}return o;}try{if(typeof Headers!=="undefined"&&h instanceof Headers){h.forEach(function(v,k){add(k,v);});return o;}}catch(_){}if(typeof h==="object"){for(var k in h){if(Object.prototype.hasOwnProperty.call(h,k))add(k,h[k]);}}return o;}if(typeof window.fetch==="function"){var bf=window.fetch.bind(window);window.fetch=function(i,n){var isReq=!!(i&&typeof Request!=="undefined"&&i instanceof Request);var raw=typeof i==="string"?i:(isReq?i.url:(i&&typeof i.href==="string"?i.href:String(i)));var url=rw(raw);var ep=e2eeParent();if(ep&&typeof ep.fetch==="function"&&isSamePath(url)){var opts=Object.assign({},n||{});if(isReq){if(!opts.method&&i.method)opts.method=i.method;if(!opts.headers&&i.headers)opts.headers=normHeaders(i.headers);else if(opts.headers)opts.headers=normHeaders(opts.headers);if(opts.signal===undefined&&i.signal)opts.signal=i.signal;var effM=String(opts.method||"GET").toUpperCase();if(opts.body===undefined&&effM!=="GET"&&effM!=="HEAD"){return i.clone().arrayBuffer().then(function(buf){opts.body=new Uint8Array(buf);return ep.fetch(url,opts);});}}else if(opts.headers){opts.headers=normHeaders(opts.headers);}return ep.fetch(url,opts);}if(typeof i==="string"){i=url;}else if(isReq&&url!==i.url){i=new Request(url,i);}else if(!isReq&&i&&typeof i.href==="string"&&url!==raw){i=url;}return bf(i,n);};}if(typeof XMLHttpRequest!=="undefined"){var XP=XMLHttpRequest.prototype,bo=XP.open,bs=XP.send,ba=XP.abort,bsh=XP.setRequestHeader,bgh=XP.getResponseHeader,bgah=XP.getAllResponseHeaders;var roProps=["readyState","status","statusText","responseURL","response","responseText"];XP.open=function(m,u,asyncFlag){for(var idx=0;idx<roProps.length;idx++){try{delete this[roProps[idx]];}catch(_){}}var a=Array.prototype.slice.call(arguments);var rawU=typeof u==="string"?u:(u&&typeof u.href==="string"?u.href:null);var nu=rawU!==null?rw(rawU):u;if(rawU!==null)a[1]=nu;this.__mgyXhr={method:String(m||"GET").toUpperCase(),url:String(nu||""),async:asyncFlag!==false,headers:{},headerKeys:{},respHeaders:null,ac:null,inFlight:false,aborted:false};return bo.apply(this,a);};XP.abort=function(){var meta=this.__mgyXhr;if(meta&&meta.inFlight){meta.aborted=true;meta.inFlight=false;if(meta.ac){try{meta.ac.abort();}catch(_){}meta.ac=null;}else{var xhr=this;try{Object.defineProperty(xhr,"readyState",{configurable:true,get:function(){return 4;}});}catch(_){}var fireA=function(evName){try{xhr.dispatchEvent(new Event(evName));}catch(_){var fn=xhr["on"+evName];if(typeof fn==="function"){try{fn.call(xhr,new Event(evName));}catch(_){}}}};fireA("readystatechange");fireA("abort");fireA("loadend");}return;}return ba.apply(this,arguments);};XP.setRequestHeader=function(k,v){if(this.__mgyXhr){var ks=String(k),vs=String(v),lk=ks.toLowerCase();if(Object.prototype.hasOwnProperty.call(this.__mgyXhr.headerKeys,lk)){var orig=this.__mgyXhr.headerKeys[lk];this.__mgyXhr.headers[orig]=this.__mgyXhr.headers[orig]+", "+vs;}else{this.__mgyXhr.headerKeys[lk]=ks;this.__mgyXhr.headers[ks]=vs;}}return bsh.apply(this,arguments);};XP.getResponseHeader=function(k){if(this.__mgyXhr&&this.__mgyXhr.respHeaders){var v=this.__mgyXhr.respHeaders.get(k);return v===null?null:v;}return bgh.apply(this,arguments);};XP.getAllResponseHeaders=function(){if(this.__mgyXhr&&this.__mgyXhr.respHeaders){var lines=[];this.__mgyXhr.respHeaders.forEach(function(v,k){lines.push(k+": "+v);});return lines.join("\r\n");}return bgah.apply(this,arguments);};XP.send=function(body){var meta=this.__mgyXhr,ep=e2eeParent();if(meta&&meta.async&&ep&&typeof ep.fetch==="function"&&isSamePath(meta.url)){var xhr=this;var setRo=function(p,v){try{Object.defineProperty(xhr,p,{configurable:true,get:function(){return v;}});}catch(_){}};var fire=function(evName){try{xhr.dispatchEvent(new Event(evName));}catch(_){var fn=xhr["on"+evName];if(typeof fn==="function"){try{fn.call(xhr,new Event(evName));}catch(_){}}}};var opts={method:meta.method,headers:meta.headers};meta.inFlight=true;if(typeof AbortController!=="undefined"){meta.ac=new AbortController();opts.signal=meta.ac.signal;}if(body!==undefined&&body!==null&&meta.method!=="GET"&&meta.method!=="HEAD")opts.body=body;ep.fetch(meta.url,opts).then(function(res){if(meta.aborted)return;meta.respHeaders=res.headers;setRo("status",res.status);setRo("statusText",res.statusText||"");setRo("responseURL",res.url||meta.url);var rt=xhr.responseType||"";var readP=rt==="arraybuffer"?res.arrayBuffer():(rt==="blob"?res.blob():res.text());return readP.then(function(data){if(meta.aborted)return;meta.inFlight=false;meta.ac=null;if(rt==="json"){var parsed=null;try{parsed=JSON.parse(data);}catch(_){}setRo("response",parsed);}else{setRo("response",data);}if(rt===""||rt==="text")setRo("responseText",String(data));setRo("readyState",4);fire("readystatechange");fire("load");fire("loadend");});}).catch(function(){meta.inFlight=false;meta.ac=null;setRo("readyState",4);fire("readystatechange");fire(meta.aborted?"abort":"error");fire("loadend");});return;}return bs.apply(this,arguments);};}if(typeof EventSource!=="undefined"){var BE=EventSource;var WE=function(u,o){return new BE(rw(String(u)),o);};WE.prototype=BE.prototype;WE.CONNECTING=BE.CONNECTING!==undefined?BE.CONNECTING:0;WE.OPEN=BE.OPEN!==undefined?BE.OPEN:1;WE.CLOSED=BE.CLOSED!==undefined?BE.CLOSED:2;window.EventSource=WE;}if(typeof WebSocket!=="undefined"){var BW=WebSocket;var WW=function(u,pr){var r=rwWs(u);var ep=e2eeParent();var Ctor=(r.sameHost&&ep&&typeof ep.WebSocket==="function")?ep.WebSocket:BW;return pr!==undefined?new Ctor(r.url,pr):new Ctor(r.url);};WW.prototype=BW.prototype;WW.CONNECTING=BW.CONNECTING!==undefined?BW.CONNECTING:0;WW.OPEN=BW.OPEN!==undefined?BW.OPEN:1;WW.CLOSED=BW.CLOSED!==undefined?BW.CLOSED:3;WW.CLOSING=BW.CLOSING!==undefined?BW.CLOSING:2;window.WebSocket=WW;}})();`
 	shim := `<script data-mgy-sidecar-base>` + shimCode + `</script>`
 	sum := sha256.Sum256([]byte(shimCode))
 	shimHash := "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
 
 	if loc := reSidecarHTMLHeadOpen.FindStringIndex(htmlStr); loc != nil {
-		htmlStr = htmlStr[:loc[1]] + shim + htmlStr[loc[1]:]
+		insertPos := loc[1]
+		// Keep early <meta charset> / Content-Type meta tags within HTML5's first 1024-byte
+		// prescan window while still injecting the runtime shim before any <script>/<link>/<style>.
+		scanEnd := insertPos + 512
+		if scanEnd > len(htmlStr) {
+			scanEnd = len(htmlStr)
+		}
+		headPrefix := htmlStr[insertPos:scanEnd]
+		if stopLoc := reSidecarHTMLHeadTagStop.FindStringIndex(headPrefix); stopLoc != nil {
+			headPrefix = headPrefix[:stopLoc[0]]
+		}
+		if metaLoc := reSidecarHTMLMetaCharset.FindStringIndex(headPrefix); metaLoc != nil {
+			insertPos += metaLoc[1]
+		}
+		htmlStr = htmlStr[:insertPos] + shim + htmlStr[insertPos:]
 	} else {
 		htmlStr = shim + htmlStr
 	}
@@ -1171,28 +1225,30 @@ func stripSidecarSensitiveQueryParams(q url.Values) bool {
 	return changed
 }
 
-func (p *Proxy) listSidecarTargets(ctx context.Context) []cachedSidecarTarget {
+func (p *Proxy) listSidecarTargets(ctx context.Context, forceRefresh bool) ([]cachedSidecarTarget, bool) {
 	port, _ := p.ActiveUpstream()
 	if port <= 0 {
-		return nil
+		return nil, false
 	}
 
 	const sidecarCacheTTL = 3 * time.Second
 	now := time.Now()
 
-	sidecarUICacheMu.RLock()
-	if sidecarUICachePort == port && len(sidecarUICacheList) > 0 && now.Sub(sidecarUICacheAt) < sidecarCacheTTL {
-		targets := sidecarUICacheList
+	if !forceRefresh {
+		sidecarUICacheMu.RLock()
+		if sidecarUICachePort == port && len(sidecarUICacheList) > 0 && now.Sub(sidecarUICacheAt) < sidecarCacheTTL {
+			targets := sidecarUICacheList
+			sidecarUICacheMu.RUnlock()
+			return targets, true
+		}
 		sidecarUICacheMu.RUnlock()
-		return targets
 	}
-	sidecarUICacheMu.RUnlock()
 
 	c, cancel := context.WithTimeout(ctx, 2*time.Second)
 	body, status, err := p.callUpstreamRPC(c, "GetSidecars", map[string]interface{}{})
 	cancel()
 	if err != nil || status != http.StatusOK {
-		return nil
+		return nil, false
 	}
 
 	var up struct {
@@ -1206,7 +1262,7 @@ func (p *Proxy) listSidecarTargets(ctx context.Context) []cachedSidecarTarget {
 		} `json:"sidecars"`
 	}
 	if json.Unmarshal(body, &up) != nil {
-		return nil
+		return nil, false
 	}
 
 	fetched := make([]cachedSidecarTarget, 0, len(up.Sidecars))
@@ -1258,11 +1314,11 @@ func (p *Proxy) listSidecarTargets(ctx context.Context) []cachedSidecarTarget {
 	sidecarUICacheAt = time.Now()
 	sidecarUICacheList = fetched
 	sidecarUICacheMu.Unlock()
-	return fetched
+	return fetched, false
 }
 
-func (p *Proxy) resolveSidecarIDByPort(ctx context.Context, targetPort int) string {
-	for _, sc := range p.listSidecarTargets(ctx) {
+func matchSidecarIDByPort(targets []cachedSidecarTarget, targetPort int) string {
+	for _, sc := range targets {
 		for _, pt := range sc.ports {
 			if pt == targetPort {
 				return sc.id
@@ -1272,12 +1328,19 @@ func (p *Proxy) resolveSidecarIDByPort(ctx context.Context, targetPort int) stri
 	return ""
 }
 
-func (p *Proxy) resolveSidecarUITarget(ctx context.Context, trimmedPath string) (target *url.URL, matchedID string, rest string, hasTrailingSlash bool) {
-	targets := p.listSidecarTargets(ctx)
-	if len(targets) == 0 {
-		return nil, "", "", false
+func (p *Proxy) resolveSidecarIDByPort(ctx context.Context, targetPort int) string {
+	targets, fromCache := p.listSidecarTargets(ctx, false)
+	if id := matchSidecarIDByPort(targets, targetPort); id != "" {
+		return id
 	}
+	if fromCache {
+		targets, _ = p.listSidecarTargets(ctx, true)
+		return matchSidecarIDByPort(targets, targetPort)
+	}
+	return ""
+}
 
+func matchSidecarUITarget(targets []cachedSidecarTarget, trimmedPath string) (target *url.URL, matchedID string, rest string, hasTrailingSlash bool) {
 	cleanTrimmed := strings.TrimLeft(trimmedPath, "/")
 	for _, sc := range targets {
 		id := sc.id
@@ -1304,6 +1367,16 @@ func (p *Proxy) resolveSidecarUITarget(ctx context.Context, trimmedPath string) 
 		hasTrailingSlash = candidateTrailing
 	}
 	return target, matchedID, rest, hasTrailingSlash
+}
+
+func (p *Proxy) resolveSidecarUITarget(ctx context.Context, trimmedPath string) (target *url.URL, matchedID string, rest string, hasTrailingSlash bool) {
+	targets, fromCache := p.listSidecarTargets(ctx, false)
+	target, matchedID, rest, hasTrailingSlash = matchSidecarUITarget(targets, trimmedPath)
+	if target != nil || !fromCache {
+		return target, matchedID, rest, hasTrailingSlash
+	}
+	targets, _ = p.listSidecarTargets(ctx, true)
+	return matchSidecarUITarget(targets, trimmedPath)
 }
 
 func isLoopbackHost(host string) bool {

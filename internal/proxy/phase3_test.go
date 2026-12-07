@@ -991,6 +991,133 @@ func TestHandleSidecarUI_LargeHTMLAndUnsupportedEncodingPassthrough(t *testing.T
 	}
 }
 
+func TestHandleSidecarUI_HardeningFollowUp(t *testing.T) {
+	invalidateSidecarUICache()
+	t.Cleanup(invalidateSidecarUICache)
+
+	var seenSidecarToken string
+	sidecarSrvA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenSidecarToken = r.Header.Get("X-Sidecar-Token")
+		switch r.URL.Path {
+		case "/no-content":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case "/csp-edge":
+			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' 'nonce-abc'; script-src-elem 'none', default-src 'self'; frame-ancestors 'none'")
+			w.WriteHeader(http.StatusOK)
+			if r.Method == http.MethodHead {
+				return
+			}
+			_, _ = w.Write([]byte(`<!doctype html><html><head><meta charset="utf-8"><script src="/app.js"></script><script>var s = "src='/keep";</script></head><body>ok</body></html>`))
+			return
+		default:
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			if r.Method == http.MethodHead {
+				return
+			}
+			_, _ = w.Write([]byte(`<html><head></head><body>a</body></html>`))
+		}
+	}))
+	defer sidecarSrvA.Close()
+	portA := sidecarSrvA.Listener.Addr().(*net.TCPAddr).Port
+
+	sidecarSrvB := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("sidecar-b-ok"))
+	}))
+	defer sidecarSrvB.Close()
+	portB := sidecarSrvB.Listener.Addr().(*net.TCPAddr).Port
+
+	sidecarBStarted := false
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/GetSidecars") {
+			list := []map[string]interface{}{
+				{
+					"sidecarId": "plugin-a/panel",
+					"status":    "SIDECAR_STATUS_RUNNING",
+					"baseUrl":   "http://127.0.0.1:" + strconv.Itoa(portA) + "?token=authoritative-secret",
+				},
+			}
+			if sidecarBStarted {
+				list = append(list, map[string]interface{}{
+					"sidecarId": "plugin-b/panel",
+					"status":    "SIDECAR_STATUS_RUNNING",
+					"webPort":   portB,
+				})
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"sidecars": list})
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	// 1. Authoritative upstream token overwrites spoofed client X-Sidecar-Token, preserves early
+	//    <meta charset="utf-8"> before injected shim, ignores mismatched quotes inside inline JS,
+	//    and adapts multi-policy + nonce-shadowed + script-src-elem CSP headers properly.
+	req := httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/plugin-a/panel/csp-edge", nil)
+	req.Header.Set("X-Sidecar-Token", "spoofed-client-token")
+	rec := httptest.NewRecorder()
+	p.HandleSidecarUI(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("csp-edge status=%d, want 200", rec.Code)
+	}
+	if seenSidecarToken != "authoritative-secret" {
+		t.Fatalf("expected authoritative X-Sidecar-Token to overwrite spoofed header, got %q", seenSidecarToken)
+	}
+	body := rec.Body.String()
+	metaIdx := strings.Index(body, `<meta charset="utf-8">`)
+	shimIdx := strings.Index(body, `<script data-mgy-sidecar-base>`)
+	appIdx := strings.Index(body, `src="/gateway/sidecar-ui/plugin-a/panel/app.js"`)
+	if metaIdx < 0 || shimIdx < 0 || appIdx < 0 || !(metaIdx < shimIdx && shimIdx < appIdx) {
+		t.Fatalf("expected <meta charset> < shim < rewritten script order, got meta=%d shim=%d app=%d body=%q", metaIdx, shimIdx, appIdx, body)
+	}
+	if !strings.Contains(body, `var s = "src='/keep";`) {
+		t.Fatalf("mismatched quote inside inline script must not be mangled, got %q", body)
+	}
+	gotCSP := rec.Header().Get("Content-Security-Policy")
+	if strings.Contains(gotCSP, "frame-ancestors 'none'") || !strings.Contains(gotCSP, "frame-ancestors 'self'") {
+		t.Fatalf("comma-separated second CSP policy must rewrite frame-ancestors to 'self', got %q", gotCSP)
+	}
+	if !strings.Contains(gotCSP, "script-src 'self' 'unsafe-inline' 'nonce-abc' 'sha256-") {
+		t.Fatalf("nonce-shadowed script-src must still append shim hash, got %q", gotCSP)
+	}
+	if strings.Contains(gotCSP, "script-src-elem 'none'") || !strings.Contains(gotCSP, "script-src-elem 'sha256-") {
+		t.Fatalf("script-src-elem 'none' must drop 'none' and allow shim hash, got %q", gotCSP)
+	}
+
+	// 2. HEAD and 204 No Content must skip HTML shim injection so no illegal body is synthesized.
+	recHead := httptest.NewRecorder()
+	p.HandleSidecarUI(recHead, httptest.NewRequest(http.MethodHead, "/gateway/sidecar-ui/plugin-a/panel/csp-edge", nil))
+	if recHead.Code != http.StatusOK || recHead.Body.Len() != 0 {
+		t.Fatalf("HEAD response must not inject shim body: status=%d len=%d", recHead.Code, recHead.Body.Len())
+	}
+	rec204 := httptest.NewRecorder()
+	p.HandleSidecarUI(rec204, httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/plugin-a/panel/no-content", nil))
+	if rec204.Code != http.StatusNoContent || rec204.Body.Len() != 0 {
+		t.Fatalf("204 response must not inject shim body: status=%d len=%d", rec204.Code, rec204.Body.Len())
+	}
+
+	// 3. Cache-miss one-shot refresh: newly started sidecar resolves immediately even while 3s cache is warm.
+	sidecarBStarted = true
+	recPortB := httptest.NewRecorder()
+	p.HandleSidecarUI(recPortB, httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/_port/"+strconv.Itoa(portB)+"/home", nil))
+	if recPortB.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("expected immediate 307 redirect for newly started sidecar on cache miss, got %d", recPortB.Code)
+	}
+	if loc := recPortB.Header().Get("Location"); loc != "/gateway/sidecar-ui/plugin-b/panel/home" {
+		t.Fatalf("unexpected Location for newly started sidecar: %q", loc)
+	}
+	recDirectB := httptest.NewRecorder()
+	p.HandleSidecarUI(recDirectB, httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/plugin-b/panel/", nil))
+	if recDirectB.Code != http.StatusOK || recDirectB.Body.String() != "sidecar-b-ok" {
+		t.Fatalf("direct proxy to newly started sidecar failed: status=%d body=%q", recDirectB.Code, recDirectB.Body.String())
+	}
+}
+
 func TestSecurityHardening_MethodAndCascadeIDAndSlugGuards(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

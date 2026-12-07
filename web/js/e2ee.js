@@ -862,17 +862,38 @@
     });
   }
 
+  function isCrossRealmArrayBuffer(v) {
+    return v instanceof ArrayBuffer || Object.prototype.toString.call(v) === "[object ArrayBuffer]";
+  }
+
+  function isCrossRealmBlob(v) {
+    return (
+      (typeof Blob !== "undefined" && v instanceof Blob) ||
+      (v != null &&
+        typeof v === "object" &&
+        typeof v.arrayBuffer === "function" &&
+        Object.prototype.toString.call(v) === "[object Blob]")
+    );
+  }
+
+  function isCrossRealmURLSearchParams(v) {
+    return (
+      (typeof URLSearchParams !== "undefined" && v instanceof URLSearchParams) ||
+      Object.prototype.toString.call(v) === "[object URLSearchParams]"
+    );
+  }
+
   async function serializeFetchBodyBytes(body) {
     if (body == null) return new Uint8Array(0);
     if (typeof body === "string") return enc.encode(body);
-    if (body instanceof ArrayBuffer) return new Uint8Array(body);
+    if (isCrossRealmArrayBuffer(body)) return new Uint8Array(body);
     if (ArrayBuffer.isView(body)) {
       return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
     }
-    if (body instanceof Blob) {
+    if (isCrossRealmBlob(body)) {
       return new Uint8Array(await body.arrayBuffer());
     }
-    if (body instanceof URLSearchParams) {
+    if (isCrossRealmURLSearchParams(body)) {
       return enc.encode(body.toString());
     }
     if (typeof Response !== "undefined") {
@@ -1121,7 +1142,7 @@
     if (status === 401) {
       const innerPath = parsedUrl?.pathname || "";
       const isUpstreamSubroute =
-        /^\/(?:exa\.language_server_pb\.|gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self)(?:\/|$)|api\/v1\/cockpit(?:\/|$))/.test(innerPath);
+        /^\/(?:exa\.language_server_pb\.|gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self|sidecar-ui)(?:\/|$)|api\/v1\/cockpit(?:\/|$))/.test(innerPath);
       let isGatewayAuthReject = false;
       const authErrHdr = (respHeaders.get("X-Mgy-Auth-Error") || respHeaders.get("X-Mgy-Error") || "").trim();
       if (authErrHdr && /^(?:unauthorized|invalid_auth|invalid_token|revoked|missing_token)/i.test(authErrHdr)) {
@@ -1430,13 +1451,13 @@
           if (typeof data === "string") {
             msgType = 1;
             payload = enc.encode(data);
-          } else if (data instanceof ArrayBuffer) {
+          } else if (isCrossRealmArrayBuffer(data)) {
             msgType = 2;
             payload = new Uint8Array(data);
           } else if (ArrayBuffer.isView(data)) {
             msgType = 2;
             payload = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-          } else if (data instanceof Blob) {
+          } else if (isCrossRealmBlob(data)) {
             msgType = 2;
             payload = new Uint8Array(await data.arrayBuffer());
           } else {
