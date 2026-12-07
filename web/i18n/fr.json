@@ -639,7 +639,7 @@
     "安装插件失败": "Échec d'installation du plugin",
     "完成": "Terminé",
     "定义子代理": "Définir un sous-agent",
-    "定时": "Planifications",
+    "定时": "Plannings",
     "定时任务": "Tâche planifiée",
     "定时自动化任务": "Automatisations planifiées",
     "定时计划 (%lld)": "Automatisations (%lld)",
@@ -2977,7 +2977,9 @@
     "源码": "Source",
     "编排执行模型": "Exécuteur Orchestrator",
     "自动（默认）": "Auto (Par défaut)",
-    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "L'exécuteur Orchestrator se synchronise globalement avec Antigravity sur ordinateur et bascule automatiquement s'il est identique au modèle planificateur."
+    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "L'exécuteur Orchestrator se synchronise globalement avec Antigravity sur ordinateur et bascule automatiquement s'il est identique au modèle planificateur.",
+    "图片上传失败": "Échec de l'envoi de l'image",
+    "命令运行中": "Cmd en cours"
   },
   "rules": [
     [
@@ -3811,6 +3813,18 @@
     [
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 Go$2"
+    ],
+    [
+      "^来自\\s+(.+)\\s+的草稿更新$",
+      "Brouillon mis à jour depuis $1"
+    ],
+    [
+      "^文件大小（(\\d+)\\s*MB）超过当前在线预览上限（(\\d+)\\s*MB），已禁止在线预览，请直接下载查看。$",
+      "La taille du fichier ($1 Mo) dépasse la limite d'aperçu en ligne ($2 Mo). L'aperçu est désactivé ; veuillez le télécharger."
+    ],
+    [
+      "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
+      "Télécharger le fichier d'origine ($1 Mo)"
     ]
   ]
 }

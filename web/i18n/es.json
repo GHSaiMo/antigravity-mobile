@@ -2977,7 +2977,9 @@
     "源码": "Fuente",
     "编排执行模型": "Ejecutor de Orchestrator",
     "自动（默认）": "Automático (Predeterminado)",
-    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "El ejecutor de Orchestrator se sincroniza globalmente con Antigravity en escritorio y pasa automáticamente al siguiente si coincide con el planificador."
+    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "El ejecutor de Orchestrator se sincroniza globalmente con Antigravity en escritorio y pasa automáticamente al siguiente si coincide con el planificador.",
+    "图片上传失败": "Error al subir la imagen",
+    "命令运行中": "Ejecutando"
   },
   "rules": [
     [
@@ -3811,6 +3813,18 @@
     [
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 GB$2"
+    ],
+    [
+      "^来自\\s+(.+)\\s+的草稿更新$",
+      "Borrador actualizado desde $1"
+    ],
+    [
+      "^文件大小（(\\d+)\\s*MB）超过当前在线预览上限（(\\d+)\\s*MB），已禁止在线预览，请直接下载查看。$",
+      "El tamaño del archivo ($1 MB) supera el límite actual de vista previa ($2 MB). La vista previa está desactivada; descárgalo para verlo."
+    ],
+    [
+      "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
+      "Descargar archivo original ($1 MB)"
     ]
   ]
 }

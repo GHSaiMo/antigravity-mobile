@@ -502,8 +502,8 @@
     "协同指挥 / 用户反馈": "Command / Feedback",
     "单击打开 Workflow 模板，长按上滑快捷输入": "Tap to open Workflow templates, hold and swipe for quick insert",
     "单击胶囊快速切换": "Tap pill to switch",
-    "占用 &lt; 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警": "Hide top capsule when usage < 70%, alert automatically when ≥ 70%",
-    "占用 < 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警": "Hide top capsule when usage < 70%, alert automatically when ≥ 70%",
+    "占用 &lt; 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警": "Hide top badge when usage < 70%, alert automatically when ≥ 70%",
+    "占用 < 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警": "Hide top badge when usage < 70%, alert automatically when ≥ 70%",
     "原图预览": "Original Preview",
     "原文件夹：%@": "Original folder: %@",
     "去配置 ›": "Configure ›",
@@ -2379,7 +2379,7 @@
     "安全连接（TLS/SSL）握手失败": "TLS/SSL handshake failed",
     "客户端与目标服务器未能建立安全连接，可能是协议填错或代理证书干扰。": "Could not establish a secure connection—possibly wrong scheme or proxy certificate interference.",
     "局域网直连默认使用 http://，请检查手动填写的地址是否误填了 https://": "Local LAN defaults to http://; check if https:// was entered by mistake.",
-    "若使用自建反向代理，请检查 TLS 证书是否有效且未过期": "If using a custom reverse proxy, verify its TLS certificate is valid.",
+    "若使用自建反向代理，请检查 TLS 证书是否有效且未过期": "If using a custom HTTPS endpoint, verify its TLS certificate is valid.",
     "检查手机端代理/VPN 是否对局域网地址进行了错误劫持": "Check whether a mobile VPN/proxy is intercepting local LAN addresses.",
     "网络连接中断或超时": "Network connection interrupted or timed out",
     "手机当前未能连通目标网关，可能是本地网络切换、代理规则或电脑端不可达。": "Your phone cannot reach the gateway due to network change, proxy rules, or host unavailability.",
@@ -2977,7 +2977,9 @@
     "源码": "Source",
     "编排执行模型": "Orchestrator Executor",
     "自动（默认）": "Auto (Default)",
-    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Orchestrator Executor syncs globally with desktop Antigravity and automatically falls back if it matches the planner model."
+    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Orchestrator Executor syncs globally with desktop Antigravity and automatically falls back if it matches the planner model.",
+    "图片上传失败": "Image upload failed",
+    "命令运行中": "Running Cmd"
   },
   "rules": [
     [
@@ -3811,6 +3813,18 @@
     [
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 GB$2"
+    ],
+    [
+      "^来自\\s+(.+)\\s+的草稿更新$",
+      "Draft updated from $1"
+    ],
+    [
+      "^文件大小（(\\d+)\\s*MB）超过当前在线预览上限（(\\d+)\\s*MB），已禁止在线预览，请直接下载查看。$",
+      "File size ($1 MB) exceeds the current inline preview limit ($2 MB). Online preview is disabled; please download to view."
+    ],
+    [
+      "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
+      "Download original file ($1 MB)"
     ]
   ]
 }

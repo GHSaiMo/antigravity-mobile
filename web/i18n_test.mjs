@@ -477,4 +477,55 @@ test("all 13 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   await I18n.setLanguage("de");
   assert.equal(I18n.t("生命周期 Hooks"), "Lifecycle-Hooks");
   assert.equal(I18n.t("仅全局"), "Nur global");
+
+  // 14-language visual polish & newly added runtime string/rule regressions
+  await I18n.setLanguage("fr");
+  assert.equal(I18n.t("命令运行中"), "Cmd en cours");
+  assert.equal(I18n.t("定时"), "Plannings");
+  assert.equal(I18n.t("图片上传失败"), "Échec de l'envoi de l'image");
+  assert.equal(I18n.t("来自 MacBook 的草稿更新"), "Brouillon mis à jour depuis MacBook");
+  assert.equal(I18n.t("直接下载原文件 (25 MB)"), "Télécharger le fichier d'origine (25 Mo)");
+  assert.match(I18n.t("文件大小（25 MB）超过当前在线预览上限（20 MB），已禁止在线预览，请直接下载查看。"), /25 Mo.*20 Mo/);
+
+  await I18n.setLanguage("ru");
+  assert.equal(I18n.t("命令运行中"), "Команда");
+  assert.equal(I18n.t("查看与启停"), "Управление");
+  assert.equal(I18n.t("工作区技能"), "Проект");
+  assert.equal(I18n.t("直接下载原文件 (25 MB)"), "Скачать оригинал (25 МБ)");
+
+  await I18n.setLanguage("de");
+  assert.equal(I18n.t("确认执行 (Proceed)"), "Fortfahren");
+  assert.equal(I18n.t("命令运行中"), "Befehl läuft");
+
+  await I18n.setLanguage("id");
+  assert.equal(I18n.t("命令运行中"), "Perintah aktif");
+  assert.equal(I18n.t("：确保"), ": Pastikan koneksi persisten (HTTP/2, gRPC) ke ");
+
+  await I18n.setLanguage("th");
+  assert.equal(I18n.t("界面语言"), "ภาษา");
+  assert.equal(I18n.t("Linux 网关"), "เกตเวย์ Linux");
+  assert.equal(I18n.t("命令运行中"), "กำลังรันคำสั่ง");
+
+  // Regression guard: zero medical pill/capsule calques and zero forbidden reverse-proxy wording across packs
+  const medicalCalques = {
+    en: /\bcapsules?\b/i,
+    ja: /(カプセル|ピル)/,
+    ko: /캡슐/,
+    tr: /\bkapsül\w*/i,
+    "pt-BR": /\b(pílula|pílulas|cápsula|cápsulas)\b/i,
+    de: /\b\w*-?Pill\b/i,
+  };
+  for (const [lang, re] of Object.entries(medicalCalques)) {
+    const pack = readPackJson(lang);
+    for (const [k, v] of Object.entries(pack.dict)) {
+      assert.equal(re.test(v), false, `Medical pill/capsule calque in ${lang}.json[${k}]: ${v}`);
+    }
+  }
+  const ALL_FORBIDDEN_RE = /(反代|反向代理|封号|封號|reverse[\s-]*proxy|リバースプロキシ)/i;
+  for (const lang of PACK_LANGS) {
+    const pack = readPackJson(lang);
+    for (const [k, v] of Object.entries(pack.dict)) {
+      assert.equal(ALL_FORBIDDEN_RE.test(v), false, `Forbidden phrase in ${lang}.json[${k}]: ${v}`);
+    }
+  }
 });

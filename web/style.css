@@ -1842,6 +1842,9 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 
 .mermaid-code-wrap code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ios-label);
 }
 
 /* LaTeX Formula / Document Preview Card */
@@ -1870,10 +1873,6 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 
 .latex-card .latex-preview-wrap > :last-child {
   margin-bottom: 0;
-}
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--ios-label);
 }
 
 .mermaid-error {
@@ -2869,7 +2868,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
     padding: 6px 4px;
   }
   #settings-header-sub #settings-sub-back-label {
-    max-width: 60px;
+    max-width: 96px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3139,7 +3138,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .ios-cell select {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   width: auto;
   min-width: 0;
   max-width: 58%;
@@ -3300,6 +3299,8 @@ a.ios-cell-button.between {
   font-weight: 600;
   padding: 3px 8px;
   border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .status-badge.connected {
   color: var(--ios-green-text, var(--ios-green));
@@ -10952,10 +10953,10 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
 
 .p3-tools-card { max-height: 86vh; }
 .p3-tab-bar {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
-  padding: 6px 10px;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px 6px;
   background: rgba(120,120,128,0.12);
   margin: 0 14px 10px;
   border-radius: 10px;
@@ -10964,12 +10965,15 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
 }
 .p3-tab-bar::-webkit-scrollbar { display: none; }
 .p3-tab {
+  flex: 1 1 auto;
+  min-width: 0;
   border: none;
   background: transparent;
   color: var(--ios-secondary-label);
   font-size: 11.5px;
   font-weight: 600;
-  padding: 6px 2px;
+  padding: 6px 4px;
+  text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -15830,7 +15834,8 @@ dialog::backdrop {
   font-weight: 500;
 }
 
-.ai-engine-select {
+.ai-engine-select,
+.ios-cell select.ai-engine-select {
   background: transparent;
   color: var(--ios-label);
   border: none;
@@ -15839,7 +15844,7 @@ dialog::backdrop {
   outline: none;
   padding: 4px 2px;
   text-align: right;
-  max-width: 62%;
+  max-width: 66%;
 }
 
 .ai-engine-action-wrap {
@@ -17564,24 +17569,31 @@ summary:focus-visible,
 }
 
 /* ==========================================================================
-   German & French (:lang(de), :lang(fr)) Long-Word Hyphenation (prose/descriptions/
-   cards only; excludes buttons, pills, badges, code blocks, and nav tabs)
+   German, French & Russian (:lang(de), :lang(fr), :lang(ru)) Long-Word
+   Hyphenation (prose/descriptions/cards only; excludes buttons, pills,
+   badges, code blocks, and nav tabs)
    ========================================================================== */
-:is(:lang(de), :lang(fr)) .settings-note,
-:is(:lang(de), :lang(fr)) .cell-subtitle,
-:is(:lang(de), :lang(fr)) .cell-desc,
-:is(:lang(de), :lang(fr)) .empty-state p,
-:is(:lang(de), :lang(fr)) .guided-err-summary,
-:is(:lang(de), :lang(fr)) .guided-err-checks li,
-:is(:lang(de), :lang(fr)) .launchpad-card-sub,
-:is(:lang(de), :lang(fr)) .swarm-member-activity,
-:is(:lang(de), :lang(fr)) .swarm-msg-text,
-:is(:lang(de), :lang(fr)) .voice-troubleshoot-list li,
-:is(:lang(de), :lang(fr)) .p3-card-desc,
-:is(:lang(de), :lang(fr)) .p3-empty,
-:is(:lang(de), :lang(fr)) .audit-cache-notice,
-:is(:lang(de), :lang(fr)) .md-content p,
-:is(:lang(de), :lang(fr)) .md-content li {
+:is(:lang(de), :lang(fr), :lang(ru)) .settings-note,
+:is(:lang(de), :lang(fr), :lang(ru)) .compact-subdesc,
+:is(:lang(de), :lang(fr), :lang(ru)) .cell-subtitle,
+:is(:lang(de), :lang(fr), :lang(ru)) .cell-desc,
+:is(:lang(de), :lang(fr), :lang(ru)) .empty-state p,
+:is(:lang(de), :lang(fr), :lang(ru)) .guided-err-summary,
+:is(:lang(de), :lang(fr), :lang(ru)) .guided-err-checks li,
+:is(:lang(de), :lang(fr), :lang(ru)) .err-diag-summary,
+:is(:lang(de), :lang(fr), :lang(ru)) .err-diag-checklist li,
+:is(:lang(de), :lang(fr), :lang(ru)) .err-hop-detail,
+:is(:lang(de), :lang(fr), :lang(ru)) .launchpad-card-sub,
+:is(:lang(de), :lang(fr), :lang(ru)) .swarm-member-activity,
+:is(:lang(de), :lang(fr), :lang(ru)) .swarm-msg-text,
+:is(:lang(de), :lang(fr), :lang(ru)) .voice-troubleshoot-list li,
+:is(:lang(de), :lang(fr), :lang(ru)) .vtb-list li,
+:is(:lang(de), :lang(fr), :lang(ru)) .p3-card-desc,
+:is(:lang(de), :lang(fr), :lang(ru)) .p3-sub,
+:is(:lang(de), :lang(fr), :lang(ru)) .p3-empty,
+:is(:lang(de), :lang(fr), :lang(ru)) .audit-cache-notice,
+:is(:lang(de), :lang(fr), :lang(ru)) .md-content p,
+:is(:lang(de), :lang(fr), :lang(ru)) .md-content li {
   -webkit-hyphens: auto;
   hyphens: auto;
   overflow-wrap: break-word;
@@ -17592,22 +17604,33 @@ summary:focus-visible,
    (prevents above/below vowel & tone-mark clipping on multi-line prose/cards)
    ========================================================================== */
 :lang(th) .settings-note,
+:lang(th) .compact-subdesc,
 :lang(th) .cell-subtitle,
 :lang(th) .cell-desc,
 :lang(th) .empty-state p,
 :lang(th) .guided-err-summary,
 :lang(th) .guided-err-checks li,
+:lang(th) .err-diag-summary,
+:lang(th) .err-diag-checklist li,
+:lang(th) .err-hop-detail,
 :lang(th) .launchpad-card-sub,
 :lang(th) .swarm-member-activity,
 :lang(th) .swarm-msg-text,
 :lang(th) .voice-troubleshoot-list li,
+:lang(th) .vtb-list li,
 :lang(th) .p3-card-desc,
+:lang(th) .p3-sub,
 :lang(th) .p3-empty,
 :lang(th) .audit-cache-notice,
 :lang(th) .md-content p,
 :lang(th) .md-content li {
   line-height: 1.55;
   overflow-wrap: break-word;
+}
+:lang(th) .ios-cell.between > .cell-label,
+:lang(th) .quota-section-header,
+:lang(th) .vtb-title {
+  line-height: 1.45;
 }
 :lang(th) .p3-tab {
   letter-spacing: 0;

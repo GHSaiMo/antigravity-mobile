@@ -1423,13 +1423,15 @@
   }
 
   function renderPreviewBlockedCardHtml(sizeBytes, maxPreviewBytes, downloadUrl) {
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
     const sizeMB = Math.max(1, Math.ceil((Number(sizeBytes) || 0) / 1048576));
     const capMB = Math.max(1, Math.round((Number(maxPreviewBytes) || 52428800) / 1048576));
-    const msg = `文件大小（${sizeMB} MB）超过当前在线预览上限（${capMB} MB），已禁止在线预览，请直接下载查看。`;
+    const msg = tr(`文件大小（${sizeMB} MB）超过当前在线预览上限（${capMB} MB），已禁止在线预览，请直接下载查看。`);
+    const dlLabel = tr(`直接下载原文件 (${sizeMB} MB)`);
     return `
       <div style="padding:24px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px;">
         <div style="font-size:13.5px;color:var(--ios-secondary-label,#8e8e93);line-height:1.5;">${escapeHtmlLocal(msg)}</div>
-        <a href="${escapeHtmlLocal(downloadUrl)}" download style="display:inline-flex;align-items:center;justify-content:center;padding:9px 18px;border-radius:10px;background:var(--ios-blue,#007aff);color:#fff;font-size:14px;font-weight:600;text-decoration:none;">直接下载原文件 (${sizeMB} MB)</a>
+        <a href="${escapeHtmlLocal(downloadUrl)}" download style="display:inline-flex;align-items:center;justify-content:center;padding:9px 18px;border-radius:10px;background:var(--ios-blue,#007aff);color:#fff;font-size:14px;font-weight:600;text-decoration:none;">${escapeHtmlLocal(dlLabel)}</a>
       </div>
     `;
   }

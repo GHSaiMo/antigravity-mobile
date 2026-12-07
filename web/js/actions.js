@@ -1674,7 +1674,7 @@ function renderNewProjectsList(projects) {
               ${(p.alias || (noteKey && window.Phase3?.workspaceNotes?.[noteKey])) ? `<span class="p3-ws-note-badge">${escapeHtml(p.alias || window.Phase3.workspaceNotes[noteKey])}</span>` : ""}
               ${countBadge}
             </div>
-            <span class="project-card-subtitle${isVirtualPrj && !p.path ? "" : " monospaced"}">${escapeHtml(subtitleText)}</span>
+            <span class="project-card-subtitle${(isCloudPrj || (isVirtualPrj && !p.path)) ? "" : " monospaced"}">${escapeHtml(subtitleText)}</span>
           </div>
           <svg class="project-card-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="9 18 15 12 9 6"></polyline>

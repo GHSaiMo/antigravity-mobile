@@ -27,7 +27,7 @@
   }
 })(typeof window !== "undefined" ? window : this, function () {
   const STORAGE_KEY = "antigravity_language";
-  const PACK_VERSION = "7";
+  const PACK_VERSION = "8";
 
   const LOCALE_CONFIG = {
     "zh-CN": { manifest: "/manifest.json", cookie: "zh", hasPack: false },
@@ -648,7 +648,7 @@
         if (isInsideSkippedSubtree(el)) return;
         const key = el.getAttribute("data-i18n");
         if (key) {
-          if (!el._i18nRawText) el._i18nRawText = el.textContent;
+          if (!el._i18nRawText) el._i18nRawText = key;
           el.textContent = isSourceLang ? el._i18nRawText : (dict[key] || (activeLang === "zh-Hant" ? translateText(el._i18nRawText) : (enDict[key] || translateText(el._i18nRawText))));
         }
         const phKey = el.getAttribute("data-i18n-placeholder");

@@ -1702,7 +1702,7 @@
     "长按快捷菜单": "Menu Geser Cepat",
     "长按拖动手柄可精细选择局部文本": "Tekan lama pegangan seret untuk memilih teks tertentu",
     "长按聊天栏 Workflow 上滑直达": "Tekan lama Workflow di kotak input lalu geser ke atas",
-    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " koneksi persisten (HTTP/2, gRPC) tidak diblokir VPN, firewall, atau proxy",
+    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " tidak diblokir oleh VPN, firewall, atau proxy (aktifkan mode TUN jika memakai proxy)",
     "闪电": "Cepat",
     "队列": "Antrean",
     "阶段性里程碑": "Tonggak pencapaian",
@@ -1765,7 +1765,7 @@
     "（图片消息）": "(Pesan gambar)",
     "（暂无终端日志输出）": "(Belum ada output log terminal)",
     "，已推送": ", telah di-push",
-    "：确保": ": Pastikan ",
+    "：确保": ": Pastikan koneksi persisten (HTTP/2, gRPC) ke ",
     "：系统麦克风权限已开启，默认录音设备正常且未被占用": ": Izin mikrofon aktif, perangkat default normal dan tidak sedang dipakai",
     "：退出桌面客户端账号，完全关闭后重新打开并登录，授权页勾选全部权限": ": Keluar dari klien desktop, tutup sepenuhnya, buka lagi, masuk ulang dan beri semua izin",
     "🎙️ 正在聆听实时听写（松开结束）…": "🎙️ Mendengarkan dikte (lepas untuk selesai)…",
@@ -2977,7 +2977,9 @@
     "源码": "Sumber",
     "编排执行模型": "Eksekutor Orchestrator",
     "自动（默认）": "Otomatis (Default)",
-    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Eksekutor Orchestrator disinkronkan secara global dengan Antigravity di desktop dan otomatis beralih jika sama dengan model perencana."
+    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Eksekutor Orchestrator disinkronkan secara global dengan Antigravity di desktop dan otomatis beralih jika sama dengan model perencana.",
+    "图片上传失败": "Gagal mengunggah gambar",
+    "命令运行中": "Perintah aktif"
   },
   "rules": [
     [
@@ -3811,6 +3813,18 @@
     [
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 GB$2"
+    ],
+    [
+      "^来自\\s+(.+)\\s+的草稿更新$",
+      "Draf diperbarui dari $1"
+    ],
+    [
+      "^文件大小（(\\d+)\\s*MB）超过当前在线预览上限（(\\d+)\\s*MB），已禁止在线预览，请直接下载查看。$",
+      "Ukuran file ($1 MB) melebihi batas pratinjau online ($2 MB). Pratinjau dinonaktifkan; silakan unduh langsung untuk melihatnya."
+    ],
+    [
+      "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
+      "Unduh file asli ($1 MB)"
     ]
   ]
 }
