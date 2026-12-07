@@ -48,12 +48,21 @@ win_bash() {
 }
 
 cleanup_remote() {
-  ssh -o BatchMode=yes -o ConnectTimeout=5 "$WIN235_HOST" "\"$GIT_BASH\" -s" <<'CLEAN_EOF' >/dev/null 2>&1 || true
-    /d/Android/sdk/platform-tools/adb.exe emu kill >/dev/null 2>&1 || true
+  ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$WIN235_HOST" "\"$GIT_BASH\" -s" <<'CLEAN_EOF' >/dev/null 2>&1 || true
+    # Only ask adb to kill an emulator if both an emulator process AND an adb daemon are already running;
+    # calling `adb emu kill` when no adb server is running auto-spawns a fork-server inheriting SSH pipes.
+    if tasklist.exe 2>/dev/null | grep -qiE "qemu-system-x86_64|emulator\.exe"; then
+      if tasklist.exe 2>/dev/null | grep -qi "adb\.exe"; then
+        /d/Android/sdk/platform-tools/adb.exe emu kill >/dev/null 2>&1 || true
+      fi
+    fi
     taskkill.exe //F //IM mgy-chaos-gateway-android.exe >/dev/null 2>&1 || true
     taskkill.exe //F //IM qemu-system-x86_64-headless.exe >/dev/null 2>&1 || true
     taskkill.exe //F //IM qemu-system-x86_64.exe >/dev/null 2>&1 || true
     taskkill.exe //F //IM emulator.exe >/dev/null 2>&1 || true
+    # Always stop our official SDK adb server cleanly (never touch MuMuPlayer's adb.exe)
+    /d/Android/sdk/platform-tools/adb.exe kill-server >/dev/null 2>&1 || true
+    powershell.exe -NoProfile -Command 'Get-CimInstance Win32_Process | Where-Object { $_.Name -eq "adb.exe" -and $_.ExecutablePath -like "D:\Android\sdk\*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -EA SilentlyContinue }' >/dev/null 2>&1 || true
     sleep 1
     rm -rf /d/Android/tmp/mgy-stress
 CLEAN_EOF
@@ -124,14 +133,14 @@ COPYFILE_DISABLE=1 tar \
   -czf - -C "$REPO_ROOT/android" . \
   | ssh -o BatchMode=yes "$WIN235_HOST" "\"$GIT_BASH\" -c 'tar -xzf - -C $REMOTE_SRC/android'"
 
-# Stream Go chaos-gateway sources (go.mod, go.sum, cmd, web)
+# Stream Go chaos-gateway sources (go.mod, go.sum, cmd, web, internal)
 COPYFILE_DISABLE=1 tar \
   --no-xattrs \
   --no-mac-metadata \
   --exclude='.git' \
   --exclude='node_modules' \
   --exclude='*.log' \
-  -czf - -C "$REPO_ROOT" go.mod go.sum cmd web \
+  -czf - -C "$REPO_ROOT" go.mod go.sum cmd web internal \
   | ssh -o BatchMode=yes "$WIN235_HOST" "\"$GIT_BASH\" -c 'tar -xzf - -C $REMOTE_SRC'"
 
 echo "[ANDROID-WIN235] Running Android Emulator chaos suite on $WIN235_HOST (avd=$AVD_NAME, tablet=$TABLET_MODE, seed=$SEED, monkey=$MONKEY_EVENTS)..."
@@ -166,31 +175,35 @@ WIN_OUT='D:\Android\tmp\mgy-stress\out'
 WIN_GW='D:\Android\tmp\mgy-stress\mgy-chaos-gateway-android.exe'
 mkdir -p "$REMOTE_OUT"
 
+stop_sdk_adb() {
+  "$ADB" kill-server >/dev/null 2>&1 || true
+  powershell.exe -NoProfile -Command 'Get-CimInstance Win32_Process | Where-Object { $_.Name -eq "adb.exe" -and $_.ExecutablePath -like "D:\Android\sdk\*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -EA SilentlyContinue }' >/dev/null 2>&1 || true
+}
+
 cleanup_inner() {
   if [[ -n "${LOGCAT_PID:-}" ]]; then
     taskkill.exe //F //PID "$LOGCAT_PID" >/dev/null 2>&1 || true
   fi
-  "$ADB" emu kill >/dev/null 2>&1 || true
+  if tasklist.exe 2>/dev/null | grep -qiE "qemu-system-x86_64|emulator\.exe"; then
+    if tasklist.exe 2>/dev/null | grep -qi "adb\.exe"; then
+      "$ADB" emu kill >/dev/null 2>&1 || true
+    fi
+  fi
   taskkill.exe //F //IM mgy-chaos-gateway-android.exe >/dev/null 2>&1 || true
   taskkill.exe //F //IM qemu-system-x86_64-headless.exe >/dev/null 2>&1 || true
   taskkill.exe //F //IM qemu-system-x86_64.exe >/dev/null 2>&1 || true
   taskkill.exe //F //IM emulator.exe >/dev/null 2>&1 || true
+  stop_sdk_adb
 }
 trap cleanup_inner EXIT
 
-# Start official adb server completely detached (NEVER use -Wait with adb start-server, as spawned daemon stays resident)
-powershell.exe -NoProfile -Command "Start-Process -FilePath 'D:\Android\sdk\platform-tools\adb.exe' -ArgumentList 'start-server' -WindowStyle Hidden" >/dev/null 2>&1 </dev/null || true
-for _ in $(seq 1 10); do
-  if "$ADB" get-state >/dev/null 2>&1 || "$ADB" devices >/dev/null 2>&1; then break; fi
-  sleep 1
-done
-"$ADB" emu kill >/dev/null 2>&1 || true
+# Clean stale stress processes without spawning an adb daemon inheriting SSH FDs
 taskkill.exe //F //IM mgy-chaos-gateway-android.exe >/dev/null 2>&1 || true
 taskkill.exe //F //IM qemu-system-x86_64-headless.exe >/dev/null 2>&1 || true
 taskkill.exe //F //IM qemu-system-x86_64.exe >/dev/null 2>&1 || true
-sleep 1
+taskkill.exe //F //IM emulator.exe >/dev/null 2>&1 || true
 
-# Build chaos-gateway binary natively for Windows
+# Build chaos-gateway binary natively for Windows BEFORE starting adb/emulator
 echo "[ANDROID-WIN235] Building chaos-gateway..."
 (cd "$REMOTE_SRC" && "$GO_BIN" build -o "${REMOTE_BASE}/mgy-chaos-gateway-android.exe" ./cmd/chaos-gateway)
 
@@ -216,6 +229,23 @@ APK_PATH="$REMOTE_SRC/android/app/build/outputs/apk/direct/debug/app-direct-debu
 if [[ ! -f "$APK_PATH" ]]; then
   echo "[ANDROID-WIN235] APK not found at $APK_PATH" >&2
   exit 11
+fi
+
+# Start official adb server completely detached AFTER builds succeed.
+# Poll TCP 127.0.0.1:5037 via Python socket instead of `adb get-state`/`adb devices` so no direct
+# child `adb` can race Start-Process and auto-fork a daemon inheriting OpenSSH stdout/stderr FDs.
+stop_sdk_adb
+powershell.exe -NoProfile -Command "Start-Process -FilePath 'D:\Android\sdk\platform-tools\adb.exe' -ArgumentList 'start-server' -WindowStyle Hidden" >/dev/null 2>&1 </dev/null || true
+ADB_READY=0
+for _ in $(seq 1 20); do
+  if "$PY" -c "import socket; s=socket.create_connection(('127.0.0.1', 5037), 0.5); s.close()" >/dev/null 2>&1; then
+    ADB_READY=1
+    break
+  fi
+  sleep 0.5
+done
+if [[ "$ADB_READY" != "1" ]]; then
+  echo "[ANDROID-WIN235] Warning: detached adb server did not open 127.0.0.1:5037 within 10s" >&2
 fi
 
 # Boot headless Android Emulator detached (auto selects RTX 2080 Ti or Lavapipe/SwiftShader in Session 0)
@@ -272,33 +302,13 @@ adbe() {
   MSYS_NO_PATHCONV=1 "$ADB" -s "$EMU_SERIAL" "$@"
 }
 
-# Wait for cold-boot post-boot I/O burst (dexopt / GMS / MediaProvider on cold WoL boot) to settle
-wait_post_boot_settle() {
-  local t0 now elapsed pm_ok io_line some10 full10 settled=0
-  t0="$(date +%s)"
-  sleep 6
-  for _ in $(seq 1 17); do
-    pm_ok="$(adbe shell pm path android 2>/dev/null | tr -d '\r\n' || true)"
-    io_line="$(adbe shell cat /proc/pressure/io 2>/dev/null | tr -d '\r' || true)"
-    some10="$(printf '%s\n' "$io_line" | awk '/^some / {for(i=1;i<=NF;i++) if($i~/^avg10=/) {sub("avg10=","",$i); print $i; exit}}')"
-    full10="$(printf '%s\n' "$io_line" | awk '/^full / {for(i=1;i<=NF;i++) if($i~/^avg10=/) {sub("avg10=","",$i); print $i; exit}}')"
-    some10="${some10:-0}"
-    full10="${full10:-0}"
-    if [[ "$pm_ok" == package:* ]] && awk "BEGIN{exit !($full10 < 15.0 && $some10 < 35.0)}"; then
-      now="$(date +%s)"
-      elapsed=$((now - t0))
-      echo "[ANDROID-WIN235] Post-boot I/O settled in ${elapsed}s (io_some10=${some10}%, io_full10=${full10}%)"
-      settled=1
-      break
-    fi
-    sleep 2
-  done
-  if [[ "$settled" != "1" ]]; then
-    now="$(date +%s)"
-    echo "[ANDROID-WIN235] Post-boot settle cap reached after $((now - t0))s (io_some10=${some10:-?}%, io_full10=${full10:-?}%), proceeding..."
+# Wait briefly for PackageManager readiness before APK install
+for _ in $(seq 1 15); do
+  if [[ "$(adbe shell pm path android 2>/dev/null | tr -d '\r\n' || true)" == package:* ]]; then
+    break
   fi
-}
-wait_post_boot_settle
+  sleep 1
+done
 
 # Reverse loopback port so Android connects cleanly to 127.0.0.1:$CHAOS_PORT
 adbe reverse "tcp:${CHAOS_PORT}" "tcp:${CHAOS_PORT}"
@@ -328,6 +338,42 @@ else
   adbe shell wm density reset || true
   CENTER_X=540
 fi
+
+# Wait AFTER APK install for delayed cold-boot / PACKAGE_ADDED I/O bursts
+# (WatchlistLoggingHandler APK hashing, GMS indexing, installd/dexopt on cold WoL boot).
+# Require 2 consecutive quiet samples (low PSI I/O + 1m loadavg) so Phase 1 never starts mid-storm.
+wait_post_boot_settle() {
+  local t0 now elapsed io_line some10 full10 load1 quiet_streak=0 settled=0
+  t0="$(date +%s)"
+  sleep 10
+  for _ in $(seq 1 25); do
+    io_line="$(adbe shell cat /proc/pressure/io 2>/dev/null | tr -d '\r' || true)"
+    some10="$(printf '%s\n' "$io_line" | awk '/^some / {for(i=1;i<=NF;i++) if($i~/^avg10=/) {sub("avg10=","",$i); print $i; exit}}')"
+    full10="$(printf '%s\n' "$io_line" | awk '/^full / {for(i=1;i<=NF;i++) if($i~/^avg10=/) {sub("avg10=","",$i); print $i; exit}}')"
+    load1="$(adbe shell cat /proc/loadavg 2>/dev/null | awk '{print $1}' | tr -d '\r\n' || true)"
+    some10="${some10:-0}"
+    full10="${full10:-0}"
+    load1="${load1:-0}"
+    if awk "BEGIN{exit !($full10 < 15.0 && $some10 < 35.0 && $load1 < 6.0)}"; then
+      quiet_streak=$((quiet_streak + 1))
+      if (( quiet_streak >= 2 )); then
+        now="$(date +%s)"
+        elapsed=$((now - t0))
+        echo "[ANDROID-WIN235] Post-install I/O settled in ${elapsed}s (io_some10=${some10}%, io_full10=${full10}%, load1=${load1})"
+        settled=1
+        break
+      fi
+    else
+      quiet_streak=0
+    fi
+    sleep 3
+  done
+  if [[ "$settled" != "1" ]]; then
+    now="$(date +%s)"
+    echo "[ANDROID-WIN235] Post-install settle cap reached after $((now - t0))s (io_some10=${some10:-?}%, io_full10=${full10:-?}%, load1=${load1:-?}), proceeding..."
+  fi
+}
+wait_post_boot_settle
 
 # Start continuous logcat capture (write PID to file instead of $() pipe so child adb never blocks command substitution)
 adbe logcat -c
@@ -522,8 +568,9 @@ else
 fi
 if [[ "${ANR_COUNT:-0}" -gt 0 ]]; then
   {
-    echo "=== dumpsys dropbox --print data_app_anr ==="
-    adbe shell dumpsys dropbox --print data_app_anr 2>/dev/null | tail -n 250 || true
+    echo "=== dumpsys dropbox --print data_app_anr (latest entry head — offending app main thread) ==="
+    adbe shell dumpsys dropbox --print data_app_anr 2>/dev/null \
+      | "$PY" -c 'import sys; txt=sys.stdin.read(); parts=txt.split("========================================"); latest=parts[-1] if parts else txt; print("\n".join(latest.splitlines()[:280]))' 2>/dev/null || true
     echo "=== /data/anr latest trace ==="
     LATEST_ANR="$(adbe shell "ls -t /data/anr 2>/dev/null | head -n 1" | tr -d '\r\n' || true)"
     if [[ -n "$LATEST_ANR" ]]; then
@@ -602,7 +649,7 @@ REMOTE_UPLOAD_EOF
 
 REMOTE_EXIT=0
 GPU_MODE_ENV="${CHAOS_WIN235_GPU_MODE:-swiftshader_indirect}"
-ssh -o BatchMode=yes "$WIN235_HOST" "\"$GIT_BASH\" -c 'AVD_NAME=\"$AVD_NAME\" TABLET_MODE=\"$TABLET_MODE\" SEED=\"$SEED\" MONKEY_EVENTS=\"$MONKEY_EVENTS\" CHAOS_PORT=\"$CHAOS_PORT\" CHAOS_WIN235_GPU_MODE=\"$GPU_MODE_ENV\" /d/Android/tmp/mgy-stress/run.sh'" || REMOTE_EXIT=$?
+ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=6 "$WIN235_HOST" "\"$GIT_BASH\" -c 'AVD_NAME=\"$AVD_NAME\" TABLET_MODE=\"$TABLET_MODE\" SEED=\"$SEED\" MONKEY_EVENTS=\"$MONKEY_EVENTS\" CHAOS_PORT=\"$CHAOS_PORT\" CHAOS_WIN235_GPU_MODE=\"$GPU_MODE_ENV\" /d/Android/tmp/mgy-stress/run.sh'" || REMOTE_EXIT=$?
 
 echo "[ANDROID-WIN235] Pulling artifacts to $REPORT_DIR ..."
 ssh -o BatchMode=yes "$WIN235_HOST" "\"$GIT_BASH\" -c 'if [ -d $REMOTE_OUT ]; then tar -czf - -C $REMOTE_OUT .; fi'" \
