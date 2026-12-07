@@ -1134,6 +1134,11 @@ func (d *LiveActivityDispatcher) CleanupStaleTracks(maxAge time.Duration) {
 			delete(d.endedAt, cid)
 		}
 	}
+	for cid, loggedAt := range d.desktopMuteLoggedAt {
+		if now.Sub(loggedAt) > maxAge {
+			delete(d.desktopMuteLoggedAt, cid)
+		}
+	}
 }
 
 func liveActivityCollapseID(cascadeID string) string {

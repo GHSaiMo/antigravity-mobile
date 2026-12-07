@@ -284,6 +284,10 @@ func TestDesktopActivePushSuppressionBehavior(t *testing.T) {
 }
 
 func TestDesktopActiveMuteLiveActivityStart(t *testing.T) {
+	t.Setenv("MGY_DESKTOP_ACTIVE_MUTE", "")
+	t.Setenv("MGY_DESKTOP_IDLE_SECONDS", "")
+	t.Setenv("MGY_DESKTOP_ACTIVE_MUTE_APPROVALS", "")
+
 	var (
 		mu       sync.Mutex
 		requests []APNsLiveActivityRequest
@@ -437,4 +441,28 @@ func TestDesktopActiveMuteLiveActivityStart(t *testing.T) {
 		t.Fatalf("expected approval Push-to-Start suppressed when DesktopActiveMuteApprovals=true, got %+v", requests)
 	}
 	mu.Unlock()
+
+	// 6. CleanupStaleTracks prunes aged desktopMuteLoggedAt entries even when EndSession is never called.
+	disp.mu.Lock()
+	_, loggedBefore := disp.desktopMuteLoggedAt["casc-mute-approval-2"]
+	disp.mu.Unlock()
+	if !loggedBefore {
+		t.Fatalf("expected desktopMuteLoggedAt to record suppressed cascade")
+	}
+	curTime = curTime.Add(30 * time.Minute)
+	disp.CleanupStaleTracks(1 * time.Hour)
+	disp.mu.Lock()
+	_, loggedWithinTTL := disp.desktopMuteLoggedAt["casc-mute-approval-2"]
+	disp.mu.Unlock()
+	if !loggedWithinTTL {
+		t.Fatalf("expected desktopMuteLoggedAt entry within maxAge to be retained")
+	}
+	curTime = curTime.Add(31 * time.Minute)
+	disp.CleanupStaleTracks(1 * time.Hour)
+	disp.mu.Lock()
+	_, loggedAfterTTL := disp.desktopMuteLoggedAt["casc-mute-approval-2"]
+	disp.mu.Unlock()
+	if loggedAfterTTL {
+		t.Fatalf("expected aged desktopMuteLoggedAt entry to be pruned by CleanupStaleTracks")
+	}
 }
