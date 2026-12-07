@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -772,6 +773,133 @@ func TestHandleSidecarUI_NamespacedSidecarID(t *testing.T) {
 	}
 }
 
+func TestHandleSidecarUI_UpstreamTokenHTMLRewriteOriginAndPortRedirect(t *testing.T) {
+	invalidateSidecarUICache()
+	t.Cleanup(invalidateSidecarUICache)
+
+	var seenQuery url.Values
+	var seenOrigin, seenReferer string
+	sidecarSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenQuery = r.URL.Query()
+		seenOrigin = r.Header.Get("Origin")
+		seenReferer = r.Header.Get("Referer")
+
+		// Enforce Antigravity sidecar-proxy auth token just like live localhost proxy ports.
+		if seenQuery.Get("token") != "upstream-sidecar-secret" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+
+		html := `<!doctype html><html><head><script src="/preload.js"></script><link rel="stylesheet" href="/styles.css"><a href="//cdn.example/x">x</a></head><body>ok</body></html>`
+		if r.URL.Query().Get("gz") == "1" {
+			var buf bytes.Buffer
+			gw := gzip.NewWriter(&buf)
+			_, _ = gw.Write([]byte(html))
+			_ = gw.Close()
+			w.Header().Set("Content-Encoding", "gzip")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(buf.Bytes())
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(html))
+	}))
+	defer sidecarSrv.Close()
+	sidecarPort := sidecarSrv.Listener.Addr().(*net.TCPAddr).Port
+	baseURLWithToken := "http://127.0.0.1:" + strconv.Itoa(sidecarPort) + "?token=upstream-sidecar-secret"
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/GetSidecars") {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"sidecars": []map[string]interface{}{
+					{
+						"sidecarId": "agy-market/market_pane",
+						"status":    "SIDECAR_STATUS_RUNNING",
+						"webPort":   sidecarPort - 1,
+						"baseUrl":   baseURLWithToken,
+					},
+				},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	// 1. _port/<port> canonical redirect resolves registered sidecar ports and strips client token params.
+	reqPort := httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/_port/"+strconv.Itoa(sidecarPort)+"/settings?token=leak&ticket=t1&tab=1", nil)
+	recPort := httptest.NewRecorder()
+	p.HandleSidecarUI(recPort, reqPort)
+	if recPort.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("expected 307 redirect for registered sidecar port, got %d (%q)", recPort.Code, recPort.Body.String())
+	}
+	if loc := recPort.Header().Get("Location"); loc != "/gateway/sidecar-ui/agy-market/market_pane/settings?tab=1" {
+		t.Fatalf("unexpected _port redirect location: %q", loc)
+	}
+
+	// 2. Unregistered loopback port is strictly rejected (no SSRF to arbitrary local services).
+	reqBadPort := httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/_port/65432/", nil)
+	recBadPort := httptest.NewRecorder()
+	p.HandleSidecarUI(recBadPort, reqBadPort)
+	if recBadPort.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 for unregistered port, got %d", recBadPort.Code)
+	}
+	reqInvalidPort := httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/_port/notaport/", nil)
+	recInvalidPort := httptest.NewRecorder()
+	p.HandleSidecarUI(recInvalidPort, reqInvalidPort)
+	if recInvalidPort.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid port, got %d", recInvalidPort.Code)
+	}
+
+	// 3. Proxied HTML request preserves upstream baseUrl ?token=, strips client spoofed token/ticket,
+	//    rewrites Origin/Referer to loopback sidecar origin, strips upstream framing headers, and
+	//    rewrites root-absolute HTML asset URLs + injects runtime subpath shim (both plain & gzip).
+	for _, gz := range []string{"0", "1"} {
+		req := httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/agy-market/market_pane/?ticket=gw-secret&token=spoofed&view=all&gz="+gz, nil)
+		req.Header.Set("Origin", "https://r-demo.multigravity.app")
+		req.Header.Set("Referer", "https://r-demo.multigravity.app/gateway/sidecar-ui/agy-market/market_pane/")
+		rec := httptest.NewRecorder()
+		p.HandleSidecarUI(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("gz=%s: expected 200 OK, got %d body=%q", gz, rec.Code, rec.Body.String())
+		}
+		if seenQuery.Get("token") != "upstream-sidecar-secret" {
+			t.Fatalf("gz=%s: upstream token=%q, want upstream-sidecar-secret", gz, seenQuery.Get("token"))
+		}
+		if seenQuery.Get("ticket") != "" || seenQuery.Get("view") != "all" {
+			t.Fatalf("gz=%s: unexpected forwarded query: %v", gz, seenQuery)
+		}
+		wantOrigin := "http://127.0.0.1:" + strconv.Itoa(sidecarPort)
+		if seenOrigin != wantOrigin || seenReferer != wantOrigin+"/" {
+			t.Fatalf("gz=%s: unexpected Origin/Referer: origin=%q referer=%q", gz, seenOrigin, seenReferer)
+		}
+		if v := rec.Header().Get("X-Frame-Options"); v != "" {
+			t.Fatalf("gz=%s: upstream X-Frame-Options must be stripped, got %q", gz, v)
+		}
+		if v := rec.Header().Get("Content-Security-Policy"); v != "" {
+			t.Fatalf("gz=%s: upstream CSP must be stripped, got %q", gz, v)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, `src="/gateway/sidecar-ui/agy-market/market_pane/preload.js"`) {
+			t.Fatalf("gz=%s: expected root-absolute script src rewritten, got %q", gz, body)
+		}
+		if !strings.Contains(body, `href="/gateway/sidecar-ui/agy-market/market_pane/styles.css"`) {
+			t.Fatalf("gz=%s: expected root-absolute stylesheet href rewritten, got %q", gz, body)
+		}
+		if !strings.Contains(body, `href="//cdn.example/x"`) {
+			t.Fatalf("gz=%s: protocol-relative href should stay untouched, got %q", gz, body)
+		}
+		if !strings.Contains(body, `data-mgy-sidecar-base`) {
+			t.Fatalf("gz=%s: expected sidecar runtime subpath shim injected", gz)
+		}
+	}
+}
+
 func TestSecurityHardening_MethodAndCascadeIDAndSlugGuards(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -1010,7 +1138,3 @@ func TestHandleMcpManage_StatesAndPluginToggleError(t *testing.T) {
 		t.Fatalf("expected clean plugin guidance error, got: %s", wToggle.Body.String())
 	}
 }
-
-
-
-

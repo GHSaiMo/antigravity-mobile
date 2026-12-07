@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -24,9 +26,15 @@ import (
 var validBranchNameRe = regexp.MustCompile(`^[A-Za-z0-9._/\-]+$`)
 
 type cachedSidecarTarget struct {
-	id  string
-	url *url.URL
+	id    string
+	url   *url.URL
+	ports []int
 }
+
+var (
+	reSidecarHTMLRootAttr = regexp.MustCompile(`(?i)\b(src|href|action)(\s*=\s*)(["'])(/[^"']*)(["'])`)
+	reSidecarHTMLHeadOpen = regexp.MustCompile(`(?i)<head\b[^>]*>`)
+)
 
 var (
 	sidecarUICacheMu   sync.RWMutex
@@ -799,11 +807,44 @@ func (p *Proxy) HandleMcpApp(w http.ResponseWriter, r *http.Request) {
 }
 
 // HandleSidecarUI reverse-proxies /gateway/sidecar-ui/<sidecarID>/* to the local sidecar web UI port.
-// Supports both standalone sidecars ("my-sidecar") and namespaced plugin sidecars ("<plugin>/<folder>").
+// Supports standalone sidecars ("my-sidecar"), namespaced plugin sidecars ("<plugin>/<folder>"),
+// and port-based canonical redirects ("_port/<port>/*") used by the Desktop Workbench iframe shim.
 func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 	trimmed := strings.TrimPrefix(r.URL.Path, "/gateway/sidecar-ui/")
 	if strings.TrimSpace(trimmed) == "" {
 		http.Error(w, "Missing sidecar ID", http.StatusBadRequest)
+		return
+	}
+
+	// Support /gateway/sidecar-ui/_port/<port>[/<rest>] by resolving strictly against running
+	// Antigravity sidecar ports from GetSidecars (never arbitrary loopback ports) and issuing a
+	// canonical 307 redirect to /gateway/sidecar-ui/<sidecarID>/<rest>.
+	cleanTrimmed := strings.TrimLeft(trimmed, "/")
+	if strings.HasPrefix(cleanTrimmed, "_port/") {
+		portRest := strings.TrimPrefix(cleanTrimmed, "_port/")
+		portStr := portRest
+		restPath := ""
+		if idx := strings.IndexByte(portRest, '/'); idx >= 0 {
+			portStr = portRest[:idx]
+			restPath = portRest[idx+1:]
+		}
+		targetPort, err := strconv.Atoi(portStr)
+		if err != nil || targetPort < 1 || targetPort > 65535 {
+			http.Error(w, "Invalid sidecar port", http.StatusBadRequest)
+			return
+		}
+		matchedID := p.resolveSidecarIDByPort(r.Context(), targetPort)
+		if matchedID == "" {
+			http.Error(w, "Sidecar web UI not running or not found", http.StatusBadGateway)
+			return
+		}
+		q := r.URL.Query()
+		stripSidecarSensitiveQueryParams(q)
+		redir := "/gateway/sidecar-ui/" + matchedID + "/" + restPath
+		if encoded := q.Encode(); encoded != "" {
+			redir += "?" + encoded
+		}
+		http.Redirect(w, r, redir, http.StatusTemporaryRedirect)
 		return
 	}
 
@@ -831,18 +872,31 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 		subPath = "/" + rest
 	}
 
-	rp := httputil.NewSingleHostReverseProxy(targetBase)
+	// Separate trusted upstream query params (e.g. Antigravity's sidecar-proxy ?token=...) from
+	// targetBase before constructing the reverse proxy so stripping client-supplied sensitive
+	// gateway params never strips the upstream sidecar's own auth token.
+	upstreamQuery := targetBase.Query()
+	proxyTarget := *targetBase
+	proxyTarget.RawQuery = ""
+	basePrefix := "/gateway/sidecar-ui/" + matchedID
+
+	rp := httputil.NewSingleHostReverseProxy(&proxyTarget)
 	origDirector := rp.Director
 	rp.Director = func(req *http.Request) {
+		clientQuery := req.URL.Query()
+		stripSidecarSensitiveQueryParams(clientQuery)
+		for k, vals := range upstreamQuery {
+			clientQuery.Del(k)
+			for _, v := range vals {
+				clientQuery.Add(k, v)
+			}
+		}
+
 		origDirector(req)
 		req.URL.Path = subPath
 		req.URL.RawPath = ""
-		if req.URL.RawQuery != "" {
-			q := req.URL.Query()
-			if stripSidecarSensitiveQueryParams(q) {
-				req.URL.RawQuery = q.Encode()
-			}
-		}
+		req.URL.RawQuery = clientQuery.Encode()
+
 		// Strip gateway auth, proxy auth, CSRF, and internal gateway headers before forwarding to sidecar.
 		req.Header.Del("Authorization")
 		req.Header.Del("Proxy-Authorization")
@@ -868,7 +922,16 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 				req.AddCookie(c)
 			}
 		}
-		req.Host = targetBase.Host
+		// Rewrite browser Origin/Referer to the local sidecar origin (gateway AuthMiddleware has
+		// already enforced same-origin CSRF checks) so loopback-strict sidecars accept remote requests.
+		upstreamOrigin := proxyTarget.Scheme + "://" + proxyTarget.Host
+		if req.Header.Get("Origin") != "" {
+			req.Header.Set("Origin", upstreamOrigin)
+		}
+		if req.Header.Get("Referer") != "" {
+			req.Header.Set("Referer", upstreamOrigin+subPath)
+		}
+		req.Host = proxyTarget.Host
 	}
 	rp.ModifyResponse = func(resp *http.Response) error {
 		resp.Header.Del("Set-Cookie")
@@ -877,6 +940,21 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 		resp.Header.Del("Access-Control-Allow-Credentials")
 		resp.Header.Del("X-Antigravity-Cloud-URL")
 		resp.Header.Del("X-Antigravity-Lan-URL")
+		// Remove upstream framing headers so SecurityHeadersMiddleware's SAMEORIGIN +
+		// sidecarSameOriginCSP (frame-ancestors 'self') remain authoritative.
+		resp.Header.Del("X-Frame-Options")
+		resp.Header.Del("Content-Security-Policy")
+		resp.Header.Del("Content-Security-Policy-Report-Only")
+
+		if loc := resp.Header.Get("Location"); strings.HasPrefix(loc, "/") &&
+			!strings.HasPrefix(loc, "//") && !strings.HasPrefix(loc, "/gateway/sidecar-ui/") {
+			resp.Header.Set("Location", basePrefix+loc)
+		}
+
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 &&
+			strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
+			rewriteSidecarHTMLResponse(resp, basePrefix)
+		}
 		return nil
 	}
 	rp.ErrorHandler = func(rw http.ResponseWriter, _ *http.Request, _ error) {
@@ -884,6 +962,70 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "Sidecar web UI unreachable", http.StatusBadGateway)
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// rewriteSidecarHTMLResponse adapts root-absolute asset attributes and runtime fetch/XHR/EventSource/
+// WebSocket calls inside proxied sidecar HTML so plugins expecting their own loopback origin work
+// transparently when mounted under /gateway/sidecar-ui/<sidecarID>/.
+func rewriteSidecarHTMLResponse(resp *http.Response, basePrefix string) {
+	if resp == nil || resp.Body == nil {
+		return
+	}
+	const maxRewriteBytes = 4 << 20
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRewriteBytes+1))
+	_ = resp.Body.Close()
+	if err != nil || len(raw) > maxRewriteBytes {
+		resp.Body = io.NopCloser(bytes.NewReader(raw))
+		return
+	}
+
+	wasGzip := strings.EqualFold(strings.TrimSpace(resp.Header.Get("Content-Encoding")), "gzip")
+	htmlBytes := raw
+	if wasGzip {
+		gr, gErr := gzip.NewReader(bytes.NewReader(raw))
+		if gErr != nil {
+			resp.Body = io.NopCloser(bytes.NewReader(raw))
+			return
+		}
+		unpacked, uErr := io.ReadAll(io.LimitReader(gr, maxRewriteBytes+1))
+		_ = gr.Close()
+		if uErr != nil || len(unpacked) > maxRewriteBytes {
+			resp.Body = io.NopCloser(bytes.NewReader(raw))
+			return
+		}
+		htmlBytes = unpacked
+	}
+
+	htmlStr := string(htmlBytes)
+	htmlStr = reSidecarHTMLRootAttr.ReplaceAllStringFunc(htmlStr, func(m string) string {
+		sub := reSidecarHTMLRootAttr.FindStringSubmatch(m)
+		if len(sub) != 6 {
+			return m
+		}
+		pathVal := sub[4]
+		if strings.HasPrefix(pathVal, "//") || strings.HasPrefix(pathVal, "/gateway/sidecar-ui/") {
+			return m
+		}
+		return sub[1] + sub[2] + sub[3] + basePrefix + pathVal + sub[5]
+	})
+
+	quotedPrefix := strconv.Quote(basePrefix)
+	shim := `<script data-mgy-sidecar-base>(function(){var P=` + quotedPrefix + `;function rw(u){if(typeof u!=="string")return u;if(u.indexOf("/")===0&&u.indexOf("//")!==0&&u.indexOf("/gateway/sidecar-ui/")!==0)return P+u;try{var p=new URL(u,location.href);if(p.origin===location.origin&&p.pathname.indexOf("/")===0&&p.pathname.indexOf("/gateway/sidecar-ui/")!==0)return P+p.pathname+p.search+p.hash;}catch(_){}return u;}if(typeof window.fetch==="function"){var bf=window.fetch.bind(window);window.fetch=function(i,n){if(typeof i==="string"){i=rw(i);}else if(i&&typeof Request!=="undefined"&&i instanceof Request){var nu=rw(i.url);if(nu!==i.url)i=new Request(nu,i);}return bf(i,n);};}if(typeof XMLHttpRequest!=="undefined"){var bo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){var a=Array.prototype.slice.call(arguments);if(typeof u==="string")a[1]=rw(u);return bo.apply(this,a);};}if(typeof EventSource!=="undefined"){var BE=EventSource;window.EventSource=function(u,o){return new BE(rw(String(u)),o);};window.EventSource.prototype=BE.prototype;}if(typeof WebSocket!=="undefined"){var BW=WebSocket;window.WebSocket=function(u,pr){var s=String(u);try{var p=new URL(s,location.href);if((p.protocol==="ws:"||p.protocol==="wss:")&&p.host===location.host&&p.pathname.indexOf("/gateway/sidecar-ui/")!==0){s=p.protocol+"//"+p.host+P+p.pathname+p.search+p.hash;}}catch(_){}return pr!==undefined?new BW(s,pr):new BW(s);};window.WebSocket.prototype=BW.prototype;}})();</script>`
+
+	if loc := reSidecarHTMLHeadOpen.FindStringIndex(htmlStr); loc != nil {
+		htmlStr = htmlStr[:loc[1]] + shim + htmlStr[loc[1]:]
+	} else {
+		htmlStr = shim + htmlStr
+	}
+
+	out := []byte(htmlStr)
+	if wasGzip {
+		resp.Header.Del("Content-Encoding")
+	}
+	resp.Header.Del("Transfer-Encoding")
+	resp.ContentLength = int64(len(out))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(out)))
+	resp.Body = io.NopCloser(bytes.NewReader(out))
 }
 
 func stripSidecarSensitiveQueryParams(q url.Values) bool {
@@ -898,78 +1040,111 @@ func stripSidecarSensitiveQueryParams(q url.Values) bool {
 	return changed
 }
 
-func (p *Proxy) resolveSidecarUITarget(ctx context.Context, trimmedPath string) (target *url.URL, matchedID string, rest string, hasTrailingSlash bool) {
+func (p *Proxy) listSidecarTargets(ctx context.Context) []cachedSidecarTarget {
 	port, _ := p.ActiveUpstream()
 	if port <= 0 {
-		return nil, "", "", false
+		return nil
 	}
 
 	const sidecarCacheTTL = 3 * time.Second
-	var targets []cachedSidecarTarget
 	now := time.Now()
 
 	sidecarUICacheMu.RLock()
 	if sidecarUICachePort == port && len(sidecarUICacheList) > 0 && now.Sub(sidecarUICacheAt) < sidecarCacheTTL {
-		targets = sidecarUICacheList
+		targets := sidecarUICacheList
+		sidecarUICacheMu.RUnlock()
+		return targets
 	}
 	sidecarUICacheMu.RUnlock()
 
-	if targets == nil {
-		c, cancel := context.WithTimeout(ctx, 2*time.Second)
-		body, status, err := p.callUpstreamRPC(c, "GetSidecars", map[string]interface{}{})
-		cancel()
-		if err != nil || status != http.StatusOK {
-			return nil, "", "", false
-		}
+	c, cancel := context.WithTimeout(ctx, 2*time.Second)
+	body, status, err := p.callUpstreamRPC(c, "GetSidecars", map[string]interface{}{})
+	cancel()
+	if err != nil || status != http.StatusOK {
+		return nil
+	}
 
-		var up struct {
-			Sidecars []struct {
-				SidecarID string `json:"sidecarId"`
-				ID        string `json:"id"`
-				WebPort   int    `json:"webPort"`
-				WebUIPort int    `json:"webUiPort"`
-				BaseURL   string `json:"baseUrl"`
-				WebUIURL  string `json:"webUiUrl"`
-			} `json:"sidecars"`
-		}
-		if json.Unmarshal(body, &up) != nil {
-			return nil, "", "", false
-		}
+	var up struct {
+		Sidecars []struct {
+			SidecarID string `json:"sidecarId"`
+			ID        string `json:"id"`
+			WebPort   int    `json:"webPort"`
+			WebUIPort int    `json:"webUiPort"`
+			BaseURL   string `json:"baseUrl"`
+			WebUIURL  string `json:"webUiUrl"`
+		} `json:"sidecars"`
+	}
+	if json.Unmarshal(body, &up) != nil {
+		return nil
+	}
 
-		fetched := make([]cachedSidecarTarget, 0, len(up.Sidecars))
-		for _, sc := range up.Sidecars {
-			id := strings.TrimSpace(firstNonEmpty(sc.SidecarID, sc.ID))
-			if id == "" {
-				continue
+	fetched := make([]cachedSidecarTarget, 0, len(up.Sidecars))
+	for _, sc := range up.Sidecars {
+		id := strings.TrimSpace(firstNonEmpty(sc.SidecarID, sc.ID))
+		if id == "" {
+			continue
+		}
+		var candidateURL *url.URL
+		var ports []int
+		addPort := func(pt int) {
+			if pt < 1 || pt > 65535 {
+				return
 			}
-			var candidateURL *url.URL
-			if rawURL := strings.TrimSpace(firstNonEmpty(sc.BaseURL, sc.WebUIURL)); rawURL != "" {
-				if u, pErr := url.Parse(rawURL); pErr == nil && isLoopbackHost(u.Hostname()) {
+			for _, existing := range ports {
+				if existing == pt {
+					return
+				}
+			}
+			ports = append(ports, pt)
+		}
+		if rawURL := strings.TrimSpace(firstNonEmpty(sc.BaseURL, sc.WebUIURL)); rawURL != "" {
+			if u, pErr := url.Parse(rawURL); pErr == nil && isLoopbackHost(u.Hostname()) {
+				candidateURL = u
+				if uPort, convErr := strconv.Atoi(u.Port()); convErr == nil {
+					addPort(uPort)
+				}
+			}
+		}
+		webPort := sc.WebPort
+		if webPort <= 0 {
+			webPort = sc.WebUIPort
+		}
+		if webPort > 0 {
+			addPort(webPort)
+			if candidateURL == nil {
+				if u, pErr := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", webPort)); pErr == nil {
 					candidateURL = u
 				}
 			}
-			if candidateURL == nil {
-				webPort := sc.WebPort
-				if webPort <= 0 {
-					webPort = sc.WebUIPort
-				}
-				if webPort > 0 {
-					if u, pErr := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", webPort)); pErr == nil {
-						candidateURL = u
-					}
-				}
-			}
-			if candidateURL != nil {
-				fetched = append(fetched, cachedSidecarTarget{id: id, url: candidateURL})
+		}
+		if candidateURL != nil {
+			fetched = append(fetched, cachedSidecarTarget{id: id, url: candidateURL, ports: ports})
+		}
+	}
+
+	sidecarUICacheMu.Lock()
+	sidecarUICachePort = port
+	sidecarUICacheAt = time.Now()
+	sidecarUICacheList = fetched
+	sidecarUICacheMu.Unlock()
+	return fetched
+}
+
+func (p *Proxy) resolveSidecarIDByPort(ctx context.Context, targetPort int) string {
+	for _, sc := range p.listSidecarTargets(ctx) {
+		for _, pt := range sc.ports {
+			if pt == targetPort {
+				return sc.id
 			}
 		}
+	}
+	return ""
+}
 
-		sidecarUICacheMu.Lock()
-		sidecarUICachePort = port
-		sidecarUICacheAt = time.Now()
-		sidecarUICacheList = fetched
-		sidecarUICacheMu.Unlock()
-		targets = fetched
+func (p *Proxy) resolveSidecarUITarget(ctx context.Context, trimmedPath string) (target *url.URL, matchedID string, rest string, hasTrailingSlash bool) {
+	targets := p.listSidecarTargets(ctx)
+	if len(targets) == 0 {
+		return nil, "", "", false
 	}
 
 	cleanTrimmed := strings.TrimLeft(trimmedPath, "/")
