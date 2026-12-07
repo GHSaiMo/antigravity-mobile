@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -13,13 +14,16 @@ import (
 
 func runTempGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	gitArgs := append([]string{"-c", "commit.gpgsign=false", "-C", dir}, args...)
+	cmd := exec.Command("git", gitArgs...)
 	cmd.Env = append(os.Environ(),
 		"GIT_AUTHOR_NAME=Test",
 		"GIT_AUTHOR_EMAIL=test@example.com",
 		"GIT_COMMITTER_NAME=Test",
 		"GIT_COMMITTER_EMAIL=test@example.com",
 		"GIT_TERMINAL_PROMPT=0",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL="+os.DevNull,
 	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -28,7 +32,9 @@ func runTempGit(t *testing.T, dir string, args ...string) {
 }
 
 func TestReadSafeTextSnippet_HeadTailAndUTF8(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	dir := t.TempDir()
 
 	// 1. Small file fits verbatim without omission marker.
@@ -111,13 +117,58 @@ func TestReadSafeTextSnippet_HeadTailAndUTF8(t *testing.T) {
 	if gotBin := readSafeTextSnippet(binPath, rehydrateMaxSnippetBytes); gotBin != "" {
 		t.Fatalf("expected binary file with NUL in tail to be rejected, got %d bytes", len(gotBin))
 	}
+
+	// 5. CRLF head snapping should not leave a dangling CR before the omission marker.
+	var crlf strings.Builder
+	for i := 0; i < 300; i++ {
+		crlf.WriteString(fmt.Sprintf("line_%03d_payload_content_value\r\n", i))
+	}
+	crlfPath := filepath.Join(dir, "crlf.txt")
+	if err := os.WriteFile(crlfPath, []byte(crlf.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	crlfGot := readSafeTextSnippet(crlfPath, rehydrateMaxSnippetBytes)
+	if strings.Contains(crlfGot, "\r\n... [") {
+		t.Fatalf("CRLF head snap left trailing CR before omission marker")
+	}
+
+	// 6. Symlink files must be rejected by no-follow file opening.
+	linkPath := filepath.Join(dir, "small_link.go")
+	if err := os.Symlink(smallPath, linkPath); err == nil {
+		if gotLink := readSafeTextSnippet(linkPath, rehydrateMaxSnippetBytes); gotLink != "" {
+			t.Fatalf("expected symlink to be rejected, got %q", gotLink)
+		}
+		if gotModLink := readSafeModifiedFileSnippet(linkPath, rehydrateMaxSnippetBytes, time.Now().Add(time.Second)); gotModLink != "" {
+			t.Fatalf("expected modified symlink to be rejected, got %q", gotModLink)
+		}
+	}
+
+	// 7. Rehydrate file opening must stay decoupled from ALLOWED_WORKSPACE_ROOTS
+	//    while still enforcing sensitive/system path checks.
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", filepath.Join(home, "unrelated-only"))
+	resetWorkspaceRootsForTest()
+	defer resetWorkspaceRootsForTest()
+	if gotIsolated := readSafeTextSnippetInRoots(smallPath, rehydrateMaxSnippetBytes, []string{dir}); gotIsolated != smallContent {
+		t.Fatalf("rehydrate file read should not be blocked by unrelated ALLOWED_WORKSPACE_ROOTS: got %q", gotIsolated)
+	}
+	if isSafeRehydrateFinalPath(filepath.Join(dir, ".env")) {
+		t.Fatalf("expected .env to be rejected by isSafeRehydrateFinalPath")
+	}
+	if !isBlockedWindowsSystemPath(`C:\Windows\System32\drivers\etc\hosts`) {
+		t.Fatalf("expected Windows system path to be blocked")
+	}
+	if runtime.GOOS == "windows" && isSafeRehydrateFinalPath(`C:\Windows\System32\drivers\etc\hosts`) {
+		t.Fatalf("expected Windows system path to be rejected by isSafeRehydrateFinalPath")
+	}
 }
 
 func TestReadSafeModifiedFileSnippet_GitDiffMiddleEditsAndRedaction(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git binary not available")
 	}
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	repo := t.TempDir()
 	runTempGit(t, repo, "init")
 
@@ -199,5 +250,76 @@ func TestReadSafeModifiedFileSnippet_GitDiffMiddleEditsAndRedaction(t *testing.T
 	}
 	if !strings.Contains(expiredGot, "FILE_TOP_OVERVIEW") || !strings.Contains(expiredGot, "FILE_BOTTOM_SENTINEL") {
 		t.Fatalf("expired deadline should fall back to head+tail")
+	}
+
+	// Bracketed filenames (e.g. Next.js/SvelteKit `[id].tsx`) must be matched literally, not as git globs.
+	pagesDir := filepath.Join(repo, "pages")
+	if err := os.MkdirAll(pagesDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	bracketTarget := filepath.Join(pagesDir, "[id].tsx")
+	siblingTarget := filepath.Join(pagesDir, "i.tsx")
+	if err := os.WriteFile(bracketTarget, []byte(makeFile("export const routeVal = 1")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(siblingTarget, []byte(makeFile("export const siblingVal = 1")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runTempGit(t, repo, "add", "pages")
+	runTempGit(t, repo, "commit", "-m", "add bracket route")
+	if err := os.WriteFile(siblingTarget, []byte(makeFile("export const siblingVal = 2 // SIBLING_ONLY_MARKER")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bracketTarget, []byte(makeFile("export const routeVal = 2 // BRACKET_LITERAL_MARKER")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bracketGot := readSafeModifiedFileSnippet(bracketTarget, rehydrateMaxSnippetBytes, deadline)
+	if !strings.Contains(bracketGot, "BRACKET_LITERAL_MARKER") {
+		t.Fatalf("expected bracketed filename diff hunk, got:\n%s", bracketGot)
+	}
+	if strings.Contains(bracketGot, "SIBLING_ONLY_MARKER") {
+		t.Fatalf("bracketed filename matched sibling glob unexpectedly:\n%s", bracketGot)
+	}
+
+	// Newly created & staged large file falls back to 60/40 head+tail instead of duplicating the file header.
+	newLarge := filepath.Join(repo, "new_large.go")
+	if err := os.WriteFile(newLarge, []byte(makeFile("func brandNew() int { return 7 }")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runTempGit(t, repo, "add", "new_large.go")
+	newLargeGot := readSafeModifiedFileSnippet(newLarge, rehydrateMaxSnippetBytes, deadline)
+	if strings.Contains(newLargeGot, "active git diff follows") {
+		t.Fatalf("staged brand-new file should fall back to head+tail instead of duplicating header")
+	}
+	if !strings.Contains(newLargeGot, "FILE_TOP_OVERVIEW") || !strings.Contains(newLargeGot, "FILE_BOTTOM_SENTINEL") {
+		t.Fatalf("staged brand-new file should preserve both head and tail")
+	}
+
+	// Oversized diff (> 64 KiB raw output) with multi-byte UTF-8 stays within budget, valid UTF-8, and marks truncation.
+	hugeTarget := filepath.Join(repo, "huge_diff.txt")
+	var hugeOrig, hugeEdited strings.Builder
+	hugeOrig.WriteString("// HUGE_HEAD_OVERVIEW\n")
+	hugeEdited.WriteString("// HUGE_HEAD_OVERVIEW\n")
+	for i := 0; i < 2500; i++ {
+		hugeOrig.WriteString(fmt.Sprintf("orig_line_%04d_旧内容数据块🎉\n", i))
+		hugeEdited.WriteString(fmt.Sprintf("edit_line_%04d_新内容数据块🚀\n", i))
+	}
+	if err := os.WriteFile(hugeTarget, []byte(hugeOrig.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runTempGit(t, repo, "add", "huge_diff.txt")
+	runTempGit(t, repo, "commit", "-m", "add huge_diff")
+	if err := os.WriteFile(hugeTarget, []byte(hugeEdited.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	hugeGot := readSafeModifiedFileSnippet(hugeTarget, rehydrateMaxSnippetBytes, deadline)
+	if !strings.Contains(hugeGot, "active git diff follows") || !strings.HasSuffix(hugeGot, "... [diff truncated]") {
+		t.Fatalf("expected capped diff truncation suffix, got tail: %q", hugeGot[max(0, len(hugeGot)-120):])
+	}
+	if len(hugeGot) > rehydrateMaxSnippetBytes {
+		t.Fatalf("capped diff snippet exceeded budget: got %d > %d", len(hugeGot), rehydrateMaxSnippetBytes)
+	}
+	if !utf8.ValidString(hugeGot) || strings.ContainsRune(hugeGot, '\ufffd') {
+		t.Fatalf("capped multi-byte diff produced invalid UTF-8 or U+FFFD")
 	}
 }

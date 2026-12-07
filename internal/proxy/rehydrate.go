@@ -435,6 +435,24 @@ func isSensitivePathForRehydrate(absPath string) bool {
 	return false
 }
 
+func isResolvedPathWithinRoots(realCand string, roots []string) bool {
+	for _, root := range roots {
+		root = strings.TrimSpace(root)
+		if root == "" {
+			continue
+		}
+		realRoot, rErr := filepath.EvalSymlinks(root)
+		if rErr != nil {
+			continue
+		}
+		rel, relErr := filepath.Rel(realRoot, realCand)
+		if relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
 func isPathWithinRoots(candidate string, roots []string) (string, bool) {
 	if !isSafeAbsoluteHookPath(candidate) || isSymlinkPath(candidate) {
 		return "", false
@@ -450,21 +468,28 @@ func isPathWithinRoots(candidate string, roots []string) (string, bool) {
 	if isSensitivePathForRehydrate(realCand) {
 		return "", false
 	}
-	for _, root := range roots {
-		root = strings.TrimSpace(root)
-		if root == "" {
-			continue
-		}
-		realRoot, rErr := filepath.EvalSymlinks(root)
-		if rErr != nil {
-			continue
-		}
-		rel, relErr := filepath.Rel(realRoot, realCand)
-		if relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return realCand, true
-		}
+	if isResolvedPathWithinRoots(realCand, roots) {
+		return realCand, true
 	}
 	return "", false
+}
+
+func isSafeRehydrateFinalPath(finalPath string) bool {
+	return isSafeAbsoluteHookPath(finalPath) &&
+		!isSensitivePathForRehydrate(finalPath) &&
+		!isBlockedWindowsSystemPath(finalPath)
+}
+
+func openRehydrateFile(path string, allowedRoots []string) (*os.File, error) {
+	return openRegularNoFollowWithValidator(path, func(finalPath string) bool {
+		if !isSafeRehydrateFinalPath(finalPath) {
+			return false
+		}
+		if len(allowedRoots) > 0 && !isResolvedPathWithinRoots(finalPath, allowedRoots) {
+			return false
+		}
+		return true
+	})
 }
 
 // trimValidUTF8Suffix drops any trailing incomplete UTF-8 byte sequence caused by fixed-byte slicing.
@@ -493,7 +518,7 @@ func snapHeadToNewline(b []byte) []byte {
 		return b
 	}
 	if idx := bytes.LastIndexByte(b, '\n'); idx >= len(b)*3/5 {
-		return b[:idx]
+		return bytes.TrimRight(b[:idx], "\r")
 	}
 	return bytes.TrimRight(b, "\r\n")
 }
@@ -509,10 +534,14 @@ func snapTailToNewline(b []byte) []byte {
 }
 
 func readSafeTextSnippet(path string, maxBytes int) string {
+	return readSafeTextSnippetInRoots(path, maxBytes, nil)
+}
+
+func readSafeTextSnippetInRoots(path string, maxBytes int, allowedRoots []string) string {
 	if maxBytes <= 0 {
 		return ""
 	}
-	f, err := openRegularNoFollow(path)
+	f, err := openRehydrateFile(path, allowedRoots)
 	if err != nil {
 		return ""
 	}
@@ -588,11 +617,11 @@ func readSafeTextSnippet(path string, maxBytes int) string {
 	return fmt.Sprintf("%s\n... [%d bytes omitted] ...\n%s", headText, omitted, tailText)
 }
 
-func readSafeHeadOnlySnippet(path string, maxBytes int) string {
+func readSafeHeadOnlySnippet(path string, maxBytes int, allowedRoots []string) string {
 	if maxBytes <= 0 {
 		return ""
 	}
-	f, err := openRegularNoFollow(path)
+	f, err := openRehydrateFile(path, allowedRoots)
 	if err != nil {
 		return ""
 	}
@@ -629,19 +658,22 @@ func readSafeGitDiffSnippet(realPath string, maxBytes int, deadline time.Time) s
 	cmd := procutil.HideWindow(exec.CommandContext(
 		ctx,
 		"git",
+		"--no-pager",
+		"--literal-pathspecs",
 		"-C", dir,
 		"-c", "core.fsmonitor=false",
 		"-c", "core.quotepath=false",
 		"diff",
 		"--no-ext-diff",
 		"--no-textconv",
+		"--no-renames",
 		"--no-color",
 		"--unified=2",
 		"HEAD",
 		"--",
 		base,
 	))
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -655,7 +687,8 @@ func readSafeGitDiffSnippet(realPath string, maxBytes int, deadline time.Time) s
 	raw, readErr := io.ReadAll(io.LimitReader(stdout, rehydrateGitDiffMaxRawBytes+1))
 	capped := len(raw) > rehydrateGitDiffMaxRawBytes
 	if capped {
-		raw = raw[:rehydrateGitDiffMaxRawBytes]
+		raw = trimValidUTF8Suffix(raw[:rehydrateGitDiffMaxRawBytes])
+		_ = stdout.Close()
 		cancel()
 	}
 	waitErr := cmd.Wait()
@@ -666,7 +699,17 @@ func readSafeGitDiffSnippet(realPath string, maxBytes int, deadline time.Time) s
 	if len(raw) == 0 || bytes.IndexByte(raw, 0) >= 0 {
 		return ""
 	}
-	if !bytes.Contains(raw, []byte("\n@@ ")) && !bytes.HasPrefix(raw, []byte("@@ ")) {
+	hunkIdx := bytes.Index(raw, []byte("\n@@ "))
+	if hunkIdx < 0 {
+		if !bytes.HasPrefix(raw, []byte("@@ ")) {
+			return ""
+		}
+		hunkIdx = 0
+	}
+	// Newly staged files have `--- /dev/null` in the diff header and would merely duplicate
+	// the file header overview while truncating the tail; fall back to the 60/40 head+tail view.
+	header := raw[:hunkIdx]
+	if bytes.Contains(header, []byte("\n--- /dev/null")) || bytes.HasPrefix(header, []byte("--- /dev/null")) {
 		return ""
 	}
 
@@ -687,16 +730,20 @@ func readSafeGitDiffSnippet(realPath string, maxBytes int, deadline time.Time) s
 }
 
 func readSafeModifiedFileSnippet(realPath string, maxBytes int, deadline time.Time) string {
+	return readSafeModifiedFileSnippetInRoots(realPath, maxBytes, deadline, nil)
+}
+
+func readSafeModifiedFileSnippetInRoots(realPath string, maxBytes int, deadline time.Time, allowedRoots []string) string {
 	fi, err := os.Lstat(realPath)
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > rehydrateMaxFileBytes {
 		return ""
 	}
 	// Small files need no git subprocess: return verbatim.
 	if fi.Size() <= int64(maxBytes) {
-		return readSafeTextSnippet(realPath, maxBytes)
+		return readSafeTextSnippetInRoots(realPath, maxBytes, allowedRoots)
 	}
 	const sep = "\n... [file header; active git diff follows] ...\n"
-	head := readSafeHeadOnlySnippet(realPath, rehydrateModifiedHeadBytes)
+	head := readSafeHeadOnlySnippet(realPath, rehydrateModifiedHeadBytes, allowedRoots)
 	if head == "" {
 		return ""
 	}
@@ -704,7 +751,7 @@ func readSafeModifiedFileSnippet(realPath string, maxBytes int, deadline time.Ti
 	if diff := readSafeGitDiffSnippet(realPath, diffBudget, deadline); diff != "" {
 		return head + sep + diff
 	}
-	return readSafeTextSnippet(realPath, maxBytes)
+	return readSafeTextSnippetInRoots(realPath, maxBytes, allowedRoots)
 }
 
 func closeOpenMarkdownFences(s string) string {
@@ -928,7 +975,7 @@ func buildRehydrationMessage(sourcePath string, cpStep int, input rehydrateHookI
 			break
 		}
 		if realPath, ok := isPathWithinRoots(specFiles[i], specRoots); ok {
-			if snippet := readSafeTextSnippet(realPath, rehydrateMaxSnippetBytes); snippet != "" {
+			if snippet := readSafeTextSnippetInRoots(realPath, rehydrateMaxSnippetBytes, specRoots); snippet != "" {
 				if restoredSpecs == 0 {
 					sb.WriteString("## 3. Active Skills & Plan/Spec Docs\n")
 				}
@@ -953,9 +1000,9 @@ func buildRehydrationMessage(sourcePath string, cpStep int, input rehydrateHookI
 			}
 			var snippet string
 			if label == "modified" {
-				snippet = readSafeModifiedFileSnippet(realPath, rehydrateMaxSnippetBytes, deadline)
+				snippet = readSafeModifiedFileSnippetInRoots(realPath, rehydrateMaxSnippetBytes, deadline, wsRoots)
 			} else {
-				snippet = readSafeTextSnippet(realPath, rehydrateMaxSnippetBytes)
+				snippet = readSafeTextSnippetInRoots(realPath, rehydrateMaxSnippetBytes, wsRoots)
 			}
 			if snippet == "" {
 				continue
