@@ -792,7 +792,7 @@ func TestHandleSidecarUI_UpstreamTokenHTMLRewriteOriginAndPortRedirect(t *testin
 		}
 
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; connect-src 'none'; sandbox allow-scripts; frame-ancestors 'none'")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
 		html := `<!doctype html><html><head><script src="/preload.js"></script><link rel="stylesheet" href="/styles.css"><a href="//cdn.example/x">x</a></head><body>ok</body></html>`
@@ -885,8 +885,15 @@ func TestHandleSidecarUI_UpstreamTokenHTMLRewriteOriginAndPortRedirect(t *testin
 		if v := rec.Header().Get("X-Frame-Options"); v != "" {
 			t.Fatalf("gz=%s: upstream X-Frame-Options must be stripped, got %q", gz, v)
 		}
-		if v := rec.Header().Get("Content-Security-Policy"); v != "" {
-			t.Fatalf("gz=%s: upstream CSP must be stripped, got %q", gz, v)
+		gotCSP := rec.Header().Get("Content-Security-Policy")
+		if !strings.Contains(gotCSP, "frame-ancestors 'self'") || strings.Contains(gotCSP, "frame-ancestors 'none'") {
+			t.Fatalf("gz=%s: upstream CSP frame-ancestors must be rewritten to 'self', got %q", gz, gotCSP)
+		}
+		if !strings.Contains(gotCSP, "connect-src 'none'") || !strings.Contains(gotCSP, "sandbox allow-scripts") {
+			t.Fatalf("gz=%s: non-framing upstream CSP directives must be preserved, got %q", gz, gotCSP)
+		}
+		if !strings.Contains(gotCSP, "script-src 'self' 'sha256-") {
+			t.Fatalf("gz=%s: strict script-src must remain strict with exact shim hash, got %q", gz, gotCSP)
 		}
 		body := rec.Body.String()
 		if !strings.Contains(body, `src="/gateway/sidecar-ui/agy-market/market_pane/preload.js"`) {
@@ -901,6 +908,86 @@ func TestHandleSidecarUI_UpstreamTokenHTMLRewriteOriginAndPortRedirect(t *testin
 		if !strings.Contains(body, `data-mgy-sidecar-base`) {
 			t.Fatalf("gz=%s: expected sidecar runtime subpath shim injected", gz)
 		}
+	}
+
+	// 4. Escaped path characters (? and #) in _port redirect remain percent-encoded in Location.
+	reqEsc := httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/_port/"+strconv.Itoa(sidecarPort)+"/item%3F1%23frag?tab=2", nil)
+	recEsc := httptest.NewRecorder()
+	p.HandleSidecarUI(recEsc, reqEsc)
+	if recEsc.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("escaped _port status=%d, want 307", recEsc.Code)
+	}
+	if loc := recEsc.Header().Get("Location"); loc != "/gateway/sidecar-ui/agy-market/market_pane/item%3F1%23frag?tab=2" {
+		t.Fatalf("escaped _port Location=%q, want percent-encoded path preserved", loc)
+	}
+}
+
+func TestHandleSidecarUI_LargeHTMLAndUnsupportedEncodingPassthrough(t *testing.T) {
+	invalidateSidecarUICache()
+	t.Cleanup(invalidateSidecarUICache)
+
+	// 4.5 MiB HTML exceeding the 4 MiB rewrite cap must stream completely without truncation.
+	largePrefix := "<!doctype html><html><head></head><body>"
+	largeSuffix := "TAIL_MARKER_END</body></html>"
+	largeHTML := largePrefix + strings.Repeat("A", (4<<20)+64*1024) + largeSuffix
+	brPayload := []byte{0x1b, 0x0f, 0x00, 0x00, 0x24, 0x62, 0x72, 0x2d, 0x72, 0x61, 0x77}
+
+	sidecarSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/large":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(largeHTML))
+		case "/brotli":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Encoding", "br")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(brPayload)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer sidecarSrv.Close()
+	sidecarPort := sidecarSrv.Listener.Addr().(*net.TCPAddr).Port
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/GetSidecars") {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"sidecars": []map[string]interface{}{
+					{
+						"sidecarId": "edge-plugin/ui",
+						"status":    "SIDECAR_STATUS_RUNNING",
+						"webPort":   sidecarPort,
+					},
+				},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	// 1. Oversized HTML passes through completely without truncation or shim injection.
+	recLarge := httptest.NewRecorder()
+	p.HandleSidecarUI(recLarge, httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/edge-plugin/ui/large", nil))
+	if recLarge.Code != http.StatusOK {
+		t.Fatalf("large html status=%d, want 200", recLarge.Code)
+	}
+	if recLarge.Body.Len() != len(largeHTML) || !strings.HasSuffix(recLarge.Body.String(), largeSuffix) {
+		t.Fatalf("large html truncated: got %d bytes, want %d bytes", recLarge.Body.Len(), len(largeHTML))
+	}
+	if strings.Contains(recLarge.Body.String(), "data-mgy-sidecar-base") {
+		t.Fatalf("large html should not be rewritten")
+	}
+
+	// 2. Unsupported Content-Encoding (br) passes through byte-for-byte untouched.
+	recBr := httptest.NewRecorder()
+	p.HandleSidecarUI(recBr, httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/edge-plugin/ui/brotli", nil))
+	if recBr.Code != http.StatusOK {
+		t.Fatalf("brotli status=%d, want 200", recBr.Code)
+	}
+	if recBr.Header().Get("Content-Encoding") != "br" || !bytes.Equal(recBr.Body.Bytes(), brPayload) {
+		t.Fatalf("brotli payload corrupted: enc=%q bytes=%x", recBr.Header().Get("Content-Encoding"), recBr.Body.Bytes())
 	}
 }
 
