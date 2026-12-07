@@ -400,3 +400,69 @@ func TestHooksJSONConcurrentMutationsSerialized(t *testing.T) {
 		t.Fatalf("user-b lost during concurrent updates")
 	}
 }
+
+func TestHandleLifecycleHooks_14LangWarningsAndErrors(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	globalHooks := filepath.Join(home, ".gemini", "config", "hooks.json")
+	t.Setenv("MGY_HOOKS_CONFIG_PATH", globalHooks)
+	if err := os.MkdirAll(filepath.Dir(globalHooks), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(globalHooks, []byte(`{invalid`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	p := NewProxy(inspector.NewInspector(5 * time.Second))
+	for _, tc := range []struct {
+		al         string
+		wantNoHan  bool
+		wantWarn   string
+		wantToggle string
+	}{
+		{"zh-CN", false, "解析 hooks.json 失败", "缺少必填参数"},
+		{"zh-TW", false, "解析 hooks.json 失敗", "缺少必填參數"},
+		{"en-US", true, "Failed to parse hooks.json", "name and enabled are required"},
+		{"ja-JP", false, "hooks.json の解析に失敗しました", "name と enabled は必須です"},
+		{"tr-TR", true, "hooks.json ayrıştırılamadı", "name ve enabled alanları zorunludur"},
+		{"vi-VN", true, "Không thể phân tích hooks.json", "Cần cung cấp name và enabled"},
+		{"ko-KR", true, "hooks.json 구문 분석에 실패했습니다", "name과 enabled는 필수입니다"},
+		{"pt-BR", true, "Falha ao analisar hooks.json", "name e enabled são obrigatórios"},
+		{"ru-RU", true, "Не удалось разобрать hooks.json", "Обязательны параметры name и enabled"},
+		{"es-ES", true, "No se pudo analizar hooks.json", "Se requieren name y enabled"},
+		{"de-DE", true, "hooks.json konnte nicht geparst werden", "name und enabled sind erforderlich"},
+		{"fr-FR", true, "Impossible d'analyser hooks.json", "Les champs name et enabled sont requis"},
+		{"id-ID", true, "Gagal mengurai hooks.json", "Parameter name dan enabled wajib diisi"},
+		{"in-ID", true, "Gagal mengurai hooks.json", "Parameter name dan enabled wajib diisi"},
+		{"th-TH", true, "แยกวิเคราะห์ hooks.json ไม่สำเร็จ", "ต้องระบุพารามิเตอร์ name และ enabled"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/gateway/hooks", nil)
+		req.Header.Set("Accept-Language", tc.al)
+		rec := httptest.NewRecorder()
+		p.HandleLifecycleHooks(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("[%s] GET /gateway/hooks status=%d body=%s", tc.al, rec.Code, rec.Body.String())
+		}
+		if tc.wantNoHan && containsHan(rec.Body.Bytes()) {
+			t.Errorf("[%s] GET /gateway/hooks leaked Han: %s", tc.al, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), tc.wantWarn) {
+			t.Errorf("[%s] GET /gateway/hooks missing %q in %s", tc.al, tc.wantWarn, rec.Body.String())
+		}
+
+		reqToggle := httptest.NewRequest(http.MethodPost, "/gateway/hooks/toggle", strings.NewReader(`{"scope":"global"}`))
+		reqToggle.Header.Set("Accept-Language", tc.al)
+		recToggle := httptest.NewRecorder()
+		p.HandleLifecycleHooks(recToggle, reqToggle)
+		if recToggle.Code != http.StatusBadRequest {
+			t.Fatalf("[%s] POST /gateway/hooks/toggle status=%d", tc.al, recToggle.Code)
+		}
+		if tc.wantNoHan && containsHan(recToggle.Body.Bytes()) {
+			t.Errorf("[%s] POST /gateway/hooks/toggle leaked Han: %s", tc.al, recToggle.Body.String())
+		}
+		if !strings.Contains(recToggle.Body.String(), tc.wantToggle) {
+			t.Errorf("[%s] POST /gateway/hooks/toggle missing %q in %s", tc.al, tc.wantToggle, recToggle.Body.String())
+		}
+	}
+}

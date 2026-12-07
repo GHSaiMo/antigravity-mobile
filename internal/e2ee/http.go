@@ -44,6 +44,27 @@ func resolveE2EERequestLang(r *http.Request) string {
 	return i18n.LangEn
 }
 
+func relayPayloadTooLargeMessage(r *http.Request) string {
+	lang := resolveE2EERequestLang(r)
+	return i18n.T14For(
+		lang,
+		"当前通过中继连接，单文件上限 64MB（局域网直连最高支持 200MB）",
+		"目前透過中繼連線，單檔案上限 64MB（區域網路直連最高支援 200MB）",
+		"Connected via relay: 64 MB per-file limit (up to 200 MB over direct LAN).",
+		"リレー経由で接続中です。1 ファイルの上限は 64MB です（LAN 直接接続時は最大 200MB）。",
+		"Aktarım üzerinden bağlı: dosya başına 64 MB sınırı (doğrudan LAN bağlantısında en fazla 200 MB).",
+		"Đang kết nối qua Relay: giới hạn 64 MB mỗi tệp (tối đa 200 MB qua mạng LAN trực tiếp).",
+		"릴레이 연결 중에는 파일당 64 MB 제한이 적용됩니다 (LAN 직접 연결 시 최대 200 MB).",
+		"Conectado via relay: limite de 64 MB por arquivo (até 200 MB via LAN direta).",
+		"Подключение через Relay: лимит 64 МБ на файл (до 200 МБ при прямом подключении по LAN).",
+		"Conectado por relay: límite de 64 MB por archivo (hasta 200 MB por LAN directa).",
+		"Über Relay verbunden: Limit von 64 MB pro Datei (bis zu 200 MB über direktes LAN).",
+		"Connecté via Relay : limite de 64 Mo par fichier (jusqu'à 200 Mo en LAN direct).",
+		"Terhubung melalui Relay: batas 64 MB per file (hingga 200 MB melalui LAN langsung).",
+		"เชื่อมต่อผ่าน Relay: จำกัดขนาดไฟล์ละ 64 MB (สูงสุด 200 MB เมื่อเชื่อมต่อ LAN โดยตรง)",
+	)
+}
+
 func buildRelayResponseTooLargeBody(r *http.Request) []byte {
 	lang := resolveE2EERequestLang(r)
 	msg := i18n.T14For(
@@ -463,7 +484,7 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.ContentLength > MaxEncryptedRPCBytes {
 		writeE2EEErrorWithMessage(w, http.StatusRequestEntityTooLarge, "payload_too_large",
-			"当前通过中继连接，单文件上限 64MB（局域网直连最高支持 200MB）")
+			relayPayloadTooLargeMessage(r))
 		return
 	}
 
@@ -535,7 +556,7 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if isMaxBytesErr(err) {
 			writeE2EEErrorWithMessage(w, http.StatusRequestEntityTooLarge, "payload_too_large",
-				"当前通过中继连接，单文件上限 64MB（局域网直连最高支持 200MB）")
+				relayPayloadTooLargeMessage(r))
 			return
 		}
 		writeE2EEError(w, http.StatusBadRequest, "read_body_failed")
@@ -543,7 +564,7 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(encBody) > MaxEncryptedRPCBytes {
 		writeE2EEErrorWithMessage(w, http.StatusRequestEntityTooLarge, "payload_too_large",
-			"当前通过中继连接，单文件上限 64MB（局域网直连最高支持 200MB）")
+			relayPayloadTooLargeMessage(r))
 		return
 	}
 

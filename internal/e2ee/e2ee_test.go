@@ -1219,3 +1219,68 @@ func TestE2EE_HandleRPCAndWS_PropagateLocaleHeaders(t *testing.T) {
 		t.Fatal("timed out waiting for inner WS handshake")
 	}
 }
+
+func TestHandleRPC_PayloadTooLarge_14LangParity(t *testing.T) {
+	key := make([]byte, KeySize)
+	const devID = "dev_payload_l10n"
+	h := &Handler{
+		LookupKey: func(id string) ([]byte, bool) { return key, id == devID },
+		InnerHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+	}
+	hasHan := func(s string) bool {
+		for _, r := range s {
+			if r >= 0x4e00 && r <= 0x9fff {
+				return true
+			}
+		}
+		return false
+	}
+	cases := []struct {
+		al        string
+		wantSub   string
+		wantNoHan bool
+	}{
+		{"zh-CN", "单文件上限 64MB", false},
+		{"zh-TW", "單檔案上限 64MB", false},
+		{"en-US", "64 MB per-file limit", true},
+		{"ja-JP", "1 ファイルの上限は 64MB", false},
+		{"tr-TR", "dosya başına 64 MB sınırı", true},
+		{"vi-VN", "giới hạn 64 MB mỗi tệp", true},
+		{"ko-KR", "파일당 64 MB 제한", true},
+		{"pt-BR", "limite de 64 MB por arquivo", true},
+		{"ru-RU", "лимит 64 МБ на файл", true},
+		{"es-ES", "límite de 64 MB por archivo", true},
+		{"de-DE", "Limit von 64 MB pro Datei", true},
+		{"fr-FR", "limite de 64 Mo par fichier", true},
+		{"id-ID", "batas 64 MB per file", true},
+		{"in-ID", "batas 64 MB per file", true},
+		{"th-TH", "จำกัดขนาดไฟล์ละ 64 MB", true},
+		{"it-IT", "64 MB per-file limit", true},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(nil))
+		req.ContentLength = MaxEncryptedRPCBytes + 1024
+		req.Header.Set(HeaderDeviceID, devID)
+		req.Header.Set("Accept-Language", tc.al)
+		rr := httptest.NewRecorder()
+		h.HandleRPC(rr, req)
+		if rr.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("[%s] status = %d, want 413", tc.al, rr.Code)
+		}
+		var body struct {
+			Error   string `json:"error"`
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+			t.Fatalf("[%s] unmarshal: %v", tc.al, err)
+		}
+		if body.Error != "payload_too_large" || !strings.Contains(body.Message, tc.wantSub) {
+			t.Errorf("[%s] got error=%q message=%q, want substring %q", tc.al, body.Error, body.Message, tc.wantSub)
+		}
+		if tc.wantNoHan && hasHan(body.Message) {
+			t.Errorf("[%s] leaked Han chars: %q", tc.al, body.Message)
+		}
+	}
+}

@@ -370,7 +370,23 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 
 	if config.GetDisableRemoteUpdate() {
 		capInfo.CanUpdate = false
-		capInfo.Reason = "remote update disabled by host policy"
+		capInfo.Reason = i18n.T14For(
+			uiLang,
+			"宿主机策略已禁用远程更新",
+			"主機策略已停用遠端更新",
+			"Remote update disabled by host policy",
+			"ホストポリシーによりリモート更新は無効化されています",
+			"Uzak güncelleme ana bilgisayar politikasıyla devre dışı bırakıldı",
+			"Cập nhật từ xa đã bị vô hiệu hóa theo chính sách máy chủ",
+			"호스트 정책에 의해 원격 업데이트가 비활성화되었습니다",
+			"Atualização remota desativada pela política do host",
+			"Удалённое обновление отключено политикой хоста",
+			"La actualización remota está desactivada por la política del host",
+			"Remote-Update durch Host-Richtlinie deaktiviert",
+			"Mise à jour à distance désactivée par la politique de l'hôte",
+			"Pembaruan jarak jauh dinonaktifkan oleh kebijakan host",
+			"การอัปเดตระยะไกลถูกปิดใช้งานตามนโยบายของโฮสต์",
+		)
 	}
 
 	resp := GatewaySelfUpdateStatus{

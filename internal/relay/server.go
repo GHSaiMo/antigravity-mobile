@@ -1451,7 +1451,7 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
   const CURRENT_HOST = %q;
   const PORTAL_URL = %q;
   const nav = String(navigator.language || "en").toLowerCase().replace(/_/g, "-");
-  const isZhHant = nav.startsWith("zh-tw") || nav.startsWith("zh-hk") || nav.startsWith("zh-hant");
+  const isZhHant = nav.startsWith("zh-tw") || nav.startsWith("zh-hk") || nav.startsWith("zh-mo") || nav.startsWith("zh-hant");
   const isZh = !isZhHant && nav.startsWith("zh");
   const isJa = nav.startsWith("ja");
   const isTr = nav.startsWith("tr");
@@ -1710,21 +1710,76 @@ func writeSelfHostedOfflineHTML(w http.ResponseWriter, currentHost string) {
 (function () {
   "use strict";
   const nav = String(navigator.language || "en").toLowerCase().replace(/_/g, "-");
-  const isZhHant = nav.startsWith("zh-tw") || nav.startsWith("zh-hk") || nav.startsWith("zh-hant");
+  const isZhHant = nav.startsWith("zh-tw") || nav.startsWith("zh-hk") || nav.startsWith("zh-mo") || nav.startsWith("zh-hant");
   const isZh = !isZhHant && nav.startsWith("zh");
   const isJa = nav.startsWith("ja");
-  if (isZh) {
-    document.getElementById("title").textContent = "网关暂未在线";
-    document.getElementById("desc").textContent = "未检测到当前自建中继下的在线网关，请确认电脑上的 mgy 正在运行后重试。";
-    document.getElementById("retryBtn").textContent = "重新连接";
-  } else if (isZhHant) {
-    document.getElementById("title").textContent = "閘道暫未上線";
-    document.getElementById("desc").textContent = "未偵測到目前自建中繼下的線上閘道，請確認電腦上的 mgy 正在執行後重試。";
-    document.getElementById("retryBtn").textContent = "重新連線";
-  } else if (isJa) {
-    document.getElementById("title").textContent = "ゲートウェイがオフラインです";
-    document.getElementById("desc").textContent = "このセルフホストリレーに接続中のゲートウェイが見つかりません。PC で mgy が起動しているか確認して再試行してください。";
-    document.getElementById("retryBtn").textContent = "再試行";
+  const isTr = nav.startsWith("tr");
+  const isVi = nav.startsWith("vi");
+  const isKo = nav.startsWith("ko");
+  const isPt = nav.startsWith("pt");
+  const isRu = nav.startsWith("ru");
+  const isEs = nav.startsWith("es");
+  const isDe = nav.startsWith("de");
+  const isFr = nav.startsWith("fr");
+  const isId = nav === "id" || nav.startsWith("id-") || nav === "in" || nav.startsWith("in-");
+  const isTh = nav.startsWith("th");
+  const copy = isZh ? {
+    title: "网关暂未在线",
+    desc: "未检测到当前自建中继下的在线网关，请确认电脑上的 mgy 正在运行后重试。",
+    retry: "重新连接",
+  } : isZhHant ? {
+    title: "閘道暫未上線",
+    desc: "未偵測到目前自建中繼下的線上閘道，請確認電腦上的 mgy 正在執行後重試。",
+    retry: "重新連線",
+  } : isJa ? {
+    title: "ゲートウェイがオフラインです",
+    desc: "このセルフホストリレーに接続中のゲートウェイが見つかりません。PC で mgy が起動しているか確認して再試行してください。",
+    retry: "再試行",
+  } : isTr ? {
+    title: "Gateway Çevrimdışı",
+    desc: "Bu kendi barındırılan aktarım sunucusuna bağlı çevrimiçi bir Gateway bulunamadı. Bilgisayarınızda mgy'nin çalıştığını doğrulayıp tekrar deneyin.",
+    retry: "Tekrar Dene",
+  } : isVi ? {
+    title: "Gateway ngoại tuyến",
+    desc: "Không tìm thấy Gateway đang trực tuyến trên máy chủ Relay tự lưu trữ này. Hãy kiểm tra mgy đang chạy trên máy tính rồi thử lại.",
+    retry: "Thử lại",
+  } : isKo ? {
+    title: "게이트웨이 오프라인",
+    desc: "이 자체 호스팅 릴레이에 연결된 온라인 게이트웨이를 찾을 수 없습니다. 컴퓨터에서 mgy가 실행 중인지 확인한 뒤 다시 시도해 주세요.",
+    retry: "다시 시도",
+  } : isPt ? {
+    title: "Gateway offline",
+    desc: "Nenhum gateway online foi encontrado neste relay auto-hospedado. Verifique se o mgy está em execução no computador e tente novamente.",
+    retry: "Tentar novamente",
+  } : isRu ? {
+    title: "Шлюз не в сети",
+    desc: "Не найден активный шлюз на этом собственном релее. Убедитесь, что mgy запущен на компьютере, и повторите попытку.",
+    retry: "Повторить",
+  } : isEs ? {
+    title: "Gateway sin conexión",
+    desc: "Este gateway autoalojado está sin conexión. Comprueba que mgy esté en ejecución en tu equipo e inténtalo de nuevo.",
+    retry: "Reintentar",
+  } : isDe ? {
+    title: "Gateway offline",
+    desc: "Dieses selbst gehostete Gateway ist derzeit offline. Prüfe, ob mgy auf deinem Computer läuft, und versuche es erneut.",
+    retry: "Erneut versuchen",
+  } : isFr ? {
+    title: "Gateway hors ligne",
+    desc: "Cette passerelle auto-hébergée est actuellement hors ligne. Vérifiez que mgy est en cours d'exécution sur votre ordinateur puis réessayez.",
+    retry: "Réessayer",
+  } : isId ? {
+    title: "Gateway Offline",
+    desc: "Gateway self-hosted ini sedang offline. Pastikan mgy sedang berjalan di komputer Anda lalu coba lagi.",
+    retry: "Coba Lagi",
+  } : isTh ? {
+    title: "Gateway ออฟไลน์",
+    desc: "ไม่พบ Gateway ที่ออนไลน์บน Relay ที่โฮสต์เองนี้ โปรดตรวจสอบว่า mgy กำลังทำงานบนคอมพิวเตอร์ของคุณแล้วลองอีกครั้ง",
+    retry: "ลองอีกครั้ง",
+  } : null;
+  if (copy) {
+    document.getElementById("title").textContent = copy.title;
+    document.getElementById("desc").textContent = copy.desc;
+    document.getElementById("retryBtn").textContent = copy.retry;
   }
   document.getElementById("retryBtn").addEventListener("click", function () { location.reload(); });
 })();

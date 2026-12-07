@@ -775,6 +775,69 @@ Install Bayrakları:
   mgy service restart
   mgy service uninstall
 `)
+	} else if i18n.IsVi() {
+		fmt.Print(`🛡️  Multigravity (mgy) - Trình quản lý dịch vụ nền tự khởi động gốc
+
+Hệ thống nền tảng gốc:
+  • Windows: Task Scheduler / HKCU Run (tự khởi động ẩn khi đăng nhập không cần quyền Admin; S4U khi có quyền Admin)
+  • macOS:   launchd (~/Library/LaunchAgents/com.multigravity.gateway.plist, RunAtLoad + KeepAlive)
+  • Linux:   systemd --user (~/.config/systemd/user/mgy.service, Restart=always)
+
+Cách dùng:
+  mgy service [lệnh-con] [tùy-chọn]
+
+Lệnh con:
+  install [tùy-chọn] Đăng ký và khởi chạy dịch vụ nền tự khởi động (bí danh: enable)
+  uninstall          Dừng và gỡ bỏ dịch vụ nền (bí danh: remove, disable)
+  start              Khởi chạy dịch vụ nền đã cài đặt
+  stop               Dừng dịch vụ nền
+  restart            Khởi động lại dịch vụ nền (khuyên dùng sau khi cập nhật hoặc sửa .env)
+  status             Hiển thị trạng thái đăng ký và kiểm tra hoạt động (mặc định)
+  logs [-n 80] [-f]  Xem nhật ký dịch vụ (-f để theo dõi trực tiếp)
+  help               Hiển thị thông tin trợ giúp này
+`)
+	} else if i18n.IsKo() {
+		fmt.Print(`🛡️  Multigravity (mgy) - 네이티브 자동 시작 백그라운드 서비스 관리
+
+네이티브 OS 백엔드:
+  • Windows: 작업 스케줄러 / HKCU Run (일반 사용자는 관리자 권한 없이 백그라운드 로그인 자동 시작; 관리자 권한 시 S4U 부팅+로그인)
+  • macOS:   launchd (~/Library/LaunchAgents/com.multigravity.gateway.plist, RunAtLoad + KeepAlive)
+  • Linux:   systemd --user (~/.config/systemd/user/mgy.service, Restart=always)
+
+사용법:
+  mgy service [하위 명령] [플래그]
+
+하위 명령:
+  install [플래그]  자동 시작 백그라운드 서비스 등록 및 시작 (별칭: enable)
+  uninstall         백그라운드 서비스 중지 및 제거 (별칭: remove, disable)
+  start             설치된 백그라운드 서비스 시작
+  stop              백그라운드 서비스 중지
+  restart           백그라운드 서비스 재시작 (업데이트 또는 .env 수정 후 권장)
+  status            서비스 등록 및 실시간 상태 표시 (기본값)
+  logs [-n 80] [-f] 서비스 로그 표시 (-f로 실시간 추적)
+  help              이 도움말 표시
+`)
+	} else if i18n.IsPtBR() {
+		fmt.Print(`🛡️  Multigravity (mgy) - Gerenciador de serviço nativo em segundo plano
+
+Backends nativos do sistema:
+  • Windows: Agendador de Tarefas / HKCU Run (início silencioso no logon sem admin; S4U com privilégios de admin)
+  • macOS:   launchd (~/Library/LaunchAgents/com.multigravity.gateway.plist, RunAtLoad + KeepAlive)
+  • Linux:   systemd --user (~/.config/systemd/user/mgy.service, Restart=always)
+
+Uso:
+  mgy service [subcomando] [opções]
+
+Subcomandos:
+  install [opções]  Registrar e iniciar o serviço de inicialização automática (alias: enable)
+  uninstall         Parar e remover o serviço em segundo plano (aliases: remove, disable)
+  start             Iniciar o serviço instalado
+  stop              Parar o serviço em segundo plano
+  restart           Reiniciar o serviço (recomendado após atualizações ou edições no .env)
+  status            Exibir registro e status em tempo real do serviço (padrão)
+  logs [-n 80] [-f] Exibir logs do serviço (-f para acompanhar ao vivo)
+  help              Exibir esta mensagem de ajuda
+`)
 	} else if i18n.IsRu() {
 		fmt.Print(`🛡️  Multigravity (mgy) — Управление фоновым демоном с автозапуском
 

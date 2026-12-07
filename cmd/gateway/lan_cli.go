@@ -425,7 +425,7 @@ func runLanStatus() {
 		"  LAN-IP:         %s\n",
 		"  IP LAN :        %s\n",
 		"  IP LAN:         %s\n",
-		"  IP LAN:         %s\n",
+		"  ไอพี LAN:       %s\n",
 		lanIP,
 	))
 	if currentTrust {
@@ -555,6 +555,36 @@ Kullanım:
   mgy lan trust (veya on)  Eşleştirmesiz yerel ağ güvenini etkinleştirin
   mgy lan pair (veya off)  Standart güvenli eşleştirmeyi etkinleştirin (eşleştirme kodu gerekir)
   mgy lan help          Bu yardım mesajını gösterin
+`)
+	} else if i18n.IsVi() {
+		fmt.Print(`🌐 Multigravity (mgy) - Chính sách bảo mật truy cập & ghép nối LAN
+
+Cách dùng:
+  mgy lan                 Chọn tương tác chính sách bảo mật LAN (Trust LAN / Standard Pair)
+  mgy lan status          Xem IP LAN hiện tại và trạng thái chính sách ghép nối
+  mgy lan trust (hoặc on) Bật tin cậy LAN không cần mã ghép nối
+  mgy lan pair (hoặc off) Bật chế độ ghép nối bảo mật tiêu chuẩn (cần mã ghép nối)
+  mgy lan help            Hiển thị thông tin trợ giúp này
+`)
+	} else if i18n.IsKo() {
+		fmt.Print(`🌐 Multigravity (mgy) - LAN 접속 및 페어링 보안 정책
+
+사용법:
+  mgy lan                 대화형으로 LAN 보안 정책 선택 및 전환 (Trust LAN / Standard Pair)
+  mgy lan status          현재 LAN IP 및 페어링 정책 상태 확인
+  mgy lan trust (또는 on) 페어링 없이 LAN 접속 신뢰 모드 활성화
+  mgy lan pair (또는 off) 표준 보안 페어링 모드 활성화 (페어링 코드 필요)
+  mgy lan help            이 도움말 표시
+`)
+	} else if i18n.IsPtBR() {
+		fmt.Print(`🌐 Multigravity (mgy) - Política de segurança de acesso e pareamento LAN
+
+Uso:
+  mgy lan               Escolher interativamente a política LAN (Trust LAN / Standard Pair)
+  mgy lan status        Ver o IP LAN atual e o status da política de pareamento
+  mgy lan trust (ou on) Ativar confiança LAN sem pareamento
+  mgy lan pair (ou off) Ativar pareamento seguro padrão (requer código de pareamento)
+  mgy lan help          Exibir esta mensagem de ajuda
 `)
 	} else if i18n.IsRu() {
 		fmt.Print(`🌐 Multigravity (mgy) — Политика доступа и сопряжения в локальной сети (LAN)

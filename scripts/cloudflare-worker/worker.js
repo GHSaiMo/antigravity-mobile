@@ -1391,6 +1391,7 @@ ${scriptOpenTag}
       pairHint: "Run mgy pair on your computer or generate a code in the paired mobile app.",
       errEmpty: "Please enter a valid pairing code or link.",
       errFail: "Pairing failed. Check whether the code has expired.",
+      errPkMismatch: "Gateway E2EE public key does not match the pairing link (&pk= verification failed).",
       offTitle: "Gateway Offline",
       offDesc: "No active E2EE relay tunnel was found for this gateway. Make sure mgy is running on your computer and try again.",
       retryBtn: "Retry Connection",
@@ -1405,6 +1406,7 @@ ${scriptOpenTag}
       pairHint: "可在运行 mgy 的电脑终端执行 mgy pair，或在已配对的手机 App 中生成配对码。",
       errEmpty: "请输入有效的配对码或配对链接",
       errFail: "配对失败，请检查配对码是否过期",
+      errPkMismatch: "网关 E2EE 公钥与配对链接不匹配（&pk= 指纹校验失败），已中止配对。",
       offTitle: "网关暂未在线",
       offDesc: "未探测到该专属域名的活跃中继连接。请确认电脑上的 mgy 网关正在运行且网络畅通后重试。",
       retryBtn: "重新连接",
@@ -1419,6 +1421,7 @@ ${scriptOpenTag}
       pairHint: "可在執行 mgy 的電腦終端機執行 mgy pair，或在已配對的手機 App 中產生配對碼。",
       errEmpty: "請輸入有效的配對碼或配對連結",
       errFail: "配對失敗，請檢查配對碼是否過期",
+      errPkMismatch: "閘道 E2EE 公鑰與配對連結不符（&pk= 驗證失敗），已中止配對。",
       offTitle: "閘道暫未上線",
       offDesc: "未探測到此專屬網域的活躍中繼連線。請確認電腦上的 mgy 閘道正在執行後重試。",
       retryBtn: "重新連線",
@@ -1433,6 +1436,7 @@ ${scriptOpenTag}
       pairHint: "PC で mgy pair を実行するか、ペアリング済みモバイルアプリからコードを発行してください。",
       errEmpty: "有効なペアリングコードまたはリンクを入力してください。",
       errFail: "ペアリングに失敗しました。コードの有効期限を確認してください。",
+      errPkMismatch: "ゲートウェイの E2EE 公開鍵がペアリングリンクと一致しません（&pk= 検証失敗）。",
       offTitle: "ゲートウェイがオフラインです",
       offDesc: "アクティブな E2EE リレー接続が見つかりませんでした。PC で mgy が起動しているか確認して再試行してください。",
       retryBtn: "再接続",
@@ -1447,6 +1451,7 @@ ${scriptOpenTag}
       pairHint: "Bilgisayarınızda mgy pair çalıştırın veya eşleştirilmiş mobil uygulamadan kod oluşturun.",
       errEmpty: "Lütfen geçerli bir eşleştirme kodu veya bağlantısı girin.",
       errFail: "Eşleştirme başarısız. Kodun süresinin dolup dolmadığını kontrol edin.",
+      errPkMismatch: "Gateway E2EE açık anahtarı eşleştirme bağlantısıyla eşleşmiyor (&pk= doğrulaması başarısız).",
       offTitle: "Gateway Çevrimdışı",
       offDesc: "Bu gateway için aktif bir E2EE aktarım tüneli bulunamadı. Bilgisayarınızda mgy'nin çalıştığından emin olup tekrar deneyin.",
       retryBtn: "Bağlantıyı Yeniden Dene",
@@ -1461,6 +1466,7 @@ ${scriptOpenTag}
       pairHint: "Chạy mgy pair trên máy tính hoặc tạo mã trong ứng dụng di động đã ghép nối.",
       errEmpty: "Vui lòng nhập mã ghép nối hoặc liên kết hợp lệ.",
       errFail: "Ghép nối thất bại. Hãy kiểm tra xem mã đã hết hạn chưa.",
+      errPkMismatch: "Khóa công khai E2EE của Gateway không khớp với liên kết ghép nối (xác minh &pk= thất bại).",
       offTitle: "Gateway đang ngoại tuyến",
       offDesc: "Không tìm thấy kênh Relay E2EE nào đang hoạt động cho Gateway này. Hãy kiểm tra mgy trên máy tính rồi thử lại.",
       retryBtn: "Thử kết nối lại",
@@ -1475,6 +1481,7 @@ ${scriptOpenTag}
       pairHint: "컴퓨터에서 mgy pair를 실행하거나 페어링된 모바일 앱에서 코드를 생성해 주세요.",
       errEmpty: "유효한 페어링 코드 또는 링크를 입력해 주세요.",
       errFail: "페어링에 실패했어요. 코드가 만료되었는지 확인해 주세요.",
+      errPkMismatch: "게이트웨이 E2EE 공개 키가 페어링 링크와 일치하지 않습니다(&pk= 검증 실패).",
       offTitle: "게이트웨이 오프라인",
       offDesc: "이 게이트웨이의 활성 E2EE 릴레이 터널을 찾지 못했어요. 컴퓨터에서 mgy가 실행 중인지 확인한 뒤 다시 시도해 주세요.",
       retryBtn: "다시 연결",
@@ -1489,6 +1496,7 @@ ${scriptOpenTag}
       pairHint: "Execute mgy pair no computador ou gere um código no app móvel já pareado.",
       errEmpty: "Digite um código ou link de pareamento válido.",
       errFail: "Falha no pareamento. Verifique se o código expirou.",
+      errPkMismatch: "A chave pública E2EE do gateway não corresponde ao link de pareamento (falha na verificação &pk=).",
       offTitle: "Gateway offline",
       offDesc: "Nenhum túnel de relay E2EE ativo foi encontrado para este gateway. Confirme se o mgy está rodando no computador e tente novamente.",
       retryBtn: "Tentar conectar novamente",
@@ -1503,6 +1511,7 @@ ${scriptOpenTag}
       pairHint: "Выполните mgy pair на компьютере или создайте код в сопряжённом мобильном приложении.",
       errEmpty: "Введите корректный код или ссылку сопряжения.",
       errFail: "Ошибка сопряжения. Проверьте, не истёк ли срок действия кода.",
+      errPkMismatch: "Открытый ключ E2EE шлюза не совпадает со ссылкой сопряжения (ошибка проверки &pk=).",
       offTitle: "Шлюз не в сети",
       offDesc: "Для этого шлюза не найден активный E2EE-туннель Relay. Убедитесь, что mgy запущен на компьютере, и повторите попытку.",
       retryBtn: "Повторить подключение",
@@ -1517,6 +1526,7 @@ ${scriptOpenTag}
       pairHint: "Ejecuta mgy pair en tu computadora o genera un código desde la app móvil vinculada.",
       errEmpty: "Ingresa un código o enlace de vinculación válido.",
       errFail: "Error al vincular. Comprueba si el código venció.",
+      errPkMismatch: "La clave pública E2EE del Gateway no coincide con el enlace de vinculación (falló la verificación &pk=).",
       offTitle: "Gateway desconectado",
       offDesc: "No se encontró ningún túnel Relay E2EE activo para este Gateway. Asegúrate de que mgy esté ejecutándose en tu computadora e intenta de nuevo.",
       retryBtn: "Reintentar conexión",
@@ -1531,6 +1541,7 @@ ${scriptOpenTag}
       pairHint: "Führe mgy pair auf deinem Computer aus oder erstelle einen Code in der gekoppelten Mobile-App.",
       errEmpty: "Bitte gib einen gültigen Kopplungscode oder Link ein.",
       errFail: "Kopplung fehlgeschlagen. Prüfe, ob der Code abgelaufen ist.",
+      errPkMismatch: "Der öffentliche E2EE-Schlüssel des Gateways stimmt nicht mit dem Kopplungslink überein (&pk=-Prüfung fehlgeschlagen).",
       offTitle: "Gateway offline",
       offDesc: "Kein aktiver E2EE-Relay-Tunnel für dieses Gateway gefunden. Stelle sicher, dass mgy auf deinem Computer läuft, und versuche es erneut.",
       retryBtn: "Verbindung wiederholen",
@@ -1545,6 +1556,7 @@ ${scriptOpenTag}
       pairHint: "Exécutez mgy pair sur votre ordinateur ou générez un code depuis l'application mobile associée.",
       errEmpty: "Veuillez saisir un code ou un lien d'association valide.",
       errFail: "Échec de l'association. Vérifiez si le code a expiré.",
+      errPkMismatch: "La clé publique E2EE de la passerelle ne correspond pas au lien d'association (échec de vérification &pk=).",
       offTitle: "Passerelle hors ligne",
       offDesc: "Aucun tunnel Relay E2EE actif trouvé pour cette passerelle. Vérifiez que mgy fonctionne sur votre ordinateur puis réessayez.",
       retryBtn: "Réessayer la connexion",
@@ -1559,6 +1571,7 @@ ${scriptOpenTag}
       pairHint: "Jalankan mgy pair di komputer Anda atau buat kode dari aplikasi seluler yang sudah dipasangkan.",
       errEmpty: "Masukkan kode atau tautan pemasangan yang valid.",
       errFail: "Pemasangan gagal. Periksa apakah kode sudah kedaluwarsa.",
+      errPkMismatch: "Kunci publik E2EE Gateway tidak cocok dengan tautan pemasangan (verifikasi &pk= gagal).",
       offTitle: "Gateway Offline",
       offDesc: "Tidak ada tunnel Relay E2EE aktif untuk Gateway ini. Pastikan mgy berjalan di komputer Anda lalu coba lagi.",
       retryBtn: "Coba Hubungkan Lagi",
@@ -1573,6 +1586,7 @@ ${scriptOpenTag}
       pairHint: "รัน mgy pair บนคอมพิวเตอร์ของคุณ หรือสร้างรหัสจากแอปมือถือที่จับคู่ไว้แล้ว",
       errEmpty: "กรุณากรอกรหัสหรือลิงก์จับคู่ที่ถูกต้อง",
       errFail: "จับคู่ไม่สำเร็จ โปรดตรวจสอบว่ารหัสหมดอายุแล้วหรือไม่",
+      errPkMismatch: "คีย์สาธารณะ E2EE ของ Gateway ไม่ตรงกับลิงก์จับคู่ (การตรวจสอบ &pk= ล้มเหลว)",
       offTitle: "Gateway ออฟไลน์",
       offDesc: "ไม่พบการเชื่อมต่อ Relay E2EE ที่ใช้งานอยู่สำหรับ Gateway นี้ โปรดตรวจสอบว่า mgy กำลังทำงานบนคอมพิวเตอร์แล้วลองใหม่",
       retryBtn: "ลองเชื่อมต่ออีกครั้ง",
@@ -1802,7 +1816,7 @@ ${scriptOpenTag}
     const expectedPk = typeof expectedPubKey === "string" ? expectedPubKey.trim() : "";
     if (expectedPk) {
       if (!gwPub || !publicKeysEqual(gwPub, expectedPk)) {
-        throw new Error("Gateway E2EE public key mismatch: server key does not match pairing URI &pk=");
+        throw new Error(COPY[curLang].errPkMismatch);
       }
     }
     const kp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
@@ -1857,7 +1871,7 @@ ${scriptOpenTag}
       throw new Error(bodyObj.error || COPY[curLang].errFail);
     }
     if (expectedPk && !publicKeysEqual(bodyObj.e2ee_gateway_pub, expectedPk)) {
-      throw new Error("Gateway E2EE public key mismatch in pairing response (&pk= pin verification failed)");
+      throw new Error(COPY[curLang].errPkMismatch);
     }
     const devPeer = await crypto.subtle.importKey("raw", b64DecodeFlexible(bodyObj.e2ee_gateway_pub), { name: "ECDH", namedCurve: "P-256" }, false, []);
     const devShared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: devPeer }, kp.privateKey, 256));

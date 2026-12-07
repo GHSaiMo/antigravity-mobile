@@ -177,4 +177,14 @@ test("buildPortalCandidateOrigins deduplicates and appends dual-domain fallback 
   ]);
   const html = renderDedicatedPortalHTML("a1b2c3d4", origins);
   assert.ok(html.includes("a1b2c3d4.multigravity.app"));
+  // Verify all 14 languages include localized errPkMismatch and in -> id handling
+  for (const needle of [
+    "errPkMismatch:",
+    'if (sl === "in" || sl.startsWith("in-")) return "id";',
+    "La clé publique E2EE de la passerelle ne correspond pas",
+    "Kunci publik E2EE Gateway tidak cocok",
+    "คีย์สาธารณะ E2EE ของ Gateway ไม่ตรงกับลิงก์จับคู่",
+  ]) {
+    assert.ok(html.includes(needle), `dedicated portal HTML missing ${needle}`);
+  }
 });
