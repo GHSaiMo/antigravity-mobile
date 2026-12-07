@@ -3437,20 +3437,24 @@ public struct ConversationListView: View {
     }
 
     private var compactBackgroundTasksPill: some View {
+        compactBackgroundTasksPillView(iconOnlyCount: false)
+    }
+
+    private func compactBackgroundTasksPillView(iconOnlyCount: Bool) -> some View {
         let total = viewModel.globalBackgroundTasks.count
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             showBackgroundTasksSheet = true
         } label: {
-            HStack(spacing: 4.5) {
+            HStack(spacing: iconOnlyCount ? 3.5 : 4.5) {
                 TerminalRunningIndicator(size: 11, color: .indigo)
-                Text(String(localized: "\(total) 后台"))
+                Text(iconOnlyCount ? "\(total)" : String(localized: "\(total) 后台"))
                     .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.indigo)
                     .lineLimit(1)
             }
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 8.5)
+            .padding(.horizontal, iconOnlyCount ? 7 : 8.5)
             .padding(.vertical, 5)
             .background(Color.indigo.opacity(colorScheme == .dark ? 0.16 : 0.11), in: Capsule())
             .overlay(
@@ -3704,7 +3708,8 @@ public struct ConversationListView: View {
             }
         }
 
-        let collapseControl = Group {
+        @ViewBuilder
+        func collapseControlView(iconOnly: Bool) -> some View {
             if isGrouped && sections.count > 1 && viewModel.selectedStatusFilter == .all {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -3716,13 +3721,15 @@ public struct ConversationListView: View {
                     HStack(spacing: 3.5) {
                         Image(systemName: allCollapsed ? "chevron.down.2" : "chevron.up.2")
                             .font(.system(size: 9.5, weight: .bold))
-                        Text(allCollapsed ? String(localized: "展开") : String(localized: "收起"))
-                            .font(.system(size: 11.5, weight: .medium))
-                            .lineLimit(1)
+                        if !iconOnly {
+                            Text(allCollapsed ? String(localized: "展开") : String(localized: "收起"))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .lineLimit(1)
+                        }
                     }
                     .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8.5)
+                    .padding(.horizontal, iconOnly ? 7.5 : 8.5)
                     .padding(.vertical, 5)
                     .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
                     .overlay(
@@ -3736,51 +3743,75 @@ public struct ConversationListView: View {
             }
         }
 
-        let sortMenu = Menu {
-            groupingDisplayMenuContent()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: groupBy.iconName)
-                    .font(.system(size: 10, weight: .semibold))
-                Text("\(groupBy.displayName) · \(isCreation ? String(localized: "手动") : String(localized: "最近"))")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .bold))
+        func sortMenuView(compact: Bool) -> some View {
+            Menu {
+                groupingDisplayMenuContent()
+            } label: {
+                HStack(spacing: compact ? 3.5 : 4) {
+                    Image(systemName: groupBy.iconName)
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("\(groupBy.displayName) · \(isCreation ? String(localized: "手动") : String(localized: "最近"))")
+                        .font(.system(size: compact ? 11 : 11.5, weight: .semibold))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8.5, weight: .bold))
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, compact ? 7.5 : 9)
+                .padding(.vertical, 5)
+                .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.primary.opacity(0.06), lineWidth: 0.7)
+                )
+                .contentShape(Capsule())
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
-            .overlay(
-                Capsule()
-                    .stroke(Color.primary.opacity(0.06), lineWidth: 0.7)
-            )
-            .contentShape(Capsule())
+            .buttonStyle(.borderless)
         }
-        .buttonStyle(.borderless)
 
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
                 leadingControl
                 if !viewModel.globalBackgroundTasks.isEmpty {
-                    compactBackgroundTasksPill
+                    compactBackgroundTasksPillView(iconOnlyCount: false)
                 }
                 Spacer(minLength: 4)
-                collapseControl
-                sortMenu
+                collapseControlView(iconOnly: false)
+                sortMenuView(compact: false)
+            }
+            .padding(.vertical, 1)
+
+            HStack(spacing: 5) {
+                leadingControl
+                if !viewModel.globalBackgroundTasks.isEmpty {
+                    compactBackgroundTasksPillView(iconOnlyCount: false)
+                }
+                Spacer(minLength: 4)
+                collapseControlView(iconOnly: true)
+                sortMenuView(compact: false)
+            }
+            .padding(.vertical, 1)
+
+            HStack(spacing: 5) {
+                leadingControl
+                if !viewModel.globalBackgroundTasks.isEmpty {
+                    compactBackgroundTasksPillView(iconOnlyCount: true)
+                }
+                Spacer(minLength: 4)
+                collapseControlView(iconOnly: true)
+                sortMenuView(compact: true)
             }
             .padding(.vertical, 1)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     leadingControl
                     if !viewModel.globalBackgroundTasks.isEmpty {
-                        compactBackgroundTasksPill
+                        compactBackgroundTasksPillView(iconOnlyCount: true)
                     }
-                    collapseControl
-                    sortMenu
+                    collapseControlView(iconOnly: true)
+                    sortMenuView(compact: true)
                 }
                 .padding(.vertical, 1)
             }

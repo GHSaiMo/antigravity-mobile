@@ -958,7 +958,7 @@ public enum ErrorDiagnostics {
                 summary: String(localized: "客户端与目标服务器未能建立安全连接，可能是协议填错或代理证书干扰。"),
                 checks: [
                     String(localized: "局域网直连默认使用 http://，请检查手动填写的地址是否误填了 https://"),
-                    String(localized: "若使用自建反向代理，请检查 TLS 证书是否有效且未过期"),
+                    String(localized: "若使用自建 HTTPS 端点，请检查 TLS 证书是否有效且未过期"),
                     String(localized: "检查手机端代理/VPN 是否对局域网地址进行了错误劫持")
                 ],
                 primaryAction: .openSettings,

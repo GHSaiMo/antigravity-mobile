@@ -1220,7 +1220,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bald %@"
+            "value": "Bald %@"
           }
         },
         "fr": {
@@ -28452,7 +28452,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Attend %lld"
+            "value": "Attend %lld"
           }
         },
         "id": {
@@ -32896,13 +32896,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "§%lld %@"
+            "value": "§%lld %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "§%lld %@"
+            "value": "§%lld %@"
           }
         },
         "id": {
@@ -39969,13 +39969,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "2つのお気に入りモデルは、利用可能な全モデルと思考強度から自由に選べます。新規会話ではお気に入り1が優先されます。入力欄上のモデルカプセルをタップして素早く切替、長押しで全モデルから選択できます。"
+            "value": "2つのお気に入りモデルは、利用可能な全モデルと思考強度から自由に選べます。新規会話ではお気に入り1が優先されます。入力欄上のモデルチップをタップして素早く切替、長押しで全モデルから選択できます。"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Her iki favori model de mevcut tüm modeller ve düşünme seviyeleri arasından seçilebilir. Yeni sohbetlerde Favori 1 kullanılır; ikisi arasında hızlıca geçiş yapmak için model kapsülüne dokunun, tüm modellerden seçmek için basılı tutun."
+            "value": "Her iki favori model de mevcut tüm modeller ve düşünme seviyeleri arasından seçilebilir. Yeni sohbetlerde Favori 1 kullanılır; ikisi arasında hızlıca geçiş yapmak için model seçiciye dokunun, tüm modellerden seçmek için basılı tutun."
           }
         },
         "zh-Hans": {
@@ -45227,13 +45227,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Benachrichtigen, wenn ein Kontingent unter 20 % oder 5 % fällt"
+            "value": "Benachrichtigen, wenn ein Kontingent unter 20 % oder 5 % fällt"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alerter lorsqu'un quota passe sous 20 % ou 5 %"
+            "value": "Alerter lorsqu'un quota passe sous 20 % ou 5 %"
           }
         },
         "id": {
@@ -70031,13 +70031,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "カプセルをタップして切替"
+            "value": "チップをタップして切替"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Geçiş için kapsüle dokunun"
+            "value": "Geçiş için seçiciye dokunun"
           }
         },
         "zh-Hans": {
@@ -70067,7 +70067,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque na cápsula para alternar"
+            "value": "Toque no seletor para alternar"
           }
         },
         "ru": {
@@ -70290,19 +70290,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hide context capsule below 70%; auto-show at ≥ 70%"
+            "value": "Hide context indicator below 70%; auto-show at ≥ 70%"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用率 70% 未満では上部カプセルを隠し、70% 以上で自動表示します"
+            "value": "使用率 70% 未満では上部インジケーターを隠し、70% 以上で自動表示します"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kullanım < %70 iken üst kapsülü gizle, ≥ %70 olunca otomatik göster"
+            "value": "Kullanım < %70 iken üst göstergeyi gizle, ≥ %70 olunca otomatik göster"
           }
         },
         "zh-Hans": {
@@ -70326,13 +70326,13 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "사용량 70% 미만일 때 상단 캡슐 숨기기, 70% 이상일 때 자동 표시"
+            "value": "사용량 70% 미만일 때 상단 표시를 숨기고, 70% 이상일 때 자동 표시해요"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ocultar cápsula de contexto abaixo de 70%; exibir automaticamente em ≥ 70%"
+            "value": "Ocultar indicador de contexto abaixo de 70%; exibir automaticamente em ≥ 70%"
           }
         },
         "ru": {
@@ -70350,13 +70350,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kontext-Anzeige unter 70 % ausblenden; ab ≥ 70 % automatisch einblenden"
+            "value": "Kontext-Anzeige unter 70 % ausblenden; ab ≥ 70 % automatisch einblenden"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Masquer l'indicateur sous 70 % ; réafficher dès ≥ 70 %"
+            "value": "Masquer l'indicateur sous 70 % ; réafficher dès ≥ 70 %"
           }
         },
         "id": {
@@ -70585,7 +70585,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Thẻ nhánh Git trên thẻ"
+            "value": "Nhãn nhánh Git trên thẻ"
           }
         },
         "ko": {
@@ -84694,7 +84694,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hiển thị thẻ nhánh Git hiện tại (vd: main) trên thẻ cuộc trò chuyện ở trang chủ"
+            "value": "Hiển thị nhãn nhánh Git hiện tại (vd: main) trên thẻ cuộc trò chuyện ở trang chủ"
           }
         },
         "ko": {
@@ -84859,7 +84859,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ホーム上部にすべて・実行中・対応待ち・下書きのフィルターピルを表示"
+            "value": "ホーム上部にすべて・実行中・対応待ち・下書きのフィルターチップを表示"
           }
         },
         "tr": {
@@ -84877,7 +84877,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "홈 상단에 전체, 실행 중, 확인 필요, 초안 빠른 필터 캡슐을 표시해요"
+            "value": "홈 상단에 전체, 실행 중, 확인 필요, 초안 빠른 필터 칩을 표시해요"
           }
         },
         "pt-BR": {
@@ -113416,7 +113416,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sürekli Bağlam Kapsülü"
+            "value": "Sürekli Bağlam Göstergesi"
           }
         },
         "zh-Hans": {
@@ -115886,7 +115886,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Giriş çubuğundaki Model seçicinin yanında sohbet izin kapsülünü gösterir. 4 mod arasında geçiş için dokunun veya doğrudan seçmek için basılı tutup yukarı kaydırın. Kapalıyken çubuk sade kalır; izinleri sağ üstteki araçlar düğmesine basılı tutarak yine değiştirebilirsiniz."
+            "value": "Giriş çubuğundaki Model seçicinin yanında sohbet izin düğmesini gösterir. 4 mod arasında geçiş için dokunun veya doğrudan seçmek için basılı tutup yukarı kaydırın. Kapalıyken çubuk sade kalır; izinleri sağ üstteki araçlar düğmesine basılı tutarak yine değiştirebilirsiniz."
           }
         },
         "zh-Hans": {
@@ -135188,13 +135188,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モデルカプセルを 0.2 秒長押しして上にスライドすると、全モデルと推論強度のピッカーが開きます。指を離すと確定します。"
+            "value": "モデルチップを 0.2 秒長押しして上にスライドすると、全モデルと推論強度のピッカーが開きます。指を離すと確定します。"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tüm modeller ve düşünme seviyesi seçicisini açmak için Model kapsülünü 0,2 sn basılı tutup yukarı kaydırın, seçmek için bırakın."
+            "value": "Tüm modeller ve düşünme seviyesi seçicisini açmak için Model seçiciyi 0,2 sn basılı tutup yukarı kaydırın, seçmek için bırakın."
           }
         },
         "zh-Hans": {
@@ -139420,13 +139420,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "プロンプト提案カプセル"
+            "value": "プロンプト提案チップ"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İstem Öneri Kapsülü"
+            "value": "İstem Öneri Çipleri"
           }
         },
         "zh-Hans": {
@@ -148491,13 +148491,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "新規会話はメインモデルで開始し、既存会話はデスクトップ最新モデルと自動同期します。カプセル短押しでメイン/サブ切替、長押しで全モデルから選択できます。"
+            "value": "新規会話はメインモデルで開始し、既存会話はデスクトップ最新モデルと自動同期します。チップ短押しでメイン/サブ切替、長押しで全モデルから選択できます。"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yeni sohbetler birincil modelle başlar; mevcut sohbetler masaüstüyle otomatik senkronize olur. Birincil/ikincil arasında geçmek için Model kapsülüne dokunun veya herhangi bir modeli seçmek için basılı tutun."
+            "value": "Yeni sohbetler birincil modelle başlar; mevcut sohbetler masaüstüyle otomatik senkronize olur. Birincil/ikincil arasında geçmek için Model seçiciye dokunun veya herhangi bir modeli seçmek için basılı tutun."
           }
         },
         "zh-Hans": {
@@ -157299,13 +157299,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ライブモデル一覧を取得できないため、内蔵リストからお気に入りモデルを選べます。新規会話ではお気に入り1が使われ、モデルカプセルをタップして切替できます。"
+            "value": "ライブモデル一覧を取得できないため、内蔵リストからお気に入りモデルを選べます。新規会話ではお気に入り1が使われ、モデルチップをタップして切替できます。"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Canlı model listesi şu anda yüklenemiyor; yerleşik listeden favori modeller seçebilirsiniz. Yeni sohbetler Favori Model 1 ile başlar; Model kapsülüne dokunarak ikisi arasında hızlıca geçiş yapabilirsiniz."
+            "value": "Canlı model listesi şu anda yüklenemiyor; yerleşik listeden favori modeller seçebilirsiniz. Yeni sohbetler Favori Model 1 ile başlar; Model seçiciye dokunarak ikisi arasında hızlıca geçiş yapabilirsiniz."
           }
         },
         "zh-Hans": {
@@ -157387,13 +157387,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ライブモデル一覧を取得できないため、内蔵リストから選択できます。新規会話はメインモデルを使用し、既存会話はデスクトップと自動同期します。カプセル短押しで切替、長押しで全モデルから選択できます。"
+            "value": "ライブモデル一覧を取得できないため、内蔵リストから選択できます。新規会話はメインモデルを使用し、既存会話はデスクトップと自動同期します。チップ短押しで切替、長押しで全モデルから選択できます。"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Canlı model kataloğu şu anda kullanılamıyor; yerleşik listeden model seçebilirsiniz. Yeni sohbetler birincil modelle başlar, mevcut sohbetler masaüstüyle senkronize olur; geçiş için kapsüle dokunun veya tüm modeller için basılı tutun."
+            "value": "Canlı model kataloğu şu anda kullanılamıyor; yerleşik listeden model seçebilirsiniz. Yeni sohbetler birincil modelle başlar, mevcut sohbetler masaüstüyle senkronize olur; geçiş için seçiciye dokunun veya tüm modeller için basılı tutun."
           }
         },
         "zh-Hans": {
@@ -165105,13 +165105,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Monat %@ · %@ %@"
+            "value": "Monat %@ · %@ %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mois %@ · %@ %@"
+            "value": "Mois %@ · %@ %@"
           }
         },
         "id": {
@@ -186479,7 +186479,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öneri Kapsülüne Dokununca"
+            "value": "Öneri Çipine Dokununca"
           }
         },
         "zh-Hans": {
@@ -193267,13 +193267,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "提案カプセルを短押しすると入力欄に挿入されます。1.2 秒間長押ししてプログレスバーが満タンになるとそのまま送信され、途中で離すとキャンセルされます。"
+            "value": "提案チップを短押しすると入力欄に挿入されます。1.2 秒間長押ししてプログレスバーが満タンになるとそのまま送信され、途中で離すとキャンセルされます。"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Düzenlemek üzere giriş kutusuna eklemek için öneri kapsülüne dokunun; doğrudan göndermek için ilerleme çubuğu dolana kadar 1,2 sn basılı tutun, iptal etmek için erken bırakın."
+            "value": "Düzenlemek üzere giriş kutusuna eklemek için öneri çipine dokunun; doğrudan göndermek için ilerleme çubuğu dolana kadar 1,2 sn basılı tutun, iptal etmek için erken bırakın."
           }
         },
         "zh-Hans": {
@@ -193885,13 +193885,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モデルカプセルをタップ"
+            "value": "モデルチップをタップ"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Model Kapsülüne Dokunun"
+            "value": "Model Seçiciye Dokunun"
           }
         },
         "zh-Hans": {
@@ -204403,7 +204403,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verwalte den Kopplungsstatus zwischen diesem Gerät und %@."
+            "value": "Verwalte den Kopplungsstatus zwischen diesem Gerät und %@."
           }
         },
         "fr": {
@@ -213772,95 +213772,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "หากเกิดข้อผิดพลาดกับฟีเจอร์ใหม่ โปรดรัน `mgy update` บนคอมพิวเตอร์"
-          }
-        }
-      }
-    },
-    "若使用自建反向代理，请检查 TLS 证书是否有效且未过期": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "If using a custom reverse proxy, verify its TLS certificate is valid."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自前のリバースプロキシ利用時はTLS証明書の有効性を確認してください。"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Özel bir HTTPS sunucusu kullanıyorsanız TLS sertifikasının geçerli ve süresi dolmamış olduğunu doğrulayın."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "若使用自建反向代理，请检查 TLS 证书是否有效且未过期"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "若使用自建反向代理，請檢查 TLS 憑證是否有效且未過期"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nếu dùng cổng HTTPS tùy chỉnh, hãy kiểm tra chứng chỉ TLS có hợp lệ không."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "사용자 지정 HTTPS 엔드포인트를 사용 중이라면 TLS 인증서가 유효한지 확인하세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se estiver usando um endpoint HTTPS personalizado, verifique se o certificado TLS é válido."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Если используется собственный HTTPS-узел, проверьте действительность TLS-сертификата."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Si usas un endpoint HTTPS personalizado, verifica que su certificado TLS sea válido."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bei einem eigenen HTTPS-Endpunkt bitte prüfen, ob das TLS-Zertifikat gültig ist."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Si vous utilisez un point de terminaison HTTPS personnalisé, vérifiez que son certificat TLS est valide."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jika menggunakan proksi kustom sendiri, pastikan sertifikat TLS valid dan belum kedaluwarsa."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "หากใช้ปลายทาง HTTPS ที่ตั้งค่าเอง โปรดตรวจสอบว่าใบรับรอง TLS ยังใช้งานได้และยังไม่หมดอายุ"
           }
         }
       }
@@ -229588,13 +229499,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "入力欄上部のモデルカプセルをタップすると、設定済みのメインモデルとサブモデル（例: Gemini / Claude）をワンタップで切り替えられます。"
+            "value": "入力欄上部のモデルチップをタップすると、設定済みのメインモデルとサブモデル（例: Gemini / Claude）をワンタップで切り替えられます。"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Birincil ve ikincil modelleriniz (ör. Gemini / Claude) arasında anında geçiş yapmak için giriş kutusunun üzerindeki model kapsülüne dokunun."
+            "value": "Birincil ve ikincil modelleriniz (ör. Gemini / Claude) arasında anında geçiş yapmak için giriş kutusunun üzerindeki model seçiciye dokunun."
           }
         },
         "zh-Hans": {
@@ -232593,7 +232504,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sohbet İzin Kapsülünü Göster"
+            "value": "Sohbet İzin Düğmesini Göster"
           }
         },
         "zh-Hans": {
@@ -245259,13 +245170,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モデルカプセルを長押し＋上スワイプ"
+            "value": "モデルチップを長押し＋上スワイプ"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Model Kapsülünü Basılı Tutup Yukarı Kaydırın"
+            "value": "Model Seçiciyi Basılı Tutup Yukarı Kaydırın"
           }
         },
         "zh-Hans": {
@@ -245401,13 +245312,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beim Hochwischen rechts neben jedem Modell das Restkontingent in % anzeigen (rot unter 20 %)"
+            "value": "Beim Hochwischen rechts neben jedem Modell das Restkontingent in % anzeigen (rot unter 20 %)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afficher le pourcentage restant à droite de chaque modèle en glissant vers le haut (rouge sous 20 %)"
+            "value": "Afficher le pourcentage restant à droite de chaque modèle en glissant vers le haut (rouge sous 20 %)"
           }
         },
         "id": {
@@ -245441,7 +245352,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Model kapsülünü basılı tutup yukarı kaydırdığınızda her model satırının sağında ait olduğu kota havuzunun (Gemini / Claude) kalan yüzdesi gösterilir; %20 altında kırmızı olur."
+            "value": "Model seçiciyi basılı tutup yukarı kaydırdığınızda her model satırının sağında ait olduğu kota havuzunun (Gemini / Claude) kalan yüzdesi gösterilir; %20 altında kırmızı olur."
           }
         },
         "zh-Hans": {
@@ -245471,7 +245382,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ao pressionar e segurar a cápsula do modelo e deslizar para cima, cada linha de modelo exibe à direita a porcentagem restante de seu pool de cota (Gemini / Claude); abaixo de 20% fica vermelho."
+            "value": "Ao pressionar e segurar o seletor de modelo e deslizar para cima, cada linha de modelo exibe à direita a porcentagem restante de seu pool de cota (Gemini / Claude); abaixo de 20% fica vermelho."
           }
         },
         "ru": {
@@ -245489,13 +245400,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wenn du den Modell-Chip hältst und hochwischst, zeigt jede Modellzeile rechts den Restanteil ihres Kontingent-Pools (Gemini / Claude); unter 20 % rot markiert."
+            "value": "Wenn du den Modell-Chip hältst und hochwischst, zeigt jede Modellzeile rechts den Restanteil ihres Kontingent-Pools (Gemini / Claude); unter 20 % rot markiert."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lors d'un appui long puis glissement vers le haut sur la pastille de modèle, chaque ligne affiche à droite le pourcentage restant de son quota (Gemini / Claude) ; en dessous de 20 %, il s'affiche en rouge."
+            "value": "Lors d'un appui long puis glissement vers le haut sur la pastille de modèle, chaque ligne affiche à droite le pourcentage restant de son quota (Gemini / Claude) ; en dessous de 20 %, il s'affiche en rouge."
           }
         },
         "id": {
@@ -249628,13 +249539,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kontextbelegung immer oben anzeigen; deaktiviert nur ab ≥ 70 % oder bei Warnung"
+            "value": "Kontextbelegung immer oben anzeigen; deaktiviert nur ab ≥ 70 % oder bei Warnung"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toujours afficher l'utilisation du contexte dans la barre supérieure ; si désactivé, afficher uniquement à ≥ 70 % ou en cas d'alerte"
+            "value": "Toujours afficher l'utilisation du contexte dans la barre supérieure ; si désactivé, afficher uniquement à ≥ 70 % ou en cas d'alerte"
           }
         },
         "id": {
@@ -254966,9 +254877,21 @@
           }
         },
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld projects"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld project"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld projects"
+                }
+              }
+            }
           }
         },
         "ja": {
@@ -254984,33 +254907,105 @@
           }
         },
         "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld Projekte"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Projekt"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Projekte"
+                }
+              }
+            }
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld proyectos"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld proyecto"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld proyectos"
+                }
+              }
+            }
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld projets"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld projet"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld projets"
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld projetos"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld projeto"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld projetos"
+                }
+              }
+            }
           }
         },
         "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Проектов: %lld"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld проект"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld проекта"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld проектов"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld проектов"
+                }
+              }
+            }
           }
         },
         "tr": {
@@ -255230,9 +255225,21 @@
           }
         },
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld repos"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld repo"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld repos"
+                }
+              }
+            }
           }
         },
         "ja": {
@@ -255248,33 +255255,105 @@
           }
         },
         "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld Repos"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Repo"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Repos"
+                }
+              }
+            }
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld repositorios"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld repositorio"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld repositorios"
+                }
+              }
+            }
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld dépôts"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld dépôt"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld dépôts"
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld repositórios"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld repositório"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld repositórios"
+                }
+              }
+            }
           }
         },
         "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Репозиториев: %lld"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld репо"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld репо"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld репо"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld репо"
+                }
+              }
+            }
           }
         },
         "tr": {
@@ -255318,9 +255397,21 @@
           }
         },
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld environments"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld environment"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld environments"
+                }
+              }
+            }
           }
         },
         "ja": {
@@ -255336,33 +255427,105 @@
           }
         },
         "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld Umgebungen"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Umgebung"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Umgebungen"
+                }
+              }
+            }
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld entornos"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld entorno"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld entornos"
+                }
+              }
+            }
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld environnements"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld environnement"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld environnements"
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld ambientes"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ambiente"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ambientes"
+                }
+              }
+            }
           }
         },
         "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сред: %lld"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld среда"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld среды"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld сред"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld сред"
+                }
+              }
+            }
           }
         },
         "tr": {
@@ -255406,9 +255569,21 @@
           }
         },
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld statuses"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld status"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld statuses"
+                }
+              }
+            }
           }
         },
         "ja": {
@@ -255430,15 +255605,39 @@
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld estados"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld estado"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld estados"
+                }
+              }
+            }
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld statuts"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld statut"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld statuts"
+                }
+              }
+            }
           }
         },
         "pt-BR": {
@@ -255448,9 +255647,33 @@
           }
         },
         "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Статусов: %lld"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld статус"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld статуса"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld статусов"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld статусов"
+                }
+              }
+            }
           }
         },
         "tr": {
@@ -257168,7 +257391,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choosing Project, Repo, Environment, or Status automatically enables collapsible groups, the top toolbar capsule, and the quick-jump drawer"
+            "value": "Choosing Project, Repo, Environment, or Status automatically enables collapsible groups, the top toolbar, and the quick-jump drawer"
           }
         },
         "ja": {
@@ -257180,7 +257403,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "프로젝트, Repo, 환경 또는 상태를 선택하면 접이식 그룹, 상단 도구 캡슐 및 빠른 이동 서랍이 자동으로 활성화됩니다"
+            "value": "프로젝트, Repo, 환경 또는 상태를 선택하면 접이식 그룹, 상단 도구 막대 및 빠른 이동 서랍이 자동으로 활성화됩니다"
           }
         },
         "de": {
@@ -257453,7 +257676,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Neuen Host hinzufügen"
+            "value": "Host hinzufügen"
           }
         },
         "es": {
@@ -257477,7 +257700,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Добавить новый хост"
+            "value": "Добавить хост"
           }
         },
         "tr": {
@@ -260088,9 +260311,21 @@
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld sélectionné(s)"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sélectionné"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sélectionnés"
+                }
+              }
+            }
           }
         },
         "id": {
@@ -260170,15 +260405,39 @@
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld excluido(s)"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld excluido"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld excluidos"
+                }
+              }
+            }
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld exclu(s)"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld exclu"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld exclus"
+                }
+              }
+            }
           }
         },
         "id": {
@@ -263407,6 +263666,183 @@
           "stringUnit": {
             "state": "translated",
             "value": "開啟後，首頁頂部大標題將直接顯示目前活躍主機名稱；僅保留 1 台主機時自動恢復為 Multigravity。"
+          }
+        }
+      }
+    },
+    "若使用自建 HTTPS 端点，请检查 TLS 证书是否有效且未过期": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If using a custom HTTPS endpoint, verify its TLS certificate is valid."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "独自の HTTPS エンドポイント利用時は、TLS 証明書の有効性を確認してください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Özel bir HTTPS sunucusu kullanıyorsanız TLS sertifikasının geçerli ve süresi dolmamış olduğunu doğrulayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若使用自建 HTTPS 端点，请检查 TLS 证书是否有效且未过期"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若使用自建 HTTPS 端點，請檢查 TLS 憑證是否有效且未過期"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nếu dùng cổng HTTPS tùy chỉnh, hãy kiểm tra chứng chỉ TLS có hợp lệ không."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용자 지정 HTTPS 엔드포인트를 사용 중이라면 TLS 인증서가 유효한지 확인하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se estiver usando um endpoint HTTPS personalizado, verifique se o certificado TLS é válido."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если используется собственный HTTPS-узел, проверьте действительность TLS-сертификата."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si usas un endpoint HTTPS personalizado, verifica que su certificado TLS sea válido."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei einem eigenen HTTPS-Endpunkt bitte prüfen, ob das TLS-Zertifikat gültig ist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si vous utilisez un point de terminaison HTTPS personnalisé, vérifiez que son certificat TLS est valide."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika menggunakan endpoint HTTPS kustom, pastikan sertifikat TLS valid dan belum kedaluwarsa."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หากใช้ปลายทาง HTTPS ที่ตั้งค่าเอง โปรดตรวจสอบว่าใบรับรอง TLS ยังใช้งานได้และยังไม่หมดอายุ"
+          }
+        }
+      }
+    },
+    "Worktree Pull Request": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree Pull Request"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree Pull Request"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree Pull Request"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree Pull Request"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree Pull Request"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree Pull Request"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree Pull Request"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pull Request de Worktree"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree Pull Request"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pull Request de Worktree"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree-Pull-Request"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pull Request Worktree"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree Pull Request"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree Pull Request"
           }
         }
       }
