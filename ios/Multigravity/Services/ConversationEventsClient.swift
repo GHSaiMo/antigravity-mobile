@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// Listens for conversation-list change hints and gateway heartbeats from `/gateway/events`.
 /// Every `hello` (connect/reconnect) and `changed` frame calls `onChange`; the owner then
@@ -67,7 +68,7 @@ public final class ConversationEventsClient {
     private var currentTask: GatewayWebSocketTask?
 
     private static let initialHelloTimeout: TimeInterval = 12.0
-    private static let heartbeatSilenceTimeout: TimeInterval = 20.0
+    private static let heartbeatSilenceTimeout: TimeInterval = 35.0
     private static let watchdogCheckIntervalNs: UInt64 = 5_000_000_000
     private static let pingTimeout: TimeInterval = 10.0
 
@@ -527,19 +528,23 @@ public final class ConversationEventsClient {
                     continue
                 }
 
-                // Modern gateways emit `beat` every 5s; legacy gateways without `beat` rely on Ping/Pong above.
+                // Modern gateways emit `beat` every 15s (`beatSec=15`); legacy gateways without `beat` rely on Ping/Pong above.
                 guard self.supportsBeat else { continue }
                 let refDate = max(openedAt, self.currentLastFrameAt ?? openedAt)
                 let silence = now.timeIntervalSince(refDate)
                 if silence >= Self.heartbeatSilenceTimeout {
-                    print("[EventsWS] Heartbeat silence watchdog triggered (\(Int(silence))s without frames), forcing reconnect")
-                    DiagnosticLogStore.shared.record(
-                        tag: "EventsWS",
-                        message: "Heartbeat silence (\(Int(silence))s without frames), forcing reconnect",
-                        level: "WARN"
-                    )
-                    self.currentAttemptNotifiedRouteProbe = true
-                    self.onNeedRouteProbe?()
+                    if UIApplication.shared.applicationState == .active {
+                        print("[EventsWS] Heartbeat silence watchdog triggered (\(Int(silence))s without frames), forcing reconnect")
+                        DiagnosticLogStore.shared.record(
+                            tag: "EventsWS",
+                            message: "Heartbeat silence (\(Int(silence))s without frames), forcing reconnect",
+                            level: "WARN"
+                        )
+                        self.currentAttemptNotifiedRouteProbe = true
+                        self.onNeedRouteProbe?()
+                    } else {
+                        print("[EventsWS] Background wake detected stale socket (\(Int(silence))s without frames), reconnecting quietly")
+                    }
                     finish()
                     break
                 }

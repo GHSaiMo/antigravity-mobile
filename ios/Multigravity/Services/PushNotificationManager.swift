@@ -193,6 +193,7 @@ public final class PushNotificationManager: NSObject {
     private var lastSyncedAlertSignaturesByProfile: [String: String] = [:]
     private var lastSyncedStartSignaturesByProfile: [String: String] = [:]
     private var lastSyncedActivitySignatures: [String: String] = [:]
+    private var inFlightTokenSignatures: [String: String] = [:]
     private var previewPlayer: AVAudioPlayer?
 
     private static var apnsEnvironment: String {
@@ -497,11 +498,22 @@ public final class PushNotificationManager: NSObject {
         }
     }
 
+    private func removeSyncedActivitySignatures(forCascadeId cid: String) {
+        let activitySuffix = ":\(cid)"
+        lastSyncedActivitySignatures = lastSyncedActivitySignatures.filter { key, _ in
+            key != cid && !key.hasSuffix(activitySuffix)
+        }
+        let inFlightSuffix = "|live_activity_update|\(cid)"
+        inFlightTokenSignatures = inFlightTokenSignatures.filter { key, _ in
+            !key.hasSuffix(inFlightSuffix)
+        }
+    }
+
     public func dropCachedLiveActivityToken(cascadeId: String) {
         let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cid.isEmpty else { return }
         activeLiveActivityTokens.removeValue(forKey: cid)
-        lastSyncedActivitySignatures.removeValue(forKey: cid)
+        removeSyncedActivitySignatures(forCascadeId: cid)
     }
 
     public func clearLiveActivityToken(cascadeId: String, gatewayId: String? = nil) {
@@ -509,7 +521,7 @@ public final class PushNotificationManager: NSObject {
         guard !cid.isEmpty else { return }
         let prevGw = gatewayId ?? activeLiveActivityTokens[cid]?.gatewayId
         activeLiveActivityTokens.removeValue(forKey: cid)
-        lastSyncedActivitySignatures.removeValue(forKey: cid)
+        removeSyncedActivitySignatures(forCascadeId: cid)
 
         let settings = AppSettings.shared
         guard settings.isPaired, !settings.isDemoMode else { return }
@@ -524,6 +536,14 @@ public final class PushNotificationManager: NSObject {
     public func unregisterFromGateway(context: GatewayRequestContext) async {
         lastSyncedAlertSignaturesByProfile.removeValue(forKey: context.profileId)
         lastSyncedStartSignaturesByProfile.removeValue(forKey: context.profileId)
+        let profilePrefix = "\(context.profileId):"
+        lastSyncedActivitySignatures = lastSyncedActivitySignatures.filter { key, _ in
+            !key.hasPrefix(profilePrefix)
+        }
+        let inFlightPrefix = "\(context.profileId)|"
+        inFlightTokenSignatures = inFlightTokenSignatures.filter { key, _ in
+            !key.hasPrefix(inFlightPrefix)
+        }
         await sendDeletePushToken(context: context, tokenType: nil, cascadeId: nil)
     }
 
@@ -531,6 +551,7 @@ public final class PushNotificationManager: NSObject {
         lastSyncedAlertSignaturesByProfile.removeAll()
         lastSyncedStartSignaturesByProfile.removeAll()
         lastSyncedActivitySignatures.removeAll()
+        inFlightTokenSignatures.removeAll()
         activeLiveActivityTokens.removeAll()
         guard let baseURL else { return }
         await sendDeletePushToken(baseURL: baseURL, tokenType: nil, cascadeId: nil, authToken: authToken, deviceId: deviceId)
@@ -649,7 +670,10 @@ public final class PushNotificationManager: NSObject {
         let langCode = Self.currentLanguageCode
         let signature = "\(context.profileId)|\(tokenType)|\(token)|\(Self.apnsEnvironment)|\(settings.enablePushNotifications)|\(settings.enableLiveActivities)|\(settings.notificationCompleteSound)|\(settings.notificationActionSound)|\(settings.notificationErrorSound)|\(langCode)|\(showGatewayLabel)|\(context.displayName)"
 
+        let inFlightKey = "\(context.profileId)|\(tokenType)|\(cascadeId ?? "")"
+
         if !force {
+            if inFlightTokenSignatures[inFlightKey] == signature { return }
             switch tokenType {
             case "alert":
                 if lastSyncedAlertSignaturesByProfile[context.profileId] == signature { return }
@@ -659,6 +683,13 @@ public final class PushNotificationManager: NSObject {
                 if let cid = cascadeId, lastSyncedActivitySignatures["\(context.profileId):\(cid)"] == signature { return }
             default:
                 break
+            }
+        }
+
+        inFlightTokenSignatures[inFlightKey] = signature
+        defer {
+            if inFlightTokenSignatures[inFlightKey] == signature {
+                inFlightTokenSignatures.removeValue(forKey: inFlightKey)
             }
         }
 
@@ -686,7 +717,7 @@ public final class PushNotificationManager: NSObject {
         }
 
         let ok = await sendPushTokenRequest(context: context, body: body)
-        if ok {
+        if ok && inFlightTokenSignatures[inFlightKey] == signature {
             switch tokenType {
             case "alert":
                 lastSyncedAlertSignaturesByProfile[context.profileId] = signature
