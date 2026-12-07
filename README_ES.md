@@ -97,6 +97,8 @@ mgy
 ```
 Al ejecutarse en primer plano, `mgy` se conecta automáticamente al pool multirregión de relays E2EE (**sin necesidad de `cloudflared`**), muestra tu **subdominio dedicado permanente (`https://<8hex>.multigravity.app`)** e imprime un código QR de un solo uso para vincular tu teléfono o navegador de PC.
 
+- **Añadir un segundo equipo / servidor Linux sin interfaz**: Ejecuta `mgy` en la máquina adicional (o `mgy pair -uri` por SSH para obtener el enlace `agy://pair?...` en una sola línea). En la lista de conversaciones de la app móvil, **mantén pulsado el título superior `Multigravity`** para abrir el selector de equipos y toca **Agregar equipo** — escanea el QR, toca **Ingresa o pega el enlace de vinculación** abajo para pegar el URI completo `agy://pair?...`, o abre el enlace `agy://pair?...` directamente sin desvincular tu equipo actual.
+
 ---
 
 ## 🖼️ Galería de interfaces

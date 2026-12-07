@@ -40,6 +40,7 @@ public struct ConversationListView: View {
     @State private var showPairingConfirm = false
     @State private var pairingErrorMessage: String?
     @State private var isPairingInProgress = false
+    @State private var pendingPairingPromptTask: Task<Void, Never>? = nil
     
     @State private var easterEggTapCount: Int = 0
     @State private var lastEasterEggTapTime: Date = .distantPast
@@ -972,6 +973,8 @@ public struct ConversationListView: View {
             hadModal = true
         }
         clearRowConfirmation()
+        pendingPairingPromptTask?.cancel()
+        pendingPairingPromptTask = nil
         showPairingConfirm = false
         showQuickActionUnpairedAlert = false
         pendingPairing = nil
@@ -2828,8 +2831,10 @@ public struct ConversationListView: View {
     
     @MainActor
     private func startPairing(info: PairingInfo) {
-        let hadExistingGateway = settings.isPaired && !settings.isDemoMode && GatewayProfileStore.shared.activeProfile != nil
+        let wasDemoMode = settings.isDemoMode
+        let hadExistingGateway = settings.isPaired && !wasDemoMode && GatewayProfileStore.shared.activeProfile != nil
         showQRScanner = false
+        showManualInput = false
         pendingPairing = nil
         viewModel.errorMessage = nil
         isPairingInProgress = true
@@ -2838,6 +2843,13 @@ public struct ConversationListView: View {
             do {
                 _ = try await PairingService.shared.pair(with: info)
                 settings.refreshPairedState()
+                if wasDemoMode {
+                    dismissAllModals()
+                    if !navigationPath.isEmpty { suppressNextReturnedHighlight = true }
+                    lastReturnedConversationID = nil
+                    navigationPath = []
+                    chatSessionStore.clearAll()
+                }
                 AppReviewManager.shared.recordActiveDayIfEligible()
                 viewModel.startAutoRefresh()
                 await viewModel.fetchConversations()
@@ -2857,6 +2869,32 @@ public struct ConversationListView: View {
     private func confirmPendingPairing() async {
         guard let info = pendingPairing else { return }
         startPairing(info: info)
+    }
+
+    @MainActor
+    private func presentPairingPromptAfterDismissingModals(_ action: @escaping @MainActor () -> Void) {
+        let hadModal = dismissAllModals()
+        let hasPresentedVC = Self.activePresentedViewController() != nil
+        if !hadModal && !hasPresentedVC {
+            action()
+            return
+        }
+        pendingPairingPromptTask = Task { @MainActor in
+            let deadline = Date().addingTimeInterval(0.9)
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            while !Task.isCancelled,
+                  Self.activePresentedViewController() != nil,
+                  Date() < deadline {
+                try? await Task.sleep(nanoseconds: 60_000_000)
+            }
+            guard !Task.isCancelled else { return }
+            if Self.activePresentedViewController() == nil {
+                try? await Task.sleep(nanoseconds: 80_000_000)
+            }
+            guard !Task.isCancelled else { return }
+            pendingPairingPromptTask = nil
+            action()
+        }
     }
     
     /// A document handed over by another app ("用其他应用打开" / share sheet "open in").
@@ -2884,44 +2922,49 @@ public struct ConversationListView: View {
     }
 
     private func handleDeepLink(_ url: URL) {
-        guard url.scheme == "antigravity" || url.scheme == "agy" || url.scheme == "multigravity" else { return }
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "antigravity" || scheme == "agy" || scheme == "multigravity" else { return }
+        let normalizedHost = url.host?.lowercased()
         let urlComponents = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let gwParam = urlComponents?.queryItems?.first(where: { $0.name == "gw" || $0.name == "gatewayId" })?.value
 
         // Handle multigravity://share?batch=... handoff from ShareExtension
-        if url.host == ShareExtensionHandoff.deepLinkHost {
+        if normalizedHost == ShareExtensionHandoff.deepLinkHost.lowercased() {
             let batchId = urlComponents?.queryItems?.first(where: { $0.name == "batch" })?.value
             handleShareExtensionHandoff(preferredBatchId: batchId)
             return
         }
         
         // Handle agy://pair pairing deep link
-        if url.host == "pair" {
-            switch PairingService.shared.parsePairingURI(url.absoluteString) {
-            case .success(let info):
-                pendingPairing = info
-                showPairingConfirm = true
-            case .failure(let err):
-                pairingErrorMessage = err.localizedDescription
+        if normalizedHost == "pair" {
+            let parseResult = PairingService.shared.parsePairingURI(url.absoluteString)
+            presentPairingPromptAfterDismissingModals {
+                switch parseResult {
+                case .success(let info):
+                    pendingPairing = info
+                    showPairingConfirm = true
+                case .failure(let err):
+                    pairingErrorMessage = err.localizedDescription
+                }
             }
             return
         }
 
         // Handle antigravity://quota deep link (from Lock Screen / Home Screen / CarPlay Quota Widget / Quota Alert)
-        if url.host == "quota" {
+        if normalizedHost == "quota" {
             switchGatewayIfNeeded(gatewayId: gwParam)
             openAccountQuotaSheet()
             return
         }
 
         // Handle Home Screen Quick Actions & Shortcuts URLs (new-chat / new-workspace / camera / scan)
-        if let host = url.host, let quickAction = HomeScreenQuickAction(urlHost: host) {
+        if let host = normalizedHost, let quickAction = HomeScreenQuickAction(urlHost: host) {
             handleQuickAction(quickAction)
             return
         }
         
         // Handle antigravity://conversations or antigravity://home deep link (from Agent Status Widget)
-        if url.host == "conversations" || url.host == "home" {
+        if normalizedHost == "conversations" || normalizedHost == "home" {
             switchGatewayIfNeeded(gatewayId: gwParam)
             dismissAllModals()
             navigationPath = []
@@ -2929,7 +2972,7 @@ public struct ConversationListView: View {
         }
 
         // Handle recording action deep link (e.g. from Dynamic Island / Lock Screen Live Activity)
-        if url.host == "recording" {
+        if normalizedHost == "recording" {
             let action = urlComponents?.queryItems?.first(where: { $0.name == "action" })?.value ?? "stop"
             let rawCid = urlComponents?.queryItems?.first(where: { $0.name == "cascadeId" })?.value ?? ""
             let cascadeId = CacheManager.isValidCascadeId(rawCid) ? rawCid : ""
@@ -2950,7 +2993,7 @@ public struct ConversationListView: View {
         }
         
         let cascadeId: String
-        if url.host == "cascade" {
+        if normalizedHost == "cascade" {
             cascadeId = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         } else if let host = url.host, !host.isEmpty {
             cascadeId = host
