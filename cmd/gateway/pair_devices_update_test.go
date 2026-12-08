@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,6 +36,7 @@ func TestAdminPairSessionWaitHandler_SecurityBoundariesAndLifecycle(t *testing.T
 
 	pm := auth.NewPairingManager()
 	ah := auth.NewAuthHandler(store, pm, "127.0.0.1", 58900, false)
+	defer ah.Close()
 	shutdownCtx, cancelShutdown := context.WithCancel(context.Background())
 	defer cancelShutdown()
 	h := newAdminPairSessionWaitHandler(ah, shutdownCtx)
@@ -666,6 +668,7 @@ func TestExecuteClearCmd_GuardsFailClosedAndOffline(t *testing.T) {
 			{"--all", "dev_1", "--yes"},
 			{"--all", "--yes", "--help"},
 			{"dev_1", "dev_2"},
+			{"."},
 			{"../escape"},
 		}
 		for _, tc := range badCases {
@@ -1106,5 +1109,75 @@ func TestCapabilitiesAndJSONRoutingV1Complete(t *testing.T) {
 	t.Setenv("AUTH_STORE_PATH", "")
 	if got := resolveGatewayAuthStorePath(); got != mgyAuthPath {
 		t.Fatalf("resolveGatewayAuthStorePath() = %q, want %q", got, mgyAuthPath)
+	}
+}
+
+func TestIsPathWithinDir_CaseInsensitiveAndSymlinks(t *testing.T) {
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "DataProfile")
+	outsideDir := filepath.Join(root, "OutsideDir")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outsideDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	insideFile := filepath.Join(dataDir, "auth_store.json")
+	if err := os.WriteFile(insideFile, []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(outsideDir, "auth_store.json")
+	if err := os.WriteFile(outsideFile, []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if !isPathWithinDir(insideFile, dataDir) {
+		t.Fatalf("expected %s to be within %s", insideFile, dataDir)
+	}
+	if isPathWithinDir(outsideFile, dataDir) {
+		t.Fatalf("expected %s not to be within %s", outsideFile, dataDir)
+	}
+	if !isPathWithinDir(filepath.Join(dataDir, "not_yet_created.json"), dataDir) {
+		t.Fatalf("expected non-existent child file to be within %s", dataDir)
+	}
+
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		upperInside := filepath.Join(strings.ToUpper(dataDir), "AUTH_STORE.JSON")
+		lowerDataDir := strings.ToLower(dataDir)
+		if !isPathWithinDir(upperInside, lowerDataDir) {
+			t.Fatalf("expected case-mismatched child %s to be within %s on %s", upperInside, lowerDataDir, runtime.GOOS)
+		}
+	}
+
+	// Symlinked alias directory pointing to dataDir must still match, whereas a symlink inside
+	// dataDir escaping to outsideDir (both existing and dangling) must be rejected.
+	if runtime.GOOS != "windows" {
+		aliasDir := filepath.Join(root, "alias_data")
+		if err := os.Symlink(dataDir, aliasDir); err != nil {
+			t.Fatalf("symlink aliasDir: %v", err)
+		}
+		if !isPathWithinDir(insideFile, aliasDir) {
+			t.Fatalf("expected %s to be within symlinked alias %s", insideFile, aliasDir)
+		}
+		if !isPathWithinDir(filepath.Join(aliasDir, "future.json"), dataDir) {
+			t.Fatalf("expected future file via symlinked alias %s to be within %s", aliasDir, dataDir)
+		}
+
+		escapeLink := filepath.Join(dataDir, "escape_store.json")
+		if err := os.Symlink(outsideFile, escapeLink); err != nil {
+			t.Fatalf("symlink escapeLink: %v", err)
+		}
+		if isPathWithinDir(escapeLink, dataDir) {
+			t.Fatalf("expected escaping symlink %s -> %s to be rejected", escapeLink, outsideFile)
+		}
+
+		danglingEscape := filepath.Join(dataDir, "dangling_escape.json")
+		if err := os.Symlink(filepath.Join(outsideDir, "missing.json"), danglingEscape); err != nil {
+			t.Fatalf("symlink danglingEscape: %v", err)
+		}
+		if isPathWithinDir(danglingEscape, dataDir) {
+			t.Fatalf("expected dangling escaping symlink %s to be rejected", danglingEscape)
+		}
 	}
 }

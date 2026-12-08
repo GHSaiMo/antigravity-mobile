@@ -172,9 +172,25 @@ func (pm *PairingManager) LatestSession() *PairingSession {
 }
 
 // ValidateAndConsume validates the pairing code and immediately consumes/deletes it if valid.
+// Legacy callers that do not invoke MarkSessionPaired/MarkSessionFailed must not leave the
+// tracked session pinned in the consuming state.
 func (pm *PairingManager) ValidateAndConsume(code string) bool {
-	_, ok := pm.ValidateAndConsumeSession(code)
-	return ok
+	sess, ok := pm.ValidateAndConsumeSession(code)
+	if !ok {
+		return false
+	}
+	if sess != nil {
+		pm.mu.Lock()
+		if rec, exists := pm.byID[sess.SessionID]; exists && rec.status == PairingStatusPending {
+			rec.consuming = false
+			rec.status = PairingStatusPaired
+			rec.finishedAt = time.Now()
+			rec.closeDoneLocked()
+			delete(pm.byID, sess.SessionID)
+		}
+		pm.mu.Unlock()
+	}
+	return true
 }
 
 // ValidateAndConsumeSession validates the pairing code, consumes it atomically to prevent replay,

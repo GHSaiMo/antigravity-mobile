@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -99,13 +100,75 @@ func resolveGatewayAuthStorePath() string {
 	return filepath.Clean(resolved)
 }
 
+func canonicalPathForContainment(p string) string {
+	clean := absCleanPath(p)
+	if clean == "" {
+		return ""
+	}
+	resolved := resolvePathSymlinksDepth(clean, 0)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.ToLower(resolved)
+	}
+	return resolved
+}
+
+// resolvePathSymlinksDepth resolves symlinks for existing paths, dangling symlinks, or the nearest
+// existing ancestor when the leaf file/subdirectories do not yet exist.
+func resolvePathSymlinksDepth(cleanAbs string, depth int) string {
+	if depth > 16 {
+		return cleanAbs
+	}
+	if eval, err := filepath.EvalSymlinks(cleanAbs); err == nil && eval != "" {
+		return filepath.Clean(eval)
+	}
+	if fi, err := os.Lstat(cleanAbs); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if target, rErr := os.Readlink(cleanAbs); rErr == nil && target != "" {
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(cleanAbs), target)
+			}
+			return resolvePathSymlinksDepth(filepath.Clean(target), depth+1)
+		}
+	}
+	cur := cleanAbs
+	var tail []string
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return cleanAbs
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if eval, err := filepath.EvalSymlinks(cur); err == nil && eval != "" {
+			parts := make([]string, 0, 1+len(tail))
+			parts = append(parts, filepath.Clean(eval))
+			for i := len(tail) - 1; i >= 0; i-- {
+				parts = append(parts, tail[i])
+			}
+			return filepath.Clean(filepath.Join(parts...))
+		}
+		if fi, err := os.Lstat(cur); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			if target, rErr := os.Readlink(cur); rErr == nil && target != "" {
+				if !filepath.IsAbs(target) {
+					target = filepath.Join(filepath.Dir(cur), target)
+				}
+				parts := make([]string, 0, 1+len(tail))
+				parts = append(parts, filepath.Clean(target))
+				for i := len(tail) - 1; i >= 0; i-- {
+					parts = append(parts, tail[i])
+				}
+				return resolvePathSymlinksDepth(filepath.Clean(filepath.Join(parts...)), depth+1)
+			}
+		}
+	}
+}
+
 func isPathWithinDir(filePath, dirPath string) bool {
-	f := absCleanPath(filePath)
-	d := absCleanPath(dirPath)
+	f := canonicalPathForContainment(filePath)
+	d := canonicalPathForContainment(dirPath)
 	if f == "" || d == "" {
 		return false
 	}
-	if sameFilePath(f, d) {
+	if f == d {
 		return true
 	}
 	rel, err := filepath.Rel(d, f)
@@ -473,7 +536,7 @@ func parseClearArgs(args []string, defaultP int) (parsedClearArgs, error) {
 }
 
 func isValidDeviceIDArg(id string) bool {
-	if id == "" || len(id) > 128 {
+	if id == "" || id == "." || len(id) > 128 {
 		return false
 	}
 	if strings.ContainsAny(id, "/\\ \t\r\n?#") || strings.Contains(id, "..") {

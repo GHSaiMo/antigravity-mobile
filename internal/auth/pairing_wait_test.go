@@ -194,6 +194,25 @@ func TestPairingManager_WaitSessionLifecycle(t *testing.T) {
 			t.Fatalf("oldest live pairing code should remain valid after WaitSession at capacity")
 		}
 	})
+
+	t.Run("legacy ValidateAndConsume clears consuming state and does not pin capacity", func(t *testing.T) {
+		pm := NewPairingManager()
+		for i := 0; i < maxTrackedSessions+16; i++ {
+			s, err := pm.GenerateSession(5 * time.Minute)
+			if err != nil {
+				t.Fatalf("GenerateSession #%d: %v", i, err)
+			}
+			if !pm.ValidateAndConsume(s.Code) {
+				t.Fatalf("ValidateAndConsume #%d returned false", i)
+			}
+		}
+		pm.mu.Lock()
+		tracked := len(pm.byID)
+		pm.mu.Unlock()
+		if tracked != 0 {
+			t.Fatalf("legacy ValidateAndConsume left %d tracked records pinned in byID", tracked)
+		}
+	})
 }
 
 func TestAuthHandler_DeleteDeviceDistinguishesNotFoundFromWriteError(t *testing.T) {
@@ -216,6 +235,7 @@ func TestAuthHandler_DeleteDeviceDistinguishesNotFoundFromWriteError(t *testing.
 	}
 
 	handler := NewAuthHandler(store, NewPairingManager(), "127.0.0.1", 58900, false)
+	defer handler.Close()
 
 	// Missing device -> 404
 	req404 := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/dev_missing", nil)
@@ -258,6 +278,7 @@ func TestAuthHandler_QuietSessionAndWaitCompletion(t *testing.T) {
 
 	pm := NewPairingManager()
 	handler := NewAuthHandler(store, pm, "127.0.0.1", 58900, false)
+	defer handler.Close()
 
 	// 1. POST /api/v1/auth/session?quiet=1 returns session_id + endpoints and skips gateway QR print.
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session?quiet=1", nil)
