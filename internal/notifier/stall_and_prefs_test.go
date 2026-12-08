@@ -134,6 +134,9 @@ func TestNotifyStallAlertTrilingualAndDedup(t *testing.T) {
 }
 
 func TestWatcherStallDetectionProgressResetAndExemptions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time watcher stall detection test in short mode")
+	}
 	prevLang := i18n.GetLang()
 	t.Cleanup(func() { i18n.SetLang(prevLang) })
 	i18n.SetLang("zh")

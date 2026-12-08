@@ -3,7 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"net/url"
-	"path/filepath"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -169,7 +169,7 @@ func buildApprovalPreview(pi *PendingInteraction, step TrajectoryStep, workspace
 			if hasSensitivePath(cleanPath) {
 				addReason("sensitive_path", "high")
 			}
-			if filepath.IsAbs(cleanPath) && len(wsPaths) > 0 && !isInsideAnyWorkspace(cleanPath, wsPaths) {
+			if isAbsSlashPath(cleanPath) && len(wsPaths) > 0 && !isInsideAnyWorkspace(cleanPath, wsPaths) {
 				addReason("outside_workspace", "medium")
 			}
 		}
@@ -252,35 +252,94 @@ func firstNonEmptyApprovalStr(vals ...string) string {
 
 func cleanFileURIOrPath(raw string) string {
 	s := strings.TrimSpace(raw)
-	if strings.HasPrefix(strings.ToLower(s), "file://") {
+	if len(s) >= len("file://") && strings.EqualFold(s[:len("file://")], "file://") {
+		if len(s) < len("file:///") || s[len("file://")] != '/' {
+			rest := s[len("file://"):]
+			if len(rest) >= 2 && isWindowsDriveLetter(rest[0]) && (rest[1] == ':' || (len(rest) >= 4 && strings.EqualFold(rest[1:4], "%3a"))) {
+				s = "file:///" + rest
+			}
+		}
 		if u, err := url.Parse(s); err == nil && u.Path != "" {
-			s = u.Path
+			if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+				s = "//" + u.Host + u.Path
+			} else {
+				s = u.Path
+			}
 		} else {
-			s = strings.TrimPrefix(s, "file://")
+			s = s[len("file://"):]
 		}
 	}
 	if decoded, err := url.PathUnescape(s); err == nil && decoded != "" {
 		s = decoded
 	}
+	s = strings.ReplaceAll(s, "\\", "/")
+	if len(s) > 2 && s[0] == '/' && isWindowsDriveLetter(s[1]) && s[2] == ':' {
+		s = s[1:]
+	}
 	return s
+}
+
+func cleanSlashPath(raw string) string {
+	s := cleanFileURIOrPath(raw)
+	if s == "" {
+		return ""
+	}
+	if strings.HasPrefix(s, "//") {
+		return "/" + path.Clean(s[1:])
+	}
+	return path.Clean(s)
+}
+
+func isWindowsDriveSlashPath(p string) bool {
+	return len(p) >= 2 && isWindowsDriveLetter(p[0]) && p[1] == ':'
+}
+
+func isAbsSlashPath(p string) bool {
+	if strings.HasPrefix(p, "/") {
+		return true
+	}
+	return len(p) >= 3 && isWindowsDriveLetter(p[0]) && p[1] == ':' && p[2] == '/'
+}
+
+func matchWorkspaceSlashPrefix(clean, wsClean string) (rel string, exact bool, inside bool) {
+	wsClean = strings.TrimRight(wsClean, "/")
+	if wsClean == "" {
+		return "", false, false
+	}
+	if isWindowsDriveSlashPath(clean) && isWindowsDriveSlashPath(wsClean) {
+		if strings.EqualFold(clean, wsClean) {
+			return "", true, true
+		}
+		if len(clean) > len(wsClean) && clean[len(wsClean)] == '/' && strings.EqualFold(clean[:len(wsClean)], wsClean) {
+			return clean[len(wsClean)+1:], false, true
+		}
+		return "", false, false
+	}
+	if clean == wsClean {
+		return "", true, true
+	}
+	if strings.HasPrefix(clean, wsClean+"/") {
+		return strings.TrimPrefix(clean, wsClean+"/"), false, true
+	}
+	return "", false, false
 }
 
 func normalizeWorkspacePaths(uris []string) []string {
 	out := make([]string, 0, len(uris))
 	for _, u := range uris {
-		p := strings.TrimRight(cleanFileURIOrPath(u), "/")
-		if p != "" {
+		p := strings.TrimRight(cleanSlashPath(u), "/")
+		if p != "" && p != "." {
 			out = append(out, p)
 		}
 	}
 	return out
 }
 
-func isInsideAnyWorkspace(path string, wsPaths []string) bool {
-	clean := filepath.Clean(path)
+func isInsideAnyWorkspace(p string, wsPaths []string) bool {
+	clean := cleanSlashPath(p)
 	for _, ws := range wsPaths {
-		wsClean := filepath.Clean(ws)
-		if clean == wsClean || strings.HasPrefix(clean, wsClean+"/") {
+		wsClean := cleanSlashPath(ws)
+		if _, _, inside := matchWorkspaceSlashPrefix(clean, wsClean); inside {
 			return true
 		}
 	}
@@ -288,17 +347,17 @@ func isInsideAnyWorkspace(path string, wsPaths []string) bool {
 }
 
 func formatCompactPath(rawPath string, wsPaths []string) string {
-	clean := cleanFileURIOrPath(rawPath)
+	clean := cleanSlashPath(rawPath)
 	if clean == "" {
 		return ""
 	}
 	for _, ws := range wsPaths {
-		wsClean := strings.TrimRight(filepath.Clean(ws), "/")
-		if clean == wsClean {
-			return filepath.Base(wsClean)
-		}
-		if strings.HasPrefix(clean, wsClean+"/") {
-			return strings.TrimPrefix(clean, wsClean+"/")
+		wsClean := strings.TrimRight(cleanSlashPath(ws), "/")
+		if rel, exact, inside := matchWorkspaceSlashPrefix(clean, wsClean); inside {
+			if exact {
+				return path.Base(wsClean)
+			}
+			return rel
 		}
 	}
 	if m := reHomePrefix.FindStringSubmatch(clean); len(m) >= 2 {

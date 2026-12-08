@@ -86,6 +86,9 @@ func injectEXIFOrientation(t *testing.T, rawJPEG []byte, orient uint16) []byte {
 }
 
 func TestHandleFileRawPreviewDualTier(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping 2400x1600 noisy PNG dual-tier transcode test in short mode")
+	}
 	resetMediaPreviewCacheForTest()
 	tmpHome := testutil.TempHome(t)
 	resetWorkspaceRootsForTest()

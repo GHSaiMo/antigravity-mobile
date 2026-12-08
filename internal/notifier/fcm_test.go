@@ -79,6 +79,9 @@ func TestFCMClientSend_Success(t *testing.T) {
 }
 
 func TestFCMClientSend_Retry(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time FCM retry backoff test in short mode")
+	}
 	var attempts int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		att := atomic.AddInt32(&attempts, 1)

@@ -265,6 +265,46 @@ func TestBuildApprovalPreview_CompactDiffAndTruncation(t *testing.T) {
 	}
 }
 
+func TestBuildApprovalPreview_WindowsDrivePathsAndArtifactURI(t *testing.T) {
+	ws := []string{"file:///c:/Users/dev/work/app"}
+
+	// Inside Windows workspace with uppercase drive letter and backslashes must not flag outside_workspace.
+	piInside := &PendingInteraction{
+		Type:   "permission",
+		Action: "edit_file",
+		Target: `C:\Users\dev\work\app\internal\auth\token.go`,
+	}
+	gotInside := buildApprovalPreview(piInside, TrajectoryStep{}, ws)
+	if gotInside == nil {
+		t.Fatalf("expected non-nil preview for Windows workspace path")
+	}
+	if gotInside.DisplayPath != "internal/auth/token.go" {
+		t.Fatalf("DisplayPath = %q, want internal/auth/token.go", gotInside.DisplayPath)
+	}
+	if containsString(gotInside.RiskReasons, "outside_workspace") {
+		t.Fatalf("Windows inside-workspace path must not be marked outside_workspace: %v", gotInside.RiskReasons)
+	}
+
+	// Outside Windows workspace must still be marked outside_workspace and get a clean scope.
+	if scope := suggestedOutsideDirectoryScope(`C:\Users\other\notes\draft.md`, ws, false); scope != "C:/Users/other/notes/*" {
+		t.Fatalf("Windows outside scope = %q, want C:/Users/other/notes/*", scope)
+	}
+	if scope := suggestedOutsideDirectoryScope(`C:\Users\dev\work\app\internal\auth\token.go`, ws, false); scope != "" {
+		t.Fatalf("Windows inside-workspace write must not suggest outside scope, got %q", scope)
+	}
+	if scope := suggestedOutsideDirectoryScope(`C:\top.txt`, ws, true); scope != "" {
+		t.Fatalf("Windows drive-root file must not suggest root scope, got %q", scope)
+	}
+
+	// normalizeArtifactURI promotes bare POSIX and Windows absolute paths cleanly.
+	if got := normalizeArtifactURI("/path/to/brain/report.html"); got != "file:///path/to/brain/report.html" {
+		t.Fatalf("normalizeArtifactURI POSIX = %q", got)
+	}
+	if got := normalizeArtifactURI(`C:\Users\dev\.gemini\brain\report.html`); got != "file:///C:/Users/dev/.gemini/brain/report.html" {
+		t.Fatalf("normalizeArtifactURI Windows = %q", got)
+	}
+}
+
 func containsString(list []string, target string) bool {
 	for _, s := range list {
 		if s == target {

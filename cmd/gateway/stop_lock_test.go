@@ -350,6 +350,9 @@ func TestAdminShutdownHandlerFourLayerSecurity(t *testing.T) {
 }
 
 func TestExecuteStopCmdSafetyGuardsAndLifecycle(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time subprocess stop lifecycle test in short mode")
+	}
 	t.Run("stops online gateway via admin shutdown and waits for listener close", func(t *testing.T) {
 		var stopped atomic.Bool
 		var gotAuth string

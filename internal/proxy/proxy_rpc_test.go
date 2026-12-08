@@ -12,6 +12,9 @@ import (
 )
 
 func TestHandleGetAllCascadeTrajectories_AsyncNonBlockingEnrichment(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time async enrichment timing test in short mode")
+	}
 	testutil.TempHome(t)
 	const cid = "cid-async-nonblock"
 	ClearTrajectoryCache(cid)

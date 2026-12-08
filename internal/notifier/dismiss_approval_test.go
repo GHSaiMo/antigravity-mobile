@@ -181,6 +181,9 @@ func (r *recordingSender) snapshot() []PushPayload {
 }
 
 func TestWatcherDismissApprovalOnDesktopResolution(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time watcher approval dismissal test in short mode")
+	}
 	var mu sync.Mutex
 	curStatus := "CASCADE_RUN_STATUS_IDLE"
 	curSteps := 5

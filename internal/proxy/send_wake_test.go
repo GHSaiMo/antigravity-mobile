@@ -150,6 +150,9 @@ func TestClearTrajectoryCacheDiscardsInFlightFetch(t *testing.T) {
 }
 
 func TestMarkCascadeMutatedBypassesIdleTrajectoryTTL(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time idle trajectory TTL test in short mode")
+	}
 	const cid = "cascade-mutated-ttl-test"
 	var calls atomic.Int32
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -13,6 +13,9 @@ import (
 )
 
 func TestPoolProvider_SelectsFastestNodeAndFailsOver(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time relay failover integration test in short mode")
+	}
 	secret := "pool-test-secret"
 
 	// Slow node A (120ms healthz delay) vs Fast node B (no delay)
@@ -128,6 +131,9 @@ func TestPoolProvider_SelectsFastestNodeAndFailsOver(t *testing.T) {
 }
 
 func TestPoolProvider_ProbeRetriesTransientFailure(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time relay probe retry test in short mode")
+	}
 	var flakyCalls atomic.Int32
 	fastFlaky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if flakyCalls.Add(1) == 1 {
@@ -186,6 +192,9 @@ func TestPoolProvider_ProbeRetriesTransientFailure(t *testing.T) {
 }
 
 func TestPoolProvider_MultiConnPoolAndSingleSlotHealing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time relay pool healing test in short mode")
+	}
 	secret := "multiconn-test-secret"
 	srv, err := NewServer(ServerConfig{
 		SigningSecret:   secret,
@@ -383,6 +392,9 @@ func TestPoolProvider_PrefersStableNodeOverLossyOrSpikyFastNode(t *testing.T) {
 }
 
 func TestPoolProvider_LocalReprobeMigratesOnCongestion(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time relay reprobe migration test in short mode")
+	}
 	secret := "reprobe-test-secret"
 	var nodeADelayMs atomic.Int64
 	nodeADelayMs.Store(5) // Starts fast in daytime
@@ -580,6 +592,9 @@ func TestPoolProvider_RefreshUpdatesActiveNodeToken(t *testing.T) {
 }
 
 func TestPoolProvider_SuperviseAllNodesFailTriggersOnAllFailedWithoutPingPong(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time relay supervision backoff test in short mode")
+	}
 	var tunnelAttempts atomic.Int32
 	mkRejectingNode := func() *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -658,6 +673,9 @@ func TestPoolProvider_SuperviseAllNodesFailTriggersOnAllFailedWithoutPingPong(t 
 }
 
 func TestPoolProvider_FallbackTierSkippedWhenDirectHealthy(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time relay fallback probe test in short mode")
+	}
 	var cfProbeCalls atomic.Int32
 	fastCF := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cfProbeCalls.Add(1)
@@ -868,6 +886,9 @@ func TestPoolProvider_FallbackTierActivatesWhenDirectUnavailableOrSeverelyLossy(
 }
 
 func TestPoolProvider_EscapesFallbackToDirectOnIdleReprobe(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time relay idle reprobe test in short mode")
+	}
 	secret := "escape-fallback-secret"
 	var directHealthy atomic.Bool // starts false (simulating temporary direct outage)
 	var cfHealthCalls atomic.Int32
@@ -987,6 +1008,9 @@ func TestPoolProvider_EscapesFallbackToDirectOnIdleReprobe(t *testing.T) {
 }
 
 func TestPoolProvider_SuperviseFailsOverToFallbackWhenAllDirectRejectWS(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time relay supervision failover test in short mode")
+	}
 	secret := "ws-dpi-fallback-secret"
 	mkRejectingDirect := func() *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

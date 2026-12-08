@@ -16,6 +16,9 @@ import (
 
 func requireGit(t *testing.T) {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("skipping git subprocess integration test in short mode")
+	}
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Fatalf("git 不在 PATH 中，无法验证 Git 提交逻辑: %v", err)
 	}

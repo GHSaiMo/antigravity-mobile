@@ -27,6 +27,9 @@ import (
 // --- #9.11: Context cancellation & HTTP keep-alive connection reuse on non-200 errors ---
 
 func TestPhase3ContextCancellationAbortsUpstreamRPCs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time context cancellation timing test in short mode")
+	}
 	testutil.TempHome(t)
 
 	stopSrv := make(chan struct{})
@@ -272,6 +275,9 @@ func TestPhase3BrowserFrameZeroParseSpliceAndFallbacks(t *testing.T) {
 }
 
 func TestPhase3WSConnWriterNoPingDeadlineRace(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time websocket ping deadline test in short mode")
+	}
 	testutil.TempHome(t)
 
 	// 1. Direct wsConnWriter unit & -race verification:
@@ -375,6 +381,9 @@ func TestPhase3WSConnWriterNoPingDeadlineRace(t *testing.T) {
 }
 
 func TestPhase3HandleWSProxyLargeStreamWithRapidHeartbeats(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time websocket large stream heartbeat test in short mode")
+	}
 	testutil.TempHome(t)
 	oldHB := wsProxyHeartbeatInterval
 	wsProxyHeartbeatInterval = 25 * time.Millisecond

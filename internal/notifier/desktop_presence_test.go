@@ -561,6 +561,9 @@ func TestDesktopForegroundParsersAndApprovalDelayClamping(t *testing.T) {
 }
 
 func TestDesktopForegroundApprovalDeferAndEscalation(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time foreground approval escalation test in short mode")
+	}
 	t.Setenv("MGY_DESKTOP_ACTIVE_MUTE", "")
 	t.Setenv("MGY_DESKTOP_IDLE_SECONDS", "")
 	t.Setenv("MGY_DESKTOP_ACTIVE_MUTE_APPROVALS", "")

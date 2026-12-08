@@ -58,6 +58,9 @@ func TestWebhookDispatcher_HTTP2AndSelfHostIPCache(t *testing.T) {
 }
 
 func TestFCMClient_HTTP2BoundedSemaphoreNo4xxRetryAnd429Backoff(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time FCM HTTP/2 429 backoff test in short mode")
+	}
 	testutil.TempHome(t)
 
 	// 1. Verify dedicated HTTP/2 transport config.

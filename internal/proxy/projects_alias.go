@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -32,16 +31,18 @@ func normalizeWorkspaceKey(raw string) string {
 	if raw == "" {
 		return ""
 	}
-	if strings.HasPrefix(raw, "file://") {
-		if u, err := url.Parse(raw); err == nil {
-			raw = u.Path
-		}
+	if len(raw) >= len("file://") && strings.EqualFold(raw[:len("file://")], "file://") {
+		raw = uriToPath(raw)
 	}
 	if runtime.GOOS == "windows" {
-		raw = strings.TrimPrefix(raw, "/")
+		raw = stripWindowsLeadingSlashForOS(runtime.GOOS, raw)
 	}
 	cleaned := filepath.Clean(raw)
-	return strings.TrimRight(cleaned, "/\\")
+	cleaned = strings.TrimRight(cleaned, "/\\")
+	if runtime.GOOS == "windows" && ((len(cleaned) >= 2 && isWindowsDriveLetter(cleaned[0]) && cleaned[1] == ':') || strings.HasPrefix(cleaned, `\\`)) {
+		cleaned = strings.ToLower(cleaned)
+	}
+	return cleaned
 }
 
 var (
@@ -94,11 +95,20 @@ func loadWorkspaceAliases() map[string]string {
 	if store.Aliases == nil {
 		store.Aliases = make(map[string]string)
 	}
+	normalized := make(map[string]string, len(store.Aliases))
+	for k, v := range store.Aliases {
+		normalized[k] = v
+		if nk := normalizeWorkspaceKey(k); nk != "" && nk != k {
+			if _, exists := normalized[nk]; !exists {
+				normalized[nk] = v
+			}
+		}
+	}
 	cachedAliasesPath = filePath
 	cachedAliasesMTime = fi.ModTime()
 	cachedAliasesSize = fi.Size()
-	cachedAliasesMap = cloneAliasesMap(store.Aliases)
-	return cloneAliasesMap(store.Aliases)
+	cachedAliasesMap = cloneAliasesMap(normalized)
+	return cloneAliasesMap(normalized)
 }
 
 func saveWorkspaceAlias(rawKey string, alias string) error {
@@ -134,9 +144,9 @@ func saveWorkspaceAlias(rawKey string, alias string) error {
 	}
 	if cleanAlias == "" {
 		delete(store.Aliases, normKey)
-		if strings.HasPrefix(rawKey, "file://") {
-			if u, err := url.Parse(rawKey); err == nil {
-				delete(store.Aliases, normalizeWorkspaceKey(u.Path))
+		for existingKey := range store.Aliases {
+			if normalizeWorkspaceKey(existingKey) == normKey {
+				delete(store.Aliases, existingKey)
 			}
 		}
 	} else {

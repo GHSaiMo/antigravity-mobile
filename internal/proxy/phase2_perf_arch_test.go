@@ -762,6 +762,9 @@ func TestPhase2StreamHubFanoutSharesSingleProducer(t *testing.T) {
 }
 
 func TestPhase2StreamPingNotStarvedBySlowUpstreamRPC(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time stream ping starvation test in short mode")
+	}
 	testutil.TempHome(t)
 	oldPing := streamPingInterval
 	streamPingInterval = 40 * time.Millisecond

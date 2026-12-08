@@ -107,6 +107,9 @@ func TestDecodeUpstreamTrajectoryStreaming_ParityWithJSONUnmarshal(t *testing.T)
 }
 
 func TestFetchLargeTrajectory_Exceeds64MiB_MessagesAndTitleRecovery(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping 64MiB large trajectory stress test in short mode")
+	}
 	testutil.TempHome(t)
 	const (
 		cascadeID  = "cid-ultra-long-4301"

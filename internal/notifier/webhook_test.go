@@ -1032,6 +1032,9 @@ func TestWebhookSecurityHardening_NoSecretExfiltrationOnDraftOrURLOrTypeChange(t
 }
 
 func TestWebhookSecurityHardening_Redirects_ErrorMasking_Ports_RedactedProceed_And_Nonce(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time webhook retry/security integration test in short mode")
+	}
 	testutil.TempHome(t)
 
 	// 1. ALL HTTP redirects (even to another valid local endpoint) MUST be rejected

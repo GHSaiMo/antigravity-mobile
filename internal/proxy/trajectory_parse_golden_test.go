@@ -363,8 +363,9 @@ func TestParseTrajectoryDetails_Golden(t *testing.T) {
 			if err != nil {
 				t.Fatalf("missing golden %s (run with -update-golden): %v", path, err)
 			}
-			if string(want) != gotStr {
-				t.Errorf("ParseTrajectoryDetails output changed for %s\n--- want\n%s\n--- got\n%s", sc.name, want, gotStr)
+			wantStr := strings.ReplaceAll(string(want), "\r\n", "\n")
+			if wantStr != gotStr {
+				t.Errorf("ParseTrajectoryDetails output changed for %s\n--- want\n%s\n--- got\n%s", sc.name, wantStr, gotStr)
 			}
 		})
 	}

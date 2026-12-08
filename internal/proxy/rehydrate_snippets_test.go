@@ -163,6 +163,9 @@ func TestReadSafeTextSnippet_HeadTailAndUTF8(t *testing.T) {
 }
 
 func TestReadSafeModifiedFileSnippet_GitDiffMiddleEditsAndRedaction(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping git diff subprocess test in short mode")
+	}
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git binary not available")
 	}

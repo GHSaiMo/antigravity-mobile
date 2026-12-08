@@ -472,6 +472,9 @@ func TestDHCPMigrationHMACVerificationBlocksSpoofing(t *testing.T) {
 }
 
 func TestPassiveStandaloneUDPScanFromHub(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time UDP broadcast discovery test in short mode")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 

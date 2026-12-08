@@ -131,6 +131,9 @@ func TestUnifiedCursor_GhostSessionFiltering(t *testing.T) {
 }
 
 func TestUnifiedCursor_AntiReflectionProtection(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time cursor anti-reflection cooldown test in short mode")
+	}
 	tempHome := setupTestHomeWithCascade(t, "mobile-session-99", "Mobile App Work", time.Now())
 	mockInsp := &stubDiscoverer{}
 	p := NewProxy(mockInsp)

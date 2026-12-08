@@ -169,6 +169,9 @@ func TestStoreAndDiscoveryPacket(t *testing.T) {
 }
 
 func TestPhase1TrajectoriesAggregationOfflineIsolationAndFilter(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time hub offline timeout isolation test in short mode")
+	}
 	testutil.TempHome(t)
 
 	// Remote node M1

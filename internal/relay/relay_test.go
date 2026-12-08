@@ -668,6 +668,9 @@ func TestDetectSleepWakeJump(t *testing.T) {
 }
 
 func TestWSNetConnWakeDetection_DeadAndAlive(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time websocket wake detection test in short mode")
+	}
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 
 	t.Run("blackholed_tunnel_recovers_fast_after_wake", func(t *testing.T) {
@@ -1059,6 +1062,9 @@ func TestRelayServer_BufferPoolsAndLargePayloadIntegrity(t *testing.T) {
 }
 
 func TestRelayServer_MaxRequestBodyLimit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping large relay body limit test in short mode")
+	}
 	secret := "body-limit-secret"
 	var backendHits atomic.Int64
 	localBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1207,6 +1213,9 @@ func TestRelayServer_MaxRequestBodyLimit(t *testing.T) {
 }
 
 func TestRelayServer_PerSIDRateLimitSoftThrottleAndHardCap(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time relay rate-limit throttle test in short mode")
+	}
 	secret := "quota-test-secret"
 	blob64K := bytes.Repeat([]byte("z"), 64<<10)
 	localBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

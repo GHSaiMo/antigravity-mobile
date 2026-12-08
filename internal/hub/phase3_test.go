@@ -32,6 +32,9 @@ func (s *atomicStubInspector) Stop()                                 {}
 func (s *atomicStubInspector) OnUpdate(func(inspector.InstanceInfo)) {}
 
 func TestHubEvents_SharedStateBroadcasterPreparedMessage(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time hub broadcaster test in short mode")
+	}
 	testutil.TempHome(t)
 
 	insp := &atomicStubInspector{port: 12345}

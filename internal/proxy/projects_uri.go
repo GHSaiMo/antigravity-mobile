@@ -174,3 +174,25 @@ func isDriveRoot(p string) bool {
 	return false
 }
 
+// canonicalLocalPathKey returns a normalized comparison key for local filesystem paths
+// (case-insensitive on Windows so "C:\..." and "c:\..." match consistently).
+func canonicalLocalPathKey(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	clean := filepath.Clean(p)
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(clean)
+	}
+	return clean
+}
+
+// sameLocalPath reports whether two local filesystem paths refer to the same location.
+func sameLocalPath(a, b string) bool {
+	if a == "" || b == "" {
+		return a == b
+	}
+	return canonicalLocalPathKey(a) == canonicalLocalPathKey(b)
+}
+

@@ -142,6 +142,9 @@ func filePathToURI(p string) string {
 		return p
 	}
 	slashed := filepath.ToSlash(p)
+	if runtime.GOOS == "windows" || strings.HasPrefix(p, `\\`) || (len(p) >= 3 && isWindowsDriveLetter(p[0]) && p[1] == ':' && p[2] == '\\') {
+		slashed = strings.ReplaceAll(p, `\`, "/")
+	}
 	// Handle UNC paths such as \\wsl.localhost\Ubuntu\home\user\proj -> file://wsl.localhost/Ubuntu/home/user/proj
 	if strings.HasPrefix(slashed, "//") {
 		rest := strings.TrimPrefix(slashed, "//")
@@ -160,13 +163,10 @@ func filePathToURI(p string) string {
 
 func uriToFilePath(raw string) string {
 	raw = strings.TrimSpace(raw)
-	if !strings.HasPrefix(raw, "file://") {
+	if len(raw) < len("file://") || !strings.EqualFold(raw[:len("file://")], "file://") {
 		return raw
 	}
-	if u, err := url.Parse(raw); err == nil && u.Path != "" {
-		return filepath.FromSlash(u.Path)
-	}
-	return strings.TrimPrefix(raw, "file://")
+	return uriToPath(raw)
 }
 
 // ContextMentionItem is returned by POST /gateway/context/mentions for `@` search across all clients.

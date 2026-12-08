@@ -133,6 +133,9 @@ func TestHandleListLocalDirsAndMkdir(t *testing.T) {
 }
 
 func TestHandleCloneGitHubRepo_AsyncRegistersProjectAndHandlesConflicts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping git subprocess async clone test in short mode")
+	}
 	home := setupCloneTestEnv(t)
 	destParent := filepath.Join(home, "CustomRepos")
 	if err := os.MkdirAll(destParent, 0o755); err != nil {
@@ -235,7 +238,7 @@ func TestHandleCloneGitHubRepo_AsyncRegistersProjectAndHandlesConflicts(t *testi
 	}
 	found := false
 	for _, prj := range projects {
-		if prj.Path == expectedTarget && prj.Name == "hello-world" {
+		if sameLocalPath(prj.Path, expectedTarget) && prj.Name == "hello-world" {
 			found = true
 			break
 		}

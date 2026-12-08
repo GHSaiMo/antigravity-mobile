@@ -11,6 +11,9 @@ import (
 // QA-3 (Hub): Verifies DefaultListTimeout >= 5s (matching standalone gateway budget) and that
 // timed-out remote nodes are surfaced explicitly via X-Hub-Partial-Nodes instead of silently omitted.
 func TestQA3_HubPartialNodesHeaderAndDefaultListTimeout(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time hub timeout test in short mode")
+	}
 	if DefaultListTimeout < 5*time.Second {
 		t.Fatalf("expected DefaultListTimeout >= 5s, got %v", DefaultListTimeout)
 	}

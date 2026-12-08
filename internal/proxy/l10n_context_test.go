@@ -141,6 +141,9 @@ func TestL10nDictionariesAreSpliceSafe(t *testing.T) {
 }
 
 func TestLocalizeMainJSIsFast(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping 2MB JS localization perf test in short mode")
+	}
 	// ~2MB of filler plus a few literals: a linear pass must stay far below the former
 	// per-rule ReplaceAll implementation (~10s for a 9.6MB bundle).
 	filler := strings.Repeat(`var a=z.createElement("div",{className:"x"},b,"hello world"),c=f("some text");`, 25000)

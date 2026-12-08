@@ -22,6 +22,9 @@ import (
 // QA-1: 500-conversation stress fixture with .pbtxt annotations and 100 old requestFeedback plans.
 // Verifies fast list serving (<100ms warm) and zero infinite probe loops across repeated fetches.
 func TestQA1_500Sessions_FastListAndZeroProbeStorm(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping 500-session stress fixture test in short mode")
+	}
 	tmpHome := testutil.TempHome(t)
 	defaultSummaryEnrichment.ResetForTest(filepath.Join(tmpHome, ".multigravity", "summary_enrichment.json"))
 	t.Cleanup(func() { defaultSummaryEnrichment.ResetForTest("") })
@@ -416,6 +419,9 @@ func TestQA4_AccountSwitchInvalidatesAllCachesAndBroadcastsEvent(t *testing.T) {
 // QA-6: ETag / 304 Not Modified on GetAllCascadeTrajectories AND /gateway/events?delta=1
 // incremental summaries_delta push while legacy clients keep receiving standard "changed" frames.
 func TestQA6_ETag304AndSummariesDeltaWithLegacyFallback(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping multi-session ETag/delta polling test in short mode")
+	}
 	tmpHome := testutil.TempHome(t)
 	defaultSummaryEnrichment.ResetForTest(filepath.Join(tmpHome, ".multigravity", "summary_enrichment.json"))
 	t.Cleanup(func() { defaultSummaryEnrichment.ResetForTest("") })

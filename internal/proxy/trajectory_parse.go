@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -618,17 +619,18 @@ func buildTrajectoryMessagesIncremental(
 	}
 
 	addTurnArtifact := func(art ArtifactItem) {
-		norm := strings.TrimSpace(art.URI)
+		norm := normalizeArtifactURI(art.URI)
 		if norm == "" {
 			return
 		}
-		if !strings.HasPrefix(norm, "file://") && filepath.IsAbs(norm) {
-			norm = "file://" + norm
+		dedupKey := normalizeURI(norm)
+		if dedupKey == "" {
+			dedupKey = norm
 		}
-		if seenArtifactURIs[norm] {
+		if seenArtifactURIs[dedupKey] {
 			return
 		}
-		seenArtifactURIs[norm] = true
+		seenArtifactURIs[dedupKey] = true
 		art.URI = norm
 		turnArtifacts = append(turnArtifacts, art)
 	}
@@ -1415,14 +1417,15 @@ func extractArtifactsFromStep(s TrajectoryStep) []ArtifactItem {
 	seen := make(map[string]bool)
 
 	addArtifact := func(uri, summary string, reqFeedback, userFacing bool, isExplicitArtifact bool) {
-		uri = strings.TrimSpace(uri)
+		uri = normalizeArtifactURI(uri)
 		if uri == "" {
 			return
 		}
-		if !strings.HasPrefix(uri, "file://") && filepath.IsAbs(uri) {
-			uri = "file://" + uri
+		dedupKey := normalizeURI(uri)
+		if dedupKey == "" {
+			dedupKey = uri
 		}
-		if seen[uri] {
+		if seen[dedupKey] {
 			return
 		}
 		lower := strings.ToLower(uri)
@@ -1442,7 +1445,7 @@ func extractArtifactsFromStep(s TrajectoryStep) []ArtifactItem {
 			return
 		}
 
-		filePath := strings.TrimPrefix(uri, "file://")
+		filePath := uriToFilePath(uri)
 		hasDiskMeta := false
 		if filePath != "" {
 			metaPath := filePath + ".metadata.json"
@@ -1473,7 +1476,7 @@ func extractArtifactsFromStep(s TrajectoryStep) []ArtifactItem {
 		if title == "" {
 			return
 		}
-		seen[uri] = true
+		seen[dedupKey] = true
 		results = append(results, ArtifactItem{
 			URI:             uri,
 			Title:           title,
@@ -2546,6 +2549,25 @@ func applyPermissionOptions(pi *PendingInteraction) {
 	applyDenyWriteIn(pi)
 }
 
+// normalizeArtifactURI promotes bare POSIX or Windows absolute paths to file:// URIs
+// while preserving already-prefixed URIs so artifact cards deduplicate consistently across OSes.
+func normalizeArtifactURI(raw string) string {
+	uri := strings.TrimSpace(raw)
+	if uri == "" {
+		return ""
+	}
+	if len(uri) >= len("file://") && strings.EqualFold(uri[:len("file://")], "file://") {
+		return uri
+	}
+	if strings.HasPrefix(uri, "/") {
+		return "file://" + uri
+	}
+	if filepath.IsAbs(uri) || (len(uri) >= 3 && isWindowsDriveLetter(uri[0]) && uri[1] == ':' && (uri[2] == '\\' || uri[2] == '/')) {
+		return filePathToURI(uri)
+	}
+	return uri
+}
+
 // suggestedOutsideDirectoryScope derives a directory-level glob suggestion (e.g. "~/notes/*")
 // for Antigravity 2.35+ outside-project file write prompts so users can approve a folder scope
 // instead of repeatedly approving single files.
@@ -2554,7 +2576,7 @@ func suggestedOutsideDirectoryScope(rawTarget string, workspaceURIs []string, al
 	if clean == "" {
 		return ""
 	}
-	if strings.HasPrefix(clean, "file://") {
+	if len(clean) >= len("file://") && strings.EqualFold(clean[:len("file://")], "file://") {
 		clean = uriToFilePath(clean)
 	}
 	if strings.HasPrefix(clean, "~/") {
@@ -2562,36 +2584,41 @@ func suggestedOutsideDirectoryScope(rawTarget string, workspaceURIs []string, al
 			clean = filepath.Join(home, clean[2:])
 		}
 	}
-	if !filepath.IsAbs(clean) || strings.Contains(clean, "*") {
+	if strings.Contains(clean, "*") {
 		return ""
 	}
-	clean = filepath.Clean(clean)
+	cleanSlash := cleanSlashPath(clean)
+	if !isAbsSlashPath(cleanSlash) {
+		return ""
+	}
 	if !alwaysOutside && len(workspaceURIs) > 0 {
 		for _, ws := range workspaceURIs {
-			wsPath := filepath.Clean(uriToFilePath(ws))
-			if wsPath == "" || wsPath == "." {
+			wsSlash := cleanSlashPath(uriToFilePath(ws))
+			if wsSlash == "" || wsSlash == "." || wsSlash == "/" {
 				continue
 			}
-			if clean == wsPath || strings.HasPrefix(clean, wsPath+string(filepath.Separator)) {
+			if _, _, inside := matchWorkspaceSlashPrefix(cleanSlash, wsSlash); inside {
 				return ""
 			}
 		}
 	}
-	dir := filepath.Dir(clean)
-	if dir == "" || dir == "." || dir == string(filepath.Separator) || dir == clean {
+	dir := path.Dir(cleanSlash)
+	if dir == "" || dir == "." || dir == "/" || dir == cleanSlash {
+		return ""
+	}
+	if isWindowsDriveSlashPath(dir) && len(strings.TrimRight(dir, "/")) == 2 {
 		return ""
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		cleanHome := filepath.Clean(home)
-		if dir == cleanHome {
-			return ""
-		}
-		if strings.HasPrefix(dir, cleanHome+string(filepath.Separator)) {
-			rel := filepath.ToSlash(strings.TrimPrefix(dir, cleanHome+string(filepath.Separator)))
+		homeSlash := cleanSlashPath(home)
+		if rel, exact, inside := matchWorkspaceSlashPrefix(dir, homeSlash); inside {
+			if exact || rel == "" {
+				return ""
+			}
 			return "~/" + rel + "/*"
 		}
 	}
-	return filepath.ToSlash(dir) + "/*"
+	return dir + "/*"
 }
 
 // applyDirectoryScopedPermissionOptions suggests directory-level scopes for outside-project file prompts.

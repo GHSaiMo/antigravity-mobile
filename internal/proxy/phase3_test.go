@@ -313,6 +313,9 @@ func TestHandleAutomationCreateDelete(t *testing.T) {
 }
 
 func TestHandleGitExtra_BranchAndDiscard(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping git subprocess test in short mode")
+	}
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -326,6 +329,7 @@ func TestHandleGitExtra_BranchAndDiscard(t *testing.T) {
 		}
 	}
 	runGit("init", "-b", "main")
+	runGit("config", "core.autocrlf", "false")
 	runGit("config", "user.email", "test@example.com")
 	runGit("config", "user.name", "Test")
 	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("hello\n"), 0o644); err != nil {
@@ -544,7 +548,7 @@ func TestHandleCreateProject_UpstreamAndOfflineAndValidation(t *testing.T) {
 	}
 	found := false
 	for _, item := range projects {
-		if item.Path == normalDir && item.Name == "notes" {
+		if sameLocalPath(item.Path, normalDir) && item.Name == "notes" {
 			found = true
 			break
 		}
@@ -674,6 +678,9 @@ func TestHandleNarration_VoiceSelection(t *testing.T) {
 	}
 
 	// Test 2: If say exists (e.g. macOS), test narration fallback with voice
+	if testing.Short() {
+		t.Skip("skipping macOS say subprocess narration test in short mode")
+	}
 	if _, err := exec.LookPath("say"); err != nil {
 		t.Skip("say command not available on this platform")
 	}

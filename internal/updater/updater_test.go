@@ -1134,6 +1134,9 @@ func TestRun_StallWatchdogFailsOverAndReportsProgress(t *testing.T) {
 }
 
 func TestRun_LowSpeedWatchdogFailsOverAndRemembersWorkingSource(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-time low-speed download watchdog test in short mode")
+	}
 	origDetect := detectLocalProxyFn
 	detectLocalProxyFn = func() *url.URL { return nil }
 	t.Cleanup(func() { detectLocalProxyFn = origDetect })
