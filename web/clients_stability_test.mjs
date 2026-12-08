@@ -2503,20 +2503,53 @@ test("#11.2, #11.7, #11.9 & #11.11 Phase 2: lazy script loader, sw.js parity, MA
   const lazySlice = coreSrc.slice(lazyStart, lazyEnd + 46);
 
   const appended = [];
+  const headNodes = [];
+  let failOnce = true;
   const lazyCtx = {
     window: {},
     document: {
       head: {
         appendChild(s) {
           appended.push(s);
+          headNodes.push(s);
+          s.parentNode = lazyCtx.document.head;
           queueMicrotask(() => {
-            if (s.src.includes("fail.js")) s.onerror?.();
-            else s.onload?.();
+            if (s.src.includes("fail.js") || (s.src.includes("flaky.js") && failOnce)) {
+              if (s.src.includes("flaky.js")) failOnce = false;
+              s.onerror?.();
+            } else {
+              s.onload?.();
+            }
           });
         },
+        removeChild(s) {
+          const idx = headNodes.indexOf(s);
+          if (idx >= 0) headNodes.splice(idx, 1);
+          s.parentNode = null;
+        },
       },
-      createElement: () => ({ src: "", async: false, onload: null, onerror: null }),
-      querySelector: () => null,
+      createElement: () => {
+        const node = {
+          src: "",
+          async: false,
+          dataset: {},
+          onload: null,
+          onerror: null,
+          parentNode: null,
+          remove() {
+            const idx = headNodes.indexOf(node);
+            if (idx >= 0) headNodes.splice(idx, 1);
+            node.parentNode = null;
+          },
+        };
+        return node;
+      },
+      querySelector(sel) {
+        const m = String(sel || "").match(/^script\[src\^="([^"]+)"\]$/);
+        if (!m) return null;
+        const prefix = m[1];
+        return headNodes.find((n) => String(n.src || "").startsWith(prefix)) || null;
+      },
     },
     Map,
     Set,
@@ -2533,19 +2566,26 @@ test("#11.2, #11.7, #11.9 & #11.11 Phase 2: lazy script loader, sw.js parity, MA
 
   // Singleflight dedup on concurrent loads + cached resolve on repeat load
   const [r1, r2] = await Promise.all([
-    lazyCtx.loadLazyScript("/js/git.js?v=13"),
-    lazyCtx.loadLazyScript("/js/git.js?v=13"),
+    lazyCtx.loadLazyScript("/js/git.js?v=14"),
+    lazyCtx.loadLazyScript("/js/git.js?v=14"),
   ]);
   assert.equal(r1, true);
   assert.equal(r2, true);
   assert.equal(appended.length, 1, "concurrent loadLazyScript must coalesce to 1 <script> tag");
-  assert.equal(await lazyCtx.loadLazyScript("/js/git.js?v=13"), true);
+  assert.equal(await lazyCtx.loadLazyScript("/js/git.js?v=14"), true);
   assert.equal(appended.length, 1, "loaded script must resolve from memory cache");
 
-  // Failed script clears in-flight map so retry works
+  // Failed script clears in-flight map AND removes zombie <script> from document.head so retry actually reloads
   assert.equal(await lazyCtx.loadLazyScript("/js/fail.js"), false);
+  assert.equal(headNodes.some((n) => n.src === "/js/fail.js"), false, "failed <script> must be removed from document.head");
   assert.equal(await lazyCtx.loadLazyScript("/js/fail.js"), false);
   assert.equal(appended.length, 3, "failed loadLazyScript must allow subsequent retry");
+
+  // Transient failure recovers cleanly on next call instead of falsely resolving true against zombie DOM node
+  assert.equal(await lazyCtx.loadLazyScript("/js/flaky.js?v=1"), false);
+  assert.equal(headNodes.some((n) => n.src.startsWith("/js/flaky.js")), false);
+  assert.equal(await lazyCtx.loadLazyScript("/js/flaky.js?v=1"), true);
+  assert.equal(headNodes.some((n) => n.src === "/js/flaky.js?v=1" && n.dataset.mgyLazyState === "loaded"), true);
 
   // Every lazy script URL must exist with exact ?v=N in sw.js ASSETS and NOT in cold-start index.html
   const lazyUrls = Object.values(lazyCtx.window.LAZY_SCRIPT_URLS);
@@ -2627,4 +2667,45 @@ test("#11.2, #11.7, #11.9 & #11.11 Phase 2: lazy script loader, sw.js parity, MA
   resolveRpc({ trajectorySummaries: { c1: { summary: "ok" } } });
   await Promise.all([pA, pB]);
   assert.deepEqual(renderedSummaries, { c1: { summary: "ok" } });
+});
+
+test("Web PWA Issue #127 regressions: action probe, search-clear patch guard, archived route, revert slash guard, retryable lazy stubs, and Gemini key status", () => {
+  const actionsSrc = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
+  const gitSrc = fs.readFileSync(path.join(__dirname, "js", "git.js"), "utf8");
+  const changesSrc = fs.readFileSync(path.join(__dirname, "js", "changes.js"), "utf8");
+  const navSrc = fs.readFileSync(path.join(__dirname, "js", "nav.js"), "utf8");
+  const initSrc = fs.readFileSync(path.join(__dirname, "js", "init.js"), "utf8");
+  const revertSrc = fs.readFileSync(path.join(__dirname, "js", "shared", "revert_sheet.js"), "utf8");
+
+  // 1. Changes/Commit probe lives in eager actions.js (no deadlock) and is not redeclared in lazy git.js
+  assert.match(actionsSrc, /async function refreshActionAvailability\(\)/);
+  assert.match(actionsSrc, /async function fetchCascadeChangesSummary\(id\)/);
+  assert.doesNotMatch(gitSrc, /async function refreshActionAvailability\(/);
+  assert.doesNotMatch(gitSrc, /let actionProbeSeq\b/);
+  assert.match(changesSrc, /window\.ensureLazyFeature\("phase4"\)/);
+  assert.match(gitSrc, /window\.ensureLazyFeature\("phase4"\)/);
+
+  // 2. Empty/loading/error conversation list branches clear layout patch cache and in-place patch guards DOM integrity
+  assert.match(navSrc, /function resetConversationListPatchState\(listEl\)/);
+  const resetCalls = navSrc.match(/resetConversationListPatchState\(listEl\);/g) || [];
+  assert.ok(resetCalls.length >= 4, `expected >= 4 resetConversationListPatchState calls in nav.js, got ${resetCalls.length}`);
+  assert.match(navSrc, /const hasNonListState = Boolean\(listEl\.querySelector\("\.no-match-state, \.loading-state, \.err-diag-state"\)\);/);
+  assert.match(navSrc, /const domMatchesFolderLayout =/);
+  assert.match(navSrc, /const domMatchesFlatLayout =/);
+
+  // 3. Archived modal opens conversations via #c= route (never invalid #chat/ prefix)
+  assert.doesNotMatch(navSrc, /navigateTo\(`#chat\//);
+  assert.match(navSrc, /navigateTo\(`#c=\$\{encodeURIComponent\(cid\)\}`\)/);
+
+  // 4. In-sheet edit-and-resend never leaks draft slash commands
+  assert.match(actionsSrc, /!preserveDraft && typeof getSelectedSlashCommands === "function"/);
+  assert.match(revertSrc, /overrideSlashes:\s*\[\]/);
+
+  // 5. Lazy feature click bootstrappers stay retryable on network error (no { once: true } dead-ends)
+  assert.match(initSrc, /const bindLazyFeatureClick =/);
+  assert.doesNotMatch(initSrc, /ensureLazyFeature\?\.\("(?:scan|workflows|changes|git|hub_devices|cockpit)"\)[\s\S]{0,220}\{\s*once:\s*true\s*\}/);
+
+  // 6. Settings sheet refreshes Gemini API key status via openSettingsSheet(), not nonexistent #btn-open-settings
+  assert.doesNotMatch(initSrc, /btn-open-settings/);
+  assert.match(actionsSrc, /function openSettingsSheet\(\)[\s\S]{0,500}window\.refreshGeminiApiKeyStatus\?\.\(\);/);
 });

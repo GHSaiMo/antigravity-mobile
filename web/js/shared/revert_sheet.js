@@ -260,6 +260,7 @@
         if (resend && editedText && typeof window.sendMessage === "function") {
           const sent = await window.sendMessage({
             overrideText: editedText,
+            overrideSlashes: [],
             preserveDraft: true,
             forceImmediate: true,
           });

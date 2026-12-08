@@ -169,7 +169,22 @@ function renderChangesSheet() {
   closeBtn.classList.remove("hidden");
 
   if (changesState.tab === "code" || changesState.tab === "files") {
-    window.Phase4?.renderWorkspaceSearchTab?.(body, activeCascadeId, changesState.tab);
+    if (window.Phase4?.renderWorkspaceSearchTab) {
+      window.Phase4.renderWorkspaceSearchTab(body, activeCascadeId, changesState.tab);
+    } else if (typeof window.ensureLazyFeature === "function") {
+      const targetTab = changesState.tab;
+      const targetCid = activeCascadeId;
+      const trLocal = (s) => (typeof t === "function" ? t(s) : s);
+      body.innerHTML = `<div class="sheet-state"><div class="ios-spinner"></div><p>${escapeHtml(trLocal("加载中…"))}</p></div>`;
+      window.ensureLazyFeature("phase4").then((ok) => {
+        if (changesState.viewing || changesState.tab !== targetTab || activeCascadeId !== targetCid) return;
+        if (ok && window.Phase4?.renderWorkspaceSearchTab) {
+          window.Phase4.renderWorkspaceSearchTab(body, activeCascadeId, targetTab);
+        } else {
+          body.innerHTML = `<div class="sheet-state warn"><p>${escapeHtml(trLocal("加载失败"))}</p></div>`;
+        }
+      });
+    }
     return;
   }
 

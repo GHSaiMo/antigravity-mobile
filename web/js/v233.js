@@ -193,7 +193,15 @@
     } else if (activeSettingsSubpage === "hostUpdates") {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("宿主机更新") : "宿主机更新";
       subHostUpdates?.classList.remove("hidden");
-      window.Phase4?.mountHostUpdatesSubpage?.();
+      if (window.Phase4?.mountHostUpdatesSubpage) {
+        window.Phase4.mountHostUpdatesSubpage();
+      } else if (typeof window.ensureLazyFeature === "function") {
+        window.ensureLazyFeature("phase4").then((ok) => {
+          if (ok && activeSettingsSubpage === "hostUpdates") {
+            window.Phase4?.mountHostUpdatesSubpage?.();
+          }
+        });
+      }
     } else {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("界面显示") : "界面显示";
       subCompact?.classList.remove("hidden");
@@ -373,7 +381,13 @@
       openSettingsSubpage(parentPage);
     });
     document.getElementById("btn-settings-host-refresh")?.addEventListener("click", () => {
-      window.Phase4?.refreshHostUpdatesSubpage?.();
+      if (window.Phase4?.refreshHostUpdatesSubpage) {
+        window.Phase4.refreshHostUpdatesSubpage();
+      } else if (typeof window.ensureLazyFeature === "function") {
+        window.ensureLazyFeature("phase4").then((ok) => {
+          if (ok) window.Phase4?.refreshHostUpdatesSubpage?.();
+        });
+      }
     });
     document.getElementById("btn-sheet-settings-close-sub")?.addEventListener("click", () => {
       openSettingsSubpage(null);

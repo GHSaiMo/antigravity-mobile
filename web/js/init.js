@@ -883,14 +883,40 @@ function initApp() {
     if (e.target === sheetPairing) closePairingSheet();
   });
 
+  // Retryable lazy-feature click bootstrapper: stays attached on network failure
+  // so the user can retry once connectivity recovers, and removes itself once the
+  // lazy module is loaded (preventing duplicate invocation if preloaded earlier).
+  const bindLazyFeatureClick = (el, featureKey, isReadyFn, onReadyFn) => {
+    if (!el) return;
+    let loading = false;
+    const handler = async (ev) => {
+      if (isReadyFn()) {
+        el.removeEventListener("click", handler);
+        return;
+      }
+      if (loading) return;
+      loading = true;
+      try {
+        if (await window.ensureLazyFeature?.(featureKey)) {
+          el.removeEventListener("click", handler);
+          onReadyFn(ev);
+        }
+      } finally {
+        loading = false;
+      }
+    };
+    el.addEventListener("click", handler);
+  };
+
   if (typeof initPairingScan === "function") {
     initPairingScan();
   } else {
-    document.getElementById("btn-pairing-scan")?.addEventListener("click", async () => {
-      if (await window.ensureLazyFeature?.("scan")) {
-        if (typeof startPairingScan === "function") startPairingScan();
-      }
-    }, { once: true });
+    bindLazyFeatureClick(
+      document.getElementById("btn-pairing-scan"),
+      "scan",
+      () => typeof startPairingScan === "function",
+      () => { if (typeof startPairingScan === "function") startPairingScan(); }
+    );
   }
   initContentSearch();
   initMessageActions();
@@ -902,13 +928,19 @@ function initApp() {
     if (wfBtn) {
       let wfBootstrapping = false;
       const onFirstWfInteract = async (ev) => {
-        if (typeof openWorkflowSheet === "function") return;
+        if (typeof openWorkflowSheet === "function") {
+          wfBtn.removeEventListener("click", onFirstWfInteract);
+          wfBtn.removeEventListener("contextmenu", onFirstWfInteract);
+          return;
+        }
         ev.preventDefault();
         ev.stopPropagation();
         if (wfBootstrapping) return;
         wfBootstrapping = true;
         try {
           if (await window.ensureLazyFeature?.("workflows")) {
+            wfBtn.removeEventListener("click", onFirstWfInteract);
+            wfBtn.removeEventListener("contextmenu", onFirstWfInteract);
             if (ev.type === "contextmenu" && typeof openWebWorkflowPicker === "function") {
               openWebWorkflowPicker(wfBtn, { interactiveTapMode: true });
             } else if (typeof openWorkflowSheet === "function") {
@@ -919,48 +951,50 @@ function initApp() {
           wfBootstrapping = false;
         }
       };
-      wfBtn.addEventListener("click", onFirstWfInteract, { once: true });
-      wfBtn.addEventListener("contextmenu", onFirstWfInteract, { once: true });
+      wfBtn.addEventListener("click", onFirstWfInteract);
+      wfBtn.addEventListener("contextmenu", onFirstWfInteract);
     }
   }
   if (typeof initChangesSheet === "function") {
     initChangesSheet();
   } else {
-    document.getElementById("btn-changes")?.addEventListener("click", async () => {
-      if (await window.ensureLazyFeature?.("changes")) {
-        if (typeof openChangesSheet === "function") openChangesSheet();
-      }
-    }, { once: true });
+    bindLazyFeatureClick(
+      document.getElementById("btn-changes"),
+      "changes",
+      () => typeof openChangesSheet === "function",
+      () => { if (typeof openChangesSheet === "function") openChangesSheet(); }
+    );
   }
   if (typeof initGitSheet === "function") {
     initGitSheet();
   } else {
-    document.getElementById("btn-commit-push")?.addEventListener("click", async () => {
-      if (await window.ensureLazyFeature?.("git")) {
-        if (typeof openGitSheet === "function") openGitSheet();
-      }
-    }, { once: true });
+    bindLazyFeatureClick(
+      document.getElementById("btn-commit-push"),
+      "git",
+      () => typeof openGitSheet === "function",
+      () => { if (typeof openGitSheet === "function") openGitSheet(); }
+    );
   }
   // Lazy-load Hub & Paired Devices modal on first click
   if (!window.MgyHubDevices) {
-    document.getElementById("nav-brand-header")?.addEventListener("click", async () => {
-      if (window.MgyHubDevices) return;
-      if (await window.ensureLazyFeature?.("hub_devices")) {
-        window.MgyHubDevices?.openHostsAndHubModal?.();
-      }
-    }, { once: true });
-    document.getElementById("btn-open-paired-devices")?.addEventListener("click", async () => {
-      if (window.MgyHubDevices) return;
-      if (await window.ensureLazyFeature?.("hub_devices")) {
-        window.MgyHubDevices?.openPairedDevicesModal?.();
-      }
-    }, { once: true });
-    document.getElementById("btn-open-hub-hosts")?.addEventListener("click", async () => {
-      if (window.MgyHubDevices) return;
-      if (await window.ensureLazyFeature?.("hub_devices")) {
-        window.MgyHubDevices?.openHostsAndHubModal?.();
-      }
-    }, { once: true });
+    bindLazyFeatureClick(
+      document.getElementById("nav-brand-header"),
+      "hub_devices",
+      () => Boolean(window.MgyHubDevices),
+      () => { window.MgyHubDevices?.openHostsAndHubModal?.(); }
+    );
+    bindLazyFeatureClick(
+      document.getElementById("btn-open-paired-devices"),
+      "hub_devices",
+      () => Boolean(window.MgyHubDevices),
+      () => { window.MgyHubDevices?.openPairedDevicesModal?.(); }
+    );
+    bindLazyFeatureClick(
+      document.getElementById("btn-open-hub-hosts"),
+      "hub_devices",
+      () => Boolean(window.MgyHubDevices),
+      () => { window.MgyHubDevices?.openHostsAndHubModal?.(); }
+    );
   }
   initModelSettings();
   initSubagents();
@@ -4383,7 +4417,6 @@ function initApp() {
     btnSave?.addEventListener("click", () => submitGeminiKey((keyInput?.value || "").trim()));
     btnClear?.addEventListener("click", () => submitGeminiKey(""));
     window.refreshGeminiApiKeyStatus = refreshGeminiKeyStatus;
-    document.getElementById("btn-open-settings")?.addEventListener("click", () => refreshGeminiKeyStatus());
   })();
 
   // --- AI Assist Custom Inference Channel Subpage Event Wiring (draft-only provider switch) ---
@@ -4857,11 +4890,12 @@ function initApp() {
   if (typeof initQuotaModule === "function") {
     initQuotaModule();
   } else {
-    document.getElementById("quota-status-bar")?.addEventListener("click", async () => {
-      if (await window.ensureLazyFeature?.("cockpit")) {
-        if (typeof openQuotaSheet === "function") openQuotaSheet();
-      }
-    }, { once: true });
+    bindLazyFeatureClick(
+      document.getElementById("quota-status-bar"),
+      "cockpit",
+      () => typeof openQuotaSheet === "function",
+      () => { if (typeof openQuotaSheet === "function") openQuotaSheet(); }
+    );
     const scheduleIdleLazyModules = () => {
       const loadDeferred = () => {
         window.ensureLazyFeature?.("cockpit");

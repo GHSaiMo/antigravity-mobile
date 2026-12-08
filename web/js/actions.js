@@ -286,7 +286,7 @@ async function sendMessage(options = null) {
   }
   const slashSelected = Array.isArray(opts?.overrideSlashes)
     ? [...opts.overrideSlashes]
-    : (typeof getSelectedSlashCommands === "function" ? [...getSelectedSlashCommands()] : []);
+    : (!preserveDraft && typeof getSelectedSlashCommands === "function" ? [...getSelectedSlashCommands()] : []);
   const hasSlash = slashSelected.length > 0;
   const hasContextItems = !preserveDraft && !!(window.Phase3?.contextItems?.length);
   if (!text && !hasImages && !hasAttachments && !hasSlash && !hasContextItems) return;
@@ -2242,12 +2242,75 @@ function openSettingsSheet() {
   window.Phase3?.fetchGlobalPermissions?.();
   window.PushAlertPrefs?.refresh?.();
   window.refreshQueueModeFromGateway?.();
+  window.refreshGeminiApiKeyStatus?.();
   window.ensureLazyFeature?.("phase4");
   window.ensureLazyFeature?.("cockpit");
   window.ensureLazyFeature?.("hub_devices");
   if (typeof loadModelCatalog === "function") loadModelCatalog(false);
   const sheet = document.getElementById("sheet-settings");
   if (sheet) sheet.classList.remove("hidden");
+}
+
+// Lightweight availability probe kept in the core bundle so Commit / Changes buttons
+// can unhide without deadlocking behind lazy-loaded git.js / changes.js.
+let actionProbeSeq = 0;
+const changesSummaryEtagCache = new Map();
+
+async function fetchCascadeChangesSummary(id) {
+  const cached = changesSummaryEtagCache.get(id);
+  const headers = { "Content-Type": "application/json" };
+  if (cached && cached.etag) headers["If-None-Match"] = cached.etag;
+  const resp = await fetch("/gateway/cascade/changes", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ cascadeId: id, summaryOnly: true }),
+  });
+  if (resp.status === 304 && cached) {
+    return cached.data;
+  }
+  if (!resp.ok) return null;
+  const data = await resp.json().catch(() => null);
+  if (!data) return null;
+  const etag = resp.headers.get("ETag") || "";
+  if (etag) {
+    if (changesSummaryEtagCache.has(id)) changesSummaryEtagCache.delete(id);
+    changesSummaryEtagCache.set(id, { etag, data });
+    if (changesSummaryEtagCache.size > 32) {
+      const oldest = changesSummaryEtagCache.keys().next().value;
+      if (oldest) changesSummaryEtagCache.delete(oldest);
+    }
+  }
+  return data;
+}
+
+async function refreshActionAvailability() {
+  const commitBtn = document.getElementById("btn-commit-push");
+  const changesBtn = document.getElementById("btn-changes");
+  const id = activeCascadeId;
+  const seq = ++actionProbeSeq;
+  const isDraft = !id || id.startsWith("local_draft_") || id.startsWith("draft_");
+  if (isDraft) {
+    commitBtn?.classList.add("hidden");
+    changesBtn?.classList.add("hidden");
+    return;
+  }
+  const [git, changes] = await Promise.all([
+    postGatewayJson("/gateway/git/status", { cascadeId: id }).catch(() => null),
+    fetchCascadeChangesSummary(id).catch(() => null),
+  ]);
+  if (seq !== actionProbeSeq || id !== activeCascadeId) return;
+  const hasGitFiles = !!(git && (git.files || []).length > 0);
+  const hasGitPRs = !!(git && (git.pullRequests || []).length > 0);
+  commitBtn?.classList.toggle("hidden", !(hasGitFiles || hasGitPRs));
+  if (commitBtn) {
+    const labelSpan = commitBtn.querySelector("span");
+    if (labelSpan) {
+      const firstPR = hasGitPRs ? git.pullRequests[0] : null;
+      const prSuffix = firstPR && firstPR.number ? ` · #${firstPR.number}` : "";
+      labelSpan.textContent = hasGitFiles ? `Commit${prSuffix}` : (firstPR && firstPR.number ? `PR #${firstPR.number}` : "Commit");
+    }
+  }
+  changesBtn?.classList.toggle("hidden", !(changes && changes.hasChanges));
 }
 
 function closeSettingsSheet() {

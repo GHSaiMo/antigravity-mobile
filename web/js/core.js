@@ -126,10 +126,10 @@ const LAZY_SCRIPT_URLS = {
   workflows: "/js/workflows.js?v=4",
   hub_devices: "/js/shared/hub_devices.js?v=2",
   share_card: "/js/shared/share_card.js?v=3",
-  git: "/js/git.js?v=13",
-  changes: "/js/changes.js?v=3",
+  git: "/js/git.js?v=14",
+  changes: "/js/changes.js?v=4",
   scan: "/js/scan.js?v=3",
-  revert_sheet: "/js/shared/revert_sheet.js?v=3",
+  revert_sheet: "/js/shared/revert_sheet.js?v=4",
   egg: "/js/egg.js?v=2",
 };
 
@@ -147,7 +147,10 @@ function loadLazyScript(src) {
 
   // If already present as a static <script> tag (e.g. test harness), treat as loaded.
   const basePath = src.split("?")[0];
-  if (typeof document.querySelector === "function" && document.querySelector(`script[src^="${basePath}"]`)) {
+  const existingTag = typeof document.querySelector === "function"
+    ? document.querySelector(`script[src^="${basePath}"]`)
+    : null;
+  if (existingTag && existingTag.dataset?.mgyLazyState !== "loading" && existingTag.dataset?.mgyLazyState !== "failed") {
     _lazyScriptLoaded.add(src);
     return Promise.resolve(true);
   }
@@ -156,13 +159,20 @@ function loadLazyScript(src) {
     const s = document.createElement("script");
     s.src = src;
     s.async = true;
+    if (s.dataset) s.dataset.mgyLazyState = "loading";
     s.onload = () => {
+      if (s.dataset) s.dataset.mgyLazyState = "loaded";
       _lazyScriptLoaded.add(src);
       _lazyScriptInFlight.delete(src);
       resolve(true);
     };
     s.onerror = () => {
+      if (s.dataset) s.dataset.mgyLazyState = "failed";
       _lazyScriptInFlight.delete(src);
+      try {
+        if (typeof s.remove === "function") s.remove();
+        else if (s.parentNode && typeof s.parentNode.removeChild === "function") s.parentNode.removeChild(s);
+      } catch (_) {}
       resolve(false);
     };
     document.head.appendChild(s);
