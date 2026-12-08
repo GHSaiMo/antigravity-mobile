@@ -53,6 +53,7 @@ type InstallConfig struct {
 	NoDiscovery      bool   // Passes -no-discovery
 	WindowsLogonOnly bool   // Windows only: InteractiveToken + AtLogOn instead of S4U + AtStartup
 	NoStart          bool   // Register auto-start without starting immediately
+	ExplicitDataDir  bool   // Persist --data-dir in generated service args when non-default data dir was selected
 }
 
 // InstallResult describes the outcome of installing the native background service.
@@ -171,6 +172,9 @@ func BuildServiceArgs(cfg InstallConfig, includeLogFile bool) ([]string, error) 
 	}
 
 	args := []string{norm.Mode, "-qr=false"}
+	if norm.ExplicitDataDir && strings.TrimSpace(norm.DataDir) != "" {
+		args = append(args, "--data-dir", strings.TrimSpace(norm.DataDir))
+	}
 	if norm.Port > 0 {
 		args = append(args, "-port", strconv.Itoa(norm.Port))
 	}

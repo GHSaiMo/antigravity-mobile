@@ -102,19 +102,62 @@ func main() {
 		return
 	}
 
-	// 0. Initialize console output synchronization so concurrent logs don't tear terminal output
-	auth.InitConsoleSync()
-	logx.Init(log.Writer())
+	// 0. Pre-extract global CLI flags (--json, --data-dir, --lang) BEFORE loading .env so
+	// --data-dir overrides MULTIGRAVITY_DATA_DIR prior to reading .env / admin_token / auth_store.
+	args, cliOpts, globalFlagErr := extractGlobalCLIFlags(os.Args[1:])
+	if cliOpts.JSON {
+		silenceLogsForJSON()
+	} else {
+		// Initialize console output synchronization so concurrent logs don't tear terminal output
+		auth.InitConsoleSync()
+		logx.Init(log.Writer())
+	}
 
-	// 0.1. Load .env configuration
+	if globalFlagErr != nil {
+		if cliOpts.JSON {
+			_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, globalFlagErr.Error(), nil, nil)
+		} else {
+			fmt.Fprintf(os.Stderr, "❌ %v\n", globalFlagErr)
+		}
+		os.Exit(1)
+	}
+
+	if cliOpts.DataDir != "" {
+		if _, err := applyGlobalDataDirOverride(cliOpts.DataDir); err != nil {
+			if cliOpts.JSON {
+				_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
+			} else {
+				fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+			}
+			os.Exit(1)
+		}
+	}
+
+	// 0.1. Load .env configuration (respecting any --data-dir override applied above)
 	config.LoadDotEnv()
 
-	args := os.Args[1:]
-	langOverride := extractLangFlag(&args)
-	i18n.Init(langOverride)
+	i18n.Init(cliOpts.Lang)
 
 	if len(args) > 0 {
-		switch normalizeTopLevelCommand(args[0]) {
+		cmd := normalizeTopLevelCommand(args[0])
+		if cliOpts.JSON && cmd != "version" && cmd != "status" {
+			if strings.HasPrefix(args[0], "-") {
+				_ = writeCLIJSONError(os.Stdout, "run", cliErrInvalidArgs, `command "run" does not support --json (check capabilities via mgy version --json)`, nil, nil)
+				os.Exit(1)
+			}
+			switch cmd {
+			case "pair", "cockpit", "cloudflare", "cf", "lan", "list", "clear", "update", "upgrade", "service", "daemon", "help", "run", "hub", "node":
+				_ = writeCLIJSONError(os.Stdout, cmd, cliErrInvalidArgs, fmt.Sprintf("command %q does not support --json in this version (check capabilities via mgy version --json)", cmd), nil, nil)
+			default:
+				_ = writeCLIJSONError(os.Stdout, cmd, cliErrInvalidArgs, fmt.Sprintf("unknown subcommand: %s", args[0]), nil, nil)
+			}
+			os.Exit(1)
+		}
+
+		switch cmd {
+		case "status":
+			runStatusCmd(args[1:], cliOpts)
+			return
 		case "pair":
 			runPairCmd(args[1:])
 			return
@@ -140,7 +183,7 @@ func main() {
 			runServiceCmd(args[1:])
 			return
 		case "version":
-			runVersionCmd()
+			runVersionCmd(args[1:], cliOpts)
 			return
 		case "help":
 			runHelpCmd()
@@ -179,6 +222,10 @@ func main() {
 			os.Exit(1)
 		}
 	} else {
+		if cliOpts.JSON {
+			_ = writeCLIJSONError(os.Stdout, "run", cliErrInvalidArgs, `command "run" does not support --json (check capabilities via mgy version --json)`, nil, nil)
+			os.Exit(1)
+		}
 		runGatewayServer(nil)
 	}
 }
@@ -3331,10 +3378,6 @@ func formatCLIConflictBanner(headless bool, cur *inspector.InstanceInfo, reason 
 	return ""
 }
 
-func runVersionCmd() {
-	fmt.Printf("Multigravity (mgy) %s\n", Version)
-}
-
 func runHelpCmd() {
 	if i18n.IsZh() {
 		fmt.Printf(`Multigravity (mgy) %s - Antigravity 统一移动伴侣与远程网关
@@ -3354,7 +3397,8 @@ func runHelpCmd() {
   clear [all|id]    清除已配对的设备授权 (支持: mgy clear all 或 mgy clear <device-id>)
   service           安装与管理开机自动接管后台服务 (install/uninstall/start/stop/restart/status/logs)
   update            检查并一键更新 mgy 网关到最新正式版 (支持 -check/-force/-version)
-  version           查看当前版本信息
+  status            查看网关在线状态、上游连接、后台服务与端点概况 (支持 --json / --no-service)
+  version           查看当前版本信息 (支持 --json)
   help              显示帮助信息
 
 网关运行参数 (用于 mgy 或 mgy run):
@@ -3391,7 +3435,8 @@ func runHelpCmd() {
   clear [all|id]    清除已配對的裝置授權 (支援: mgy clear all 或 mgy clear <device-id>)
   service           安裝與管理開機自動接管背景服務 (install/uninstall/start/stop/restart/status/logs)
   update            檢查並一鍵更新 mgy 閘道至最新正式版 (支援 -check/-force/-version)
-  version           檢視目前版本資訊
+  status            檢視閘道線上狀態、上游連線、背景服務與端點概況 (支援 --json / --no-service)
+  version           檢視目前版本資訊 (支援 --json)
   help              顯示說明資訊
 
 閘道執行參數 (用於 mgy 或 mgy run):
@@ -3428,7 +3473,8 @@ func runHelpCmd() {
   clear [all|id]    ペアリング済み端末の認可を取り消し (mgy clear all / mgy clear <device-id>)
   service           自動起動バックグラウンドサービスを管理 (install/uninstall/start/stop/restart/status/logs)
   update            mgy ゲートウェイを最新リリースへ更新 (-check/-force/-version)
-  version           現在のバージョンを表示
+  status            ゲートウェイ状態・上流接続・サービス・エンドポイントを表示 (--json / --no-service 対応)
+  version           現在のバージョンを表示 (--json 対応)
   help              このヘルプを表示
 
 起動オプション (mgy / mgy run):
@@ -3465,7 +3511,8 @@ Temel Alt Komutlar:
   clear [all|id]    Eşleştirilmiş cihaz yetkilerini iptal et (mgy clear all veya mgy clear <device-id>)
   service           Otomatik başlayan arka plan servisini kur ve yönet (install/uninstall/start/stop/restart/status/logs)
   update            mgy Gateway'i en son sürüme denetle ve güncelle (-check/-force/-version)
-  version           Mevcut sürüm bilgisini göster
+  status            Ağ geçidi durumunu, yukarı akış bağlantısını ve uç noktaları göster (--json / --no-service)
+  version           Mevcut sürüm bilgisini göster (--json)
   help              Bu yardım mesajını göster
 
 Gateway Başlatma Bayrakları (mgy veya mgy run için):
@@ -3502,7 +3549,8 @@ Các lệnh con phổ biến:
   clear [all|id]    Thu hồi quyền truy cập thiết bị đã ghép nối (mgy clear all hoặc mgy clear <device-id>)
   service           Cài đặt & quản lý dịch vụ nền tự khởi động gốc (install/uninstall/start/stop/restart/status/logs)
   update            Kiểm tra và cập nhật Gateway mgy lên phiên bản mới nhất (-check/-force/-version)
-  version           Hiển thị phiên bản hiện tại
+  status            Xem trạng thái gateway, kết nối Antigravity, dịch vụ nền và điểm cuối (--json / --no-service)
+  version           Hiển thị phiên bản hiện tại (--json)
   help              Hiển thị thông tin trợ giúp này
 
 Tùy chọn khởi chạy Gateway (cho mgy hoặc mgy run):
@@ -3539,7 +3587,8 @@ Tùy chọn khởi chạy Gateway (cho mgy hoặc mgy run):
   clear [all|id]    페어링된 기기 인증 해제 (mgy clear all 또는 mgy clear <device-id>)
   service           자동 시작 백그라운드 서비스 설치 및 관리 (install/uninstall/start/stop/restart/status/logs)
   update            mgy 게이트웨이 최신 버전 확인 및 업데이트 (-check/-force/-version)
-  version           현재 버전 정보 표시
+  status            게이트웨이 상태, 업스트림 연결, 백그라운드 서비스 및 엔드포인트 표시 (--json / --no-service)
+  version           현재 버전 정보 표시 (--json)
   help              이 도움말 표시
 
 게이트웨이 시작 플래그 (mgy 또는 mgy run):
@@ -3576,7 +3625,8 @@ Subcomandos comuns:
   clear [all|id]    Revogar credenciais de dispositivos pareados (mgy clear all ou mgy clear <device-id>)
   service           Instalar e gerenciar serviço nativo em segundo plano (install/uninstall/start/stop/restart/status/logs)
   update            Verificar e atualizar o Gateway mgy para a versão mais recente (-check/-force/-version)
-  version           Exibir informações da versão atual
+  status            Exibir estado do gateway, conexão upstream, serviço e endpoints (--json / --no-service)
+  version           Exibir informações da versão atual (--json)
   help              Exibir esta mensagem de ajuda
 
 Opções de inicialização do Gateway (para mgy ou mgy run):
@@ -3613,7 +3663,8 @@ Opções de inicialização do Gateway (para mgy ou mgy run):
   clear [all|id]    Отозвать доступ сопряжённых устройств (mgy clear all или mgy clear <device-id>)
   service           Установить и управлять фоновым сервисом автозапуска (install/uninstall/start/stop/restart/status/logs)
   update            Проверить и обновить шлюз mgy до последней версии (-check/-force/-version)
-  version           Показать текущую версию
+  status            Показать состояние шлюза, Antigravity, службы и адресов (--json / --no-service)
+  version           Показать текущую версию (--json)
   help              Показать эту справку
 
 Флаги запуска шлюза (для mgy или mgy run):
@@ -3650,7 +3701,8 @@ Subcomandos principales:
   clear [all|id]    Revoca las credenciales de dispositivos vinculados (mgy clear all o mgy clear <device-id>)
   service           Instala y gestiona el servicio de inicio automático en segundo plano (install/uninstall/start/stop/restart/status/logs)
   update            Comprueba y actualiza el Gateway mgy a la última versión (-check/-force/-version)
-  version           Muestra la versión actual
+  status            Muestra el estado del gateway, conexión con Antigravity, servicio y endpoints (--json / --no-service)
+  version           Muestra la versión actual (--json)
   help              Muestra esta ayuda
 
 Opciones de inicio del Gateway (para mgy o mgy run):
@@ -3687,7 +3739,8 @@ Häufige Unterbefehle:
   clear [all|id]    Gekoppelte Geräteberechtigungen widerrufen (mgy clear all oder mgy clear <device-id>)
   service           Autostart-Hintergrunddienst installieren & verwalten (install/uninstall/start/stop/restart/status/logs)
   update            mgy-Gateway prüfen und auf die neueste Version aktualisieren (-check/-force/-version)
-  version           Aktuelle Version anzeigen
+  status            Gateway-Status, Upstream-Verbindung, Dienst und Endpunkte anzeigen (--json / --no-service)
+  version           Aktuelle Version anzeigen (--json)
   help              Diese Hilfe anzeigen
 
 Gateway-Startflags (für mgy oder mgy run):
@@ -3724,7 +3777,8 @@ Sous-commandes courantes :
   clear [all|id]    Révoquer les identifiants des appareils appairés (mgy clear all ou mgy clear <device-id>)
   service           Installer et gérer le service d'arrière-plan natif (install/uninstall/start/stop/restart/status/logs)
   update            Vérifier et mettre à jour mgy vers la dernière version (-check/-force/-version)
-  version           Afficher la version actuelle
+  status            Afficher l'état de la passerelle, la connexion Antigravity, le service et les points d'accès (--json / --no-service)
+  version           Afficher la version actuelle (--json)
   help              Afficher cette aide
 
 Options de démarrage de la passerelle (pour mgy ou mgy run) :
@@ -3761,7 +3815,8 @@ Subperintah Umum:
   clear [all|id]    Cabut kredensial perangkat yang terpasang (mgy clear all atau mgy clear <device-id>)
   service           Pasang & kelola layanan latar belakang mulai otomatis asli (install/uninstall/start/stop/restart/status/logs)
   update            Periksa dan perbarui gateway mgy ke rilis terbaru (-check/-force/-version)
-  version           Tampilkan informasi versi saat ini
+  status            Tampilkan status gateway, koneksi upstream, layanan, dan endpoint (--json / --no-service)
+  version           Tampilkan informasi versi saat ini (--json)
   help              Tampilkan pesan bantuan ini
 
 Opsi Mulai Gateway (untuk mgy atau mgy run):
@@ -3798,7 +3853,8 @@ Opsi Mulai Gateway (untuk mgy atau mgy run):
   clear [all|id]    เพิกถอนสิทธิ์อุปกรณ์ที่จับคู่ไว้ (mgy clear all หรือ mgy clear <device-id>)
   service           ติดตั้งและจัดการบริการพื้นหลังเริ่มอัตโนมัติของระบบ (install/uninstall/start/stop/restart/status/logs)
   update            ตรวจสอบและอัปเดตเกตเวย์ mgy เป็นเวอร์ชันล่าสุด (-check/-force/-version)
-  version           แสดงข้อมูลเวอร์ชันปัจจุบัน
+  status            ดูสถานะเกตเวย์ การเชื่อมต่อ Antigravity บริการพื้นหลัง และเอนด์พอยต์ (--json / --no-service)
+  version           แสดงข้อมูลเวอร์ชันปัจจุบัน (--json)
   help              แสดงข้อความช่วยเหลือนี้
 
 แฟล็กเริ่มการทำงานเกตเวย์ (สำหรับ mgy หรือ mgy run):
@@ -3835,7 +3891,8 @@ Common Subcommands:
   clear [all|id]    Revoke paired device credentials (supports: mgy clear all or mgy clear <device-id>)
   service           Install & manage native auto-start background service (install/uninstall/start/stop/restart/status/logs)
   update            Check and update mgy gateway to the latest release (supports -check/-force/-version)
-  version           Show current version information
+  status            Inspect gateway health, upstream connection, service, and endpoints (--json / --no-service)
+  version           Show current version information (--json)
   help              Show this help message
 
 Gateway Startup Flags (for mgy or mgy run):

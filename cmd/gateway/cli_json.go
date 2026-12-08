@@ -1,0 +1,236 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"antigravity-mobile/internal/logx"
+)
+
+const cliJSONSchemaVersion = 1
+
+// Stable error codes for the v1 CLI --json contract (see docs/cli_json_contract.md).
+const (
+	cliErrInvalidArgs       = "invalid_args"
+	cliErrGatewayOffline    = "gateway_offline"
+	cliErrUnauthorized      = "unauthorized"
+	cliErrNotFound          = "not_found"
+	cliErrConflict          = "conflict"
+	cliErrTimeout           = "timeout"
+	cliErrRateLimited       = "rate_limited"
+	cliErrPackageManaged    = "package_managed"
+	cliErrBinaryLocked      = "binary_locked"
+	cliErrElevationRequired = "elevation_required"
+	cliErrNetworkError      = "network_error"
+	cliErrInternalError     = "internal_error"
+)
+
+// cliCapabilitiesV1 reports contract capabilities actually implemented in this binary.
+// External callers probe this slice via `mgy version --json`.
+var cliCapabilitiesV1 = []string{
+	"envelope.v1",
+	"version.v1",
+	"status.v1",
+}
+
+type globalCLIOptions struct {
+	JSON    bool
+	DataDir string
+	Lang    string
+}
+
+type cliJSONEnvelope struct {
+	SchemaVersion int           `json:"schema_version"`
+	Command       string        `json:"command"`
+	OK            bool          `json:"ok"`
+	Data          any           `json:"data,omitempty"`
+	Error         *cliJSONError `json:"error,omitempty"`
+}
+
+type cliJSONError struct {
+	Code              string         `json:"code"`
+	Message           string         `json:"message"`
+	RetryAfterSeconds *int           `json:"retry_after_seconds"`
+	Details           map[string]any `json:"details,omitempty"`
+}
+
+// extractGlobalCLIFlags extracts --json, --data-dir, and --lang anywhere in args (up to "--")
+// so that --data-dir takes effect before config.LoadDotEnv() and trailing flags such as
+// `mgy clear <id> --json` work uniformly across all subcommands.
+func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
+	var opts globalCLIOptions
+	filtered := make([]string, 0, len(args))
+	var parseErr error
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			filtered = append(filtered, args[i:]...)
+			break
+		}
+
+		// --json / -json / --json=<bool> / -json=<bool>
+		if arg == "--json" || arg == "-json" {
+			opts.JSON = true
+			continue
+		}
+		if strings.HasPrefix(arg, "--json=") || strings.HasPrefix(arg, "-json=") {
+			rawVal := arg[strings.IndexByte(arg, '=')+1:]
+			b, err := strconv.ParseBool(strings.TrimSpace(rawVal))
+			if err != nil {
+				opts.JSON = true
+				if parseErr == nil {
+					parseErr = fmt.Errorf("invalid boolean value for %s: %q", arg[:strings.IndexByte(arg, '=')], rawVal)
+				}
+				continue
+			}
+			opts.JSON = b
+			continue
+		}
+
+		// --data-dir / -data-dir / --data-dir=<path> / -data-dir=<path>
+		if arg == "--data-dir" || arg == "-data-dir" {
+			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
+				if parseErr == nil {
+					parseErr = fmt.Errorf("flag %s requires a directory path value", arg)
+				}
+				continue
+			}
+			opts.DataDir = strings.TrimSpace(args[i+1])
+			i++
+			continue
+		}
+		if strings.HasPrefix(arg, "--data-dir=") || strings.HasPrefix(arg, "-data-dir=") {
+			rawVal := strings.TrimSpace(arg[strings.IndexByte(arg, '=')+1:])
+			if rawVal == "" {
+				if parseErr == nil {
+					parseErr = fmt.Errorf("flag %s requires a non-empty directory path", arg[:strings.IndexByte(arg, '=')])
+				}
+				continue
+			}
+			opts.DataDir = rawVal
+			continue
+		}
+
+		// --lang / -lang / --lang=<val> / -lang=<val>
+		if arg == "--lang" || arg == "-lang" {
+			if i+1 < len(args) {
+				opts.Lang = args[i+1]
+				i++
+				continue
+			}
+		} else if strings.HasPrefix(arg, "--lang=") {
+			opts.Lang = strings.TrimPrefix(arg, "--lang=")
+			continue
+		} else if strings.HasPrefix(arg, "-lang=") {
+			opts.Lang = strings.TrimPrefix(arg, "-lang=")
+			continue
+		}
+
+		filtered = append(filtered, arg)
+	}
+
+	return filtered, opts, parseErr
+}
+
+// applyGlobalDataDirOverride applies --data-dir before config.LoadDotEnv() so .env,
+// admin_token, auth_store.json, and log paths all resolve inside the requested directory.
+func applyGlobalDataDirOverride(dataDir string) (string, error) {
+	trimmed := strings.TrimSpace(dataDir)
+	if trimmed == "" {
+		return "", nil
+	}
+	expanded := expandHomePath(trimmed)
+	if abs, err := filepath.Abs(expanded); err == nil {
+		expanded = abs
+	}
+	expanded = filepath.Clean(expanded)
+	if err := os.Setenv("MULTIGRAVITY_DATA_DIR", expanded); err != nil {
+		return "", err
+	}
+	return expanded, nil
+}
+
+// silenceLogsForJSON suppresses stdlib log and log/slog output in --json mode so stdout
+// remains strictly a single-line UTF-8 JSON envelope with zero logging noise.
+func silenceLogsForJSON() {
+	logx.Init(io.Discard)
+	log.SetOutput(io.Discard)
+}
+
+// writeCLIJSON writes a single compact UTF-8 JSON line terminated by '\n' to w.
+func writeCLIJSON(w io.Writer, env cliJSONEnvelope) error {
+	raw, err := json.Marshal(env)
+	if err != nil {
+		// Fall back to a static minimal error envelope so callers always receive valid JSON.
+		fallback := `{"schema_version":1,"command":"unknown","ok":false,"error":{"code":"internal_error","message":"failed to encode json response","retry_after_seconds":null}}` + "\n"
+		_, _ = io.WriteString(w, fallback)
+		return err
+	}
+	raw = append(raw, '\n')
+	_, err = w.Write(raw)
+	return err
+}
+
+func writeCLIJSONOK(w io.Writer, command string, data any) error {
+	return writeCLIJSON(w, cliJSONEnvelope{
+		SchemaVersion: cliJSONSchemaVersion,
+		Command:       command,
+		OK:            true,
+		Data:          data,
+	})
+}
+
+func writeCLIJSONError(w io.Writer, command, code, message string, retryAfterSec *int, details map[string]any) error {
+	if strings.TrimSpace(command) == "" {
+		command = "mgy"
+	}
+	if strings.TrimSpace(code) == "" {
+		code = cliErrInternalError
+	}
+	return writeCLIJSON(w, cliJSONEnvelope{
+		SchemaVersion: cliJSONSchemaVersion,
+		Command:       command,
+		OK:            false,
+		Error: &cliJSONError{
+			Code:              code,
+			Message:           message,
+			RetryAfterSeconds: retryAfterSec,
+			Details:           details,
+		},
+	})
+}
+
+func cliJSONCapabilities() []string {
+	out := make([]string, len(cliCapabilitiesV1))
+	copy(out, cliCapabilitiesV1)
+	return out
+}
+
+func inferCommandName(args []string) string {
+	for _, arg := range args {
+		trimmed := strings.TrimSpace(arg)
+		if trimmed == "" || strings.HasPrefix(trimmed, "-") {
+			continue
+		}
+		return normalizeTopLevelCommand(trimmed)
+	}
+	return "mgy"
+}
+
+func absCleanPath(p string) string {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(trimmed); err == nil {
+		return filepath.Clean(abs)
+	}
+	return filepath.Clean(trimmed)
+}

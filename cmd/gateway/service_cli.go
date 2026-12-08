@@ -228,6 +228,7 @@ func runServiceInstall(args []string) {
 		NoDiscovery:      *noDiscFlag,
 		WindowsLogonOnly: *logonOnlyFlag,
 		NoStart:          *noStartFlag,
+		ExplicitDataDir:  strings.TrimSpace(os.Getenv("MULTIGRAVITY_DATA_DIR")) != "",
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
