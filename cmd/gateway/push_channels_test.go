@@ -237,4 +237,26 @@ func TestPushChannelsRESTAPI_CRUD_Test_SSRF_And_LANRejection(t *testing.T) {
 	if delRR.Code != http.StatusOK || !strings.Contains(delRR.Body.String(), chID) {
 		t.Fatalf("DELETE channel failed: %d %s", delRR.Code, delRR.Body.String())
 	}
+
+	// 11. GET/POST /api/v1/push/preferences exposes and updates mute_app_push_when_external_active
+	prefsGet := doReq(http.MethodGet, "/api/v1/push/preferences", nil, pairedToken, "")
+	if prefsGet.Code != http.StatusOK || !strings.Contains(prefsGet.Body.String(), `"mute_app_push_when_external_active":false`) {
+		t.Fatalf("expected mute_app_push_when_external_active=false in GET preferences, got %d %s", prefsGet.Code, prefsGet.Body.String())
+	}
+	prefsLanPost := doReq(http.MethodPost, "/api/v1/push/preferences", map[string]any{
+		"mute_app_push_when_external_active": true,
+	}, "", "192.168.1.99:40000")
+	if prefsLanPost.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for lan-* on POST /api/v1/push/preferences, got %d %s", prefsLanPost.Code, prefsLanPost.Body.String())
+	}
+	prefsPost := doReq(http.MethodPost, "/api/v1/push/preferences", map[string]any{
+		"mute_app_push_when_external_active": true,
+	}, pairedToken, "")
+	if prefsPost.Code != http.StatusOK || !strings.Contains(prefsPost.Body.String(), `"mute_app_push_when_external_active":true`) {
+		t.Fatalf("expected mute_app_push_when_external_active=true after POST, got %d %s", prefsPost.Code, prefsPost.Body.String())
+	}
+	prefsGetAfter := doReq(http.MethodGet, "/api/v1/push/preferences", nil, pairedToken, "")
+	if prefsGetAfter.Code != http.StatusOK || !strings.Contains(prefsGetAfter.Body.String(), `"mute_app_push_when_external_active":true`) {
+		t.Fatalf("expected mute_app_push_when_external_active=true on subsequent GET, got %d %s", prefsGetAfter.Code, prefsGetAfter.Body.String())
+	}
 }

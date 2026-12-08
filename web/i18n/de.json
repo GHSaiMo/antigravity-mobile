@@ -3052,6 +3052,8 @@
     "暂未配置外部推送渠道": "Keine externen Push-Kanäle konfiguriert",
     "支持 Bark、飞书、钉钉、Telegram 与通用 Webhook，配置以 0600 权限保存于本机网关": "Unterstützt Bark, Feishu / Lark, DingTalk, Telegram und allgemeine Webhook-Endpunkte; gespeichert auf dem lokalen Gateway mit 0600-Rechten",
     "凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。": "Zugangsdaten werden mit 0600-Rechten auf dem lokalen Gateway gespeichert und hier nur maskiert angezeigt. Schlüsselfelder beim Bearbeiten leer lassen, um vorhandene Zugangsdaten zu behalten.",
+    "外部渠道启用时关闭 App 通知": "App-Push bei aktiven externen Kanälen stummschalten",
+    "有匹配当前事件的已启用外部渠道时暂停 APNs / FCM 推送，避免重复提醒；外部渠道关闭或未订阅该事件时自动恢复": "Pausiert APNs-/FCM-Push-Benachrichtigungen, wenn ein aktiver externer Kanal zum Ereignis passt, um doppelte Hinweise zu vermeiden. Wird automatisch fortgesetzt, wenn externe Kanäle deaktiviert oder nicht abonniert sind.",
     "飞书": "Feishu / Lark",
     "钉钉": "DingTalk",
     "通用 Webhook": "Allgemeiner Webhook",

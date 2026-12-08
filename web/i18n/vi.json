@@ -3052,6 +3052,8 @@
     "暂未配置外部推送渠道": "Chưa cấu hình kênh đẩy bên ngoài nào",
     "支持 Bark、飞书、钉钉、Telegram 与通用 Webhook，配置以 0600 权限保存于本机网关": "Hỗ trợ Bark, Feishu / Lark, DingTalk, Telegram và Webhook chung; cấu hình được lưu trên Gateway cục bộ với quyền 0600",
     "凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。": "Thông tin xác thực được lưu trên Gateway cục bộ với quyền 0600 và chỉ hiển thị dạng che mờ; khi sửa, để trống các ô khóa sẽ tự động giữ nguyên thông tin cũ.",
+    "外部渠道启用时关闭 App 通知": "Tắt thông báo ứng dụng khi kênh ngoài đang bật",
+    "有匹配当前事件的已启用外部渠道时暂停 APNs / FCM 推送，避免重复提醒；外部渠道关闭或未订阅该事件时自动恢复": "Tạm dừng thông báo đẩy APNs / FCM khi có kênh ngoài đang bật khớp sự kiện để tránh trùng lặp. Tự động khôi phục khi kênh ngoài tắt hoặc chưa đăng ký sự kiện đó.",
     "飞书": "Feishu / Lark",
     "钉钉": "DingTalk",
     "通用 Webhook": "Webhook chung",

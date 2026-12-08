@@ -862,6 +862,7 @@ func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
 	[]NotificationSender,
 	NotificationSender,
 	func(kind, cascadeID, title, body string),
+	bool,
 ) {
 	payload.Title = SanitizePushText(payload.Title)
 	payload.Body = SanitizePushText(payload.Body)
@@ -871,16 +872,16 @@ func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
 	gwName := n.gatewayName
 	redacted := n.cfg.PushRedact
 	webSink := n.webAlertSink
-	mobileSenders := make([]NotificationSender, 0, len(n.senders)+2)
-	if n.cfg.Enabled || (n.pushStore != nil && n.pushStore.HasFCMTargets()) {
-		mobileSenders = append(mobileSenders, n.senders...)
+	includeAppSenders := n.cfg.Enabled || (n.pushStore != nil && n.pushStore.HasFCMTargets())
+	var fcmSenders []NotificationSender
+	if includeAppSenders && len(n.senders) > 0 {
+		fcmSenders = append([]NotificationSender(nil), n.senders...)
 	}
+	var apnsSender *APNsRelayClient
 	if n.apns != nil && n.apns.HasAlertTargets() {
-		mobileSenders = append(mobileSenders, n.apns)
+		apnsSender = n.apns
 	}
-	if n.webhook != nil && n.webhook.HasEnabledChannels() {
-		mobileSenders = append(mobileSenders, n.webhook)
-	}
+	webhook := n.webhook
 	relaySender := n.hubRelaySender
 	n.mu.RUnlock()
 
@@ -898,7 +899,25 @@ func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
 	if payload.GatewayID != "" && payload.URL != "" {
 		payload.URL = appendGatewayQueryParam(payload.URL, payload.GatewayID)
 	}
-	return payload, mobileSenders, relaySender, webSink
+
+	hasExternal := webhook != nil && webhook.HasEnabledChannels()
+	muteAppPush := hasExternal &&
+		!payload.Silent &&
+		n.AlertPreferences().MuteAppPushWhenExternalActive &&
+		webhook.HasEnabledChannelForPayload(payload)
+
+	mobileSenders := make([]NotificationSender, 0, len(fcmSenders)+2)
+	if !muteAppPush {
+		mobileSenders = append(mobileSenders, fcmSenders...)
+		if apnsSender != nil {
+			mobileSenders = append(mobileSenders, apnsSender)
+		}
+	}
+	if hasExternal {
+		mobileSenders = append(mobileSenders, webhook)
+	}
+	appPushMuted := muteAppPush && (len(fcmSenders) > 0 || apnsSender != nil)
+	return payload, mobileSenders, relaySender, webSink, appPushMuted
 }
 
 func emitWebAlertIfNeeded(webSink func(kind, cascadeID, title, body string), payload PushPayload) {
@@ -920,7 +939,7 @@ func emitWebAlertIfNeeded(webSink func(kind, cascadeID, title, body string), pay
 }
 
 func (n *Notifier) dispatchSideChannelsOnly(ctx context.Context, payload PushPayload) {
-	prepared, _, relaySender, webSink := n.preparePayloadForDispatch(payload)
+	prepared, _, relaySender, webSink, _ := n.preparePayloadForDispatch(payload)
 	emitWebAlertIfNeeded(webSink, prepared)
 	if relaySender != nil {
 		if err := relaySender.Send(ctx, prepared); err != nil {
@@ -930,7 +949,7 @@ func (n *Notifier) dispatchSideChannelsOnly(ctx context.Context, payload PushPay
 }
 
 func (n *Notifier) sendToAllWithOptions(ctx context.Context, payload PushPayload, opts sendDispatchOptions) error {
-	payload, mobileSenders, relaySender, webSink := n.preparePayloadForDispatch(payload)
+	payload, mobileSenders, relaySender, webSink, appPushMuted := n.preparePayloadForDispatch(payload)
 
 	if !opts.skipSideChannels {
 		emitWebAlertIfNeeded(webSink, payload)
@@ -957,9 +976,25 @@ func (n *Notifier) sendToAllWithOptions(ctx context.Context, payload PushPayload
 					"threshold_s", thresholdSec,
 				)
 			} else {
+				if appPushMuted {
+					slog.Info(
+						"[Notifier] 🔕 External push channel active for event; muted App native push (APNs/FCM)",
+						"category", payload.Category,
+						"event_group", eventGroupForPayload(payload),
+						"cascade_id", shortID(payload.CascadeID),
+					)
+				}
 				dispatchSenders = append(dispatchSenders, mobileSenders...)
 			}
 		} else {
+			if appPushMuted {
+				slog.Info(
+					"[Notifier] 🔕 External push channel active for event; muted App native push (APNs/FCM)",
+					"category", payload.Category,
+					"event_group", eventGroupForPayload(payload),
+					"cascade_id", shortID(payload.CascadeID),
+				)
+			}
 			dispatchSenders = append(dispatchSenders, mobileSenders...)
 		}
 	}

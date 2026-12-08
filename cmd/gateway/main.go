@@ -4710,8 +4710,17 @@ func buildRouterWithOptions(
 		setJSONDeadline(w)
 		authedDev, _ := auth.DeviceFromContext(r.Context())
 		if authedDev != nil && strings.HasPrefix(authedDev.DeviceID, "lan-") {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: pairing required to modify notification preferences"})
-			return
+			// Under TrustLAN, still allow genuinely paired clients carrying a valid Bearer/Cookie device token.
+			pairedOverLAN := false
+			if tok := auth.ExtractToken(r); tok != "" && authStore != nil {
+				if dev, ok := authStore.ValidateToken(tok); ok && dev != nil {
+					pairedOverLAN = true
+				}
+			}
+			if !pairedOverLAN {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: pairing required to modify notification preferences"})
+				return
+			}
 		}
 		var patch notifier.AlertPreferencesPatch
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&patch); err != nil {
@@ -4744,6 +4753,7 @@ func buildRouterWithOptions(
 			"desktop_idle_seconds", updated.DesktopIdleSeconds,
 			"desktop_active_mute_approvals", updated.DesktopActiveMuteApprovals,
 			"desktop_approval_delay_seconds", updated.DesktopApprovalDelaySeconds,
+			"mute_app_push_when_external_active", updated.MuteAppPushWhenExternalActive,
 			"desktop_presence_supported", supported,
 			"desktop_foreground_supported", fgSupported,
 		)

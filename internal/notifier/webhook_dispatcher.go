@@ -133,6 +133,21 @@ func (d *WebhookDispatcher) HasEnabledChannels() bool {
 	return d != nil && d.store != nil && d.store.HasEnabledChannels()
 }
 
+// HasEnabledChannelForPayload reports whether at least one enabled external push channel
+// (store or env) matches payload under the exact same event-category filtering rules used
+// during webhook dispatch (including MGY_PUSH_REDACT=1 proceed-category compatibility).
+func (d *WebhookDispatcher) HasEnabledChannelForPayload(payload PushPayload) bool {
+	if d == nil || d.store == nil {
+		return false
+	}
+	for _, ch := range d.store.ListEnabled() {
+		if matchesChannelEvents(ch, payload) {
+			return true
+		}
+	}
+	return false
+}
+
 // EnabledChannelCount returns the count of enabled external push channels (env + store).
 func (d *WebhookDispatcher) EnabledChannelCount() int {
 	if d == nil || d.store == nil {

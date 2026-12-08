@@ -1544,6 +1544,7 @@ function initApp() {
     quota_anomaly: true,
     stall_minutes: 8,
   };
+  let muteAppPushSupported = false;
 
   const syncAlertPrefsUI = (errorText = "") => {
     const p4 = (zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de, fr, id, th) => window.I18n?.pick
@@ -1561,6 +1562,14 @@ function initApp() {
     for (const k of alertKeys) {
       const el = document.querySelector(`#settings-sub-alerts input[data-alert-key="${k}"]`);
       if (el) el.checked = currentAlertPrefs[k] !== false;
+    }
+    const muteAppWrap = document.getElementById("settings-alert-mute-app-external-wrap");
+    const muteAppInput = document.getElementById("settings-alert-mute-app-external");
+    if (muteAppWrap) {
+      muteAppWrap.classList.toggle("hidden", !muteAppPushSupported);
+    }
+    if (muteAppInput) {
+      muteAppInput.checked = currentAlertPrefs.mute_app_push_when_external_active === true;
     }
     for (const k of visibleAlertKeys) {
       if (currentAlertPrefs[k] !== false) enabled++;
@@ -1644,7 +1653,11 @@ function initApp() {
         if (resp && resp.ok) {
           const data = await resp.json();
           if (data && typeof data === "object") {
+            muteAppPushSupported = typeof data.mute_app_push_when_external_active === "boolean";
             currentAlertPrefs = { ...currentAlertPrefs, ...data };
+            if (!muteAppPushSupported) {
+              delete currentAlertPrefs.mute_app_push_when_external_active;
+            }
           }
         }
       } catch (_) {}
@@ -1674,6 +1687,9 @@ function initApp() {
         }
         const data = await resp.json();
         if (data && typeof data === "object") {
+          if (typeof data.mute_app_push_when_external_active === "boolean") {
+            muteAppPushSupported = true;
+          }
           currentAlertPrefs = { ...currentAlertPrefs, ...data };
         }
         syncAlertPrefsUI();
