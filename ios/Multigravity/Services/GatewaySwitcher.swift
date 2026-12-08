@@ -71,6 +71,7 @@ public final class GatewaySwitcher {
         RoamingDraftSyncManager.shared.switchStorageNamespace(target.storageNamespace)
         ChatScrollBookmarkStore.shared.clearAll()
         GatewayCompatStore.shared.update(GatewayCompat())
+        ExternalPushChannelsStore.shared.resetForGatewaySwitch()
 
         // 5. Hydrate AppSettings with target profile endpoints & metadata (without emitting intermediate route storms).
         AppSettings.shared.applyProfile(target)

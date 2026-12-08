@@ -33,7 +33,9 @@ public nonisolated enum ExternalPushChannelType: String, CaseIterable, Identifia
     public var segmentedLabel: String {
         switch self {
         case .bark: return "Bark"
-        case .feishu: return String(localized: "飞书")
+        case .feishu:
+            let label = String(localized: "飞书")
+            return label.contains("/") ? "Feishu" : label
         case .dingtalk: return String(localized: "钉钉")
         case .telegram: return "Telegram"
         case .webhook: return "Webhook"

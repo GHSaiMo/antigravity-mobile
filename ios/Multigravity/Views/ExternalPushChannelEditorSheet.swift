@@ -273,7 +273,7 @@ public struct ExternalPushChannelEditorSheet: View {
                 }
             }
 
-            if draft.hasStoredURL && !draft.isEnvReadOnly {
+            if draft.hasStoredURL && !draft.isEnvReadOnly && !draft.isURLModified {
                 Text(
                     draft.type == .bark
                         ? String(localized: "已配置（留空不变）；支持裸 Key 或逗号分隔多地址")
@@ -322,7 +322,7 @@ public struct ExternalPushChannelEditorSheet: View {
                         .foregroundStyle(hasStored ? Color.green : Color.secondary)
                 } else {
                     SecureField(
-                        preservesStoredWhenBlank ? String(localized: "已配置（留空不变）") : placeholder,
+                        preservesStoredWhenBlank ? "••••••••" : placeholder,
                         text: text
                     )
                     .font(.system(.subheadline, design: .monospaced))

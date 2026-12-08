@@ -92,7 +92,7 @@ public struct ExternalPushChannelsView: View {
                 appAutoMuteSection
             }
 
-            if store.isSupported {
+            if store.isSupported && !store.channels.isEmpty {
                 addChannelActionSection
             }
         }
@@ -220,6 +220,10 @@ public struct ExternalPushChannelsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
             }
+        } footer: {
+            if !(store.isLoading && !store.hasLoadedOnce) {
+                credentialsPrivacyFooter
+            }
         }
     }
 
@@ -293,8 +297,12 @@ public struct ExternalPushChannelsView: View {
                 .padding(.vertical, 2)
             }
         } footer: {
-            Text("凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。多机 Hub 模式下统一由当前主网关聚合分发。")
+            credentialsPrivacyFooter
         }
+    }
+
+    private var credentialsPrivacyFooter: some View {
+        Text("凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。多机 Hub 模式下统一由当前主网关聚合分发。")
     }
 
     // MARK: - Channel Row

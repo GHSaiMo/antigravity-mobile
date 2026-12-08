@@ -2040,6 +2040,7 @@ private struct NotificationAlertsSettingsView: View {
                             Text(pushChannelsStore.entrySummary)
                                 .font(.caption.weight(.medium))
                                 .foregroundColor(pushChannelsStore.isSupported ? .indigo : .orange)
+                                .lineLimit(1)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
                                 .background((pushChannelsStore.isSupported ? Color.indigo : Color.orange).opacity(0.12))

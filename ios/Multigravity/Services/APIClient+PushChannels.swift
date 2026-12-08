@@ -45,8 +45,11 @@ public final class ExternalPushChannelsStore {
     public private(set) var lastError: String? = nil
 
     private var lastLoadedScopeKey: String? = nil
-    private var demoChannels: [ExternalPushChannel] = ExternalPushChannel.demoFixtures()
+    private var demoChannels: [ExternalPushChannel]? = nil
     private var inFlightFetch: Task<Void, Never>? = nil
+    private var inFlightFetchEpoch: UInt64? = nil
+    private var inFlightFetchID: UInt64 = 0
+    private var nextFetchID: UInt64 = 1
 
     private static let defaultTimeout: TimeInterval = 12.0
     /// 略大于网关侧 15 秒推送测试超时，并触发 `NetworkTransport` 扩展超时会话（> 15s 且 != 60s）。
@@ -72,6 +75,27 @@ public final class ExternalPushChannelsStore {
 
     public func clearError() { lastError = nil }
 
+    /// 切换已配对网关时立即清空旧网关渠道缓存并取消在途请求，防止跨网关残留数据或状态串扰。
+    public func resetForGatewaySwitch() {
+        inFlightFetch?.cancel()
+        inFlightFetch = nil
+        inFlightFetchEpoch = nil
+        inFlightFetchID = 0
+        channels = []
+        isSupported = true
+        isLoading = false
+        hasLoadedOnce = false
+        lastError = nil
+        lastLoadedScopeKey = nil
+    }
+
+    private func resolvedDemoChannels() -> [ExternalPushChannel] {
+        if let existing = demoChannels { return existing }
+        let seeded = ExternalPushChannel.demoFixtures()
+        demoChannels = seeded
+        return seeded
+    }
+
     /// 首次进入或切换网关 / 演示模式时自动拉取最新渠道列表。
     public func refreshIfNeeded() async {
         if !hasLoadedOnce || lastLoadedScopeKey != currentScopeKey() {
@@ -82,22 +106,37 @@ public final class ExternalPushChannelsStore {
     // MARK: - 1. GET /api/v1/push/channels
 
     public func fetchChannels() async {
-        if let existing = inFlightFetch {
+        let currentEpoch = GatewayRuntimeState.shared.epoch
+        if let existing = inFlightFetch, inFlightFetchEpoch == currentEpoch {
             await existing.value
             return
         }
-        let task = Task { @MainActor in await performFetchChannels() }
+        inFlightFetch?.cancel()
+        let fetchID = nextFetchID
+        nextFetchID &+= 1
+        let task = Task { @MainActor in await performFetchChannels(expectedEpoch: currentEpoch) }
         inFlightFetch = task
+        inFlightFetchEpoch = currentEpoch
+        inFlightFetchID = fetchID
         await task.value
-        inFlightFetch = nil
+        if inFlightFetchID == fetchID {
+            inFlightFetch = nil
+            inFlightFetchEpoch = nil
+        }
     }
 
-    private func performFetchChannels() async {
+    private func performFetchChannels(expectedEpoch reqEpoch: UInt64) async {
         let scope = currentScopeKey()
         if AppSettings.shared.isDemoMode {
-            isSupported = true; channels = demoChannels; lastError = nil
+            isSupported = true; channels = resolvedDemoChannels(); lastError = nil
             hasLoadedOnce = true; lastLoadedScopeKey = scope
             return
+        }
+        if lastLoadedScopeKey != scope {
+            channels = []
+            isSupported = true
+            hasLoadedOnce = false
+            lastError = nil
         }
         guard let request = makeRequest(id: nil, trailingSegment: nil, method: "GET", timeout: Self.defaultTimeout) else {
             channels = []; isSupported = true; lastError = nil
@@ -106,12 +145,15 @@ public final class ExternalPushChannelsStore {
         }
 
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            if GatewayRuntimeState.shared.epoch == reqEpoch {
+                isLoading = false
+            }
+        }
 
-        let reqEpoch = GatewayRuntimeState.shared.epoch
         do {
             let (data, response) = try await NetworkTransport.shared.send(request: request)
-            guard GatewayRuntimeState.shared.epoch == reqEpoch else { return }
+            guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == reqEpoch else { return }
             guard let http = response as? HTTPURLResponse else {
                 lastError = String(localized: "推送渠道同步失败"); return
             }
@@ -142,13 +184,16 @@ public final class ExternalPushChannelsStore {
     @discardableResult
     public func toggleChannel(_ channel: ExternalPushChannel, enabled: Bool) async -> Bool {
         guard !channel.isEnvReadOnly, let idx = channels.firstIndex(where: { $0.id == channel.id }) else { return false }
+        let startEpoch = GatewayRuntimeState.shared.epoch
         let previous = channels[idx]
         let optimistic = previous.withEnabled(enabled)
         channels[idx] = optimistic
         lastError = nil
 
         if AppSettings.shared.isDemoMode {
-            if let demoIdx = demoChannels.firstIndex(where: { $0.id == channel.id }) { demoChannels[demoIdx] = optimistic }
+            var currentDemo = resolvedDemoChannels()
+            if let demoIdx = currentDemo.firstIndex(where: { $0.id == channel.id }) { currentDemo[demoIdx] = optimistic }
+            demoChannels = currentDemo
             return true
         }
         let body = try? JSONSerialization.data(withJSONObject: ExternalPushValidator.buildTogglePayload(enabled: enabled))
@@ -159,6 +204,7 @@ public final class ExternalPushChannelsStore {
             lastError = nil
             return true
         case .failure(let err):
+            guard GatewayRuntimeState.shared.epoch == startEpoch else { return false }
             rollbackChannel(previous)
             lastError = err.localizedDescription
             return false
@@ -169,8 +215,9 @@ public final class ExternalPushChannelsStore {
 
     public func createChannel(draft: ExternalPushChannelDraft) async -> Result<ExternalPushChannel, ExternalPushChannelActionError> {
         if AppSettings.shared.isDemoMode {
+            var currentDemo = resolvedDemoChannels()
             let created = buildDemoChannel(id: "demo-\(UUID().uuidString.prefix(8).lowercased())", draft: draft, existing: nil)
-            demoChannels.append(created); channels = demoChannels; lastError = nil
+            currentDemo.append(created); demoChannels = currentDemo; channels = currentDemo; lastError = nil
             return .success(created)
         }
         let body = try? JSONSerialization.data(withJSONObject: draft.buildRequestDictionary(includeID: false))
@@ -182,13 +229,14 @@ public final class ExternalPushChannelsStore {
 
     public func updateChannel(id: String, draft: ExternalPushChannelDraft) async -> Result<ExternalPushChannel, ExternalPushChannelActionError> {
         if AppSettings.shared.isDemoMode {
-            let existing = demoChannels.first(where: { $0.id == id })
+            var currentDemo = resolvedDemoChannels()
+            let existing = currentDemo.first(where: { $0.id == id })
             if existing?.isEnvReadOnly == true {
                 return .failure(.message(String(localized: "环境变量渠道不可在界面删除，可点击测试验证连通性")))
             }
             let updated = buildDemoChannel(id: id, draft: draft, existing: existing)
-            if let idx = demoChannels.firstIndex(where: { $0.id == id }) { demoChannels[idx] = updated } else { demoChannels.append(updated) }
-            channels = demoChannels; lastError = nil
+            if let idx = currentDemo.firstIndex(where: { $0.id == id }) { currentDemo[idx] = updated } else { currentDemo.append(updated) }
+            demoChannels = currentDemo; channels = currentDemo; lastError = nil
             return .success(updated)
         }
         let body = try? JSONSerialization.data(withJSONObject: draft.buildRequestDictionary(includeID: false))
@@ -200,10 +248,11 @@ public final class ExternalPushChannelsStore {
 
     public func deleteChannel(id: String) async -> Result<Void, ExternalPushChannelActionError> {
         if AppSettings.shared.isDemoMode {
-            if demoChannels.first(where: { $0.id == id })?.isEnvReadOnly == true {
+            var currentDemo = resolvedDemoChannels()
+            if currentDemo.first(where: { $0.id == id })?.isEnvReadOnly == true {
                 return .failure(.message(String(localized: "环境变量渠道不可在界面删除，可点击测试验证连通性")))
             }
-            demoChannels.removeAll { $0.id == id }; channels = demoChannels; lastError = nil
+            currentDemo.removeAll { $0.id == id }; demoChannels = currentDemo; channels = currentDemo; lastError = nil
             return .success(())
         }
         return await sendMutatingRequest(id: id, trailingSegment: nil, method: "DELETE", timeout: Self.defaultTimeout, jsonBody: nil, fallbackError: String(localized: "删除失败"))
@@ -224,7 +273,9 @@ public final class ExternalPushChannelsStore {
             return .success(())
         }
         return await sendMutatingRequest(id: id, trailingSegment: "test", method: "POST", timeout: Self.testTimeout, jsonBody: nil, fallbackError: String(localized: "发送失败"))
-            .map { _, _ in lastError = nil }
+            .map { _, reqEpoch in
+                if GatewayRuntimeState.shared.epoch == reqEpoch { lastError = nil }
+            }
     }
 
     public func testDraftChannel(draft: ExternalPushChannelDraft) async -> Result<Void, ExternalPushChannelActionError> {
@@ -237,7 +288,9 @@ public final class ExternalPushChannelsStore {
         }
         let body = try? JSONSerialization.data(withJSONObject: draft.buildRequestDictionary(includeID: true))
         return await sendMutatingRequest(id: nil, trailingSegment: "test", method: "POST", timeout: Self.testTimeout, jsonBody: body, fallbackError: String(localized: "发送失败"))
-            .map { _, _ in lastError = nil }
+            .map { _, reqEpoch in
+                if GatewayRuntimeState.shared.epoch == reqEpoch { lastError = nil }
+            }
     }
 
     // MARK: - Private Networking & Demo Helpers
