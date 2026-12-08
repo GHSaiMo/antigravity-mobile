@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"sync"
 	"time"
 )
 
@@ -65,33 +66,64 @@ func probeDesktopPresenceOS() DesktopPresenceSnapshot {
 
 	ioregBin := resolveDarwinIORegPath()
 
+	var (
+		wg           sync.WaitGroup
+		screenLocked bool
+
+		idle   time.Duration
+		idleOK bool
+
+		fgSupported bool
+		fgApp       string
+		fgIsAgy     bool
+	)
+
+	wg.Add(3)
+
 	// 1. Check screen lock status via IORegistry Root (zero privacy prompts, works on Apple Silicon & Intel).
 	// Querying Root directly ensures both IOConsoleLocked and IOConsoleUsers/CGSSessionScreenIsLocked are inspected.
-	if lockOut, err := exec.CommandContext(ctx, ioregBin, "-n", "Root", "-d", "1").Output(); err == nil {
-		if parseDarwinScreenLocked(string(lockOut)) {
-			return DesktopPresenceSnapshot{
-				Supported:           true,
-				ScreenLocked:        true,
-				ForegroundSupported: true,
-				CheckedAt:           time.Now(),
+	go func() {
+		defer wg.Done()
+		if lockOut, err := exec.CommandContext(ctx, ioregBin, "-n", "Root", "-d", "1").Output(); err == nil {
+			if parseDarwinScreenLocked(string(lockOut)) {
+				screenLocked = true
+				cancel()
 			}
 		}
-	}
+	}()
 
 	// 2. Query IOHIDSystem HIDIdleTime (nanoseconds since last keyboard/mouse/trackpad event).
-	out, err := exec.CommandContext(ctx, ioregBin, "-c", "IOHIDSystem", "-d", "4").Output()
-	if err != nil {
-		return DesktopPresenceSnapshot{Supported: false, CheckedAt: time.Now()}
-	}
-	idle, ok := parseDarwinHIDIdleTime(string(out))
-	if !ok {
-		return DesktopPresenceSnapshot{Supported: false, CheckedAt: time.Now()}
-	}
+	go func() {
+		defer wg.Done()
+		out, err := exec.CommandContext(ctx, ioregBin, "-c", "IOHIDSystem", "-d", "4").Output()
+		if err != nil {
+			return
+		}
+		idle, idleOK = parseDarwinHIDIdleTime(string(out))
+	}()
 
 	// 3. Query frontmost application via LaunchServices CLI (lsappinfo — zero TCC permission prompts, ~5ms, CGO_ENABLED=0).
-	fgCtx, fgCancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
-	defer fgCancel()
-	fgSupported, fgApp, fgIsAgy := probeDarwinForegroundApp(fgCtx)
+	go func() {
+		defer wg.Done()
+		fgCtx, fgCancel := context.WithTimeout(ctx, 800*time.Millisecond)
+		defer fgCancel()
+		fgSupported, fgApp, fgIsAgy = probeDarwinForegroundApp(fgCtx)
+	}()
+
+	wg.Wait()
+
+	now := time.Now()
+	if screenLocked {
+		return DesktopPresenceSnapshot{
+			Supported:           true,
+			ScreenLocked:        true,
+			ForegroundSupported: true,
+			CheckedAt:           now,
+		}
+	}
+	if !idleOK {
+		return DesktopPresenceSnapshot{Supported: false, CheckedAt: now}
+	}
 
 	return DesktopPresenceSnapshot{
 		Supported:               true,
@@ -100,6 +132,6 @@ func probeDesktopPresenceOS() DesktopPresenceSnapshot {
 		ForegroundSupported:     fgSupported,
 		ForegroundApp:           fgApp,
 		ForegroundIsAntigravity: fgIsAgy,
-		CheckedAt:               time.Now(),
+		CheckedAt:               now,
 	}
 }

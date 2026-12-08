@@ -45,6 +45,7 @@ func TestCacheMissAlertDefaultsToOffAndShadowModeSuppressesPush(t *testing.T) {
 
 	n, s := newQuotaTestNotifier()
 	aud := NewCacheMissShadowAuditor(statePath, reportPath)
+	t.Cleanup(func() { _ = aud.Close() })
 	n.SetCacheMissAuditor(aud)
 
 	if err := n.NotifyCacheMissAlert("cas-shadow", "Neon Refactor", 3, 180000); err != nil {
@@ -77,6 +78,11 @@ func TestCacheMissAlertDefaultsToOffAndShadowModeSuppressesPush(t *testing.T) {
 	sum = aud.Summary()
 	if sum.SelfRecoveredCount != 1 || sum.OngoingEpisodes != 0 || sum.SelfRecoveryRatePct != 100.0 {
 		t.Fatalf("expected 1 self-recovered episode (100%%), got %+v", sum)
+	}
+
+	// Flush async background writer before asserting files on disk immediately
+	if err := aud.Flush(); err != nil {
+		t.Fatalf("aud.Flush failed: %v", err)
 	}
 
 	// Verify Markdown report written cleanly to target path
@@ -284,6 +290,7 @@ func TestWatcherShadowAuditsCacheMissRecoveryAndSessionEnd(t *testing.T) {
 	sender := &captureSender{}
 	notif := NewNotifierWithSender(config.NotificationConfig{Enabled: true, Group: "Antigravity", SoundAction: "alarm"}, sender)
 	aud := NewCacheMissShadowAuditor(statePath, reportPath)
+	t.Cleanup(func() { _ = aud.Close() })
 	notif.SetCacheMissAuditor(aud)
 
 	w := NewWatcher(p, notif)

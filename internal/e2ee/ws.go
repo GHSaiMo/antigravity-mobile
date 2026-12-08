@@ -31,6 +31,7 @@ type WSOpenFrame struct {
 var e2eeWSUpgrader = websocket.Upgrader{
 	ReadBufferSize:  32 << 10,
 	WriteBufferSize: 32 << 10,
+	WriteBufferPool: &sync.Pool{},
 	CheckOrigin:     func(r *http.Request) bool { return true },
 }
 
@@ -46,8 +47,8 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		writeE2EEError(w, http.StatusUnauthorized, "missing_e2ee_device")
 		return
 	}
-	key, ok := h.LookupKey(deviceID)
-	if !ok || len(key) != KeySize {
+	aead, ok := h.lookupAEAD(deviceID)
+	if !ok || aead == nil {
 		writeE2EEError(w, http.StatusUnauthorized, "unknown_e2ee_device")
 		return
 	}
@@ -93,7 +94,7 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 
-	openPlain, err := Decrypt(key, frame0, FrameAAD(deviceID, "ws-open"))
+	openPlain, err := DecryptWithAEAD(aead, frame0, FrameAAD(deviceID, "ws-open"))
 	if err != nil {
 		h.recordDecryptFailure(r, deviceID)
 		_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "e2ee_open_decrypt_failed"))
@@ -279,7 +280,7 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 				aad = FrameSeqAAD(deviceID, "ws-c2s", c2sSeq)
 				c2sSeq++
 			}
-			plain, dErr := Decrypt(key, encData, aad)
+			plain, dErr := DecryptWithAEAD(aead, encData, aad)
 			if dErr != nil || len(plain) < 1 {
 				reason := "e2ee_decrypt_failed"
 				if dErr != nil {
@@ -326,22 +327,22 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 			var buf []byte
 			if wsAllowFlate && len(rawData) >= compressMinBytes {
 				if comp, ok := deflateRaw(rawData); ok {
-					buf = make([]byte, 1+len(comp))
-					buf[0] = byte(msgType) | wsCompressedFlag
-					copy(buf[1:], comp)
+					buf = make([]byte, NonceSize+1+len(comp), NonceSize+1+len(comp)+aead.Overhead())
+					buf[NonceSize] = byte(msgType) | wsCompressedFlag
+					copy(buf[NonceSize+1:], comp)
 				}
 			}
 			if buf == nil {
-				buf = make([]byte, 1+len(rawData))
-				buf[0] = byte(msgType)
-				copy(buf[1:], rawData)
+				buf = make([]byte, NonceSize+1+len(rawData), NonceSize+1+len(rawData)+aead.Overhead())
+				buf[NonceSize] = byte(msgType)
+				copy(buf[NonceSize+1:], rawData)
 			}
 			aad := FrameAAD(deviceID, "ws-s2c")
 			if useSeq {
 				aad = FrameSeqAAD(deviceID, "ws-s2c", s2cSeq)
 				s2cSeq++
 			}
-			enc, eErr := Encrypt(key, buf, aad)
+			enc, eErr := sealInPlaceWithNoncePrefix(aead, buf, aad)
 			if eErr != nil {
 				errCh <- eErr
 				return

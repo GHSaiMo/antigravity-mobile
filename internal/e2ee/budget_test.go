@@ -2,6 +2,7 @@ package e2ee
 
 import (
 	"bytes"
+	"crypto/cipher"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -315,4 +316,107 @@ func TestHandleRPC_DecryptFailureRateLimitAndLargeBodyBudget(t *testing.T) {
 
 	_ = pw.Close()
 	wg.Wait()
+}
+
+func TestHandleRPC_LookupAEADOutgoingLargeBudgetAndWSBufferPool(t *testing.T) {
+	if e2eeWSUpgrader.WriteBufferPool == nil {
+		t.Fatal("expected e2eeWSUpgrader.WriteBufferPool to be non-nil")
+	}
+
+	key := make([]byte, KeySize)
+	for i := range key {
+		key[i] = byte(i + 29)
+	}
+	aead, err := NewAEAD(key)
+	if err != nil {
+		t.Fatalf("NewAEAD: %v", err)
+	}
+	const devID = "dev-aead-out-budget"
+
+	largeBody := bytes.Repeat([]byte("X"), int(largeRPCBodyThreshold)+64*1024) // > 1 MiB
+	holdFirstResp := make(chan struct{})
+	firstEntered := make(chan struct{})
+	var firstOnce sync.Once
+
+	h := &Handler{
+		LookupAEAD: func(id string) (cipher.AEAD, bool) {
+			if id == devID {
+				return aead, true
+			}
+			return nil, false
+		},
+		InnerHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(largeBody)
+			if r.URL.Path == "/hold" {
+				firstOnce.Do(func() { close(firstEntered) })
+				<-holdFirstResp
+			}
+		}),
+		MaxConcurrentLargeRPCs:   1,
+		MaxInflightLargeRPCBytes: 4 << 20,
+	}
+
+	makeEncReq := func(path string) []byte {
+		raw, _ := json.Marshal(InnerHTTPRequest{Method: http.MethodGet, Path: path})
+		ct, err := EncryptWithAEAD(aead, raw, FrameAAD(devID, "c2s"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ct
+	}
+
+	// 1. Hold the single large-body slot with an in-flight >1 MiB outgoing response.
+	var wg sync.WaitGroup
+	wg.Add(1)
+	var firstStatus int
+	var firstBody []byte
+	go func() {
+		defer wg.Done()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(makeEncReq("/hold")))
+		req.Header.Set(HeaderDeviceID, devID)
+		req.Header.Set(HeaderAcceptEnc, "bin2")
+		rr := httptest.NewRecorder()
+		h.HandleRPC(rr, req)
+		firstStatus = rr.Code
+		firstBody = rr.Body.Bytes()
+	}()
+	<-firstEntered
+
+	// 2. Concurrent small request whose outgoing response exceeds 1 MiB MUST get 429 e2ee_rpc_busy.
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(makeEncReq("/second")))
+	req2.Header.Set(HeaderDeviceID, devID)
+	req2.Header.Set(HeaderAcceptEnc, "bin2")
+	rr2 := httptest.NewRecorder()
+	h.HandleRPC(rr2, req2)
+	if rr2.Code != http.StatusTooManyRequests {
+		close(holdFirstResp)
+		wg.Wait()
+		t.Fatalf("expected 429 when outgoing >1 MiB response exceeds rpcLargeBudget, got %d body=%s", rr2.Code, rr2.Body.String())
+	}
+	if rr2.Header().Get("Retry-After") != "1" {
+		close(holdFirstResp)
+		wg.Wait()
+		t.Fatalf("expected Retry-After: 1 header on 429, got %q", rr2.Header().Get("Retry-After"))
+	}
+
+	// 3. Release first request -> decrypt binary v2 response and verify exact payload integrity.
+	close(holdFirstResp)
+	wg.Wait()
+	if firstStatus != http.StatusOK {
+		t.Fatalf("first large response status = %d, want 200", firstStatus)
+	}
+	plainResp, err := DecryptWithAEAD(aead, firstBody, FrameAAD(devID, "s2c"))
+	if err != nil {
+		t.Fatalf("DecryptWithAEAD failed: %v", err)
+	}
+	if len(plainResp) < 5 || plainResp[0] != FrameTypeBinRaw {
+		t.Fatalf("unexpected binary frame prefix: len=%d type=%v", len(plainResp), plainResp[:min(5, len(plainResp))])
+	}
+	metaLen := int(uint32(plainResp[1])<<24 | uint32(plainResp[2])<<16 | uint32(plainResp[3])<<8 | uint32(plainResp[4]))
+	gotBody := plainResp[5+metaLen:]
+	if !bytes.Equal(gotBody, largeBody) {
+		t.Fatalf("decrypted binary response body mismatch: got %d bytes, want %d bytes", len(gotBody), len(largeBody))
+	}
 }

@@ -1012,7 +1012,7 @@ func (p *PoolProvider) serveSession(ctx context.Context, wsc *wsNetConn, sess *y
 			return err
 		}
 		if p.cfg.Listener != nil {
-			p.cfg.Listener.Enqueue(stream)
+			p.cfg.Listener.EnqueueContext(ctx, stream)
 		} else {
 			go pipeStreamToTCP(ctx, stream, p.cfg.LocalAddr)
 		}

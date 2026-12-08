@@ -44,6 +44,11 @@ type DesktopPresenceSnapshot struct {
 	CheckedAt               time.Time
 }
 
+type presenceFlight struct {
+	done chan struct{}
+	snap DesktopPresenceSnapshot
+}
+
 // DesktopPresenceDetector caches lightweight OS desktop idle/lock/foreground probes so bursts
 // of push events do not spawn repeated OS queries.
 type DesktopPresenceDetector struct {
@@ -53,6 +58,7 @@ type DesktopPresenceDetector struct {
 	cacheTTL time.Duration
 	cached   DesktopPresenceSnapshot
 	hasCache bool
+	inflight *presenceFlight
 }
 
 // NewDesktopPresenceDetector creates a detector backed by the current OS probe.
@@ -73,7 +79,8 @@ func NewDesktopPresenceDetectorWithProbe(probe func() DesktopPresenceSnapshot) *
 	}
 }
 
-// Snapshot returns the latest desktop presence state, reusing a short-lived cache.
+// Snapshot returns the latest desktop presence state, reusing a short-lived cache
+// and coalescing concurrent misses via singleflight.
 func (d *DesktopPresenceDetector) Snapshot() DesktopPresenceSnapshot {
 	if d == nil || d.probe == nil {
 		return DesktopPresenceSnapshot{Supported: false}
@@ -93,18 +100,35 @@ func (d *DesktopPresenceDetector) Snapshot() DesktopPresenceSnapshot {
 			return snap
 		}
 	}
+	if flight := d.inflight; flight != nil {
+		d.mu.Unlock()
+		<-flight.done
+		return flight.snap
+	}
+	flight := &presenceFlight{done: make(chan struct{})}
+	d.inflight = flight
 	probeFn := d.probe
 	d.mu.Unlock()
 
-	snap := probeFn()
-	if snap.CheckedAt.IsZero() {
-		snap.CheckedAt = now
-	}
+	var snap DesktopPresenceSnapshot
+	defer func() {
+		flight.snap = snap
+		d.mu.Lock()
+		if d.inflight == flight {
+			d.inflight = nil
+		}
+		if !snap.CheckedAt.IsZero() {
+			d.cached = snap
+			d.hasCache = true
+		}
+		d.mu.Unlock()
+		close(flight.done)
+	}()
 
-	d.mu.Lock()
-	d.cached = snap
-	d.hasCache = true
-	d.mu.Unlock()
+	snap = probeFn()
+	if snap.CheckedAt.IsZero() {
+		snap.CheckedAt = nowFn()
+	}
 	return snap
 }
 

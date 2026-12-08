@@ -37,8 +37,9 @@ const (
 	relayWSReadBufferSize    = 16 << 10 // TLS records cap at 16 KiB; avoids 64 KiB idle per-conn bloat
 	relayWSWriteBufferSize   = 32 << 10 // pooled via WriteBufferPool so idle conns hold 0 B write buffer
 	relayProxyCopyBufferSize        = 32 << 10 // shared across ReverseProxy instances via httputil.BufferPool
-	maxIPRateEntries                = 8192     // hard cap on per-IP register rate table entries
-	ipRateSweepInterval             = 15 * time.Second
+	maxIPRateEntries                 = 8192 // hard cap on per-IP register rate table entries
+	ipRateSweepInterval              = 15 * time.Second
+	defaultSIDStatsSweepInterval     = 10 * time.Minute
 	defaultMaxStreamsPerIPPerTunnel  = 32
 	largeProxyUploadThreshold        = int64(1 << 20) // 1 MiB threshold for slow-network large upload read deadline
 	nonWSProxyReadTimeout            = 60 * time.Second
@@ -94,8 +95,9 @@ type ServerConfig struct {
 	PerTunnelDailySoftBytes       int64   // rolling 24h bytes triggering automatic soft-throttle (default 2 GiB)
 	PerTunnelDailyHardBytes       int64   // rolling 24h bytes triggering hard 429 cutoff (default 10 GiB)
 	PerTunnelThrottledBytesPerSec int64   // downgraded bandwidth when soft-throttled (default 256 KiB/s)
-	PerTunnelRPS                  float64 // sustained per-SID HTTP request rate limit (default 30 req/s)
-	PerTunnelRPSBurst             int     // per-SID request burst allowance (default 60)
+	PerTunnelRPS                  float64       // sustained per-SID HTTP request rate limit (default 30 req/s)
+	PerTunnelRPSBurst             int           // per-SID request burst allowance (default 60)
+	SIDStatsSweepInterval         time.Duration // optional background idle sidStats eviction cadence (default 10m; <0 disables background ticker)
 }
 
 var errGatewayOffline = errors.New("gateway_offline")
@@ -115,45 +117,47 @@ type trackedStreamConn struct {
 	closed    chan struct{}
 	closeOnce sync.Once
 
-	deadlineMu    sync.Mutex
-	readDeadline  time.Time
-	writeDeadline time.Time
+	readDeadlineUnixNano  atomic.Int64
+	writeDeadlineUnixNano atomic.Int64
+}
+
+func deadlineToUnixNano(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixNano()
+}
+
+func unixNanoToDeadline(ns int64) time.Time {
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns)
 }
 
 func (c *trackedStreamConn) SetDeadline(t time.Time) error {
-	c.deadlineMu.Lock()
-	c.readDeadline = t
-	c.writeDeadline = t
-	c.deadlineMu.Unlock()
+	ns := deadlineToUnixNano(t)
+	c.readDeadlineUnixNano.Store(ns)
+	c.writeDeadlineUnixNano.Store(ns)
 	return c.Conn.SetDeadline(t)
 }
 
 func (c *trackedStreamConn) SetReadDeadline(t time.Time) error {
-	c.deadlineMu.Lock()
-	c.readDeadline = t
-	c.deadlineMu.Unlock()
+	c.readDeadlineUnixNano.Store(deadlineToUnixNano(t))
 	return c.Conn.SetReadDeadline(t)
 }
 
 func (c *trackedStreamConn) SetWriteDeadline(t time.Time) error {
-	c.deadlineMu.Lock()
-	c.writeDeadline = t
-	c.deadlineMu.Unlock()
+	c.writeDeadlineUnixNano.Store(deadlineToUnixNano(t))
 	return c.Conn.SetWriteDeadline(t)
 }
 
 func (c *trackedStreamConn) getReadDeadline() time.Time {
-	c.deadlineMu.Lock()
-	t := c.readDeadline
-	c.deadlineMu.Unlock()
-	return t
+	return unixNanoToDeadline(c.readDeadlineUnixNano.Load())
 }
 
 func (c *trackedStreamConn) getWriteDeadline() time.Time {
-	c.deadlineMu.Lock()
-	t := c.writeDeadline
-	c.deadlineMu.Unlock()
-	return t
+	return unixNanoToDeadline(c.writeDeadlineUnixNano.Load())
 }
 
 func (c *trackedStreamConn) paceBytes(total int64, dl time.Time) error {
@@ -357,9 +361,14 @@ type Server struct {
 	ipRates       map[string]*ipBucket
 	lastRateSweep time.Time
 
-	quotaCfg   sidQuotaConfig
-	sidStatsMu sync.Mutex
-	sidStats   map[string]*sidQuotaState
+	quotaCfg         sidQuotaConfig
+	sidStatsMu       sync.Mutex
+	sidStats         map[string]*sidQuotaState
+	lastSIDSweep     time.Time
+	sidSweepInterval time.Duration
+
+	closeOnce sync.Once
+	stopCh    chan struct{}
 }
 
 type ipBucket struct {
@@ -518,7 +527,12 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		}
 	}
 
-	return &Server{
+	sidSweepInterval := cfg.SIDStatsSweepInterval
+	if sidSweepInterval == 0 {
+		sidSweepInterval = defaultSIDStatsSweepInterval
+	}
+
+	srv := &Server{
 		cfg:           cfg,
 		logger:        logger,
 		startedAt:     time.Now(),
@@ -534,12 +548,18 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 				return true
 			},
 		},
-		proxyBufPool: newRelayBufferPool(relayProxyCopyBufferSize),
-		tunnels:      make(map[string]*tunnelGroup),
-		ipRates:      make(map[string]*ipBucket),
-		quotaCfg:     quotaCfg,
-		sidStats:     make(map[string]*sidQuotaState),
-	}, nil
+		proxyBufPool:     newRelayBufferPool(relayProxyCopyBufferSize),
+		tunnels:          make(map[string]*tunnelGroup),
+		ipRates:          make(map[string]*ipBucket),
+		quotaCfg:         quotaCfg,
+		sidStats:         make(map[string]*sidQuotaState),
+		sidSweepInterval: sidSweepInterval,
+		stopCh:           make(chan struct{}),
+	}
+	if sidSweepInterval > 0 {
+		go srv.runSIDStatsSweeper(sidSweepInterval)
+	}
+	return srv, nil
 }
 
 // ActiveTunnels returns the number of currently connected gateways.
@@ -573,6 +593,11 @@ func (s *Server) ActiveConns() int {
 
 // Close terminates all active gateway sessions gracefully.
 func (s *Server) Close() {
+	s.closeOnce.Do(func() {
+		if s.stopCh != nil {
+			close(s.stopCh)
+		}
+	})
 	s.mu.Lock()
 	groups := make([]*tunnelGroup, 0, len(s.tunnels))
 	for _, g := range s.tunnels {
@@ -741,6 +766,42 @@ func (s *Server) LegacyCFTunnels() int {
 	return n
 }
 
+func (s *Server) runSIDStatsSweeper(interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case now := <-ticker.C:
+			s.sweepIdleSIDStats(now)
+		}
+	}
+}
+
+func (s *Server) sweepIdleSIDStatsLocked(now time.Time) int {
+	s.lastSIDSweep = now
+	evicted := 0
+	evictSec := int64(sidQuotaIdleEvictWindow.Seconds())
+	for key, st := range s.sidStats {
+		if now.Unix()-st.lastActiveUnix.Load() <= evictSec {
+			continue
+		}
+		if st.daily.sum(now) == 0 {
+			delete(s.sidStats, key)
+			evicted++
+		}
+	}
+	return evicted
+}
+
+// sweepIdleSIDStats evicts disconnected/idle SID quota entries independently of /healthz scraping.
+func (s *Server) sweepIdleSIDStats(now time.Time) int {
+	s.sidStatsMu.Lock()
+	defer s.sidStatsMu.Unlock()
+	return s.sweepIdleSIDStatsLocked(now)
+}
+
 func (s *Server) getOrCreateSIDQuota(key, sid string) *sidQuotaState {
 	now := time.Now()
 	s.sidStatsMu.Lock()
@@ -748,6 +809,9 @@ func (s *Server) getOrCreateSIDQuota(key, sid string) *sidQuotaState {
 	if st, ok := s.sidStats[key]; ok {
 		st.lastActiveUnix.Store(now.Unix())
 		return st
+	}
+	if len(s.sidStats) > 4096 && now.Sub(s.lastSIDSweep) >= defaultSIDStatsSweepInterval {
+		s.sweepIdleSIDStatsLocked(now)
 	}
 	st := newSIDQuotaState(sid, s.quotaCfg, s.logger, now)
 	s.sidStats[key] = st
@@ -770,6 +834,7 @@ func (s *Server) quotaMetrics(now time.Time) (throttled int, topMB float64) {
 			delete(s.sidStats, key)
 		}
 	}
+	s.lastSIDSweep = now
 	if maxBytes > 0 {
 		topMB = round1(float64(maxBytes) / (1024 * 1024))
 	}

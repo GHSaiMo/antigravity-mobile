@@ -23,7 +23,8 @@ func TestAuthHandler_EndpointsRateLimitIsolatedFromPairAndSession(t *testing.T) 
 	h := NewAuthHandler(store, pm, "127.0.0.1", 58900, false)
 	defer h.Close()
 
-	// Shrink endpointsLimiter capacity so we can verify full-map exhaustion on /endpoints
+	// Shrink endpointsLimiter capacity so we can verify high-cardinality IP rotation
+	// stays bounded via oldest-10% eviction (no global lockout) and saturating /endpoints
 	// cannot affect /pair or /session.
 	h.endpointsLimiter.maxEntries = 3
 	for _, ip := range []string{"203.0.113.1:1001", "203.0.113.2:1002", "203.0.113.3:1003"} {
@@ -36,13 +37,37 @@ func TestAuthHandler_EndpointsRateLimitIsolatedFromPairAndSession(t *testing.T) 
 		}
 	}
 
-	// Next new IP on /endpoints must be rate-limited (429)
+	// 4th distinct IP evicts the oldest entry (no global lockout) while keeping map size <= maxEntries.
 	overflowReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/endpoints", nil)
 	overflowReq.RemoteAddr = "203.0.113.4:1004"
 	overflowRec := httptest.NewRecorder()
 	h.HandleEndpoints(overflowRec, overflowReq)
-	if overflowRec.Code != http.StatusTooManyRequests {
-		t.Fatalf("expected /endpoints capacity overflow to return 429, got %d", overflowRec.Code)
+	if overflowRec.Code != http.StatusOK {
+		t.Fatalf("expected /endpoints 4th IP to proceed via oldest eviction, got %d", overflowRec.Code)
+	}
+	h.endpointsLimiter.mu.Lock()
+	epBucketCount := len(h.endpointsLimiter.buckets)
+	h.endpointsLimiter.mu.Unlock()
+	if epBucketCount > h.endpointsLimiter.maxEntries {
+		t.Fatalf("endpointsLimiter exceeded maxEntries: %d > %d", epBucketCount, h.endpointsLimiter.maxEntries)
+	}
+
+	// Exhaust 203.0.113.4's per-IP /endpoints quota (60/min) -> 61st request MUST return 429.
+	for i := 1; i < 60; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/endpoints", nil)
+		req.RemoteAddr = "203.0.113.4:1004"
+		rec := httptest.NewRecorder()
+		h.HandleEndpoints(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("request %d/60 on /endpoints = %d, want 200", i+1, rec.Code)
+		}
+	}
+	rateLimitedReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/endpoints", nil)
+	rateLimitedReq.RemoteAddr = "203.0.113.4:1004"
+	rateLimitedRec := httptest.NewRecorder()
+	h.HandleEndpoints(rateLimitedRec, rateLimitedReq)
+	if rateLimitedRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 61st /endpoints request from same IP to return 429, got %d", rateLimitedRec.Code)
 	}
 
 	// /session and /pair MUST still succeed despite /endpoints being completely exhausted!

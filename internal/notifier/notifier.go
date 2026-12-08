@@ -135,8 +135,30 @@ type Notifier struct {
 	approvalVerifier   func(cascadeID, approvalKey string) (bool, *proxy.TrajectoryDetails)
 	deferredMu         sync.Mutex
 	deferredApprovals  map[string]*deferredApproval
+	inFlightApprovals  map[string]struct{}
 	escalatedApprovals map[string]time.Time
 	nowFunc            func() time.Time
+
+	trajWorkMu          sync.Mutex
+	trajCacheMissQueue  []string
+	trajCacheMissLatest map[string]CacheMissObservation
+	trajCacheMissActive int
+	trajActionQueue     []string
+	trajActionPending   map[string]pendingTrajectoryAction
+	trajActionActive    int
+}
+
+const (
+	maxTrajectoryCacheMissWorkers = 2
+	maxTrajectoryActionWorkers    = 4
+	maxTrajectoryPendingEntries   = 512
+)
+
+type pendingTrajectoryAction struct {
+	dedupKey  string
+	cascadeID string
+	title     string
+	pi        proxy.PendingInteraction
 }
 
 // NewNotifier creates an initialized Notifier instance with configured push senders (e.g. FCM).
@@ -1824,11 +1846,7 @@ func (n *Notifier) OnTrajectoryUpdate(details *proxy.TrajectoryDetails) {
 				details.ContextMeter,
 				time.Now(),
 			)
-			go func() {
-				if err := n.ObserveCacheMiss(obs); err != nil {
-					slog.Warn(fmt.Sprintf("[Notifier] Async ObserveCacheMiss error for cascade %s", obs.CascadeID), "err", err)
-				}
-			}()
+			n.enqueueTrajectoryCacheMiss(obs)
 		}
 	}
 
@@ -1839,21 +1857,130 @@ func (n *Notifier) OnTrajectoryUpdate(details *proxy.TrajectoryDetails) {
 	// 1. Check for Pending Interaction (only while the cascade is actively RUNNING and not dismissed)
 	if details.Status == "CASCADE_RUN_STATUS_RUNNING" && hasActiveInteraction(details) {
 		dedupKey := fmt.Sprintf("action:%s:%d:%s", details.CascadeID, details.PendingInteraction.StepIndex, details.PendingInteraction.Type)
-		if !n.dedup.IsNotified(dedupKey, 2*time.Hour) && !n.isApprovalDeferred(dedupKey) {
-			cascadeID := details.CascadeID
-			title := details.Title
-			pi := *details.PendingInteraction
-			go func() {
-				if err := n.NotifyAction(cascadeID, title, &pi); err != nil {
-					slog.Warn(fmt.Sprintf("[Notifier] Async NotifyAction error for cascade %s", cascadeID), "err", err)
-				}
-			}()
+		if !n.dedup.IsNotified(dedupKey, 2*time.Hour) && !n.isApprovalDeferredOrInFlight(dedupKey) {
+			n.enqueueTrajectoryAction(dedupKey, details.CascadeID, details.Title, *details.PendingInteraction)
 		}
 	}
 
 	// Terminal completion (Completed/Failed) and Plan Proceed notifications are handled
 	// strictly by the background Watcher's state transition engine (detecting RUNNING -> IDLE/COMPLETED).
 	// This avoids spurious notifications when users open or view historical/idle conversations.
+}
+
+func (n *Notifier) enqueueTrajectoryCacheMiss(obs CacheMissObservation) {
+	if n == nil || obs.CascadeID == "" {
+		return
+	}
+	n.trajWorkMu.Lock()
+	if n.trajCacheMissLatest == nil {
+		n.trajCacheMissLatest = make(map[string]CacheMissObservation)
+	}
+	if _, queued := n.trajCacheMissLatest[obs.CascadeID]; !queued {
+		if len(n.trajCacheMissQueue) >= maxTrajectoryPendingEntries {
+			evict := n.trajCacheMissQueue[0]
+			n.trajCacheMissQueue = n.trajCacheMissQueue[1:]
+			delete(n.trajCacheMissLatest, evict)
+		}
+		n.trajCacheMissQueue = append(n.trajCacheMissQueue, obs.CascadeID)
+	}
+	n.trajCacheMissLatest[obs.CascadeID] = obs
+	spawn := n.trajCacheMissActive < maxTrajectoryCacheMissWorkers
+	if spawn {
+		n.trajCacheMissActive++
+	}
+	n.trajWorkMu.Unlock()
+
+	if spawn {
+		go n.runTrajectoryCacheMissWorker()
+	}
+}
+
+func (n *Notifier) runTrajectoryCacheMissWorker() {
+	for {
+		n.trajWorkMu.Lock()
+		if len(n.trajCacheMissQueue) == 0 {
+			n.trajCacheMissActive--
+			n.trajWorkMu.Unlock()
+			return
+		}
+		cid := n.trajCacheMissQueue[0]
+		n.trajCacheMissQueue = n.trajCacheMissQueue[1:]
+		if len(n.trajCacheMissQueue) == 0 {
+			n.trajCacheMissQueue = nil
+		}
+		obs, ok := n.trajCacheMissLatest[cid]
+		delete(n.trajCacheMissLatest, cid)
+		n.trajWorkMu.Unlock()
+
+		if !ok {
+			continue
+		}
+		if err := n.ObserveCacheMiss(obs); err != nil {
+			slog.Warn(fmt.Sprintf("[Notifier] Async ObserveCacheMiss error for cascade %s", obs.CascadeID), "err", err)
+		}
+	}
+}
+
+func (n *Notifier) enqueueTrajectoryAction(dedupKey, cascadeID, title string, pi proxy.PendingInteraction) {
+	if n == nil || dedupKey == "" {
+		return
+	}
+	n.trajWorkMu.Lock()
+	if n.trajActionPending == nil {
+		n.trajActionPending = make(map[string]pendingTrajectoryAction)
+	}
+	if _, queued := n.trajActionPending[dedupKey]; queued {
+		n.trajWorkMu.Unlock()
+		return
+	}
+	if len(n.trajActionQueue) >= maxTrajectoryPendingEntries {
+		evict := n.trajActionQueue[0]
+		n.trajActionQueue = n.trajActionQueue[1:]
+		delete(n.trajActionPending, evict)
+	}
+	n.trajActionPending[dedupKey] = pendingTrajectoryAction{
+		dedupKey:  dedupKey,
+		cascadeID: cascadeID,
+		title:     title,
+		pi:        pi,
+	}
+	n.trajActionQueue = append(n.trajActionQueue, dedupKey)
+	spawn := n.trajActionActive < maxTrajectoryActionWorkers
+	if spawn {
+		n.trajActionActive++
+	}
+	n.trajWorkMu.Unlock()
+
+	if spawn {
+		go n.runTrajectoryActionWorker()
+	}
+}
+
+func (n *Notifier) runTrajectoryActionWorker() {
+	for {
+		n.trajWorkMu.Lock()
+		if len(n.trajActionQueue) == 0 {
+			n.trajActionActive--
+			n.trajWorkMu.Unlock()
+			return
+		}
+		dk := n.trajActionQueue[0]
+		n.trajActionQueue = n.trajActionQueue[1:]
+		if len(n.trajActionQueue) == 0 {
+			n.trajActionQueue = nil
+		}
+		item, ok := n.trajActionPending[dk]
+		delete(n.trajActionPending, dk)
+		n.trajWorkMu.Unlock()
+
+		if !ok {
+			continue
+		}
+		pi := item.pi
+		if err := n.NotifyAction(item.cascadeID, item.title, &pi); err != nil {
+			slog.Warn(fmt.Sprintf("[Notifier] Async NotifyAction error for cascade %s", item.cascadeID), "err", err)
+		}
+	}
 }
 
 // OnCascadeAlertCleared implements proxy.CascadeAlertClearSink to immediately dismiss

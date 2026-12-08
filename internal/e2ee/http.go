@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/flate"
 	"context"
+	"crypto/cipher"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -327,8 +328,49 @@ type InnerHTTPResponse struct {
 	BodyB64 string            `json:"b,omitempty"`
 }
 
+func encodeAndEncryptBinaryHTTPResponse(gcm cipher.AEAD, aad []byte, status int, headers map[string]string, body []byte, allowFlate bool) ([]byte, error) {
+	metaJSON, err := json.Marshal(InnerHTTPMeta{
+		Status:  status,
+		Headers: headers,
+	})
+	if err != nil {
+		return nil, err
+	}
+	rawLen := 4 + len(metaJSON) + len(body)
+	// Fast path: skip compression (e.g. >32 MiB or already-compressed media) and seal in-place
+	// into a single [12B nonce | 1B type | 4B metaLen | meta | body | 16B tag] allocation.
+	if !allowFlate || rawLen < compressMinBytes || shouldSkipE2EECompression(headers, len(body)) {
+		buf := make([]byte, NonceSize+1+rawLen, NonceSize+1+rawLen+gcm.Overhead())
+		buf[NonceSize] = FrameTypeBinRaw
+		binary.BigEndian.PutUint32(buf[NonceSize+1:NonceSize+5], uint32(len(metaJSON)))
+		copy(buf[NonceSize+5:NonceSize+5+len(metaJSON)], metaJSON)
+		copy(buf[NonceSize+5+len(metaJSON):], body)
+		return sealInPlaceWithNoncePrefix(gcm, buf, aad)
+	}
+
+	// Compressible response: build raw frame with leading nonce prefix so incompressible fallback
+	// can seal in-place with zero extra allocation, and compressed output also seals in-place.
+	buf := make([]byte, NonceSize+1+rawLen, NonceSize+1+rawLen+gcm.Overhead())
+	buf[NonceSize] = FrameTypeBinRaw
+	binary.BigEndian.PutUint32(buf[NonceSize+1:NonceSize+5], uint32(len(metaJSON)))
+	copy(buf[NonceSize+5:NonceSize+5+len(metaJSON)], metaJSON)
+	copy(buf[NonceSize+5+len(metaJSON):], body)
+
+	if comp, ok := deflateRaw(buf[NonceSize+1:]); ok && len(comp) < rawLen {
+		buf = nil // release uncompressed buffer before allocating compressed output
+		out := make([]byte, NonceSize+1+len(comp), NonceSize+1+len(comp)+gcm.Overhead())
+		out[NonceSize] = FrameTypeBinFlate
+		copy(out[NonceSize+1:], comp)
+		return sealInPlaceWithNoncePrefix(gcm, out, aad)
+	}
+	return sealInPlaceWithNoncePrefix(gcm, buf, aad)
+}
+
 // KeyLookup resolves a paired device's 32-byte AES-256-GCM key by deviceID.
 type KeyLookup func(deviceID string) ([]byte, bool)
+
+// AEADLookup resolves a cached, goroutine-safe AES-256-GCM cipher.AEAD by deviceID.
+type AEADLookup func(deviceID string) (cipher.AEAD, bool)
 
 // TokenValidator validates a raw device bearer token and returns the owning deviceID.
 type TokenValidator func(rawToken string) (string, bool)
@@ -337,6 +379,7 @@ type TokenValidator func(rawToken string) (string, bool)
 type Handler struct {
 	Identity         *Identity
 	LookupKey        KeyLookup
+	LookupAEAD       AEADLookup
 	ValidateToken    TokenValidator
 	InnerHandler     http.Handler
 	LocalWSAddr      func() string
@@ -365,6 +408,24 @@ type Handler struct {
 
 	wsMu     sync.Mutex
 	activeWS map[string]map[*websocket.Conn]struct{}
+}
+
+func (h *Handler) lookupAEAD(deviceID string) (cipher.AEAD, bool) {
+	if h.LookupAEAD != nil {
+		return h.LookupAEAD(deviceID)
+	}
+	if h.LookupKey == nil {
+		return nil, false
+	}
+	key, ok := h.LookupKey(deviceID)
+	if !ok || len(key) != KeySize {
+		return nil, false
+	}
+	gcm, err := NewAEAD(key)
+	if err != nil {
+		return nil, false
+	}
+	return gcm, true
 }
 
 func (h *Handler) replayGuard() *ReplayGuard {
@@ -499,8 +560,8 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		writeE2EEError(w, http.StatusUnauthorized, "missing_e2ee_device")
 		return
 	}
-	key, ok := h.LookupKey(deviceID)
-	if !ok || len(key) != KeySize {
+	aead, ok := h.lookupAEAD(deviceID)
+	if !ok || aead == nil {
 		writeE2EEError(w, http.StatusUnauthorized, "unknown_e2ee_device")
 		return
 	}
@@ -595,7 +656,7 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plainBytes, err := Decrypt(key, encBody, FrameAAD(deviceID, "c2s"))
+	plainBytes, err := DecryptWithAEAD(aead, encBody, FrameAAD(deviceID, "c2s"))
 	encBody = nil // release ciphertext buffer early to lower peak memory on large uploads
 	releaseLargeBudget()
 	if err != nil {
@@ -696,9 +757,16 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 	if maxRespBytes <= 0 {
 		maxRespBytes = MaxRelayResponseBytes
 	}
-	rec := newBufferedResponseWriter(maxRespBytes)
+	rec := newBufferedResponseWriterWithBudget(maxRespBytes, h.rpcLargeBudget, largeRPCBodyThreshold)
+	defer rec.releaseBudget()
 	h.InnerHandler.ServeHTTP(rec, innerReq)
 	innerBody = nil
+	if rec.budgetBusy {
+		rec.releaseBudget()
+		w.Header().Set("Retry-After", "1")
+		writeE2EEError(w, http.StatusTooManyRequests, "e2ee_rpc_busy")
+		return
+	}
 
 	var respStatus int
 	var respHeaders map[string]string
@@ -723,14 +791,22 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		respBody = rec.body.Bytes()
 	}
 	acceptEnc := r.Header.Get(HeaderAcceptEnc)
-	var respPlain []byte
+	var respEnc []byte
 	if headerContainsToken(acceptEnc, "bin2") {
-		respPlain, err = encodeBinaryHTTPResponse(
+		respEnc, err = encodeAndEncryptBinaryHTTPResponse(
+			aead,
+			FrameAAD(deviceID, "s2c"),
 			respStatus,
 			respHeaders,
 			respBody,
 			headerContainsToken(acceptEnc, "flate"),
 		)
+		respBody = nil
+		rec.body = bytes.Buffer{}
+		if err != nil {
+			writeE2EEError(w, http.StatusInternalServerError, "encode_inner_response_failed")
+			return
+		}
 	} else {
 		innerResp := InnerHTTPResponse{
 			Status:  respStatus,
@@ -739,19 +815,20 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		if len(respBody) > 0 {
 			innerResp.BodyB64 = base64.StdEncoding.EncodeToString(respBody)
 		}
+		respBody = nil
+		rec.body = bytes.Buffer{}
+		var respPlain []byte
 		respPlain, err = json.Marshal(innerResp)
-	}
-	respBody = nil
-	rec.body.Reset()
-	if err != nil {
-		writeE2EEError(w, http.StatusInternalServerError, "encode_inner_response_failed")
-		return
-	}
-	respEnc, err := Encrypt(key, respPlain, FrameAAD(deviceID, "s2c"))
-	respPlain = nil
-	if err != nil {
-		writeE2EEError(w, http.StatusInternalServerError, "encrypt_response_failed")
-		return
+		if err != nil {
+			writeE2EEError(w, http.StatusInternalServerError, "encode_inner_response_failed")
+			return
+		}
+		respEnc, err = EncryptWithAEAD(aead, respPlain, FrameAAD(deviceID, "s2c"))
+		respPlain = nil
+		if err != nil {
+			writeE2EEError(w, http.StatusInternalServerError, "encrypt_response_failed")
+			return
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -878,19 +955,36 @@ func isMaxBytesErr(err error) bool {
 }
 
 type bufferedResponseWriter struct {
-	header      http.Header
-	body        bytes.Buffer
-	statusCode  int
-	wroteHeader bool
-	maxBytes    int
-	overflowed  bool
+	header          http.Header
+	body            bytes.Buffer
+	statusCode      int
+	wroteHeader     bool
+	maxBytes        int
+	overflowed      bool
+	budget          *largeBodyBudget
+	budgetThreshold int64
+	reservedBytes   int64
+	budgetBusy      bool
 }
 
 func newBufferedResponseWriter(maxBytes int) *bufferedResponseWriter {
+	return newBufferedResponseWriterWithBudget(maxBytes, nil, 0)
+}
+
+func newBufferedResponseWriterWithBudget(maxBytes int, budget *largeBodyBudget, threshold int64) *bufferedResponseWriter {
 	return &bufferedResponseWriter{
-		header:     make(http.Header),
-		statusCode: http.StatusOK,
-		maxBytes:   maxBytes,
+		header:          make(http.Header),
+		statusCode:      http.StatusOK,
+		maxBytes:        maxBytes,
+		budget:          budget,
+		budgetThreshold: threshold,
+	}
+}
+
+func (b *bufferedResponseWriter) releaseBudget() {
+	if b.reservedBytes > 0 && b.budget != nil {
+		b.budget.release(b.reservedBytes)
+		b.reservedBytes = 0
 	}
 }
 
@@ -907,13 +1001,38 @@ func (b *bufferedResponseWriter) Write(p []byte) (int, error) {
 	if !b.wroteHeader {
 		b.WriteHeader(http.StatusOK)
 	}
-	if b.overflowed {
+	if b.overflowed || b.budgetBusy {
 		return 0, io.ErrShortWrite
 	}
-	if b.maxBytes > 0 && b.body.Len()+len(p) > b.maxBytes {
+	nextLen := int64(b.body.Len() + len(p))
+	if b.maxBytes > 0 && nextLen > int64(b.maxBytes) {
 		b.overflowed = true
-		b.body.Reset()
+		b.body = bytes.Buffer{}
 		return 0, io.ErrShortWrite
+	}
+	if b.budget != nil && b.budgetThreshold > 0 && nextLen > b.budgetThreshold {
+		if b.reservedBytes == 0 {
+			reserve := nextLen
+			if clStr := strings.TrimSpace(b.header.Get("Content-Length")); clStr != "" {
+				if cl, err := strconv.ParseInt(clStr, 10, 64); err == nil && cl >= nextLen && (b.maxBytes <= 0 || cl <= int64(b.maxBytes)) {
+					reserve = cl
+				}
+			}
+			if !b.budget.acquire(reserve) {
+				b.budgetBusy = true
+				b.body = bytes.Buffer{}
+				return 0, io.ErrShortWrite
+			}
+			b.reservedBytes = reserve
+		} else if nextLen > b.reservedBytes {
+			delta := nextLen - b.reservedBytes
+			if !b.budget.grow(delta) {
+				b.budgetBusy = true
+				b.body = bytes.Buffer{}
+				return 0, io.ErrShortWrite
+			}
+			b.reservedBytes += delta
+		}
 	}
 	return b.body.Write(p)
 }

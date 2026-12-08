@@ -1,6 +1,7 @@
 package cockpit
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"antigravity-mobile/internal/localtls"
@@ -21,7 +23,14 @@ const lsServicePath = "/exa.language_server_pb.LanguageServerService/"
 // lsCall POSTs an empty Connect-protocol request to the Antigravity language
 // server and returns the raw body. baseURL is like "https://127.0.0.1:1234".
 func lsCall(client *http.Client, baseURL, token, method string) ([]byte, error) {
-	req, err := http.NewRequest(http.MethodPost, baseURL+lsServicePath+method, strings.NewReader("{}"))
+	return lsCallWithContext(context.Background(), client, baseURL, token, method)
+}
+
+func lsCallWithContext(ctx context.Context, client *http.Client, baseURL, token, method string) ([]byte, error) {
+	if client == nil {
+		client = liveQuotaHTTPClient
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+lsServicePath+method, strings.NewReader("{}"))
 	if err != nil {
 		return nil, err
 	}
@@ -44,10 +53,47 @@ func lsCall(client *http.Client, baseURL, token, method string) ([]byte, error) 
 
 // FetchLiveQuota reads the current account and its 4 quota buckets directly
 // from the running Antigravity language server (no Cockpit required).
+// The 3 independent language-server RPCs execute concurrently under a shared context.
 func FetchLiveQuota(client *http.Client, baseURL, token string) (*AccountQuota, error) {
-	statusBody, err := lsCall(client, baseURL, token, "GetUserStatus")
-	if err != nil {
-		return nil, err
+	if client == nil {
+		client = liveQuotaHTTPClient
+	}
+	timeout := 5 * time.Second
+	if client.Timeout > 0 {
+		timeout = client.Timeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	var (
+		wg         sync.WaitGroup
+		statusBody []byte
+		statusErr  error
+		sumBody    []byte
+		sumErr     error
+		authBody   []byte
+		authErr    error
+	)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		statusBody, statusErr = lsCallWithContext(ctx, client, baseURL, token, "GetUserStatus")
+		if statusErr != nil {
+			cancel()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		sumBody, sumErr = lsCallWithContext(ctx, client, baseURL, token, "RetrieveUserQuotaSummary")
+	}()
+	go func() {
+		defer wg.Done()
+		authBody, authErr = lsCallWithContext(ctx, client, baseURL, token, "HasAuthToken")
+	}()
+	wg.Wait()
+
+	if statusErr != nil {
+		return nil, statusErr
 	}
 	var us struct {
 		UserStatus struct {
@@ -112,7 +158,6 @@ func FetchLiveQuota(client *http.Client, baseURL, token string) (*AccountQuota, 
 	// we still return the account, with 5h values derived from model quotas.
 	hasDedicatedArgonBucket := false
 	argonMergedInGeminiGroup := false
-	sumBody, sumErr := lsCall(client, baseURL, token, "RetrieveUserQuotaSummary")
 	if sumErr == nil {
 		var qs struct {
 			Response struct {
@@ -197,7 +242,7 @@ func FetchLiveQuota(client *http.Client, baseURL, token string) (*AccountQuota, 
 
 	// Best-effort Antigravity 2.38.0+ organization / enterprise license metadata via HasAuthToken.
 	// Older language servers or stripped test mocks may omit these fields or return 404; treat as non-fatal.
-	if authBody, authErr := lsCall(client, baseURL, token, "HasAuthToken"); authErr == nil {
+	if authErr == nil {
 		var authResp struct {
 			OrganizationName      string `json:"organizationName"`
 			OrganizationNameSnake string `json:"organization_name"`

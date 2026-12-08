@@ -252,6 +252,19 @@ func (b *largeBodyBudget) acquire(reserveBytes int64) bool {
 	return true
 }
 
+func (b *largeBodyBudget) grow(deltaBytes int64) bool {
+	if deltaBytes <= 0 {
+		return true
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.maxBytes > 0 && b.inflightBytes+deltaBytes > b.maxBytes {
+		return false
+	}
+	b.inflightBytes += deltaBytes
+	return true
+}
+
 func (b *largeBodyBudget) release(reservedBytes int64) {
 	if reservedBytes < 0 {
 		reservedBytes = 0

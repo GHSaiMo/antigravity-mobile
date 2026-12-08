@@ -38,13 +38,15 @@ type poolUsageDiskState struct {
 }
 
 type bucketCalibrationEntry struct {
-	LastResetMs          int64   `json:"last_reset_ms,omitempty"`
-	LastFraction         float64 `json:"last_fraction"`
-	ObservedFromStart    bool    `json:"observed_from_start,omitempty"`
-	FullStartResetMs     int64   `json:"full_start_reset_ms,omitempty"`
-	CalibratedTotalToks  int64   `json:"calibrated_total_tokens,omitempty"`
-	CalibratedAtMs       int64   `json:"calibrated_at_ms,omitempty"`
-	CalibratedSampleCnt  int     `json:"calibrated_sample_count,omitempty"`
+	LastResetMs         int64   `json:"last_reset_ms,omitempty"`
+	LastFraction        float64 `json:"last_fraction"`
+	ObservedFromStart   bool    `json:"observed_from_start,omitempty"`
+	FullStartResetMs    int64   `json:"full_start_reset_ms,omitempty"`
+	CalibratedTotalToks int64   `json:"calibrated_total_tokens,omitempty"`
+	CalibratedAtMs      int64   `json:"calibrated_at_ms,omitempty"`
+	CalibratedSampleCnt int     `json:"calibrated_sample_count,omitempty"`
+	LastCalUsedToks     int64   `json:"last_cal_used_tokens,omitempty"`
+	LastCalFraction     float64 `json:"last_cal_fraction,omitempty"`
 }
 
 type quotaCalibrationDiskState struct {
@@ -58,36 +60,78 @@ type pendingCalReset struct {
 }
 
 var (
-	poolUsageMu        sync.Mutex
-	poolUsageLoaded    bool
-	poolUsagePath      string
-	poolUsageState     poolUsageDiskState
-	poolUsageSeenRIDs  map[string]struct{}
-	poolUsageLastFlush time.Time
+	poolUsageMu           sync.Mutex
+	poolUsageLoaded       bool
+	poolUsagePath         string
+	poolUsageState        poolUsageDiskState
+	poolUsageSeenRIDs     map[string]struct{}
+	poolUsageLastFlush    time.Time
+	poolUsageSeq          uint64
+	poolUsageFlushRunning bool
+	poolUsageFlushPending bool
+	poolUsageFlushWg      sync.WaitGroup
+	poolUsageSaveMu       sync.Mutex
+	poolUsageSavedSeq     uint64
 
 	quotaCalMu            sync.Mutex
 	quotaCalLoaded        bool
 	quotaCalPath          string
 	quotaCalEntries       map[string]bucketCalibrationEntry
 	quotaCalPendingResets map[string]pendingCalReset
+	quotaCalSeq           uint64
+	quotaCalSaveMu        sync.Mutex
+	quotaCalSavedSeq      uint64
 )
+
+// FlushQuotaEstimateCaches waits for any in-flight async pool-usage disk flush
+// and synchronously flushes pending pool-usage state (used by tests & shutdown).
+func FlushQuotaEstimateCaches() {
+	poolUsageFlushWg.Wait()
+
+	poolUsageMu.Lock()
+	path := poolUsagePath
+	seq := poolUsageSeq
+	var snap poolUsageDiskState
+	if path != "" && len(poolUsageState.Events) > 0 {
+		snap = clonePoolUsageDiskState(poolUsageState)
+	}
+	poolUsageMu.Unlock()
+
+	if path != "" && len(snap.Events) > 0 {
+		persistPoolUsageSnapshot(path, snap, seq)
+	}
+}
 
 // ResetQuotaEstimateCaches clears in-memory usage events & calibration caches (used by tests).
 func ResetQuotaEstimateCaches() {
+	poolUsageFlushWg.Wait()
+
 	poolUsageMu.Lock()
 	poolUsageLoaded = false
 	poolUsagePath = ""
 	poolUsageState = poolUsageDiskState{}
 	poolUsageSeenRIDs = nil
 	poolUsageLastFlush = time.Time{}
+	poolUsageSeq = 0
+	poolUsageFlushRunning = false
+	poolUsageFlushPending = false
 	poolUsageMu.Unlock()
+
+	poolUsageSaveMu.Lock()
+	poolUsageSavedSeq = 0
+	poolUsageSaveMu.Unlock()
 
 	quotaCalMu.Lock()
 	quotaCalLoaded = false
 	quotaCalPath = ""
 	quotaCalEntries = nil
 	quotaCalPendingResets = nil
+	quotaCalSeq = 0
 	quotaCalMu.Unlock()
+
+	quotaCalSaveMu.Lock()
+	quotaCalSavedSeq = 0
+	quotaCalSaveMu.Unlock()
 }
 
 // PoolKeyForModel classifies a model display name / slug / enum into its Antigravity quota pool.
@@ -187,11 +231,11 @@ func RecordPoolUsageEvent(ts time.Time, model string, input, cacheRead, output i
 	rid := strings.TrimSpace(responseID)
 
 	poolUsageMu.Lock()
-	defer poolUsageMu.Unlock()
 	ensurePoolUsageLoadedLocked()
 
 	if rid != "" {
 		if _, dup := poolUsageSeenRIDs[rid]; dup {
+			poolUsageMu.Unlock()
 			return
 		}
 		poolUsageSeenRIDs[rid] = struct{}{}
@@ -206,28 +250,94 @@ func RecordPoolUsageEvent(ts time.Time, model string, input, cacheRead, output i
 		Tokens:     total,
 		ResponseID: rid,
 	})
+	poolUsageSeq++
 
 	cutoff := time.Now().Add(-poolUsageRetention).UnixMilli()
 	if len(poolUsageState.Events) > poolUsageMaxEvents {
-		trimmed := make([]poolUsageEvent, 0, poolUsageMaxEvents)
+		targetKeep := poolUsageMaxEvents * 9 / 10
+		trimmed := make([]poolUsageEvent, 0, targetKeep)
 		for _, ev := range poolUsageState.Events {
 			if ev.TS >= cutoff {
 				trimmed = append(trimmed, ev)
 			}
 		}
-		if len(trimmed) > poolUsageMaxEvents {
-			trimmed = trimmed[len(trimmed)-poolUsageMaxEvents:]
+		if len(trimmed) > targetKeep {
+			trimmed = append([]poolUsageEvent(nil), trimmed[len(trimmed)-targetKeep:]...)
 		}
 		poolUsageState.Events = trimmed
-	}
-
-	if poolUsagePath != "" && (poolUsageLastFlush.IsZero() || time.Since(poolUsageLastFlush) >= poolUsageFlushDebounce) {
-		if b, err := json.Marshal(poolUsageState); err == nil {
-			_ = os.MkdirAll(filepath.Dir(poolUsagePath), 0700)
-			if writeFileAtomic0600(poolUsagePath, b) == nil {
-				poolUsageLastFlush = time.Now()
+		// Rebuild poolUsageSeenRIDs from retained events so the dedup set stays bounded.
+		rebuilt := make(map[string]struct{}, len(trimmed))
+		for _, ev := range trimmed {
+			if ev.ResponseID != "" {
+				rebuilt[ev.ResponseID] = struct{}{}
 			}
 		}
+		poolUsageSeenRIDs = rebuilt
+	}
+
+	spawnFlush := false
+	if poolUsagePath != "" && (poolUsageLastFlush.IsZero() || time.Since(poolUsageLastFlush) >= poolUsageFlushDebounce) {
+		poolUsageLastFlush = time.Now()
+		poolUsageFlushPending = true
+		if !poolUsageFlushRunning {
+			poolUsageFlushRunning = true
+			poolUsageFlushWg.Add(1)
+			spawnFlush = true
+		}
+	}
+	poolUsageMu.Unlock()
+
+	if spawnFlush {
+		go drainPoolUsageFlushLoop()
+	}
+}
+
+func clonePoolUsageDiskState(src poolUsageDiskState) poolUsageDiskState {
+	dst := src
+	dst.Events = append([]poolUsageEvent(nil), src.Events...)
+	return dst
+}
+
+func drainPoolUsageFlushLoop() {
+	defer poolUsageFlushWg.Done()
+	for {
+		poolUsageMu.Lock()
+		if !poolUsageFlushPending {
+			poolUsageFlushRunning = false
+			poolUsageMu.Unlock()
+			return
+		}
+		poolUsageFlushPending = false
+		path := poolUsagePath
+		seq := poolUsageSeq
+		var snap poolUsageDiskState
+		if path != "" {
+			snap = clonePoolUsageDiskState(poolUsageState)
+		}
+		poolUsageMu.Unlock()
+
+		if path != "" {
+			persistPoolUsageSnapshot(path, snap, seq)
+		}
+	}
+}
+
+func persistPoolUsageSnapshot(path string, snap poolUsageDiskState, seq uint64) {
+	if path == "" {
+		return
+	}
+	poolUsageSaveMu.Lock()
+	defer poolUsageSaveMu.Unlock()
+	if seq > 0 && seq <= poolUsageSavedSeq {
+		return
+	}
+	b, err := json.Marshal(snap)
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0700)
+	if writeFileAtomic0600(path, b) == nil && seq > poolUsageSavedSeq {
+		poolUsageSavedSeq = seq
 	}
 }
 
@@ -262,19 +372,34 @@ func ensureQuotaCalLoadedLocked() {
 	quotaCalEntries = st.Entries
 }
 
-func saveQuotaCalLocked() {
-	if quotaCalPath == "" {
+func cloneQuotaCalEntries(src map[string]bucketCalibrationEntry) map[string]bucketCalibrationEntry {
+	dst := make(map[string]bucketCalibrationEntry, len(src))
+	for k, v := range src {
+		dst[k] = v
+	}
+	return dst
+}
+
+func persistQuotaCalSnapshot(path string, entries map[string]bucketCalibrationEntry, seq uint64) {
+	if path == "" {
+		return
+	}
+	quotaCalSaveMu.Lock()
+	defer quotaCalSaveMu.Unlock()
+	if seq > 0 && seq <= quotaCalSavedSeq {
 		return
 	}
 	b, err := json.Marshal(quotaCalibrationDiskState{
 		Version: 1,
-		Entries: quotaCalEntries,
+		Entries: entries,
 	})
 	if err != nil {
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(quotaCalPath), 0700)
-	_ = writeFileAtomic0600(quotaCalPath, b)
+	_ = os.MkdirAll(filepath.Dir(path), 0700)
+	if writeFileAtomic0600(path, b) == nil && seq > quotaCalSavedSeq {
+		quotaCalSavedSeq = seq
+	}
 }
 
 func parseQuotaResetTime(raw string) (time.Time, bool) {
@@ -442,7 +567,9 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 		nextEntry := prev
 		nextEntry.FullStartResetMs = prevFullStart
 		nextEntry.ObservedFromStart = prevObservedFromStart
-		nextEntry.LastFraction = frac
+		if !hasPrev || math.Abs(frac-prev.LastFraction) >= 1e-9 {
+			nextEntry.LastFraction = frac
+		}
 		if hasReset {
 			nextEntry.LastResetMs = resetMs
 		}
@@ -452,11 +579,17 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 		}
 
 		usedFrac := 1.0 - frac
-		if bucketAllowPersist && hasFullCoverage && usedFrac >= quotaMinUsedFracForCal && cycleUsed > 0 {
+		prevCalValid := prev.CalibratedTotalToks > 0 && prev.CalibratedAtMs > 0 && time.Duration(nowMs-prev.CalibratedAtMs)*time.Millisecond <= sp.calTTL
+		calReadingChanged := !prevCalValid ||
+			isNewCycle ||
+			cycleUsed != prev.LastCalUsedToks ||
+			math.Abs(frac-prev.LastCalFraction) >= 0.005
+
+		if bucketAllowPersist && hasFullCoverage && usedFrac >= quotaMinUsedFracForCal && cycleUsed > 0 && calReadingChanged {
 			estTotal := int64(math.Round(float64(cycleUsed) / usedFrac))
 			if estTotal > 0 {
 				// Blend gently with prior calibration if available to dampen single-step jitter.
-				if prev.CalibratedTotalToks > 0 && prev.CalibratedAtMs > 0 && time.Duration(nowMs-prev.CalibratedAtMs)*time.Millisecond <= sp.calTTL {
+				if prevCalValid {
 					estTotal = int64(math.Round(float64(estTotal)*0.65 + float64(prev.CalibratedTotalToks)*0.35))
 				}
 				estRem := int64(math.Round(float64(estTotal) * frac))
@@ -467,8 +600,10 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 				nextEntry.CalibratedTotalToks = estTotal
 				nextEntry.CalibratedAtMs = nowMs
 				nextEntry.CalibratedSampleCnt++
+				nextEntry.LastCalUsedToks = cycleUsed
+				nextEntry.LastCalFraction = frac
 			}
-		} else if prev.CalibratedTotalToks > 0 && prev.CalibratedAtMs > 0 && time.Duration(nowMs-prev.CalibratedAtMs)*time.Millisecond <= sp.calTTL {
+		} else if prevCalValid {
 			estTotal := prev.CalibratedTotalToks
 			estRem := int64(math.Round(float64(estTotal) * frac))
 			cp.EstTotalTokens = estTotal
@@ -483,10 +618,22 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 		*sp.metric = &cp
 	}
 
-	if allowPersist && calDirty {
-		saveQuotaCalLocked()
+	var (
+		calSavePath string
+		calSaveSnap map[string]bucketCalibrationEntry
+		calSaveSeq  uint64
+	)
+	if allowPersist && calDirty && quotaCalPath != "" {
+		quotaCalSeq++
+		calSavePath = quotaCalPath
+		calSaveSnap = cloneQuotaCalEntries(quotaCalEntries)
+		calSaveSeq = quotaCalSeq
 	}
 	quotaCalMu.Unlock()
+
+	if calSavePath != "" {
+		persistQuotaCalSnapshot(calSavePath, calSaveSnap, calSaveSeq)
+	}
 
 	// Keep resp.Accounts in sync with updated resp.CurrentAccount.
 	for i := range resp.Accounts {

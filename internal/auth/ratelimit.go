@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"sort"
 	"sync"
 	"time"
 )
@@ -85,15 +86,39 @@ func (l *RateLimiter) Allow(key string, max int, window time.Duration) bool {
 
 	b, exists := l.buckets[key]
 	if !exists && len(l.buckets) >= limitMax {
-		// Capacity reached: evict entries whose actual window has already expired.
+		// Capacity reached: first evict entries whose actual window has already expired.
 		for k, entry := range l.buckets {
 			if len(entry.hits) == 0 || !now.Before(entry.expiresAt) {
 				delete(l.buckets, k)
 			}
 		}
-		// If still at or above capacity, deny new keys to prevent OOM.
+		// If still at or above capacity, evict the oldest 10% by expiresAt (at least 1)
+		// instead of globally locking out all new keys under IP/key-rotation floods.
 		if len(l.buckets) >= limitMax {
-			return false
+			type keyExpiry struct {
+				key       string
+				expiresAt time.Time
+			}
+			entries := make([]keyExpiry, 0, len(l.buckets))
+			for k, entry := range l.buckets {
+				entries = append(entries, keyExpiry{key: k, expiresAt: entry.expiresAt})
+			}
+			sort.Slice(entries, func(i, j int) bool {
+				return entries[i].expiresAt.Before(entries[j].expiresAt)
+			})
+			evictCount := limitMax / 10
+			if evictCount < 1 {
+				evictCount = 1
+			}
+			if excess := len(l.buckets) - limitMax + 1; excess > evictCount {
+				evictCount = excess
+			}
+			if evictCount > len(entries) {
+				evictCount = len(entries)
+			}
+			for i := 0; i < evictCount; i++ {
+				delete(l.buckets, entries[i].key)
+			}
 		}
 	}
 

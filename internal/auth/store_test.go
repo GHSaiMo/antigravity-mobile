@@ -256,3 +256,98 @@ func TestAuthStore_PersistSnapshotSkipsStaleSeq(t *testing.T) {
 	}
 }
 
+func TestAuthStore_E2EEAEADCacheHitAndInvalidation(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "auth_store_aead.json")
+	store, err := NewAuthStore(storePath)
+	if err != nil {
+		t.Fatalf("NewAuthStore: %v", err)
+	}
+	t.Cleanup(store.Close)
+
+	key1 := make([]byte, 32)
+	key2 := make([]byte, 32)
+	for i := range key1 {
+		key1[i] = byte(i + 1)
+		key2[i] = byte(i + 101)
+	}
+
+	dev := PairedDevice{
+		DeviceID:   "dev_aead_1",
+		DeviceName: "iPhone",
+		Platform:   "ios",
+		TokenHash:  HashToken("tok_aead_1"),
+		CreatedAt:  time.Now(),
+	}
+	if err := store.AddDevice(dev); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.GetDeviceE2EEAEAD(dev.DeviceID); ok {
+		t.Fatal("expected no cached AEAD before key is set")
+	}
+
+	if err := store.SetDeviceE2EEKey(dev.DeviceID, key1); err != nil {
+		t.Fatalf("SetDeviceE2EEKey: %v", err)
+	}
+	aead1a, ok := store.GetDeviceE2EEAEAD(dev.DeviceID)
+	if !ok || aead1a == nil {
+		t.Fatal("expected AEAD after SetDeviceE2EEKey")
+	}
+	aead1b, ok := store.GetDeviceE2EEAEAD(dev.DeviceID)
+	if !ok || aead1a != aead1b {
+		t.Fatal("expected repeated GetDeviceE2EEAEAD to return cached AEAD instance")
+	}
+
+	nonce := make([]byte, aead1a.NonceSize())
+	ct1 := aead1a.Seal(nil, nonce, []byte("hello-e2ee"), []byte("aad"))
+
+	// Rotate key -> cached AEAD must be invalidated and replaced immediately.
+	if err := store.SetDeviceE2EEKey(dev.DeviceID, key2); err != nil {
+		t.Fatalf("SetDeviceE2EEKey rotate: %v", err)
+	}
+	aead2, ok := store.GetDeviceE2EEAEAD(dev.DeviceID)
+	if !ok || aead2 == nil {
+		t.Fatal("expected rotated AEAD")
+	}
+	if aead2 == aead1a {
+		t.Fatal("expected rotated key to produce a new AEAD instance")
+	}
+	if _, err := aead2.Open(nil, nonce, ct1, []byte("aad")); err == nil {
+		t.Fatal("expected rotated AEAD to reject ciphertext sealed with old key")
+	}
+
+	// Reload from disk -> lazy populate cache on first lookup.
+	reloaded, err := NewAuthStore(storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(reloaded.Close)
+	aeadReloaded, ok := reloaded.GetDeviceE2EEAEAD(dev.DeviceID)
+	if !ok || aeadReloaded == nil {
+		t.Fatal("expected reloaded store to construct & cache AEAD")
+	}
+	ct2 := aead2.Seal(nil, nonce, []byte("after-rotate"), []byte("aad"))
+	plain, err := aeadReloaded.Open(nil, nonce, ct2, []byte("aad"))
+	if err != nil || string(plain) != "after-rotate" {
+		t.Fatalf("reloaded AEAD failed to decrypt: plain=%q err=%v", string(plain), err)
+	}
+
+	// RemoveDevice invalidates cache.
+	if err := store.RemoveDevice(dev.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.GetDeviceE2EEAEAD(dev.DeviceID); ok {
+		t.Fatal("expected RemoveDevice to invalidate cached AEAD")
+	}
+
+	// ClearAll invalidates cache.
+	if err := reloaded.SetDeviceE2EEKey(dev.DeviceID, key1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reloaded.ClearAll(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reloaded.GetDeviceE2EEAEAD(dev.DeviceID); ok {
+		t.Fatal("expected ClearAll to invalidate cached AEAD")
+	}
+}
+

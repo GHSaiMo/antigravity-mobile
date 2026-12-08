@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -93,6 +94,22 @@ type autoSwitchStore struct {
 	debounceKey   string
 	debounceSince time.Time
 	switching     bool
+	cfgSeq        uint64
+	stateSeq      uint64
+
+	saveMu        sync.Mutex
+	savedCfgSeq   uint64
+	savedStateSeq uint64
+}
+
+func autoSwitchDurableEqual(a, b AutoSwitchStatus) bool {
+	return a.State == b.State &&
+		a.Reason == b.Reason &&
+		a.LastSwitchAt == b.LastSwitchAt &&
+		a.LastFromEmail == b.LastFromEmail &&
+		a.LastToEmail == b.LastToEmail &&
+		math.Abs(a.LastToRemainingPct-b.LastToRemainingPct) <= autoSwitchFloatEps &&
+		a.LastSwitchNoticeID == b.LastSwitchNoticeID
 }
 
 var defaultAutoSwitch = &autoSwitchStore{}
@@ -206,28 +223,46 @@ func (s *autoSwitchStore) ensureLoadedLocked() {
 	}
 }
 
-func (s *autoSwitchStore) saveConfigLocked() error {
-	if s.cfgPath == "" {
+func (s *autoSwitchStore) persistConfig(path string, cfg AutoSwitchConfig, seq uint64) error {
+	if path == "" {
 		return nil
 	}
-	b, err := json.MarshalIndent(s.cfg, "", "  ")
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	if seq > 0 && seq <= s.savedCfgSeq {
+		return nil
+	}
+	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
 	}
-	_ = os.MkdirAll(filepath.Dir(s.cfgPath), 0700)
-	return writeFileAtomic0600(s.cfgPath, append(b, '\n'))
+	_ = os.MkdirAll(filepath.Dir(path), 0700)
+	if err := writeFileAtomic0600(path, append(b, '\n')); err != nil {
+		return err
+	}
+	if seq > s.savedCfgSeq {
+		s.savedCfgSeq = seq
+	}
+	return nil
 }
 
-func (s *autoSwitchStore) saveStateLocked() {
-	if s.statePath == "" {
+func (s *autoSwitchStore) persistState(path string, st AutoSwitchStatus, seq uint64) {
+	if path == "" {
 		return
 	}
-	b, err := json.MarshalIndent(s.status, "", "  ")
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	if seq > 0 && seq <= s.savedStateSeq {
+		return
+	}
+	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(s.statePath), 0700)
-	_ = writeFileAtomic0600(s.statePath, append(b, '\n'))
+	_ = os.MkdirAll(filepath.Dir(path), 0700)
+	if writeFileAtomic0600(path, append(b, '\n')) == nil && seq > s.savedStateSeq {
+		s.savedStateSeq = seq
+	}
 }
 
 // ResetAutoSwitchForTest resets in-memory auto-switch state for isolated unit tests.
@@ -239,17 +274,27 @@ func ResetAutoSwitchForTest() {
 	defaultAutoSwitch.debounceKey = ""
 	defaultAutoSwitch.debounceSince = time.Time{}
 	defaultAutoSwitch.switching = false
+	defaultAutoSwitch.cfgSeq = 0
+	defaultAutoSwitch.stateSeq = 0
 	defaultAutoSwitch.mu.Unlock()
+
+	defaultAutoSwitch.saveMu.Lock()
+	defaultAutoSwitch.savedCfgSeq = 0
+	defaultAutoSwitch.savedStateSeq = 0
+	defaultAutoSwitch.saveMu.Unlock()
 }
 
 // GetAutoSwitchResponse returns the current auto-switch configuration and status snapshot.
 func GetAutoSwitchResponse() AutoSwitchResponse {
 	defaultAutoSwitch.mu.Lock()
-	defer defaultAutoSwitch.mu.Unlock()
 	defaultAutoSwitch.ensureLoadedLocked()
+	cfg := defaultAutoSwitch.cfg
+	cfg.Candidates = append([]string(nil), cfg.Candidates...)
+	st := defaultAutoSwitch.status
+	defaultAutoSwitch.mu.Unlock()
 	return AutoSwitchResponse{
-		Config:           defaultAutoSwitch.cfg,
-		Status:           defaultAutoSwitch.status,
+		Config:           cfg,
+		Status:           st,
 		CockpitInstalled: IsCockpitInstalled(),
 	}
 }
@@ -257,7 +302,6 @@ func GetAutoSwitchResponse() AutoSwitchResponse {
 // UpdateAutoSwitchConfig applies a partial patch, persists to disk, and returns the updated snapshot.
 func UpdateAutoSwitchConfig(patch AutoSwitchConfigPatch) (AutoSwitchResponse, error) {
 	defaultAutoSwitch.mu.Lock()
-	defer defaultAutoSwitch.mu.Unlock()
 	defaultAutoSwitch.ensureLoadedLocked()
 
 	cfg := defaultAutoSwitch.cfg
@@ -299,13 +343,24 @@ func UpdateAutoSwitchConfig(patch AutoSwitchConfigPatch) (AutoSwitchResponse, er
 		defaultAutoSwitch.status.Reason = ""
 	}
 
-	if err := defaultAutoSwitch.saveConfigLocked(); err != nil {
+	defaultAutoSwitch.cfgSeq++
+	defaultAutoSwitch.stateSeq++
+	cfgPath := defaultAutoSwitch.cfgPath
+	statePath := defaultAutoSwitch.statePath
+	cfgCopy := defaultAutoSwitch.cfg
+	cfgCopy.Candidates = append([]string(nil), cfgCopy.Candidates...)
+	stCopy := defaultAutoSwitch.status
+	cfgSeq := defaultAutoSwitch.cfgSeq
+	stateSeq := defaultAutoSwitch.stateSeq
+	defaultAutoSwitch.mu.Unlock()
+
+	if err := defaultAutoSwitch.persistConfig(cfgPath, cfgCopy, cfgSeq); err != nil {
 		return AutoSwitchResponse{}, err
 	}
-	defaultAutoSwitch.saveStateLocked()
+	defaultAutoSwitch.persistState(statePath, stCopy, stateSeq)
 	return AutoSwitchResponse{
-		Config:           defaultAutoSwitch.cfg,
-		Status:           defaultAutoSwitch.status,
+		Config:           cfgCopy,
+		Status:           stCopy,
 		CockpitInstalled: IsCockpitInstalled(),
 	}, nil
 }
@@ -498,17 +553,32 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 		return st
 	}
 
+	prevStatus := defaultAutoSwitch.status
 	defaultAutoSwitch.status.LastCheckAt = nowMs
+
+	finishLocked := func() AutoSwitchStatus {
+		st := defaultAutoSwitch.status
+		changed := !autoSwitchDurableEqual(prevStatus, st)
+		var statePath string
+		var seq uint64
+		if changed && defaultAutoSwitch.statePath != "" {
+			defaultAutoSwitch.stateSeq++
+			statePath = defaultAutoSwitch.statePath
+			seq = defaultAutoSwitch.stateSeq
+		}
+		defaultAutoSwitch.mu.Unlock()
+		if statePath != "" {
+			defaultAutoSwitch.persistState(statePath, st, seq)
+		}
+		return st
+	}
 
 	if resp == nil || resp.CurrentAccount == nil || !resp.CockpitInstalled {
 		defaultAutoSwitch.status.State = "watching"
 		defaultAutoSwitch.status.Reason = "cockpit_or_snapshot_unavailable"
 		defaultAutoSwitch.debounceKey = ""
 		defaultAutoSwitch.debounceSince = time.Time{}
-		defaultAutoSwitch.saveStateLocked()
-		st := defaultAutoSwitch.status
-		defaultAutoSwitch.mu.Unlock()
-		return st
+		return finishLocked()
 	}
 
 	cur := resp.CurrentAccount
@@ -517,10 +587,7 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 		defaultAutoSwitch.status.Reason = "active_email_mismatch"
 		defaultAutoSwitch.debounceKey = ""
 		defaultAutoSwitch.debounceSince = time.Time{}
-		defaultAutoSwitch.saveStateLocked()
-		st := defaultAutoSwitch.status
-		defaultAutoSwitch.mu.Unlock()
-		return st
+		return finishLocked()
 	}
 
 	metric := quotaMetricForBucketKey(cur, cfg.TargetBucket)
@@ -529,10 +596,7 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 		defaultAutoSwitch.status.Reason = "target_bucket_missing"
 		defaultAutoSwitch.debounceKey = ""
 		defaultAutoSwitch.debounceSince = time.Time{}
-		defaultAutoSwitch.saveStateLocked()
-		st := defaultAutoSwitch.status
-		defaultAutoSwitch.mu.Unlock()
-		return st
+		return finishLocked()
 	}
 
 	if metric.RemainingPercent-autoSwitchFloatEps > cfg.ThresholdPercent {
@@ -540,20 +604,14 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 		defaultAutoSwitch.debounceSince = time.Time{}
 		defaultAutoSwitch.status.State = "watching"
 		defaultAutoSwitch.status.Reason = ""
-		defaultAutoSwitch.saveStateLocked()
-		st := defaultAutoSwitch.status
-		defaultAutoSwitch.mu.Unlock()
-		return st
+		return finishLocked()
 	}
 
 	// Cooldown guard
 	if defaultAutoSwitch.status.LastSwitchAt > 0 && now.Sub(time.UnixMilli(defaultAutoSwitch.status.LastSwitchAt)) < time.Duration(cfg.CooldownSec)*time.Second {
 		defaultAutoSwitch.status.State = "cooldown"
 		defaultAutoSwitch.status.Reason = "cooldown_active"
-		defaultAutoSwitch.saveStateLocked()
-		st := defaultAutoSwitch.status
-		defaultAutoSwitch.mu.Unlock()
-		return st
+		return finishLocked()
 	}
 
 	// Debounce guard
@@ -564,38 +622,26 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 		if cfg.DebounceSec > 0 {
 			defaultAutoSwitch.status.State = "pending_debounce"
 			defaultAutoSwitch.status.Reason = "threshold_debounce"
-			defaultAutoSwitch.saveStateLocked()
-			st := defaultAutoSwitch.status
-			defaultAutoSwitch.mu.Unlock()
-			return st
+			return finishLocked()
 		}
 	} else if cfg.DebounceSec > 0 && now.Sub(defaultAutoSwitch.debounceSince) < time.Duration(cfg.DebounceSec)*time.Second {
 		defaultAutoSwitch.status.State = "pending_debounce"
 		defaultAutoSwitch.status.Reason = "threshold_debounce"
-		defaultAutoSwitch.saveStateLocked()
-		st := defaultAutoSwitch.status
-		defaultAutoSwitch.mu.Unlock()
-		return st
+		return finishLocked()
 	}
 
 	// Idle-safe guard: never interrupt an in-flight generation.
 	if cfg.WaitUntilIdle && rt.IsBusy != nil && rt.IsBusy() {
 		defaultAutoSwitch.status.State = "waiting_idle"
 		defaultAutoSwitch.status.Reason = "generation_in_progress"
-		defaultAutoSwitch.saveStateLocked()
-		st := defaultAutoSwitch.status
-		defaultAutoSwitch.mu.Unlock()
-		return st
+		return finishLocked()
 	}
 
 	target, targetRem := selectAutoSwitchCandidate(resp, cfg, metric.RemainingPercent)
 	if target == nil {
 		defaultAutoSwitch.status.State = "no_candidates"
 		defaultAutoSwitch.status.Reason = "no_healthy_backup_account"
-		defaultAutoSwitch.saveStateLocked()
-		st := defaultAutoSwitch.status
-		defaultAutoSwitch.mu.Unlock()
-		return st
+		return finishLocked()
 	}
 
 	switchFn := rt.SwitchAccount
@@ -620,10 +666,7 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 		slog.Warn("[AutoSwitch] account switch failed", "from", logx.MaskEmail(fromEmail), "to", logx.MaskEmail(toEmail), "err", err)
 		defaultAutoSwitch.status.State = "error"
 		defaultAutoSwitch.status.Reason = err.Error()
-		defaultAutoSwitch.saveStateLocked()
-		st := defaultAutoSwitch.status
-		defaultAutoSwitch.mu.Unlock()
-		return st
+		return finishLocked()
 	}
 
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%d", fromEmail, toEmail, nowMs)))
@@ -639,9 +682,7 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 		LastToRemainingPct: targetRem,
 		LastSwitchNoticeID: noticeID,
 	}
-	defaultAutoSwitch.saveStateLocked()
-	st := defaultAutoSwitch.status
-	defaultAutoSwitch.mu.Unlock()
+	st := finishLocked()
 
 	slog.Info("[AutoSwitch] switched account automatically",
 		"bucket", cfg.TargetBucket,

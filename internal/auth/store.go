@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -54,11 +56,12 @@ type lastSeenUpdate struct {
 
 // AuthStore manages paired devices and persists them to disk.
 type AuthStore struct {
-	mu       sync.RWMutex
-	devices  map[string]PairedDevice // device_id -> PairedDevice
-	tokenMap map[string]string       // token_hash -> device_id
-	saveSeq  uint64                  // monotonic snapshot counter assigned under mu
-	filePath string
+	mu        sync.RWMutex
+	devices   map[string]PairedDevice // device_id -> PairedDevice
+	tokenMap  map[string]string       // token_hash -> device_id
+	e2eeAEADs map[string]cipher.AEAD  // device_id -> cached goroutine-safe AES-256-GCM AEAD
+	saveSeq   uint64                  // monotonic snapshot counter assigned under mu
+	filePath  string
 
 	// saveMu serializes disk writes outside mu so slow filesystem I/O never blocks ValidateToken RLock.
 	saveMu       sync.Mutex
@@ -248,6 +251,7 @@ func NewAuthStore(filePath string) (*AuthStore, error) {
 	store := &AuthStore{
 		devices:    make(map[string]PairedDevice),
 		tokenMap:   make(map[string]string),
+		e2eeAEADs:  make(map[string]cipher.AEAD),
 		filePath:   resolved,
 		lastSeenCh: make(chan lastSeenUpdate, 64), // P5: buffered channel; drops when full (debounce handles correctness)
 		stopCh:     make(chan struct{}),
@@ -447,6 +451,7 @@ func (s *AuthStore) load() error {
 
 	s.devices = make(map[string]PairedDevice, len(list))
 	s.tokenMap = make(map[string]string, len(list))
+	s.e2eeAEADs = make(map[string]cipher.AEAD, len(list))
 	for _, dev := range list {
 		s.devices[dev.DeviceID] = dev
 		if dev.TokenHash != "" {
@@ -504,6 +509,9 @@ func (s *AuthStore) AddDevice(dev PairedDevice) error {
 	}
 
 	s.devices[dev.DeviceID] = dev
+	if s.e2eeAEADs != nil {
+		delete(s.e2eeAEADs, dev.DeviceID)
+	}
 	if dev.TokenHash != "" {
 		s.tokenMap[dev.TokenHash] = dev.DeviceID
 	}
@@ -674,6 +682,14 @@ func (s *AuthStore) SetDeviceE2EEKey(deviceID string, key []byte) error {
 	if len(key) != 32 {
 		return fmt.Errorf("invalid E2EE key length: %d", len(key))
 	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return fmt.Errorf("init E2EE AES cipher: %w", err)
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return fmt.Errorf("init E2EE GCM cipher: %w", err)
+	}
 	s.mu.Lock()
 	dev, ok := s.devices[deviceID]
 	if !ok {
@@ -683,6 +699,10 @@ func (s *AuthStore) SetDeviceE2EEKey(deviceID string, key []byte) error {
 	dev.E2EEKeyB64 = base64.RawURLEncoding.EncodeToString(key)
 	dev.E2EEReady = true
 	s.devices[deviceID] = dev
+	if s.e2eeAEADs == nil {
+		s.e2eeAEADs = make(map[string]cipher.AEAD)
+	}
+	s.e2eeAEADs[deviceID] = aead
 	snap, seq := s.snapshotLocked()
 	s.mu.Unlock()
 	return s.persistSnapshot(snap, seq)
@@ -701,6 +721,54 @@ func (s *AuthStore) GetDeviceE2EEKey(deviceID string) ([]byte, bool) {
 		return nil, false
 	}
 	return raw, true
+}
+
+// GetDeviceE2EEAEAD returns a cached, goroutine-safe AES-256-GCM cipher.AEAD for deviceID.
+// The cache is automatically invalidated whenever a device is added/rotated, updated, removed, cleared, or reloaded.
+func (s *AuthStore) GetDeviceE2EEAEAD(deviceID string) (cipher.AEAD, bool) {
+	s.mu.RLock()
+	dev, ok := s.devices[deviceID]
+	if !ok || !dev.E2EEReady || dev.E2EEKeyB64 == "" {
+		s.mu.RUnlock()
+		return nil, false
+	}
+	if aead := s.e2eeAEADs[deviceID]; aead != nil {
+		s.mu.RUnlock()
+		return aead, true
+	}
+	keyB64 := dev.E2EEKeyB64
+	s.mu.RUnlock()
+
+	raw, err := base64.RawURLEncoding.DecodeString(keyB64)
+	if err != nil || len(raw) != 32 {
+		return nil, false
+	}
+	block, err := aes.NewCipher(raw)
+	if err != nil {
+		return nil, false
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, false
+	}
+
+	s.mu.Lock()
+	cur, ok := s.devices[deviceID]
+	if ok && cur.E2EEReady && cur.E2EEKeyB64 == keyB64 {
+		if s.e2eeAEADs == nil {
+			s.e2eeAEADs = make(map[string]cipher.AEAD)
+		}
+		s.e2eeAEADs[deviceID] = aead
+		s.mu.Unlock()
+		return aead, true
+	}
+	s.mu.Unlock()
+
+	// Concurrent rotation/removal occurred while building AEAD: re-check cleanly.
+	if !ok || !cur.E2EEReady || cur.E2EEKeyB64 == "" {
+		return nil, false
+	}
+	return s.GetDeviceE2EEAEAD(deviceID)
 }
 
 // isWebOrLocalPlatform reports whether a paired device platform is a browser/local session
@@ -758,6 +826,9 @@ func (s *AuthStore) RemoveDevice(deviceID string) error {
 
 	delete(s.devices, deviceID)
 	delete(s.tokenMap, dev.TokenHash)
+	if s.e2eeAEADs != nil {
+		delete(s.e2eeAEADs, deviceID)
+	}
 	snap, seq := s.snapshotLocked()
 	cb := s.onDeviceRemoved
 	s.mu.Unlock()
@@ -778,6 +849,7 @@ func (s *AuthStore) ClearAll() (int, error) {
 	count := len(s.devices)
 	s.devices = make(map[string]PairedDevice)
 	s.tokenMap = make(map[string]string)
+	s.e2eeAEADs = make(map[string]cipher.AEAD)
 	snap, seq := s.snapshotLocked()
 	cb := s.onClearAll
 	s.mu.Unlock()

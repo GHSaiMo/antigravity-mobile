@@ -198,14 +198,26 @@ type CacheMissAuditSummary struct {
 // CacheMissShadowAuditor records shadow cache-miss telemetry, detects self-recovery,
 // persists JSON audit state, and automatically maintains a Markdown observation report.
 type CacheMissShadowAuditor struct {
-	mu           sync.Mutex
-	statePath    string
-	reportPath   string
-	nowFunc      func() time.Time
-	state        cacheMissAuditState
-	lastSample   map[string]string
-	lastFlushAt  time.Time
-	dirty        bool
+	mu               sync.RWMutex
+	statePath        string
+	reportPath       string
+	nowFunc          func() time.Time
+	state            cacheMissAuditState
+	ongoingByCascade map[string]int
+	lastSample       map[string]string
+	lastFlushAt      time.Time
+	dirty            bool
+	stateSeq         uint64
+
+	flushDebounce  time.Duration
+	flusherRunning bool
+	flushPending   bool
+	debounceTimer  *time.Timer
+	closed         bool
+	flushWg        sync.WaitGroup
+
+	flushMu    sync.Mutex
+	flushedSeq uint64
 }
 
 // NewCacheMissShadowAuditor constructs an auditor. Passing empty paths keeps it memory-only (ideal for tests).
@@ -223,7 +235,9 @@ func NewCacheMissShadowAuditor(statePath, reportPath string) *CacheMissShadowAud
 			HourlyWouldNotify: make(map[string]int),
 			ModelStats:        make(map[string]*CacheMissModelStats),
 		},
-		lastSample: make(map[string]string),
+		ongoingByCascade: make(map[string]int),
+		lastSample:       make(map[string]string),
+		flushDebounce:    cacheMissAuditFlushDebounce,
 	}
 	a.loadFromDisk()
 	return a
@@ -244,8 +258,8 @@ func (a *CacheMissShadowAuditor) ReportPath() string {
 	if a == nil {
 		return ""
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	return a.reportPath
 }
 
@@ -254,12 +268,12 @@ func (a *CacheMissShadowAuditor) StatePath() string {
 	if a == nil {
 		return ""
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	return a.statePath
 }
 
-// HasOngoingEpisode reports whether cascadeID currently has an open shadow episode.
+// HasOngoingEpisode reports whether cascadeID currently has an open shadow episode in O(1).
 func (a *CacheMissShadowAuditor) HasOngoingEpisode(cascadeID string) bool {
 	if a == nil {
 		return false
@@ -268,9 +282,13 @@ func (a *CacheMissShadowAuditor) HasOngoingEpisode(cascadeID string) bool {
 	if cascadeID == "" {
 		return false
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.findOngoingEpisodeIndexLocked(cascadeID) >= 0
+	a.mu.RLock()
+	idx, ok := a.ongoingByCascade[cascadeID]
+	valid := ok && idx >= 0 && idx < len(a.state.Episodes) &&
+		a.state.Episodes[idx].CascadeID == cascadeID &&
+		a.state.Episodes[idx].Status == "ongoing"
+	a.mu.RUnlock()
+	return valid
 }
 
 func (a *CacheMissShadowAuditor) loadFromDisk() {
@@ -302,6 +320,7 @@ func (a *CacheMissShadowAuditor) loadFromDisk() {
 		loaded.ModelStats = make(map[string]*CacheMissModelStats)
 	}
 	a.state = loaded
+	a.rebuildOngoingIndexLocked()
 }
 
 // EnsureReport guarantees the Markdown observation report exists on disk immediately on startup.
@@ -309,9 +328,36 @@ func (a *CacheMissShadowAuditor) EnsureReport() error {
 	if a == nil {
 		return nil
 	}
+	return a.flushSnapshot(true)
+}
+
+// Flush synchronously persists the latest audit state and Markdown report outside a.mu.
+func (a *CacheMissShadowAuditor) Flush() error {
+	if a == nil {
+		return nil
+	}
+	return a.flushSnapshot(true)
+}
+
+// Close cancels any pending debounce timer, waits for active async flushes, and flushes dirty state.
+func (a *CacheMissShadowAuditor) Close() error {
+	if a == nil {
+		return nil
+	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.flushLocked(true)
+	a.closed = true
+	if a.debounceTimer != nil {
+		a.debounceTimer.Stop()
+		a.debounceTimer = nil
+	}
+	dirty := a.dirty
+	a.mu.Unlock()
+
+	a.flushWg.Wait()
+	if dirty {
+		return a.flushSnapshot(false)
+	}
+	return nil
 }
 
 // Observe ingests a prompt-cache observation, updates baseline statistics, opens/updates
@@ -327,7 +373,7 @@ func (a *CacheMissShadowAuditor) Observe(obs CacheMissObservation) (bool, bool) 
 	}
 
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	var spawnFlush bool
 
 	now := a.now(obs.Now)
 	if a.state.StartedAt.IsZero() {
@@ -359,7 +405,7 @@ func (a *CacheMissShadowAuditor) Observe(obs CacheMissObservation) (bool, bool) 
 				a.state.TotalStreak2Plus++
 				ms.MissStreak2Plus++
 			}
-			a.dirty = true
+			a.markDirtyLocked()
 		}
 	}
 
@@ -406,9 +452,11 @@ func (a *CacheMissShadowAuditor) Observe(obs CacheMissObservation) (bool, bool) 
 			if (ep.Model == "" || ep.Model == "Unknown") && modelKey != "Unknown" {
 				ep.Model = modelKey
 			}
-			a.dirty = true
-			if peakChanged || now.Sub(a.lastFlushAt) >= cacheMissAuditFlushDebounce {
-				_ = a.flushLocked(false)
+			a.markDirtyLocked()
+			spawnFlush = a.scheduleFlushLocked(peakChanged, now)
+			a.mu.Unlock()
+			if spawnFlush {
+				go a.drainFlushLoop()
 			}
 			return false, false
 		}
@@ -454,6 +502,10 @@ func (a *CacheMissShadowAuditor) Observe(obs CacheMissObservation) (bool, bool) 
 			SampleCount:       1,
 		}
 		a.state.Episodes = append(a.state.Episodes, ep)
+		if a.ongoingByCascade == nil {
+			a.ongoingByCascade = make(map[string]int)
+		}
+		a.ongoingByCascade[cascadeID] = len(a.state.Episodes) - 1
 		a.state.TotalEpisodes++
 		a.state.TotalPeakMissTokens += obs.MissTokens
 		ms := a.modelStatsLocked(modelKey)
@@ -462,12 +514,17 @@ func (a *CacheMissShadowAuditor) Observe(obs CacheMissObservation) (bool, bool) 
 			ms.WouldNotifyCount++
 		}
 		a.trimEpisodesLocked()
-		a.dirty = true
-		_ = a.flushLocked(true)
+		a.markDirtyLocked()
+		spawnFlush = a.scheduleFlushLocked(true, now)
+		a.mu.Unlock()
+		if spawnFlush {
+			go a.drainFlushLoop()
+		}
 		return true, wouldNotify
 	}
 
 	// Not currently meeting trigger: if there is an active ongoing episode and cache recovered, resolve it!
+	var recoveredEp *CacheMissShadowEpisode
 	if activeIdx >= 0 {
 		ep := &a.state.Episodes[activeIdx]
 		ep.LastObservedAt = now
@@ -480,22 +537,32 @@ func (a *CacheMissShadowAuditor) Observe(obs CacheMissObservation) (bool, bool) 
 			ep.Status = "self_recovered"
 			ep.ResolvedAt = &resolvedAt
 			ep.RecoveryHitRate = roundOneDecimal(hitRate)
+			delete(a.ongoingByCascade, cascadeID)
 			a.state.TotalSelfRecovered++
 			a.modelStatsLocked(normalizeAuditModel(ep.Model)).SelfRecovered++
-			a.dirty = true
-			_ = a.flushLocked(true)
-			slog.Info("[CacheMissShadow] ✅ 影子审计事件自动恢复（疑似偶发缓存漂移）",
-				"episode", ep.EpisodeID,
-				"cascade", shortID(cascadeID),
-				"peak_streak", ep.PeakStreak,
-				"peak_tokens", formatCompactTokens(ep.PeakMissTokens),
-				"recovery_hit_rate", fmt.Sprintf("%.1f%%", ep.RecoveryHitRate),
-			)
+			a.markDirtyLocked()
+			spawnFlush = a.scheduleFlushLocked(true, now)
+			epCopy := *ep
+			recoveredEp = &epCopy
 		}
 	}
 
-	if a.dirty && now.Sub(a.lastFlushAt) >= cacheMissAuditFlushDebounce {
-		_ = a.flushLocked(false)
+	if !spawnFlush && a.dirty {
+		spawnFlush = a.scheduleFlushLocked(false, now)
+	}
+	a.mu.Unlock()
+
+	if spawnFlush {
+		go a.drainFlushLoop()
+	}
+	if recoveredEp != nil {
+		slog.Info("[CacheMissShadow] ✅ 影子审计事件自动恢复（疑似偶发缓存漂移）",
+			"episode", recoveredEp.EpisodeID,
+			"cascade", shortID(cascadeID),
+			"peak_streak", recoveredEp.PeakStreak,
+			"peak_tokens", formatCompactTokens(recoveredEp.PeakMissTokens),
+			"recovery_hit_rate", fmt.Sprintf("%.1f%%", recoveredEp.RecoveryHitRate),
+		)
 	}
 	return false, false
 }
@@ -510,11 +577,10 @@ func (a *CacheMissShadowAuditor) FinalizeSession(cascadeID, terminalStatus strin
 		return
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
-
 	delete(a.lastSample, cascadeID)
 	idx := a.findOngoingEpisodeIndexLocked(cascadeID)
 	if idx < 0 {
+		a.mu.Unlock()
 		return
 	}
 	now := a.now(nowOverride)
@@ -526,11 +592,16 @@ func (a *CacheMissShadowAuditor) FinalizeSession(cascadeID, terminalStatus strin
 	if totalSteps > ep.StepCount {
 		ep.StepCount = totalSteps
 	}
+	delete(a.ongoingByCascade, cascadeID)
 	a.state.UpdatedAt = now
 	a.state.TotalSessionEnded++
 	a.modelStatsLocked(normalizeAuditModel(ep.Model)).SessionEnded++
-	a.dirty = true
-	_ = a.flushLocked(true)
+	a.markDirtyLocked()
+	spawnFlush := a.scheduleFlushLocked(true, now)
+	a.mu.Unlock()
+	if spawnFlush {
+		go a.drainFlushLoop()
+	}
 }
 
 // ExpireStale marks long-unupdated ongoing episodes as stale_expired and refreshes the report.
@@ -542,24 +613,37 @@ func (a *CacheMissShadowAuditor) ExpireStale(maxAge time.Duration, nowOverride t
 		maxAge = cacheMissAuditStaleAge
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 
 	now := a.now(nowOverride)
 	expired := 0
-	for i := range a.state.Episodes {
-		ep := &a.state.Episodes[i]
-		if ep.Status == "ongoing" && now.Sub(ep.LastObservedAt) >= maxAge {
+	for cid, idx := range a.ongoingByCascade {
+		if idx < 0 || idx >= len(a.state.Episodes) {
+			delete(a.ongoingByCascade, cid)
+			continue
+		}
+		ep := &a.state.Episodes[idx]
+		if ep.Status != "ongoing" || ep.CascadeID != cid {
+			delete(a.ongoingByCascade, cid)
+			continue
+		}
+		if now.Sub(ep.LastObservedAt) >= maxAge {
 			resolvedAt := now
 			ep.Status = "stale_expired"
 			ep.ResolvedAt = &resolvedAt
+			delete(a.ongoingByCascade, cid)
 			a.state.TotalStaleExpired++
 			expired++
 		}
 	}
+	spawnFlush := false
 	if expired > 0 || a.dirty {
 		a.state.UpdatedAt = now
-		a.dirty = true
-		_ = a.flushLocked(true)
+		a.markDirtyLocked()
+		spawnFlush = a.scheduleFlushLocked(true, now)
+	}
+	a.mu.Unlock()
+	if spawnFlush {
+		go a.drainFlushLoop()
 	}
 	return expired
 }
@@ -569,15 +653,10 @@ func (a *CacheMissShadowAuditor) Summary() CacheMissAuditSummary {
 	if a == nil {
 		return CacheMissAuditSummary{Mode: CacheMissAlertMode()}
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 
-	ongoing := 0
-	for _, ep := range a.state.Episodes {
-		if ep.Status == "ongoing" {
-			ongoing++
-		}
-	}
+	ongoing := len(a.ongoingByCascade)
 	resolved := a.state.TotalSelfRecovered + a.state.TotalSessionEnded + a.state.TotalStaleExpired
 	var recRate float64
 	if resolved > 0 {
@@ -618,18 +697,42 @@ func (a *CacheMissShadowAuditor) RenderMarkdownReport() string {
 	if a == nil {
 		return ""
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.renderMarkdownLocked(a.now(time.Time{}))
+	a.mu.RLock()
+	snap := cloneAuditState(a.state)
+	statePath := a.statePath
+	now := a.now(time.Time{})
+	a.mu.RUnlock()
+	return renderMarkdownFromState(&snap, statePath, now)
+}
+
+func (a *CacheMissShadowAuditor) rebuildOngoingIndexLocked() {
+	if a.ongoingByCascade == nil {
+		a.ongoingByCascade = make(map[string]int)
+	} else {
+		clear(a.ongoingByCascade)
+	}
+	for i := range a.state.Episodes {
+		if a.state.Episodes[i].Status == "ongoing" {
+			a.ongoingByCascade[a.state.Episodes[i].CascadeID] = i
+		}
+	}
 }
 
 func (a *CacheMissShadowAuditor) findOngoingEpisodeIndexLocked(cascadeID string) int {
-	for i := len(a.state.Episodes) - 1; i >= 0; i-- {
-		if a.state.Episodes[i].CascadeID == cascadeID && a.state.Episodes[i].Status == "ongoing" {
-			return i
-		}
+	idx, ok := a.ongoingByCascade[cascadeID]
+	if !ok {
+		return -1
 	}
-	return -1
+	if idx < 0 || idx >= len(a.state.Episodes) {
+		delete(a.ongoingByCascade, cascadeID)
+		return -1
+	}
+	ep := &a.state.Episodes[idx]
+	if ep.CascadeID != cascadeID || ep.Status != "ongoing" {
+		delete(a.ongoingByCascade, cascadeID)
+		return -1
+	}
+	return idx
 }
 
 func (a *CacheMissShadowAuditor) modelStatsLocked(model string) *CacheMissModelStats {
@@ -676,38 +779,187 @@ func (a *CacheMissShadowAuditor) trimEpisodesLocked() {
 	}
 	excess := len(a.state.Episodes) - cacheMissAuditMaxEpisodes
 	a.state.Episodes = append([]CacheMissShadowEpisode(nil), a.state.Episodes[excess:]...)
+	a.rebuildOngoingIndexLocked()
 }
 
-func (a *CacheMissShadowAuditor) flushLocked(force bool) error {
-	now := a.now(time.Time{})
-	if !force && !a.dirty {
-		return nil
+func (a *CacheMissShadowAuditor) markDirtyLocked() {
+	a.dirty = true
+	a.stateSeq++
+}
+
+func (a *CacheMissShadowAuditor) scheduleFlushLocked(urgent bool, now time.Time) bool {
+	if a.closed || (a.statePath == "" && a.reportPath == "") {
+		return false
 	}
-	var firstErr error
-	if a.statePath != "" {
-		raw, err := json.MarshalIndent(a.state, "", "  ")
-		if err != nil {
-			firstErr = err
-		} else if err := writeFileAtomic(a.statePath, raw, 0600); err != nil {
-			firstErr = err
-			slog.Warn("[CacheMissShadow] Failed to persist audit state", "path", a.statePath, "err", err)
+	debounce := a.flushDebounce
+	if debounce <= 0 {
+		debounce = cacheMissAuditFlushDebounce
+	}
+	if !urgent {
+		if a.lastFlushAt.IsZero() {
+			if a.debounceTimer == nil {
+				a.debounceTimer = time.AfterFunc(debounce, a.triggerDebouncedFlush)
+			}
+			return false
+		}
+		elapsed := now.Sub(a.lastFlushAt)
+		if elapsed >= 0 && elapsed < debounce {
+			if a.debounceTimer == nil {
+				wait := debounce - elapsed
+				a.debounceTimer = time.AfterFunc(wait, a.triggerDebouncedFlush)
+			}
+			return false
 		}
 	}
-	if a.reportPath != "" {
-		md := a.renderMarkdownLocked(now)
-		if err := writeFileAtomic(a.reportPath, []byte(md), 0644); err != nil {
+	if a.debounceTimer != nil {
+		a.debounceTimer.Stop()
+		a.debounceTimer = nil
+	}
+	a.flushPending = true
+	if a.flusherRunning {
+		return false
+	}
+	a.flusherRunning = true
+	a.flushWg.Add(1)
+	return true
+}
+
+func (a *CacheMissShadowAuditor) triggerDebouncedFlush() {
+	a.mu.Lock()
+	a.debounceTimer = nil
+	if a.closed || !a.dirty {
+		a.mu.Unlock()
+		return
+	}
+	a.flushPending = true
+	spawn := false
+	if !a.flusherRunning {
+		a.flusherRunning = true
+		a.flushWg.Add(1)
+		spawn = true
+	}
+	a.mu.Unlock()
+	if spawn {
+		go a.drainFlushLoop()
+	}
+}
+
+func (a *CacheMissShadowAuditor) drainFlushLoop() {
+	defer a.flushWg.Done()
+	for {
+		a.mu.Lock()
+		if !a.flushPending {
+			a.flusherRunning = false
+			a.mu.Unlock()
+			return
+		}
+		a.flushPending = false
+		a.mu.Unlock()
+
+		_ = a.flushSnapshot(false)
+	}
+}
+
+func cloneAuditState(src cacheMissAuditState) cacheMissAuditState {
+	dst := src
+	if src.ObservedSessions != nil {
+		dst.ObservedSessions = make(map[string]time.Time, len(src.ObservedSessions))
+		for k, v := range src.ObservedSessions {
+			dst.ObservedSessions[k] = v
+		}
+	}
+	if src.LastNotifiedAt != nil {
+		dst.LastNotifiedAt = make(map[string]time.Time, len(src.LastNotifiedAt))
+		for k, v := range src.LastNotifiedAt {
+			dst.LastNotifiedAt[k] = v
+		}
+	}
+	if src.HourlyWouldNotify != nil {
+		dst.HourlyWouldNotify = make(map[string]int, len(src.HourlyWouldNotify))
+		for k, v := range src.HourlyWouldNotify {
+			dst.HourlyWouldNotify[k] = v
+		}
+	}
+	if src.ModelStats != nil {
+		dst.ModelStats = make(map[string]*CacheMissModelStats, len(src.ModelStats))
+		for k, v := range src.ModelStats {
+			if v != nil {
+				cp := *v
+				dst.ModelStats[k] = &cp
+			}
+		}
+	}
+	if len(src.Episodes) > 0 {
+		dst.Episodes = make([]CacheMissShadowEpisode, len(src.Episodes))
+		for i, ep := range src.Episodes {
+			if ep.ResolvedAt != nil {
+				ts := *ep.ResolvedAt
+				ep.ResolvedAt = &ts
+			}
+			dst.Episodes[i] = ep
+		}
+	} else {
+		dst.Episodes = nil
+	}
+	return dst
+}
+
+// flushSnapshot snapshots state under a.mu.RLock and performs JSON marshaling,
+// Markdown rendering, and atomic disk writes under a.flushMu completely outside a.mu.
+func (a *CacheMissShadowAuditor) flushSnapshot(force bool) error {
+	a.flushMu.Lock()
+	defer a.flushMu.Unlock()
+
+	a.mu.RLock()
+	statePath := a.statePath
+	reportPath := a.reportPath
+	if statePath == "" && reportPath == "" {
+		a.mu.RUnlock()
+		return nil
+	}
+	seq := a.stateSeq
+	dirty := a.dirty
+	if !force && (!dirty || seq <= a.flushedSeq) {
+		a.mu.RUnlock()
+		return nil
+	}
+	snap := cloneAuditState(a.state)
+	now := a.now(time.Time{})
+	a.mu.RUnlock()
+
+	var firstErr error
+	if statePath != "" {
+		raw, err := json.MarshalIndent(snap, "", "  ")
+		if err != nil {
+			firstErr = err
+		} else if err := writeFileAtomic(statePath, raw, 0600); err != nil {
+			firstErr = err
+			slog.Warn("[CacheMissShadow] Failed to persist audit state", "path", statePath, "err", err)
+		}
+	}
+	if reportPath != "" {
+		md := renderMarkdownFromState(&snap, statePath, now)
+		if err := writeFileAtomic(reportPath, []byte(md), 0644); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
-			slog.Warn("[CacheMissShadow] Failed to write shadow audit report", "path", a.reportPath, "err", err)
+			slog.Warn("[CacheMissShadow] Failed to write shadow audit report", "path", reportPath, "err", err)
 		}
 	}
-	a.lastFlushAt = now
-	a.dirty = false
+
+	if firstErr == nil {
+		a.flushedSeq = seq
+		a.mu.Lock()
+		a.lastFlushAt = now
+		if a.stateSeq == seq {
+			a.dirty = false
+		}
+		a.mu.Unlock()
+	}
 	return firstErr
 }
 
-func (a *CacheMissShadowAuditor) renderMarkdownLocked(now time.Time) string {
+func renderMarkdownFromState(state *cacheMissAuditState, statePath string, now time.Time) string {
 	var b strings.Builder
 
 	mode := CacheMissAlertMode()
@@ -722,7 +974,7 @@ func (a *CacheMissShadowAuditor) renderMarkdownLocked(now time.Time) string {
 		clientBadgeStatus = "已静默（不向客户端下发 `miss_streak` 角标）"
 	}
 
-	started := a.state.StartedAt
+	started := state.StartedAt
 	if started.IsZero() {
 		started = now
 	}
@@ -733,23 +985,23 @@ func (a *CacheMissShadowAuditor) renderMarkdownLocked(now time.Time) string {
 	spanDays := span.Hours() / 24.0
 	perDayWouldNotify := 0.0
 	if spanDays >= 0.04 { // >= ~1 hour
-		perDayWouldNotify = float64(a.state.TotalWouldNotify) / spanDays
+		perDayWouldNotify = float64(state.TotalWouldNotify) / spanDays
 	}
 
 	ongoingCount := 0
-	for _, ep := range a.state.Episodes {
+	for _, ep := range state.Episodes {
 		if ep.Status == "ongoing" {
 			ongoingCount++
 		}
 	}
-	resolvedCount := a.state.TotalSelfRecovered + a.state.TotalSessionEnded + a.state.TotalStaleExpired
+	resolvedCount := state.TotalSelfRecovered + state.TotalSessionEnded + state.TotalStaleExpired
 	overallHitRate := 0.0
-	if a.state.TotalChecks > 0 {
-		overallHitRate = float64(a.state.TotalHitChecks) / float64(a.state.TotalChecks) * 100.0
+	if state.TotalChecks > 0 {
+		overallHitRate = float64(state.TotalHitChecks) / float64(state.TotalChecks) * 100.0
 	}
 	selfRecRate := 0.0
 	if resolvedCount > 0 {
-		selfRecRate = float64(a.state.TotalSelfRecovered) / float64(resolvedCount) * 100.0
+		selfRecRate = float64(state.TotalSelfRecovered) / float64(resolvedCount) * 100.0
 	}
 
 	b.WriteString("# Prompt Cache 连续未命中预警 — 影子审计观察报告\n\n")
@@ -765,26 +1017,26 @@ func (a *CacheMissShadowAuditor) renderMarkdownLocked(now time.Time) string {
 	fmt.Fprintf(&b, "| 累计观察时长 | `%s` |\n", formatAuditDuration(span))
 	fmt.Fprintf(&b, "| 影子评估基线规则 | 连续 `≥ %d` 步命中率 `< %.0f%%` 且累计未命中输入 `≥ %s`（单会话冷却 `%v`） |\n",
 		cacheMissAlertMinStreak, cacheMissRecoveryMinHitRate, formatCompactTokens(cacheMissAlertMinTokens), cacheMissAlertCooldown)
-	if a.statePath != "" {
-		fmt.Fprintf(&b, "| 原始审计数据 | `%s` |\n", a.statePath)
+	if statePath != "" {
+		fmt.Fprintf(&b, "| 原始审计数据 | `%s` |\n", statePath)
 	}
 	b.WriteString("\n")
 
 	b.WriteString("## 2. 核心指标摘要与自动建议\n\n")
 	b.WriteString("| 指标 | 统计值 | 说明 |\n")
 	b.WriteString("| :--- | ---: | :--- |\n")
-	fmt.Fprintf(&b, "| 累计观察会话数 | %d | 后台监测到的活跃非子代理会话数 |\n", len(a.state.ObservedSessions))
-	fmt.Fprintf(&b, "| 去重有效采样步数 | %d | 整体缓存命中率（≥20%%）：**%.1f%%** |\n", a.state.TotalChecks, overallHitRate)
-	fmt.Fprintf(&b, "| 触发 ≥2 步未命中采样 | %d | 应用内 Context 胶囊橙色角标口径（观察期已对客户端静默） |\n", a.state.TotalStreak2Plus)
-	fmt.Fprintf(&b, "| 影子预警总事件数 | %d | 当前仍在持续观察中：%d |\n", a.state.TotalEpisodes, ongoingCount)
+	fmt.Fprintf(&b, "| 累计观察会话数 | %d | 后台监测到的活跃非子代理会话数 |\n", len(state.ObservedSessions))
+	fmt.Fprintf(&b, "| 去重有效采样步数 | %d | 整体缓存命中率（≥20%%）：**%.1f%%** |\n", state.TotalChecks, overallHitRate)
+	fmt.Fprintf(&b, "| 触发 ≥2 步未命中采样 | %d | 应用内 Context 胶囊橙色角标口径（观察期已对客户端静默） |\n", state.TotalStreak2Plus)
+	fmt.Fprintf(&b, "| 影子预警总事件数 | %d | 当前仍在持续观察中：%d |\n", state.TotalEpisodes, ongoingCount)
 	if spanDays >= 0.04 {
-		fmt.Fprintf(&b, "| **原本会推送打扰次数** | **%d** | 按 1h 冷却计，折合日均约 **%.1f 次/天** |\n", a.state.TotalWouldNotify, perDayWouldNotify)
+		fmt.Fprintf(&b, "| **原本会推送打扰次数** | **%d** | 按 1h 冷却计，折合日均约 **%.1f 次/天** |\n", state.TotalWouldNotify, perDayWouldNotify)
 	} else {
-		fmt.Fprintf(&b, "| **原本会推送打扰次数** | **%d** | 按 1h 冷却计（观察满 1 小时后自动折算日均频次） |\n", a.state.TotalWouldNotify)
+		fmt.Fprintf(&b, "| **原本会推送打扰次数** | **%d** | 按 1h 冷却计（观察满 1 小时后自动折算日均频次） |\n", state.TotalWouldNotify)
 	}
-	fmt.Fprintf(&b, "| 已结案事件自愈数 | %d / %d | **自愈率（疑似偶发误报率）：%.1f%%** |\n", a.state.TotalSelfRecovered, resolvedCount, selfRecRate)
-	fmt.Fprintf(&b, "| 会话自然结束 / 超时结案 | %d / %d | 触发后直至会话停止仍未恢复或超时结案 |\n", a.state.TotalSessionEnded, a.state.TotalStaleExpired)
-	fmt.Fprintf(&b, "| 影子事件累计峰值重算 | %s | 全部影子事件峰值未命中输入 Token 总和 |\n", formatCompactTokens(a.state.TotalPeakMissTokens))
+	fmt.Fprintf(&b, "| 已结案事件自愈数 | %d / %d | **自愈率（疑似偶发误报率）：%.1f%%** |\n", state.TotalSelfRecovered, resolvedCount, selfRecRate)
+	fmt.Fprintf(&b, "| 会话自然结束 / 超时结案 | %d / %d | 触发后直至会话停止仍未恢复或超时结案 |\n", state.TotalSessionEnded, state.TotalStaleExpired)
+	fmt.Fprintf(&b, "| 影子事件累计峰值重算 | %s | 全部影子事件峰值未命中输入 Token 总和 |\n", formatCompactTokens(state.TotalPeakMissTokens))
 	b.WriteString("\n")
 
 	b.WriteString("### 自动评估结论\n\n")
@@ -800,7 +1052,7 @@ func (a *CacheMissShadowAuditor) renderMarkdownLocked(now time.Time) string {
 	}
 
 	b.WriteString("## 3. 阈值反事实模拟（What-If 降噪评估）\n\n")
-	if len(a.state.Episodes) == 0 {
+	if len(state.Episodes) == 0 {
 		b.WriteString("_尚无已触发的影子事件，等待后台持续采集。_\n\n")
 	} else {
 		type thresholdTier struct {
@@ -815,12 +1067,12 @@ func (a *CacheMissShadowAuditor) renderMarkdownLocked(now time.Time) string {
 			{"严格过滤 (≥6步 & ≥1.0M)", 6, 1_000_000},
 			{"极严过滤 (≥8步 & ≥1.5M)", 8, 1_500_000},
 		}
-		baseCount := len(a.state.Episodes)
+		baseCount := len(state.Episodes)
 		b.WriteString("| 候选阈值档位 | 命中事件数 | 较基线降噪 | 其中自动恢复 | 未恢复结案 | 观察中 |\n")
 		b.WriteString("| :--- | ---: | ---: | ---: | ---: | ---: |\n")
 		for _, tier := range tiers {
 			matched, rec, unrec, ong := 0, 0, 0, 0
-			for _, ep := range a.state.Episodes {
+			for _, ep := range state.Episodes {
 				if ep.PeakStreak >= tier.minStreak && ep.PeakMissTokens >= tier.minTokens {
 					matched++
 					switch ep.Status {
@@ -844,15 +1096,15 @@ func (a *CacheMissShadowAuditor) renderMarkdownLocked(now time.Time) string {
 	}
 
 	b.WriteString("## 4. 按模型维度统计\n\n")
-	if len(a.state.ModelStats) == 0 {
+	if len(state.ModelStats) == 0 {
 		b.WriteString("_尚无模型采样记录。_\n\n")
 	} else {
 		type modelRow struct {
 			name string
 			st   *CacheMissModelStats
 		}
-		rows := make([]modelRow, 0, len(a.state.ModelStats))
-		for k, v := range a.state.ModelStats {
+		rows := make([]modelRow, 0, len(state.ModelStats))
+		for k, v := range state.ModelStats {
 			rows = append(rows, modelRow{name: k, st: v})
 		}
 		sort.Slice(rows, func(i, j int) bool {
@@ -879,30 +1131,30 @@ func (a *CacheMissShadowAuditor) renderMarkdownLocked(now time.Time) string {
 		b.WriteString("\n")
 	}
 
-	if len(a.state.HourlyWouldNotify) > 0 {
+	if len(state.HourlyWouldNotify) > 0 {
 		b.WriteString("## 5. 拟推送时段分布（本地小时）\n\n")
-		hours := make([]string, 0, len(a.state.HourlyWouldNotify))
-		for h := range a.state.HourlyWouldNotify {
+		hours := make([]string, 0, len(state.HourlyWouldNotify))
+		for h := range state.HourlyWouldNotify {
 			hours = append(hours, h)
 		}
 		sort.Strings(hours)
 		b.WriteString("| 时段 | 拟推送次数 |\n")
 		b.WriteString("| :--- | ---: |\n")
 		for _, h := range hours {
-			fmt.Fprintf(&b, "| `%s:00 ~ %s:59` | %d |\n", h, h, a.state.HourlyWouldNotify[h])
+			fmt.Fprintf(&b, "| `%s:00 ~ %s:59` | %d |\n", h, h, state.HourlyWouldNotify[h])
 		}
 		b.WriteString("\n")
 	}
 
 	b.WriteString("## 6. 近期影子触发事件明细（最多展示最近 50 条）\n\n")
-	if len(a.state.Episodes) == 0 {
+	if len(state.Episodes) == 0 {
 		b.WriteString("_暂未捕获到达到阈值的连续未命中事件。后台正在静默运行中，有事件后将自动更新此表。_\n\n")
 	} else {
 		b.WriteString("| 触发时间 | 会话 | 模型 | 连错步数 | 峰值重算 | 上下文 | 原本推送 | 结局 |\n")
 		b.WriteString("| :--- | :--- | :--- | ---: | ---: | ---: | :---: | :--- |\n")
 		shown := 0
-		for i := len(a.state.Episodes) - 1; i >= 0 && shown < 50; i-- {
-			ep := a.state.Episodes[i]
+		for i := len(state.Episodes) - 1; i >= 0 && shown < 50; i-- {
+			ep := state.Episodes[i]
 			shown++
 			streakStr := fmt.Sprintf("%d", ep.PeakStreak)
 			if ep.InitialStreak != ep.PeakStreak {

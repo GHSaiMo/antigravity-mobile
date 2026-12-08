@@ -280,8 +280,8 @@ func RandomBytes(n int) ([]byte, error) {
 	return b, nil
 }
 
-// Encrypt encrypts plaintext with AES-256-GCM, returning `nonce(12B) || ciphertext || tag(16B)`.
-func Encrypt(key, plaintext, aad []byte) ([]byte, error) {
+// NewAEAD constructs a goroutine-safe AES-256-GCM AEAD cipher from a 32-byte key.
+func NewAEAD(key []byte) (cipher.AEAD, error) {
 	if len(key) != KeySize {
 		return nil, fmt.Errorf("invalid AES-256 key size %d", len(key))
 	}
@@ -289,31 +289,42 @@ func Encrypt(key, plaintext, aad []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, NonceSize)
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	out := make([]byte, NonceSize, NonceSize+len(plaintext)+gcm.Overhead())
-	copy(out, nonce)
-	return gcm.Seal(out, nonce, plaintext, aad), nil
+	return cipher.NewGCM(block)
 }
 
-// Decrypt decrypts `nonce(12B) || ciphertext || tag(16B)` using AES-256-GCM.
-func Decrypt(key, frame, aad []byte) ([]byte, error) {
-	if len(key) != KeySize {
-		return nil, fmt.Errorf("invalid AES-256 key size %d", len(key))
+// EncryptWithAEAD encrypts plaintext with a pre-built AES-256-GCM AEAD, returning
+// `nonce(12B) || ciphertext || tag(16B)` in a single allocation.
+func EncryptWithAEAD(gcm cipher.AEAD, plaintext, aad []byte) ([]byte, error) {
+	if gcm == nil {
+		return nil, errors.New("nil e2ee aead")
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
+	out := make([]byte, NonceSize, NonceSize+len(plaintext)+gcm.Overhead())
+	if _, err := rand.Read(out[:NonceSize]); err != nil {
 		return nil, err
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
+	return gcm.Seal(out, out[:NonceSize], plaintext, aad), nil
+}
+
+// sealInPlaceWithNoncePrefix encrypts buf[NonceSize:] in-place using a freshly generated random
+// 12-byte nonce stored in buf[:NonceSize]. Caller MUST ensure len(buf) >= NonceSize and
+// cap(buf) >= len(buf)+gcm.Overhead().
+func sealInPlaceWithNoncePrefix(gcm cipher.AEAD, buf, aad []byte) ([]byte, error) {
+	if gcm == nil {
+		return nil, errors.New("nil e2ee aead")
+	}
+	if len(buf) < NonceSize {
+		return nil, errors.New("e2ee buffer missing nonce prefix")
+	}
+	if _, err := rand.Read(buf[:NonceSize]); err != nil {
 		return nil, err
+	}
+	return gcm.Seal(buf[:NonceSize], buf[:NonceSize], buf[NonceSize:], aad), nil
+}
+
+// DecryptWithAEAD decrypts `nonce(12B) || ciphertext || tag(16B)` using a pre-built AES-256-GCM AEAD.
+func DecryptWithAEAD(gcm cipher.AEAD, frame, aad []byte) ([]byte, error) {
+	if gcm == nil {
+		return nil, errors.New("nil e2ee aead")
 	}
 	if len(frame) < NonceSize+gcm.Overhead() {
 		return nil, errors.New("e2ee frame too short")
@@ -321,6 +332,24 @@ func Decrypt(key, frame, aad []byte) ([]byte, error) {
 	nonce := frame[:NonceSize]
 	ciphertext := frame[NonceSize:]
 	return gcm.Open(nil, nonce, ciphertext, aad)
+}
+
+// Encrypt encrypts plaintext with AES-256-GCM, returning `nonce(12B) || ciphertext || tag(16B)`.
+func Encrypt(key, plaintext, aad []byte) ([]byte, error) {
+	gcm, err := NewAEAD(key)
+	if err != nil {
+		return nil, err
+	}
+	return EncryptWithAEAD(gcm, plaintext, aad)
+}
+
+// Decrypt decrypts `nonce(12B) || ciphertext || tag(16B)` using AES-256-GCM.
+func Decrypt(key, frame, aad []byte) ([]byte, error) {
+	gcm, err := NewAEAD(key)
+	if err != nil {
+		return nil, err
+	}
+	return DecryptWithAEAD(gcm, frame, aad)
 }
 
 // FrameAAD builds canonical AAD binding device ID and direction ("c2s", "s2c", "ws-open", "ws-c2s", "ws-s2c").

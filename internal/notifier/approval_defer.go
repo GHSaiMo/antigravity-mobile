@@ -170,6 +170,47 @@ func (n *Notifier) isApprovalDeferred(dedupKey string) bool {
 	return ok
 }
 
+func (n *Notifier) isApprovalDeferredOrInFlight(dedupKey string) bool {
+	if n == nil || dedupKey == "" {
+		return false
+	}
+	n.deferredMu.Lock()
+	_, deferred := n.deferredApprovals[dedupKey]
+	_, inflight := n.inFlightApprovals[dedupKey]
+	n.deferredMu.Unlock()
+	return deferred || inflight
+}
+
+func (n *Notifier) claimApprovalDispatch(dedupKey string) (func(), bool) {
+	if n == nil || dedupKey == "" {
+		return func() {}, true
+	}
+	n.deferredMu.Lock()
+	if n.dedup.IsNotified(dedupKey, 2*time.Hour) {
+		n.deferredMu.Unlock()
+		return nil, false
+	}
+	if _, ok := n.deferredApprovals[dedupKey]; ok {
+		n.deferredMu.Unlock()
+		return nil, false
+	}
+	if _, ok := n.inFlightApprovals[dedupKey]; ok {
+		n.deferredMu.Unlock()
+		return nil, false
+	}
+	if n.inFlightApprovals == nil {
+		n.inFlightApprovals = make(map[string]struct{})
+	}
+	n.inFlightApprovals[dedupKey] = struct{}{}
+	n.deferredMu.Unlock()
+
+	return func() {
+		n.deferredMu.Lock()
+		delete(n.inFlightApprovals, dedupKey)
+		n.deferredMu.Unlock()
+	}, true
+}
+
 // HasDeferredApprovals reports whether any approval notifications are currently awaiting delayed fallback delivery.
 func (n *Notifier) HasDeferredApprovals() bool {
 	if n == nil {
@@ -219,9 +260,11 @@ func (n *Notifier) clearEscalatedApproval(cascadeID string) {
 // dispatchApprovalPush handles NotifyAction and NotifyProceed with desktop foreground awareness
 // and delayed fallback push escalation.
 func (n *Notifier) dispatchApprovalPush(dedupKey, cascadeID, approvalKey string, payload PushPayload) error {
-	if n.dedup.IsNotified(dedupKey, 2*time.Hour) || n.isApprovalDeferred(dedupKey) {
+	releaseClaim, claimed := n.claimApprovalDispatch(dedupKey)
+	if !claimed {
 		return nil
 	}
+	defer releaseClaim()
 
 	decision := n.evaluateApprovalDesktopSuppression(false)
 	if !decision.suppressed {

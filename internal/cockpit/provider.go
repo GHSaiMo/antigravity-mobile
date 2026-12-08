@@ -1258,6 +1258,7 @@ type rawQuotaFileCacheEntry struct {
 
 var (
 	accountEpoch        atomic.Uint64
+	quotaCacheGen       atomic.Uint64
 	quotaCacheMu        sync.RWMutex
 	quotaCacheByEmail   = make(map[string]*quotaCacheEntry)
 	decryptedQuotaCache = make(map[string]decryptedQuotaCacheEntry)
@@ -1267,6 +1268,7 @@ var (
 
 func init() {
 	accountEpoch.Store(1)
+	quotaCacheGen.Store(1)
 }
 
 // CurrentAccountEpoch returns the current monotonic account generation counter.
@@ -1277,9 +1279,20 @@ func CurrentAccountEpoch() uint64 {
 	return 1
 }
 
+// QuotaCacheGeneration returns a monotonic generation counter incremented whenever
+// InvalidateQuotaCache or BumpAccountEpoch is called so external callers (such as
+// gateway live-quota TTL caches) stay strictly coherent with cache invalidation.
+func QuotaCacheGeneration() uint64 {
+	if v := quotaCacheGen.Load(); v > 0 {
+		return v
+	}
+	return 1
+}
+
 // BumpAccountEpoch increments the monotonic account generation counter so any in-flight
 // quota reads from the previous account cannot write stale snapshots into quotaCacheByEmail.
 func BumpAccountEpoch() uint64 {
+	quotaCacheGen.Add(1)
 	return accountEpoch.Add(1)
 }
 
@@ -1307,6 +1320,7 @@ func writeQuotaCacheIfEpoch(emailKey string, startEpoch uint64, resp *CockpitQuo
 
 // InvalidateQuotaCache clears the memory cache of quota information.
 func InvalidateQuotaCache() {
+	quotaCacheGen.Add(1)
 	quotaCacheMu.Lock()
 	quotaCacheByEmail = make(map[string]*quotaCacheEntry)
 	decryptedQuotaCache = make(map[string]decryptedQuotaCacheEntry)

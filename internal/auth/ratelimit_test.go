@@ -32,24 +32,58 @@ func TestRateLimiterWindowExpiry(t *testing.T) {
 
 func TestRateLimiterMaxEntriesCapacity(t *testing.T) {
 	l := NewRateLimiter()
-	l.maxEntries = 5 // low limit for testing
+	defer l.Close()
+	l.maxEntries = 10 // low limit for testing (10% eviction = 1 entry)
 
-	// Add 5 distinct keys
-	for i := 0; i < 5; i++ {
+	// Add 10 distinct keys with staggered expiresAt so ordering is deterministic.
+	for i := 0; i < 10; i++ {
 		key := "ip:" + string(rune('a'+i))
-		if !l.Allow(key, 10, time.Minute) {
+		if !l.Allow(key, 10, time.Duration(10+i)*time.Second) {
 			t.Fatalf("key %s should be allowed under capacity", key)
 		}
 	}
 
-	// 6th key exceeds capacity when no keys expired -> should be denied
-	if l.Allow("ip:z_exceed", 10, time.Minute) {
-		t.Fatal("new key exceeding maxEntries should be denied")
+	// 11th key at capacity must evict oldest 10% (ip:a) instead of globally locking out new keys.
+	if !l.Allow("ip:z_new", 10, time.Minute) {
+		t.Fatal("new key at maxEntries should be allowed via oldest-10% eviction")
 	}
 
-	// Existing keys within capacity should still be allowed if quota permits
-	if !l.Allow("ip:a", 10, time.Minute) {
+	l.mu.Lock()
+	count := len(l.buckets)
+	_, oldestStillPresent := l.buckets["ip:a"]
+	_, newestPresent := l.buckets["ip:z_new"]
+	l.mu.Unlock()
+
+	if count > l.maxEntries {
+		t.Fatalf("bucket map exceeded maxEntries: got %d > %d", count, l.maxEntries)
+	}
+	if oldestStillPresent {
+		t.Fatal("expected oldest key ip:a to be evicted")
+	}
+	if !newestPresent {
+		t.Fatal("expected new key ip:z_new to be tracked")
+	}
+
+	// Existing newer keys within capacity should still be allowed if quota permits.
+	if !l.Allow("ip:j", 10, time.Minute) {
 		t.Fatal("existing key should still proceed")
+	}
+
+	// Rotating-key flood must keep memory bounded at <= maxEntries without global lockout.
+	l2 := NewRateLimiter()
+	defer l2.Close()
+	l2.maxEntries = 20 // 10% eviction = 2 entries per sweep
+	for i := 0; i < 100; i++ {
+		key := "flood:" + string(rune('A'+(i%26))) + ":" + time.Duration(i).String()
+		if !l2.Allow(key, 5, time.Minute) {
+			t.Fatalf("flood key %d was unexpectedly locked out", i)
+		}
+		l2.mu.Lock()
+		n := len(l2.buckets)
+		l2.mu.Unlock()
+		if n > l2.maxEntries {
+			t.Fatalf("flood exceeded maxEntries: %d > %d", n, l2.maxEntries)
+		}
 	}
 }
 

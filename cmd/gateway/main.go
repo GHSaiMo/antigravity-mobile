@@ -1083,6 +1083,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		cacheAuditStatePath := notifier.ResolveCacheMissAuditStatePath(config.GetDataDir())
 		cacheAuditReportPath := notifier.ResolveCacheMissAuditReportPath(config.GetDataDir())
 		cacheAuditor := notifier.NewCacheMissShadowAuditor(cacheAuditStatePath, cacheAuditReportPath)
+		defer func() { _ = cacheAuditor.Close() }()
 		notif.SetCacheMissAuditor(cacheAuditor)
 		if err := cacheAuditor.EnsureReport(); err != nil {
 			slog.Warn("[CacheMissShadow] Failed to initialize observation report", "path", cacheAuditReportPath, "err", err)
@@ -4821,8 +4822,106 @@ type routerOptions struct {
 	OnE2EEHandler   func(*e2ee.Handler)
 }
 
+const liveQuotaCacheTTL = 2500 * time.Millisecond
+
+type liveQuotaCacheKey struct {
+	port  int
+	token string
+	epoch uint64
+	gen   uint64
+}
+
+type liveQuotaCacheEntry struct {
+	key            liveQuotaCacheKey
+	acc            *cockpit.AccountQuota
+	email          string
+	upstreamProbed bool
+	expiresAt      time.Time
+}
+
+type liveQuotaFlight struct {
+	key            liveQuotaCacheKey
+	done           chan struct{}
+	acc            *cockpit.AccountQuota
+	email          string
+	upstreamProbed bool
+}
+
+type quotaPanelCacheEntry struct {
+	key       liveQuotaCacheKey
+	resp      *cockpit.CockpitQuotaResponse
+	liveEmail string
+	hasLive   bool
+	expiresAt time.Time
+}
+
+type quotaPanelFlight struct {
+	key       liveQuotaCacheKey
+	done      chan struct{}
+	resp      *cockpit.CockpitQuotaResponse
+	liveEmail string
+	hasLive   bool
+	err       error
+}
+
+var (
+	liveQuotaCacheMu   sync.Mutex
+	liveQuotaCached    *liveQuotaCacheEntry
+	liveQuotaInflight  *liveQuotaFlight
+	quotaPanelCacheMu  sync.Mutex
+	quotaPanelCached   *quotaPanelCacheEntry
+	quotaPanelInflight *quotaPanelFlight
+	liveQuotaFetcher   = cockpit.FetchLiveQuota
+)
+
+func cloneQuotaMetric(m *cockpit.QuotaMetric) *cockpit.QuotaMetric {
+	if m == nil {
+		return nil
+	}
+	cp := *m
+	return &cp
+}
+
+func cloneAccountQuota(acc *cockpit.AccountQuota) *cockpit.AccountQuota {
+	if acc == nil {
+		return nil
+	}
+	cp := *acc
+	cp.Claude5h = cloneQuotaMetric(acc.Claude5h)
+	cp.ClaudeWeekly = cloneQuotaMetric(acc.ClaudeWeekly)
+	cp.Gemini5h = cloneQuotaMetric(acc.Gemini5h)
+	cp.GeminiWeekly = cloneQuotaMetric(acc.GeminiWeekly)
+	cp.Gemini4Argon = cloneQuotaMetric(acc.Gemini4Argon)
+	if len(acc.BankedResets) > 0 {
+		cp.BankedResets = make([]cockpit.BankedQuotaReset, len(acc.BankedResets))
+		for i, br := range acc.BankedResets {
+			if len(br.BucketIDs) > 0 {
+				br.BucketIDs = append([]string(nil), br.BucketIDs...)
+			}
+			cp.BankedResets[i] = br
+		}
+	}
+	return &cp
+}
+
+func cloneQuotaResponse(resp *cockpit.CockpitQuotaResponse) *cockpit.CockpitQuotaResponse {
+	if resp == nil {
+		return nil
+	}
+	cp := *resp
+	cp.CurrentAccount = cloneAccountQuota(resp.CurrentAccount)
+	if len(resp.Accounts) > 0 {
+		cp.Accounts = make([]cockpit.AccountQuota, len(resp.Accounts))
+		for i := range resp.Accounts {
+			cp.Accounts[i] = *cloneAccountQuota(&resp.Accounts[i])
+		}
+	}
+	return &cp
+}
+
 // fetchLiveQuota reads the active account and its quota buckets directly from the local
-// Antigravity language server. Shared by both the quota panel APIs and the background alerter.
+// Antigravity language server with singleflight coalescing and a short TTL cache cleared
+// automatically whenever cockpit.InvalidateQuotaCache() or BumpAccountEpoch() is called.
 func fetchLiveQuota(p *proxy.Proxy, logWarn bool) (*cockpit.AccountQuota, string, bool) {
 	if p == nil {
 		return nil, "", false
@@ -4831,25 +4930,155 @@ func fetchLiveQuota(p *proxy.Proxy, logWarn bool) (*cockpit.AccountQuota, string
 	if port == 0 {
 		return nil, "", false
 	}
-	acc, err := cockpit.FetchLiveQuota(cockpit.LiveQuotaClient(), fmt.Sprintf("https://127.0.0.1:%d", port), token)
+
+	key := liveQuotaCacheKey{
+		port:  port,
+		token: token,
+		epoch: cockpit.CurrentAccountEpoch(),
+		gen:   cockpit.QuotaCacheGeneration(),
+	}
+	now := time.Now()
+
+	liveQuotaCacheMu.Lock()
+	if liveQuotaCached != nil && liveQuotaCached.key == key && now.Before(liveQuotaCached.expiresAt) {
+		acc := cloneAccountQuota(liveQuotaCached.acc)
+		email := liveQuotaCached.email
+		probed := liveQuotaCached.upstreamProbed
+		liveQuotaCacheMu.Unlock()
+		return acc, email, probed
+	}
+	if fl := liveQuotaInflight; fl != nil && fl.key == key {
+		liveQuotaCacheMu.Unlock()
+		<-fl.done
+		return cloneAccountQuota(fl.acc), fl.email, fl.upstreamProbed
+	}
+	fl := &liveQuotaFlight{
+		key:  key,
+		done: make(chan struct{}),
+	}
+	liveQuotaInflight = fl
+	fetcher := liveQuotaFetcher
+	liveQuotaCacheMu.Unlock()
+
+	var (
+		acc            *cockpit.AccountQuota
+		email          string
+		upstreamProbed = true
+	)
+	defer func() {
+		fl.acc = acc
+		fl.email = email
+		fl.upstreamProbed = upstreamProbed
+
+		liveQuotaCacheMu.Lock()
+		if liveQuotaInflight == fl {
+			liveQuotaInflight = nil
+		}
+		if acc != nil &&
+			cockpit.CurrentAccountEpoch() == key.epoch &&
+			cockpit.QuotaCacheGeneration() == key.gen {
+			liveQuotaCached = &liveQuotaCacheEntry{
+				key:            key,
+				acc:            cloneAccountQuota(acc),
+				email:          email,
+				upstreamProbed: upstreamProbed,
+				expiresAt:      time.Now().Add(liveQuotaCacheTTL),
+			}
+		}
+		liveQuotaCacheMu.Unlock()
+		close(fl.done)
+	}()
+
+	fetched, err := fetcher(cockpit.LiveQuotaClient(), fmt.Sprintf("https://127.0.0.1:%d", port), token)
 	if err != nil {
 		if logWarn {
 			slog.Warn("[Cockpit] live quota unavailable", "err", err)
 		}
 		return nil, "", true
 	}
-	return acc, acc.Email, true
+	acc = fetched
+	email = fetched.Email
+	return cloneAccountQuota(acc), email, true
 }
 
 // fetchQuotaPanelSnapshot builds the single-source-of-truth quota response used by
-// /api/v1/cockpit/quotas, the quota guardian, and the threshold auto-switch engine.
+// /api/v1/cockpit/quotas, the quota guardian, and the threshold auto-switch engine,
+// protected by singleflight + a short TTL cache invalidated by cockpit.InvalidateQuotaCache().
 func fetchQuotaPanelSnapshot(p *proxy.Proxy, logWarn bool) (*cockpit.CockpitQuotaResponse, string, bool, error) {
-	live, liveEmail, upstreamProbed := fetchLiveQuota(p, logWarn)
-	if liveEmail == "" && !upstreamProbed && p != nil {
-		liveEmail, _, _ = p.GetActiveUserStatus()
+	var port int
+	var token string
+	if p != nil {
+		port, token = p.ActiveUpstream()
 	}
-	resp, err := cockpit.BuildQuotaResponse(live, liveEmail)
-	return resp, liveEmail, live != nil, err
+	key := liveQuotaCacheKey{
+		port:  port,
+		token: token,
+		epoch: cockpit.CurrentAccountEpoch(),
+		gen:   cockpit.QuotaCacheGeneration(),
+	}
+	now := time.Now()
+
+	quotaPanelCacheMu.Lock()
+	if quotaPanelCached != nil && quotaPanelCached.key == key && now.Before(quotaPanelCached.expiresAt) {
+		resp := cloneQuotaResponse(quotaPanelCached.resp)
+		liveEmail := quotaPanelCached.liveEmail
+		hasLive := quotaPanelCached.hasLive
+		quotaPanelCacheMu.Unlock()
+		return resp, liveEmail, hasLive, nil
+	}
+	if fl := quotaPanelInflight; fl != nil && fl.key == key {
+		quotaPanelCacheMu.Unlock()
+		<-fl.done
+		return cloneQuotaResponse(fl.resp), fl.liveEmail, fl.hasLive, fl.err
+	}
+	fl := &quotaPanelFlight{
+		key:  key,
+		done: make(chan struct{}),
+	}
+	quotaPanelInflight = fl
+	quotaPanelCacheMu.Unlock()
+
+	var (
+		resp      *cockpit.CockpitQuotaResponse
+		liveEmail string
+		hasLive   bool
+		err       error
+	)
+	defer func() {
+		fl.resp = resp
+		fl.liveEmail = liveEmail
+		fl.hasLive = hasLive
+		fl.err = err
+
+		quotaPanelCacheMu.Lock()
+		if quotaPanelInflight == fl {
+			quotaPanelInflight = nil
+		}
+		if err == nil && resp != nil &&
+			cockpit.CurrentAccountEpoch() == key.epoch &&
+			cockpit.QuotaCacheGeneration() == key.gen {
+			quotaPanelCached = &quotaPanelCacheEntry{
+				key:       key,
+				resp:      cloneQuotaResponse(resp),
+				liveEmail: liveEmail,
+				hasLive:   hasLive,
+				expiresAt: time.Now().Add(liveQuotaCacheTTL),
+			}
+		}
+		quotaPanelCacheMu.Unlock()
+		close(fl.done)
+	}()
+
+	live, email, upstreamProbed := fetchLiveQuota(p, logWarn)
+	if email == "" && !upstreamProbed && p != nil {
+		email, _, _ = p.GetActiveUserStatus()
+	}
+	built, buildErr := cockpit.BuildQuotaResponse(live, email)
+	resp = built
+	liveEmail = email
+	hasLive = live != nil
+	err = buildErr
+	return cloneQuotaResponse(resp), liveEmail, hasLive, err
 }
 
 func resolveCustomRelayResult(cfg config.CustomRelayConfig) (*tunnel.CFTunnelResult, error) {
@@ -4960,6 +5189,7 @@ func buildRouterWithOptions(
 		LookupKey: func(deviceID string) ([]byte, bool) {
 			return authStore.GetDeviceE2EEKey(deviceID)
 		},
+		LookupAEAD: authStore.GetDeviceE2EEAEAD,
 		ValidateToken: func(rawToken string) (string, bool) {
 			dev, ok := authStore.ValidateToken(rawToken)
 			if !ok || dev == nil {
@@ -5014,7 +5244,7 @@ func buildRouterWithOptions(
 			ShowGatewayLabel      *bool  `json:"show_gateway_label"`
 			GatewayLabel          string `json:"gateway_label"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 			return
 		}
@@ -5198,7 +5428,7 @@ func buildRouterWithOptions(
 			return
 		}
 		var patch notifier.AlertPreferencesPatch
-		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&patch); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 			return
 		}
@@ -5330,6 +5560,7 @@ func buildRouterWithOptions(
 	rootMux.Handle("POST /api/v1/cockpit/refresh", web.GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setJSONDeadline(w)
 		mode := cockpit.ParseRefreshMode(r.URL.Query().Get("mode"))
+		cockpit.InvalidateQuotaCache()
 		live, liveEmail, upstreamProbed := fetchLiveQuota(p, true)
 		if liveEmail == "" && !upstreamProbed {
 			liveEmail, _, _ = p.GetActiveUserStatus()
@@ -5370,7 +5601,7 @@ func buildRouterWithOptions(
 		var req struct {
 			AccountID string `json:"account_id"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.AccountID) == "" {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil || strings.TrimSpace(req.AccountID) == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "account_id is required"})
 			return
 		}
