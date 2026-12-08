@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/e2ee"
 )
 
 const (
@@ -29,6 +31,7 @@ type gatewayRuntimeMetadata struct {
 	SchemaVersion int    `json:"schema_version"`
 	PID           int    `json:"pid"`
 	Version       string `json:"version"`
+	GatewayID     string `json:"gateway_id,omitempty"`
 	Mode          string `json:"mode"`
 	ListenHost    string `json:"listen_host"`
 	ListenPort    int    `json:"listen_port"`
@@ -67,8 +70,31 @@ func acquireInstanceLock(dataDir string) (*instanceLock, error) {
 	}, nil
 }
 
+// probeInstanceLockHeld checks without blocking whether <dataDir>/gateway.lock exists and is
+// currently held by a running gateway process. Never creates a new lock file on disk.
+func probeInstanceLockHeld(dataDir string) (held bool, exists bool) {
+	dir := absCleanPath(dataDir)
+	if dir == "" {
+		return false, false
+	}
+	lockPath := filepath.Join(dir, instanceLockFilename)
+	if _, err := os.Stat(lockPath); err != nil {
+		return false, false
+	}
+	h, err := lockFileNonInheritable(lockPath)
+	if err != nil {
+		if errors.Is(err, ErrInstanceAlreadyRunning) {
+			return true, true
+		}
+		return false, true
+	}
+	_ = unlockFileHandle(h)
+	return false, true
+}
+
 // Release unlocks and closes the underlying OS file handle. Safe to call multiple times
-// and must be called before performSelfRestart / syscall.Exec.
+// and runs via the outermost defer in runGatewayServerOnce (after data-store close defers
+// and before performSelfRestart).
 func (l *instanceLock) Release() error {
 	if l == nil {
 		return nil
@@ -90,36 +116,72 @@ func runtimeMetadataPath(dataDir string) string {
 	return filepath.Join(dir, runtimeMetadataFilename)
 }
 
-// resolveRuntimeControlHost determines the loopback address that local CLI subcommands should use
-// to reach a gateway bound to listenHost (with optional IPv6 dual-stack).
+// readLocalGatewayIDReadOnly reads the stable non-secret gateway_id for dataDir without
+// creating or mutating any file on disk.
+func readLocalGatewayIDReadOnly(dataDir string) string {
+	dir := absCleanPath(dataDir)
+	if dir == "" {
+		return ""
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "e2ee_identity.json")); err == nil && len(raw) > 0 {
+		var saved struct {
+			PublicB64 string `json:"public_b64"`
+		}
+		if json.Unmarshal(raw, &saved) == nil {
+			if id := e2ee.GatewayIDFromPubKeyB64(saved.PublicB64); id != "" {
+				return id
+			}
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "gateway_id")); err == nil {
+		if id := strings.TrimSpace(string(raw)); strings.HasPrefix(id, "gw_") && len(id) >= 8 {
+			return id
+		}
+	}
+	return ""
+}
+
+// resolveRuntimeControlHost determines the reachable loopback address for a gateway bound to listenHost.
+// Wildcard binds ("", "0.0.0.0", "::", "[::]") accept loopback traffic on 127.0.0.1 (or [::1] for dual-stack);
+// explicit loopback binds advertise themselves; interface-only non-loopback binds (e.g. "192.168.1.50")
+// do NOT listen on loopback and therefore return "" honestly.
 func resolveRuntimeControlHost(listenHost string, ipv6Active bool) string {
 	clean := strings.Trim(strings.TrimSpace(listenHost), "[]")
+	switch clean {
+	case "", "0.0.0.0":
+		return "127.0.0.1"
+	case "::":
+		if ipv6Active {
+			return "[::1]"
+		}
+		return "127.0.0.1"
+	}
 	if ip := net.ParseIP(clean); ip != nil && ip.IsLoopback() {
 		if ip.To4() == nil {
 			return "[" + ip.String() + "]"
 		}
 		return ip.String()
 	}
-	// Explicit non-loopback IPv6 literal (not wildcard "::") has no IPv4 loopback binding.
-	if clean != "" && clean != "::" {
-		if ip := net.ParseIP(clean); ip != nil && ip.To4() == nil && ipv6Active {
-			return "[::1]"
-		}
-	}
-	return "127.0.0.1"
+	// Specific non-loopback interface bind has no reachable loopback endpoint on the main listener.
+	return ""
 }
 
-func buildGatewayRuntimeMetadata(dataDir, mode, listenHost string, listenPort int, ipv6Active bool, now time.Time) gatewayRuntimeMetadata {
+func buildGatewayRuntimeMetadata(dataDir, gatewayID, mode, listenHost string, listenPort int, ipv6Active bool, now time.Time) gatewayRuntimeMetadata {
 	ctrlHost := resolveRuntimeControlHost(listenHost, ipv6Active)
+	ctrlURL := ""
+	if ctrlHost != "" {
+		ctrlURL = formatLoopbackProbeURL(ctrlHost, listenPort)
+	}
 	return gatewayRuntimeMetadata{
 		SchemaVersion: runtimeMetadataSchema,
 		PID:           os.Getpid(),
 		Version:       Version,
+		GatewayID:     strings.TrimSpace(gatewayID),
 		Mode:          mode,
 		ListenHost:    strings.TrimSpace(listenHost),
 		ListenPort:    listenPort,
 		ControlHost:   ctrlHost,
-		ControlURL:    formatLoopbackProbeURL(ctrlHost, listenPort),
+		ControlURL:    ctrlURL,
 		DataDir:       absCleanPath(dataDir),
 		StartedAt:     now.UTC().Format(time.RFC3339),
 	}
@@ -190,8 +252,10 @@ func removeRuntimeMetadataIfOwned(dataDir string, expectedPID int) {
 }
 
 // readRuntimeMetadata reads and validates <dataDir>/runtime.json.
-// Enforces loopback-only ControlHost and valid TCP port range (1..65535) to prevent tampered files
-// from redirecting CLI probes or admin_token requests off-machine.
+// Enforces loopback-only ControlHost (when non-empty) and valid TCP port range (1..65535) to prevent
+// tampered files from redirecting CLI probes or admin_token requests off-machine.
+// Interface-only non-loopback binds preserve ControlHost=="" so callers can distinguish a live
+// non-loopback gateway from an offline one.
 func readRuntimeMetadata(dataDir string) (*gatewayRuntimeMetadata, bool) {
 	path := runtimeMetadataPath(dataDir)
 	if path == "" {
@@ -210,7 +274,10 @@ func readRuntimeMetadata(dataDir string) (*gatewayRuntimeMetadata, bool) {
 	}
 	cleanHost := strings.Trim(strings.TrimSpace(meta.ControlHost), "[]")
 	if cleanHost == "" {
-		cleanHost = "127.0.0.1"
+		// Interface-only bind: no loopback control endpoint.
+		meta.ControlHost = ""
+		meta.ControlURL = ""
+		return &meta, true
 	}
 	ip := net.ParseIP(cleanHost)
 	if ip == nil || !ip.IsLoopback() {
@@ -241,19 +308,19 @@ func formatRunningInstanceDetail(dataDir string) string {
 }
 
 type loopbackProbeTarget struct {
-	Host string
-	Port int
+	Host        string
+	Port        int
+	FromRuntime bool
 }
 
 // buildLocalProbeTargets orders candidate loopback probe targets:
 //   - If portExplicit is true, only probes the requested port (with [::1] fallback for default 127.0.0.1).
-//   - Otherwise, prioritizes validated <dataDir>/runtime.json (when present), then falls back to the
-//     configured default (controlHost, defaultPort) so stale runtime.json files after SIGKILL never
-//     blind CLI discovery.
-func buildLocalProbeTargets(controlHost string, port int, portExplicit bool, meta *gatewayRuntimeMetadata) []loopbackProbeTarget {
+//   - Otherwise, prioritizes validated <dataDir>/runtime.json (when it has a loopback ControlHost),
+//     then optionally falls back to the configured default (controlHost, defaultPort) when allowFallback is true.
+func buildLocalProbeTargets(controlHost string, port int, portExplicit bool, meta *gatewayRuntimeMetadata, allowFallback bool) []loopbackProbeTarget {
 	targets := make([]loopbackProbeTarget, 0, 4)
 	seen := make(map[string]struct{}, 4)
-	add := func(h string, p int) {
+	add := func(h string, p int, fromRuntime bool) {
 		if p < 1 || p > 65535 {
 			return
 		}
@@ -270,19 +337,21 @@ func buildLocalProbeTargets(controlHost string, port int, portExplicit bool, met
 			return
 		}
 		seen[key] = struct{}{}
-		targets = append(targets, loopbackProbeTarget{Host: display, Port: p})
+		targets = append(targets, loopbackProbeTarget{Host: display, Port: p, FromRuntime: fromRuntime})
 	}
 
-	if !portExplicit && meta != nil && meta.ListenPort >= 1 && meta.ListenPort <= 65535 {
-		add(meta.ControlHost, meta.ListenPort)
+	if !portExplicit && meta != nil && meta.ListenPort >= 1 && meta.ListenPort <= 65535 && strings.TrimSpace(meta.ControlHost) != "" {
+		add(meta.ControlHost, meta.ListenPort, true)
 		if strings.Trim(strings.TrimSpace(meta.ControlHost), "[]") == "127.0.0.1" {
-			add("[::1]", meta.ListenPort)
+			add("[::1]", meta.ListenPort, true)
 		}
 	}
 
-	add(controlHost, port)
-	if strings.Trim(strings.TrimSpace(controlHost), "[]") == "127.0.0.1" {
-		add("[::1]", port)
+	if portExplicit || allowFallback {
+		add(controlHost, port, false)
+		if strings.Trim(strings.TrimSpace(controlHost), "[]") == "127.0.0.1" {
+			add("[::1]", port, false)
+		}
 	}
 	return targets
 }

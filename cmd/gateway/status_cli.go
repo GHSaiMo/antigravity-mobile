@@ -105,6 +105,8 @@ type statusDeps struct {
 	getDataDir       func() string
 	getActiveEnvPath func() string
 	readRuntime      func(dataDir string) (*gatewayRuntimeMetadata, bool)
+	readGatewayID    func(dataDir string) string
+	probeLockHeld    func(dataDir string) (held bool, exists bool)
 }
 
 func defaultStatusDeps() statusDeps {
@@ -122,6 +124,8 @@ func defaultStatusDeps() statusDeps {
 		getDataDir:       config.GetDataDir,
 		getActiveEnvPath: config.GetActiveEnvPath,
 		readRuntime:      readRuntimeMetadata,
+		readGatewayID:    readLocalGatewayIDReadOnly,
+		probeLockHeld:    probeInstanceLockHeld,
 	}
 }
 
@@ -440,7 +444,26 @@ func collectStatusDataWithOptions(ctx context.Context, port int, portExplicit, n
 			runtimeMeta = m
 		}
 	}
-	probeTargets := buildLocalProbeTargets(host, port, portExplicit, runtimeMeta)
+	lockHeld := false
+	if deps.probeLockHeld != nil && dataDir != "" {
+		lockHeld, _ = deps.probeLockHeld(dataDir)
+	}
+	if !portExplicit && lockHeld && runtimeMeta != nil && strings.TrimSpace(runtimeMeta.ControlHost) == "" {
+		data.Listen.Host = runtimeMeta.ListenHost
+		data.Listen.Port = runtimeMeta.ListenPort
+		data.Listen.ProbeURL = ""
+		data.Warnings = append(data.Warnings, "no_loopback_control_endpoint")
+		return data
+	}
+
+	expectedGatewayID := ""
+	if runtimeMeta != nil && strings.TrimSpace(runtimeMeta.GatewayID) != "" {
+		expectedGatewayID = strings.TrimSpace(runtimeMeta.GatewayID)
+	} else if deps.readGatewayID != nil && dataDir != "" {
+		expectedGatewayID = strings.TrimSpace(deps.readGatewayID(dataDir))
+	}
+
+	probeTargets := buildLocalProbeTargets(host, port, portExplicit, runtimeMeta, true)
 	if len(probeTargets) > 0 {
 		data.Listen.Host = probeTargets[0].Host
 		data.Listen.Port = probeTargets[0].Port
@@ -459,8 +482,9 @@ func collectStatusDataWithOptions(ctx context.Context, port int, portExplicit, n
 	for i, target := range probeTargets {
 		candidateBase := formatLoopbackProbeURL(target.Host, target.Port)
 		var verResp struct {
-			Version string `json:"version"`
-			AppName string `json:"app_name"`
+			Version   string `json:"version"`
+			AppName   string `json:"app_name"`
+			GatewayID string `json:"gateway_id"`
 		}
 		verCode, verErr := fetchLocalJSON(ctx, client, candidateBase+"/api/v1/version", "", &verResp)
 		if verErr != nil || verCode != http.StatusOK {
@@ -471,6 +495,10 @@ func collectStatusDataWithOptions(ctx context.Context, port int, portExplicit, n
 		}
 		if !strings.EqualFold(strings.TrimSpace(verResp.AppName), "Multigravity") {
 			nonMgyDetected = true
+			continue
+		}
+		if !portExplicit && expectedGatewayID != "" && strings.TrimSpace(verResp.GatewayID) != "" &&
+			!strings.EqualFold(expectedGatewayID, strings.TrimSpace(verResp.GatewayID)) {
 			continue
 		}
 		var hResp struct {

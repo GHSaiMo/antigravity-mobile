@@ -1597,6 +1597,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		RelayDisableWeb: relayDisableWeb,
 		StrictReplay:    strictReplay,
 		QuotaAlerter:    quotaAlerter,
+		GatewayID:       gatewayID,
 		OnE2EEHandler: func(eh *e2ee.Handler) {
 			e2eeHandlerRef.Store(eh)
 		},
@@ -1687,7 +1688,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	} else if hubCfg.Mode == modeNode {
 		runtimeMode = "node"
 	}
-	runtimeMeta := buildGatewayRuntimeMetadata(activeDataDir, runtimeMode, *host, actualListenPort, ipv6Active, time.Now())
+	runtimeMeta := buildGatewayRuntimeMetadata(activeDataDir, gatewayID, runtimeMode, *host, actualListenPort, ipv6Active, time.Now())
 	if metaErr := writeRuntimeMetadata(activeDataDir, runtimeMeta); metaErr != nil {
 		slog.Warn("⚠️  Failed to write runtime discovery metadata", "err", metaErr)
 	}
@@ -3028,10 +3029,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	if err := server.Shutdown(ctx); err != nil {
 		slog.Warn("Server shutdown error", "err", err)
 	}
-	// Explicitly remove runtime metadata and release the single-instance lock before returning so
-	// performSelfRestart (syscall.Exec on Unix or out-of-job relaunch on Windows) can acquire it cleanly.
-	removeRuntimeMetadataIfOwned(activeDataDir, os.Getpid())
-	_ = instLock.Release()
+	// Note: runtime metadata removal and instLock.Release() run in the outermost defer registered
+	// at the top of runGatewayServerOnce — strictly AFTER deferred authStore/cacheAuditor/listener
+	// cleanup completes and strictly BEFORE runGatewayServerWithMode invokes performSelfRestart.
 	slog.Info(i18n.T14(
 		"✅ 网关已完全退出。",
 		"✅ 閘道已完全退出。",
@@ -4898,6 +4898,7 @@ type routerOptions struct {
 	RelayDisableWeb bool
 	StrictReplay    bool
 	QuotaAlerter    *cockpit.QuotaAlerterHandle
+	GatewayID       string
 	OnE2EEHandler   func(*e2ee.Handler)
 	OnAdminShutdown func()
 }
@@ -5778,11 +5779,20 @@ func buildRouterWithOptions(
 
 	// Version, health and readiness probes
 	rootMux.HandleFunc("GET /api/v1/version", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{
+		resp := map[string]any{
 			"version":  Version,
 			"app_name": "Multigravity",
 			"os":       runtime.GOOS,
-		})
+		}
+		// Advertise local_shutdown capability & gateway_id strictly to direct loopback probes
+		// so remote, proxied, or E2EE relay callers observe zero extra surface.
+		if auth.IsLoopbackAddr(r.RemoteAddr) && !auth.IsProxiedRequest(r) && !e2ee.IsRelayTransport(r.Context()) && !e2ee.IsE2EEDecrypted(r.Context()) {
+			resp["local_shutdown"] = opts.OnAdminShutdown != nil
+			if strings.TrimSpace(opts.GatewayID) != "" {
+				resp["gateway_id"] = strings.TrimSpace(opts.GatewayID)
+			}
+		}
+		writeJSON(w, http.StatusOK, resp)
 	})
 	rootMux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		pk := authHandler.E2EEPubKey()

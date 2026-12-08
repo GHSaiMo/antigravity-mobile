@@ -99,6 +99,11 @@ type cliStopData struct {
 	Warnings       []string        `json:"warnings"`
 }
 
+type matchedServiceTarget struct {
+	DataDir string
+	PID     int
+}
+
 type stopDeps struct {
 	stdout          io.Writer
 	stderr          io.Writer
@@ -108,8 +113,10 @@ type stopDeps struct {
 	defaultPortFunc func() int
 	getDataDir      func() string
 	readRuntime     func(dataDir string) (*gatewayRuntimeMetadata, bool)
+	readGatewayID   func(dataDir string) string
+	probeLockHeld   func(dataDir string) (held bool, exists bool)
 	isDefaultDir    func(dataDir string) bool
-	stopOSService   func(ctx context.Context) (stopped bool, backend string, err error)
+	stopOSService   func(ctx context.Context, target matchedServiceTarget) (stopped bool, backend string, err error)
 	sleep           func(time.Duration)
 }
 
@@ -123,10 +130,20 @@ func defaultStopDeps() stopDeps {
 		defaultPortFunc: defaultPort,
 		getDataDir:      config.GetDataDir,
 		readRuntime:     readRuntimeMetadata,
+		readGatewayID:   readLocalGatewayIDReadOnly,
+		probeLockHeld:   probeInstanceLockHeld,
 		isDefaultDir:    isDefaultGatewayDataDir,
-		stopOSService:   stopLocalOSServiceIfRunning,
+		stopOSService:   stopMatchedOSServiceIfRunning,
 		sleep:           time.Sleep,
 	}
+}
+
+func defaultGatewayDataDirPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return ""
+	}
+	return absCleanPath(filepath.Join(home, ".multigravity"))
 }
 
 func isDefaultGatewayDataDir(dataDir string) bool {
@@ -134,15 +151,76 @@ func isDefaultGatewayDataDir(dataDir string) bool {
 	if cur == "" {
 		return true
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
+	def := defaultGatewayDataDirPath()
+	if def == "" {
 		return false
 	}
-	def := absCleanPath(filepath.Join(home, ".multigravity"))
 	return strings.EqualFold(cur, def)
 }
 
-func stopLocalOSServiceIfRunning(ctx context.Context) (stopped bool, backend string, err error) {
+// inferServiceDataDir determines which data directory a registered native service manages.
+// Checks manifest WorkingDirectory (Linux systemd / macOS LaunchAgent) first, then LogPath parent,
+// falling back to the default ~/.multigravity directory.
+func inferServiceDataDir(st service.Status) string {
+	cfgPath := strings.TrimSpace(st.ConfigPath)
+	if cfgPath != "" && !strings.HasPrefix(cfgPath, `\`) && !strings.HasPrefix(strings.ToUpper(cfgPath), "HKCU") {
+		if raw, err := os.ReadFile(cfgPath); err == nil {
+			text := string(raw)
+			// systemd unit: WorkingDirectory=<dir>
+			for _, line := range strings.Split(text, "\n") {
+				trimmed := strings.TrimSpace(line)
+				if val, ok := strings.CutPrefix(trimmed, "WorkingDirectory="); ok {
+					val = strings.Trim(strings.TrimSpace(val), `"`)
+					if val != "" {
+						return absCleanPath(val)
+					}
+				}
+			}
+			// macOS LaunchAgent plist: <key>WorkingDirectory</key>\n<string>...</string>
+			if idx := strings.Index(text, "<key>WorkingDirectory</key>"); idx >= 0 {
+				rest := text[idx:]
+				if sStart := strings.Index(rest, "<string>"); sStart >= 0 {
+					rest = rest[sStart+len("<string>"):]
+					if sEnd := strings.Index(rest, "</string>"); sEnd >= 0 {
+						val := strings.TrimSpace(rest[:sEnd])
+						if val != "" {
+							return absCleanPath(val)
+						}
+					}
+				}
+			}
+		}
+	}
+	if lp := strings.TrimSpace(st.LogPath); lp != "" {
+		// Default log layout is <dataDir>/logs/service.log
+		logsDir := filepath.Dir(absCleanPath(lp))
+		if strings.EqualFold(filepath.Base(logsDir), "logs") {
+			return absCleanPath(filepath.Dir(logsDir))
+		}
+	}
+	return defaultGatewayDataDirPath()
+}
+
+// serviceOwnsTarget checks whether a running native service belongs to the selected gateway instance
+// (matching either verified PID or configured data directory).
+func serviceOwnsTarget(st service.Status, target matchedServiceTarget) bool {
+	if st.PID > 0 && target.PID > 0 && st.PID == target.PID {
+		return true
+	}
+	targetDir := absCleanPath(target.DataDir)
+	svcDir := inferServiceDataDir(st)
+	if targetDir != "" && svcDir != "" {
+		return strings.EqualFold(targetDir, svcDir)
+	}
+	return false
+}
+
+// stopMatchedOSServiceIfRunning stops the native OS service ONLY when:
+//  1. It uses a supervised keep-alive backend (windows-task-scheduler, macos-launchd, linux-systemd).
+//     Windows HKCU Run fallback has no auto-respawn and its Stop() kills all matching mgy.exe processes
+//     across profiles, so HKCU Run is intentionally skipped here in favor of authenticated HTTP shutdown.
+//  2. The service matches the target gateway's verified PID or configured data directory.
+func stopMatchedOSServiceIfRunning(ctx context.Context, target matchedServiceTarget) (stopped bool, backend string, err error) {
 	mgr, err := service.NewManager()
 	if err != nil {
 		if errors.Is(err, service.ErrUnsupportedPlatform) {
@@ -158,16 +236,24 @@ func stopLocalOSServiceIfRunning(ctx context.Context) (stopped bool, backend str
 	if stErr != nil {
 		return false, backend, stErr
 	}
+	backend = normalizeServiceBackend(st.Backend)
 	if !st.Installed || !st.Running {
-		return false, normalizeServiceBackend(st.Backend), nil
+		return false, backend, nil
+	}
+	// HKCU Run is a one-shot logon entry (no keep-alive respawn) whose Stop() terminates all mgy.exe processes.
+	if backend == "windows-hkcu-run" {
+		return false, backend, nil
+	}
+	if !serviceOwnsTarget(st, target) {
+		return false, backend, nil
 	}
 
 	sCtx, sCancel := context.WithTimeout(ctx, 15*time.Second)
 	defer sCancel()
 	if stopErr := mgr.Stop(sCtx); stopErr != nil {
-		return false, normalizeServiceBackend(st.Backend), stopErr
+		return false, backend, stopErr
 	}
-	return true, normalizeServiceBackend(st.Backend), nil
+	return true, backend, nil
 }
 
 func runStopCmd(args []string, opts globalCLIOptions) {
@@ -236,6 +322,34 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 			runtimeMeta = m
 		}
 	}
+	lockHeld, lockExists := false, false
+	if deps.probeLockHeld != nil && dataDir != "" {
+		lockHeld, lockExists = deps.probeLockHeld(dataDir)
+	}
+
+	// Expected gateway_id for scoping fallback probes to the requested --data-dir.
+	expectedGatewayID := ""
+	if runtimeMeta != nil && strings.TrimSpace(runtimeMeta.GatewayID) != "" {
+		expectedGatewayID = strings.TrimSpace(runtimeMeta.GatewayID)
+	} else if deps.readGatewayID != nil && dataDir != "" {
+		expectedGatewayID = strings.TrimSpace(deps.readGatewayID(dataDir))
+	}
+
+	// If this data directory's lock is actively held by a gateway bound to a specific non-loopback
+	// interface (ControlHost == ""), report a conflict honestly rather than claiming already_stopped.
+	if !portExplicit && lockHeld && runtimeMeta != nil && strings.TrimSpace(runtimeMeta.ControlHost) == "" {
+		return emitStopError(
+			opts,
+			deps,
+			cliErrConflict,
+			fmt.Sprintf("running gateway (pid=%d) is bound to non-loopback address %s:%d and has no reachable loopback control endpoint", runtimeMeta.PID, runtimeMeta.ListenHost, runtimeMeta.ListenPort),
+			map[string]any{
+				"pid":         runtimeMeta.PID,
+				"listen_host": runtimeMeta.ListenHost,
+				"listen_port": runtimeMeta.ListenPort,
+			},
+		)
+	}
 
 	client := deps.httpClient
 	if client == nil {
@@ -246,31 +360,53 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 		sleepFn = time.Sleep
 	}
 
-	targets := buildLocalProbeTargets(host, *portFlag, portExplicit, runtimeMeta)
+	// Only fall back to the default port when targeting the default data directory (for legacy
+	// gateways without runtime.json) or when an explicit --port was given. Non-default --data-dir
+	// profiles without runtime.json/active lock must never probe another profile's default port.
+	isDefault := deps.isDefaultDir == nil || deps.isDefaultDir(dataDir)
+	allowFallback := portExplicit || isDefault || lockHeld
+	targets := buildLocalProbeTargets(host, *portFlag, portExplicit, runtimeMeta, allowFallback)
 	ctx := context.Background()
 
-	// 1. Credential-free identity probe so we never send admin_token to an unrelated process.
-	activeTarget, nonMgy := probeRunningMultigravityTarget(ctx, client, targets)
-	if activeTarget == nil && nonMgy {
+	// 1. Credential-free identity + capability probe (never sends admin_token to unrelated processes,
+	//    wrong --data-dir profiles, or older gateways whose /api/ catch-all would forward the header).
+	probeRes := probeRunningMultigravityTarget(ctx, client, targets, expectedGatewayID, portExplicit)
+	if probeRes.Target == nil && probeRes.ForeignProcess {
 		return emitStopError(
 			opts,
 			deps,
 			cliErrConflict,
-			fmt.Sprintf("port %d is occupied by a non-Multigravity process; refusing to send shutdown request", targets[0].Port),
-			map[string]any{"port": targets[0].Port},
+			fmt.Sprintf("port %d is occupied by a non-Multigravity process; refusing to send shutdown request", probeRes.ForeignPort),
+			map[string]any{"port": probeRes.ForeignPort},
+		)
+	}
+	if probeRes.Target == nil && probeRes.ProfileMismatch {
+		return emitStopError(
+			opts,
+			deps,
+			cliErrConflict,
+			fmt.Sprintf("gateway on port %d belongs to a different data directory (gateway_id mismatch)", probeRes.MismatchPort),
+			map[string]any{"port": probeRes.MismatchPort},
 		)
 	}
 
 	listenInfo := cliStatusListen{
-		Host:     targets[0].Host,
-		Port:     targets[0].Port,
-		ProbeURL: formatLoopbackProbeURL(targets[0].Host, targets[0].Port),
+		Host:     host,
+		Port:     *portFlag,
+		ProbeURL: formatLoopbackProbeURL(host, *portFlag),
 	}
-	if activeTarget != nil {
+	if len(targets) > 0 {
 		listenInfo = cliStatusListen{
-			Host:     activeTarget.Host,
-			Port:     activeTarget.Port,
-			ProbeURL: formatLoopbackProbeURL(activeTarget.Host, activeTarget.Port),
+			Host:     targets[0].Host,
+			Port:     targets[0].Port,
+			ProbeURL: formatLoopbackProbeURL(targets[0].Host, targets[0].Port),
+		}
+	}
+	if probeRes.Target != nil {
+		listenInfo = cliStatusListen{
+			Host:     probeRes.Target.Host,
+			Port:     probeRes.Target.Port,
+			ProbeURL: formatLoopbackProbeURL(probeRes.Target.Host, probeRes.Target.Port),
 		}
 	}
 
@@ -278,42 +414,66 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 		Listen:   listenInfo,
 		Warnings: []string{},
 	}
-	if runtimeMeta != nil && runtimeMeta.PID > 0 && activeTarget != nil && runtimeMeta.ListenPort == activeTarget.Port {
+	if runtimeMeta != nil && runtimeMeta.PID > 0 && probeRes.Target != nil && runtimeMeta.ListenPort == probeRes.Target.Port {
 		data.PID = runtimeMeta.PID
 	}
 
-	// 2. If targeting the default data directory and an OS service is running, stop the service first
-	//    so keep-alive managers (macOS launchd KeepAlive=true, Linux systemd Restart=always) do not
-	//    immediately respawn the gateway after graceful HTTP shutdown.
-	shouldCheckService := !*noServiceFlag && !portExplicit && deps.stopOSService != nil &&
-		(deps.isDefaultDir == nil || deps.isDefaultDir(dataDir))
-	if shouldCheckService {
-		svcStopped, backend, svcErr := deps.stopOSService(ctx)
+	// 2. If not opted out via --no-service, stop a matching supervised OS service (matched by PID or
+	//    configured data directory; never HKCU Run) so keep-alive managers do not immediately respawn
+	//    the gateway. Surface service stop failures strictly instead of masking them as warnings.
+	if !*noServiceFlag && deps.stopOSService != nil {
+		svcStopped, backend, svcErr := deps.stopOSService(ctx, matchedServiceTarget{
+			DataDir: dataDir,
+			PID:     data.PID,
+		})
 		data.ServiceBackend = backend
 		if svcErr != nil {
 			if errors.Is(svcErr, service.ErrElevationRequired) {
 				return emitStopError(opts, deps, cliErrElevationRequired, svcErr.Error(), map[string]any{"backend": backend})
 			}
-			data.Warnings = append(data.Warnings, "service_stop_error")
-		} else if svcStopped {
+			return emitStopError(
+				opts,
+				deps,
+				cliErrInternalError,
+				fmt.Sprintf("failed to stop OS background service (%s): %v", backend, svcErr),
+				map[string]any{"backend": backend, "phase": "service_stop"},
+			)
+		}
+		if svcStopped {
 			data.ServiceStopped = true
 			data.WasRunning = true
 		}
 	}
 
-	// Re-check whether the gateway is still alive after stopping the OS service.
-	if activeTarget != nil && data.ServiceStopped {
-		if waitForGatewayOffline(ctx, client, listenInfo.ProbeURL, 2500*time.Millisecond, sleepFn) {
+	expectLockRelease := lockHeld && lockExists && deps.probeLockHeld != nil
+	waitDeadline := time.Now().Add(time.Duration(*timeoutSec) * time.Second)
+
+	// Re-check whether the gateway is already offline after stopping its supervised OS service.
+	if probeRes.Target != nil && data.ServiceStopped {
+		svcWait := 2500 * time.Millisecond
+		if rem := time.Until(waitDeadline); rem < svcWait {
+			svcWait = rem
+		}
+		if svcWait > 0 && waitForGatewayOffline(ctx, client, listenInfo.ProbeURL, dataDir, expectLockRelease, deps.probeLockHeld, time.Now().Add(svcWait), sleepFn) {
 			data.Stopped = true
 			return emitStopSuccess(opts, deps, data)
 		}
 	}
 
 	// 3. Gateway was already offline (and OS service wasn't running either): idempotent success.
-	if activeTarget == nil {
+	if probeRes.Target == nil {
 		if data.ServiceStopped {
 			data.Stopped = true
 			return emitStopSuccess(opts, deps, data)
+		}
+		if lockHeld {
+			return emitStopError(
+				opts,
+				deps,
+				cliErrConflict,
+				fmt.Sprintf("instance lock in %s is held by a running gateway with no reachable loopback control endpoint", dataDir),
+				map[string]any{"data_dir": dataDir},
+			)
 		}
 		data.WasRunning = false
 		data.AlreadyStopped = true
@@ -323,7 +483,19 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 
 	data.WasRunning = true
 
-	// 4. Issue authenticated loopback POST /api/v1/admin/shutdown.
+	// 4. Verify credential-free local_shutdown capability BEFORE sending admin_token so older gateways
+	//    do not route unknown POST /api/v1/admin/shutdown through their /api/ upstream catch-all.
+	if !probeRes.SupportsLocalShutdown {
+		return emitStopError(
+			opts,
+			deps,
+			cliErrConflict,
+			"running gateway version does not advertise local_shutdown capability; refusing to send admin_token",
+			map[string]any{"running_version": probeRes.Version},
+		)
+	}
+
+	// 5. Issue authenticated loopback POST /api/v1/admin/shutdown.
 	adminToken := ""
 	if deps.readAdminToken != nil {
 		adminToken = strings.TrimSpace(deps.readAdminToken())
@@ -332,7 +504,9 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 		return emitStopError(opts, deps, cliErrUnauthorized, "admin_token not found for this data directory; cannot authenticate shutdown request", nil)
 	}
 
-	pid, httpStatus, reqErr := postLocalAdminShutdown(ctx, client, listenInfo.ProbeURL, adminToken)
+	reqCtx, reqCancel := context.WithDeadline(ctx, waitDeadline)
+	pid, httpStatus, reqErr := postLocalAdminShutdown(reqCtx, client, listenInfo.ProbeURL, adminToken)
+	reqCancel()
 	if reqErr != nil {
 		switch httpStatus {
 		case http.StatusUnauthorized, http.StatusForbidden:
@@ -340,8 +514,7 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 		case http.StatusNotFound, http.StatusMethodNotAllowed:
 			return emitStopError(opts, deps, cliErrConflict, "running gateway version does not support POST /api/v1/admin/shutdown", map[string]any{"http_status": httpStatus})
 		default:
-			// If the server closed the connection mid-shutdown, double-check whether it actually exited.
-			if waitForGatewayOffline(ctx, client, listenInfo.ProbeURL, 1500*time.Millisecond, sleepFn) {
+			if waitForGatewayOffline(ctx, client, listenInfo.ProbeURL, dataDir, expectLockRelease, deps.probeLockHeld, waitDeadline, sleepFn) {
 				data.Stopped = true
 				return emitStopSuccess(opts, deps, data)
 			}
@@ -352,9 +525,9 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 		data.PID = pid
 	}
 
-	// 5. Wait until the listener stops answering /healthz.
-	waitTimeout := time.Duration(*timeoutSec) * time.Second
-	if !waitForGatewayOffline(ctx, client, listenInfo.ProbeURL, waitTimeout, sleepFn) {
+	// 6. Wait within the strict --timeout deadline until the listener closes AND (when present)
+	//    the instance lock is released.
+	if !waitForGatewayOffline(ctx, client, listenInfo.ProbeURL, dataDir, expectLockRelease, deps.probeLockHeld, waitDeadline, sleepFn) {
 		return emitStopError(
 			opts,
 			deps,
@@ -368,24 +541,56 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 	return emitStopSuccess(opts, deps, data)
 }
 
-// probeRunningMultigravityTarget verifies /api/v1/version (app_name=="Multigravity") and /healthz
-// across candidate loopback targets without sending any credentials.
-func probeRunningMultigravityTarget(ctx context.Context, client *http.Client, targets []loopbackProbeTarget) (matched *loopbackProbeTarget, nonMgyDetected bool) {
+type targetProbeResult struct {
+	Target                *loopbackProbeTarget
+	Version               string
+	GatewayID             string
+	SupportsLocalShutdown bool
+	ForeignProcess        bool
+	ForeignPort           int
+	ProfileMismatch       bool
+	MismatchPort          int
+}
+
+// probeRunningMultigravityTarget verifies /api/v1/version (app_name=="Multigravity", optional gateway_id
+// match, and local_shutdown capability) and /healthz across candidate loopback targets without sending
+// any credentials.
+func probeRunningMultigravityTarget(
+	ctx context.Context,
+	client *http.Client,
+	targets []loopbackProbeTarget,
+	expectedGatewayID string,
+	portExplicit bool,
+) targetProbeResult {
+	var res targetProbeResult
 	for i, target := range targets {
 		base := formatLoopbackProbeURL(target.Host, target.Port)
 		var verResp struct {
-			Version string `json:"version"`
-			AppName string `json:"app_name"`
+			Version       string `json:"version"`
+			AppName       string `json:"app_name"`
+			LocalShutdown bool   `json:"local_shutdown"`
+			GatewayID     string `json:"gateway_id"`
 		}
 		verCode, verErr := fetchLocalJSON(ctx, client, base+"/api/v1/version", "", &verResp)
 		if verErr != nil || verCode != http.StatusOK {
 			if i == 0 && verCode > 0 {
-				nonMgyDetected = true
+				res.ForeignProcess = true
+				res.ForeignPort = target.Port
 			}
 			continue
 		}
 		if !strings.EqualFold(strings.TrimSpace(verResp.AppName), "Multigravity") {
-			nonMgyDetected = true
+			res.ForeignProcess = true
+			res.ForeignPort = target.Port
+			continue
+		}
+		// Enforce data-dir scoping when both the local profile and the live gateway expose gateway_id.
+		liveGWID := strings.TrimSpace(verResp.GatewayID)
+		if expectedGatewayID != "" && liveGWID != "" && !strings.EqualFold(expectedGatewayID, liveGWID) {
+			if portExplicit {
+				res.ProfileMismatch = true
+				res.MismatchPort = target.Port
+			}
 			continue
 		}
 		var hResp struct {
@@ -396,9 +601,15 @@ func probeRunningMultigravityTarget(ctx context.Context, client *http.Client, ta
 			continue
 		}
 		found := target
-		return &found, false
+		res.Target = &found
+		res.Version = strings.TrimSpace(verResp.Version)
+		res.GatewayID = liveGWID
+		res.SupportsLocalShutdown = verResp.LocalShutdown
+		res.ForeignProcess = false
+		res.ProfileMismatch = false
+		return res
 	}
-	return nil, nonMgyDetected
+	return res
 }
 
 func postLocalAdminShutdown(ctx context.Context, client *http.Client, probeBase, adminToken string) (pid int, httpStatus int, err error) {
@@ -426,20 +637,63 @@ func postLocalAdminShutdown(ctx context.Context, client *http.Client, probeBase,
 	return payload.PID, resp.StatusCode, nil
 }
 
-func waitForGatewayOffline(ctx context.Context, client *http.Client, probeBase string, timeout time.Duration, sleepFn func(time.Duration)) bool {
-	deadline := time.Now().Add(timeout)
+// waitForGatewayOffline polls until the target listener stops accepting connections (not merely
+// returning HTTP 5xx or timing out) AND, when an instance lock was observed before shutdown, until
+// that OS file lock is released. Never exceeds deadline.
+func waitForGatewayOffline(
+	ctx context.Context,
+	client *http.Client,
+	probeBase string,
+	dataDir string,
+	expectLockRelease bool,
+	probeLockHeld func(string) (bool, bool),
+	deadline time.Time,
+	sleepFn func(time.Duration),
+) bool {
 	for {
-		var hResp struct {
-			Status string `json:"status"`
-		}
-		code, err := fetchLocalJSON(ctx, client, probeBase+"/healthz", "", &hResp)
-		if err != nil || code == 0 {
-			return true
-		}
-		if time.Now().After(deadline) {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
 			return false
 		}
-		sleepFn(150 * time.Millisecond)
+		pollTimeout := 500 * time.Millisecond
+		if remaining < pollTimeout {
+			pollTimeout = remaining
+		}
+		pollCtx, cancel := context.WithTimeout(ctx, pollTimeout)
+		req, reqErr := http.NewRequestWithContext(pollCtx, http.MethodGet, probeBase+"/healthz", nil)
+		listenerClosed := false
+		if reqErr == nil {
+			resp, doErr := client.Do(req)
+			if resp != nil {
+				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
+				_ = resp.Body.Close()
+				// Any HTTP response (including 503/500) means the listener is still alive.
+				listenerClosed = false
+			} else if doErr != nil && !errors.Is(doErr, context.DeadlineExceeded) && !errors.Is(pollCtx.Err(), context.DeadlineExceeded) {
+				// Non-timeout transport failure (e.g., ECONNREFUSED / EOF) indicates the listener closed.
+				listenerClosed = true
+			}
+		}
+		cancel()
+
+		if listenerClosed {
+			if !expectLockRelease || probeLockHeld == nil {
+				return true
+			}
+			if held, _ := probeLockHeld(dataDir); !held {
+				return true
+			}
+		}
+
+		remaining = time.Until(deadline)
+		if remaining <= 0 {
+			return false
+		}
+		waitStep := 150 * time.Millisecond
+		if remaining < waitStep {
+			waitStep = remaining
+		}
+		sleepFn(waitStep)
 	}
 }
 
@@ -504,17 +758,17 @@ func printStopHelp(w io.Writer) {
 	_, _ = fmt.Fprint(w, i18n.T14(
 		"用法: mgy stop [--port <端口>] [--timeout <秒>] [--no-service] [--data-dir <目录>] [--json]\n\n通过本机安全控制通道优雅停止运行中的 Multigravity 网关，并在托管于系统后台服务时同步停止服务防止自动拉起。\n",
 		"用法: mgy stop [--port <連接埠>] [--timeout <秒>] [--no-service] [--data-dir <目錄>] [--json]\n\n透過本機安全控制通道優雅停止執行中的 Multigravity 閘道，並在託管於系統背景服務時同步停止服務防止自動拉起。\n",
-		"Usage: mgy stop [--port <port>] [--timeout <seconds>] [--no-service] [--data-dir <dir>] [--json]\n\nGracefully stop the running local Multigravity gateway via the authenticated loopback control channel, stopping any OS background service to prevent auto-respawn.\n",
-		"使い方: mgy stop [--port <ポート>] [--timeout <秒>] [--no-service] [--data-dir <ディレクトリ>] [--json]\n\n認証済みローカル制御チャネルで稼働中の Multigravity ゲートウェイを安全に停止し、自動再起動を防ぐため OS バックグラウンドサービスも停止します。\n",
-		"Kullanım: mgy stop [--port <port>] [--timeout <saniye>] [--no-service] [--data-dir <dizin>] [--json]\n\nÇalışan yerel Multigravity ağ geçidini güvenli yerel kontrol kanalıyla durdurur ve otomatik yeniden başlamayı önlemek için OS arka plan servisini de durdurur.\n",
-		"Cách dùng: mgy stop [--port <cổng>] [--timeout <giây>] [--no-service] [--data-dir <thư mục>] [--json]\n\nDừng an toàn gateway Multigravity đang chạy qua kênh điều khiển cục bộ có xác thực và dừng dịch vụ nền để tránh tự khởi động lại.\n",
-		"사용법: mgy stop [--port <포트>] [--timeout <초>] [--no-service] [--data-dir <디렉터리>] [--json]\n\n인증된 로컬 제어 채널을 통해 실행 중인 Multigravity 게이트웨이를 안전하게 중지하고 자동 재시작 방지를 위해 OS 백그라운드 서비스도 중지합니다.\n",
-		"Uso: mgy stop [--port <porta>] [--timeout <segundos>] [--no-service] [--data-dir <dir>] [--json]\n\nPara com segurança o gateway Multigravity local via canal de controle autenticado, interrompendo também o serviço em segundo plano para evitar reinício automático.\n",
-		"Использование: mgy stop [--port <порт>] [--timeout <сек>] [--no-service] [--data-dir <каталог>] [--json]\n\nКорректно останавливает локальный шлюз Multigravity через защищённый локальный канал управления и останавливает фоновую службу ОС для предотвращения автоперезапуска.\n",
-		"Uso: mgy stop [--port <puerto>] [--timeout <segundos>] [--no-service] [--data-dir <dir>] [--json]\n\nDetiene de forma segura el gateway local de Multigravity mediante el canal de control local autenticado y detiene el servicio en segundo plano para evitar reinicios automáticos.\n",
-		"Verwendung: mgy stop [--port <Port>] [--timeout <Sekunden>] [--no-service] [--data-dir <Verzeichnis>] [--json]\n\nStoppt das laufende lokale Multigravity-Gateway sauber über den authentifizierten Loopback-Steuerkanal und beendet ggf. den OS-Hintergrunddienst gegen automatischen Neustart.\n",
-		"Utilisation : mgy stop [--port <port>] [--timeout <secondes>] [--no-service] [--data-dir <dossier>] [--json]\n\nArrête proprement la passerelle Multigravity locale via le canal de contrôle local authentifié et stoppe le service système pour éviter tout redémarrage automatique.\n",
-		"Penggunaan: mgy stop [--port <port>] [--timeout <detik>] [--no-service] [--data-dir <dir>] [--json]\n\nMenghentikan gateway Multigravity lokal secara aman melalui kanal kontrol lokal terautentikasi dan menghentikan layanan latar belakang OS agar tidak menyala otomatis.\n",
-		"การใช้งาน: mgy stop [--port <พอร์ต>] [--timeout <วินาที>] [--no-service] [--data-dir <โฟลเดอร์>] [--json]\n\nหยุดเกตเวย์ Multigravity ที่กำลังทำงานอยู่อย่างปลอดภัยผ่านช่องควบคุมบนเครื่องที่ยืนยันตัวตนแล้ว และหยุดบริการพื้นหลังของ OS เพื่อป้องกันการเริ่มใหม่อัตโนมัติ\n",
+		"Usage: mgy stop [--port <port>] [--timeout <seconds>] [--no-service] [--data-dir <dir>] [--json]\n\nGracefully stop the running local Multigravity gateway via the authenticated loopback control channel, stopping any matching OS background service to prevent auto-respawn.\n",
+		"使い方: mgy stop [--port <ポート>] [--timeout <秒>] [--no-service] [--data-dir <ディレクトリ>] [--json]\n\n認証済みローカル制御チャネルで稼働中の Multigravity ゲートウェイを安全に停止し、自動再起動を防ぐため該当 OS バックグラウンドサービスも停止します。\n",
+		"Kullanım: mgy stop [--port <port>] [--timeout <saniye>] [--no-service] [--data-dir <dizin>] [--json]\n\nÇalışan yerel Multigravity ağ geçidini güvenli yerel kontrol kanalıyla durdurur ve otomatik yeniden başlamayı önlemek için eşleşen OS arka plan servisini de durdurur.\n",
+		"Cách dùng: mgy stop [--port <cổng>] [--timeout <giây>] [--no-service] [--data-dir <thư mục>] [--json]\n\nDừng an toàn gateway Multigravity đang chạy qua kênh điều khiển cục bộ có xác thực và dừng dịch vụ nền tương ứng để tránh tự khởi động lại.\n",
+		"사용법: mgy stop [--port <포트>] [--timeout <초>] [--no-service] [--data-dir <디렉터리>] [--json]\n\n인증된 로컬 제어 채널을 통해 실행 중인 Multigravity 게이트웨이를 안전하게 중지하고 자동 재시작 방지를 위해 일치하는 OS 백그라운드 서비스도 중지합니다.\n",
+		"Uso: mgy stop [--port <porta>] [--timeout <segundos>] [--no-service] [--data-dir <dir>] [--json]\n\nPara com segurança o gateway Multigravity local via canal de controle autenticado, interrompendo também o serviço correspondente em segundo plano para evitar reinício automático.\n",
+		"Использование: mgy stop [--port <порт>] [--timeout <сек>] [--no-service] [--data-dir <каталог>] [--json]\n\nКорректно останавливает локальный шлюз Multigravity через защищённый локальный канал управления и останавливает соответствующую фоновую службу ОС для предотвращения автоперезапуска.\n",
+		"Uso: mgy stop [--port <puerto>] [--timeout <segundos>] [--no-service] [--data-dir <dir>] [--json]\n\nDetiene de forma segura el gateway local de Multigravity mediante el canal de control local autenticado y detiene el servicio correspondiente en segundo plano para evitar reinicios automáticos.\n",
+		"Verwendung: mgy stop [--port <Port>] [--timeout <Sekunden>] [--no-service] [--data-dir <Verzeichnis>] [--json]\n\nStoppt das laufende lokale Multigravity-Gateway sauber über den authentifizierten Loopback-Steuerkanal und beendet ggf. den zugehörigen OS-Hintergrunddienst gegen automatischen Neustart.\n",
+		"Utilisation : mgy stop [--port <port>] [--timeout <secondes>] [--no-service] [--data-dir <dossier>] [--json]\n\nArrête proprement la passerelle Multigravity locale via le canal de contrôle local authentifié et stoppe le service système correspondant pour éviter tout redémarrage automatique.\n",
+		"Penggunaan: mgy stop [--port <port>] [--timeout <detik>] [--no-service] [--data-dir <dir>] [--json]\n\nMenghentikan gateway Multigravity lokal secara aman melalui kanal kontrol lokal terautentikasi dan menghentikan layanan latar belakang OS yang cocok agar tidak menyala otomatis.\n",
+		"การใช้งาน: mgy stop [--port <พอร์ต>] [--timeout <วินาที>] [--no-service] [--data-dir <โฟลเดอร์>] [--json]\n\nหยุดเกตเวย์ Multigravity ที่กำลังทำงานอยู่อย่างปลอดภัยผ่านช่องควบคุมบนเครื่องที่ยืนยันตัวตนแล้ว และหยุดบริการพื้นหลังของ OS ที่ตรงกันเพื่อป้องกันการเริ่มใหม่อัตโนมัติ\n",
 	))
 }

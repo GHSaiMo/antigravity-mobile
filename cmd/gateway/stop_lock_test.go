@@ -25,11 +25,19 @@ func TestInstanceLockExclusiveReleaseAndNoChildInheritance(t *testing.T) {
 	dirA := t.TempDir()
 	dirB := t.TempDir()
 
+	if held, exists := probeInstanceLockHeld(dirA); held || exists {
+		t.Fatalf("expected non-existent lock before acquire, got held=%v exists=%v", held, exists)
+	}
+
 	lockA, err := acquireInstanceLock(dirA)
 	if err != nil {
 		t.Fatalf("acquireInstanceLock(dirA): %v", err)
 	}
 	defer func() { _ = lockA.Release() }()
+
+	if held, exists := probeInstanceLockHeld(dirA); !held || !exists {
+		t.Fatalf("expected lock to report held=true exists=true, got held=%v exists=%v", held, exists)
+	}
 
 	// Second acquisition in the same dataDir must fail immediately with ErrInstanceAlreadyRunning.
 	if lockA2, err := acquireInstanceLock(dirA); !errors.Is(err, ErrInstanceAlreadyRunning) {
@@ -71,6 +79,10 @@ func TestInstanceLockExclusiveReleaseAndNoChildInheritance(t *testing.T) {
 		t.Fatalf("lockA.Release() while child running: %v", err)
 	}
 
+	if held, exists := probeInstanceLockHeld(dirA); held || !exists {
+		t.Fatalf("expected released lock to report held=false exists=true, got held=%v exists=%v", held, exists)
+	}
+
 	lockA3, err := acquireInstanceLock(dirA)
 	if err != nil {
 		t.Fatalf("re-acquire lockA while child alive failed (lock handle leaked to child?): %v", err)
@@ -78,12 +90,12 @@ func TestInstanceLockExclusiveReleaseAndNoChildInheritance(t *testing.T) {
 	_ = lockA3.Release()
 }
 
-func TestRuntimeMetadataRoundTripValidationAndOwnership(t *testing.T) {
+func TestRuntimeMetadataRoundTripValidationAndInterfaceOnlyBind(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 12, 8, 8, 0, 0, 0, time.UTC)
 
-	meta := buildGatewayRuntimeMetadata(dir, "run", "::1", 59123, true, now)
-	if meta.ControlHost != "[::1]" || meta.ControlURL != "http://[::1]:59123" {
+	meta := buildGatewayRuntimeMetadata(dir, "gw_ipv6test", "run", "::1", 59123, true, now)
+	if meta.ControlHost != "[::1]" || meta.ControlURL != "http://[::1]:59123" || meta.GatewayID != "gw_ipv6test" {
 		t.Fatalf("unexpected IPv6 control metadata: %+v", meta)
 	}
 	if err := writeRuntimeMetadata(dir, meta); err != nil {
@@ -94,8 +106,21 @@ func TestRuntimeMetadataRoundTripValidationAndOwnership(t *testing.T) {
 	if !ok || got == nil {
 		t.Fatalf("readRuntimeMetadata failed")
 	}
-	if got.PID != os.Getpid() || got.ListenPort != 59123 || got.ControlHost != "[::1]" {
+	if got.PID != os.Getpid() || got.ListenPort != 59123 || got.ControlHost != "[::1]" || got.GatewayID != "gw_ipv6test" {
 		t.Fatalf("unexpected round-trip metadata: %+v", got)
+	}
+
+	// Interface-only non-loopback bind must NOT fabricate a fake 127.0.0.1 ControlHost.
+	lanMeta := buildGatewayRuntimeMetadata(dir, "gw_lanonly", "run", "192.168.1.50", 58900, false, now)
+	if lanMeta.ControlHost != "" || lanMeta.ControlURL != "" {
+		t.Fatalf("expected empty ControlHost/ControlURL for interface-only bind, got %+v", lanMeta)
+	}
+	if err := writeRuntimeMetadata(dir, lanMeta); err != nil {
+		t.Fatalf("writeRuntimeMetadata(lan): %v", err)
+	}
+	gotLan, ok := readRuntimeMetadata(dir)
+	if !ok || gotLan == nil || gotLan.ControlHost != "" || gotLan.ListenHost != "192.168.1.50" {
+		t.Fatalf("expected preserved interface-only metadata, got %+v (ok=%v)", gotLan, ok)
 	}
 
 	// Non-matching PID must NOT remove the file.
@@ -125,7 +150,7 @@ func TestStatusAutoDiscoversCustomPortFromRuntimeMetadata(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/version":
-			_, _ = w.Write([]byte(`{"version":"1.3.4-test","app_name":"Multigravity"}`))
+			_, _ = w.Write([]byte(`{"version":"1.3.4-test","app_name":"Multigravity","local_shutdown":true,"gateway_id":"gw-rt"}`))
 		case "/healthz":
 			_, _ = w.Write([]byte(`{"status":"ok","version":"1.3.4-test","e2ee":true}`))
 		case "/gateway/status":
@@ -147,7 +172,7 @@ func TestStatusAutoDiscoversCustomPortFromRuntimeMetadata(t *testing.T) {
 	livePort, _ := strconv.Atoi(u.Port())
 
 	dir := t.TempDir()
-	meta := buildGatewayRuntimeMetadata(dir, "run", "127.0.0.1", livePort, false, time.Now())
+	meta := buildGatewayRuntimeMetadata(dir, "gw-rt", "run", "127.0.0.1", livePort, false, time.Now())
 	if err := writeRuntimeMetadata(dir, meta); err != nil {
 		t.Fatalf("writeRuntimeMetadata: %v", err)
 	}
@@ -161,11 +186,13 @@ func TestStatusAutoDiscoversCustomPortFromRuntimeMetadata(t *testing.T) {
 		readAdminToken:   func() string { return "tok-123" },
 		now:              time.Now,
 		controlHost:      func() string { return "127.0.0.1" },
-		defaultPortFunc:  func() int { return 58900 }, // Intentionally different from livePort
+		defaultPortFunc:  func() int { return 58900 },
 		detectTrustLAN:   func() bool { return false },
 		getDataDir:       func() string { return dir },
 		getActiveEnvPath: func() string { return filepath.Join(dir, ".env") },
 		readRuntime:      readRuntimeMetadata,
+		readGatewayID:    readLocalGatewayIDReadOnly,
+		probeLockHeld:    probeInstanceLockHeld,
 	}
 
 	code := executeStatusCmd([]string{"--no-service"}, globalCLIOptions{JSON: true}, deps)
@@ -293,8 +320,8 @@ func TestAdminShutdownHandlerFourLayerSecurity(t *testing.T) {
 	}
 }
 
-func TestExecuteStopCmdOnlineOfflineConflictAndServiceGuards(t *testing.T) {
-	t.Run("stops online gateway via admin shutdown and waits for offline", func(t *testing.T) {
+func TestExecuteStopCmdSafetyGuardsAndLifecycle(t *testing.T) {
+	t.Run("stops online gateway via admin shutdown and waits for listener close", func(t *testing.T) {
 		var stopped atomic.Bool
 		var gotAuth string
 		var srv *httptest.Server
@@ -306,7 +333,7 @@ func TestExecuteStopCmdOnlineOfflineConflictAndServiceGuards(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
 			case "/api/v1/version":
-				_, _ = w.Write([]byte(`{"version":"1.3.4","app_name":"Multigravity"}`))
+				_, _ = w.Write([]byte(`{"version":"1.3.4","app_name":"Multigravity","local_shutdown":true,"gateway_id":"gw_a"}`))
 			case "/healthz":
 				_, _ = w.Write([]byte(`{"status":"ok","version":"1.3.4"}`))
 			case adminShutdownEndpointPath:
@@ -334,7 +361,8 @@ func TestExecuteStopCmdOnlineOfflineConflictAndServiceGuards(t *testing.T) {
 			controlHost:     func() string { return "127.0.0.1" },
 			defaultPortFunc: func() int { return livePort },
 			getDataDir:      func() string { return t.TempDir() },
-			stopOSService: func(_ context.Context) (bool, string, error) {
+			readGatewayID:   func(_ string) string { return "gw_a" },
+			stopOSService: func(_ context.Context, _ matchedServiceTarget) (bool, string, error) {
 				serviceStopCalled = true
 				return true, "windows-task-scheduler", nil
 			},
@@ -362,35 +390,250 @@ func TestExecuteStopCmdOnlineOfflineConflictAndServiceGuards(t *testing.T) {
 		}
 	})
 
-	t.Run("offline gateway returns idempotent ok=true already_stopped=true", func(t *testing.T) {
-		closedSrv := httptest.NewServer(http.NewServeMux())
-		u, _ := url.Parse(closedSrv.URL)
-		deadPort, _ := strconv.Atoi(u.Port())
-		closedSrv.Close()
+	t.Run("legacy gateway without local_shutdown capability returns conflict without sending admin_token", func(t *testing.T) {
+		shutdownHit := false
+		tokenSent := false
+		legacySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "" {
+				tokenSent = true
+			}
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/api/v1/version":
+				_, _ = w.Write([]byte(`{"version":"1.3.2","app_name":"Multigravity"}`))
+			case "/healthz":
+				_, _ = w.Write([]byte(`{"status":"ok","version":"1.3.2"}`))
+			case adminShutdownEndpointPath:
+				shutdownHit = true
+				w.WriteHeader(http.StatusServiceUnavailable)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer legacySrv.Close()
+
+		u, _ := url.Parse(legacySrv.URL)
+		port, _ := strconv.Atoi(u.Port())
 
 		var out, errBuf bytes.Buffer
 		code := executeStopCmd([]string{"--no-service"}, globalCLIOptions{JSON: true}, stopDeps{
 			stdout:          &out,
 			stderr:          &errBuf,
-			httpClient:      newLocalStatusHTTPClient(300 * time.Millisecond),
-			readAdminToken:  func() string { return "unused" },
+			httpClient:      legacySrv.Client(),
+			readAdminToken:  func() string { return "secret-must-not-be-sent" },
 			controlHost:     func() string { return "127.0.0.1" },
-			defaultPortFunc: func() int { return deadPort },
+			defaultPortFunc: func() int { return port },
 			getDataDir:      func() string { return t.TempDir() },
 			sleep:           func(_ time.Duration) {},
 		})
+		if code == 0 {
+			t.Fatalf("expected non-zero exit for legacy gateway, out=%s", out.String())
+		}
+		if shutdownHit || tokenSent {
+			t.Fatalf("expected zero admin_token / shutdown POST to legacy gateway (shutdownHit=%v tokenSent=%v)", shutdownHit, tokenSent)
+		}
+		var env cliJSONEnvelope
+		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+			t.Fatalf("unmarshal legacy conflict: %v", err)
+		}
+		if env.Error == nil || env.Error.Code != cliErrConflict {
+			t.Fatalf("expected conflict error, got %+v", env)
+		}
+	})
+
+	t.Run("stopped custom profile A does not fall back to or shut down profile B on default port", func(t *testing.T) {
+		profileBShutdownHit := false
+		profileBSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/api/v1/version":
+				_, _ = w.Write([]byte(`{"version":"1.3.4","app_name":"Multigravity","local_shutdown":true,"gateway_id":"gw_profile_b"}`))
+			case "/healthz":
+				_, _ = w.Write([]byte(`{"status":"ok","version":"1.3.4"}`))
+			case adminShutdownEndpointPath:
+				profileBShutdownHit = true
+				w.WriteHeader(http.StatusAccepted)
+			}
+		}))
+		defer profileBSrv.Close()
+
+		u, _ := url.Parse(profileBSrv.URL)
+		portB, _ := strconv.Atoi(u.Port())
+
+		dirA := t.TempDir()
+		var out, errBuf bytes.Buffer
+		code := executeStopCmd([]string{"--no-service"}, globalCLIOptions{JSON: true}, stopDeps{
+			stdout:          &out,
+			stderr:          &errBuf,
+			httpClient:      profileBSrv.Client(),
+			readAdminToken:  func() string { return "shared-env-token" },
+			controlHost:     func() string { return "127.0.0.1" },
+			defaultPortFunc: func() int { return portB },
+			getDataDir:      func() string { return dirA },
+			readRuntime:     readRuntimeMetadata,
+			readGatewayID:   func(_ string) string { return "gw_profile_a" },
+			probeLockHeld:   probeInstanceLockHeld,
+			isDefaultDir:    func(_ string) bool { return false },
+			sleep:           func(_ time.Duration) {},
+		})
 		if code != 0 {
-			t.Fatalf("offline stop exit=%d, out=%s", code, out.String())
+			t.Fatalf("expected idempotent already_stopped for stopped profile A, exit=%d out=%s", code, out.String())
+		}
+		if profileBShutdownHit {
+			t.Fatalf("profile B was wrongly shut down by profile A stop invocation")
 		}
 		var env struct {
 			OK   bool        `json:"ok"`
 			Data cliStopData `json:"data"`
 		}
 		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
-			t.Fatalf("unmarshal offline stop: %v", err)
+			t.Fatalf("unmarshal profile A stop: %v", err)
 		}
-		if !env.OK || env.Data.Stopped || env.Data.WasRunning || !env.Data.AlreadyStopped {
-			t.Fatalf("unexpected offline stop data: %+v", env.Data)
+		if !env.OK || !env.Data.AlreadyStopped || env.Data.WasRunning {
+			t.Fatalf("expected already_stopped=true for profile A, got %+v", env.Data)
+		}
+	})
+
+	t.Run("HTTP 503 after shutdown does not falsely mark gateway stopped before timeout", func(t *testing.T) {
+		stubbornSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/api/v1/version":
+				_, _ = w.Write([]byte(`{"version":"1.3.4","app_name":"Multigravity","local_shutdown":true,"gateway_id":"gw_stubborn"}`))
+			case "/healthz":
+				// First call succeeds during discovery; later calls return 503 while listener stays open.
+				if r.Header.Get("X-Test") == "never" {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				_, _ = w.Write([]byte(`{"status":"ok","version":"1.3.4"}`))
+			case adminShutdownEndpointPath:
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = w.Write([]byte(`{"ok":true,"status":"stopping","pid":9090}`))
+			}
+		}))
+		defer stubbornSrv.Close()
+
+		u, _ := url.Parse(stubbornSrv.URL)
+		port, _ := strconv.Atoi(u.Port())
+
+		var out, errBuf bytes.Buffer
+		code := executeStopCmd([]string{"--no-service", "--timeout", "1"}, globalCLIOptions{JSON: true}, stopDeps{
+			stdout:          &out,
+			stderr:          &errBuf,
+			httpClient:      stubbornSrv.Client(),
+			readAdminToken:  func() string { return "tok" },
+			controlHost:     func() string { return "127.0.0.1" },
+			defaultPortFunc: func() int { return port },
+			getDataDir:      func() string { return t.TempDir() },
+			readGatewayID:   func(_ string) string { return "gw_stubborn" },
+			sleep:           func(d time.Duration) { time.Sleep(d) },
+		})
+		if code == 0 {
+			t.Fatalf("expected timeout error when listener remains alive, got out=%s", out.String())
+		}
+		var env cliJSONEnvelope
+		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+			t.Fatalf("unmarshal timeout json: %v", err)
+		}
+		if env.Error == nil || env.Error.Code != cliErrTimeout {
+			t.Fatalf("expected timeout error, got %+v", env)
+		}
+	})
+
+	t.Run("interface-only non-loopback bind with held lock returns conflict instead of already_stopped", func(t *testing.T) {
+		dir := t.TempDir()
+		lock, err := acquireInstanceLock(dir)
+		if err != nil {
+			t.Fatalf("acquireInstanceLock: %v", err)
+		}
+		defer func() { _ = lock.Release() }()
+		lanMeta := buildGatewayRuntimeMetadata(dir, "gw_lan", "run", "192.168.1.50", 58900, false, time.Now())
+		if err := writeRuntimeMetadata(dir, lanMeta); err != nil {
+			t.Fatalf("writeRuntimeMetadata: %v", err)
+		}
+
+		var out, errBuf bytes.Buffer
+		code := executeStopCmd([]string{"--no-service"}, globalCLIOptions{JSON: true}, stopDeps{
+			stdout:          &out,
+			stderr:          &errBuf,
+			httpClient:      newLocalStatusHTTPClient(300 * time.Millisecond),
+			readAdminToken:  func() string { return "tok" },
+			controlHost:     func() string { return "127.0.0.1" },
+			defaultPortFunc: func() int { return 58900 },
+			getDataDir:      func() string { return dir },
+			readRuntime:     readRuntimeMetadata,
+			readGatewayID:   readLocalGatewayIDReadOnly,
+			probeLockHeld:   probeInstanceLockHeld,
+			sleep:           func(_ time.Duration) {},
+		})
+		if code == 0 {
+			t.Fatalf("expected conflict for live interface-only gateway, out=%s", out.String())
+		}
+		var env cliJSONEnvelope
+		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+			t.Fatalf("unmarshal conflict json: %v", err)
+		}
+		if env.Error == nil || env.Error.Code != cliErrConflict {
+			t.Fatalf("expected conflict error, got %+v", env)
+		}
+	})
+
+	t.Run("OS service stop failure surfaces error instead of reporting already_stopped", func(t *testing.T) {
+		closedSrv := httptest.NewServer(http.NewServeMux())
+		u, _ := url.Parse(closedSrv.URL)
+		deadPort, _ := strconv.Atoi(u.Port())
+		closedSrv.Close()
+
+		var out, errBuf bytes.Buffer
+		code := executeStopCmd(nil, globalCLIOptions{JSON: true}, stopDeps{
+			stdout:          &out,
+			stderr:          &errBuf,
+			httpClient:      newLocalStatusHTTPClient(300 * time.Millisecond),
+			readAdminToken:  func() string { return "tok" },
+			controlHost:     func() string { return "127.0.0.1" },
+			defaultPortFunc: func() int { return deadPort },
+			getDataDir:      func() string { return t.TempDir() },
+			stopOSService: func(_ context.Context, _ matchedServiceTarget) (bool, string, error) {
+				return false, "linux-systemd", errors.New("systemctl stop failed")
+			},
+			sleep: func(_ time.Duration) {},
+		})
+		if code == 0 {
+			t.Fatalf("expected non-zero exit when OS service stop fails, out=%s", out.String())
+		}
+		var env cliJSONEnvelope
+		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+			t.Fatalf("unmarshal service stop error: %v", err)
+		}
+		if env.Error == nil || env.Error.Code != cliErrInternalError {
+			t.Fatalf("expected internal_error on service stop failure, got %+v", env)
+		}
+	})
+
+	t.Run("serviceOwnsTarget matches PID or manifest WorkingDirectory", func(t *testing.T) {
+		unitDir := t.TempDir()
+		customDataDir := filepath.Join(unitDir, "custom-profile")
+		unitPath := filepath.Join(unitDir, "mgy.service")
+		unitBody := "[Service]\nWorkingDirectory=" + customDataDir + "\nExecStart=/usr/local/bin/mgy run\n"
+		if err := os.WriteFile(unitPath, []byte(unitBody), 0o600); err != nil {
+			t.Fatalf("write unit file: %v", err)
+		}
+		st := service.Status{
+			Backend:    "linux-systemd",
+			Installed:  true,
+			Running:    true,
+			PID:        5555,
+			ConfigPath: unitPath,
+		}
+		if !serviceOwnsTarget(st, matchedServiceTarget{DataDir: customDataDir}) {
+			t.Fatalf("expected serviceOwnsTarget to match configured WorkingDirectory")
+		}
+		if serviceOwnsTarget(st, matchedServiceTarget{DataDir: filepath.Join(unitDir, "other-profile")}) {
+			t.Fatalf("expected serviceOwnsTarget to reject unrelated dataDir")
+		}
+		if !serviceOwnsTarget(st, matchedServiceTarget{DataDir: filepath.Join(unitDir, "other-profile"), PID: 5555}) {
+			t.Fatalf("expected serviceOwnsTarget to match exact running PID")
 		}
 	})
 
@@ -431,39 +674,6 @@ func TestExecuteStopCmdOnlineOfflineConflictAndServiceGuards(t *testing.T) {
 		}
 		if env.OK || env.Error == nil || env.Error.Code != cliErrConflict {
 			t.Fatalf("expected conflict error, got %+v", env)
-		}
-	})
-
-	t.Run("default data-dir running OS service stops via service manager and maps elevation_required", func(t *testing.T) {
-		closedSrv := httptest.NewServer(http.NewServeMux())
-		u, _ := url.Parse(closedSrv.URL)
-		deadPort, _ := strconv.Atoi(u.Port())
-		closedSrv.Close()
-
-		var out, errBuf bytes.Buffer
-		code := executeStopCmd(nil, globalCLIOptions{JSON: true}, stopDeps{
-			stdout:          &out,
-			stderr:          &errBuf,
-			httpClient:      newLocalStatusHTTPClient(300 * time.Millisecond),
-			readAdminToken:  func() string { return "tok" },
-			controlHost:     func() string { return "127.0.0.1" },
-			defaultPortFunc: func() int { return deadPort },
-			getDataDir:      func() string { return t.TempDir() },
-			isDefaultDir:    func(_ string) bool { return true },
-			stopOSService: func(_ context.Context) (bool, string, error) {
-				return false, "windows-task-scheduler", service.ErrElevationRequired
-			},
-			sleep: func(_ time.Duration) {},
-		})
-		if code == 0 {
-			t.Fatalf("expected non-zero exit for elevation_required, out=%s", out.String())
-		}
-		var env cliJSONEnvelope
-		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
-			t.Fatalf("unmarshal elevation json: %v", err)
-		}
-		if env.Error == nil || env.Error.Code != cliErrElevationRequired {
-			t.Fatalf("expected elevation_required, got %+v", env)
 		}
 	})
 }
