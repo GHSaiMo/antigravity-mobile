@@ -2501,3 +2501,75 @@ func TestLiveSummaryTitleTranslations_LocaleIsolationAndCachePartition(t *testin
 		t.Fatal("expected en-US delta subscriber to be woken with changed fallback")
 	}
 }
+
+func TestSummariesDeltaLocaleFilterEnglishHostAutoTranslate(t *testing.T) {
+	prevNative := i18n.GetNativeLocale()
+	t.Cleanup(func() { i18n.SetNativeLocale(prevNative) })
+	i18n.SetNativeLocale("en-US")
+
+	// When AI translation is disabled or unavailable, filter is nil (everyone shares deltas).
+	if f := buildSummariesDeltaLocaleFilter(AIAssistPrefs{TitleTranslateEnabled: false}, true); f != nil {
+		t.Fatalf("expected nil filter when TitleTranslateEnabled is false")
+	}
+	if f := buildSummariesDeltaLocaleFilter(AIAssistPrefs{TitleTranslateEnabled: true}, false); f != nil {
+		t.Fatalf("expected nil filter when aiAvail is false")
+	}
+
+	// English host + auto translate language (TitleTranslateLang == ""):
+	// shared delta is untranslated English (deltaTitleLang == ""), so English subscribers
+	// may receive summaries_delta while Chinese/Japanese subscribers MUST be rejected and
+	// woken with "changed" so their translated titles are not overwritten by raw English.
+	prefs := AIAssistPrefs{
+		TitleTranslateEnabled: true,
+		TitleTranslateLang:    "",
+	}
+	allowDelta := buildSummariesDeltaLocaleFilter(prefs, true)
+	if allowDelta == nil {
+		t.Fatal("expected non-nil allowDelta filter when English host runs auto title translation")
+	}
+	if !allowDelta("en-US") {
+		t.Fatal("expected en-US subscriber to accept untranslated English shared delta")
+	}
+	if !allowDelta("") {
+		t.Fatal("expected empty-hint subscriber (matching English host) to accept shared delta")
+	}
+	if allowDelta("zh-Hans") {
+		t.Fatal("expected zh-Hans subscriber to reject untranslated English shared delta")
+	}
+	if allowDelta("ja-JP") {
+		t.Fatal("expected ja-JP subscriber to reject untranslated English shared delta")
+	}
+
+	// Verify end-to-end with eventsHub.publishSummariesDeltasWithFilter.
+	var h eventsHub
+	noopStart := func(context.Context, <-chan struct{}) {}
+	enSub, unsubEn := h.subscribeWithOptions(noopStart, true, false, "en-US")
+	defer unsubEn()
+	zhSub, unsubZh := h.subscribeWithOptions(noopStart, true, false, "zh-Hans")
+	defer unsubZh()
+
+	delta := &SummariesDeltaPayload{
+		BaseRev:  1,
+		Upserted: map[string]json.RawMessage{"cid-1": json.RawMessage(`{"summary":"Raw English Title"}`)},
+	}
+	h.publishSummariesDeltasWithFilter(2, delta, delta, allowDelta)
+
+	select {
+	case msg := <-enSub.deltas:
+		if msg.rev != 2 || msg.delta == nil {
+			t.Fatalf("unexpected en-US delta msg: %+v", msg)
+		}
+	default:
+		t.Fatal("expected en-US subscriber to receive shared delta")
+	}
+	select {
+	case msg := <-zhSub.deltas:
+		t.Fatalf("zh-Hans subscriber must NOT receive raw English shared delta, got %+v", msg)
+	default:
+	}
+	select {
+	case <-zhSub.wake:
+	default:
+		t.Fatal("expected zh-Hans subscriber to be woken with changed fallback")
+	}
+}

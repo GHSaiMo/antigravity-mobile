@@ -261,7 +261,7 @@ func parseAnnotationFile(path string) (string, time.Time) {
 	title := ""
 	m := titleRegex.FindSubmatch(b)
 	if len(m) > 1 {
-		title = strings.TrimSpace(string(m[1]))
+		title = strings.TrimSpace(unquotePbtxtString(string(m[1])))
 	}
 
 	var viewTime time.Time

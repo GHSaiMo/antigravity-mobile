@@ -1781,24 +1781,138 @@ func removeUntrackedWithinRepo(realRoot, abs string) error {
 	return os.RemoveAll(realDir)
 }
 
+type gitPorcelainEntry struct {
+	x        byte
+	y        byte
+	origPath string
+}
+
+func parseGitDiscardPorcelain(stOut []byte) map[string]gitPorcelainEntry {
+	entries := make(map[string]gitPorcelainEntry)
+	parts := strings.Split(string(stOut), "\x00")
+	for i := 0; i < len(parts); i++ {
+		rec := parts[i]
+		if len(rec) < 4 {
+			continue
+		}
+		x, y := rec[0], rec[1]
+		p := filepath.ToSlash(rec[3:])
+		var orig string
+		if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
+			if i+1 < len(parts) {
+				orig = filepath.ToSlash(parts[i+1])
+				i++
+			}
+		}
+		if x == '!' {
+			continue
+		}
+		entries[p] = gitPorcelainEntry{x: x, y: y, origPath: orig}
+	}
+	return entries
+}
+
+func gitPathsExistInHead(ctx context.Context, realRoot string, relPaths []string) map[string]bool {
+	present := make(map[string]bool)
+	if len(relPaths) == 0 {
+		return present
+	}
+	args := append([]string{"-C", realRoot, "ls-tree", "-z", "-r", "--name-only", "HEAD", "--"}, relPaths...)
+	cmd := procutil.HideWindow(exec.CommandContext(ctx, "git", args...))
+	out, err := cmd.Output()
+	if err != nil {
+		return present
+	}
+	for _, p := range strings.Split(string(out), "\x00") {
+		if p != "" {
+			present[filepath.ToSlash(p)] = true
+		}
+	}
+	return present
+}
+
 func gitDiscardPaths(ctx context.Context, repoRoot string, paths []string) error {
 	cleanRoot, err := filepath.Abs(repoRoot)
 	if err != nil {
 		return err
 	}
 	realRoot := evalSymlinksExistingPrefix(cleanRoot)
-	// Check untracked status first so we only delete verified untracked files.
-	untracked := make(map[string]bool)
-	stCmd := procutil.HideWindow(exec.CommandContext(ctx, "git", "-C", realRoot, "status", "--porcelain", "-uall", "-z"))
-	if stOut, stErr := stCmd.Output(); stErr == nil {
-		for _, rec := range strings.Split(string(stOut), "\x00") {
-			if len(rec) > 3 && strings.HasPrefix(rec, "?? ") {
-				untracked[filepath.ToSlash(strings.TrimSpace(rec[3:]))] = true
-			}
+
+	// Parse porcelain -z status (preserving exact filenames and R/C origPath pairs).
+	stCmd := procutil.HideWindow(exec.CommandContext(ctx, "git", "-C", realRoot, "status", "--porcelain=v1", "-uall", "-z"))
+	stOut, stErr := stCmd.Output()
+	statusParsed := stErr == nil
+	var statusByPath map[string]gitPorcelainEntry
+	if statusParsed {
+		statusByPath = parseGitDiscardPorcelain(stOut)
+	}
+
+	type removeTarget struct {
+		rel string
+		abs string
+	}
+	var (
+		untrackedRemove []removeTarget
+		stagedRemove    []removeTarget
+		stagedRemoveSet = make(map[string]bool)
+		restoreFromHead []string
+		restoreHeadSet  = make(map[string]bool)
+		checkHeadPaths  []string
+		checkHeadSet    = make(map[string]bool)
+		pendingHeadChk  []removeTarget
+	)
+	addStagedRemove := func(rel, abs string) {
+		if !stagedRemoveSet[rel] {
+			stagedRemoveSet[rel] = true
+			stagedRemove = append(stagedRemove, removeTarget{rel: rel, abs: abs})
+		}
+	}
+	addRestoreHead := func(rel string) {
+		if !restoreHeadSet[rel] {
+			restoreHeadSet[rel] = true
+			restoreFromHead = append(restoreFromHead, rel)
+		}
+	}
+	addHeadCheck := func(rel, abs string) {
+		if !checkHeadSet[rel] {
+			checkHeadSet[rel] = true
+			checkHeadPaths = append(checkHeadPaths, rel)
+			pendingHeadChk = append(pendingHeadChk, removeTarget{rel: rel, abs: abs})
 		}
 	}
 
-	var tracked []string
+	classifyEntry := func(relSlash, abs string, ent gitPorcelainEntry) {
+		if ent.x == '?' && ent.y == '?' {
+			untrackedRemove = append(untrackedRemove, removeTarget{rel: relSlash, abs: abs})
+			return
+		}
+		if ent.x == 'A' {
+			// Staged addition (A / AM / AD / AA): may not exist in HEAD (including unborn HEAD).
+			addHeadCheck(relSlash, abs)
+			return
+		}
+		if ent.x == 'R' || ent.x == 'C' {
+			// Staged rename/copy: newPath might overwrite an existing HEAD file (git mv -f);
+			// check HEAD membership before deciding between remove vs restore.
+			addHeadCheck(relSlash, abs)
+			if ent.x == 'R' && ent.origPath != "" {
+				if origAbs := resolveRepoSubpath(realRoot, ent.origPath); origAbs != "" {
+					if origRel, rErr := filepath.Rel(realRoot, origAbs); rErr == nil {
+						addRestoreHead(filepath.ToSlash(origRel))
+					}
+				}
+			}
+			return
+		}
+		if ent.x == 'U' || ent.y == 'U' {
+			// Unmerged conflict: restore if present in HEAD, otherwise unstage + remove.
+			addHeadCheck(relSlash, abs)
+			return
+		}
+		// Tracked modifications/deletions (M /  M / MM / MD / D /  D): restore both index & worktree from HEAD.
+		addRestoreHead(relSlash)
+	}
+
 	for _, raw := range paths {
 		abs := resolveRepoSubpath(realRoot, raw)
 		if abs == "" {
@@ -1809,16 +1923,69 @@ func gitDiscardPaths(ctx context.Context, repoRoot string, paths []string) error
 			return err
 		}
 		relSlash := filepath.ToSlash(rel)
-		if untracked[relSlash] {
-			if rmErr := removeUntrackedWithinRepo(realRoot, abs); rmErr != nil {
-				return rmErr
+		if statusParsed {
+			if ent, ok := statusByPath[relSlash]; ok {
+				classifyEntry(relSlash, abs, ent)
+				continue
 			}
+			// If a directory path was passed, match all dirty entries nested under it.
+			prefix := relSlash + "/"
+			matchedSub := false
+			for p, ent := range statusByPath {
+				if strings.HasPrefix(p, prefix) {
+					if subAbs := resolveRepoSubpath(realRoot, p); subAbs != "" {
+						classifyEntry(p, subAbs, ent)
+						matchedSub = true
+					}
+				}
+			}
+			if matchedSub {
+				continue
+			}
+			// Path is already clean in git status (e.g. already discarded by upstream RPC).
 			continue
 		}
-		tracked = append(tracked, relSlash)
+		addRestoreHead(relSlash)
 	}
-	if len(tracked) > 0 {
-		args := append([]string{"-C", realRoot, "checkout", "--"}, tracked...)
+
+	if len(checkHeadPaths) > 0 {
+		inHead := gitPathsExistInHead(ctx, realRoot, checkHeadPaths)
+		for _, item := range pendingHeadChk {
+			if inHead[item.rel] {
+				addRestoreHead(item.rel)
+			} else {
+				addStagedRemove(item.rel, item.abs)
+			}
+		}
+	}
+
+	// 1. Delete verified untracked files/dirs.
+	for _, item := range untrackedRemove {
+		if rmErr := removeUntrackedWithinRepo(realRoot, item.abs); rmErr != nil {
+			return rmErr
+		}
+	}
+
+	// 2. Unstage & delete staged-only additions (works even on unborn HEAD with zero commits).
+	if len(stagedRemove) > 0 {
+		rmArgs := []string{"-C", realRoot, "rm", "--cached", "-f", "--"}
+		for _, item := range stagedRemove {
+			rmArgs = append(rmArgs, item.rel)
+		}
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, "git", rmArgs...))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("%s: %w", strings.TrimSpace(string(out)), err)
+		}
+		for _, item := range stagedRemove {
+			if rmErr := removeUntrackedWithinRepo(realRoot, item.abs); rmErr != nil {
+				return rmErr
+			}
+		}
+	}
+
+	// 3. Restore tracked/staged-modified/staged-deleted/rename-origin paths in both index & worktree from HEAD.
+	if len(restoreFromHead) > 0 {
+		args := append([]string{"-C", realRoot, "checkout", "HEAD", "--"}, restoreFromHead...)
 		cmd := procutil.HideWindow(exec.CommandContext(ctx, "git", args...))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("%s: %w", strings.TrimSpace(string(out)), err)

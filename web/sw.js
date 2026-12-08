@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v171";
+const CACHE_NAME = "antigravity-mobile-v172";
 const ASSETS = [
   "/index.html",
   "/style.css?v=110",
@@ -37,7 +37,7 @@ const ASSETS = [
   "/js/subagents.js?v=8",
   "/js/swarm.js?v=10",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=29",
+  "/js/phase3.js?v=30",
   "/js/v233.js?v=26",
   "/js/phase4.js?v=9",
   "/js/push_channels.js?v=2",
@@ -225,8 +225,7 @@ function shouldBridgeRelayE2EEPath(pathname, method, request) {
     pathname.startsWith("/static/artifacts/") ||
     pathname.startsWith("/api/v1/files/raw") ||
     pathname.startsWith("/api/v1/files/zip-entry") ||
-    pathname.startsWith("/api/v1/attachments/") ||
-    pathname.startsWith("/gateway/artifact-raw")
+    pathname.startsWith("/api/v1/attachments/")
   );
 }
 

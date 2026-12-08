@@ -1359,3 +1359,126 @@ func TestHandleMcpManage_StatesAndPluginToggleError(t *testing.T) {
 		t.Fatalf("expected clean plugin guidance error, got: %s", wToggle.Body.String())
 	}
 }
+
+func TestGitDiscardStagedRenamedAndUnbornHead(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary not available")
+	}
+
+	runGitCmd := func(t *testing.T, dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v failed: %v (%s)", args, err, string(out))
+		}
+		return string(out)
+	}
+
+	// --- Part 1: Repository with existing commits covering M, MM, A, D, R, and R-over-existing ---
+	repo := t.TempDir()
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", repo)
+	runGitCmd(t, repo, "init")
+	runGitCmd(t, repo, "config", "user.email", "test@example.com")
+	runGitCmd(t, repo, "config", "user.name", "Test")
+
+	for name, body := range map[string]string{
+		"mod.txt":     "orig-mod\n",
+		"mod2.txt":    "orig-mod2\n",
+		"del.txt":     "orig-del\n",
+		"ren_src.txt": "orig-ren-line-1\norig-ren-line-2\norig-ren-line-3\n",
+		"mv_src.txt":  "unique-source-payload-alpha-beta-gamma-delta-0123456789\nsecond-line-for-rename-detection\n",
+		"mv_dst.txt":  "different-existing-destination-content-xyz-9876543210\n",
+	} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGitCmd(t, repo, "add", ".")
+	runGitCmd(t, repo, "commit", "-m", "init")
+
+	// Prepare all staged states:
+	// 1. M  (staged modification)
+	_ = os.WriteFile(filepath.Join(repo, "mod.txt"), []byte("staged-mod\n"), 0o644)
+	runGitCmd(t, repo, "add", "mod.txt")
+	// 2. MM (staged + worktree modification)
+	_ = os.WriteFile(filepath.Join(repo, "mod2.txt"), []byte("staged-mod2\n"), 0o644)
+	runGitCmd(t, repo, "add", "mod2.txt")
+	_ = os.WriteFile(filepath.Join(repo, "mod2.txt"), []byte("worktree-mod2\n"), 0o644)
+	// 3. A  (staged addition)
+	_ = os.WriteFile(filepath.Join(repo, "added.txt"), []byte("new-staged\n"), 0o644)
+	runGitCmd(t, repo, "add", "added.txt")
+	// 4. D  (staged deletion)
+	runGitCmd(t, repo, "rm", "del.txt")
+	// 5. R  (staged rename to brand-new target)
+	runGitCmd(t, repo, "mv", "ren_src.txt", "ren_dst.txt")
+	// 6. git mv -f overwriting an existing HEAD file (shows as M mv_dst.txt + D mv_src.txt)
+	runGitCmd(t, repo, "mv", "-f", "mv_src.txt", "mv_dst.txt")
+
+	p := &Proxy{}
+	discardAll := []string{"mod.txt", "mod2.txt", "added.txt", "del.txt", "ren_dst.txt", "mv_dst.txt", "mv_src.txt"}
+	body, _ := json.Marshal(map[string]interface{}{
+		"repoPath": repo,
+		"paths":    discardAll,
+	})
+	w := httptest.NewRecorder()
+	p.HandleGitExtra(w, httptest.NewRequest(http.MethodPost, "/gateway/git/discard", bytes.NewReader(body)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 discarding staged files, got %d: %s", w.Code, w.Body.String())
+	}
+
+	if st := strings.TrimSpace(runGitCmd(t, repo, "status", "--porcelain")); st != "" {
+		t.Fatalf("expected completely clean repo after discarding staged changes, got:\n%s", st)
+	}
+	checkContent := func(name, want string) {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(repo, name))
+		if err != nil {
+			t.Fatalf("read %s failed: %v", name, err)
+		}
+		if string(b) != want {
+			t.Fatalf("%s content = %q, want %q", name, string(b), want)
+		}
+	}
+	checkContent("mod.txt", "orig-mod\n")
+	checkContent("mod2.txt", "orig-mod2\n")
+	checkContent("del.txt", "orig-del\n")
+	checkContent("ren_src.txt", "orig-ren-line-1\norig-ren-line-2\norig-ren-line-3\n")
+	checkContent("mv_src.txt", "unique-source-payload-alpha-beta-gamma-delta-0123456789\nsecond-line-for-rename-detection\n")
+	checkContent("mv_dst.txt", "different-existing-destination-content-xyz-9876543210\n")
+	for _, removed := range []string{"added.txt", "ren_dst.txt"} {
+		if _, err := os.Stat(filepath.Join(repo, removed)); !os.IsNotExist(err) {
+			t.Fatalf("expected %s to be deleted, stat err=%v", removed, err)
+		}
+	}
+
+	// Idempotent second call on clean paths must also succeed with 200 OK.
+	w2 := httptest.NewRecorder()
+	p.HandleGitExtra(w2, httptest.NewRequest(http.MethodPost, "/gateway/git/discard", bytes.NewReader(body)))
+	if w2.Code != http.StatusOK {
+		t.Fatalf("expected idempotent 200 on clean paths, got %d: %s", w2.Code, w2.Body.String())
+	}
+
+	// --- Part 2: Unborn HEAD (brand-new git init with zero commits) ---
+	unborn := t.TempDir()
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", unborn)
+	runGitCmd(t, unborn, "init")
+	_ = os.WriteFile(filepath.Join(unborn, "first.txt"), []byte("hello\n"), 0o644)
+	runGitCmd(t, unborn, "add", "first.txt")
+
+	bodyUnborn, _ := json.Marshal(map[string]interface{}{
+		"repoPath": unborn,
+		"path":     "first.txt",
+	})
+	wUnborn := httptest.NewRecorder()
+	p.HandleGitExtra(wUnborn, httptest.NewRequest(http.MethodPost, "/gateway/git/discard", bytes.NewReader(bodyUnborn)))
+	if wUnborn.Code != http.StatusOK {
+		t.Fatalf("expected 200 discarding staged file on unborn HEAD, got %d: %s", wUnborn.Code, wUnborn.Body.String())
+	}
+	if st := strings.TrimSpace(runGitCmd(t, unborn, "status", "--porcelain")); st != "" {
+		t.Fatalf("expected clean unborn repo, got:\n%s", st)
+	}
+	if _, err := os.Stat(filepath.Join(unborn, "first.txt")); !os.IsNotExist(err) {
+		t.Fatalf("expected first.txt removed on unborn HEAD, err=%v", err)
+	}
+}

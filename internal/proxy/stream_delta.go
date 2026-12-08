@@ -118,6 +118,39 @@ func (h *fnv64) i64(n int64) {
 
 func byteToU64(b byte) uint64 { return uint64(b) }
 
+func hashWorkflowItem(h *fnv64, wf *WorkflowItem) {
+	if wf == nil {
+		h.u8(0)
+		return
+	}
+	h.u8(1)
+	h.str(wf.Description)
+	h.str(wf.ScriptPath)
+	h.str(wf.Script)
+	h.str(wf.Output)
+	h.str(wf.ResultJSON)
+	h.str(wf.Status)
+	h.str(wf.Duration)
+	h.num(len(wf.Logs))
+	for _, lg := range wf.Logs {
+		h.str(lg)
+	}
+	h.num(len(wf.Phases))
+	for i := range wf.Phases {
+		ph := &wf.Phases[i]
+		h.str(ph.Name)
+		h.str(ph.Status)
+		h.num(len(ph.Logs))
+		for _, lg := range ph.Logs {
+			h.str(lg)
+		}
+		h.num(len(ph.Subagents))
+		for j := range ph.Subagents {
+			hashSubagentItem(h, &ph.Subagents[j])
+		}
+	}
+}
+
 func hashSubagentItem(h *fnv64, sa *SubagentItem) {
 	if sa == nil {
 		h.u8(0)
@@ -228,36 +261,7 @@ func hashMessageItemMode(m *CascadeMessageItem, includeTextAndThinking bool) uin
 	h.str(m.Model)
 	h.str(m.ModelName)
 	hashSubagentItem(&h, m.Subagent)
-	if m.Workflow != nil {
-		h.u8(1)
-		h.str(m.Workflow.Description)
-		h.str(m.Workflow.ScriptPath)
-		h.str(m.Workflow.Script)
-		h.str(m.Workflow.Output)
-		h.str(m.Workflow.ResultJSON)
-		h.str(m.Workflow.Status)
-		h.str(m.Workflow.Duration)
-		h.num(len(m.Workflow.Logs))
-		for _, lg := range m.Workflow.Logs {
-			h.str(lg)
-		}
-		h.num(len(m.Workflow.Phases))
-		for i := range m.Workflow.Phases {
-			ph := &m.Workflow.Phases[i]
-			h.str(ph.Name)
-			h.str(ph.Status)
-			h.num(len(ph.Logs))
-			for _, lg := range ph.Logs {
-				h.str(lg)
-			}
-			h.num(len(ph.Subagents))
-			for j := range ph.Subagents {
-				hashSubagentItem(&h, &ph.Subagents[j])
-			}
-		}
-	} else {
-		h.u8(0)
-	}
+	hashWorkflowItem(&h, m.Workflow)
 	h.str(m.Timestamp)
 	h.str(m.CompletedAt)
 	h.i64(m.DurationMs)

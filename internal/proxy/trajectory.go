@@ -16,7 +16,7 @@ import (
 
 var (
 	imgRegex     = regexp.MustCompile(`!\[.*?\]\((https?://[^\s\)]+|/static/[^\s\)]+)\)`)
-	titleRegex   = regexp.MustCompile(`title:\s*"([^"]+)"`)
+	titleRegex   = regexp.MustCompile(`\btitle:\s*"((?:\\.|[^"\\])*)"`)
 	xmlMetaRegex = regexp.MustCompile(`(?s)<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>.*?</(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>`)
 	xmlTagRegex  = regexp.MustCompile(`</?[a-zA-Z0-9_-]+(\s+[^>]*)?>`)
 
@@ -31,6 +31,38 @@ var (
 			`|(?:^|\s|<br\s*/?>)MEDIA:\s*([^\s)<>"'` + "`" + `]+)` +
 			`|\[.*?\]\((https?://[^\s\)]+\.(?:png|jpg|jpeg|webp|gif|svg|bmp|heic|ico)|file://[^\s\)]+\.(?:png|jpg|jpeg|webp|gif|svg|bmp|heic|ico)|/[^\s\)]+\.(?:png|jpg|jpeg|webp|gif|svg|bmp|heic|ico))\)`)
 )
+
+// unquotePbtxtString decodes the inner text of a protobuf text-format double-quoted string.
+// Unlike Go string literals, protobuf text format permits escaped single quotes (\'), so we
+// normalize unescaped \' before delegating to strconv.Unquote and fall back to the raw inner string.
+func unquotePbtxtString(inner string) string {
+	if !strings.ContainsRune(inner, '\\') {
+		return inner
+	}
+	if unquoted, err := strconv.Unquote(`"` + inner + `"`); err == nil {
+		return unquoted
+	}
+	var b strings.Builder
+	b.Grow(len(inner))
+	for i := 0; i < len(inner); i++ {
+		if inner[i] == '\\' && i+1 < len(inner) {
+			if inner[i+1] == '\'' {
+				b.WriteByte('\'')
+				i++
+				continue
+			}
+			b.WriteByte(inner[i])
+			b.WriteByte(inner[i+1])
+			i++
+			continue
+		}
+		b.WriteByte(inner[i])
+	}
+	if unquoted, err := strconv.Unquote(`"` + b.String() + `"`); err == nil {
+		return unquoted
+	}
+	return inner
+}
 
 func extractImageURLsFromText(text string) []string {
 	if text == "" {

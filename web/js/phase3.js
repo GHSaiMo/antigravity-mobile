@@ -4795,7 +4795,11 @@
         browserUrlForLive = bData.url || "";
         const imgSrc = bData.imageBase64
           ? (bData.imageBase64.startsWith("data:") ? bData.imageBase64 : `data:image/png;base64,${bData.imageBase64}`)
-          : (bData.screenshotUri ? `/gateway/artifact-raw?uri=${encodeURIComponent(bData.screenshotUri)}` : "");
+          : (bData.screenshotUri
+            ? (typeof resolveMediaRawUrl === "function"
+              ? resolveMediaRawUrl(bData.screenshotUri, cid)
+              : `/api/v1/files/raw?uri=${encodeURIComponent(bData.screenshotUri)}&cascade_id=${encodeURIComponent(cid)}`)
+            : "");
         browserHtml = `
           <div class="p3-browser-box">
             ${bData.url ? `<div class="p3-row-sub monospaced">🌐 ${escapeHtml(bData.url)}</div>` : ""}

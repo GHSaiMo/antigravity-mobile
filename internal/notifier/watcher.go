@@ -428,8 +428,21 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 	runningSubagents := snap.RunningSubagents
 	swarmStates := snap.SwarmStates
 	if len(summaries) == 0 {
-		w.notifyActivity(false)
-		return 0
+		hasOrphanPending := false
+		w.mu.RLock()
+		if w.hasInitialSync {
+			for _, st := range w.knownSessions {
+				if st != nil && st.pendingApprovalKey != "" {
+					hasOrphanPending = true
+					break
+				}
+			}
+		}
+		w.mu.RUnlock()
+		if !hasOrphanPending {
+			w.notifyActivity(false)
+			return 0
+		}
 	}
 
 	// 1. Initial baseline synchronization:
@@ -670,6 +683,95 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			lastProgressAt:           lastProgressAt,
 			lastProgressSig:          lastProgressSig,
 		})
+	}
+
+	// Track any session with an unresolved pendingApprovalKey that disappeared from top-level
+	// summaries (e.g., deleted on desktop or reclassified as a child subagent after initial fetch).
+	type orphanPendingCheck struct {
+		id         string
+		prev       *sessionTrackingState
+		pendingKey string
+	}
+	var orphanChecks []orphanPendingCheck
+	w.mu.Lock()
+	for id, st := range w.knownSessions {
+		if st == nil || st.pendingApprovalKey == "" {
+			continue
+		}
+		if _, inSummaries := summaries[id]; inSummaries {
+			continue
+		}
+		orphanChecks = append(orphanChecks, orphanPendingCheck{
+			id:         id,
+			prev:       st,
+			pendingKey: st.pendingApprovalKey,
+		})
+	}
+	w.mu.Unlock()
+	for _, oc := range orphanChecks {
+		if proxy.IsDeletedCascade(oc.id) {
+			if hasAlert {
+				cid, dismissKey := oc.id, oc.pendingKey
+				_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
+			}
+			w.mu.Lock()
+			if st, ok := w.knownSessions[oc.id]; ok && st == oc.prev {
+				st.pendingApprovalKey = ""
+				st.pendingApprovalSince = time.Time{}
+			}
+			w.mu.Unlock()
+			continue
+		}
+		d, fErr := w.proxy.FetchTrajectoryDetails(oc.id, 250*time.Millisecond)
+		if fErr != nil || d == nil {
+			w.mu.Lock()
+			retries := 0
+			if st, ok := w.knownSessions[oc.id]; ok && st == oc.prev {
+				st.fetchRetryCount++
+				retries = st.fetchRetryCount
+				if retries > 3 {
+					st.pendingApprovalKey = ""
+					st.pendingApprovalSince = time.Time{}
+					st.fetchRetryCount = 0
+				}
+			}
+			w.mu.Unlock()
+			if retries > 3 && hasAlert {
+				cid, dismissKey := oc.id, oc.pendingKey
+				_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
+			} else if retries <= 3 {
+				runningCount++
+			}
+			continue
+		}
+		curKey := approvalKeyForDetails(d)
+		if curKey == "" {
+			if hasAlert {
+				cid, dismissKey := oc.id, oc.pendingKey
+				_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
+			}
+			w.mu.Lock()
+			if st, ok := w.knownSessions[oc.id]; ok && st == oc.prev {
+				st.pendingApprovalKey = ""
+				st.pendingApprovalSince = time.Time{}
+				st.fetchRetryCount = 0
+				if d.Status != "" {
+					st.lastStatus = d.Status
+				}
+			}
+			w.mu.Unlock()
+		} else {
+			w.mu.Lock()
+			if st, ok := w.knownSessions[oc.id]; ok && st == oc.prev {
+				st.fetchRetryCount = 0
+				if curKey != st.pendingApprovalKey {
+					st.pendingApprovalKey = curKey
+					st.pendingApprovalSince = now
+				}
+			}
+			w.mu.Unlock()
+			runningCount++
+		}
 	}
 
 	if len(jobs) == 0 {
@@ -922,6 +1024,10 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					cid, dTitle, st := id, title, steps
 					isFailed := status == "CASCADE_RUN_STATUS_FAILED" || status == "CASCADE_RUN_STATUS_ERROR"
 					if !isFailed && (job.hasSubagent || (job.swarmState != nil && job.swarmState.IsActivelyWorking()) || job.summaryNotFullyIdle || job.summaryBgTaskCount > 0) {
+						if job.prevPendingApprovalKey != "" && hasAlert {
+							dismissKey := job.prevPendingApprovalKey
+							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
+						}
 						nextWaitingBg = true
 						nextWasWaitingSwarm = job.swarmState != nil && job.swarmState.LiveWorkerCount > 0
 						nextSwarmIdleSince = time.Time{}
@@ -931,11 +1037,22 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					} else {
 						enqueued := true
 						if hasAlert {
+							dismissKey := job.prevPendingApprovalKey
 							if isFailed {
-								if !w.dispatchAlert(func() { _ = w.notifier.NotifyFailed(cid, dTitle, st) }) {
+								if !w.dispatchAlert(func() {
+									if dismissKey != "" {
+										_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
+									}
+									_ = w.notifier.NotifyFailed(cid, dTitle, st)
+								}) {
 									enqueued = false
 								}
-							} else if !w.dispatchAlert(func() { _ = w.notifier.NotifyCompleted(cid, dTitle, st) }) {
+							} else if !w.dispatchAlert(func() {
+								if dismissKey != "" {
+									_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
+								}
+								_ = w.notifier.NotifyCompleted(cid, dTitle, st)
+							}) {
 								enqueued = false
 							}
 						}
@@ -956,6 +1073,9 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						nextWasWaitingSwarm = false
 						nextSwarmIdleSince = time.Time{}
 					}
+				} else if job.prevPendingApprovalKey != "" && hasAlert {
+					cid, dismissKey := id, job.prevPendingApprovalKey
+					_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 				}
 				setPending("")
 				nextRetries = 0
@@ -1000,13 +1120,19 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						w.dispatchLiveUpdate(details)
 					}
 				} else if hasActiveError(details) && details.TotalSteps > 0 {
+					dismissKey := job.prevPendingApprovalKey
 					setPending("")
 					nextWaitingBg = false
 					nextWasWaitingSwarm = false
 					nextSwarmIdleSince = time.Time{}
 					if !isChild {
 						cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
-						if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyFailed(cid, dTitle, totalSteps) }) {
+						if hasAlert && !w.dispatchAlert(func() {
+							if dismissKey != "" {
+								_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
+							}
+							_ = w.notifier.NotifyFailed(cid, dTitle, totalSteps)
+						}) {
 							enqueued = false
 						}
 						if hasLive {
@@ -1014,6 +1140,9 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								enqueued = false
 							}
 						}
+					} else if dismissKey != "" && hasAlert {
+						cid := id
+						_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 					}
 				} else if (details.Status == "CASCADE_RUN_STATUS_COMPLETED" || details.Status == "CASCADE_RUN_STATUS_IDLE") && details.TotalSteps > 0 {
 					inProgress, holdReason := evalCompletionHold(details)
@@ -1032,13 +1161,19 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 							w.dispatchLiveUpdate(details)
 						}
 					} else {
+						dismissKey := job.prevPendingApprovalKey
 						setPending("")
 						nextWaitingBg = false
 						nextWasWaitingSwarm = false
 						nextSwarmIdleSince = time.Time{}
 						if !isChild {
 							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
-							if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyCompleted(cid, dTitle, totalSteps) }) {
+							if hasAlert && !w.dispatchAlert(func() {
+								if dismissKey != "" {
+									_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
+								}
+								_ = w.notifier.NotifyCompleted(cid, dTitle, totalSteps)
+							}) {
 								enqueued = false
 							}
 							if hasLive {
@@ -1046,6 +1181,9 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 									enqueued = false
 								}
 							}
+						} else if dismissKey != "" && hasAlert {
+							cid := id
+							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 						}
 					}
 				} else if job.prevPendingApprovalKey != "" {
@@ -1103,10 +1241,16 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 							w.dispatchLiveUpdate(details)
 						}
 					} else if hasActiveError(details) && details.TotalSteps > 0 {
+						dismissKey := job.prevPendingApprovalKey
 						setPending("")
 						if !isChild {
 							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
-							if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyFailed(cid, dTitle, totalSteps) }) {
+							if hasAlert && !w.dispatchAlert(func() {
+								if dismissKey != "" {
+									_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
+								}
+								_ = w.notifier.NotifyFailed(cid, dTitle, totalSteps)
+							}) {
 								enqueued = false
 							}
 							if hasLive {
@@ -1114,12 +1258,21 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 									enqueued = false
 								}
 							}
+						} else if dismissKey != "" && hasAlert {
+							cid := id
+							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 						}
 					} else if details.TotalSteps > 0 {
+						dismissKey := job.prevPendingApprovalKey
 						setPending("")
 						if !isChild {
 							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
-							if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyCompleted(cid, dTitle, totalSteps) }) {
+							if hasAlert && !w.dispatchAlert(func() {
+								if dismissKey != "" {
+									_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
+								}
+								_ = w.notifier.NotifyCompleted(cid, dTitle, totalSteps)
+							}) {
 								enqueued = false
 							}
 							if hasLive {
@@ -1127,7 +1280,16 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 									enqueued = false
 								}
 							}
+						} else if dismissKey != "" && hasAlert {
+							cid := id
+							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 						}
+					} else if job.prevPendingApprovalKey != "" {
+						if hasAlert {
+							cid, dismissKey := id, job.prevPendingApprovalKey
+							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
+						}
+						setPending("")
 					}
 					if !enqueued {
 						runningCount++

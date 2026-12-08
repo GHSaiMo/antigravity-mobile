@@ -666,7 +666,7 @@ func readAnnotationFields(cascadeID string) annotationFieldsCacheEntry {
 	if targetPath != "" {
 		if b, err := os.ReadFile(targetPath); err == nil && len(b) > 0 {
 			if m := titleRegex.FindSubmatch(b); len(m) > 1 {
-				parsed.title = string(m[1])
+				parsed.title = unquotePbtxtString(string(m[1]))
 			}
 			if m := archivedRegex.FindSubmatch(b); len(m) >= 2 {
 				parsed.hasArchived = true
@@ -786,7 +786,7 @@ func writeAnnotationTitle(cascadeID, title string) {
 	} else {
 		s := string(b)
 		if titleRegex.MatchString(s) {
-			newContent := titleRegex.ReplaceAllString(s, fmt.Sprintf("title: %q", title))
+			newContent := titleRegex.ReplaceAllLiteralString(s, fmt.Sprintf("title: %q", title))
 			_ = writeFileAtomic(p, []byte(newContent), 0600)
 		} else {
 			newContent := fmt.Sprintf("title: %q\n%s", title, s)

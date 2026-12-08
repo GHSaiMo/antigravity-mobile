@@ -130,12 +130,12 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 		tasksKey = tb.String()
 	}
 	if len(p.Subagents) > 0 {
-		var sb strings.Builder
-		sb.WriteString(tasksKey)
-		for _, sa := range p.Subagents {
-			fmt.Fprintf(&sb, ";%s:%s:%d:%s", sa.ConversationID, sa.Status, sa.StepCount, sa.Role)
+		sh := newFNV64()
+		sh.num(len(p.Subagents))
+		for i := range p.Subagents {
+			hashSubagentItem(&sh, &p.Subagents[i])
 		}
-		tasksKey = sb.String()
+		tasksKey = fmt.Sprintf("%s|sa:%x", tasksKey, uint64(sh))
 	}
 	if len(p.SideQuestions) > 0 {
 		var sb strings.Builder
@@ -153,22 +153,7 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 		lastMsg := p.Messages[len(p.Messages)-1]
 		mh := newFNV64()
 		mh.flag(p.IsScheduledTask)
-		mh.str(lastMsg.ID)
-		mh.str(lastMsg.Text)
-		mh.str(lastMsg.FocusText)
-		mh.str(lastMsg.StartedAt)
-		mh.str(lastMsg.Timestamp)
-		mh.str(lastMsg.CompletedAt)
-		mh.i64(lastMsg.DurationMs)
-		mh.num(lastMsg.ToolCount)
-		mh.num(len(lastMsg.ToolDetails))
-		for i := range lastMsg.ToolDetails {
-			hashToolDetailItem(&mh, &lastMsg.ToolDetails[i])
-		}
-		mh.num(len(lastMsg.ThinkingBlocks))
-		for i := range lastMsg.ThinkingBlocks {
-			hashThinkingBlockItem(&mh, &lastMsg.ThinkingBlocks[i])
-		}
+		mh.i64(int64(hashMessageItem(&lastMsg)))
 		for i := range p.Messages {
 			if p.Messages[i].IsScheduledTask {
 				mh.str(p.Messages[i].ID)
@@ -177,6 +162,14 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 			if p.Messages[i].StepPlan != nil {
 				mh.str(p.Messages[i].ID)
 				hashStepPlanItem(&mh, p.Messages[i].StepPlan)
+			}
+			if p.Messages[i].Workflow != nil {
+				mh.str(p.Messages[i].ID)
+				hashWorkflowItem(&mh, p.Messages[i].Workflow)
+			}
+			if p.Messages[i].Subagent != nil {
+				mh.str(p.Messages[i].ID)
+				hashSubagentItem(&mh, p.Messages[i].Subagent)
 			}
 		}
 		for i := range p.TurnOutline {

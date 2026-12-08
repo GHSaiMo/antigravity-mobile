@@ -543,24 +543,31 @@ func (p *Proxy) computeAndPublishSummariesDelta(ctx context.Context, prevRev, ne
 	}
 	prefs := p.AIAssistPrefs()
 	aiAvail := p.IsAIAssistAvailable()
-	deltaTitleLang := ""
-	if prefs.TitleTranslateEnabled && aiAvail {
-		if tl, _, ok := resolveLiveTranslateTargetLang(prefs, ""); ok {
-			deltaTitleLang = tl
-		}
-	}
-	var allowDelta func(string) bool
-	if deltaTitleLang != "" {
-		allowDelta = func(subLangHint string) bool {
-			subTitleLang := ""
-			if tl, _, ok := resolveLiveTranslateTargetLang(prefs, subLangHint); ok {
-				subTitleLang = tl
-			}
-			return subTitleLang == deltaTitleLang
-		}
-	}
+	allowDelta := buildSummariesDeltaLocaleFilter(prefs, aiAvail)
 	p.events.publishSummariesDeltasWithFilter(newRev, fullDelta, activeDelta, allowDelta)
 	if len(prewarmSource) > 0 {
 		p.ScheduleActiveTasksPrewarm(prewarmSource)
+	}
+}
+
+// buildSummariesDeltaLocaleFilter returns a subscriber locale filter for shared summaries_delta
+// broadcasts when AI title translation is enabled. Even when the gateway's default (empty hint)
+// resolution is untranslated English (e.g. English host with TitleTranslateLang == ""), non-English
+// subscribers whose effective target language differs must fall back to "changed" instead of
+// having their translated titles overwritten by raw English deltas.
+func buildSummariesDeltaLocaleFilter(prefs AIAssistPrefs, aiAvail bool) func(string) bool {
+	if !prefs.TitleTranslateEnabled || !aiAvail {
+		return nil
+	}
+	deltaTitleLang := ""
+	if tl, _, ok := resolveLiveTranslateTargetLang(prefs, ""); ok {
+		deltaTitleLang = tl
+	}
+	return func(subLangHint string) bool {
+		subTitleLang := ""
+		if tl, _, ok := resolveLiveTranslateTargetLang(prefs, subLangHint); ok {
+			subTitleLang = tl
+		}
+		return subTitleLang == deltaTitleLang
 	}
 }

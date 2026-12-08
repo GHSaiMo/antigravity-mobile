@@ -2709,3 +2709,12 @@ test("Web PWA Issue #127 regressions: action probe, search-clear patch guard, ar
   assert.doesNotMatch(initSrc, /btn-open-settings/);
   assert.match(actionsSrc, /function openSettingsSheet\(\)[\s\S]{0,500}window\.refreshGeminiApiKeyStatus\?\.\(\);/);
 });
+
+test("Issue #128: browser subagent screenshot uses /api/v1/files/raw instead of dead /gateway/artifact-raw", () => {
+  const phase3Src = fs.readFileSync(path.join(__dirname, "js", "phase3.js"), "utf8");
+  const swSrc = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
+  assert.equal(phase3Src.includes("/gateway/artifact-raw"), false, "phase3.js must not reference non-existent /gateway/artifact-raw");
+  assert.equal(swSrc.includes("/gateway/artifact-raw"), false, "sw.js must not list non-existent /gateway/artifact-raw");
+  assert.match(phase3Src, /resolveMediaRawUrl\(bData\.screenshotUri,\s*cid\)/);
+  assert.match(phase3Src, /\/api\/v1\/files\/raw\?uri=\$\{encodeURIComponent\(bData\.screenshotUri\)\}&cascade_id=\$\{encodeURIComponent\(cid\)\}/);
+});

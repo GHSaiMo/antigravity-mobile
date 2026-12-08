@@ -2377,5 +2377,247 @@ func TestStreamFingerprintAndDeltaHash_DetectCompletedAtAndDurationMsUpdate(t *t
 	}
 }
 
+func TestAnnotationTitleEscapingAndDollarSigns(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	baseDir := filepath.Join(home, ".gemini", "antigravity")
+	cid := "11111111-2222-3333-4444-555555555555"
+	annPath := filepath.Join(baseDir, "annotations", cid+".pbtxt")
+
+	// 1. Seed initial title + extra fields, then rename with $, $1, $100, $PATH, $$
+	writeAnnotationTitle(cid, "OldTitle")
+	if b, err := os.ReadFile(annPath); err != nil {
+		t.Fatalf("read seeded pbtxt: %v", err)
+	} else if err := os.WriteFile(annPath, append(b, []byte("archived: false\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	dollarTitle := `Fix $1 and $100 $PATH $$ cost`
+	writeAnnotationTitle(cid, dollarTitle)
+	if got := readAnnotationFields(cid).title; got != dollarTitle {
+		t.Fatalf("readAnnotationFields dollar title = %q, want %q", got, dollarTitle)
+	}
+	if got, _ := parseAnnotationFile(annPath); got != dollarTitle {
+		t.Fatalf("parseAnnotationFile dollar title = %q, want %q", got, dollarTitle)
+	}
+
+	// 2. Rename to title containing quotes & backslashes, then rename a second time
+	quotedTitle := `Fix "auth" \ "token" bug`
+	writeAnnotationTitle(cid, quotedTitle)
+	if got := readAnnotationFields(cid).title; got != quotedTitle {
+		t.Fatalf("readAnnotationFields quoted title = %q, want %q", got, quotedTitle)
+	}
+	if got, _ := parseAnnotationFile(annPath); got != quotedTitle {
+		t.Fatalf("parseAnnotationFile quoted title = %q, want %q", got, quotedTitle)
+	}
+
+	secondTitle := `Clean "v2" $1 title`
+	writeAnnotationTitle(cid, secondTitle)
+	rawBytes, err := os.ReadFile(annPath)
+	if err != nil {
+		t.Fatalf("read renamed pbtxt: %v", err)
+	}
+	rawStr := string(rawBytes)
+	if strings.Contains(rawStr, "auth") || strings.Contains(rawStr, "token") {
+		t.Fatalf("corrupted pbtxt retained leftover quote fragments:\n%s", rawStr)
+	}
+	if !strings.Contains(rawStr, "archived: false") {
+		t.Fatalf("expected sibling archived field preserved:\n%s", rawStr)
+	}
+	if got := readAnnotationFields(cid).title; got != secondTitle {
+		t.Fatalf("readAnnotationFields second title = %q, want %q", got, secondTitle)
+	}
+
+	// 3. Empty title: "" must be replaced in place without duplicating title lines
+	if err := os.WriteFile(annPath, []byte("title: \"\"\narchived: false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	invalidateAnnotationCache(cid)
+	writeAnnotationTitle(cid, "Filled Title")
+	rawBytes, _ = os.ReadFile(annPath)
+	if strings.Count(string(rawBytes), "title:") != 1 {
+		t.Fatalf("expected single title field after replacing empty title, got:\n%s", string(rawBytes))
+	}
+
+	// 4. Protobuf text format single-quote escape (\') and octal UTF-8 escapes
+	protoSample := "title: \"Don\\'t panic \\\\ 'ok' \\344\\270\\255\\346\\226\\207\"\narchived: false\n"
+	if err := os.WriteFile(annPath, []byte(protoSample), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	invalidateAnnotationCache(cid)
+	wantProto := `Don't panic \ 'ok' 中文`
+	if got := readAnnotationFields(cid).title; got != wantProto {
+		t.Fatalf("readAnnotationFields proto escapes = %q, want %q", got, wantProto)
+	}
+	if got, _ := parseAnnotationFile(annPath); got != wantProto {
+		t.Fatalf("parseAnnotationFile proto escapes = %q, want %q", got, wantProto)
+	}
+}
+
+func TestStreamFingerprintDetectsWorkflowAndSubagentUpdates(t *testing.T) {
+	makeBase := func() StreamUpdatePayload {
+		return StreamUpdatePayload{
+			Type:          "update",
+			Status:        "CASCADE_RUN_STATUS_RUNNING",
+			TotalMessages: 1,
+			// format=messages mode (Steps is nil)
+			Subagents: []SubagentItem{
+				{
+					ConversationID: "sub-1",
+					Role:           "Researcher",
+					Status:         "CASCADE_RUN_STATUS_RUNNING",
+					StepCount:      3,
+					RuntimeModel:   "",
+					Title:          "",
+				},
+			},
+			Messages: []CascadeMessageItem{
+				{
+					ID:        "workflow-step-1",
+					Type:      "workflow",
+					Role:      "assistant",
+					Text:      "Audit workflow",
+					Content:   "Audit workflow",
+					Timestamp: "2026-12-08T10:00:00Z",
+					Workflow: &WorkflowItem{
+						Description: "Audit workflow",
+						Status:      "running",
+						Logs:        []string{"boot"},
+						Phases: []WorkflowPhaseItem{
+							{
+								Name:   "scan",
+								Status: "running",
+								Logs:   []string{"started"},
+								Subagents: []SubagentItem{
+									{
+										ConversationID: "wf-sub-1",
+										Role:           "Scanner",
+										Status:         "CASCADE_RUN_STATUS_RUNNING",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+	}
+
+	base := makeBase()
+	baseFP := base.Fingerprint()
+
+	// 1. Workflow phase log update on lastMsg
+	wfLog := makeBase()
+	wfLog.Messages[0].Workflow.Phases[0].Logs = append(wfLog.Messages[0].Workflow.Phases[0].Logs, "found 2 files")
+	if wfLog.Fingerprint() == baseFP {
+		t.Fatal("expected Fingerprint() to change when lastMsg Workflow phase logs update")
+	}
+
+	// 2. Workflow status/output/resultJSON/duration update
+	wfDone := makeBase()
+	wfDone.Messages[0].Workflow.Status = "done"
+	wfDone.Messages[0].Workflow.Output = "finished"
+	wfDone.Messages[0].Workflow.ResultJSON = `{"ok":true}`
+	if wfDone.Fingerprint() == baseFP {
+		t.Fatal("expected Fingerprint() to change when Workflow status/output/resultJSON update")
+	}
+
+	// 3. Workflow phase nested subagent RuntimeModel update
+	wfSubModel := makeBase()
+	wfSubModel.Messages[0].Workflow.Phases[0].Subagents[0].RuntimeModel = "gemini-4-neon"
+	if wfSubModel.Fingerprint() == baseFP {
+		t.Fatal("expected Fingerprint() to change when Workflow phase subagent RuntimeModel updates")
+	}
+
+	// 4. Top-level p.Subagents RuntimeModel and Title updates
+	saModel := makeBase()
+	saModel.Subagents[0].RuntimeModel = "claude-sonnet-5-5"
+	if saModel.Fingerprint() == baseFP {
+		t.Fatal("expected Fingerprint() to change when top-level Subagent RuntimeModel updates")
+	}
+	saTitle := makeBase()
+	saTitle.Subagents[0].Title = "Investigate auth bug"
+	if saTitle.Fingerprint() == baseFP {
+		t.Fatal("expected Fingerprint() to change when top-level Subagent Title updates")
+	}
+
+	// 5. Non-last message Workflow & inline Subagent updates
+	multiBase := makeBase()
+	multiBase.TotalMessages = 3
+	multiBase.Messages = append(multiBase.Messages,
+		CascadeMessageItem{
+			ID:   "subagent-step-2",
+			Type: "subagent",
+			Role: "assistant",
+			Text: "Researcher",
+			Subagent: &SubagentItem{
+				ConversationID: "sub-inline-1",
+				Role:           "Researcher",
+				Status:         "CASCADE_RUN_STATUS_RUNNING",
+			},
+		},
+		CascadeMessageItem{
+			ID:   "msg-tail",
+			Type: "agent",
+			Role: "assistant",
+			Text: "Continuing...",
+		},
+	)
+	multiFP := multiBase.Fingerprint()
+
+	multiWfUpdate := makeBase()
+	multiWfUpdate.TotalMessages = 3
+	multiWfUpdate.Messages = append(multiWfUpdate.Messages,
+		CascadeMessageItem{
+			ID:   "subagent-step-2",
+			Type: "subagent",
+			Role: "assistant",
+			Text: "Researcher",
+			Subagent: &SubagentItem{
+				ConversationID: "sub-inline-1",
+				Role:           "Researcher",
+				Status:         "CASCADE_RUN_STATUS_RUNNING",
+			},
+		},
+		CascadeMessageItem{
+			ID:   "msg-tail",
+			Type: "agent",
+			Role: "assistant",
+			Text: "Continuing...",
+		},
+	)
+	multiWfUpdate.Messages[0].Workflow.Logs = append(multiWfUpdate.Messages[0].Workflow.Logs, "phase 2")
+	if multiWfUpdate.Fingerprint() == multiFP {
+		t.Fatal("expected Fingerprint() to change when non-last Workflow message updates")
+	}
+
+	multiSubUpdate := makeBase()
+	multiSubUpdate.TotalMessages = 3
+	multiSubUpdate.Messages = append(multiSubUpdate.Messages,
+		CascadeMessageItem{
+			ID:   "subagent-step-2",
+			Type: "subagent",
+			Role: "assistant",
+			Text: "Researcher",
+			Subagent: &SubagentItem{
+				ConversationID: "sub-inline-1",
+				Role:           "Researcher",
+				Status:         "CASCADE_RUN_STATUS_RUNNING",
+				RuntimeModel:   "gemini-4-neon",
+				Title:          "Completed scan",
+			},
+		},
+		CascadeMessageItem{
+			ID:   "msg-tail",
+			Type: "agent",
+			Role: "assistant",
+			Text: "Continuing...",
+		},
+	)
+	if multiSubUpdate.Fingerprint() == multiFP {
+		t.Fatal("expected Fingerprint() to change when non-last inline Subagent RuntimeModel/Title updates")
+	}
+}
+
 
 
