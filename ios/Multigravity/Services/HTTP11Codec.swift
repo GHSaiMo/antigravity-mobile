@@ -73,7 +73,7 @@ nonisolated enum HTTP11Codec {
             case untilClose
         }
 
-        private enum ChunkPhase {
+        private enum ChunkPhase: Equatable {
             case readingSize
             case readingData(remaining: Int)
             case readingTrailers
@@ -92,6 +92,18 @@ nonisolated enum HTTP11Codec {
         var isUntilClose: Bool {
             if case .untilClose = framing { return true }
             return false
+        }
+
+        var hasTrailingBytes: Bool {
+            guard let start = bodyStart, let framing else { return false }
+            switch framing {
+            case .length(let n):
+                return buffer.count - start > max(0, n)
+            case .chunked:
+                return chunkPhase == .done && chunkCursor < buffer.count
+            case .untilClose:
+                return false
+            }
         }
 
         /// Appends a received chunk and returns true once the response is complete.
