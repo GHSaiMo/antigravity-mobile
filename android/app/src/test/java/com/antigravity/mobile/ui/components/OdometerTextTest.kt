@@ -93,4 +93,46 @@ class OdometerTextTest {
         assertEquals(4, byRight[2]!!.steps) // 8 -> 2
         assertEquals(5, byRight[1]!!.steps) // 5 -> 0
     }
+
+    @Test
+    fun reelFrame_keepsTargetDigitCenteredAcrossEaseOutTailWithoutBlanking() {
+        // Upward roll approaching integer 2 (previously blanked out when frac >= 0.9995)
+        val tailUp = OdometerMath.reelFrame(1.9996f)
+        assertEquals(2, tailUp.primaryDigit)
+        assertEquals(0.0004f, tailUp.primaryOffsetFactor, 1e-4f)
+        assertEquals(false, tailUp.showNeighbor)
+
+        // Exact resting integer 2
+        val exact = OdometerMath.reelFrame(2.0f)
+        assertEquals(2, exact.primaryDigit)
+        assertEquals(0.0f, exact.primaryOffsetFactor, 1e-4f)
+        assertEquals(false, exact.showNeighbor)
+
+        // Downward roll approaching integer 2 from above
+        val tailDown = OdometerMath.reelFrame(2.0004f)
+        assertEquals(2, tailDown.primaryDigit)
+        assertEquals(-0.0004f, tailDown.primaryOffsetFactor, 1e-4f)
+        assertEquals(false, tailDown.showNeighbor)
+
+        // Wrap-around across 9 -> 0 and negative -> 0
+        val wrapNineToZero = OdometerMath.reelFrame(9.9996f)
+        assertEquals(0, wrapNineToZero.primaryDigit)
+        assertEquals(0.0004f, wrapNineToZero.primaryOffsetFactor, 1e-4f)
+
+        val negToZero = OdometerMath.reelFrame(-0.0004f)
+        assertEquals(0, negToZero.primaryDigit)
+        assertEquals(0.0004f, negToZero.primaryOffsetFactor, 1e-4f)
+
+        // Midpoint continuity across 1.4999 -> 1.5001
+        val beforeMid = OdometerMath.reelFrame(1.4999f)
+        val afterMid = OdometerMath.reelFrame(1.5001f)
+        assertEquals(1, beforeMid.primaryDigit)
+        assertEquals(2, beforeMid.neighborDigit)
+        assertEquals(true, beforeMid.showNeighbor)
+        assertEquals(2, afterMid.primaryDigit)
+        assertEquals(1, afterMid.neighborDigit)
+        assertEquals(true, afterMid.showNeighbor)
+        assertEquals(beforeMid.neighborOffsetFactor, afterMid.primaryOffsetFactor, 1e-3f)
+        assertEquals(beforeMid.primaryOffsetFactor, afterMid.neighborOffsetFactor, 1e-3f)
+    }
 }

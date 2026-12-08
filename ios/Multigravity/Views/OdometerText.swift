@@ -160,6 +160,32 @@ public nonisolated enum OdometerMath {
         return Plan(direction: direction, slotUpdates: updates)
     }
 
+    public struct ReelFrame: Equatable, Sendable {
+        public let primaryDigit: Int
+        public let primaryOffsetFactor: Double
+        public let neighborDigit: Int
+        public let neighborOffsetFactor: Double
+        public let showNeighbor: Bool
+    }
+
+    /// Maps a continuous wheel coordinate onto a primary centered digit and its adjacent neighbor.
+    /// Anchoring on the nearest integer keeps the target digit continuously visible through the
+    /// ease-out tail (`... -> N-0.0004 -> N.0`), preventing blank-frame flashes near integer stops.
+    public static func reelFrame(for position: Double) -> ReelFrame {
+        let nearestIndex = Int(position.rounded())
+        let delta = position - Double(nearestIndex) // [-0.5, 0.5]
+        let primaryDigit = ((nearestIndex % 10) + 10) % 10
+        let neighborStep = delta >= 0 ? 1 : -1
+        let neighborDigit = (((nearestIndex + neighborStep) % 10) + 10) % 10
+        return ReelFrame(
+            primaryDigit: primaryDigit,
+            primaryOffsetFactor: -delta,
+            neighborDigit: neighborDigit,
+            neighborOffsetFactor: Double(neighborStep) - delta,
+            showNeighbor: abs(delta) > 0.001
+        )
+    }
+
     public static func duration(forSteps steps: Int) -> Double {
         let absSteps = abs(steps)
         if absSteps <= 2 { return 0.46 }
@@ -247,6 +273,26 @@ public struct OdometerText: View {
             let kind = digit != nil ? "d" : "s"
             return BodySlotItem(id: "r-\(rightIdx)-\(kind)", rightIndex: rightIdx, character: ch, digit: digit)
         }
+    }
+
+    private static func needsStructuralAnimation(
+        from oldTok: OdometerMath.Tokenized,
+        to newTok: OdometerMath.Tokenized
+    ) -> Bool {
+        if oldTok.prefix != newTok.prefix || oldTok.body.count != newTok.body.count {
+            return true
+        }
+        for (oldCh, newCh) in zip(oldTok.body, newTok.body) {
+            let oldIsDigit = OdometerMath.digitValue(oldCh) != nil
+            let newIsDigit = OdometerMath.digitValue(newCh) != nil
+            if oldIsDigit != newIsDigit {
+                return true
+            }
+            if !newIsDigit && oldCh != newCh {
+                return true
+            }
+        }
+        return false
     }
 
     public var body: some View {
@@ -362,7 +408,11 @@ public struct OdometerText: View {
         targetPositions = nextTargets
         reels = nextReels
 
-        withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.42)) {
+        if Self.needsStructuralAnimation(from: oldTok, to: newTok) {
+            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.42)) {
+                renderedText = newValue
+            }
+        } else {
             renderedText = newValue
         }
 
@@ -390,11 +440,7 @@ private struct OdometerDigitReel: View, Animatable {
     }
 
     var body: some View {
-        let baseIndex = Int(floor(position))
-        let frac = position - floor(position)
-        let currentDigit = ((baseIndex % 10) + 10) % 10
-        let nextDigit = (currentDigit + 1) % 10
-        let isMoving = frac > 0.0005 && frac < 0.9995
+        let frame = OdometerMath.reelFrame(for: position)
 
         Text("8")
             .font(font)
@@ -408,13 +454,13 @@ private struct OdometerDigitReel: View, Animatable {
                     let strideH = h * 1.04
 
                     ZStack {
-                        Text("\(currentDigit)")
-                            .offset(y: -CGFloat(frac) * strideH)
-                        if isMoving {
-                            Text("\(nextDigit)")
-                                .offset(y: CGFloat(1.0 - frac) * strideH)
-                        }
+                        Text("\(frame.primaryDigit)")
+                            .offset(y: CGFloat(frame.primaryOffsetFactor) * strideH)
+                        Text("\(frame.neighborDigit)")
+                            .offset(y: CGFloat(frame.neighborOffsetFactor) * strideH)
+                            .opacity(frame.showNeighbor ? 1 : 0)
                     }
+                    .transaction { $0.animation = nil }
                     .font(font)
                     .monospacedDigit()
                     .foregroundColor(color)

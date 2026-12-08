@@ -37,7 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import kotlin.math.abs
-import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /**
  * Pure odometer tokenization & step-planning engine mirroring iOS `OdometerMath`.
@@ -183,6 +183,34 @@ internal object OdometerMath {
         }
 
         return Plan(direction = direction, slotUpdates = updates)
+    }
+
+    data class ReelFrame(
+        val primaryDigit: Int,
+        val primaryOffsetFactor: Float,
+        val neighborDigit: Int,
+        val neighborOffsetFactor: Float,
+        val showNeighbor: Boolean
+    )
+
+    /**
+     * Maps a continuous wheel coordinate onto a primary centered digit and its adjacent neighbor.
+     * Anchoring on the nearest integer keeps the target digit continuously visible through the
+     * ease-out tail (`... -> N-0.0004 -> N.0`), preventing blank-frame flashes near integer stops.
+     */
+    fun reelFrame(position: Float): ReelFrame {
+        val nearestIndex = position.roundToInt()
+        val delta = position - nearestIndex.toFloat() // [-0.5, 0.5]
+        val primaryDigit = ((nearestIndex % 10) + 10) % 10
+        val neighborStep = if (delta >= 0f) 1 else -1
+        val neighborDigit = (((nearestIndex + neighborStep) % 10) + 10) % 10
+        return ReelFrame(
+            primaryDigit = primaryDigit,
+            primaryOffsetFactor = -delta,
+            neighborDigit = neighborDigit,
+            neighborOffsetFactor = neighborStep.toFloat() - delta,
+            showNeighbor = abs(delta) > 0.001f
+        )
     }
 
     fun durationMs(steps: Int): Int {
@@ -442,12 +470,7 @@ private fun OdometerDigitReel(
         }
     }
 
-    val pos = anim.value
-    val baseIndex = floor(pos).toInt()
-    val frac = pos - floor(pos)
-    val currentDigit = ((baseIndex % 10) + 10) % 10
-    val nextDigit = (currentDigit + 1) % 10
-    val drawNext = frac > 0.0005f && frac < 0.9995f
+    val frame = OdometerMath.reelFrame(anim.value)
     var slotHeightPx by remember { mutableIntStateOf(0) }
 
     Box(
@@ -456,7 +479,7 @@ private fun OdometerDigitReel(
             .onSizeChanged { slotHeightPx = it.height }
             .clipToBounds()
             .then(
-                if (isRolling) {
+                if (isRolling && frame.showNeighbor) {
                     Modifier
                         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                         .drawWithContent {
@@ -464,8 +487,8 @@ private fun OdometerDigitReel(
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0.0f to Color.Transparent,
-                                    0.12f to Color.Black,
-                                    0.88f to Color.Black,
+                                    0.10f to Color.Black,
+                                    0.90f to Color.Black,
                                     1.0f to Color.Transparent
                                 ),
                                 blendMode = BlendMode.DstIn
@@ -486,26 +509,26 @@ private fun OdometerDigitReel(
         )
         val stride = slotHeightPx.toFloat() * 1.04f
         Text(
-            text = currentDigit.toString(),
+            text = frame.primaryDigit.toString(),
             fontSize = fontSize,
             fontWeight = fontWeight,
             fontFamily = fontFamily,
             color = color,
             maxLines = 1,
             modifier = Modifier.graphicsLayer {
-                translationY = -frac * stride
+                translationY = frame.primaryOffsetFactor * stride
             }
         )
-        if (drawNext) {
+        if (frame.showNeighbor) {
             Text(
-                text = nextDigit.toString(),
+                text = frame.neighborDigit.toString(),
                 fontSize = fontSize,
                 fontWeight = fontWeight,
                 fontFamily = fontFamily,
                 color = color,
                 maxLines = 1,
                 modifier = Modifier.graphicsLayer {
-                    translationY = (1f - frac) * stride
+                    translationY = frame.neighborOffsetFactor * stride
                 }
             )
         }
