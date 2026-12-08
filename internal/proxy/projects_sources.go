@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -719,6 +720,55 @@ func expandWorkspaceRootCandidates(raw string) []string {
 	return []string{p}
 }
 
+func isSafeCodeWorkspaceTargetPath(p string) bool {
+	return isSafeCodeWorkspaceTargetPathForOS(runtime.GOOS, p)
+}
+
+func isSafeCodeWorkspaceTargetPathForOS(goos, p string) bool {
+	p = strings.TrimSpace(p)
+	if p == "" || strings.ContainsRune(p, 0) {
+		return false
+	}
+	var normPath string
+	if goos == "windows" {
+		if hasUnsafeWindowsPathSyntax(p, goos) {
+			return false
+		}
+		slash := strings.ReplaceAll(p, `\`, "/")
+		switch {
+		case len(slash) >= 3 && isWindowsDriveLetter(slash[0]) && slash[1] == ':' && slash[2] == '/':
+			normPath = slash[:2] + path.Clean(slash[2:])
+		case strings.HasPrefix(slash, "//"):
+			rest := strings.TrimPrefix(slash, "//")
+			if rest == "" || strings.HasPrefix(rest, "/") {
+				return false
+			}
+			cleaned := path.Clean("/" + rest)
+			if cleaned == "/" || strings.HasPrefix(cleaned, "/..") {
+				return false
+			}
+			normPath = "/" + cleaned
+		default:
+			return false
+		}
+	} else {
+		if !strings.HasPrefix(p, "/") {
+			return false
+		}
+		normPath = path.Clean(p)
+	}
+	if isBlockedSensitiveResolvedPath(normPath) {
+		return false
+	}
+	lowerSlash := strings.ToLower(normPath)
+	for _, sysPrefix := range []string{"/etc/", "/private/etc/", "/system/", "/proc/", "/sys/", "/dev/"} {
+		if strings.HasPrefix(lowerSlash, sysPrefix) {
+			return false
+		}
+	}
+	return true
+}
+
 // extractCodeWorkspaceFolderPaths safely reads a VS Code / Antigravity multi-root
 // ".code-workspace" JSON/JSONC file and returns the absolute local paths of its folders.
 // Returned paths are still expected to be validated by normalizeAutoWorkspaceRoot.
@@ -732,17 +782,18 @@ func extractCodeWorkspaceFolderPaths(wsFilePath string) []string {
 	}
 	cleanWS := filepath.Clean(p)
 	resolvedWS := evalSymlinksExistingPrefix(cleanWS)
-	if hasSensitiveDirComponent(resolvedWS) {
+	if !isSafeCodeWorkspaceTargetPath(resolvedWS) {
 		return nil
 	}
-	lowerSlash := strings.ToLower(filepath.ToSlash(resolvedWS))
-	for _, sysPrefix := range []string{"/etc/", "/private/etc/", "/system/", "/proc/", "/sys/", "/dev/"} {
-		if strings.HasPrefix(lowerSlash, sysPrefix) {
-			return nil
-		}
-	}
 
-	data, err := readRegularFileLimitedNoFollow(resolvedWS, maxCodeWorkspaceFileBytes)
+	// Use readRegularFileLimitedNoFollowWithValidator with a target-path validator
+	// instead of readRegularFileLimitedNoFollow: on Windows, openRegularNoFollow defaults to
+	// IsSafeReadableFilePath -> AllowedReadableFileRoots -> allowedWorkspaceRootsWithSeq ->
+	// fetchAutoWorkspaceRootsFromWorkspaceStorage -> extractCodeWorkspaceFolderPaths, causing
+	// infinite recursion (and rejecting legitimate .code-workspace files outside HOME).
+	// Suffix is checked on the requested path above so symlinked .code-workspace aliases
+	// targeting a differently named file remain supported.
+	data, err := readRegularFileLimitedNoFollowWithValidator(resolvedWS, maxCodeWorkspaceFileBytes, isSafeCodeWorkspaceTargetPath)
 	if err != nil || len(data) == 0 {
 		return nil
 	}
