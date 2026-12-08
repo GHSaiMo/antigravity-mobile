@@ -25,13 +25,13 @@ class StreamWebSocketClient(
 ) {
     private val json = JsonConfig.instance
 
-    private val connectionPool = ConnectionPool()
-    private val client = OkHttpClient.Builder()
-        .connectionPool(connectionPool)
-        .dns(CloudflareOptimizedDns)
+    private val connectionPool: ConnectionPool
+        get() = SharedOkHttpClient.connectionPool
+
+    private val client = SharedOkHttpClient.newBuilder()
         .pingInterval(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS) // infinite for websockets
-        .addInterceptor(CloudflareEdgeFallbackInterceptor(connectionPool))
+        .addInterceptor(CloudflareEdgeFallbackInterceptor(SharedOkHttpClient.connectionPool))
         .addInterceptor(LanCleartextSecurityInterceptor())
         .build()
 
@@ -60,6 +60,7 @@ class StreamWebSocketClient(
     @Volatile private var activeRouteKey: String? = null
     @Volatile internal var lastConnectedRouteKey: String? = null
     @Volatile internal var lastResumeAtMs: Long = 0L
+    @Volatile private var useDeltaV2: Boolean = true
     private val deltaReassembler = StreamDeltaReassembler()
 
     private val demoConversationListener: (String) -> Unit = { mutatedId ->
@@ -137,6 +138,7 @@ class StreamWebSocketClient(
         if (revCascadeId != cascadeId) {
             lastStreamRev = 0L
             revCascadeId = cascadeId
+            useDeltaV2 = true
             deltaReassembler.reset()
         }
         _progressUpdates.value = null
@@ -254,8 +256,14 @@ class StreamWebSocketClient(
                     val payload = deltaReassembler.apply(raw)
                     if (payload == null) {
                         // Delta does not line up with what we hold: drop the socket and let the
-                        // normal reconnect path fetch a fresh complete "init" frame.
-                        Log.w("StreamWS", "Delta baseline mismatch, resyncing")
+                        // normal reconnect path fetch a fresh complete "init" frame (falling back
+                        // from delta=2 to delta=1 if an append-delta base length diverged).
+                        if (deltaReassembler.lastMismatchWasAppendDelta && useDeltaV2) {
+                            Log.w("StreamWS", "delta=2 append length mismatch, falling back to delta=1 and resyncing")
+                            useDeltaV2 = false
+                        } else {
+                            Log.w("StreamWS", "Delta baseline mismatch, resyncing")
+                        }
                         lastStreamRev = 0L
                         deltaReassembler.reset()
                         webSocket.close(1000, "delta resync")
@@ -385,7 +393,8 @@ class StreamWebSocketClient(
         val encodedCid = URLEncoder.encode(cascadeId, "UTF-8")
 
         val langParam = URLEncoder.encode(DeviceTitleTargetLanguage.current().bcp47Tag, "UTF-8")
-        var url = "$wsScheme://$hostAndPort/gateway/cascade/stream?cascadeId=$encodedCid&client=android&format=messages&delta=1&progress=1&retry=1&lang=$langParam"
+        val deltaParam = if (useDeltaV2) 2 else 1
+        var url = "$wsScheme://$hostAndPort/gateway/cascade/stream?cascadeId=$encodedCid&client=android&format=messages&delta=$deltaParam&progress=1&retry=1&lang=$langParam"
         if (lastStreamRev > 0L && revCascadeId == cascadeId) {
             url += "&sinceRev=$lastStreamRev"
         }

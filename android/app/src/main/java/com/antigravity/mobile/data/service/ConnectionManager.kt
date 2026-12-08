@@ -115,17 +115,16 @@ class LanCleartextSecurityInterceptor : okhttp3.Interceptor {
 class ConnectionManager(private val context: Context) {
     private val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
-    private val httpConnectionPool = ConnectionPool()
+    private val httpConnectionPool: ConnectionPool
+        get() = SharedOkHttpClient.connectionPool
 
     // Short timeout for LAN probes so off-network Wi-Fi failover stays snappy;
     // longer timeout for public HTTPS / cellular relay-pool discovery & cold TLS handshakes.
-    private val httpClient = OkHttpClient.Builder()
-        .connectionPool(httpConnectionPool)
-        .dns(CloudflareOptimizedDns)
+    private val httpClient = SharedOkHttpClient.newBuilder()
         .connectTimeout(1200, TimeUnit.MILLISECONDS)
         .readTimeout(1200, TimeUnit.MILLISECONDS)
         .writeTimeout(1200, TimeUnit.MILLISECONDS)
-        .addInterceptor(CloudflareEdgeFallbackInterceptor(httpConnectionPool))
+        .addInterceptor(CloudflareEdgeFallbackInterceptor(SharedOkHttpClient.connectionPool))
         .addInterceptor(LanCleartextSecurityInterceptor())
         .build()
 
@@ -206,7 +205,7 @@ class ConnectionManager(private val context: Context) {
     }
 
     private fun evictAllConnectionPools() {
-        runCatching { httpConnectionPool.evictAll() }
+        SharedOkHttpClient.evictAll()
         ApiClient.defaultInstance?.evictConnectionPools()
     }
 

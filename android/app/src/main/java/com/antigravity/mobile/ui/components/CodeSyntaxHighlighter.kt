@@ -15,6 +15,7 @@ import com.antigravity.mobile.ui.theme.ThemeSyntaxPalette
  */
 object CodeSyntaxHighlighter {
     private const val MAX_HIGHLIGHT_LENGTH = 24_000
+    internal const val ASYNC_HIGHLIGHT_CHAR_THRESHOLD = 400
 
     private data class CacheEntry(
         val source: String,
@@ -22,6 +23,32 @@ object CodeSyntaxHighlighter {
     )
 
     private val cache = object : LruCache<String, CacheEntry>(256) {}
+
+    fun cachedHighlight(
+        code: String,
+        language: String,
+        isDark: Boolean,
+        useNord: Boolean = false,
+        themeId: String? = null
+    ): AnnotatedString? {
+        if (code.isEmpty() || code.length > MAX_HIGHLIGHT_LENGTH) {
+            return AnnotatedString(code)
+        }
+        val normLang = normalizeLanguage(language)
+        if (normLang == "text") {
+            return AnnotatedString(code)
+        }
+        val resolvedThemeId = when {
+            !themeId.isNullOrBlank() -> themeId
+            useNord -> "nord"
+            isDark -> "default-dark"
+            else -> "default-light"
+        }
+        val key = "$resolvedThemeId:$isDark:$normLang:${code.length}:${code.hashCode()}"
+        synchronized(cache) {
+            return cache.get(key)?.takeIf { it.source == code }?.annotated
+        }
+    }
 
     private fun paletteFor(isDark: Boolean, themeId: String): ThemeSyntaxPalette {
         return when (themeId) {

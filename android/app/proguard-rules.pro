@@ -15,18 +15,21 @@
 
 # ==============================================================================
 # kotlinx.serialization & Data Models
-# Keep model classes and member fields to guarantee 1:1 match with Gateway JSON
+# kotlinx-serialization-core ships its own conditional consumer ProGuard rules for
+# @Serializable Companion/INSTANCE/serializer(). Keep serializer classes & enums
+# narrowly so R8 can shrink and inline unrelated Companion objects & helpers.
 # ==============================================================================
--keep class com.antigravity.mobile.data.model.** { *; }
--keep @kotlinx.serialization.Serializable class * { *; }
-
--keepclassmembers class * {
-    public static final ** Companion;
+-if @kotlinx.serialization.Serializable class **
+-keepclassmembers class <1> {
+    static <1>$Companion Companion;
 }
-
 -keepnames class *$$serializer { *; }
 -keepclassmembers class *$$serializer {
     public static final *** INSTANCE;
+}
+-keepclassmembers enum com.antigravity.mobile.data.model.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
 }
 
 # ==============================================================================
@@ -45,6 +48,8 @@
 
 # ==============================================================================
 # Network: OkHttp 4.12.0 & Okio & WebSockets
+# OkHttp ships META-INF/proguard/okhttp3.pro; avoid blanket -keep okhttp3.** so R8
+# can strip unused platform adapters and dead code.
 # ==============================================================================
 -dontwarn okhttp3.internal.platform.**
 -dontwarn org.conscrypt.**
@@ -52,8 +57,6 @@
 -dontwarn org.openjsse.**
 -dontwarn okhttp3.**
 -dontwarn okio.**
--keep class okhttp3.** { *; }
--keep interface okhttp3.** { *; }
 
 # ==============================================================================
 # Kotlin Coroutines
@@ -63,19 +66,26 @@
 -dontwarn kotlinx.coroutines.**
 
 # ==============================================================================
-# ZXing Android Embedded (QR Code Scanner)
+# ZXing Android Embedded (QR Code Scanner & QR Generator)
+# Narrow keep to CaptureActivity, XML-inflated scanner views, and QR codec so R8
+# can strip unused 1D/PDF417/Aztec/DataMatrix codecs.
 # ==============================================================================
--keep class com.journeyapps.barcodescanner.** { *; }
+-keep class com.journeyapps.barcodescanner.CaptureActivity { *; }
+-keep class com.journeyapps.barcodescanner.** extends android.view.View {
+    public <init>(android.content.Context);
+    public <init>(android.content.Context, android.util.AttributeSet);
+    public <init>(android.content.Context, android.util.AttributeSet, int);
+}
+-keep class com.google.zxing.qrcode.** { *; }
 -dontwarn com.journeyapps.barcodescanner.**
--keep class com.google.zxing.** { *; }
 -dontwarn com.google.zxing.**
 
 # ==============================================================================
 # Firebase Cloud Messaging
 # ==============================================================================
--keep class com.google.firebase.messaging.** { *; }
--dontwarn com.google.firebase.messaging.**
 -keep public class * extends com.google.firebase.messaging.FirebaseMessagingService { *; }
+-keep class com.google.firebase.messaging.FirebaseMessagingRegistrar { *; }
+-dontwarn com.google.firebase.messaging.**
 
 # ==============================================================================
 # Image Loading: Coil & SVG Decoder
@@ -92,10 +102,9 @@
 
 # ==============================================================================
 # Google Play Services & ML Kit Document Scanner
+# play-services-basement ships consumer rules for @Keep / SafeParcelable / DynamiteApi;
+# only keep GmsDocumentScanning explicitly for DocumentScannerHelper.kt Class.forName().
 # ==============================================================================
--keep class com.google.android.gms.internal.mlkit_document_scanner.** { *; }
--keep class com.google.mlkit.vision.documentscanner.** { *; }
--keep class com.google.mlkit.common.** { *; }
--keep class com.google.android.gms.common.** { *; }
+-keep class com.google.mlkit.vision.documentscanner.GmsDocumentScanning { *; }
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**

@@ -84,7 +84,8 @@ fun MarkdownContentView(
                                 lang = block.lang,
                                 code = block.code,
                                 colors = colors,
-                                cacheHighlight = false
+                                cacheHighlight = false,
+                                isStreaming = true
                             )
                         } else {
                             MermaidDiagramView(
@@ -119,7 +120,13 @@ fun MarkdownContentView(
                                 if (isExport) {
                                     ShareExportPlaceholder("代码块（%d 行），请在 App 中查看".loc(block.code.trimEnd().lines().size))
                                 } else {
-                                    CodeBlockView(lang = block.lang, code = block.code, colors = colors, cacheHighlight = cacheHighlight)
+                                    CodeBlockView(
+                                        lang = block.lang,
+                                        code = block.code,
+                                        colors = colors,
+                                        cacheHighlight = cacheHighlight,
+                                        isStreaming = isTrailingStreamingBlock
+                                    )
                                 }
                             }
                         }
@@ -162,7 +169,13 @@ fun MarkdownContentView(
                                 if (isExport) {
                                     ShareExportPlaceholder("代码块（%d 行），请在 App 中查看".loc(block.code.trimEnd().lines().size))
                                 } else {
-                                    CodeBlockView(lang = block.lang, code = block.code, colors = colors, cacheHighlight = cacheHighlight)
+                                    CodeBlockView(
+                                        lang = block.lang,
+                                        code = block.code,
+                                        colors = colors,
+                                        cacheHighlight = cacheHighlight,
+                                        isStreaming = isTrailingStreamingBlock
+                                    )
                                 }
                             }
                         }
@@ -173,7 +186,8 @@ fun MarkdownContentView(
                             lang = block.lang,
                             code = block.code,
                             colors = colors,
-                            cacheHighlight = cacheHighlight
+                            cacheHighlight = cacheHighlight,
+                            isStreaming = isTrailingStreamingBlock
                         )
                     }
                 }

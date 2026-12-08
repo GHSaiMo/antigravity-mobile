@@ -150,7 +150,7 @@ object AppUpdateInstaller {
     private var downloadJob: Job? = null
 
     private val probeClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        SharedOkHttpClient.newBuilder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
             .callTimeout(10, TimeUnit.SECONDS)
@@ -160,7 +160,7 @@ object AppUpdateInstaller {
     }
 
     private val downloadClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        SharedOkHttpClient.newBuilder()
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)

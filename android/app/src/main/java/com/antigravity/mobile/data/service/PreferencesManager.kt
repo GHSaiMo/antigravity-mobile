@@ -54,6 +54,19 @@ class PreferencesManager(context: Context) {
     private val draftImageIndexLock = Any()
     private var draftImageIndexNamespace: String? = null
     private var draftImageIndexedSafeKeys: MutableSet<String>? = null
+    // In-memory index of non-empty draft-file safeKeys for the active storage namespace so
+    // Compose list rows calling hasDraftFiles() never decode JSON or call File.exists() on the UI thread.
+    private val draftFileIndexLock = Any()
+    private var draftFileIndexNamespace: String? = null
+    private var draftFileIndexedSafeKeys: MutableSet<String>? = null
+    // In-memory cache for large JSON blobs migrated out of agy_standard_prefs.xml into CacheManager files.
+    private val memJsonCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    // In-memory draft text cache + debounced flush queue to avoid full XML rewrites on every keystroke.
+    private val memDraftTexts = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val pendingDraftTextKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val pendingDraftLocalSessions = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    private val draftTextFlushLock = Any()
+    private var draftTextFlushJob: kotlinx.coroutines.Job? = null
     private val deletedTombstoneTTL = 600_000L
     private val roamingSyncScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
@@ -87,6 +100,7 @@ class PreferencesManager(context: Context) {
                 .apply()
         }
         scheduleDraftImageIndexWarmup(currentNamespace())
+        scheduleDraftFileIndexWarmup(currentNamespace())
     }
 
     @Volatile
@@ -121,6 +135,7 @@ class PreferencesManager(context: Context) {
         memSkills = null
         memDraftImages.evictAll()
         invalidateAndWarmDraftImageIndex(namespace.trim())
+        invalidateAndWarmDraftFileIndex(namespace.trim())
         lastRemoteUIPrefsUpdatedAtMs = 0L
         _modelCatalogFlow.value = cachedModelCatalog
         _gatewayPlatformFlow.value = gatewayPlatform
@@ -307,14 +322,26 @@ class PreferencesManager(context: Context) {
             }
         }
         editor.apply()
+        val nsPrefix = "$ns:"
+        memJsonCache.keys.removeIf { it.startsWith(nsPrefix) }
+        draftImageDiskExecutor.execute {
+            CacheManager.clearJsonCacheForNamespace(appContext, ns)
+        }
         if (ns == currentNamespace()) {
             memDeletedConversations = null
             memMcpServers = null
             memSkills = null
             memDraftImages.evictAll()
+            memDraftTexts.clear()
+            pendingDraftTextKeys.clear()
+            pendingDraftLocalSessions.clear()
             synchronized(draftImageIndexLock) {
                 draftImageIndexNamespace = ns
                 draftImageIndexedSafeKeys = mutableSetOf()
+            }
+            synchronized(draftFileIndexLock) {
+                draftFileIndexNamespace = ns
+                draftFileIndexedSafeKeys = mutableSetOf()
             }
             _modelCatalogFlow.value = null
         }
@@ -322,7 +349,7 @@ class PreferencesManager(context: Context) {
 
     fun containsCachedCascade(cascadeId: String, namespace: String): Boolean {
         if (cascadeId.isBlank()) return false
-        val raw = prefs.getString(scopedKey(KEY_CACHED_CONVERSATIONS, namespace), null)
+        val raw = readMigratedJsonCache(KEY_CACHED_CONVERSATIONS, JSON_CACHE_CONVERSATIONS, namespace)
         if (!raw.isNullOrBlank() && raw.contains("\"$cascadeId\"")) {
             return true
         }
@@ -1095,7 +1122,7 @@ class PreferencesManager(context: Context) {
 
     val cachedModelCatalog: ModelsResponse?
         get() {
-            val raw = prefs.getString(scopedKey(KEY_CACHED_MODEL_CATALOG), null) ?: return null
+            val raw = readMigratedJsonCache(KEY_CACHED_MODEL_CATALOG, JSON_CACHE_MODEL_CATALOG) ?: return null
             return runCatching { draftJson.decodeFromString<ModelsResponse>(raw) }.getOrNull()
         }
 
@@ -1105,7 +1132,7 @@ class PreferencesManager(context: Context) {
     fun updateModelCatalog(catalog: ModelsResponse, allowAdoptRemote: Boolean = true) {
         _modelCatalogFlow.value = catalog
         runCatching { draftJson.encodeToString(catalog) }.getOrNull()?.let { encoded ->
-            prefs.edit().putString(scopedKey(KEY_CACHED_MODEL_CATALOG), encoded).apply()
+            writeMigratedJsonCache(KEY_CACHED_MODEL_CATALOG, JSON_CACHE_MODEL_CATALOG, encoded)
         }
         if (!allowAdoptRemote) return
         val remote = catalog.modelPreferences
@@ -1338,25 +1365,74 @@ class PreferencesManager(context: Context) {
             notifyActiveProfileMutatedIfNeeded()
         }
 
+    private fun readMigratedJsonCache(
+        prefBaseKey: String,
+        cacheName: String,
+        namespace: String = currentNamespace()
+    ): String? {
+        val ns = namespace.trim()
+        val memKey = "$ns:$cacheName"
+        memJsonCache[memKey]?.let { cached ->
+            return if (cached === JSON_CACHE_NULL_SENTINEL || cached == JSON_CACHE_NULL_SENTINEL) null else cached
+        }
+        val fromFile = CacheManager.readJsonCacheFile(appContext, ns, cacheName)
+        if (fromFile != null) {
+            memJsonCache[memKey] = fromFile
+            return fromFile
+        }
+        // Transparent one-time migration from legacy SharedPreferences XML into dedicated CacheManager file.
+        val legacyKey = scopedKey(prefBaseKey, ns)
+        val legacy = prefs.getString(legacyKey, null)
+        if (legacy != null) {
+            memJsonCache[memKey] = legacy
+            draftImageDiskExecutor.execute {
+                if (CacheManager.writeJsonCacheFile(appContext, ns, cacheName, legacy)) {
+                    prefs.edit().remove(legacyKey).apply()
+                }
+            }
+            return legacy
+        }
+        memJsonCache[memKey] = JSON_CACHE_NULL_SENTINEL
+        return null
+    }
+
+    private fun writeMigratedJsonCache(
+        prefBaseKey: String,
+        cacheName: String,
+        value: String?,
+        namespace: String = currentNamespace()
+    ) {
+        val ns = namespace.trim()
+        val memKey = "$ns:$cacheName"
+        memJsonCache[memKey] = value ?: JSON_CACHE_NULL_SENTINEL
+        val legacyKey = scopedKey(prefBaseKey, ns)
+        draftImageDiskExecutor.execute {
+            CacheManager.writeJsonCacheFile(appContext, ns, cacheName, value)
+            if (prefs.contains(legacyKey)) {
+                prefs.edit().remove(legacyKey).apply()
+            }
+        }
+    }
+
     var cachedProjectsJson: String?
-        get() = prefs.getString(scopedKey(KEY_CACHED_PROJECTS), null)
-        set(value) = prefs.edit().putString(scopedKey(KEY_CACHED_PROJECTS), value).apply()
+        get() = readMigratedJsonCache(KEY_CACHED_PROJECTS, JSON_CACHE_PROJECTS)
+        set(value) = writeMigratedJsonCache(KEY_CACHED_PROJECTS, JSON_CACHE_PROJECTS, value)
 
     var cachedConversationsJson: String?
-        get() = prefs.getString(scopedKey(KEY_CACHED_CONVERSATIONS), null)
-        set(value) = prefs.edit().putString(scopedKey(KEY_CACHED_CONVERSATIONS), value).apply()
+        get() = readMigratedJsonCache(KEY_CACHED_CONVERSATIONS, JSON_CACHE_CONVERSATIONS)
+        set(value) = writeMigratedJsonCache(KEY_CACHED_CONVERSATIONS, JSON_CACHE_CONVERSATIONS, value)
 
     var cachedDraftSessionsJson: String?
         get() = prefs.getString(scopedKey(KEY_DRAFT_SESSIONS), null)
         set(value) = prefs.edit().putString(scopedKey(KEY_DRAFT_SESSIONS), value).apply()
 
     var cachedMcpServersJson: String?
-        get() = prefs.getString(scopedKey(KEY_CACHED_MCP_SERVERS), null)
-        set(value) = prefs.edit().putString(scopedKey(KEY_CACHED_MCP_SERVERS), value).apply()
+        get() = readMigratedJsonCache(KEY_CACHED_MCP_SERVERS, JSON_CACHE_MCP_SERVERS)
+        set(value) = writeMigratedJsonCache(KEY_CACHED_MCP_SERVERS, JSON_CACHE_MCP_SERVERS, value)
 
     var cachedSkillsJson: String?
-        get() = prefs.getString(scopedKey(KEY_CACHED_SKILLS), null)
-        set(value) = prefs.edit().putString(scopedKey(KEY_CACHED_SKILLS), value).apply()
+        get() = readMigratedJsonCache(KEY_CACHED_SKILLS, JSON_CACHE_SKILLS)
+        set(value) = writeMigratedJsonCache(KEY_CACHED_SKILLS, JSON_CACHE_SKILLS, value)
 
     fun loadCachedMcpServers(): List<McpServerState> {
         memMcpServers?.let { if (it.isNotEmpty()) return it }
@@ -1543,29 +1619,87 @@ class PreferencesManager(context: Context) {
 
     // MARK: - Draft Persistence
     fun getDraftText(cascadeId: String): String {
-        return prefs.getString(scopedKey(KEY_DRAFT_TEXT_PREFIX + cascadeId), "") ?: ""
+        val k = scopedKey(KEY_DRAFT_TEXT_PREFIX + cascadeId)
+        memDraftTexts[k]?.let { return it }
+        val stored = prefs.getString(k, "") ?: ""
+        memDraftTexts[k] = stored
+        return stored
     }
 
     fun setDraftText(cascadeId: String, text: String) {
         val k = scopedKey(KEY_DRAFT_TEXT_PREFIX + cascadeId)
-        if (text.isBlank()) {
-            prefs.edit().remove(k).apply()
-        } else {
-            prefs.edit().putString(k, text).apply()
-        }
+        memDraftTexts[k] = if (text.isBlank()) "" else text
+        pendingDraftTextKeys.add(k)
         if (cascadeId.startsWith("local_draft_")) {
-            val sessions = getLocalDraftSessions()
-            val target = sessions.find { it.id == cascadeId }
-            if (target != null) {
-                target.draftText = text
-                target.updatedAtEpochMs = System.currentTimeMillis()
-                saveLocalDraftSession(target)
+            pendingDraftLocalSessions[cascadeId] = text to System.currentTimeMillis()
+        }
+        scheduleDraftTextFlush()
+    }
+
+    private fun scheduleDraftTextFlush() {
+        synchronized(draftTextFlushLock) {
+            draftTextFlushJob?.cancel()
+            draftTextFlushJob = roamingSyncScope.launch {
+                kotlinx.coroutines.delay(DRAFT_TEXT_FLUSH_DEBOUNCE_MS)
+                flushPendingDraftWrites()
+            }
+        }
+    }
+
+    fun flushPendingDraftWrites() {
+        synchronized(draftTextFlushLock) {
+            draftTextFlushJob?.cancel()
+            draftTextFlushJob = null
+        }
+        val keysToFlush = ArrayList<String>()
+        val it = pendingDraftTextKeys.iterator()
+        while (it.hasNext()) {
+            val k = it.next()
+            it.remove()
+            keysToFlush.add(k)
+        }
+        if (keysToFlush.isNotEmpty()) {
+            val editor = prefs.edit()
+            for (k in keysToFlush) {
+                val text = memDraftTexts[k].orEmpty()
+                if (text.isBlank()) {
+                    editor.remove(k)
+                } else {
+                    editor.putString(k, text)
+                }
+            }
+            editor.apply()
+        }
+        if (pendingDraftLocalSessions.isNotEmpty()) {
+            val updates = HashMap<String, Pair<String, Long>>()
+            val sit = pendingDraftLocalSessions.entries.iterator()
+            while (sit.hasNext()) {
+                val e = sit.next()
+                sit.remove()
+                updates[e.key] = e.value
+            }
+            if (updates.isNotEmpty()) {
+                val sessions = getLocalDraftSessions().toMutableList()
+                var changed = false
+                for (i in sessions.indices) {
+                    val upd = updates[sessions[i].id] ?: continue
+                    sessions[i].draftText = upd.first
+                    sessions[i].updatedAtEpochMs = upd.second
+                    changed = true
+                }
+                if (changed) {
+                    saveLocalDraftSessions(sessions)
+                }
             }
         }
     }
 
     fun clearDraftText(cascadeId: String) {
-        prefs.edit().remove(scopedKey(KEY_DRAFT_TEXT_PREFIX + cascadeId)).apply()
+        val k = scopedKey(KEY_DRAFT_TEXT_PREFIX + cascadeId)
+        memDraftTexts[k] = ""
+        pendingDraftTextKeys.remove(k)
+        pendingDraftLocalSessions.remove(cascadeId)
+        prefs.edit().remove(k).apply()
     }
 
     fun hasDraft(cascadeId: String): Boolean {
@@ -1640,6 +1774,59 @@ class PreferencesManager(context: Context) {
         }
     }
 
+    private fun scanDraftFileKeys(namespace: String): MutableSet<String> {
+        val found = mutableSetOf<String>()
+        try {
+            val prefix = scopedKey("draft_files_", namespace)
+            for ((k, rawVal) in prefs.all) {
+                if (!k.startsWith(prefix)) continue
+                val raw = rawVal as? String ?: continue
+                val list = runCatching {
+                    JsonConfig.instance.decodeFromString<List<com.antigravity.mobile.data.model.AttachmentFile>>(raw)
+                }.getOrNull() ?: continue
+                val hasValid = list.any {
+                    it.isUploaded || (it.localPath.isNotBlank() && java.io.File(it.localPath).exists())
+                }
+                if (hasValid) {
+                    found.add(k.removePrefix(prefix))
+                }
+            }
+        } catch (_: Exception) {}
+        return found
+    }
+
+    private fun invalidateAndWarmDraftFileIndex(namespace: String) {
+        synchronized(draftFileIndexLock) {
+            draftFileIndexNamespace = null
+            draftFileIndexedSafeKeys = null
+        }
+        scheduleDraftFileIndexWarmup(namespace)
+    }
+
+    private fun scheduleDraftFileIndexWarmup(namespace: String) {
+        val targetNs = namespace.trim()
+        draftImageDiskExecutor.execute {
+            val scanned = scanDraftFileKeys(targetNs)
+            synchronized(draftFileIndexLock) {
+                if (currentNamespace() == targetNs && draftFileIndexedSafeKeys == null) {
+                    draftFileIndexNamespace = targetNs
+                    draftFileIndexedSafeKeys = scanned
+                }
+            }
+        }
+    }
+
+    private fun updateDraftFileIndexKey(namespace: String, safeKey: String, hasFiles: Boolean) {
+        synchronized(draftFileIndexLock) {
+            if (draftFileIndexNamespace == namespace) {
+                val set = draftFileIndexedSafeKeys
+                if (set != null) {
+                    if (hasFiles) set.add(safeKey) else set.remove(safeKey)
+                }
+            }
+        }
+    }
+
     /** App-private directory holding local copies of files attached to a draft. */
     fun draftFilesDir(cascadeId: String): java.io.File {
         val safeKey = cascadeId.replace('/', '_').replace(':', '_')
@@ -1648,6 +1835,9 @@ class PreferencesManager(context: Context) {
 
     fun saveDraftFiles(cascadeId: String, files: List<com.antigravity.mobile.data.model.AttachmentFile>) {
         if (cascadeId.isBlank()) return
+        val ns = currentNamespace()
+        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        updateDraftFileIndexKey(ns, safeKey, files.isNotEmpty())
         try {
             if (files.isEmpty()) {
                 prefs.edit().remove(draftFilesKey(cascadeId)).apply()
@@ -1662,24 +1852,65 @@ class PreferencesManager(context: Context) {
 
     fun loadDraftFiles(cascadeId: String): List<com.antigravity.mobile.data.model.AttachmentFile> {
         if (cascadeId.isBlank()) return emptyList()
-        return try {
+        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        val ns = currentNamespace()
+        val loaded = try {
             val raw = prefs.getString(draftFilesKey(cascadeId), null) ?: return emptyList()
             JsonConfig.instance.decodeFromString<List<com.antigravity.mobile.data.model.AttachmentFile>>(raw)
                 .filter { it.isUploaded || (it.localPath.isNotBlank() && java.io.File(it.localPath).exists()) }
         } catch (_: Exception) {
             emptyList()
         }
+        updateDraftFileIndexKey(ns, safeKey, loaded.isNotEmpty())
+        return loaded
     }
 
-    fun hasDraftFiles(cascadeId: String): Boolean = loadDraftFiles(cascadeId).isNotEmpty()
+    fun hasDraftFiles(cascadeId: String): Boolean {
+        if (cascadeId.isBlank()) return false
+        val ns = currentNamespace()
+        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        val indexedResult: Boolean? = synchronized(draftFileIndexLock) {
+            if (draftFileIndexNamespace == ns) {
+                draftFileIndexedSafeKeys?.contains(safeKey)
+            } else {
+                null
+            }
+        }
+        if (indexedResult != null) return indexedResult
+
+        // Avoid blocking Compose UI thread on JSON decode + File.exists() before background warmup completes.
+        val isMainThread = runCatching {
+            android.os.Looper.getMainLooper()?.isCurrentThread == true
+        }.getOrDefault(false)
+        if (isMainThread) {
+            scheduleDraftFileIndexWarmup(ns)
+            return prefs.contains(draftFilesKey(cascadeId))
+        }
+
+        val scanned = scanDraftFileKeys(ns)
+        synchronized(draftFileIndexLock) {
+            if (currentNamespace() == ns) {
+                draftFileIndexNamespace = ns
+                draftFileIndexedSafeKeys = scanned
+            }
+        }
+        return scanned.contains(safeKey)
+    }
 
     /** Removes the persisted metadata and the local copies of a draft's files. */
     fun clearDraftFiles(cascadeId: String) {
         if (cascadeId.isBlank()) return
+        val ns = currentNamespace()
+        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        updateDraftFileIndexKey(ns, safeKey, false)
         try {
             prefs.edit().remove(draftFilesKey(cascadeId)).apply()
-            val safeKey = cascadeId.replace('/', '_').replace(':', '_')
-            java.io.File(draftFilesBaseDir(), safeKey).deleteRecursively()
+            val dirToDelete = java.io.File(draftFilesBaseDir(), safeKey)
+            draftImageDiskExecutor.execute {
+                try {
+                    dirToDelete.deleteRecursively()
+                } catch (_: Exception) {}
+            }
         } catch (_: Exception) {}
     }
 
@@ -2123,9 +2354,25 @@ class PreferencesManager(context: Context) {
         memMcpServers = null
         memSkills = null
         memDraftImages.evictAll()
+        memJsonCache.clear()
+        memDraftTexts.clear()
+        pendingDraftTextKeys.clear()
+        pendingDraftLocalSessions.clear()
+        synchronized(draftTextFlushLock) {
+            draftTextFlushJob?.cancel()
+            draftTextFlushJob = null
+        }
+        val activeNs = currentNamespace()
+        draftImageDiskExecutor.execute {
+            CacheManager.clearJsonCacheForNamespace(appContext, activeNs)
+        }
         synchronized(draftImageIndexLock) {
-            draftImageIndexNamespace = currentNamespace()
+            draftImageIndexNamespace = activeNs
             draftImageIndexedSafeKeys = mutableSetOf()
+        }
+        synchronized(draftFileIndexLock) {
+            draftFileIndexNamespace = activeNs
+            draftFileIndexedSafeKeys = mutableSetOf()
         }
         lastRemoteUIPrefsUpdatedAtMs = 0L
         com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")
@@ -2232,6 +2479,14 @@ class PreferencesManager(context: Context) {
         private var memMcpServers: List<McpServerState>? = null
         @Volatile
         private var memSkills: List<SkillInfo>? = null
+
+        private const val DRAFT_TEXT_FLUSH_DEBOUNCE_MS = 450L
+        private const val JSON_CACHE_NULL_SENTINEL = "\u0000__NULL__"
+        private const val JSON_CACHE_CONVERSATIONS = "conversations"
+        private const val JSON_CACHE_PROJECTS = "projects"
+        private const val JSON_CACHE_MCP_SERVERS = "mcp_servers"
+        private const val JSON_CACHE_SKILLS = "skills"
+        private const val JSON_CACHE_MODEL_CATALOG = "model_catalog"
 
         private const val KEY_GATEWAY_PLATFORM = "gateway_platform"
         private const val KEY_GATEWAY_URL = "gateway_base_url"

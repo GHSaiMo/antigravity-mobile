@@ -285,7 +285,8 @@ class ApiClient(
          */
         @Volatile
         private var sharedHttpCache: Cache? = null
-        private val sharedConnectionPool = ConnectionPool()
+        private val sharedConnectionPool: ConnectionPool
+            get() = SharedOkHttpClient.connectionPool
 
         private fun getOrCreateSharedHttpCache(appContext: Context): Cache {
             return sharedHttpCache ?: synchronized(this) {
@@ -331,14 +332,18 @@ class ApiClient(
     val okHttpClient: OkHttpClient
         get() = client
 
+    private val timeoutClientsBySec = java.util.concurrent.ConcurrentHashMap<Long, OkHttpClient>()
+
     internal fun clientWithTimeoutSeconds(timeoutSeconds: Long): OkHttpClient {
         if (timeoutSeconds <= SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS) {
             return client
         }
-        return client.newBuilder()
-            .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
-            .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
-            .build()
+        return timeoutClientsBySec.computeIfAbsent(timeoutSeconds) { sec ->
+            client.newBuilder()
+                .readTimeout(sec, TimeUnit.SECONDS)
+                .writeTimeout(sec, TimeUnit.SECONDS)
+                .build()
+        }
     }
 
     fun openWebSocket(request: Request, listener: okhttp3.WebSocketListener): okhttp3.WebSocket =
@@ -346,28 +351,108 @@ class ApiClient(
 
     /** Evicts idle pooled HTTP/2 & keep-alive sockets after network/VPN/endpoint transitions. */
     fun evictConnectionPools() {
-        runCatching { connectionPool.evictAll() }
+        SharedOkHttpClient.evictAll()
     }
 
     private val connectionPool: ConnectionPool
-        get() = sharedConnectionPool
+        get() = SharedOkHttpClient.connectionPool
 
     private val client: OkHttpClient by lazy {
         val appCtx = context.applicationContext
         val appCacheDir = appCtx.cacheDir
-        OkHttpClient.Builder()
-            .connectionPool(connectionPool)
-            .dns(CloudflareOptimizedDns)
+        SharedOkHttpClient.newBuilder()
             .cache(getOrCreateSharedHttpCache(appCtx))
             .addInterceptor(DemoModeInterceptor())
             .addInterceptor(RouteFailoverInterceptor(prefs, connectionManager))
             .addInterceptor(E2eeTransportInterceptor(prefs, connectionManager, appCacheDir))
-            .addInterceptor(CloudflareEdgeFallbackInterceptor(connectionPool))
+            .addInterceptor(CloudflareEdgeFallbackInterceptor(SharedOkHttpClient.connectionPool))
             .addInterceptor(LanCleartextSecurityInterceptor())
             .retryOnConnectionFailure(true)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val lanPairClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val probe5sClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val diag4sClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val launchClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val download120sClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .readTimeout(120, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val read24sClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .readTimeout(24, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val read22sClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .readTimeout(22, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val fastLanPushClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val summaryLanClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(1500, TimeUnit.MILLISECONDS)
+            .readTimeout(1500, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    private val summaryCloudClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(3500, TimeUnit.MILLISECONDS)
+            .readTimeout(3500, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    private val upload300sClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .writeTimeout(300, TimeUnit.SECONDS)
+            .readTimeout(180, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val upload120sClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .writeTimeout(120, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
             .build()
     }
 
@@ -435,11 +520,7 @@ class ApiClient(
             )
         }
         val candidates = plan.candidates
-        val lanPairClient = client.newBuilder()
-            .connectTimeout(2500, TimeUnit.MILLISECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .writeTimeout(5, TimeUnit.SECONDS)
-            .build()
+        val lanPairClient = this@ApiClient.lanPairClient
 
         val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}"
         val (ephemKp, ephemPubB64) = E2eeCrypto.generateEphemeralKeyPair()
@@ -1384,10 +1465,7 @@ class ApiClient(
             )
         )
 
-        val probeClient = client.newBuilder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .build()
+        val probeClient = probe5sClient
 
         // Hop 2: /healthz
         val healthStart = System.currentTimeMillis()
@@ -1497,10 +1575,7 @@ class ApiClient(
         if (baseUrl.isNullOrBlank()) {
             return@withContext UpstreamLaunchCapability(canLaunch = false)
         }
-        val probeClient = client.newBuilder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .build()
+        val probeClient = probe5sClient
         try {
             val req = buildAuthorizedRequest("$baseUrl/gateway/status").get().build()
             probeClient.newCall(req).await().use { resp ->
@@ -1546,10 +1621,7 @@ class ApiClient(
         }
         withContext(Dispatchers.Main.immediate) { onStatusUpdate(initialMsg) }
 
-        val launchClient = client.newBuilder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .build()
+        val launchClient = this@ApiClient.launchClient
 
         try {
             val req = buildAuthorizedRequest("$baseUrl/gateway/upstream/launch")
@@ -1585,10 +1657,7 @@ class ApiClient(
             )
         }
 
-        val pollClient = client.newBuilder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .build()
+        val pollClient = probe5sClient
         val deadline = System.currentTimeMillis() + 25_000L
         var lastReason = ""
         while (System.currentTimeMillis() < deadline) {
@@ -1645,10 +1714,7 @@ class ApiClient(
             return@withContext GatewayDiagnosticLogsResult(ok = false, error = "unpaired")
         }
         val clamped = lines.coerceIn(1, 300)
-        val diagClient = client.newBuilder()
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(4, TimeUnit.SECONDS)
-            .build()
+        val diagClient = diag4sClient
         try {
             val req = buildAuthorizedRequest("$baseUrl/gateway/diagnostics/logs?lines=$clamped&reports=10").get().build()
             diagClient.newCall(req).await().use { resp ->
@@ -1699,10 +1765,7 @@ class ApiClient(
     suspend fun uploadClientDiagnosticReports(reports: List<ClientDiagnosticReport>): Boolean = withContext(Dispatchers.IO) {
         if (reports.isEmpty()) return@withContext true
         val baseUrl = currentBaseUrl?.trim()?.trimEnd('/') ?: return@withContext false
-        val diagClient = client.newBuilder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .build()
+        val diagClient = probe5sClient
         try {
             val payload = org.json.JSONObject().apply {
                 val arr = org.json.JSONArray()
@@ -2032,7 +2095,7 @@ class ApiClient(
         val tmpFile = File.createTempFile("mgy_vid_", ".${extHint?.trim()?.trimStart('.')?.ifEmpty { "mp4" } ?: "mp4"}", context.cacheDir)
         try {
             val req = buildAuthorizedRequest(resolvedUrl).get().build()
-            val dlClient = client.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
+            val dlClient = download120sClient
             dlClient.newCall(req).await().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
@@ -3145,13 +3208,7 @@ class ApiClient(
                 .post(patch.toString().toRequestBody(jsonMediaType))
                 .build()
             val isTest = patch["testConnection"]?.toString() == "true"
-            val callClient = if (isTest) {
-                client.newBuilder()
-                    .readTimeout(24, java.util.concurrent.TimeUnit.SECONDS)
-                    .build()
-            } else {
-                client
-            }
+            val callClient = if (isTest) read24sClient else client
             callClient.newCall(req).await().use { response ->
                 val bodyStr = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
@@ -3184,9 +3241,7 @@ class ApiClient(
             val req = buildAuthorizedRequest(url)
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
-            val callClient = client.newBuilder()
-                .readTimeout(22, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
+            val callClient = read22sClient
             callClient.newCall(req).await().use { response ->
                 val bodyStr = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
@@ -3215,9 +3270,7 @@ class ApiClient(
             val req = buildAuthorizedRequest(url)
                 .post(payload.toRequestBody(jsonMediaType))
                 .build()
-            val callClient = client.newBuilder()
-                .readTimeout(24, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
+            val callClient = read24sClient
             callClient.newCall(req).await().use { response ->
                 val bodyStr = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
@@ -3349,7 +3402,7 @@ class ApiClient(
                     .post(payload.toRequestBody(jsonMediaType))
                     .build()
                 val callClient = if (ConnectionManager.isLanHost(ConnectionManager.extractHost(base))) {
-                    client.newBuilder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS).build()
+                    fastLanPushClient
                 } else {
                     client
                 }
@@ -3398,7 +3451,7 @@ class ApiClient(
                             .post(payload.toRequestBody(jsonMediaType))
                             .build()
                         val callClient = if (ConnectionManager.isLanHost(ConnectionManager.extractHost(base))) {
-                            client.newBuilder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS).build()
+                            fastLanPushClient
                         } else {
                             client
                         }
@@ -3475,11 +3528,7 @@ class ApiClient(
         val candidates = candidateUrlsFor(context)
         for (base in candidates) {
             val isLan = ConnectionManager.isLanHost(ConnectionManager.extractHost(base))
-            val timeoutMs = if (isLan) 1500L else 3500L
-            val summaryClient = client.newBuilder()
-                .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-                .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-                .build()
+            val summaryClient = if (isLan) summaryLanClient else summaryCloudClient
             try {
                 val req = buildContextRequest("$base/gateway/status?summary=1", context).get().build()
                 summaryClient.newCall(req).await().use { resp ->
@@ -3856,10 +3905,7 @@ class ApiClient(
                 .tag(E2eeUploadProgressTag::class.java, E2eeUploadProgressTag(onProgress))
                 .post(body)
                 .build()
-            val uploadClient = client.newBuilder()
-                .writeTimeout(300, TimeUnit.SECONDS)
-                .readTimeout(180, TimeUnit.SECONDS)
-                .build()
+            val uploadClient = upload300sClient
             uploadClient.newCall(request).await().use { response ->
                 val respStr = response.body?.string().orEmpty()
                 val elapsedMs = android.os.SystemClock.elapsedRealtime() - upStartedMs
@@ -3914,10 +3960,7 @@ class ApiClient(
                 .header("X-File-Name", android.net.Uri.encode(displayName))
                 .post(bytes.toRequestBody(mediaType))
                 .build()
-            val uploadClient = client.newBuilder()
-                .writeTimeout(120, TimeUnit.SECONDS)
-                .readTimeout(120, TimeUnit.SECONDS)
-                .build()
+            val uploadClient = upload120sClient
             uploadClient.newCall(request).await().use { response ->
                 val respStr = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {

@@ -155,13 +155,12 @@ class ConversationEventsClient(
     internal val clockMs: () -> Long = { System.currentTimeMillis() },
     internal val socketOpener: ((OkHttpClient, Request, PreferencesManager, WebSocketListener) -> WebSocket)? = null
 ) {
-    private val connectionPool = okhttp3.ConnectionPool()
-    private val client = OkHttpClient.Builder()
-        .connectionPool(connectionPool)
-        .dns(CloudflareOptimizedDns)
+    private val connectionPool: okhttp3.ConnectionPool
+        get() = SharedOkHttpClient.connectionPool
+    private val client = SharedOkHttpClient.newBuilder()
         .pingInterval(30, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS) // infinite for websockets
-        .addInterceptor(CloudflareEdgeFallbackInterceptor(connectionPool))
+        .addInterceptor(CloudflareEdgeFallbackInterceptor(SharedOkHttpClient.connectionPool))
         .addInterceptor(LanCleartextSecurityInterceptor())
         .build()
 

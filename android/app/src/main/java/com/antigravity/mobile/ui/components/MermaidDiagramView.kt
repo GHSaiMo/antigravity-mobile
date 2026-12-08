@@ -263,54 +263,163 @@ fun MermaidDiagramView(
                     )
                 }
             } else {
-                // Interactive Diagram Container
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(diagramHeightDp),
-                    contentAlignment = Alignment.BottomEnd
+                // Shared Offscreen Cached Diagram Preview (tap to open interactive fullscreen zoom;
+                // falls back to inline WebView if offscreen rendering is unavailable).
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     val density = LocalDensity.current
-                    MermaidWebViewContainer(
-                        code = code,
-                        isDark = isDark,
-                        isFullscreen = false,
-                        modifier = Modifier.fillMaxSize(),
-                        onHeightMeasured = { hPx ->
-                            val dpVal = with(density) { hPx.toDp() }
-                            diagramHeightDp = dpVal.coerceIn(120.dp, 520.dp)
-                        },
-                        onError = { err ->
-                            renderError = err
+                    val availableWidthDp = maxWidth.value.coerceIn(220f, 960f)
+                    val bucketW = remember(availableWidthDp) {
+                        MermaidRenderEngine.bucketWidthDp(availableWidthDp)
+                    }
+                    var offscreenOutcome by remember(code, isDark, bucketW) {
+                        mutableStateOf(MermaidRenderEngine.cachedOutcome(code, isDark, bucketW))
+                    }
+                    LaunchedEffect(code, isDark, bucketW) {
+                        val existing = MermaidRenderEngine.cachedOutcome(code, isDark, bucketW)
+                        if (existing != null) {
+                            offscreenOutcome = existing
+                            if (existing is MermaidRenderOutcome.SyntaxError) {
+                                renderError = existing.message
+                            }
+                            return@LaunchedEffect
                         }
-                    )
+                        val rendered = MermaidRenderEngine.render(
+                            context = context,
+                            code = code,
+                            isDark = isDark,
+                            maxWidthDp = availableWidthDp,
+                            density = density.density
+                        )
+                        offscreenOutcome = rendered
+                        if (rendered is MermaidRenderOutcome.SyntaxError) {
+                            renderError = rendered.message
+                        }
+                    }
 
-                    // Subtle hint pill for pinch zoom (cap font scale so watermark stays unobtrusive)
-                    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.15f) {
-                        Row(
-                            modifier = Modifier
-                                .padding(8.dp)
-                                .clip(CircleShape)
-                                .background(colors.surface.copy(alpha = 0.85f))
-                                .border(0.5.dp, colors.border.copy(alpha = 0.5f), CircleShape)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ZoomIn,
-                                contentDescription = null,
-                                tint = colors.textMuted,
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Text(
-                                text = "双指可缩放".loc,
-                                color = colors.textSecondary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                    when (val outcome = offscreenOutcome) {
+                        is MermaidRenderOutcome.Success -> {
+                            val d = outcome.diagram
+                            val targetH = d.heightDp.dp.coerceIn(120.dp, 520.dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(targetH)
+                                    .clickable {
+                                        haptic.light()
+                                        isFullscreen = true
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = d.imageBitmap,
+                                    contentDescription = "Mermaid Diagram",
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                                )
+                                com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.15f) {
+                                    Row(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(8.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.surface.copy(alpha = 0.85f))
+                                            .border(0.5.dp, colors.border.copy(alpha = 0.5f), CircleShape)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ZoomIn,
+                                            contentDescription = null,
+                                            tint = colors.textMuted,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Text(
+                                            text = "全屏查看".loc,
+                                            color = colors.textSecondary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        MermaidRenderOutcome.FallbackToInlineWebView -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(diagramHeightDp),
+                                contentAlignment = Alignment.BottomEnd
+                            ) {
+                                MermaidWebViewContainer(
+                                    code = code,
+                                    isDark = isDark,
+                                    isFullscreen = false,
+                                    modifier = Modifier.fillMaxSize(),
+                                    onHeightMeasured = { hPx ->
+                                        val dpVal = with(density) { hPx.toDp() }
+                                        diagramHeightDp = dpVal.coerceIn(120.dp, 520.dp)
+                                    },
+                                    onError = { err ->
+                                        renderError = err
+                                    }
+                                )
+
+                                com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.15f) {
+                                    Row(
+                                        modifier = Modifier
+                                            .padding(8.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.surface.copy(alpha = 0.85f))
+                                            .border(0.5.dp, colors.border.copy(alpha = 0.5f), CircleShape)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ZoomIn,
+                                            contentDescription = null,
+                                            tint = colors.textMuted,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Text(
+                                            text = "双指可缩放".loc,
+                                            color = colors.textSecondary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        is MermaidRenderOutcome.SyntaxError -> {
+                            // Error state is synced into `renderError` above.
+                            Spacer(modifier = Modifier.height(1.dp))
+                        }
+
+                        null -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = colors.textMuted
+                                )
+                            }
                         }
                     }
                 }

@@ -27,8 +27,8 @@ class AntigravityMessagingService : FirebaseMessagingService() {
 
         val store = GatewayProfileStore.getOrCreate(applicationContext, prefs)
         if (prefs.isPaired() || store.profiles.isNotEmpty()) {
-            val connectionManager = ConnectionManager(applicationContext)
-            val apiClient = ApiClient(applicationContext, prefs, connectionManager)
+            val apiClient = ApiClient.defaultInstance
+                ?: ApiClient(applicationContext, prefs, ConnectionManager(applicationContext))
             scope.launch {
                 apiClient.syncPushTokenToAllGateways(token)
             }

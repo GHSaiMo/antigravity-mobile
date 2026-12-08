@@ -550,8 +550,7 @@ class VoiceCallManager(private val context: Context) {
         }
     }
 
-    private val client = OkHttpClient.Builder()
-        .dns(CloudflareOptimizedDns)
+    private val client = com.antigravity.mobile.data.service.SharedOkHttpClient.newBuilder()
         .pingInterval(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .addInterceptor(LanCleartextSecurityInterceptor())

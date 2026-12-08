@@ -1,0 +1,75 @@
+# Hand-authored ART Baseline Profile for Multigravity cold start, conversation list scroll,
+# and active chat streaming/rendering hot paths. Compiled into assets/dexopt/baseline.prof by AGP
+# and installed at app startup via androidx.profileinstaller.
+
+# Cold-start Application & Activity entry
+HSPLcom/antigravity/mobile/MultigravityApplication;->**(**)**
+Lcom/antigravity/mobile/MultigravityApplication;
+HSPLcom/antigravity/mobile/MainActivity;->**(**)**
+Lcom/antigravity/mobile/MainActivity;
+HSPLcom/antigravity/mobile/MainActivityKt;->**(**)**
+Lcom/antigravity/mobile/MainActivityKt;
+
+# Startup core services, preferences, localization, cache & shared HTTP/WS pipeline
+HSPLcom/antigravity/mobile/data/service/PreferencesManager;->**(**)**
+Lcom/antigravity/mobile/data/service/PreferencesManager;
+HSPLcom/antigravity/mobile/data/service/PreferencesManager$Companion;->**(**)**
+Lcom/antigravity/mobile/data/service/PreferencesManager$Companion;
+HSPLcom/antigravity/mobile/data/service/CacheManager;->**(**)**
+Lcom/antigravity/mobile/data/service/CacheManager;
+HSPLcom/antigravity/mobile/data/service/CacheManager$Companion;->**(**)**
+Lcom/antigravity/mobile/data/service/CacheManager$Companion;
+HSPLcom/antigravity/mobile/data/service/SharedOkHttpClient;->**(**)**
+Lcom/antigravity/mobile/data/service/SharedOkHttpClient;
+HSPLcom/antigravity/mobile/data/service/ApiClient;->**(**)**
+Lcom/antigravity/mobile/data/service/ApiClient;
+HSPLcom/antigravity/mobile/data/service/ConnectionManager;->**(**)**
+Lcom/antigravity/mobile/data/service/ConnectionManager;
+HSPLcom/antigravity/mobile/data/service/ConversationEventsClient;->**(**)**
+Lcom/antigravity/mobile/data/service/ConversationEventsClient;
+HSPLcom/antigravity/mobile/data/service/StreamWebSocketClient;->**(**)**
+Lcom/antigravity/mobile/data/service/StreamWebSocketClient;
+HSPLcom/antigravity/mobile/data/service/StreamDeltaReassembler;->**(**)**
+Lcom/antigravity/mobile/data/service/StreamDeltaReassembler;
+HSPLcom/antigravity/mobile/data/service/E2eeCrypto;->**(**)**
+Lcom/antigravity/mobile/data/service/E2eeCrypto;
+HSPLcom/antigravity/mobile/data/service/E2eeTransportInterceptor;->**(**)**
+Lcom/antigravity/mobile/data/service/E2eeTransportInterceptor;
+HSPLcom/antigravity/mobile/data/service/LiveActivityNotificationManager;->**(**)**
+Lcom/antigravity/mobile/data/service/LiveActivityNotificationManager;
+HSPLcom/antigravity/mobile/data/service/MathSymbolProcessor;->**(**)**
+Lcom/antigravity/mobile/data/service/MathSymbolProcessor;
+HSPLcom/antigravity/mobile/ui/util/L10n;->**(**)**
+Lcom/antigravity/mobile/ui/util/L10n;
+HSPLcom/antigravity/mobile/ui/util/L10nKt;->**(**)**
+Lcom/antigravity/mobile/ui/util/L10nKt;
+
+# ViewModels & hot conversation/chat UI screens
+HSPLcom/antigravity/mobile/ui/viewmodel/ConversationListViewModel;->**(**)**
+Lcom/antigravity/mobile/ui/viewmodel/ConversationListViewModel;
+HSPLcom/antigravity/mobile/ui/viewmodel/ChatViewModel;->**(**)**
+Lcom/antigravity/mobile/ui/viewmodel/ChatViewModel;
+HSPLcom/antigravity/mobile/ui/screen/ConversationListScreenKt;->**(**)**
+Lcom/antigravity/mobile/ui/screen/ConversationListScreenKt;
+HSPLcom/antigravity/mobile/ui/screen/ChatScreenKt;->**(**)**
+Lcom/antigravity/mobile/ui/screen/ChatScreenKt;
+
+# Hot message rendering, Markdown, syntax highlighting & offscreen renderers
+HSPLcom/antigravity/mobile/ui/components/MessageBubbleKt;->**(**)**
+Lcom/antigravity/mobile/ui/components/MessageBubbleKt;
+HSPLcom/antigravity/mobile/ui/components/MarkdownParser;->**(**)**
+Lcom/antigravity/mobile/ui/components/MarkdownParser;
+HSPLcom/antigravity/mobile/ui/components/MarkdownContentViewKt;->**(**)**
+Lcom/antigravity/mobile/ui/components/MarkdownContentViewKt;
+HSPLcom/antigravity/mobile/ui/components/MarkdownRichTextKt;->**(**)**
+Lcom/antigravity/mobile/ui/components/MarkdownRichTextKt;
+HSPLcom/antigravity/mobile/ui/components/MarkdownBlockViewsKt;->**(**)**
+Lcom/antigravity/mobile/ui/components/MarkdownBlockViewsKt;
+HSPLcom/antigravity/mobile/ui/components/CodeSyntaxHighlighter;->**(**)**
+Lcom/antigravity/mobile/ui/components/CodeSyntaxHighlighter;
+HSPLcom/antigravity/mobile/ui/components/KaTeXRenderEngine;->**(**)**
+Lcom/antigravity/mobile/ui/components/KaTeXRenderEngine;
+HSPLcom/antigravity/mobile/ui/components/MermaidRenderEngine;->**(**)**
+Lcom/antigravity/mobile/ui/components/MermaidRenderEngine;
+HSPLcom/antigravity/mobile/data/model/ConversationTurnBuilder;->**(**)**
+Lcom/antigravity/mobile/data/model/ConversationTurnBuilder;

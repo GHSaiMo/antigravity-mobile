@@ -105,7 +105,9 @@ object AgentEmbedCache {
  * Shared client for the no-[ApiClient] fallback path, so repeated loads reuse one connection pool
  * and dispatcher instead of building a new [OkHttpClient] per card.
  */
-private val fallbackHttpClient: OkHttpClient by lazy { OkHttpClient() }
+private val fallbackHttpClient: OkHttpClient by lazy {
+    com.antigravity.mobile.data.service.SharedOkHttpClient.root
+}
 
 /**
  * 1:1 Jetpack Compose implementation of iOS AgentEmbedView.swift.

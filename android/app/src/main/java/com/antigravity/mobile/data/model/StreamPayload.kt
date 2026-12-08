@@ -137,6 +137,11 @@ data class GatewayMessageItem(
     val thinkingDuration: String? = null,
     val thinkingBlocks: List<ThinkingBlockItem>? = null,
     val toolDetails: List<ToolDetailItem>? = null,
+    /** Cross-layer `delta=2` append-only streaming patches (UTF-16 code unit offsets). */
+    val textAppend: String? = null,
+    val textBaseLen: Int? = null,
+    val thinkingAppend: String? = null,
+    val thinkingBaseLen: Int? = null,
     /** 是否为定时任务自动下发的首条提示词气泡（默认折叠为闹钟占位，点击展开完整提示词）。 */
     val isScheduledTask: Boolean = false,
     @kotlinx.serialization.Transient val imageDataList: List<ByteArray> = emptyList()

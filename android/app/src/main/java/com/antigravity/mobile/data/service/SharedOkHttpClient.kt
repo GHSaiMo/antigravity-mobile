@@ -1,0 +1,37 @@
+package com.antigravity.mobile.data.service
+
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
+
+/**
+ * Single process-wide root [OkHttpClient] singleton.
+ *
+ * Every network subsystem (`ApiClient`, `ConnectionManager`, `StreamWebSocketClient`,
+ * `ConversationEventsClient`, `VoiceCallManager`, `AgentEmbedView`, `AppUpdateInstaller`)
+ * derives its configured client via [newBuilder], sharing ONE [ConnectionPool],
+ * ONE [Dispatcher], HTTP/2 connection coalescing, TLS session resumption, and atomic
+ * [evictAll] on network/VPN/route transitions.
+ */
+object SharedOkHttpClient {
+    val connectionPool: ConnectionPool = ConnectionPool()
+
+    val dispatcher: Dispatcher = Dispatcher().apply {
+        maxRequests = 64
+        maxRequestsPerHost = 12
+    }
+
+    val root: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectionPool(connectionPool)
+            .dispatcher(dispatcher)
+            .dns(CloudflareOptimizedDns)
+            .build()
+    }
+
+    fun newBuilder(): OkHttpClient.Builder = root.newBuilder()
+
+    fun evictAll() {
+        runCatching { connectionPool.evictAll() }
+    }
+}

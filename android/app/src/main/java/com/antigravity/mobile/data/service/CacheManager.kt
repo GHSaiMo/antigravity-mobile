@@ -110,8 +110,10 @@ class CacheManager(context: Context) {
                     if (clean.isEmpty()) {
                         targetDir.listFiles()?.forEach { it.delete() }
                         tokenHistoryFileFor(clean).delete()
+                        clearJsonCacheForNamespace(appContext, clean)
                     } else {
                         targetDir.deleteRecursively()
+                        clearJsonCacheForNamespace(appContext, clean)
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to clear storage for namespace '$clean': ${e.message}")
@@ -726,6 +728,57 @@ class CacheManager(context: Context) {
         fun isValidCascadeId(id: String?): Boolean {
             if (id.isNullOrBlank()) return false
             return SAFE_CASCADE_ID_REGEX.matches(id)
+        }
+
+        internal fun jsonCacheDirFor(appContext: Context, namespace: String): File {
+            val root = File(appContext.cacheDir, "AntigravityCache")
+            val clean = namespace.trim()
+            val nsRoot = if (clean.isEmpty()) root else File(File(root, "profiles"), clean)
+            return File(nsRoot, "json_cache")
+        }
+
+        internal fun readJsonCacheFile(appContext: Context, namespace: String, name: String): String? {
+            return try {
+                val file = File(jsonCacheDirFor(appContext, namespace), "$name.json")
+                if (!file.isFile) return null
+                file.readText(Charsets.UTF_8)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to read json cache '$name': ${e.message}")
+                null
+            }
+        }
+
+        internal fun writeJsonCacheFile(appContext: Context, namespace: String, name: String, value: String?): Boolean {
+            return try {
+                val dir = jsonCacheDirFor(appContext, namespace)
+                val target = File(dir, "$name.json")
+                if (value == null) {
+                    if (target.exists()) target.delete()
+                    return true
+                }
+                if (!dir.exists()) dir.mkdirs()
+                val tmp = File(dir, "$name.json.tmp")
+                tmp.writeText(value, Charsets.UTF_8)
+                if (tmp.exists()) {
+                    if (target.exists()) target.delete()
+                    if (!tmp.renameTo(target)) {
+                        target.writeText(value, Charsets.UTF_8)
+                        tmp.delete()
+                    }
+                }
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to write json cache '$name': ${e.message}")
+                false
+            }
+        }
+
+        internal fun clearJsonCacheForNamespace(appContext: Context, namespace: String) {
+            try {
+                jsonCacheDirFor(appContext, namespace).deleteRecursively()
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to clear json cache for '$namespace': ${e.message}")
+            }
         }
     }
 }

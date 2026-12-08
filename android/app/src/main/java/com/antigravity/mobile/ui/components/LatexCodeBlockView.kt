@@ -329,9 +329,28 @@ internal fun LatexCodeBlockView(
         } else {
             val trimmedCode = remember(code) { code.trimEnd() }
             val isDark = colors.codeBlockBg.luminance() < 0.5f
-            val highlighted = remember(trimmedCode, lang, isDark, colors.themeId) {
-                CodeSyntaxHighlighter.highlight(trimmedCode, lang.ifBlank { "latex" }, isDark, colors.useNord, colors.themeId)
+            val effectiveLang = lang.ifBlank { "latex" }
+            val syncHighlighted = remember(trimmedCode, effectiveLang, isDark, colors.themeId, isExport) {
+                CodeSyntaxHighlighter.cachedHighlight(trimmedCode, effectiveLang, isDark, colors.useNord, colors.themeId)
+                    ?: if (isExport || trimmedCode.length < CodeSyntaxHighlighter.ASYNC_HIGHLIGHT_CHAR_THRESHOLD) {
+                        CodeSyntaxHighlighter.highlight(trimmedCode, effectiveLang, isDark, colors.useNord, colors.themeId)
+                    } else {
+                        null
+                    }
             }
+            var asyncHighlighted by remember(trimmedCode, effectiveLang, isDark, colors.themeId) {
+                mutableStateOf<AnnotatedString?>(syncHighlighted)
+            }
+            LaunchedEffect(trimmedCode, effectiveLang, isDark, colors.themeId) {
+                if (syncHighlighted != null) {
+                    asyncHighlighted = syncHighlighted
+                    return@LaunchedEffect
+                }
+                asyncHighlighted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    CodeSyntaxHighlighter.highlight(trimmedCode, effectiveLang, isDark, colors.useNord, colors.themeId)
+                }
+            }
+            val highlighted = syncHighlighted ?: asyncHighlighted ?: remember(trimmedCode) { AnnotatedString(trimmedCode) }
             val codeLayoutRef = remember { TextLayoutRef() }
             Box(
                 modifier = Modifier

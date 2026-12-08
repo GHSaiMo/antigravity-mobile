@@ -202,6 +202,9 @@ internal fun ChatViewModel.saveDraftFor(
     if (targetCid.isBlank()) return
     prefs?.let { p ->
         p.setDraftText(targetCid, text)
+        if (flushRemote) {
+            p.flushPendingDraftWrites()
+        }
         if (imageBytes != null) {
             p.saveDraftImages(targetCid, imageBytes)
             if (imageMetas != null) {

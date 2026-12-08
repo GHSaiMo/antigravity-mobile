@@ -1396,6 +1396,9 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         AppReviewManager.detachActivity(this)
         super.onPause()
+        if (::prefs.isInitialized) {
+            prefs.flushPendingDraftWrites()
+        }
         if (::draftSyncManager.isInitialized) {
             draftSyncManager.flushAllDirtyNow()
         }
@@ -1406,6 +1409,9 @@ class MainActivity : ComponentActivity() {
         com.antigravity.mobile.data.service.DiagnosticLogStore.markForegroundActive(applicationContext, false)
         if (::connectionManager.isInitialized) {
             connectionManager.setAppForeground(false)
+        }
+        if (::prefs.isInitialized) {
+            prefs.flushPendingDraftWrites()
         }
         if (::draftSyncManager.isInitialized) {
             draftSyncManager.flushAllDirtyNow()
@@ -1428,6 +1434,7 @@ class MainActivity : ComponentActivity() {
             cacheManager.trimMemory(level)
         }
         com.antigravity.mobile.ui.components.KaTeXRenderEngine.trimMemory(level)
+        com.antigravity.mobile.ui.components.MermaidRenderEngine.trimMemory(level)
         @Suppress("DEPRECATION")
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
@@ -1440,6 +1447,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         com.antigravity.mobile.ui.components.KaTeXRenderEngine.detachFromActivity(this)
+        com.antigravity.mobile.ui.components.MermaidRenderEngine.detachFromActivity(this)
         activeNavController = null
         if (::liveActivityManager.isInitialized) {
             liveActivityManager.onBackgroundTaskEnded = null

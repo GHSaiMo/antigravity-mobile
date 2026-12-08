@@ -84,4 +84,109 @@ class StreamDeltaReassemblerTest {
         assertEquals(listOf("a", "b"), out!!.messages!!.map { it.id })
         assertEquals("2 updated", out.messages!![1].text)
     }
+
+    @Test
+    fun deltaV2AppendsTextAndThinkingUsingUtf16CodeUnits() {
+        val r = StreamDeltaReassembler()
+        // "Hi 🚀中文" has UTF-16 length: 'H'(1)+'i'(1)+' '(1)+'🚀'(2)+'中'(1)+'文'(1) = 7
+        val initialText = "Hi 🚀中文"
+        assertEquals(7, initialText.length)
+        val initialThinking = "Step 1 🧪"
+        assertEquals(9, initialThinking.length)
+
+        r.apply(
+            init(
+                GatewayMessageItem(
+                    id = "m1",
+                    role = "assistant",
+                    text = initialText,
+                    thinking = initialThinking
+                )
+            )
+        )
+
+        val deltaV2Item = GatewayMessageItem(
+            id = "m1",
+            role = "assistant",
+            text = "",
+            textAppend = " -> done ✅",
+            textBaseLen = 7,
+            thinking = null,
+            thinkingAppend = " -> ok",
+            thinkingBaseLen = 9
+        )
+        val out = r.apply(delta(listOf("m1"), deltaV2Item))
+        assertNotNull(out)
+        assertFalse(r.lastMismatchWasAppendDelta)
+        val rebuilt = out!!.messages!!.single()
+        assertEquals("Hi 🚀中文 -> done ✅", rebuilt.text)
+        assertEquals("Step 1 🧪 -> ok", rebuilt.thinking)
+        assertNull(rebuilt.textAppend)
+        assertNull(rebuilt.textBaseLen)
+        assertNull(rebuilt.thinkingAppend)
+        assertNull(rebuilt.thinkingBaseLen)
+
+        // Chained delta=2 append verifies rebuilt baseline updated its UTF-16 length properly.
+        val nextBaseLen = rebuilt.text.length
+        val chained = r.apply(
+            delta(
+                listOf("m1"),
+                GatewayMessageItem(
+                    id = "m1",
+                    role = "assistant",
+                    text = "",
+                    textAppend = "!",
+                    textBaseLen = nextBaseLen
+                )
+            )
+        )
+        assertNotNull(chained)
+        assertEquals("Hi 🚀中文 -> done ✅!", chained!!.messages!!.single().text)
+    }
+
+    @Test
+    fun deltaV2LengthMismatchTriggersResyncAndSetsAppendMismatchFlag() {
+        val r = StreamDeltaReassembler()
+        r.apply(init(m("m1", "hello")))
+
+        val mismatched = GatewayMessageItem(
+            id = "m1",
+            text = "",
+            textAppend = " world",
+            textBaseLen = 99
+        )
+        assertNull(r.apply(delta(listOf("m1"), mismatched)))
+        org.junit.Assert.assertTrue(r.lastMismatchWasAppendDelta)
+    }
+
+    @Test
+    fun deltaV2AppendWithoutBaselineReturnsNullAndFlagsAppendMismatch() {
+        val r = StreamDeltaReassembler()
+        r.apply(init(m("m1", "hello")))
+
+        val missingBase = GatewayMessageItem(
+            id = "m2",
+            text = "",
+            textAppend = "orphan",
+            textBaseLen = 0
+        )
+        assertNull(r.apply(delta(listOf("m1", "m2"), missingBase)))
+        org.junit.Assert.assertTrue(r.lastMismatchWasAppendDelta)
+    }
+
+    @Test
+    fun deltaV2ThinkingMismatchTriggersResync() {
+        val r = StreamDeltaReassembler()
+        r.apply(init(GatewayMessageItem(id = "m1", text = "hi", thinking = "abc")))
+
+        val mismatchedThinking = GatewayMessageItem(
+            id = "m1",
+            text = "hi",
+            thinking = null,
+            thinkingAppend = "def",
+            thinkingBaseLen = 10
+        )
+        assertNull(r.apply(delta(listOf("m1"), mismatchedThinking)))
+        org.junit.Assert.assertTrue(r.lastMismatchWasAppendDelta)
+    }
 }
