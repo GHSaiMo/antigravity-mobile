@@ -576,6 +576,7 @@ func TestHandleFileRaw_JSONAndLog(t *testing.T) {
 func TestIsSafeFilePath_CaseInsensitiveSensitiveDirs(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	for _, p := range []string{".aws/credentials", ".AWS/credentials", ".SSH/config", "Library/Application Support/x", "library/application support/x"} {
 		if IsSafeFilePath(filepath.Join(home, p)) {
 			t.Errorf("%s must be restricted", p)
@@ -586,6 +587,7 @@ func TestIsSafeFilePath_CaseInsensitiveSensitiveDirs(t *testing.T) {
 func TestIsSafeFilePath_MoreCredentialStores(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 	for _, p := range []string{".config/gh/hosts.yml", ".zshrc", ".pgpass", ".vault-token", ".azure/accessTokens.json", ".cargo/credentials.toml", ".mozilla/firefox/x/logins.json"} {
@@ -655,6 +657,7 @@ func TestIsSafeFilePath_CockpitAndToolCredentialsAndXmlSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 
@@ -715,6 +718,7 @@ func TestIsSafeFilePath_CockpitAndToolCredentialsAndXmlSandbox(t *testing.T) {
 func TestTempDirReadableFilesAndWorkspaceConfinement(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
 	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
 	resetWorkspaceRootsForTest()
@@ -850,6 +854,7 @@ func TestTempDirReadableFilesAndWorkspaceConfinement(t *testing.T) {
 func TestResolveLocalFilePathFragmentsQueriesAndLineLocators(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
 	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
 	resetWorkspaceRootsForTest()

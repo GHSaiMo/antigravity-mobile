@@ -91,7 +91,9 @@ func TestFetchLiveQuotaUnreachableOrUnauthorized(t *testing.T) {
 }
 
 func TestBuildQuotaResponseWithoutCockpit(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	homeDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", t.TempDir())
 	live := &AccountQuota{Email: "a@b.com", IsCurrent: true}
 	resp, err := BuildQuotaResponse(live, "a@b.com")
@@ -208,6 +210,7 @@ func TestBuildQuotaResponseNonLiveFallbackSkipsCalibrationWriteAndPromotesUnlist
 	homeDir := t.TempDir()
 	cockpitDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
 	t.Setenv("COCKPIT_DATA_DIR", "")
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
@@ -293,6 +296,7 @@ func TestBuildQuotaResponseMarksUnoverlaidCockpitBucketsAsCachedFallback(t *test
 	homeDir := t.TempDir()
 	cockpitDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
 	t.Setenv("COCKPIT_DATA_DIR", "")
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
@@ -377,6 +381,7 @@ func TestBuildQuotaResponseMarksUnoverlaidCockpitBucketsAsCachedFallback(t *test
 func TestQuotaEstimateIgnoresTransientWeeklyShardFlapAndSelfHeals(t *testing.T) {
 	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
 	t.Setenv("COCKPIT_DATA_DIR", "")
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", "")

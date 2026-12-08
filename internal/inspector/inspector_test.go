@@ -218,6 +218,7 @@ func TestDaemonDiscoveryAntigravityCLIFallbackAndDedup(t *testing.T) {
 
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
 
 	cliDaemonDir := filepath.Join(tmpHome, ".gemini", "antigravity-cli", "daemon")
@@ -903,6 +904,7 @@ func TestDaemonDiscoveryPreferTargetEnv(t *testing.T) {
 
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	desktopDir := filepath.Join(tmpHome, ".gemini", "antigravity", "daemon")
 	cliDir := filepath.Join(tmpHome, ".gemini", "antigravity-cli", "daemon")

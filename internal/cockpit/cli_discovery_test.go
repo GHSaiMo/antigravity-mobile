@@ -18,6 +18,7 @@ func TestLookupLanguageServerAntigravityCLIDaemon(t *testing.T) {
 
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
 
 	lsLookupMu.Lock()
@@ -62,6 +63,7 @@ func TestLookupLanguageServerDaemonExcludesPattern(t *testing.T) {
 
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
 	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("MGY_PREFER_TARGET", "")
@@ -106,6 +108,7 @@ func TestLookupLanguageServerDaemonExcludesPattern(t *testing.T) {
 func TestArchiveConversationTokensCLIFallback(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	// Reset cached token ledger so it writes under tmpHome.
 	historyMu.Lock()

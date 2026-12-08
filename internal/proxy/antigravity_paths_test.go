@@ -9,6 +9,7 @@ import (
 func TestResolveAntigravityPathsCLIFallback(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
 	setActiveAntigravityDataDir("")
 	t.Cleanup(func() { setActiveAntigravityDataDir("") })
@@ -113,6 +114,7 @@ func TestResolveAntigravityPathsCLIFallback(t *testing.T) {
 func TestAntigravityCLISensitivePathsAndAllowlist(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("ALLOWED_WORKSPACE_ROOTS", filepath.Join(tmpHome, "only-this-workspace"))
 	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
 	resetWorkspaceRootsForTest()

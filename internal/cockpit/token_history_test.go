@@ -13,7 +13,9 @@ import (
 )
 
 func TestCalculateCostUSD(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome := t.TempDir()
+	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
 	t.Setenv("COCKPIT_DATA_DIR", "")
 	t.Setenv("MGY_DISABLE_PRICING_SYNC", "1")
@@ -173,6 +175,7 @@ func TestParseModelFromUserSettings(t *testing.T) {
 func TestGetTokenHistory_PreservesDeletedSessionsAfterScan(t *testing.T) {
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", filepath.Join(tempHome, ".cockpit_tools"))
 	t.Setenv("COCKPIT_DATA_DIR", "")
 
@@ -233,6 +236,7 @@ func TestGetTokenHistory_PreservesDeletedSessionsAfterScan(t *testing.T) {
 func TestArchiveConversationTokens_BeforeDelete(t *testing.T) {
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", filepath.Join(tempHome, ".cockpit_tools"))
 	t.Setenv("COCKPIT_DATA_DIR", "")
 
@@ -267,6 +271,7 @@ func TestArchiveConversationTokens_BeforeDelete(t *testing.T) {
 func TestGetTokenHistory_LargeJSONLLineOver64KB(t *testing.T) {
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", filepath.Join(tempHome, ".cockpit_tools"))
 	t.Setenv("COCKPIT_DATA_DIR", "")
 
@@ -369,6 +374,7 @@ func TestGetTokenHistory_ResolvesSubagentModelFromConversationDB(t *testing.T) {
 
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", filepath.Join(tempHome, ".cockpit_tools"))
 	t.Setenv("COCKPIT_DATA_DIR", "")
 
@@ -445,6 +451,7 @@ func TestGetTokenHistory_ResolvesSubagentModelFromConversationDB(t *testing.T) {
 func TestGetTokenHistory_ResolvesSubagentModelFromParentFallback(t *testing.T) {
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", filepath.Join(tempHome, ".cockpit_tools"))
 	t.Setenv("COCKPIT_DATA_DIR", "")
 
@@ -495,6 +502,7 @@ func TestGetTokenHistory_ResolvesSubagentModelFromParentFallback(t *testing.T) {
 func TestGetTokenHistory_NeverEmitsDefaultAndCleansLegacyDefaultLedger(t *testing.T) {
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	cockpitDir := filepath.Join(tempHome, ".cockpit_tools")
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
 	t.Setenv("COCKPIT_DATA_DIR", "")
@@ -632,6 +640,7 @@ func TestTokenHistory_RejectsUnsafeConversationIdentifiers(t *testing.T) {
 
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	cockpitDir := filepath.Join(tempHome, ".cockpit_tools")
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
 	t.Setenv("COCKPIT_DATA_DIR", "")
@@ -666,6 +675,7 @@ func TestGetTokenHistory_StreamingMemoizesSiblingSubagentsAndBatchSummariesDB(t 
 
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", filepath.Join(tempHome, ".cockpit_tools"))
 	t.Setenv("COCKPIT_DATA_DIR", "")
 
@@ -797,6 +807,7 @@ func encodeTestGenMetadataBlobWithUsage(slug, modelEnum, displayName, lastStepIn
 func TestGetTokenHistory_TopLevelModelAndPerModelBreakdown(t *testing.T) {
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", filepath.Join(tempHome, ".cockpit_tools"))
 	t.Setenv("COCKPIT_DATA_DIR", "")
 
@@ -860,6 +871,7 @@ func TestGetTokenHistory_PureGoSQLiteReaderWithoutExternalTools(t *testing.T) {
 
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", filepath.Join(tempHome, ".cockpit_tools"))
 	t.Setenv("COCKPIT_DATA_DIR", "")
 
@@ -1057,6 +1069,7 @@ func TestResolveConversationRuntimeModel_ReadsLatestAndTracksMtime(t *testing.T)
 
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	ClearRuntimeModelCache()
 	t.Cleanup(ClearRuntimeModelCache)
 
@@ -1101,6 +1114,7 @@ func TestResolveConversationRuntimeModel_TracksWALWithoutCheckpoint(t *testing.T
 
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	ClearRuntimeModelCache()
 	t.Cleanup(ClearRuntimeModelCache)
 
@@ -1195,6 +1209,7 @@ func TestResolveConversationSessionUsage_SumsDeduplicatedStepsAndTracksMtime(t *
 
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	ClearSessionUsageCache()
 	t.Cleanup(ClearSessionUsageCache)
 
