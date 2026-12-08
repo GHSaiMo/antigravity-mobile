@@ -1902,3 +1902,33 @@ func TestRelayOfflineHTML_14LangParity(t *testing.T) {
 		}
 	}
 }
+
+func TestShouldServeOfflineAutoHealHTML_ConversationPaths(t *testing.T) {
+	cases := []struct {
+		method string
+		path   string
+		accept string
+		want   bool
+	}{
+		{http.MethodGet, "/", "text/html,application/xhtml+xml", true},
+		{http.MethodGet, "/desktop", "text/html", true},
+		{http.MethodGet, "/pwa", "text/html", true},
+		{http.MethodGet, "/history", "text/html", true},
+		{http.MethodGet, "/c/57cc0137-5843-411e-86c0-fbc4a47416cb", "text/html,application/xhtml+xml", true},
+		{http.MethodGet, "/c/57cc0137-5843-411e-86c0-fbc4a47416cb", "application/json", false},
+		{http.MethodPost, "/c/57cc0137-5843-411e-86c0-fbc4a47416cb", "text/html", false},
+		{http.MethodGet, "/c/", "text/html", false},
+		{http.MethodGet, "/c/nested/path", "text/html", false},
+		{http.MethodGet, "/c/app.js", "text/html", false},
+		{http.MethodGet, "/api/v1/e2ee/rpc", "text/html", false},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		if tc.accept != "" {
+			req.Header.Set("Accept", tc.accept)
+		}
+		if got := shouldServeOfflineAutoHealHTML(req); got != tc.want {
+			t.Errorf("shouldServeOfflineAutoHealHTML(%s %s Accept=%q) = %v, want %v", tc.method, tc.path, tc.accept, got, tc.want)
+		}
+	}
+}

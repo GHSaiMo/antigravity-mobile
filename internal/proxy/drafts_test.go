@@ -949,3 +949,91 @@ func TestCloudDraftDirectSend_ConcurrentInFlightReturns409DraftInFlight(t *testi
 		t.Fatalf("expected 409 draft_stale after completion, got %d hdr=%q body=%s", thirdRec.Code, thirdRec.Header().Get(HeaderMgyError), thirdRec.Body.String())
 	}
 }
+
+func TestDeleteCascadeTrajectory_TombstonesActiveRoamingDraft(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+	t.Setenv("MGY_INBOX_DIR", filepath.Join(tmp, "Inbox"))
+
+	draftsMu.Lock()
+	draftsLoaded = false
+	draftsPath = ""
+	draftsGlobalRev = 0
+	draftsStore = make(map[string]*RoamingDraft)
+	draftsInFlightSends = make(map[cloudDraftClaimKey]cloudDraftSendClaim)
+	draftsMu.Unlock()
+
+	var upstreamStatus int32 = http.StatusOK
+	p := newContractMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		code := int(atomic.LoadInt32(&upstreamStatus))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	const cid = "cid-delete-cleanup-1"
+	const noDraftCID = "cid-delete-no-draft-2"
+	scope := "conv:" + cid
+
+	// 1. Seed an active iPhone draft on cid.
+	putRec := doDraftPut(t, p, map[string]any{
+		"scopeKey":    scope,
+		"baseRev":     0,
+		"deviceId":    "ios-device-1",
+		"deviceLabel": "iPhone",
+		"text":        "unsent draft before delete",
+	})
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT draft failed: %d %s", putRec.Code, putRec.Body.String())
+	}
+
+	// 2. Upstream delete failure (500) must NOT wipe the draft.
+	atomic.StoreInt32(&upstreamStatus, http.StatusInternalServerError)
+	failDelReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/DeleteCascadeTrajectory", strings.NewReader(`{"cascadeId":"`+cid+`"}`))
+	failDelReq.Header.Set("Content-Type", "application/json")
+	failDelRec := httptest.NewRecorder()
+	p.ServeHTTP(failDelRec, failDelReq)
+	if failDelRec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 on failed delete, got %d", failDelRec.Code)
+	}
+	draftsMu.Lock()
+	stillActive := cloneDraft(draftsStore[scope])
+	draftsMu.Unlock()
+	if stillActive == nil || stillActive.Deleted || stillActive.Text != "unsent draft before delete" {
+		t.Fatalf("failed DeleteCascadeTrajectory must preserve active draft, got %+v", stillActive)
+	}
+
+	// 3. Successful DeleteCascadeTrajectory tombstones conv:<cid> with reason="deleted".
+	atomic.StoreInt32(&upstreamStatus, http.StatusOK)
+	okDelReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/DeleteCascadeTrajectory", strings.NewReader(`{"cascadeId":"`+cid+`"}`))
+	okDelReq.Header.Set("Content-Type", "application/json")
+	okDelRec := httptest.NewRecorder()
+	p.ServeHTTP(okDelRec, okDelReq)
+	if okDelRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on delete, got %d %s", okDelRec.Code, okDelRec.Body.String())
+	}
+	draftsMu.Lock()
+	afterDel := cloneDraft(draftsStore[scope])
+	revAfterDel := draftsGlobalRev
+	draftsMu.Unlock()
+	if afterDel == nil || !afterDel.Deleted || afterDel.DeletedReason != "deleted" || afterDel.Rev != 2 {
+		t.Fatalf("expected conv draft tombstoned with reason=deleted rev=2, got %+v", afterDel)
+	}
+
+	// 4. Deleting a conversation with NO existing draft must NOT manufacture a phantom tombstone or churn globalRev.
+	noDraftReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/DeleteCascadeTrajectory", strings.NewReader(`{"cascadeId":"`+noDraftCID+`"}`))
+	noDraftReq.Header.Set("Content-Type", "application/json")
+	noDraftRec := httptest.NewRecorder()
+	p.ServeHTTP(noDraftRec, noDraftReq)
+	if noDraftRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on no-draft delete, got %d", noDraftRec.Code)
+	}
+	draftsMu.Lock()
+	phantom := draftsStore["conv:"+noDraftCID]
+	revAfterNoDraft := draftsGlobalRev
+	draftsMu.Unlock()
+	if phantom != nil || revAfterNoDraft != revAfterDel {
+		t.Fatalf("deleting conversation without draft must not create tombstone or bump globalRev: phantom=%+v rev=%d->%d", phantom, revAfterDel, revAfterNoDraft)
+	}
+}

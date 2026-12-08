@@ -3692,6 +3692,103 @@
     return list;
   }
 
+  const TRAJECTORIES_ENDPOINT = "/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories";
+  const REACHABLE_CONVS_TTL_MS = 15000;
+  let reachableCascadeIds = null; // null = not yet loaded (fail-open); Set<string> = authoritative snapshot
+  let reachableCascadeFetchedAt = 0;
+  let reachableCascadeInFlight = false;
+  let reachableCascadeEtag = "";
+
+  function hasSidebarConversationNode(cid) {
+    if (!cid || typeof document === "undefined" || typeof document.querySelector !== "function") return false;
+    try {
+      const escaped = (typeof CSS !== "undefined" && typeof CSS.escape === "function")
+        ? CSS.escape(cid)
+        : cid.replace(/["\\]/g, "\\$&");
+      return Boolean(
+        document.querySelector(`[data-cascade-id="${escaped}"], a[href="/c/${escaped}"]`)
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function canOpenConversation(cid, activeCid) {
+    const cleanCid = String(cid || "").trim();
+    if (!cleanCid || cleanCid === activeCid) return false;
+    if (hasSidebarConversationNode(cleanCid)) return true;
+    if (reachableCascadeIds === null) return true;
+    return reachableCascadeIds.has(cleanCid);
+  }
+
+  async function refreshReachableConversations(force) {
+    if (reachableCascadeInFlight) return;
+    const now = Date.now();
+    if (!force && reachableCascadeIds !== null && now - reachableCascadeFetchedAt < REACHABLE_CONVS_TTL_MS) {
+      return;
+    }
+    reachableCascadeInFlight = true;
+    try {
+      const headers = {
+        "Content-Type": "application/json",
+        "Connect-Protocol-Version": "1",
+      };
+      if (!force && reachableCascadeEtag) {
+        headers["If-None-Match"] = reachableCascadeEtag;
+      }
+      const res = await nativeFetch(TRAJECTORIES_ENDPOINT, {
+        method: "POST",
+        credentials: "same-origin",
+        headers,
+        body: "{}",
+      });
+      if (!res) return;
+      if (res.status === 304) {
+        reachableCascadeFetchedAt = Date.now();
+        return;
+      }
+      if (!res.ok) return;
+      const nextEtag = (res.headers && typeof res.headers.get === "function" && res.headers.get("ETag")) || "";
+      if (nextEtag) reachableCascadeEtag = nextEtag;
+      const data = await res.json();
+      const sums = data && isPlainObject(data.trajectorySummaries) ? data.trajectorySummaries : null;
+      if (!sums) return;
+      reachableCascadeIds = new Set(Object.keys(sums));
+      reachableCascadeFetchedAt = Date.now();
+      if (inboxPopoverOpen) {
+        renderInboxBadgeAndPopover();
+      }
+    } catch (_) {
+      // Preserve fail-open / previous snapshot on transient errors
+    } finally {
+      reachableCascadeInFlight = false;
+    }
+  }
+
+  function navigateToConversation(cid) {
+    const cleanCid = String(cid || "").trim();
+    if (!cleanCid) return;
+    const targetPath = "/c/" + encodeURIComponent(cleanCid);
+    if (location.pathname === targetPath) return;
+    try {
+      if (typeof history !== "undefined" && typeof history.pushState === "function") {
+        history.pushState(null, "", targetPath);
+        const popEv = (typeof PopStateEvent === "function")
+          ? new PopStateEvent("popstate")
+          : (typeof Event === "function" ? new Event("popstate") : null);
+        if (popEv && typeof window.dispatchEvent === "function") {
+          window.dispatchEvent(popEv);
+        }
+        return;
+      }
+    } catch (_) {}
+    if (typeof location.assign === "function") {
+      location.assign(targetPath);
+    } else {
+      location.href = targetPath;
+    }
+  }
+
   function renderInboxBadgeAndPopover() {
     if (!document.body) return;
     ensureStyles();
@@ -3710,6 +3807,7 @@
         inboxPopoverOpen = !inboxPopoverOpen;
         if (inboxPopoverOpen) {
           pullDraftsFromGateway({ initial: false });
+          refreshReachableConversations(false);
         }
         renderInboxBadgeAndPopover();
       });
@@ -3773,9 +3871,15 @@
     pop.style.display = "flex";
 
     const activeCid = getActiveCascadeId();
-    const popSig = activeCid + "::" + items.map(({ st, text, atts }) =>
-      `${st.scopeKey}@${st.rev}@${st.updatedAtMs}@${text.length}@${attachmentsSignature(atts)}`
-    ).join("||");
+    const hasOtherConvItem = items.some(({ st }) => st.scopeKey.startsWith("conv:") && st.scopeKey.slice(5) !== activeCid);
+    if (hasOtherConvItem && reachableCascadeIds === null) {
+      refreshReachableConversations(false);
+    }
+    const popSig = activeCid + "::" + items.map(({ st, text, atts }) => {
+      const targetCid = st.scopeKey.startsWith("conv:") ? st.scopeKey.slice(5) : "";
+      const openFlag = (targetCid && canOpenConversation(targetCid, activeCid)) ? "1" : "0";
+      return `${st.scopeKey}@${st.rev}@${st.updatedAtMs}@${text.length}@${attachmentsSignature(atts)}@${openFlag}`;
+    }).join("||");
     if (pop.dataset.renderSig === popSig) return;
     pop.dataset.renderSig = popSig;
     pop.innerHTML = `
@@ -3794,7 +3898,8 @@
           const rel = fmtRelTime(st.updatedAtMs);
           const subTitle = (draft && (draft.title || draft.workspaceName)) || (sk.startsWith("conv:") ? sk.slice(5, 13) : "");
           const previewText = text.trim() || T.attachmentsOnly;
-          const isOtherConv = sk.startsWith("conv:") && sk.slice(5) !== activeCid;
+          const targetCid = sk.startsWith("conv:") ? sk.slice(5) : "";
+          const canOpen = Boolean(targetCid) && canOpenConversation(targetCid, activeCid);
           const attHtml = atts.length > 0 ? `
             <div class="mgy-dr-card-atts">
               ${atts.slice(0, 4).map((a) => isImageAttachment(a)
@@ -3815,7 +3920,7 @@
               ${attHtml}
               <div class="mgy-dr-card-actions">
                 <button type="button" class="mgy-dr-btn primary" data-dr-resume="${esc(sk)}">${ICONS.arrowDownLeft}<span>${esc(T.resumeBtn)}</span></button>
-                ${isOtherConv ? `<button type="button" class="mgy-dr-btn" data-dr-open="${esc(sk.slice(5))}">${ICONS.external}<span>${esc(T.openConvBtn)}</span></button>` : ""}
+                ${canOpen ? `<button type="button" class="mgy-dr-btn" data-dr-open="${esc(targetCid)}">${ICONS.external}<span>${esc(T.openConvBtn)}</span></button>` : ""}
                 <button type="button" class="mgy-dr-btn danger-ghost" data-dr-delete="${esc(sk)}" title="${esc(T.deleteBtn)}">${ICONS.trash}</button>
               </div>
             </div>
@@ -3825,7 +3930,10 @@
     `;
 
     const refBtn = pop.querySelector("[data-dr-refresh]");
-    if (refBtn) refBtn.addEventListener("click", () => pullDraftsFromGateway({ initial: false }));
+    if (refBtn) refBtn.addEventListener("click", () => {
+      pullDraftsFromGateway({ initial: false });
+      refreshReachableConversations(true);
+    });
     const clsBtn = pop.querySelector("[data-dr-close]");
     if (clsBtn) clsBtn.addEventListener("click", () => { inboxPopoverOpen = false; renderInboxBadgeAndPopover(); });
 
@@ -3845,7 +3953,7 @@
         if (cid) {
           inboxPopoverOpen = false;
           renderInboxBadgeAndPopover();
-          location.assign("/c/" + encodeURIComponent(cid));
+          navigateToConversation(cid);
         }
       });
     });
@@ -4765,6 +4873,9 @@
       getActiveDrafts: getActiveDraftsSnapshot,
       resumeDraft: resumeRemoteDraftIntoComposer,
       deleteDraft: deleteRemoteDraft,
+      navigateToConversation,
+      canOpenConversation,
+      refreshReachableConversations,
     };
   } catch (_) {}
 

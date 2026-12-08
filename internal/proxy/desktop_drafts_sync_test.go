@@ -650,6 +650,59 @@ function makeSandbox(opts = {}) {
   raceTab.mockLexical._emitUserEdit("");
   assert.strictEqual(emptySt.dirty, false, "Empty Lexical emission on unhydrated empty RAM scope must NEVER mark dirty/clear");
 
+  // 11. P0 Regression: Cross-device drafts "Open Chat" uses SPA pushState+popstate (never hard reload location.assign)
+  // and omits unreachable/deleted conversations after trajectory reachability check.
+  const navPushCalls = [];
+  const navPopEvents = [];
+  let assignCalls = 0;
+  const liveCid = "66666666-6666-6666-6666-666666666666";
+  const orphanCid = "77777777-7777-7777-7777-777777777777";
+  const navTab = makeSandbox({
+    pathname: "/",
+    fetchHandler: async (url) => {
+      if (String(url).includes("GetAllCascadeTrajectories")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json", "etag": "\"traj-v1\"" }),
+          json: async () => ({
+            trajectorySummaries: {
+              [liveCid]: { summary: "Live conv", stepCount: 3 },
+            },
+          }),
+        };
+      }
+      return { ok: true, status: 200, headers: new Headers({ "content-type": "application/json" }), json: async () => ({ globalRev: 1, drafts: {} }) };
+    },
+  });
+  navTab.sandbox.location.assign = () => { assignCalls++; };
+  navTab.sandbox.history.pushState = (state, title, url) => {
+    navPushCalls.push(url);
+    navTab.sandbox.location.pathname = String(url);
+  };
+  navTab.sandbox.dispatchEvent = (ev) => {
+    if (ev && ev.type === "popstate") navPopEvents.push(ev.type);
+    return true;
+  };
+  vm.runInNewContext(draftsSrc, navTab.sandbox);
+  const navApi = navTab.sandbox.window.__MGY_DESKTOP_DRAFTS__;
+
+  // Before reachability fetch finishes, canOpenConversation is fail-open for non-active conversations.
+  assert.strictEqual(navApi.canOpenConversation(liveCid, ""), true, "canOpenConversation must fail-open before reachability fetch");
+  assert.strictEqual(navApi.canOpenConversation(orphanCid, ""), true, "canOpenConversation must fail-open before reachability fetch");
+
+  // After refreshing trajectories, reachable conv remains openable while deleted/orphan conv is suppressed.
+  await navApi.refreshReachableConversations(true);
+  assert.strictEqual(navApi.canOpenConversation(liveCid, ""), true, "reachable conversation must remain openable");
+  assert.strictEqual(navApi.canOpenConversation(orphanCid, ""), false, "deleted/orphan conversation must NOT show Open Chat");
+  assert.strictEqual(navApi.canOpenConversation(liveCid, liveCid), false, "already-active conversation must NOT show Open Chat");
+
+  // navigateToConversation must use SPA pushState + popstate and never trigger full-page location.assign (which 426s on E2EE relay).
+  navApi.navigateToConversation(liveCid);
+  assert.strictEqual(assignCalls, 0, "navigateToConversation must NOT call location.assign when history.pushState works");
+  assert.deepStrictEqual(navPushCalls, ["/c/" + liveCid], "navigateToConversation must pushState to /c/<cid>");
+  assert.strictEqual(navPopEvents.length, 1, "navigateToConversation must dispatch popstate for TanStack Router");
+
   process.stdout.write("OK");
 })().catch((err) => {
   console.error(err);

@@ -437,17 +437,44 @@ func isRelayCorePath(method, path string) bool {
 	return false
 }
 
+func isSafeRelayConversationPath(path string) bool {
+	if !strings.HasPrefix(path, "/c/") {
+		return false
+	}
+	id := path[len("/c/"):]
+	if len(id) == 0 || len(id) > 128 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if i == 0 {
+			if !isAlphaNum {
+				return false
+			}
+			continue
+		}
+		if !isAlphaNum && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
 func isRelayStaticWebPath(method, path string) bool {
 	// Read-only static PWA & Desktop Workbench shell assets so browsers can bootstrap Web Crypto E2EE.
-	// Note: `/desktop` on relay transport only serves the unprivileged static E2EE bootstrap shell;
-	// the authenticated Desktop Workbench HTML (with CSRF config) is fetched strictly inside `/api/v1/e2ee/rpc`.
+	// Note: `/desktop` and `/c/<id>` on relay transport only serve the unprivileged static E2EE bootstrap shell
+	// (or static PWA `index.html`); authenticated Desktop Workbench HTML (with CSRF config) is fetched strictly inside `/api/v1/e2ee/rpc`.
 	if method == http.MethodGet || method == http.MethodHead {
 		switch path {
-		case "/", "/index.html", "/desktop", "/pwa", "/style.css", "/sw.js", "/favicon.ico",
+		case "/", "/index.html", "/desktop", "/pwa", "/history", "/onboarding", "/style.css", "/sw.js", "/favicon.ico",
 			"/manifest.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-zh-hant.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/manifest-ru.json", "/manifest-es.json", "/manifest-de.json", "/manifest-fr.json", "/manifest-id.json", "/manifest-th.json", "/mermaid.min.js",
 			"/main.js", "/jetbox.css", "/compiled_tailwind.css", "/prism_bundle.js",
 			"/diff_worker.js", "/audio_processor.js", "/icon.png",
 			"/gateway/desktop-bundle.js":
+			return true
+		}
+		if isSafeRelayConversationPath(path) {
 			return true
 		}
 		if strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/i18n/") || strings.HasPrefix(path, "/icons/") || strings.HasPrefix(path, "/symbols-icons/") {

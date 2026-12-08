@@ -2588,6 +2588,7 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 				onStatus: func(statusCode int) {
 					if statusCode >= 200 && statusCode < 300 && cascadeID != "" {
 						h.removeCascade(cascadeID)
+						proxy.MarkDraftDeletedForCascade(cascadeID)
 						h.BumpEvents()
 					}
 				},

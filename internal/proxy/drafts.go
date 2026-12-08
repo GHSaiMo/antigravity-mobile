@@ -714,6 +714,71 @@ func MarkDraftSentFromPayload(cascadeID string, payload []byte, extraScopeKeys .
 	markDraftSentInternal(nil, cascadeID, payload, nil, extraScopeKeys...)
 }
 
+// MarkDraftDeletedForCascade tombstones an active conv:<cascadeId> roaming draft after
+// DeleteCascadeTrajectory succeeds so deleted conversations never linger as orphaned drafts
+// in cross-device draft inboxes. Package-level helper for Hub remote forwarding.
+func MarkDraftDeletedForCascade(cascadeID string) {
+	markDraftDeletedForCascadeInternal(nil, cascadeID)
+}
+
+// MarkDraftDeletedForCascade tombstones an active conv:<cascadeId> roaming draft on this proxy
+// after DeleteCascadeTrajectory succeeds and broadcasts the change over /gateway/events.
+func (p *Proxy) MarkDraftDeletedForCascade(cascadeID string) {
+	markDraftDeletedForCascadeInternal(p, cascadeID)
+}
+
+func markDraftDeletedForCascadeInternal(p *Proxy, cascadeID string) {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return
+	}
+	scopeKey, ok := normalizeDraftScopeKey("conv:" + cid)
+	if !ok {
+		return
+	}
+
+	draftsMu.Lock()
+	ensureDraftsLoadedLocked()
+	existing := draftsStore[scopeKey]
+	if existing == nil || existing.Deleted {
+		draftsMu.Unlock()
+		return
+	}
+	prevAttIDs := attachmentIDsFromDraft(existing)
+	appendDraftHistoryLocked(existing, "deleted", "Gateway")
+	draftsGlobalRev++
+	tomb := &RoamingDraft{
+		ScopeKey:             scopeKey,
+		Rev:                  existing.Rev + 1,
+		GlobalRev:            draftsGlobalRev,
+		Text:                 "",
+		TextHash:             hashDraftText(""),
+		UpdatedAtMs:          time.Now().UnixMilli(),
+		UpdatedByDeviceID:    "gateway",
+		UpdatedByDeviceLabel: "Gateway",
+		Deleted:              true,
+		DeletedReason:        "deleted",
+	}
+	draftsStore[scopeKey] = tomb
+	for ck := range draftsInFlightSends {
+		if ck.scope == scopeKey && ck.rev <= existing.Rev {
+			delete(draftsInFlightSends, ck)
+		}
+	}
+	orphanIDs := collectUnreferencedAttachmentIDsLocked(prevAttIDs)
+	if err := persistDraftsLocked(); err != nil {
+		slog.Warn("[Drafts] failed to persist cascade-deleted draft tombstone", "err", err)
+	}
+	snap := cloneDraft(tomb)
+	draftsMu.Unlock()
+
+	if len(orphanIDs) > 0 {
+		MarkAttachmentsOrphaned(orphanIDs, time.Now())
+	}
+	slog.Info("[Drafts] cascade deleted tombstone", "scope", scopeKey, "rev", snap.Rev, "globalRev", snap.GlobalRev)
+	emitDraftChange(p, snap)
+}
+
 func utf8Prefix(s string, maxBytes int) string {
 	if len(s) <= maxBytes {
 		return s

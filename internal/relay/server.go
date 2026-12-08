@@ -1382,14 +1382,40 @@ func allowedRelayCORSOrigin(reqHost, rawOrigin string) string {
 	return ""
 }
 
+func isSafeRelayAutoHealConversationPath(path string) bool {
+	if !strings.HasPrefix(path, "/c/") {
+		return false
+	}
+	id := path[len("/c/"):]
+	if len(id) == 0 || len(id) > 128 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if i == 0 {
+			if !isAlphaNum {
+				return false
+			}
+			continue
+		}
+		if !isAlphaNum && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
 func shouldServeOfflineAutoHealHTML(r *http.Request) bool {
 	if r == nil || r.Method != http.MethodGet {
 		return false
 	}
 	switch r.URL.Path {
-	case "/", "/index.html", "/desktop", "/pwa":
+	case "/", "/index.html", "/desktop", "/pwa", "/history":
 	default:
-		return false
+		if !isSafeRelayAutoHealConversationPath(r.URL.Path) {
+			return false
+		}
 	}
 	accept := strings.ToLower(r.Header.Get("Accept"))
 	return strings.Contains(accept, "text/html")

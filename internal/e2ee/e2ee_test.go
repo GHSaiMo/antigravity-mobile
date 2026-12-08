@@ -816,7 +816,10 @@ func TestRelayGuardMiddleware_DesktopStaticAssets(t *testing.T) {
 	disabledGuard := RelayGuardMiddlewareWithOptions(inner, RelayGuardOptions{DisableWeb: true})
 
 	desktopPaths := []string{
-		"/desktop", "/pwa", "/main.js", "/jetbox.css", "/compiled_tailwind.css",
+		"/desktop", "/pwa", "/history", "/onboarding",
+		"/c/57cc0137-5843-411e-86c0-fbc4a47416cb",
+		"/c/abc_123",
+		"/main.js", "/jetbox.css", "/compiled_tailwind.css",
 		"/prism_bundle.js", "/diff_worker.js", "/audio_processor.js", "/icon.png", "/symbols-icons/file.svg",
 	}
 	for _, p := range desktopPaths {
@@ -835,12 +838,31 @@ func TestRelayGuardMiddleware_DesktopStaticAssets(t *testing.T) {
 		}
 	}
 
-	// Plaintext desktop RPCs & artifacts MUST still be rejected with 426 on relay transport
+	// Malformed or nested /c/* GET paths MUST still be rejected with 426 on relay transport
+	for _, badGet := range []string{
+		"/c/",
+		"/c/foo/bar",
+		"/c/../gateway/status",
+		"/c/app.js",
+		"/c/.hidden",
+	} {
+		req := httptest.NewRequest(http.MethodGet, badGet, nil)
+		req = req.WithContext(WithRelayTransport(req.Context()))
+		rr := httptest.NewRecorder()
+		allowedGuard.ServeHTTP(rr, req)
+		if rr.Code != http.StatusUpgradeRequired {
+			t.Errorf("expected 426 for unsafe GET path %s, got %d", badGet, rr.Code)
+		}
+	}
+
+	// Plaintext desktop RPCs, artifacts & POST /c/* smuggling MUST still be rejected with 426 on relay transport
 	for _, blocked := range []string{
 		"/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories",
 		"/static/artifacts/c1/img.png",
 		"/gateway/rpc-mux",
 		"/api/v1/auth/pair",
+		"/c/StartCascade",
+		"/c/57cc0137-5843-411e-86c0-fbc4a47416cb",
 	} {
 		req := httptest.NewRequest(http.MethodPost, blocked, nil)
 		req = req.WithContext(WithRelayTransport(req.Context()))

@@ -2336,3 +2336,93 @@ func TestHubRoutesVirtualProjectAliasToRemoteNode(t *testing.T) {
 		t.Fatalf("expected stripped virtual project alias key forwarded to m1, got %+v", capturedAlias)
 	}
 }
+
+func TestHubRemoteDeleteCascadeTrajectory_TombstonesHubDraft(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+
+	const remoteCID = "cid-hub-delete-draft-1"
+	const scope = "conv:" + remoteCID
+
+	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			writeJSON(w, http.StatusOK, map[string]any{
+				"trajectorySummaries": map[string]any{
+					remoteCID: map[string]any{"summary": "Remote conv", "stepCount": 2},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/DeleteCascadeTrajectory"):
+			writeJSON(w, http.StatusOK, map[string]any{})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer m1.Close()
+
+	localProxy := proxy.NewProxy(&stubInspector{healthy: true, port: 44445})
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/gateway/drafts", localProxy.HandleDrafts)
+	localMux.HandleFunc("/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"trajectorySummaries": map[string]any{}})
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-delete-draft-cleanup",
+		HubName:          "HubMac",
+		DataDir:          tmp,
+		StaticNodes:      []string{"m1=" + m1.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true, port: 44445},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	handler := withTestHubAuth(h.WrapHandler(localMux))
+
+	// Populate cascade index so Hub routes DeleteCascadeTrajectory to m1.
+	listRec := httptest.NewRecorder()
+	handler.ServeHTTP(listRec, httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`)))
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list failed: %d %s", listRec.Code, listRec.Body.String())
+	}
+
+	// Save a draft on Hub for the remote conversation.
+	putBody, _ := json.Marshal(map[string]any{
+		"scopeKey":    scope,
+		"baseRev":     0,
+		"deviceId":    "ios-hub-1",
+		"deviceLabel": "iPhone",
+		"text":        "draft on remote conv",
+	})
+	putRec := httptest.NewRecorder()
+	handler.ServeHTTP(putRec, httptest.NewRequest(http.MethodPut, "/gateway/drafts", bytes.NewReader(putBody)))
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT draft failed: %d %s", putRec.Code, putRec.Body.String())
+	}
+
+	// Delete the remote conversation via Hub.
+	delRec := httptest.NewRecorder()
+	handler.ServeHTTP(delRec, httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/DeleteCascadeTrajectory", strings.NewReader(`{"cascadeId":"`+remoteCID+`"}`)))
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("DeleteCascadeTrajectory failed: %d %s", delRec.Code, delRec.Body.String())
+	}
+
+	// Verify Hub tombstoned conv:<remoteCID> with reason="deleted".
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/gateway/drafts?scopeKey="+scope, nil))
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET draft failed: %d %s", getRec.Code, getRec.Body.String())
+	}
+	var got struct {
+		Draft *proxy.RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode GET draft: %v", err)
+	}
+	if got.Draft == nil || !got.Draft.Deleted || got.Draft.DeletedReason != "deleted" {
+		t.Fatalf("expected Hub draft tombstoned after remote DeleteCascadeTrajectory, got %+v", got.Draft)
+	}
+}
