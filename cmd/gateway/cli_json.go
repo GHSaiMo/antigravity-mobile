@@ -37,6 +37,7 @@ var cliCapabilitiesV1 = []string{
 	"envelope.v1",
 	"version.v1",
 	"status.v1",
+	"stop.v1",
 }
 
 type globalCLIOptions struct {
@@ -217,15 +218,48 @@ func cliJSONCapabilities() []string {
 	return out
 }
 
+func supportsJSONCommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	cmd := normalizeTopLevelCommand(args[0])
+	switch cmd {
+	case "version", "status", "stop":
+		return true
+	case "service", "daemon":
+		if len(args) < 2 {
+			return false
+		}
+		sub := strings.ToLower(strings.TrimSpace(args[1]))
+		return sub == "uninstall" || sub == "remove" || sub == "disable"
+	default:
+		return false
+	}
+}
+
 func inferCommandName(args []string) string {
+	var pos []string
 	for _, arg := range args {
 		trimmed := strings.TrimSpace(arg)
 		if trimmed == "" || strings.HasPrefix(trimmed, "-") {
 			continue
 		}
-		return normalizeTopLevelCommand(trimmed)
+		pos = append(pos, trimmed)
+		if len(pos) >= 2 {
+			break
+		}
 	}
-	return "mgy"
+	if len(pos) == 0 {
+		return "mgy"
+	}
+	cmd := normalizeTopLevelCommand(pos[0])
+	if (cmd == "service" || cmd == "daemon") && len(pos) >= 2 {
+		sub := strings.ToLower(pos[1])
+		if sub == "uninstall" || sub == "remove" || sub == "disable" {
+			return "service uninstall"
+		}
+	}
+	return cmd
 }
 
 // unsupportedJSONCommandError resolves the command name and error message when --json is

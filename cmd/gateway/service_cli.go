@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"runtime"
@@ -17,7 +18,7 @@ import (
 	"antigravity-mobile/internal/service"
 )
 
-func runServiceCmd(args []string) {
+func runServiceCmd(args []string, opts globalCLIOptions) {
 	if len(args) == 0 {
 		runServiceStatus(nil)
 		return
@@ -29,7 +30,7 @@ func runServiceCmd(args []string) {
 	case "install", "enable":
 		runServiceInstall(rest)
 	case "uninstall", "remove", "disable":
-		runServiceUninstall(rest)
+		runServiceUninstall(rest, opts)
 	case "start":
 		runServiceAction(sub, rest)
 	case "stop":
@@ -389,21 +390,111 @@ func runServiceInstall(args []string) {
 	fmt.Println()
 }
 
-func runServiceUninstall(args []string) {
-	if hasHelpArg(args) {
-		runServiceHelp()
-		return
+type cliServiceUninstallData struct {
+	Backend      string `json:"backend"`
+	Name         string `json:"name"`
+	Removed      bool   `json:"removed"`
+	WasInstalled bool   `json:"was_installed"`
+}
+
+type serviceUninstallDeps struct {
+	stdout     io.Writer
+	stderr     io.Writer
+	newManager func() (service.Manager, error)
+}
+
+func runServiceUninstall(args []string, opts globalCLIOptions) {
+	code := executeServiceUninstall(args, opts, serviceUninstallDeps{
+		stdout:     os.Stdout,
+		stderr:     os.Stderr,
+		newManager: service.NewManager,
+	})
+	if code != 0 {
+		os.Exit(code)
 	}
-	mgr := newServiceManagerOrExit()
+}
+
+func executeServiceUninstall(args []string, opts globalCLIOptions, deps serviceUninstallDeps) int {
+	if !opts.JSON && hasHelpArg(args) {
+		runServiceHelp()
+		return 0
+	}
+	if len(args) > 0 {
+		msg := fmt.Sprintf("unexpected arguments for service uninstall: %s", strings.Join(args, " "))
+		if opts.JSON {
+			_ = writeCLIJSONError(deps.stdout, "service uninstall", cliErrInvalidArgs, msg, nil, nil)
+		} else {
+			_, _ = fmt.Fprintf(deps.stderr, "❌ %s\n", msg)
+		}
+		return 1
+	}
+
+	newMgr := deps.newManager
+	if newMgr == nil {
+		newMgr = service.NewManager
+	}
+	mgr, err := newMgr()
+	if err != nil {
+		if opts.JSON {
+			_ = writeCLIJSONError(deps.stdout, "service uninstall", cliErrInternalError, err.Error(), nil, map[string]any{
+				"backend": "unsupported",
+			})
+			return 1
+		}
+		fmt.Fprint(deps.stderr, i18n.Sprintf14(
+			"❌ 当前系统不支持原生后台服务管理: %v\n",
+			"❌ 目前系統不支援原生背景服務管理: %v\n",
+			"❌ Native background service management is unavailable on this OS: %v\n",
+			"❌ この OS ではネイティブバックグラウンドサービス管理を利用できません: %v\n",
+			"❌ Bu işletim sisteminde yerel arka plan servis yönetimi kullanılamıyor: %v\n",
+			"❌ Hệ điều hành này không hỗ trợ quản lý dịch vụ nền gốc: %v\n",
+			"❌ 이 OS에서는 기본 백그라운드 서비스 관리를 지원하지 않습니다: %v\n",
+			"❌ O gerenciamento nativo de serviço em segundo plano não está disponível neste SO: %v\n",
+			"❌ Нативное управление фоновым демоном недоступно на этой ОС: %v\n",
+			"❌ La gestión nativa de daemon en segundo plano no está disponible en este SO: %v\n",
+			"❌ Native Hintergrund-Daemon-Verwaltung ist auf diesem OS nicht verfügbar: %v\n",
+			"❌ La gestion native des services d'arrière-plan n'est pas disponible sur cet OS : %v\n",
+			"❌ Manajemen layanan latar belakang asli tidak tersedia di OS ini: %v\n",
+			"❌ ระบบปฏิบัติการนี้ไม่รองรับการจัดการบริการพื้นหลังแบบเนทีฟ: %v\n",
+			err,
+		))
+		return 1
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
 	removed, err := mgr.Uninstall(ctx)
 	if err != nil {
+		if opts.JSON {
+			errCode := cliErrInternalError
+			if errors.Is(err, service.ErrElevationRequired) {
+				errCode = cliErrElevationRequired
+			}
+			_ = writeCLIJSONError(deps.stdout, "service uninstall", errCode, err.Error(), nil, map[string]any{
+				"backend": normalizeServiceBackend(mgr.BackendName()),
+				"name":    mgr.ServiceName(),
+			})
+			return 1
+		}
 		printServiceError("uninstall", err)
+		return 1
 	}
+
+	if opts.JSON {
+		if err := writeCLIJSONOK(deps.stdout, "service uninstall", cliServiceUninstallData{
+			Backend:      normalizeServiceBackend(mgr.BackendName()),
+			Name:         mgr.ServiceName(),
+			Removed:      removed,
+			WasInstalled: removed,
+		}); err != nil {
+			return 1
+		}
+		return 0
+	}
+
 	if !removed {
-		fmt.Println(i18n.T14(
+		_, _ = fmt.Fprintln(deps.stdout, i18n.T14(
 			"ℹ️  未检测到已安装的 Multigravity 后台自启服务，无需卸载。",
 			"ℹ️  未偵測到已安裝的 Multigravity 背景自動啟動服務，無需解除安裝。",
 			"ℹ️  Multigravity background service is not installed; nothing to remove.",
@@ -419,9 +510,9 @@ func runServiceUninstall(args []string) {
 			"ℹ️  Layanan latar belakang Multigravity tidak terpasang; tidak ada yang perlu dihapus.",
 			"ℹ️  ไม่ได้ติดตั้งบริการพื้นหลัง Multigravity ไว้ จึงไม่มีรายการให้ลบ",
 		))
-		return
+		return 0
 	}
-	fmt.Print(i18n.Sprintf14(
+	_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf14(
 		"✅ 已停止并移除后台自启服务 (%s: %s)\n",
 		"✅ 已停止並移除背景自動啟動服務 (%s: %s)\n",
 		"✅ Stopped and removed background service (%s: %s)\n",
@@ -438,6 +529,7 @@ func runServiceUninstall(args []string) {
 		"✅ หยุดและลบบริการพื้นหลังเรียบร้อยแล้ว (%s: %s)\n",
 		mgr.BackendName(), mgr.ServiceName(),
 	))
+	return 0
 }
 
 func runServiceAction(action string, args []string) {
