@@ -203,6 +203,8 @@ fun SettingsSheet(
     var pushChannelsLoadedOnce by remember { mutableStateOf(false) }
     var pushChannelsError by remember { mutableStateOf<String?>(null) }
     var pushChannelsStatusBanner by remember { mutableStateOf<String?>(null) }
+    var pushChannelsFetchGen by remember { mutableIntStateOf(0) }
+    var pushChannelsFetchJob by remember { mutableStateOf<Job?>(null) }
     var togglingPushChannelIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var editingPushChannel by remember { mutableStateOf<ExternalPushChannel?>(null) }
     var pushEditorBusy by remember { mutableStateOf(false) }
@@ -243,11 +245,21 @@ fun SettingsSheet(
         }
     }
 
+    fun invalidateInflightPushChannelsFetch() {
+        pushChannelsFetchGen++
+        pushChannelsFetchJob?.cancel()
+        pushChannelsFetchJob = null
+        pushChannelsLoading = false
+    }
+
     fun refreshPushChannels() {
         if (!prefs.isPaired() && !DemoGateway.isEnabled) return
-        sheetScope.launch {
-            pushChannelsLoading = true
+        pushChannelsFetchJob?.cancel()
+        val gen = ++pushChannelsFetchGen
+        pushChannelsLoading = true
+        pushChannelsFetchJob = sheetScope.launch {
             val result = PushChannelsDispatcher.fetch()
+            if (gen != pushChannelsFetchGen) return@launch
             pushChannelsLoading = false
             pushChannelsLoadedOnce = true
             when (result) {
@@ -418,11 +430,14 @@ fun SettingsSheet(
     }
 
     val latestNavStack by rememberUpdatedState(navStack)
+    val latestPushEditorBusy by rememberUpdatedState(pushEditorBusy)
     PredictiveBackHandler(enabled = !isDismissing) { backEvents ->
+        val editorLocked = latestNavStack.current == SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR && latestPushEditorBusy
         val poppingSubpage = latestNavStack.canPop
         var sawProgress = false
         try {
             backEvents.collect { event ->
+                if (editorLocked) return@collect
                 sawProgress = true
                 val p = event.progress.coerceIn(0f, 1f)
                 if (poppingSubpage) {
@@ -432,12 +447,14 @@ fun SettingsSheet(
                     dismissPreviewProgress.snapTo(p)
                 }
             }
+            if (editorLocked) return@PredictiveBackHandler
             if (poppingSubpage) {
                 commitPopAnimated(fromProgress = if (sawProgress) popProgress.value else 0f)
             } else {
                 dismissWithAnimation()
             }
         } catch (_: CancellationException) {
+            if (editorLocked) return@PredictiveBackHandler
             if (poppingSubpage) {
                 sheetScope.launch {
                     popProgress.animateTo(
@@ -530,7 +547,8 @@ fun SettingsSheet(
                         val isImmediateParent = lastIndex > 0 && index == lastIndex - 1
                         val isHiddenAncestor = index < lastIndex - 1
 
-                        val dragModifier = if (isTop && lastIndex > 0) {
+                        val isLockedPushEditor = page == SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR && pushEditorBusy
+                        val dragModifier = if (isTop && lastIndex > 0 && !isLockedPushEditor) {
                             Modifier.pointerInput(page, widthPx) {
                                 var totalDragX = 0f
                                 detectHorizontalDragGestures(
@@ -696,7 +714,10 @@ fun SettingsSheet(
                                     title = resolvedPageTitle,
                                     showBack = index > 0,
                                     backLabel = resolvedBackLabel,
-                                    onBack = { commitPopAnimated(fromProgress = 0f) },
+                                    onBack = {
+                                        if (page == SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR && pushEditorBusy) return@SettingsPageHeader
+                                        commitPopAnimated(fromProgress = 0f)
+                                    },
                                     trailingContent = headerTrailing
                                 )
                                 HorizontalDivider(thickness = 0.5.dp, color = colors.border)
@@ -871,17 +892,19 @@ fun SettingsSheet(
                                             },
                                             onToggleChannel = { ch, nextEnabled ->
                                                 if (!ch.isEnv && ch.id !in togglingPushChannelIds) {
-                                                    val prevList = pushChannels
-                                                    pushChannels = prevList.map { if (it.id == ch.id) it.copy(enabled = nextEnabled) else it }
+                                                    val prevEnabled = ch.enabled
+                                                    invalidateInflightPushChannelsFetch()
+                                                    pushChannels = pushChannels.map { if (it.id == ch.id) it.copy(enabled = nextEnabled) else it }
                                                     pushChannelsError = null
                                                     togglingPushChannelIds = togglingPushChannelIds + ch.id
                                                     sheetScope.launch {
                                                         val res = PushChannelsDispatcher.toggle(ch.id, nextEnabled)
                                                         togglingPushChannelIds = togglingPushChannelIds - ch.id
                                                         res.onSuccess { updated ->
+                                                            invalidateInflightPushChannelsFetch()
                                                             pushChannels = pushChannels.map { if (it.id == updated.id) updated else it }
                                                         }.onFailure { err ->
-                                                            pushChannels = prevList
+                                                            pushChannels = pushChannels.map { if (it.id == ch.id) it.copy(enabled = prevEnabled) else it }
                                                             pushChannelsError = err.message?.takeIf { it.isNotBlank() } ?: "推送渠道同步失败".loc
                                                         }
                                                     }
@@ -908,6 +931,7 @@ fun SettingsSheet(
                                             onTestRequest = { PushChannelsDispatcher.testDraft(it) },
                                             onDeleteRequest = { PushChannelsDispatcher.delete(it) },
                                             onSaveSuccess = { saved, isEdit ->
+                                                invalidateInflightPushChannelsFetch()
                                                 pushChannels = if (isEdit && pushChannels.any { it.id == saved.id }) {
                                                     pushChannels.map { if (it.id == saved.id) saved else it }
                                                 } else {
@@ -918,6 +942,7 @@ fun SettingsSheet(
                                                 commitPopAnimated(fromProgress = 0f)
                                             },
                                             onDeleteSuccess = { deletedId ->
+                                                invalidateInflightPushChannelsFetch()
                                                 pushChannels = pushChannels.filterNot { it.id == deletedId }
                                                 pushChannelsError = null
                                                 commitPopAnimated(fromProgress = 0f)

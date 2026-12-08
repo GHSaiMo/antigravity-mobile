@@ -7,6 +7,7 @@ import com.antigravity.mobile.data.model.ExternalPushChannelType
 import com.antigravity.mobile.data.model.ExternalPushChannelsResponse
 import com.antigravity.mobile.data.model.ExternalPushEventKey
 import com.antigravity.mobile.data.model.ExternalPushValidator
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +67,38 @@ private fun ApiClient.pushTestClient(): OkHttpClient =
         .build()
 
 /**
+ * 仅 HTTP 404 表示宿主机为未实现 `/api/v1/push/channels` 的旧网关。
+ * 网关 `GET /api/v1/push/channels` 永不返回 503；收到 503 通常是中继离线或宿主机暂不可达，
+ * 应作为常规同步错误提示，避免误导用户去“升级网关”（对齐 Web 端 `push_channels.js`）。
+ */
+internal fun isUnsupportedPushChannelsGatewayStatus(statusCode: Int): Boolean = statusCode == 404
+
+private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.AppLang = L10n.currentLang): ExternalPushChannel {
+    val localizedName = when {
+        channel.id == "demo-bark-1" && channel.name == "Bark 备用机" -> when (lang) {
+            L10n.AppLang.ZH -> "Bark 备用机"
+            L10n.AppLang.ZH_HANT -> "Bark 備用機"
+            L10n.AppLang.JA -> "Bark サブ機"
+            else -> "Bark Backup"
+        }
+        channel.id == "demo-feishu-1" && channel.name == "飞书项目群" -> when (lang) {
+            L10n.AppLang.ZH -> "飞书项目群"
+            L10n.AppLang.ZH_HANT -> "飛書專案群"
+            L10n.AppLang.JA -> "Feishu プロジェクト群"
+            else -> "Feishu Team"
+        }
+        channel.id == "env-dingtalk-1" && channel.name == "运维钉钉群" -> when (lang) {
+            L10n.AppLang.ZH -> "运维钉钉群"
+            L10n.AppLang.ZH_HANT -> "維運釘釘群"
+            L10n.AppLang.JA -> "運用 DingTalk 群"
+            else -> "Ops DingTalk"
+        }
+        else -> return channel
+    }
+    return if (localizedName == channel.name) channel else channel.copy(name = localizedName)
+}
+
+/**
  * 演示模式内存外部推送渠道仓库，支持完整增删改开关与模拟送达而不发真实网络请求。
  */
 internal object DemoPushChannelsStore {
@@ -76,7 +109,8 @@ internal object DemoPushChannelsStore {
     }
 
     fun list(): List<ExternalPushChannel> = synchronized(lock) {
-        items.toList()
+        val lang = L10n.currentLang
+        items.map { localizeDemoFixtureName(it, lang) }
     }
 
     fun create(draft: ExternalPushChannelDraft): Result<ExternalPushChannel> {
@@ -222,7 +256,7 @@ internal object DemoPushChannelsStore {
 
 /**
  * GET /api/v1/push/channels
- * 404 / 503 优雅降级为 [PushChannelsFetchResult.UnsupportedGateway]。
+ * 仅 404 优雅降级为 [PushChannelsFetchResult.UnsupportedGateway]；503 走常规网络/离线报错。
  */
 suspend fun ApiClient.fetchPushChannels(): PushChannelsFetchResult = withContext(Dispatchers.IO) {
     if (DemoGateway.isEnabled) {
@@ -235,7 +269,7 @@ suspend fun ApiClient.fetchPushChannels(): PushChannelsFetchResult = withContext
         val req = buildAuthorizedRequest(url).get().build()
         okHttpClient.newCall(req).awaitPushResponse().use { response ->
             val bodyStr = response.body?.string().orEmpty()
-            if (response.code == 404 || response.code == 503) {
+            if (isUnsupportedPushChannelsGatewayStatus(response.code)) {
                 return@withContext PushChannelsFetchResult.UnsupportedGateway
             }
             if (!response.isSuccessful) {

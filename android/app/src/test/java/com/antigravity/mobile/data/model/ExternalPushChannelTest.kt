@@ -1,6 +1,10 @@
 package com.antigravity.mobile.data.model
 
+import com.antigravity.mobile.data.service.DemoPushChannelsStore
 import com.antigravity.mobile.data.service.JsonConfig
+import com.antigravity.mobile.data.service.isUnsupportedPushChannelsGatewayStatus
+import com.antigravity.mobile.ui.components.localizedSegmentLabel
+import com.antigravity.mobile.ui.util.L10n
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -291,5 +295,42 @@ class ExternalPushChannelTest {
         assertTrue(fixtures.any { it.channelType == ExternalPushChannelType.BARK && it.hasEncryptionKey })
         assertTrue(fixtures.any { it.channelType == ExternalPushChannelType.FEISHU && it.hasSecret })
         assertTrue(fixtures.any { it.channelType == ExternalPushChannelType.DINGTALK && it.isEnv })
+    }
+
+    @Test
+    fun onlyHttp404MarksGatewayUnsupportedWhile503StaysTransientError() {
+        assertTrue(isUnsupportedPushChannelsGatewayStatus(404))
+        assertFalse(isUnsupportedPushChannelsGatewayStatus(503))
+        assertFalse(isUnsupportedPushChannelsGatewayStatus(502))
+        assertFalse(isUnsupportedPushChannelsGatewayStatus(500))
+        assertFalse(isUnsupportedPushChannelsGatewayStatus(200))
+    }
+
+    @Test
+    fun localizedSegmentLabelsAndDemoFixturesAvoidTruncationAndChineseLeakage() {
+        val prevPref = L10n.getLanguagePreference()
+        try {
+            L10n.setLanguagePreference("en")
+            assertEquals("Feishu", ExternalPushChannelType.FEISHU.localizedSegmentLabel())
+            val enDemo = DemoPushChannelsStore.list()
+            assertEquals(3, enDemo.size)
+            val cjkRegex = Regex("[\\u4e00-\\u9fff]")
+            enDemo.forEach { ch ->
+                assertFalse("English demo channel name leaked CJK: ${ch.name}", cjkRegex.containsMatchIn(ch.name))
+            }
+
+            L10n.setLanguagePreference("de")
+            assertEquals("Feishu", ExternalPushChannelType.FEISHU.localizedSegmentLabel())
+
+            L10n.setLanguagePreference("zh")
+            assertEquals("飞书", ExternalPushChannelType.FEISHU.localizedSegmentLabel())
+            val zhDemo = DemoPushChannelsStore.list()
+            assertTrue(zhDemo.any { it.name == "Bark 备用机" })
+
+            L10n.setLanguagePreference("zh-Hant")
+            assertEquals("飛書", ExternalPushChannelType.FEISHU.localizedSegmentLabel())
+        } finally {
+            L10n.setLanguagePreference(prevPref)
+        }
     }
 }

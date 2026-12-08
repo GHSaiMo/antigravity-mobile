@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +74,7 @@ internal fun ExternalPushChannelEditorSubpageContent(
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 
-    var draft by remember(initialChannel?.id, initialChannel?.type) {
+    var draft by remember(initialChannel) {
         mutableStateOf(
             if (initialChannel != null) {
                 ExternalPushChannelDraft.fromChannel(initialChannel)
@@ -95,6 +96,12 @@ internal fun ExternalPushChannelEditorSubpageContent(
 
     LaunchedEffect(isBusy) {
         onBusyChange(isBusy)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onBusyChange(false)
+        }
     }
 
     LaunchedEffect(deleteConfirmSignal) {
@@ -178,7 +185,7 @@ internal fun ExternalPushChannelEditorSubpageContent(
                     placeholder = draft.type.localizedLabel(),
                     enabled = controlsEnabled,
                     colors = colors,
-                    onValueChange = { draft = draft.copy(name = it.take(80)) }
+                    onValueChange = { draft = draft.copy(name = it.take(64)) }
                 )
 
                 if (draft.type.usesUrl) {
@@ -221,7 +228,7 @@ internal fun ExternalPushChannelEditorSubpageContent(
                                         lineHeight = 15.sp
                                     )
                                 }
-                            } else if (draft.effectiveHasStoredUrl) {
+                            } else if (draft.effectiveHasStoredUrl && !draft.isEnv) {
                                 val hasAnySecret = (draft.type == ExternalPushChannelType.BARK && draft.effectiveHasStoredEncryptionKey) ||
                                     (draft.type.usesSecret && draft.effectiveHasStoredSecret)
                                 Text(

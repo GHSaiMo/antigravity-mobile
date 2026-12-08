@@ -3065,7 +3065,7 @@
   "已启用 %1$d / %2$d": "Activos %1$d / %2$d",
   "需升级网关": "Actualizar gateway",
   "已配置渠道": "Canales configurados",
-  "添加第一个渠道": "Añadir primer canal",
+  "添加第一个渠道": "Agregar primer canal",
   "点击卡片进入编辑页；支持右滑手势与系统预测性返回。": "Toca una tarjeta para editar; admite gestos de deslizamiento y retroceso predictivo.",
   "凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；Hub 模式下由 Hub 统一聚合各节点事件并分发。": "Las credenciales se guardan en tu gateway local con permisos 0600 y se muestran enmascaradas. En modo Hub, el Hub agrupa y envía los eventos de todos los nodos.",
   "当前连接的 mgy 网关暂不支持外部推送渠道接口，请将宿主机网关升级至最新版本后重试。": "El gateway mgy conectado aún no admite canales de push externo. Actualiza el gateway del host a la última versión y vuelve a intentarlo.",

@@ -441,8 +441,9 @@ internal fun EditorSecretFieldRow(
             ) {
                 if (value.isEmpty()) {
                     val showConfiguredGreen = hasPreservableStored && !clearChecked
+                    val configuredPlaceholder = if (isEnv) "已配置".loc else "已配置（留空不变）".loc
                     Text(
-                        text = if (showConfiguredGreen) "已配置（留空不变）".loc else emptyPlaceholder,
+                        text = if (showConfiguredGreen) configuredPlaceholder else emptyPlaceholder,
                         color = if (showConfiguredGreen) colors.accentGreen else colors.textMuted,
                         fontSize = 13.sp,
                         fontWeight = if (showConfiguredGreen) FontWeight.Medium else FontWeight.Normal,

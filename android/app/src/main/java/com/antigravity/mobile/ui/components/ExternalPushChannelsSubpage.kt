@@ -38,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -83,8 +82,14 @@ internal fun ExternalPushChannelType.avatarColor(colors: AppColors): Color = whe
 internal fun ExternalPushChannelType.localizedLabel(): String =
     if (isBrandLiteral) labelKey else labelKey.loc
 
-internal fun ExternalPushChannelType.localizedSegmentLabel(): String =
-    if (isBrandLiteral || segmentLabelKey == "Webhook") segmentLabelKey else segmentLabelKey.loc
+internal fun ExternalPushChannelType.localizedSegmentLabel(): String = when (this) {
+    ExternalPushChannelType.FEISHU -> when (L10n.currentLang) {
+        L10n.AppLang.ZH -> "飞书"
+        L10n.AppLang.ZH_HANT -> "飛書"
+        else -> "Feishu"
+    }
+    else -> if (isBrandLiteral || segmentLabelKey == "Webhook") segmentLabelKey else segmentLabelKey.loc
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -459,10 +464,14 @@ private fun ExternalPushChannelRow(
                 checked = channel.enabled,
                 onCheckedChange = if (channel.isEnv || isToggleBusy) null else onToggle,
                 enabled = !channel.isEnv && !isToggleBusy,
-                modifier = Modifier.alpha(if (channel.isEnv) 0.55f else 1f),
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = colors.accentIndigo
+                    checkedTrackColor = colors.accentIndigo,
+                    disabledCheckedThumbColor = Color.White.copy(alpha = 0.9f),
+                    disabledCheckedTrackColor = colors.accentIndigo.copy(alpha = if (colors.isDark) 0.48f else 0.42f),
+                    disabledUncheckedThumbColor = colors.textMuted.copy(alpha = 0.7f),
+                    disabledUncheckedTrackColor = colors.surfaceVariant.copy(alpha = 0.65f),
+                    disabledUncheckedBorderColor = colors.border.copy(alpha = 0.65f)
                 )
             )
         }
