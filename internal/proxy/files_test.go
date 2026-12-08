@@ -2042,3 +2042,167 @@ func TestExtractCodeWorkspaceFolderPaths_SymlinkAndValidator(t *testing.T) {
 		t.Errorf("expected symlink targeting .ssh to be rejected, got %v", got)
 	}
 }
+
+func TestIsWindowsDriveRelativePath(t *testing.T) {
+	rejected := []string{
+		"/etc/passwd",
+		"/etc/shadow",
+		"/./etc/passwd",
+		"/foo/../etc/passwd",
+		`\etc\passwd`,
+		`/\etc/passwd`,
+		`\/etc/passwd`,
+		"/usr/bin/sh",
+		"/",
+		`\`,
+	}
+	for _, p := range rejected {
+		if !isWindowsDriveRelativePath(p, "windows") {
+			t.Errorf("expected isWindowsDriveRelativePath(%q, windows) == true", p)
+		}
+		if isWindowsDriveRelativePath(p, "linux") || isWindowsDriveRelativePath(p, "darwin") {
+			t.Errorf("expected isWindowsDriveRelativePath(%q, unix) == false", p)
+		}
+	}
+
+	allowed := []string{
+		`C:\Users\alice\file.txt`,
+		`D:\Projects\etc`,
+		`D:\Projects\etc\config.yaml`,
+		`\\server\share\proj\readme.md`,
+		`//server/share/proj/readme.md`,
+		`relative\path.txt`,
+		"",
+	}
+	for _, p := range allowed {
+		if isWindowsDriveRelativePath(p, "windows") {
+			t.Errorf("expected isWindowsDriveRelativePath(%q, windows) == false", p)
+		}
+	}
+}
+
+func TestIsBlockedWorkspaceTempPathForOS(t *testing.T) {
+	winTempDirs := []string{`C:\Users\alice\AppData\Local\Temp`}
+	defaultWinRoots := []string{`C:\Users\alice\`, `D:\`}
+
+	if !isBlockedWorkspaceTempPathForOS("windows", `C:\Users\alice\AppData\Local\Temp`, defaultWinRoots, winTempDirs) {
+		t.Errorf("expected Windows system temp root itself to be blocked")
+	}
+	if !isBlockedWorkspaceTempPathForOS("windows", `C:\Users\alice\AppData\Local\Temp\sub\file.txt`, defaultWinRoots, winTempDirs) {
+		t.Errorf("expected file under Windows system temp dir to be blocked")
+	}
+	if isBlockedWorkspaceTempPathForOS("windows", `C:\Users\alice\AppData\Local\Temp2\file.txt`, defaultWinRoots, winTempDirs) {
+		t.Errorf("expected sibling Temp2 directory not to be blocked")
+	}
+	if isBlockedWorkspaceTempPathForOS("windows", `C:\Users\alice\Projects\app.go`, defaultWinRoots, winTempDirs) {
+		t.Errorf("expected regular home directory path not to be blocked")
+	}
+	if isBlockedWorkspaceTempPathForOS("windows", `D:\Projects\app.go`, defaultWinRoots, winTempDirs) {
+		t.Errorf("expected non-system drive directory not to be blocked")
+	}
+
+	explicitTempRoots := []string{`C:\Users\alice\AppData\Local\Temp\allowed-ws`}
+	if isBlockedWorkspaceTempPathForOS("windows", `C:\Users\alice\AppData\Local\Temp\allowed-ws\main.go`, explicitTempRoots, winTempDirs) {
+		t.Errorf("expected explicit workspace root inside temp dir to remain allowed")
+	}
+	if !isBlockedWorkspaceTempPathForOS("windows", `C:\Users\alice\AppData\Local\Temp\other-ws\main.go`, explicitTempRoots, winTempDirs) {
+		t.Errorf("expected sibling dir in temp outside explicit temp root to remain blocked")
+	}
+
+	if isBlockedWorkspaceTempPathForOS("linux", `C:\Users\alice\AppData\Local\Temp\sub\file.txt`, defaultWinRoots, winTempDirs) {
+		t.Errorf("expected linux to always return false")
+	}
+	if isBlockedWorkspaceTempPathForOS("darwin", `C:\Users\alice\AppData\Local\Temp\sub\file.txt`, defaultWinRoots, winTempDirs) {
+		t.Errorf("expected darwin to always return false")
+	}
+}
+
+func TestIsSafeFilePath_WindowsBypassAndDanglingSymlink(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows-specific path normalization and dangling symlink test")
+	}
+
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
+	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
+	resetWorkspaceRootsForTest()
+	t.Cleanup(resetWorkspaceRootsForTest)
+
+	for _, bad := range []string{"/./etc/passwd", "/foo/../etc/passwd", `\etc\passwd`} {
+		if IsSafeFilePath(bad) {
+			t.Errorf("expected IsSafeFilePath(%q) to be false", bad)
+		}
+		if IsSafeReadableFilePath(bad) {
+			t.Errorf("expected IsSafeReadableFilePath(%q) to be false", bad)
+		}
+	}
+
+	userEtcFile := filepath.Join(home, "Projects", "etc", "config.yaml")
+	if err := os.MkdirAll(filepath.Dir(userEtcFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(userEtcFile, []byte("ok: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !IsSafeFilePath(userEtcFile) {
+		t.Errorf("expected user project etc file %q to remain allowed", userEtcFile)
+	}
+
+	workDir := filepath.Join(home, "Projects", "symlink-checks")
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	singleHop1 := filepath.Join(workDir, "dangling_hosts")
+	if err := os.Symlink("/etc/hosts", singleHop1); err != nil {
+		t.Skipf("symlinks unavailable on this Windows host: %v", err)
+	}
+	singleHop2 := filepath.Join(workDir, "dangling_dot_hosts")
+	if err := os.Symlink("/./etc/hosts", singleHop2); err != nil {
+		t.Fatal(err)
+	}
+	hop2 := filepath.Join(workDir, "hop2")
+	hop1 := filepath.Join(workDir, "hop1")
+	if err := os.Symlink("/etc/hosts", hop2); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(hop2, hop1); err != nil {
+		t.Fatal(err)
+	}
+	danglingDir := filepath.Join(workDir, "dangling_dir")
+	if err := os.Symlink("/etc", danglingDir); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, link := range []string{
+		singleHop1,
+		singleHop2,
+		hop1,
+		filepath.Join(danglingDir, "sub", "file.txt"),
+	} {
+		if IsSafeFilePath(link) {
+			t.Errorf("expected dangling symlink path %q to be rejected by IsSafeFilePath", link)
+		}
+		if IsSafeReadableFilePath(link) {
+			t.Errorf("expected dangling symlink path %q to be rejected by IsSafeReadableFilePath", link)
+		}
+	}
+
+	validTargetDir := filepath.Join(workDir, "real_dir")
+	if err := os.MkdirAll(validTargetDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	validDirLink := filepath.Join(workDir, "valid_dir_link")
+	if err := os.Symlink(validTargetDir, validDirLink); err != nil {
+		t.Fatal(err)
+	}
+	newFileUnderValidLink := filepath.Join(validDirLink, "newfile.txt")
+	if !IsSafeFilePath(newFileUnderValidLink) {
+		t.Errorf("expected uncreated file %q under valid directory symlink to be allowed", newFileUnderValidLink)
+	}
+}
