@@ -332,7 +332,7 @@ class CacheManager(context: Context) {
                     mediaAliasMap[mediaKeyHash(k)] = primaryName
                 }
                 persistMediaAliasesLocked()
-                enforceMediaCacheCapLocked(maxMediaMB = PreferencesManager(appContext).mediaCacheMaxMB)
+                enforceMediaCacheCapLocked(maxMediaMB = PreferencesManager.shared(appContext).mediaCacheMaxMB)
                 dest
             } catch (e: Exception) {
                 Log.w(TAG, "storeMediaFile failed: ${e.message}")
@@ -363,7 +363,7 @@ class CacheManager(context: Context) {
                         mediaAliasMap[mediaKeyHash(k)] = primaryName
                     }
                     persistMediaAliasesLocked()
-                    enforceMediaCacheCapLocked(maxMediaMB = PreferencesManager(appContext).mediaCacheMaxMB)
+                    enforceMediaCacheCapLocked(maxMediaMB = PreferencesManager.shared(appContext).mediaCacheMaxMB)
                 } catch (e: Exception) {
                     Log.w(TAG, "storeMediaBytes failed: ${e.message}")
                 }

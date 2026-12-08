@@ -281,4 +281,26 @@ class MathSymbolProcessorTest {
         assertFalse(FileIconResolver.isMarkdownDocument("main.go"))
         assertFalse(FileIconResolver.isMarkdownDocument("/api/v1/files/raw?uri=file%3A%2F%2F%2FUsers%2Fdemo%2Fdata.pdf"))
     }
+
+    @Test
+    fun `ProcessedMathCache verifies source equality on hashCode collisions`() {
+        // "Aa" and "BB" share identical Java String.hashCode() == 2112.
+        val first = "\$\\alpha\$ Aa"
+        val second = "\$\\alpha\$ BB"
+        assertEquals(first.hashCode(), second.hashCode())
+        assertEquals("α Aa", MathSymbolProcessor.process(first))
+        assertEquals("α BB", MathSymbolProcessor.process(second))
+    }
+
+    @Test
+    fun `MarkdownParser marks unclosed streaming code fences as isClosed false`() {
+        val unclosed = MarkdownParser.parse("```mermaid\ngraph TD\nA --> B", cacheResult = false)
+        val unclosedCode = unclosed.single() as MarkdownBlock.CodeBlock
+        assertEquals("mermaid", unclosedCode.lang)
+        assertFalse("Unclosed streaming fence must have isClosed=false", unclosedCode.isClosed)
+
+        val closed = MarkdownParser.parse("```mermaid\ngraph TD\nA --> B\n```", cacheResult = true)
+        val closedCode = closed.single() as MarkdownBlock.CodeBlock
+        assertTrue("Closed fence must have isClosed=true", closedCode.isClosed)
+    }
 }

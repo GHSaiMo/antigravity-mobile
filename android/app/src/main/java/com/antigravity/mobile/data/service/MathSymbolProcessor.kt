@@ -1220,16 +1220,19 @@ object MathSymbolProcessor {
     }
 
     private final class ProcessedMathCache {
-        private val lock = Any()
-        private val cache = LinkedHashMap<Int, String>(100, 0.75f, true)
+        private data class Entry(val source: String, val processed: String)
 
-        fun get(hash: Int): String? {
+        private val lock = Any()
+        private val cache = LinkedHashMap<Int, Entry>(100, 0.75f, true)
+
+        fun get(hash: Int, source: String): String? {
             synchronized(lock) {
-                return cache[hash]
+                val entry = cache[hash] ?: return null
+                return if (entry.source == source) entry.processed else null
             }
         }
 
-        fun set(hash: Int, value: String) {
+        fun set(hash: Int, source: String, value: String) {
             synchronized(lock) {
                 if (cache.size > 500) {
                     val it = cache.iterator()
@@ -1238,7 +1241,7 @@ object MathSymbolProcessor {
                         it.remove()
                     }
                 }
-                cache[hash] = value
+                cache[hash] = Entry(source = source, processed = value)
             }
         }
     }
@@ -1255,7 +1258,7 @@ object MathSymbolProcessor {
         if (!text.contains("$") && !text.contains("\\")) return text
 
         val hash = text.hashCode()
-        cache.get(hash)?.let { return it }
+        cache.get(hash, text)?.let { return it }
 
         var protectedText = text
 
@@ -1297,7 +1300,7 @@ object MathSymbolProcessor {
             protectedText = protectedText.replace(token, codeBlocks[idx])
         }
 
-        cache.set(hash, protectedText)
+        cache.set(hash, text, protectedText)
         return protectedText
     }
 

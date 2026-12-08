@@ -58,10 +58,24 @@ class LiveActivityNotificationManager(
     private val lastBuiltNotifications = ConcurrentHashMap<String, Notification>()
     private val recentlyEndedAtMs = ConcurrentHashMap<String, Long>()
     private val consecutivePollFailures = ConcurrentHashMap<String, Int>()
+    private val lastPublishedSignatures = ConcurrentHashMap<String, ActivityNotificationSignature>()
+    private val lastPublishedAtMs = ConcurrentHashMap<String, Long>()
+
+    private data class ActivityNotificationSignature(
+        val title: String,
+        val status: String,
+        val stepCount: Int,
+        val latestAction: String,
+        val runningTaskCount: Int,
+        val hasPendingAction: Boolean,
+        val isHighRiskAction: Boolean,
+        val pendingStepIndex: Int?
+    )
 
     @Volatile private var activeCascadeId: String? = null
     @Volatile private var isNotificationActive: Boolean = false
     @Volatile private var lastActionNotifiedForCascade: String? = null
+    @Volatile private var isAppInForeground: Boolean = true
     private var fallbackWatcherJob: Job? = null
 
     /**
@@ -83,7 +97,20 @@ class LiveActivityNotificationManager(
                 sharedInstance = this
             }
         }
-        cleanUpOrphanedActivities()
+        cleanUpOrphanedActivitiesAsync()
+    }
+
+    fun setAppForeground(inForeground: Boolean) {
+        isAppInForeground = inForeground
+    }
+
+    fun cleanUpOrphanedActivitiesAsync(
+        keepingCascadeId: String? = null,
+        runningCascadeIds: Set<String>? = null
+    ) {
+        scope.launch {
+            cleanUpOrphanedActivities(keepingCascadeId = keepingCascadeId, runningCascadeIds = runningCascadeIds)
+        }
     }
 
     fun attachApiClient(client: ApiClient) {
@@ -92,7 +119,7 @@ class LiveActivityNotificationManager(
 
     private fun resolveApiClient(): ApiClient? {
         apiClient?.let { return it }
-        val p = prefs ?: PreferencesManager(context)
+        val p = prefs ?: PreferencesManager.shared(context)
         if (!p.isPaired()) return null
         val connMgr = ConnectionManager(context)
         return ApiClient(context, p, connMgr).also { apiClient = it }
@@ -284,7 +311,7 @@ class LiveActivityNotificationManager(
             .toMutableSet()
         // Keep still-grace-protected active tasks from being silently cancelled before server catches up.
         runningIds.addAll(activeCascadeIds)
-        cleanUpOrphanedActivities(runningCascadeIds = runningIds)
+        cleanUpOrphanedActivitiesAsync(runningCascadeIds = runningIds)
     }
 
     private fun buildOngoingNotification(
@@ -478,12 +505,61 @@ class LiveActivityNotificationManager(
             null
         }
 
+        val resolvedNotifTitle = cleanedTitle ?: cascadeTitles[cascadeId].orEmpty()
+        val signature = ActivityNotificationSignature(
+            title = resolvedNotifTitle,
+            status = status,
+            stepCount = stepCount,
+            latestAction = latestAction,
+            runningTaskCount = runningTaskCount,
+            hasPendingAction = hasPendingAction,
+            isHighRiskAction = isHighRiskAction,
+            pendingStepIndex = effectivePendingStepIndex
+        )
+        val prevSignature = lastPublishedSignatures[cascadeId]
+        val prevPublishedAt = lastPublishedAtMs[cascadeId] ?: 0L
+        val nowMs = System.currentTimeMillis()
+        val isFirstStart = !wasAlreadyTracked || prevSignature == null
+        val isApprovalTransition = prevSignature != null && (
+            prevSignature.hasPendingAction != hasPendingAction ||
+                prevSignature.pendingStepIndex != effectivePendingStepIndex ||
+                prevSignature.isHighRiskAction != isHighRiskAction
+            )
+        val isStatusTransition = prevSignature != null && prevSignature.status != status
+        val isDuplicate = !isFirstStart && prevSignature == signature
+        val isThrottled = !isFirstStart &&
+            !isApprovalTransition &&
+            !isStatusTransition &&
+            (nowMs - prevPublishedAt) < NOTIFICATION_UPDATE_MIN_INTERVAL_MS
+
+        if (isDuplicate || isThrottled) {
+            if (!AgentTaskForegroundService.isRunning && fallbackWatcherJob?.isActive != true) {
+                val cachedNotif = lastBuiltNotifications[cascadeId]
+                if (cachedNotif != null) {
+                    val fgsStarted = AgentTaskForegroundService.startOrEnsure(
+                        context = context,
+                        cascadeId = cascadeId,
+                        notifId = resolveNotificationId(cascadeId),
+                        notification = cachedNotif
+                    )
+                    if (fgsStarted) {
+                        stopFallbackWatcher()
+                    } else {
+                        ensureFallbackWatcherRunning()
+                    }
+                } else {
+                    ensureFallbackWatcherRunning()
+                }
+            }
+            return
+        }
+
         val notifId = resolveNotificationId(cascadeId)
         dismissRunnables[notifId]?.let { handler.removeCallbacks(it) }
         dismissRunnables.remove(notifId)
 
         val notification = buildOngoingNotification(
-            title = cleanedTitle ?: cascadeTitles[cascadeId].orEmpty(),
+            title = resolvedNotifTitle,
             cascadeId = cascadeId,
             status = status,
             stepCount = stepCount,
@@ -494,6 +570,8 @@ class LiveActivityNotificationManager(
             pendingStepIndex = effectivePendingStepIndex
         )
         lastBuiltNotifications[cascadeId] = notification
+        lastPublishedSignatures[cascadeId] = signature
+        lastPublishedAtMs[cascadeId] = nowMs
 
         // 1. Update persistent Live Activity progress notification
         try {
@@ -514,9 +592,6 @@ class LiveActivityNotificationManager(
         } else {
             ensureFallbackWatcherRunning()
         }
-
-        // Clean up any truly orphaned activities from previous dead tasks
-        cleanUpOrphanedActivities(keepingCascadeId = cascadeId)
 
         // 3. If user interaction / approval is required, post a high-priority heads-up alert with sound & vibration
         val resolvedTitle = cleanedTitle ?: cascadeTitles[cascadeId].orEmpty().ifBlank { "Agent 任务执行中".loc }
@@ -576,6 +651,8 @@ class LiveActivityNotificationManager(
         activityBaselineSteps.remove(targetCascadeId)
         activePendingStepIndices.remove(targetCascadeId)
         lastBuiltNotifications.remove(targetCascadeId)
+        lastPublishedSignatures.remove(targetCascadeId)
+        lastPublishedAtMs.remove(targetCascadeId)
         consecutivePollFailures.remove(targetCascadeId)
         val cachedTitle = cascadeTitles.remove(targetCascadeId).orEmpty()
         val resolvedTitle = title?.trim()?.takeIf {
@@ -685,8 +762,11 @@ class LiveActivityNotificationManager(
     /**
      * Polls every currently active tracked cascade once via HTTP and synchronizes its notification
      * state (updating progress/approval or transitioning to completed/failed).
+     *
+     * Suppresses redundant HTTP polling for the actively open foreground cascade when its live
+     * foreground WebSocket stream has received a frame within [FOREGROUND_WS_FRESHNESS_MS].
      */
-    suspend fun pollActiveActivitiesOnce() {
+    suspend fun pollActiveActivitiesOnce(forcePollActiveOpen: Boolean = false) {
         val ids = activeCascadeIds.toList()
         if (ids.isEmpty()) {
             stopFallbackWatcher()
@@ -694,10 +774,21 @@ class LiveActivityNotificationManager(
             return
         }
 
+        val activeOpenId = com.antigravity.mobile.ui.viewmodel.ChatViewModel.activeOpenCascadeId
+        val idsToPoll = if (forcePollActiveOpen) {
+            ids
+        } else {
+            ids.filterNot { cid ->
+                cid == activeOpenId &&
+                    StreamWebSocketClient.hasLiveForegroundStream(cid, FOREGROUND_WS_FRESHNESS_MS)
+            }
+        }
+        if (idsToPoll.isEmpty()) return
+
         val client = resolveApiClient() ?: return
         val nowMs = System.currentTimeMillis()
 
-        for (cid in ids) {
+        for (cid in idsToPoll) {
             if (!activeCascadeIds.contains(cid)) continue
             client.fetchMessages(cid, limit = 5)
                 .onSuccess { payload ->
@@ -785,7 +876,7 @@ class LiveActivityNotificationManager(
         if (activeCascadeIds.isEmpty()) return
         scope.launch {
             try {
-                pollActiveActivitiesOnce()
+                pollActiveActivitiesOnce(forcePollActiveOpen = true)
             } catch (e: Exception) {
                 Log.w(TAG, "Immediate active activity refresh failed: ${e.message}")
             }
@@ -795,13 +886,27 @@ class LiveActivityNotificationManager(
     private fun ensureFallbackWatcherRunning() {
         if (fallbackWatcherJob?.isActive == true) return
         fallbackWatcherJob = scope.launch {
+            val startedAtMs = System.currentTimeMillis()
+            var backgroundPollStep = 0
             delay(2_000L)
             while (isActive && activeCascadeIds.isNotEmpty() && !AgentTaskForegroundService.isRunning) {
+                if (System.currentTimeMillis() - startedAtMs >= MAX_FALLBACK_WATCHER_DURATION_MS) {
+                    Log.w(TAG, "Fallback watcher reached max safety duration; stopping")
+                    break
+                }
                 try {
-                    pollActiveActivitiesOnce()
+                    pollActiveActivitiesOnce(forcePollActiveOpen = false)
                 } catch (_: Exception) {}
                 if (activeCascadeIds.isEmpty() || AgentTaskForegroundService.isRunning) break
-                delay(3_000L)
+                val nextDelayMs = if (isAppInForeground) {
+                    backgroundPollStep = 0
+                    FOREGROUND_WATCHER_POLL_INTERVAL_MS
+                } else {
+                    val idx = backgroundPollStep.coerceAtMost(BACKGROUND_WATCHER_BACKOFF_MS.lastIndex)
+                    backgroundPollStep++
+                    BACKGROUND_WATCHER_BACKOFF_MS[idx]
+                }
+                delay(nextDelayMs)
             }
         }
     }
@@ -822,7 +927,7 @@ class LiveActivityNotificationManager(
         expectedStepIndex: Int? = null,
         gatewayId: String? = null
     ) {
-        val resolvedPrefs = prefs ?: PreferencesManager(context.applicationContext)
+        val resolvedPrefs = prefs ?: PreferencesManager.shared(context.applicationContext)
         if (!resolvedPrefs.enableLiveNotifications) return
 
         val effectiveGatewayId = resolveAlertGatewayId(gatewayId, deeplink)
@@ -941,6 +1046,8 @@ class LiveActivityNotificationManager(
             activePendingStepIndices.remove(cascadeId)
             observedServerRunningIds.remove(cascadeId)
             lastBuiltNotifications.remove(cascadeId)
+            lastPublishedSignatures.remove(cascadeId)
+            lastPublishedAtMs.remove(cascadeId)
             consecutivePollFailures.remove(cascadeId)
             if (activeCascadeId == cascadeId) {
                 activeCascadeId = activeCascadeIds.firstOrNull()
@@ -984,6 +1091,8 @@ class LiveActivityNotificationManager(
             activePendingStepIndices.clear()
             observedServerRunningIds.clear()
             lastBuiltNotifications.clear()
+            lastPublishedSignatures.clear()
+            lastPublishedAtMs.clear()
             consecutivePollFailures.clear()
             dismissRunnables.clear()
             activeCascadeId = null
@@ -1008,6 +1117,11 @@ class LiveActivityNotificationManager(
     companion object {
         private const val TAG = "LiveActivityNotif"
         private const val MAX_CONSECUTIVE_POLL_FAILURES = 60
+        private const val NOTIFICATION_UPDATE_MIN_INTERVAL_MS = 1_500L
+        private const val FOREGROUND_WS_FRESHNESS_MS = 15_000L
+        private const val FOREGROUND_WATCHER_POLL_INTERVAL_MS = 3_000L
+        private const val MAX_FALLBACK_WATCHER_DURATION_MS = 2L * 60L * 60L * 1000L
+        private val BACKGROUND_WATCHER_BACKOFF_MS = longArrayOf(5_000L, 8_000L, 12_000L, 15_000L, 20_000L, 30_000L)
         const val CHANNEL_ID = NotificationChannelManager.CHANNEL_LIVE_ACTIVITY
         const val NOTIFICATION_ID = 1001
 
@@ -1054,7 +1168,7 @@ class LiveActivityNotificationManager(
                     existing
                 } ?: LiveActivityNotificationManager(
                     context = context.applicationContext,
-                    prefs = prefs ?: PreferencesManager(context.applicationContext),
+                    prefs = prefs ?: PreferencesManager.shared(context.applicationContext),
                     apiClient = apiClient
                 ).also { sharedInstance = it }
             }

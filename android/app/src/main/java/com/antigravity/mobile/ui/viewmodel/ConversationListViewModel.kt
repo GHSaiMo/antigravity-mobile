@@ -687,7 +687,7 @@ class ConversationListViewModel(
     private var orchExecSyncJob: kotlinx.coroutines.Job? = null
     private var lastObservedAccountEmail: String? = null
 
-    private val _projects = MutableStateFlow<List<ProjectItem>>(loadInitialProjects())
+    private val _projects = MutableStateFlow<List<ProjectItem>>(emptyList())
     val projects: StateFlow<List<ProjectItem>> = _projects.asStateFlow()
 
     private val _isLoadingProjects = MutableStateFlow(false)
@@ -866,6 +866,12 @@ class ConversationListViewModel(
             }
         }
         rawConversations = loadInitialConversations()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val cachedProjects = loadInitialProjects()
+            if (cachedProjects.isNotEmpty() && _projects.value.isEmpty()) {
+                _projects.value = cachedProjects
+            }
+        }
         connectionManager?.addOnRouteChangedListener(routeChangeListener)
         if (prefs.isPaired()) {
             loadConversations()
@@ -2181,15 +2187,30 @@ class ConversationListViewModel(
         return sorted
     }
 
-    private fun persistConversationsToCache(list: List<ConversationItem>) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+    private var persistConversationsJob: kotlinx.coroutines.Job? = null
+    @Volatile private var pendingCacheSnapshot: List<ConversationItem>? = null
+
+    private fun persistConversationsToCache(list: List<ConversationItem>, immediate: Boolean = false) {
+        pendingCacheSnapshot = list
+        persistConversationsJob?.cancel()
+        persistConversationsJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            if (!immediate) {
+                kotlinx.coroutines.delay(PERSIST_CONVERSATIONS_DEBOUNCE_MS)
+            }
+            val snapshot = pendingCacheSnapshot ?: list
+            pendingCacheSnapshot = null
             try {
-                val nonDrafts = list.filter { !it.isDraft && !prefs.isDeletedConversation(it.id) }
+                val nonDrafts = snapshot.filter { !it.isDraft && !prefs.isDeletedConversation(it.id) }
                 prefs.cachedConversationsJson = apiClient.json.encodeToString(nonDrafts)
             } catch (e: Exception) {
                 Log.w("ConvListVM", "Failed to cache conversations: ${e.message}")
             }
         }
+    }
+
+    fun flushPendingCacheWrites() {
+        val snapshot = pendingCacheSnapshot ?: return
+        persistConversationsToCache(snapshot, immediate = true)
     }
 
     private fun loadInitialProjects(): List<ProjectItem> {
@@ -2646,6 +2667,7 @@ class ConversationListViewModel(
                 forkStepIndex = old.forkStepIndex ?: item.forkStepIndex,
                 isCloud = old.isCloud || item.isCloud
             )
+            if (merged == old) return
             val list = rawConversations.toMutableList()
             list[existingIndex] = merged
             list
@@ -3077,6 +3099,8 @@ class ConversationListViewModel(
     }
 
     companion object {
+        private const val PERSIST_CONVERSATIONS_DEBOUNCE_MS = 2_500L
+
         internal fun isActivelyWorking(item: ConversationItem): Boolean =
             !item.status.needsAction && !item.status.isError && item.isWorking
 

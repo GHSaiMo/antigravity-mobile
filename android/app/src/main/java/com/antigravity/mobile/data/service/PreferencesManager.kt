@@ -22,13 +22,13 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 class PreferencesManager(context: Context) {
-    private val appContext = context.applicationContext
+    private val appContext = context.applicationContext ?: context
     private val securePrefs: SharedPreferences? = try {
-        val masterKey = MasterKey.Builder(context)
+        val masterKey = MasterKey.Builder(appContext)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
         EncryptedSharedPreferences.create(
-            context,
+            appContext,
             "agy_secure_prefs",
             masterKey,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
@@ -40,7 +40,7 @@ class PreferencesManager(context: Context) {
     }
 
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("agy_standard_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("agy_standard_prefs", Context.MODE_PRIVATE)
 
     // Keep backing helpers initialized before any StateFlow initializers or init blocks read them.
     private val draftJson = JsonConfig.instance
@@ -112,6 +112,8 @@ class PreferencesManager(context: Context) {
     fun switchStorageNamespace(namespace: String) {
         memDeviceToken = null
         memDeviceTokenLoaded = false
+        memDeviceId = null
+        memDeviceIdLoaded = false
         memE2eeKeyB64 = null
         memE2eeKeyLoaded = false
         memDeletedConversations = null
@@ -139,6 +141,8 @@ class PreferencesManager(context: Context) {
             ?.apply()
         memDeviceToken = null
         memDeviceTokenLoaded = false
+        memDeviceId = null
+        memDeviceIdLoaded = false
         memE2eeKeyB64 = null
         memE2eeKeyLoaded = false
     }
@@ -654,11 +658,15 @@ class PreferencesManager(context: Context) {
         if (!legacyToken.isNullOrBlank()) {
             securePrefs?.edit()?.putString(KEY_DEVICE_TOKEN, legacyToken)?.apply()
             prefs.edit().remove(KEY_DEVICE_TOKEN).apply()
+            memDeviceToken = null
+            memDeviceTokenLoaded = false
         }
         val legacyId = prefs.getString(KEY_DEVICE_ID, null)
         if (!legacyId.isNullOrBlank()) {
             securePrefs?.edit()?.putString(KEY_DEVICE_ID, legacyId)?.apply()
             prefs.edit().remove(KEY_DEVICE_ID).apply()
+            memDeviceId = null
+            memDeviceIdLoaded = false
         }
 
         // Purge legacy customServerUrl if it was erroneously populated with LAN or cloud/gateway URLs
@@ -760,7 +768,15 @@ class PreferencesManager(context: Context) {
         }
 
     var deviceId: String?
-        get() = securePrefs?.getString(KEY_DEVICE_ID, null)
+        get() {
+            if (memDeviceIdLoaded) {
+                return memDeviceId
+            }
+            val loaded = securePrefs?.getString(KEY_DEVICE_ID, null)
+            memDeviceId = loaded
+            memDeviceIdLoaded = true
+            return loaded
+        }
         set(value) {
             val sp = securePrefs
             if (sp != null) {
@@ -769,6 +785,8 @@ class PreferencesManager(context: Context) {
                 } else {
                     sp.edit().remove(KEY_DEVICE_ID).apply()
                 }
+                memDeviceId = value
+                memDeviceIdLoaded = true
             } else {
                 Log.e("PreferencesManager", "Cannot store deviceId: EncryptedSharedPreferences unavailable.")
             }
@@ -2076,6 +2094,8 @@ class PreferencesManager(context: Context) {
         editor.apply()
         memDeviceToken = null
         memDeviceTokenLoaded = false
+        memDeviceId = null
+        memDeviceIdLoaded = false
         memE2eeKeyB64 = null
         memE2eeKeyLoaded = false
         memDeletedConversations = null
@@ -2163,9 +2183,24 @@ class PreferencesManager(context: Context) {
         }
 
         @Volatile
+        private var sharedInstance: PreferencesManager? = null
+
+        fun shared(context: Context): PreferencesManager {
+            sharedInstance?.let { return it }
+            val appCtx = context.applicationContext ?: context
+            return synchronized(this) {
+                sharedInstance ?: PreferencesManager(appCtx).also { sharedInstance = it }
+            }
+        }
+
+        @Volatile
         private var memDeviceTokenLoaded: Boolean = false
         @Volatile
         private var memDeviceToken: String? = null
+        @Volatile
+        private var memDeviceIdLoaded: Boolean = false
+        @Volatile
+        private var memDeviceId: String? = null
         @Volatile
         private var memE2eeKeyLoaded: Boolean = false
         @Volatile

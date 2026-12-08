@@ -531,11 +531,20 @@ fun MessageBubble(
                                     ApiClient.withImagePreview(item.url, ApiClient.IMAGE_PREVIEW_THUMB)
                                 }
                                 val bubbleKey = remember(bubbleUrl) { ApiClient.mediaCacheKey(bubbleUrl) }
-                                val fallbackThumb = remember(item.bytes) {
-                                    item.bytes?.let { b ->
-                                        try {
-                                            BitmapFactory.decodeByteArray(b, 0, b.size)
-                                        } catch (_: Exception) { null }
+                                val fallbackThumb by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
+                                    initialValue = null,
+                                    key1 = item.bytes
+                                ) {
+                                    val b = item.bytes
+                                    value = if (b != null && b.isNotEmpty()) {
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                            com.antigravity.mobile.ui.util.ImageDecodeSafety.safeDecodeBitmapBytes(
+                                                bytes = b,
+                                                maxDimension = 256
+                                            )
+                                        }
+                                    } else {
+                                        null
                                     }
                                 }
                                 SubcomposeAsyncImage(
@@ -552,9 +561,10 @@ fun MessageBubble(
                                     when (painter.state) {
                                         is AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
                                         else -> {
-                                            if (fallbackThumb != null) {
+                                            val thumb = fallbackThumb
+                                            if (thumb != null) {
                                                 Image(
-                                                    bitmap = fallbackThumb.asImageBitmap(),
+                                                    bitmap = thumb.asImageBitmap(),
                                                     contentDescription = "Attached image",
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize()
@@ -1229,7 +1239,8 @@ fun MessageBubble(
                                     urlResolver = urlResolver,
                                     onImageClick = { url -> onImageClick?.invoke(url, null) },
                                     selectable = true,
-                                    onLongPress = null
+                                    onLongPress = null,
+                                    isStreaming = isStreaming
                                 )
                             }
                         } else {
@@ -1239,7 +1250,8 @@ fun MessageBubble(
                                 urlResolver = urlResolver,
                                 onImageClick = { url -> onImageClick?.invoke(url, null) },
                                 selectable = false,
-                                onLongPress = { showAgentMenu = true }
+                                onLongPress = { showAgentMenu = true },
+                                isStreaming = isStreaming
                             )
                         }
                         InlineGitHubPRPillsSection(

@@ -379,16 +379,27 @@ fun SubagentDetailBottomSheet(
                         )
                     }
                     b?.imageBase64?.takeIf { it.isNotBlank() }?.let { b64 ->
-                        val bmp = remember(b64) {
-                            try {
-                                val pure = if (b64.contains(",")) b64.substringAfter(",") else b64
-                                val bytes = Base64.decode(pure, Base64.DEFAULT)
-                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                            } catch (_: Exception) { null }
+                        val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+                            initialValue = null,
+                            key1 = b64
+                        ) {
+                            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                try {
+                                    val pure = if (b64.contains(",")) b64.substringAfter(",") else b64
+                                    val bytes = Base64.decode(pure, Base64.DEFAULT)
+                                    com.antigravity.mobile.ui.util.ImageDecodeSafety.safeDecodeBitmapBytes(
+                                        bytes = bytes,
+                                        maxDimension = com.antigravity.mobile.ui.util.ImageDecodeSafety.DEFAULT_PREVIEW_MAX_DIM
+                                    )?.asImageBitmap()
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            }
                         }
-                        if (bmp != null) {
+                        val decodedBmp = bmp
+                        if (decodedBmp != null) {
                             Image(
-                                bitmap = bmp,
+                                bitmap = decodedBmp,
                                 contentDescription = "浏览器截图".loc,
                                 contentScale = ContentScale.FillWidth,
                                 modifier = Modifier

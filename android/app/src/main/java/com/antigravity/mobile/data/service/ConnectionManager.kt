@@ -1368,7 +1368,7 @@ class ConnectionManager(private val context: Context) {
         val statusUrl = "$normalized/gateway/status"
 
         val start = System.currentTimeMillis()
-        val prefs = PreferencesManager(context)
+        val prefs = PreferencesManager.shared(context)
         try {
             val req = Request.Builder().url(statusUrl).build()
             httpClient.newCall(req).execute().use { resp ->

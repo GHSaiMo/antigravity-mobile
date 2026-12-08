@@ -96,7 +96,8 @@ internal fun HeadingBlockView(
 internal fun CodeBlockView(
     lang: String,
     code: String,
-    colors: AppColors
+    colors: AppColors,
+    cacheHighlight: Boolean = true
 ) {
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
@@ -182,10 +183,17 @@ internal fun CodeBlockView(
         val codeScale = if (LocalShareExport.current) 1.0f else LocalMarkdownCodeScale.current
         val trimmedCode = remember(code) { code.trimEnd() }
         val isDark = colors.codeBlockBg.luminance() < 0.5f
-        val highlighted = remember(trimmedCode, lang, isDark, colors.themeId) {
-            CodeSyntaxHighlighter.highlight(trimmedCode, lang, isDark, colors.useNord, colors.themeId)
+        val highlighted = remember(trimmedCode, lang, isDark, colors.themeId, cacheHighlight) {
+            CodeSyntaxHighlighter.highlight(
+                code = trimmedCode,
+                language = lang,
+                isDark = isDark,
+                useNord = colors.useNord,
+                themeId = colors.themeId,
+                cacheResult = cacheHighlight
+            )
         }
-        var codeLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+        val codeLayoutRef = remember { TextLayoutRef() }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -198,8 +206,8 @@ internal fun CodeBlockView(
                 fontSize = (12.5f * codeScale).sp,
                 fontFamily = FontFamily.Monospace,
                 lineHeight = (18f * codeScale).sp,
-                modifier = Modifier.registerTextHit(codeLayoutResult),
-                onTextLayout = { codeLayoutResult = it }
+                modifier = Modifier.registerTextHit(codeLayoutRef),
+                onTextLayout = { codeLayoutRef.value = it }
             )
         }
     }
@@ -887,7 +895,7 @@ internal fun PluginCardBlockView(
                         errorMsg = null
                         scope.launch {
                             val client = ApiClient.defaultInstance
-                                ?: ApiClient(context.applicationContext, PreferencesManager(context.applicationContext))
+                                ?: ApiClient(context.applicationContext, PreferencesManager.shared(context.applicationContext))
                             val res = client.installPlugin(pluginId, cascadeId, autoResume = true)
                             res.onSuccess { resp ->
                                 isInstalled = resp.installed || resp.success

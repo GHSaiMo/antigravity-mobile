@@ -115,7 +115,7 @@ object LaunchpadShortcutsStore {
     private fun resolveApiClient(context: Context): ApiClient {
         return ApiClient.defaultInstance ?: ApiClient(
             context.applicationContext,
-            PreferencesManager(context.applicationContext)
+            PreferencesManager.shared(context.applicationContext)
         )
     }
 

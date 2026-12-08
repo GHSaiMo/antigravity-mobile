@@ -70,7 +70,7 @@ data class VoiceFailureEvent(
 )
 
 class VoiceCallManager(private val context: Context) {
-    private val prefs by lazy { PreferencesManager(context) }
+    private val prefs by lazy { PreferencesManager.shared(context) }
 
     companion object {
         @Volatile

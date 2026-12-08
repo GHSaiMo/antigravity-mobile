@@ -2888,7 +2888,7 @@ private fun ConversationListContent(
             }
         } else if (isGroupedByWorkspace) {
             workspaceSections.forEachIndexed { secIdx, section ->
-                item(key = "folder_header_${section.folderId}") {
+                item(key = "folder_header_${section.folderId}", contentType = "folder_header") {
                     WorkspaceFolderHeaderRow(
                         section = section,
                         isHighlighted = highlightedFolderId == section.folderId,
@@ -2909,7 +2909,11 @@ private fun ConversationListContent(
                 }
 
                 if (!section.isCollapsed) {
-                    items(section.visibleGroups, key = { it.root.id }) { group ->
+                    items(
+                        section.visibleGroups,
+                        key = { it.root.id },
+                        contentType = { if (it.branches.isNotEmpty()) "conv_group_branches" else "conv_row" }
+                    ) { group ->
                         val conversation = group.root
                         val hasDraft = conversation.isDraft || hasDraftFor(conversation.id)
                         val isFirst = conversation.id == firstConversationId
@@ -3046,7 +3050,7 @@ private fun ConversationListContent(
                     }
 
                     if (section.hiddenOverflowCount > 0 || section.isExpandedOverflow) {
-                        item(key = "folder_overflow_${section.folderId}") {
+                        item(key = "folder_overflow_${section.folderId}", contentType = "folder_overflow") {
                             WorkspaceOverflowRow(
                                 section = section,
                                 hasLocalDraft = hasDraftFor,
@@ -3070,7 +3074,11 @@ private fun ConversationListContent(
                 }
             }
         } else {
-            items(displayGroups, key = { it.root.id }) { group ->
+            items(
+                displayGroups,
+                key = { it.root.id },
+                contentType = { if (it.branches.isNotEmpty()) "conv_group_branches" else "conv_row" }
+            ) { group ->
                 val conversation = group.root
                 val hasDraft = conversation.isDraft || hasDraftFor(conversation.id)
                 val isFirst = conversation.id == firstConversationId
@@ -3247,7 +3255,7 @@ private fun ConversationListContent(
 
         // 对话内容命中（language_server 全文搜索），与上面的标题/工作区匹配并列
         if (searchQuery.isNotBlank() && (uniqueContentResults.isNotEmpty() || isSearchingContent)) {
-            item(key = "content_hits_header") {
+            item(key = "content_hits_header", contentType = "content_hits_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -3268,7 +3276,11 @@ private fun ConversationListContent(
                     }
                 }
             }
-            items(uniqueContentResults, key = { "hit_${it.cascadeId.trim()}" }) { hit ->
+            items(
+                uniqueContentResults,
+                key = { "hit_${it.cascadeId.trim()}" },
+                contentType = { "content_hit" }
+            ) { hit ->
                 ContentHitCard(
                     hit = hit,
                     onClick = {
@@ -5122,7 +5134,7 @@ private fun ArchivedConversationsModalDialog(
                             modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(filteredArchived, key = { it.id }) { item ->
+                            items(filteredArchived, key = { it.id }, contentType = { "archived_row" }) { item ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

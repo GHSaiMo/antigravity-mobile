@@ -2,6 +2,7 @@ package com.antigravity.mobile.ui.components
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
@@ -21,6 +22,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.antigravity.mobile.data.service.DiagnosticLogStore
 import com.antigravity.mobile.data.service.MathSymbolProcessor
@@ -59,9 +61,39 @@ data class RenderedMathFormula(
  * theme switching, and share-card exports stay 120fps without embedding WebViews per formula.
  */
 object KaTeXRenderEngine {
-    private data class CacheEntry(val formula: RenderedMathFormula?)
+    private const val MAX_CACHE_BYTES = 24 * 1024 * 1024 // 24 MiB bitmap budget
+    private const val MIN_ENTRY_BYTES = 1024
 
-    private val cache = object : LruCache<String, CacheEntry>(400) {}
+    private data class CacheEntry(
+        val formula: RenderedMathFormula?,
+        val byteSize: Int = estimateEntryBytes(formula)
+    )
+
+    private fun estimateEntryBytes(formula: RenderedMathFormula?): Int {
+        if (formula == null) return MIN_ENTRY_BYTES
+        val bmp = formula.imageBitmap
+        val allocBytes = runCatching { bmp.asAndroidBitmap().allocationByteCount }.getOrNull()
+        val rawBytes = allocBytes ?: (bmp.width * bmp.height * 4)
+        return rawBytes.coerceAtLeast(MIN_ENTRY_BYTES)
+    }
+
+    private val cache = object : LruCache<String, CacheEntry>(MAX_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: CacheEntry): Int =
+            value.byteSize.coerceAtLeast(MIN_ENTRY_BYTES)
+    }
+
+    fun trimMemory(level: Int) {
+        @Suppress("DEPRECATION")
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                cache.evictAll()
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                cache.trimToSize(MAX_CACHE_BYTES / 2)
+            }
+        }
+    }
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<RenderedMathFormula?>>()
     private val renderMutex = Mutex()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -463,7 +495,9 @@ object KaTeXRenderEngine {
         }
 
         val rawBitmap = withTimeoutOrNull(2500L) { bitmapDeferred.await() } ?: return null
-        val finalBitmap = normalizeBitmapTransparency(rawBitmap, isMonochrome) ?: return null
+        val finalBitmap = withContext(Dispatchers.Default) {
+            normalizeBitmapTransparency(rawBitmap, isMonochrome)
+        } ?: return null
         return RenderedMathFormula(
             imageBitmap = finalBitmap.asImageBitmap(),
             widthDp = targetDpW,

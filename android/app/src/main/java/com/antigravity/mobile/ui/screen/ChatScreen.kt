@@ -4,6 +4,7 @@ import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -383,7 +384,7 @@ fun ChatScreen(
         val apiClient = com.antigravity.mobile.data.service.ApiClient.defaultInstance
             ?: com.antigravity.mobile.data.service.ApiClient(
                 context.applicationContext,
-                com.antigravity.mobile.data.service.PreferencesManager(context.applicationContext)
+                com.antigravity.mobile.data.service.PreferencesManager.shared(context.applicationContext)
             )
         apiClient.fetchWorkflowTemplates().onSuccess { resp ->
             val partitioned = com.antigravity.mobile.data.model.WorkflowTemplateDefaults.partition(resp.templates)
@@ -485,7 +486,7 @@ fun ChatScreen(
         uiState.isSyncingLive &&
         uiState.syncFailureWhileCached == null &&
         !uiState.hasActiveSendDelivery
-    val listJumpAlpha by androidx.compose.animation.core.animateFloatAsState(
+    val listJumpAlphaState = androidx.compose.animation.core.animateFloatAsState(
         targetValue = when {
             jumpTransitionDimmed -> 0.35f
             isSyncingCachedChat -> 0.62f
@@ -649,16 +650,15 @@ fun ChatScreen(
     }
 
     var stepperAlphaTarget by remember { mutableFloatStateOf(0f) }
-    val animatedStepperAlpha by androidx.compose.animation.core.animateFloatAsState(
+    val animatedStepperAlphaState = androidx.compose.animation.core.animateFloatAsState(
         targetValue = stepperAlphaTarget,
         animationSpec = androidx.compose.animation.core.tween(durationMillis = 250),
         label = "stepperAlpha"
     )
-    var lastFirstVisibleItemIndex by remember { mutableIntStateOf(0) }
-    var lastFirstVisibleItemScrollOffset by remember { mutableIntStateOf(0) }
 
     val latestMessagesEmpty by rememberUpdatedState(uiState.messages.isEmpty())
     val latestInputFocused by rememberUpdatedState(isInputFocused)
+    val latestStepperNearBottom by rememberUpdatedState(isNearBottom)
     val latestIsImeVisible by rememberUpdatedState(isImeVisible)
     // 毫秒级捕获用户手指滑动方向：一旦向上翻看前文（手指向下拉内容 available.y > 4），立即中断自动跟底
     val userScrollInterruptConnection = remember(cascadeId) {
@@ -689,52 +689,66 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(
-        listState.firstVisibleItemIndex,
-        listState.firstVisibleItemScrollOffset,
-        isNearBottom,
-        isInputFocused,
-        uiState.messages.isEmpty()
-    ) {
-        if (isNearBottom || uiState.messages.isEmpty()) {
-            stepperAlphaTarget = 0f
-            return@LaunchedEffect
-        }
+    LaunchedEffect(listState) {
+        var fadeJob: kotlinx.coroutines.Job? = null
+        var lastIndex = 0
+        var lastOffset = 0
+        snapshotFlow {
+            val nearBottom = latestStepperNearBottom
+            val empty = latestMessagesEmpty
+            val focused = latestInputFocused
+            if (nearBottom || empty) {
+                Triple(0, 0, 0)
+            } else if (focused) {
+                Triple(1, 0, 0)
+            } else {
+                Triple(2, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            }
+        }.distinctUntilChanged().collect { (mode, currentIndex, currentOffset) ->
+            fadeJob?.cancel()
+            fadeJob = null
+            if (mode == 0) {
+                stepperAlphaTarget = 0f
+                return@collect
+            }
+            if (mode == 1) {
+                stepperAlphaTarget = 0.92f
+                fadeJob = launch {
+                    kotlinx.coroutines.delay(3000L)
+                    stepperAlphaTarget = 0.58f
+                }
+                return@collect
+            }
 
-        if (isInputFocused) {
-            stepperAlphaTarget = 0.92f
-            kotlinx.coroutines.delay(3000L)
-            stepperAlphaTarget = 0.58f
-            return@LaunchedEffect
-        }
+            val isScrollingDown = when {
+                currentIndex > lastIndex -> true
+                currentIndex < lastIndex -> false
+                else -> currentOffset > lastOffset + 4
+            }
+            val isScrollingUp = when {
+                currentIndex < lastIndex -> true
+                currentIndex > lastIndex -> false
+                else -> currentOffset < lastOffset - 4
+            }
 
-        val currentIndex = listState.firstVisibleItemIndex
-        val currentOffset = listState.firstVisibleItemScrollOffset
+            lastIndex = currentIndex
+            lastOffset = currentOffset
 
-        val isScrollingDown = when {
-            currentIndex > lastFirstVisibleItemIndex -> true
-            currentIndex < lastFirstVisibleItemIndex -> false
-            else -> currentOffset > lastFirstVisibleItemScrollOffset + 4
-        }
-        val isScrollingUp = when {
-            currentIndex < lastFirstVisibleItemIndex -> true
-            currentIndex > lastFirstVisibleItemIndex -> false
-            else -> currentOffset < lastFirstVisibleItemScrollOffset - 4
-        }
-
-        lastFirstVisibleItemIndex = currentIndex
-        lastFirstVisibleItemScrollOffset = currentOffset
-
-        if (isScrollingUp) {
-            stepperAlphaTarget = 1.0f
-            kotlinx.coroutines.delay(3000L)
-            stepperAlphaTarget = 0.3f
-            kotlinx.coroutines.delay(7000L)
-            stepperAlphaTarget = 0f
-        } else if (isScrollingDown) {
-            stepperAlphaTarget = 0.3f
-            kotlinx.coroutines.delay(10000L)
-            stepperAlphaTarget = 0f
+            if (isScrollingUp) {
+                stepperAlphaTarget = 1.0f
+                fadeJob = launch {
+                    kotlinx.coroutines.delay(3000L)
+                    stepperAlphaTarget = 0.3f
+                    kotlinx.coroutines.delay(7000L)
+                    stepperAlphaTarget = 0f
+                }
+            } else if (isScrollingDown) {
+                stepperAlphaTarget = 0.3f
+                fadeJob = launch {
+                    kotlinx.coroutines.delay(10000L)
+                    stepperAlphaTarget = 0f
+                }
+            }
         }
     }
 
@@ -1148,7 +1162,7 @@ fun ChatScreen(
         }
     }
 
-    val voicePrefs = remember { viewModel.prefs ?: com.antigravity.mobile.data.service.PreferencesManager(context.applicationContext) }
+    val voicePrefs = remember { viewModel.prefs ?: com.antigravity.mobile.data.service.PreferencesManager.shared(context.applicationContext) }
     val audioRecorder = remember { AudioRecorderManager(context.applicationContext) }
     val isRecordingAudio by audioRecorder.isRecording.collectAsState()
     val voiceCall = remember { VoiceCallManager.getInstance(context) }
@@ -3447,12 +3461,12 @@ fun ChatScreen(
                                         }
                                     }
                                     .nestedScroll(userScrollInterruptConnection)
-                                    .alpha(listJumpAlpha),
+                                    .graphicsLayer { alpha = listJumpAlphaState.value },
                                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topFloatingClearance, bottom = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (branchOrigin != null) {
-                                    item(key = "branch_origin_banner") {
+                                    item(key = "branch_origin_banner", contentType = "branch_origin_banner") {
                                         BranchOriginBanner(
                                             origin = branchOrigin,
                                             isExpanded = showSharedBranchContext,
@@ -3468,7 +3482,7 @@ fun ChatScreen(
 
                                 val showOlderBtn = uiState.hasMore && (branchOrigin == null || showSharedBranchContext)
                                 if (showOlderBtn) {
-                                    item(key = "load_older_messages") {
+                                    item(key = "load_older_messages", contentType = "load_older_messages") {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -3525,7 +3539,14 @@ fun ChatScreen(
                                 if (branchOrigin != null && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
                                     items(
                                         sharedPrefixMessages,
-                                        key = { "shared_${if (it.id.isNotBlank()) it.id else "${it.timestamp}_${it.role}_${it.stepIndex ?: 0}"}" }
+                                        key = { "shared_${if (it.id.isNotBlank()) it.id else "${it.timestamp}_${it.role}_${it.stepIndex ?: 0}"}" },
+                                        contentType = { msg ->
+                                            when {
+                                                msg.isUser -> "msg_user"
+                                                msg.isAgent -> "msg_agent"
+                                                else -> "msg_${msg.type}"
+                                            }
+                                        }
                                     ) { sharedMsg ->
                                         val sharedTS = sharedTSMap[sharedMsg.id]
                                         Column(modifier = Modifier.fillMaxWidth().alpha(0.82f)) {
@@ -3535,16 +3556,8 @@ fun ChatScreen(
                                             MessageTimestampSwipeRow(
                                                 revealPxProvider = { tsRevealPxState.floatValue },
                                                 maxRevealPx = tsMaxRevealPx,
-                                                timeText = if (sharedMsg.isUser || sharedMsg.isAgent) {
-                                                    com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabel(sharedMsg.timestamp)
-                                                } else null,
-                                                durationText = if (sharedMsg.isAgent) {
-                                                    com.antigravity.mobile.data.model.MessageTimestampFormatter.durationLabel(
-                                                        sharedMsg.durationMs,
-                                                        sharedMsg.timestamp,
-                                                        sharedTS?.prevTimestamp
-                                                    )
-                                                } else null
+                                                timeText = sharedTS?.railTime,
+                                                durationText = sharedTS?.railDuration
                                             ) {
                                                 MessageBubble(
                                                     message = sharedMsg,
@@ -3570,7 +3583,7 @@ fun ChatScreen(
                                             }
                                         }
                                     }
-                                    item(key = "branch_fork_divider") {
+                                    item(key = "branch_fork_divider", contentType = "branch_fork_divider") {
                                         BranchForkDivider(onCollapse = { showSharedBranchContext = false })
                                     }
                                 }
@@ -3580,7 +3593,15 @@ fun ChatScreen(
 
                                 items(
                                     displayBranchMessages,
-                                    key = { it.stableRenderKey }
+                                    key = { it.stableRenderKey },
+                                    contentType = { rawMsg ->
+                                        when {
+                                            subagentGroupByHeadId.containsKey(rawMsg.id) -> "subagent_group"
+                                            rawMsg.isUser -> "msg_user"
+                                            rawMsg.isAgent -> "msg_agent"
+                                            else -> "msg_${rawMsg.type}"
+                                        }
+                                    }
                                 ) { rawMsg ->
                                     val groupedSubagents = subagentGroupByHeadId[rawMsg.id]
                                     if (groupedSubagents != null) {
@@ -3623,24 +3644,20 @@ fun ChatScreen(
                                         } else null
                                     )
                                     val isHighlighted = highlightedTurnMessageId != null && rawMsg.id == highlightedTurnMessageId
-                                    val highlightBorderColor by androidx.compose.animation.animateColorAsState(
-                                        targetValue = if (isHighlighted) colors.accentIndigo else Color.Transparent,
-                                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 280),
-                                        label = "turnHighlightBorder"
-                                    )
+                                    val highlightBorderColor = if (isHighlighted) {
+                                        androidx.compose.animation.animateColorAsState(
+                                            targetValue = colors.accentIndigo,
+                                            animationSpec = androidx.compose.animation.core.tween(durationMillis = 280),
+                                            label = "turnHighlightBorder"
+                                        ).value
+                                    } else {
+                                        Color.Transparent
+                                    }
                                     val attachedSides = sideQuestionsByMessageId[rawMsg.id].orEmpty()
                                     val allowInsertParent = branchOrigin != null && branchOrigin.parentCascadeId.isNotBlank() && rawMsg.isAgent
                                     val tsInfo = branchTSMap[rawMsg.id]
-                                    val railTime = if (rawMsg.isUser || rawMsg.isAgent) {
-                                        com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabel(rawMsg.timestamp)
-                                    } else null
-                                    val railDuration = if (rawMsg.isAgent && !isLastAgentStreaming) {
-                                        com.antigravity.mobile.data.model.MessageTimestampFormatter.durationLabel(
-                                            rawMsg.durationMs,
-                                            rawMsg.timestamp,
-                                            tsInfo?.prevTimestamp
-                                        )
-                                    } else null
+                                    val railTime = tsInfo?.railTime
+                                    val railDuration = if (!isLastAgentStreaming) tsInfo?.railDuration else null
                                     // Do NOT attach Modifier.animateItem(...) on streaming chat rows:
                                     // under Compose Foundation 1.7.0, programmatic scrollToItem/animateScrollToItem
                                     // resets LazyLayoutItemAnimator and replays fadeInSpec from alpha=0f on every
@@ -3713,7 +3730,7 @@ fun ChatScreen(
 
                                 // Active Thinking Animation Card
                                 if (shouldShowThinkingBubble) {
-                                    item(key = "agent_thinking_bubble") {
+                                    item(key = "agent_thinking_bubble", contentType = "agent_thinking_bubble") {
                                         MessageTimestampSwipeRow(
                                             revealPxProvider = { tsRevealPxState.floatValue },
                                             maxRevealPx = tsMaxRevealPx,
@@ -3730,7 +3747,7 @@ fun ChatScreen(
                                 }
 
                                 // Bottom breathing room spacer ensuring bubble is fully clear of input bar
-                                item(key = "chat_bottom_spacer") {
+                                item(key = "chat_bottom_spacer", contentType = "chat_bottom_spacer") {
                                     Spacer(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -3910,12 +3927,15 @@ fun ChatScreen(
                 }
 
                 // 浮动快速定位导航条 (Prompt Jump Stepper)
-                val effectiveStepperAlpha = if (isInputFocused && !isNearBottom && uiState.messages.isNotEmpty()) {
-                    maxOf(animatedStepperAlpha, 0.58f)
-                } else {
-                    animatedStepperAlpha
+                val isStepperVisible by remember {
+                    derivedStateOf {
+                        !latestStepperNearBottom && (
+                            (latestInputFocused && !latestMessagesEmpty) ||
+                                animatedStepperAlphaState.value > 0.01f
+                            )
+                    }
                 }
-                if (effectiveStepperAlpha > 0.01f && !isNearBottom) {
+                if (isStepperVisible) {
                     com.antigravity.mobile.ui.components.PromptJumpStepper(
                         currentTurn = currentTurnIndex,
                         totalTurns = turns.size,
@@ -3975,7 +3995,14 @@ fun ChatScreen(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(end = 14.dp, bottom = 12.dp)
-                            .alpha(effectiveStepperAlpha)
+                            .graphicsLayer {
+                                val raw = animatedStepperAlphaState.value
+                                alpha = if (latestInputFocused && !latestStepperNearBottom && !latestMessagesEmpty) {
+                                    maxOf(raw, 0.58f)
+                                } else {
+                                    raw
+                                }
+                            }
                     )
                 }
 
@@ -6571,7 +6598,9 @@ fun AntigravityVoiceIcon(
 
 private data class MessageTimestampDecoration(
     val divider: String?,
-    val prevTimestamp: String?
+    val prevTimestamp: String?,
+    val railTime: String?,
+    val railDuration: String?
 )
 
 private fun buildMessageTimestampDecorations(
@@ -6584,11 +6613,28 @@ private fun buildMessageTimestampDecorations(
     var prevIso: String? = null
     for (msg in messages) {
         if (!msg.isUser && !msg.isAgent) continue
-        val zoned = com.antigravity.mobile.data.model.MessageTimestampFormatter.parseZoned(msg.timestamp) ?: continue
-        val divider = com.antigravity.mobile.data.model.MessageTimestampFormatter.dividerLabel(zoned, prevZoned, now)
-        result[msg.id] = MessageTimestampDecoration(divider = divider, prevTimestamp = prevIso)
-        prevZoned = zoned
-        prevIso = msg.timestamp
+        val zoned = com.antigravity.mobile.data.model.MessageTimestampFormatter.parseZoned(msg.timestamp)
+        val divider = zoned?.let {
+            com.antigravity.mobile.data.model.MessageTimestampFormatter.dividerLabel(it, prevZoned, now)
+        }
+        val railTime = com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabel(msg.timestamp)
+        val railDuration = if (msg.isAgent) {
+            com.antigravity.mobile.data.model.MessageTimestampFormatter.durationLabel(
+                msg.durationMs,
+                msg.timestamp,
+                prevIso
+            )
+        } else null
+        result[msg.id] = MessageTimestampDecoration(
+            divider = divider,
+            prevTimestamp = prevIso,
+            railTime = railTime,
+            railDuration = railDuration
+        )
+        if (zoned != null) {
+            prevZoned = zoned
+            prevIso = msg.timestamp
+        }
     }
     return result
 }

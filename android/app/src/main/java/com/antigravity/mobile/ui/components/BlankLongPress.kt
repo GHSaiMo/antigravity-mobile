@@ -33,10 +33,14 @@ import kotlinx.coroutines.launch
  * 这里登记每段可选文字的版面，长按时按"字形实际占据的范围"判定落点是否真在文字上；
  * 落在文字之外的空白处则弹出气泡菜单，并撤销随之启动的文字选择。
  */
+internal class TextLayoutRef(var value: TextLayoutResult? = null)
+
 internal class TextHitRegistry {
     class Entry {
         var coords: LayoutCoordinates? = null
+        var layoutRef: TextLayoutRef? = null
         var layout: TextLayoutResult? = null
+        fun currentLayout(): TextLayoutResult? = layoutRef?.value ?: layout
     }
 
     private val entries = LinkedHashSet<Entry>()
@@ -48,7 +52,7 @@ internal class TextHitRegistry {
     fun isBlank(windowPos: Offset, tolerancePx: Float): Boolean {
         for (e in entries) {
             val c = e.coords?.takeIf { it.isAttached } ?: continue
-            val l = e.layout ?: continue
+            val l = e.currentLayout() ?: continue
             val p = c.windowToLocal(windowPos)
             if (p.x < 0f || p.y < 0f || p.x > c.size.width || p.y > c.size.height) continue
             if (l.lineCount == 0) return true
@@ -63,7 +67,20 @@ internal class TextHitRegistry {
 
 internal val LocalTextHitRegistry = compositionLocalOf<TextHitRegistry?> { null }
 
-/** 供 RichTextRenderer、CodeBlockView 等可选文字登记版面。 */
+/** 供 RichTextRenderer、CodeBlockView 等可选文字登记版面（使用无状态 Ref 避免 onTextLayout 触发二次重组）。 */
+@Composable
+internal fun Modifier.registerTextHit(layoutRef: TextLayoutRef): Modifier {
+    val registry = LocalTextHitRegistry.current ?: return this
+    val entry = remember { TextHitRegistry.Entry() }
+    entry.layoutRef = layoutRef
+    DisposableEffect(registry, entry) {
+        registry.register(entry)
+        onDispose { registry.unregister(entry) }
+    }
+    return this.onGloballyPositioned { entry.coords = it }
+}
+
+/** 兼容直接传入 TextLayoutResult 的调用方。 */
 @Composable
 internal fun Modifier.registerTextHit(layout: TextLayoutResult?): Modifier {
     val registry = LocalTextHitRegistry.current ?: return this

@@ -191,7 +191,7 @@ fun MessageShareCardSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = remember(context) { com.antigravity.mobile.data.service.PreferencesManager(context) }
+    val prefs = remember(context) { com.antigravity.mobile.data.service.PreferencesManager.shared(context) }
     val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val initialPreset = remember { prefs.resolvedShareCardSkin(isSystemDark) }
     var theme by remember { mutableStateOf(ShareCardTheme(initialPreset)) }

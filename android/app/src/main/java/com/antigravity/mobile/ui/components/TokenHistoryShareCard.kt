@@ -595,7 +595,7 @@ fun TokenHistoryShareCardSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = remember(context) { PreferencesManager(context) }
+    val prefs = remember(context) { PreferencesManager.shared(context) }
     val isSystemDark = isSystemInDarkTheme()
     var selectedSkin by remember { mutableStateOf(prefs.resolvedShareCardSkin(isSystemDark)) }
     var showSkinPicker by remember { mutableStateOf(false) }

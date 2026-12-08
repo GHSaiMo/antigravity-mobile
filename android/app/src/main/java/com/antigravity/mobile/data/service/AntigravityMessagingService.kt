@@ -22,7 +22,7 @@ class AntigravityMessagingService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        val prefs = PreferencesManager(applicationContext)
+        val prefs = PreferencesManager.shared(applicationContext)
         prefs.fcmPushToken = token
 
         val store = GatewayProfileStore.getOrCreate(applicationContext, prefs)
@@ -60,7 +60,7 @@ class AntigravityMessagingService : FirebaseMessagingService() {
             return
         }
 
-        val prefs = PreferencesManager(applicationContext)
+        val prefs = PreferencesManager.shared(applicationContext)
         if (!prefs.enableLiveNotifications) return
 
         NotificationChannelManager.syncSoundChannels(applicationContext, prefs)

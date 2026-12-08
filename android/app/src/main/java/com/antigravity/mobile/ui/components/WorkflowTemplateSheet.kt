@@ -307,7 +307,7 @@ fun WorkflowTemplateSheet(
     val apiClient = remember(context) {
         ApiClient.defaultInstance ?: ApiClient(
             context.applicationContext,
-            PreferencesManager(context.applicationContext)
+            PreferencesManager.shared(context.applicationContext)
         )
     }
 

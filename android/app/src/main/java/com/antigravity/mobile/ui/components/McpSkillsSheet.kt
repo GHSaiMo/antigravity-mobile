@@ -96,7 +96,7 @@ fun McpSkillsSheet(
     val context = LocalContext.current
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
-    val prefs = remember { PreferencesManager(context.applicationContext) }
+    val prefs = remember { PreferencesManager.shared(context.applicationContext) }
     val apiClient = remember {
         ApiClient.defaultInstance ?: ApiClient(
             context.applicationContext,

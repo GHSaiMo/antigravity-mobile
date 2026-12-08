@@ -223,4 +223,68 @@ class AttachmentRelayAndE2eeTest {
             // Expected: DataFormatException must be wrapped as IOException for OkHttp interceptors.
         }
     }
+
+    @Test
+    fun byteArraySliceResponseBody_readsExactSliceWithoutLeadingOrTrailingBytes() {
+        val backing = byteArrayOf(0x01, 0x00, 0x00, 0x00, 0x02, '{'.code.toByte(), '}'.code.toByte(), 'H'.code.toByte(), 'I'.code.toByte(), '!'.code.toByte())
+        val body = E2eeTransportInterceptor.Companion.ByteArraySliceResponseBody(
+            mediaType = "text/plain".toMediaType(),
+            bytes = backing,
+            offset = 7,
+            length = 3
+        )
+        body.use {
+            assertEquals(3L, it.contentLength())
+            assertEquals("HI!", it.string())
+        }
+    }
+
+    @Test
+    fun inflateBin2ToTempFileRaw_streamsMetaAndBodyAndCleansTempFileOnClose() {
+        val metaBytes = """{"s":200,"h":{"Content-Type":"application/octet-stream"}}""".toByteArray(Charsets.UTF_8)
+        // > 3x the 16 KiB inflate buffer so header, meta, and body span multiple inflate iterations
+        val payload = ByteArray(96 * 1024 + 513) { ((it * 31 + 7) and 0xFF).toByte() }
+        val unpacked = ByteArray(4 + metaBytes.size + payload.size)
+        unpacked[0] = ((metaBytes.size ushr 24) and 0xFF).toByte()
+        unpacked[1] = ((metaBytes.size ushr 16) and 0xFF).toByte()
+        unpacked[2] = ((metaBytes.size ushr 8) and 0xFF).toByte()
+        unpacked[3] = (metaBytes.size and 0xFF).toByte()
+        System.arraycopy(metaBytes, 0, unpacked, 4, metaBytes.size)
+        System.arraycopy(payload, 0, unpacked, 4 + metaBytes.size, payload.size)
+
+        val deflater = java.util.zip.Deflater(java.util.zip.Deflater.DEFAULT_COMPRESSION, true)
+        val compressedOut = java.io.ByteArrayOutputStream()
+        try {
+            deflater.setInput(unpacked)
+            deflater.finish()
+            val tmp = ByteArray(8192)
+            while (!deflater.finished()) {
+                val n = deflater.deflate(tmp)
+                if (n > 0) compressedOut.write(tmp, 0, n)
+            }
+        } finally {
+            deflater.end()
+        }
+        val compressed = compressedOut.toByteArray()
+        val cacheDir = File(System.getProperty("java.io.tmpdir"))
+
+        val streamed = E2eeTransportInterceptor.inflateBin2ToTempFileRaw(
+            data = compressed,
+            offset = 0,
+            length = compressed.size,
+            cacheDir = cacheDir
+        )
+        assertArrayEquals(metaBytes, streamed.metaBytes)
+        assertEquals(payload.size.toLong(), streamed.bodyLength)
+        assertTrue(streamed.bodyFile.exists())
+
+        val responseBody = E2eeTransportInterceptor.Companion.TempFileResponseBody(
+            mediaType = "application/octet-stream".toMediaType(),
+            file = streamed.bodyFile,
+            length = streamed.bodyLength
+        )
+        val readBack = responseBody.use { it.bytes() }
+        assertArrayEquals(payload, readBack)
+        assertTrue("TempFileResponseBody must delete temp file on close", !streamed.bodyFile.exists())
+    }
 }

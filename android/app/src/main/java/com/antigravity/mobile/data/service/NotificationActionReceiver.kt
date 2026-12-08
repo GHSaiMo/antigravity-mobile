@@ -37,7 +37,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     } catch (_: Exception) {}
                 }
 
-                val prefs = PreferencesManager(appContext)
+                val prefs = PreferencesManager.shared(appContext)
                 val connMgr = ConnectionManager(appContext)
                 val apiClient = ApiClient(appContext, prefs, connMgr)
                 val liveMgr = LiveActivityNotificationManager.getOrCreate(appContext, prefs, apiClient)

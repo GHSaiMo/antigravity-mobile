@@ -99,11 +99,16 @@ fun BrowserViewerDialog(
             if ((resp.heightPx ?: 0) > 0) frameHeightPx = resp.heightPx!!
             val b64 = resp.imageData.orEmpty()
             if (b64.isNotBlank()) {
-                val bmp = runCatching {
-                    val pure = if (b64.contains(",")) b64.substringAfter(",") else b64
-                    val bytes = Base64.decode(pure, Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                }.getOrNull()
+                val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    runCatching {
+                        val pure = if (b64.contains(",")) b64.substringAfter(",") else b64
+                        val bytes = Base64.decode(pure, Base64.DEFAULT)
+                        com.antigravity.mobile.ui.util.ImageDecodeSafety.safeDecodeBitmapBytes(
+                            bytes = bytes,
+                            maxDimension = com.antigravity.mobile.ui.util.ImageDecodeSafety.DEFAULT_PREVIEW_MAX_DIM
+                        )?.asImageBitmap()
+                    }.getOrNull()
+                }
                 if (bmp != null) {
                     frameBitmap = bmp
                     if (resp.widthPx == null || resp.widthPx <= 0) frameWidthPx = bmp.width

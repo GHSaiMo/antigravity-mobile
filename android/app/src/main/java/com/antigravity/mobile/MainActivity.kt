@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         // Initialize Services
-        prefs = PreferencesManager(applicationContext)
+        prefs = PreferencesManager.shared(applicationContext)
         if (BuildConfig.DEBUG) {
             if (intent?.getBooleanExtra("chaos_strict_mode", false) == true) {
                 android.os.StrictMode.setThreadPolicy(
@@ -192,8 +192,7 @@ class MainActivity : ComponentActivity() {
             apiClient = apiClient,
             wsClient = wsClient
         )
-        // Refresh notification channels & active per-category sound channels on every activity creation
-        com.antigravity.mobile.data.service.NotificationChannelManager.syncSoundChannels(applicationContext, prefs)
+        // LiveActivityNotificationManager.getOrCreate syncs notification channels once on creation.
         liveActivityManager = com.antigravity.mobile.data.service.LiveActivityNotificationManager.getOrCreate(
             context = applicationContext,
             prefs = prefs,
@@ -1356,8 +1355,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (::liveActivityManager.isInitialized) {
+            liveActivityManager.setAppForeground(true)
             liveActivityManager.refreshActiveActivitiesNow()
-            liveActivityManager.cleanUpOrphanedActivities()
+            liveActivityManager.cleanUpOrphanedActivitiesAsync()
         }
         if (::connectionManager.isInitialized && ::prefs.isInitialized) {
             connectionManager.setAppForeground(true, prefs)
@@ -1410,6 +1410,12 @@ class MainActivity : ComponentActivity() {
         if (::draftSyncManager.isInitialized) {
             draftSyncManager.flushAllDirtyNow()
         }
+        if (::liveActivityManager.isInitialized) {
+            liveActivityManager.setAppForeground(false)
+        }
+        if (::conversationListViewModel.isInitialized) {
+            conversationListViewModel.flushPendingCacheWrites()
+        }
         // Session snapshots are written to disk in batches; persist the latest before the process may be killed.
         if (::cacheManager.isInitialized) {
             cacheManager.flushPendingSessionWrites()
@@ -1420,6 +1426,14 @@ class MainActivity : ComponentActivity() {
         super.onTrimMemory(level)
         if (::cacheManager.isInitialized) {
             cacheManager.trimMemory(level)
+        }
+        com.antigravity.mobile.ui.components.KaTeXRenderEngine.trimMemory(level)
+        @Suppress("DEPRECATION")
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            com.antigravity.mobile.ui.components.CodeSyntaxHighlighter.trimMemory()
+            com.antigravity.mobile.ui.components.MarkdownParser.trimMemory()
         }
     }
 

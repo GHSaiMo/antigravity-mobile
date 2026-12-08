@@ -507,7 +507,7 @@ private fun MermaidWebViewContainer(
                                     "UTF-8",
                                     200,
                                     "OK",
-                                    mapOf("Cache-Control" to "no-store"),
+                                    mapOf("Cache-Control" to "public, max-age=86400, immutable"),
                                     stream
                                 )
                             } catch (t: Throwable) {
@@ -566,7 +566,7 @@ private fun MermaidWebViewContainer(
                     useWideViewPort = true
                     builtInZoomControls = true
                     displayZoomControls = false
-                    cacheMode = WebSettings.LOAD_NO_CACHE
+                    cacheMode = WebSettings.LOAD_DEFAULT
                 }
 
                 addJavascriptInterface(

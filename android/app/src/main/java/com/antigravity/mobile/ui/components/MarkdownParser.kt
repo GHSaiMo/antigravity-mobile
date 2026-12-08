@@ -15,7 +15,7 @@ object MarkdownParser {
     private val blockCache = android.util.LruCache<String, List<MarkdownBlock>>(200)
     private val prefixCache = android.util.LruCache<String, List<MarkdownBlock>>(32)
 
-    fun parse(rawText: String): List<MarkdownBlock> {
+    fun parse(rawText: String, cacheResult: Boolean = true): List<MarkdownBlock> {
         if (rawText.isEmpty()) return emptyList()
         val normalized = rawText.replace("\r\n", "\n").replace('\r', '\n')
         blockCache.get(normalized)?.let { return it }
@@ -33,14 +33,23 @@ object MarkdownParser {
                     addAll(prefixBlocks)
                     addAll(tailBlocks)
                 }
-                blockCache.put(normalized, combined)
+                if (cacheResult) {
+                    blockCache.put(normalized, combined)
+                }
                 return combined
             }
         }
 
         val parsed = parseNormalized(normalized, startBlockIdx = 0)
-        blockCache.put(normalized, parsed)
+        if (cacheResult) {
+            blockCache.put(normalized, parsed)
+        }
         return parsed
+    }
+
+    fun trimMemory() {
+        blockCache.evictAll()
+        prefixCache.evictAll()
     }
 
     /**
@@ -193,10 +202,12 @@ object MarkdownParser {
                     val fence = fenceChar.toString().repeat(fenceCount)
                     val info = trimmed.substring(fenceCount).trim()
                     val codeLines = mutableListOf<String>()
+                    var closedFence = false
                     i++
                     while (i < lines.size) {
                         val curTrimmed = lines[i].trim()
                         if (curTrimmed.startsWith(fence)) {
+                            closedFence = true
                             i++
                             break
                         }
@@ -212,7 +223,14 @@ object MarkdownParser {
                         }
                     }
 
-                    blocks.add(MarkdownBlock.CodeBlock("block-${blockIdx++}", info, codeLines.joinToString("\n")))
+                    blocks.add(
+                        MarkdownBlock.CodeBlock(
+                            id = "block-${blockIdx++}",
+                            lang = info,
+                            code = codeLines.joinToString("\n"),
+                            isClosed = closedFence
+                        )
+                    )
                     continue
                 }
             }

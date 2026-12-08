@@ -118,7 +118,7 @@ fun AccountQuotaSheet(
     val currentSelectedTab by rememberUpdatedState(selectedTab)
     val currentOnLoadTokenHistory by rememberUpdatedState(onLoadTokenHistory)
     val currentOnLazyRefresh by rememberUpdatedState(onLazyRefresh)
-    val prefs = remember(context) { com.antigravity.mobile.data.service.PreferencesManager(context) }
+    val prefs = remember(context) { com.antigravity.mobile.data.service.PreferencesManager.shared(context) }
 
     LaunchedEffect(selectedTab) {
         if (selectedTab == 0) {

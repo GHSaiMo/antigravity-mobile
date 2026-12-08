@@ -56,7 +56,8 @@ object CodeSyntaxHighlighter {
         language: String,
         isDark: Boolean,
         useNord: Boolean = false,
-        themeId: String? = null
+        themeId: String? = null,
+        cacheResult: Boolean = true
     ): AnnotatedString {
         if (code.isEmpty() || code.length > MAX_HIGHLIGHT_LENGTH) {
             return AnnotatedString(code)
@@ -160,10 +161,18 @@ object CodeSyntaxHighlighter {
             }
         }
 
-        synchronized(cache) {
-            cache.put(key, CacheEntry(code, result))
+        if (cacheResult) {
+            synchronized(cache) {
+                cache.put(key, CacheEntry(code, result))
+            }
         }
         return result
+    }
+
+    fun trimMemory() {
+        synchronized(cache) {
+            cache.evictAll()
+        }
     }
 
     private fun normalizeLanguage(raw: String): String = when (raw.trim().lowercase()) {

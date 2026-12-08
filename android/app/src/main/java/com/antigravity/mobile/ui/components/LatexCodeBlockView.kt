@@ -332,7 +332,7 @@ internal fun LatexCodeBlockView(
             val highlighted = remember(trimmedCode, lang, isDark, colors.themeId) {
                 CodeSyntaxHighlighter.highlight(trimmedCode, lang.ifBlank { "latex" }, isDark, colors.useNord, colors.themeId)
             }
-            var codeLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+            val codeLayoutRef = remember { TextLayoutRef() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -345,8 +345,8 @@ internal fun LatexCodeBlockView(
                     fontSize = (12.5f * codeScale).sp,
                     fontFamily = FontFamily.Monospace,
                     lineHeight = (18f * codeScale).sp,
-                    modifier = Modifier.registerTextHit(codeLayoutResult),
-                    onTextLayout = { codeLayoutResult = it }
+                    modifier = Modifier.registerTextHit(codeLayoutRef),
+                    onTextLayout = { codeLayoutRef.value = it }
                 )
             }
         }

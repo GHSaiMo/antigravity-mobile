@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 
+private val CODE_LANG_WHITESPACE_REGEX = Regex("\\s+")
+
 /**
  * Android Jetpack Compose Markdown Content Renderer matching iOS MarkdownContentView 1:1.
  */
@@ -28,9 +30,10 @@ fun MarkdownContentView(
     onImageClick: ((url: String) -> Unit)? = null,
     selectable: Boolean = LocalMarkdownSelectable.current,
     onLongPress: (() -> Unit)? = LocalMarkdownLongPress.current,
-    blockSpacing: Dp = 10.dp
+    blockSpacing: Dp = 10.dp,
+    isStreaming: Boolean = false
 ) {
-    val blocks = remember(content) { MarkdownParser.parse(content) }
+    val blocks = remember(content, isStreaming) { MarkdownParser.parse(content, cacheResult = !isStreaming) }
     val colors = AntigravityTheme.colors
     val isExport = LocalShareExport.current
 
@@ -68,16 +71,32 @@ fun MarkdownContentView(
                 }
 
                 is MarkdownBlock.CodeBlock -> {
-                    val primaryLang = block.lang.trim().split(Regex("\\s+")).firstOrNull()?.lowercase().orEmpty()
+                    val primaryLang = remember(block.lang) {
+                        block.lang.trim().split(CODE_LANG_WHITESPACE_REGEX).firstOrNull()?.lowercase().orEmpty()
+                    }
+                    val isTrailingStreamingBlock = isStreaming && block === blocks.lastOrNull()
+                    val cacheHighlight = !isTrailingStreamingBlock
                     if (isExport && (primaryLang == "mermaid" || primaryLang == "diagram")) {
                         ShareExportPlaceholder("Mermaid 图表，请在 App 中查看".loc)
                     } else if (primaryLang == "mermaid" || primaryLang == "diagram") {
-                        MermaidDiagramView(
-                            code = block.code,
-                            colors = colors
-                        )
+                        if (!block.isClosed || isTrailingStreamingBlock) {
+                            CodeBlockView(
+                                lang = block.lang,
+                                code = block.code,
+                                colors = colors,
+                                cacheHighlight = false
+                            )
+                        } else {
+                            MermaidDiagramView(
+                                code = block.code,
+                                colors = colors
+                            )
+                        }
                     } else if (primaryLang == "math" || primaryLang == "katex") {
-                        when (val cls = com.antigravity.mobile.data.service.LaTeXDocumentConverter.classifyLatexCodeBlock(block.code)) {
+                        val cls = remember(block.code) {
+                            com.antigravity.mobile.data.service.LaTeXDocumentConverter.classifyLatexCodeBlock(block.code)
+                        }
+                        when (cls) {
                             is com.antigravity.mobile.data.service.LaTeXDocumentConverter.LatexCodeBlockKind.PureFormula -> {
                                 MathBlockView(latex = cls.latex, colors = colors)
                             }
@@ -100,12 +119,15 @@ fun MarkdownContentView(
                                 if (isExport) {
                                     ShareExportPlaceholder("代码块（%d 行），请在 App 中查看".loc(block.code.trimEnd().lines().size))
                                 } else {
-                                    CodeBlockView(lang = block.lang, code = block.code, colors = colors)
+                                    CodeBlockView(lang = block.lang, code = block.code, colors = colors, cacheHighlight = cacheHighlight)
                                 }
                             }
                         }
                     } else if (primaryLang == "latex" || primaryLang == "tex") {
-                        when (val cls = com.antigravity.mobile.data.service.LaTeXDocumentConverter.classifyLatexCodeBlock(block.code)) {
+                        val cls = remember(block.code) {
+                            com.antigravity.mobile.data.service.LaTeXDocumentConverter.classifyLatexCodeBlock(block.code)
+                        }
+                        when (cls) {
                             is com.antigravity.mobile.data.service.LaTeXDocumentConverter.LatexCodeBlockKind.PureFormula -> {
                                 if (isExport) {
                                     MathBlockView(latex = cls.latex, colors = colors)
@@ -140,7 +162,7 @@ fun MarkdownContentView(
                                 if (isExport) {
                                     ShareExportPlaceholder("代码块（%d 行），请在 App 中查看".loc(block.code.trimEnd().lines().size))
                                 } else {
-                                    CodeBlockView(lang = block.lang, code = block.code, colors = colors)
+                                    CodeBlockView(lang = block.lang, code = block.code, colors = colors, cacheHighlight = cacheHighlight)
                                 }
                             }
                         }
@@ -150,7 +172,8 @@ fun MarkdownContentView(
                         CodeBlockView(
                             lang = block.lang,
                             code = block.code,
-                            colors = colors
+                            colors = colors,
+                            cacheHighlight = cacheHighlight
                         )
                     }
                 }

@@ -48,11 +48,26 @@ object L10n {
     val currentLangFlow: StateFlow<String> = _currentLangFlow.asStateFlow()
 
     private val loadedDicts = ConcurrentHashMap<AppLang, Map<String, String>>()
+    private val langLoadLocks = ConcurrentHashMap<AppLang, Any>()
+    private val patternAndMissCache = ConcurrentHashMap<AppLang, MutableMap<String, String>>()
     private val prewarmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val prewarmStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile
     private var overrideDirScanned: Boolean = false
     @Volatile
     private var overrideCodes: Set<String> = emptySet()
+
+    private data class ResolvedLangCache(
+        val pref: String,
+        val defaultLocale: Locale,
+        val resolved: AppLang
+    )
+
+    @Volatile
+    private var resolvedLangCache: ResolvedLangCache? = null
+
+    private val TRADITIONAL_ZH_COUNTRIES = setOf("TW", "HK", "MO")
+    private const val PATTERN_MISS_CACHE_MAX_ENTRIES = 512
 
     /**
      * 绑定 ApplicationContext，供运行时按需从 `assets/i18n/<lang>.json`（或 `filesDir/i18n/<lang>.json` 覆盖层）
@@ -61,6 +76,7 @@ object L10n {
     fun init(context: Context) {
         val ctx = context.applicationContext ?: context
         appContext = ctx
+        if (!prewarmStarted.compareAndSet(false, true)) return
         prewarmScope.launch {
             scanOverrideDir(ctx)
             val lang = currentLang
@@ -68,15 +84,7 @@ object L10n {
             if (code != null) {
                 val hasOverride = code in overrideCodes
                 if (hasOverride || !loadedDicts.containsKey(lang)) {
-                    val raw = readLocalePackRaw(code) ?: return@launch
-                    val parsed = runCatching { parseLocaleJson(raw) }.getOrNull() ?: return@launch
-                    if (parsed.isNotEmpty()) {
-                        if (hasOverride) {
-                            loadedDicts[lang] = parsed
-                        } else {
-                            loadedDicts.putIfAbsent(lang, parsed)
-                        }
-                    }
+                    loadDictFor(lang, forceReload = hasOverride)
                 }
             }
         }
@@ -107,8 +115,10 @@ object L10n {
         overrideDirScanned = false
         if (lang == null) {
             loadedDicts.clear()
+            patternAndMissCache.clear()
         } else {
             loadedDicts.remove(lang)
+            patternAndMissCache.remove(lang)
         }
     }
 
@@ -182,16 +192,29 @@ object L10n {
         return map
     }
 
-    private fun loadDictFor(lang: AppLang): Map<String, String> {
+    private fun loadDictFor(lang: AppLang, forceReload: Boolean = false): Map<String, String> {
         val code = assetCodeFor(lang) ?: return emptyMap()
-        loadedDicts[lang]?.let { return it }
-        val raw = readLocalePackRaw(code) ?: return emptyMap()
-        val parsed = runCatching { parseLocaleJson(raw) }.getOrNull() ?: return emptyMap()
-        if (parsed.isNotEmpty()) {
-            loadedDicts.putIfAbsent(lang, parsed)
-            return loadedDicts[lang] ?: parsed
+        if (!forceReload) {
+            loadedDicts[lang]?.let { return it }
         }
-        return parsed
+        val lock = langLoadLocks.computeIfAbsent(lang) { Any() }
+        synchronized(lock) {
+            if (!forceReload) {
+                loadedDicts[lang]?.let { return it }
+            }
+            val raw = readLocalePackRaw(code) ?: return emptyMap()
+            val parsed = runCatching { parseLocaleJson(raw) }.getOrNull() ?: return emptyMap()
+            if (parsed.isNotEmpty()) {
+                if (forceReload) {
+                    loadedDicts[lang] = parsed
+                    patternAndMissCache.remove(lang)
+                    return parsed
+                }
+                loadedDicts.putIfAbsent(lang, parsed)
+                return loadedDicts[lang] ?: parsed
+            }
+            return parsed
+        }
     }
 
     private fun normalizePref(pref: String): String {
@@ -218,13 +241,46 @@ object L10n {
     fun setLanguagePreference(pref: String) {
         val normalized = normalizePref(pref)
         languagePref = normalized
+        resolvedLangCache = null
         _currentLangFlow.value = normalized
     }
 
     fun getLanguagePreference(): String = languagePref
 
+    private fun resolveSystemLocale(locale: Locale): AppLang {
+        val lang = locale.language.lowercase(Locale.ROOT)
+        val script = locale.script
+        val country = locale.country.uppercase(Locale.ROOT)
+        val tag = locale.toLanguageTag().replace('_', '-').lowercase(Locale.ROOT)
+        return when {
+            lang == "zh" -> {
+                val isHant = script.equals("Hant", ignoreCase = true) ||
+                    (!script.equals("Hans", ignoreCase = true) && (
+                        country in TRADITIONAL_ZH_COUNTRIES ||
+                            tag.startsWith("zh-hant") ||
+                            tag.startsWith("zh-tw") ||
+                            tag.startsWith("zh-hk") ||
+                            tag.startsWith("zh-mo")
+                        ))
+                if (isHant) AppLang.ZH_HANT else AppLang.ZH
+            }
+            lang.startsWith("ja") -> AppLang.JA
+            lang.startsWith("tr") -> AppLang.TR
+            lang.startsWith("vi") -> AppLang.VI
+            lang.startsWith("ko") -> AppLang.KO
+            lang.startsWith("pt") -> AppLang.PT_BR
+            lang.startsWith("ru") -> AppLang.RU
+            lang.startsWith("es") -> AppLang.ES
+            lang.startsWith("de") -> AppLang.DE
+            lang == "fr" -> AppLang.FR
+            lang == "id" || lang == "in" -> AppLang.ID
+            lang == "th" -> AppLang.TH
+            else -> AppLang.EN
+        }
+    }
+
     val currentLang: AppLang
-        get() = when (languagePref) {
+        get() = when (val pref = languagePref) {
             "en" -> AppLang.EN
             "ja" -> AppLang.JA
             "tr" -> AppLang.TR
@@ -241,34 +297,13 @@ object L10n {
             "zh" -> AppLang.ZH
             else -> {
                 val locale = Locale.getDefault()
-                val lang = locale.language.lowercase(Locale.ROOT)
-                val script = locale.script
-                val country = locale.country.uppercase(Locale.ROOT)
-                val tag = locale.toLanguageTag().replace('_', '-').lowercase(Locale.ROOT)
-                when {
-                    lang == "zh" -> {
-                        val isHant = script.equals("Hant", ignoreCase = true) ||
-                            (!script.equals("Hans", ignoreCase = true) && (
-                                country in setOf("TW", "HK", "MO") ||
-                                    tag.startsWith("zh-hant") ||
-                                    tag.startsWith("zh-tw") ||
-                                    tag.startsWith("zh-hk") ||
-                                    tag.startsWith("zh-mo")
-                                ))
-                        if (isHant) AppLang.ZH_HANT else AppLang.ZH
+                val cached = resolvedLangCache
+                if (cached != null && cached.pref == pref && cached.defaultLocale == locale) {
+                    cached.resolved
+                } else {
+                    resolveSystemLocale(locale).also { resolved ->
+                        resolvedLangCache = ResolvedLangCache(pref, locale, resolved)
                     }
-                    lang.startsWith("ja") -> AppLang.JA
-                    lang.startsWith("tr") -> AppLang.TR
-                    lang.startsWith("vi") -> AppLang.VI
-                    lang.startsWith("ko") -> AppLang.KO
-                    lang.startsWith("pt") -> AppLang.PT_BR
-                    lang.startsWith("ru") -> AppLang.RU
-                    lang.startsWith("es") -> AppLang.ES
-                    lang.startsWith("de") -> AppLang.DE
-                    lang == "fr" -> AppLang.FR
-                    lang == "id" || lang == "in" -> AppLang.ID
-                    lang == "th" -> AppLang.TH
-                    else -> AppLang.EN
                 }
             }
         }
@@ -454,7 +489,7 @@ object L10n {
         else -> raw
     }
 
-    private val compactDurationRegex = Regex("""(<)?(\d+)\s*([dhm])\b""")
+    private val compactDurationRegex by lazy { Regex("""(<)?(\d+)\s*([dhm])\b""") }
 
     fun localizeResetFriendly(raw: String): String {
         val trimmed = raw.trim()
@@ -534,7 +569,8 @@ object L10n {
     private fun enPlural(n: String, singular: String, plural: String): String =
         if (n == "1") "$n $singular" else "$n $plural"
 
-    private val patternRulesEn: List<PatternRule> = listOf(
+    private val patternRulesEn: List<PatternRule> by lazy {
+        listOf(
         // 步骤清单进度胶囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} steps" },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} failed" },
@@ -602,9 +638,11 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "${m.groupValues[1]} Even-Pace Remaining" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "${m.groupValues[1]} Even-Pace Used Baseline" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Viewing snapshot v${m.groupValues[1]}" }
-    )
+        )
+    }
 
-    private val patternRulesJa: List<PatternRule> = listOf(
+    private val patternRulesJa: List<PatternRule> by lazy {
+        listOf(
         // 步骤清单进度胶囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} ステップ" },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} 失敗" },
@@ -672,9 +710,11 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "${m.groupValues[1]}均等残枠の目安" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "${m.groupValues[1]}均等消費の基準" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "スナップショット v${m.groupValues[1]} を表示中" }
-    )
+        )
+    }
 
-    private val patternRulesZhHant: List<PatternRule> = listOf(
+    private val patternRulesZhHant: List<PatternRule> by lazy {
+        listOf(
         // 步驟清單進度膠囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} 步" },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} 失敗" },
@@ -744,9 +784,11 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "${m.groupValues[1].replace("小时", "小時")}勻速應剩 (游標位)" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "${m.groupValues[1].replace("小时", "小時")}勻速應耗基準" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "正在檢視歷史快照 v${m.groupValues[1]}" }
-    )
+        )
+    }
 
-    private val patternRulesTr: List<PatternRule> = listOf(
+    private val patternRulesTr: List<PatternRule> by lazy {
+        listOf(
         // 步骤清单进度胶囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} adım" },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} başarısız" },
@@ -814,9 +856,11 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "${m.groupValues[1]} Eşit Tempo Kalanı" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "${m.groupValues[1]} Eşit Tempo Referansı" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Anlık görüntü v${m.groupValues[1]} görüntüleniyor" }
-    )
+        )
+    }
 
-    private val patternRulesVi: List<PatternRule> = listOf(
+    private val patternRulesVi: List<PatternRule> by lazy {
+        listOf(
         // 步骤清单进度胶囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} bước" },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} thất bại" },
@@ -884,9 +928,11 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "Mức còn lại chuẩn ${m.groupValues[1]}" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "Mức đã dùng chuẩn ${m.groupValues[1]}" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Đang xem bản chụp v${m.groupValues[1]}" }
-    )
+        )
+    }
 
-    private val patternRulesKo: List<PatternRule> = listOf(
+    private val patternRulesKo: List<PatternRule> by lazy {
+        listOf(
         // 步骤清单进度胶囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]}단계" },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} 실패" },
@@ -954,12 +1000,14 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "${m.groupValues[1]} 균등 잔여 기준" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "${m.groupValues[1]} 균등 사용 기준" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "스냅샷 v${m.groupValues[1]} 보기 중" }
-    )
+        )
+    }
 
     private fun ptPlural(n: String, singular: String, plural: String): String =
         if (n == "1") "$n $singular" else "$n $plural"
 
-    private val patternRulesPtBR: List<PatternRule> = listOf(
+    private val patternRulesPtBR: List<PatternRule> by lazy {
+        listOf(
         // 步骤清单进度胶囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} etapas" },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} falharam" },
@@ -1027,7 +1075,8 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "Restante Esperado (${m.groupValues[1]})" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "Linha Base de Uso (${m.groupValues[1]})" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Visualizando snapshot v${m.groupValues[1]}" }
-    )
+        )
+    }
 
     fun ruPlural(n: Int, one: String, few: String, many: String): String =
         ruPlural(n.toString(), one, few, many)
@@ -1044,7 +1093,8 @@ object L10n {
         return "$n $form"
     }
 
-    private val patternRulesRu: List<PatternRule> = listOf(
+    private val patternRulesRu: List<PatternRule> by lazy {
+        listOf(
         // 步骤清单进度胶囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} шаг." },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} с ошибкой" },
@@ -1112,7 +1162,8 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "Ожидаемый остаток (${m.groupValues[1]})" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "Базовый темп (${m.groupValues[1]})" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Просмотр снимка v${m.groupValues[1]}" }
-    )
+        )
+    }
 
     fun esPlural(n: Int, singular: String, plural: String): String =
         esPlural(n.toString(), singular, plural)
@@ -1120,7 +1171,8 @@ object L10n {
     fun esPlural(n: String, singular: String, plural: String): String =
         if (n == "1") "$n $singular" else "$n $plural"
 
-    private val patternRulesEs: List<PatternRule> = listOf(
+    private val patternRulesEs: List<PatternRule> by lazy {
+        listOf(
         // 步骤清单进度胶囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} pasos" },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> esPlural(m.groupValues[1], "fallido", "fallidos") },
@@ -1188,12 +1240,14 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "Restante esperado (${m.groupValues[1]})" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "Referencia de uso (${m.groupValues[1]})" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Viendo instantánea v${m.groupValues[1]}" }
-    )
+        )
+    }
 
     private fun dePlural(n: String, singular: String, plural: String): String =
         if (n == "1") "$n $singular" else "$n $plural"
 
-    private val patternRulesDe: List<PatternRule> = listOf(
+    private val patternRulesDe: List<PatternRule> by lazy {
+        listOf(
         // 步骤清单进度胶囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} Schr." },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} fehlgeschl." },
@@ -1261,7 +1315,8 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "Soll-Rest (${m.groupValues[1]})" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "Soll-Verbrauch (${m.groupValues[1]})" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Snapshot v${m.groupValues[1]} wird angezeigt" }
-    )
+        )
+    }
 
     fun frPlural(n: Int, singular: String, plural: String): String =
         frPlural(n.toString(), singular, plural)
@@ -1271,7 +1326,8 @@ object L10n {
         return if (v <= 1L) "$n $singular" else "$n $plural"
     }
 
-    private val patternRulesFr: List<PatternRule> = listOf(
+    private val patternRulesFr: List<PatternRule> by lazy {
+        listOf(
         // 步骤清单进度胶囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} étapes" },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> frPlural(m.groupValues[1], "échec", "échecs") },
@@ -1339,9 +1395,11 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "Restant attendu (${m.groupValues[1]})" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "Référence d'usage (${m.groupValues[1]})" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Consultation de l'instantané v${m.groupValues[1]}" }
-    )
+        )
+    }
 
-    private val patternRulesId: List<PatternRule> = listOf(
+    private val patternRulesId: List<PatternRule> by lazy {
+        listOf(
         // 步骤清单进度胶囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} langkah" },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} gagal" },
@@ -1409,9 +1467,11 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "Sisa acuan (${m.groupValues[1]})" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "Acuan penggunaan (${m.groupValues[1]})" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "Melihat snapshot v${m.groupValues[1]}" }
-    )
+        )
+    }
 
-    private val patternRulesTh: List<PatternRule> = listOf(
+    private val patternRulesTh: List<PatternRule> by lazy {
+        listOf(
         // 步骤清单进度胶囊
         PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} ขั้นตอน" },
         PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} ล้มเหลว" },
@@ -1479,7 +1539,8 @@ object L10n {
         PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "คงเหลือตามเกณฑ์ (${m.groupValues[1]})" },
         PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "เกณฑ์การใช้เฉลี่ย (${m.groupValues[1]})" },
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "กำลังดูสแนปช็อต v${m.groupValues[1]}" }
-    )
+        )
+    }
 
     internal fun dictEnForTest(): Map<String, String> = loadDictFor(AppLang.EN)
     internal fun dictJaForTest(): Map<String, String> = loadDictFor(AppLang.JA)
@@ -1495,7 +1556,7 @@ object L10n {
     internal fun dictIdForTest(): Map<String, String> = loadDictFor(AppLang.ID)
     internal fun dictThForTest(): Map<String, String> = loadDictFor(AppLang.TH)
 
-    private val jsonEntryKeyRegex = Regex("""^\s*("(?:[^"\\]|\\.)*")\s*:""")
+    private val jsonEntryKeyRegex by lazy { Regex("""^\s*("(?:[^"\\]|\\.)*")\s*:""") }
 
     internal fun duplicateKeysForTest(lang: AppLang): List<String> {
         val code = assetCodeFor(lang) ?: return emptyList()
@@ -1551,69 +1612,49 @@ object L10n {
         chinese: String,
         lang: AppLang,
         jaDict: Map<String, String>? = null,
-        jaRules: List<PatternRule> = patternRulesJa,
+        jaRules: List<PatternRule>? = null,
         zhHantDict: Map<String, String>? = null,
-        zhHantRules: List<PatternRule> = patternRulesZhHant,
+        zhHantRules: List<PatternRule>? = null,
         trDict: Map<String, String>? = null,
-        trRules: List<PatternRule> = patternRulesTr,
+        trRules: List<PatternRule>? = null,
         viDict: Map<String, String>? = null,
-        viRules: List<PatternRule> = patternRulesVi,
+        viRules: List<PatternRule>? = null,
         koDict: Map<String, String>? = null,
-        koRules: List<PatternRule> = patternRulesKo,
+        koRules: List<PatternRule>? = null,
         ptBRDict: Map<String, String>? = null,
-        ptBRRules: List<PatternRule> = patternRulesPtBR,
+        ptBRRules: List<PatternRule>? = null,
         ruDict: Map<String, String>? = null,
-        ruRules: List<PatternRule> = patternRulesRu,
+        ruRules: List<PatternRule>? = null,
         esDict: Map<String, String>? = null,
-        esRules: List<PatternRule> = patternRulesEs,
+        esRules: List<PatternRule>? = null,
         deDict: Map<String, String>? = null,
-        deRules: List<PatternRule> = patternRulesDe,
+        deRules: List<PatternRule>? = null,
         frDict: Map<String, String>? = null,
-        frRules: List<PatternRule> = patternRulesFr,
+        frRules: List<PatternRule>? = null,
         idDict: Map<String, String>? = null,
-        idRules: List<PatternRule> = patternRulesId,
+        idRules: List<PatternRule>? = null,
         thDict: Map<String, String>? = null,
-        thRules: List<PatternRule> = patternRulesTh
+        thRules: List<PatternRule>? = null
     ): String {
         if (lang == AppLang.ZH || chinese.isEmpty()) return chinese
 
-        if (lang == AppLang.ZH_HANT) {
-            lookupIn(chinese, zhHantDict ?: loadDictFor(AppLang.ZH_HANT), zhHantRules)?.let { return it }
-            return chinese
-        }
-
-        if (lang == AppLang.JA) {
-            lookupIn(chinese, jaDict ?: loadDictFor(AppLang.JA), jaRules)?.let { return it }
-        }
-        if (lang == AppLang.TR) {
-            lookupIn(chinese, trDict ?: loadDictFor(AppLang.TR), trRules)?.let { return it }
-        }
-        if (lang == AppLang.VI) {
-            lookupIn(chinese, viDict ?: loadDictFor(AppLang.VI), viRules)?.let { return it }
-        }
-        if (lang == AppLang.KO) {
-            lookupIn(chinese, koDict ?: loadDictFor(AppLang.KO), koRules)?.let { return it }
-        }
-        if (lang == AppLang.PT_BR) {
-            lookupIn(chinese, ptBRDict ?: loadDictFor(AppLang.PT_BR), ptBRRules)?.let { return it }
-        }
-        if (lang == AppLang.RU) {
-            lookupIn(chinese, ruDict ?: loadDictFor(AppLang.RU), ruRules)?.let { return it }
-        }
-        if (lang == AppLang.ES) {
-            lookupIn(chinese, esDict ?: loadDictFor(AppLang.ES), esRules)?.let { return it }
-        }
-        if (lang == AppLang.DE) {
-            lookupIn(chinese, deDict ?: loadDictFor(AppLang.DE), deRules)?.let { return it }
-        }
-        if (lang == AppLang.FR) {
-            lookupIn(chinese, frDict ?: loadDictFor(AppLang.FR), frRules)?.let { return it }
-        }
-        if (lang == AppLang.ID) {
-            lookupIn(chinese, idDict ?: loadDictFor(AppLang.ID), idRules)?.let { return it }
-        }
-        if (lang == AppLang.TH) {
-            lookupIn(chinese, thDict ?: loadDictFor(AppLang.TH), thRules)?.let { return it }
+        when (lang) {
+            AppLang.ZH_HANT -> {
+                lookupIn(chinese, zhHantDict ?: loadDictFor(AppLang.ZH_HANT), zhHantRules ?: patternRulesZhHant)?.let { return it }
+                return chinese
+            }
+            AppLang.JA -> lookupIn(chinese, jaDict ?: loadDictFor(AppLang.JA), jaRules ?: patternRulesJa)?.let { return it }
+            AppLang.TR -> lookupIn(chinese, trDict ?: loadDictFor(AppLang.TR), trRules ?: patternRulesTr)?.let { return it }
+            AppLang.VI -> lookupIn(chinese, viDict ?: loadDictFor(AppLang.VI), viRules ?: patternRulesVi)?.let { return it }
+            AppLang.KO -> lookupIn(chinese, koDict ?: loadDictFor(AppLang.KO), koRules ?: patternRulesKo)?.let { return it }
+            AppLang.PT_BR -> lookupIn(chinese, ptBRDict ?: loadDictFor(AppLang.PT_BR), ptBRRules ?: patternRulesPtBR)?.let { return it }
+            AppLang.RU -> lookupIn(chinese, ruDict ?: loadDictFor(AppLang.RU), ruRules ?: patternRulesRu)?.let { return it }
+            AppLang.ES -> lookupIn(chinese, esDict ?: loadDictFor(AppLang.ES), esRules ?: patternRulesEs)?.let { return it }
+            AppLang.DE -> lookupIn(chinese, deDict ?: loadDictFor(AppLang.DE), deRules ?: patternRulesDe)?.let { return it }
+            AppLang.FR -> lookupIn(chinese, frDict ?: loadDictFor(AppLang.FR), frRules ?: patternRulesFr)?.let { return it }
+            AppLang.ID -> lookupIn(chinese, idDict ?: loadDictFor(AppLang.ID), idRules ?: patternRulesId)?.let { return it }
+            AppLang.TH -> lookupIn(chinese, thDict ?: loadDictFor(AppLang.TH), thRules ?: patternRulesTh)?.let { return it }
+            AppLang.EN, AppLang.ZH -> Unit
         }
         // English-first fallback: EN and any untranslated non-Chinese key/pattern fall back to English, never Chinese.
         lookupIn(chinese, loadDictFor(AppLang.EN), patternRulesEn)?.let { return it }
@@ -1621,7 +1662,28 @@ object L10n {
         return chinese
     }
 
-    fun t(chinese: String): String = translateWithFallback(chinese, currentLang)
+    private fun getOrCreateMissCache(lang: AppLang): MutableMap<String, String> =
+        patternAndMissCache.computeIfAbsent(lang) {
+            java.util.Collections.synchronizedMap(
+                object : java.util.LinkedHashMap<String, String>(256, 0.75f, true) {
+                    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+                        size > PATTERN_MISS_CACHE_MAX_ENTRIES
+                }
+            )
+        }
+
+    fun t(chinese: String): String {
+        val lang = currentLang
+        if (lang == AppLang.ZH || chinese.isEmpty()) return chinese
+        // Fast O(1) dictionary hit avoids touching the pattern/miss LRU altogether.
+        val activeDict = loadDictFor(lang)
+        activeDict[chinese]?.let { return it }
+        val cache = getOrCreateMissCache(lang)
+        cache[chinese]?.let { return it }
+        val resolved = translateWithFallback(chinese, lang)
+        cache[chinese] = resolved
+        return resolved
+    }
 
     private val enSingularFormats: Map<String, String> = mapOf(
         "工作区共有 %d 个后台任务运行中" to "%d background task running across workspaces",
