@@ -1624,6 +1624,20 @@ func readRegularFileLimitedNoFollow(path string, maxBytes int64) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
+	return readOpenedRegularFileLimited(f, maxBytes)
+}
+
+// readRegularFileLimitedNoFollowWithValidator opens a regular file without following symlinks,
+// validates the resolved final path with validateFinalPath, and reads at most maxBytes.
+func readRegularFileLimitedNoFollowWithValidator(path string, maxBytes int64, validateFinalPath func(string) bool) ([]byte, error) {
+	f, err := openRegularNoFollowWithValidator(path, validateFinalPath)
+	if err != nil {
+		return nil, err
+	}
+	return readOpenedRegularFileLimited(f, maxBytes)
+}
+
+func readOpenedRegularFileLimited(f *os.File, maxBytes int64) ([]byte, error) {
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {

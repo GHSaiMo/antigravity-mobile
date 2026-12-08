@@ -719,30 +719,45 @@ func expandWorkspaceRootCandidates(raw string) []string {
 	return []string{p}
 }
 
+func isSafeCodeWorkspaceDescriptorPath(p string) bool {
+	p = strings.TrimSpace(p)
+	if p == "" || strings.ContainsRune(p, 0) || !filepath.IsAbs(p) {
+		return false
+	}
+	if !strings.HasSuffix(strings.ToLower(p), ".code-workspace") {
+		return false
+	}
+	cleanWS := filepath.Clean(p)
+	resolvedWS := evalSymlinksExistingPrefix(cleanWS)
+	if hasSensitiveDirComponent(resolvedWS) {
+		return false
+	}
+	lowerSlash := strings.ToLower(filepath.ToSlash(resolvedWS))
+	for _, sysPrefix := range []string{"/etc/", "/private/etc/", "/system/", "/proc/", "/sys/", "/dev/"} {
+		if strings.HasPrefix(lowerSlash, sysPrefix) {
+			return false
+		}
+	}
+	return true
+}
+
 // extractCodeWorkspaceFolderPaths safely reads a VS Code / Antigravity multi-root
 // ".code-workspace" JSON/JSONC file and returns the absolute local paths of its folders.
 // Returned paths are still expected to be validated by normalizeAutoWorkspaceRoot.
 func extractCodeWorkspaceFolderPaths(wsFilePath string) []string {
 	p := strings.TrimSpace(wsFilePath)
-	if p == "" || strings.ContainsRune(p, 0) || !filepath.IsAbs(p) {
-		return nil
-	}
-	if !strings.HasSuffix(strings.ToLower(p), ".code-workspace") {
+	if !isSafeCodeWorkspaceDescriptorPath(p) {
 		return nil
 	}
 	cleanWS := filepath.Clean(p)
 	resolvedWS := evalSymlinksExistingPrefix(cleanWS)
-	if hasSensitiveDirComponent(resolvedWS) {
-		return nil
-	}
-	lowerSlash := strings.ToLower(filepath.ToSlash(resolvedWS))
-	for _, sysPrefix := range []string{"/etc/", "/private/etc/", "/system/", "/proc/", "/sys/", "/dev/"} {
-		if strings.HasPrefix(lowerSlash, sysPrefix) {
-			return nil
-		}
-	}
 
-	data, err := readRegularFileLimitedNoFollow(resolvedWS, maxCodeWorkspaceFileBytes)
+	// Use readRegularFileLimitedNoFollowWithValidator with a descriptor-specific validator
+	// instead of readRegularFileLimitedNoFollow: on Windows, openRegularNoFollow defaults to
+	// IsSafeReadableFilePath -> AllowedReadableFileRoots -> allowedWorkspaceRootsWithSeq ->
+	// fetchAutoWorkspaceRootsFromWorkspaceStorage -> extractCodeWorkspaceFolderPaths, causing
+	// infinite recursion (and rejecting legitimate .code-workspace files outside HOME).
+	data, err := readRegularFileLimitedNoFollowWithValidator(resolvedWS, maxCodeWorkspaceFileBytes, isSafeCodeWorkspaceDescriptorPath)
 	if err != nil || len(data) == 0 {
 		return nil
 	}
