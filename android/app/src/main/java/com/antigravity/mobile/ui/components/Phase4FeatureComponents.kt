@@ -240,9 +240,13 @@ fun BrowserViewerDialog(
             val tid = activeTab?.tabId
             val tok = controlToken
             if (!sid.isNullOrBlank() && !tid.isNullOrBlank()) {
-                kotlinx.coroutines.GlobalScope.launch {
-                    if (!tok.isNullOrBlank()) api?.releaseBrowserControl(sid, tid, tok)
-                    api?.closeBrowserView(sid, tid)
+                com.antigravity.mobile.MultigravityApplication.appScope.launch {
+                    kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                        if (!tok.isNullOrBlank()) {
+                            runCatching { api?.releaseBrowserControl(sid, tid, tok) }
+                        }
+                        runCatching { api?.closeBrowserView(sid, tid) }
+                    }
                 }
             }
         }

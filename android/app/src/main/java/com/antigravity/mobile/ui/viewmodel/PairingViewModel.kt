@@ -91,4 +91,9 @@ class PairingViewModel(
     fun resetState() {
         _uiState.value = PairingUiState.Idle
     }
+
+    override fun onCleared() {
+        onPreheatData = null
+        super.onCleared()
+    }
 }

@@ -2,6 +2,9 @@ package com.antigravity.mobile
 
 import android.app.Application
 import com.antigravity.mobile.ui.util.L10n
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Process-level Application entry point ensuring shared lightweight singletons (such as the
@@ -12,5 +15,16 @@ class MultigravityApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         L10n.init(this)
+    }
+
+    companion object {
+        /**
+         * Structured process-lifetime coroutine scope for bounded post-dispose cleanup work
+         * (e.g., releasing remote browser leases after a Dialog leaves composition) so UI layers
+         * never invoke unstructured [kotlinx.coroutines.GlobalScope].
+         */
+        val appScope: CoroutineScope by lazy {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        }
     }
 }

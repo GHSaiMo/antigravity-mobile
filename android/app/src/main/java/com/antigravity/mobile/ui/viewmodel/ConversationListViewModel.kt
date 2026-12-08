@@ -3969,6 +3969,8 @@ class ConversationListViewModel(
         )
     }
 
+    internal fun isEventsScopeActiveForTest(): Boolean = eventsClient.isScopeActiveForTest()
+
     override fun onCleared() {
         connectionManager?.removeOnRouteChangedListener(routeChangeListener)
         contentSearchSeq++

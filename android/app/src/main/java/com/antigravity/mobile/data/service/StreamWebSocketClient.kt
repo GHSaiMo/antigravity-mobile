@@ -38,6 +38,7 @@ class StreamWebSocketClient(
     private var webSocket: WebSocket? = null
     private var activeCascadeId: String? = null
     private var isIntentionallyClosed = false
+    @Volatile private var isClosed = false
 
     private val _connectionStatus = MutableStateFlow(ConnectionStatus.DISCONNECTED)
     val connectionStatus: StateFlow<ConnectionStatus> = _connectionStatus.asStateFlow()
@@ -99,16 +100,13 @@ class StreamWebSocketClient(
         return ConnectionManager.normalizedEndpointKey(baseUrl)
     }
 
-    init {
-        connectionManager?.addOnRouteChangedListener { newUrl ->
-            if (activeCascadeId != null && !isIntentionallyClosed) {
-                val latestKey = currentEffectiveRouteKey() ?: ConnectionManager.normalizedEndpointKey(newUrl)
-                val status = _connectionStatus.value
-                if (latestKey != null && latestKey == activeRouteKey &&
-                    (status == ConnectionStatus.CONNECTED || status == ConnectionStatus.CONNECTING)
-                ) {
-                    return@addOnRouteChangedListener
-                }
+    private val routeChangeListener: (String) -> Unit = { newUrl ->
+        if (!isClosed && activeCascadeId != null && !isIntentionallyClosed) {
+            val latestKey = currentEffectiveRouteKey() ?: ConnectionManager.normalizedEndpointKey(newUrl)
+            val status = _connectionStatus.value
+            if (latestKey == null || latestKey != activeRouteKey ||
+                (status != ConnectionStatus.CONNECTED && status != ConnectionStatus.CONNECTING)
+            ) {
                 Log.d("StreamWS", "Route changed to $newUrl, reconnecting stream...")
                 disconnect(intentional = false)
                 startConnection()
@@ -116,13 +114,19 @@ class StreamWebSocketClient(
         }
     }
 
+    init {
+        connectionManager?.addOnRouteChangedListener(routeChangeListener)
+    }
+
     fun reconnect(force: Boolean = true) {
+        if (isClosed) return
         val cid = activeCascadeId ?: return
         disconnect(intentional = false)
         startConnection()
     }
 
     fun connect(cascadeId: String, force: Boolean = false) {
+        if (isClosed) return
         val currentStatus = _connectionStatus.value
         val currentRoute = currentEffectiveRouteKey()
         if (!force && activeCascadeId == cascadeId &&
@@ -170,7 +174,22 @@ class StreamWebSocketClient(
         }
     }
 
+    /**
+     * Permanently tears down the stream client, removing its [ConnectionManager] route listener,
+     * closing any active socket, and cancelling its internal coroutine scope.
+     */
+    fun close() {
+        isClosed = true
+        connectionManager?.removeOnRouteChangedListener(routeChangeListener)
+        disconnect(intentional = true)
+        activeCascadeId = null
+        scope.cancel()
+    }
+
+    internal fun isScopeActiveForTest(): Boolean = scope.isActive
+
     private fun startConnection() {
+        if (isClosed) return
         val cascadeId = activeCascadeId ?: return
         if (prefs.isDemoMode || DemoGateway.isEnabled) {
             val demoKey = ConnectionManager.normalizedEndpointKey(DemoGateway.BASE_URL)
@@ -358,7 +377,7 @@ class StreamWebSocketClient(
     }
 
     private fun scheduleReconnect(immediate: Boolean = false) {
-        if (isIntentionallyClosed || activeCascadeId == null) return
+        if (isClosed || isIntentionallyClosed || activeCascadeId == null) return
         if (reconnectJob?.isActive == true) return
 
         val delayMs = if (immediate) {

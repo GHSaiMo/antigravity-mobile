@@ -82,6 +82,12 @@ fun MermaidDiagramView(
     var renderError by remember { mutableStateOf<String?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
     var isCopied by remember { mutableStateOf(false) }
+    LaunchedEffect(isCopied) {
+        if (isCopied) {
+            kotlinx.coroutines.delay(1800L)
+            isCopied = false
+        }
+    }
 
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
@@ -190,7 +196,6 @@ fun MermaidDiagramView(
                             clipboardManager.setText(AnnotatedString(formattedCode))
                             isCopied = true
                             Toast.makeText(context, "代码已复制".loc, Toast.LENGTH_SHORT).show()
-                            Handler(Looper.getMainLooper()).postDelayed({ isCopied = false }, 1800)
                         }
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,

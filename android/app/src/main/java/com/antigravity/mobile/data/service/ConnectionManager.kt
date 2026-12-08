@@ -185,12 +185,16 @@ class ConnectionManager(private val context: Context) {
     private val routeChangeListeners = java.util.concurrent.CopyOnWriteArrayList<(String) -> Unit>()
 
     fun addOnRouteChangedListener(listener: (String) -> Unit) {
-        routeChangeListeners.add(listener)
+        if (!routeChangeListeners.contains(listener)) {
+            routeChangeListeners.add(listener)
+        }
     }
 
     fun removeOnRouteChangedListener(listener: (String) -> Unit) {
         routeChangeListeners.remove(listener)
     }
+
+    internal fun routeChangeListenerCount(): Int = routeChangeListeners.size
 
     fun endpointStatus(urlString: String?): EndpointHealthStatus? {
         val target = normalizedEndpointKey(urlString) ?: return null
