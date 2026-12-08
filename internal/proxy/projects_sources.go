@@ -719,12 +719,9 @@ func expandWorkspaceRootCandidates(raw string) []string {
 	return []string{p}
 }
 
-func isSafeCodeWorkspaceDescriptorPath(p string) bool {
+func isSafeCodeWorkspaceTargetPath(p string) bool {
 	p = strings.TrimSpace(p)
 	if p == "" || strings.ContainsRune(p, 0) || !filepath.IsAbs(p) {
-		return false
-	}
-	if !strings.HasSuffix(strings.ToLower(p), ".code-workspace") {
 		return false
 	}
 	cleanWS := filepath.Clean(p)
@@ -746,18 +743,26 @@ func isSafeCodeWorkspaceDescriptorPath(p string) bool {
 // Returned paths are still expected to be validated by normalizeAutoWorkspaceRoot.
 func extractCodeWorkspaceFolderPaths(wsFilePath string) []string {
 	p := strings.TrimSpace(wsFilePath)
-	if !isSafeCodeWorkspaceDescriptorPath(p) {
+	if p == "" || strings.ContainsRune(p, 0) || !filepath.IsAbs(p) {
+		return nil
+	}
+	if !strings.HasSuffix(strings.ToLower(p), ".code-workspace") {
 		return nil
 	}
 	cleanWS := filepath.Clean(p)
 	resolvedWS := evalSymlinksExistingPrefix(cleanWS)
+	if !isSafeCodeWorkspaceTargetPath(resolvedWS) {
+		return nil
+	}
 
-	// Use readRegularFileLimitedNoFollowWithValidator with a descriptor-specific validator
+	// Use readRegularFileLimitedNoFollowWithValidator with a target-path validator
 	// instead of readRegularFileLimitedNoFollow: on Windows, openRegularNoFollow defaults to
 	// IsSafeReadableFilePath -> AllowedReadableFileRoots -> allowedWorkspaceRootsWithSeq ->
 	// fetchAutoWorkspaceRootsFromWorkspaceStorage -> extractCodeWorkspaceFolderPaths, causing
 	// infinite recursion (and rejecting legitimate .code-workspace files outside HOME).
-	data, err := readRegularFileLimitedNoFollowWithValidator(resolvedWS, maxCodeWorkspaceFileBytes, isSafeCodeWorkspaceDescriptorPath)
+	// Suffix is checked on the requested path above so symlinked .code-workspace aliases
+	// targeting a differently named file remain supported.
+	data, err := readRegularFileLimitedNoFollowWithValidator(resolvedWS, maxCodeWorkspaceFileBytes, isSafeCodeWorkspaceTargetPath)
 	if err != nil || len(data) == 0 {
 		return nil
 	}
